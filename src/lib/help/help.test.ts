@@ -1308,6 +1308,7 @@ describe("Tell Vizzy about your business (ONBOARDING_ENABLED)", () => {
   it("says how Talk with Vizzy works only with voice: the buttons, what is kept, and every message it shows", () => {
     const voice = md({ onboarding: true, onboardingVoice: true });
     for (const w of [WELCOME_WORDS.talk, VOICE_WORDS.mute, VOICE_WORDS.end, "Skip for now"]) expect(voice).toContain(`**${w}**`);
+    expect(voice).toContain("It moves on to the next one by itself.");
     expect(voice).toContain("Vizzy keeps the words, never the audio.");
     expect(voice).toContain("Gemini API");
     expect(voice).toContain("one call a day");

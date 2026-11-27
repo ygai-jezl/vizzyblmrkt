@@ -13,7 +13,7 @@ import { getLiveTokenClient } from "@/lib/agents/gemini";
 import { LIVE_MODEL, buildLiveConnectConfig } from "@/lib/agents/liveConversation";
 import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
 import { isLiveSupportedLocale, resolveCampaignLocale } from "@/lib/i18n/locale";
-import { voiceChatDone } from "@/lib/waitlist/voiceChat";
+import { VOICE_TOKEN_WINDOW_MS, voiceChatDone } from "@/lib/waitlist/voiceChat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -127,8 +127,8 @@ export async function POST(
     const token = await live.authTokens.create({
       config: {
         uses: 1,
-        // 30 min to send messages over the connection; 1 min to START a session.
-        expireTime: new Date(Date.now() + 30 * 60_000).toISOString(),
+        // 5 min to send messages over the connection (the widget ends a call at 3); 1 min to START a session.
+        expireTime: new Date(Date.now() + VOICE_TOKEN_WINDOW_MS).toISOString(),
         newSessionExpireTime: new Date(Date.now() + 60_000).toISOString(),
         // Lock the model + per-launch prompt/modality server-side.
         liveConnectConstraints: {

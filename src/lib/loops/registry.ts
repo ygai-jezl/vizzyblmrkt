@@ -78,7 +78,6 @@ export type RuleDecision = keyof typeof RULE_DECISIONS;
  * here or a file it names with its reason (the search vectors, which choose nothing).
  */
 export const UNMETERED_CALLS = {
-  waitlist_voice_chat: { label: "Waitlist voice chat", file: "src/lib/hooks/useLiveConversation.ts" },
   edit_memory: { label: "Memory Bank memories", file: "src/lib/agents/memoryBank.ts" },
   search_rerank: { label: "Search rerank", file: "src/lib/search/rerank.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
@@ -266,6 +265,7 @@ export const LOOPS = {
   get_from_google: none("A person asks for this lookup and Google returns its results, so YouGrow makes no choice here to learn."),
   autopilot: own("learned", "The autopilot drafts only Next up's picks, so a pick your team skipped in the last 30 days is not drafted."),
   onboarding_voice: none("Vizzy talks with one founder in the moment to cover four questions, and learning from what they said would carry it into calls with other brands."),
+  waitlist_voice: none("The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people."),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----
   "canvas.journey": gap("Vizzy's launch email copy gets changed on the canvas before it goes live, and with the agent record on whether a person changed it is kept, but not what they changed, so nothing learns from it yet.", LATER),
@@ -326,7 +326,6 @@ export const LOOPS = {
   paste_columns: none("Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row."),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
-  waitlist_voice_chat: none("The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people."),
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),
   search_rerank: none("The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn."),
 } as const satisfies Record<LoopKind, Decision>;

@@ -16,6 +16,7 @@ vi.mock("@/lib/tenant", async (orig) => {
 vi.mock("@/lib/waitlist/rank", () => ({ computeRanks }));
 
 import { POST } from "./route";
+import { usageThisMonth } from "@/lib/plans/meter";
 
 let fake: FakeFirestore;
 
@@ -51,7 +52,17 @@ const post = (body: Record<string, unknown>) =>
 
 const complete = (transcript: Array<{ role: "user" | "model"; text: string }>) => post({ referralToken: "REF1", transcript });
 
-beforeEach(() => vi.clearAllMocks());
+const CHAT = [
+  { role: "model" as const, text: "Hi! What brought you here?" },
+  { role: "user" as const, text: "I want faster invoicing." },
+];
+const voiceMeter = async () => (await usageThisMonth({ tenantId: "ten_A", region: "us" }, { db: fake as never })).voice_seconds;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("USAGE_METER_ENABLED", "true");
+  vi.spyOn(console, "info").mockImplementation(() => {});
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe("finishing a waitlist voice chat (POST conversation/complete)", () => {
@@ -134,5 +145,63 @@ describe("finishing a waitlist voice chat (POST conversation/complete)", () => {
     const again = await complete(transcript);
     expect(await again.json()).toEqual({ ok: true, already: true });
     expect(fake.writeCountFor("signups", "su1")).toBe(1);
+  });
+});
+
+describe("counting a waitlist voice chat's seconds (POST conversation/complete)", () => {
+  it("counts the call's seconds once per sign-up, under Sign-up voice chat", async () => {
+    seed();
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 95 })).status).toBe(200);
+    expect(await voiceMeter()).toMatchObject({ total: 95, calls: 1, byPurpose: { waitlist_voice: 95 } });
+    expect((await voiceMeter())?.lostCalls ?? 0).toBe(0);
+
+    // Sent again (a retry, a second tab): saved already, so nothing more is counted.
+    expect(await (await post({ referralToken: "REF1", transcript: CHAT, seconds: 95 })).json()).toEqual({ ok: true, already: true });
+    expect(await voiceMeter()).toMatchObject({ total: 95, calls: 1 });
+  });
+
+  it("counts at most 5 minutes for one chat", async () => {
+    seed();
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 4_000 })).status).toBe(200);
+    expect(await voiceMeter()).toMatchObject({ total: 300, calls: 1, byPurpose: { waitlist_voice: 300 } });
+  });
+
+  it("saves and counts once when two completions arrive at once", async () => {
+    seed();
+    const [a, b] = await Promise.all([
+      post({ referralToken: "REF1", transcript: CHAT, seconds: 60 }),
+      post({ referralToken: "REF1", transcript: CHAT, seconds: 60 }),
+    ]);
+    const bodies = [await a.json(), await b.json()];
+    expect(bodies).toContainEqual({ ok: true, already: true });
+    expect(bodies.filter((x) => x.bonus === 5)).toHaveLength(1);
+    expect(fake.writeCountFor("signups", "su1")).toBe(1);
+    expect(await voiceMeter()).toMatchObject({ total: 60, calls: 1 });
+  });
+
+  it("counts a chat sent without its length as lost, never as seconds", async () => {
+    seed();
+    expect((await complete(CHAT)).status).toBe(200);
+    const meter = await voiceMeter();
+    expect(meter).toMatchObject({ calls: 1, lostCalls: 1 });
+    expect(meter?.total ?? 0).toBe(0);
+  });
+
+  it("counts nothing for an empty chat, and refuses a length that isn't whole seconds", async () => {
+    seed();
+    expect((await post({ referralToken: "REF1", transcript: [], seconds: 30 })).status).toBe(400);
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: -5 })).status).toBe(400);
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 12.5 })).status).toBe(400);
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: "60" })).status).toBe(400);
+    expect(await voiceMeter()).toBeUndefined();
+    expect(fake.writeCountFor("signups", "su1")).toBe(0);
+  });
+
+  it("saves the chat but counts nothing while the usage meter is off", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "false");
+    seed();
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 95 })).status).toBe(200);
+    expect(fake.raw("signups", "su1")?.aiConversation).toMatchObject({ completed: true, transcript: CHAT });
+    expect(await voiceMeter()).toBeUndefined();
   });
 });

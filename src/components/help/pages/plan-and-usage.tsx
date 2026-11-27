@@ -155,23 +155,22 @@ export default function PlanAndUsageHelp({
                 toward a limit. See <Open href="/help/what-yougrow-learned#holdback">What YouGrow learned</Open>.
               </li>
             ) : null}
-            {onboardingVoice ? (
-              <>
-                <li>
-                  <strong>Voice conversations</strong>: the seconds of each Talk with Vizzy call, from its start to its end,
-                  counted once the call ends. It has no limit.
-                </li>
-                <li>
-                  Not counted: the model Google runs for Vizzy&apos;s memory, the voice chat on your waitlist pages, and turning
-                  your knowledge into search.
-                </li>
-              </>
-            ) : (
-              <li>
-                Not counted: the model Google runs for Vizzy&apos;s memory, the voice chat in your browser, and turning your
-                knowledge into search.
-              </li>
-            )}
+            <li>
+              {onboardingVoice ? (
+                <>
+                  <strong>Voice conversations</strong>: the seconds of each Talk with Vizzy call and each voice chat on your
+                  sign-up pages, from its start to its end, counted once the call ends, with a line for each. It has no limit.
+                </>
+              ) : (
+                <>
+                  <strong>Voice conversations</strong>: the seconds of each voice chat on your sign-up pages, from its start to
+                  its end, counted once the chat is saved. It shows once a chat is counted in the month, and has no limit.
+                </>
+              )}{" "}
+              A sign-up voice chat counts the length the person&apos;s browser reported, at most 5 minutes, once for each
+              sign-up.
+            </li>
+            <li>Not counted: the model Google runs for Vizzy&apos;s memory, and turning your knowledge into search.</li>
             <li>Ask Vizzy how much your brand has used this month, and what is left.</li>
           </>
         ) : null}

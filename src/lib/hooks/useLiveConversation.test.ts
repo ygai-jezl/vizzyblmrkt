@@ -19,6 +19,7 @@ function harness(
   const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
   const timers: Array<{ fn: () => void; ms: number; cancelled: boolean }> = [];
   const warnings: string[] = [];
+  let clock = 1_700_000_000_000;
   let live: LiveCallbacks | null = null;
   let resolveConnect: ((s: LiveSessionLike) => void) | null = null;
   const mic = { start: vi.fn(), close: vi.fn() };
@@ -75,6 +76,7 @@ function harness(
         timer.cancelled = true;
       };
     },
+    now: () => clock,
     warn: (message) => warnings.push(message),
   };
   const ctl = new LiveConversationController(
@@ -100,6 +102,10 @@ function harness(
     error: () => live!.onerror(),
     resolveConnect: () => resolveConnect?.(session),
     speak: (data: string, mimeType: string) => micChunk?.(data, mimeType),
+    /** Time passes on the fake clock. */
+    wait: (ms: number) => {
+      clock += ms;
+    },
     completes: () => calls.filter((c) => c.url.endsWith("/complete")),
   };
 }
@@ -152,11 +158,12 @@ describe("a waitlist voice chat", () => {
     expect(h.ctl.view.isModelSpeaking).toBe(false);
   });
 
-  it("saves the chat on End and shows the boost", async () => {
+  it("saves the chat on End with its length, and shows the boost", async () => {
     const h = harness();
     await talking(h);
     h.message(said("model", "Hi! What brought you here?"));
     h.message(said("user", "Faster invoicing."));
+    h.wait(83_400);
     h.ctl.end();
     expect(h.ctl.view.status).toBe("saving");
     await h.settle();
@@ -169,6 +176,8 @@ describe("a waitlist voice chat", () => {
             { role: "model", text: "Hi! What brought you here?" },
             { role: "user", text: "Faster invoicing." },
           ],
+          // From connected to ended, in whole seconds, for the server's usage meter.
+          seconds: 83,
         },
       },
     ]);
@@ -213,9 +222,11 @@ describe("a waitlist voice chat", () => {
     const chatty = harness();
     await talking(chatty);
     chatty.message(said("user", "We run a bakery."));
+    chatty.wait(180_000);
     chatty.timers[0]!.fn();
     await chatty.settle();
     expect(chatty.completes()).toHaveLength(1);
+    expect(chatty.completes()[0]!.body.seconds).toBe(180);
     expect(chatty.ctl.view.status).toBe("saved");
   });
 
@@ -238,10 +249,12 @@ describe("a waitlist voice chat", () => {
     const h = harness();
     await talking(h);
     h.message(said("user", "We sell plants."));
+    h.wait(20_600);
     h.error();
     h.close(1006);
     await h.settle();
     expect(h.completes()).toHaveLength(1);
+    expect(h.completes()[0]!.body.seconds).toBe(21);
     expect(h.ctl.view).toMatchObject({ status: "saved", endedEarly: true });
     // The error, then the close's code, both in the console; the chat ended once.
     expect(h.warnings).toEqual([
@@ -297,13 +310,17 @@ describe("a waitlist voice chat", () => {
     const h = harness({ complete: [{ status: 500, body: { error: "boom" } }, { status: 200, body: { ok: true, bonus: 5 } }] });
     await talking(h);
     h.message(said("user", "Faster invoicing."));
+    h.wait(42_000);
     h.ctl.end();
     await h.settle();
     expect(h.ctl.view).toMatchObject({ status: "error", problem: "save_failed" });
+    // Time passes before Try again: the call's length is still the call's.
+    h.wait(60_000);
     h.ctl.retry();
     await h.settle();
     expect(h.completes()).toHaveLength(2);
     expect(h.completes()[1]!.body.transcript).toEqual([{ role: "user", text: "Faster invoicing." }]);
+    expect(h.completes().map((c) => c.body.seconds)).toEqual([42, 42]);
     expect(h.calls.filter((c) => c.url.endsWith("/token"))).toHaveLength(1);
     expect(h.ctl.view).toMatchObject({ status: "saved", result: { bonus: 5 } });
   });

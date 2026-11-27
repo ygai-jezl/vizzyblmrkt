@@ -72,6 +72,20 @@ describe("starting a waitlist voice chat (POST conversation/token)", () => {
     expect(locked).not.toHaveProperty("speechConfig");
   });
 
+  it("lets the chat send for 5 minutes, above the widget's own 3, and start within 1", async () => {
+    seed();
+    const before = Date.now();
+    await token();
+    const after = Date.now();
+    const { config } = create.mock.calls[0]![0] as CreateAuthTokenParameters;
+    const sendFor = Date.parse(String(config?.expireTime));
+    expect(sendFor).toBeGreaterThanOrEqual(before + 5 * 60_000);
+    expect(sendFor).toBeLessThanOrEqual(after + 5 * 60_000);
+    const startWithin = Date.parse(String(config?.newSessionExpireTime));
+    expect(startWithin).toBeGreaterThanOrEqual(before + 60_000);
+    expect(startWithin).toBeLessThanOrEqual(after + 60_000);
+  });
+
   it("says the chat is already done for a sign-up that finished one", async () => {
     seed({
       aiConversation: {

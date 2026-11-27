@@ -10,7 +10,8 @@ import { tenantParamFromUrl } from "@/lib/http/tenantParam";
 import { verifyRecaptcha } from "@/lib/security/recaptcha";
 import { isClosed, WAITLIST_CLOSED } from "@/lib/waitlist/closed";
 import { computeRanks } from "@/lib/waitlist/rank";
-import { EMPTY_CONVERSATION, hasUserWords, voiceChatDone } from "@/lib/waitlist/voiceChat";
+import { EMPTY_CONVERSATION, hasUserWords, VOICE_CHAT_MAX_SECONDS, voiceChatDone } from "@/lib/waitlist/voiceChat";
+import { usageMeter } from "@/lib/plans/meter";
 import type { AiConversationData } from "@/lib/types/signup";
 
 export const runtime = "nodejs";
@@ -27,6 +28,8 @@ const CompleteRequestSchema = z
         }),
       )
       .max(200),
+    /** The call's length as the browser measured it; counted at most VOICE_CHAT_MAX_SECONDS. */
+    seconds: z.number().int().min(0).optional(),
     recaptchaToken: z.string().optional(),
   })
   .strict();
@@ -42,6 +45,12 @@ const CompleteRequestSchema = z
  * real chat replaces it, and sets (never adds) the bonus, so it is credited once.
  * The body is strict: a `summary` from the browser is refused, since nothing could
  * check it (the transcript is all that is kept).
+ *
+ * The save is a transaction on the sign-up, so two completions at once save and
+ * count once. The call's `seconds` (the browser's own measure; the server never
+ * sees the call) go to the usage meter once per sign-up, under voice_seconds and
+ * the purpose waitlist_voice, at most VOICE_CHAT_MAX_SECONDS. A body without
+ * them counts the chat as lost: its length couldn't be counted.
  */
 export async function POST(
   req: Request,
@@ -130,10 +139,23 @@ export async function POST(
     bonusApplied: bonus > 0,
   };
 
-  await forTenant(ctx).signups.update(owner.id, {
-    aiConversation,
-    engagementBonus: bonus,
+  // Saved in a transaction that reads the sign-up afresh: a completion that lands
+  // after another one saved the chat changes nothing and counts nothing.
+  let already = false;
+  const saved = await forTenant(ctx).signups.claim(owner.id, (current) => {
+    // Run again on each try of the transaction, so only the last one decides.
+    already = voiceChatDone(current.aiConversation);
+    return already ? null : { aiConversation, engagementBonus: bonus };
   });
+  if (already) return NextResponse.json({ ok: true, already: true });
+  if (!saved) return NextResponse.json({ error: "no_signup" }, { status: 403 });
+
+  // Once per sign-up: only the completion that saved the chat gets here.
+  const seconds = parsed.data.seconds;
+  await usageMeter(ctx, "voice_seconds", "waitlist_voice").record(
+    seconds === undefined ? 0 : Math.min(seconds, VOICE_CHAT_MAX_SECONDS),
+    { lost: seconds === undefined },
+  );
 
   // Best-effort new queue position to show the user ("Spot boosted!"). Only
   // verified signups are ranked; never let a rank read fail the completion.

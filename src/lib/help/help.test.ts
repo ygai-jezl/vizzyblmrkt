@@ -1364,13 +1364,17 @@ describe("Tell Vizzy about your business (ONBOARDING_ENABLED)", () => {
     expect(md({ onboarding: false })).not.toContain(COMING_UP_WORDS.title);
   });
 
-  it("counts voice conversations on Plan and usage only with voice", () => {
+  it("counts voice conversations on Plan and usage: sign-up voice chats always, Talk with Vizzy with voice", () => {
     vi.stubEnv("NEXT_PUBLIC_USAGE_METER_ENABLED", "true");
     const plan = (onboardingVoice: boolean) => docToMarkdown(HELP_BODIES["plan-and-usage"]!({ onboardingVoice }), "https://app.example.com");
-    expect(plan(true)).toContain("**Voice conversations**: the seconds of each Talk with Vizzy call");
-    expect(plan(true)).toContain("the voice chat on your waitlist pages");
-    expect(plan(false)).not.toContain("Voice conversations");
-    expect(plan(false)).toContain("the voice chat in your browser");
+    expect(plan(true)).toContain("**Voice conversations**: the seconds of each Talk with Vizzy call and each voice chat on your sign-up pages");
+    expect(plan(false)).toContain("**Voice conversations**: the seconds of each voice chat on your sign-up pages");
+    expect(plan(false)).not.toContain("Talk with Vizzy");
+    for (const text of [plan(true), plan(false)]) {
+      expect(text).toContain("the length the person's browser reported, at most 5 minutes, once for each sign-up");
+      expect(text).toContain("Not counted: the model Google runs for Vizzy's memory, and turning your knowledge into search.");
+      expect(text).not.toContain("voice chat on your waitlist pages");
+    }
   });
 
   it("says how Your next action works only while Vizzy's card is on, in the card's own words", () => {

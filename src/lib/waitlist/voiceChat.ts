@@ -8,6 +8,20 @@
 export const EMPTY_CONVERSATION = "empty_conversation";
 
 /**
+ * How long a token lets a chat send, from when it is minted: 5 minutes. The widget ends a call
+ * itself at 3 (useLiveConversation.ts), so a normal call never meets it; it stops a crafted client
+ * from holding a call open on the brand's key.
+ */
+export const VOICE_TOKEN_WINDOW_MS = 5 * 60_000;
+
+/**
+ * The most seconds one sign-up voice chat counts for on the usage meter: the token's window. The
+ * length is the one the browser reported (the server never sees the call), counted once per
+ * sign-up when the chat is saved.
+ */
+export const VOICE_CHAT_MAX_SECONDS = VOICE_TOKEN_WINDOW_MS / 1000;
+
+/**
  * True when the person said something: a turn of theirs with words in it. A chat
  * without that (the call dropped, or nobody spoke) is never saved, so it earns no
  * bonus and the sign-up can try again.

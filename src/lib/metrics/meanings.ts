@@ -436,7 +436,7 @@ export const MEANINGS = {
     grain: "one brand (or, under organisation, all its brands) in one calendar month, UTC; by feature or by model where listed",
     unit: "count",
     source: "the usage meter, and each feature's own records for the older counters",
-    caveat: "AI model use counts tokens, not calls, and leaves out the Memory Bank's own model and the voice chat on waitlist pages.",
+    caveat: "AI model use counts tokens, not calls, and leaves out the Memory Bank's own model. Voice conversations count seconds, a sign-up voice chat as its browser reported them.",
   },
   monthlyLimit: {
     name: "Monthly limit",

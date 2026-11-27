@@ -58,9 +58,9 @@ const MONTHLY_LABELS: Partial<Record<CapKey, string>> = {
   article_autopilot: "Autopilot drafts",
 };
 
-/** "12,345 tokens": a resource's count, in its own unit where the label doesn't already say it. */
+/** "12,345 tokens", "2,940 seconds": a resource's count, in its own unit where the label doesn't already say it. */
 function withUnit(text: string, unit: string | undefined): string {
-  return unit === "tokens" ? text.replace(/^(\d{1,3}(?:,\d{3})*(?: or more)?)/, "$1 tokens") : text;
+  return unit === "tokens" || unit === "seconds" ? text.replace(/^(\d{1,3}(?:,\d{3})*(?: or more)?)/, `$1 ${unit}`) : text;
 }
 
 /** AI model use by model: "gemini-3.8-flash 120,000 · gemini-3.1-flash-image 8,000". */

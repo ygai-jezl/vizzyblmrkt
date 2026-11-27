@@ -50,8 +50,9 @@ describe("Gemini use is always metered", () => {
 
   it("only gemini.ts calls the models", () => {
     // embeddings.ts: knowledge search vectors (not counted, help says so). useLiveConversation.ts:
-    // the waitlist's voice chat, which talks to Google directly with a short-lived token (not counted).
-    // useVoiceCall.ts: Talk with Vizzy, the same way; the server counts its seconds as each call ends.
+    // the waitlist's voice chat, which talks to Google directly with a short-lived token; the server
+    // counts its seconds once, when the chat is saved. useVoiceCall.ts: Talk with Vizzy, the same
+    // way; the server counts its seconds as each call ends.
     expect(matching(/\.generateContent(Stream)?\(|new GoogleGenAI\(/)).toEqual(
       [
         join("lib", "agents", "embeddings.ts"),
@@ -74,7 +75,19 @@ describe("Gemini use is always metered", () => {
     const rest = /aiplatform\.googleapis\.com|discoveryengine\.googleapis\.com|generativelanguage\.googleapis\.com/;
     // useVoiceCall.ts is Talk with Vizzy: the browser talks to Google with a short-lived token, and the
     // server meters each call's seconds under onboarding_voice as it ends (it has its line in LOOPS).
-    const metered = [join("lib", "agents", "gemini.ts"), join("lib", "agents", "agentRuntime.ts"), join("lib", "onboarding", "voice", "useVoiceCall.ts")];
+    // useLiveConversation.ts is the waitlist's voice chat, the same way: the complete route meters
+    // the chat's seconds under waitlist_voice once per sign-up (it has its line in LOOPS).
+    const metered = [
+      join("lib", "agents", "gemini.ts"),
+      join("lib", "agents", "agentRuntime.ts"),
+      join("lib", "onboarding", "voice", "useVoiceCall.ts"),
+      join("lib", "hooks", "useLiveConversation.ts"),
+    ];
+    // Both browser calls are counted on the server, each under its own purpose.
+    const meters = (file: string, purpose: string) =>
+      new RegExp(`usageMeter\\(\\s*[^,()]+,\\s*"voice_seconds",\\s*"${purpose}"`).test(readFileSync(join(SRC, file), "utf8"));
+    expect(meters(join("lib", "onboarding", "voice", "calls.ts"), "onboarding_voice")).toBe(true);
+    expect(meters(join("app", "api", "waitlist", "[campaignId]", "conversation", "complete", "route.ts"), "waitlist_voice")).toBe(true);
     const unmetered = Object.values(UNMETERED_CALLS).map((c) => join(...c.file.split("/").slice(1)));
     const callers = [...new Set([...matching(sdk), ...matching(rest)])].sort();
     expect(callers).toEqual([...new Set([...metered, ...unmetered, ...Object.keys(CHOOSES_NOTHING)])].sort());

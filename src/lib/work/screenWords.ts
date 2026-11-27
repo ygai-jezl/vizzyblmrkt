@@ -863,8 +863,8 @@ export function draftDecidedLine(d: DraftDecided, o: { me: string; names: Readon
   return null;
 }
 
-/** Saved again later: the link to the day the draft is on now, "On the Log for Fri 27 Nov". */
-export function draftLaterLink(day: string): string {
+/** A link to a draft's day on the Log, "On the Log for Fri 27 Nov": from a draft saved again later, or a task from Vizzy's suggestion. */
+export function logDayLink(day: string): string {
   return `On the Log for ${railLabel(day)}`;
 }
 

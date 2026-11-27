@@ -15,7 +15,15 @@ export interface WorkIssue {
 
 export type WorkResult<T> =
   | { ok: true; status: 200 | 201; value: T }
-  | { ok: false; status: WorkStatusCode; error: WorkRefusal | "invalid_input"; message: string; issues?: WorkIssue[] };
+  | {
+      ok: false;
+      status: WorkStatusCode;
+      error: WorkRefusal | "invalid_input";
+      message: string;
+      issues?: WorkIssue[];
+      /** A suggestion decided elsewhere that became a task: the task as it is now, so the row that asked names and links it. */
+      task?: { ref: number; title: string };
+    };
 
 export type WorkRefused = Extract<WorkResult<never>, { ok: false }>;
 

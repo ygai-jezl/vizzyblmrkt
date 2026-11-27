@@ -8,7 +8,7 @@ import { Chip, chipToneClass } from "@/components/admin/people/Chip";
 import { ideaWord } from "@/lib/nav/terms";
 import { blankCheck, checkInputOf, freeLinkWords, typedLinkHref, typedLinkWords, type CheckDraft } from "@/lib/work/form";
 import type { CheckInput, MeasureInput } from "@/lib/work/inputs";
-import { afterTaskDueLine, changeWords, checkSideLine, historyNewest, initialsOf, noLinksText, originParts, whenWords, whoInline, whoWords, WORK_COPY, WORK_STATUS_TONE } from "@/lib/work/screenWords";
+import { afterTaskDueLine, changeWords, checkSideLine, historyNewest, initialsOf, logDayLink, noLinksText, originParts, whenWords, whoInline, whoWords, WORK_COPY, WORK_STATUS_TONE } from "@/lib/work/screenWords";
 import { COMPANY_STAGES, type CompanyStage } from "@/lib/work/stages";
 import { SET_BY_MEASURE, WORK_STATUSES, type TypedLink, type WorkLink, type WorkRecent, type WorkStatus, type WorkTask } from "@/lib/work/types";
 import { dayOf, PLAN_STATE_LABEL, WORK_STATUS_LABEL } from "@/lib/work/words";
@@ -128,6 +128,14 @@ export function OriginLine({ screen, task, page }: { screen: TaskScreen; task: W
       </span>
       <span>
         <span className="font-medium">{origin.from}</span> {origin.rest}
+        {screen.suggested?.log ? (
+          <>
+            {" "}
+            <Link href={screen.suggested.log.href} className="underline underline-offset-4">
+              {logDayLink(screen.suggested.log.day)}
+            </Link>
+          </>
+        ) : null}
       </span>
     </p>
   );

@@ -1,4 +1,3 @@
-import { getWorkTask } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { actionsMadeBetween, draftsMadeBetween, standingOf, type DayDraft, type DraftStanding } from "@/lib/agentRecord/dayDrafts";
 import type { EventActor } from "@/lib/ontology/events";
@@ -7,8 +6,9 @@ import type { AgentAction, AgentName } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import { dayIn } from "./schedule";
 import { logDraftHref } from "./screenWords";
-import { mapLimit, nowOf, seesTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
+import { mapLimit, nowOf, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
 import { seesSuggestion, suggestionOf, WORK_SUGGEST_ACTION } from "./suggestion";
+import { taskBecame, wasAdded, type TaskBecame } from "./suggestions";
 import type { WorkTask } from "./types";
 
 /**
@@ -43,7 +43,7 @@ export interface LogDraft extends DraftStanding {
   /** Review's row for it while it waits: the join (src/lib/review/ids.ts). */
   reviewId: string | null;
   /** A task suggestion that was added: the task as it is now, or that it was deleted, or isn't one this person sees. */
-  task: { ref: number; title: string } | "deleted" | "hidden" | null;
+  task: TaskBecame | null;
   /** Where the row opens: its row on Review while it waits, its own page once kept, the task it became. */
   open: { to: "review" | "page" | "task"; href: string } | null;
   /** Saved again later: the day it is on now, the link to its row there, and what became of it. */
@@ -126,8 +126,7 @@ async function tasksOf(scope: WorkScope, b: WorkBrand, ids: readonly string[], k
   }
   await mapLimit(missing.slice(0, TASK_READS), 5, async (id) => {
     try {
-      const t = await getWorkTask(scope.organisationId, id, b.region, deps);
-      out.set(id, !t ? "deleted" : seesTask(scope, t) ? { ref: t.ref, title: t.title } : "hidden");
+      out.set(id, await taskBecame(scope, id, b.region, deps));
     } catch {
       // Unread: the row names no task.
     }
@@ -157,7 +156,7 @@ async function brandDrafts(
     const s = suggestionOf(a);
     return s && seesSuggestion(scope, s) ? [{ a, title: s.title }] : [];
   });
-  const added = suggestions.filter(({ a }) => a.state === "acted" || a.state === "undone").map(({ a }) => a.target.id);
+  const added = suggestions.filter(({ a }) => wasAdded(a)).map(({ a }) => a.target.id);
   const tasks = added.length ? await tasksOf(scope, b, added, known, deps) : new Map<string, LogDraft["task"]>();
   const nowIso = new Date(nowMs).toISOString();
   return {

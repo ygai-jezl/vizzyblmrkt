@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { newWorkTaskId, proposeAgentAction, transitionAgentAction } from "@/lib/tenant";
+import { getWorkTask, newWorkTaskId, proposeAgentAction, transitionAgentAction } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { deterministicAgentActionId } from "@/lib/crm/identifiers";
 import { getAgentAction } from "@/lib/ontology/agentActions";
@@ -8,11 +8,12 @@ import { agentDedupeKey, SignalRefSchema, type AgentAction, type AgentActionId, 
 import type { Made } from "@/lib/types/loopStamp";
 import type { AddTaskBody } from "./inputs";
 import { ok, refuse, type WorkRefused, type WorkResult } from "./result";
-import { brandForTask, mapLimit, nowOf, type WorkDeps, type WorkScope } from "./scope";
+import { brandForTask, mapLimit, nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
 import { addTaskWith, type ChangeDone } from "./service";
 import {
   addBodyOf,
   againAfter,
+  alreadyAddedLine,
   dismissedLine,
   editedFields,
   editThenAddHref,
@@ -25,6 +26,7 @@ import {
   type SuggestedTask,
 } from "./suggestion";
 import { WORK_LIMITS, WORK_TASK_ID, type WorkOrigin, type WorkTask } from "./types";
+import type { Region } from "@/lib/types/tenant";
 import { checkMeasure, checkTypedLinks, placeForNew } from "./validate";
 
 /**
@@ -207,6 +209,26 @@ async function sameRound(scope: WorkScope, key: string, deps: WorkDeps): Promise
   return found.filter((a): a is AgentAction => a !== null);
 }
 
+// --- What a suggestion became --------------------------------------------------------------------
+
+/** The task an added suggestion became, as it is now; "deleted" once it is gone, "hidden" when the person doesn't see it. */
+export type TaskBecame = { ref: number; title: string } | "deleted" | "hidden";
+
+/**
+ * The task a suggestion became, read live by the id the suggestion targets (the id the task took
+ * when a person added it; the task's origin names the suggestion back), in the region it was added
+ * in: the region of the brand whose chat made it. Nothing is copied, so a renamed task shows its
+ * name now and a deleted one says so. Throws when the region can't be read.
+ */
+export async function taskBecame(scope: WorkScope, taskId: string, region: Region, deps: WorkDeps = {}): Promise<TaskBecame> {
+  const t = await getWorkTask(scope.organisationId, taskId, region, deps);
+  if (!t) return "deleted";
+  return seesTask(scope, t) ? { ref: t.ref, title: t.title } : "hidden";
+}
+
+/** Whether a suggestion was added (acted, or undone since). */
+export const wasAdded = (a: Pick<AgentAction, "state">) => a.state === "acted" || a.state === "undone";
+
 // --- A person's decision -----------------------------------------------------------------------
 
 interface Open {
@@ -214,12 +236,19 @@ interface Open {
   suggestion: SuggestedTask;
 }
 
-/** An open Work suggestion this person sees, or why not. */
+/**
+ * An open Work suggestion this person sees, or why not. One added already, in Review, on the add
+ * page or by someone else, is refused with the task it became, so the row that asked names and
+ * links it (the one list, ADR-0027).
+ */
 async function openSuggestion(scope: WorkScope, id: AgentActionId, deps: WorkDeps): Promise<{ ok: true; open: Open } | WorkRefused> {
   const action = await getAgentAction(scope.ctx, id, { db: regionDbOf(scope, deps) });
   const suggestion = action ? suggestionOf(action) : null;
   if (!action || !suggestion || !seesSuggestion(scope, suggestion) || !WORK_TASK_ID.test(action.target.id) || action.target.type !== "work_task") return refuse("suggestion_missing");
-  if (action.state !== "proposed" || action.expiresAt <= nowOf(deps).toISOString()) return refuse("suggestion_decided");
+  if (action.state !== "proposed" || action.expiresAt <= nowOf(deps).toISOString()) {
+    const became = wasAdded(action) ? await taskBecame(scope, action.target.id, scope.ctx.region, deps).catch(() => null) : null;
+    return became && typeof became === "object" ? { ...refuse("suggestion_decided", alreadyAddedLine(became.ref, became.title)), task: became } : refuse("suggestion_decided");
+  }
   return { ok: true, open: { action, suggestion } };
 }
 

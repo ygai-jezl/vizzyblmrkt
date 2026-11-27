@@ -183,6 +183,11 @@ export function dismissedLine(title: string, why: DeclineWhy | null | undefined)
   return why ? `Dismissed “${title}”: ${DECLINE_WHY_LABEL[why]}. ${again}` : `Dismissed “${title}”. ${again}`;
 }
 
+/** A suggestion someone added already, from wherever: "Already added to Work as #82 Title." */
+export function alreadyAddedLine(ref: number, title: string): string {
+  return `Already added to Work as #${ref} ${title}.`;
+}
+
 /** The done line after Add to Work: "Added to Work as #82 Title, To do." */
 export function addedToWorkLine(ref: number, title: string, status: WorkStatus = "todo"): string {
   return `Added to Work as #${ref} ${title}, ${WORK_STATUS_LABEL[status]}.`;

@@ -17,7 +17,7 @@ import {
   draftAskedLine,
   draftDecidedLine,
   draftKindWord,
-  draftLaterLink,
+  logDayLink,
   draftOutcomeWord,
   DRAFT_OUTCOME_TONE,
   ENTRY_STATE_LABEL,
@@ -120,7 +120,7 @@ export function DraftRow({ d, me, names, timeZone, day, brandName }: { d: LogDra
             later ? (
               <span>
                 <Link href={later.href} className={LINK}>
-                  {draftLaterLink(later.day)}
+                  {logDayLink(later.day)}
                 </Link>
                 : {draftDecidedLine(later, { me, names, timeZone, day: later.day }) ?? draftOutcomeWord(later)}
               </span>

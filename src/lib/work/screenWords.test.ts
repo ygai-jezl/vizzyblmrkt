@@ -24,7 +24,7 @@ import {
   draftAskedLine,
   draftDecidedLine,
   draftKindWord,
-  draftLaterLink,
+  logDayLink,
   draftOutcomeWord,
   draftsCount,
   emptyText,
@@ -166,7 +166,7 @@ describe("Work's screen words", () => {
       ...stringsIn([DRAFT_KIND_WORD, DRAFT_KEPT_WORD, DRAFT_OUTCOME_WORD]),
       ...ASKED.map(([agent, by]) => draftAskedLine(agent, by, "uid_nina", names)),
       ...DECIDED.map((d) => draftDecidedLine(d, DAY) ?? ""),
-      draftLaterLink("2026-11-27"),
+      logDayLink("2026-11-27"),
       draftsCount(6),
     ];
     for (const s of all) {
@@ -363,7 +363,7 @@ describe("the words for Vizzy's drafts on the Log", () => {
     expect(draftKindWord("launch_journey")).toBe("Welcome emails");
     expect(draftKindWord("work_task")).toBe("Task");
     expect(draftKindWord("something_new")).toBe("Draft");
-    expect(draftLaterLink("2026-11-27")).toBe("On the Log for Fri 27 Nov");
+    expect(logDayLink("2026-11-27")).toBe("On the Log for Fri 27 Nov");
     expect([draftsCount(1), draftsCount(6)]).toEqual(["1 draft from Vizzy", "6 drafts from Vizzy"]);
     expect([WORK_COPY.draftsTitle, WORK_COPY.noDraftsToday, WORK_COPY.noDraftsPast]).toEqual(["Drafts from Vizzy", "Nothing drafted yet today.", "Nothing drafted that day."]);
   });

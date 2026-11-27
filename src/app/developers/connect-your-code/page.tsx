@@ -1,7 +1,7 @@
 import { C, Code, Fields, H1, H2, H3, Lead, Note, OL, P, UL } from "@/components/developers/Doc";
 import { docsOrigin, githubAppPublicUrl } from "@/lib/developers/flags";
 import { isGitRepoSelectionEnabled } from "@/lib/integrations/repos";
-import { isConnectorRevokeEnabled } from "@/lib/integrations/flags";
+import { isConnectorRevokeEnabled, isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
 
 export default function ConnectYourCodeDocs() {
   const app = githubAppPublicUrl();
@@ -10,6 +10,8 @@ export default function ConnectYourCodeDocs() {
   const selection = isGitRepoSelectionEnabled();
   // Disconnect also cancels access at GitLab and on an older GitHub connection.
   const revoke = isConnectorRevokeEnabled();
+  // Connecting authorises first and lists installs that already exist (GITHUB_APP_LINK_ENABLED).
+  const linking = isGitHubAppLinkEnabled();
   return (
     <article>
       <H1>Connecting your code</H1>
@@ -36,6 +38,11 @@ export default function ConnectYourCodeDocs() {
           In YouGrow, an admin of your brand opens <strong>Products → your product → Learn from repo</strong> and presses{" "}
           <strong>Connect GitHub</strong> (or uses <strong>Account → Connections</strong>). Only brand admins can connect.
         </li>
+        {linking ? (
+          <li>
+            GitHub asks you to <strong>authorise</strong> YouGrow. This only confirms who you are.
+          </li>
+        ) : null}
         <li>
           GitHub shows the <strong>YouGrow</strong> app{app ? (
             <>
@@ -52,13 +59,32 @@ export default function ConnectYourCodeDocs() {
         </li>
         <li>Press <strong>Install</strong>. You&apos;re returned to YouGrow, where your repositories are listed. Tick them and press <strong>Learn from repo</strong>.</li>
       </OL>
+      {linking ? (
+        <>
+          <H3>Already installed?</H3>
+          <P>
+            If the YouGrow app is already on your account or organisation, YouGrow lists it under{" "}
+            <strong>Which GitHub account?</strong> right after you authorise. Press <strong>Use this</strong>. Only installs
+            where you can see every repository the app reads are listed, so nobody connects code they can&apos;t see, and the
+            card says how many it left out. You always choose: YouGrow never picks one for you.
+          </P>
+        </>
+      ) : null}
 
       <H3>If your organisation needs approval</H3>
       <P>
         Only an organisation <strong>owner</strong> can install apps on an organisation. If you&apos;re a member, GitHub shows{" "}
         <strong>Request</strong> instead of Install. Press it, and YouGrow tells you the request is on its way. Your
         owners get a notification from GitHub; once one approves it (<strong>Organisation settings → GitHub Apps →
-        Pending requests</strong>), press <strong>Connect GitHub</strong> again in YouGrow to finish.
+        Pending requests</strong>), press <strong>Connect GitHub</strong> again in YouGrow
+        {linking ? (
+          <>
+            {" "}
+            and pick the organisation under <strong>Which GitHub account?</strong> to finish.
+          </>
+        ) : (
+          " to finish."
+        )}
       </P>
       <P>Here&apos;s a message you can send them:</P>
       <Code title="For your GitHub organisation owner">{`Hi, we're setting up YouGrow for lifecycle email. It needs READ-ONLY access
@@ -70,12 +96,20 @@ repositories we choose. It can't push, open pull requests or change settings.
 Details: ${origin}/developers/connect-your-code`}</Code>
 
       <H3>Change which repositories YouGrow can read</H3>
-      <P>
-        In YouGrow, use <strong>Add or remove repositories on GitHub</strong> (on Learn from repo, or Account →
-        Connections). That opens GitHub&apos;s page for the app. Choose <strong>Configure</strong>, change{" "}
-        <strong>Repository access</strong>, and save. The change applies immediately; YouGrow&apos;s list refreshes when
-        you come back.
-      </P>
+      {linking ? (
+        <P>
+          In YouGrow, use <strong>Add or remove repositories on GitHub</strong> (on Learn from repo, or Account →
+          Connections). That opens the install&apos;s own settings page on GitHub. Change <strong>Repository access</strong>{" "}
+          and save. The change applies immediately; YouGrow&apos;s list refreshes when you come back.
+        </P>
+      ) : (
+        <P>
+          In YouGrow, use <strong>Add or remove repositories on GitHub</strong> (on Learn from repo, or Account →
+          Connections). That opens GitHub&apos;s page for the app. Choose <strong>Configure</strong>, change{" "}
+          <strong>Repository access</strong>, and save. The change applies immediately; YouGrow&apos;s list refreshes when
+          you come back.
+        </P>
+      )}
 
       <H3>Disconnect</H3>
       <UL>

@@ -144,6 +144,8 @@ vi.hoisted(() => {
   process.env.MANDRILL_API_KEY = "test-key-not-real";
   // Content › Raise kit, with its help page.
   process.env.RAISE_KIT_ENABLED = "true";
+  // Connected accounts' GitHub link steps and messages (ADR-0030), so the messages it quotes are checked.
+  process.env.GITHUB_APP_LINK_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");

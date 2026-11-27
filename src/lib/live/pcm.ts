@@ -61,3 +61,14 @@ export function downsample(input: Float32Array, fromRate: number, toRate: number
   }
   return out;
 }
+
+/**
+ * How loud samples are: their root mean square, 0 for silence up to 1. Talk with Vizzy reads it
+ * from each microphone chunk to tell when the founder makes a sound.
+ */
+export function rms(samples: Float32Array): number {
+  if (!samples.length) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) sum += samples[i]! * samples[i]!;
+  return Math.sqrt(sum / samples.length);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { base64ToInt16, bytesToBase64, downsample, float32ToInt16, int16ToFloat32 } from "./pcm";
+import { base64ToInt16, bytesToBase64, downsample, float32ToInt16, int16ToFloat32, rms } from "./pcm";
 
 describe("PCM for Gemini Live", () => {
   it("turns float samples into 16-bit PCM, clamping anything out of range", () => {
@@ -40,5 +40,12 @@ describe("PCM for Gemini Live", () => {
     const same = new Float32Array([0.1, 0.2]);
     expect(downsample(same, 16_000, 16_000)).toBe(same);
     expect(downsample(same, 8_000, 16_000)).toBe(same);
+  });
+
+  it("says how loud samples are, 0 for silence", () => {
+    expect(rms(new Float32Array([]))).toBe(0);
+    expect(rms(new Float32Array([0, 0, 0]))).toBe(0);
+    expect(rms(new Float32Array([0.5, -0.5, 0.5, -0.5]))).toBeCloseTo(0.5);
+    expect(rms(new Float32Array([1, 0, 0, 0]))).toBeCloseTo(0.5);
   });
 });

@@ -3,6 +3,7 @@ import { requireAdminContext } from "@/lib/auth/session";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { isWorkEnabled } from "@/lib/work/flags";
 import { loadReview, REVIEW_ORDER, REVIEW_SECTIONS, type ReviewItem, type ReviewKind } from "@/lib/review/summary";
+import { reviewAnchor } from "@/lib/review/ids";
 import { ApprovalQueue } from "../approvals/ApprovalQueue";
 import { DismissCheckButton } from "./DismissCheckButton";
 import { SuggestNotNow } from "./SuggestNotNow";
@@ -93,7 +94,9 @@ export async function ReviewHub() {
                   ) : (
                     <li
                       key={item.id}
-                      className={`flex items-center gap-3 rounded-lg border border-shell-line bg-shell-card px-4 py-3${item.notNow ? " flex-wrap" : ""}`}
+                      // Work's Log links to a draft's row here by this anchor (src/lib/review/ids.ts).
+                      id={reviewAnchor(item.id)}
+                      className={`flex scroll-mt-16 items-center gap-3 rounded-lg border border-shell-line bg-shell-card px-4 py-3 target:ring-2 target:ring-sky-400${item.notNow ? " flex-wrap" : ""}`}
                     >
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium">{item.title}</p>

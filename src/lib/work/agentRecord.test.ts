@@ -6,7 +6,9 @@ import { catchUpBrand } from "@/lib/agentRecord/catchUp";
 import { closeDraft, openRecordsFor, recordDraft, type DraftRef, type RecordDraftInput } from "@/lib/agentRecord/record";
 import type { AgentAction } from "@/lib/types/agentAction";
 import type { WorkResult } from "./result";
-import { draftWorkLog } from "./drafts";
+import { draftWorkDecision, draftWorkLog } from "./drafts";
+import { logDay } from "./log";
+import { addTask } from "./service";
 import { addSuggestion, dismissSuggestion, proposeWorkSuggestion } from "./suggestions";
 import type { SuggestedTask } from "./suggestion";
 import { LUMEN_US, NINA } from "./testing/fixtures";
@@ -132,5 +134,38 @@ describe("Work beside the agent record", () => {
     expect(r.body).toMatchObject({ made: 1, waiting: 1, kept: 0, dismissed: 0 });
     expect(stored(a.id)).toMatchObject({ state: "proposed", rev: 1 });
     expect(stored(d.action.id)).toMatchObject({ state: "proposed", rev: 1 });
+  });
+
+  it("on Work's Log, Work's own drafts never show as record rows, and one decision moves one row (ADR-0030)", async () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_VIZZY_ENABLED", "true");
+    const nina = await w.scope(PEOPLE.nina);
+    const t = value(await addTask(nina, { title: "Pick a pottery supplier", brandId: LUMEN_US }, w.deps)).task.task;
+    const a = await suggestion();
+    value(await draftWorkLog(nina, { workstream: "Pricing page", note: "Copy is in review." }, w.deps));
+    value(await draftWorkDecision(nina, { ref: t.ref, question: "Which supplier first?", options: ["Clay and Co", "Fernhill Pots"], recommended: "b", reason: "They deliver weekly." }, w.deps));
+    expect(await recordDraft(PEOPLE.nina, note("aaaaaaaaaaaaaaaa"), { db: w.us, nowMs: NOW_MS })).toBe("recorded");
+    const rows = async () => {
+      const r = await logDay(await w.scope(PEOPLE.nina), null, w.deps);
+      if (!r.ok) throw new Error(r.error);
+      return r.value.drafts!.map((x) => [x.kind, x.outcome]).sort((x, y) => x[0]!.localeCompare(y[0]!));
+    };
+
+    // The Log note and the decision Vizzy drafted are chat cards until saved, so neither is a row;
+    // the task suggestion is one row of its own kind, never a record row.
+    expect(await rows()).toEqual([
+      ["brand_note", "waiting"],
+      ["work_task", "waiting"],
+    ]);
+    value(await dismissSuggestion(nina, { actionId: a.id, rev: 1, why: "not_now" }, w.deps));
+    expect(await rows()).toEqual([
+      ["brand_note", "waiting"],
+      ["work_task", "dismissed"],
+    ]);
+    expect(await closeDraft(PEOPLE.nina, NOTE, { to: "acted", by: { type: "member", id: NINA }, fingerprint: "aaaaaaaaaaaaaaaa" }, { db: w.us, nowMs: NOW_MS + 1_000 })).toBe(1);
+    expect(await rows()).toEqual([
+      ["brand_note", "kept"],
+      ["work_task", "dismissed"],
+    ]);
   });
 });

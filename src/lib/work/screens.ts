@@ -542,6 +542,8 @@ export async function logScreen(scope: WorkScope, day: string | null, deps: Work
     ...rest.entries.map((e) => e.source.who.id),
     ...rest.decisions.flatMap((d) => [d.source.who.id, d.decision.chosen?.by]),
     ...rest.moved.flatMap((m) => m.rows.map((row) => row.source.who.id)),
+    // Who asked for each of Vizzy's drafts, and who decided it.
+    ...(rest.drafts ?? []).flatMap((d) => [d.requestedBy, d.decidedBy, d.later?.decidedBy].flatMap((a) => (a?.type === "member" && a.id ? [a.id] : []))),
   ];
   const names: Record<string, string> = {};
   for (const b of scope.brands.slice(0, 5)) {

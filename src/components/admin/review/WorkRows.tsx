@@ -6,6 +6,7 @@ import { Clock, Lightbulb, Play, Sparkles } from "lucide-react";
 import { workCall, workErrorText } from "@/components/admin/work/api";
 import { useFocusSwap } from "@/components/admin/work/useFocusSwap";
 import type { ReviewItem } from "@/lib/review/summary";
+import { reviewAnchor } from "@/lib/review/ids";
 import { checkDoneLine, READ_LABEL, READ_ORDER, startedLine, WORK_REVIEW_COPY as C, type CheckTap, type WorkReviewPayload } from "@/lib/work/reviewCards";
 import { addedToWorkLine, DECLINE_WHY_CHOICES, dismissedLine } from "@/lib/work/suggestion";
 import type { DeclineWhy } from "@/lib/types/agentAction";
@@ -245,7 +246,8 @@ export function WorkSuggestionRowView({
   // Dismiss opens its reasons in place of the buttons: focus moves to the first reason, and back to Dismiss on Cancel.
   const focus = useFocusSwap(asking);
   return (
-    <li className={ROW}>
+    // Work's Log links to the suggestion's row here by this anchor (src/lib/review/ids.ts).
+    <li id={reviewAnchor(item.id)} className={`${ROW} scroll-mt-16 target:ring-2 target:ring-sky-400`}>
       <span className={ICON} aria-hidden>
         <Sparkles size={14} />
       </span>

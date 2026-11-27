@@ -6,6 +6,9 @@ import { stageById, stageLabel, type CompanyStage } from "./stages";
 import { isImageKind } from "@/lib/loops/imageKinds";
 import { dayOf, IMAGES_OFF_LINE, movesWhat, WORK_STATUS_LABEL } from "./words";
 import type { EntryState, Look, Measure, MeasureKind, RunsBetterWhat, ThenMeasure, WorkChangeField, WorkOrigin, WorkStatus, WorkWho } from "./types";
+import type { DayOutcome } from "@/lib/agentRecord/dayDrafts";
+import type { KeptWord, RecordKey } from "@/lib/agentRecord/sources";
+import type { DeclineWhy } from "@/lib/types/agentAction";
 
 /**
  * The words Work's screens say (ADR-0020): the list, the task page, the add page and the Log. Fixed
@@ -19,7 +22,7 @@ import type { EntryState, Look, Measure, MeasureKind, RunsBetterWhat, ThenMeasur
 
 // --- Labels ------------------------------------------------------------------------------------
 
-export type WorkTone = "neutral" | "blue" | "green" | "amber" | "red" | "violet";
+export type WorkTone = "neutral" | "blue" | "green" | "amber" | "red" | "violet" | "muted";
 
 export const WORK_STATUS_TONE: Record<WorkStatus, WorkTone> = {
   todo: "neutral",
@@ -217,6 +220,14 @@ export const WORK_COPY = {
   adminsOnly: "Admins and owners only.",
   noDescription: "No description yet.",
   noNotes: "No notes yet.",
+  draftsTitle: "Drafts from Vizzy",
+  draftsHint: "Vizzy drafts them; a person decides each one where it lives.",
+  draftsPastHint: "As they stand now. Read only.",
+  noDraftsToday: "Nothing drafted yet today.",
+  noDraftsPast: "Nothing drafted that day.",
+  draftsAtLeast: "Vizzy drafted more that day than the Log reads at once, so some may be missing.",
+  openInReview: "Open in Review",
+  openDraft: "Open",
 } as const;
 
 // --- People ------------------------------------------------------------------------------------
@@ -717,4 +728,157 @@ export function deletedLine(ref: number, title: string): string {
 /** The open row's Close, for a screen reader. */
 export function closeTaskLabel(ref: number): string {
   return `Close task #${ref}`;
+}
+
+// --- Drafts from Vizzy on the Log --------------------------------------------------------------
+
+/** What each kind of draft is called on the Log: by the agent record's line, or Work's own task suggestion. */
+export const DRAFT_KIND_WORD: Record<RecordKey | "work_task", string> = {
+  launch_journey: "Welcome emails",
+  lifecycle_journey: "Journey",
+  invite_wave: "Invite wave",
+  content_plan: "Content plan",
+  email_style: "Email style",
+  image_style: "Image style",
+  journey_style: "Journey style",
+  brand_map: "Brand map suggestions",
+  brand_note: "Note",
+  brand_map_research: "Brand map research",
+  product_map: "Learning from your repo",
+  autopilot: "Content plan",
+  work_task: "Task",
+};
+
+export function draftKindWord(kind: string): string {
+  return Object.hasOwn(DRAFT_KIND_WORD, kind) ? DRAFT_KIND_WORD[kind as keyof typeof DRAFT_KIND_WORD] : "Draft";
+}
+
+/** A kept draft's word, by its line's own (src/lib/agentRecord/sources.ts), or Added for a task. */
+export const DRAFT_KEPT_WORD: Record<KeptWord | "added", string> = {
+  "turned on": "Turned on",
+  published: "Published",
+  sent: "Sent",
+  approved: "Approved",
+  applied: "Applied",
+  kept: "Kept",
+  accepted: "Accepted",
+  added: "Added",
+};
+
+/** What became of a draft, as its chip says it, apart from kept (DRAFT_KEPT_WORD). */
+export const DRAFT_OUTCOME_WORD: Record<Exclude<DayOutcome, "kept">, string> = {
+  waiting: "Waiting",
+  dismissed: "Dismissed",
+  superseded: "Saved again later",
+  replaced: "Replaced",
+  stale: "Gone",
+  expired: "Nobody decided",
+};
+
+/** Waiting blue, kept green, dismissed neutral, and the ones nobody decided muted grey. */
+export const DRAFT_OUTCOME_TONE: Record<DayOutcome, WorkTone> = {
+  waiting: "blue",
+  kept: "green",
+  dismissed: "neutral",
+  superseded: "muted",
+  replaced: "muted",
+  stale: "muted",
+  expired: "muted",
+};
+
+/** The chip's word: "Waiting", "Published", "Added", "Saved again later". */
+export function draftOutcomeWord(d: { outcome: DayOutcome; keptAs: string | null }): string {
+  if (d.outcome !== "kept") return DRAFT_OUTCOME_WORD[d.outcome];
+  return d.keptAs && Object.hasOwn(DRAFT_KEPT_WORD, d.keptAs) ? DRAFT_KEPT_WORD[d.keptAs as KeptWord] : DRAFT_KEPT_WORD.kept;
+}
+
+/** Who did something to a draft, as the record keeps it: a member by user id, an agent or the system. */
+export interface DraftActor {
+  type: string;
+  id: string | null;
+}
+
+/** Mid sentence: "you", a name, "a former team member", Vizzy or YouGrow. */
+function actorInline(a: DraftActor, me: string, names: Readonly<Record<string, string>>): string {
+  if (a.type === "agent") return "Vizzy";
+  if (a.type !== "member") return "YouGrow";
+  const who = whoInline({ kind: "person", id: a.id }, me, names);
+  return who === FORMER_TEAM_MEMBER ? "a former team member" : who;
+}
+
+/**
+ * Who asked for a draft (decision 38), from the record's requestedBy: "Vizzy, in Sam's chat",
+ * "Vizzy, in your chat", "Research, run by Sam", "Autopilot".
+ */
+export function draftAskedLine(agent: string, by: DraftActor, me: string, names: Readonly<Record<string, string>>): string {
+  if (agent === "autopilot" || (by.type === "system" && by.id === "autopilot")) return "Autopilot";
+  const member = by.type === "member" ? actorInline(by, me, names) : null;
+  if (agent === "research") return member ? `Research, run by ${member}` : "Research";
+  if (!member) return "Vizzy";
+  if (member === "you") return "Vizzy, in your chat";
+  return `Vizzy, in ${possessive(member)} chat`;
+}
+
+/** What became of a draft, as the Log reads it. */
+export interface DraftDecided {
+  outcome: DayOutcome;
+  keptAs: string | null;
+  decidedBy: DraftActor | null;
+  decidedAt: string | null;
+  edited: boolean | null;
+  kept: number | null;
+  dismissed: number | null;
+  why: DeclineWhy | null;
+}
+
+/** The one tap reasons on Dismiss, in the order drawn (src/lib/work/suggestion.ts offers them). */
+export const DECLINE_WHY_LABEL: Record<DeclineWhy, string> = {
+  not_now: "Not now",
+  not_for_us: "Not for us",
+  already_on_it: "Already on it",
+  wrong: "Wrong",
+};
+
+/**
+ * What became of a draft, after who asked: "Published by Nina after changes", "Added by Priya
+ * after edits", "Dismissed by Priya: Not for us", "4 of 12 accepted". The day a person decided it
+ * shows when it isn't the day shown (decision 2): "Approved by Nina on 26 Nov". Null when the chip
+ * says it all (waiting, gone, nobody decided, saved again later).
+ */
+export function draftDecidedLine(d: DraftDecided, o: { me: string; names: Readonly<Record<string, string>>; timeZone: string; day: string }): string | null {
+  const on = d.decidedAt && dayIn(new Date(d.decidedAt), o.timeZone) !== o.day ? ` on ${dayOf(d.decidedAt, o.timeZone)}` : "";
+  if (d.outcome === "kept") {
+    // A brand map run closes from the map's own lists, with how many were accepted and dismissed.
+    if (d.kept !== null && d.dismissed !== null) return `${d.dismissed ? `${d.kept} of ${d.kept + d.dismissed}` : d.kept} accepted${on}`;
+    const by = d.decidedBy ? ` by ${actorInline(d.decidedBy, o.me, o.names)}` : "";
+    const edits = d.edited ? (d.keptAs === "added" ? " after edits" : " after changes") : "";
+    return `${draftOutcomeWord(d)}${by}${edits}${on}`;
+  }
+  if (d.outcome === "dismissed") {
+    // A run with none accepted and some dismissed on the map is closed by the map's lists.
+    if (d.decidedBy?.type !== "member") return `Dismissed on the brand map${on}`;
+    return `Dismissed by ${actorInline(d.decidedBy, o.me, o.names)}${d.why ? `: ${DECLINE_WHY_LABEL[d.why]}` : ""}${on}`;
+  }
+  if (d.outcome === "replaced") return "Replaced by newer research";
+  return null;
+}
+
+/** Saved again later: the link to the day the draft is on now, "On the Log for Fri 27 Nov". */
+export function draftLaterLink(day: string): string {
+  return `On the Log for ${railLabel(day)}`;
+}
+
+/** The day's line: "6 drafts from Vizzy". */
+export function draftsCount(n: number): string {
+  return `${n} ${n === 1 ? "draft" : "drafts"} from Vizzy`;
+}
+
+/** A draft's row on the Log, by its record's id: its anchor. */
+export function logDraftAnchor(id: string): string {
+  return `draft-${id}`;
+}
+
+/** A day of the Log, at one draft's row. */
+export function logDraftHref(day: string, id: string): string {
+  return `/admin/work/log?day=${day}#${logDraftAnchor(id)}`;
 }

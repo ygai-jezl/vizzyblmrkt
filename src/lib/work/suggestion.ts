@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DECLINE_WHY, type AgentAction, type AgentActionId, type DeclineWhy } from "@/lib/types/agentAction";
 import { MeasureInputSchema, type AddTaskBody, type MeasureInput, type ThenInput } from "./inputs";
-import { MEASURE_KIND_LABEL, partLine } from "./screenWords";
+import { DECLINE_WHY_LABEL, MEASURE_KIND_LABEL, partLine } from "./screenWords";
 import { COMPANY_STAGE_IDS, stageById, type CompanyStage } from "./stages";
 import { MEASURE_KINDS, startingDirection, TypedLinkSchema, WORK_LIMITS, type MeasureKind, type ThenMeasure, type TypedLink, type WorkStatus } from "./types";
 import { WORK_STATUS_LABEL } from "./words";
@@ -168,13 +168,8 @@ export function editedFields(s: SuggestedTask, body: AddTaskBody): string[] {
 
 // --- Dismissing --------------------------------------------------------------------------------
 
-/** The one tap reasons on Dismiss, in the order drawn. */
-export const DECLINE_WHY_LABEL: Record<DeclineWhy, string> = {
-  not_now: "Not now",
-  not_for_us: "Not for us",
-  already_on_it: "Already on it",
-  wrong: "Wrong",
-};
+/** The one tap reasons on Dismiss, in the order drawn (their words are in screenWords.ts, which the Log reads too). */
+export { DECLINE_WHY_LABEL };
 export const DECLINE_WHY_CHOICES: ReadonlyArray<{ why: DeclineWhy; label: string }> = DECLINE_WHY.map((why) => ({ why, label: DECLINE_WHY_LABEL[why] }));
 
 /** Whether Vizzy may suggest it again: in 30 days after Not now, never after any other reason or none. */

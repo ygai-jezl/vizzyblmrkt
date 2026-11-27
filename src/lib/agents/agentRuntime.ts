@@ -2,6 +2,7 @@ import { GoogleAuth } from "google-auth-library";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Region } from "@/lib/types/tenant";
 import type { ChatMode } from "@/components/admin/chat/chatModes";
+import type { ModelTokens } from "@/lib/types/usageMeter";
 
 /**
  * Server-side client for the deployed root agent on the Gemini Enterprise Agent
@@ -221,23 +222,53 @@ type VertexEvent = {
   content?: { role?: string; parts?: VertexPart[] };
   partial?: boolean;
   /** One model call's tokens (Agent Engine sends ADK events as snake_case JSON). */
-  usage_metadata?: { total_token_count?: number; totalTokenCount?: number };
-  usageMetadata?: { total_token_count?: number; totalTokenCount?: number };
+  usage_metadata?: EventUsage;
+  usageMetadata?: EventUsage;
   model_version?: string;
   modelVersion?: string;
 };
 
+/** A stream event's token counts, under either spelling. */
+type EventUsage = {
+  total_token_count?: number;
+  totalTokenCount?: number;
+  prompt_token_count?: number;
+  promptTokenCount?: number;
+  candidates_token_count?: number;
+  candidatesTokenCount?: number;
+  thoughts_token_count?: number;
+  thoughtsTokenCount?: number;
+  cached_content_token_count?: number;
+  cachedContentTokenCount?: number;
+  tool_use_prompt_token_count?: number;
+  toolUsePromptTokenCount?: number;
+};
+
+const count = (...values: unknown[]) => {
+  const n = values.find((v) => typeof v === "number");
+  return typeof n === "number" && n > 0 ? Math.floor(n) : 0;
+};
+
 /**
- * Add one stream event's model tokens to a turn's totals, by model (USAGE_METER_ENABLED). Only
- * events that aren't partial count: a streamed partial carries the same usage as the final copy.
+ * Add one stream event's model tokens to a turn's totals, by model and kind (USAGE_METER_ENABLED),
+ * the same kinds gemini.ts counts (src/lib/types/usageMeter.ts): input holds the prompt and tool
+ * results fed back, cached is inside input. Only events that aren't partial count: a streamed
+ * partial carries the same usage as the final copy.
  */
-export function addChatUsage(evt: VertexEvent, totals: Map<string, number>): void {
+export function addChatUsage(evt: VertexEvent, totals: Map<string, ModelTokens>): void {
   if (evt.partial === true) return;
   const meta = evt.usage_metadata ?? evt.usageMetadata;
-  const n = meta?.total_token_count ?? meta?.totalTokenCount;
-  if (typeof n !== "number" || !(n > 0)) return;
+  const total = count(meta?.total_token_count, meta?.totalTokenCount);
+  if (!total) return;
   const model = (evt.model_version ?? evt.modelVersion ?? "vizzy").slice(0, 80);
-  totals.set(model, (totals.get(model) ?? 0) + n);
+  const was = totals.get(model) ?? { total: 0, input: 0, output: 0, thinking: 0, cached: 0 };
+  totals.set(model, {
+    total: was.total + total,
+    input: was.input + count(meta?.prompt_token_count, meta?.promptTokenCount) + count(meta?.tool_use_prompt_token_count, meta?.toolUsePromptTokenCount),
+    output: was.output + count(meta?.candidates_token_count, meta?.candidatesTokenCount),
+    thinking: was.thinking + count(meta?.thoughts_token_count, meta?.thoughtsTokenCount),
+    cached: was.cached + count(meta?.cached_content_token_count, meta?.cachedContentTokenCount),
+  });
 }
 
 /**

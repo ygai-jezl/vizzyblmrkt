@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { integrationsAdmin } from "@/lib/integrations/admin";
 import { getTenantById } from "@/lib/tenant";
-import { githubAppConfig, listInstallationRepos, manageInstallationUrl } from "@/lib/integrations/githubApp";
+import { githubAppConfig, listInstallationRepos, manageInstallationUrl, manageUrlFor } from "@/lib/integrations/githubApp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
  * The account's GitHub connection, for the places a customer picks repos (Learn
  * from repo, knowledge sources): how it's connected, and — for the read-only
  * GitHub App — exactly the repositories they chose on GitHub, plus the link to
- * change that choice. Never a token.
+ * change that choice: the install's own settings page when its account is known
+ * (manageUrlFor), else GitHub's page for the app. Never a token.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ provider: string }> }) {
   // Members can read this too: it shows what's connected, never a token.
@@ -29,8 +30,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ provider
     return NextResponse.json({ mode: "app", connected: true, legacy: true, accountLogin: conn.accountLogin ?? null, manageUrl });
   }
   try {
-    const { repos, truncated } = await listInstallationRepos(conn.installationId, app);
-    return NextResponse.json({ mode: "app", connected: true, accountLogin: conn.accountLogin ?? null, manageUrl, repos, truncated });
+    const [{ repos, truncated }, installManageUrl] = await Promise.all([listInstallationRepos(conn.installationId, app), manageUrlFor(conn, app)]);
+    return NextResponse.json({ mode: "app", connected: true, accountLogin: conn.accountLogin ?? null, manageUrl: installManageUrl, repos, truncated });
   } catch {
     // Most often the customer uninstalled the app on GitHub.
     return NextResponse.json({ mode: "app", connected: true, accountLogin: conn.accountLogin ?? null, manageUrl, repos: [], error: "installation_unavailable" });

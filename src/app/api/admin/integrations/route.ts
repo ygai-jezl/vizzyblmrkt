@@ -3,7 +3,7 @@ import { integrationsAdmin } from "@/lib/integrations/admin";
 import { getTenantById } from "@/lib/tenant";
 import { PROVIDERS, isProviderConfigured, type GitProvider } from "@/lib/integrations/providers";
 import { isGitCryptoConfigured } from "@/lib/integrations/crypto";
-import { githubAppConfig, manageInstallationUrl } from "@/lib/integrations/githubApp";
+import { githubAppConfig, manageUrlFor } from "@/lib/integrations/githubApp";
 import { isGitRepoSelectionEnabled } from "@/lib/integrations/repos";
 import { gitNeedsReconnect, socialNeedsReconnect } from "@/lib/integrations/reconnect";
 import type { GitConnection } from "@/lib/types/tenant";
@@ -27,6 +27,9 @@ export async function GET(req: Request) {
   const githubApp = Boolean(app);
   const repoSelection = isGitRepoSelectionEnabled();
   const nowMs = Date.now();
+  // The install's own settings page when we know its account (manageUrlFor), else GitHub's app page.
+  const gh = conns.github;
+  const githubManageUrl = app && gh?.kind === "app" ? await manageUrlFor(gh, app) : null;
 
   const providers: Record<string, unknown> = {};
   (Object.keys(PROVIDERS) as GitProvider[]).forEach((p) => {
@@ -45,7 +48,7 @@ export async function GET(req: Request) {
       // A classic GitHub connection can be replaced with the read-only app.
       upgradeAvailable: appMode && Boolean(c) && c?.kind !== "app",
       appInstall: appMode,
-      manageUrl: appMode && app && c?.kind === "app" ? manageInstallationUrl(app) : null,
+      manageUrl: appMode ? githubManageUrl : null,
       // Repo selection: null = legacy "any repo"; otherwise the chosen repos. A GitHub
       // App connection's repos are chosen on GitHub's install screen instead.
       ...(repoSelection && c?.kind !== "app"

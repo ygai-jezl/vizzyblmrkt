@@ -151,3 +151,36 @@ describe("GET /api/admin/integrations", () => {
     expect((await GET(req())).status).toBe(401);
   });
 });
+
+describe("GET /api/admin/integrations: GitHub's manage link", () => {
+  const appConn = (over: Record<string, unknown> = {}) => ({
+    id: "ten_A",
+    gitConnections: { github: { provider: "github", kind: "app", installationId: 9, accountLogin: "sam-example", connectedAt: "2026-11-01T00:00:00.000Z", ...over } },
+  });
+  beforeEach(() => {
+    vi.stubEnv("GITHUB_APP_ID", "12345");
+    vi.stubEnv("GITHUB_APP_SLUG", "yougrow-test");
+    vi.stubEnv("GITHUB_APP_CLIENT_ID", "Iv1.test");
+    vi.stubEnv("GITHUB_APP_CLIENT_SECRET", "test-only-secret");
+    vi.stubEnv("GITHUB_APP_PRIVATE_KEY", "test-only-key");
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
+  });
+  const github = async () => ((await (await GET(req())).json()) as { providers: Record<string, { manageUrl: string | null }> }).providers.github!;
+
+  it("is the install's own settings page when its account type is stored", async () => {
+    tenant.getTenantById.mockResolvedValue(appConn({ accountType: "User" }));
+    expect((await github()).manageUrl).toBe("https://github.com/settings/installations/9");
+  });
+
+  it("stays GitHub's page for the app without a stored type and the switch off", async () => {
+    tenant.getTenantById.mockResolvedValue(appConn());
+    expect((await github()).manageUrl).toBe("https://github.com/apps/yougrow-test/installations/new");
+  });
+
+  it("is none for a classic connection or no connection", async () => {
+    tenant.getTenantById.mockResolvedValue({ id: "ten_A", gitConnections: { github: { provider: "github", kind: "oauth", connectedAt: "2026-11-01T00:00:00.000Z" } } });
+    expect((await github()).manageUrl).toBeNull();
+    tenant.getTenantById.mockResolvedValue({ id: "ten_A", gitConnections: {} });
+    expect((await github()).manageUrl).toBeNull();
+  });
+});

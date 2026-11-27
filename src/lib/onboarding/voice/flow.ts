@@ -74,3 +74,30 @@ export const SILENT_TIMING: ToolTiming = { scheduling: "SILENT", response: { ok:
 export function nextToolScheduling(turn: TurnEnd): ToolTiming {
   return needsNextTopic(turn) ? { scheduling: "WHEN_IDLE", response: { ok: true, open: [...turn.openTopics] } } : SILENT_TIMING;
 }
+
+export interface QuietCall {
+  now: number;
+  /** When the call went quiet after a turn that left it waiting (or the founder last spoke since), or null when nothing waits. */
+  quietSince: number | null;
+  /** Vizzy's voice is still playing. */
+  playing: boolean;
+  /** The topics with no noted choice yet. */
+  openTopics: readonly ProfileKey[];
+  /** Vizzy is wrapping up: after [Time], or once it called finish_call. */
+  wrappingUp: boolean;
+  /** The founder muted their microphone: they asked for a pause. */
+  muted: boolean;
+  /** [Continue] messages sent in this call so far. */
+  nudges: number;
+}
+
+/**
+ * Whether to send [Continue] now: the call is waiting on Vizzy, nobody has made a sound for
+ * NUDGE_SECONDS, topics are open, Vizzy isn't wrapping up, the founder isn't muted, and fewer
+ * than MAX_NUDGES went this call.
+ */
+export function shouldNudge(c: QuietCall): boolean {
+  if (c.quietSince === null || c.playing || c.muted || c.wrappingUp) return false;
+  if (!c.openTopics.length || c.nudges >= MAX_NUDGES) return false;
+  return c.now - c.quietSince >= NUDGE_SECONDS * 1000;
+}

@@ -5,7 +5,7 @@ import type { FunctionCall, FunctionResponseScheduling, LiveServerMessage } from
 import { askForMicrophone, closeCallAudio, MicCapture, openCallAudio, PcmPlayer } from "@/lib/live/audio";
 import type { ProfileKey } from "@/lib/types/businessProfile";
 import { ONBOARDING_LIMITS, type EndReason, type VoiceNote } from "@/lib/types/onboarding";
-import { SILENT_TIMING, nextToolScheduling, type ToolTiming } from "./flow";
+import { SILENT_TIMING, continueMessage, needsNextTopic, nextToolScheduling, shouldNudge, type ToolTiming, type TurnEnd } from "./flow";
 import { notedAnswers, openTopics, topicStates, validNote, type TopicView } from "./topics";
 import {
   EMPTY_TRANSCRIPT,
@@ -28,7 +28,8 @@ import {
  * 2. The microphone, then POST /api/admin/onboarding/voice/start for a locked, single-use token,
  *    then a direct connection to Gemini Live with it (the instruction never reaches the browser).
  * 3. "[Start]" asks Vizzy to say hello; the 5 minutes count from the open connection; "[Time]"
- *    goes with a minute left; at 0 the call ends.
+ *    goes with a minute left; at 0 the call ends. A quiet call that waits on Vizzy gets
+ *    "[Continue]" (./flow.ts).
  * 4. Finished lines go up every 5 seconds (.../turns); the end sends the rest (.../end), which
  *    learns from the call. A closing page sends what's left with keepalive.
  *
@@ -208,6 +209,18 @@ export class VoiceCallController {
   private held: FunctionCall[] = [];
   /** What Vizzy has said in the turn so far. */
   private turnText = "";
+  /** What Vizzy said in the turn that ended last. */
+  private lastTurn = "";
+  /**
+   * The call is waiting on Vizzy: its turn ended with no question and topics open. `since` is when
+   * it went quiet (or the founder last spoke); `late` while a note now can only be one that turn
+   * sent after it ended (nobody spoke since and Vizzy wasn't asked to speak). Null otherwise.
+   */
+  private quiet: { since: number; late: boolean } | null = null;
+  /** [Continue] messages sent this call. */
+  private nudges = 0;
+  /** Vizzy's turn was talked over: the founder has the floor, so its end leaves nothing waiting. */
+  private talkedOver = false;
   private stops: Array<() => void> = [];
 
   constructor(
@@ -253,6 +266,10 @@ export class VoiceCallController {
     this.saidGoodbye = false;
     this.held = [];
     this.turnText = "";
+    this.lastTurn = "";
+    this.quiet = null;
+    this.nudges = 0;
+    this.talkedOver = false;
   }
 
   private async open(gen: number): Promise<void> {
@@ -353,7 +370,32 @@ export class VoiceCallController {
         /* closing */
       }
     }
+    this.nudge();
     if (left <= 0) void this.finish("time");
+  }
+
+  /** A quiet call that waits on Vizzy: "[Continue]" with the open topics, once per quiet. */
+  private nudge(): void {
+    if (!this.quiet) return;
+    const now = this.deps.now();
+    const playing = this.player?.playing ?? false;
+    // The quiet counts from when Vizzy's voice stops playing.
+    if (playing) this.quiet = { ...this.quiet, since: now };
+    const open = openTopics(this.notes);
+    const call = { now, quietSince: this.quiet.since, playing, openTopics: open, wrappingUp: this.wrappingUp(), muted: this.view.muted, nudges: this.nudges };
+    if (!shouldNudge(call)) return;
+    this.quiet = null;
+    this.nudges += 1;
+    // Sent like [Time]: text in the middle of a call goes as realtime input.
+    try {
+      this.session?.sendRealtimeInput({ text: continueMessage(open) });
+    } catch {
+      /* closing */
+    }
+  }
+
+  private wrappingUp(): boolean {
+    return this.warned || this.saidGoodbye;
   }
 
   private onMessage(gen: number, msg: LiveServerMessage): void {
@@ -362,16 +404,24 @@ export class VoiceCallController {
     if (sc) {
       const at = this.elapsed();
       let t = this.view.transcript;
-      if (sc.inputTranscription?.text) t = addPiece(t, "member", sc.inputTranscription.text, at);
+      if (sc.inputTranscription?.text) {
+        t = addPiece(t, "member", sc.inputTranscription.text, at);
+        // The founder speaks: the quiet starts again from now.
+        if (this.quiet) this.quiet = { since: this.deps.now(), late: false };
+      }
       if (sc.outputTranscription?.text) {
         t = addPiece(t, "vizzy", sc.outputTranscription.text, at);
         this.turnText += sc.outputTranscription.text;
+        this.quiet = null;
+        this.talkedOver = false;
       }
       for (const part of sc.modelTurn?.parts ?? []) {
         const data = part.inlineData?.data;
         if (data && part.inlineData?.mimeType?.startsWith("audio/")) {
           this.player?.push(data);
           this.lastSoundAt = this.deps.now();
+          this.quiet = null;
+          this.talkedOver = false;
         }
       }
       if (sc.interrupted) {
@@ -379,6 +429,8 @@ export class VoiceCallController {
         // Talked over: the turn is theirs now, so the notes it made go back silently.
         this.answerHeld(SILENT_TIMING);
         this.turnText = "";
+        this.quiet = null;
+        this.talkedOver = true;
       }
       const finished =
         sc.turnComplete ||
@@ -404,8 +456,12 @@ export class VoiceCallController {
       if (finishing) {
         // Its goodbye: everything goes back silently now, as before.
         this.saidGoodbye = true;
+        this.quiet = null;
         this.answerHeld(SILENT_TIMING);
         void this.goodbye(gen);
+      } else if (this.quiet?.late) {
+        // Notes sent after the turn that left the call waiting: answered for that turn now.
+        this.answerTurn({ transcript: this.lastTurn, openTopics: openTopics(this.notes), wrappingUp: this.wrappingUp() });
       }
     }
     // Calls Live took back (talked over) need no answer.
@@ -415,11 +471,31 @@ export class VoiceCallController {
     if (msg.goAway) void this.finish("closed");
   }
 
-  /** Vizzy's turn ended: its notes go back, asking it to carry on when the turn left the call waiting. */
+  /** Vizzy's turn ended. */
   private turnEnded(): void {
-    const timing = nextToolScheduling({ transcript: this.turnText, openTopics: openTopics(this.notes), wrappingUp: this.warned || this.saidGoodbye });
+    this.lastTurn = this.turnText;
     this.turnText = "";
-    this.answerHeld(timing);
+    if (this.talkedOver) {
+      this.talkedOver = false;
+      this.quiet = null;
+      return this.answerHeld(SILENT_TIMING);
+    }
+    this.answerTurn({ transcript: this.lastTurn, openTopics: openTopics(this.notes), wrappingUp: this.wrappingUp() });
+  }
+
+  /**
+   * The held notes go back for a turn that ended, asking Vizzy to carry on when it left the call
+   * waiting; and the quiet that [Continue] watches starts, or stops when nothing waits.
+   */
+  private answerTurn(turn: TurnEnd): void {
+    if (!needsNextTopic(turn)) {
+      this.quiet = null;
+      this.answerHeld(SILENT_TIMING);
+      return;
+    }
+    const prompted = this.held.length > 0;
+    this.answerHeld(nextToolScheduling(turn));
+    this.quiet = { since: this.quiet?.since ?? this.deps.now(), late: !prompted };
   }
 
   /**
@@ -462,6 +538,8 @@ export class VoiceCallController {
     if (this.view.phase !== "talking" || this.ending) return;
     const muted = !this.view.muted;
     this.mic?.setMuted(muted);
+    // No [Continue] while muted, and none the moment they unmute.
+    if (this.quiet) this.quiet = { ...this.quiet, since: this.deps.now() };
     if (muted) {
       try {
         this.session?.sendRealtimeInput({ audioStreamEnd: true });

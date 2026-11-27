@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONTINUE_PREFIX, MAX_NUDGES, NUDGE_SECONDS, continueMessage, endsWithQuestion, needsNextTopic, nextToolScheduling } from "./flow";
+import { CONTINUE_PREFIX, MAX_NUDGES, NUDGE_SECONDS, continueMessage, endsWithQuestion, needsNextTopic, nextToolScheduling, shouldNudge, type QuietCall } from "./flow";
 
 describe("whether Vizzy's turn ends on a question", () => {
   it.each([
@@ -77,5 +77,30 @@ describe("the message that asks Vizzy to carry on", () => {
     expect(continueMessage(["stage", "want"])).toBe("[Continue] Open topics: stage, want");
     expect(NUDGE_SECONDS).toBe(4);
     expect(MAX_NUDGES).toBe(3);
+  });
+});
+
+describe("when a quiet call asks Vizzy to carry on", () => {
+  const waiting: QuietCall = { now: 10_000, quietSince: 10_000 - NUDGE_SECONDS * 1000, playing: false, openTopics: ["stage"], wrappingUp: false, muted: false, nudges: 0 };
+
+  it("after NUDGE_SECONDS of quiet since a turn that left the call waiting", () => {
+    expect(shouldNudge(waiting)).toBe(true);
+    expect(shouldNudge({ ...waiting, now: waiting.now - 1 })).toBe(false);
+  });
+
+  it("never when nothing waits, or Vizzy's voice is still playing", () => {
+    expect(shouldNudge({ ...waiting, quietSince: null })).toBe(false);
+    expect(shouldNudge({ ...waiting, playing: true })).toBe(false);
+  });
+
+  it("never once all four are covered, Vizzy is wrapping up, or the founder muted", () => {
+    expect(shouldNudge({ ...waiting, openTopics: [] })).toBe(false);
+    expect(shouldNudge({ ...waiting, wrappingUp: true })).toBe(false);
+    expect(shouldNudge({ ...waiting, muted: true })).toBe(false);
+  });
+
+  it("at most MAX_NUDGES times a call", () => {
+    expect(shouldNudge({ ...waiting, nudges: MAX_NUDGES - 1 })).toBe(true);
+    expect(shouldNudge({ ...waiting, nudges: MAX_NUDGES })).toBe(false);
   });
 });

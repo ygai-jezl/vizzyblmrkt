@@ -6,6 +6,7 @@ import {
   PROVIDERS,
   authorizeScope,
   gitCallbackPath,
+  gitStateCookieOptions,
   isGitProvider,
   isProviderConfigured,
   oauthOrigin,
@@ -13,7 +14,9 @@ import {
 } from "@/lib/integrations/providers";
 import { isGitRepoSelectionEnabled } from "@/lib/integrations/repos";
 import { isGitCryptoConfigured, signState } from "@/lib/integrations/crypto";
-import { githubAppConfig, installUrl } from "@/lib/integrations/githubApp";
+import { authorizeUrl, githubAppConfig, installUrl } from "@/lib/integrations/githubApp";
+import { isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
+import { connectState } from "@/lib/integrations/githubAppLink";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,18 +35,15 @@ function forbidden(req: Request, provider: string): NextResponse {
  *  the callback (its only reader); httpOnly so scripts can't read it. */
 function redirectWithNonce(url: string, provider: GitProvider, nonce: string, origin: string): NextResponse {
   const res = NextResponse.redirect(url);
-  res.cookies.set(GIT_STATE_COOKIE, nonce, {
-    httpOnly: true,
-    secure: origin.startsWith("https"),
-    sameSite: "lax",
-    path: gitCallbackPath(provider),
-    maxAge: 600,
-  });
+  res.cookies.set(GIT_STATE_COOKIE, nonce, gitStateCookieOptions(provider, origin));
   return res;
 }
 
 /** Begin the OAuth flow: redirect the browser to the provider's authorize page
- *  with a signed, tenant-bound `state` (CSRF) and a browser-bound nonce. Admins only. */
+ *  with a signed, tenant-bound `state` (CSRF) and a browser-bound nonce. Admins only.
+ *  GitHub with linking on (GITHUB_APP_LINK_ENABLED) authorises first, so the callback can
+ *  offer installs that already exist; `?install=1` (Install on another account) goes
+ *  straight to the install page, as connecting did before. */
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ provider: string }> },
@@ -66,8 +66,15 @@ export async function GET(
   // GitHub: install the read-only YouGrow GitHub App when it's set up.
   const app = provider === "github" ? githubAppConfig() : null;
   if (app) {
-    const state = signState({ t: ctx.tenantId, p: provider, n: nonce, ts: Date.now() });
-    return redirectWithNonce(installUrl(app, state), provider, nonce, origin);
+    if (!isGitHubAppLinkEnabled()) {
+      const state = signState({ t: ctx.tenantId, p: provider, n: nonce, ts: Date.now() });
+      return redirectWithNonce(installUrl(app, state), provider, nonce, origin);
+    }
+    if (new URL(req.url).searchParams.get("install") === "1") {
+      return redirectWithNonce(installUrl(app, connectState(ctx.tenantId, "install", nonce)), provider, nonce, origin);
+    }
+    const redirectUri = `${origin}${gitCallbackPath(provider)}`;
+    return redirectWithNonce(authorizeUrl(app, redirectUri, connectState(ctx.tenantId, "link", nonce)), provider, nonce, origin);
   }
   if (!isProviderConfigured(provider) || !isGitCryptoConfigured()) {
     return NextResponse.json({ error: "provider_not_configured" }, { status: 503 });

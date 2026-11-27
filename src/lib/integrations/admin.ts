@@ -34,17 +34,24 @@ export async function integrationsAdmin(req: Request, opts: { adminOnly: boolean
   return { ok: true, ctx };
 }
 
-export type HopGate = { ok: true; ctx: TenantContext } | { ok: false; why: "signed_out" | "forbidden" };
+export type HopGate =
+  | { ok: true; ctx: TenantContext }
+  | { ok: false; why: "signed_out" }
+  | { ok: false; why: "forbidden"; member: TenantContext };
 
 /**
  * The gate for the OAuth hops (start and callback). These are top level navigations that
  * come back from the provider's site, so there is no origin check: the signed state and
  * the browser bound nonce cookie do that job. Each route builds its own response, so a
  * start keeps its 401 JSON and a callback keeps its /login redirect.
+ *
+ * A signed-in person who isn't an admin is refused with their session as `member`, so the
+ * GitHub callback can tell them whether the brand they have open holds the install they just
+ * changed on GitHub (ADR-0030). Nothing that stores a connection reads `member`.
  */
 export async function integrationsHopAdmin(): Promise<HopGate> {
   const ctx = await getAdminContext();
   if (!ctx) return { ok: false, why: "signed_out" };
-  if (ctx.role !== "admin") return { ok: false, why: "forbidden" };
+  if (ctx.role !== "admin") return { ok: false, why: "forbidden", member: ctx };
   return { ok: true, ctx };
 }

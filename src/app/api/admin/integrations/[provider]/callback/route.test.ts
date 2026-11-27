@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
 
 // The GitHub and GitLab callback only finishes a connection in the browser that started
 // it: the signed state's nonce must match the git_oauth_state cookie, checked before any
@@ -15,17 +16,20 @@ vi.mock("next/headers", () => ({
 }));
 
 const { GET } = await import("./route");
-const { signState, decryptToken, encryptToken, gitRefreshAad } = await import("@/lib/integrations/crypto");
+const { signState, verifyState, decryptToken, encryptToken, gitRefreshAad } = await import("@/lib/integrations/crypto");
+const { chooseToken, connectState, readChooseToken } = await import("@/lib/integrations/githubAppLink");
 
 const ORIGIN = "https://yougrow.test";
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const member = { ...admin, userId: "u2", role: "member" };
+// A real key, made for this file, so the whole-install check can sign as the app.
+const TEST_KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString();
 const APP_ENV = {
   GITHUB_APP_ID: "12345",
   GITHUB_APP_SLUG: "yougrow-test",
   GITHUB_APP_CLIENT_ID: "Iv1.test",
   GITHUB_APP_CLIENT_SECRET: "test-only-secret",
-  GITHUB_APP_PRIVATE_KEY: "test-only-key",
+  GITHUB_APP_PRIVATE_KEY: TEST_KEY,
 };
 const call = (provider: "github" | "gitlab", query: Record<string, string>) =>
   GET(new Request(`${ORIGIN}/api/admin/integrations/${provider}/callback?${new URLSearchParams(query)}`), {
@@ -43,10 +47,21 @@ const clearsCookie = (res: Response, provider: "github" | "gitlab") => {
 
 type Install = { id: number; account: { login: string; type: string }; permissions: Record<string, string>; repository_selection: string };
 let installs: Install[] = [];
-const fetchMock = vi.fn(async (url: string) => {
+/** How many repositories the person sees in an install; unset means all of them. */
+let mine: Record<number, number> = {};
+const ALL = 9;
+const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const u = String(url);
   if (u.includes("login/oauth/access_token")) return new Response(JSON.stringify({ access_token: "ghu_user" }), { status: 200 });
+  const userRepos = u.match(/\/user\/installations\/(\d+)\/repositories/);
+  if (userRepos) return new Response(JSON.stringify({ total_count: mine[Number(userRepos[1])] ?? ALL, repositories: [] }), { status: 200 });
   if (u.includes("/user/installations")) return new Response(JSON.stringify({ installations: installs }), { status: 200 });
+  const mint = u.match(/\/app\/installations\/(\d+)\/access_tokens$/);
+  if (mint) return new Response(JSON.stringify({ token: `ghs_${mint[1]}` }), { status: 201 });
+  if (u.includes("/installation/repositories")) {
+    expect(new Headers(init?.headers).get("authorization")).toMatch(/^Bearer ghs_\d+$/);
+    return new Response(JSON.stringify({ total_count: ALL, repositories: [] }), { status: 200 });
+  }
   if (u.includes("gitlab.com/oauth/token")) {
     return new Response(
       JSON.stringify({
@@ -81,9 +96,11 @@ beforeEach(() => {
   vi.stubEnv("CONNECTOR_REVOKE_ENABLED", "");
   vi.stubEnv("CONNECTOR_REVOKE_X_ENABLED", "");
   for (const [k, v] of Object.entries(APP_ENV)) vi.stubEnv(k, v);
+  vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
   session.getAdminContext.mockResolvedValue(admin);
   tenant.getTenantById.mockResolvedValue({ gitConnections: {} });
   installs = [org(222)];
+  mine = {};
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
@@ -219,17 +236,62 @@ describe("GitHub App callback: the nonce cookie", () => {
   });
 });
 
+const holding = (installationId: number) => ({
+  gitConnections: { github: { provider: "github", kind: "app", installationId, accountLogin: "acme-org", connectedAt: "2026-11-01T00:00:00.000Z" } },
+});
+
 describe("GitHub App callback: arriving without our state", () => {
   it.each([
-    ["an admin", admin],
-    ["a member", member],
-  ])("repositories changed on GitHub, for %s: confirms and saves nothing", async (_who, ctx) => {
+    ["an admin", admin, ""],
+    ["a member", member, ""],
+    ["an admin, linking on", admin, "true"],
+    ["a member, linking on", member, "true"],
+  ])("repositories changed on GitHub, for %s whose brand holds that install: confirms and saves nothing", async (_who, ctx, linking) => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", linking);
     session.getAdminContext.mockResolvedValue(ctx);
+    tenant.getTenantById.mockResolvedValue(holding(111));
     const res = await call("github", { installation_id: "111", setup_action: "update" });
     expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "ok", provider: "github", updated: "1" });
+    expect(tenant.getTenantById).toHaveBeenCalledWith(ctx.tenantId);
     expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     clearsCookie(res, "github");
+  });
+
+  it.each([
+    ["a member, linking off", member, "", { gitConnections: {} }],
+    ["a member, linking on", member, "true", { gitConnections: {} }],
+    ["an admin, linking off", admin, "", { gitConnections: {} }],
+    ["a member whose brand holds another install", member, "true", holding(222)],
+    ["an admin whose brand holds another install, linking off", admin, "", holding(222)],
+    [
+      "a member whose brand has an older classic connection",
+      member,
+      "true",
+      { gitConnections: { github: { provider: "github", kind: "oauth", connectedAt: "2026-11-01T00:00:00.000Z" } } },
+    ],
+  ])("repositories changed on GitHub, for %s: not_connected, never a false success", async (_who, ctx, linking, brand) => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", linking);
+    session.getAdminContext.mockResolvedValue(ctx);
+    tenant.getTenantById.mockResolvedValue(brand);
+    const res = await call("github", { installation_id: "111", setup_action: "update" });
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "not_connected", provider: "github" });
+    expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    clearsCookie(res, "github");
+  });
+
+  it("a change on GitHub with no install named is not_connected", async () => {
+    session.getAdminContext.mockResolvedValue(member);
+    tenant.getTenantById.mockResolvedValue(holding(111));
+    const res = await call("github", { setup_action: "update" });
+    expect(location(res).searchParams.get("reason")).toBe("not_connected");
+  });
+
+  it("a brand that can't be read is an exception, not a success", async () => {
+    tenant.getTenantById.mockRejectedValue(new Error("unavailable"));
+    const res = await call("github", { installation_id: "111", setup_action: "update" });
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "exception", provider: "github" });
   });
 
   it.each([
@@ -249,6 +311,206 @@ describe("GitHub App callback: arriving without our state", () => {
     expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "missing_code", provider: "github" });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+  });
+});
+
+/** The git_oauth_state the response sets (not the one it clears), and the state it sent to GitHub. */
+function hopTo(res: Response) {
+  const to = new URL(res.headers.get("location") ?? "");
+  const set = res.headers.getSetCookie().find((c) => /^git_oauth_state=[^;]+;/.test(c)) ?? "";
+  return { to, state: verifyState(to.searchParams.get("state") ?? ""), nonce: set.split(";")[0]!.split("=")[1], cookie: set };
+}
+
+describe("GitHub App callback with linking on: back without our state", () => {
+  beforeEach(() => vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true"));
+
+  it("an admin whose brand doesn't hold the changed install goes through authorize, with a fresh state and nonce", async () => {
+    const res = await call("github", { installation_id: "111", setup_action: "update" });
+    const hop = hopTo(res);
+    expect(hop.to.origin + hop.to.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(hop.to.searchParams.get("client_id")).toBe("Iv1.test");
+    expect(hop.to.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/api/admin/integrations/github/callback`);
+    expect(hop.state).toMatchObject({ t: "ten_A", p: "github", m: "link", i: 111 });
+    expect(hop.nonce).toBeTruthy();
+    expect(hop.state?.n).toBe(hop.nonce);
+    expect(hop.cookie).toContain("Path=/api/admin/integrations/github/callback");
+    expect(hop.cookie).toContain("HttpOnly");
+    expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("an install made on GitHub sends an admin through authorize, and its code is never exchanged", async () => {
+    const res = await call("github", { code: "unbound", installation_id: "222", setup_action: "install" });
+    const hop = hopTo(res);
+    expect(hop.to.origin + hop.to.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(hop.state).toMatchObject({ t: "ten_A", m: "link", i: 222 });
+    expect(hop.state?.n).toBe(hop.nonce);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+  });
+
+  it("an install made on GitHub is refused for a member, with nothing exchanged", async () => {
+    session.getAdminContext.mockResolvedValue(member);
+    const res = await call("github", { code: "unbound", installation_id: "222", setup_action: "install" });
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "forbidden", provider: "github" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a request sent to an organisation's owners still just says so", async () => {
+    const res = await call("github", { code: "c", setup_action: "request" });
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "requested", provider: "github" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("GitHub App callback with linking on: back from the authorize page", () => {
+  const user = (id: number): Install => ({ id, account: { login: "sam-example", type: "User" }, permissions: { contents: "read", metadata: "read" }, repository_selection: "all" });
+  const linkState = (hint?: number) => connectState("ten_A", "link", "nonce-1", hint);
+  /** The choice cookie the response sets. */
+  const choiceCookie = (res: Response) => res.headers.getSetCookie().find((c) => c.startsWith("git_link_choice=")) ?? "";
+
+  beforeEach(() => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    jar.set("git_oauth_state", "nonce-1");
+  });
+
+  it("puts the installs this person may link in an httpOnly cookie for the link route, never in the address", async () => {
+    installs = [org(222), user(333)];
+    const res = await call("github", { code: "c", state: linkState() });
+    const to = location(res);
+    expect(to.pathname).toBe("/admin/account/connections");
+    expect(Object.fromEntries(to.searchParams)).toEqual({ choose: "github", provider: "github" });
+    const cookie = choiceCookie(res);
+    expect(cookie).toContain("Path=/api/admin/integrations/github/link");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Secure");
+    expect(cookie.toLowerCase()).toContain("samesite=lax");
+    expect(cookie).toContain("Max-Age=600");
+    const token = decodeURIComponent(cookie.split(";")[0]!.slice("git_link_choice=".length));
+    expect(res.headers.get("location")).not.toContain(token);
+    expect(readChooseToken(token, "ten_A")?.choices).toEqual([
+      { installationId: 222, accountLogin: "acme-org", accountType: "Organization", repositorySelection: "selected" },
+      { installationId: 333, accountLogin: "sam-example", accountType: "User", repositorySelection: "all" },
+    ]);
+    expect(readChooseToken(token, "ten_A")?.partial).toBe(0);
+    // Nothing linked without a click, and the hop's own cookie is cleared.
+    expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+    clearsCookie(res, "github");
+  });
+
+  it("lists the install GitHub named first", async () => {
+    installs = [org(222), user(333)];
+    const res = await call("github", { code: "c", state: linkState(333) });
+    const token = decodeURIComponent(choiceCookie(res).split(";")[0]!.slice("git_link_choice=".length));
+    expect(readChooseToken(token, "ten_A")?.choices.map((c) => c.installationId)).toEqual([333, 222]);
+  });
+
+  it("leaves out an install the person sees only part of, and one that can write", async () => {
+    installs = [org(222), user(333), { ...org(444), permissions: { contents: "write" } }];
+    mine = { 222: 2 };
+    const res = await call("github", { code: "c", state: linkState() });
+    const token = decodeURIComponent(choiceCookie(res).split(";")[0]!.slice("git_link_choice=".length));
+    expect(readChooseToken(token, "ten_A")?.choices.map((c) => c.installationId)).toEqual([333]);
+    // The card says one install was left out because the person sees only part of it.
+    expect(readChooseToken(token, "ten_A")?.partial).toBe(1);
+    // The write install is never even counted.
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/user/installations/444/"))).toBe(false);
+  });
+
+  it("says so when every install is one the person sees only part of", async () => {
+    installs = [org(222)];
+    mine = { 222: 2 };
+    const res = await call("github", { code: "c", state: linkState() });
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "installation_partial", provider: "github" });
+    expect(choiceCookie(res)).toBe("");
+    expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+  });
+
+  it("goes on to GitHub's install page, with a new state and nonce, when nothing is installed yet", async () => {
+    installs = [];
+    const res = await call("github", { code: "c", state: linkState() });
+    const hop = hopTo(res);
+    expect(hop.to.origin + hop.to.pathname).toBe("https://github.com/apps/yougrow-test/installations/new");
+    expect(hop.state).toMatchObject({ t: "ten_A", p: "github", m: "install" });
+    expect(hop.state?.n).toBe(hop.nonce);
+    expect(hop.nonce).not.toBe("nonce-1");
+    expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+  });
+
+  it("needs this browser's nonce before the code is exchanged", async () => {
+    jar.clear();
+    const res = await call("github", { code: "c", state: linkState() });
+    expect(location(res).searchParams.get("reason")).toBe("bad_state");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never accepts a choose token as state", async () => {
+    const res = await call("github", { code: "c", state: chooseToken("ten_A", "nonce-1", [{ installationId: 222, accountLogin: "acme-org", accountType: "Organization", repositorySelection: "all" }]) });
+    expect(location(res).searchParams.get("reason")).toBe("bad_state");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a GitHub that won't list installs is said plainly", async () => {
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      String(url).endsWith("/user/installations?per_page=100") ? new Response("{}", { status: 500 }) : usual(url, init),
+    );
+    try {
+      const res = await call("github", { code: "c", state: linkState() });
+      expect(location(res).searchParams.get("reason")).toBe("installations_lookup_failed");
+    } finally {
+      fetchMock.mockImplementation(usual);
+    }
+  });
+
+  it("with linking off, a link state with no install is no_installation, with nothing exchanged", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
+    const res = await call("github", { code: "c", state: linkState() });
+    expect(location(res).searchParams.get("reason")).toBe("no_installation");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("GitHub App callback with linking on: an install with our state", () => {
+  beforeEach(() => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    jar.set("git_oauth_state", "nonce-1");
+  });
+  const installState = () => connectState("ten_A", "install", "nonce-1");
+
+  it("is saved with its account type when the person sees all of it", async () => {
+    const res = await call("github", { code: "c", installation_id: "222", setup_action: "install", state: installState() });
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "ok", provider: "github" });
+    expect(tenant.setTenantGitConnection).toHaveBeenCalledWith(
+      "ten_A",
+      "github",
+      expect.objectContaining({ kind: "app", installationId: 222, accountLogin: "acme-org", accountType: "Organization", connectedBy: "u1" }),
+    );
+  });
+
+  it("is refused when the person sees only part of it", async () => {
+    mine = { 222: 2 };
+    const res = await call("github", { code: "c", installation_id: "222", setup_action: "install", state: installState() });
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "installation_partial", provider: "github" });
+    expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+  });
+
+  it("is refused when it isn't the person's", async () => {
+    const res = await call("github", { code: "c", installation_id: "999", setup_action: "install", state: installState() });
+    expect(location(res).searchParams.get("reason")).toBe("installation_not_yours");
+    expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+  });
+});
+
+describe("GitHub App callback with linking off: an install with our state", () => {
+  it("is saved as before, with no account type", async () => {
+    jar.set("git_oauth_state", "nonce-1");
+    await call("github", { code: "c", installation_id: "222", setup_action: "install", state: stateFor("github") });
+    const conn = tenant.setTenantGitConnection.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(conn).toMatchObject({ kind: "app", installationId: 222, accountLogin: "acme-org" });
+    expect(conn).not.toHaveProperty("accountType");
+    // No whole-install check with linking off.
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/repositories"))).toBe(false);
   });
 });
 

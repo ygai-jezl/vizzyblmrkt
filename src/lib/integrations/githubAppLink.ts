@@ -2,7 +2,14 @@ import { getTenantById, setTenantGitConnection } from "@/lib/tenant";
 import { signState, verifyState } from "./crypto";
 import { isConnectorRevokeEnabled } from "./flags";
 import { revokeReplacedGitConnection } from "./revoke";
-import type { GitHubAccountType } from "./githubApp";
+import {
+  canSeeWholeInstall,
+  listUserInstallations,
+  userTokenFromCode,
+  type GitHubAccountType,
+  type GitHubAppConfig,
+  type UserInstallation,
+} from "./githubApp";
 
 /**
  * The signed steps of linking the read-only GitHub App (GITHUB_APP_LINK_ENABLED, ADR-0030).
@@ -117,4 +124,59 @@ export async function saveAppConnection(
     connectedAt: new Date().toISOString(),
   });
   if (revoke) await revokeReplacedGitConnection(tenantId, prior, { accessToken: null, refreshToken: null });
+}
+
+const toChoice = (i: UserInstallation): InstallChoice => ({
+  installationId: i.installationId,
+  accountLogin: i.accountLogin,
+  accountType: i.accountType,
+  repositorySelection: i.repositorySelection,
+});
+
+type Fetch = typeof fetch;
+
+/**
+ * After the person authorised: the installs they may link (read-only, and every repository
+ * visible to them, decision 7), with the one GitHub named first, and how many read-only
+ * installs were left out because they see only part of them. The user token is used here
+ * and dropped. A whole-install check GitHub doesn't answer counts as partial.
+ */
+export async function linkableInstalls(
+  input: { code: string; redirectUri: string },
+  app: GitHubAppConfig,
+  hint: number | null,
+  fetchImpl: Fetch = fetch,
+): Promise<{ ok: true; whole: InstallChoice[]; partial: number } | { ok: false; reason: string }> {
+  const tok = await userTokenFromCode(input, app, fetchImpl);
+  if (!tok.ok) return tok;
+  const list = await listUserInstallations(tok.token, fetchImpl);
+  if (!list.ok) return list;
+  const readable = list.installations
+    .filter((i) => i.readOnly)
+    .sort((a, b) => Number(b.installationId === hint) - Number(a.installationId === hint))
+    .slice(0, MAX_CHOICES);
+  const seen = await Promise.all(readable.map((i) => canSeeWholeInstall(tok.token, i.installationId, app, fetchImpl).catch(() => false)));
+  const whole = readable.filter((_, k) => seen[k]).map(toChoice);
+  return { ok: true, whole, partial: readable.length - whole.length };
+}
+
+/**
+ * An install GitHub returned with our signed state, checked as linking checks one: it is the
+ * person's, it only reads, and they see every repository it covers.
+ */
+export async function verifyLinkableInstall(
+  input: { code: string; redirectUri: string; installationId: number },
+  app: GitHubAppConfig,
+  fetchImpl: Fetch = fetch,
+): Promise<{ ok: true; install: InstallChoice } | { ok: false; reason: string }> {
+  const tok = await userTokenFromCode(input, app, fetchImpl);
+  if (!tok.ok) return tok;
+  const list = await listUserInstallations(tok.token, fetchImpl);
+  if (!list.ok) return list;
+  const inst = list.installations.find((i) => i.installationId === input.installationId);
+  if (!inst) return { ok: false, reason: "installation_not_yours" };
+  if (!inst.readOnly) return { ok: false, reason: "app_not_read_only" };
+  const whole = await canSeeWholeInstall(tok.token, inst.installationId, app, fetchImpl).catch(() => false);
+  if (!whole) return { ok: false, reason: "installation_partial" };
+  return { ok: true, install: toChoice(inst) };
 }

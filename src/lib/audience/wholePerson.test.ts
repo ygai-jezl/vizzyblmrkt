@@ -88,8 +88,10 @@ describe("loadWholePerson with fields", () => {
       ["Stage", "New", "Sandbox"],
       ["Plan", "free", "Sandbox trait"],
     ]);
-    expect(p.fields!.voiceChats).toEqual([{ signupId: "s_ada", launchName: "Beta waitlist", summary: "Wants exports.", at, turns: 1 }]);
+    expect(p.fields!.voiceChats).toEqual([{ signupId: "s_ada", launchName: "Beta waitlist", at, turns: 1 }]);
     expect(JSON.stringify(p)).not.toContain("hello there");
+    // A summary an older browser stored is never read: nothing could check it.
+    expect(JSON.stringify(p)).not.toContain("Wants exports");
   });
 });
 

@@ -27,7 +27,6 @@ const CompleteRequestSchema = z
         }),
       )
       .max(200),
-    summary: z.string().max(4000).optional(),
     recaptchaToken: z.string().optional(),
   })
   .strict();
@@ -41,6 +40,8 @@ const CompleteRequestSchema = z
  * `empty_conversation`, see src/lib/waitlist/voiceChat.ts) and changes nothing.
  * An older saved chat with no words from the person does not count as done: a
  * real chat replaces it, and sets (never adds) the bonus, so it is credited once.
+ * The body is strict: a `summary` from the browser is refused, since nothing could
+ * check it (the transcript is all that is kept).
  */
 export async function POST(
   req: Request,
@@ -127,7 +128,6 @@ export async function POST(
     transcript: parsed.data.transcript,
     capturedAt: new Date().toISOString(),
     bonusApplied: bonus > 0,
-    ...(parsed.data.summary ? { summary: parsed.data.summary } : {}),
   };
 
   await forTenant(ctx).signups.update(owner.id, {

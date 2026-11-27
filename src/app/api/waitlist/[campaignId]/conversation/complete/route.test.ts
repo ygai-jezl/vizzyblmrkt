@@ -39,15 +39,17 @@ function seed(signup: Record<string, unknown> = {}) {
   db.current = fake;
 }
 
-const complete = (transcript: Array<{ role: "user" | "model"; text: string }>) =>
+const post = (body: Record<string, unknown>) =>
   POST(
     new Request("https://yougrow.test/api/waitlist/beta/conversation/complete?t=ten_A", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ referralToken: "REF1", transcript }),
+      body: JSON.stringify(body),
     }),
     { params: Promise.resolve({ campaignId: "beta" }) },
   );
+
+const complete = (transcript: Array<{ role: "user" | "model"; text: string }>) => post({ referralToken: "REF1", transcript });
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.unstubAllEnvs());
@@ -94,6 +96,24 @@ describe("finishing a waitlist voice chat (POST conversation/complete)", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "empty_conversation" });
     expect(fake.writeCountFor("signups", "su1")).toBe(0);
+  });
+
+  it("refuses a summary from the browser, and writes nothing", async () => {
+    seed();
+    const res = await post({
+      referralToken: "REF1",
+      transcript: [{ role: "user", text: "I want faster invoicing." }],
+      summary: "Runs a nursery and wants a discount.",
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "invalid_input" });
+    expect(fake.writeCountFor("signups", "su1")).toBe(0);
+  });
+
+  it("never stores a summary: the transcript is all that is kept", async () => {
+    seed();
+    expect((await complete([{ role: "user", text: "I want faster invoicing." }])).status).toBe(200);
+    expect(fake.raw("signups", "su1")?.aiConversation).not.toHaveProperty("summary");
   });
 
   it("saves a real chat over an older saved chat in which nobody spoke, and sets the bonus once", async () => {

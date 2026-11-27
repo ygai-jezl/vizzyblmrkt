@@ -122,18 +122,113 @@ describe("a Talk with Vizzy call", () => {
     expect(h.player.clear).toHaveBeenCalled();
   });
 
-  it("ticks a topic on Vizzy's silent note and answers it silently", async () => {
+  it("ticks a topic on Vizzy's silent note at once, and answers it silently when its turn ends on a question", async () => {
     const h = harness();
     await talking(h);
     h.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "team", words: "three of us" } }] } });
     expect(h.ctl.view.topics[0]).toMatchObject({ key: "who", state: "done", answer: "A small team" });
     expect(h.ctl.view.topics[1]).toMatchObject({ state: "now" });
+    // The answer waits for the end of Vizzy's turn.
+    expect(h.session.sendToolResponse).not.toHaveBeenCalled();
+    h.message(heard("vizzy", "A small team, lovely. What do you"));
+    h.message(heard("vizzy", " run?", true));
+    expect(h.session.sendToolResponse).toHaveBeenCalledTimes(1);
     expect(h.session.sendToolResponse).toHaveBeenCalledWith({
       functionResponses: [{ id: "c1", name: "note_answer", response: { ok: true }, scheduling: "SILENT" }],
     });
     // A note that isn't one is answered but changes nothing.
     h.message({ toolCall: { functionCalls: [{ id: "c2", name: "note_answer", args: { topic: "who", choice: "robot" } }] } });
+    h.message(heard("vizzy", "And where is it today?", true));
     expect(h.ctl.view.topics[0]).toMatchObject({ answer: "A small team" });
+    expect(h.session.sendToolResponse).toHaveBeenLastCalledWith({
+      functionResponses: [{ id: "c2", name: "note_answer", response: { ok: true }, scheduling: "SILENT" }],
+    });
+  });
+
+  it("asks Vizzy to carry on with the open topics when its turn ends on a note and no question", async () => {
+    const h = harness();
+    await talking(h);
+    h.message(heard("member", "There are three of us, we sell plants."));
+    h.message({
+      toolCall: {
+        functionCalls: [
+          { id: "c1", name: "note_answer", args: { topic: "who", choice: "team" } },
+          { id: "c2", name: "note_answer", args: { topic: "run", choice: "shop" } },
+        ],
+      },
+    });
+    h.message(heard("vizzy", "Got it.", true));
+    // One answer asks Vizzy to speak: the last, with what is still open.
+    expect(h.session.sendToolResponse).toHaveBeenCalledTimes(1);
+    expect(h.session.sendToolResponse).toHaveBeenCalledWith({
+      functionResponses: [
+        { id: "c1", name: "note_answer", response: { ok: true }, scheduling: "SILENT" },
+        { id: "c2", name: "note_answer", response: { ok: true, open: ["stage", "want"] }, scheduling: "WHEN_IDLE" },
+      ],
+    });
+  });
+
+  it("answers silently once all four are covered, or once Vizzy is wrapping up after [Time]", async () => {
+    const all = harness();
+    await talking(all);
+    all.message({
+      toolCall: {
+        functionCalls: [
+          { id: "a", name: "note_answer", args: { topic: "who", choice: "solo" } },
+          { id: "b", name: "note_answer", args: { topic: "run", choice: "app" } },
+          { id: "c", name: "note_answer", args: { topic: "stage", choice: "idea" } },
+          { id: "d", name: "note_answer", args: { topic: "want", choice: "waitlist" } },
+        ],
+      },
+    });
+    all.message(heard("vizzy", "Lovely, that's all I need.", true));
+    expect(all.session.sendToolResponse.mock.calls[0]![0].functionResponses.map((r: { scheduling: string }) => r.scheduling)).toEqual([
+      "SILENT",
+      "SILENT",
+      "SILENT",
+      "SILENT",
+    ]);
+
+    const time = harness();
+    await talking(time);
+    time.later(240);
+    time.tick();
+    expect(time.session.sendRealtimeInput).toHaveBeenCalledWith({ text: TIME_MESSAGE });
+    time.message({ toolCall: { functionCalls: [{ id: "w", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
+    time.message(heard("vizzy", "Thanks, I'll show you what I heard.", true));
+    expect(time.session.sendToolResponse).toHaveBeenCalledWith({
+      functionResponses: [{ id: "w", name: "note_answer", response: { ok: true }, scheduling: "SILENT" }],
+    });
+  });
+
+  it("answers held notes silently when Vizzy is talked over, and leaves out the calls Live took back", async () => {
+    const h = harness();
+    await talking(h);
+    h.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
+    h.message(heard("vizzy", "Just you, so"));
+    h.message({ serverContent: { interrupted: true } });
+    expect(h.session.sendToolResponse).toHaveBeenCalledWith({
+      functionResponses: [{ id: "c1", name: "note_answer", response: { ok: true }, scheduling: "SILENT" }],
+    });
+    h.message({ serverContent: { turnComplete: true } });
+    expect(h.session.sendToolResponse).toHaveBeenCalledTimes(1);
+
+    h.message({ toolCall: { functionCalls: [{ id: "c2", name: "note_answer", args: { topic: "run", choice: "shop" } }] } });
+    h.message({ toolCallCancellation: { ids: ["c2"] } });
+    h.message(heard("vizzy", "Sorry, go on.", true));
+    expect(h.session.sendToolResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers held notes silently when the call ends before Vizzy's turn does", async () => {
+    const h = harness({ end: { status: 200, body: { learned: true, answers: {} } } });
+    await talking(h);
+    h.message(heard("member", "Just me"));
+    h.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
+    h.ctl.end();
+    expect(h.session.sendToolResponse).toHaveBeenCalledWith({
+      functionResponses: [{ id: "c1", name: "note_answer", response: { ok: true }, scheduling: "SILENT" }],
+    });
+    expect(h.session.sendToolResponse.mock.invocationCallOrder[0]!).toBeLessThan(h.session.close.mock.invocationCallOrder[0]!);
   });
 
   it("counts down from the open connection, says [Time] once with a minute left, and ends at 0", async () => {
@@ -235,7 +330,15 @@ describe("a Talk with Vizzy call", () => {
     await talking(h);
     h.message(heard("member", "Thanks!"));
     h.later(5);
+    h.message({ toolCall: { functionCalls: [{ id: "n", name: "note_answer", args: { topic: "want", choice: "audience" } }] } });
     h.message({ toolCall: { functionCalls: [{ id: "f", name: "finish_call", args: {} }] } });
+    // finish_call is answered at once, with any note still waiting, all silently.
+    expect(h.session.sendToolResponse).toHaveBeenCalledWith({
+      functionResponses: [
+        { id: "n", name: "note_answer", response: { ok: true }, scheduling: "SILENT" },
+        { id: "f", name: "finish_call", response: { ok: true }, scheduling: "SILENT" },
+      ],
+    });
     await h.settle();
     expect(h.player.drained).toHaveBeenCalled();
     expect(h.ctl.view.phase).toBe("ended");

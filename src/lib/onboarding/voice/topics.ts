@@ -65,6 +65,13 @@ export function topicStates(notes: readonly NoteLike[]): TopicView[] {
   });
 }
 
+/** The topics still to cover, in question order: no noted choice yet ("unclear" stays open). */
+export function openTopics(notes: readonly NoteLike[]): ProfileKey[] {
+  return topicStates(notes)
+    .filter((t) => t.state !== "done")
+    .map((t) => t.key);
+}
+
 /**
  * What Vizzy heard, for the end of the call: the learned answers when the server learned any,
  * else the notes. In question order.

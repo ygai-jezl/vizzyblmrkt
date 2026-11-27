@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { FunctionResponseScheduling, LiveServerMessage } from "@google/genai";
+import type { FunctionCall, FunctionResponseScheduling, LiveServerMessage } from "@google/genai";
 import { askForMicrophone, closeCallAudio, MicCapture, openCallAudio, PcmPlayer } from "@/lib/live/audio";
 import type { ProfileKey } from "@/lib/types/businessProfile";
 import { ONBOARDING_LIMITS, type EndReason, type VoiceNote } from "@/lib/types/onboarding";
-import { notedAnswers, topicStates, validNote, type TopicView } from "./topics";
+import { SILENT_TIMING, nextToolScheduling, type ToolTiming } from "./flow";
+import { notedAnswers, openTopics, topicStates, validNote, type TopicView } from "./topics";
 import {
   EMPTY_TRANSCRIPT,
   FLUSH_MS,
@@ -32,7 +33,8 @@ import {
  *    learns from the call. A closing page sends what's left with keepalive.
  *
  * Vizzy's silent note_answer calls tick the topics; finish_call ends the call once its goodbye
- * has played. The call's seconds are counted by the server, not here.
+ * has played. The call's seconds are counted by the server, not here. A note's answer waits for
+ * the end of Vizzy's turn, which decides whether Vizzy carries on to the next open topic (./flow.ts).
  */
 
 export type VoicePhase = "first" | "mic" | "talking" | "ended";
@@ -140,7 +142,6 @@ export interface VoiceCallDeps {
 
 const API = "/api/admin/onboarding";
 const JSON_HEADERS = { "content-type": "application/json" };
-const SILENT = "SILENT" as FunctionResponseScheduling;
 /** Quiet this long after Vizzy's last sound counts as its goodbye being over. */
 const QUIET_MS = 1_200;
 /** Tries at sending the end, waiting 1, 2 then 4 seconds between them. Ending again is safe. */
@@ -201,6 +202,12 @@ export class VoiceCallController {
   private uploadsStopped = false;
   private warned = false;
   private ending = false;
+  /** Vizzy called finish_call: its goodbye is playing. */
+  private saidGoodbye = false;
+  /** Note calls not answered yet: they wait for the end of Vizzy's turn. */
+  private held: FunctionCall[] = [];
+  /** What Vizzy has said in the turn so far. */
+  private turnText = "";
   private stops: Array<() => void> = [];
 
   constructor(
@@ -243,6 +250,9 @@ export class VoiceCallController {
     this.uploadsStopped = false;
     this.warned = false;
     this.ending = false;
+    this.saidGoodbye = false;
+    this.held = [];
+    this.turnText = "";
   }
 
   private async open(gen: number): Promise<void> {
@@ -353,7 +363,10 @@ export class VoiceCallController {
       const at = this.elapsed();
       let t = this.view.transcript;
       if (sc.inputTranscription?.text) t = addPiece(t, "member", sc.inputTranscription.text, at);
-      if (sc.outputTranscription?.text) t = addPiece(t, "vizzy", sc.outputTranscription.text, at);
+      if (sc.outputTranscription?.text) {
+        t = addPiece(t, "vizzy", sc.outputTranscription.text, at);
+        this.turnText += sc.outputTranscription.text;
+      }
       for (const part of sc.modelTurn?.parts ?? []) {
         const data = part.inlineData?.data;
         if (data && part.inlineData?.mimeType?.startsWith("audio/")) {
@@ -361,7 +374,12 @@ export class VoiceCallController {
           this.lastSoundAt = this.deps.now();
         }
       }
-      if (sc.interrupted) this.player?.clear();
+      if (sc.interrupted) {
+        this.player?.clear();
+        // Talked over: the turn is theirs now, so the notes it made go back silently.
+        this.answerHeld(SILENT_TIMING);
+        this.turnText = "";
+      }
       const finished =
         sc.turnComplete ||
         (sc.inputTranscription?.finished && t.partial?.who === "member") ||
@@ -382,16 +400,46 @@ export class VoiceCallController {
         }
       }
       this.set({ topics: topicStates(this.notes) });
-      try {
-        this.session?.sendToolResponse({
-          functionResponses: calls.map((c) => ({ id: c.id, name: c.name, response: { ok: true }, scheduling: SILENT })),
-        });
-      } catch {
-        /* closing */
+      this.held.push(...calls);
+      if (finishing) {
+        // Its goodbye: everything goes back silently now, as before.
+        this.saidGoodbye = true;
+        this.answerHeld(SILENT_TIMING);
+        void this.goodbye(gen);
       }
-      if (finishing) void this.goodbye(gen);
     }
+    // Calls Live took back (talked over) need no answer.
+    const cancelled = new Set(msg.toolCallCancellation?.ids ?? []);
+    if (cancelled.size) this.held = this.held.filter((c) => !c.id || !cancelled.has(c.id));
+    if (sc?.turnComplete) this.turnEnded();
     if (msg.goAway) void this.finish("closed");
+  }
+
+  /** Vizzy's turn ended: its notes go back, asking it to carry on when the turn left the call waiting. */
+  private turnEnded(): void {
+    const timing = nextToolScheduling({ transcript: this.turnText, openTopics: openTopics(this.notes), wrappingUp: this.warned || this.saidGoodbye });
+    this.turnText = "";
+    this.answerHeld(timing);
+  }
+
+  /**
+   * Answer every held call: the last with `timing`, any before it SILENT, so one turn's notes ask
+   * Vizzy to speak once at most. Never leaves a call unanswered while the session is open.
+   */
+  private answerHeld(timing: ToolTiming): void {
+    const calls = this.held.splice(0);
+    if (!calls.length) return;
+    const last = calls.length - 1;
+    try {
+      this.session?.sendToolResponse({
+        functionResponses: calls.map((c, i) => {
+          const { scheduling, response } = i === last ? timing : SILENT_TIMING;
+          return { id: c.id, name: c.name, response, scheduling: scheduling as FunctionResponseScheduling };
+        }),
+      });
+    } catch {
+      /* closing */
+    }
   }
 
   /** finish_call: let the goodbye play out (never more than 10 seconds), then end. */
@@ -577,6 +625,8 @@ export class VoiceCallController {
   }
 
   private closeMedia(): void {
+    // The call ends before Vizzy's turn did: its notes go back silently first.
+    this.answerHeld(SILENT_TIMING);
     for (const stop of this.stops.splice(0)) stop();
     this.mic?.close();
     this.mic = null;

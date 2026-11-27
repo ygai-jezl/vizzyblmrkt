@@ -1381,7 +1381,7 @@ export const ADDONS = [
     changes: (ctx) => [
       `Open GitHub to create a read-only app "${ctx.flags.githubAppName || "YouGrow"}" with callback ${appUrl(ctx)}/api/admin/integrations/github/callback`,
       "Store its private key and client secret in Secret Manager (never shown) and give the backend access",
-      `Set the app's public ids in apphosting.${ctx.envName}.yaml and turn on GIT_REPO_SELECTION_ENABLED`,
+      `Set the app's public ids in apphosting.${ctx.envName}.yaml and turn on GIT_REPO_SELECTION_ENABLED and GITHUB_APP_LINK_ENABLED`,
     ],
     async apply(ctx) {
       const args = [join(ctx.repoRoot, "infra", "github-app", "create-app.mjs"), "--project", ctx.project, "--backend", ctx.backendId, "--origin", appUrl(ctx), "--name", ctx.flags.githubAppName || "YouGrow"];

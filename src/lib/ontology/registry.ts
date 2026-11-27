@@ -1435,7 +1435,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "usage_meter",
     name: "Usage meter",
-    description: "What a brand used of each paid resource this month, such as web searches for research, by the feature that used it.",
+    description: "What a brand used of each paid resource this month, such as web searches for research, by the feature that used it, with AI model use by model and by token kind.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -1447,7 +1447,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { none: "counts only, kept as the record of what the brand used" },
     export: { none: NOT_PERSONAL },
     search: { none: "counts, read on Plan and usage" },
-    numbers: { meanings: ["usedThisMonth", "monthlyLimit", "leftThisMonth"], tool: "get_usage" },
+    numbers: { meanings: ["usedThisMonth", "monthlyLimit", "leftThisMonth", "inputTokens", "outputTokens", "thinkingTokens", "cachedTokens"], tool: "get_usage" },
   },
   {
     id: "loop_day",

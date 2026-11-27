@@ -39,6 +39,7 @@ import {
   WELCOME_WORDS,
 } from "@/lib/onboarding/words";
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
+import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
 import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
@@ -1371,6 +1372,17 @@ describe("Tell Vizzy about your business (ONBOARDING_ENABLED)", () => {
     expect(plan(true)).toContain("the voice chat on your waitlist pages");
     expect(plan(false)).not.toContain("Voice conversations");
     expect(plan(false)).toContain("the voice chat in your browser");
+  });
+
+  it("counts search vectors on Plan and usage, and no longer lists them as not counted", () => {
+    vi.stubEnv("NEXT_PUBLIC_USAGE_METER_ENABLED", "true");
+    const plan = (onboardingVoice: boolean) => docToMarkdown(HELP_BODIES["plan-and-usage"]!({ onboardingVoice }), "https://app.example.com");
+    for (const voice of [true, false]) {
+      expect(plan(voice)).toContain(`**${RESOURCES.embedding_tokens.label}**: the tokens the embedding models read`);
+      expect(plan(voice)).not.toContain("turning your knowledge into search");
+      for (const p of RESOURCES.embedding_tokens.purposes) expect(plan(voice).toLowerCase()).toContain(purposeLabel(p).toLowerCase());
+    }
+    expect(plan(true)).toContain("how much of its AI model use was read, written or spent thinking");
   });
 
   it("says how Your next action works only while Vizzy's card is on, in the card's own words", () => {

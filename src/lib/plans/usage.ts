@@ -141,6 +141,8 @@ export interface OrganisationResourceRow {
   unit: string;
   /** Null when a brand couldn't be read: never shown low. */
   used: number | null;
+  /** AI model use: its brands' tokens by kind, added up (absent when no brand has any yet). */
+  byKind?: Partial<Record<TokenKind, number>>;
 }
 
 export interface FeatureRow {
@@ -311,6 +313,7 @@ async function organisationResources(brands: Array<{ id: string; region: Region 
     label: RESOURCES[r].label,
     unit: RESOURCES[r].unit,
     used: totals === null ? null : isLimitedResource(r) ? countedTowardCap(totals[r]) : (totals[r]?.total ?? 0),
+    ...(totals?.[r]?.byKind ? { byKind: totals[r]!.byKind } : {}),
   }));
 }
 

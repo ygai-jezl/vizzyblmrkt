@@ -5,8 +5,8 @@ import type { FunctionCall, FunctionResponseScheduling, LiveServerMessage } from
 import { askForMicrophone, closeCallAudio, MicCapture, openCallAudio, PcmPlayer } from "@/lib/live/audio";
 import type { ProfileKey } from "@/lib/types/businessProfile";
 import { ONBOARDING_LIMITS, type EndReason, type VoiceNote } from "@/lib/types/onboarding";
-import { SILENT_TIMING, continueMessage, needsNextTopic, nextToolScheduling, shouldNudge, type ToolTiming, type TurnEnd } from "./flow";
-import { notedAnswers, openTopics, topicStates, validNote, type TopicView } from "./topics";
+import { SETTLE_MS, SILENT_TIMING, continueMessage, isFounderSound, nextToolScheduling, quietLimit, shouldNudge, type ToolTiming, type TurnEnd } from "./flow";
+import { notedAnswers, topicStates, topicsToAsk, validNote, type TopicView } from "./topics";
 import {
   EMPTY_TRANSCRIPT,
   FLUSH_MS,
@@ -29,13 +29,15 @@ import {
  *    then a direct connection to Gemini Live with it (the instruction never reaches the browser).
  * 3. "[Start]" asks Vizzy to say hello; the 5 minutes count from the open connection; "[Time]"
  *    goes with a minute left; at 0 the call ends. A quiet call that waits on Vizzy gets
- *    "[Continue]" (./flow.ts).
+ *    "[Continue]" (./flow.ts). The founder counts as making a sound from the microphone's level,
+ *    never while Vizzy's voice plays or just after it (its echo); their words only delay it.
  * 4. Finished lines go up every 5 seconds (.../turns); the end sends the rest (.../end), which
  *    learns from the call. A closing page sends what's left with keepalive.
  *
  * Vizzy's silent note_answer calls tick the topics; finish_call ends the call once its goodbye
  * has played. The call's seconds are counted by the server, not here. A note's answer waits for
- * the end of Vizzy's turn, which decides whether Vizzy carries on to the next open topic (./flow.ts).
+ * the end of Vizzy's turn, and for a turn that asked nothing until its voice played out and the
+ * call stayed quiet: that decides whether Vizzy carries on to the next topic (./flow.ts).
  */
 
 export type VoicePhase = "first" | "mic" | "talking" | "ended";
@@ -106,7 +108,8 @@ export interface PlayerLike {
 
 /** The audio contexts of one call. */
 export interface CallMedia {
-  mic(stream: MediaStream, onChunk: (data: string, mimeType: string) => void): MicLike;
+  /** `level`: how loud the chunk was, 0 to 1. */
+  mic(stream: MediaStream, onChunk: (data: string, mimeType: string, level: number) => void): MicLike;
   player(): PlayerLike;
   close(): void;
 }
@@ -145,6 +148,10 @@ const API = "/api/admin/onboarding";
 const JSON_HEADERS = { "content-type": "application/json" };
 /** Quiet this long after Vizzy's last sound counts as its goodbye being over. */
 const QUIET_MS = 1_200;
+/** How often a quiet call is looked at: the turn's judgment and [Continue] (./flow.ts). */
+const WATCH_MS = 250;
+/** Microphone sound this soon after Vizzy's voice stopped is its echo, not the founder. */
+const ECHO_MS = 300;
 /** Tries at sending the end, waiting 1, 2 then 4 seconds between them. Ending again is safe. */
 const END_TRIES = 4;
 const END_WAIT_MS = 1_000;
@@ -207,20 +214,28 @@ export class VoiceCallController {
   private saidGoodbye = false;
   /** Note calls not answered yet: they wait for the end of Vizzy's turn. */
   private held: FunctionCall[] = [];
-  /** What Vizzy has said in the turn so far. */
-  private turnText = "";
-  /** What Vizzy said in the turn that ended last. */
-  private lastTurn = "";
   /**
-   * The call is waiting on Vizzy: its turn ended with no question and topics open. `since` is when
-   * it went quiet (or the founder last spoke); `late` while a note now can only be one that turn
-   * sent after it ended (nobody spoke since and Vizzy wasn't asked to speak). Null otherwise.
+   * What Vizzy said in its turn so far. Once the turn ended (`turnOver`) it stays that turn's words
+   * until something starts the next one, so a late piece of its transcription still joins it.
    */
-  private quiet: { since: number; late: boolean } | null = null;
-  /** [Continue] messages sent this call. */
-  private nudges = 0;
+  private turnText = "";
+  /** Vizzy's turn ended, and nothing has started another: its voice, the founder, or a prompt from here. */
+  private turnOver = false;
+  /** Vizzy was talked over: the rest of that turn's transcription is left out until its voice comes again. */
+  private cutOff = false;
   /** Vizzy's turn was talked over: the founder has the floor, so its end leaves nothing waiting. */
   private talkedOver = false;
+  /**
+   * The call is waiting on Vizzy: its turn ended asking nothing, with topics to ask. `since` is when
+   * the call last had a sound (Vizzy's voice playing, the founder, or a prompt from here), and
+   * `limitMs` how long the quiet may last before [Continue]. Until `settled` the turn's notes wait
+   * too: SETTLE_MS into the quiet the turn is judged again and they go back. Null otherwise.
+   */
+  private quiet: { since: number; limitMs: number; settled: boolean } | null = null;
+  /** [Continue] messages sent this call. */
+  private nudges = 0;
+  /** When Vizzy's voice was last seen playing (microphone sound just after it is its echo). */
+  private playingAt = 0;
   private stops: Array<() => void> = [];
 
   constructor(
@@ -266,10 +281,12 @@ export class VoiceCallController {
     this.saidGoodbye = false;
     this.held = [];
     this.turnText = "";
-    this.lastTurn = "";
+    this.turnOver = false;
+    this.cutOff = false;
+    this.talkedOver = false;
     this.quiet = null;
     this.nudges = 0;
-    this.talkedOver = false;
+    this.playingAt = 0;
   }
 
   private async open(gen: number): Promise<void> {
@@ -331,17 +348,19 @@ export class VoiceCallController {
       /* the close callback says so */
     }
     this.player = this.media!.player();
-    this.mic = this.media!.mic(stream, (data, mimeType) => {
+    this.mic = this.media!.mic(stream, (data, mimeType, level) => {
       try {
         this.session?.sendRealtimeInput({ audio: { data, mimeType } });
       } catch {
         /* closing */
       }
+      this.micSound(gen, level);
     });
     this.mic.start();
     this.set({ phase: "talking", callSeconds: this.callSeconds, secondsLeft: this.callSeconds });
     this.stops.push(
       this.deps.every(() => this.tick(gen), 1_000),
+      this.deps.every(() => this.watch(gen), WATCH_MS),
       this.deps.every(() => void this.flush(), FLUSH_MS),
       this.deps.onPageHide(() => this.leave()),
     );
@@ -370,28 +389,106 @@ export class VoiceCallController {
         /* closing */
       }
     }
-    this.nudge();
     if (left <= 0) void this.finish("time");
   }
 
-  /** A quiet call that waits on Vizzy: "[Continue]" with the open topics, once per quiet. */
-  private nudge(): void {
-    if (!this.quiet) return;
+  /**
+   * A quiet call that waits on Vizzy: the turn's judgment SETTLE_MS in, then "[Continue]" with the
+   * topics to ask once the quiet reaches its limit, once per quiet.
+   */
+  private watch(gen: number): void {
+    if (gen !== this.gen || this.ending || !this.quiet) return;
     const now = this.deps.now();
-    const playing = this.player?.playing ?? false;
-    // The quiet counts from when Vizzy's voice stops playing.
-    if (playing) this.quiet = { ...this.quiet, since: now };
-    const open = openTopics(this.notes);
-    const call = { now, quietSince: this.quiet.since, playing, openTopics: open, wrappingUp: this.wrappingUp(), muted: this.view.muted, nudges: this.nudges };
+    // The quiet counts from when Vizzy's voice stops playing (audio comes faster than it plays).
+    if (this.player?.playing) {
+      this.playingAt = now;
+      this.quiet.since = now;
+      return;
+    }
+    if (!this.quiet.settled) {
+      if (now - this.quiet.since < SETTLE_MS) return;
+      this.settle(now);
+      if (!this.quiet) return;
+    }
+    const topics = topicsToAsk(this.notes);
+    const call = { now, quietSince: this.quiet.since, limitMs: this.quiet.limitMs, playing: false, openTopics: topics, wrappingUp: this.wrappingUp(), muted: this.view.muted, nudges: this.nudges };
     if (!shouldNudge(call)) return;
     this.quiet = null;
     this.nudges += 1;
+    this.startTurn();
     // Sent like [Time]: text in the middle of a call goes as realtime input.
     try {
-      this.session?.sendRealtimeInput({ text: continueMessage(open) });
+      this.session?.sendRealtimeInput({ text: continueMessage(topics) });
     } catch {
       /* closing */
     }
+  }
+
+  /**
+   * The quiet after a turn that asked nothing held SETTLE_MS: judge the turn again, with any late
+   * words, and answer its notes. WHEN_IDLE asks Vizzy to speak, so the quiet counts again from now.
+   */
+  private settle(now: number): void {
+    const turn = this.turnEnd();
+    const limit = quietLimit(turn);
+    if (limit === null || !this.quiet) {
+      this.quiet = null;
+      return this.answerHeld(SILENT_TIMING);
+    }
+    // Muted, the founder asked for a pause: the notes go back silently.
+    const timing = this.held.length && !this.view.muted ? nextToolScheduling(turn) : SILENT_TIMING;
+    this.answerHeld(timing);
+    const prompted = timing.scheduling === "WHEN_IDLE";
+    this.quiet = { since: prompted ? now : this.quiet.since, limitMs: limit, settled: true };
+    if (prompted) this.startTurn();
+  }
+
+  /** The turn Vizzy just ended, as ./flow.ts judges it. */
+  private turnEnd(): TurnEnd {
+    return { transcript: this.turnText, openTopics: topicsToAsk(this.notes), wrappingUp: this.wrappingUp() };
+  }
+
+  /** Something starts Vizzy's next turn: words from now on are that turn's. */
+  private startTurn(): void {
+    if (!this.turnOver) return;
+    this.turnOver = false;
+    this.turnText = "";
+  }
+
+  /** A microphone chunk's level: a sound from the founder, unless it is Vizzy's own voice coming back. */
+  private micSound(gen: number, level: number): void {
+    if (gen !== this.gen || this.ending) return;
+    const now = this.deps.now();
+    if (this.player?.playing) {
+      this.playingAt = now;
+      return;
+    }
+    if (isFounderSound(level) && now - this.playingAt >= ECHO_MS) this.heardFounder();
+  }
+
+  /**
+   * The founder's words came back. They can come late, after Vizzy's next turn, so they only make
+   * the quiet count again from now (never a reason to answer a turn's notes): the microphone says
+   * when the founder takes the floor.
+   */
+  private founderWords(): void {
+    if (this.quiet) this.quiet.since = this.deps.now();
+    if (!this.quiet || this.quiet.settled) this.startTurn();
+  }
+
+  /**
+   * The microphone heard the founder. The quiet counts again from now, and a turn still being
+   * judged answers its notes silently: they have the floor.
+   */
+  private heardFounder(): void {
+    if (this.quiet) {
+      if (!this.quiet.settled) {
+        this.answerHeld(SILENT_TIMING);
+        this.quiet.settled = true;
+      }
+      this.quiet.since = this.deps.now();
+    }
+    this.startTurn();
   }
 
   private wrappingUp(): boolean {
@@ -404,33 +501,33 @@ export class VoiceCallController {
     if (sc) {
       const at = this.elapsed();
       let t = this.view.transcript;
-      if (sc.inputTranscription?.text) {
-        t = addPiece(t, "member", sc.inputTranscription.text, at);
-        // The founder speaks: the quiet starts again from now.
-        if (this.quiet) this.quiet = { since: this.deps.now(), late: false };
-      }
-      if (sc.outputTranscription?.text) {
-        t = addPiece(t, "vizzy", sc.outputTranscription.text, at);
-        this.turnText += sc.outputTranscription.text;
-        this.quiet = null;
-        this.talkedOver = false;
-      }
+      // Vizzy's voice first: it starts a new turn, and only it ends a quiet. Transcription comes in
+      // no set order with the turn, so its pieces never do.
       for (const part of sc.modelTurn?.parts ?? []) {
         const data = part.inlineData?.data;
         if (data && part.inlineData?.mimeType?.startsWith("audio/")) {
           this.player?.push(data);
           this.lastSoundAt = this.deps.now();
-          this.quiet = null;
-          this.talkedOver = false;
+          this.vizzySpoke();
         }
+      }
+      if (sc.inputTranscription?.text) {
+        t = addPiece(t, "member", sc.inputTranscription.text, at);
+        this.founderWords();
+      }
+      if (sc.outputTranscription?.text) {
+        t = addPiece(t, "vizzy", sc.outputTranscription.text, at);
+        if (!this.cutOff) this.heardVizzy(sc.outputTranscription.text);
       }
       if (sc.interrupted) {
         this.player?.clear();
         // Talked over: the turn is theirs now, so the notes it made go back silently.
         this.answerHeld(SILENT_TIMING);
         this.turnText = "";
+        this.turnOver = false;
         this.quiet = null;
         this.talkedOver = true;
+        this.cutOff = true;
       }
       const finished =
         sc.turnComplete ||
@@ -452,6 +549,8 @@ export class VoiceCallController {
         }
       }
       this.set({ topics: topicStates(this.notes) });
+      // A note that comes while a turn is being judged is answered with it; any later one waits
+      // for the end of Vizzy's next turn.
       this.held.push(...calls);
       if (finishing) {
         // Its goodbye: everything goes back silently now, as before.
@@ -459,9 +558,6 @@ export class VoiceCallController {
         this.quiet = null;
         this.answerHeld(SILENT_TIMING);
         void this.goodbye(gen);
-      } else if (this.quiet?.late) {
-        // Notes sent after the turn that left the call waiting: answered for that turn now.
-        this.answerTurn({ transcript: this.lastTurn, openTopics: openTopics(this.notes), wrappingUp: this.wrappingUp() });
       }
     }
     // Calls Live took back (talked over) need no answer.
@@ -471,31 +567,41 @@ export class VoiceCallController {
     if (msg.goAway) void this.finish("closed");
   }
 
-  /** Vizzy's turn ended. */
+  /**
+   * Vizzy's voice came: a new turn when the last one ended, and nothing waits on it any more.
+   * Notes still held go back at the end of this turn, as its own do.
+   */
+  private vizzySpoke(): void {
+    this.startTurn();
+    this.cutOff = false;
+    this.talkedOver = false;
+    this.quiet = null;
+  }
+
+  /** A piece of what Vizzy said. After its turn ended it is a late piece of that turn. */
+  private heardVizzy(text: string): void {
+    this.turnText += text;
+    // A turn already judged turns out to have asked something: nothing waits on Vizzy now.
+    if (this.turnOver && this.quiet?.settled && quietLimit(this.turnEnd()) === null) this.quiet = null;
+  }
+
+  /**
+   * Vizzy's turn ended. Talked over, or asking something: its notes go back silently now.
+   * Otherwise the quiet starts, and the notes wait for the turn's judgment (watch).
+   */
   private turnEnded(): void {
-    this.lastTurn = this.turnText;
-    this.turnText = "";
+    this.turnOver = true;
     if (this.talkedOver) {
       this.talkedOver = false;
       this.quiet = null;
       return this.answerHeld(SILENT_TIMING);
     }
-    this.answerTurn({ transcript: this.lastTurn, openTopics: openTopics(this.notes), wrappingUp: this.wrappingUp() });
-  }
-
-  /**
-   * The held notes go back for a turn that ended, asking Vizzy to carry on when it left the call
-   * waiting; and the quiet that [Continue] watches starts, or stops when nothing waits.
-   */
-  private answerTurn(turn: TurnEnd): void {
-    if (!needsNextTopic(turn)) {
+    const limit = quietLimit(this.turnEnd());
+    if (limit === null) {
       this.quiet = null;
-      this.answerHeld(SILENT_TIMING);
-      return;
+      return this.answerHeld(SILENT_TIMING);
     }
-    const prompted = this.held.length > 0;
-    this.answerHeld(nextToolScheduling(turn));
-    this.quiet = { since: this.quiet?.since ?? this.deps.now(), late: !prompted };
+    this.quiet = { since: this.deps.now(), limitMs: limit, settled: false };
   }
 
   /**
@@ -539,7 +645,7 @@ export class VoiceCallController {
     const muted = !this.view.muted;
     this.mic?.setMuted(muted);
     // No [Continue] while muted, and none the moment they unmute.
-    if (this.quiet) this.quiet = { ...this.quiet, since: this.deps.now() };
+    if (this.quiet) this.quiet.since = this.deps.now();
     if (muted) {
       try {
         this.session?.sendRealtimeInput({ audioStreamEnd: true });

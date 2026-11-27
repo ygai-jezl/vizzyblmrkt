@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LiveServerMessage } from "@google/genai";
+import { SETTLE_MS } from "./flow";
 import { START_MESSAGE, TIME_MESSAGE } from "./transcript";
 import { VoiceCallController, type LiveCallbacks, type LiveSessionLike, type VoiceCallDeps } from "./useVoiceCall";
 
@@ -15,6 +16,7 @@ function harness(replies: Partial<Record<"start" | "turns" | "end", Reply | Repl
   let pageHide: (() => void) | null = null;
   let live: LiveCallbacks | null = null;
   let resolveConnect: ((s: LiveSessionLike) => void) | null = null;
+  let micChunk: ((data: string, mimeType: string, level: number) => void) | null = null;
   const mic = { start: vi.fn(), setMuted: vi.fn(), close: vi.fn() };
   const player = { playing: false, push: vi.fn(), clear: vi.fn(), drained: vi.fn(async () => {}) };
   const session = { sendClientContent: vi.fn(), sendRealtimeInput: vi.fn(), sendToolResponse: vi.fn(), close: vi.fn() };
@@ -26,7 +28,14 @@ function harness(replies: Partial<Record<"start" | "turns" | "end", Reply | Repl
     return r ?? { status: 200, body: k === "start" ? { conversationId: "oc_1", token: "tok", model: "m", callSeconds: 300 } : { ok: true, length: 0 } };
   };
   const deps: VoiceCallDeps = {
-    openAudio: () => ({ mic: () => mic, player: () => player, close: audioClose }),
+    openAudio: () => ({
+      mic: (_stream, onChunk) => {
+        micChunk = onChunk;
+        return mic;
+      },
+      player: () => player,
+      close: audioClose,
+    }),
     askForMicrophone: vi.fn(async () => ({ getTracks: () => [track] }) as unknown as MediaStream),
     connect: vi.fn((_token: string, _model: string, cb: LiveCallbacks) => {
       live = cb;
@@ -76,6 +85,10 @@ function harness(replies: Partial<Record<"start" | "turns" | "end", Reply | Repl
       now += seconds * 1000;
     },
     tick: () => timers.get(1000)?.(),
+    /** The quiet call's look, every 250 ms in the browser. */
+    watch: () => timers.get(250)?.(),
+    /** A microphone chunk this loud (the founder making a sound by default). */
+    sound: (level = 0.2) => micChunk?.("AAAA", "audio/pcm;rate=16000", level),
     flushTimer: () => timers.get(5000)?.(),
     hidePage: () => pageHide?.(),
     timersRunning: () => timers.size,
@@ -85,6 +98,13 @@ function harness(replies: Partial<Record<"start" | "turns" | "end", Reply | Repl
 const heard = (who: "member" | "vizzy", text: string, done = false): Partial<LiveServerMessage> => ({
   serverContent: who === "member" ? { inputTranscription: { text } } : { outputTranscription: { text }, ...(done ? { turnComplete: true } : {}) },
 });
+
+/** A piece of Vizzy's voice. */
+const voice: Partial<LiveServerMessage> = { serverContent: { modelTurn: { parts: [{ inlineData: { data: "AAAA", mimeType: "audio/pcm;rate=24000" } }] } } };
+
+/** The schedulings of every tool answer sent so far. */
+const schedulings = (h: ReturnType<typeof harness>) =>
+  h.session.sendToolResponse.mock.calls.flatMap(([a]) => a.functionResponses.map((r: { scheduling: string }) => r.scheduling));
 
 /** The [Continue] messages sent so far. */
 const nudges = (h: ReturnType<typeof harness>) =>
@@ -162,7 +182,19 @@ describe("a Talk with Vizzy call", () => {
       },
     });
     h.message(heard("vizzy", "Got it.", true));
-    // One answer asks Vizzy to speak: the last, with what is still open.
+    // Nothing yet: the answers wait until Vizzy's voice has played out and the call stayed quiet.
+    expect(h.session.sendToolResponse).not.toHaveBeenCalled();
+    h.player.playing = true;
+    h.later(3);
+    h.watch();
+    expect(h.session.sendToolResponse).not.toHaveBeenCalled();
+    h.player.playing = false;
+    h.later(SETTLE_MS / 1000 - 0.25);
+    h.watch();
+    expect(h.session.sendToolResponse).not.toHaveBeenCalled();
+    h.later(0.25);
+    h.watch();
+    // One answer asks Vizzy to speak: the last, with what is still to ask.
     expect(h.session.sendToolResponse).toHaveBeenCalledTimes(1);
     expect(h.session.sendToolResponse).toHaveBeenCalledWith({
       functionResponses: [
@@ -218,11 +250,12 @@ describe("a Talk with Vizzy call", () => {
     expect(h.session.sendToolResponse).toHaveBeenCalledTimes(1);
     // The founder has the floor: a talked over turn leaves nothing waiting.
     h.later(10);
-    h.tick();
+    h.watch();
     expect(nudges(h)).toEqual([]);
 
     h.message({ toolCall: { functionCalls: [{ id: "c2", name: "note_answer", args: { topic: "run", choice: "shop" } }] } });
     h.message({ toolCallCancellation: { ids: ["c2"] } });
+    h.message(voice);
     h.message(heard("vizzy", "Sorry, go on.", true));
     expect(h.session.sendToolResponse).toHaveBeenCalledTimes(1);
   });
@@ -243,16 +276,17 @@ describe("a Talk with Vizzy call", () => {
     const h = harness();
     await talking(h);
     h.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
-    h.message(heard("vizzy", "Just you, got it.", true));
+    h.message(heard("vizzy", "Just you. What do you run?", true));
+    h.message(heard("vizzy", "Mm, lovely.", true));
     h.later(3);
-    h.tick();
+    h.watch();
     expect(nudges(h)).toEqual([]);
     h.later(1);
-    h.tick();
+    h.watch();
     expect(nudges(h)).toEqual(["[Continue] Open topics: run, stage, want"]);
     // Once per quiet.
     h.later(10);
-    h.tick();
+    h.watch();
     expect(nudges(h)).toHaveLength(1);
     // Never in the transcript.
     expect(JSON.stringify(h.ctl.view.transcript)).not.toContain("[Continue]");
@@ -265,19 +299,34 @@ describe("a Talk with Vizzy call", () => {
     h.later(3);
     h.message(heard("member", "Well, the thing is"));
     h.later(3);
-    h.tick();
+    h.watch();
     expect(nudges(h)).toEqual([]);
     h.later(1);
-    h.tick();
+    h.watch();
     expect(nudges(h)).toHaveLength(1);
+
+    // The microphone counts the same, every chunk: a founder who pauses mid answer isn't cut off.
+    const mic = harness();
+    await talking(mic);
+    mic.message(heard("vizzy", "Lovely.", true));
+    for (let i = 0; i < 4; i += 1) {
+      mic.later(3);
+      mic.sound();
+      mic.watch();
+    }
+    expect(nudges(mic)).toEqual([]);
+    mic.sound(0.005);
+    mic.later(4);
+    mic.watch();
+    expect(nudges(mic)).toHaveLength(1);
 
     const again = harness();
     await talking(again);
     again.message(heard("vizzy", "Lovely.", true));
     again.later(2);
-    again.message({ serverContent: { modelTurn: { parts: [{ inlineData: { data: "AAAA", mimeType: "audio/pcm;rate=24000" } }] } } });
+    again.message(voice);
     again.later(5);
-    again.tick();
+    again.watch();
     expect(nudges(again)).toEqual([]);
   });
 
@@ -287,14 +336,14 @@ describe("a Talk with Vizzy call", () => {
     h.message(heard("vizzy", "Got it, a shop.", true));
     h.player.playing = true;
     h.later(5);
-    h.tick();
+    h.watch();
     expect(nudges(h)).toEqual([]);
     h.player.playing = false;
     h.later(3);
-    h.tick();
+    h.watch();
     expect(nudges(h)).toEqual([]);
     h.later(1);
-    h.tick();
+    h.watch();
     expect(nudges(h)).toHaveLength(1);
   });
 
@@ -303,7 +352,7 @@ describe("a Talk with Vizzy call", () => {
     await talking(asked);
     asked.message(heard("vizzy", "What do you sell?", true));
     asked.later(10);
-    asked.tick();
+    asked.watch();
     expect(nudges(asked)).toEqual([]);
 
     const covered = harness();
@@ -313,22 +362,25 @@ describe("a Talk with Vizzy call", () => {
     }
     covered.message(heard("vizzy", "Lovely, thank you.", true));
     covered.later(10);
-    covered.tick();
+    covered.watch();
     expect(nudges(covered)).toEqual([]);
 
     const muted = harness();
     await talking(muted);
+    muted.message({ toolCall: { functionCalls: [{ id: "m", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
     muted.message(heard("vizzy", "Got it.", true));
     muted.ctl.toggleMute();
     muted.later(10);
-    muted.tick();
+    muted.watch();
     expect(nudges(muted)).toEqual([]);
+    // Muted, the note goes back silently: Vizzy isn't asked to speak during the pause.
+    expect(schedulings(muted)).toEqual(["SILENT"]);
     // Not the moment they unmute either.
     muted.ctl.toggleMute();
-    muted.tick();
+    muted.watch();
     expect(nudges(muted)).toEqual([]);
     muted.later(4);
-    muted.tick();
+    muted.watch();
     expect(nudges(muted)).toHaveLength(1);
 
     const time = harness();
@@ -337,7 +389,7 @@ describe("a Talk with Vizzy call", () => {
     time.tick();
     time.message(heard("vizzy", "Thanks so much.", true));
     time.later(10);
-    time.tick();
+    time.watch();
     expect(nudges(time)).toEqual([]);
   });
 
@@ -345,30 +397,233 @@ describe("a Talk with Vizzy call", () => {
     const h = harness();
     await talking(h);
     for (let i = 0; i < 5; i += 1) {
+      h.message(voice);
       h.message(heard("vizzy", "Okay.", true));
       h.later(5);
-      h.tick();
+      h.watch();
     }
     expect(nudges(h)).toHaveLength(3);
   });
 
-  it("answers a note that comes after the quiet turn ended for that turn, at once", async () => {
+  it("answers a note that comes while the quiet turn is judged with that turn; a later one waits for Vizzy's next turn", async () => {
     const h = harness();
     await talking(h);
     h.message(heard("member", "It's just me."));
     h.message(heard("vizzy", "Just you, got it.", true));
-    expect(h.session.sendToolResponse).not.toHaveBeenCalled();
+    h.later(0.5);
     h.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
+    expect(h.session.sendToolResponse).not.toHaveBeenCalled();
+    h.later(1);
+    h.watch();
     expect(h.session.sendToolResponse).toHaveBeenCalledWith({
       functionResponses: [{ id: "c1", name: "note_answer", response: { ok: true, open: ["run", "stage", "want"] }, scheduling: "WHEN_IDLE" }],
     });
     // Asked once: a note after that waits for Vizzy's next turn.
     h.message({ toolCall: { functionCalls: [{ id: "c2", name: "note_answer", args: { topic: "run", choice: "shop" } }] } });
+    h.later(1);
+    h.watch();
     expect(h.session.sendToolResponse).toHaveBeenCalledTimes(1);
+    h.message(voice);
     h.message(heard("vizzy", "A shop! Where is it today?", true));
     expect(h.session.sendToolResponse).toHaveBeenLastCalledWith({
       functionResponses: [{ id: "c2", name: "note_answer", response: { ok: true }, scheduling: "SILENT" }],
     });
+  });
+
+  it("asks Vizzy to carry on after a turn that was only a note, with no words at all", async () => {
+    const h = harness();
+    await talking(h);
+    h.message(heard("vizzy", "Hi! Who runs it?", true));
+    h.sound();
+    h.message(heard("member", "Just me."));
+    h.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
+    h.message({ serverContent: { turnComplete: true } });
+    h.later(SETTLE_MS / 1000);
+    h.watch();
+    expect(h.session.sendToolResponse).toHaveBeenCalledWith({
+      functionResponses: [{ id: "c1", name: "note_answer", response: { ok: true, open: ["run", "stage", "want"] }, scheduling: "WHEN_IDLE" }],
+    });
+  });
+
+  it("answers silently when the founder makes a sound before the turn is judged, and never counts Vizzy's own echo", async () => {
+    const h = harness();
+    await talking(h);
+    h.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
+    h.message(heard("vizzy", "Got it, just you.", true));
+    // Its voice coming back through the microphone, while it plays and just after: not the founder.
+    h.player.playing = true;
+    h.sound();
+    h.watch();
+    h.player.playing = false;
+    h.later(0.1);
+    h.sound();
+    expect(h.session.sendToolResponse).not.toHaveBeenCalled();
+    // A quiet chunk isn't a sound either.
+    h.later(0.4);
+    h.sound(0.001);
+    expect(h.session.sendToolResponse).not.toHaveBeenCalled();
+    // The founder starts to answer: the note goes back silently, and nothing asks Vizzy to speak.
+    h.sound();
+    expect(schedulings(h)).toEqual(["SILENT"]);
+    h.later(SETTLE_MS / 1000);
+    h.watch();
+    expect(schedulings(h)).toEqual(["SILENT"]);
+    // If they stop and nobody speaks, [Continue] still comes, counted from their last sound.
+    h.later(4 - SETTLE_MS / 1000 - 0.25);
+    h.watch();
+    expect(nudges(h)).toEqual([]);
+    h.later(0.25);
+    h.watch();
+    expect(nudges(h)).toEqual(["[Continue] Open topics: run, stage, want"]);
+  });
+
+  it("judges the turn with a piece of its words that comes after its end", async () => {
+    const asked = harness();
+    await talking(asked);
+    asked.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
+    asked.message(heard("vizzy", "Got it. Where is it", true));
+    asked.message(heard("vizzy", " today?"));
+    asked.later(SETTLE_MS / 1000);
+    asked.watch();
+    expect(schedulings(asked)).toEqual(["SILENT"]);
+    asked.later(10);
+    asked.watch();
+    expect(nudges(asked)).toEqual([]);
+
+    // A late piece after the judgment that turns out to ask something: nothing waits any more.
+    const later = harness();
+    await talking(later);
+    later.message(heard("vizzy", "Lovely. And what do you", true));
+    later.later(2);
+    later.watch();
+    later.message(heard("vizzy", " want first?"));
+    later.later(10);
+    later.watch();
+    expect(nudges(later)).toEqual([]);
+
+    // A late piece never ends the quiet by itself: the call that stalled still gets [Continue].
+    const stalled = harness();
+    await talking(stalled);
+    stalled.message(heard("vizzy", "Just you, got", true));
+    stalled.later(2);
+    stalled.message(heard("vizzy", " it."));
+    stalled.later(2);
+    stalled.watch();
+    expect(nudges(stalled)).toEqual(["[Continue] Open topics: who, run, stage, want"]);
+  });
+
+  it("leaves out what a talked over turn says after it was cut off, and keeps the floor with the founder", async () => {
+    const h = harness();
+    await talking(h);
+    h.message(voice);
+    h.message(heard("vizzy", "Just you, so"));
+    h.message({ serverContent: { interrupted: true } });
+    h.message(heard("vizzy", " lovely."));
+    h.message({ serverContent: { turnComplete: true } });
+    h.later(10);
+    h.watch();
+    expect(nudges(h)).toEqual([]);
+  });
+
+  it("never takes the note in Vizzy's reply for the last turn's, so Vizzy doesn't ask twice", async () => {
+    // The founder's words come late: the microphone heard them.
+    const h = harness();
+    await talking(h);
+    h.message(heard("vizzy", "Lovely.", true));
+    h.later(0.5);
+    h.sound();
+    h.later(2);
+    h.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
+    h.later(1);
+    h.watch();
+    expect(h.session.sendToolResponse).not.toHaveBeenCalled();
+    h.message(voice);
+    h.message(heard("vizzy", "Just you, great. What do you run?", true));
+    h.message(heard("member", "Just me."));
+    expect(schedulings(h)).toEqual(["SILENT"]);
+
+    // The founder's words came, then the note: it waits for the end of the reply.
+    const words = harness();
+    await talking(words);
+    words.message(heard("vizzy", "Lovely.", true));
+    words.later(0.5);
+    words.message(heard("member", "Just me."));
+    words.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
+    expect(words.session.sendToolResponse).not.toHaveBeenCalled();
+    words.message(voice);
+    words.later(2);
+    words.watch();
+    expect(words.session.sendToolResponse).not.toHaveBeenCalled();
+    words.message(heard("vizzy", "Just you. What do you run?", true));
+    expect(words.session.sendToolResponse).toHaveBeenCalledWith({
+      functionResponses: [{ id: "c1", name: "note_answer", response: { ok: true }, scheduling: "SILENT" }],
+    });
+  });
+
+  it("counts the quiet again from a WHEN_IDLE, so [Continue] doesn't go while Vizzy is answering it", async () => {
+    const h = harness();
+    await talking(h);
+    h.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "solo" } }] } });
+    h.message(heard("vizzy", "Got it.", true));
+    h.later(SETTLE_MS / 1000);
+    h.watch();
+    expect(schedulings(h)).toEqual(["WHEN_IDLE"]);
+    h.later(4 - SETTLE_MS / 1000);
+    h.watch();
+    expect(nudges(h)).toEqual([]);
+    // Vizzy never spoke: [Continue] as a last resort, once.
+    h.later(SETTLE_MS / 1000);
+    h.watch();
+    expect(nudges(h)).toHaveLength(1);
+  });
+
+  it("never sends Vizzy back to a topic noted unclear", async () => {
+    const h = harness();
+    await talking(h);
+    h.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "unclear" } }] } });
+    h.message(heard("vizzy", "No problem.", true));
+    h.later(SETTLE_MS / 1000);
+    h.watch();
+    expect(h.session.sendToolResponse).toHaveBeenCalledWith({
+      functionResponses: [{ id: "c1", name: "note_answer", response: { ok: true, open: ["run", "stage", "want"] }, scheduling: "WHEN_IDLE" }],
+    });
+
+    // Only unclear ones left: nothing asks Vizzy to speak, and the founder can talk about anything.
+    const rest = harness();
+    await talking(rest);
+    for (const [topic, choice] of [["who", "solo"], ["run", "shop"], ["stage", "idea"], ["want", "unclear"]]) {
+      rest.message({ toolCall: { functionCalls: [{ id: topic, name: "note_answer", args: { topic, choice } }] } });
+    }
+    rest.message(heard("vizzy", "That sounds like a big launch.", true));
+    expect(schedulings(rest)).toEqual(["SILENT", "SILENT", "SILENT", "SILENT"]);
+    rest.later(10);
+    rest.watch();
+    expect(nudges(rest)).toEqual([]);
+  });
+
+  it("asks Vizzy nothing after a request in words, and waits longer after a longer turn", async () => {
+    const asked = harness();
+    await talking(asked);
+    asked.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "run", choice: "shop" } }] } });
+    asked.message(heard("vizzy", "Got it, a plant shop. Tell me a bit about where it is today.", true));
+    expect(schedulings(asked)).toEqual(["SILENT"]);
+    asked.message(heard("member", "Hmm."));
+    asked.message(heard("vizzy", "Take your time.", true));
+    asked.later(20);
+    asked.watch();
+    expect(nudges(asked)).toEqual([]);
+
+    const long = harness();
+    await talking(long);
+    long.message({ toolCall: { functionCalls: [{ id: "c1", name: "note_answer", args: { topic: "who", choice: "team" } }] } });
+    long.message(heard("vizzy", "Lovely, so it's you and two friends selling plants online from Leeds.", true));
+    long.later(4);
+    long.watch();
+    expect(schedulings(long)).toEqual(["SILENT"]);
+    expect(nudges(long)).toEqual([]);
+    long.later(4);
+    long.watch();
+    expect(nudges(long)).toEqual(["[Continue] Open topics: run, stage, want"]);
   });
 
   it("counts down from the open connection, says [Time] once with a minute left, and ends at 0", async () => {

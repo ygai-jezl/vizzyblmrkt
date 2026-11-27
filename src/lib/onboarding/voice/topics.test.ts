@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blankLearned } from "../learn";
-import { heardAnswers, heardLabels, notedAnswers, openTopics, topicStates, validNote } from "./topics";
+import { heardAnswers, heardLabels, notedAnswers, topicStates, topicsToAsk, validNote } from "./topics";
 
 describe("Vizzy's silent notes during a call", () => {
   it("takes a known topic with one of its choices or unclear, and cuts their words to fit", () => {
@@ -54,25 +54,30 @@ describe("the topics on screen", () => {
   });
 });
 
-describe("the topics still open", () => {
-  it("are the ones with no noted choice, in question order, unclear included", () => {
-    expect(openTopics([])).toEqual(["who", "run", "stage", "want"]);
-    expect(
-      openTopics([
-        { topic: "stage", choice: "idea" },
-        { topic: "who", choice: "unclear" },
-        { topic: "run", choice: "shop" },
-      ]),
-    ).toEqual(["who", "want"]);
-    // A correction to unclear opens it again.
-    expect(openTopics([{ topic: "run", choice: "shop" }, { topic: "run", choice: "unclear" }])).toEqual(["who", "run", "stage", "want"]);
+describe("the topics Vizzy is still to ask about", () => {
+  it("are the ones with no note at all, in question order", () => {
+    expect(topicsToAsk([])).toEqual(["who", "run", "stage", "want"]);
+    expect(topicsToAsk([{ topic: "stage", choice: "idea" }, { topic: "run", choice: "shop" }])).toEqual(["who", "want"]);
     const all = [
       { topic: "who" as const, choice: "solo" },
       { topic: "run" as const, choice: "app" },
       { topic: "stage" as const, choice: "idea" },
       { topic: "want" as const, choice: "waitlist" },
     ];
-    expect(openTopics(all)).toEqual([]);
+    expect(topicsToAsk(all)).toEqual([]);
+  });
+
+  it("leave out a topic noted unclear: it was asked, so Vizzy isn't sent back to it", () => {
+    const notes = [
+      { topic: "who" as const, choice: "unclear" },
+      { topic: "run" as const, choice: "shop" },
+    ];
+    expect(topicsToAsk(notes)).toEqual(["stage", "want"]);
+    // A correction to unclear leaves it out too, and the screen still shows it to come.
+    expect(topicsToAsk([{ topic: "run", choice: "shop" }, { topic: "run", choice: "unclear" }])).toEqual(["who", "stage", "want"]);
+    expect(topicStates(notes)[0]).toMatchObject({ key: "who", state: "next", answer: "" });
+    // Only unclear ones left: nothing more to ask.
+    expect(topicsToAsk(["who", "run", "stage", "want"].map((topic) => ({ topic: topic as "who", choice: "unclear" })))).toEqual([]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import type { ModelTokens, ResourceCount } from "@/lib/types/usageMeter";
+import { TOKEN_KINDS, type ModelTokens, type ResourceCount, type TokenKind } from "@/lib/types/usageMeter";
 import type { AiUsage } from "@/lib/agents/gemini";
 import { DEFAULT_LOCALE, normalizeLocale } from "@/lib/i18n/locale";
 import { isLoopsEnabled } from "@/lib/loops/flags";
@@ -34,11 +34,18 @@ export interface UsageMeter {
   /** Before spending `units` (1 by default): null to go ahead, or the cap reached. */
   check(units?: number): Promise<UsageLimited | null>;
   /**
-   * `lost`: the call failed after it may have spent units, so they couldn't be counted. `model`: AI
-   * model use only. `sameCall`: another record of a use already counted (a chat turn's second
-   * model), so its units count but no second call by purpose.
+   * `lost`: the call failed after it may have spent units, so they couldn't be counted. `model` and
+   * `kinds` (the units by token kind): AI model use only. `sameCall`: another record of a use
+   * already counted (a chat turn's second model), so its units count but no second call by purpose.
    */
-  record(units: number, opts?: { lost?: boolean; model?: string; sameCall?: boolean }): Promise<void>;
+  record(units: number, opts?: RecordOptions): Promise<void>;
+}
+
+export interface RecordOptions {
+  lost?: boolean;
+  model?: string;
+  sameCall?: boolean;
+  kinds?: Record<TokenKind, number>;
 }
 
 export interface MeterDeps {
@@ -110,6 +117,7 @@ function addMaps(a: Record<string, number> | undefined, b: Record<string, number
 export function addCounts(a: ResourceCount, b: ResourceCount): ResourceCount {
   const byModel = a.byModel || b.byModel ? { byModel: addMaps(a.byModel, b.byModel) } : {};
   const callsByPurpose = a.callsByPurpose || b.callsByPurpose ? { callsByPurpose: addMaps(a.callsByPurpose, b.callsByPurpose) } : {};
+  const byKind = a.byKind || b.byKind ? { byKind: addMaps(a.byKind, b.byKind) } : {};
   return {
     total: (a.total ?? 0) + (b.total ?? 0),
     calls: (a.calls ?? 0) + (b.calls ?? 0),
@@ -117,7 +125,13 @@ export function addCounts(a: ResourceCount, b: ResourceCount): ResourceCount {
     byPurpose: addMaps(a.byPurpose, b.byPurpose),
     ...callsByPurpose,
     ...byModel,
+    ...byKind,
   };
+}
+
+/** Each token kind as a whole number of at least 0, every kind present. */
+function kindsOf(kinds: Record<TokenKind, number>): Record<TokenKind, number> {
+  return Object.fromEntries(TOKEN_KINDS.map((k) => [k, Math.max(0, Math.floor(kinds[k] ?? 0))])) as Record<TokenKind, number>;
 }
 
 /**
@@ -153,6 +167,7 @@ export function usageMeter<R extends ResourceId>(
       const now = nowOf(opts);
       const month = meterMonth(now);
       const model = recordOpts.model?.trim().slice(0, 80);
+      const kinds = recordOpts.kinds ? kindsOf(recordOpts.kinds) : null;
       try {
         await forTenant(ctx as TenantContext, opts.db).usageMeters.increment(
           usageMeterId(ctx.tenantId, month),
@@ -167,6 +182,7 @@ export function usageMeter<R extends ResourceId>(
                 // while LOOPS_ENABLED is on, as only the loops' heartbeat reads it: off is today exactly.
                 ...(recordOpts.sameCall || !isLoopsEnabled() ? {} : { callsByPurpose: { [purpose]: 1 } }),
                 ...(model ? { byModel: { [model]: n } } : {}),
+                ...(kinds ? { byKind: kinds } : {}),
               },
             },
           },
@@ -180,8 +196,12 @@ export function usageMeter<R extends ResourceId>(
   };
 }
 
-/** A call's total tokens, whether its kinds are known or not. */
-const tokenTotal = (tokens: ModelTokens | number) => (typeof tokens === "number" ? tokens : tokens.total);
+/** A call's tokens as the meter takes them: the total, and its kinds when they are known. */
+function modelRecord(tokens: ModelTokens | number): { total: number; kinds?: Record<TokenKind, number> } {
+  if (typeof tokens === "number") return { total: tokens };
+  const { total, ...kinds } = tokens;
+  return { total, kinds };
+}
 
 /**
  * One Gemini call's usage, for src/lib/agents/gemini.ts: its tokens always, and the web searches
@@ -193,7 +213,10 @@ export function aiUsage(ctx: Pick<TenantContext, "tenantId" | "region">, purpose
   let language: Promise<string> | null = null;
   return {
     check: (kind, units) => meter(kind === "searches" ? "web_searches" : "images").check(units),
-    recordModel: (tokens, model, o) => meter("model_tokens").record(tokenTotal(tokens), { ...o, model }),
+    recordModel: (tokens, model, o) => {
+      const { total, kinds } = modelRecord(tokens);
+      return meter("model_tokens").record(total, { ...o, model, ...(kinds ? { kinds } : {}) });
+    },
     recordSearches: (n, o) => meter("web_searches").record(n, o),
     recordImages: (n) => meter("images").record(n),
     brandLanguage: () =>

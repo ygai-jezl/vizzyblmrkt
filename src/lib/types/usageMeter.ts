@@ -36,6 +36,12 @@ export interface ResourceCount {
   callsByPurpose?: Record<string, number>;
   /** AI model use only: tokens by model ("gemini-3.8-flash"). */
   byModel?: Record<string, number>;
+  /**
+   * AI model use only: tokens by kind (TOKEN_KINDS). Counted from when the kinds were split (late
+   * 2026); a call counted before, or one with no kinds (a Vizzy turn's lost call), is in `total`
+   * only, so the kinds can add up to less than it.
+   */
+  byKind?: Partial<Record<TokenKind, number>>;
 }
 
 export interface UsageMeterDoc {

@@ -31,7 +31,7 @@ import {
 import { isPlansEnabled } from "./flags";
 import { isLimitedResource, monthlyLimitWith, type CapKey, type CapSource, type LimitedFeature } from "./limits";
 import { addCounts, countedTowardCap, usageThisMonth } from "./meter";
-import type { ResourceCount } from "@/lib/types/usageMeter";
+import type { ResourceCount, TokenKind } from "@/lib/types/usageMeter";
 import { RESOURCE_IDS, RESOURCES, type ResourceId } from "./resources";
 import { isUsageMeterEnabled } from "./flags";
 import { isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
@@ -128,6 +128,8 @@ export interface MonthlyRow {
   byPurpose?: Record<string, number>;
   /** AI model use: tokens by model. */
   byModel?: Record<string, number>;
+  /** AI model use: tokens by kind (input, output, thinking, cached), for calls counted since the split. */
+  byKind?: Partial<Record<TokenKind, number>>;
   /** The unit it counts in ("searches", "tokens", "images"), for a resource. */
   unit?: string;
 }
@@ -290,6 +292,7 @@ async function monthlyRows(ctx: TenantContext, tenant: Tenant | null, plansOn: b
       unit: RESOURCES[r].unit,
       byPurpose: count?.byPurpose ?? {},
       ...(count?.byModel ? { byModel: count.byModel } : {}),
+      ...(count?.byKind ? { byKind: count.byKind } : {}),
     };
   });
   return [...shown, ...resources];

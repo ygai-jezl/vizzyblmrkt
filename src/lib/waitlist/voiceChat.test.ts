@@ -95,6 +95,17 @@ describe("the voice chat's messages", () => {
     }
   });
 
+  it("writes every line of the voice chat and its button with no dashes as punctuation, in all six", () => {
+    const voiceLine = (key: string) => key.startsWith("widget.voice.") || key.startsWith("widget.success.voice");
+    for (const locale of locales) {
+      const catalog = getMessages(locale);
+      const keys = Object.keys(catalog).filter(voiceLine);
+      // The intro, the thanks and the button are among them.
+      expect(keys, locale).toEqual(expect.arrayContaining(["widget.voice.intro", "widget.voice.thanks", "widget.success.voiceCta"]));
+      for (const key of keys) expect(dashesIn(catalog[key] ?? ""), `${locale} ${key}`).toEqual([]);
+    }
+  });
+
   it("writes them in the house style: no dashes as punctuation, no AI tells", () => {
     const keys = [...Object.values(VOICE_CHAT_PROBLEM_KEYS), "widget.voice.endedEarly"];
     for (const locale of locales) {

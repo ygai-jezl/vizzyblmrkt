@@ -55,7 +55,7 @@
   "widget.success.alreadyOnList": "すでに登録されています 🎉",
   "widget.success.joinedCount": "{count}人が登録しました。",
   "widget.success.voiceTitle": "順位を上げたいですか？",
-  "widget.success.voiceCta": "🎙️ 順位をアップ — 話してみる",
+  "widget.success.voiceCta": "🎙️ 話して順位をアップ",
   "widget.share.position": "現在の順位",
   "widget.share.referred.one": "{count}人の友人を招待しました。",
   "widget.share.referred.other": "{count}人の友人を招待しました。",

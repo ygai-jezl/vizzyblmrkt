@@ -1,5 +1,8 @@
 import { GoogleGenAI, Modality } from "@google/genai";
+import type { ModelTokens } from "@/lib/types/usageMeter";
 import { TEXT_MODEL, IMAGE_MODEL, CAROUSEL_IMAGE_MODEL, EBOOK_IMAGE_MODEL } from "./modelConfig";
+
+export type { ModelTokens };
 
 /**
  * Thin Gemini client. Three auth modes (first match wins):
@@ -228,7 +231,7 @@ export async function* generateTextStream(
   const ai = getClient();
   if (!ai) return;
   // The last chunk carries the call's whole usage: kept, and told once however the stream ends.
-  let last: { usageMetadata?: { totalTokenCount?: number } } | null = null;
+  let last: { usageMetadata?: UsageMetadataLike } | null = null;
   let opened = false;
   const open = (withBudget: boolean) => {
     const config = {
@@ -395,8 +398,12 @@ export type SearchLimited = UsageLimited;
  */
 export interface AiUsage {
   check(kind: "searches" | "images", units?: number): Promise<UsageLimited | null>;
-  /** `lost`: the call failed after it may have used tokens, so they couldn't be counted. `sameCall`: another model in a use already counted. */
-  recordModel(tokens: number, model: string, opts?: { lost?: boolean; sameCall?: boolean }): Promise<void>;
+  /**
+   * `tokens`: the call's tokens by kind (tokensOf), or a bare total where the kinds aren't known.
+   * `lost`: the call failed after it may have used tokens, so they couldn't be counted. `sameCall`:
+   * another model in a use already counted.
+   */
+  recordModel(tokens: ModelTokens | number, model: string, opts?: { lost?: boolean; sameCall?: boolean }): Promise<void>;
   recordSearches(searches: number, opts?: { lost?: boolean }): Promise<void>;
   recordImages(images: number): Promise<void>;
   /**
@@ -420,14 +427,36 @@ export function isSearchLimited(r: unknown): r is UsageLimited {
 }
 export const isUsageLimited = isSearchLimited;
 
-/** The tokens a response used (prompt, thinking, tools and answer). */
-function tokensOf(res: { usageMetadata?: { totalTokenCount?: number } } | null | undefined): number {
-  const n = res?.usageMetadata?.totalTokenCount;
-  return typeof n === "number" && n > 0 ? n : 0;
+/** The token counts a response's usageMetadata carries (the SDK's names). */
+export interface UsageMetadataLike {
+  totalTokenCount?: number;
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  cachedContentTokenCount?: number;
+  toolUsePromptTokenCount?: number;
+}
+
+const whole = (n: unknown) => (typeof n === "number" && n > 0 ? Math.floor(n) : 0);
+
+/**
+ * The tokens a response used, by kind (ModelTokens, src/lib/types/usageMeter.ts): the billed total
+ * as before, then input (the prompt and any tool results fed back, such as grounding pages), output,
+ * thinking and cached. All zero when it has no usage.
+ */
+export function tokensOf(res: { usageMetadata?: UsageMetadataLike } | null | undefined): ModelTokens {
+  const m = res?.usageMetadata;
+  return {
+    total: whole(m?.totalTokenCount),
+    input: whole(m?.promptTokenCount) + whole(m?.toolUsePromptTokenCount),
+    output: whole(m?.candidatesTokenCount),
+    thinking: whole(m?.thoughtsTokenCount),
+    cached: whole(m?.cachedContentTokenCount),
+  };
 }
 
 /** Tell the usage what a call used, never failing the call over it. */
-function recordModel(usage: AiUsage, res: { usageMetadata?: { totalTokenCount?: number } } | null | undefined, model: string): Promise<void> {
+function recordModel(usage: AiUsage, res: { usageMetadata?: UsageMetadataLike } | null | undefined, model: string): Promise<void> {
   return usage.recordModel(tokensOf(res), model).catch(() => undefined);
 }
 
@@ -652,7 +681,7 @@ export interface GeneratedImage {
 
 /** The image a response drew, telling the usage about it and the call's tokens. Null when it drew none. */
 async function imageOf(
-  res: { usageMetadata?: { totalTokenCount?: number }; candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> } }> },
+  res: { usageMetadata?: UsageMetadataLike; candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> } }> },
   model: string,
   usage: AiUsage,
 ): Promise<GeneratedImage | null> {

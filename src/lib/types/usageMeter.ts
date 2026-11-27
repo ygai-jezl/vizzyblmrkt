@@ -4,6 +4,22 @@
  * when read, never stored beside them.
  */
 
+/**
+ * The kinds a model call's tokens split into, each priced differently (Flash output costs about 5
+ * times its input):
+ * - input: what the model read, the prompt and any tool results fed back to it (grounding pages,
+ *   URL reads);
+ * - output: the answer it wrote, text or image;
+ * - thinking: its reasoning before it answered, billed as output;
+ * - cached: the part of input read from a cache, billed for less. It is inside input, never added
+ *   to it, so input, output and thinking add up to the total.
+ */
+export const TOKEN_KINDS = ["input", "output", "thinking", "cached"] as const;
+export type TokenKind = (typeof TOKEN_KINDS)[number];
+
+/** One call's tokens: `total` is what it was billed for (totalTokenCount), counted as it always was, split by kind. */
+export type ModelTokens = { total: number } & Record<TokenKind, number>;
+
 export interface ResourceCount {
   /** Units used this month (for web searches: Google searches run). */
   total: number;

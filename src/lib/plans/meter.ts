@@ -1,7 +1,7 @@
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import type { ResourceCount } from "@/lib/types/usageMeter";
+import type { ModelTokens, ResourceCount } from "@/lib/types/usageMeter";
 import type { AiUsage } from "@/lib/agents/gemini";
 import { DEFAULT_LOCALE, normalizeLocale } from "@/lib/i18n/locale";
 import { isLoopsEnabled } from "@/lib/loops/flags";
@@ -180,6 +180,9 @@ export function usageMeter<R extends ResourceId>(
   };
 }
 
+/** A call's total tokens, whether its kinds are known or not. */
+const tokenTotal = (tokens: ModelTokens | number) => (typeof tokens === "number" ? tokens : tokens.total);
+
 /**
  * One Gemini call's usage, for src/lib/agents/gemini.ts: its tokens always, and the web searches
  * or images it spends. Built once per call from the brand and the feature (`purpose`).
@@ -190,7 +193,7 @@ export function aiUsage(ctx: Pick<TenantContext, "tenantId" | "region">, purpose
   let language: Promise<string> | null = null;
   return {
     check: (kind, units) => meter(kind === "searches" ? "web_searches" : "images").check(units),
-    recordModel: (tokens, model, o) => meter("model_tokens").record(tokens, { ...o, model }),
+    recordModel: (tokens, model, o) => meter("model_tokens").record(tokenTotal(tokens), { ...o, model }),
     recordSearches: (n, o) => meter("web_searches").record(n, o),
     recordImages: (n) => meter("images").record(n),
     brandLanguage: () =>

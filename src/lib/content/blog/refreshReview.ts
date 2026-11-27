@@ -137,7 +137,7 @@ export function talliedUsage(usage: AiUsage, spent: { searches: number; tokens: 
   return {
     check: (kind, units) => usage.check(kind, units),
     recordModel: async (tokens, model, o) => {
-      if (!o?.lost) spent.tokens += Math.max(0, Math.round(tokens));
+      if (!o?.lost) spent.tokens += Math.max(0, Math.round(typeof tokens === "number" ? tokens : tokens.total));
       return usage.recordModel(tokens, model, o);
     },
     recordSearches: async (n, o) => {

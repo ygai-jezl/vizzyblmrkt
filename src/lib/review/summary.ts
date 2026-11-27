@@ -38,6 +38,7 @@ import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { Competitor, CompetitorChange } from "@/lib/types/competitor";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { agentActionReviewItem, listOpenAgentActions } from "@/lib/ontology/agentActions";
+import { REVIEW_IDS } from "./ids";
 import { canAddPeople, isVizzyAddPersonEnabled, isVizzyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { PERSON_FIELDS_ACTION } from "@/lib/audience/fieldSuggestions";
 import { NEW_PERSON_ACTION } from "@/lib/audience/personDrafts";
@@ -320,7 +321,7 @@ export function repoResultsItem(
   if (found === 0) return null;
   const repos = latest.repos.map((r) => r.label).filter(Boolean).join(", ");
   return {
-    id: `repo:${latest.id}`,
+    id: REVIEW_IDS.repo(latest.id),
     kind: "repo_results",
     title: `${connection.name}: ${found} item${found === 1 ? "" : "s"} to review`,
     detail: repos ? `Learned from ${repos}` : "Learned from your repo",
@@ -341,7 +342,7 @@ export function agentJourneyItem(
   // A launch's welcome journey on the lifecycle engine (engine move) reads as the launch's.
   if (j.audience?.kind === "waitlist") {
     return {
-      id: `lcj:${j.id}`,
+      id: REVIEW_IDS.lifecycleJourney(j.id),
       kind: "agent_draft",
       title: `Welcome emails for ${launchName ?? unnamedLaunch()}`,
       detail: "Drafted by Vizzy · not published",
@@ -350,7 +351,7 @@ export function agentJourneyItem(
     };
   }
   return {
-    id: `lcj:${j.id}`,
+    id: REVIEW_IDS.lifecycleJourney(j.id),
     kind: "agent_draft",
     title: `“${j.name}”`,
     detail: "Lifecycle journey drafted by Vizzy · not published",
@@ -367,7 +368,7 @@ export function agentLaunchJourneyItem(
   if (j.status !== "draft") return null;
   if (!j.graph?.nodes?.some((n) => n.data?.agentMeta?.source === "agent3")) return null;
   return {
-    id: `journey:${j.id}`,
+    id: REVIEW_IDS.launchJourney(j.id),
     kind: "agent_draft",
     title: `Welcome emails for ${launchName ?? unnamedLaunch()}`,
     detail: "Drafted by Vizzy · not turned on",
@@ -383,7 +384,7 @@ export function agentInviteWaveItem(
 ): ReviewItem | null {
   if (w.authoredBy !== "agent" || w.status !== "draft") return null;
   return {
-    id: `wave:${w.id}`,
+    id: REVIEW_IDS.inviteWave(w.id),
     kind: "agent_draft",
     title: `Invite ${w.size.toLocaleString("en-GB")} ${w.size === 1 ? "person" : "people"} from ${launchName ?? unnamedLaunch()}`,
     detail: "Waitlist invite drafted by Vizzy · not sent",
@@ -401,7 +402,7 @@ export function agentContentPlanItem(
   if (plan.graph?.nodes?.some((n) => n.status === "approved")) return null;
   const hubWritten = plan.graph?.nodes?.some((n) => n.type === "hub" && n.status === "generated");
   return {
-    id: `plan:${workspace.id}:${plan.id}`,
+    id: REVIEW_IDS.contentPlan(workspace.id, plan.id),
     kind: "agent_draft",
     title: `“${plan.name}”`,
     detail: `${workspace.name} · content plan drafted by Vizzy${hubWritten ? " · approve the hub to continue" : ""}`,
@@ -425,7 +426,7 @@ export function agentStyleItem(kind: "email" | "image", suggestion: { suggestedA
   const words = STYLE_WORDS[kind];
   const day = /^\d{4}-\d{2}-\d{2}/.test(suggestion.suggestedAt) ? ` on ${dayOf(suggestion.suggestedAt)}` : "";
   return {
-    id: `${kind}_style:${suggestion.suggestedAt}`,
+    id: REVIEW_IDS.style(kind),
     kind: "agent_draft",
     title: words.title,
     detail: `Suggested in a chat${day} · Nothing changes until an admin saves it on ${words.page}.`,
@@ -441,7 +442,7 @@ export function agentStyleItem(kind: "email" | "image", suggestion: { suggestedA
 export function agentNotesItem(waiting: number, more = false): ReviewItem | null {
   if (waiting <= 0) return null;
   return {
-    id: "brand_notes:suggested",
+    id: REVIEW_IDS.notes,
     kind: "agent_draft",
     title: more ? `${waiting} or more notes Vizzy suggested` : `${waiting} note${waiting === 1 ? "" : "s"} Vizzy suggested`,
     detail: "From your chats · Keep the right ones on What we've seen. Articles use only the notes you keep.",
@@ -514,7 +515,7 @@ export function brandMapItem(map: Pick<BrandMap, "suggestions"> | null, proposal
   const said = from.length > 1 ? `${from.slice(0, -1).join(", ")} and ${from.at(-1)}` : (from[0] ?? "");
   if (proposals) {
     return {
-      id: "brand_map",
+      id: REVIEW_IDS.brandMap,
       kind: "brand_map",
       title: `${n} waiting on your brand map`,
       detail: said ? `From ${said}, and new subjects and questions` : "New subjects and questions to look at",
@@ -523,7 +524,7 @@ export function brandMapItem(map: Pick<BrandMap, "suggestions"> | null, proposal
     };
   }
   return {
-    id: "brand_map",
+    id: REVIEW_IDS.brandMap,
     kind: "brand_map",
     title: `${n} suggestion${n === 1 ? "" : "s"} for your brand map`,
     detail: said ? `From ${said}` : "Waiting for you",

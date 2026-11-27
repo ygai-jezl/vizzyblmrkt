@@ -45,6 +45,9 @@ describe("voiceChatDone", () => {
 describe("tokenProblem", () => {
   it("names why the token route gave no token", () => {
     expect(tokenProblem(503, "unavailable")).toBe("unavailable");
+    // A sign-up that has had its tokens, or a brand that has had its chats for now: no new copy.
+    expect(tokenProblem(429, "too_many_tokens")).toBe("unavailable");
+    expect(tokenProblem(429, "rate_limited")).toBe("unavailable");
     expect(tokenProblem(409, "already_completed")).toBe("already_done");
     expect(tokenProblem(403, "no_signup")).toBe("start_failed");
     expect(tokenProblem(409, "waitlist_closed")).toBe("start_failed");

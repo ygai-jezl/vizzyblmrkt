@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   resolveTenantForRequest,
   forTenant,
+  isRateLimited,
   TenantNotFoundError,
 } from "@/lib/tenant";
 import { originFromHeaders } from "@/lib/http/origin";
@@ -13,10 +14,13 @@ import { getLiveTokenClient } from "@/lib/agents/gemini";
 import { LIVE_MODEL, buildLiveConnectConfig } from "@/lib/agents/liveConversation";
 import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
 import { isLiveSupportedLocale, resolveCampaignLocale } from "@/lib/i18n/locale";
-import { VOICE_TOKEN_WINDOW_MS, voiceChatDone } from "@/lib/waitlist/voiceChat";
+import { VOICE_TOKEN_WINDOW_MS, VOICE_TOKENS_PER_SIGNUP, voiceChatDone } from "@/lib/waitlist/voiceChat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** Per brand, as the brand map routes keep one: no one sign-up's link can mint call after call on the brand's key. */
+const VOICE_TOKEN_LIMIT = { prefix: "waitlist_voice_token", burstLimit: 20, hourlyLimit: 200 };
 
 /** Browser proof-of-signup + bot token. The referralToken is only ever handed to
  * a successful signup, so it doubles as a lightweight ownership credential. */
@@ -32,8 +36,14 @@ const TokenRequestSchema = z
  * voice conversation. Public-callable (no admin session) but abuse-resistant:
  * the caller must prove a real signup, pass reCAPTCHA, and the model + per-launch
  * system instruction are LOCKED into the token server-side (never sent to the
- * browser). The token is `uses: 1`, expires quickly, and is scoped to this
- * campaign's context.
+ * browser). The token is `uses: 1`, can start a session for 1 minute and send
+ * for 5, and is scoped to this campaign's context.
+ *
+ * Bounded before any call to Google: a sign-up gets at most
+ * VOICE_TOKENS_PER_SIGNUP tokens, counted on the sign-up in a transaction (a
+ * mint Google refuses gives its try back), and the brand at most
+ * VOICE_TOKEN_LIMIT. Either refusal is 429, which the widget shows as
+ * unavailable.
  */
 export async function POST(
   req: Request,
@@ -113,6 +123,38 @@ export async function POST(
   if (voiceChatDone(owner.aiConversation)) {
     return NextResponse.json({ error: "already_completed" }, { status: 409 });
   }
+  // A sign-up that has had its tokens is refused before it can use up the brand's limit.
+  if ((owner.voiceTokens?.minted ?? 0) >= VOICE_TOKENS_PER_SIGNUP) {
+    return NextResponse.json({ error: "too_many_tokens" }, { status: 429 });
+  }
+  if (await isRateLimited(`tenant:${ctx.tenantId}`, VOICE_TOKEN_LIMIT)) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
+  // Counted in a transaction that reads the sign-up afresh, so two mints at once
+  // count two and never pass the cap together.
+  const signups = forTenant(ctx).signups;
+  let capped = false;
+  const counted = await signups.claim(owner.id, (current) => {
+    const minted = current.voiceTokens?.minted ?? 0;
+    capped = minted >= VOICE_TOKENS_PER_SIGNUP;
+    return capped ? null : { voiceTokens: { minted: minted + 1, lastAt: new Date().toISOString() } };
+  });
+  if (!counted) {
+    return capped
+      ? NextResponse.json({ error: "too_many_tokens" }, { status: 429 })
+      : NextResponse.json({ error: "no_signup" }, { status: 403 });
+  }
+  /** Google gave no token: this try doesn't count against the sign-up. */
+  const giveBack = async () => {
+    try {
+      await signups.claim(owner.id, (current) => {
+        const minted = current.voiceTokens?.minted ?? 0;
+        return minted > 0 ? { voiceTokens: { minted: minted - 1, lastAt: current.voiceTokens?.lastAt ?? new Date().toISOString() } } : null;
+      });
+    } catch (err) {
+      console.warn(`[live] couldn't give a voice token back for ${campaignId}:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+    }
+  };
 
   // The native-audio Live model only speaks the languages in the Live voice set.
   // If the launch's content language is text-only (e.g. zh), fall back to an
@@ -139,11 +181,13 @@ export async function POST(
       },
     });
     if (!token.name) {
+      await giveBack();
       return NextResponse.json({ error: "unavailable" }, { status: 503 });
     }
     return NextResponse.json({ token: token.name, model: LIVE_MODEL });
   } catch (err) {
     console.warn(`[live] ephemeral token mint failed for ${campaignId}:`, err);
+    await giveBack();
     return NextResponse.json({ error: "unavailable" }, { status: 503 });
   }
 }

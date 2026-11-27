@@ -22,6 +22,13 @@ export const VOICE_TOKEN_WINDOW_MS = 5 * 60_000;
 export const VOICE_CHAT_MAX_SECONDS = VOICE_TOKEN_WINDOW_MS / 1000;
 
 /**
+ * How many voice chat tokens one sign-up may get, counted on the sign-up (`voiceTokens`): room for
+ * two calls that drop. The token route refuses a fourth with 429 before it asks Google, and the
+ * widget shows that as unavailable.
+ */
+export const VOICE_TOKENS_PER_SIGNUP = 3;
+
+/**
  * True when the person said something: a turn of theirs with words in it. A chat
  * without that (the call dropped, or nobody spoke) is never saved, so it earns no
  * bonus and the sign-up can try again.
@@ -67,9 +74,12 @@ export const VOICE_CHAT_PROBLEM_KEYS: Record<VoiceChatProblem, string> = {
   save_failed: "widget.voice.problem.saveFailed",
 };
 
-/** The token route's answer as a problem: 503 when voice is off, 409 when this sign-up already chatted. */
+/**
+ * The token route's answer as a problem: 503 when voice is off, 429 when this sign-up has had its
+ * tokens or the brand its chats for now, 409 when this sign-up already chatted.
+ */
 export function tokenProblem(status: number, error: unknown): VoiceChatProblem {
-  if (status === 503) return "unavailable";
+  if (status === 503 || status === 429) return "unavailable";
   if (error === "already_completed") return "already_done";
   return "start_failed";
 }

@@ -130,6 +130,17 @@ export const SignupSchema = z.object({
   // signups read cleanly; see lib/waitlist/rank.ts for how the bonus is applied.
   aiConversation: AiConversationDataSchema.optional(),
   engagementBonus: z.number().int().min(0).optional(),
+  /**
+   * The voice chat tokens this sign-up was given (at most VOICE_TOKENS_PER_SIGNUP), counted by
+   * the token route in a transaction. Kept apart from `aiConversation`, which the complete route
+   * replaces whole. Erased and exported with the sign-up.
+   */
+  voiceTokens: z
+    .object({
+      minted: z.number().int().min(0),
+      lastAt: z.string(), // ISO 8601
+    })
+    .optional(),
 
   /**
    * Admin "Move up" boost — a manual, additive queue-position bump set from the

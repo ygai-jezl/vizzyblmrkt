@@ -121,6 +121,12 @@ describe("finishing a waitlist voice chat (POST conversation/complete)", () => {
     expect(fake.writeCountFor("signups", "su1")).toBe(0);
   });
 
+  it("replaces the chat whole and leaves the sign-up's token count beside it", async () => {
+    seed({ voiceTokens: { minted: 2, lastAt: "2026-11-27T09:00:00.000Z" } });
+    expect((await complete(CHAT)).status).toBe(200);
+    expect(fake.raw("signups", "su1")?.voiceTokens).toEqual({ minted: 2, lastAt: "2026-11-27T09:00:00.000Z" });
+  });
+
   it("never stores a summary: the transcript is all that is kept", async () => {
     seed();
     expect((await complete([{ role: "user", text: "I want faster invoicing." }])).status).toBe(200);

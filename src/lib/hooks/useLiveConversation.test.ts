@@ -288,6 +288,13 @@ describe("a waitlist voice chat", () => {
     expect(off.track.stop).toHaveBeenCalled();
     expect(off.deps.connect).not.toHaveBeenCalled();
 
+    // One sign-up's tokens used, or the brand's chats for now: "isn't available right now".
+    const capped = harness({ token: { status: 429, body: { error: "too_many_tokens" } } });
+    capped.ctl.start();
+    await capped.settle();
+    expect(capped.ctl.view).toMatchObject({ status: "error", problem: "unavailable" });
+    expect(capped.deps.connect).not.toHaveBeenCalled();
+
     const done = harness({ token: { status: 409, body: { error: "already_completed" } } });
     done.ctl.start();
     await done.settle();

@@ -61,6 +61,8 @@ export interface JobEnv {
   tags: string[];
   project: string;
   maxPages: number;
+  /** The app's usage meter is on (USAGE_METER_ENABLED=true with the run): record the embedding tokens. */
+  usageMeter: boolean;
 }
 
 function parseStringArray(raw: string | undefined): string[] | null {
@@ -107,6 +109,7 @@ export function readEnv(env: NodeJS.ProcessEnv = process.env): JobEnv {
     tags: parseStringArray(env.TAGS) ?? [],
     project: require_("GOOGLE_CLOUD_PROJECT"),
     maxPages: Number.isFinite(maxPages) && maxPages > 0 ? Math.min(maxPages, 100) : 20,
+    usageMeter: env.USAGE_METER_ENABLED === "true",
   };
 }
 

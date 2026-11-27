@@ -16,7 +16,7 @@ import { readSearchPlanning, type SearchPlanning } from "@/lib/connectors/signal
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { DEFAULT_REFRESH_SHARE, readNextUp } from "@/lib/nextUp/pick";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, embeddingBatch } from "@/lib/plans/meter";
 import { lookUpQuestion, type LookupOutcome } from "@/lib/signals/collect";
 import { isBrandSignalsEnabled, isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isFresh, queryKey, readySignals } from "@/lib/signals/store";
@@ -171,8 +171,15 @@ async function focusOf(ctx: TenantContext, strategy: Strategy | null, deps: Make
   return out;
 }
 
-/** Embed the questions in batches; null when any batch fails, so grouping falls back to words. */
-async function vectorsOf(ctx: TenantContext, texts: string[], deps: MakeDeps): Promise<number[][] | null> {
+/**
+ * Embed the questions in batches; null when any batch fails, so grouping falls back to words. One
+ * lookup batch on the meter for them all.
+ */
+function vectorsOf(ctx: TenantContext, texts: string[], deps: MakeDeps): Promise<number[][] | null> {
+  return embeddingBatch(ctx, "search_lookup", () => vectorsInBatches(ctx, texts, deps));
+}
+
+async function vectorsInBatches(ctx: TenantContext, texts: string[], deps: MakeDeps): Promise<number[][] | null> {
   const embed = deps.embed ?? embedDocuments;
   const out: number[][] = [];
   for (let i = 0; i < texts.length; i += EMBED_BATCH) {

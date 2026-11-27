@@ -6,7 +6,10 @@ import { saveBrandMap } from "@/lib/brandMap/store";
 import type { SearchOutcome } from "@/lib/search/query";
 import { addLearned, listLearned } from "@/lib/autopilot/learned";
 import { readLearned, skipPick } from "@/lib/autopilot/adminApi";
-import type { Candidate } from "./candidates";
+import { MAX_CANDIDATES, type Candidate } from "./candidates";
+import { countEmbedding } from "@/lib/agents/embeddingTally";
+import { embeddingBatch, usageThisMonth } from "@/lib/plans/meter";
+import { TenantCollection } from "@/lib/tenant/repository";
 import { dropPick, goalLine, linesFor, pickNextUp, readNextUp, readPicks, reasonHolds, usedPick, type PickDeps } from "./pick";
 import { loopWeekOf } from "@/lib/loops/count";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
@@ -294,6 +297,25 @@ describe("choosing Next up", () => {
     expect(await dropPick(A, "q_aaaaaaa2", "kept", d)).not.toBeNull();
     expect(await usedPick(A, "q_aaaaaaa1", d)).toBe(false);
     expect(d.db.collectionCalls("loop_days")).toBe(0);
+  });
+
+  it("counts every candidate's brand search as one lookup batch on the meter: one write, not one a search", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const d = await setup();
+    d.candidates = async () => Array.from({ length: MAX_CANDIDATES }, (_, i) => cand(i + 1));
+    // As searchBrand does: each search opens a batch around its one embedding request.
+    d.search = (ctx) => embeddingBatch(ctx, "search_lookup", async () => (countEmbedding("gemini-embedding-001", 6), searchWith([])), { db: d.db, now: () => NOW });
+    d.generate = vi.fn(async () => JSON.stringify({ picks: [] }));
+    const writes = vi.spyOn(TenantCollection.prototype, "increment");
+    try {
+      expect((await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 60_000 }, d)).ok).toBe(true);
+      const embeddingWrites = writes.mock.calls.filter(([, deltas]) => "embedding_tokens" in ((deltas as { meters?: object }).meters ?? {}));
+      expect(embeddingWrites).toHaveLength(1);
+      expect((await usageThisMonth(A, { db: d.db, now: () => NOW })).embedding_tokens).toMatchObject({ total: 6 * MAX_CANDIDATES, calls: MAX_CANDIDATES, byPurpose: { search_lookup: 6 * MAX_CANDIDATES } });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("says when there is nothing to choose from", async () => {

@@ -76,6 +76,17 @@ describe("POST /api/admin/knowledge/ingest — a source read as one page", () =>
   });
 });
 
+describe("POST /api/admin/knowledge/ingest: the usage meter", () => {
+  it("tells the job to count its embedding tokens only while the meter is on", async () => {
+    await post(study);
+    expect(started().usageMeter).toBe(false);
+    job.triggerIngestionJob.mockClear();
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    await post(study);
+    expect(started().usageMeter).toBe(true);
+  });
+});
+
 describe("POST /api/admin/knowledge/ingest: a GitLab token outlasts the worker", () => {
   it("prepares the GitLab token before the job starts", async () => {
     const res = await post({ source: "gitlab", sourceUri: "https://gitlab.com/acme/app" });

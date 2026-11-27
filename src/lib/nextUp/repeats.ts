@@ -1,4 +1,5 @@
 import { embedDocuments } from "@/lib/agents/embeddings";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { addLearned, listLearned } from "@/lib/autopilot/learned";
 import { isNextUpRepeatsEnabled } from "@/lib/autopilot/flags";
 import { recountSubject } from "@/lib/brandMap/recount";
@@ -139,7 +140,7 @@ export async function findRepeats(ctx: TenantContext, args: { questions: Candida
   const texts = pages.map(pageTexts);
 
   const flat = [...questions.map((q) => q.question), ...texts.flat()];
-  const vectors = await (deps.embed ?? embedDocuments)(flat.map((content) => ({ content, title: QUESTION_TITLE })), ctx.region).catch(() => null);
+  const vectors = await embeddingBatch(ctx, "search_lookup", () => (deps.embed ?? embedDocuments)(flat.map((content) => ({ content, title: QUESTION_TITLE })), ctx.region)).catch(() => null);
   const byMeaning = Boolean(vectors && vectors.length === flat.length && vectors.every((v) => v?.length));
   const qv = byMeaning ? (vectors as number[][]).slice(0, questions.length) : [];
   const pv: number[][][] = [];

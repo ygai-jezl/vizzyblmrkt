@@ -55,6 +55,7 @@ export const ROUTED_CALLS: Readonly<Record<string, { why: string; reaches: Parti
 /** Purposes spent outside src. The knowledge scraper worker writes its own spend to the meter document. */
 export const OUTSIDE_SRC: Partial<Record<ResourcePurpose, readonly string[]>> = {
   product_map: ["workers/knowledge-scraper/src/productMap/usage.ts"],
+  knowledge: ["workers/knowledge-scraper/src/embedUsage.ts"],
 };
 
 /** Kinds made nowhere in the code, each with its reason. */
@@ -70,9 +71,9 @@ export function canvasFileOf(name: CanvasKindName): string {
   return `src/lib/canvas/kinds/${name.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())}.ts`;
 }
 
-const CALL = /\b(aiUsage|usageMeter|usageFor)\(/g;
-/** aiUsage(ctx, "p") and usageFor(ctx, "p"): the purpose is the second argument. */
-const SECOND = /(?:aiUsage|usageFor)\(\s*[^,()]+,\s*["']([a-z_]+)["']/y;
+const CALL = /\b(aiUsage|usageMeter|usageFor|embeddingBatch)\(/g;
+/** aiUsage(ctx, "p"), usageFor(ctx, "p") and embeddingBatch(ctx, "p", fn): the purpose is the second argument. */
+const SECOND = /(?:aiUsage|usageFor|embeddingBatch)\(\s*[^,()]+,\s*["']([a-z_]+)["']/y;
 /** usageMeter(ctx, "resource", "p"): the purpose is the third argument. */
 const THIRD = /usageMeter\(\s*[^,()]+,\s*["'][a-z_]+["']\s*,\s*["']([a-z_]+)["']/y;
 

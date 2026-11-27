@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { listAllTenants } from "@/lib/tenant/registry";
 import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -51,11 +52,14 @@ export interface SweepDeps {
   clock?: () => number;
 }
 
-export async function sweepBrand(
-  ctx: TenantContext,
-  opts: { deadlineMs?: number; dryRun?: boolean; /** On a dry run, load what changed to count what --apply would embed. */ estimate?: boolean } & StubsOptions = {},
-  deps: SweepDeps = {},
-): Promise<SweepCounts> {
+export type SweepOptions = { deadlineMs?: number; dryRun?: boolean; /** On a dry run, load what changed to count what --apply would embed. */ estimate?: boolean } & StubsOptions;
+
+export async function sweepBrand(ctx: TenantContext, opts: SweepOptions = {}, deps: SweepDeps = {}): Promise<SweepCounts> {
+  // One batch on the meter for the whole check (or a brand backfilled): one write, not one a record.
+  return embeddingBatch(ctx, "search_index", () => sweepOnce(ctx, opts, deps));
+}
+
+async function sweepOnce(ctx: TenantContext, opts: SweepOptions, deps: SweepDeps): Promise<SweepCounts> {
   const clock = deps.clock ?? Date.now;
   const store = deps.store ?? searchStoreFor(ctx);
   // A record written (through, or by another check) from now on is newer than what this check

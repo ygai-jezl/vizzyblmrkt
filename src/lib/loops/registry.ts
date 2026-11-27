@@ -266,6 +266,9 @@ export const LOOPS = {
   get_from_google: none("A person asks for this lookup and Google returns its results, so YouGrow makes no choice here to learn."),
   autopilot: own("learned", "The autopilot drafts only Next up's picks, so a pick your team skipped in the last 30 days is not drafted."),
   onboarding_voice: none("Vizzy talks with one founder in the moment to cover four questions, and learning from what they said would carry it into calls with other brands."),
+  search_index: none("It turns a record's own saved words into numbers so search can find it by meaning, and it picks nothing for the brand."),
+  search_lookup: none("It turns a question into numbers to find the records nearest it, and whatever uses that answer makes its own choice under its own line."),
+  knowledge: none("It turns the pages and files a person chose to add into numbers for search, the same text in and nothing chosen."),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----
   "canvas.journey": gap("Vizzy's launch email copy gets changed on the canvas before it goes live, and with the agent record on whether a person changed it is kept, but not what they changed, so nothing learns from it yet.", LATER),

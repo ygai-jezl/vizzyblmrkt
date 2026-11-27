@@ -9,6 +9,7 @@ import { normalizeTags } from "@/lib/knowledge/tags";
 import { isCiteSourcesEnabled, isWebSource } from "@/lib/knowledge/cite";
 import { enqueueIngestionTicket } from "@/lib/knowledge/tickets";
 import { triggerIngestionJob, isIngestionJobConfigured } from "@/lib/knowledge/runJob";
+import { isUsageMeterEnabled } from "@/lib/plans/flags";
 import { validateIngestUrl } from "@/lib/knowledge/url";
 import { isGitRepoSelectionEnabled, isRepoSelected } from "@/lib/integrations/repos";
 import { prepareGitTokenForWorker } from "@/lib/integrations/tokenRefresh";
@@ -132,6 +133,7 @@ export async function POST(req: Request) {
       topic: topic ?? null,
       tags,
       onePage: isCiteSourcesEnabled() && isWebSource(source) && enq.onePage,
+      usageMeter: isUsageMeterEnabled(),
     });
   } catch (err) {
     await forTenant(ctx)

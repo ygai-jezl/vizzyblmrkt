@@ -7,6 +7,7 @@ import { DEFAULT_LOCALE, normalizeLocale } from "@/lib/i18n/locale";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { isUsageMeterEnabled } from "./flags";
 import { isLimitedResource, monthlyLimitOf } from "./limits";
+import { newTally, openTallyFor, withTally, type EmbeddingTally } from "@/lib/agents/embeddingTally";
 import type { ResourceId, ResourcePurpose } from "./resources";
 
 /**
@@ -46,6 +47,13 @@ export interface RecordOptions {
   model?: string;
   sameCall?: boolean;
   kinds?: Record<TokenKind, number>;
+  /**
+   * A batch of calls in one write (embeddingBatch): how many calls and lost calls it holds (1 and
+   * 0 or 1 by default), and its units by model.
+   */
+  calls?: number;
+  lostCalls?: number;
+  byModel?: Record<string, number>;
 }
 
 export interface MeterDeps {
@@ -129,6 +137,16 @@ export function addCounts(a: ResourceCount, b: ResourceCount): ResourceCount {
   };
 }
 
+/** Units by model, as whole numbers, each id trimmed as `model` is (dotted ids stay map keys). */
+function modelsOf(byModel: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [m, n] of Object.entries(byModel)) {
+    const id = m.trim().slice(0, 80);
+    if (id && n > 0) out[id] = (out[id] ?? 0) + Math.floor(n);
+  }
+  return out;
+}
+
 /** Each token kind as a whole number of at least 0, every kind present. */
 function kindsOf(kinds: Record<TokenKind, number>): Record<TokenKind, number> {
   return Object.fromEntries(TOKEN_KINDS.map((k) => [k, Math.max(0, Math.floor(kinds[k] ?? 0))])) as Record<TokenKind, number>;
@@ -168,6 +186,9 @@ export function usageMeter<R extends ResourceId>(
       const month = meterMonth(now);
       const model = recordOpts.model?.trim().slice(0, 80);
       const kinds = recordOpts.kinds ? kindsOf(recordOpts.kinds) : null;
+      const byModel = recordOpts.byModel ? modelsOf(recordOpts.byModel) : model ? { [model]: n } : null;
+      const calls = recordOpts.calls !== undefined ? Math.max(0, Math.floor(recordOpts.calls)) : 1;
+      const lostCalls = recordOpts.lostCalls !== undefined ? Math.max(0, Math.floor(recordOpts.lostCalls)) : lost ? 1 : 0;
       try {
         await forTenant(ctx as TenantContext, opts.db).usageMeters.increment(
           usageMeterId(ctx.tenantId, month),
@@ -175,20 +196,21 @@ export function usageMeter<R extends ResourceId>(
             meters: {
               [resource]: {
                 total: n,
-                calls: 1,
-                lostCalls: lost ? 1 : 0,
+                calls,
+                lostCalls,
                 byPurpose: { [purpose]: n },
-                // In the same merged increment: a call of this purpose, whatever it spent. Only
-                // while LOOPS_ENABLED is on, as only the loops' heartbeat reads it: off is today exactly.
-                ...(recordOpts.sameCall || !isLoopsEnabled() ? {} : { callsByPurpose: { [purpose]: 1 } }),
-                ...(model ? { byModel: { [model]: n } } : {}),
+                // In the same merged increment: the calls of this purpose, whatever they spent (a
+                // batch's calls for a batch). Only while LOOPS_ENABLED is on, as only the loops'
+                // heartbeat reads it: off is today exactly.
+                ...(recordOpts.sameCall || !isLoopsEnabled() || calls === 0 ? {} : { callsByPurpose: { [purpose]: calls } }),
+                ...(byModel ? { byModel } : {}),
                 ...(kinds ? { byKind: kinds } : {}),
               },
             },
           },
           { month, updatedAt: now.toISOString() },
         );
-        console.info(`[usage] ${ctx.tenantId} ${resource} ${purpose} ${n}${model ? ` ${model}` : ""}${lost ? " lost" : ""}`);
+        console.info(`[usage] ${ctx.tenantId} ${resource} ${purpose} ${n}${model ? ` ${model}` : ""}${calls !== 1 ? ` ${calls} calls` : ""}${lost || lostCalls ? " lost" : ""}`);
       } catch (err) {
         console.warn(`[usage] ${ctx.tenantId} ${resource} record failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
       }
@@ -224,4 +246,34 @@ export function aiUsage(ctx: Pick<TenantContext, "tenantId" | "region">, purpose
         (tenant) => normalizeLocale(tenant?.defaultLocale) ?? DEFAULT_LOCALE,
       )),
   };
+}
+
+/**
+ * Count every embedding request `fn` makes for this brand as one batch, under `purpose`
+ * (USAGE_METER_ENABLED): a sweep, a brand backfilled, a record indexed, a lookup or a batch of
+ * lookups. The batch is written to the meter once, as it ends, never once a request, since one
+ * meter doc takes about one write a second and a sweep can make hundreds of requests. A batch
+ * inside another for the same brand joins it, so only the outer one writes. What was spent is
+ * written even when `fn` throws, and a failed write never fails the work.
+ */
+export async function embeddingBatch<T>(
+  ctx: Pick<TenantContext, "tenantId" | "region">,
+  purpose: ResourcePurpose<"embedding_tokens">,
+  fn: () => Promise<T>,
+  deps: MeterDeps = {},
+): Promise<T> {
+  if (!isUsageMeterEnabled() || openTallyFor(ctx.tenantId)) return fn();
+  const tally = newTally(ctx.tenantId);
+  try {
+    return await withTally(tally, fn);
+  } finally {
+    tally.closed = true;
+    await recordEmbeddingTally(ctx, purpose, tally, deps);
+  }
+}
+
+/** One batch's embedding tokens, in one write. Nothing when it made no request. */
+async function recordEmbeddingTally(ctx: Pick<TenantContext, "tenantId" | "region">, purpose: ResourcePurpose<"embedding_tokens">, tally: EmbeddingTally, deps: MeterDeps): Promise<void> {
+  if (tally.calls === 0) return;
+  await usageMeter(ctx, "embedding_tokens", purpose, deps).record(tally.tokens, { calls: tally.calls, lostCalls: tally.lostCalls, byModel: tally.byModel });
 }

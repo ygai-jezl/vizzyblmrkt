@@ -38,6 +38,8 @@ export interface IngestionJobVars {
   tags: string[];
   /** Read the address given and nothing else — no crawl of the site behind it. */
   onePage?: boolean;
+  /** The usage meter is on (USAGE_METER_ENABLED): the job records the embedding tokens it spends. */
+  usageMeter?: boolean;
 }
 
 export function isIngestionJobConfigured(): boolean {
@@ -79,6 +81,8 @@ export function buildRunJobRequest(vars: IngestionJobVars): {
   // The worker's page cap, for this run only. It has read KNOWLEDGE_MAX_PAGES since it
   // was first built, so a one-page source needs no new worker.
   if (vars.onePage) env.push({ name: "KNOWLEDGE_MAX_PAGES", value: "1" });
+  // Only sent when on, so a job image from before the embedding count sees nothing new.
+  if (vars.usageMeter) env.push({ name: "USAGE_METER_ENABLED", value: "true" });
   return {
     name: ingestionJobResourceName(),
     overrides: { containerOverrides: [{ env }] },

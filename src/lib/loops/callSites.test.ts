@@ -24,6 +24,7 @@ describe("meterCallsIn", () => {
     expect(meterCallsIn('usageFor(ctx, "competitor_site", deps)')).toEqual({ literal: ["competitor_site"], computed: 0 });
     expect(meterCallsIn('aiUsage(\n  ctx,\n  "journeys",\n)')).toEqual({ literal: ["journeys"], computed: 0 });
     expect(meterCallsIn('aiUsage(ctx, "templates"); aiUsage(ctx, "templates");')).toEqual({ literal: ["templates"], computed: 0 });
+    expect(meterCallsIn('await embeddingBatch(req.ctx, "search_lookup", () => embed(q, region))')).toEqual({ literal: ["search_lookup"], computed: 0 });
   });
 
   it("counts a purpose worked out in code, and skips comments and the functions' own definitions", () => {

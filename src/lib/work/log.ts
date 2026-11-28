@@ -23,7 +23,7 @@ import { logDrafts, type LogDraft } from "./logDrafts";
  * worked out from the rows when it is read (src/lib/work/day.ts). Days are the session brand's.
  * In the brand view only the brand's own rows show. While the agent record is on, the day also
  * lists what Vizzy, research and the autopilot drafted that day, read from the same records Review
- * reads (src/lib/work/logDrafts.ts, ADR-0027).
+ * reads (src/lib/work/logDrafts.ts, ADR-0030).
  */
 
 /** The most rows one Log read takes in each region. */

@@ -9,7 +9,7 @@ import { logDraftHref } from "./screenWords";
 import { LUMEN_EU, LUMEN_US, NINA } from "./testing/fixtures";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
 
-// Drafts from Vizzy on Work's Log (ADR-0027), in the made-up world: Lumen (Lumen Notes in New York
+// Drafts from Vizzy on Work's Log (ADR-0030), in the made-up world: Lumen (Lumen Notes in New York
 // time, Lumen Europe in Berlin, owned by Nina; Sam a member of Lumen Notes), Fernhill Plants (one
 // brand, no owners: Priya an admin, Rosa a member) and Hearth Bakery (no organisation).
 const NOW = "2026-11-20T15:00:00.000Z"; // 10:00 in New York.

@@ -81,7 +81,7 @@ function dotted(parts: ReadonlyArray<ReactNode | null | false>): ReactNode {
 const LINK = "underline underline-offset-4 hover:text-neutral-800 dark:hover:text-neutral-200";
 
 /**
- * One of Vizzy's drafts on the Log (ADR-0027): the draft's label and kind, what became of it, who
+ * One of Vizzy's drafts on the Log (ADR-0030): the draft's label and kind, what became of it, who
  * asked and who decided, and a link back to the one list: its row on Review while it waits, its
  * own page once kept, the task it became, or the day it was saved again. The label is the brand's
  * own words, shown as written.

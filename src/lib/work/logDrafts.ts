@@ -12,7 +12,7 @@ import { taskBecame, wasAdded, type TaskBecame } from "./suggestions";
 import type { WorkTask } from "./types";
 
 /**
- * Drafts from Vizzy on Work's Log (ADR-0026 decision 10, ADR-0027): what Vizzy, research and the
+ * Drafts from Vizzy on Work's Log (ADR-0026 decision 10, ADR-0030): what Vizzy, research and the
  * autopilot drafted on the shown day for each brand shown, and what became of each as it stands
  * now. It is a view over the same records Review reads (agent_actions, by the same ids and state),
  * never a copy: nothing is stored, and deciding a draft anywhere shows here on the next read.

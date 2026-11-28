@@ -1,11 +1,12 @@
 import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { DRAFT_COPY } from "@/lib/work/draft";
-import { carriedLine, carryOverLabel, IMPORT_COLUMNS, MEASURE_KIND_HINT, WORK_COPY } from "@/lib/work/screenWords";
+import { carriedLine, carryOverLabel, DRAFT_KEPT_WORD, DRAFT_OUTCOME_WORD, IMPORT_COLUMNS, MEASURE_KIND_HINT, WORK_COPY } from "@/lib/work/screenWords";
 import { COMPANY_STAGES } from "@/lib/work/stages";
 import { DECLINE_WHY_CHOICES } from "@/lib/work/suggestion";
 import { WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
@@ -21,10 +22,18 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * as `loops`), it says an operator's counts come from the loops' weekly counts across brands. Every
  * business named is made up, and the words it quotes are the app's own.
  * With quick edit on (WORK_QUICK_EDIT_ENABLED, a server switch passed the same way), Your tasks
- * says how a task opens in place on the list and how each field saves there.
+ * says how a task opens in place on the list and how each field saves there. While the agent record
+ * is on (AGENT_RECORD_ENABLED, passed as `agentRecord`), The Log says what Drafts from Vizzy lists
+ * (ADR-0030), in the Log's own words.
  */
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** What became of a draft, in the chips' own words: "Waiting, Published, Dismissed, ... or Nobody decided". */
+const DRAFT_WORDS = (() => {
+  const all = [DRAFT_OUTCOME_WORD.waiting, DRAFT_KEPT_WORD.published, DRAFT_OUTCOME_WORD.dismissed, DRAFT_OUTCOME_WORD.superseded, DRAFT_OUTCOME_WORD.stale, DRAFT_OUTCOME_WORD.expired];
+  return `${all.slice(0, -1).join(", ")} or ${all[all.length - 1]}`;
+})();
 
 /** The ten stages, as the list and the add page name them: "1 Idea, 2 Test, ... and 10 Improve". */
 const STAGES = (() => {
@@ -49,7 +58,13 @@ const CANT_COUNT = countedLine({
   timeZone: "Europe/London",
 });
 
-export default function WorkHelp({ workVizzy = isWorkVizzyEnabled(), ideaWords = isIdeaWordsEnabled(), loops = isLoopsEnabled(), workQuickEdit = isWorkQuickEditEnabled() }: HelpBodyProps = {}) {
+export default function WorkHelp({
+  workVizzy = isWorkVizzyEnabled(),
+  ideaWords = isIdeaWordsEnabled(),
+  loops = isLoopsEnabled(),
+  workQuickEdit = isWorkQuickEditEnabled(),
+  agentRecord = isAgentRecordEnabled(),
+}: HelpBodyProps = {}) {
   const word = ideaWord(ideaWords);
   const reasons = DECLINE_WHY_CHOICES.map((r) => r.label);
   return (
@@ -463,6 +478,19 @@ export default function WorkHelp({ workVizzy = isWorkVizzyEnabled(), ideaWords =
           <strong>Checks due</strong>, <strong>Tasks that moved</strong> and <strong>Decisions made</strong> fill in from the
           tasks as people work on them.
         </li>
+        {agentRecord ? (
+          <li>
+            <strong>{WORK_COPY.draftsTitle}</strong> lists what Vizzy drafted that day, in a chat, a brand map research run or
+            the autopilot{workVizzy ? ", and the tasks it suggested for Work" : ""}, each as it stands now: who asked for it,
+            and what became of it, such as {DRAFT_WORDS}. They are the drafts Review lists while they wait, not a copy of them.
+            A person decides each one in Review or on its own page: while one waits,{" "}
+            <strong>{WORK_COPY.openInReview}</strong> opens its row in Review, and once it is kept,{" "}
+            <strong>{WORK_COPY.openDraft}</strong> opens what it became.{" "}
+            {workVizzy ? "A suggested task that someone added names the task, and the task links back to this row. " : ""}
+            Members don&apos;t see the styles and notes Vizzy suggested. The list starts on the day the record was turned on in
+            your copy of YouGrow, so a day before that says &quot;{WORK_COPY.noDraftsPast}&quot;
+          </li>
+        ) : null}
         <li>
           <strong>Days</strong>, on the left, opens a past day. It is read only, and nothing is carried over into it.
         </li>

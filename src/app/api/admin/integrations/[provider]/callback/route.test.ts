@@ -417,13 +417,32 @@ describe("GitHub App callback with linking on: back from the authorize page", ()
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/user/installations/444/"))).toBe(false);
   });
 
-  it("says so when every install is one the person sees only part of", async () => {
-    installs = [org(222)];
-    mine = { 222: 2 };
+  it("still opens the card when every install is one the person sees only part of, so they can install on another account", async () => {
+    installs = [org(222), { ...org(223), account: { login: "acme-labs", type: "Organization" } }];
+    mine = { 222: 2, 223: 1 };
     const res = await call("github", { code: "c", state: linkState() });
-    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "installation_partial", provider: "github" });
-    expect(choiceCookie(res)).toBe("");
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ choose: "github", provider: "github" });
+    const token = decodeURIComponent(choiceCookie(res).split(";")[0]!.slice("git_link_choice=".length));
+    // Nothing to pick, and the card says why.
+    expect(readChooseToken(token, "ten_A")).toMatchObject({ choices: [], partial: 2 });
     expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+  });
+
+  it("is an exception, not the card or installation_partial, when GitHub didn't answer the check for any install", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      String(url).includes("/user/installations/222/repositories") ? new Response("{}", { status: 502 }) : usual(url, init),
+    );
+    try {
+      installs = [org(222)];
+      const res = await call("github", { code: "c", state: linkState() });
+      expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "exception", provider: "github" });
+      expect(choiceCookie(res)).toBe("");
+    } finally {
+      fetchMock.mockImplementation(usual);
+      warn.mockRestore();
+    }
   });
 
   it("goes on to GitHub's install page, with a new state and nonce, when nothing is installed yet", async () => {

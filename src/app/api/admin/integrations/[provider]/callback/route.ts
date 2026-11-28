@@ -97,7 +97,8 @@ async function holdsInstall(tenantId: string, installationId: number): Promise<b
  * admin is sent on through the authorize page instead, as is an install made on GitHub (its
  * unbound code is never exchanged). A link state comes back from the authorize page with no
  * install: the installs the person may link go into the git_link_choice cookie and the page
- * opens "Which GitHub account?" (`choose=github`), or GitHub's install page when there are none.
+ * opens "Which GitHub account?" (`choose=github`), with how many were left out (even when that is
+ * all of them), or GitHub's install page when the app is on none they can reach.
  */
 export async function GET(
   req: Request,
@@ -192,7 +193,8 @@ export async function GET(
         const nonce = randomUUID();
         return hopWithNonce(installUrl(linking, connectState(ctx.tenantId, "install", nonce)), nonce, origin);
       }
-      if (!r.whole.length) return back(origin, { status: "error", reason: "installation_partial", provider });
+      // The card even when every install is one they see only part of: it says how many it left
+      // out, and Install on another account is the way on.
       const res = back(origin, { choose: provider, provider });
       res.cookies.set(GIT_LINK_CHOICE_COOKIE, chooseToken(ctx.tenantId, randomUUID(), r.whole, r.partial), gitLinkChoiceCookieOptions(origin));
       return res;

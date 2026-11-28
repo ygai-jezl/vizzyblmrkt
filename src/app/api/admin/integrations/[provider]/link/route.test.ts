@@ -147,6 +147,14 @@ describe("GET", () => {
     expect(await (await get()).json()).toEqual({ brand: "Fernhill Plants", nonce: "card-2", choices: [sam], partial: 1 });
   });
 
+  it("gives an empty card when every install was one the person sees only part of, and POST then saves nothing", async () => {
+    jar.set("git_link_choice", chooseToken("ten_fern", "card-3", [], 2));
+    expect(await (await get()).json()).toEqual({ brand: "Fernhill Plants", nonce: "card-3", choices: [], partial: 2 });
+    const res = await post({ installationId: 48213075, nonce: "card-3" });
+    expect(await res.json()).toEqual({ error: "not_a_choice" });
+    expect(await read("ten_fern")).toBeUndefined();
+  });
+
   it("says the choice expired with no cookie, or another brand's", async () => {
     jar.clear();
     const none = await get();

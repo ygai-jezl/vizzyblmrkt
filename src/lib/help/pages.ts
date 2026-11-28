@@ -94,6 +94,8 @@ export interface HelpBodyProps {
   work?: boolean;
   /** Vizzy's Work tools: suggestions in Review and drafts in chat (isWorkVizzyEnabled(), a server switch, from the shell too). */
   workVizzy?: boolean;
+  /** Work keys for coding agents and scripts, with From your coding agents in Review (isWorkKeysEnabled(), a server switch, from the shell too). */
+  workKeys?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */

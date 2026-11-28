@@ -76,6 +76,8 @@ interface Shell {
   work: boolean;
   /** Vizzy has its Work tools (isWorkVizzyEnabled(), from the server): the Ask Vizzy panel offers Work's starters there. */
   workVizzy: boolean;
+  /** Work keys are on (isWorkKeysEnabled(), from the server), for the How to drawer. */
+  workKeys: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), from the server), for the How to drawer. */
   onboarding: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), from the server), for the How to drawer. */
@@ -157,6 +159,7 @@ export function ShellProvider({
   join = false,
   work = false,
   workVizzy = false,
+  workKeys = false,
   onboarding = false,
   onboardingVoice = false,
   settingsHistory = false,
@@ -226,6 +229,8 @@ export function ShellProvider({
   work?: boolean;
   /** Vizzy has its Work tools (isWorkVizzyEnabled(), from the server): the panel offers Work's starters on Work. */
   workVizzy?: boolean;
+  /** Work keys are on (isWorkKeysEnabled(), from the server): the How to drawer says so. */
+  workKeys?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), from the server): the How to drawer says so. */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), from the server): the How to drawer says so. */
@@ -341,6 +346,7 @@ export function ShellProvider({
       join,
       work,
       workVizzy,
+      workKeys,
       onboarding,
       onboardingVoice,
       settingsHistory,
@@ -353,7 +359,7 @@ export function ShellProvider({
       assetTranslations,
       onCanvasSaved: journeyInContext || personInContext ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyAddPerson, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, searchNoteReads, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, agentRecord, languageReaders, raiseFollowUps, paste, vizzyPaste, assetTranslations, saved, work, workVizzy],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyAddPerson, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, searchNoteReads, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, agentRecord, languageReaders, raiseFollowUps, paste, vizzyPaste, assetTranslations, saved, work, workVizzy, workKeys],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

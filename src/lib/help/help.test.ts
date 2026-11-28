@@ -122,6 +122,8 @@ vi.hoisted(() => {
   // Work and Vizzy's Work tools (ADR-0020): /help/work, and Work's lines on Review and approvals.
   process.env.WORK_ENABLED = "true";
   process.env.WORK_VIZZY_ENABLED = "true";
+  // Work keys (K's Work slice): From your coding agents on Review and approvals.
+  process.env.WORK_KEYS_ENABLED = "true";
   // Tell Vizzy about your business, on the hub (the switch folds in no nav switch), with Talk with
   // Vizzy by voice, so its lines and the messages it quotes are checked too.
   process.env.ONBOARDING_ENABLED = "true";
@@ -491,6 +493,7 @@ describe("Ideas in place of Launches", () => {
     ideas: true,
     work: true,
     workVizzy: true,
+    workKeys: true,
   };
   // Told, not read: the How to drawer renders in the browser, where server switches read off.
   const body = (slug: string, ideaWords: boolean) => HELP_BODIES[slug]!({ ...ALL, ideaWords });
@@ -1551,6 +1554,56 @@ describe("Review and approvals with Work and the board's follow-ups", () => {
     expect([told.work, told.workVizzy, told.raiseFollowUps]).toEqual([true, true, true]);
     const none = drawerBodyProps(null as never);
     expect([none.work, none.workVizzy, none.raiseFollowUps]).toEqual([false, false, false]);
+  });
+});
+
+describe("Review and approvals with From your coding agents (WORK_KEYS_ENABLED)", () => {
+  const page = (p: { work: boolean; workKeys: boolean }) => docToMarkdown(HELP_BODIES["review-and-approvals"]!({ workVizzy: true, ...p }), "https://app.example.com");
+  const els = (p: { work: boolean; workKeys: boolean }) => elements(HELP_BODIES["review-and-approvals"]!({ workVizzy: true, ...p }));
+  const title = `**${REVIEW_SECTIONS.work_agent.title}**`;
+
+  it("lists the section once, between Checks due today and Ready to start as Review draws it, with how to answer each card", () => {
+    const text = page({ work: true, workKeys: true });
+    const what = text.slice(text.indexOf("## What lands in Review"), text.indexOf("## Check Vizzy"));
+    expect(what.split(title).length - 1).toBe(1);
+    const at = (k: "work_check" | "work_agent" | "work_ready") => what.indexOf(`**${REVIEW_SECTIONS[k].title}**`);
+    expect(REVIEW_ORDER.indexOf("work_agent")).toBe(REVIEW_ORDER.indexOf("work_check") + 1);
+    expect(at("work_check")).toBeLessThan(at("work_agent"));
+    expect(at("work_agent")).toBeLessThan(at("work_ready"));
+    expect(what).toContain("Each plan, decision and task shows only to the key's person and your organisation's owners, and a key about to expire only to its person");
+    expect(text).toContain("## Answer your coding agents");
+    for (const words of ["**Approve**", "**Change it**", "**Not now**", "**Read the plan**", "**Open Work keys**", "**Add to Work**", "**Edit then add**", "12 lines and 1,200 characters"]) expect(text, words).toContain(words);
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("links only to sections and app pages that exist", () => {
+    const hrefs = els({ work: true, workKeys: true })
+      .map((e) => e.props.href)
+      .filter((h): h is string => typeof h === "string");
+    expect(hrefs).toEqual(expect.arrayContaining(["/help/review-and-approvals#coding-agents", "/admin/work/keys"]));
+    for (const href of hrefs) {
+      if (href.startsWith("/help")) expectHelpPath(href, "/help/review-and-approvals");
+      else if (href.startsWith("/admin")) expect(adminRouteExists(href), href).toBe(true);
+    }
+  });
+
+  it("says nothing of coding agents while Work keys or Work are off", () => {
+    for (const p of [
+      { work: true, workKeys: false },
+      { work: false, workKeys: true },
+    ]) {
+      const text = page(p);
+      expect(text, JSON.stringify(p)).not.toContain(REVIEW_SECTIONS.work_agent.title);
+      expect(text, JSON.stringify(p)).not.toContain("## Answer your coding agents");
+    }
+  });
+
+  it("follows what the How to drawer is told", () => {
+    expect(drawerBodyProps({ workKeys: true } as never).workKeys).toBe(true);
+    expect(drawerBodyProps(null as never).workKeys).toBe(false);
   });
 });
 

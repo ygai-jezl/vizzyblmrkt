@@ -247,6 +247,7 @@ export default async function AdminLayout({
             join={isOrganisationJoinEnabled()}
             work={work}
             workVizzy={isWorkVizzyEnabled()}
+            workKeys={isWorkKeysEnabled()}
             onboarding={isOnboardingEnabled()}
             onboardingVoice={isOnboardingVoiceEnabled()}
             settingsHistory={isSettingsHistoryEnabled()}

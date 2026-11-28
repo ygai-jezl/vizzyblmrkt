@@ -48,6 +48,35 @@ def test_get_work_refuses_a_ref_that_isnt_a_number_before_it_calls(monkeypatch):
     assert out["status"] == "error" and out["code"] == "invalid_input"
 
 
+def test_get_work_reads_a_plan_kept_in_work_by_step_version_and_part(monkeypatch):
+    calls = _capture(monkeypatch, 200, {"step": "Plan", "part": "Part 2 of 3", "text": {"quoted": "made up", "by": "Claude Code, with Nina's key"}})
+    out = wc.get_work(STATE, ref="76", plan="Build plan", version=2, part="2")
+    assert out["status"] == "success" and out["part"] == "Part 2 of 3"
+    assert calls[0]["url"] == "https://app.example.com/api/agent/work?ref=76&plan=build&version=2&part=2"
+    # Left out, or 0, reads the newest version's first part.
+    wc.get_work(STATE, ref="#76", plan="plan")
+    assert calls[1]["url"].endswith("/api/agent/work?ref=76&plan=plan")
+    wc.get_work(STATE, ref="76", plan="plan", version=0, part=0)
+    assert calls[2]["url"].endswith("/api/agent/work?ref=76&plan=plan")
+    # Without a plan, a version or part is never sent.
+    wc.get_work(STATE, ref="76", version=3, part=2)
+    assert calls[3]["url"].endswith("/api/agent/work?ref=76")
+
+
+def test_get_work_refuses_a_plan_it_cant_read_before_it_calls(monkeypatch):
+    _no_call(monkeypatch)
+    for kwargs, message in (
+        ({"ref": "76", "plan": "draft"}, "A plan is plan or build."),
+        ({"plan": "plan"}, "Name the task with ref to read its plan."),
+        ({"ref": "76", "plan": "plan", "version": "two"}, "A version is its number, such as 2."),
+        ({"ref": "76", "plan": "plan", "part": -1}, "A part is its number, such as 2."),
+        ({"ref": "76", "plan": "plan", "version": 21}, "A version is at most 20."),
+        ({"ref": "76", "plan": "plan", "part": True}, "A part is its number, such as 2."),
+    ):
+        out = wc.get_work(STATE, **kwargs)
+        assert out == {"status": "error", "code": "invalid_input", "message": message}, kwargs
+
+
 def test_a_suggestion_never_carries_must_have_and_keeps_its_evidence(monkeypatch):
     card = {"kind": "work_suggestion", "id": "aa_1", "url": "/admin/approvals#work_suggestion"}
     calls = _capture(monkeypatch, 200, {"outcome": "suggested", "card": card, "message": "Suggested."})

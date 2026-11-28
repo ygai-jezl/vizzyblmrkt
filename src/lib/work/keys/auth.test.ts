@@ -1,0 +1,204 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createWorkKey, getWorkKey, revokeWorkKey } from "@/lib/tenant";
+import type { LiveAccount } from "@/lib/auth/liveAccount";
+import { isLoopsOperator } from "@/lib/loops/operators";
+import { workScopeFor } from "../scope";
+import { LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG, SAM } from "../testing/fixtures";
+import { LEO, makeWorld, T0, type World } from "../testing/world";
+import { __resetWorkKeyCaches, authenticateWorkKey, forgetWorkKey, noteWorkKeyUse, type WorkKeyAuthDeps } from "./auth";
+import { storedKey } from "../testing/keys";
+import { newWorkKey, workKeyChecksum, workKeyHash, workKeyHint } from "./token";
+import type { WorkKey } from "./types";
+
+// A Work key's calls, on a made up world (src/lib/work/testing/world.ts): Lumen, owned by Nina, with
+// Lumen Notes in the United States and Lumen Europe; Fernhill Plants. Keys are made by the code
+// (newWorkKey, through storedKey), never written out whole in a file.
+
+let w: World;
+let accounts: Record<string, LiveAccount | null>;
+let deps: WorkKeyAuthDeps;
+
+beforeEach(() => {
+  __resetWorkKeyCaches();
+  w = makeWorld();
+  accounts = {};
+  deps = { controlDb: w.control, now: () => w.deps.now!(), account: vi.fn(async (uid: string) => accounts[uid] ?? null) };
+  // Sam is a member of Lumen Notes; Leo an admin of Lumen Europe (the world gives everyone admin rows).
+  w.control.seed("tenant_users", `${SAM}_${LUMEN_US}`, { userId: SAM, tenantId: LUMEN_US, role: "member", joinedAt: T0 });
+});
+afterEach(() => vi.unstubAllEnvs());
+
+const aKey = (userId: string, brandId: string, over: Partial<WorkKey> = {}) => storedKey(w.control, userId, brandId, over);
+
+/** This key's id with another key's secret: a good format and checksum, so only the hash check can refuse it. */
+function wrongSecret(token: string): string {
+  const body = `${token.slice(0, 25)}${newWorkKey().token.slice(25, 68)}`;
+  return `Bearer ${body}${workKeyChecksum(body)}`;
+}
+
+describe("a key's format", () => {
+  it("refuses a malformed key, a bad checksum or no Bearer header without reading anything", async () => {
+    const { token } = await aKey(NINA, LUMEN_US);
+    const calls = w.control.collectionCalls("work_keys");
+    for (const header of [null, "", "Basic abc", `Bearer ${token.slice(0, -1)}`, `Bearer ${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`]) {
+      expect(await authenticateWorkKey(header, deps)).toEqual({ ok: false, status: 401, error: "key_invalid", message: expect.any(String) });
+    }
+    expect(w.control.collectionCalls("work_keys")).toBe(calls);
+  });
+});
+
+describe("a key's secret and state", () => {
+  it("answers an unknown id and a wrong secret the same", async () => {
+    const { token } = await aKey(NINA, LUMEN_US);
+    const unknown = await authenticateWorkKey(`Bearer ${newWorkKey().token}`, deps);
+    const wrong = await authenticateWorkKey(wrongSecret(token), deps);
+    expect(unknown).toEqual({ ok: false, status: 401, error: "key_invalid", message: "That Work key isn't one Work knows. Make a new one on Work keys, then connect it again in your own terminal." });
+    expect(wrong).toEqual(unknown);
+  });
+
+  it("says a key expired or was revoked only once its secret matched", async () => {
+    const expired = await aKey(NINA, LUMEN_US, { expiresAt: "2026-11-20T08:00:00.000Z" });
+    expect(await authenticateWorkKey(expired.header, deps)).toMatchObject({ ok: false, status: 401, error: "key_expired" });
+    expect(await authenticateWorkKey(wrongSecret(expired.token), deps)).toMatchObject({ error: "key_invalid" });
+
+    const revoked = await aKey(NINA, LUMEN_US);
+    await revokeWorkKey(revoked.key.id, { by: NINA, why: "lost", at: T0 }, w.control);
+    expect(await authenticateWorkKey(revoked.header, deps)).toMatchObject({ ok: false, status: 401, error: "key_revoked" });
+    expect(await authenticateWorkKey(wrongSecret(revoked.token), deps)).toMatchObject({ error: "key_invalid" });
+  });
+});
+
+describe("the person and the brand, read live", () => {
+  it("acts as the person, with their role from their row, and carries no address", async () => {
+    vi.stubEnv("LOOPS_OPERATOR_EMAILS", "nina@lumen.example");
+    const { header, key } = await aKey(NINA, LUMEN_US);
+    const r = await authenticateWorkKey(header, deps);
+    expect(r).toMatchObject({ ok: true, key: { id: key.id } });
+    if (!r.ok) throw new Error("refused");
+    expect(r.ctx).toEqual({ tenantId: LUMEN_US, region: "us", userId: NINA, role: "admin", source: "work_key" });
+    expect(r.brand.id).toBe(LUMEN_US);
+    // No address, so a key is never a loops operator in K.
+    expect(isLoopsOperator(r.ctx)).toBe(false);
+    expect(deps.account).not.toHaveBeenCalled();
+  });
+
+  it("checks the brand they first signed in with by their account's claims now", async () => {
+    const { header } = await aKey("uid_home", LUMEN_US);
+    accounts.uid_home = { disabled: false, tenantId: LUMEN_US, role: "admin" };
+    const r = await authenticateWorkKey(header, deps);
+    expect(r).toMatchObject({ ok: true, ctx: { userId: "uid_home", role: "admin" } });
+    expect(deps.account).toHaveBeenCalledWith("uid_home");
+    accounts.uid_home = { disabled: false, tenantId: LUMEN_US, role: null };
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ ok: true, ctx: { role: "member" } });
+  });
+
+  it("stops a key whose person has no row and whose claims name another brand, or who Auth doesn't know", async () => {
+    const { header } = await aKey("uid_gone", LUMEN_US);
+    accounts.uid_gone = { disabled: false, tenantId: "ten_fernhill", role: "admin" };
+    expect(await authenticateWorkKey(header, deps)).toEqual({ ok: false, status: 403, error: "not_on_team", message: expect.any(String) });
+    accounts.uid_gone = null;
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ status: 403, error: "not_on_team" });
+  });
+
+  it("stops a key whose account is turned off", async () => {
+    const { header } = await aKey("uid_off", LUMEN_US);
+    accounts.uid_off = { disabled: true, tenantId: LUMEN_US, role: "admin" };
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ ok: false, status: 401, error: "account_disabled" });
+  });
+
+  it("stops a key whose brand is suspended or gone", async () => {
+    const { header } = await aKey(NINA, LUMEN_US);
+    w.control.seed("tenants", LUMEN_US, { ...w.control.raw("tenants", LUMEN_US), status: "suspended" });
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ ok: false, status: 403, error: "brand_unavailable" });
+    const gone = await aKey(NINA, "ten_nowhere");
+    expect(await authenticateWorkKey(gone.header, deps)).toMatchObject({ ok: false, status: 403, error: "brand_unavailable" });
+  });
+
+  it("throws when the control plane can't be read, so the caller answers 503 and decides nothing", async () => {
+    const { header } = await aKey(NINA, LUMEN_US);
+    const broken = { ...deps, controlDb: { collection: () => { throw new Error("UNAVAILABLE"); }, runTransaction: async () => { throw new Error("UNAVAILABLE"); } } };
+    await expect(authenticateWorkKey(header, broken as unknown as WorkKeyAuthDeps)).rejects.toThrow("UNAVAILABLE");
+  });
+});
+
+describe("the key's cache", () => {
+  it("reads a key once a minute, an unknown id every 10 seconds, and forgets a key on revoke", async () => {
+    const { header, key } = await aKey(NINA, LUMEN_US);
+    const reads = () => w.control.collectionCalls("work_keys");
+    await authenticateWorkKey(header, deps);
+    const after = reads();
+    await authenticateWorkKey(header, deps);
+    expect(reads()).toBe(after);
+    w.at("2026-11-20T09:01:01.000Z");
+    await authenticateWorkKey(header, deps);
+    expect(reads()).toBe(after + 1);
+
+    // Revoked, then forgotten here: the next call reads it again and hears it was revoked.
+    await revokeWorkKey(key.id, { by: NINA, why: "lost", at: T0 }, w.control);
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ ok: true });
+    forgetWorkKey(key.id);
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ ok: false, error: "key_revoked" });
+  });
+
+  it("keeps an unknown id unknown for 10 seconds", async () => {
+    const made = newWorkKey();
+    const header = `Bearer ${made.token}`;
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ error: "key_invalid" });
+    await createWorkKey(
+      { id: made.keyId, userId: NINA, brandId: LUMEN_US, name: "Laptop", app: "script", access: "read", hash: workKeyHash(made.keyId, made.secret), hint: workKeyHint(made.secret), createdAt: T0, expiresAt: "2027-02-18T09:00:00.000Z", lastUsedAt: null, lastTool: null, today: null, revokedAt: null, revokedBy: null, revokedWhy: null, revokedMark: null },
+      w.control,
+    );
+    w.at("2026-11-20T09:00:09.000Z");
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ error: "key_invalid" });
+    w.at("2026-11-20T09:00:11.000Z");
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ ok: true });
+  });
+
+  it("notes the last use at most every 15 minutes, and keeps the cache in step", async () => {
+    const { header, key } = await aKey(NINA, LUMEN_US);
+    const first = await authenticateWorkKey(header, deps);
+    if (!first.ok) throw new Error("refused");
+    await noteWorkKeyUse(first.key, "get_task", deps);
+    expect(await getWorkKey(key.id, w.control)).toMatchObject({ lastUsedAt: T0, lastTool: "get_task" });
+    const again = await authenticateWorkKey(header, deps);
+    if (!again.ok) throw new Error("refused");
+    expect(again.key.lastTool).toBe("get_task");
+    w.at("2026-11-20T09:10:00.000Z");
+    await noteWorkKeyUse(again.key, "save_plan", deps);
+    expect((await getWorkKey(key.id, w.control))?.lastTool).toBe("get_task");
+  });
+});
+
+describe("Work's view through a key", () => {
+  const scopeOf = async (header: string) => {
+    const r = await authenticateWorkKey(header, deps);
+    if (!r.ok) throw new Error(r.error);
+    const s = await workScopeFor(r.ctx, w.deps);
+    if (!s.ok) throw new Error(s.why);
+    return s.scope;
+  };
+
+  it("sees what its person sees: an owner both regions, a member their brand only, and no loop lines", async () => {
+    vi.stubEnv("LOOPS_OPERATOR_EMAILS", "nina@lumen.example");
+    const owner = await scopeOf((await aKey(NINA, LUMEN_US)).header);
+    expect(owner).toMatchObject({ organisationId: ORG, owner: true, view: "organisation", operator: false });
+    expect(owner.brands.map((b) => b.region).sort()).toEqual(["eu", "us"]);
+    const member = await scopeOf((await aKey(SAM, LUMEN_US)).header);
+    expect(member).toMatchObject({ owner: false, view: "brand", canDelete: false });
+    expect(member.brands.map((b) => b.id)).toEqual([LUMEN_US]);
+  });
+
+  it("follows a brand move with no change to the key", async () => {
+    const { header, key } = await aKey(LEO, LUMEN_EU);
+    expect((await scopeOf(header)).organisationId).toBe(ORG);
+    // Lumen Europe moves into Fernhill's organisation.
+    w.control.seed("tenants", LUMEN_EU, { ...w.control.raw("tenants", LUMEN_EU), organisationId: OTHER_ORG });
+    w.control.seed("organisations", OTHER_ORG, { ...w.control.raw("organisations", OTHER_ORG), brandIds: ["ten_fernhill", LUMEN_EU] });
+    w.control.seed("organisations", ORG, { ...w.control.raw("organisations", ORG), brandIds: [LUMEN_US] });
+    const moved = await scopeOf(header);
+    // Fernhill's organisation has no owners, so Leo, an admin of one of its two brands, sees his brand.
+    expect(moved).toMatchObject({ organisationId: OTHER_ORG, view: "brand" });
+    expect(moved.brands.map((b) => b.id)).toEqual([LUMEN_EU]);
+    expect(await getWorkKey(key.id, w.control)).toEqual(key);
+  });
+});

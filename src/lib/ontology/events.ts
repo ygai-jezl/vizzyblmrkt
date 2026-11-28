@@ -313,12 +313,14 @@ export function fromWorkLog(row: WorkLogRow): OntologyEvent {
 
 /**
  * Who acted, from how the request was established (TenantContext.source): an agent for the member
- * whose chat it runs in, a signed in member, a connected product's key, the person themselves on a
- * public page (a sign-up is made by the person), or the system.
+ * whose chat it runs in, or whose Work key it holds (a coding agent), a signed in member, a
+ * connected product's key, the person themselves on a public page (a sign-up is made by the
+ * person), or the system.
  */
 export function actorOf(ctx: Pick<TenantContext, "source" | "userId">, person?: ContactPersonId | null): OntologyEvent["actor"] {
   switch (ctx.source) {
     case "agent":
+    case "work_key":
       return { type: "agent", id: ctx.userId ?? null };
     case "idtoken":
       return { type: "member", id: ctx.userId ?? null };

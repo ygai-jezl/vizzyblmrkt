@@ -25,9 +25,11 @@ export interface TenantContext {
    * signed capability token minted by the verified admin-chat proxy and echoed
    * back by an agent tool (see src/lib/canvas/auth.ts). `api_key` = resolved from a
    * product connection's key id AFTER its secret checked out (see
-   * src/lib/connect/connectionAuth.ts).
+   * src/lib/connect/connectionAuth.ts). `work_key` = a person's Work key, AFTER its secret checked
+   * out and the person's place on the brand's team was read live (see src/lib/work/keys/auth.ts):
+   * it carries the person's user id and role, and never an address.
    */
-  source: "host" | "tenant_param" | "idtoken" | "system" | "agent" | "api_key";
+  source: "host" | "tenant_param" | "idtoken" | "system" | "agent" | "api_key" | "work_key";
 }
 
 /**

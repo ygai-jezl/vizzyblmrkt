@@ -184,7 +184,8 @@ export async function proposeWorkSuggestion(scope: WorkScope, input: ProposeInpu
         proposal: { task: stored, ...(from.key ? { key: from.key } : {}) },
         basis: null,
         signals: evidence,
-        review: { kind: "work_suggestion", href: editThenAddHref(id) },
+        // A coding agent's waits in From your coding agents, a Vizzy one in Tasks Vizzy suggests.
+        review: { kind: from.key ? "work_agent" : "work_suggestion", href: editThenAddHref(id) },
         requestedBy: from.requestedBy,
         expiresAt: new Date(now.getTime() + SUGGESTION_DAYS * DAY_MS).toISOString(),
         // The pair (what Vizzy proposed, the task as added or why it was dismissed) is the label a

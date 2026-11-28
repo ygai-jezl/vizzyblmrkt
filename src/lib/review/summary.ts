@@ -55,9 +55,9 @@ import { productName } from "@/lib/connectors/messages";
 import { PartCache, partFactsOf, type PartFacts, type SourceDeps } from "@/lib/connectors/sources";
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { LoopKind } from "@/lib/loops/registry";
-import { isWorkEnabled } from "@/lib/work/flags";
+import { isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { workReviewItems } from "@/lib/work/review";
-import type { WorkReviewPayload } from "@/lib/work/reviewCards";
+import { WORK_REVIEW_COPY, type WorkReviewPayload } from "@/lib/work/reviewCards";
 import { isStrategyCheckEnabled, isStrategySuggestEnabled } from "@/lib/brandStrategy/flags";
 import { readBrandStrategyDoc } from "@/lib/brandStrategy/store";
 import { reasonLine } from "@/lib/brandStrategy/checkRules";
@@ -96,6 +96,7 @@ export type ReviewKind =
   | "work_check"
   | "work_ready"
   | "work_suggestion"
+  | "work_agent"
   | "raise_followup"
   | "paste_batch"
   | "business_fact"
@@ -115,7 +116,11 @@ export interface ReviewItem {
   signal?: { id: string };
   /** The detail as lines, each shown in full (a suggestion's numbers). */
   details?: string[];
-  /** A Work row's buttons (WORK_ENABLED): a check's read or Done and Tomorrow, Start, or a suggestion's Add to Work, Edit then add and Dismiss. */
+  /**
+   * A Work row's buttons (WORK_ENABLED): a check's read or Done and Tomorrow, Start, or a
+   * suggestion's Add to Work, Edit then add and Dismiss; with WORK_KEYS_ENABLED also a coding
+   * agent's plan ask, drafted decision or suggestion, and a Work key about to expire.
+   */
   work?: WorkReviewPayload;
   /** The weekly strategy check's row: Dismiss beside the link (admins only). */
   dismissCheck?: true;
@@ -237,6 +242,13 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: "From your log, your numbers and the stage you're in. Nothing goes on the list until someone adds it, as written or edited.",
     from: ["vizzy_chat"],
   },
+  work_agent: {
+    title: WORK_REVIEW_COPY.fromYourAgents,
+    description:
+      "Plans your coding agents asked you to approve, decisions they drafted and tasks they suggested through a Work key, and your own keys about to expire. Nothing changes until a person chooses.",
+    // an outside coding agent's request through a person's Work key, not a choice YouGrow made
+    from: null,
+  },
   raise_followup: {
     title: REVIEW_WORDS.title,
     description: REVIEW_WORDS.description,
@@ -263,6 +275,7 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
 export const REVIEW_ORDER: ReviewKind[] = [
   "ai_line",
   "work_check",
+  "work_agent",
   "work_ready",
   "failed_post",
   "connection",
@@ -1108,10 +1121,12 @@ const countCache = new Map<string, { at: number; total: number }>();
 /**
  * The count's cache key: per brand, per role (some items are for admins only) and, while Work is
  * on, whether the person owns the brand's organisation, since owners count the whole
- * organisation's Work and everyone else in a multi brand organisation only their brand's.
+ * organisation's Work and everyone else in a multi brand organisation only their brand's. While
+ * Work keys are on (WORK_KEYS_ENABLED) it is per person too: From your coding agents shows each
+ * item to its key's person and the owners only, and a key about to expire to its person only.
  */
-export function countKey(tenantId: string, role: TenantContext["role"], owner?: boolean): string {
-  return `${tenantId}|${role === "admin" ? "admin" : "member"}${owner === undefined ? "" : owner ? "|owner" : "|not_owner"}`;
+export function countKey(tenantId: string, role: TenantContext["role"], owner?: boolean, userId?: string): string {
+  return `${tenantId}|${role === "admin" ? "admin" : "member"}${owner === undefined ? "" : owner ? "|owner" : "|not_owner"}${userId ? `|${userId}` : ""}`;
 }
 
 /** Whether the person owns the brand's organisation, read live: undefined while Work is off, "unread" when it can't be read. */
@@ -1133,7 +1148,8 @@ export async function countReview(
   const now = opts.now ?? Date.now();
   const owner = await ownerFlag(ctx, db);
   // Who the person is couldn't be read: count fresh, and keep it for no one else.
-  const key = owner === "unread" ? null : countKey(ctx.tenantId, ctx.role, owner);
+  const person = isWorkKeysEnabled() ? ctx.userId : undefined;
+  const key = owner === "unread" ? null : countKey(ctx.tenantId, ctx.role, owner, person);
   const hit = key ? countCache.get(key) : undefined;
   if (hit && now - hit.at < COUNT_TTL_MS) return hit.total;
   const review = await loadReview(ctx, { lifecycle: opts.lifecycle, includeContent: !db, workCount: false }, db);

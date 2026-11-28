@@ -5,7 +5,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import { countWorkLog, listWorkPlans } from "@/lib/tenant/work";
-import { countOpenAgentActions } from "@/lib/ontology/agentActions";
+import { countOpenAgentActions, listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { countProductEventsExact, productEventCount } from "./counted";
 import { LUMEN_US, ORG } from "./testing/fixtures";
 
@@ -165,6 +165,14 @@ describe("K's counts and plan reads", () => {
     const ops: string[] = [];
     await countOpenAgentActions({ tenantId: LUMEN_US, region: "us", source: "system" }, { action: "work_task.suggest", agent: "coding_agent", db: shapeRecordingFirestore(new FakeFirestore(), ops) });
     expect(ops.filter((o) => o.startsWith("where")).sort()).toEqual(["where action ==", "where agent ==", "where state ==", "where tenantId =="]);
+    expect(equalityOnly(ops)).toBe(true);
+  });
+
+  it("read a brand's open suggestions and drafts from coding agents for Review with equality alone, sorted in memory", async () => {
+    const ops: string[] = [];
+    await listOpenAgentActionsFrom({ tenantId: LUMEN_US, region: "us", source: "system" }, { action: "work_decision.draft", agent: "coding_agent", limit: 20, db: shapeRecordingFirestore(new FakeFirestore(), ops) });
+    expect(ops.filter((o) => o.startsWith("where")).sort()).toEqual(["where action ==", "where agent ==", "where state ==", "where tenantId =="]);
+    expect(ops.some((o) => o.startsWith("orderBy"))).toBe(false);
     expect(equalityOnly(ops)).toBe(true);
   });
 

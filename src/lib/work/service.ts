@@ -407,8 +407,12 @@ export async function dueChecks(scope: WorkScope, deps: WorkDeps = {}): Promise<
   return { tasks: views, regionsDown: downOf(down) };
 }
 
-/** The To do tasks ready to start that the person sees (work_ready), in Review's order: Must have, then stage, then ref. */
-export async function readyTasks(scope: WorkScope, deps: WorkDeps = {}): Promise<{ tasks: WorkTaskView[]; regionsDown: RegionDown[] }> {
+/**
+ * The To do tasks ready to start that the person sees (work_ready), in Review's order: Must have,
+ * then stage, then ref. `open` is every open task the read found that the person sees, so Review's
+ * plan asks (src/lib/work/review.ts) need no second read of the list.
+ */
+export async function readyTasks(scope: WorkScope, deps: WorkDeps = {}): Promise<{ tasks: WorkTaskView[]; regionsDown: RegionDown[]; open: WorkTask[] }> {
   const now = nowOf(deps);
   const loaded = await loadTasks(scope, { brandId: scope.view === "brand" ? scope.session.id : undefined, allClosed: false }, deps);
   const todo = loaded.tasks.filter((t) => t.status === "todo");
@@ -417,7 +421,7 @@ export async function readyTasks(scope: WorkScope, deps: WorkDeps = {}): Promise
   const map = await lookupMap(scope, loaded.tasks, wantedOf(todo), deps, down);
   const lookup = lookupOf(map);
   const ready = todo.filter((t) => isReadyToStart(t, now, lookup)).sort(readyOrder);
-  return { tasks: ready.map((t) => viewOf(scope, t, map, now)), regionsDown: downOf(down) };
+  return { tasks: ready.map((t) => viewOf(scope, t, map, now)), regionsDown: downOf(down), open: loaded.tasks.filter((t) => !isClosedStatus(t.status)) };
 }
 
 // --- One task ----------------------------------------------------------------------------------

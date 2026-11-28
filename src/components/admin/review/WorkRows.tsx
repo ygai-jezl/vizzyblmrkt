@@ -2,20 +2,40 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Clock, Lightbulb, Play, Sparkles } from "lucide-react";
+import { Bot, Clock, FileText, KeyRound, Lightbulb, Play, Sparkles } from "lucide-react";
 import { workCall, workErrorText } from "@/components/admin/work/api";
+import { PlanText } from "@/components/admin/work/PlanView";
 import { useFocusSwap } from "@/components/admin/work/useFocusSwap";
 import type { ReviewItem } from "@/lib/review/summary";
-import { checkDoneLine, READ_LABEL, READ_ORDER, startedLine, WORK_REVIEW_COPY as C, type CheckTap, type WorkReviewPayload } from "@/lib/work/reviewCards";
+import {
+  agentFromWords,
+  agentSuggestsKind,
+  checkDoneLine,
+  draftChosenLine,
+  draftDismissedLine,
+  planChosenLine,
+  READ_LABEL,
+  READ_ORDER,
+  startedLine,
+  WORK_REVIEW_COPY as C,
+  type CheckTap,
+  type WorkReviewPayload,
+} from "@/lib/work/reviewCards";
 import { addedToWorkLine, DECLINE_WHY_CHOICES, dismissedLine } from "@/lib/work/suggestion";
 import type { DeclineWhy } from "@/lib/types/agentAction";
-import type { WorkRead, WorkStatus } from "@/lib/work/types";
+import { WORK_LIMITS, type DecisionOptionId, type WorkRead, type WorkStatus } from "@/lib/work/types";
 
 /**
  * Review's Work rows (WORK_ENABLED), modelled on SignalActions: Checks due today, Ready to start
  * and Tasks Vizzy suggests. Members see them and act on them too (plan decision 7). Each row keeps
  * its own busy state and, once sent, a done line in its place; the sidebar's count catches up on
  * its next poll, since every route forgets the brand's cached count.
+ *
+ * With Work keys on (WORK_KEYS_ENABLED), From your coding agents: a plan ask with Approve, Change
+ * it and Not now through the decisions route (a long one has Read the plan in place of Approve),
+ * a drafted decision with its options and Dismiss, a coding agent's suggestion with the same
+ * buttons as Vizzy's, and a key about to expire with Open Work keys. A coding agent's words are
+ * shown as written, never as instructions.
  */
 
 const GHOST = "rounded-md px-3 py-1.5 text-sm text-shell-muted hover:bg-shell-hover hover:text-shell-ink disabled:opacity-50";
@@ -267,12 +287,13 @@ export function WorkSuggestionRowView({
               {idea}
             </span>
           ))}
+          {s.agent ? <span>{agentFromWords(s.agent.words)}</span> : null}
           <span>{s.from}</span>
         </p>
         {s.why ? <p className="text-xs text-shell-ink text-pretty">{s.why}</p> : null}
         {s.measure ? (
           <p className="text-xs text-shell-muted text-pretty">
-            <span className="font-medium text-shell-ink">{s.measure.kindOnly ? C.vizzySuggestsKind : C.howWellKnow}</span> {s.measure.text}
+            <span className="font-medium text-shell-ink">{s.measure.kindOnly ? (s.agent ? agentSuggestsKind(s.agent.app) : C.vizzySuggestsKind) : C.howWellKnow}</span> {s.measure.text}
             {s.measure.why ? ` ${s.measure.why}` : ""}
             {s.measure.kindOnly ? ` ${C.kindOnlyHint}` : ""}
           </p>
@@ -314,9 +335,230 @@ export function WorkSuggestionRowView({
   );
 }
 
+// --- From your coding agents: a plan asked ----------------------------------------------------
+
+export type PlanAskBusy = "a" | "b" | "c" | null;
+
+export function WorkPlanAskRow({ item }: { item: Of<"plan_ask"> }) {
+  const [busy, setBusy] = useState<PlanAskBusy>(null);
+  const [changing, setChanging] = useState(false);
+  const [why, setWhy] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  async function choose(chosen: "a" | "b" | "c") {
+    setBusy(chosen);
+    setError(null);
+    // The same plan approval the plan page sends: the person chooses, and the row names them.
+    const r = await workCall("/decisions", "POST", { ref: item.work.ref, plan: item.work.approves, chosen, ...(chosen === "b" && why.trim() ? { why: why.trim() } : {}) });
+    setBusy(null);
+    if (!r.ok) return setError(workErrorText(r.data));
+    setDone(planChosenLine(item.work.ref, item.work.step, item.work.version, chosen));
+  }
+  if (done) return <DoneLine>{done}</DoneLine>;
+  return (
+    <WorkPlanAskRowView
+      item={item}
+      busy={busy}
+      changing={changing}
+      why={why}
+      error={error}
+      onChoose={(c) => void choose(c)}
+      onChange={() => setChanging((x) => !x)}
+      onWhy={setWhy}
+    />
+  );
+}
+
+export function WorkPlanAskRowView({
+  item,
+  busy,
+  changing,
+  why,
+  error,
+  onChoose,
+  onChange,
+  onWhy,
+}: {
+  item: Of<"plan_ask">;
+  busy: PlanAskBusy;
+  changing: boolean;
+  why: string;
+  error: string | null;
+  onChoose: (chosen: "a" | "b" | "c") => void;
+  onChange: () => void;
+  onWhy: (why: string) => void;
+}) {
+  const p = item.work;
+  const waiting = busy !== null;
+  const whyId = `wk-plan-why-${p.ref}-${p.step}`;
+  // Change it opens what should change in place of the buttons: focus moves to it, and back to Change it on Cancel.
+  const focus = useFocusSwap(changing);
+  return (
+    <li className={ROW}>
+      <span className={ICON} aria-hidden>
+        <FileText size={14} />
+      </span>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <p className="text-sm font-medium">{item.title}</p>
+        <p className="text-xs text-shell-muted text-pretty">{item.detail}</p>
+        {p.text ? (
+          <div className="rounded-md border border-shell-line bg-shell-side/40 px-3 py-2">
+            <PlanText markdown={p.text} />
+          </div>
+        ) : null}
+        {changing ? (
+          <div ref={focus.form} className="space-y-1.5 pt-1">
+            <label htmlFor={whyId} className="block text-xs font-medium">
+              {C.whatChange}
+            </label>
+            <textarea
+              id={whyId}
+              rows={3}
+              maxLength={WORK_LIMITS.why}
+              value={why}
+              onChange={(e) => onWhy(e.target.value)}
+              className="w-full rounded-md border border-shell-line bg-shell-card px-2 py-1.5 text-sm"
+            />
+            <div className="flex gap-1.5">
+              <button type="button" disabled={waiting || !why.trim()} onClick={() => onChoose("b")} className={PRIMARY}>
+                {busy === "b" ? C.saving : C.sendChange}
+              </button>
+              <button type="button" disabled={waiting} onClick={onChange} className={GHOST}>
+                {C.cancel}
+              </button>
+            </div>
+          </div>
+        ) : null}
+        <ErrorLine error={error} />
+      </div>
+      {changing ? null : (
+        <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+          <button type="button" disabled={waiting} onClick={() => onChoose("c")} className={GHOST}>
+            {busy === "c" ? C.saving : C.notNow}
+          </button>
+          <button ref={focus.opener} type="button" disabled={waiting} onClick={onChange} className={ACT}>
+            {C.changeIt}
+          </button>
+          {p.text ? (
+            <button type="button" disabled={waiting} onClick={() => onChoose("a")} className={PRIMARY}>
+              {busy === "a" ? C.saving : C.approve}
+            </button>
+          ) : (
+            // A long plan, a removed text or an outside page: read it whole first, then approve it on its page.
+            <Link href={p.readHref} className={PRIMARY}>
+              {C.readThePlan}
+            </Link>
+          )}
+        </span>
+      )}
+    </li>
+  );
+}
+
+// --- From your coding agents: a drafted decision -----------------------------------------------
+
+type DraftDone = { kind: "chosen"; label: string } | { kind: "dismissed" };
+
+export function WorkAgentDraftRow({ item }: { item: Of<"agent_draft"> }) {
+  const [busy, setBusy] = useState<DecisionOptionId | "dismiss" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<DraftDone | null>(null);
+  const d = item.work;
+  async function choose(option: DecisionOptionId) {
+    setBusy(option);
+    setError(null);
+    // The question, options and pick come from the stored draft on the server: only the choice is sent.
+    const r = await workCall("/decisions", "POST", { ref: d.ref, draft: { id: d.actionId, rev: d.rev }, chosen: option });
+    setBusy(null);
+    if (!r.ok) return setError(workErrorText(r.data));
+    setDone({ kind: "chosen", label: d.options.find((o) => o.id === option)?.label ?? option });
+  }
+  async function dismiss() {
+    setBusy("dismiss");
+    setError(null);
+    const r = await workCall<{ line: string }>(`/drafts/${encodeURIComponent(d.actionId)}`, "POST", { decision: "dismiss", rev: d.rev });
+    setBusy(null);
+    if (!r.ok) return setError(workErrorText(r.data));
+    setDone({ kind: "dismissed" });
+  }
+  if (done?.kind === "chosen") return <DoneLine>{draftChosenLine(d.ref, done.label)}</DoneLine>;
+  if (done?.kind === "dismissed") return <DoneLine>{draftDismissedLine(d.ref)}</DoneLine>;
+  return <WorkAgentDraftRowView item={item} busy={busy} error={error} onChoose={(o) => void choose(o)} onDismiss={() => void dismiss()} />;
+}
+
+export function WorkAgentDraftRowView({
+  item,
+  busy,
+  error,
+  onChoose,
+  onDismiss,
+}: {
+  item: Of<"agent_draft">;
+  busy: DecisionOptionId | "dismiss" | null;
+  error: string | null;
+  onChoose: (option: DecisionOptionId) => void;
+  onDismiss: () => void;
+}) {
+  const d = item.work;
+  const choicesId = `wk-draft-${d.actionId}`;
+  return (
+    <li className={ROW}>
+      <span className={ICON} aria-hidden>
+        <Bot size={14} />
+      </span>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <p className="text-sm font-medium">{item.title}</p>
+        <p className="text-xs text-shell-muted text-pretty">{item.detail}</p>
+        {d.pick ? <p className="text-xs text-shell-ink text-pretty">{d.pick.line}</p> : null}
+        <div role="group" aria-labelledby={choicesId} className="flex flex-wrap items-center gap-1.5">
+          <span id={choicesId} className="text-xs font-medium">
+            {C.yourPick}
+          </span>
+          {d.options.map((o) => (
+            <button key={o.id} type="button" disabled={busy !== null} onClick={() => onChoose(o.id)} className={TAP}>
+              {busy === o.id ? C.saving : o.label}
+            </button>
+          ))}
+        </div>
+        <ErrorLine error={error} />
+      </div>
+      <span className="flex shrink-0 items-center gap-1.5">
+        <button type="button" disabled={busy !== null} onClick={onDismiss} className={GHOST}>
+          {busy === "dismiss" ? C.dismissing : C.dismiss}
+        </button>
+        <Link href={d.openHref} className={ACT}>
+          {C.open}
+        </Link>
+      </span>
+    </li>
+  );
+}
+
+// --- From your coding agents: a key about to expire --------------------------------------------
+
+export function WorkKeyExpiringRow({ item }: { item: Of<"key_expiring"> }) {
+  return (
+    <li className={ROW}>
+      <span className={ICON} aria-hidden>
+        <KeyRound size={14} />
+      </span>
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="text-sm font-medium">{item.title}</p>
+        <p className="text-xs text-shell-muted text-pretty">{item.detail}</p>
+      </div>
+      <Link href={item.work.href} className={ACT}>
+        {C.openWorkKeys}
+      </Link>
+    </li>
+  );
+}
+
 /** One Work row, by its payload. */
 export function WorkRow({ item }: { item: ReviewItem & { work: WorkReviewPayload } }) {
   if (item.work.kind === "check") return <WorkCheckRow item={item as Of<"check">} />;
   if (item.work.kind === "ready") return <WorkReadyRow item={item as Of<"ready">} />;
+  if (item.work.kind === "plan_ask") return <WorkPlanAskRow item={item as Of<"plan_ask">} />;
+  if (item.work.kind === "agent_draft") return <WorkAgentDraftRow item={item as Of<"agent_draft">} />;
+  if (item.work.kind === "key_expiring") return <WorkKeyExpiringRow item={item as Of<"key_expiring">} />;
   return <WorkSuggestionRow item={item as Of<"suggestion">} />;
 }

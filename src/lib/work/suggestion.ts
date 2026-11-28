@@ -3,7 +3,7 @@ import { DECLINE_WHY, type AgentAction, type AgentActionId, type DeclineWhy } fr
 import { MeasureInputSchema, type AddTaskBody, type MeasureInput, type ThenInput } from "./inputs";
 import { MEASURE_KIND_LABEL, partLine } from "./screenWords";
 import { COMPANY_STAGE_IDS, stageById, type CompanyStage } from "./stages";
-import { MEASURE_KINDS, startingDirection, TypedLinkInputSchema, WORK_LIMITS, type MeasureKind, type ThenMeasure, type TypedLink, type WorkStatus } from "./types";
+import { MEASURE_KINDS, startingDirection, TypedLinkInputSchema, WORK_KEY_APPS, WORK_KEY_ID, WORK_LIMITS, type MeasureKind, type ThenMeasure, type TypedLink, type WorkKeyApp, type WorkStatus } from "./types";
 import { WORK_STATUS_LABEL } from "./words";
 
 /**
@@ -70,6 +70,20 @@ export function suggestionOf(a: Pick<AgentAction, "action" | "proposal">): Sugge
   if (a.action !== WORK_SUGGEST_ACTION) return null;
   const parsed = SuggestedTaskSchema.safeParse((a.proposal as { task?: unknown } | null)?.task);
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The Work key a coding agent's suggestion or drafted decision came through, from its proposal
+ * (K's Work slice): its id, its person and its app, so Review shows it to that person and the
+ * owners and names it "Claude Code, with Nina's key". Null for Vizzy's, or one naming no key Work
+ * can read.
+ */
+export function actionKeyOf(a: Pick<AgentAction, "agent" | "proposal">): { id: string; userId: string; app: WorkKeyApp } | null {
+  if (a.agent !== "coding_agent") return null;
+  const key = (a.proposal as { key?: { id?: unknown; userId?: unknown; app?: unknown } } | null)?.key;
+  if (!key || typeof key.id !== "string" || !WORK_KEY_ID.test(key.id) || typeof key.userId !== "string" || !key.userId || typeof key.app !== "string") return null;
+  if (!(WORK_KEY_APPS as readonly string[]).includes(key.app)) return null;
+  return { id: key.id, userId: key.userId, app: key.app as WorkKeyApp };
 }
 
 /** Whether the person sees a suggestion: everything in the organisation view, their own brand's in the brand view (decision 7). */

@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { findWorkTaskByRef, listTaskDecisions, newWorkLogId, proposeAgentAction } from "@/lib/tenant";
+import { findWorkTaskByRef, listTaskDecisions, newWorkLogId, proposeAgentAction, transitionAgentAction } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { deterministicAgentActionId } from "@/lib/crm/identifiers";
 import { getAgentAction } from "@/lib/ontology/agentActions";
+import { forgetReviewCount } from "@/lib/review/summary";
 import { agentDedupeKey, isAgentActionId, type AgentAction, type AgentActionId } from "@/lib/types/agentAction";
 import {
+  decisionDraftHref,
   decisionDraftOf,
   DecisionDraftSchema,
   DRAFT_DAYS,
@@ -21,6 +23,7 @@ import {
 import type { DecisionBody, LogEntryBody } from "./inputs";
 import { addLogEntry } from "./log";
 import { invalidInput, ok, refuse, type WorkRefused, type WorkResult } from "./result";
+import { draftDismissedLine } from "./reviewCards";
 import { dayIn } from "./schedule";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
 import { nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
@@ -97,13 +100,18 @@ export interface Drafted<T> {
 }
 
 /** Propose a draft under the first round of its key that isn't set aside: the same draft waiting answers "open". */
-async function proposeDraft<T extends object>(scope: WorkScope, o: { action: string; key: (round: number) => string; proposal: Record<string, unknown>; draft: T }, deps: WorkDeps): Promise<WorkResult<Drafted<T>>> {
+async function proposeDraft<T extends object>(
+  scope: WorkScope,
+  o: { action: string; key: (round: number) => string; proposal: Record<string, unknown>; draft: T; reviewHref?: (id: AgentActionId) => string },
+  deps: WorkDeps,
+): Promise<WorkResult<Drafted<T>>> {
   const now = nowOf(deps);
   const db = regionDbOf(scope, deps);
   const from = proposerOf(scope);
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const dedupeKey = o.key(round);
-    const earlier = await getAgentAction(scope.ctx, deterministicAgentActionId(scope.ctx.tenantId, dedupeKey), { db });
+    const id = deterministicAgentActionId(scope.ctx.tenantId, dedupeKey);
+    const earlier = await getAgentAction(scope.ctx, id, { db });
     if (earlier) {
       if (earlier.state === "proposed" && earlier.expiresAt > now.toISOString()) return ok({ outcome: "open", action: earlier, draft: o.draft });
       // Saved, or set aside: the same words again are a new draft.
@@ -122,8 +130,9 @@ async function proposeDraft<T extends object>(scope: WorkScope, o: { action: str
         proposal: { ...o.proposal, ...(from.key ? { key: from.key } : {}) },
         basis: null,
         signals: [],
-        // Opened from the chat's card, not listed in Review.
-        review: null,
+        // Vizzy's is opened from the chat's card, not listed in Review; a coding agent's waits in
+        // Review's From your coding agents for its key's person and the owners.
+        review: from.key && o.reviewHref ? { kind: "work_agent", href: o.reviewHref(id) } : null,
         requestedBy: from.requestedBy,
         expiresAt: new Date(now.getTime() + DRAFT_DAYS * DAY_MS).toISOString(),
         // What Vizzy drafted stays beside what the person saved.
@@ -193,7 +202,13 @@ export async function draftWorkDecision(scope: WorkScope, input: unknown, deps: 
   if (!draft.success) return invalidInput(draft.error.issues);
   return proposeDraft(
     scope,
-    { action: WORK_DECISION_DRAFT_ACTION, key: (r) => agentDedupeKey(WORK_DECISION_DRAFT_ACTION, task.id, digest(draft.data), `r${r}`), proposal: { decision: draft.data }, draft: draft.data },
+    {
+      action: WORK_DECISION_DRAFT_ACTION,
+      key: (r) => agentDedupeKey(WORK_DECISION_DRAFT_ACTION, task.id, digest(draft.data), `r${r}`),
+      proposal: { decision: draft.data },
+      draft: draft.data,
+      reviewHref: (id) => decisionDraftHref(task.ref, id),
+    },
     deps,
   );
 }
@@ -324,4 +339,28 @@ export async function saveDecisionDraft(scope: WorkScope, body: DecisionBody & {
       },
     },
   );
+}
+
+/**
+ * Dismiss a drafted decision (WORK_KEYS_ENABLED; Review's From your coding agents shows a coding
+ * agent's): nothing is recorded on the task, and the draft is declined with the person who
+ * dismissed it, keeping what was drafted. Only a person dismisses one, on a task they see, as it
+ * was when they saw it.
+ */
+export async function dismissDecisionDraft(scope: WorkScope, input: { actionId: string; rev: number }, deps: WorkDeps = {}): Promise<WorkResult<{ line: string }>> {
+  const people = peopleOnly(scope);
+  if (people) return people;
+  const r = await openDraft(scope, input.actionId, decisionDraftOf, deps, seesDecisionDraft(scope, deps));
+  if (!r.ok) return r;
+  const { open } = r;
+  if (open.rev !== input.rev) return refuse("draft_changed");
+  const moved = await transitionAgentAction(
+    scope.ctx,
+    open.actionId,
+    { to: "declined", reason: "dismissed", by: by(scope), at: nowOf(deps).toISOString(), expectRev: input.rev, clearDetails: false },
+    { db: regionDbOf(scope, deps) },
+  );
+  if (!moved.ok) return refuse(moved.error === "changed" ? "draft_changed" : moved.error === "not_found" ? "draft_missing" : "draft_decided");
+  forgetReviewCount(scope.ctx.tenantId);
+  return ok({ line: draftDismissedLine(open.draft.ref) });
 }

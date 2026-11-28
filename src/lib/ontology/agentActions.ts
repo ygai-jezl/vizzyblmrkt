@@ -75,6 +75,31 @@ export async function countOpenAgentActions(ctx: TenantContext, opts: { action: 
 }
 
 /**
+ * One agent's open actions of one kind in the brand, newest first: an equality only read (action,
+ * state proposed, agent), which single field indexes serve, sorted in memory. Ones past their
+ * expiry are left out. For Review's From your coding agents (K's Work slice), which reads coding
+ * agents' suggestions and drafts apart from Vizzy's, so neither crowds the other out; the caps keep
+ * at most 10 of each waiting a brand, so a small page holds them all.
+ */
+export async function listOpenAgentActionsFrom(
+  ctx: TenantContext,
+  opts: { action: string; agent: AgentAction["agent"]; limit?: number; now?: string; db?: FirestoreLike },
+): Promise<AgentAction[]> {
+  const rows = await forTenant(ctx, opts.db).agentActions.find({
+    where: [
+      ["action", "==", opts.action],
+      ["state", "==", "proposed"],
+      ["agent", "==", opts.agent],
+    ],
+    limit: clamp(opts.limit, OPEN_PAGE),
+  });
+  const now = opts.now ?? new Date().toISOString();
+  return parsed(ctx, rows)
+    .filter((a) => a.expiresAt > now)
+    .sort(newestFirst);
+}
+
+/**
  * One action's newest suggestions in one state, newest first, through the same index as the open
  * ones (action and state, createdAt desc), with none left out: for Vizzy's get_work, the Work
  * suggestions people dismissed lately and why, so it doesn't word one back.

@@ -5,6 +5,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import { countWorkLog, listWorkPlans } from "@/lib/tenant/work";
+import { countWorkSessionsOfKey, countWorkSessionsStarted, listUnlinkedWorkSessions, listWorkSessionNotes, listWorkSessionsOfKey, listWorkSessionsOfTask } from "@/lib/tenant/workSessions";
 import { countOpenAgentActions, listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { countProductEventsExact, productEventCount } from "./counted";
 import { LUMEN_US, ORG } from "./testing/fixtures";
@@ -59,10 +60,10 @@ describe("the indexes Work's queries need", () => {
     expect(indexed(s.collection, s.fields), `${s.by} needs ${s.collection} (${s.fields.join(", ")}) in firestore.indexes.json`).toBe(true);
   });
 
-  it("adds only these two composite indexes for Work's own collections, and none for plan versions", () => {
+  it("adds only these two composite indexes for Work's own collections, and none for plan versions or coding sessions", () => {
     const mine = FILE.indexes.filter((i) => i.collectionGroup === "work_tasks" || i.collectionGroup === "work_log");
     expect(mine).toHaveLength(2);
-    expect(FILE.indexes.filter((i) => i.collectionGroup === "work_plans")).toEqual([]);
+    for (const c of ["work_plans", "work_sessions", "work_session_notes"]) expect(FILE.indexes.filter((i) => i.collectionGroup === c), c).toEqual([]);
   });
 });
 
@@ -125,6 +126,9 @@ const EXEMPT: Record<string, string[]> = {
   work_log: ["note", "links", "before", "after", "decision", "check"],
   // A plan version kept in Work runs to 100,000 characters, and nothing queries its words (K's Work slice).
   work_plans: ["text"],
+  // A coding session's newest 50 commits, and a summary of up to 40,000 characters: nothing queries them.
+  work_sessions: ["commits"],
+  work_session_notes: ["text"],
 };
 
 describe("the values Work stores", () => {
@@ -141,7 +145,7 @@ describe("the values Work stores", () => {
   it("is in no time to live setup: work_log rows go only when the organisation's Work is erased", () => {
     const ttl = readFileSync(join(process.cwd(), "infra", "lifecycle", "setup.sh"), "utf8");
     expect(ttl).toContain("product_events");
-    expect(ttl).not.toMatch(/work_(?:tasks|log|plans)/);
+    expect(ttl).not.toMatch(/work_(?:tasks|log|plans|sessions|session_notes)/);
   });
 });
 
@@ -181,5 +185,50 @@ describe("K's counts and plan reads", () => {
     await listWorkPlans(ORG, "us", "wt_aaaaaaaaaaaaaaaaaaab", { step: "plan" }, { regionDb: () => shapeRecordingFirestore(new FakeFirestore(), ops) });
     expect(ops.filter((o) => o.startsWith("where"))).toEqual(["where organisationId ==", "where taskId ==", "where step =="]);
     expect(equalityOnly(ops)).toBe(true);
+  });
+});
+
+/**
+ * Coding sessions (K's Work slice, plan section 4) read by id, by equality alone, or by equality
+ * with one array-contains (a task's sessions), which Firestore serves by merging its single field
+ * indexes (question 14 keeps a composite index for later, if a task page is slow). Each sorted in
+ * memory, in document id order as every other Work read.
+ */
+describe("coding sessions' reads", () => {
+  const KEY = `wk_${"ninalaptop".padEnd(20, "a")}`;
+  const wheres = (ops: readonly string[]) => [...new Set(ops.filter((o) => o.startsWith("where")))];
+  const plain = (ops: readonly string[]) => ops.every((o) => / ==$/.test(o) || / array-contains$/.test(o) || o === "orderBy __name__" || o === "startAfter");
+  const recorded = () => {
+    const ops: string[] = [];
+    return { ops, stores: { regionDb: () => shapeRecordingFirestore(new FakeFirestore(), ops) } };
+  };
+
+  it("read a task's sessions with equality and one array-contains", async () => {
+    const r = recorded();
+    await listWorkSessionsOfTask(ORG, "wt_aaaaaaaaaaaaaaaaaaab", r.stores);
+    expect(wheres(r.ops)).toEqual(["where organisationId ==", "where taskIds array-contains"]);
+    expect(plain(r.ops)).toBe(true);
+  });
+
+  it("read Today's sessions with no task, a key's sessions, and a session's notes with equality alone", async () => {
+    const a = recorded();
+    await listUnlinkedWorkSessions(ORG, {}, a.stores);
+    expect(wheres(a.ops)).toEqual(["where organisationId ==", "where state ==", "where linkedAny =="]);
+    const b = recorded();
+    await listWorkSessionsOfKey(KEY, "us", { state: "active" }, b.stores);
+    expect(wheres(b.ops)).toEqual(["where keyId ==", "where state =="]);
+    const c = recorded();
+    await listWorkSessionNotes(ORG, `ws_${"a".repeat(20)}`, "us", c.stores);
+    expect(wheres(c.ops)).toEqual(["where organisationId ==", "where sessionId =="]);
+    for (const x of [a, b, c]) expect(plain(x.ops)).toBe(true);
+  });
+
+  it("count a key's sessions and a day's new ones with equality alone", async () => {
+    const a = recorded();
+    await countWorkSessionsOfKey(KEY, "us", a.stores);
+    expect(a.ops).toEqual(["where keyId =="]);
+    const b = recorded();
+    await countWorkSessionsStarted(ORG, "2026-11-26", b.stores);
+    expect(wheres(b.ops)).toEqual(["where organisationId ==", "where startDay =="]);
   });
 });

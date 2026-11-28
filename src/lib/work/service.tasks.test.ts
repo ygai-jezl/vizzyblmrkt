@@ -167,7 +167,7 @@ describe("a brand on its own joining an organisation (move-brand --to <orgId>)",
     const home = await brandWorkHome((await getTenantById(HEARTH, w.control))!, w.control);
     expect(home).toBe("org_ten_hearth");
     expect(await attachBrandToOrganisation(HEARTH, ORG, { actor: "script:ops" }, w.control)).toBe("moved");
-    expect(await repointBrandWork({ tenantId: HEARTH, region: "asia" }, home!, ORG, "script:ops", w.deps)).toEqual({ tasks: 1, rows: expect.any(Number), plans: 0 });
+    expect(await repointBrandWork({ tenantId: HEARTH, region: "asia" }, home!, ORG, "script:ops", w.deps)).toEqual({ tasks: 1, rows: expect.any(Number), plans: 0, sessions: 0 });
     const mine = await list(PEOPLE.hal);
     expect(mine.tasks.map((v) => [v.task.title, v.task.ref, v.task.organisationId])).toEqual([["Van insurance", 2, ORG]]);
     expect((await list(PEOPLE.nina, `brand=${HEARTH}`)).tasks.map((v) => v.task.title)).toEqual(["Van insurance"]);

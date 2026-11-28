@@ -89,6 +89,8 @@ export const WORK_IMPORT_ID = /^wi_[0-9a-f]{16}$/;
 export const WORK_PLAN_ID = /^wp_[a-z2-7]{20}$/;
 /** `wk_` and the 20 lower case base32 characters a Work key carries (src/lib/work/keys/types.ts). */
 export const WORK_KEY_ID = /^wk_[a-z2-7]{20}$/;
+/** `ws_` and 20 base32 characters: one coding session, worked out from its key and Claude Code's own id (src/lib/work/sessions/ids.ts). */
+export const WORK_SESSION_ID = /^ws_[a-z2-7]{20}$/;
 /** The apps a Work key is made for. A script is always read only. */
 export const WORK_KEY_APPS = ["claude_code", "cursor", "mcp_other", "script"] as const;
 export type WorkKeyApp = (typeof WORK_KEY_APPS)[number];
@@ -508,6 +510,7 @@ export const WORK_CHANGE_FIELDS = [
   "check",
   "agentCanBuild",
   "planText",
+  "sessions",
 ] as const;
 export type WorkChangeField = (typeof WORK_CHANGE_FIELDS)[number];
 
@@ -723,6 +726,8 @@ export const WorkLogRowSchema = z.discriminatedUnion("kind", [
     state: z.enum(ENTRY_STATES),
     note: z.string().max(WORK_LIMITS.entryNote),
     links: z.array(WorkLinkSchema).max(WORK_LIMITS.entryLinks),
+    /** The coding session whose workstream this row is (K's Work slice, decision S17); missing on everyone else's. */
+    sessionId: z.string().regex(WORK_SESSION_ID).optional(),
   }),
   z.object({
     ...RowBase,

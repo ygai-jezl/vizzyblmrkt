@@ -1679,6 +1679,16 @@
       "collectionGroup": "work_plans",
       "fieldPath": "text",
       "indexes": []
+    },
+    {
+      "collectionGroup": "work_sessions",
+      "fieldPath": "commits",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "work_session_notes",
+      "fieldPath": "text",
+      "indexes": []
     }
   ]
 }

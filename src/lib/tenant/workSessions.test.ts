@@ -1,0 +1,261 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "./testing/fakeFirestore";
+import { failingFirestore } from "./testing/failingFirestore";
+import { readsFirst } from "./testing/readsFirst";
+import { TenantValidationError } from "./errors";
+import { createWorkTask, deleteWorkTask, eraseOrganisationWork, noteWorkTaskSessions, repointBrandWork, WORK_LOG, WORK_TASKS, type WorkStores } from "./work";
+import {
+  addWorkSessionNote,
+  changeWorkSession,
+  countWorkSessionsOfKey,
+  countWorkSessionsStarted,
+  deleteWorkSession,
+  findWorkSession,
+  getWorkSession,
+  listUnlinkedWorkSessions,
+  listWorkSessionNotes,
+  listWorkSessionsOfKey,
+  listWorkSessionsOfTask,
+  removeWorkSessionNoteText,
+  unlinkTaskSessions,
+  WORK_SESSION_NOTES,
+  WORK_SESSIONS,
+} from "./workSessions";
+import type { Region } from "@/lib/types/tenant";
+import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
+import { agentId, aSession, T_SESSION } from "@/lib/work/testing/sessions";
+import type { WorkSession } from "@/lib/work/sessions/types";
+import type { WorkTask } from "@/lib/work/types";
+
+// Coding sessions' only store (K's Work slice, decisions S2 and S14), one fake database per region.
+// Made up Lumen: Nina's key in Lumen Notes (US), Sam's in Lumen Europe; Fernhill Plants is
+// another organisation.
+
+const NINA_KEY = `wk_${"ninalaptop".padEnd(20, "a")}`;
+const SAM_KEY = `wk_${"samdesk".padEnd(20, "a")}`;
+
+let us: FakeFirestore;
+let eu: FakeFirestore;
+let asia: FakeFirestore;
+let control: FakeFirestore;
+let stores: WorkStores;
+const by = (eu_: FakeFirestore, us_: FakeFirestore, asia_: FakeFirestore) => (r: Region) => (r === "eu" ? eu_ : r === "us" ? us_ : asia_);
+
+beforeEach(() => {
+  us = new FakeFirestore();
+  eu = new FakeFirestore();
+  asia = new FakeFirestore();
+  control = new FakeFirestore();
+  stores = { regionDb: by(eu, us, asia), controlDb: control };
+});
+
+/** A session made through the store, as the hook's first start makes it. */
+async function started(over: Partial<WorkSession> = {}): Promise<WorkSession> {
+  const s = aSession({ keyId: NINA_KEY, ...over });
+  const r = await changeWorkSession(ORG, s.id, s.region, (cur) => cur ?? s, stores);
+  if (!r.ok) throw new Error(r.why);
+  return r.session;
+}
+
+const linkedTo = (s: WorkSession, ...tasks: WorkTask[]): WorkSession => ({
+  ...s,
+  taskIds: tasks.map((t) => t.id),
+  streams: tasks.map((t) => ({ taskId: t.id, brandId: t.brandId, region: t.region, workstream: `#${t.ref} ${t.title}` })),
+  linked: { how: "branch", at: T_SESSION, by: { kind: "coding_agent", id: s.keyId } },
+  linkedAny: tasks.length > 0,
+});
+
+async function save(s: WorkSession): Promise<WorkSession> {
+  const r = await changeWorkSession(ORG, s.id, s.region, () => s, stores);
+  if (!r.ok) throw new Error(r.why);
+  return r.session;
+}
+
+describe("a session's record", () => {
+  it("is made once, found again by id in its region, and checked whole before it is written", async () => {
+    const s = await started();
+    expect(us.raw(WORK_SESSIONS, s.id)).toMatchObject({ organisationId: ORG, keyId: NINA_KEY, state: "active" });
+    expect(await getWorkSession(ORG, s.id, "us", stores)).toEqual(s);
+    expect((await findWorkSession(ORG, s.id, stores)).session).toEqual(s);
+    // Another organisation reads none.
+    expect(await getWorkSession(OTHER_ORG, s.id, "us", stores)).toBeNull();
+    expect((await findWorkSession(OTHER_ORG, s.id, stores)).session).toBeNull();
+    // A shape that doesn't hold is refused, and nothing is written.
+    await expect(changeWorkSession(ORG, s.id, "us", (cur) => ({ ...cur!, linkedAny: true }), stores)).rejects.toThrow(TenantValidationError);
+    // Whose it is never changes.
+    await expect(changeWorkSession(ORG, s.id, "us", (cur) => ({ ...cur!, userId: "uid_sam" }), stores)).rejects.toThrow(/fixed:userId/);
+    await expect(changeWorkSession(ORG, s.id, "us", (cur) => ({ ...cur!, keyId: SAM_KEY }), stores)).rejects.toThrow(/fixed:keyId/);
+    expect(await getWorkSession(ORG, s.id, "us", stores)).toEqual(s);
+  });
+
+  it("reads before it writes in every transaction", async () => {
+    const strict = { regionDb: () => readsFirst(us), controlDb: control };
+    const s = aSession({ keyId: NINA_KEY });
+    expect((await changeWorkSession(ORG, s.id, "us", (cur) => cur ?? s, strict)).ok).toBe(true);
+    expect((await addWorkSessionNote(ORG, s.id, "us", { kind: "progress", trigger: null, text: "Half way.", removed: {}, by: { kind: "coding_agent", id: NINA_KEY }, tool: "save_session_note", at: T_SESSION }, (x) => x, strict)).ok).toBe(true);
+    expect((await deleteWorkSession(ORG, s.id, "us", strict)).ok).toBe(true);
+  });
+});
+
+describe("a session's notes", () => {
+  it("are numbered in their session, counted on it in one transaction, and read oldest first", async () => {
+    const s = await started();
+    const note = (text: string, kind: "compaction" | "progress" | "closing" = "progress") =>
+      addWorkSessionNote(ORG, s.id, "us", { kind, trigger: kind === "compaction" ? "auto" : null, text, removed: {}, by: { kind: "coding_agent", id: NINA_KEY }, tool: kind === "compaction" ? "work_hook" : "save_session_note", at: T_SESSION }, (x) => x, stores);
+    const a = await note("A summary.", "compaction");
+    const b = await note("Half way.");
+    const c = await note("Done: the export.", "closing");
+    if (!a.ok || !b.ok || !c.ok) throw new Error("not kept");
+    expect([a.note.n, b.note.n, c.note.n]).toEqual([1, 2, 3]);
+    expect(c.session.notes).toEqual({ n: 3, lastAt: T_SESSION, closingId: c.note.id, summaryId: a.note.id });
+    expect((await listWorkSessionNotes(ORG, s.id, "us", stores)).rows.map((x) => x.text)).toEqual(["A summary.", "Half way.", "Done: the export."]);
+    expect((await listWorkSessionNotes(OTHER_ORG, s.id, "us", stores)).rows).toEqual([]);
+  });
+
+  it("stop at 200 a session", async () => {
+    const s = await started({ notes: { n: 200, lastAt: T_SESSION, closingId: null, summaryId: null } });
+    expect(await addWorkSessionNote(ORG, s.id, "us", { kind: "progress", trigger: null, text: "One more.", removed: {}, by: { kind: "coding_agent", id: NINA_KEY }, tool: "save_session_note", at: T_SESSION }, (x) => x, stores)).toEqual({ ok: false, why: "full" });
+  });
+
+  it("keep their record when their text is removed, and say so once", async () => {
+    const s = await started();
+    const r = await addWorkSessionNote(ORG, s.id, "us", { kind: "progress", trigger: null, text: "The key is in the notes file.", removed: {}, by: { kind: "coding_agent", id: NINA_KEY }, tool: "save_session_note", at: T_SESSION }, (x) => x, stores);
+    if (!r.ok) throw new Error(r.why);
+    const done = await removeWorkSessionNoteText(ORG, s.id, r.note.id, "us", { by: NINA, at: T_SESSION }, stores);
+    expect(done).toMatchObject({ ok: true, note: { text: "", textRemoved: { by: NINA }, hash: r.note.hash, n: 1, kind: "progress" } });
+    expect(us.raw(WORK_SESSION_NOTES, r.note.id)).toMatchObject({ text: "", hash: r.note.hash });
+    expect(await removeWorkSessionNoteText(ORG, s.id, r.note.id, "us", { by: NINA, at: T_SESSION }, stores)).toEqual({ ok: false, why: "removed" });
+    expect(await removeWorkSessionNoteText(ORG, `ws_${"z".repeat(20)}`, r.note.id, "us", { by: NINA, at: T_SESSION }, stores)).toEqual({ ok: false, why: "not_found" });
+  });
+});
+
+describe("removing a session", () => {
+  it("deletes its record and every note at once", async () => {
+    const s = await started();
+    for (const text of ["One.", "Two."]) await addWorkSessionNote(ORG, s.id, "us", { kind: "progress", trigger: null, text, removed: {}, by: { kind: "coding_agent", id: NINA_KEY }, tool: "save_session_note", at: T_SESSION }, (x) => x, stores);
+    const other = await started({ agentSessionId: agentId(2) });
+    await addWorkSessionNote(ORG, other.id, "us", { kind: "progress", trigger: null, text: "Kept.", removed: {}, by: { kind: "coding_agent", id: NINA_KEY }, tool: "save_session_note", at: T_SESSION }, (x) => x, stores);
+    expect(await deleteWorkSession(ORG, s.id, "us", stores)).toMatchObject({ ok: true, session: { id: s.id } });
+    expect(us.raw(WORK_SESSIONS, s.id)).toBeUndefined();
+    expect(us.dump(WORK_SESSION_NOTES).map((n) => n.sessionId)).toEqual([other.id]);
+    expect(await deleteWorkSession(ORG, s.id, "us", stores)).toEqual({ ok: false, why: "not_found" });
+    expect(await deleteWorkSession(OTHER_ORG, other.id, "us", stores)).toEqual({ ok: false, why: "not_found" });
+  });
+});
+
+describe("reads", () => {
+  it("find a task's sessions in every region, newest first, and only the organisation's", async () => {
+    const { task } = await createWorkTask(aTask(), aWrite(), stores);
+    const a = await save(linkedTo(await started({ lastAt: "2026-11-26T08:00:00.000Z" }), task));
+    const b = await save(linkedTo(await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam", agentSessionId: agentId(3) }), task));
+    await started({ agentSessionId: agentId(4) });
+    const read = await listWorkSessionsOfTask(ORG, task.id, stores);
+    expect(read.rows.map((x) => x.id)).toEqual([b.id, a.id]);
+    expect((await listWorkSessionsOfTask(OTHER_ORG, task.id, stores)).rows).toEqual([]);
+  });
+
+  it("find a key's sessions and active ones, count them, and count a day's new ones in every region", async () => {
+    await started();
+    await started({ agentSessionId: agentId(2), state: "paused", endedAt: T_SESSION });
+    await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam", agentSessionId: agentId(3) });
+    expect(await listWorkSessionsOfKey(NINA_KEY, "us", {}, stores)).toHaveLength(2);
+    expect(await listWorkSessionsOfKey(NINA_KEY, "us", { state: "active" }, stores)).toHaveLength(1);
+    expect(await countWorkSessionsOfKey(NINA_KEY, "us", stores)).toBe(2);
+    expect((await countWorkSessionsStarted(ORG, "2026-11-26", stores)).count).toBe(3);
+    expect((await countWorkSessionsStarted(ORG, "2026-11-27", stores)).count).toBe(0);
+  });
+
+  it("list open sessions with no task for Today, not closed ones nor ones marked as not task work", async () => {
+    const { task } = await createWorkTask(aTask(), aWrite(), stores);
+    const open = await started();
+    const paused = await started({ agentSessionId: agentId(2), state: "paused", endedAt: T_SESSION });
+    await started({ agentSessionId: agentId(3), state: "closed", closed: { by: { kind: "person", id: NINA }, at: T_SESSION, why: "person" } });
+    await started({ agentSessionId: agentId(4), noTask: { by: { kind: "coding_agent", id: NINA_KEY }, at: T_SESSION }, linkedAny: true });
+    await save(linkedTo(await started({ agentSessionId: agentId(5) }), task));
+    expect((await listUnlinkedWorkSessions(ORG, {}, stores)).rows.map((x) => x.id).sort()).toEqual([open.id, paused.id].sort());
+  });
+});
+
+describe("with its task", () => {
+  it("a deleted task removes a session linked only to it, unlinks one linked to others, and ends their workstreams", async () => {
+    const { task: one } = await createWorkTask(aTask(), aWrite(), stores);
+    const { task: two } = await createWorkTask(aTask({ ref: 2, title: "Gift cards" }), aWrite(), stores);
+    const only = await save(linkedTo(await started(), one));
+    await addWorkSessionNote(ORG, only.id, "us", { kind: "progress", trigger: null, text: "Kept for now.", removed: {}, by: { kind: "coding_agent", id: NINA_KEY }, tool: "save_session_note", at: T_SESSION }, (x) => x, stores);
+    const both = await save(linkedTo(await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam", agentSessionId: agentId(2) }), one, two));
+    const r = await deleteWorkTask(ORG, one.id, "us", aWrite(), stores);
+    expect(r).toMatchObject({ ok: true, sessions: { removed: 1, unlinked: 1 } });
+    expect(us.raw(WORK_SESSIONS, only.id)).toBeUndefined();
+    expect(us.dump(WORK_SESSION_NOTES)).toEqual([]);
+    expect(eu.raw(WORK_SESSIONS, both.id)).toMatchObject({ taskIds: [two.id], linkedAny: true });
+    const done = us.dump(WORK_LOG).filter((x) => x.kind === "entry");
+    expect(done.map((x) => [x.state, x.note, x.sessionId]).sort()).toEqual([
+      ["done", "The task was deleted", both.id],
+      ["done", "The task was deleted", only.id],
+    ].sort());
+  });
+
+  it("a session linked, unlinked or removed writes one change row on the task, with its id and no words", async () => {
+    const { task } = await createWorkTask(aTask(), aWrite(), stores);
+    const s = await started();
+    for (const what of ["linked", "unlinked", "removed"] as const) expect((await noteWorkTaskSessions(ORG, task.id, "us", { sessionId: s.id, what }, aWrite(), stores)).ok).toBe(true);
+    const rows = us.dump(WORK_LOG).filter((x) => x.kind === "change" && x.field === "sessions");
+    expect(rows.map((x) => [x.before, x.after])).toEqual([
+      [null, { session: s.id }],
+      [{ session: s.id }, null],
+      [{ session: s.id }, { session: s.id, removed: true }],
+    ]);
+    expect(us.raw(WORK_TASKS, task.id)!.recent).toHaveLength(4);
+    // A coding agent writes it only through its key.
+    await expect(noteWorkTaskSessions(ORG, task.id, "us", { sessionId: s.id, what: "linked" }, aWrite({ source: { who: { kind: "coding_agent", id: NINA_KEY }, tool: "link_session", session: s.id } }), stores)).rejects.toThrow(TenantValidationError);
+    expect((await noteWorkTaskSessions(ORG, task.id, "us", { sessionId: s.id, what: "linked" }, aWrite({ source: { who: { kind: "coding_agent", id: NINA_KEY }, tool: "link_session", session: s.id }, viaKey: NINA_KEY }), stores)).ok).toBe(true);
+  });
+
+  it("a task's delete keeps going when a region's sessions can't be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { task } = await createWorkTask(aTask(), aWrite(), stores);
+    const down = { regionDb: by(failingFirestore(eu, { collections: [WORK_SESSIONS] }), us, asia), controlDb: control };
+    expect(await deleteWorkTask(ORG, task.id, "us", aWrite(), down)).toMatchObject({ ok: true, sessions: { removed: 0, unlinked: 0 } });
+    expect(await unlinkTaskSessions(ORG, task.id, down)).toMatchObject({ failed: ["eu"] });
+    vi.restoreAllMocks();
+  });
+});
+
+describe("with its organisation", () => {
+  it("an erase removes its sessions and notes in every region, and leaves other organisations' alone", async () => {
+    const a = await started();
+    await addWorkSessionNote(ORG, a.id, "us", { kind: "progress", trigger: null, text: "Gone.", removed: {}, by: { kind: "coding_agent", id: NINA_KEY }, tool: "save_session_note", at: T_SESSION }, (x) => x, stores);
+    await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam", agentSessionId: agentId(2) });
+    const keep = aSession({ keyId: SAM_KEY, organisationId: OTHER_ORG, brandId: "ten_fernhill", region: "eu", agentSessionId: agentId(3) });
+    await changeWorkSession(OTHER_ORG, keep.id, "eu", () => keep, stores);
+    expect(await eraseOrganisationWork(ORG, NINA, stores)).toMatchObject({ sessions: 2, sessionNotes: 1 });
+    expect(us.dump(WORK_SESSIONS)).toEqual([]);
+    expect(us.dump(WORK_SESSION_NOTES)).toEqual([]);
+    expect(eu.dump(WORK_SESSIONS).map((x) => x.organisationId)).toEqual([OTHER_ORG]);
+  });
+
+  it("an erase throws when a region's sessions can't be erased", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam" });
+    const down = { regionDb: by(failingFirestore(eu, { collections: [WORK_SESSIONS] }), us, asia), controlDb: control };
+    await expect(eraseOrganisationWork(ORG, NINA, down)).rejects.toThrow(/work_erase_failed:eu/);
+    vi.restoreAllMocks();
+  });
+
+  it("a brand move takes the sessions made with its keys and their notes, keeping links only to the tasks that moved", async () => {
+    const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
+    const { task: whole } = await createWorkTask(aTask({ ref: 2, brandId: null, title: "Whole business" }), aWrite(), stores);
+    const s = await save(linkedTo(await started(), mine, whole));
+    await addWorkSessionNote(ORG, s.id, "us", { kind: "progress", trigger: null, text: "Moves along.", removed: {}, by: { kind: "coding_agent", id: NINA_KEY }, tool: "save_session_note", at: T_SESSION }, (x) => x, stores);
+    const stays = await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam", agentSessionId: agentId(2) });
+    const r = await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, stores);
+    expect(r).toMatchObject({ tasks: 1, sessions: 1 });
+    const moved = await getWorkSession(OTHER_ORG, s.id, "us", stores);
+    expect(moved).toMatchObject({ organisationId: OTHER_ORG, taskIds: [mine.id], linkedAny: true });
+    expect(moved!.streams.map((x) => x.taskId)).toEqual([mine.id]);
+    expect((await listWorkSessionNotes(OTHER_ORG, s.id, "us", stores)).rows).toHaveLength(1);
+    expect(await getWorkSession(ORG, stays.id, "eu", stores)).not.toBeNull();
+    // Run again: nothing left to move.
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, stores)).toMatchObject({ sessions: 0 });
+  });
+});

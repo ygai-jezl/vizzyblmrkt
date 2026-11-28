@@ -409,14 +409,14 @@ describe("erasing an organisation's Work (an empty id taken up again)", () => {
     const other = await createWorkTask(aTask({ organisationId: OTHER_ORG }), aWrite(), stores);
     await allocateWorkRefs(ORG, 2, control);
     await allocateWorkRefs(OTHER_ORG, 1, control);
-    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 2, rows: 2, plans: 0, refs: true });
+    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 2, rows: 2, plans: 0, sessions: 0, sessionNotes: 0, refs: true });
     expect(us.dump(WORK_TASKS).map((d) => d.organisationId)).toEqual([OTHER_ORG]);
     expect(eu.dump(WORK_TASKS)).toEqual([]);
     expect(eu.dump(WORK_LOG)).toEqual([]);
     expect(rowsOf(us).map((r) => r.taskId)).toEqual([other.task.id]);
     expect(control.raw(WORK_REFS, ORG)).toBeUndefined();
     expect(control.raw(WORK_REFS, OTHER_ORG)).toBeDefined();
-    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 0, rows: 0, plans: 0, refs: false });
+    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, refs: false });
   });
 
   it("tries every region and then throws for one that failed, so the id is not taken up", async () => {
@@ -446,7 +446,7 @@ describe("a brand moving to another organisation", () => {
 
     expect(await countBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, stores)).toBe(2);
     const r = await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1));
-    expect(r).toEqual({ tasks: 2, rows: 4, plans: 0 });
+    expect(r).toEqual({ tasks: 2, rows: 4, plans: 0, sessions: 0 });
 
     expect(us.raw(WORK_TASKS, mine.task.id)).toMatchObject({ organisationId: OTHER_ORG, ref: 3 });
     expect(us.raw(WORK_TASKS, tagged.task.id)).toMatchObject({ organisationId: OTHER_ORG, ref: 4 });
@@ -559,7 +559,7 @@ describe("a brand moving to another organisation", () => {
     expect(again.rows).toBeGreaterThan(0);
     expect(everyRowWith(ids, OTHER_ORG)).toBe(true);
     // And a third run has nothing left to move.
-    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toEqual({ tasks: 0, rows: 0, plans: 0 });
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toEqual({ tasks: 0, rows: 0, plans: 0, sessions: 0 });
   });
 
   it("knows where a brand on its own keeps its Work: org_<tenantId> while no organisation has that id", async () => {
@@ -573,9 +573,9 @@ describe("a brand moving to another organisation", () => {
   });
 
   it("does nothing, and takes no refs, for a brand with no tasks or a move to the same organisation", async () => {
-    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, "script:ops", stores)).toEqual({ tasks: 0, rows: 0, plans: 0 });
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, "script:ops", stores)).toEqual({ tasks: 0, rows: 0, plans: 0, sessions: 0 });
     expect(control.dump(WORK_REFS)).toEqual([]);
-    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, ORG, NINA, stores)).toEqual({ tasks: 0, rows: 0, plans: 0 });
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, ORG, NINA, stores)).toEqual({ tasks: 0, rows: 0, plans: 0, sessions: 0 });
   });
 });
 

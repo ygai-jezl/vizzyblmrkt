@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  countWorkSessionsOfKey,
   createWorkKey,
   getOrganisation,
   getTenantById,
@@ -16,13 +17,14 @@ import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { teamMembersNow } from "@/lib/team/names";
 import type { Region, Tenant } from "@/lib/types/tenant";
 import { dayIn } from "../schedule";
-import { nowOf, workNameOf, type WorkDeps, type WorkScope } from "../scope";
+import { mapLimit, nowOf, workNameOf, type WorkDeps, type WorkScope } from "../scope";
 import { forgetWorkKey } from "./auth";
 import { newWorkKey, workKeyHash, workKeyHint, type NewWorkKey } from "./token";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
   isExpiringWorkKey,
   isLiveWorkKey,
+  recordsSessions,
   WORK_KEY_ACCESS,
   WORK_KEY_ACCESS_LABEL,
   WORK_KEY_APP_LABEL,
@@ -96,6 +98,10 @@ export const MakeWorkKeyBodySchema = z
       .number()
       .refine((n): n is (typeof WORK_KEY_EXPIRY_DAYS)[number] => (WORK_KEY_EXPIRY_DAYS as readonly number[]).includes(n), { message: "30, 90 or 365" })
       .default(DEFAULT_WORK_KEY_EXPIRY),
+    /** Record coding sessions: on unless the person turns it off; only a Claude Code key that writes back records. */
+    sessions: z.boolean().default(true),
+    /** Keep full transcripts of them, where the organisation keeps them (group 8). Off unless ticked. */
+    transcripts: z.boolean().default(false),
   })
   .strict();
 export type MakeWorkKeyBody = z.infer<typeof MakeWorkKeyBodySchema>;
@@ -138,6 +144,10 @@ export interface WorkKeyView {
   revokedWhy: WorkKeyRevokeWhy | null;
   revokedWhyLabel: string | null;
   canRevoke: boolean;
+  /** It records coding sessions (a Claude Code key that writes back, with Record coding sessions on). */
+  records: boolean;
+  /** How many coding sessions it has recorded; null for a key that never records them. */
+  sessions: number | null;
 }
 
 export interface WorkKeysPage {
@@ -210,6 +220,13 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
   if (!keys.length) return [];
   const now = nowOf(deps);
   const brands = await brandFacts(scope, keys.map((k) => k.brandId), deps);
+  // Each Claude Code key's sessions, counted in its brand's region; a count that fails reads as none.
+  const counts = new Map<string, number>();
+  await mapLimit(
+    keys.filter((k) => k.app === "claude_code"),
+    5,
+    async (k) => counts.set(k.id, await countWorkSessionsOfKey(k.id, brands.get(k.brandId)!.region, deps).catch(() => 0)),
+  );
   // Who is on each brand's team now, and their names: someone who left shows as Former team member.
   const team = new Map<string, { names: Record<string, string>; onTeam: Set<string> } | null>();
   for (const b of new Set(keys.map((k) => k.brandId))) {
@@ -250,6 +267,8 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
       revokedWhy: k.revokedWhy,
       revokedWhyLabel: k.revokedWhy ? WORK_KEY_REVOKE_LABEL[k.revokedWhy] : null,
       canRevoke: state !== "revoked" && mayRevoke(scope, k, orgBrands),
+      records: recordsSessions(k),
+      sessions: k.app === "claude_code" ? (counts.get(k.id) ?? 0) : null,
     };
   });
 }
@@ -338,9 +357,12 @@ export async function makeWorkKey(scope: WorkScope, input: MakeWorkKeyBody, deps
     revokedBy: null,
     revokedWhy: null,
     revokedMark: null,
+    // Only a Claude Code key that writes back records sessions (decision S15); a transcript needs a session.
+    sessions: input.app === "claude_code" && writeBack && input.sessions,
+    transcripts: input.app === "claude_code" && writeBack && input.sessions && input.transcripts,
   };
   await createWorkKey(record, deps.controlDb);
-  console.info(JSON.stringify({ severity: "INFO", message: "[work_keys] made", event: "work_key_made", keyId: record.id, organisationId: scope.organisationId, app: record.app, access: record.access }));
+  console.info(JSON.stringify({ severity: "INFO", message: "[work_keys] made", event: "work_key_made", keyId: record.id, organisationId: scope.organisationId, app: record.app, access: record.access, sessions: record.sessions }));
   const [view] = await viewsOf(scope, [record], orgBrands, deps);
   return ok({ key: made.token, record: view! }, 201);
 }

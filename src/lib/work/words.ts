@@ -106,6 +106,17 @@ export const WORK_MESSAGES = {
   plan_decided: "That plan version has a decision already. Save a new version to ask again.",
   plan_text_admins: "Only an admin or an owner can remove a plan version's text.",
   plan_text_removed: "That plan version's text was removed already.",
+  // Coding sessions (K's Work slice).
+  session_missing: "There's no coding session with that id that you can see.",
+  session_tasks_full: "A coding session works on at most 10 tasks. Unlink one on its task first.",
+  session_linked: "This coding session is linked to a task already. A person can unlink it on the task.",
+  session_not_linked: "That coding session isn't linked to this task.",
+  session_closed: "That coding session is closed already.",
+  session_remove_forbidden: "Only the session's person, its brand's admins and the organisation's owners can remove a coding session.",
+  session_notes_full: "This coding session has 200 notes, the most Work keeps on one session.",
+  session_note_missing: "There's no note with that id on this coding session.",
+  session_note_text_admins: "Only an admin or an owner can remove a note's text.",
+  session_note_text_removed: "That note's text was removed already.",
 } as const;
 
 export type WorkRefusal = Exclude<keyof typeof WORK_MESSAGES, "invalid_input">;

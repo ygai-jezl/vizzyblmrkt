@@ -75,6 +75,27 @@ describe("making a key", () => {
     expect(r.record.access).toBe("read");
   });
 
+  it("records coding sessions on a Claude Code key that writes back, unless turned off, and on no other key", async () => {
+    const nina = await w.scope(PEOPLE.nina);
+    const made = value(await makeWorkKey(nina, body(), deps));
+    expect(made.record).toMatchObject({ records: true, sessions: 0 });
+    expect((await getWorkKey(made.record.id, w.control))!).toMatchObject({ sessions: true, transcripts: false });
+    expect(value(await makeWorkKey(nina, body({ sessions: false }), deps)).record).toMatchObject({ records: false, sessions: 0 });
+    for (const over of [{ app: "cursor" }, { access: "read" }, { app: "script" }]) {
+      const r = value(await makeWorkKey(nina, body({ name: "Other", ...over }), deps));
+      expect((await getWorkKey(r.record.id, w.control))!.sessions, JSON.stringify(over)).toBe(false);
+    }
+  });
+
+  it("counts each Claude Code key's sessions on the keys page, and none for other apps", async () => {
+    const { key } = await storedKey(w.control, NINA, LUMEN_US);
+    const cursor = await storedKey(w.control, NINA, LUMEN_US, { app: "cursor", name: "Desk", sessions: false });
+    for (const n of [1, 2]) w.us.seed("work_sessions", `ws_${String.fromCharCode(96 + n).repeat(20)}`, { keyId: key.id, organisationId: ORG });
+    const page = value(await listWorkKeys(await w.scope(PEOPLE.nina), deps));
+    expect(page.yours.find((k) => k.id === key.id)).toMatchObject({ records: true, sessions: 2 });
+    expect(page.yours.find((k) => k.id === cursor.key.id)).toMatchObject({ records: false, sessions: null });
+  });
+
   it("makes keys read only on Free with plans on, and read and write with plans off", async () => {
     w.control.seed("tenants", LUMEN_US, { ...w.control.raw("tenants", LUMEN_US), orgPlan: "free" });
     const nina = await w.scope(PEOPLE.nina);

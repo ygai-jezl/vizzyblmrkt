@@ -37,6 +37,8 @@ export async function storedKey(
       revokedBy: null,
       revokedWhy: null,
       revokedMark: null,
+      sessions: true,
+      transcripts: false,
       ...over,
     },
     db,

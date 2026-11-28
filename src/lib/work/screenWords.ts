@@ -540,6 +540,12 @@ export function changeWords(field: WorkChangeField, before: unknown, after: unkn
       const name = v.step === "build" ? "build plan" : "plan";
       return typeof v.version === "string" ? `removed the text of ${name} v${v.version}` : "removed a plan version's text";
     }
+    // A coding session linked, unlinked or removed: its id only, before and after (K's Work slice).
+    case "sessions": {
+      const a = after as { removed?: unknown } | null;
+      if (a && a.removed === true) return "removed a coding session";
+      return after ? "linked a coding session" : "unlinked a coding session";
+    }
   }
 }
 

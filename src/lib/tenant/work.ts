@@ -6,10 +6,12 @@ import { allocateWorkRefs, deleteWorkRefs } from "./workRefs";
 import { organisationIdFor, organisationMembership } from "./organisations";
 import { planAgentTransition, readAgentActionTx, stageAgentTransition, type TransitionError } from "./agentActions";
 import { retryOnceOnExists } from "./ontologyEvents";
+import { eraseWorkSessionsIn, repointBrandSessions, unlinkTaskSessions } from "./workSessions";
 import type { CollectionLike, DocRefLike, FirestoreLike, QueryLike, TenantContext, TransactionLike } from "./types";
 import type { EventActor } from "@/lib/ontology/events";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
+import { STREAM_NOTES, streamRow } from "@/lib/work/sessions/link";
 import {
   isClosedStatus,
   PLAN_STEPS,
@@ -17,6 +19,7 @@ import {
   WORK_LIMITS,
   WORK_LOG_ID,
   WORK_PLAN_ID,
+  WORK_SESSION_ID,
   WORK_TASK_ID,
   WorkLogRowSchema,
   WorkPlanSchema,
@@ -135,7 +138,8 @@ export type WorkChangeResult =
 const FIXED = ["id", ORG_FIELD, "region", "addedFrom", "ref", "origin", "recent", "open", "hasCheck", "createdAt", "updatedAt"] as const;
 /** Fields that change with another and write no row of their own (closedAt goes with status). */
 const QUIET = new Set<string>(["closedAt"]);
-const CHANGE_FIELDS = new Set<string>(WORK_CHANGE_FIELDS.filter((f) => f !== "added" && f !== "deleted"));
+/** The task's own fields a change may set: "sessions" names coding sessions linked to it, which the task doesn't hold. */
+const CHANGE_FIELDS = new Set<string>(WORK_CHANGE_FIELDS.filter((f) => f !== "added" && f !== "deleted" && f !== "sessions"));
 
 /**
  * A coding agent writes to Work only through its person's Work key (K's Work slice): on a write
@@ -383,6 +387,12 @@ export async function changeWorkTask(
  * Its plan versions kept in Work go in the same transaction: each is found by its id (at most 20
  * a step), so a version saved at the same moment is never left behind. Not found for another
  * organisation's task.
+ *
+ * Then its coding sessions (K's Work slice, decision S14), after its own transaction, because a
+ * session lives in its key's brand's region: a session linked only to it is removed, notes and
+ * all, and one linked to other tasks loses its link. Each open workstream it had on the Log gets
+ * a Done row ("The task was deleted"), so nothing is left in flight. A region that fails leaves its
+ * sessions' links, which name a task that is gone and read as no task.
  */
 export async function deleteWorkTask(
   organisationId: string,
@@ -390,11 +400,11 @@ export async function deleteWorkTask(
   region: Region,
   write: WorkWrite,
   stores: WorkStores = {},
-): Promise<{ ok: true; row: WorkLogRow; plans: number } | { ok: false; why: "not_found" }> {
+): Promise<{ ok: true; row: WorkLogRow; plans: number; sessions: { removed: number; unlinked: number } } | { ok: false; why: "not_found" }> {
   if (!WORK_TASK_ID.test(id) || !organisationId) return { ok: false, why: "not_found" };
   checkSource(write.source);
   const store = regionStore(region, stores);
-  return store.runTransaction(async (txn) => {
+  const r = await store.runTransaction(async (txn) => {
     const snap = await txn.get(taskRef(store, id));
     const current = snap.exists ? parseStored(organisationId, id, snap.data()) : null;
     if (!current) return { ok: false as const, why: "not_found" as const };
@@ -405,6 +415,58 @@ export async function deleteWorkTask(
     for (const ref of plans) txn.delete(ref);
     stageRow(txn, store, row);
     return { ok: true as const, row, plans: plans.length };
+  });
+  if (!r.ok) return r;
+  const sessions = { removed: 0, unlinked: 0 };
+  try {
+    const done = await unlinkTaskSessions(organisationId, id, stores);
+    sessions.removed = done.removed.length;
+    sessions.unlinked = done.unlinked.length;
+    const ended = [
+      ...done.removed.flatMap((s) => (s.state === "closed" ? [] : s.streams.filter((x) => x.taskId === id).map((stream) => ({ session: s, stream })))),
+      ...done.unlinked.filter((u) => u.session.state !== "closed"),
+    ];
+    if (ended.length) {
+      await appendWorkLog(
+        ended.map(({ session, stream }) => streamRow({ organisationId, sessionId: session.id, stream, state: "done", note: STREAM_NOTES.taskDeleted, day: write.day, at: write.at, source: write.source })),
+        stores,
+      );
+    }
+  } catch (err) {
+    console.warn(`[work] the coding sessions of a deleted task in ${organisationId} weren't all unlinked:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
+  }
+  return { ...r, sessions };
+}
+
+/**
+ * A coding session linked to, unlinked from or removed from a task (K's Work slice, decision S4):
+ * one change row on the task (field `sessions`, with the session's id only before and after, never
+ * a word of it), and the task's recent list, in one transaction in the task's region. A coding
+ * agent's link goes through its Work key (`viaKey`), as its other writes do.
+ */
+export async function noteWorkTaskSessions(
+  organisationId: string,
+  taskId: string,
+  region: Region,
+  change: { sessionId: string; what: "linked" | "unlinked" | "removed" },
+  write: WorkWrite,
+  stores: WorkStores = {},
+): Promise<{ ok: true; task: WorkTask; row: WorkLogRow } | { ok: false; why: "not_found" }> {
+  if (!WORK_TASK_ID.test(taskId) || !organisationId) return { ok: false, why: "not_found" };
+  if (!WORK_SESSION_ID.test(change.sessionId)) invalid("sessions:id");
+  checkSource(write.source, write.viaKey);
+  const store = regionStore(region, stores);
+  return store.runTransaction(async (txn) => {
+    const snap = await txn.get(taskRef(store, taskId));
+    const task = snap.exists ? parseStored(organisationId, taskId, snap.data()) : null;
+    if (!task) return { ok: false as const, why: "not_found" as const };
+    const id = { session: change.sessionId };
+    const [before, after] = change.what === "linked" ? [null, id] : change.what === "unlinked" ? [id, null] : [id, { ...id, removed: true }];
+    const row = changeRow(task, write, "sessions", before, after);
+    const next: WorkTask = { ...task, updatedAt: write.at, recent: withRecent(task.recent, [row]) };
+    txn.update(taskRef(store, taskId), { recent: next.recent, updatedAt: write.at });
+    stageRow(txn, store, row);
+    return { ok: true as const, task: next, row };
   });
 }
 
@@ -966,6 +1028,9 @@ export interface WorkEraseCounts {
   tasks: number;
   rows: number;
   plans: number;
+  /** Coding sessions and their notes (K's Work slice). */
+  sessions: number;
+  sessionNotes: number;
   /** The organisation's task counter was there and is gone. */
   refs: boolean;
 }
@@ -985,15 +1050,15 @@ async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, o
 }
 
 /**
- * Erase an organisation's Work: every task, log row and kept plan version under its id in every
- * provisioned region, then its task counter. Run when an empty organisation id is taken up again (Connectors 3's take
+ * Erase an organisation's Work: every task, log row, kept plan version, coding session and session
+ * note under its id in every provisioned region, then its task counter. Run when an empty organisation id is taken up again (Connectors 3's take
  * up: a new brand, the backfill, move-brand --to new and Move out), so the new owners start with no
  * Work, whatever WORK_ENABLED says. Every region is tried; one that fails throws at the end, so a
  * take up never goes ahead on silence.
  */
 export async function eraseOrganisationWork(organisationId: string, by: string, stores: WorkStores = {}): Promise<WorkEraseCounts> {
   if (!organisationId || !organisationId.startsWith("org_")) invalid("organisationId");
-  const out: WorkEraseCounts = { tasks: 0, rows: 0, plans: 0, refs: false };
+  const out: WorkEraseCounts = { tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, refs: false };
   const failed: Region[] = [];
   for (const region of provisionedRegions()) {
     try {
@@ -1001,6 +1066,9 @@ export async function eraseOrganisationWork(organisationId: string, by: string, 
       out.tasks += await deleteAllWhere(store, () => store.collection(WORK_TASKS), organisationId);
       out.rows += await deleteAllWhere(store, () => store.collection(WORK_LOG), organisationId);
       out.plans += await deleteAllWhere(store, () => store.collection(WORK_PLANS), organisationId);
+      const sessions = await eraseWorkSessionsIn(store, organisationId);
+      out.sessions += sessions.sessions;
+      out.sessionNotes += sessions.notes;
     } catch (err) {
       console.warn(`[work] erasing ${organisationId} in ${region} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
       failed.push(region);
@@ -1008,7 +1076,9 @@ export async function eraseOrganisationWork(organisationId: string, by: string, 
   }
   if (failed.length) throw new Error(`work_erase_failed:${failed.join(",")}`);
   out.refs = await deleteWorkRefs(organisationId, stores.controlDb);
-  if (out.tasks || out.rows || out.plans) console.log(`[work] erased ${out.tasks} tasks, ${out.rows} log rows and ${out.plans} plan versions of ${organisationId} (by ${by.slice(0, 80)})`);
+  if (out.tasks || out.rows || out.plans || out.sessions || out.sessionNotes) {
+    console.log(`[work] erased ${out.tasks} tasks, ${out.rows} log rows, ${out.plans} plan versions and ${out.sessions} coding sessions with ${out.sessionNotes} notes of ${organisationId} (by ${by.slice(0, 80)})`);
+  }
   return out;
 }
 
@@ -1023,7 +1093,8 @@ const ROW_READS_AT_ONCE = 8;
 
 /**
  * After a brand moved from one organisation to another (move-brand, Bring in, Move out): its
- * tasks, the log rows of its tasks and its entries, and its tasks' plan versions, move with it, in the brand's own region (a
+ * tasks, the log rows of its tasks and its entries, its tasks' plan versions, and the coding
+ * sessions made with a key in it, move with it, in the brand's own region (a
  * move never changes a brand's region). Each task takes a new ref from the organisation it joins,
  * so two never share one, with change rows for its organisation and ref. Whole business tasks stay
  * with the organisation, and so do their rows, even those filed under the brand before a change of
@@ -1041,8 +1112,8 @@ export async function repointBrandWork(
   by: string,
   stores: WorkStores = {},
   now: Date = new Date(),
-): Promise<{ tasks: number; rows: number; plans: number }> {
-  if (!fromOrganisationId || !toOrganisationId || fromOrganisationId === toOrganisationId) return { tasks: 0, rows: 0, plans: 0 };
+): Promise<{ tasks: number; rows: number; plans: number; sessions: number }> {
+  if (!fromOrganisationId || !toOrganisationId || fromOrganisationId === toOrganisationId) return { tasks: 0, rows: 0, plans: 0, sessions: 0 };
   if (!toOrganisationId.startsWith("org_")) invalid("toOrganisationId");
   const store = regionStore(brand.region, stores);
   const at = now.toISOString();
@@ -1114,7 +1185,9 @@ export async function repointBrandWork(
       for (const id of page) txn.update(store.collection(WORK_PLANS).doc(id), { [ORG_FIELD]: toOrganisationId });
     });
   }
-  return { tasks: moved, rows: rows.length, plans: plans.length };
+  // The coding sessions made with a key in the brand, and their notes, keeping links only to the tasks that moved.
+  const sessions = await repointBrandSessions(store, brand.tenantId, fromOrganisationId, toOrganisationId, arrived);
+  return { tasks: moved, rows: rows.length, plans: plans.length, sessions: sessions.sessions };
 }
 
 /**

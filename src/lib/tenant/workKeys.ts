@@ -1,7 +1,7 @@
 import { getDb, isAlreadyExists } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import type { FirestoreLike, QueryLike } from "./types";
-import { WORK_KEY_ID, WORK_KEY_LIMITS, WorkKeySchema, type WorkKey, type WorkKeyDay, type WorkKeyDayCounter, type WorkKeyRevokeWhy } from "@/lib/work/keys/types";
+import { WORK_KEY_ID, WORK_KEY_LIMITS, WorkKeySchema, type WorkKey, type WorkKeyDay, type WorkKeyDayCounter, type WorkKeyInput, type WorkKeyRevokeWhy } from "@/lib/work/keys/types";
 import { revokedMarkOf } from "@/lib/work/keys/token";
 
 /**
@@ -46,7 +46,7 @@ function parsed(id: string, data: Record<string, unknown> | undefined): WorkKey 
 }
 
 /** Make a key's record. Throws TenantIsolationError if the id is taken (never re-pointed). */
-export async function createWorkKey(key: WorkKey, db?: FirestoreLike): Promise<WorkKey> {
+export async function createWorkKey(key: WorkKeyInput, db?: FirestoreLike): Promise<WorkKey> {
   const first = WorkKeySchema.safeParse(key);
   if (!first.success) throw new TenantValidationError(`bad_work_key:${first.error.issues[0]?.path.join(".") ?? "shape"}`);
   const { id, ...doc } = first.data;

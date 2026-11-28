@@ -53,6 +53,8 @@ function aKey(over: Partial<WorkKey> = {}): WorkKey {
     revokedBy: null,
     revokedWhy: null,
     revokedMark: null,
+    sessions: true,
+    transcripts: false,
     ...over,
   };
 }

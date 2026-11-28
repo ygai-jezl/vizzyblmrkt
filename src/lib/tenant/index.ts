@@ -296,6 +296,7 @@ export {
   createWorkTask,
   changeWorkTask,
   deleteWorkTask,
+  noteWorkTaskSessions,
   appendWorkLog,
   getWorkTask,
   findWorkTask,
@@ -316,6 +317,27 @@ export {
   findWorkLogRow,
 } from "./work";
 export type { WorkStores, WorkWrite, NewWorkTask, WorkTaskPatch, WorkChangePlan, WorkChangeResult, NewWorkLogRow, WorkRead, WorkEraseCounts, SuggestionAccept, SuggestedTaskResult, DraftAccept, DraftedRowResult, NewWorkPlanVersion, WorkPlanSaved, WorkPlanTextRemoved } from "./work";
+// Coding sessions (K's Work slice): one Claude Code chat recorded through a person's Work key, and
+// its summaries and notes, in the regional database of the key's brand.
+export {
+  WORK_SESSIONS,
+  WORK_SESSION_NOTES,
+  getWorkSession,
+  findWorkSession,
+  listWorkSessionsOfTask,
+  listWorkSessionsOfKey,
+  countWorkSessionsOfKey,
+  countWorkSessionsStarted,
+  listUnlinkedWorkSessions,
+  listWorkSessionNotes,
+  getWorkSessionNote,
+  changeWorkSession,
+  addWorkSessionNote,
+  removeWorkSessionNoteText,
+  deleteWorkSession,
+  unlinkTaskSessions,
+} from "./workSessions";
+export type { WorkSessionStores, WorkSessionRead, WorkSessionChange, NewWorkSessionNote, WorkSessionNoteAdded, WorkSessionNoteTextRemoved, TaskSessionsUnlinked } from "./workSessions";
 // Work keys (K's Work slice): a person's key for their coding agent or a script, in the control plane.
 export { WORK_KEYS, createWorkKey, getWorkKey, listWorkKeysByUser, listWorkKeysByBrand, listWorkKeysByBrands, revokeWorkKey, touchWorkKey, reserveWorkKeyDay } from "./workKeys";
 export type { WorkKeyRevoke, WorkKeyReservation } from "./workKeys";

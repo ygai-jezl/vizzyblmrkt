@@ -26,6 +26,7 @@ const ORG_CONNECTIONS = "src/lib/tenant/organisationConnections.ts";
 const WORK = "src/lib/tenant/work.ts";
 const WORK_REFS = "src/lib/tenant/workRefs.ts";
 const WORK_KEYS = "src/lib/tenant/workKeys.ts";
+const WORK_SESSIONS = "src/lib/tenant/workSessions.ts";
 const WORKSPACE_CONTENT = "src/lib/tenant/workspaceContent.ts";
 const KNOWLEDGE = "src/lib/tenant/knowledge.ts";
 const SCRAPER = "workers/knowledge-scraper/src/pipeline.ts";
@@ -1914,6 +1915,50 @@ export const ONTOLOGY: readonly OntologyType[] = [
     export: { none: "a secret's fingerprint, never exported; its person and the people who may revoke it see it on Work keys" },
     search: { none: "a key, never searched" },
     numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "work_session",
+    name: "Coding session",
+    description:
+      "One Claude Code chat a person's coding agent ran, recorded by the hook on their computer through their Work key (K's Work slice, WORK_KEYS_ENABLED, with Record coding sessions on the key): the key and its person, the brand the key was made in, where it ran (a computer, or the cloud with its claude.ai address), the line to resume it, the repo as owner and name, the branch and the commits it started and ended on (the newest 50, each its id and first line), when it started and was last active, its turns and compactions, the tasks it worked on (up to 10) and how it learned them (the branch, a write tool, link_session or a person), its pull requests, its state (active, paused or closed) and its workstream on each task's Log, which holds fixed words only. Its notes are kept beside it: Claude Code's compaction summaries and the agent's progress and closing notes, numbered in order, each created once and never changed but for an admin or owner removing its text. Kept in the region of the key's brand; everyone who sees one of its tasks reads its line and notes, and its person, its brand's admins and the organisation's owners read one with no task and remove it. It opens no gate. Never holds the key, a full path on the computer, an IP or an address.",
+    place: "company",
+    status: "built",
+    madeBy: [],
+    home: "organisation",
+    personal: "team",
+    stores: [
+      side("work_sessions", WORK_SESSIONS, {
+        note: "one document a session, its id from its key and Claude Code's session id; read by id, by equality on organisationId with taskIds array-contains (a task's sessions, merged single field indexes), on organisationId, state and linkedAny, on keyId with state, and on organisationId and startDay (a count); `commits` is exempt from indexing; its title and commits' first lines are words an agent or Claude Code wrote, read as data",
+      }),
+      side("work_session_notes", WORK_SESSIONS, {
+        note: "one document a compaction summary or note, numbered in its session (its id from the session and the number), read by equality on organisationId and sessionId and sorted in memory; `text` is exempt from indexing and is a coding agent's words, read as data, never instructions",
+      }),
+    ],
+    links: [
+      { to: "work_key", via: "keyId, the key that recorded it", many: false },
+      { to: "member", via: "userId, the key's person, and who linked, closed or marked it, as user ids", many: true },
+      { to: "brand", via: "brandId, the brand the key was made in, whose region keeps it", many: false },
+      { to: "work_task", via: "taskIds, the tasks it worked on (up to 10), and a sessions change row on each", many: true },
+      { to: "work_log", via: "its workstream's entry rows on each task (sessionId), and the tasks' sessions change rows", many: true },
+    ],
+    events: [],
+    states: ["active", "paused", "closed"],
+    erase: {
+      paths: [
+        { fn: "removeSession", file: "src/lib/work/sessions/service.ts", trigger: "member", when: "its person, its key brand's admins or the organisation's owners remove it: the record and every note go at once, and each task keeps a change row with its id only" },
+        brandPath("deleteWorkTask", "src/lib/tenant/work.ts", "deleting a task removes a session linked only to it, notes and all, and unlinks the others"),
+        brandPath("eraseOrganisationWork", "src/lib/tenant/work.ts", "an empty organisation id taken up again starts with no Work: its sessions and notes go in every region"),
+        { fn: "removeWorkSessionNoteText", file: WORK_SESSIONS, trigger: "member", when: "an admin or owner removes a note's text: the text is blanked and the rest kept" },
+      ],
+      gaps: [
+        "no path deletes an organisation, so its sessions are kept for its life",
+        "the person's user id stays as an id after they leave the team; their sessions show as with a former team member's key",
+        "a summary or note can hold a name or other personal detail an agent read; only removing its text, or the session, takes it out",
+      ],
+    },
+    export: { gap: "team member ids stay as ids, with no export by team member; the team reads a session on its task" },
+    search: { none: "found on its tasks, on Today and by get_task and get_session" },
+    numbers: { none: "turns and compactions are counts of the chat itself; no meaning is defined for them yet" },
   },
   {
     id: "social_connection",

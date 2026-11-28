@@ -104,6 +104,19 @@ export const KEY_CALL_MESSAGES = {
   part_missing: "That part isn't there. Ask for a part the answer names.",
   filter_unknown: "That isn't a filter value Work knows. The answer lists the ones it takes.",
   ref_bad: "A task is named by its number, such as 76.",
+  // Coding sessions (K's Work slice).
+  no_session: "This call names no coding session. Pass session: the id this chat's first lines name. Only Claude Code chats recorded through a key with Record coding sessions on have one.",
+  session_unknown: "That session isn't one this key recorded. Pass the id this chat's first lines name, or leave session out.",
+  notes_full_key: "This key has written 50 session notes today, the most Work takes from one key in a day.",
+  // The hook's door (POST /api/v2/work/sessions/events).
+  sessions_off: "Record coding sessions is off for this Work key. Your person can make a key with it on, on Work keys.",
+  sessions_app: "Work records coding sessions from Claude Code only, for now.",
+  sessions_at_once: "This key has 12 coding sessions active at once, the most Work records. Close one first, or wait for one to end.",
+  sessions_full_key: "This key has started 30 coding sessions today, the most Work records from one key in a day.",
+  sessions_full_organisation: "Coding agents in this organisation have started 300 coding sessions today, the most Work records in a day.",
+  session_not_started: "Work has no record of this chat yet. It starts one when the chat starts or resumes.",
+  hook_limited: "The hook on this computer has sent a lot of events just now. It sends again with the next one.",
+  event_too_big: "That event is more than Work takes: 64 KB, or 200 KB with a compaction summary.",
 } as const;
 export type KeyCallRefusal = keyof typeof KEY_CALL_MESSAGES;
 
@@ -114,13 +127,14 @@ export const KEY_NOTE =
 
 /** What whoami says a key may do, and never does. */
 export const KEY_CAN = {
-  read: ["Read the tasks your person sees, one task in full, its plans, the Log and the decisions."],
+  read: ["Read the tasks your person sees, one task in full, its plans and coding sessions, the Log and the decisions."],
   write: [
     "Log what you did with add_log_entry.",
     "Suggest a task with suggest_task: it waits in Review for a person.",
     "Keep a plan on a task with save_plan, and ask a person's OK with ask_plan_approval.",
     "Link your pull request with link_pull_request.",
     "Draft a decision with your pick and reason with draft_decision: a person chooses.",
+    "Link this chat's coding session to its task with link_session, and keep its closing note with save_session_note.",
   ],
   never: [
     "Set Must have, change a task's fields or its status, or close a task.",

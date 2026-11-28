@@ -162,8 +162,23 @@ export const WorkKeySchema = z.object({
    * hears it was revoked while `hash` stays empty and nothing can match it (src/lib/work/keys/token.ts).
    */
   revokedMark: Hash.nullable().default(null),
+  /**
+   * Record coding sessions (K's Work slice, decision S15): a Claude Code key that writes back
+   * records each chat its hook sees, unless its person turned it off. Every other key records none.
+   * Missing on keys made before sessions, which read as off.
+   */
+  sessions: z.boolean().default(false),
+  /** Keep full transcripts of those sessions, where the organisation keeps them (group 8). */
+  transcripts: z.boolean().default(false),
 });
 export type WorkKey = z.infer<typeof WorkKeySchema>;
+/** A key as it is made: the session ticks may be left out, and read as off. */
+export type WorkKeyInput = z.input<typeof WorkKeySchema>;
+
+/** A key that records coding sessions: a Claude Code key that writes back, with Record coding sessions on. */
+export function recordsSessions(key: Pick<WorkKey, "app" | "access" | "sessions">): boolean {
+  return key.app === "claude_code" && key.access === "read_write" && key.sessions;
+}
 
 /** A key that works: not revoked and not expired. */
 export function isLiveWorkKey(key: Pick<WorkKey, "hash" | "revokedAt" | "expiresAt">, now: Date): boolean {

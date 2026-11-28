@@ -11,7 +11,7 @@ import { seesAgentItem, workReviewItems } from "./review";
 import type { WorkReviewPayload } from "./reviewCards";
 import { addTask, recordDecision } from "./service";
 import type { SuggestedTask } from "./suggestion";
-import { addSuggestion, proposeWorkSuggestion } from "./suggestions";
+import { addSuggestion, proposeWorkSuggestion, suggestionForForm } from "./suggestions";
 import { LUMEN_EU, LUMEN_US, NINA, SAM } from "./testing/fixtures";
 import { agentScope, storedKey } from "./testing/keys";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
@@ -230,6 +230,8 @@ describe("From your coding agents", () => {
     expect(made.action).toMatchObject({ agent: "coding_agent", review: { kind: "work_agent", href: `/admin/work/new?suggestion=${made.action!.id}` } });
     const [card] = (await items(PEOPLE.nina)) as Of<"suggestion">[];
     expect(card!.work.editHref).toBe(`/admin/work/new?suggestion=${made.action!.id}`);
+    // The add page it opens names the key it came through, so it says Claude Code, not Vizzy.
+    expect(value(await suggestionForForm(await w.scope(PEOPLE.nina), made.action!.id, w.deps)).agent).toEqual({ id: laptop.id, userId: NINA, app: "claude_code" });
     const added = value(
       await addSuggestion(await w.scope(PEOPLE.nina), { actionId: card!.work.actionId, rev: card!.work.rev, task: { title: "Fix the flaky export test on main", status: "todo", stage: "build", brandId: LUMEN_US } }, w.deps),
     );

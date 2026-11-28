@@ -197,7 +197,8 @@ describe("Edit then add", () => {
 
   it("opens the add page filled, for those who see it, while it is open", async () => {
     const a = await proposed();
-    expect(value(await suggestionForForm(await w.scope(PEOPLE.nina), a.id, w.deps))).toEqual({ actionId: a.id, rev: 1, suggestion: lumenTask() });
+    // Vizzy's names no Work key; a coding agent's names the key it came through (src/lib/work/review.agent.test.ts).
+    expect(value(await suggestionForForm(await w.scope(PEOPLE.nina), a.id, w.deps))).toEqual({ actionId: a.id, rev: 1, suggestion: lumenTask(), agent: null });
     const whole = await proposed(lumenTask({ title: "Agree how the team names its plans", brandId: null }));
     // Sam is a member of Lumen Notes in a two brand organisation: no whole business suggestions.
     expect(await suggestionForForm(await w.scope(PEOPLE.sam), whole.id, w.deps)).toMatchObject({ ok: false, status: 404, error: "suggestion_missing" });

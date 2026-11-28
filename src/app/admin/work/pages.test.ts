@@ -239,6 +239,37 @@ describe("Edit then add", () => {
     expect(page).not.toContain(">Lumen Europe<");
   });
 
+  it("names the coding agent, not Vizzy, on a suggestion that came through a Work key, with Cancel back to From your coding agents", async () => {
+    const { storedKey, agentScope } = await import("@/lib/work/testing/keys");
+    const { key } = await storedKey(w.control, PEOPLE.nina.userId!, LUMEN_US);
+    const deps = { ...w.deps, regionDb: (r: "us" | "eu" | "asia") => (r === "us" ? w.control : w.dbOf(r)) };
+    const r = await proposeWorkSuggestion(
+      await agentScope({ ...w, deps }, PEOPLE.nina, { keyId: key.id }),
+      {
+        task: {
+          title: "Fix the flaky export test",
+          description: "",
+          stage: "build",
+          brandId: LUMEN_US,
+          typedLinks: [],
+          measure: null,
+          proposed: { kind: "runs_better", reason: "The export test failed 3 times this week on main." },
+          from: "from the task's log",
+          why: "It blocks every pull request on the export.",
+        },
+      },
+      deps,
+    );
+    if (!r.ok || !r.value.action) throw new Error("not made");
+    const page = await newPage({ suggestion: r.value.action.id });
+    expect(page).toContain("New task from Claude Code");
+    expect(page).toContain("From Claude Code&#x27;s suggestion in Review.");
+    expect(page).toContain("Claude Code, with your key, wrote it from the task&#x27;s log. What it wrote is kept beside what you add.");
+    expect(page).toContain("Suggested: Runs better. The export test failed 3 times this week on main.");
+    expect(page).not.toContain("Vizzy");
+    expect(page).toContain('href="/admin/approvals#work_agent"');
+  });
+
   it("shows the task's origin with where Vizzy wrote it from, and what Vizzy suggested for each field changed", async () => {
     const a = await suggest();
     const deps = { ...w.deps, regionDb: (r: "us" | "eu" | "asia") => (r === "us" ? w.control : w.dbOf(r)) };

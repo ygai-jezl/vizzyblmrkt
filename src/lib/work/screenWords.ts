@@ -619,6 +619,24 @@ export function suggestionFromLine(from: string): string {
   return `Vizzy wrote it ${from}. What Vizzy wrote is kept beside what you add.`;
 }
 
+/**
+ * Edit then add's origin line for a coding agent's suggestion (K's Work slice): "Claude Code, with
+ * your key, wrote it from the task's log. What it wrote is kept beside what you add."
+ */
+export function agentSuggestionFromLine(words: string, from: string): string {
+  return `${words}, wrote it ${from}. What it wrote is kept beside what you add.`;
+}
+
+/** Edit then add's header and first line for a coding agent's suggestion: "New task from Claude Code", "From Claude Code's suggestion in Review." */
+export function agentSuggestionWords(app: string): { header: string; from: string } {
+  return { header: `New task from ${app}`, from: `From ${app}'s suggestion in Review.` };
+}
+
+/** Beside a title the person changed on a coding agent's suggestion: "Claude Code wrote “…”. Both versions are kept." */
+export function agentWroteLine(app: string, title: string): string {
+  return `${app} wrote “${title}”. Both versions are kept.`;
+}
+
 /** The task page's list of what Vizzy suggested, for each field the person changed before adding. */
 export const SUGGESTED_FIELD_LABEL: Record<string, string> = {
   title: "Title",

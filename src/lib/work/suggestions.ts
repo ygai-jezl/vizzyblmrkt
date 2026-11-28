@@ -11,6 +11,7 @@ import { brandForTask, brandIn, mapLimit, nowOf, type WorkDeps, type WorkScope }
 import { agentSuggestionOtherRegion } from "./screenWords";
 import { addTaskWith, peopleOnly, type ChangeDone } from "./service";
 import {
+  actionKeyOf,
   addBodyOf,
   againAfter,
   dismissedLine,
@@ -24,7 +25,7 @@ import {
   WORK_SUGGEST_ACTION,
   type SuggestedTask,
 } from "./suggestion";
-import { WORK_KEY_ID, WORK_LIMITS, WORK_TASK_ID, type WorkOrigin, type WorkTask } from "./types";
+import { WORK_KEY_ID, WORK_LIMITS, WORK_TASK_ID, type WorkKeyApp, type WorkOrigin, type WorkTask } from "./types";
 import { checkMeasure, checkTypedLinks, placeForNew } from "./validate";
 
 /**
@@ -241,12 +242,14 @@ export interface SuggestionForForm {
   actionId: AgentActionId;
   rev: number;
   suggestion: SuggestedTask;
+  /** A coding agent's suggestion: the Work key it came through, so the page names the agent, not Vizzy. Null for Vizzy's. */
+  agent: { id: string; userId: string; app: WorkKeyApp } | null;
 }
 
 export async function suggestionForForm(scope: WorkScope, id: AgentActionId, deps: WorkDeps = {}): Promise<WorkResult<SuggestionForForm>> {
   const r = await openSuggestion(scope, id, deps);
   if (!r.ok) return r;
-  return ok({ actionId: r.open.action.id, rev: r.open.action.rev, suggestion: r.open.suggestion });
+  return ok({ actionId: r.open.action.id, rev: r.open.action.rev, suggestion: r.open.suggestion, agent: actionKeyOf(r.open.action) });
 }
 
 /** The task as added, for the suggestion's result: what an edits learner compares with the proposal. */

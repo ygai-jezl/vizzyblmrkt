@@ -14,7 +14,9 @@ import { dayIn, partOf } from "./schedule";
 import { countsProductEvent, eventLabelOf, eventLabelsFor } from "./counted";
 import { brandChoices, checkLineOf, countShownChecks, listTasks, loadTasks, taskPage, type WorkTaskPage } from "./service";
 import { brandForTask, brandIn, mapLimit, nowOf, workNameOf, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
-import { partLine, SUGGESTED_FIELD_LABEL, WORK_COPY } from "./screenWords";
+import { codingAgentWords, partLine, SUGGESTED_FIELD_LABEL, WORK_COPY } from "./screenWords";
+import { namesFor } from "./agentApi";
+import { WORK_KEY_APP_LABEL } from "./keys/types";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { stageLabel } from "./stages";
 import { suggestedMeasureText, suggestionOf } from "./suggestion";
@@ -295,6 +297,8 @@ export interface SuggestionScreen extends AddScreen {
     proposed: SuggestedTask["proposed"];
     measure: SuggestedTask["measure"];
     from: string;
+    /** A coding agent's suggestion (K's Work slice): who sent it ("Claude Code, with your key") and its app. Left out for Vizzy's. */
+    agent?: { words: string; app: string };
   };
 }
 
@@ -310,13 +314,32 @@ export async function suggestionScreen(scope: WorkScope, id: AgentActionId, deps
   const base = await addScreen(scope, deps);
   const s = r.value.suggestion;
   const brands = base.options.brands.filter((b) => b.region === scope.session.region);
+  const key = r.value.agent;
+  const agent = key
+    ? {
+        words: codingAgentWords(key.id, scope.userId, await namesFor(scope, [key.userId], deps), { [key.id]: { app: key.app, userId: key.userId } }),
+        app: WORK_KEY_APP_LABEL[key.app],
+      }
+    : null;
   return {
     ok: true,
     screen: {
       ...base,
       defaultBrandId: s.brandId ?? scope.session.id,
       options: { ...base.options, brands },
-      suggestion: { actionId: r.value.actionId, rev: r.value.rev, title: s.title, description: s.description, stage: s.stage, brandId: s.brandId, typedLinks: s.typedLinks, proposed: s.proposed, measure: s.measure, from: s.from },
+      suggestion: {
+        actionId: r.value.actionId,
+        rev: r.value.rev,
+        title: s.title,
+        description: s.description,
+        stage: s.stage,
+        brandId: s.brandId,
+        typedLinks: s.typedLinks,
+        proposed: s.proposed,
+        measure: s.measure,
+        from: s.from,
+        ...(agent ? { agent } : {}),
+      },
     },
   };
 }

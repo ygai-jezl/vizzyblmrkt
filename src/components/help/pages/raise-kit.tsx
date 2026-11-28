@@ -185,7 +185,8 @@ export default function RaiseKitHelp({ ideaWords }: HelpBodyProps = {}) {
       </Steps>
       <P>
         You get one slide a page, so a pre-seed deck is 10 pages. The words stay real text, so whoever reads it can search and
-        copy them. Needs callouts don&apos;t print.
+        copy them. Needs callouts don&apos;t print. The file is named after your brand, the kind of deck and its version, such as
+        Fernhill Plants Lender pack v2 YouGrow.pdf.
       </P>
       <Messages
         rows={[

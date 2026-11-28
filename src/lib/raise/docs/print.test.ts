@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DECK_PRINT_CSS, PRINT_ROOT_ID, PRINT_SLIDE_CLASS } from "./print";
+import { DECK_PRINT_CSS, PRINT_ROOT_ID, PRINT_SLIDE_CLASS, pdfFileName } from "./print";
 
 describe("the print stylesheet for Save as PDF", () => {
   it("makes each page one 16:9 slide, 13.333 by 7.5 inches, with no margin", () => {
@@ -22,5 +22,17 @@ describe("the print stylesheet for Save as PDF", () => {
 
   it("never lets the page's own height or overflow cut pages off", () => {
     expect(DECK_PRINT_CSS).toContain("height: auto !important; overflow: visible !important;");
+  });
+});
+
+describe("the PDF's file name", () => {
+  it("puts the brand first, then the kind of deck and its version, and YouGrow last", () => {
+    expect(pdfFileName({ brandName: "Acme", title: "Acme", audience: "investor", version: 1 })).toBe("Acme Investor deck v1 YouGrow");
+    expect(pdfFileName({ brandName: "Fernhill Plants", title: "Spring stock loan", audience: "lender", version: 2 })).toBe("Fernhill Plants Lender pack v2 YouGrow");
+  });
+
+  it("uses the deck's title without a brand name, leaves out the version before a save, and drops marks no file allows", () => {
+    expect(pdfFileName({ brandName: "  ", title: "Seed round", audience: "investor", version: null })).toBe("Seed round Investor deck YouGrow");
+    expect(pdfFileName({ brandName: 'Acme: "Tools" / Co', title: "x", audience: "investor", version: 3 })).toBe("Acme Tools Co Investor deck v3 YouGrow");
   });
 });

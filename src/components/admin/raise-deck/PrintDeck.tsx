@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { DECK_PRINT_CSS, PRINT_ROOT_ID, PRINT_SLIDE_CLASS } from "@/lib/raise/docs/print";
+import { DECK_PRINT_CSS, PRINT_ROOT_ID, PRINT_SLIDE_CLASS, pdfFileName } from "@/lib/raise/docs/print";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
 import type { DeckAudience, DeckStage, Slide } from "@/lib/raise/docs/types";
 import { DeckFonts } from "./DeckFonts";
@@ -35,7 +35,8 @@ export function PrintSlides({ slides, theme, title, audience, stage, version, no
 
 /**
  * Save as PDF: puts every slide in a print root on document.body, waits for the fonts and logo,
- * then opens the browser's print window, where the person chooses Save as PDF. The root goes once
+ * then opens the browser's print window, where the person chooses Save as PDF. The page title is the
+ * PDF's file name (pdfFileName) while the window is open. The root and the old title come back once
  * the print window closes.
  */
 export function PrintDeck({ onDone, ...props }: PrintSlidesProps & { onDone: () => void }) {
@@ -50,10 +51,18 @@ export function PrintDeck({ onDone, ...props }: PrintSlidesProps & { onDone: () 
     return () => el.remove();
   }, []);
 
+  const fileName = pdfFileName({ brandName: props.theme.brandName, title: props.title, audience: props.audience, version: props.version?.n ?? null });
+
   useEffect(() => {
     if (!host) return;
     let cancelled = false;
-    const after = () => onDone();
+    // The browser names the PDF after the page title.
+    const pageTitle = document.title;
+    document.title = fileName;
+    const after = () => {
+      document.title = pageTitle;
+      onDone();
+    };
     window.addEventListener("afterprint", after);
     const t = window.setTimeout(async () => {
       try {
@@ -68,8 +77,9 @@ export function PrintDeck({ onDone, ...props }: PrintSlidesProps & { onDone: () 
       cancelled = true;
       window.clearTimeout(t);
       window.removeEventListener("afterprint", after);
+      document.title = pageTitle;
     };
-  }, [host, onDone]);
+  }, [host, onDone, fileName]);
 
   return host ? createPortal(<PrintSlides {...props} />, host) : null;
 }

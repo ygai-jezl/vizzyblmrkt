@@ -66,7 +66,8 @@ export default function ConnectYourCodeDocs() {
             If the YouGrow app is already on your account or organisation, YouGrow lists it under{" "}
             <strong>Which GitHub account?</strong> right after you authorise. Press <strong>Use this</strong>. Only installs
             where you can see every repository the app reads are listed, so nobody connects code they can&apos;t see, and the
-            card says how many it left out. You always choose: YouGrow never picks one for you.
+            card says how many it left out. That check is made when you connect: repositories added to the install later can
+            be read by every brand connected to it. You always choose: YouGrow never picks one for you.
           </P>
         </>
       ) : null}

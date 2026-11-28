@@ -22,12 +22,21 @@ Decision, behind `GITHUB_APP_LINK_ENABLED` (server, RUNTIME, "false" in `apphost
   `src/lib/integrations/githubAppLink.ts`). The code lists the person's installs
   (`listUserInstallations`); the user token is used for that and dropped.
 - **The whole-install check (decision 7).** An install is offered only when it is
-  read-only and the person sees every repository it covers: their token's repository
-  count for it against the install's own (`canSeeWholeInstall`). An install the person sees
-  only part of is left out, and the card says how many it left out; when every install is
-  partial, `installation_partial`. A brand never reads code its admin can't read on GitHub.
-  An install returned with our state is checked the same way. No installs at all goes on
-  to the install page with a new state and nonce.
+  read-only, not suspended, and the person sees every repository it covers: their token's
+  repository count for it against the install's own (`canSeeWholeInstall`). Every install
+  GitHub lists is checked, five at a time, until the card holds 20. An install the person
+  sees only part of is left out, and the card says how many it left out; when every install
+  is partial the card still opens, empty, with Install on another account. A check GitHub
+  didn't answer (an outage, a rate limit, a token the app can't mint, a wrong key) is
+  unknown, never partial: it is logged, and when nothing can be listed the person reads
+  `exception`. An install returned with our state is checked the same way
+  (`installation_partial` or `exception`). No installs at all goes on to the install page
+  with a new state and nonce.
+- **The check is made when an install is linked, not after.** At that moment a brand never
+  reads code its admin can't read on GitHub. Repositories added to the install later can be
+  read by every brand linked to it, and the help says so. Keeping the check after the link
+  (storing what the admin saw, and holding back repositories added since until someone who
+  sees the whole install links it again) is not done here.
 - **The choice lives in a cookie (decision 8).** The installs on offer are a signed token
   (brand, nonce, ten minutes, `m: "choose"`) in `git_link_choice`: httpOnly, SameSite lax,
   Secure on https, path `/api/admin/integrations/github/link`. It is never in the address,
@@ -43,9 +52,13 @@ Decision, behind `GITHUB_APP_LINK_ENABLED` (server, RUNTIME, "false" in `apphost
   authorize page with a fresh state and nonce, the install as a hint listed first. Its
   unbound code is never exchanged.
 - **The manage link** opens the install's own settings page (`manageUrlFor`), from the
-  account type a save with the switch on stores (`gitConnections.github.accountType`,
-  lenient on read), or asked of GitHub as the app with the switch on. Otherwise, and on any
-  failure, today's page for the app.
+  account stored on the connection (`gitConnections.github.accountType` and `accountLogin`,
+  lenient on read). A link save stores it. With the switch on, a connection saved before
+  that is asked of GitHub as the app once, for 2 seconds at most, by the Connections list,
+  and the answer is kept (`refreshTenantGitAppAccount`, a compare-and-set on the install
+  id), so the list never waits on GitHub after that. Learn from repo's installation route
+  asks beside the repositories it already fetches and keeps an organisation's new login
+  after a rename. Otherwise, and on any failure, today's page for the app.
 
 Unswitched repair (decision 11, on the ADR-0006 precedent): a change of repositories made
 on GitHub says "updated" only when the brand the person has open holds that install, and
@@ -66,7 +79,9 @@ Consequences:
   the connector platform later, with its secrets in the brand's region.
 
 Where: `src/lib/integrations/githubApp.ts`, `githubAppLink.ts`, `admin.ts`, `flags.ts`,
-`providers.ts`; `src/app/api/admin/integrations/[provider]/{start,callback,link}/route.ts`;
+`providers.ts`; `refreshTenantGitAppAccount` in `src/lib/tenant/control.ts`;
+`src/app/api/admin/integrations/route.ts` and
+`[provider]/{start,callback,link,installation}/route.ts`;
 `src/components/admin/connect/GitHubAccountChooser.tsx`; help `/help/connected-accounts`
 and `/developers/connect-your-code`.
 

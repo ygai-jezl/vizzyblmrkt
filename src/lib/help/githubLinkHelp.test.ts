@@ -35,6 +35,8 @@ describe("Connected accounts: Connect GitHub", () => {
     expect(md).toContain("Installs where you can see only some of the repositories aren't listed, and the card says how many it left out.");
     expect(md).toContain(PICK_ORG);
     expect(md).toContain("which opens that install's own settings page");
+    // The whole-install check is made when an install is linked, and the page says what that means later.
+    expect(md).toContain("Every brand connected to that install can read the repos you add.");
     for (const row of [...NEW_ROWS, NOT_CONNECTED]) expect(md).toContain(row);
   });
 
@@ -43,6 +45,7 @@ describe("Connected accounts: Connect GitHub", () => {
     expect(md).not.toContain(AUTHORISE);
     expect(md).not.toContain("Which GitHub account?");
     expect(md).toContain("Once an owner approves it, press **Install on GitHub (read-only)** again. To change which repos");
+    expect(md).not.toContain("Every brand connected to that install");
     for (const row of NEW_ROWS) expect(md).not.toContain(row);
     expect(md).toContain(NOT_CONNECTED);
   });
@@ -72,6 +75,7 @@ describe("/developers/connect-your-code: Connect GitHub", () => {
     expect(md).toContain("### Already installed?");
     expect(md).toContain("Only installs where you can see every repository the app reads are listed");
     expect(md).toContain("and the card says how many it left out.");
+    expect(md).toContain("That check is made when you connect: repositories added to the install later can be read by every brand connected to it.");
     expect(md).toContain("again in YouGrow and pick the organisation under **Which GitHub account?** to finish.");
     expect(md).toContain("That opens the install's own settings page on GitHub.");
     expect(md).not.toContain("Choose **Configure**");

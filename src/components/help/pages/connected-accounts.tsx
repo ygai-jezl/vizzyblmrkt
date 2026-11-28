@@ -118,8 +118,9 @@ export default function ConnectedAccountsHelp() {
           In an organisation you don&apos;t own, GitHub shows <strong>Request</strong> instead of Install, and YouGrow says
           Request sent. Once an owner approves it, press <strong>Install on GitHub (read-only)</strong> again and pick the
           organisation under <strong>Which GitHub account?</strong>. To change which repos YouGrow can read, use{" "}
-          <strong>Add or remove repositories on GitHub</strong>, which opens that install&apos;s own settings page. More detail
-          is in <Open href="/developers/connect-your-code">Connecting your code</Open>.
+          <strong>Add or remove repositories on GitHub</strong>, which opens that install&apos;s own settings page. Every brand
+          connected to that install can read the repos you add. More detail is in{" "}
+          <Open href="/developers/connect-your-code">Connecting your code</Open>.
         </P>
       ) : (
         <P>

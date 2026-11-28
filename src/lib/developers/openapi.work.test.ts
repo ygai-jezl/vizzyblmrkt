@@ -1,0 +1,84 @@
+import { existsSync, readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { COMPONENTS, openApiSpec } from "./openapi";
+import { WORK_REST_READS } from "./workDocs";
+
+type S = Record<string, unknown>;
+type Spec = { paths: Record<string, Record<string, S>>; tags: Array<{ name: string; description: string }>; components: { securitySchemes: S } };
+const ORIGIN = "https://yougrow.test";
+
+afterEach(() => vi.unstubAllEnvs());
+
+function spec(on: boolean): Spec {
+  vi.stubEnv("WORK_ENABLED", "true");
+  vi.stubEnv("WORK_KEYS_ENABLED", on ? "true" : "false");
+  return openApiSpec(ORIGIN) as unknown as Spec;
+}
+
+/** Every `examples` block under a node, with the schema it claims. */
+function examples(node: unknown, out: Array<{ schema: string; label: string; value: unknown }> = []) {
+  if (Array.isArray(node)) node.forEach((n) => examples(n, out));
+  else if (node && typeof node === "object") {
+    const o = node as S;
+    if (o.examples && o.schema && typeof (o.schema as S).$ref === "string") {
+      const schema = ((o.schema as S).$ref as string).split("/").pop()!;
+      for (const [label, ex] of Object.entries(o.examples as S)) out.push({ schema, label, value: (ex as S).value });
+    }
+    Object.values(o).forEach((v) => examples(v, out));
+  }
+  return out;
+}
+
+describe("Work's reads in the OpenAPI spec (WORK_KEYS_ENABLED)", () => {
+  it("aren't there while the switch is off", () => {
+    const s = spec(false);
+    expect(Object.keys(s.paths).filter((p) => p.startsWith("/api/v2/work"))).toEqual([]);
+    expect(s.tags.map((t) => t.name)).not.toContain("Work");
+    expect(s.components.securitySchemes).not.toHaveProperty("workKeyAuth");
+  });
+
+  it("are the six reads while it's on, each a GET served by a route, with the Work key as its own Bearer scheme", () => {
+    const s = spec(true);
+    const work = Object.keys(s.paths).filter((p) => p.startsWith("/api/v2/work"));
+    expect(work.sort()).toEqual(WORK_REST_READS.map((r) => r.path).sort());
+    expect(s.tags.map((t) => t.name)).toContain("Work");
+    expect(s.components.securitySchemes.workKeyAuth).toMatchObject({ type: "http", scheme: "bearer" });
+    // The JWT scheme for what YouGrow sends you is untouched.
+    expect(s.components.securitySchemes.bearerAuth).toMatchObject({ bearerFormat: "JWT" });
+    for (const r of WORK_REST_READS) {
+      const item = s.paths[r.path]!;
+      expect(Object.keys(item), r.path).toEqual(["get"]);
+      const op = item.get!;
+      expect(op.tags).toEqual(["Work"]);
+      expect(op.security).toEqual([{ workKeyAuth: [] }]);
+      const params = (op.parameters as Array<{ name: string; in: string; required: boolean }>).map((p) => `${p.in}:${p.name}:${p.required}`);
+      expect(params, r.path).toEqual([...r.pathParams.map((p) => `path:${p}:true`), ...r.query.map((q) => `query:${q}:false`)]);
+      const responses = op.responses as Record<string, S>;
+      for (const code of ["200", "401", "403", "404", "429", "503"]) expect(responses, `${r.path} ${code}`).toHaveProperty(code);
+      expect(responses["413"], r.path).toBeUndefined();
+      const file = `${process.cwd()}/src/app${r.path.replace(/\{(\w+)\}/g, "[$1]")}/route.ts`;
+      expect(existsSync(file), file).toBe(true);
+      expect(readFileSync(file, "utf8")).toMatch(/export\s+async\s+function\s+GET\b/);
+    }
+    const ids = work.map((p) => s.paths[p]!.get!.operationId);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("give every refusal as an Error example the API's own schema takes, in house style", () => {
+    const s = spec(true);
+    let n = 0;
+    for (const r of WORK_REST_READS) {
+      for (const { schema, label, value } of examples(s.paths[r.path])) {
+        expect(schema, label).toBe("Error");
+        expect(COMPONENTS[schema]!.schema.safeParse(value).success, `${r.path} ${label}`).toBe(true);
+        n += 1;
+      }
+    }
+    expect(n).toBeGreaterThan(40);
+    const words = JSON.stringify(Object.fromEntries(Object.entries(s.paths).filter(([p]) => p.startsWith("/api/v2/work"))));
+    expect(dashesIn(words)).toEqual([]);
+    expect(aiTellsIn(words)).toEqual([]);
+    expect(dashesIn(s.tags.find((t) => t.name === "Work")!.description)).toEqual([]);
+  });
+});

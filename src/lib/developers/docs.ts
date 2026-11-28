@@ -1,4 +1,5 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
+import { isWorkKeysEnabled } from "@/lib/work/flags";
 
 /**
  * The /developers pages, in reading order — one list for the docs navigation,
@@ -17,7 +18,7 @@ export interface DocPage {
    */
   markdown?: false;
   /** A page about a switched-off feature: listed and served only while its switch is on. */
-  onlyWhen?: "site_signups";
+  onlyWhen?: "site_signups" | "work_keys";
 }
 
 export const DOC_PAGES: DocPage[] = [
@@ -67,6 +68,14 @@ export const DOC_PAGES: DocPage[] = [
     summary: "Authenticating your requests (HTTP Basic, secret rotation), verifying YouGrow's ES256 tokens, reading the raw body, and test vectors.",
   },
   {
+    slug: "work",
+    path: "/developers/work",
+    label: "Work for coding agents",
+    summary:
+      "Connect Claude Code, Cursor or a script to a team's Work list with a person's Work key: the MCP server's 12 tools, the 6 REST reads, what next says, the errors and the limits.",
+    onlyWhen: "work_keys",
+  },
+  {
     slug: "open-source",
     path: "/developers/open-source",
     label: "Open source",
@@ -84,7 +93,9 @@ export const DOC_PAGES: DocPage[] = [
 
 /** Whether a page is listed and served now (its switch, if it has one, is on). */
 export function isDocPageShown(page: Pick<DocPage, "onlyWhen">): boolean {
-  return page.onlyWhen === "site_signups" ? isSiteSignupsEnabled() : true;
+  if (page.onlyWhen === "site_signups") return isSiteSignupsEnabled();
+  if (page.onlyWhen === "work_keys") return isWorkKeysEnabled();
+  return true;
 }
 
 /** The pages to list now: every page, less those whose switch is off. */

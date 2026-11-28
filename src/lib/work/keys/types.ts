@@ -20,6 +20,13 @@ export { WORK_KEY_APPS, WORK_KEY_ID, type WorkKeyApp };
  * Pure: zod and plain data, so the keys page can use it in the browser.
  */
 
+/**
+ * A Work key's shape, for repo hosts that take a custom secret scanning pattern. The help page
+ * quotes it, so it lives here, where the browser can read it; src/lib/work/keys/token.ts parses
+ * keys by it.
+ */
+export const WORK_KEY_SCAN_PATTERN = "ygw_[a-z2-7]{20}_[A-Za-z0-9_-]{43}[A-Za-z0-9]{6}";
+
 /** What people read for each app a key is made for. A script is always read only (decision 3). */
 export const WORK_KEY_APP_LABEL: Record<WorkKeyApp, string> = {
   claude_code: "Claude Code",
@@ -77,6 +84,29 @@ export const WORK_KEY_LIMITS = {
   revokedShownMs: 30 * 24 * 60 * 60_000,
   /** lastUsedAt and lastTool are written at most this often a key. */
   touchEveryMs: 15 * 60_000,
+} as const;
+
+/**
+ * What a key's calls are held to (plan section 5): src/lib/work/keys/http.ts counts the calls and
+ * the body, src/lib/work/keyTools.ts the list reads, the writes, what waits in Review and the size
+ * of an answer. The help page and the developer docs quote them from here.
+ */
+export const WORK_KEY_CALL_LIMITS = {
+  callsMinute: 30,
+  callsHour: 600,
+  callsOrganisationHour: 2000,
+  listsHour: 60,
+  listsOrganisationHour: 120,
+  writesMinute: 10,
+  writesHour: 120,
+  /** Coding agents' suggestions, and their drafted decisions, waiting in one brand's Review. */
+  waiting: 10,
+  /** The most tasks list_tasks gives. */
+  listTasks: 50,
+  /** A plan's text in parts of this many characters. */
+  planPartChars: 20_000,
+  /** The most a key's request may be: a plan's longest text fits inside it. */
+  bodyBytes: 256_000,
 } as const;
 
 const Canonical = z.string().refine(isCanonicalInstant, { message: "not a canonical instant (toISOString)" });

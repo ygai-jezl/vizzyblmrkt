@@ -12,7 +12,7 @@ import { decisionDraftOf, WORK_DECISION_DRAFT_ACTION } from "./draft";
 import { draftWorkDecision } from "./drafts";
 import { filtersOf, LogEntryBodySchema, LIST_STATUSES } from "./inputs";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
-import { isExpiringWorkKey, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey, type WorkKeyDayCounter } from "./keys/types";
+import { isExpiringWorkKey, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyDayCounter } from "./keys/types";
 import { reserveKeyDay } from "./keys/service";
 import { KEY_CALL_MESSAGES, KEY_CAN, KEY_NOTE, keyExpiresNotice, keySeesLine, keyWaitsLine, type KeyCallRefusal } from "./keys/words";
 import { addLogEntry, logDay } from "./log";
@@ -109,16 +109,16 @@ const done = (value: Record<string, unknown>): KeyToolAnswer => ({ ok: true, val
 // --- Limits ------------------------------------------------------------------------------------
 
 /** A list read (list_tasks, list_decisions, get_log): 60 an hour a key, 120 an hour an organisation. */
-export const KEY_LIST_LIMIT: RateLimitConfig = { prefix: "work_key_list", burstLimit: 60, hourlyLimit: 60 };
-export const KEY_LIST_ORG_LIMIT: RateLimitConfig = { prefix: "work_key_list_org", burstLimit: 120, hourlyLimit: 120 };
+export const KEY_LIST_LIMIT: RateLimitConfig = { prefix: "work_key_list", burstLimit: WORK_KEY_CALL_LIMITS.listsHour, hourlyLimit: WORK_KEY_CALL_LIMITS.listsHour };
+export const KEY_LIST_ORG_LIMIT: RateLimitConfig = { prefix: "work_key_list_org", burstLimit: WORK_KEY_CALL_LIMITS.listsOrganisationHour, hourlyLimit: WORK_KEY_CALL_LIMITS.listsOrganisationHour };
 /** Writes: 10 a minute and 120 an hour a key. */
-export const KEY_WRITE_LIMIT: RateLimitConfig = { prefix: "work_key_write", burstLimit: 10, hourlyLimit: 120 };
+export const KEY_WRITE_LIMIT: RateLimitConfig = { prefix: "work_key_write", burstLimit: WORK_KEY_CALL_LIMITS.writesMinute, hourlyLimit: WORK_KEY_CALL_LIMITS.writesHour };
 /** Coding agents' suggestions and drafted decisions waiting in a brand's Review. */
-export const AGENT_WAITING_MAX = 10;
+export const AGENT_WAITING_MAX = WORK_KEY_CALL_LIMITS.waiting;
 /** The most tasks list_tasks gives. */
-export const KEY_LIST_MAX = 50;
+export const KEY_LIST_MAX = WORK_KEY_CALL_LIMITS.listTasks;
 /** A plan's text in parts of this many characters. */
-export const PLAN_PART_CHARS = 20_000;
+export const PLAN_PART_CHARS = WORK_KEY_CALL_LIMITS.planPartChars;
 /** get_task's log rows from people and this key. */
 const TASK_LOG_ROWS = 30;
 /** get_task's changes. */

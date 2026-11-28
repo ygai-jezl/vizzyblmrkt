@@ -19,6 +19,10 @@ import { BATCH_ITEM_NOTES, BatchItemDocSchema, BatchRequestDocSchema, describePr
 import { STATE_NOTES, USER_ID_NOTES } from "./userFields";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { SITE_SIGNUP_LIMITS, SITE_SIGNUPS_PATH, SiteSignupReplySchema, SiteSignupRequestSchema } from "@/lib/waitlist/siteSignupContract";
+import { isWorkKeysEnabled } from "@/lib/work/flags";
+import { inputSchemaOf, KEY_TOOLS } from "@/lib/work/keyTools";
+import { KEY_NOTE } from "@/lib/work/keys/words";
+import { WORK_GATE_ERRORS, WORK_REST_READS, WORK_STATUS_WORDS, WORK_TOOL_ERRORS, type WorkErrorRow } from "./workDocs";
 
 /**
  * API v2 as an OpenAPI 3.1 document, built from the contract's Zod schemas
@@ -319,8 +323,74 @@ function siteSignupPath(): Json {
   };
 }
 
+/**
+ * GET /api/v2/work/...: Work's six reads for a person's own scripts, with their Work key as a
+ * Bearer token (WORK_KEYS_ENABLED; listed only while on). Each runs the read tool of the same name,
+ * so its parameters are the tool's own arguments, from the tool's schema.
+ */
+function workPaths(): Json {
+  const errors = [...WORK_GATE_ERRORS.filter((e) => e.where === "both"), ...WORK_TOOL_ERRORS];
+  const out: Json = {};
+  for (const r of WORK_REST_READS) {
+    const tool = KEY_TOOLS.find((t) => t.name === r.tool)!;
+    const props = (inputSchemaOf(tool).properties ?? {}) as Record<string, Json>;
+    const param = (name: string, where: "path" | "query") => {
+      const { description, ...schema } = props[name] ?? {};
+      // A task's number: REST takes it as digits, where the tool also takes text.
+      const typed = name === "ref" ? { type: "integer", minimum: 1 } : schema;
+      return { name, in: where, required: where === "path", ...(typeof description === "string" ? { description } : {}), schema: typed };
+    };
+    const answers = [...WORK_GATE_ERRORS.filter((e) => e.where === "both").map((e) => e.code), ...r.refusals];
+    const byStatus = new Map<number, WorkErrorRow[]>();
+    for (const code of answers) {
+      const e = errors.find((x) => x.code === code)!;
+      byStatus.set(e.status, [...(byStatus.get(e.status) ?? []), e]);
+    }
+    const refusals = Object.fromEntries(
+      [...byStatus].sort(([a], [b]) => a - b).map(([status, rows]) => [
+        String(status),
+        {
+          description: WORK_STATUS_WORDS[status]!,
+          ...(status === 429 || status === 503 ? { headers: { "Retry-After": { description: "Seconds to wait before trying again.", schema: { type: "integer", minimum: 0 } } } } : {}),
+          content: body("Error", Object.fromEntries(rows.map((e) => [e.code, { summary: e.code, value: { error: e.code, message: e.message } }]))),
+        },
+      ]),
+    );
+    const pascal = r.tool.replace(/(^|_)([a-z])/g, (_m, _s, c: string) => c.toUpperCase());
+    out[r.path] = {
+      get: {
+        operationId: `work${pascal}`,
+        tags: ["Work"],
+        security: [{ workKeyAuth: [] }],
+        summary: r.summary,
+        description: `The \`${r.tool}\` tool of Work's MCP server, for a script. ${tool.description}`,
+        parameters: [...r.pathParams.map((p) => param(p, "path")), ...r.query.map((q) => param(q, "query"))],
+        responses: {
+          "200": {
+            description: "The tool's answer, as JSON.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["note"],
+                  properties: {
+                    note: { type: "string", description: `Every answer carries it: "${KEY_NOTE}"` },
+                    notice: { type: "string", description: "Once the key has 7 days or fewer left: when it expires, so a script can tell its person." },
+                  },
+                },
+              },
+            },
+          },
+          ...refusals,
+        },
+      },
+    };
+  }
+  return out;
+}
+
 function paths(): Json {
-  return { ...apiPaths(), ...(isSiteSignupsEnabled() ? siteSignupPath() : {}) };
+  return { ...apiPaths(), ...(isSiteSignupsEnabled() ? siteSignupPath() : {}), ...(isWorkKeysEnabled() ? workPaths() : {}) };
 }
 
 function apiPaths(): Json {
@@ -638,6 +708,9 @@ export function openApiSpec(origin: string): Json {
       { name: "Events", description: "Optional milestones." },
       { name: "Connection", description: "Check the key you're using." },
       ...(isSiteSignupsEnabled() ? [{ name: "Sign-ups", description: "Add sign-ups from your own site to a launch, with its site key." }] : []),
+      ...(isWorkKeysEnabled()
+        ? [{ name: "Work", description: "Read a team's Work list with a person's Work key: the tasks they see, one task, its plans, the Log and decisions. Reads only: coding agents write back through Work's MCP server." }]
+        : []),
     ],
     paths: paths(),
     webhooks: webhooks(o),
@@ -659,6 +732,15 @@ export function openApiSpec(origin: string): Json {
                 type: "http",
                 scheme: "basic",
                 description: "For POST /api/v2/signups only. Username: a launch's site key id (`ygl_…`). Password: its secret (`ygls_…`). HTTPS only, from your server.",
+              },
+            }
+          : {}),
+        ...(isWorkKeysEnabled()
+          ? {
+              workKeyAuth: {
+                type: "http",
+                scheme: "bearer",
+                description: "For /api/v2/work only: a person's Work key (`ygw_…`), made on Work keys in the app, as `Authorization: Bearer`. It reads what its person sees in Work. HTTPS only, from your own computer.",
               },
             }
           : {}),

@@ -1,5 +1,8 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { crc32 } from "node:zlib";
+import { WORK_KEY_SCAN_PATTERN } from "./types";
+
+export { WORK_KEY_SCAN_PATTERN };
 
 /**
  * The Work key's format (plan decision 2), pure:
@@ -19,8 +22,6 @@ import { crc32 } from "node:zlib";
 
 export const WORK_KEY_PREFIX = "ygw_";
 export const WORK_KEY_LENGTH = 74;
-/** For repo hosts that take a custom secret scanning pattern (the help page quotes it). */
-export const WORK_KEY_SCAN_PATTERN = "ygw_[a-z2-7]{20}_[A-Za-z0-9_-]{43}[A-Za-z0-9]{6}";
 
 const ID_CHARS = 20;
 const SECRET_CHARS = 43;

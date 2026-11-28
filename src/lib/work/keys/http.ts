@@ -9,6 +9,7 @@ import { inputSchemaOf, keyToolsFor, runKeyTool, type KeyAccess, type KeyReadToo
 import { workScopeFor } from "../scope";
 import { authenticateWorkKey, noteWorkKeyUse } from "./auth";
 import { brandMayWriteBack } from "./service";
+import { WORK_KEY_CALL_LIMITS } from "./types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
 
 /**
@@ -40,9 +41,9 @@ export interface WorkKeyHttpDeps extends KeyToolDeps {
 }
 
 /** The most a key's request may be: a plan's longest text fits inside it. */
-export const WORK_KEY_BODY_MAX = 256_000;
-export const KEY_CALL_LIMIT: RateLimitConfig = { prefix: "work_key_call", burstLimit: 30, hourlyLimit: 600 };
-export const KEY_CALL_ORG_LIMIT: RateLimitConfig = { prefix: "work_key_call_org", burstLimit: 2000, hourlyLimit: 2000 };
+export const WORK_KEY_BODY_MAX = WORK_KEY_CALL_LIMITS.bodyBytes;
+export const KEY_CALL_LIMIT: RateLimitConfig = { prefix: "work_key_call", burstLimit: WORK_KEY_CALL_LIMITS.callsMinute, hourlyLimit: WORK_KEY_CALL_LIMITS.callsHour };
+export const KEY_CALL_ORG_LIMIT: RateLimitConfig = { prefix: "work_key_call_org", burstLimit: WORK_KEY_CALL_LIMITS.callsOrganisationHour, hourlyLimit: WORK_KEY_CALL_LIMITS.callsOrganisationHour };
 /** A REST caller's own session id, to group what it did. */
 const REST_SESSION = /^[A-Za-z0-9_.:-]{1,128}$/;
 

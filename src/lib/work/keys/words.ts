@@ -108,6 +108,7 @@ export const KEY_CALL_MESSAGES = {
   no_session: "This call names no coding session. Pass session: the id this chat's first lines name. Only Claude Code chats recorded through a key with Record coding sessions on have one.",
   session_unknown: "That session isn't one this key recorded. Pass the id this chat's first lines name, or leave session out.",
   notes_full_key: "This key has written 50 session notes today, the most Work takes from one key in a day.",
+  transcript_reads_limited: "This key has read 120 pages of transcripts in the last hour, the most Work allows. Try again later.",
   // The hook's door (POST /api/v2/work/sessions/events).
   sessions_off: "Record coding sessions is off for this Work key. Your person can make a key with it on, on Work keys.",
   sessions_app: "Work records coding sessions from Claude Code only, for now.",

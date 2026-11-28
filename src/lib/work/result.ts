@@ -101,6 +101,11 @@ const STATUS: Record<WorkRefusal, WorkStatusCode> = {
   session_note_missing: 404,
   session_note_text_admins: 403,
   session_note_text_removed: 409,
+  transcript_forbidden: 403,
+  transcript_none: 404,
+  transcript_part_missing: 404,
+  transcripts_owners: 403,
+  transcripts_no_organisation: 409,
 };
 
 export function ok<T>(value: T, status: 200 | 201 = 200): WorkResult<T> {

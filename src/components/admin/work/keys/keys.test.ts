@@ -17,7 +17,8 @@ vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: vi.fn() }));
 const { KeysPage } = await import("./KeysPage");
 const { KeyShownOnce } = await import("./KeyShownOnce");
 const { KeyList } = await import("./KeyList");
-const { MakeKeyFields, accessFor, recordsFor } = await import("./MakeKeyDialog");
+const { MakeKeyFields, accessFor, recordsFor, transcriptsFor } = await import("./MakeKeyDialog");
+const { TranscriptsSetting } = await import("./TranscriptsSetting");
 const { RevokeWhy } = await import("./RevokeDialog");
 
 const urls = workKeyUrls("https://app.lumen.example");
@@ -137,6 +138,33 @@ describe("making a key", () => {
     expect(recordsFor({ app: "claude_code", access: "read_write" }, false)).toBeNull();
     const cursor = html(createElement(MakeKeyFields, { facts, form: { name: "", app: "cursor", access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
     expect(cursor).not.toContain("Record coding sessions");
+  });
+
+  it("offers Keep full transcripts, ticked, only where the organisation keeps them and the key records sessions", () => {
+    const keeps = { keysMayKeep: true, keyHint: "The whole conversation, with secrets and contact details removed on this computer and again on the server. Kept 180 days, in Europe." };
+    const form = { name: "", app: "claude_code" as const, access: "read_write" as const, expiresInDays: 90 };
+    const on = html(createElement(MakeKeyFields, { facts: { ...facts, transcripts: keeps }, form, onChange: () => {} }));
+    expect(on).toContain("Keep full transcripts");
+    expect(on).toContain(keeps.keyHint);
+    expect(transcriptsFor(form, { writeBack: true, transcripts: keeps })).toBe(true);
+    expect(transcriptsFor({ ...form, transcripts: false }, { writeBack: true, transcripts: keeps })).toBe(false);
+    expect(transcriptsFor({ ...form, sessions: false }, { writeBack: true, transcripts: keeps })).toBeNull();
+    expect(transcriptsFor(form, { writeBack: true, transcripts: { ...keeps, keysMayKeep: false } })).toBeNull();
+    expect(transcriptsFor(form, { writeBack: true, transcripts: null })).toBeNull();
+    expect(html(createElement(MakeKeyFields, { facts, form, onChange: () => {} }))).not.toContain("Keep full transcripts");
+  });
+
+  it("shows the organisation's transcripts row: a button for an owner, where it stands for everyone else", () => {
+    const row = { title: "Keep full transcripts of coding sessions", line: "For all of Hearth Bakery. Owners only. Turned on by you on 26 Nov.", on: true, canChange: true, keysMayKeep: true, keyHint: "" };
+    const owner = html(createElement(TranscriptsSetting, { row }));
+    expect(owner).toContain("Keep full transcripts of coding sessions");
+    expect(owner).toContain("Turned on by you on 26 Nov.");
+    expect(owner).toContain("Turn off");
+    const member = html(createElement(TranscriptsSetting, { row: { ...row, canChange: false } }));
+    expect(member).not.toContain("Turn off");
+    expect(member).toContain(">On<");
+    expect(html(createElement(KeysPage, { screen: screen({ transcripts: row }) }))).toContain("Keep full transcripts of coding sessions");
+    expect(html(createElement(KeysPage, { screen: screen() }))).not.toContain("Keep full transcripts of coding sessions");
   });
 
   it("fixes a script, and every key on Free, to Read only, and says why", () => {

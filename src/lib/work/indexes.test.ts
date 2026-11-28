@@ -5,7 +5,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import { countWorkLog, listWorkPlans } from "@/lib/tenant/work";
-import { countWorkSessionsOfKey, countWorkSessionsStarted, listUnlinkedWorkSessions, listWorkSessionNotes, listWorkSessionsOfKey, listWorkSessionsOfTask } from "@/lib/tenant/workSessions";
+import { countWorkSessionsOfKey, countWorkSessionsStarted, listUnlinkedWorkSessions, listWorkSessionNotes, listWorkSessionsOfKey, listWorkSessionsOfTask, sumWorkTranscriptBytes } from "@/lib/tenant/workSessions";
 import { countOpenAgentActions, listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { countProductEventsExact, productEventCount } from "./counted";
 import { LUMEN_US, ORG } from "./testing/fixtures";
@@ -230,5 +230,14 @@ describe("coding sessions' reads", () => {
     const b = recorded();
     await countWorkSessionsStarted(ORG, "2026-11-26", b.stores);
     expect(wheres(b.ops)).toEqual(["where organisationId ==", "where startDay =="]);
+  });
+
+  it("sum an organisation's month of transcripts from an equality read, in memory", async () => {
+    const r = recorded();
+    await sumWorkTranscriptBytes(ORG, "2026-11", r.stores);
+    expect(wheres(r.ops)).toEqual(["where organisationId ==", "where transcript.month =="]);
+    // Only the stored bytes are read back.
+    expect(r.ops).toContain("select transcript.storedBytes");
+    expect(plain(r.ops.filter((o) => !o.startsWith("select ")))).toBe(true);
   });
 });

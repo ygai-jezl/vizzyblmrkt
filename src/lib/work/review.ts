@@ -8,7 +8,9 @@ import { planLinkStates, versionWords, type PlanLinkState } from "./buildGate";
 import { decisionDraftHref, decisionDraftOf, WORK_DECISION_DRAFT_ACTION, type DecisionDraft } from "./draft";
 import { isWorkKeysEnabled } from "./flags";
 import { keyWhoOf } from "./keys/names";
-import { isExpiringWorkKey, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey } from "./keys/types";
+import { isExpiringWorkKey, isLiveWorkKey, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey } from "./keys/types";
+import { hookAlertDetail, hookAlertTitle, hookUpdateLine } from "./sessions/transcriptWords";
+import { platformOrigin } from "@/lib/platform/origin";
 import { planPageHref } from "./planView";
 import {
   agentDraftDetail,
@@ -230,6 +232,23 @@ export function workKeyExpiringItem(key: Pick<WorkKey, "id" | "name" | "app" | "
 const WORK_KEYS_HREF = "/admin/work/keys";
 
 /**
+ * One of the person's own keys whose hook needs updating (decision S18): "Your hook on Laptop is
+ * out of date, so its transcripts stopped on 2 Dec.", with the line that updates it.
+ */
+export function workHookItem(key: Pick<WorkKey, "id" | "name" | "hook">, timeZone: string, origin: string | null = platformOrigin() || null): ReviewItem | null {
+  if (!key.hook) return null;
+  return {
+    id: `work_hook:${key.id}`,
+    kind: "work_agent",
+    title: hookAlertTitle(key.hook.alert, key.name, dayOf(key.hook.at, timeZone)),
+    detail: hookAlertDetail(origin),
+    href: WORK_KEYS_HREF,
+    action: WORK_REVIEW_COPY.openWorkKeys,
+    work: { kind: "hook_old", keyId: key.id, line: hookUpdateLine(origin), href: WORK_KEYS_HREF },
+  };
+}
+
+/**
  * The plans coding agents asked about on open tasks the person sees, that no person has chosen on
  * yet, for the key's person and the owners: the asking key named live, then the decisions of at
  * most 20 of those tasks, newest asked first, and each kept version's own record for its length
@@ -311,14 +330,23 @@ async function agentActionItems(
   };
 }
 
-/** The person's own live keys, made in a brand they see in Work, with 7 days or fewer left: to them only. */
-async function expiringKeyItems(scope: WorkScope, deps: WorkDeps): Promise<ReviewItem[]> {
+/**
+ * The person's own live keys, made in a brand they see in Work: those whose hook needs updating,
+ * then those with 7 days or fewer left. To them only, from the one read of their keys.
+ */
+async function ownKeyItems(scope: WorkScope, deps: WorkDeps): Promise<ReviewItem[]> {
   const now = nowOf(deps);
-  const keys = await soft("work keys", listWorkKeysByUser(scope.userId, deps.controlDb), [] as WorkKey[]);
-  return keys
-    .filter((k) => k.userId === scope.userId && isExpiringWorkKey(k, now) && brandIn(scope, k.brandId))
+  const keys = (await soft("work keys", listWorkKeysByUser(scope.userId, deps.controlDb), [] as WorkKey[])).filter((k) => k.userId === scope.userId && brandIn(scope, k.brandId));
+  const hooks = keys
+    .filter((k) => k.hook && recordsSessions(k) && isLiveWorkKey(k, now))
+    .sort((a, b) => b.hook!.at.localeCompare(a.hook!.at))
+    .map((k) => workHookItem(k, brandIn(scope, k.brandId)!.timeZone))
+    .filter((i): i is ReviewItem => i !== null);
+  const expiring = keys
+    .filter((k) => isExpiringWorkKey(k, now))
     .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))
     .map((k) => workKeyExpiringItem(k, brandIn(scope, k.brandId)!.timeZone));
+  return [...hooks, ...expiring];
 }
 
 /** The names of the ideas the suggestions name, read once each, in the brands the person sees. */
@@ -388,13 +416,13 @@ export async function workReviewItems(ctx: TenantContext, deps: WorkDeps & { cou
   return [...checkItems, ...agentItems, ...readyItems, ...suggestionItems].filter((i): i is ReviewItem => i !== null);
 }
 
-/** From your coding agents, in its order: plans asked, decisions drafted, tasks suggested, then the person's keys about to expire. */
+/** From your coding agents, in its order: plans asked, decisions drafted, tasks suggested, then the person's own keys: a hook to update, then keys about to expire. */
 async function codingAgentItems(ctx: TenantContext, scope: WorkScope, o: { open: readonly WorkTask[]; multiBrand: boolean }, deps: WorkDeps): Promise<ReviewItem[]> {
   const tasks = new Map(o.open.map((t) => [t.id, t]));
   const [asks, actions, keys] = await Promise.all([
     soft("plan asks", planAskItems(scope, o.open, deps), [] as ReviewItem[]),
     agentActionItems(ctx, scope, { tasks, multiBrand: o.multiBrand }, deps),
-    expiringKeyItems(scope, deps),
+    ownKeyItems(scope, deps),
   ]);
   return [...asks, ...actions.drafts, ...actions.suggestions, ...keys];
 }

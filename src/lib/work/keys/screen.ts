@@ -3,6 +3,7 @@ import { nowOf, type WorkScope } from "../scope";
 import { listWorkKeys, type WorkKeyDeps, type WorkKeysPage, type WorkKeyState, type WorkKeyView } from "./service";
 import { everyoneKeysTitle, freshUntilOf, KEY_CAN_WORDS, keyExpiryWords, keySessionsWords, keyTitle, keyUsedWords, revokeTitle, workKeyUrls, type KeyTone } from "./screenWords";
 import type { WorkKeyApp } from "./types";
+import { transcriptsRowFor, type TranscriptsRow } from "../sessions/page";
 
 /**
  * What the Work keys page shows (K's Work slice, plan section 9, screen 1), read on the server and
@@ -49,6 +50,8 @@ export interface KeysScreen {
   urls: { mcp: string; rest: string };
   can: string[];
   never: string[];
+  /** Keep full transcripts of coding sessions, the organisation's owners' choice; null while WORK_TRANSCRIPTS_ENABLED is off. */
+  transcripts?: TranscriptsRow | null;
 }
 
 function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean }): KeyRow {
@@ -74,7 +77,7 @@ function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean
 /** The keys page for the person, with this copy's own address for the lines they run. */
 export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: WorkKeyDeps = {}): Promise<KeysScreen> {
   const now = nowOf(deps);
-  const [listed, signed] = await Promise.all([listWorkKeys(scope, deps), (deps.signedInAt ?? sessionSignedInAt)().catch(() => null)]);
+  const [listed, signed, transcripts] = await Promise.all([listWorkKeys(scope, deps), (deps.signedInAt ?? sessionSignedInAt)().catch(() => null), transcriptsRowFor(scope, deps).catch(() => null)]);
   // The service answers the list for anyone who reached Work, so a refusal is a bug to see.
   if (!listed.ok) throw new Error(`work keys list refused: ${listed.error}`);
   const page = listed.value;
@@ -96,5 +99,6 @@ export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: 
     urls: workKeyUrls(o.origin),
     can: page.writeBack ? [KEY_CAN_WORDS.read, ...KEY_CAN_WORDS.write] : [KEY_CAN_WORDS.read],
     never: [...KEY_CAN_WORDS.never],
+    transcripts,
   };
 }

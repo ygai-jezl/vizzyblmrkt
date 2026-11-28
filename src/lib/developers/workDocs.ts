@@ -89,6 +89,15 @@ export const WORK_REST_READS: readonly WorkRestRead[] = [
     example: `${WORK_REST_BASE}/sessions/ws_abcdefghijklmnopqrst?part=2`,
     refusals: ["invalid_input", "session_missing", "part_missing"],
   },
+  {
+    path: `${WORK_REST_BASE}/sessions/{id}/transcript`,
+    tool: "read_transcript",
+    pathParams: ["id"],
+    query: ["part", "page", "include", "find"],
+    summary: "Read a page of a coding session's transcript",
+    example: `${WORK_REST_BASE}/sessions/ws_abcdefghijklmnopqrst/transcript?part=1&include=tool_calls`,
+    refusals: ["invalid_input", "session_missing", "transcript_forbidden", "transcript_none", "part_missing", "transcript_reads_limited"],
+  },
 ];
 
 // --- Next for the agent ----------------------------------------------------------------------------
@@ -216,6 +225,10 @@ export const WORK_TOOL_ERRORS: readonly WorkErrorRow[] = [
   workError("session_tasks_full", 409),
   workError("session_linked", 409),
   workError("session_notes_full", 409),
+  // Transcripts.
+  workError("transcript_forbidden", 403),
+  workError("transcript_none", 404),
+  gateError("transcript_reads_limited", 429),
 ];
 
 /** What each HTTP status a key's call answers means, for the OpenAPI spec. */

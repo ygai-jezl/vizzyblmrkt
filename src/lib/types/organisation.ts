@@ -38,6 +38,8 @@ export const ORGANISATION_CHANGE_KINDS = [
   "connection.paused",
   "connection.resumed",
   "connection.disconnected",
+  // Keep full transcripts of coding sessions (K's Work slice): from and to are "on" or "off".
+  "work_transcripts.changed",
 ] as const;
 export const OrganisationChangeKindSchema = z.enum(ORGANISATION_CHANGE_KINDS);
 export type OrganisationChangeKind = z.infer<typeof OrganisationChangeKindSchema>;
@@ -81,6 +83,14 @@ export const OrganisationSchema = z.object({
   createdBy: z.string().min(1).max(160),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
+  /**
+   * Keep full transcripts of coding sessions (K's Work slice, decision S15): an owner's choice for
+   * the whole organisation, with who made it and when. Missing or null reads as off.
+   */
+  workTranscripts: z
+    .object({ on: z.boolean(), by: Id, at: z.string().min(1) })
+    .nullable()
+    .default(null),
 });
 export type Organisation = z.infer<typeof OrganisationSchema>;
 

@@ -86,6 +86,14 @@ export type WorkReviewPayload =
       kind: "key_expiring";
       keyId: string;
       href: string;
+    }
+  | {
+      /** The hook on the computer of one of the person's own keys needs updating (decision S18). */
+      kind: "hook_old";
+      keyId: string;
+      /** The line that updates it, run in the person's own terminal. */
+      line: string;
+      href: string;
     };
 
 export const WORK_REVIEW_COPY = {

@@ -119,7 +119,7 @@ export interface ReviewItem {
   /**
    * A Work row's buttons (WORK_ENABLED): a check's read or Done and Tomorrow, Start, or a
    * suggestion's Add to Work, Edit then add and Dismiss; with WORK_KEYS_ENABLED also a coding
-   * agent's plan ask, drafted decision or suggestion, and a Work key about to expire.
+   * agent's plan ask, drafted decision or suggestion, a Work key about to expire, and a hook to update.
    */
   work?: WorkReviewPayload;
   /** The weekly strategy check's row: Dismiss beside the link (admins only). */
@@ -245,7 +245,7 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
   work_agent: {
     title: WORK_REVIEW_COPY.fromYourAgents,
     description:
-      "Plans your coding agents asked you to approve, decisions they drafted and tasks they suggested through a Work key, and your own keys about to expire. Nothing changes until a person chooses.",
+      "Plans your coding agents asked you to approve, decisions they drafted and tasks they suggested through a Work key, your own keys about to expire, and a hook on your computer to update. Nothing changes until a person chooses.",
     // an outside coding agent's request through a person's Work key, not a choice YouGrow made
     from: null,
   },

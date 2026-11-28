@@ -29,3 +29,15 @@ export function isWorkVizzyEnabled(): boolean {
 export function isWorkKeysEnabled(): boolean {
   return isWorkEnabled() && process.env.WORK_KEYS_ENABLED === "true";
 }
+
+/**
+ * Transcripts of coding sessions (K's Work slice, decisions S10 to S15): the hook's parts, kept in
+ * the region's own bucket after two scans, read_transcript, and the session page's transcript.
+ * Needs WORK_KEYS_ENABLED, and a region keeps transcripts only once its bucket is set
+ * (WORK_TRANSCRIPT_BUCKET_US, _EU, _ASIA). Server only. Off, no part is taken and no transcript is
+ * read; sessions keep their summaries and notes. Parts already kept are still removed with their
+ * session, its task or its organisation, whatever this says.
+ */
+export function isWorkTranscriptsEnabled(): boolean {
+  return isWorkKeysEnabled() && process.env.WORK_TRANSCRIPTS_ENABLED === "true";
+}

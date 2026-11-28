@@ -27,6 +27,7 @@ const WORK = "src/lib/tenant/work.ts";
 const WORK_REFS = "src/lib/tenant/workRefs.ts";
 const WORK_KEYS = "src/lib/tenant/workKeys.ts";
 const WORK_SESSIONS = "src/lib/tenant/workSessions.ts";
+const WORK_TRANSCRIPTS = "src/lib/tenant/workTranscripts.ts";
 const WORKSPACE_CONTENT = "src/lib/tenant/workspaceContent.ts";
 const KNOWLEDGE = "src/lib/tenant/knowledge.ts";
 const SCRAPER = "workers/knowledge-scraper/src/pipeline.ts";
@@ -1920,7 +1921,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "work_session",
     name: "Coding session",
     description:
-      "One Claude Code chat a person's coding agent ran, recorded by the hook on their computer through their Work key (K's Work slice, WORK_KEYS_ENABLED, with Record coding sessions on the key): the key and its person, the brand the key was made in, where it ran (a computer, or the cloud with its claude.ai address), the line to resume it, the repo as owner and name, the branch and the commits it started and ended on (the newest 50, each its id and first line), when it started and was last active, its turns and compactions, the tasks it worked on (up to 10) and how it learned them (the branch, a write tool, link_session or a person), its pull requests, its state (active, paused or closed) and its workstream on each task's Log, which holds fixed words only. Its notes are kept beside it: Claude Code's compaction summaries and the agent's progress and closing notes, numbered in order, each created once and never changed but for an admin or owner removing its text. Kept in the region of the key's brand; everyone who sees one of its tasks reads its line and notes, and its person, its brand's admins and the organisation's owners read one with no task and remove it. It opens no gate. Never holds the key, a full path on the computer, an IP or an address.",
+      "One Claude Code chat a person's coding agent ran, recorded by the hook on their computer through their Work key (K's Work slice, WORK_KEYS_ENABLED, with Record coding sessions on the key): the key and its person, the brand the key was made in, where it ran (a computer, or the cloud with its claude.ai address), the line to resume it, the repo as owner and name, the branch and the commits it started and ended on (the newest 50, each its id and first line), when it started and was last active, its turns and compactions, the tasks it worked on (up to 10) and how it learned them (the branch, a write tool, link_session or a person), its pull requests, its state (active, paused or closed) and its workstream on each task's Log, which holds fixed words only. Its notes are kept beside it: Claude Code's compaction summaries and the agent's progress and closing notes, numbered in order, each created once and never changed but for an admin or owner removing its text. Kept in the region of the key's brand; everyone who sees one of its tasks reads its line and notes, and its person, its brand's admins and the organisation's owners read one with no task and remove it. Where the organisation's owners keep them (WORK_TRANSCRIPTS_ENABLED), its transcript is kept too, in parts in its region's bucket after two scans, for 180 days, and only those three open it. It opens no gate. Never holds the key, a full path on the computer, an IP or an address.",
     place: "company",
     status: "built",
     madeBy: [],
@@ -1933,6 +1934,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
       side("work_session_notes", WORK_SESSIONS, {
         note: "one document a compaction summary or note, numbered in its session (its id from the session and the number), read by equality on organisationId and sessionId and sorted in memory; `text` is exempt from indexing and is a coding agent's words, read as data, never instructions",
       }),
+      {
+        collection: "transcript parts",
+        db: "gcs",
+        definedIn: WORK_TRANSCRIPTS,
+        note: "WORK_TRANSCRIPTS_ENABLED and the organisation's own choice: gzipped JSON lines of the chat after the hook's scan and the server's, named s/{sessionId}/{n}.jsonl.gz in the bucket of the session's region (WORK_TRANSCRIPT_BUCKET_US, _EU, _ASIA), created once, deleted after 180 days by the bucket's own rule; a folder under .local/work-transcripts in npm run local",
+      },
     ],
     links: [
       { to: "work_key", via: "keyId, the key that recorded it", many: false },
@@ -1949,11 +1956,14 @@ export const ONTOLOGY: readonly OntologyType[] = [
         brandPath("deleteWorkTask", "src/lib/tenant/work.ts", "deleting a task removes a session linked only to it, notes and all, and unlinks the others"),
         brandPath("eraseOrganisationWork", "src/lib/tenant/work.ts", "an empty organisation id taken up again starts with no Work: its sessions and notes go in every region"),
         { fn: "removeWorkSessionNoteText", file: WORK_SESSIONS, trigger: "member", when: "an admin or owner removes a note's text: the text is blanked and the rest kept" },
+        { fn: "deleteSessionTranscript", file: WORK_TRANSCRIPTS, trigger: "member", when: "Remove, and a task's delete that removes a session, delete its transcript parts; an organisation's erase deletes them before its records" },
       ],
       gaps: [
         "no path deletes an organisation, so its sessions are kept for its life",
         "the person's user id stays as an id after they leave the team; their sessions show as with a former team member's key",
         "a summary or note can hold a name or other personal detail an agent read; only removing its text, or the session, takes it out",
+        "a transcript holds what the agent saw: the scans remove the secrets and contact details they recognise, but names, postal addresses and secrets of new shapes can stay until Remove or the 180 day rule takes it",
+        "a brand move leaves transcript parts where they are; their names hold no organisation",
       ],
     },
     export: { gap: "team member ids stay as ids, with no export by team member; the team reads a session on its task" },

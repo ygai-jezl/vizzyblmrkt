@@ -176,3 +176,37 @@ export async function reserveWorkKeyDay(id: string, counter: WorkKeyDayCounter, 
     return { ok: true, used: used + 1 };
   });
 }
+
+/**
+ * Count transcript bytes a key kept today (K's Work slice, at most `cap` a day), in one transaction
+ * on its brand's `day`: refused when the day is full already, else the bytes are added (0 only
+ * checks). Bytes are known once a part is kept, so a part can take a key past the line once.
+ */
+export async function addWorkKeyTranscriptBytes(id: string, bytes: number, cap: number, day: string, db?: FirestoreLike): Promise<WorkKeyReservation> {
+  checkId(id);
+  if (!Number.isInteger(bytes) || bytes < 0 || !Number.isInteger(cap) || cap < 0) throw new TenantValidationError("bad_work_key:bytes");
+  const store = controlDb(db);
+  const ref = store.collection(WORK_KEYS).doc(id);
+  return store.runTransaction(async (txn): Promise<WorkKeyReservation> => {
+    const snap = await txn.get(ref);
+    const key = snap.exists ? parsed(id, snap.data()) : null;
+    if (!key || key.revokedAt !== null || key.hash === "") return { ok: false, why: "missing" };
+    const today: WorkKeyDay =
+      key.today && key.today.day === day ? key.today : { day, logs: 0, suggestions: 0, drafts: 0, plans: 0, sessions: 0, notes: 0, transcriptBytes: 0 };
+    const used = today.transcriptBytes ?? 0;
+    if (used >= cap) return { ok: false, why: "full", used };
+    if (bytes > 0) txn.update(ref, { today: { ...today, transcriptBytes: used + bytes } });
+    return { ok: true, used: used + bytes };
+  });
+}
+
+/** Set or clear the note that a key's hook needs updating (decision S18). A key that is gone changes nothing. */
+export async function noteWorkKeyHook(id: string, hook: WorkKey["hook"], db?: FirestoreLike): Promise<void> {
+  checkId(id);
+  const parsedHook = WorkKeySchema.shape.hook.safeParse(hook ?? null);
+  if (!parsedHook.success) throw new TenantValidationError("bad_work_key:hook");
+  const ref = controlDb(db).collection(WORK_KEYS).doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) return;
+  await ref.update({ hook: parsedHook.data ?? null });
+}

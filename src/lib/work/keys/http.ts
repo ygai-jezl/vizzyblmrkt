@@ -7,7 +7,10 @@ import { agentGuideText } from "../agentGuide";
 import { isWorkKeysEnabled } from "../flags";
 import { inputSchemaOf, keyToolsFor, runKeyTool, withSessionArg, type KeyAccess, type KeyReadTool, type KeyToolCall, type KeyToolDeps, type KeyToolRefusal } from "../keyTools";
 import { stoppedLine } from "../sessions/context";
+import { isWorkSessionId } from "../sessions/ids";
 import { sessionEvent } from "../sessions/service";
+import { keepTranscriptPart } from "../sessions/transcript";
+import { platformOrigin } from "@/lib/platform/origin";
 import { HookEventSchema, WORK_SESSION_LIMITS } from "../sessions/types";
 import { workScopeFor } from "../scope";
 import { authenticateWorkKey, noteWorkKeyUse } from "./auth";
@@ -38,7 +41,9 @@ import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
  * The hook's door (POST /api/v2/work/sessions/events, decision 17 v3) goes through the same gate,
  * then the key's own checks: Claude Code, Record coding sessions on, and a key that may write
  * back, with the hook's own limit of 20 events a minute and 600 an hour a key. It takes session
- * events and nothing else, so no task, plan or decision is ever written through REST.
+ * events and nothing else, so no task, plan or decision is ever written through REST. Its other
+ * door, PUT /api/v2/work/sessions/{id}/transcript/{part}, takes one transcript part the same way,
+ * reading its body as a stream and never whole.
  */
 
 export interface WorkKeyHttpDeps extends KeyToolDeps {
@@ -304,5 +309,81 @@ export async function handleWorkSessionEvent(req: Request, deps: WorkKeyHttpDeps
     response = json(f.status, { error: f.error, message: f.message });
   }
   logCall(deps, { keyId: call.key.id, organisationId: g.organisationId, tool: "work_hook", status: response.status, started });
+  return response;
+}
+
+/** A request's body as it comes, a chunk at a time: never read whole. */
+async function* bodyChunks(req: Request): AsyncGenerator<Uint8Array> {
+  if (!req.body) return;
+  const reader = req.body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      if (value) yield value;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+const WHOLE_NUMBER = /^\d{1,15}$/;
+
+/**
+ * PUT /api/v2/work/sessions/{id}/transcript/{part}: one gzipped part of a session's transcript from
+ * the hook (decision S10), at most 4 MiB, with X-Work-Offset (how far into Claude Code's file it
+ * reaches) and X-Work-Scan (the hook's scan version). Through the gate with the body unread, then
+ * the hook's own checks, then src/lib/work/sessions/transcript.ts, which streams it through both
+ * scans into the region's bucket. Answers 201, 200 when the part was kept already, or a refusal.
+ */
+export async function handleWorkTranscriptPart(req: Request, id: string, part: string, deps: WorkKeyHttpDeps = {}): Promise<Response> {
+  const started = Date.now();
+  if (!isWorkKeysEnabled()) return hookSaid("work_off", 404);
+  if (req.method !== "PUT") return json(405, { error: "method_not_allowed" }, { allow: "PUT" });
+  const g = await gate(req, deps, { readBody: false, session: null });
+  if (!g.ok) {
+    logCall(deps, { keyId: g.keyId, organisationId: g.organisationId, tool: "work_transcript", status: g.response.status, started });
+    return withStoppedLine(g.response);
+  }
+  const { call } = g;
+  const answer = async (): Promise<Response> => {
+    if (call.key.app !== "claude_code") return hookSaid("sessions_app", 403);
+    const access = await call.access();
+    if (access !== "write") return hookSaid(access, 403);
+    if (!recordsSessions(call.key)) return hookSaid("sessions_off", 403);
+    if (!isWorkSessionId(id)) return hookSaid("session_unknown", 404);
+    const offset = req.headers.get("x-work-offset") ?? "";
+    const scan = req.headers.get("x-work-scan") ?? "";
+    const length = req.headers.get("content-length");
+    if (!/^\d{1,5}$/.test(part) || Number(part) < 1 || !WHOLE_NUMBER.test(offset) || !/^\d{1,4}$/.test(scan)) {
+      return json(400, { error: "invalid_input", message: "A part is named by its number, with X-Work-Offset and X-Work-Scan as whole numbers." });
+    }
+    const r = await keepTranscriptPart(
+      { scope: call.scope, key: call.key, brand: call.brand, deps },
+      id,
+      {
+        n: Number(part),
+        offset: Number(offset),
+        scan: Number(scan),
+        body: bodyChunks(req),
+        declared: length && WHOLE_NUMBER.test(length) ? Number(length) : null,
+        origin: platformOrigin() || new URL(req.url).origin,
+      },
+    );
+    if (!r.ok) {
+      const { ok: _ok, status, retryAfter, ...body } = r;
+      return json(status, body, retryAfter ? { "retry-after": String(retryAfter) } : {});
+    }
+    await noteWorkKeyUse(call.key, "work_hook", deps);
+    return json(r.status, r.value);
+  };
+  let response: Response;
+  try {
+    response = await answer();
+  } catch (err) {
+    const f = failed("work_transcript", err);
+    response = json(f.status, { error: f.error, message: f.message });
+  }
+  logCall(deps, { keyId: call.key.id, organisationId: g.organisationId, tool: "work_transcript", status: response.status, started });
   return response;
 }

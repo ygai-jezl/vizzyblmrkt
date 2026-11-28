@@ -134,6 +134,8 @@ export const WorkKeyDaySchema = z.object({
   plans: Count,
   sessions: Count,
   notes: Count,
+  /** Transcript bytes kept today, gzipped (a key keeps at most 1 GB a day). Missing reads as 0. */
+  transcriptBytes: z.number().int().min(0).optional(),
 });
 export type WorkKeyDay = z.infer<typeof WorkKeyDaySchema>;
 
@@ -168,12 +170,26 @@ export const WorkKeySchema = z.object({
    * Missing on keys made before sessions, which read as off.
    */
   sessions: z.boolean().default(false),
-  /** Keep full transcripts of those sessions, where the organisation keeps them (group 8). */
+  /** Keep full transcripts of those sessions, where the organisation keeps them. */
   transcripts: z.boolean().default(false),
+  /**
+   * The hook on this key's computer needs updating (decision S18): the server refused a part for
+   * its scan version, or removed something it missed. Shown on its person's Review; cleared by the
+   * next part kept clean.
+   */
+  hook: z
+    .object({ alert: z.enum(["old_scan", "caught"]), at: Canonical, scan: z.number().int().min(0).nullable() })
+    .nullable()
+    .optional(),
 });
 export type WorkKey = z.infer<typeof WorkKeySchema>;
 /** A key as it is made: the session ticks may be left out, and read as off. */
 export type WorkKeyInput = z.input<typeof WorkKeySchema>;
+
+/** A key that keeps transcripts of its sessions, where its organisation and its region keep them. */
+export function keepsTranscripts(key: Pick<WorkKey, "app" | "access" | "sessions" | "transcripts">): boolean {
+  return recordsSessions(key) && key.transcripts;
+}
 
 /** A key that records coding sessions: a Claude Code key that writes back, with Record coding sessions on. */
 export function recordsSessions(key: Pick<WorkKey, "app" | "access" | "sessions">): boolean {

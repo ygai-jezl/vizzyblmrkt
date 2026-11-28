@@ -7,6 +7,7 @@ import { organisationIdFor, organisationMembership } from "./organisations";
 import { planAgentTransition, readAgentActionTx, stageAgentTransition, type TransitionError } from "./agentActions";
 import { retryOnceOnExists } from "./ontologyEvents";
 import { eraseWorkSessionsIn, repointBrandSessions, unlinkTaskSessions } from "./workSessions";
+import { deleteSessionTranscript, transcriptStoreOf, type TranscriptStores } from "./workTranscripts";
 import type { CollectionLike, DocRefLike, FirestoreLike, QueryLike, TenantContext, TransactionLike } from "./types";
 import type { EventActor } from "@/lib/ontology/events";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
@@ -72,7 +73,7 @@ const PAGE = 300;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
 /** Each region's database (tests pass a fake per region), and the control plane's for refs. */
-export interface WorkStores extends OrganisationStores {
+export interface WorkStores extends OrganisationStores, TranscriptStores {
   controlDb?: FirestoreLike;
 }
 
@@ -422,6 +423,8 @@ export async function deleteWorkTask(
     const done = await unlinkTaskSessions(organisationId, id, stores);
     sessions.removed = done.removed.length;
     sessions.unlinked = done.unlinked.length;
+    // A removed session's transcript parts go with it (a failure is logged; the bucket's rule takes them at 180 days).
+    for (const s of done.removed) await deleteSessionTranscript(s.region, s.id, stores);
     const ended = [
       ...done.removed.flatMap((s) => (s.state === "closed" ? [] : s.streams.filter((x) => x.taskId === id).map((stream) => ({ session: s, stream })))),
       ...done.unlinked.filter((u) => u.session.state !== "closed"),
@@ -1050,8 +1053,8 @@ async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, o
 }
 
 /**
- * Erase an organisation's Work: every task, log row, kept plan version, coding session and session
- * note under its id in every provisioned region, then its task counter. Run when an empty organisation id is taken up again (Connectors 3's take
+ * Erase an organisation's Work: every task, log row, kept plan version, coding session, session
+ * note and transcript part under its id in every provisioned region, then its task counter. Run when an empty organisation id is taken up again (Connectors 3's take
  * up: a new brand, the backfill, move-brand --to new and Move out), so the new owners start with no
  * Work, whatever WORK_ENABLED says. Every region is tried; one that fails throws at the end, so a
  * take up never goes ahead on silence.
@@ -1066,7 +1069,8 @@ export async function eraseOrganisationWork(organisationId: string, by: string, 
       out.tasks += await deleteAllWhere(store, () => store.collection(WORK_TASKS), organisationId);
       out.rows += await deleteAllWhere(store, () => store.collection(WORK_LOG), organisationId);
       out.plans += await deleteAllWhere(store, () => store.collection(WORK_PLANS), organisationId);
-      const sessions = await eraseWorkSessionsIn(store, organisationId);
+      const parts = transcriptStoreOf(stores);
+      const sessions = await eraseWorkSessionsIn(store, organisationId, (sessionId) => parts.deleteSession(region, sessionId));
       out.sessions += sessions.sessions;
       out.sessionNotes += sessions.notes;
     } catch (err) {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isAlreadyExists } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import { provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
+import type { TranscriptStores } from "./workTranscripts";
 import type { CollectionLike, DocRefLike, FirestoreLike, QueryLike } from "./types";
 import type { Region } from "@/lib/types/tenant";
 import { workSessionNoteId } from "@/lib/work/sessions/ids";
@@ -17,7 +18,8 @@ import { WORK_KEY_ID, WORK_TASK_ID } from "@/lib/work/types";
  * - A note is created once, numbered in the same transaction as its session (its id is worked out
  *   from the session and the number), and never changed but for removing its text.
  * - Removing a session deletes its record and every note by id in one transaction (at most 201
- *   writes). Its transcript parts are another store's (Cloud Storage), deleted beside it.
+ *   writes). Its transcript parts are another store's (src/lib/tenant/workTranscripts.ts), deleted
+ *   beside it; an organisation's erase deletes them here, before each page of records goes.
  * - Erase, a brand move and a task's delete reach sessions here: eraseOrganisationWork,
  *   repointBrandWork and deleteWorkTask in src/lib/tenant/work.ts call the helpers at the end.
  *
@@ -35,7 +37,7 @@ const ORG_FIELD = "organisationId";
 /** One page of an equality read. */
 const PAGE = 300;
 
-export type WorkSessionStores = OrganisationStores;
+export type WorkSessionStores = OrganisationStores & TranscriptStores;
 
 function invalid(message: string): never {
   throw new TenantValidationError(`bad_work_session:${message}`);
@@ -455,11 +457,49 @@ async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, o
   return n;
 }
 
-/** Erase an organisation's sessions and notes in one region's database (eraseOrganisationWork, every region). */
-export async function eraseWorkSessionsIn(store: FirestoreLike, organisationId: string): Promise<{ sessions: number; notes: number }> {
+/**
+ * Erase an organisation's sessions and notes in one region's database (eraseOrganisationWork, every
+ * region). `parts` deletes a session's transcript parts, before each page of sessions goes, so a
+ * failure leaves the records to find again and throws.
+ */
+export async function eraseWorkSessionsIn(store: FirestoreLike, organisationId: string, parts?: (sessionId: string) => Promise<unknown>): Promise<{ sessions: number; notes: number }> {
   const notes = await deleteAllWhere(store, () => store.collection(WORK_SESSION_NOTES), organisationId);
-  const sessions = await deleteAllWhere(store, () => store.collection(WORK_SESSIONS), organisationId);
+  let sessions = 0;
+  for (;;) {
+    const page = await store.collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).limit(PAGE).get();
+    if (page.empty) break;
+    if (parts) for (const d of page.docs) await parts(d.id);
+    await store.runTransaction(async (txn) => {
+      for (const d of page.docs) txn.delete(store.collection(WORK_SESSIONS).doc(d.id));
+    });
+    sessions += page.docs.length;
+  }
   return { sessions, notes };
+}
+
+/**
+ * The transcript bytes an organisation's sessions keep, of those whose first part was kept in
+ * `month` (YYYY-MM), in every region: equality on organisationId and transcript.month, summed in
+ * memory from at most 5,000 sessions a region. Regions that don't answer are named.
+ */
+export async function sumWorkTranscriptBytes(organisationId: string, month: string, stores: WorkSessionStores = {}): Promise<{ bytes: number; unanswered: Region[] }> {
+  const regions = provisionedRegions();
+  const settled = await Promise.allSettled(
+    regions.map(async (region) => {
+      const docs = await allPages(() => {
+        const q = regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("transcript.month", "==", month);
+        return q.select ? q.select("transcript.storedBytes") : q;
+      }, 5000);
+      return docs.reduce((n, d) => {
+        const t = d.data.transcript as { storedBytes?: unknown } | null | undefined;
+        return n + (typeof t?.storedBytes === "number" ? t.storedBytes : 0);
+      }, 0);
+    }),
+  );
+  let bytes = 0;
+  const unanswered: Region[] = [];
+  settled.forEach((x, i) => (x.status === "fulfilled" ? (bytes += x.value) : unanswered.push(regions[i]!)));
+  return { bytes, unanswered };
 }
 
 /**

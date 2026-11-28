@@ -5,7 +5,7 @@ import type { ReviewItem } from "@/lib/review/summary";
 import type { WorkReviewPayload } from "@/lib/work/reviewCards";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
-const { WorkAgentDraftRowView, WorkCheckRowView, WorkKeyExpiringRow, WorkPlanAskRowView, WorkReadyRowView, WorkRow, WorkSuggestionRowView, checkCardButtons, suggestionButtons } = await import("./WorkRows");
+const { WorkAgentDraftRowView, WorkCheckRowView, WorkHookRow, WorkKeyExpiringRow, WorkPlanAskRowView, WorkReadyRowView, WorkRow, WorkSuggestionRowView, checkCardButtons, suggestionButtons } = await import("./WorkRows");
 
 // Review's Work rows: Checks due today, Ready to start and Tasks Vizzy suggests. Made-up Lumen.
 type Item<K extends WorkReviewPayload["kind"]> = ReviewItem & { work: Extract<WorkReviewPayload, { kind: K }> };
@@ -177,6 +177,15 @@ const expiring: Item<"key_expiring"> = {
   action: "Open Work keys",
   work: { kind: "key_expiring", keyId: "wk_weeklyreportaaaaaaaaa", href: "/admin/work/keys" },
 };
+const hookOld: Item<"hook_old"> = {
+  id: "work_hook:wk_laptopaaaaaaaaaaaaaa",
+  kind: "work_agent",
+  title: "Your hook on Laptop is out of date, so its transcripts stopped on 2 Dec.",
+  detail: "Update it in your own terminal: npx -y @yougrowai/node@0.6.0 work-hook install https://app.hearth.example",
+  href: "/admin/work/keys",
+  action: "Open Work keys",
+  work: { kind: "hook_old", keyId: "wk_laptopaaaaaaaaaaaaaa", line: "npx -y @yougrowai/node@0.6.0 work-hook install https://app.hearth.example", href: "/admin/work/keys" },
+};
 const agentSuggestion: Item<"suggestion"> = {
   ...suggestion,
   kind: "work_agent",
@@ -252,6 +261,14 @@ describe("a coding agent's suggestion and a key about to expire", () => {
     expect(words(html)).toEqual(["Open Work keys"]);
     expect(html).toContain('href="/admin/work/keys"');
   });
+
+  it("says the hook is out of date, with the line that updates it and Open Work keys", () => {
+    const html = draw(WorkHookRow, { item: hookOld });
+    expect(html).toContain("Your hook on Laptop is out of date, so its transcripts stopped on 2 Dec.");
+    expect(html).toContain("<code");
+    expect(html).toContain("npx -y @yougrowai/node@0.6.0 work-hook install https://app.hearth.example");
+    expect(words(html)).toEqual(["Open Work keys"]);
+  });
 });
 
 describe("WorkRow", () => {
@@ -263,6 +280,7 @@ describe("WorkRow", () => {
     expect(words(draw(WorkRow, { item: longAsk }))).toEqual(["Not now", "Change it", "Read the plan"]);
     expect(words(draw(WorkRow, { item: draft }))).toEqual(["GitHub tables", "HTML tables", "Plain text", "Dismiss", "Open"]);
     expect(words(draw(WorkRow, { item: expiring }))).toEqual(["Open Work keys"]);
+    expect(words(draw(WorkRow, { item: hookOld }))).toEqual(["Open Work keys"]);
     expect(words(draw(WorkRow, { item: agentSuggestion }))).toEqual(["Dismiss", "Edit then add", "Add to Work"]);
   });
 });

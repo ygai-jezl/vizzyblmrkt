@@ -8,6 +8,8 @@ import { KEYS_PAGE_COPY, signInFresh } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, type WorkKeyAccess, type WorkKeyApp } from "@/lib/work/keys/types";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
+import { TRANSCRIPT_COPY } from "@/lib/work/sessions/transcriptWords";
+import type { TranscriptsRow } from "@/lib/work/sessions/page";
 import { workCall, workErrorText } from "../api";
 import { WorkDialog } from "../WorkDialog";
 import { KeyShownOnce } from "./KeyShownOnce";
@@ -21,7 +23,10 @@ import { KeyShownOnce } from "./KeyShownOnce";
  * server. The key lives only in this dialog's state, and goes when it closes.
  */
 
-type Facts = Pick<KeysScreen["page"], "sees" | "waits" | "writeBack" | "readOnly" | "expiryDays" | "defaultExpiryDays">;
+type Facts = Pick<KeysScreen["page"], "sees" | "waits" | "writeBack" | "readOnly" | "expiryDays" | "defaultExpiryDays"> & {
+  /** The organisation's transcripts row: a key may keep them only while it keeps them, in a region with a bucket. */
+  transcripts?: Pick<TranscriptsRow, "keysMayKeep" | "keyHint"> | null;
+};
 
 export interface MakeKeyForm {
   name: string;
@@ -30,6 +35,13 @@ export interface MakeKeyForm {
   expiresInDays: number;
   /** Record coding sessions: on unless the person turns it off. */
   sessions?: boolean;
+  /** Keep full transcripts: on unless the person turns it off, where the organisation keeps them. */
+  transcripts?: boolean;
+}
+
+/** A key keeps transcripts only when it records sessions and the organisation keeps them (decision S15). */
+export function transcriptsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions" | "transcripts">, facts: Pick<Facts, "writeBack" | "transcripts">): boolean | null {
+  return recordsFor(form, facts.writeBack) === true && facts.transcripts?.keysMayKeep ? form.transcripts !== false : null;
 }
 
 /** Only a Claude Code key that writes back records coding sessions (decision S15). */
@@ -66,6 +78,7 @@ function Choice<T extends string | number>({ legend, value, options, onChange, d
 export function MakeKeyFields({ facts, form, onChange }: { facts: Facts; form: MakeKeyForm; onChange: (f: MakeKeyForm) => void }) {
   const { access, fixed } = accessFor(form, facts.writeBack);
   const records = recordsFor(form, facts.writeBack);
+  const keeps = transcriptsFor(form, facts);
   const lines: ReactNode[] = [facts.sees];
   if (access === "read_write") lines.push(facts.waits);
   return (
@@ -101,6 +114,15 @@ export function MakeKeyFields({ facts, form, onChange }: { facts: Facts; form: M
           </span>
         </label>
       ) : null}
+      {keeps !== null ? (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5" checked={keeps} onChange={(e) => onChange({ ...form, transcripts: e.target.checked })} />
+          <span>
+            <span className="font-medium">{TRANSCRIPT_COPY.keyTick}</span>
+            <span className="block text-xs text-neutral-500 dark:text-neutral-400">{facts.transcripts?.keyHint}</span>
+          </span>
+        </label>
+      ) : null}
       <ul className="space-y-1 text-sm text-neutral-600 dark:text-neutral-400">
         {lines.map((l, i) => (
           <li key={i}>{l}</li>
@@ -124,7 +146,14 @@ export function MakeKeyDialog({ open, onClose, facts, freshUntil, urls }: { open
     setBusy(true);
     setError(null);
     const { access } = accessFor(form, facts.writeBack);
-    const r = await workCall<{ key: string; record: { app: WorkKeyApp } }>("/keys", "POST", { name: form.name.trim(), app: form.app, access, expiresInDays: form.expiresInDays, sessions: recordsFor(form, facts.writeBack) === true });
+    const r = await workCall<{ key: string; record: { app: WorkKeyApp } }>("/keys", "POST", {
+      name: form.name.trim(),
+      app: form.app,
+      access,
+      expiresInDays: form.expiresInDays,
+      sessions: recordsFor(form, facts.writeBack) === true,
+      transcripts: transcriptsFor(form, facts) === true,
+    });
     setBusy(false);
     if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app });
     if (r.data?.error === "sign_in_again") return setStep({ kind: "sign_in" });

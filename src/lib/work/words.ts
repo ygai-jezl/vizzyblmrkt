@@ -117,6 +117,11 @@ export const WORK_MESSAGES = {
   session_note_missing: "There's no note with that id on this coding session.",
   session_note_text_admins: "Only an admin or an owner can remove a note's text.",
   session_note_text_removed: "That note's text was removed already.",
+  transcript_forbidden: "Only the session's person, its brand's admins and the organisation's owners can open its transcript.",
+  transcript_none: "No transcript is kept for this session.",
+  transcript_part_missing: "That part of the transcript isn't there. Ask for a part from 1 to the number the session names.",
+  transcripts_owners: "Only the organisation's owners can turn full transcripts of coding sessions on or off.",
+  transcripts_no_organisation: "Transcripts are kept only for an organisation with owners, and this brand has no organisation yet.",
 } as const;
 
 export type WorkRefusal = Exclude<keyof typeof WORK_MESSAGES, "invalid_input">;

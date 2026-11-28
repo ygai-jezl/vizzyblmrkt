@@ -553,6 +553,27 @@ export function WorkKeyExpiringRow({ item }: { item: Of<"key_expiring"> }) {
   );
 }
 
+// --- From your coding agents: a hook to update --------------------------------------------------
+
+export function WorkHookRow({ item }: { item: Of<"hook_old"> }) {
+  return (
+    <li className={ROW}>
+      <span className={ICON} aria-hidden>
+        <KeyRound size={14} />
+      </span>
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="text-sm font-medium">{item.title}</p>
+        <p className="text-xs text-shell-muted text-pretty">
+          <code className="font-mono [overflow-wrap:anywhere]">{item.work.line}</code>
+        </p>
+      </div>
+      <Link href={item.work.href} className={ACT}>
+        {C.openWorkKeys}
+      </Link>
+    </li>
+  );
+}
+
 /** One Work row, by its payload. */
 export function WorkRow({ item }: { item: ReviewItem & { work: WorkReviewPayload } }) {
   if (item.work.kind === "check") return <WorkCheckRow item={item as Of<"check">} />;
@@ -560,5 +581,6 @@ export function WorkRow({ item }: { item: ReviewItem & { work: WorkReviewPayload
   if (item.work.kind === "plan_ask") return <WorkPlanAskRow item={item as Of<"plan_ask">} />;
   if (item.work.kind === "agent_draft") return <WorkAgentDraftRow item={item as Of<"agent_draft">} />;
   if (item.work.kind === "key_expiring") return <WorkKeyExpiringRow item={item as Of<"key_expiring">} />;
+  if (item.work.kind === "hook_old") return <WorkHookRow item={item as Of<"hook_old">} />;
   return <WorkSuggestionRow item={item as Of<"suggestion">} />;
 }

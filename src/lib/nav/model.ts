@@ -355,6 +355,8 @@ export function breadcrumbsFor(
       if (id === "log") return [root, { label: "Log" }];
       if (id === "new") return [root, { label: "New task" }];
       if (id === "keys") return [root, { label: "Work keys" }];
+      // A coding session's page (K's Work slice): its id, never its words.
+      if (id === "sessions") return [root, { label: "Coding session" }];
       const ref = /^\d{1,6}$/.test(id);
       // A task's plan (K's Work slice): Work › Task #76 › Plan, or Build plan.
       const [sub, step] = rest;

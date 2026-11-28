@@ -191,6 +191,8 @@ export async function ensureBrandOrganisation(
         createdBy: opts.createdBy,
         createdAt: current?.createdAt ?? now,
         updatedAt: now,
+        // Taken up again: whoever takes it chooses about transcripts afresh.
+        workTranscripts: null,
       };
       tx.set(orgRef, stored(reused));
       tx.update(brandRef, { organisationId: orgId, orgPlan: plan, updatedAt: now });
@@ -209,6 +211,7 @@ export async function ensureBrandOrganisation(
       createdBy: opts.createdBy,
       createdAt: now,
       updatedAt: now,
+      workTranscripts: null,
     };
     tx.create(orgRef, stored(org));
     tx.update(brandRef, { organisationId: orgId, orgPlan: plan, updatedAt: now });
@@ -357,6 +360,8 @@ export async function moveBrandToNewOrganisation(
       createdBy: opts.actor,
       createdAt: current?.createdAt ?? now,
       updatedAt: now,
+      // A brand moved out starts with transcripts off: its new owners choose.
+      workTranscripts: null,
     };
     if (fromRef && fromSnap?.exists && fromBrands.includes(tenantId)) {
       tx.update(fromRef, { brandIds: fromBrands.filter((id) => id !== tenantId), updatedAt: now });
@@ -440,6 +445,32 @@ export async function setOrganisationName(
     tx.update(orgRef, { name: next, updatedAt: now });
     logChange(tx, db, { organisationId, kind: "organisation.renamed", from: org.name, to: next, actor, at: now });
     return { ...org, name: next, updatedAt: now };
+  });
+}
+
+/**
+ * Turn Keep full transcripts of coding sessions on or off for an organisation (K's Work slice,
+ * decision S15), with who did it, and its change row. The caller checks the actor is an owner.
+ * Null when there is no such organisation.
+ */
+export async function setOrganisationWorkTranscripts(
+  organisationId: string,
+  on: boolean,
+  actor: string,
+  db: FirestoreLike = defaultDb(),
+): Promise<Organisation | null> {
+  if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(actor)) throw new TenantValidationError("an actor is a user id");
+  const orgRef = db.collection(ORGANISATIONS).doc(organisationId);
+  return db.runTransaction(async (tx) => {
+    const org = organisationOf(await tx.get(orgRef));
+    if (!org) return null;
+    const was = org.workTranscripts?.on === true;
+    if (was === on) return org;
+    const now = new Date().toISOString();
+    const workTranscripts = { on, by: actor, at: now };
+    tx.update(orgRef, { workTranscripts, updatedAt: now });
+    logChange(tx, db, { organisationId, kind: "work_transcripts.changed", from: was ? "on" : "off", to: on ? "on" : "off", actor, at: now });
+    return { ...org, workTranscripts, updatedAt: now };
   });
 }
 

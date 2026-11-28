@@ -44,6 +44,7 @@ const RULES: Array<[RegExp, string]> = [
   // and a task's plan pages exist only while WORK_KEYS_ENABLED is on too, when /help/work-keys is
   // served.
   [/^\/admin\/work\/keys(\/|$)/, "/help/work-keys"],
+  [/^\/admin\/work\/sessions\//, "/help/work-keys#transcripts"],
   [/^\/admin\/work\/\d+\/plans(\/|$)/, "/help/work-keys#plans"],
   [/^\/admin\/work\/log(\/|$)/, "/help/work#log"],
   [/^\/admin\/work\/new(\/|$)/, "/help/work#tasks"],

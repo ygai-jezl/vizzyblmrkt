@@ -11,6 +11,7 @@ import { WORK_KEY_LINES } from "@/lib/work/keys/words";
 import { WorkNote } from "../WorkTabs";
 import { KeyList } from "./KeyList";
 import { MakeKeyDialog } from "./MakeKeyDialog";
+import { TranscriptsSetting } from "./TranscriptsSetting";
 import { RevokeDialog } from "./RevokeDialog";
 
 /**
@@ -83,11 +84,13 @@ export function KeysPage({ screen }: { screen: KeysScreen }) {
         </section>
       ) : null}
 
+      {screen.transcripts ? <TranscriptsSetting row={screen.transcripts} /> : null}
+
       {making ? (
         <MakeKeyDialog
           key={making}
           open
-          facts={page}
+          facts={{ ...page, transcripts: screen.transcripts }}
           freshUntil={screen.freshUntil}
           urls={screen.urls}
           onClose={(made) => {

@@ -16,6 +16,9 @@ import {
   listWorkSessionsOfTask,
   noteWorkTaskSessions,
   removeWorkSessionNoteText,
+  deleteSessionTranscript,
+  noteWorkKeyHook,
+  transcriptStoreOf,
   type WorkWrite,
 } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
@@ -29,9 +32,12 @@ import { entriesToday, peopleOnly, writeOf } from "../service";
 import { WORK_LIMITS, type EntryState, type WorkTask, type WorkWho } from "../types";
 import { compactFacts, contextLines, type ContextTask, type LastSession } from "./context";
 import { workSessionId } from "./ids";
+import { scanNoteText } from "./lines";
 import { linkPlan, refFromBranch, STREAM_NOTES, streamRow, unlinkPlan, withCommits, withPullRequest, type LinkTarget } from "./link";
+import { transcriptAnswer, type TranscriptAnswer } from "./transcript";
 import { WORK_SESSION_LIMITS, type HookEvent, type StartEvent, type WorkSession, type WorkSessionLinkHow, type WorkSessionNote, type WorkSessionStream } from "./types";
 import { SESSION_AGENT_LINES, type SessionCan } from "./view";
+import { opensSession } from "./who";
 
 /**
  * Coding sessions (K's Work slice, decisions S1 to S17): the hook's events, how a session learns
@@ -50,12 +56,8 @@ import { SESSION_AGENT_LINES, type SessionCan } from "./view";
 
 // --- Who sees what -----------------------------------------------------------------------------
 
-/** The session's person, its key brand's admins, and the organisation's owners. */
-export function opensSession(scope: Pick<WorkScope, "organisationId" | "userId" | "owner" | "ctx" | "session">, s: Pick<WorkSession, "organisationId" | "userId" | "brandId">): boolean {
-  if (s.organisationId !== scope.organisationId) return false;
-  if (s.userId === scope.userId || scope.owner) return true;
-  return scope.ctx.role === "admin" && scope.session.id === s.brandId;
-}
+/** The session's person, its key brand's admins, and the organisation's owners (src/lib/work/sessions/who.ts). */
+export { opensSession };
 
 /** The session's tasks the reader sees, read live by id in each task's region. */
 export async function visibleTasksOf(scope: WorkScope, s: Pick<WorkSession, "streams" | "organisationId">, deps: WorkDeps): Promise<WorkTask[]> {
@@ -270,15 +272,14 @@ export interface SessionEventAnswer {
   context: string;
   /** What PreCompact prints, for the summary to keep. */
   facts: string;
-  transcript: { on: true; nextPart: number; offset: number } | { on: false; why: string; message: string };
+  /** Where the transcript stands: the part to send next and where it starts, or why none is kept. */
+  transcript: TranscriptAnswer;
 }
 
 export type SessionEventResult = { ok: true; status: 200 | 201; value: SessionEventAnswer } | { ok: false; status: 404 | 409 | 429; error: SessionEventRefusal; message: string };
 
 const refuseEvent = (error: SessionEventRefusal, status: 404 | 409 | 429): SessionEventResult => ({ ok: false, status, error, message: KEY_CALL_MESSAGES[error] });
 
-/** Transcripts come with their own group: until then no part is asked for. */
-const TRANSCRIPTS_OFF: SessionEventAnswer["transcript"] = { on: false, why: "copy", message: "Transcripts aren't kept on this copy." };
 
 /** A new session's record, as its first start makes it. */
 function newSession(call: SessionCall, id: string, e: StartEvent, now: Date, day: string): WorkSession {
@@ -344,7 +345,7 @@ async function lastSessionOn(scope: WorkScope, task: WorkTask, notThis: string, 
   return { closedAt: last.closed!.at, note: note && !note.textRemoved ? note.text : null };
 }
 
-async function answerFor(scope: WorkScope, s: WorkSession, deps: WorkDeps, o: { context: boolean }): Promise<SessionEventAnswer> {
+async function answerFor(call: SessionCall, scope: WorkScope, s: WorkSession, deps: WorkDeps, o: { context: boolean }): Promise<SessionEventAnswer> {
   const task = await firstTaskOf(scope, s, deps);
   const ctxTask: ContextTask | null = task ? { ref: task.ref, title: task.title } : null;
   const last = o.context && task ? await lastSessionOn(scope, task, s.id, deps).catch(() => null) : null;
@@ -358,7 +359,7 @@ async function answerFor(scope: WorkScope, s: WorkSession, deps: WorkDeps, o: { 
     task: ctxTask,
     context: o.context ? contextLines({ session: s, task: ctxTask, last, timeZone: scope.session.timeZone }) : "",
     facts: compactFacts({ session: s, tasks }),
-    transcript: TRANSCRIPTS_OFF,
+    transcript: await transcriptAnswer(call, s),
   };
 }
 
@@ -426,7 +427,7 @@ export async function sessionEvent(call: SessionCall, e: HookEvent): Promise<Ses
     let s = r.session;
     if (resumed && s.streams.length) await writeStreamRows(scope, s, s.streams, "doing", STREAM_NOTES.started, deps, "work_hook");
     s = await linkByBranch(scope, s, deps);
-    return { ok: true, status: r.before ? 200 : 201, value: await answerFor(scope, s, deps, { context: true }) };
+    return { ok: true, status: r.before ? 200 : 201, value: await answerFor(call, scope, s, deps, { context: true }) };
   }
 
   const had = await getWorkSession(org, id, region, deps);
@@ -452,15 +453,17 @@ export async function sessionEvent(call: SessionCall, e: HookEvent): Promise<Ses
     );
     let s = r.ok ? r.session : had;
     s = await linkByBranch(scope, s, deps);
-    return { ok: true, status: 200, value: await answerFor(scope, s, deps, { context: false }) };
+    return { ok: true, status: 200, value: await answerFor(call, scope, s, deps, { context: false }) };
   }
 
   if (e.event === "compact") {
+    // The server's scan, after the hook's: what it finds the hook missed shows on the key's person's Review.
+    const scanned = scanNoteText(e.summary, WORK_SESSION_LIMITS.compactionChars);
     const added = await addWorkSessionNote(
       org,
       id,
       region,
-      { kind: "compaction", trigger: e.trigger, text: e.summary, removed: {}, by: { kind: "coding_agent", id: key.id }, tool: "work_hook", at },
+      { kind: "compaction", trigger: e.trigger, text: scanned.text, removed: scanned.removed, by: { kind: "coding_agent", id: key.id }, tool: "work_hook", at },
       (s) => ({ ...s, compactions: s.compactions + 1, lastAt: at, lastDay: day }),
       deps,
     );
@@ -470,7 +473,8 @@ export async function sessionEvent(call: SessionCall, e: HookEvent): Promise<Ses
       const counted = await changeWorkSession(org, id, region, (cur) => cur && { ...cur, compactions: cur.compactions + 1, lastAt: at, lastDay: day, updatedAt: at }, deps);
       if (counted.ok) s = counted.session;
     }
-    return { ok: true, status: added.ok ? 201 : 200, value: await answerFor(scope, s, deps, { context: false }) };
+    if (added.ok && scanned.serverCaught > 0) await noteWorkKeyHook(key.id, { alert: "caught", at, scan: null }, deps.controlDb).catch(() => null);
+    return { ok: true, status: added.ok ? 201 : 200, value: await answerFor(call, scope, s, deps, { context: false }) };
   }
 
   // end
@@ -488,7 +492,7 @@ export async function sessionEvent(call: SessionCall, e: HookEvent): Promise<Ses
   );
   const s = r.ok ? r.session : had;
   if (paused && s.streams.length) await writeStreamRows(scope, s, s.streams, "waiting", STREAM_NOTES.paused, deps, "work_hook");
-  return { ok: true, status: 200, value: await answerFor(scope, s, deps, { context: false }) };
+  return { ok: true, status: 200, value: await answerFor(call, scope, s, deps, { context: false }) };
 }
 
 // --- Notes -------------------------------------------------------------------------------------
@@ -507,11 +511,13 @@ export async function saveSessionNote(call: SessionCall, session: WorkSession, i
   const at = now.toISOString();
   const who: WorkWho = { kind: "coding_agent", id: call.key.id };
   let closedNow = false;
+  // The server's scan: an agent's note never keeps a key, a password or an address it found.
+  const scanned = scanNoteText(input.text, WORK_SESSION_LIMITS.noteChars);
   const r = await addWorkSessionNote(
     scope.organisationId,
     session.id,
     session.region,
-    { kind: input.kind, trigger: null, text: input.text, removed: {}, by: who, tool: "save_session_note", at },
+    { kind: input.kind, trigger: null, text: scanned.text, removed: scanned.removed, by: who, tool: "save_session_note", at },
     (s) => {
       if (input.kind !== "closing") return { ...s, lastAt: at, lastDay: dayIn(now, scope.session.timeZone) };
       closedNow = s.state !== "closed";
@@ -586,9 +592,10 @@ export async function closeSessionByPerson(scope: WorkScope, sessionId: string, 
 }
 
 /**
- * Remove a session (decision S14): its record and notes go at once (its transcript parts with
- * them, once transcripts are kept), and each task it was linked to gets a change row with the
- * session's id and no words. Its person, its key brand's admins and the organisation's owners only.
+ * Remove a session (decision S14): its transcript parts, its record and its notes go at once, and
+ * each task it was linked to gets a change row with the session's id and no words. Its person, its
+ * key brand's admins and the organisation's owners only. The parts go first, so a record is never
+ * gone while its parts stay, and once more after, for a part that landed in between.
  */
 export async function removeSession(scope: WorkScope, sessionId: string, deps: WorkDeps = {}): Promise<WorkResult<{ removed: true }>> {
   const people = peopleOnly(scope);
@@ -596,8 +603,10 @@ export async function removeSession(scope: WorkScope, sessionId: string, deps: W
   const seen = await seenSession(scope, sessionId, deps);
   if (!seen) return refuse("session_missing");
   if (!opensSession(scope, seen.session)) return refuse("session_remove_forbidden");
+  await transcriptStoreOf(deps).deleteSession(seen.session.region, sessionId);
   const r = await deleteWorkSession(scope.organisationId, sessionId, seen.session.region, deps);
   if (!r.ok) return refuse("session_missing");
+  await deleteSessionTranscript(seen.session.region, sessionId, deps);
   for (const stream of r.session.streams) await noteOnTask(scope, stream, sessionId, "removed", "work_session", deps);
   if (r.session.state !== "closed") await writeStreamRows(scope, r.session, r.session.streams, "done", STREAM_NOTES.removed, deps, "work_session");
   return ok({ removed: true as const });

@@ -129,22 +129,38 @@ export const SessionStreamSchema = z.object({
 export type WorkSessionStream = z.infer<typeof SessionStreamSchema>;
 
 /**
- * The transcript's state (group 8 keeps it: parts, sizes, what the scans removed and when it is
- * deleted). Null until the session's first part, and while transcripts are off.
+ * The transcript's state (decisions S10 to S12): its parts and sizes, what the scans removed, the
+ * last part Work refused and why, and when it is deleted. Null until the session's first part or
+ * refusal. `on` says parts are kept, so the people decision S13 allows can open it.
  */
 export const SessionTranscriptSchema = z.object({
   on: z.boolean(),
+  /** Why the last part was refused, while no part since was kept. */
   why: z.string().max(40).nullable(),
   parts: z.number().int().min(0),
+  /** Bytes kept in the bucket, gzipped. */
   storedBytes: z.number().int().min(0),
+  /** Bytes of kept lines, before gzip. */
   keptBytes: z.number().int().min(0),
   lines: z.number().int().min(0),
+  /** What the hook removed before the parts left the computer, by kind: the labels the parts hold. */
   removed: z.record(z.string().max(40), z.number().int().min(0)),
+  /** What the server removed that the hook missed. */
   serverCaught: z.number().int().min(0),
   refused: z.object({ n: z.number().int().min(0), why: z.string().max(40), at: Canonical }).nullable(),
   scanVersion: z.number().int().min(0).nullable(),
+  /** When the first part goes, 180 days after it was kept; each later part goes 180 days after its own. */
   deleteAfter: Canonical.nullable(),
+  /** How far into Claude Code's own file the kept parts reach, in bytes: where the next part starts. */
+  offset: z.number().int().min(0).default(0),
+  /** The month its first part was kept (YYYY-MM): an organisation's month of transcripts counts it. */
+  month: z.string().regex(/^\d{4}-\d{2}$/).nullable().default(null),
+  firstAt: Canonical.nullable().default(null),
+  lastAt: Canonical.nullable().default(null),
+  /** Tool calls that read a secret file, waiting for their results in the next part (ids and file names). */
+  secretCalls: z.array(z.object({ id: z.string().max(128), file: z.string().max(200) })).max(50).default([]),
 });
+export type WorkSessionTranscript = z.infer<typeof SessionTranscriptSchema>;
 
 export const WorkSessionSchema = z
   .object({

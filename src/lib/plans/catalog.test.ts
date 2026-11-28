@@ -57,7 +57,7 @@ describe("plan catalog", () => {
     expect(plan("ultra").allowances).toEqual({ brands: 10, users: null, liveIdeas: null, people: 100000, emailsPerMonth: 50000, aiCreditsPerMonth: 1200 });
     // Talk with Vizzy by voice is in every plan.
     expect(plan("free").features).toEqual(["onboarding_voice"]);
-    expect([...plan("pro").features].sort()).toEqual(["brand_search", "edit_vizzy", "onboarding_voice"]);
+    expect([...plan("pro").features].sort()).toEqual(["brand_search", "edit_vizzy", "onboarding_voice", "work_keys_write"]);
     expect([...plan("ultra").features].sort()).toEqual([...METERED_FEATURES].sort());
     // Free and Pro cap web searches for research; Ultra sets no caps (decision 20), Enterprise by agreement.
     expect(plan("free").monthlyCaps).toEqual({ web_searches: 300 });

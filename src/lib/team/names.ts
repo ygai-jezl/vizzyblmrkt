@@ -56,27 +56,42 @@ export async function teamMemberNames(
   userIds: ReadonlyArray<string | null | undefined>,
   opts: { db?: FirestoreLike; lookup?: UserLookup; addresses?: boolean } = {},
 ): Promise<Record<string, string>> {
+  return (await teamMembersNow(ctx, userIds, opts))?.names ?? {};
+}
+
+/**
+ * Who of the ids given is on this brand's team now (`onTeam`, named or not), with their names as
+ * teamMemberNames gives them, or null when the lookup failed, so a caller can tell "left the team"
+ * from "couldn't tell". Never throws.
+ */
+export async function teamMembersNow(
+  ctx: TenantContext,
+  userIds: ReadonlyArray<string | null | undefined>,
+  opts: { db?: FirestoreLike; lookup?: UserLookup; addresses?: boolean } = {},
+): Promise<{ names: Record<string, string>; onTeam: Set<string> } | null> {
   const ids = [...new Set(userIds.filter((id): id is string => typeof id === "string" && id !== "" && !id.includes("@")))].slice(0, MAX_IDS);
-  if (!ids.length) return {};
+  if (!ids.length) return { names: {}, onTeam: new Set() };
   try {
     const members = forTenant(ctx, opts.db).members;
-    const onTeam = new Set<string>();
+    const rowed = new Set<string>();
     for (let i = 0; i < ids.length; i += IN_CHUNK) {
       const rows = await members.find({ where: [["userId", "in", ids.slice(i, i + IN_CHUNK)]] });
-      for (const r of rows) onTeam.add(r.userId);
+      for (const r of rows) rowed.add(r.userId);
     }
     // Everyone asked about is looked up: someone with no row may be on the team by their claims.
     const users = await (opts.lookup ?? firebaseLookup)(ids);
     const asked = new Set(ids);
-    const out: Record<string, string> = {};
+    const names: Record<string, string> = {};
+    const onTeam = new Set<string>();
     for (const u of users) {
-      if (!asked.has(u.uid) || !(onTeam.has(u.uid) || u.tenantId === ctx.tenantId)) continue;
+      if (!asked.has(u.uid) || !(rowed.has(u.uid) || u.tenantId === ctx.tenantId)) continue;
+      onTeam.add(u.uid);
       const name = u.displayName?.trim() || (opts.addresses === false ? A_TEAM_MEMBER : u.email?.trim());
-      if (name) out[u.uid] = name;
+      if (name) names[u.uid] = name;
     }
-    return out;
+    return { names, onTeam };
   } catch (err) {
     console.warn(`[team] names lookup failed for ${ctx.tenantId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
-    return {};
+    return null;
   }
 }

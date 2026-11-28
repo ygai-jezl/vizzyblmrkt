@@ -307,6 +307,19 @@ describe("organisationUsage", () => {
     expect(f.sso).toBeUndefined();
   });
 
+  it("lists Work keys that write back only where Work keys are on, and leaves it off Free", async () => {
+    control.seed("tenants", "ten_A", brand("Acme", "us", { organisationId: "org_ten_A", orgPlan: "pro" }));
+    const off = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect(off.features.map((f) => f.feature)).not.toContain("work_keys_write");
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    const on = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect(on.features.find((f) => f.feature === "work_keys_write")).toMatchObject({ label: "Work keys that write back", included: true, usable: true });
+    control.seed("tenants", "ten_A", brand("Acme", "us", { organisationId: "org_ten_A", orgPlan: "free" }));
+    const free = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect(free.features.find((f) => f.feature === "work_keys_write")).toMatchObject({ included: false, usable: false });
+  });
+
   it("lists Talk with Vizzy by voice and its seconds only where voice is on, or when some were counted this month", async () => {
     vi.stubEnv("USAGE_METER_ENABLED", "true");
     vi.stubEnv("ONBOARDING_ENABLED", "true");

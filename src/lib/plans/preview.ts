@@ -43,6 +43,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   onboarding_voice: "Talk with Vizzy is hidden on the welcome and in Settings. The 4 quick questions stay, and kept conversations are kept.",
   // src/lib/i18n/translationsTick.ts (no new translations), src/lib/i18n/emailVersion.ts (sending never asks)
   translations: "No new translations are made, and the language tabs are hidden. Approved translations are kept and still sent.",
+  // src/lib/work/keys/service.ts (new keys read only); the write tools ask on every call
+  work_keys_write: "Work keys read only: their writes are refused and new keys are made read only. Keys and what they wrote are kept.",
 };
 
 export interface FeatureChange {

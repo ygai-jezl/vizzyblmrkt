@@ -19,3 +19,13 @@ export function isWorkEnabled(): boolean {
 export function isWorkVizzyEnabled(): boolean {
   return isWorkEnabled() && process.env.WORK_VIZZY_ENABLED === "true";
 }
+
+/**
+ * Work keys (K's Work slice): a person's key for their coding agent or a script, the keys page, and
+ * later the Work MCP server and REST reads that take one. Needs WORK_ENABLED. Server only. Off, the
+ * keys routes answer 404 and no key is accepted; keys already made are kept and work again when it
+ * is turned back on, unless revoked or expired.
+ */
+export function isWorkKeysEnabled(): boolean {
+  return isWorkEnabled() && process.env.WORK_KEYS_ENABLED === "true";
+}

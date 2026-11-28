@@ -363,6 +363,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Work keys: a person's key for their coding agent or a script, made on /admin/work/keys after a
+  # fresh sign in, kept as a hash in work_keys (control plane). Needs WORK_ENABLED. Off: the keys
+  # routes answer 404 and no key is accepted; keys already made are kept.
+  - variable: WORK_KEYS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Waitlists and invites ==
   # Invite your waitlist.

@@ -158,19 +158,23 @@ export default function PlanAndUsageHelp({
             <li>
               {onboardingVoice ? (
                 <>
-                  <strong>Voice conversations</strong>: the seconds of each Talk with Vizzy call and each voice chat on your
-                  sign-up pages, from its start to its end, counted once the call ends, with a line for each. It has no limit.
+                  <strong>Voice conversations</strong>: the seconds of each Talk with Vizzy call, from its start to its end,
+                  counted once the call ends, and of each voice chat on your sign-up pages, with a line for each. It has no
+                  limit.
                 </>
               ) : (
                 <>
-                  <strong>Voice conversations</strong>: the seconds of each voice chat on your sign-up pages, from its start to
-                  its end, counted once the chat is saved. It shows once a chat is counted in the month, and has no limit.
+                  <strong>Voice conversations</strong>: the seconds of each voice chat on your sign-up pages. It shows once a
+                  chat is counted in the month, and has no limit.
                 </>
               )}{" "}
-              A sign-up voice chat counts the length the person&apos;s browser reported, at most 5 minutes, once for each
-              sign-up.
+              A sign-up voice chat is counted when it is saved, once for each sign-up: the length the person&apos;s browser
+              reported, at most 5 minutes.
             </li>
-            <li>Not counted: the model Google runs for Vizzy&apos;s memory, and turning your knowledge into search.</li>
+            <li>
+              Not counted: the model Google runs for Vizzy&apos;s memory, a sign-up voice chat that is never saved (the person
+              closed it early or said nothing), and turning your knowledge into search.
+            </li>
             <li>Ask Vizzy how much your brand has used this month, and what is left.</li>
           </>
         ) : null}

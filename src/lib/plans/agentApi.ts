@@ -25,7 +25,8 @@ export const NOTE =
 /** Said only where its row is listed: Talk with Vizzy by voice is on, or some seconds were counted. */
 export const VOICE_NOTE =
   "Voice conversations counts the seconds of each Talk with Vizzy call, from its start to its end, and of each sign-up voice chat on a waitlist page, " +
-  "as the person's browser reported it, at most 5 minutes a chat.";
+  "as the person's browser reported it, at most 5 minutes a chat. A sign-up voice chat is counted once per sign-up, when the chat is saved; " +
+  "a chat that is never saved (closed early, or nothing said) is not counted.";
 
 /** The note for a usage answer: the voice sentence only when its row is there. */
 export function usageNote(rows: ReadonlyArray<{ feature?: string; key?: string }>): string {

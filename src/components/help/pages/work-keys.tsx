@@ -20,11 +20,16 @@ import {
   WORK_KEY_SCAN_PATTERN,
 } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, keyExpiresNotice, keySeesLine, keyStoppedLine, keyWaitsLine, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { STOPPED_LINES } from "@/lib/work/sessions/context";
+import { STREAM_NOTES } from "@/lib/work/sessions/link";
+import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
+import { SESSION_AGENT_LINES, SESSION_COPY } from "@/lib/work/sessions/view";
 
 /**
  * /help/work-keys (WORK_KEYS_ENABLED, K's Work slice): make a Work key, connect Claude Code,
  * Cursor, another MCP app or a script with it, keep it safe, what it can and never does, how its
- * plans are approved, Agent can build, what waits in Review, revoking, the limits and the messages.
+ * plans are approved, Agent can build, what waits in Review, coding sessions, revoking, the limits
+ * and the messages.
  * Every word it quotes is the app's own, from the modules the screens use, so it stays true to
  * them; src/lib/help/help.test.ts checks the quotes. The businesses are made up: a
  * bakery that reads its list from an MCP app, and a software team whose agent builds.
@@ -320,6 +325,61 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         </li>
       </UL>
 
+      <H2 id="sessions">Coding sessions</H2>
+      <P>
+        With <strong>{SESSION_COPY.record}</strong> ticked on a Claude Code key that writes back, each Claude Code chat on that
+        computer is kept as a coding session: who ran it, the repo and branch, its pull requests and commits, the line to resume
+        it, Claude Code&apos;s summaries when it compacts, and its closing note. Tom builds Hearth Bakery&apos;s order site two
+        days a week, so every chat he has about #42 Order cut-off time on the website stays on #42. A session records; it
+        approves, closes and builds nothing. Keys for Cursor, other MCP apps and scripts record none for now.
+      </P>
+      <H3>How a session finds its task</H3>
+      <UL>
+        <li>
+          A branch with the task&apos;s number in its name, such as <C>feat/work-42-order-cutoff</C>, links it at once. Nothing
+          else in a branch name does, so <C>fix/issue-12</C> never lands on task 12.
+        </li>
+        <li>Otherwise the first plan, pull request, decision or log entry the agent writes about a task links it.</li>
+        <li>
+          Otherwise the agent asks you once and calls <C>link_session</C>. Until then it reads &quot;
+          {SESSION_AGENT_LINES.notLinked(42)}&quot;
+        </li>
+        <li>
+          A chat that isn&apos;t task work is marked as such and nobody asks again. On Today, a session with no task waits under{" "}
+          <strong>{SESSION_COPY.notLinked}</strong> with <strong>{SESSION_COPY.link}</strong> and{" "}
+          <strong>{SESSION_COPY.close}</strong>, so a two minute question never becomes a workstream.
+        </li>
+      </UL>
+      <H3>On the task and on Today</H3>
+      <UL>
+        <li>
+          Each task shows its <strong>{SESSION_COPY.title}</strong>: a line a session, its summaries and notes,{" "}
+          <strong>{SESSION_COPY.copyResume}</strong> and <strong>{SESSION_COPY.remove}</strong>. Everyone who sees the task sees
+          them.
+        </li>
+        <li>
+          A session in flight is a workstream on Today, carried day to day like one you type: Doing while it runs, Waiting (&quot;
+          {STREAM_NOTES.paused}&quot;) when it ends, Doing again when you resume it, and Done when its closing note comes or you
+          close it. Two sessions open on one task at once read &quot;session 2&quot;, so closing one never ends the other. Its
+          rows hold fixed words only, never a summary.
+        </li>
+        <li>
+          When you say the work is done, the agent writes a <strong>{SESSION_COPY.closingNote}</strong>: what got done,
+          what&apos;s left and the next step. The next session on the task starts with it.
+        </li>
+      </UL>
+      <H3>Remove a session</H3>
+      <P>
+        Its person, the admins of the brand its key was made in and your organisation&apos;s owners can press{" "}
+        <strong>{SESSION_COPY.remove}</strong>: &quot;{SESSION_COPY.removeAbout}&quot; When a note holds a key, a password or
+        someone&apos;s personal details, an admin or an owner can remove its text instead. Deleting a task removes a session
+        linked only to it.
+      </P>
+      <P>
+        Never put keys, passwords or anyone&apos;s personal details in a session note. When Work isn&apos;t recording a chat, the
+        first lines the agent reads say why, such as &quot;{STOPPED_LINES.key_revoked}&quot;
+      </P>
+
       <H2 id="revoke">Revoke a key</H2>
       <P>&quot;{WORK_KEY_LINES.leavers}&quot;</P>
       <Steps>
@@ -368,6 +428,11 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           ["Waiting in Review, a brand", `${L.waiting} suggestions and ${L.waiting} drafted decisions from coding agents`],
           ["Plans", `${WORK_LIMITS.planVersions} versions for each step of a task, ${n(WORK_LIMITS.planText)} characters a version`],
           ["Answers", `${L.listTasks} tasks a list; a long plan in parts of ${n(L.planPartChars)} characters`],
+          [
+            "Coding sessions",
+            `${day.sessions} new a day a key, ${n(WORK_SESSION_LIMITS.newPerOrganisationDay)} an organisation; ${WORK_SESSION_LIMITS.activeAtOnce} active at once a key; ${WORK_SESSION_LIMITS.tasks} tasks a session`,
+          ],
+          ["Session notes", `${WORK_SESSION_LIMITS.notes} a session, ${day.notes} a day a key; ${n(WORK_SESSION_LIMITS.noteChars)} characters a note, ${n(WORK_SESSION_LIMITS.compactionChars)} a summary`],
         ]}
       />
       <P>Each limit, once reached, says what is full, so the agent can tell you.</P>
@@ -406,6 +471,12 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           [WORK_MESSAGES.agent_build_no_repo, <>An admin connects GitHub or GitLab first (<Open href="/help/connected-accounts#github">Connect GitHub or GitLab</Open>).</>],
           [WORK_MESSAGES.plan_text_admins, "Ask an admin or an owner of the brand to remove it."],
           [WORK_MESSAGES.plan_text_removed, "Nothing to do: the version's record stays, without its text."],
+          [STOPPED_LINES.key_revoked, "Make a new key on Work keys and run its lines again on that computer."],
+          [STOPPED_LINES.read_only, "Make a Claude Code key with Read and write back, and Record coding sessions ticked."],
+          [STOPPED_LINES.sessions_off, "Make a key with Record coding sessions ticked, and revoke the old one."],
+          [KEY_CALL_MESSAGES.sessions_at_once, "Nothing to do: Work records the next chat once one of the others ends."],
+          [WORK_MESSAGES.session_tasks_full, "Unlink the session from a task it no longer works on, on that task."],
+          [WORK_MESSAGES.session_note_text_admins, "Ask an admin or an owner of the brand to remove it."],
         ]}
       />
 

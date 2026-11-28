@@ -1,7 +1,7 @@
 import { sessionSignedInAt } from "@/lib/auth/session";
 import { nowOf, type WorkScope } from "../scope";
 import { listWorkKeys, type WorkKeyDeps, type WorkKeysPage, type WorkKeyState, type WorkKeyView } from "./service";
-import { everyoneKeysTitle, freshUntilOf, KEY_CAN_WORDS, keyExpiryWords, keyTitle, keyUsedWords, revokeTitle, workKeyUrls, type KeyTone } from "./screenWords";
+import { everyoneKeysTitle, freshUntilOf, KEY_CAN_WORDS, keyExpiryWords, keySessionsWords, keyTitle, keyUsedWords, revokeTitle, workKeyUrls, type KeyTone } from "./screenWords";
 import type { WorkKeyApp } from "./types";
 
 /**
@@ -33,6 +33,8 @@ export interface KeyRow {
   hint: string;
   canRevoke: boolean;
   revokeTitle: string;
+  /** "12 coding sessions", "Records coding sessions", or null for a key that never records them. */
+  sessions: string | null;
 }
 
 export interface KeysScreen {
@@ -65,6 +67,7 @@ function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean
     hint: k.hint,
     canRevoke: k.canRevoke,
     revokeTitle: revokeTitle(k),
+    sessions: keySessionsWords(k.records, k.sessions),
   };
 }
 

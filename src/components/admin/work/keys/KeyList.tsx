@@ -7,8 +7,9 @@ import { KEYS_PAGE_COPY } from "@/lib/work/keys/screenWords";
 
 /**
  * A list of Work keys on the keys page (K's Work slice, plan section 9, screens 1e, 1f and 1i):
- * each key's name, app and access, whose it is in someone else's list, when it was last used and
- * by which tool, and when it expires or why it stopped, with Revoke for the people who may.
+ * each key's name, app and access, whose it is in someone else's list, how many coding sessions it
+ * recorded, when it was last used and by which tool, and when it expires or why it stopped, with
+ * Revoke for the people who may.
  */
 
 const TONE = {
@@ -33,7 +34,10 @@ export function KeyList({ rows, empty, onRevoke }: { rows: KeyRow[]; empty: stri
                 <p className="text-sm font-medium">
                   {k.title} <span className="font-mono text-xs font-normal text-neutral-400">…{k.hint}</span>
                 </p>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">{k.meta}</p>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {k.meta}
+                  {k.sessions ? ` · ${k.sessions}` : null}
+                </p>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   {gone ? null : (
                     <>

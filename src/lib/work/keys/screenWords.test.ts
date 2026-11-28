@@ -11,6 +11,7 @@ import {
   freshUntilOf,
   KEY_CAN_WORDS,
   keyExpiryWords,
+  keySessionsWords,
   keyTitle,
   keyUsedWords,
   KEYS_PAGE_COPY,
@@ -40,6 +41,16 @@ describe("when a key was used", () => {
     expect(agoWords("2026-11-26T00:30:00.000Z", NOW, "Europe/Berlin")).toBe("14 hours ago");
     expect(keyUsedWords(ago(2 * MIN), NOW)).toBe("last used 2 minutes ago");
     expect(keyUsedWords(null, NOW)).toBe("not used yet");
+  });
+});
+
+describe("a key's coding sessions", () => {
+  it("are counted on its row, or said to be recorded before its first, and not shown for a key that records none", () => {
+    expect(keySessionsWords(true, 0)).toBe("Records coding sessions");
+    expect(keySessionsWords(true, 1)).toBe("1 coding session");
+    expect(keySessionsWords(false, 1200)).toBe("1,200 coding sessions");
+    expect(keySessionsWords(false, 0)).toBeNull();
+    expect(keySessionsWords(false, null)).toBeNull();
   });
 });
 

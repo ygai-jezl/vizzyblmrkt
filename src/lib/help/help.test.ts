@@ -57,6 +57,9 @@ import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work
 import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
 import { WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
+import { STOPPED_LINES } from "@/lib/work/sessions/context";
+import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
+import { SESSION_AGENT_LINES, SESSION_COPY } from "@/lib/work/sessions/view";
 
 
 /**
@@ -1637,7 +1640,7 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     const ids = elements(HELP_BODIES[SLUG]!())
       .filter((e) => e.type === H2)
       .map((e) => String(e.props.id));
-    expect(ids).toEqual(["make-a-key", "connect", "keep-it-safe", "what-it-can-do", "plans", "agent-can-build", "review", "revoke", "limits", "check", "messages"]);
+    expect(ids).toEqual(["make-a-key", "connect", "keep-it-safe", "what-it-can-do", "plans", "agent-can-build", "review", "sessions", "revoke", "limits", "check", "messages"]);
     expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(true);
     vi.stubEnv("WORK_KEYS_ENABLED", "");
     expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(false);
@@ -1683,6 +1686,33 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     ]) {
       expect(messages, m).toContain(`"${m}"`);
     }
+  });
+
+  it("says what a coding session records, how it finds its task, Today, Remove, and the lines an agent reads", () => {
+    const part = section(md(), "## Coding sessions", "## Revoke a key");
+    for (const words of [
+      SESSION_COPY.record,
+      "`feat/work-42-order-cutoff`",
+      "`fix/issue-12`",
+      "`link_session`",
+      `"${SESSION_AGENT_LINES.notLinked(42)}"`,
+      SESSION_COPY.notLinked,
+      SESSION_COPY.copyResume,
+      SESSION_COPY.closingNote,
+      `"${SESSION_COPY.removeAbout}"`,
+      `"${STOPPED_LINES.key_revoked}"`,
+      "Never put keys, passwords or anyone's personal details in a session note.",
+      "Hearth Bakery",
+    ]) {
+      expect(part, words).toContain(words);
+    }
+    // The plan's quoted lines, in the app's own words.
+    expect(STOPPED_LINES.key_revoked).toBe("Work isn't recording this chat: the Work key on this computer was revoked. Make a new one on Work keys.");
+    expect(SESSION_AGENT_LINES.notLinked(76)).toBe("This session isn't linked to a task yet. If it works on #76, call link_session.");
+    const messages = section(md(), "## If you see this", "Next: ");
+    for (const m of [STOPPED_LINES.key_revoked, STOPPED_LINES.read_only, STOPPED_LINES.sessions_off, KEY_CALL_MESSAGES.sessions_at_once, WORK_MESSAGES.session_tasks_full, WORK_MESSAGES.session_note_text_admins]) expect(messages, m).toContain(`"${m}"`);
+    const limits = section(md(), "## Limits", "## Check it worked");
+    expect(limits).toContain(`${WORK_KEY_LIMITS.day.sessions} new a day a key, ${WORK_SESSION_LIMITS.newPerOrganisationDay} an organisation; ${WORK_SESSION_LIMITS.activeAtOnce} active at once a key`);
   });
 
   it("says how to keep a key safe: user scope, the global Cursor file, never a project's file or a chat, the scanning pattern, and nothing secret in a plan", () => {

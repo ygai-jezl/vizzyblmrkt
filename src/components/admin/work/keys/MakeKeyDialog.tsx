@@ -7,13 +7,15 @@ import type { KeysScreen } from "@/lib/work/keys/screen";
 import { KEYS_PAGE_COPY, signInFresh } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, type WorkKeyAccess, type WorkKeyApp } from "@/lib/work/keys/types";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { workCall, workErrorText } from "../api";
 import { WorkDialog } from "../WorkDialog";
 import { KeyShownOnce } from "./KeyShownOnce";
 
 /**
- * Make a Work key (K's Work slice, plan section 9, screens 1b, 1c and 1d): its name, its app, its
- * access and when it expires, then the key shown once with the lines that connect the app. Making
+ * Make a Work key (K's Work slice, plan section 9, screens 1b, 1c, 1d and 10): its name, its app,
+ * its access, when it expires and, for Claude Code that writes back, Record coding sessions; then
+ * the key shown once with the lines that connect the app. Making
  * one needs a sign in in the last 10 minutes; older, the dialog asks the person to sign in again,
  * which signs them out and opens sign in. The brand is the one the person is in, worked out on the
  * server. The key lives only in this dialog's state, and goes when it closes.
@@ -26,6 +28,13 @@ export interface MakeKeyForm {
   app: WorkKeyApp;
   access: WorkKeyAccess;
   expiresInDays: number;
+  /** Record coding sessions: on unless the person turns it off. */
+  sessions?: boolean;
+}
+
+/** Only a Claude Code key that writes back records coding sessions (decision S15). */
+export function recordsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions">, writeBack: boolean): boolean | null {
+  return form.app === "claude_code" && accessFor(form, writeBack).access === "read_write" ? form.sessions !== false : null;
 }
 
 /** The access a key gets: a script, and every key where the plan connects read only, reads only. */
@@ -56,6 +65,7 @@ function Choice<T extends string | number>({ legend, value, options, onChange, d
 /** The form's fields and lines. Exported for its test. */
 export function MakeKeyFields({ facts, form, onChange }: { facts: Facts; form: MakeKeyForm; onChange: (f: MakeKeyForm) => void }) {
   const { access, fixed } = accessFor(form, facts.writeBack);
+  const records = recordsFor(form, facts.writeBack);
   const lines: ReactNode[] = [facts.sees];
   if (access === "read_write") lines.push(facts.waits);
   return (
@@ -82,6 +92,15 @@ export function MakeKeyFields({ facts, form, onChange }: { facts: Facts; form: M
       />
       {fixed ? <p className="text-xs text-neutral-500 dark:text-neutral-400">{!facts.writeBack && facts.readOnly ? facts.readOnly.dialog : KEYS_PAGE_COPY.scriptReadOnly}</p> : null}
       <Choice legend={KEYS_PAGE_COPY.expires} value={form.expiresInDays} options={facts.expiryDays.map((d) => ({ id: d, label: `${d} days` }))} onChange={(d) => onChange({ ...form, expiresInDays: d })} />
+      {records !== null ? (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5" checked={records} onChange={(e) => onChange({ ...form, sessions: e.target.checked })} />
+          <span>
+            <span className="font-medium">{SESSION_COPY.record}</span>
+            <span className="block text-xs text-neutral-500 dark:text-neutral-400">{SESSION_COPY.recordHint}</span>
+          </span>
+        </label>
+      ) : null}
       <ul className="space-y-1 text-sm text-neutral-600 dark:text-neutral-400">
         {lines.map((l, i) => (
           <li key={i}>{l}</li>
@@ -105,7 +124,7 @@ export function MakeKeyDialog({ open, onClose, facts, freshUntil, urls }: { open
     setBusy(true);
     setError(null);
     const { access } = accessFor(form, facts.writeBack);
-    const r = await workCall<{ key: string; record: { app: WorkKeyApp } }>("/keys", "POST", { name: form.name.trim(), app: form.app, access, expiresInDays: form.expiresInDays });
+    const r = await workCall<{ key: string; record: { app: WorkKeyApp } }>("/keys", "POST", { name: form.name.trim(), app: form.app, access, expiresInDays: form.expiresInDays, sessions: recordsFor(form, facts.writeBack) === true });
     setBusy(false);
     if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app });
     if (r.data?.error === "sign_in_again") return setStep({ kind: "sign_in" });

@@ -53,12 +53,13 @@ export const KEYS_PAGE_COPY = {
 
 /** What a key can do, for a person: the reads, then the writes when keys here may write back. */
 export const KEY_CAN_WORDS = {
-  read: "Read the tasks you see, one task in full with its plans, the Log and the decisions.",
+  read: "Read the tasks you see, one task in full with its plans and coding sessions, the Log and the decisions.",
   write: [
     "Log what it did, and link its pull request.",
     "Suggest a task, which waits in Review for a person.",
     "Keep a plan on a task and ask for your OK.",
     "Draft a decision with its pick and why, for a person to choose.",
+    "From Claude Code, keep each chat on its task as a coding session, with its summaries and closing note.",
   ],
   never: [
     "Set Must have, change a task's fields or close it.",
@@ -88,6 +89,16 @@ export function agoWords(iso: string, now: Date, timeZone = "UTC"): string {
   if (days === 1) return "yesterday";
   if (days < 7) return `${days} days ago`;
   return `on ${dayWords(day)}`;
+}
+
+/**
+ * What a key's row says about its coding sessions: "12 coding sessions", "Records coding sessions"
+ * before its first, or null for a key that never records them.
+ */
+export function keySessionsWords(records: boolean, count: number | null): string | null {
+  if (count === null) return null;
+  if (count === 0) return records ? "Records coding sessions" : null;
+  return count === 1 ? "1 coding session" : `${count.toLocaleString("en-GB")} coding sessions`;
 }
 
 /** What a key's row says about its use: "last used 2 minutes ago", with the tool it called last. */

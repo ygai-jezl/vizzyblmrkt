@@ -17,7 +17,7 @@ vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: vi.fn() }));
 const { KeysPage } = await import("./KeysPage");
 const { KeyShownOnce } = await import("./KeyShownOnce");
 const { KeyList } = await import("./KeyList");
-const { MakeKeyFields, accessFor } = await import("./MakeKeyDialog");
+const { MakeKeyFields, accessFor, recordsFor } = await import("./MakeKeyDialog");
 const { RevokeWhy } = await import("./RevokeDialog");
 
 const urls = workKeyUrls("https://app.lumen.example");
@@ -35,6 +35,7 @@ const row = (over: Partial<KeyRow> = {}): KeyRow => ({
   hint: "3f9q",
   canRevoke: true,
   revokeTitle: "Revoke “Laptop”?",
+  sessions: null,
   ...over,
 });
 const facts = {
@@ -106,6 +107,11 @@ describe("a key's row", () => {
     expect(out.match(/>Revoke</g)).toHaveLength(1);
   });
 
+  it("says how many coding sessions a Claude Code key recorded", () => {
+    const out = html(createElement(KeyList, { rows: [row({ sessions: "12 coding sessions" })], empty: "", onRevoke: () => {} }));
+    expect(out).toContain("Claude Code · Read and write back · 12 coding sessions");
+  });
+
   it("shows a revoked key by when, who and why, with no use line", () => {
     const out = html(createElement(KeyList, { rows: [row({ kind: "revoked", state: "revoked 12 Nov by you, Lost or leaked", canRevoke: false })], empty: "", onRevoke: () => {} }));
     expect(out).toContain("Revoked 12 Nov by you, Lost or leaked");
@@ -119,6 +125,18 @@ describe("making a key", () => {
     for (const w of ["Claude Code", "Cursor", "Another MCP app", "A script (reads only)", "Read and write back", "Read only", "30 days", "90 days", "365 days", 'placeholder="Laptop"']) expect(out, w).toContain(w);
     expect(out).toContain(facts.sees);
     expect(out).toContain("Its suggestions and drafted decisions wait in Review when you&#x27;re in Lumen Notes.");
+  });
+
+  it("offers Record coding sessions, ticked, only for Claude Code that writes back", () => {
+    const tick = html(createElement(MakeKeyFields, { facts, form: { name: "", app: "claude_code", access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
+    expect(tick).toContain("Record coding sessions");
+    expect(tick).toMatch(/type="checkbox"[^>]*checked/);
+    expect(recordsFor({ app: "claude_code", access: "read_write", sessions: false }, true)).toBe(false);
+    expect(recordsFor({ app: "claude_code", access: "read" }, true)).toBeNull();
+    expect(recordsFor({ app: "cursor", access: "read_write" }, true)).toBeNull();
+    expect(recordsFor({ app: "claude_code", access: "read_write" }, false)).toBeNull();
+    const cursor = html(createElement(MakeKeyFields, { facts, form: { name: "", app: "cursor", access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
+    expect(cursor).not.toContain("Record coding sessions");
   });
 
   it("fixes a script, and every key on Free, to Read only, and says why", () => {

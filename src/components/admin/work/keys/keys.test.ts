@@ -1,0 +1,166 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { KeyRow, KeysScreen } from "@/lib/work/keys/screen";
+import { KEY_CAN_WORDS, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { newWorkKey } from "@/lib/work/keys/token";
+import { WORK_KEY_LINES } from "@/lib/work/keys/words";
+
+// The Work keys page as it draws (K's Work slice, plan section 9, screen 1). Made up Lumen and
+// Fernhill Plants; every key is made by the code, so no whole key is written in this file.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/admin/work/keys" }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
+}));
+vi.mock("firebase/auth", () => ({ signOut: vi.fn() }));
+vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: vi.fn() }));
+const { KeysPage } = await import("./KeysPage");
+const { KeyShownOnce } = await import("./KeyShownOnce");
+const { KeyList } = await import("./KeyList");
+const { MakeKeyFields, accessFor } = await import("./MakeKeyDialog");
+const { RevokeWhy } = await import("./RevokeDialog");
+
+const urls = workKeyUrls("https://app.lumen.example");
+const row = (over: Partial<KeyRow> = {}): KeyRow => ({
+  id: "wk_aaaaaaaaaaaaaaaaaaaa",
+  name: "Laptop",
+  title: "“Laptop”",
+  app: "claude_code",
+  meta: "Claude Code · Read and write back",
+  used: "last used 2 minutes ago",
+  tool: "save_plan",
+  state: "expires 24 Feb",
+  tone: "neutral",
+  kind: "live",
+  hint: "3f9q",
+  canRevoke: true,
+  revokeTitle: "Revoke “Laptop”?",
+  ...over,
+});
+const facts = {
+  sees: "This key sees every task in Lumen, across Lumen Notes and Lumen Docs, as you do.",
+  waits: "Its suggestions and drafted decisions wait in Review when you're in Lumen Notes.",
+  writeBack: true,
+  readOnly: null,
+  expiryDays: [30, 90, 365] as const,
+  defaultExpiryDays: 90,
+};
+const screen = (over: Partial<KeysScreen> = {}): KeysScreen => ({
+  page: { name: "Lumen", brand: { id: "ten_lumen", name: "Lumen Notes" }, intro: WORK_KEY_LINES.intro, everyone: { scope: "organisation", leavers: WORK_KEY_LINES.leavers, otherBrands: null }, ...facts },
+  view: "organisation",
+  yours: [row()],
+  everyone: { title: "Everyone's keys in Lumen", rows: [row({ id: "wk_bbbbbbbbbbbbbbbbbbbb", name: "Desk", title: "Sam's “Desk”", meta: "Cursor · Read only · Lumen Notes", revokeTitle: "Revoke Sam's “Desk”?" })] },
+  freshUntil: null,
+  urls,
+  can: [KEY_CAN_WORDS.read, ...KEY_CAN_WORDS.write],
+  never: [...KEY_CAN_WORDS.never],
+  ...over,
+});
+const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
+
+describe("the keys page", () => {
+  it("shows what a key can and never does, your keys, and everyone's for an owner with the leavers line", () => {
+    const out = html(createElement(KeysPage, { screen: screen() }));
+    expect(out).toContain("Work keys");
+    expect(out).toContain(WORK_KEY_LINES.intro);
+    expect(out).toContain(WORK_KEY_LINES.seesWhatYouSee);
+    expect(out).toContain("Make a key");
+    expect(out).toContain("What a key can do");
+    expect(out).toContain("Approve a plan, choose a decision or mark a check.");
+    expect(out).toContain("Your keys");
+    expect(out).toContain("Everyone&#x27;s keys in Lumen");
+    expect(out).toContain("When someone leaves, revoke their keys here.");
+    expect(out).toContain("Sam&#x27;s “Desk”");
+    // Nothing that could be a key is on the page.
+    expect(out).not.toMatch(/ygw_[a-z2-7]{20}_/);
+  });
+
+  it("on Free says reads only above the page, and a member's page has no one else's keys", () => {
+    const out = html(
+      createElement(KeysPage, {
+        screen: screen({
+          page: { ...screen().page, writeBack: false, readOnly: { page: WORK_KEY_LINES.readOnlyPage, dialog: WORK_KEY_LINES.readOnlyPlan }, intro: WORK_KEY_LINES.introReadOnly, everyone: null },
+          view: "brand",
+          everyone: null,
+          yours: [],
+          can: [KEY_CAN_WORDS.read],
+        }),
+      }),
+    );
+    expect(out).toContain("Reads only on Free. Writing back to Work comes with Pro.");
+    expect(out).toContain(WORK_KEY_LINES.introReadOnly);
+    expect(out).toContain("You have no keys here yet.");
+    expect(out).not.toContain("Everyone&#x27;s keys");
+    expect(out).not.toContain("Suggest a task");
+  });
+});
+
+describe("a key's row", () => {
+  it("shows its last tool, its state in its tone, and Revoke only for those who may", () => {
+    const out = html(createElement(KeyList, { rows: [row(), row({ id: "wk_cccccccccccccccccccc", name: "Weekly report", title: "“Weekly report”", state: "expires in 6 days", tone: "amber", canRevoke: false })], empty: "", onRevoke: () => {} }));
+    expect(out).toContain("Last used 2 minutes ago");
+    expect(out).toContain("<code");
+    expect(out).toContain("save_plan");
+    expect(out).toContain("…3f9q");
+    expect(out).toContain("text-amber-700");
+    expect(out.match(/>Revoke</g)).toHaveLength(1);
+  });
+
+  it("shows a revoked key by when, who and why, with no use line", () => {
+    const out = html(createElement(KeyList, { rows: [row({ kind: "revoked", state: "revoked 12 Nov by you, Lost or leaked", canRevoke: false })], empty: "", onRevoke: () => {} }));
+    expect(out).toContain("Revoked 12 Nov by you, Lost or leaked");
+    expect(out).not.toContain("Last used");
+  });
+});
+
+describe("making a key", () => {
+  it("offers the four apps, both kinds of access, and 30, 90 or 365 days, with where its asks wait", () => {
+    const out = html(createElement(MakeKeyFields, { facts, form: { name: "", app: "claude_code", access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
+    for (const w of ["Claude Code", "Cursor", "Another MCP app", "A script (reads only)", "Read and write back", "Read only", "30 days", "90 days", "365 days", 'placeholder="Laptop"']) expect(out, w).toContain(w);
+    expect(out).toContain(facts.sees);
+    expect(out).toContain("Its suggestions and drafted decisions wait in Review when you&#x27;re in Lumen Notes.");
+  });
+
+  it("fixes a script, and every key on Free, to Read only, and says why", () => {
+    expect(accessFor({ app: "script", access: "read_write" }, true)).toEqual({ access: "read", fixed: true });
+    expect(accessFor({ app: "cursor", access: "read_write" }, false)).toEqual({ access: "read", fixed: true });
+    expect(accessFor({ app: "cursor", access: "read_write" }, true)).toEqual({ access: "read_write", fixed: false });
+    const script = html(createElement(MakeKeyFields, { facts, form: { name: "Weekly report", app: "script", access: "read_write", expiresInDays: 30 }, onChange: () => {} }));
+    expect(script).toContain("A script reads only: Work&#x27;s API for scripts takes reads.");
+    expect(script).not.toContain("drafted decisions wait");
+    const free = html(createElement(MakeKeyFields, { facts: { ...facts, writeBack: false, readOnly: { page: WORK_KEY_LINES.readOnlyPage, dialog: WORK_KEY_LINES.readOnlyPlan } }, form: { name: "", app: "claude_code", access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
+    expect(free).toContain("Free plans connect read only. Writing back to Work comes with Pro.");
+    expect(free).toContain("disabled");
+  });
+});
+
+describe("a key shown once", () => {
+  it("shows only its prefix and last 4 characters until asked, with Copy and the lines for its app", () => {
+    const { token } = newWorkKey();
+    const out = html(createElement(KeyShownOnce, { token, app: "claude_code", urls }));
+    expect(out).not.toContain(token);
+    expect(out).toContain(`ygw_…${token.slice(-4)}`);
+    expect(out).toContain("Copy key");
+    expect(out).toContain("$ read -rs YOUGROW_WORK_KEY");
+    expect(out).toContain("--scope user yougrow-work https://app.lumen.example/api/mcp/work");
+    expect(out).toContain(WORK_KEY_LINES.shownOnce);
+    expect(out).toContain("Keep it out of your repo and out of chats: never in a project&#x27;s .mcp.json or .cursor/mcp.json.");
+    for (const tab of ["Claude Code", "Cursor", "Another MCP app", "A script"]) expect(out).toContain(`>${tab}</button>`);
+  });
+
+  it("opens on the tab for the key's app", () => {
+    const { token } = newWorkKey();
+    const out = html(createElement(KeyShownOnce, { token, app: "cursor", urls }));
+    expect(out).toContain("~/.cursor/mcp.json");
+    expect(out).toContain("Bearer ${env:YOUGROW_WORK_KEY}");
+    expect(out).not.toContain(token);
+  });
+});
+
+describe("revoking a key", () => {
+  it("asks why, with the four reasons", () => {
+    const out = html(createElement(RevokeWhy, { why: null, onChange: () => {} }));
+    for (const w of ["Lost or leaked", "Not needed", "Left the team", "Replaced"]) expect(out).toContain(w);
+    expect(WORK_KEY_LINES.revokeSoon).toBe("It stops working within a minute.");
+  });
+});

@@ -1,0 +1,97 @@
+import { sessionSignedInAt } from "@/lib/auth/session";
+import { nowOf, type WorkScope } from "../scope";
+import { listWorkKeys, type WorkKeyDeps, type WorkKeysPage, type WorkKeyState, type WorkKeyView } from "./service";
+import { everyoneKeysTitle, freshUntilOf, KEY_CAN_WORDS, keyExpiryWords, keyTitle, keyUsedWords, revokeTitle, workKeyUrls, type KeyTone } from "./screenWords";
+import type { WorkKeyApp } from "./types";
+
+/**
+ * What the Work keys page shows (K's Work slice, plan section 9, screen 1), read on the server and
+ * handed to the page as plain data: the person's own keys, the keys of others they may see and
+ * revoke, each row's words, whether their sign in is fresh enough to make a key, and this copy's
+ * own addresses for the lines they run. Who sees which key comes from the keys service, worked out
+ * from live data; nothing here is read from the request but the address the page was opened on.
+ */
+
+/** A key's row, in words. Never its hash and never the key. */
+export interface KeyRow {
+  id: string;
+  name: string;
+  app: WorkKeyApp;
+  /** "Claude Code · Read and write back", with the brand when the list spans brands. */
+  meta: string;
+  /** "“Laptop”" in your own list, "Sam's “Desk”" in someone else's. */
+  title: string;
+  /** "last used 2 minutes ago". */
+  used: string;
+  /** The tool it called last, as the agent named it. */
+  tool: string | null;
+  /** "expires 24 Feb", "expires in 6 days", "revoked 12 Nov by you, Lost or leaked". */
+  state: string;
+  tone: KeyTone;
+  kind: WorkKeyState;
+  /** The secret's last 4 characters, to tell keys apart. */
+  hint: string;
+  canRevoke: boolean;
+  revokeTitle: string;
+}
+
+export interface KeysScreen {
+  /** The page's facts from the keys service, without its key lists (the rows carry them). */
+  page: Omit<WorkKeysPage, "yours" | "everyone"> & { everyone: Omit<NonNullable<WorkKeysPage["everyone"]>, "keys"> | null };
+  view: WorkScope["view"];
+  yours: KeyRow[];
+  /** Other people's keys, for a brand's admins and the organisation's owners; null for everyone else. */
+  everyone: { title: string; rows: KeyRow[] } | null;
+  /** When the person's sign in stops being fresh enough to make a key; null when it isn't now. */
+  freshUntil: string | null;
+  urls: { mcp: string; rest: string };
+  can: string[];
+  never: string[];
+}
+
+function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean }): KeyRow {
+  const state = keyExpiryWords(k, o.now, o.timeZone);
+  return {
+    id: k.id,
+    name: k.name,
+    app: k.app,
+    meta: [k.appLabel, k.accessLabel, ...(o.brands ? [k.brandName] : [])].join(" · "),
+    title: keyTitle(k),
+    used: keyUsedWords(k.lastUsedAt, o.now, o.timeZone),
+    tool: k.lastUsedAt ? k.lastTool : null,
+    state: state.text,
+    tone: state.tone,
+    kind: k.state,
+    hint: k.hint,
+    canRevoke: k.canRevoke,
+    revokeTitle: revokeTitle(k),
+  };
+}
+
+/** The keys page for the person, with this copy's own address for the lines they run. */
+export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: WorkKeyDeps = {}): Promise<KeysScreen> {
+  const now = nowOf(deps);
+  const [listed, signed] = await Promise.all([listWorkKeys(scope, deps), (deps.signedInAt ?? sessionSignedInAt)().catch(() => null)]);
+  // The service answers the list for anyone who reached Work, so a refusal is a bug to see.
+  if (!listed.ok) throw new Error(`work keys list refused: ${listed.error}`);
+  const page = listed.value;
+  const timeZone = scope.session.timeZone;
+  const brands = scope.view === "organisation" && scope.brands.length > 1;
+  const { yours, everyone, ...rest } = page;
+  const freshUntil = signed && signed.userId === scope.userId ? freshUntilOf(signed.at) : null;
+  return {
+    page: { ...rest, everyone: everyone ? { scope: everyone.scope, leavers: everyone.leavers, otherBrands: everyone.otherBrands } : null },
+    view: scope.view,
+    yours: yours.map((k) => rowOf(k, { now, timeZone, brands })),
+    everyone: everyone
+      ? {
+          title: everyoneKeysTitle(everyone.scope === "organisation" ? page.name : page.brand.name),
+          rows: everyone.keys.map((k) => rowOf(k, { now, timeZone, brands: brands && everyone.scope === "organisation" })),
+        }
+      : null,
+    freshUntil: freshUntil && Date.parse(freshUntil) > now.getTime() ? freshUntil : null,
+    urls: workKeyUrls(o.origin),
+    can: page.writeBack ? [KEY_CAN_WORDS.read, ...KEY_CAN_WORDS.write] : [KEY_CAN_WORDS.read],
+    never: [...KEY_CAN_WORDS.never],
+  };
+}

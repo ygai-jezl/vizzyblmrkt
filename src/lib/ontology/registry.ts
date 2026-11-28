@@ -25,6 +25,7 @@ const ORGS = "src/lib/tenant/organisations.ts";
 const ORG_CONNECTIONS = "src/lib/tenant/organisationConnections.ts";
 const WORK = "src/lib/tenant/work.ts";
 const WORK_REFS = "src/lib/tenant/workRefs.ts";
+const WORK_KEYS = "src/lib/tenant/workKeys.ts";
 const WORKSPACE_CONTENT = "src/lib/tenant/workspaceContent.ts";
 const KNOWLEDGE = "src/lib/tenant/knowledge.ts";
 const SCRAPER = "workers/knowledge-scraper/src/pipeline.ts";
@@ -1848,6 +1849,35 @@ export const ONTOLOGY: readonly OntologyType[] = [
     numbers: { none: "a log holds what people wrote and what changed; the counts the loops take from it have no meanings yet" },
   },
   {
+    id: "work_key",
+    name: "Work key",
+    description:
+      "A person's key for their coding agent (Claude Code, Cursor or another MCP app) or a script, made on Work keys after a fresh sign in (K's Work slice, WORK_KEYS_ENABLED). It acts as its person from the brand they made it in, with the Work view they have there, read live on every call: it holds no organisation, so a brand move changes no key. Read only, or Read and write back (only suggests and records; on Free it reads only), for 30, 90 or 365 days. It keeps a name, the app, the access, the SHA-256 of its secret with the secret's last 4 characters (never the key), when it was made, used last and with which tool, its day caps' counters, and who revoked it, when and why. Revoking clears the hash first; the record is kept for audit, with no time to live.",
+    place: "platform",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "team",
+    stores: [
+      control("work_keys", WORK_KEYS, "one document a key, read by id, by equality on userId or brandId, and by brandId in a list of 30; a hash and the secret's last 4 characters, never the key, an address or an IP"),
+    ],
+    links: [
+      { to: "brand", via: "brandId, the brand it was made in, whose view it uses", many: false },
+      { to: "member", via: "userId, its person, and revokedBy, as user ids", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [{ fn: "revokeWorkKey", file: WORK_KEYS, trigger: "member", when: "its person, its brand's admins or the organisation's owners revoke it: the hash is cleared and the record kept" }],
+      gaps: [
+        "no path deletes a brand, so its keys' records are kept; they stop when the brand is suspended or gone",
+        "the person's user id and revokedBy stay as ids after they leave the team; a leaver's key works until someone revokes it or it expires",
+      ],
+    },
+    export: { none: "a secret's fingerprint, never exported; its person and the people who may revoke it see it on Work keys" },
+    search: { none: "a key, never searched" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
     id: "social_connection",
     name: "Social account link",
     description: "Which brand a connected social account's engagement goes to: one brand per account.",
@@ -2367,7 +2397,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "api_key",
     name: "API key",
-    description: "A key for the records API or the MCP server, one per brand, read only unless a team member allows more.",
+    description:
+      "A key for the records API or the brand's MCP server, one per brand, read only unless a team member allows more (wave 4). A Work key (`work_key`) is a person's and reaches only the Work they see; this one will be the brand's and reach its records. They share the gate's shape and the MCP engine in `src/lib/connectors/mcp/`, not the record, and this key adds its own token prefix.",
     place: "platform",
     status: "planned",
     madeBy: [],
@@ -2385,7 +2416,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "mcp_client",
     name: "MCP client",
-    description: "An outside agent connected to the brand's MCP server, and what it may read and ask to write.",
+    description:
+      "An outside agent connected to the brand's MCP server, and what it may read and ask to write (wave 4). A coding agent on Work connects with its person's Work key (`work_key`) instead, and keeps no record of its own.",
     place: "partner_agent",
     status: "planned",
     madeBy: [],

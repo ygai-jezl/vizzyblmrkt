@@ -1,0 +1,150 @@
+import { z } from "zod";
+import { isCanonicalInstant } from "@/lib/ontology/events";
+import { isDay } from "@/lib/work/types";
+
+/**
+ * Work keys (K's Work slice, plan decisions 1 to 6): a person's key for their coding agent or a
+ * script, kept in the control plane's `work_keys`, written only through
+ * src/lib/tenant/workKeys.ts.
+ *
+ * - A key belongs to a person, acting as them from the brand they made it in. It holds no
+ *   organisation: who sees it, its view and its organisation's limits are worked out live from the
+ *   brand on every call (decision 5), so a brand move needs no change to any key.
+ * - Only a hash of the secret is kept (`hash`), with its last 4 characters (`hint`) to tell keys
+ *   apart. Never the key, an address or an IP.
+ * - Revoking clears the hash first, then marks the key revoked; the record is kept for audit.
+ *
+ * Pure: zod and plain data, so the keys page can use it in the browser.
+ */
+
+/** `wk_` and the 20 lower case base32 characters the key itself carries. */
+export const WORK_KEY_ID = /^wk_[a-z2-7]{20}$/;
+
+/** The apps a key is made for. A script is always read only (decision 3). */
+export const WORK_KEY_APPS = ["claude_code", "cursor", "mcp_other", "script"] as const;
+export type WorkKeyApp = (typeof WORK_KEY_APPS)[number];
+
+/** What people read for each app. */
+export const WORK_KEY_APP_LABEL: Record<WorkKeyApp, string> = {
+  claude_code: "Claude Code",
+  cursor: "Cursor",
+  mcp_other: "Another MCP app",
+  script: "A script",
+};
+
+/** Read only, or Read and write back (the write tools). */
+export const WORK_KEY_ACCESS = ["read", "read_write"] as const;
+export type WorkKeyAccess = (typeof WORK_KEY_ACCESS)[number];
+
+export const WORK_KEY_ACCESS_LABEL: Record<WorkKeyAccess, string> = {
+  read: "Read only",
+  read_write: "Read and write back",
+};
+
+/** How long a key lasts: 30, 90 or 365 days, with no "never" (decision 4). */
+export const WORK_KEY_EXPIRY_DAYS = [30, 90, 365] as const;
+export type WorkKeyExpiryDays = (typeof WORK_KEY_EXPIRY_DAYS)[number];
+export const DEFAULT_WORK_KEY_EXPIRY: WorkKeyExpiryDays = 90;
+
+/** Why a key was revoked. */
+export const WORK_KEY_REVOKE_WHY = ["lost", "not_needed", "left_team", "replaced"] as const;
+export type WorkKeyRevokeWhy = (typeof WORK_KEY_REVOKE_WHY)[number];
+
+export const WORK_KEY_REVOKE_LABEL: Record<WorkKeyRevokeWhy, string> = {
+  lost: "Lost or leaked",
+  not_needed: "Not needed",
+  left_team: "Left the team",
+  replaced: "Replaced",
+};
+
+/**
+ * The counters a key keeps for its day caps (plan section 5), reset on a new day. Logs,
+ * suggestions, drafts and plans are the write tools'; sessions and notes are coding sessions'.
+ */
+export const WORK_KEY_DAY_COUNTERS = ["logs", "suggestions", "drafts", "plans", "sessions", "notes"] as const;
+export type WorkKeyDayCounter = (typeof WORK_KEY_DAY_COUNTERS)[number];
+
+export const WORK_KEY_LIMITS = {
+  /** A key's name, one line. */
+  name: 60,
+  /** Live keys one person has in an organisation. */
+  livePerPerson: 5,
+  /** Live keys in an organisation. */
+  livePerOrganisation: 50,
+  /** A key's day caps (plan section 5), each counted on the key's own record. */
+  day: { logs: 100, suggestions: 20, drafts: 20, plans: 40, sessions: 30, notes: 50 } satisfies Record<WorkKeyDayCounter, number>,
+  /** Making a key needs a sign in this recent (decision 6). */
+  freshSignInMs: 10 * 60_000,
+  /** When this little is left, a key is about to expire (decision 4). */
+  expiringMs: 7 * 24 * 60 * 60_000,
+  /** How long a revoked key still shows on the keys page; its record is kept. */
+  revokedShownMs: 30 * 24 * 60 * 60_000,
+  /** lastUsedAt and lastTool are written at most this often a key. */
+  touchEveryMs: 15 * 60_000,
+} as const;
+
+const Canonical = z.string().refine(isCanonicalInstant, { message: "not a canonical instant (toISOString)" });
+const Hash = z.string().regex(/^(?:[0-9a-f]{64})?$/);
+/** A team member's user id: no address, no spaces. */
+const UserId = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
+const BrandId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+/** A tool name, as the MCP tools and REST reads name themselves. */
+const Tool = z.string().regex(/^[a-z][a-z_]{0,39}$/);
+
+export const WorkKeyNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(WORK_KEY_LIMITS.name)
+  .refine((s) => !/[\r\n\t]/.test(s), { message: "one line" });
+
+const Count = z.number().int().min(0).default(0);
+
+export const WorkKeyDaySchema = z.object({
+  day: z.string().refine(isDay, { message: "not a YYYY-MM-DD day" }),
+  logs: Count,
+  suggestions: Count,
+  drafts: Count,
+  plans: Count,
+  sessions: Count,
+  notes: Count,
+});
+export type WorkKeyDay = z.infer<typeof WorkKeyDaySchema>;
+
+export const WorkKeySchema = z.object({
+  id: z.string().regex(WORK_KEY_ID),
+  userId: UserId,
+  brandId: BrandId,
+  name: WorkKeyNameSchema,
+  app: z.enum(WORK_KEY_APPS),
+  access: z.enum(WORK_KEY_ACCESS),
+  /** Hex of sha256(id + ":" + secret); "" once revoked. */
+  hash: Hash,
+  /** The secret's last 4 characters. */
+  hint: z.string().regex(/^[A-Za-z0-9_-]{4}$/),
+  createdAt: Canonical,
+  expiresAt: Canonical,
+  lastUsedAt: Canonical.nullable(),
+  lastTool: Tool.nullable(),
+  today: WorkKeyDaySchema.nullable(),
+  revokedAt: Canonical.nullable(),
+  /** The user id of who revoked it. */
+  revokedBy: UserId.nullable(),
+  revokedWhy: z.enum(WORK_KEY_REVOKE_WHY).nullable(),
+  /**
+   * sha256("revoked:" + the hash it had), set when it is revoked, so a call with the real secret
+   * hears it was revoked while `hash` stays empty and nothing can match it (src/lib/work/keys/token.ts).
+   */
+  revokedMark: Hash.nullable().default(null),
+});
+export type WorkKey = z.infer<typeof WorkKeySchema>;
+
+/** A key that works: not revoked and not expired. */
+export function isLiveWorkKey(key: Pick<WorkKey, "hash" | "revokedAt" | "expiresAt">, now: Date): boolean {
+  return key.revokedAt === null && key.hash !== "" && Date.parse(key.expiresAt) > now.getTime();
+}
+
+/** A live key with 7 days or fewer left. */
+export function isExpiringWorkKey(key: Pick<WorkKey, "hash" | "revokedAt" | "expiresAt">, now: Date): boolean {
+  return isLiveWorkKey(key, now) && Date.parse(key.expiresAt) - now.getTime() <= WORK_KEY_LIMITS.expiringMs;
+}

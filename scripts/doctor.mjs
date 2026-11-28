@@ -18,6 +18,8 @@ import {
   describeProject,
   enabledApis,
   gcloudAccount,
+  gcloudJson,
+  reason,
   hasGcloud,
   identityToolkitBase,
   isFirebaseSignInFailure,
@@ -38,6 +40,10 @@ import {
   WEB_API_KEY_SECRET,
   isPlainFirebaseAuth,
   passwordConfigDiff,
+  runtimeServiceAccount,
+  storageLocationFor,
+  TRANSCRIPT_BUCKETS,
+  transcriptBucketProblems,
 } from "./selfhost/spec.mjs";
 import {
   ENV_LOCAL,
@@ -229,6 +235,7 @@ const CLOUD_CHECKS = [
     const envFile = join(REPO_ROOT, `apphosting.${cloudEnv}.yaml`);
     out.push(existsSync(envFile) ? pass("env-file", `apphosting.${cloudEnv}.yaml is here`) : problem("env-file", "fail", `No apphosting.${cloudEnv}.yaml in this folder.`, selfhost("envfile")));
     if (existsSync(envFile)) out.push(...(await passwordSigninChecks(readFileSync(envFile, "utf8"), backendUri)));
+    if (existsSync(envFile)) out.push(...transcriptBucketChecks(readFileSync(envFile, "utf8")));
     return out;
   },
 ];
@@ -275,6 +282,43 @@ async function passwordSigninChecks(envText, backendUri) {
   }
   return out;
 }
+/**
+ * With WORK_TRANSCRIPTS_ENABLED on, or a transcript bucket named, in the settings file: each named
+ * bucket is in the place of its region's database, private, with soft delete off, its one
+ * lifecycle rule and the runtime service account's role (addon:work-transcripts). Nothing while
+ * neither is set. Read only.
+ */
+function transcriptBucketChecks(envText) {
+  const env = entryMap(envText);
+  const on = env.get("WORK_TRANSCRIPTS_ENABLED")?.value === "true";
+  const named = TRANSCRIPT_BUCKETS.filter((b) => env.get(b.env)?.value);
+  if (!on && !named.length) return [];
+  if (!named.length) {
+    return [problem("transcripts", "fail", "WORK_TRANSCRIPTS_ENABLED is on, but no transcript bucket is set, so no region keeps transcripts.", selfhost("addon:work-transcripts"))];
+  }
+  const out = [];
+  for (const b of named) {
+    const name = env.get(b.env).value;
+    const bucket = gcloudJson(["storage", "buckets", "describe", `gs://${name}`, `--project=${cloudProject}`]);
+    if (!bucket.ok) {
+      out.push(problem(`transcripts-${b.region}`, "fail", `Can't read the transcript bucket gs://${name}: ${reason(bucket.result)}`, selfhost("addon:work-transcripts")));
+      continue;
+    }
+    const db = gcloudJson(["firestore", "databases", "describe", `--database=${b.database}`, `--project=${cloudProject}`]);
+    const policy = gcloudJson(["storage", "buckets", "get-iam-policy", `gs://${name}`, `--project=${cloudProject}`]);
+    const problems = transcriptBucketProblems(bucket.data, policy.ok ? policy.data : null, {
+      location: storageLocationFor(db.ok ? db.data?.locationId : ""),
+      serviceAccount: runtimeServiceAccount(cloudProject),
+    });
+    out.push(
+      problems.length
+        ? problem(`transcripts-${b.region}`, "fail", `The transcript bucket gs://${name}: ${problems.join("; ")}.`, selfhost("addon:work-transcripts"))
+        : pass(`transcripts-${b.region}`, `Transcript bucket gs://${name}: private, beside its database, soft delete off, deleted at 180 days`),
+    );
+  }
+  return out;
+}
+
 async function runChecks() {
   const results = [checkNode(), checkDependencies(), checkJava(), checkFirebaseCli(), ...(await checkPorts()), checkSettings(), checkGemini()];
   if (withCloud) {

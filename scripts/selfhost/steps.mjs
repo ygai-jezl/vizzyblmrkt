@@ -77,6 +77,9 @@ import {
   searchDatabaseArgs,
   signingKeyName,
   switchesForAddon,
+  TRANSCRIPT_BUCKETS,
+  storageLocationFor,
+  transcriptBucketName,
 } from "./spec.mjs";
 
 const done = (detail, extra = {}) => ({ state: "done", detail, ...extra });
@@ -324,12 +327,6 @@ const isHttpsUrl = (v) => {
   }
 };
 
-/** Firestore location to a matching Cloud Storage location. */
-function storageLocationFor(firestoreLocation) {
-  if (!firestoreLocation || firestoreLocation === "nam5" || firestoreLocation === "nam7" || firestoreLocation.startsWith("us-")) return "US";
-  if (firestoreLocation === "eur3" || firestoreLocation.startsWith("europe-")) return "EU";
-  return firestoreLocation;
-}
 
 function firestoreDb(ctx, database = "(default)") {
   return memo(ctx, `db:${database}`, () => gcloudJson(["firestore", "databases", "describe", `--database=${database}`, `--project=${ctx.project}`]));
@@ -356,6 +353,15 @@ function searchIndexesPresent(ctx, database) {
   const onGroup = list.filter((i) => String(i.name ?? "").includes(`/collectionGroups/${SEARCH_COLLECTION_GROUP}/`));
   const has = (pred) => onGroup.some((i) => (i.fields ?? []).some(pred));
   return { text: has((f) => f.searchConfig), vector: has((f) => f.vectorConfig) };
+}
+
+/** The transcript buckets this project needs: one a region whose own database exists, in that database's place. */
+function transcriptBucketsFor(ctx) {
+  return TRANSCRIPT_BUCKETS.filter((x) => firestoreDb(ctx, x.database).ok).map((x) => ({
+    ...x,
+    name: transcriptBucketName(ctx.project, x.region),
+    location: storageLocationFor(firestoreDb(ctx, x.database).data?.locationId ?? DEFAULT_FIRESTORE_LOCATION),
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -1533,6 +1539,47 @@ export const ADDONS = [
       for (const cmd of ["schema", "serviceaccounts", "iam"]) if (!(await step(cmd))) return fail(`infra/bigquery-analytics/setup.sh ${cmd} failed (see above).`);
       ctx.say(`  To copy existing sign-ups into BigQuery: bash infra/bigquery-analytics/setup.sh backfill ${ctx.project}`);
       return setForAddon(ctx, "bigquery", []);
+    },
+  },
+  {
+    id: "addon:work-transcripts",
+    title: "Transcripts of coding sessions: a private bucket a region",
+    how: "automated",
+    check(ctx) {
+      const wanted = transcriptBucketsFor(ctx);
+      const missing = wanted.filter((b) => !gcloudJson(["storage", "buckets", "describe", `gs://${b.name}`, `--project=${ctx.project}`]).ok);
+      if (missing.length) return todo(`missing: ${missing.map((b) => b.name).join(", ")}`);
+      if (envValue(ctx, "WORK_TRANSCRIPTS_ENABLED") !== "true") return todo("buckets ready; WORK_TRANSCRIPTS_ENABLED off");
+      return done(wanted.map((b) => b.name).join(", "));
+    },
+    changes: (ctx) => {
+      const wanted = transcriptBucketsFor(ctx);
+      const b = backend(ctx);
+      const sa = (b && b.serviceAccount) || runtimeServiceAccount(ctx.project);
+      return [
+        `Create ${wanted.map((x) => `gs://${x.name} (${x.location})`).join(", ")}: private (uniform access, public access prevented), beside each region's database`,
+        "Turn soft delete off on each, so Remove and an erase are final at once, and add one lifecycle rule: delete each part 180 days after it was kept",
+        `Grant ${sa} roles/storage.objectUser on each, and no other role (nothing signs a URL)`,
+        `Set ${wanted.map((x) => x.env).join(", ")} and turn on WORK_TRANSCRIPTS_ENABLED in apphosting.${ctx.envName}.yaml; each organisation's owners still turn transcripts on, on Work keys`,
+      ];
+    },
+    async apply(ctx) {
+      const wanted = transcriptBucketsFor(ctx);
+      const b = backend(ctx);
+      const sa = (b && b.serviceAccount) || runtimeServiceAccount(ctx.project);
+      for (const x of wanted) {
+        const uri = `gs://${x.name}`;
+        if (!gcloudJson(["storage", "buckets", "describe", uri, `--project=${ctx.project}`]).ok) {
+          const code = await runLive(ctx, "gcloud", ["storage", "buckets", "create", uri, `--project=${ctx.project}`, `--location=${x.location}`, "--uniform-bucket-level-access", "--public-access-prevention"]);
+          if (code !== 0) return fail(`Creating ${uri} failed (see above).`);
+        }
+        let code = await runLive(ctx, "gcloud", ["storage", "buckets", "update", uri, `--project=${ctx.project}`, "--clear-soft-delete"]);
+        if (code !== 0) return fail(`Turning soft delete off on ${uri} failed (see above).`);
+        code = await runLive(ctx, "gcloud", ["storage", "buckets", "update", uri, `--project=${ctx.project}`, `--lifecycle-file=${join(ctx.repoRoot, "infra", "work-transcripts", "lifecycle.json")}`]);
+        if (code !== 0) return fail(`Setting the lifecycle rule on ${uri} failed (see above).`);
+        runQuiet(ctx, "gcloud", ["storage", "buckets", "add-iam-policy-binding", uri, `--project=${ctx.project}`, `--member=serviceAccount:${sa}`, "--role=roles/storage.objectUser"], `roles/storage.objectUser on ${uri}`);
+      }
+      return setForAddon(ctx, "work-transcripts", wanted.map((x) => valueEntry(x.env, x.name)));
     },
   },
   {

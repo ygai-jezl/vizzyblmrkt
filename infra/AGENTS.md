@@ -42,3 +42,4 @@ rules apply.
 - `knowledge`: the scraper job's service account and roles.
 - `lifecycle`: connected-product keys, the signing key, TTL policies and the journey tick.
 - `linkedin-oauth`, `linkedin-cm`, `x-oauth`: social posting app secrets.
+- `work-transcripts`: the private buckets, one a region, that keep coding session transcripts, with their 180 day rule (`work-transcripts/lifecycle.json`).

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { baseSwitches, entryMap } from "./envfile.mjs";
-import { CORE_SECRETS, KEPT_OFF, REQUIRED_APIS, switchesForAddon } from "./spec.mjs";
+import { CORE_SECRETS, KEPT_OFF, REQUIRED_APIS, switchesForAddon, transcriptBucketName, transcriptBucketProblems } from "./spec.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const PROJECT = "acme-growth-test";
@@ -148,7 +148,7 @@ const mutatingCalls = (list: { tool: string; args: string[] }[]) =>
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "selfhost-test-"));
   const repo = join(dir, "repo");
-  for (const path of ["scripts/selfhost.mjs", "scripts/doctor.mjs", "scripts/selfhost", "scripts/lib", "apphosting.yaml", "firestore.rules", "firestore.indexes.json", "infra/lifecycle", "infra/email-worker", "infra/distribute-worker"]) {
+  for (const path of ["scripts/selfhost.mjs", "scripts/doctor.mjs", "scripts/selfhost", "scripts/lib", "apphosting.yaml", "firestore.rules", "firestore.indexes.json", "infra/lifecycle", "infra/email-worker", "infra/distribute-worker", "infra/work-transcripts"]) {
     cpSync(join(REPO, path), join(repo, path), { recursive: true });
   }
   mkdirSync(join(dir, "bin"));
@@ -1230,5 +1230,92 @@ describe("npm run doctor -- --cloud", { timeout: SLOW }, () => {
     expect(r.out).toContain(`Project ${PROJECT} wasn't found`);
     expect(r.out).not.toContain("Billing");
     expect(r.code).toBe(1);
+  });
+});
+
+// Coding session transcripts (K's Work slice, decision S12): a private bucket a region.
+const SA = `firebase-app-hosting-compute@${PROJECT}.iam.gserviceaccount.com`;
+const GOOD_BUCKET = {
+  location: "US",
+  uniform_bucket_level_access: true,
+  public_access_prevention: "enforced",
+  lifecycle_config: { rule: [{ action: { type: "Delete" }, condition: { age: 180 } }] },
+};
+const GOOD_POLICY = { bindings: [{ role: "roles/storage.objectUser", members: [`serviceAccount:${SA}`] }] };
+
+describe("addon:work-transcripts", { timeout: SLOW }, () => {
+  it("keeps WORK_TRANSCRIPTS_ENABLED off until the add-on runs, and the add-on turns only it on", () => {
+    expect(KEPT_OFF.WORK_TRANSCRIPTS_ENABLED.addon).toBe("work-transcripts");
+    expect(switchesForAddon("work-transcripts")).toEqual(["WORK_TRANSCRIPTS_ENABLED"]);
+    expect(transcriptBucketName(PROJECT, "eu")).toBe(`${PROJECT}-yougrow-work-eu`);
+  });
+
+  it("says what is wrong with a bucket: its place, access, soft delete, the lifecycle rule and the role", () => {
+    expect(transcriptBucketProblems(GOOD_BUCKET, GOOD_POLICY, { location: "US", serviceAccount: SA })).toEqual([]);
+    const bad = transcriptBucketProblems(
+      { location: "EU", uniform_bucket_level_access: false, soft_delete_policy: { retentionDurationSeconds: "604800" }, lifecycle_config: { rule: [{ action: { type: "Delete" }, condition: { age: 30 } }] } },
+      { bindings: [{ role: "roles/storage.objectViewer", members: [`serviceAccount:${SA}`] }] },
+      { location: "US", serviceAccount: SA },
+    );
+    expect(bad).toEqual([
+      "it is in EU, not US beside its region's database",
+      "uniform bucket level access is off",
+      "public access prevention isn't enforced",
+      "soft delete keeps deleted parts 7 days, so Remove isn't final at once",
+      "no lifecycle rule deletes parts at 180 days",
+      `${SA} lacks roles/storage.objectUser on it`,
+    ]);
+  });
+
+  it("makes a private bucket for each region with a database, sets the rule and the role, and turns the switch on", async () => {
+    await readyForAddons();
+    writeState({ databases: { "(default)": "nam5", "signups-eu": "eur3" } });
+    const before = calls().length;
+    const r = await selfhost(["--apply", "addon:work-transcripts", "--yes"]);
+    expect(r.code).toBe(0);
+    const made = calls().slice(before).filter((c) => c.tool === "gcloud" && c.args[0] === "storage");
+    const us = `gs://${PROJECT}-yougrow-work-us`;
+    const eu = `gs://${PROJECT}-yougrow-work-eu`;
+    expect(made.filter((c) => c.args[2] === "create").map((c) => [c.args[3], c.args.find((a) => a.startsWith("--location="))])).toEqual([
+      [us, "--location=US"],
+      [eu, "--location=EU"],
+    ]);
+    for (const uri of [us, eu]) {
+      expect(made.some((c) => c.args[3] === uri && c.args.includes("--uniform-bucket-level-access") && c.args.includes("--public-access-prevention"))).toBe(true);
+      expect(made.some((c) => c.args[2] === "update" && c.args[3] === uri && c.args.includes("--clear-soft-delete"))).toBe(true);
+      expect(made.some((c) => c.args[2] === "update" && c.args[3] === uri && c.args.some((a) => a.startsWith("--lifecycle-file=") && a.endsWith("infra/work-transcripts/lifecycle.json")))).toBe(true);
+      expect(made.some((c) => c.args[2] === "add-iam-policy-binding" && c.args[3] === uri && c.args.includes("--role=roles/storage.objectUser") && c.args.includes(`--member=serviceAccount:${SA}`))).toBe(true);
+    }
+    expect(made.some((c) => String(c.args[3]).endsWith("-asia"))).toBe(false);
+    const env = entryMap(readFileSync(join(dir, "repo", "apphosting.live.yaml"), "utf8"));
+    expect(env.get("WORK_TRANSCRIPT_BUCKET_US")?.value).toBe(`${PROJECT}-yougrow-work-us`);
+    expect(env.get("WORK_TRANSCRIPT_BUCKET_EU")?.value).toBe(`${PROJECT}-yougrow-work-eu`);
+    expect(env.has("WORK_TRANSCRIPT_BUCKET_ASIA")).toBe(false);
+    expect(env.get("WORK_TRANSCRIPTS_ENABLED")?.value).toBe("true");
+  });
+
+  it("doctor --cloud checks each named bucket, and nothing while transcripts are off", async () => {
+    const name = `${PROJECT}-yougrow-work-us`;
+    const writeEnv = (entries: string) => writeFileSync(join(dir, "repo", "apphosting.live.yaml"), `env:\n${entries}`);
+    const ON = '  - variable: WORK_TRANSCRIPTS_ENABLED\n    value: "true"\n    availability:\n      - RUNTIME\n';
+    const BUCKET = `  - variable: WORK_TRANSCRIPT_BUCKET_US\n    value: ${name}\n    availability:\n      - RUNTIME\n`;
+    writeState({ backends: [{ id: PROJECT, region: "us-central1", environment: "live" }], databases: { "(default)": "nam5" }, buckets: [`gs://${name}`], bucketDetails: { [`gs://${name}`]: GOOD_BUCKET }, bucketPolicies: { [`gs://${name}`]: GOOD_POLICY } });
+    writeEnv(ON + BUCKET);
+    const good = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
+    expect(good.out).toContain(`ok    Transcript bucket gs://${name}: private, beside its database, soft delete off, deleted at 180 days`);
+    expect(mutatingCalls(calls())).toEqual([]);
+
+    writeState({ bucketDetails: { [`gs://${name}`]: { ...GOOD_BUCKET, soft_delete_policy: { retentionDurationSeconds: "604800" } } } });
+    const soft = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
+    expect(soft.out).toContain(`fail  The transcript bucket gs://${name}: soft delete keeps deleted parts 7 days, so Remove isn't final at once.`);
+    expect(soft.out).toContain(`fix: npm run selfhost -- --project ${PROJECT} --apply addon:work-transcripts`);
+
+    writeEnv(ON);
+    const none = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
+    expect(none.out).toContain("fail  WORK_TRANSCRIPTS_ENABLED is on, but no transcript bucket is set, so no region keeps transcripts.");
+
+    writeEnv("");
+    const off = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
+    expect(off.out).not.toContain("ranscript");
   });
 });

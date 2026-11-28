@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { AGENT_STEPS, agentGuideText } from "./agentGuide";
@@ -5,7 +7,7 @@ import { KEY_TOOLS } from "./keyTools";
 
 // The steps every coding agent gets (K's Work slice, plan section 6) are for any repo and any
 // business: they name nothing that only YouGrow's own repo has. YouGrow's conventions live in its
-// work-a-task skill (group 6), whose test checks it names every step here.
+// work-a-task skill, whose test below checks it names every step here.
 
 /** YouGrow's own skills, branch, files and conventions: none belongs in the generic steps. */
 const YOUGROW_ONLY = [/\bdev\b/i, /build-a-feature/, /add-a-switch/, /check-my-change/, /run-locally/, /deploy-your-own/, /work-a-task/, /apphosting/i, /Learning line/i, /pull_request_template/, /\bmain\b/i, /YouGrow/];
@@ -37,5 +39,48 @@ describe("the generic steps for coding agents", () => {
     expect(text.split("\n")[1]).toMatch(/^1\. Check the tools\. /);
     expect(dashesIn(text)).toEqual([]);
     expect(aiTellsIn(text)).toEqual([]);
+  });
+});
+
+describe("the work-a-task skill", () => {
+  const file = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
+  const text = file(".claude/skills/work-a-task/SKILL.md");
+  const body = text.slice(text.indexOf("\n---\n", 4) + 5);
+
+  it("is described as the plan words it, so agents pick it for a named task or the backlog", () => {
+    expect(text).toMatch(/^---\nname: work-a-task\n/);
+    expect(text).toContain(
+      'description: "Work a YouGrow Work task end to end through the Work MCP tools: read it, plan it, get a person\'s approval, write the build plan, build behind a switch, link the pull request and log back. Use it when someone names a Work task (76) or asks you to pick up work from the backlog."',
+    );
+  });
+
+  it("names every generic step, in order, as its own heading", () => {
+    const headings = [...body.matchAll(/^## (\d+)\. (.+)$/gm)].map((m) => `${m[1]}. ${m[2]}`);
+    expect(headings).toEqual(AGENT_STEPS.map((s, i) => `${i + 1}. ${s.name}`));
+  });
+
+  it("adds this repo's own habits to them", () => {
+    for (const words of ["`dev`", "`feat/work-76-short-name`", "`build-a-feature`", "`add-a-switch`", "`check-my-change`", "`.github/pull_request_template.md`", "`Work task: 76`", "`src/lib/loops/registry.ts`", "`apphosting.yaml`", "switch off in production", "Ask your person before you push"]) {
+      expect(body, words).toContain(words);
+    }
+  });
+
+  it("names only tools the Work MCP server has, and keeps the gates with people", () => {
+    const tools = new Set(KEY_TOOLS.map((t) => t.name));
+    const named = [...body.matchAll(/`([a-z]+(?:_[a-z]+)+|whoami)`/g)].map((m) => m[1]!).filter((w) => /^(whoami|list_|get_|save_|ask_|add_|suggest_|link_|draft_)/.test(w));
+    expect(named.length).toBeGreaterThan(8);
+    for (const name of named) expect(tools.has(name as never), name).toBe(true);
+    expect(body).toContain("Never ask for a key in the chat");
+    expect(body).toContain("Never wait in a loop for an approval");
+    expect(body).toMatch(/Never merge, deploy/);
+  });
+
+  it("is listed in AGENTS.md's skills, and keeps to house style with made up names only", () => {
+    expect(file("AGENTS.md")).toContain("- `work-a-task`: use it when someone names a Work task or asks you to pick up work from the backlog.");
+    expect(text).not.toMatch(/vizzybl/i);
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
   });
 });

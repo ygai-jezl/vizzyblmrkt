@@ -9,7 +9,7 @@ Then it shows what to ask next: how to find your way around, build a feature, ch
 work, and host your own copy on Google Cloud.
 
 The repo is set up for coding agents. [AGENTS.md](../AGENTS.md) tells the agent how the
-project works, five step by step skills in `.claude/skills/` guide the common jobs, and
+project works, seven step by step skills in `.claude/skills/` guide the common jobs, and
 `.claude/settings.json` makes the agent ask before anything that touches the cloud. Claude
 Code and Cursor both read these files, so you don't need to explain the project yourself.
 
@@ -129,6 +129,7 @@ Plain requests work. These are good starting points:
 | Check your work | "Check my change is ready for a pull request." | `check-my-change` |
 | Fix the local run | "npm run local fails, here's what it says: ..." | `run-locally` |
 | Host your own copy | "Host YouGrow on my Google Cloud project my-project-id. Follow docs/self-host.md." | `deploy-your-own` |
+| Work a task from your backlog | "Work on Work task 76: call get_task and follow next." | `work-a-task` |
 
 You can also start a skill directly: type `/` and its name, for example `/check-my-change`,
 in Claude Code or Cursor.
@@ -139,6 +140,22 @@ Some habits that help:
   switch on, so restart it after the agent adds one.
 - When the agent says it's done, it should quote the test results (`npm run typecheck`,
   `npm run lint`, `npm test`). If it doesn't, ask.
+
+### Work from your backlog
+
+If your team keeps its backlog in Work, in a copy of YouGrow, your agent can work a task from
+it: read the task, write a plan for your OK, write a build plan for your OK, then build behind a
+switch and link its pull request. It only suggests and records: you approve, merge and close.
+
+1. In your copy of YouGrow, open Work keys (in ⌘K, type "Connect an AI app to Work"), make a key
+   for Claude Code or Cursor, and run the lines it shows in your own terminal. Never paste the key
+   into the chat.
+2. Ask: `Work on Work task 76: call get_task and follow next.`
+3. The agent follows the `work-a-task` skill. It stops after each plan: approve it in Review,
+   under From your coding agents, or on the plan's own page.
+
+The help page Use Work from Claude Code, Cursor or a script, at `/help/work-keys` on your copy,
+has the rest.
 
 ## 5. Host your own copy on Google Cloud
 
@@ -184,7 +201,7 @@ approve it, especially anything with `deploy`, `selfhost` or `--apply`.
 | [AGENTS.md](../AGENTS.md) | The guide every agent reads first: commands, the code map, rules and known traps |
 | `CLAUDE.md` | Loads AGENTS.md into Claude Code (Cursor reads both) |
 | `agents/root_agent/AGENTS.md`, `workers/knowledge-scraper/AGENTS.md`, `infra/AGENTS.md`, `sdk/node/AGENTS.md` | Extra notes for those folders |
-| `.claude/skills/` | The five skills: `run-locally`, `deploy-your-own`, `add-a-switch`, `build-a-feature`, `check-my-change` |
+| `.claude/skills/` | The seven skills: `run-locally`, `deploy-your-own`, `add-a-switch`, `build-a-feature`, `add-a-connector`, `check-my-change`, `work-a-task` |
 | `.claude/settings.json` | What the agent may do freely, what it asks first, what it can't read, and the start and deploy hooks |
 | `.mcp.json`, `.cursor/mcp.json` | The optional Firebase MCP server (Google docs search, rollout logs) |
 | `scripts/doctor.mjs` | `npm run doctor`: checks your machine and prints a fix for each problem |

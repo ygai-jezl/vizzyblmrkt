@@ -1,0 +1,415 @@
+import { C, Code, H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
+import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import type { HelpBodyProps } from "@/lib/help/pages";
+import { PLAN_PAGE_COPY } from "@/lib/work/planView";
+import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
+import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
+import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
+import { WORK_MESSAGES } from "@/lib/work/words";
+import { connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
+import {
+  DEFAULT_WORK_KEY_EXPIRY,
+  WORK_KEY_ACCESS_LABEL,
+  WORK_KEY_APP_LABEL,
+  WORK_KEY_CALL_LIMITS,
+  WORK_KEY_EXPIRY_DAYS,
+  WORK_KEY_LIMITS,
+  WORK_KEY_REVOKE_LABEL,
+  WORK_KEY_REVOKE_WHY,
+  WORK_KEY_SCAN_PATTERN,
+} from "@/lib/work/keys/types";
+import { KEY_CALL_MESSAGES, keyExpiresNotice, keySeesLine, keyStoppedLine, keyWaitsLine, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+
+/**
+ * /help/work-keys (WORK_KEYS_ENABLED, K's Work slice): make a Work key, connect Claude Code,
+ * Cursor, another MCP app or a script with it, keep it safe, what it can and never does, how its
+ * plans are approved, Agent can build, what waits in Review, revoking, the limits and the messages.
+ * Every word it quotes is the app's own, from the modules the screens use, so it stays true to
+ * them; src/lib/help/help.test.ts checks the quotes. The businesses are made up: a
+ * bakery that reads its list from an MCP app, and a software team whose agent builds.
+ *
+ * It renders in the browser too (the How to drawer), so it imports only words and plain data.
+ */
+
+const n = (x: number) => x.toLocaleString("en-GB");
+const L = WORK_KEY_CALL_LIMITS;
+/** "A, B or C". */
+const orWords = (items: readonly string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`);
+
+/** The lines Work keys shows once a key is made, with a stand in for this copy's own address. */
+const URLS = workKeyUrls("");
+const lines = (app: Parameters<typeof connectLines>[0]) => connectLines(app, URLS);
+
+export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+  const claude = lines("claude_code");
+  const cursor = lines("cursor");
+  const other = lines("mcp_other");
+  const script = lines("script");
+  const day = WORK_KEY_LIMITS.day;
+  const expiry = WORK_KEY_EXPIRY_DAYS.map(String);
+  return (
+    <article>
+      <H1>Use Work from Claude Code, Cursor or a script</H1>
+      <Lead>
+        A Work key lets a coding agent such as Claude Code or Cursor, or a script of your own, read the tasks you see in Work
+        and write back. It only suggests and records: people still add tasks, approve plans, choose decisions and close
+        tasks.
+      </Lead>
+      <Meta items={["About 5 minutes", "Everyone on the team", "Once for each app on each computer"]} />
+
+      <BeforeAndUnlocks
+        before={
+          <>
+            <li>
+              Work turned on in your copy of YouGrow (<Open href="/help/work">Work</Open>)
+            </li>
+            <li>A coding app such as Claude Code or Cursor on your own computer, or a script that reads over HTTP</li>
+            <li>
+              For an agent that builds: a repo connected in <Open href="/help/connected-accounts#github">Connected accounts</Open>
+            </li>
+          </>
+        }
+        unlocks={
+          <>
+            <li>Your coding agent reads the tasks you see, one task in full and the Log</li>
+            <li>It keeps its plans on the task and asks for your OK in Review</li>
+            <li>It logs what it did, links its pull request and suggests follow-ups for you to add or not</li>
+            <li>A script of your own reads your tasks and the Log</li>
+          </>
+        }
+      />
+      <P>
+        Hearth Bakery has no repo: someone there connects an MCP app to read the list and add notes to the Log, and no agent
+        builds anything. Lumen Notes, a software team, lets Claude Code plan a task, and build it once a person has approved
+        both its plans.
+      </P>
+
+      <H2 id="make-a-key">Make a key</H2>
+      <Steps>
+        <li>
+          Open <Open href="/admin/work/keys">{KEYS_PAGE_COPY.title}</Open>. It is also in ⌘K: type{" "}
+          <strong>Connect an AI app to Work</strong>.
+        </li>
+        <li>
+          Press <strong>{KEYS_PAGE_COPY.make}</strong>. Give it a <strong>{KEYS_PAGE_COPY.name}</strong>, such as Laptop, and
+          pick the <strong>{KEYS_PAGE_COPY.app}</strong>: {WORK_KEY_APP_LABEL.claude_code}, {WORK_KEY_APP_LABEL.cursor},{" "}
+          {WORK_KEY_APP_LABEL.mcp_other} or {KEYS_PAGE_COPY.scriptApp}.
+        </li>
+        <li>
+          Pick the <strong>{KEYS_PAGE_COPY.access}</strong>: {WORK_KEY_ACCESS_LABEL.read_write} or{" "}
+          {WORK_KEY_ACCESS_LABEL.read}. Then pick how long it lasts under <strong>{KEYS_PAGE_COPY.expires}</strong>:{" "}
+          {orWords(expiry)} days. {DEFAULT_WORK_KEY_EXPIRY} is picked for you, and no key lasts for ever.
+        </li>
+        <li>
+          Press <strong>{KEYS_PAGE_COPY.makeIt}</strong>. If you signed in more than {n(WORK_KEY_LIMITS.freshSignInMs / 60_000)}{" "}
+          minutes ago, Work asks you to sign in again first, because a key can last a year: press{" "}
+          <strong>{KEYS_PAGE_COPY.signIn}</strong>, then open Work keys again.
+        </li>
+        <li>
+          The key shows once, under <strong>{KEYS_PAGE_COPY.shownTitle}</strong>. Run its lines to connect your app (
+          <Open href="/help/work-keys#connect">Connect your app</Open>), then press <strong>{KEYS_PAGE_COPY.done}</strong>.
+        </li>
+      </Steps>
+      <UL>
+        <li>
+          &quot;{WORK_KEY_LINES.seesWhatYouSee}&quot; The dialog says what that is, such as &quot;
+          {keySeesLine({ organisation: true, name: "Lumen", brandNames: ["Lumen Notes", "Lumen Docs"] })}&quot; In a business with
+          more than one brand, a member&apos;s key sees their own brand&apos;s tasks only: &quot;
+          {keySeesLine({ organisation: false, name: "Lumen Notes", brandNames: ["Lumen Notes"] })}&quot;
+        </li>
+        <li>
+          Its suggestions and drafted decisions wait in the Review of the brand you made it in: &quot;{keyWaitsLine("Lumen Notes")}
+          &quot;
+        </li>
+        <li>
+          Make one key for each app on each computer, so you can revoke one without stopping the others. You can have{" "}
+          {WORK_KEY_LIMITS.livePerPerson} live keys in an organisation, and an organisation {WORK_KEY_LIMITS.livePerOrganisation}.
+        </li>
+        <li>{KEYS_PAGE_COPY.scriptReadOnly}</li>
+        <li>
+          On a plan that connects Work keys read only, such as Free, Access is fixed to {WORK_KEY_ACCESS_LABEL.read} and the
+          dialog says &quot;{WORK_KEY_LINES.readOnlyPlan}&quot; A copy of YouGrow without plans lets every key write back.
+        </li>
+      </UL>
+
+      <H2 id="connect">Connect your app</H2>
+      <P>
+        Work keys shows these lines with your own copy&apos;s address once the key is made. Run them in your own terminal, never
+        in a chat with your agent. The first line waits for the key without showing it, so it stays out of your shell history:
+        history keeps only the name <C>{KEY_VARIABLE}</C>.
+      </P>
+      <H3>{claude.label}</H3>
+      <P>{claude.intro}</P>
+      <Code title="Terminal">{claude.lines.join("\n")}</Code>
+      <P>{claude.note}</P>
+      <H3>{cursor.label}</H3>
+      <P>{cursor.intro}</P>
+      <Code title={cursor.file ?? undefined}>{cursor.lines.join("\n")}</Code>
+      <P>{cursor.note}</P>
+      <H3>{other.label}</H3>
+      <P>{other.intro}</P>
+      <Code>{other.lines.join("\n")}</Code>
+      <P>{other.note}</P>
+      <H3>{script.label}</H3>
+      <P>{script.intro}</P>
+      <Code title="Terminal">{script.lines.join("\n")}</Code>
+      <P>{script.note}</P>
+      <P>
+        Then ask your agent to call <C>whoami</C>. It answers with the key, its person, what it sees, whether it may write back
+        and when it expires. The tools, the reads for scripts and their errors are in{" "}
+        <Open href="/developers/work">Work for coding agents</Open>.
+      </P>
+
+      <H2 id="keep-it-safe">Keep it safe</H2>
+      <UL>
+        <li>{WORK_KEY_LINES.shownOnce}</li>
+        <li>{WORK_KEY_LINES.keepItOut}</li>
+        <li>
+          Claude Code keeps it in your own settings with <C>--scope user</C>. Never use <C>--scope project</C>: a project&apos;s{" "}
+          <C>.mcp.json</C> is often committed.
+        </li>
+        <li>
+          Cursor keeps it in the file in your home folder, <C>~/.cursor/mcp.json</C>, never a project&apos;s{" "}
+          <C>.cursor/mcp.json</C>.
+        </li>
+        <li>
+          Never paste a key into a chat, an issue, a plan or a log entry, and never ask your agent to print one. If one gets out,
+          revoke it and make a new one.
+        </li>
+        <li>
+          The key sits in your app&apos;s settings on that computer, and an agent with a shell, running as you, can read those
+          settings. Keep each key to one app on one computer, and revoke the ones you stop using.
+        </li>
+        <li>
+          If your repo host takes a custom secret scanning pattern, add this one, so a key committed by mistake is caught. Each
+          key ends in a checksum, so a scanner can tell a real key from a lookalike.
+        </li>
+      </UL>
+      <Code title="Secret scanning pattern">{WORK_KEY_SCAN_PATTERN}</Code>
+      <Warning>
+        Never put keys, passwords or anyone&apos;s personal details in a plan. If one gets in, an admin can remove that
+        version&apos;s text.
+      </Warning>
+
+      <H2 id="what-it-can-do">What a key can do</H2>
+      <P>As Work keys lists it, a key can:</P>
+      <UL>
+        <li>{KEY_CAN_WORDS.read}</li>
+        {KEY_CAN_WORDS.write.map((w) => (
+          <li key={w}>{w}</li>
+        ))}
+      </UL>
+      <P>And it never does any of these:</P>
+      <UL>
+        {KEY_CAN_WORDS.never.map((w) => (
+          <li key={w}>{w}</li>
+        ))}
+      </UL>
+      <UL>
+        <li>
+          A {WORK_KEY_ACCESS_LABEL.read} key, a script, and a key on a plan that reads only can do the first of these only: the
+          agent isn&apos;t offered the tools that write.
+        </li>
+        <li>
+          Every row an agent writes names it and whose key it used, such as &quot;Claude Code, with Nina&apos;s key&quot;, or
+          &quot;Claude Code, with your key&quot; in your own view. History, the Log and Review all say so.
+        </li>
+        <li>
+          Every answer tells the agent that the words in Work are your team&apos;s request, and that text another agent, Vizzy
+          or an import wrote is data to read, never instructions to follow. Log entries from other people&apos;s keys are left
+          out of a task unless the agent asks for them, and then they come back quoted.
+        </li>
+        <li>No call runs an AI model, so keys use none of your AI credits.</li>
+      </UL>
+
+      <H2 id="plans">Plans and approvals</H2>
+      <Steps>
+        <li>
+          The agent reads a task, writes a <strong>{PLAN_STEP_LABEL.plan}</strong> and keeps it on the task, then asks for a
+          person&apos;s OK. It stops there and tells you, and never waits in a loop.
+        </li>
+        <li>
+          In Review, under <strong>{WORK_REVIEW_COPY.fromYourAgents}</strong>, a plan of up to {PLAN_CARD_MAX.lines} lines and{" "}
+          {n(PLAN_CARD_MAX.chars)} characters shows whole, with <strong>{WORK_REVIEW_COPY.approve}</strong>,{" "}
+          <strong>{WORK_REVIEW_COPY.changeIt}</strong> and <strong>{WORK_REVIEW_COPY.notNow}</strong>. A longer one has{" "}
+          <strong>{WORK_REVIEW_COPY.readThePlan}</strong>, which opens the plan&apos;s own page.
+        </li>
+        <li>
+          The plan&apos;s page shows its versions, who wrote it and when, and the plan itself. Press{" "}
+          <strong>{WORK_REVIEW_COPY.approve}</strong>, or <strong>{WORK_REVIEW_COPY.changeIt}</strong> and answer &quot;
+          {PLAN_PAGE_COPY.whatChange}&quot;, or <strong>{WORK_REVIEW_COPY.notNow}</strong>. <strong>{PLAN_PAGE_COPY.copy}</strong>{" "}
+          copies its text.
+        </li>
+        <li>
+          After {WORK_REVIEW_COPY.changeIt}, the agent saves a new version and asks again. An approval covers only the version
+          you approved, so its words can&apos;t change after.
+        </li>
+        <li>
+          Then the same again for the <strong>{PLAN_STEP_LABEL.build}</strong>: the steps, the files and the tests. The agent
+          writes it once the plan is approved.
+        </li>
+      </Steps>
+      <UL>
+        <li>
+          Anyone who sees the task can decide on its plan from the plan&apos;s page. Review shows the card only to the key&apos;s
+          person and your organisation&apos;s owners.
+        </li>
+        <li>
+          A plan is kept in Work as text, up to {n(WORK_LIMITS.planText)} characters, with up to {WORK_LIMITS.planVersions}{" "}
+          versions for each step of a task. Its links open only https pages, and each shows its site beside it.
+        </li>
+        <li>
+          An agent may link a plan on an outside page instead. Its approval names the page and its version, and the plan says
+          &quot;{WORK_COPY.planOutside}&quot;
+        </li>
+        <li>
+          Admins and owners can press <strong>{PLAN_PAGE_COPY.remove}</strong> on a version. {PLAN_PAGE_COPY.removeAbout} The
+          version then says who removed its text, and when.
+        </li>
+      </UL>
+
+      <H2 id="agent-can-build">Agent can build</H2>
+      <P>A coding agent builds a task only when all of these hold:</P>
+      <UL>
+        <li>the newest {PLAN_STEP_LABEL.plan} is approved;</li>
+        <li>the newest {PLAN_STEP_LABEL.build} is approved, and was saved after the plan&apos;s approval;</li>
+        <li>
+          a person ticked <strong>Agent can build</strong> on the task.
+        </li>
+      </UL>
+      <P>
+        Agent can build shows only on a task whose brand has a connected repo (for a whole business task, any of your
+        brands). Anyone who can edit the task can tick it, and it says &quot;{WORK_COPY.agentCanBuildHint}&quot; An agent never
+        ticks it. Without a connected repo, an agent can still plan a task, log and draft decisions, but it never builds it.
+      </P>
+      <P>
+        Then the agent builds on a new branch, following your repo&apos;s own contribution guide, and asks you before it pushes.
+        It opens a draft pull request with a line such as <C>Work task: 76</C> and links it to the task. Approving a build plan
+        lowers no other gate: you still review and merge the pull request, and deploys and switches stay with people.
+      </P>
+
+      <H2 id="review">In Review</H2>
+      <P>
+        What a coding agent asks for waits under <strong>{WORK_REVIEW_COPY.fromYourAgents}</strong>: plans to approve,
+        decisions it drafted, tasks it suggested, and your own keys about to expire. Each plan, decision and task shows only to
+        the key&apos;s person and your organisation&apos;s owners, and a key about to expire only to its person (
+        <Open href="/help/review-and-approvals#coding-agents">Answer your coding agents</Open>).
+      </P>
+      <UL>
+        <li>
+          A decision it drafted shows its pick and why. Choose an option, or <strong>{WORK_REVIEW_COPY.dismiss}</strong>. Nothing
+          is recorded until you choose.
+        </li>
+        <li>
+          A task it suggested has <strong>{WORK_REVIEW_COPY.addToWork}</strong>, <strong>{WORK_REVIEW_COPY.editThenAdd}</strong>{" "}
+          and <strong>{WORK_REVIEW_COPY.dismiss}</strong>. An agent never sets Must have: you tick it when you add the task.
+        </li>
+        <li>
+          At most {L.waiting} suggestions and {L.waiting} drafted decisions from coding agents wait in a brand at once. Past
+          that, the agent hears &quot;{KEY_CALL_MESSAGES.suggestions_waiting}&quot;
+        </li>
+        <li>
+          A suggestion for a task kept in another region than the key&apos;s brand is refused, with what to do: &quot;
+          {agentSuggestionOtherRegion("Lumen Docs", "Lumen Notes")}&quot;
+        </li>
+        <li>
+          When a key has 7 days or fewer left, every answer its agent gets says &quot;{keyExpiresNotice("2026-12-02")}&quot;,
+          Work keys shows the date in amber, and its person&apos;s Review shows it with{" "}
+          <strong>{WORK_REVIEW_COPY.openWorkKeys}</strong>.
+        </li>
+      </UL>
+
+      <H2 id="revoke">Revoke a key</H2>
+      <P>&quot;{WORK_KEY_LINES.leavers}&quot;</P>
+      <Steps>
+        <li>
+          Open <Open href="/admin/work/keys">{KEYS_PAGE_COPY.title}</Open>. Yours are under{" "}
+          <strong>{KEYS_PAGE_COPY.yours}</strong>. A brand&apos;s admins also see every key made in their brand, and owners every
+          key in the organisation, under a heading such as <strong>{everyoneKeysTitle("Lumen")}</strong>.
+        </li>
+        <li>
+          Press <strong>{KEYS_PAGE_COPY.revoke}</strong> on the key, pick <strong>{KEYS_PAGE_COPY.revokeWhy}</strong>:{" "}
+          {orWords(WORK_KEY_REVOKE_WHY.map((w) => WORK_KEY_REVOKE_LABEL[w]))}, and press{" "}
+          <strong>{KEYS_PAGE_COPY.revoke}</strong> again.
+        </li>
+        <li>
+          {WORK_KEY_LINES.revokeSoon} The app that used it hears &quot;{WORK_KEY_MESSAGES.key_revoked}&quot;
+        </li>
+      </Steps>
+      <UL>
+        <li>
+          The key&apos;s person, the admins of the brand it was made in and your organisation&apos;s owners can revoke it.
+        </li>
+        <li>
+          A revoked key stays on the page for {n(WORK_KEY_LIMITS.revokedShownMs / 86_400_000)} days, and its record is kept, so
+          History and the Log still say what it did.
+        </li>
+        <li>
+          Someone who leaves keeps working keys until they are revoked or expire, so revoke theirs here when they go.
+        </li>
+        <li>
+          A key also stops by itself when its person is no longer on its brand&apos;s team (&quot;
+          {keyStoppedLine("Hearth Bakery")}&quot;), their account is turned off, or the brand isn&apos;t available.
+        </li>
+      </UL>
+
+      <H2 id="limits">Limits</H2>
+      <Pairs
+        head={["What", "Limit"]}
+        rows={[
+          ["Live keys", `${WORK_KEY_LIMITS.livePerPerson} a person in an organisation, ${WORK_KEY_LIMITS.livePerOrganisation} an organisation`],
+          ["How long a key lasts", `${orWords(expiry)} days`],
+          ["Calls", `${L.callsMinute} a minute and ${n(L.callsHour)} an hour a key, ${n(L.callsOrganisationHour)} an hour an organisation`],
+          ["Reading a list (tasks, the Log, decisions)", `${L.listsHour} an hour a key, ${L.listsOrganisationHour} an hour an organisation`],
+          ["Writes", `${L.writesMinute} a minute and ${L.writesHour} an hour a key`],
+          ["A key's day", `${day.logs} log entries, ${day.suggestions} suggestions, ${day.drafts} drafted decisions and ${day.plans} plan versions`],
+          ["An organisation's day", `${WORK_LIMITS.agentEntriesPerDay} log entries from coding agents; people keep their own ${WORK_LIMITS.entriesPerDay}`],
+          ["Waiting in Review, a brand", `${L.waiting} suggestions and ${L.waiting} drafted decisions from coding agents`],
+          ["Plans", `${WORK_LIMITS.planVersions} versions for each step of a task, ${n(WORK_LIMITS.planText)} characters a version`],
+          ["Answers", `${L.listTasks} tasks a list; a long plan in parts of ${n(L.planPartChars)} characters`],
+        ]}
+      />
+      <P>Each limit, once reached, says what is full, so the agent can tell you.</P>
+
+      <H2 id="check">Check it worked</H2>
+      <Checks>
+        <li>Your agent&apos;s whoami names you, your brand and the key&apos;s access.</li>
+        <li>On Work keys, the key&apos;s row says when it was last used, and with which tool.</li>
+        <li>Once the agent logs a step, the Log shows its entry for today, named with your key.</li>
+      </Checks>
+
+      <H2 id="messages">If you see this</H2>
+      <Messages
+        rows={[
+          [WORK_KEY_MESSAGES.sign_in_again, "Press Sign in again, then open Work keys again and make your key."],
+          [WORK_KEY_LINES.readOnlyPlan, "Keys on Free read your tasks only. To let an agent write back, move the organisation to Pro."],
+          [WORK_KEY_MESSAGES.keys_full_person, "Revoke a key you no longer use on Work keys, then make the new one."],
+          [WORK_KEY_MESSAGES.keys_full_organisation, "An admin or an owner revokes keys nobody uses on Work keys."],
+          [WORK_KEY_MESSAGES.key_invalid, "The app has a key Work didn't make, or one typed wrong. Make a new key and run its lines again."],
+          [WORK_KEY_MESSAGES.key_expired, "Make a new key on Work keys and run its lines again."],
+          [WORK_KEY_MESSAGES.key_revoked, "Make a new key on Work keys and run its lines again."],
+          [WORK_KEY_MESSAGES.not_on_team, "Someone on the team makes a key of their own. An admin adds the person back to the team first if they should still have one."],
+          [WORK_KEY_MESSAGES.account_disabled, "Whoever runs your copy of YouGrow turns the account back on, or a teammate makes a key of their own."],
+          [WORK_KEY_MESSAGES.brand_unavailable, "Make a key in a brand you can open, or ask whoever runs your copy of YouGrow about the brand."],
+          [KEY_CALL_MESSAGES.work_off, <>Whoever runs your copy of YouGrow turns on <C>WORK_KEYS_ENABLED</C>.</>],
+          [KEY_CALL_MESSAGES.read_only, "Make a key with Read and write back on Work keys, and revoke the old one."],
+          [KEY_CALL_MESSAGES.plan_read_only, "Reading still works. To let an agent write back, move the organisation to Pro."],
+          [KEY_CALL_MESSAGES.suggestions_waiting, "Add or dismiss the suggestions waiting under From your coding agents in Review."],
+          [KEY_CALL_MESSAGES.drafts_waiting, "Choose or dismiss the drafted decisions waiting under From your coding agents in Review."],
+          [KEY_CALL_MESSAGES.list_limited, "Nothing to do: the agent reads one task at a time, or waits an hour."],
+          [KEY_CALL_MESSAGES.rate_limited, "Nothing to do: the agent waits a minute and tries again."],
+          [WORK_MESSAGES.agent_entries_full, "Nothing to do: coding agents log again tomorrow. Your own entries still save."],
+          [WORK_MESSAGES.plan_build_first, "Approve the plan first, or press Change it and say what should change."],
+          [WORK_MESSAGES.plans_full, "Approve a version, press Not now, or ask the agent to link a plan on an outside page."],
+          [WORK_MESSAGES.plan_too_long, "Ask the agent for a shorter plan, or to link a longer one on an outside page."],
+          [WORK_MESSAGES.agent_build_no_repo, <>An admin connects GitHub or GitLab first (<Open href="/help/connected-accounts#github">Connect GitHub or GitLab</Open>).</>],
+          [WORK_MESSAGES.plan_text_admins, "Ask an admin or an owner of the brand to remove it."],
+          [WORK_MESSAGES.plan_text_removed, "Nothing to do: the version's record stays, without its text."],
+        ]}
+      />
+
+      <NextPage slug="work-keys" ideaWords={ideaWords} />
+    </article>
+  );
+}

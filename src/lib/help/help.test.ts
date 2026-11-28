@@ -49,6 +49,14 @@ import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/l
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages";
 import { SUGGEST_WORDS, basedOnLine, cantSeeLine } from "@/lib/brandStrategy/suggestRules";
+import { KEY_CALL_LIMIT, KEY_CALL_ORG_LIMIT } from "@/lib/work/keys/http";
+import { AGENT_WAITING_MAX, KEY_LIST_LIMIT, KEY_LIST_MAX, KEY_LIST_ORG_LIMIT, KEY_WRITE_LIMIT, PLAN_PART_CHARS } from "@/lib/work/keyTools";
+import { connectLines, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
+import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
+import { WORK_LIMITS } from "@/lib/work/types";
+import { WORK_MESSAGES } from "@/lib/work/words";
 
 
 /**
@@ -394,6 +402,15 @@ describe("links into the help", () => {
     expect(helpFor("/admin/workspace/w1/templatize")).toBe("/help/write-and-schedule#write");
     expect(helpFor("/admin/workspaces")).toBe("/help/programmes-and-knowledge#start");
     expect(HELP_PLACES).toEqual(expect.arrayContaining(["/help/work", "/help/work#tasks", "/help/work#log"]));
+  });
+
+  it("sends Work keys and a task's plan pages to Work keys' help, and a task's own page to Work's", () => {
+    expect(helpFor("/admin/work/keys")).toBe("/help/work-keys");
+    expect(helpFor("/admin/work/76/plans/plan")).toBe("/help/work-keys#plans");
+    expect(helpFor("/admin/work/76/plans/build")).toBe("/help/work-keys#plans");
+    expect(helpFor("/admin/work/76")).toBe("/help/work");
+    expect(helpFor("/admin/work/keysmith")).toBe("/help/work");
+    expect(HELP_PLACES).toEqual(expect.arrayContaining(["/help/work-keys", "/help/work-keys#plans"]));
   });
 
   it("opens the People list's page from the People area only with People on", () => {
@@ -1604,6 +1621,132 @@ describe("Review and approvals with From your coding agents (WORK_KEYS_ENABLED)"
   it("follows what the How to drawer is told", () => {
     expect(drawerBodyProps({ workKeys: true } as never).workKeys).toBe(true);
     expect(drawerBodyProps(null as never).workKeys).toBe(false);
+  });
+});
+
+describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const SLUG = "work-keys";
+  const md = () => docToMarkdown(HELP_BODIES[SLUG]!(), "https://app.example.com");
+  const section = (text: string, id: string, next: string) => text.slice(text.indexOf(id), text.indexOf(next));
+
+  it("is listed right after Work, only while Work keys are on, with the sections the plan names", () => {
+    const i = HELP_PAGES.findIndex((p) => p.slug === SLUG);
+    expect(HELP_PAGES[i - 1]?.slug).toBe("work");
+    expect(HELP_PAGES[i]).toMatchObject({ label: "Work keys", group: "start", path: "/help/work-keys", onlyWhen: "work_keys" });
+    const ids = elements(HELP_BODIES[SLUG]!())
+      .filter((e) => e.type === H2)
+      .map((e) => String(e.props.id));
+    expect(ids).toEqual(["make-a-key", "connect", "keep-it-safe", "what-it-can-do", "plans", "agent-can-build", "review", "revoke", "limits", "check", "messages"]);
+    expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(true);
+    vi.stubEnv("WORK_KEYS_ENABLED", "");
+    expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(false);
+    expect(shownHelpPages().map((p) => p.slug)).not.toContain(SLUG);
+    // Work keys need Work.
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_ENABLED", "");
+    expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(false);
+  });
+
+  it("quotes the messages the plan names, and screen 7c's refusals, in the app's own words", () => {
+    const text = md();
+    for (const m of ["To make a key, sign in again.", "Free plans connect read only. Writing back to Work comes with Pro.", "When someone leaves, revoke their keys here."]) {
+      expect(text, m).toContain(m);
+    }
+    expect(WORK_KEY_MESSAGES.sign_in_again.startsWith("To make a key, sign in again.")).toBe(true);
+    expect(text).toContain(`"${WORK_KEY_LINES.readOnlyPlan}"`);
+    expect(text).toContain(`"${WORK_KEY_LINES.leavers}"`);
+    // Screen 7c: a suggestion for another region, and a full Review.
+    expect(text).toContain(`"${agentSuggestionOtherRegion("Lumen Docs", "Lumen Notes")}"`);
+    expect(text).toContain(`"${KEY_CALL_MESSAGES.suggestions_waiting}"`);
+    // What a person or their agent can see from a key, each with what to do.
+    const messages = section(text, "## If you see this", "Next: ");
+    for (const m of [
+      WORK_KEY_MESSAGES.sign_in_again,
+      WORK_KEY_MESSAGES.keys_full_person,
+      WORK_KEY_MESSAGES.keys_full_organisation,
+      WORK_KEY_MESSAGES.key_invalid,
+      WORK_KEY_MESSAGES.key_expired,
+      WORK_KEY_MESSAGES.key_revoked,
+      WORK_KEY_MESSAGES.not_on_team,
+      WORK_KEY_MESSAGES.account_disabled,
+      WORK_KEY_MESSAGES.brand_unavailable,
+      KEY_CALL_MESSAGES.work_off,
+      KEY_CALL_MESSAGES.read_only,
+      KEY_CALL_MESSAGES.plan_read_only,
+      KEY_CALL_MESSAGES.suggestions_waiting,
+      KEY_CALL_MESSAGES.drafts_waiting,
+      WORK_MESSAGES.agent_entries_full,
+      WORK_MESSAGES.plan_build_first,
+      WORK_MESSAGES.agent_build_no_repo,
+      WORK_MESSAGES.plan_text_admins,
+    ]) {
+      expect(messages, m).toContain(`"${m}"`);
+    }
+  });
+
+  it("says how to keep a key safe: user scope, the global Cursor file, never a project's file or a chat, the scanning pattern, and nothing secret in a plan", () => {
+    const safe = section(md(), "## Keep it safe", "## What a key can do");
+    for (const words of ["`--scope user`", "`--scope project`", "`~/.cursor/mcp.json`", "`.cursor/mcp.json`", "never ask your agent to print one", WORK_KEY_LINES.keepItOut, WORK_KEY_LINES.shownOnce]) {
+      expect(safe, words).toContain(words);
+    }
+    expect(safe).toContain(`\`\`\`\n${WORK_KEY_SCAN_PATTERN}\n\`\`\``);
+    expect(safe).toContain("Never put keys, passwords or anyone's personal details in a plan. If one gets in, an admin can remove that version's text.");
+  });
+
+  it("shows the lines Work keys shows for every app, with a stand in for the address", () => {
+    const text = section(md(), "## Connect your app", "## Keep it safe");
+    for (const app of WORK_KEY_APPS) {
+      const l = connectLines(app, workKeyUrls(""));
+      expect(text, app).toContain(`### ${l.label}`);
+      expect(text, app).toContain(l.lines.join("\n"));
+      expect(text, app).toContain(l.note);
+    }
+    expect(text).toContain("https://your-yougrow-address/api/mcp/work");
+  });
+
+  it("says when an agent builds, in the task page's words", () => {
+    const build = section(md(), "## Agent can build", "## In Review");
+    expect(build).toContain(`"${WORK_COPY.agentCanBuildHint}"`);
+    expect(build).toContain("saved after the plan's approval");
+    expect(build).toContain("asks you before it pushes");
+    expect(build).toContain("lowers no other gate");
+  });
+
+  it("gives the limits the gate and the tools hold a key to", () => {
+    const limits = section(md(), "## Limits", "## Check it worked");
+    const n = (x: number) => x.toLocaleString("en-GB");
+    for (const words of [
+      `${KEY_CALL_LIMIT.burstLimit} a minute and ${n(KEY_CALL_LIMIT.hourlyLimit)} an hour a key, ${n(KEY_CALL_ORG_LIMIT.hourlyLimit)} an hour an organisation`,
+      `${KEY_LIST_LIMIT.hourlyLimit} an hour a key, ${KEY_LIST_ORG_LIMIT.hourlyLimit} an hour an organisation`,
+      `${KEY_WRITE_LIMIT.burstLimit} a minute and ${KEY_WRITE_LIMIT.hourlyLimit} an hour a key`,
+      `${WORK_KEY_LIMITS.day.logs} log entries, ${WORK_KEY_LIMITS.day.suggestions} suggestions, ${WORK_KEY_LIMITS.day.drafts} drafted decisions and ${WORK_KEY_LIMITS.day.plans} plan versions`,
+      `${WORK_LIMITS.agentEntriesPerDay} log entries from coding agents; people keep their own ${WORK_LIMITS.entriesPerDay}`,
+      `${AGENT_WAITING_MAX} suggestions and ${AGENT_WAITING_MAX} drafted decisions`,
+      `${KEY_LIST_MAX} tasks a list; a long plan in parts of ${n(PLAN_PART_CHARS)} characters`,
+      `${WORK_KEY_LIMITS.livePerPerson} a person in an organisation, ${WORK_KEY_LIMITS.livePerOrganisation} an organisation`,
+      `${WORK_LIMITS.planVersions} versions for each step of a task, ${n(WORK_LIMITS.planText)} characters a version`,
+    ]) {
+      expect(limits, words).toContain(words);
+    }
+  });
+
+  it("links to Work, Connected accounts, Review's coding agents section, Work keys and the developer page", () => {
+    const hrefs = elements(HELP_BODIES[SLUG]!())
+      .map((e) => e.props.href)
+      .filter((h): h is string => typeof h === "string");
+    expect(hrefs).toEqual(expect.arrayContaining(["/help/work", "/help/connected-accounts#github", "/help/review-and-approvals#coding-agents", "/admin/work/keys", "/developers/work", "/help/work-keys#connect"]));
+  });
+
+  it("uses made up businesses only, and keeps to house style", () => {
+    const text = md();
+    expect(text).toContain("Hearth Bakery");
+    expect(text).toContain("Lumen Notes");
+    expect(text).not.toMatch(/vizzybl/i);
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
   });
 });
 

@@ -8,6 +8,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "organisation-brands": () => import("./pages/organisation-brands"),
   "sign-in-and-passwords": () => import("./pages/sign-in-and-passwords"),
   "work": () => import("./pages/work"),
+  "work-keys": () => import("./pages/work-keys"),
   "email-sending": () => import("./pages/email-sending"),
   "your-brand": () => import("./pages/your-brand"),
   "email-style": () => import("./pages/email-style"),

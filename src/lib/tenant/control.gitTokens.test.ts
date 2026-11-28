@@ -4,6 +4,7 @@ import { FakeFirestore } from "./testing/fakeFirestore";
 import {
   clearTenantGitReconnect,
   markTenantGitReconnect,
+  refreshTenantGitAppAccount,
   setTenantGitRepos,
   swapTenantGitToken,
 } from "./control";
@@ -232,5 +233,65 @@ describe("setTenantGitRepos", () => {
     await setTenantGitRepos("ten_A", "gitlab", [NEW_REPO], db);
     expect(stored(db).github).toEqual(github());
     expect(stored(db, "ten_B").gitlab).toEqual(gitlab());
+  });
+});
+
+describe("refreshTenantGitAppAccount", () => {
+  // A GitHub App connection keeps its install's account as GitHub names it now (ADR-0030).
+  const app = (over: Record<string, unknown> = {}) => ({
+    provider: "github",
+    kind: "app",
+    installationId: 77,
+    accountLogin: "fernhill-web",
+    accountType: "Organization",
+    scope: "contents:read",
+    connectedBy: "usr_admin",
+    connectedAt: "2026-11-01T00:00:00.000Z",
+    ...over,
+  });
+  const appDb = (conn: Record<string, unknown> = app()) => {
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_A", tenantDoc({ github: conn }));
+    return db;
+  };
+
+  it("saves an organisation's new login and keeps the rest of the connection", async () => {
+    const db = appDb();
+    expect(await refreshTenantGitAppAccount("ten_A", 77, { accountLogin: "fernhill-studio", accountType: "Organization" }, db)).toBe(true);
+    expect(stored(db).github).toEqual(app({ accountLogin: "fernhill-studio" }));
+    expect(db.raw("tenants", "ten_A")?.updatedAt).not.toBe("2026-11-01T00:00:00.000Z");
+    expect((await getTenantById("ten_A", db))?.gitConnections?.github?.accountLogin).toBe("fernhill-studio");
+  });
+
+  it("adds the account type to a connection saved before it was kept", async () => {
+    const { accountType: _older, ...untyped } = app();
+    const db = appDb(untyped);
+    expect(stored(db).github).not.toHaveProperty("accountType");
+    expect(await refreshTenantGitAppAccount("ten_A", 77, { accountLogin: "fernhill-web", accountType: "Organization" }, db)).toBe(true);
+    expect(stored(db).github?.accountType).toBe("Organization");
+  });
+
+  it("writes nothing when nothing changed, or GitHub gave no login or type", async () => {
+    const db = appDb();
+    expect(await refreshTenantGitAppAccount("ten_A", 77, { accountLogin: "fernhill-web", accountType: "Organization" }, db)).toBe(false);
+    expect(await refreshTenantGitAppAccount("ten_A", 77, { accountLogin: null, accountType: null }, db)).toBe(false);
+    expect(stored(db).github).toEqual(app());
+    expect(db.raw("tenants", "ten_A")?.updatedAt).toBe("2026-11-01T00:00:00.000Z");
+  });
+
+  it("writes nothing once the brand holds another install, a classic token, or none", async () => {
+    const relinked = appDb(app({ installationId: 88, accountLogin: "sam-example", accountType: "User" }));
+    expect(await refreshTenantGitAppAccount("ten_A", 77, { accountLogin: "fernhill-studio", accountType: "Organization" }, relinked)).toBe(false);
+    expect(stored(relinked).github).toMatchObject({ installationId: 88, accountLogin: "sam-example", accountType: "User" });
+
+    const classic = appDb(github());
+    expect(await refreshTenantGitAppAccount("ten_A", 77, { accountLogin: "fernhill-studio", accountType: "Organization" }, classic)).toBe(false);
+    expect(stored(classic).github).toEqual(github());
+
+    const gone = new FakeFirestore();
+    gone.seed("tenants", "ten_A", tenantDoc({}));
+    expect(await refreshTenantGitAppAccount("ten_A", 77, { accountLogin: "fernhill-studio", accountType: "Organization" }, gone)).toBe(false);
+    expect(stored(gone).github).toBeUndefined();
+    expect(await getTenantById("ten_A", gone)).not.toBeNull();
   });
 });

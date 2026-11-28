@@ -3,7 +3,9 @@ import { integrationsAdmin } from "@/lib/integrations/admin";
 import { getTenantById } from "@/lib/tenant";
 import { PROVIDERS, isProviderConfigured, type GitProvider } from "@/lib/integrations/providers";
 import { isGitCryptoConfigured } from "@/lib/integrations/crypto";
-import { githubAppConfig, manageUrlFor } from "@/lib/integrations/githubApp";
+import { githubAppConfig, manageUrlFor, storedSettingsUrl } from "@/lib/integrations/githubApp";
+import { isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
+import { QUICK_LOOKUP_MS, freshInstallAccount } from "@/lib/integrations/githubAppLink";
 import { isGitRepoSelectionEnabled } from "@/lib/integrations/repos";
 import { gitNeedsReconnect, socialNeedsReconnect } from "@/lib/integrations/reconnect";
 import type { GitConnection } from "@/lib/types/tenant";
@@ -27,9 +29,16 @@ export async function GET(req: Request) {
   const githubApp = Boolean(app);
   const repoSelection = isGitRepoSelectionEnabled();
   const nowMs = Date.now();
-  // The install's own settings page when we know its account (manageUrlFor), else GitHub's app page.
+  // The install's own settings page when its account is stored, else GitHub's app page. Every
+  // row waits on this answer, so GitHub is asked at most once per connection: with linking on and
+  // no account stored yet, for 2 seconds at most, and the answer is kept on the connection.
   const gh = conns.github;
-  const githubManageUrl = app && gh?.kind === "app" ? await manageUrlFor(gh, app) : null;
+  let githubManageUrl: string | null = null;
+  if (app && gh?.kind === "app") {
+    const ask = isGitHubAppLinkEnabled() && !storedSettingsUrl(gh);
+    const fresh = ask ? await freshInstallAccount(ctx.tenantId, gh, app, { timeoutMs: QUICK_LOOKUP_MS }) : null;
+    githubManageUrl = manageUrlFor(gh, app, fresh);
+  }
 
   const providers: Record<string, unknown> = {};
   (Object.keys(PROVIDERS) as GitProvider[]).forEach((p) => {

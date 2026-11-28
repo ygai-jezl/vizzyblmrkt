@@ -1,5 +1,4 @@
 import { createSign } from "node:crypto";
-import { isGitHubAppLinkEnabled } from "./flags";
 
 /**
  * READ-ONLY GitHub access through a GitHub App.
@@ -261,38 +260,44 @@ export function installationSettingsUrl(i: {
   return null;
 }
 
-/** Which account an install is on, asked as the app, for a connection saved before its type was kept. */
+export type InstallAccount = { accountLogin: string | null; accountType: GitHubAccountType | null };
+
+/** Which account an install is on, asked as the app: its login now (an organisation can be renamed)
+ *  and its kind. `timeoutMs` keeps a lookup short where a page waits on it. */
 export async function getInstallationAccount(
   installationId: number,
   cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
   fetchImpl: Fetch = fetch,
-): Promise<{ accountLogin: string | null; accountType: GitHubAccountType | null } | null> {
+  timeoutMs = 10_000,
+): Promise<InstallAccount | null> {
   const res = await fetchImpl(`${API}/app/installations/${installationId}`, {
     headers: { ...API_HEADERS, Authorization: `Bearer ${appJwt(cfg)}` },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) return null;
   const d = (await res.json().catch(() => ({}))) as { account?: { login?: unknown; type?: unknown } | null };
   return { accountLogin: typeof d.account?.login === "string" ? d.account.login : null, accountType: accountTypeOf(d.account?.type) };
 }
 
+/** The install's own settings page from what the connection stores, or null when it can't say. */
+export function storedSettingsUrl(conn: { kind?: string; installationId?: number; accountLogin?: string; accountType?: GitHubAccountType }): string | null {
+  if (conn.kind !== "app" || !conn.installationId) return null;
+  return installationSettingsUrl({ installationId: conn.installationId, accountLogin: conn.accountLogin, accountType: conn.accountType });
+}
+
 /**
- * Where a connection's repositories are changed. The install's own page when its account type
- * is stored (only a save with linking on writes it); with linking on and no stored type, asked
- * of GitHub as the app. Otherwise, and whenever that fails, today's page for the app.
+ * Where a connection's repositories are changed. The install's own page from the account GitHub
+ * just named (`fresh`), else from the one stored on the connection (a link save, or an earlier
+ * lookup, writes it). Otherwise today's page for the app. Never calls GitHub itself.
  */
-export async function manageUrlFor(
+export function manageUrlFor(
   conn: { kind?: string; installationId?: number; accountLogin?: string; accountType?: GitHubAccountType },
-  cfg: GitHubAppConfig,
-  fetchImpl: Fetch = fetch,
-): Promise<string> {
-  const fallback = manageInstallationUrl(cfg);
-  if (conn.kind !== "app" || !conn.installationId) return fallback;
-  const stored = installationSettingsUrl({ installationId: conn.installationId, accountLogin: conn.accountLogin, accountType: conn.accountType });
-  if (stored) return stored;
-  if (!isGitHubAppLinkEnabled()) return fallback;
-  const account = await getInstallationAccount(conn.installationId, cfg, fetchImpl).catch(() => null);
-  return (account && installationSettingsUrl({ installationId: conn.installationId, ...account })) ?? fallback;
+  cfg: Pick<GitHubAppConfig, "slug">,
+  fresh?: InstallAccount | null,
+): string {
+  if (conn.kind !== "app" || !conn.installationId) return manageInstallationUrl(cfg);
+  const now = fresh ? installationSettingsUrl({ installationId: conn.installationId, ...fresh }) : null;
+  return now ?? storedSettingsUrl(conn) ?? manageInstallationUrl(cfg);
 }
 
 export interface InstallationRepo {

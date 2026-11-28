@@ -10,6 +10,7 @@ import {
   checkWholeInstall,
   chooseToken,
   connectState,
+  freshInstallAccount,
   isConnectStep,
   linkableInstalls,
   readChooseToken,
@@ -311,5 +312,62 @@ describe("which installs a person may link", () => {
     expect(await verifyLinkableInstall(one, app, github([install(1)], { 1: 2 }).f)).toEqual({ ok: false, reason: "installation_partial" });
     expect(await verifyLinkableInstall(one, app, github([install(1)], {}, { 1: "mint" }).f)).toEqual({ ok: false, reason: "exception" });
     expect(await verifyLinkableInstall(one, app, github([install(1)], {}, { 1: "mine" }).f)).toEqual({ ok: false, reason: "exception" });
+  });
+});
+
+describe("keeping the install's account on the connection", () => {
+  const KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+  const app = { appId: "12345", slug: "yougrow-test", clientId: "Iv1.test", clientSecret: "test-only-secret", privateKey: KEY };
+  const conn = { provider: "github", kind: "app", installationId: 48213075, accountLogin: "fernhill-web", accountType: "Organization" as const, connectedAt: "2026-11-01T00:00:00.000Z" };
+  const answering = (account: Record<string, unknown> | null, status = 200) => {
+    const calls: string[] = [];
+    const f = (async (url: string) => {
+      calls.push(String(url));
+      return new Response(JSON.stringify(account ? { account } : {}), { status });
+    }) as unknown as typeof fetch;
+    return { f, calls };
+  };
+  let db: FakeFirestore;
+  const read = async () => (await getTenantById("ten_fern", db))?.gitConnections?.github;
+
+  beforeEach(() => {
+    db = new FakeFirestore();
+    store.db = db;
+    db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: conn }));
+  });
+
+  it("saves an organisation's new name, so the stored manage link follows a rename", async () => {
+    const gh = answering({ login: "fernhill-studio", type: "Organization" });
+    expect(await freshInstallAccount("ten_fern", conn, app, { fetchImpl: gh.f })).toEqual({ accountLogin: "fernhill-studio", accountType: "Organization" });
+    expect(gh.calls).toEqual(["https://api.github.com/app/installations/48213075"]);
+    expect(await read()).toMatchObject({ installationId: 48213075, accountLogin: "fernhill-studio", accountType: "Organization" });
+  });
+
+  it("stores the kind of account for a connection saved before it was kept", async () => {
+    const { accountType: _older, ...untyped } = conn;
+    db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: untyped }));
+    await freshInstallAccount("ten_fern", untyped, app, { fetchImpl: answering({ login: "fernhill-web", type: "Organization" }).f });
+    expect((await read())?.accountType).toBe("Organization");
+  });
+
+  it("writes nothing when nothing changed", async () => {
+    await freshInstallAccount("ten_fern", conn, app, { fetchImpl: answering({ login: "fernhill-web", type: "Organization" }).f });
+    expect(db.raw("tenants", "ten_fern")?.updatedAt).toBe("2026-11-01T00:00:00.000Z");
+  });
+
+  it("is null and writes nothing when GitHub doesn't answer, and never throws", async () => {
+    expect(await freshInstallAccount("ten_fern", conn, app, { fetchImpl: answering(null, 404).f })).toBeNull();
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    expect(await freshInstallAccount("ten_fern", conn, app, { fetchImpl: down })).toBeNull();
+    expect(await freshInstallAccount("ten_fern", {}, app, { fetchImpl: down })).toBeNull();
+    expect(await read()).toEqual(conn);
+  });
+
+  it("never writes onto an install the brand no longer holds", async () => {
+    db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: { ...conn, installationId: 9, accountLogin: "sam-example", accountType: "User" } }));
+    await freshInstallAccount("ten_fern", conn, app, { fetchImpl: answering({ login: "fernhill-studio", type: "Organization" }).f });
+    expect(await read()).toMatchObject({ installationId: 9, accountLogin: "sam-example", accountType: "User" });
   });
 });

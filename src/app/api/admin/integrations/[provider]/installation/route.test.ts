@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // (stored by a link save, or asked of GitHub with linking on), else GitHub's page for the app.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
-const tenant = vi.hoisted(() => ({ getTenantById: vi.fn() }));
+const tenant = vi.hoisted(() => ({ getTenantById: vi.fn(), refreshTenantGitAppAccount: vi.fn(async () => true) }));
 vi.mock("@/lib/tenant", () => tenant);
 
 const { GET } = await import("./route");
@@ -28,19 +28,22 @@ const app = (over: Record<string, unknown> = {}) => ({
 const get = async () => (await GET(new Request("http://localhost/api/admin/integrations/github/installation"), { params: Promise.resolve({ provider: "github" }) })).json();
 
 let reposStatus = 200;
+/** The account GitHub says the install is on now. */
+let account: Record<string, unknown> = { login: "fernhill-web", type: "Organization" };
 const fetchMock = vi.fn(async (url: string) => {
   const u = String(url);
   if (u.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "ghs_x" }), { status: 201 });
   if (u.includes("/installation/repositories")) {
     return new Response(JSON.stringify({ total_count: 1, repositories: [{ full_name: "fernhill-web/shop", html_url: "https://github.com/fernhill-web/shop", default_branch: "main", private: true }] }), { status: reposStatus });
   }
-  if (u.endsWith("/app/installations/48213075")) return new Response(JSON.stringify({ account: { login: "fernhill-web", type: "Organization" } }), { status: 200 });
+  if (u.endsWith("/app/installations/48213075")) return new Response(JSON.stringify({ account }), { status: 200 });
   return new Response("{}", { status: 404 });
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
   reposStatus = 200;
+  account = { login: "fernhill-web", type: "Organization" };
   for (const [k, v] of Object.entries(APP_ENV)) vi.stubEnv(k, v);
   vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
   session.getAdminContext.mockResolvedValue(member);
@@ -52,13 +55,37 @@ afterEach(() => {
 });
 
 describe("GET /api/admin/integrations/github/installation: the manage link", () => {
+  const askedAccount = () => fetchMock.mock.calls.some(([u]) => String(u).endsWith("/app/installations/48213075"));
+
   it("is the install's own settings page when its account type is stored, switch on or off", async () => {
     tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization" }));
     const off = await get();
     expect(off).toMatchObject({ connected: true, manageUrl: ORG_PAGE, repos: [{ fullName: "fernhill-web/shop" }] });
+    // With the switch off, nothing is asked of GitHub beyond the repositories, and nothing written.
+    expect(askedAccount()).toBe(false);
     vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
     expect((await get()).manageUrl).toBe(ORG_PAGE);
-    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/app/installations/48213075"))).toBe(false);
+    expect(tenant.refreshTenantGitAppAccount).not.toHaveBeenCalled();
+  });
+
+  it("with the switch on, follows an organisation renamed on GitHub and keeps the new name", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    account = { login: "fernhill-studio", type: "Organization" };
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization" }));
+    expect(await get()).toMatchObject({
+      accountLogin: "fernhill-studio",
+      manageUrl: "https://github.com/organizations/fernhill-studio/settings/installations/48213075",
+      repos: [{ fullName: "fernhill-web/shop" }],
+    });
+    expect(tenant.refreshTenantGitAppAccount).toHaveBeenCalledWith("ten_fern", 48213075, { accountLogin: "fernhill-studio", accountType: "Organization" });
+  });
+
+  it("with the switch on, keeps the stored page when GitHub won't say which account", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    account = {};
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization" }));
+    expect((await get()).manageUrl).toBe(ORG_PAGE);
+    expect(tenant.refreshTenantGitAppAccount).not.toHaveBeenCalled();
   });
 
   it("stays GitHub's page for the app with the switch off and no stored type", async () => {
@@ -66,10 +93,11 @@ describe("GET /api/admin/integrations/github/installation: the manage link", () 
     expect((await get()).manageUrl).toBe(PICKER);
   });
 
-  it("asks GitHub which account the install is on with the switch on", async () => {
+  it("asks GitHub which account the install is on with the switch on, and keeps it", async () => {
     vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
     tenant.getTenantById.mockResolvedValue(app());
     expect((await get()).manageUrl).toBe(ORG_PAGE);
+    expect(tenant.refreshTenantGitAppAccount).toHaveBeenCalledWith("ten_fern", 48213075, { accountLogin: "fernhill-web", accountType: "Organization" });
   });
 
   it("is GitHub's page for the app when the install can't be reached", async () => {

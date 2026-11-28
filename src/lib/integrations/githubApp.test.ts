@@ -13,6 +13,7 @@ import {
   manageInstallationUrl,
   manageUrlFor,
   mintInstallationToken,
+  storedSettingsUrl,
   userTokenFromCode,
   verifyUserInstallation,
 } from "./githubApp";
@@ -204,41 +205,41 @@ describe("linking an install that already exists (GITHUB_APP_LINK_ENABLED)", () 
     expect(await getInstallationAccount(77, cfg, fakeFetch(() => ({ status: 404, body: {} })).f)).toBeNull();
   });
 
+  it("gives up on the account lookup after the time it is given", async () => {
+    const hang = (async (_u: string, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof fetch;
+    const t0 = Date.now();
+    await expect(getInstallationAccount(77, cfg, hang, 30)).rejects.toThrow();
+    expect(Date.now() - t0).toBeLessThan(2_000);
+  });
+
   describe("the manage link", () => {
     const app = (over: Record<string, unknown> = {}) => ({ kind: "app", installationId: 77, accountLogin: "fernhill-web", ...over });
     const orgPage = "https://github.com/organizations/fernhill-web/settings/installations/77";
     const picker = "https://github.com/apps/yougrow-connect/installations/new";
 
-    it("uses the stored account type, switch on or off, with no call to GitHub", async () => {
-      const none = fakeFetch(() => ({ status: 500, body: {} }));
+    it("uses the stored account type, switch on or off", () => {
       vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
-      expect(await manageUrlFor(app({ accountType: "Organization" }), cfg, none.f)).toBe(orgPage);
+      expect(manageUrlFor(app({ accountType: "Organization" }), cfg)).toBe(orgPage);
       vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
-      expect(await manageUrlFor(app({ accountType: "Organization" }), cfg, none.f)).toBe(orgPage);
-      expect(none.calls).toHaveLength(0);
+      expect(manageUrlFor(app({ accountType: "Organization" }), cfg)).toBe(orgPage);
+      expect(storedSettingsUrl(app({ accountType: "User" }))).toBe("https://github.com/settings/installations/77");
     });
 
-    it("stays today's page with the switch off and no stored type", async () => {
-      vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
-      const none = fakeFetch(() => ({ status: 200, body: { account: { login: "fernhill-web", type: "Organization" } } }));
-      expect(await manageUrlFor(app(), cfg, none.f)).toBe(picker);
-      expect(none.calls).toHaveLength(0);
+    it("prefers the account GitHub just named, so a renamed organisation's link still opens", () => {
+      const renamed = { accountLogin: "fernhill-studio", accountType: "Organization" as const };
+      expect(manageUrlFor(app({ accountType: "Organization" }), cfg, renamed)).toBe("https://github.com/organizations/fernhill-studio/settings/installations/77");
+      expect(manageUrlFor(app(), cfg, renamed)).toBe("https://github.com/organizations/fernhill-studio/settings/installations/77");
+      // GitHub naming nothing useful keeps the stored page.
+      expect(manageUrlFor(app({ accountType: "Organization" }), cfg, { accountLogin: null, accountType: null })).toBe(orgPage);
     });
 
-    it("asks GitHub with the switch on and no stored type, falling back to today's page", async () => {
-      vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
-      const found = fakeFetch(() => ({ status: 200, body: { account: { login: "fernhill-web", type: "Organization" } } }));
-      expect(await manageUrlFor(app(), cfg, found.f)).toBe(orgPage);
-      expect(await manageUrlFor(app(), cfg, fakeFetch(() => ({ status: 404, body: {} })).f)).toBe(picker);
-      const thrown = (async () => {
-        throw new TypeError("fetch failed");
-      }) as unknown as typeof fetch;
-      expect(await manageUrlFor(app(), cfg, thrown)).toBe(picker);
-    });
-
-    it("is today's page for a classic connection", async () => {
-      vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
-      expect(await manageUrlFor({ kind: "oauth" }, cfg)).toBe(picker);
+    it("is today's page with nothing stored and nothing fresh, for a classic connection, or with no install", () => {
+      expect(manageUrlFor(app(), cfg)).toBe(picker);
+      expect(manageUrlFor(app(), cfg, null)).toBe(picker);
+      expect(manageUrlFor({ kind: "oauth" }, cfg, { accountLogin: "fernhill-web", accountType: "Organization" })).toBe(picker);
+      expect(manageUrlFor({ kind: "app" }, cfg)).toBe(picker);
+      expect(storedSettingsUrl({ kind: "oauth", installationId: 77, accountType: "User" })).toBeNull();
     });
   });
 });

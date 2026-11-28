@@ -1,13 +1,15 @@
-import { getTenantById, setTenantGitConnection } from "@/lib/tenant";
+import { getTenantById, refreshTenantGitAppAccount, setTenantGitConnection } from "@/lib/tenant";
 import { signState, verifyState } from "./crypto";
 import { isConnectorRevokeEnabled } from "./flags";
 import { revokeReplacedGitConnection } from "./revoke";
 import {
   canSeeWholeInstall,
+  getInstallationAccount,
   listUserInstallations,
   userTokenFromCode,
   type GitHubAccountType,
   type GitHubAppConfig,
+  type InstallAccount,
   type UserInstallation,
 } from "./githubApp";
 
@@ -224,4 +226,35 @@ export async function verifyLinkableInstall(
   if (seen === "unknown") return { ok: false, reason: "exception" };
   if (seen === "partial") return { ok: false, reason: "installation_partial" };
   return { ok: true, install: toChoice(inst) };
+}
+
+/** How long the Connections list waits on GitHub for an install's account, the one time it asks. */
+export const QUICK_LOOKUP_MS = 2_000;
+
+/**
+ * The account an app connection's install is on, as GitHub names it now, kept on the connection
+ * when it changed: an organisation renamed on GitHub, or a connection saved before its kind was
+ * stored. Later loads then build the manage link from the stored account without asking GitHub.
+ * The save is best effort and only while the brand still holds that install. null when GitHub
+ * doesn't answer in time; never throws.
+ */
+export async function freshInstallAccount(
+  tenantId: string,
+  conn: { installationId?: number; accountLogin?: string; accountType?: GitHubAccountType },
+  app: GitHubAppConfig,
+  opts: { timeoutMs?: number; fetchImpl?: Fetch } = {},
+): Promise<InstallAccount | null> {
+  const id = conn.installationId;
+  if (!id) return null;
+  const account = await getInstallationAccount(id, app, opts.fetchImpl ?? fetch, opts.timeoutMs).catch(() => null);
+  if (!account) return null;
+  const changed =
+    (account.accountLogin !== null && account.accountLogin !== conn.accountLogin) ||
+    (account.accountType !== null && account.accountType !== conn.accountType);
+  if (changed) {
+    await refreshTenantGitAppAccount(tenantId, id, account).catch((e: unknown) => {
+      console.warn(`[github-link] account refresh failed for ${tenantId}: ${failureOf(e)}`);
+    });
+  }
+  return account;
 }

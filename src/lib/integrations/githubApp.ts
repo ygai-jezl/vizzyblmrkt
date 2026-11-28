@@ -123,6 +123,8 @@ export interface UserInstallation {
   repositorySelection: string | null;
   /** false when the install grants anything beyond reading: we refuse those. */
   readOnly: boolean;
+  /** true when the account suspended the install on GitHub: it can't be read, so it isn't offered. */
+  suspended: boolean;
 }
 
 /**
@@ -165,6 +167,7 @@ export async function listUserInstallations(
       account?: { login?: unknown; type?: unknown } | null;
       permissions?: Record<string, string>;
       repository_selection?: unknown;
+      suspended_at?: unknown;
     }>;
   };
   if (!res.ok) return { ok: false, reason: "installations_lookup_failed" };
@@ -177,6 +180,7 @@ export async function listUserInstallations(
       accountType: accountTypeOf(i.account?.type),
       repositorySelection: typeof i.repository_selection === "string" ? i.repository_selection : null,
       readOnly: !Object.values(i.permissions ?? {}).some((level) => WRITE_LEVELS.has(level)),
+      suspended: i.suspended_at != null,
     });
   }
   return { ok: true, installations };
@@ -216,8 +220,9 @@ async function repoCount(url: string, token: string, fetchImpl: Fetch): Promise<
  * Whether the person can see every repository the install covers: the count their own token
  * sees in it against the count the install itself reads. A member of an organisation with
  * access to 2 of its 9 repositories sees 2 of 9, so linking it would let a brand read code its
- * admin can't read on GitHub (decision 7). Throws when GitHub doesn't answer; callers treat
- * that as no.
+ * admin can't read on GitHub (decision 7). Throws when GitHub doesn't answer or the app can't
+ * sign in (an outage, a rate limit, a suspended install, a wrong key): callers treat that as
+ * unknown, never as partial.
  */
 export async function canSeeWholeInstall(
   userToken: string,

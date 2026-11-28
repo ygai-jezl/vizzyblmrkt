@@ -495,6 +495,22 @@ describe("GitHub App callback with linking on: an install with our state", () =>
     expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
   });
 
+  it("is an exception, not installation_partial, when GitHub won't give the app a token for it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      String(url).endsWith("/app/installations/222/access_tokens") ? new Response("{}", { status: 502 }) : usual(url, init),
+    );
+    try {
+      const res = await call("github", { code: "c", installation_id: "222", setup_action: "install", state: installState() });
+      expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "exception", provider: "github" });
+      expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+    } finally {
+      fetchMock.mockImplementation(usual);
+      warn.mockRestore();
+    }
+  });
+
   it("is refused when it isn't the person's", async () => {
     const res = await call("github", { code: "c", installation_id: "999", setup_action: "install", state: installState() });
     expect(location(res).searchParams.get("reason")).toBe("installation_not_yours");

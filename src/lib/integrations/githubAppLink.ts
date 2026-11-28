@@ -52,6 +52,9 @@ export interface InstallChoice {
 /** A cookie holds about 4 KB, so the card lists at most this many installs. */
 export const MAX_CHOICES = 20;
 
+/** GitHub lists at most this many of a person's installs (one page), so no count goes higher. */
+export const MAX_INSTALLS = 100;
+
 /**
  * The installs this person may link, signed so a pick can't name any other. `partial` is how many
  * read-only installs were left out because the person sees only some of their repositories, so
@@ -65,7 +68,7 @@ export function chooseToken(tenantId: string, nonce: string, installs: InstallCh
     ts: Date.now(),
     m: "choose",
     c: installs.slice(0, MAX_CHOICES).map((i) => ({ i: i.installationId, l: i.accountLogin, y: i.accountType, s: i.repositorySelection })),
-    ...(Number.isInteger(partial) && partial > 0 ? { x: Math.min(partial, MAX_CHOICES) } : {}),
+    ...(Number.isInteger(partial) && partial > 0 ? { x: Math.min(partial, MAX_INSTALLS) } : {}),
   });
 }
 
@@ -96,7 +99,7 @@ export function readChooseToken(
       repositorySelection: typeof raw.s === "string" ? raw.s : null,
     });
   }
-  const partial = typeof s.x === "number" && Number.isInteger(s.x) && s.x > 0 ? Math.min(s.x, MAX_CHOICES) : 0;
+  const partial = typeof s.x === "number" && Number.isInteger(s.x) && s.x > 0 ? Math.min(s.x, MAX_INSTALLS) : 0;
   return { nonce: s.n, choices, partial };
 }
 
@@ -135,11 +138,41 @@ const toChoice = (i: UserInstallation): InstallChoice => ({
 
 type Fetch = typeof fetch;
 
+/** What the whole-install check found: GitHub not answering is "unknown", never "partial". */
+export type WholeCheck = "whole" | "partial" | "unknown";
+
+/** Our own GitHub error codes ("github_app_token_failed:401") say what failed and hold no secret. */
+const failureOf = (e: unknown): string =>
+  e instanceof Error && /^github_[a-z_]+:\d{3}$/.test(e.message) ? e.message : e instanceof Error ? e.name : "error";
+
 /**
- * After the person authorised: the installs they may link (read-only, and every repository
- * visible to them, decision 7), with the one GitHub named first, and how many read-only
- * installs were left out because they see only part of them. The user token is used here
- * and dropped. A whole-install check GitHub doesn't answer counts as partial.
+ * canSeeWholeInstall, with a failure kept apart from a short count. A GitHub outage, a rate limit,
+ * a token the app can't mint or a wrong private key is "unknown", logged for whoever runs the copy,
+ * so a person is never told they see only part of an install they own.
+ */
+export async function checkWholeInstall(
+  userToken: string,
+  installationId: number,
+  app: GitHubAppConfig,
+  fetchImpl: Fetch = fetch,
+): Promise<WholeCheck> {
+  try {
+    return (await canSeeWholeInstall(userToken, installationId, app, fetchImpl)) ? "whole" : "partial";
+  } catch (e) {
+    console.warn(`[github-link] whole-install check failed for installation ${installationId}: ${failureOf(e)}`);
+    return "unknown";
+  }
+}
+
+/** How many installs are checked at once, so a person with many installs doesn't burst GitHub's limits. */
+const CHECK_BATCH = 5;
+
+/**
+ * After the person authorised: the installs they may link (read-only, not suspended, and every
+ * repository visible to them, decision 7), with the one GitHub named first, and how many were left
+ * out because they see only part of them. Every install GitHub lists is checked, a few at a time,
+ * until the card is full. When none can be linked and a check failed, the answer is `exception`, so
+ * a GitHub outage reads as one. The user token is used here and dropped.
  */
 export async function linkableInstalls(
   input: { code: string; redirectUri: string },
@@ -151,18 +184,29 @@ export async function linkableInstalls(
   if (!tok.ok) return tok;
   const list = await listUserInstallations(tok.token, fetchImpl);
   if (!list.ok) return list;
-  const readable = list.installations
-    .filter((i) => i.readOnly)
-    .sort((a, b) => Number(b.installationId === hint) - Number(a.installationId === hint))
-    .slice(0, MAX_CHOICES);
-  const seen = await Promise.all(readable.map((i) => canSeeWholeInstall(tok.token, i.installationId, app, fetchImpl).catch(() => false)));
-  const whole = readable.filter((_, k) => seen[k]).map(toChoice);
-  return { ok: true, whole, partial: readable.length - whole.length };
+  const candidates = list.installations
+    .filter((i) => i.readOnly && !i.suspended)
+    .sort((a, b) => Number(b.installationId === hint) - Number(a.installationId === hint));
+  const whole: InstallChoice[] = [];
+  let partial = 0;
+  let unknown = 0;
+  for (let k = 0; k < candidates.length && whole.length < MAX_CHOICES; k += CHECK_BATCH) {
+    const batch = candidates.slice(k, k + CHECK_BATCH);
+    const seen = await Promise.all(batch.map((i) => checkWholeInstall(tok.token, i.installationId, app, fetchImpl)));
+    batch.forEach((i, n) => {
+      if (seen[n] === "whole") whole.push(toChoice(i));
+      else if (seen[n] === "partial") partial += 1;
+      else unknown += 1;
+    });
+  }
+  if (!whole.length && unknown) return { ok: false, reason: "exception" };
+  return { ok: true, whole: whole.slice(0, MAX_CHOICES), partial };
 }
 
 /**
  * An install GitHub returned with our signed state, checked as linking checks one: it is the
- * person's, it only reads, and they see every repository it covers.
+ * person's, it only reads, and they see every repository it covers. A check GitHub didn't
+ * answer is `exception`, not `installation_partial`.
  */
 export async function verifyLinkableInstall(
   input: { code: string; redirectUri: string; installationId: number },
@@ -176,7 +220,8 @@ export async function verifyLinkableInstall(
   const inst = list.installations.find((i) => i.installationId === input.installationId);
   if (!inst) return { ok: false, reason: "installation_not_yours" };
   if (!inst.readOnly) return { ok: false, reason: "app_not_read_only" };
-  const whole = await canSeeWholeInstall(tok.token, inst.installationId, app, fetchImpl).catch(() => false);
-  if (!whole) return { ok: false, reason: "installation_partial" };
+  const seen = await checkWholeInstall(tok.token, inst.installationId, app, fetchImpl);
+  if (seen === "unknown") return { ok: false, reason: "exception" };
+  if (seen === "partial") return { ok: false, reason: "installation_partial" };
   return { ok: true, install: toChoice(inst) };
 }

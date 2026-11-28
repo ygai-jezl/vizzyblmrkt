@@ -129,7 +129,7 @@ describe("linking an install that already exists (GITHUB_APP_LINK_ENABLED)", () 
     expect(await userTokenFromCode({ code: "c", redirectUri: "x" }, cfg, refused.f)).toEqual({ ok: false, reason: "token_exchange_failed" });
   });
 
-  it("lists the installs the person can reach, with each account's kind and whether it only reads", async () => {
+  it("lists the installs the person can reach, with each account's kind, whether it only reads and whether it is suspended", async () => {
     const { f, calls } = fakeFetch(() => ({
       status: 200,
       body: {
@@ -139,6 +139,7 @@ describe("linking an install that already exists (GITHUB_APP_LINK_ENABLED)", () 
           { id: 13, account: { login: "writer-org", type: "Organization" }, permissions: { contents: "write" }, repository_selection: "all" },
           { id: "14", account: { login: "bad-id" } },
           { id: 15, account: null },
+          { id: 16, account: { login: "paused-org", type: "Organization" }, permissions: { contents: "read" }, repository_selection: "all", suspended_at: "2026-11-20T00:00:00Z" },
         ],
       },
     }));
@@ -147,10 +148,11 @@ describe("linking an install that already exists (GITHUB_APP_LINK_ENABLED)", () 
     expect(r).toEqual({
       ok: true,
       installations: [
-        { installationId: 11, accountLogin: "fernhill-web", accountType: "Organization", repositorySelection: "all", readOnly: true },
-        { installationId: 12, accountLogin: "sam-example", accountType: "User", repositorySelection: "selected", readOnly: true },
-        { installationId: 13, accountLogin: "writer-org", accountType: "Organization", repositorySelection: "all", readOnly: false },
-        { installationId: 15, accountLogin: null, accountType: null, repositorySelection: null, readOnly: true },
+        { installationId: 11, accountLogin: "fernhill-web", accountType: "Organization", repositorySelection: "all", readOnly: true, suspended: false },
+        { installationId: 12, accountLogin: "sam-example", accountType: "User", repositorySelection: "selected", readOnly: true, suspended: false },
+        { installationId: 13, accountLogin: "writer-org", accountType: "Organization", repositorySelection: "all", readOnly: false, suspended: false },
+        { installationId: 15, accountLogin: null, accountType: null, repositorySelection: null, readOnly: true, suspended: false },
+        { installationId: 16, accountLogin: "paused-org", accountType: "Organization", repositorySelection: "all", readOnly: true, suspended: true },
       ],
     });
     expect(await listUserInstallations("ghu_user", fakeFetch(() => ({ status: 401, body: {} })).f)).toEqual({ ok: false, reason: "installations_lookup_failed" });
@@ -179,7 +181,7 @@ describe("linking an install that already exists (GITHUB_APP_LINK_ENABLED)", () 
     expect(await canSeeWholeInstall("ghu_user", 77, cfg, counts(0, 0).f)).toBe(true);
   });
 
-  it("throws when GitHub doesn't give a count, so callers can treat it as no", async () => {
+  it("throws when GitHub doesn't give a count, so callers can tell it apart from a short one", async () => {
     const down = fakeFetch(() => ({ status: 502, body: {} }));
     await expect(canSeeWholeInstall("ghu_user", 77, cfg, down.f)).rejects.toThrow("github_repo_count_failed:502");
   });

@@ -1,8 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { getTenantById } from "@/lib/tenant/registry";
 import { encryptToken, signState, verifyState } from "./crypto";
-import { LINK_MAX_AGE_MS, MAX_CHOICES, chooseToken, connectState, isConnectStep, readChooseToken, saveAppConnection, type InstallChoice } from "./githubAppLink";
+import {
+  LINK_MAX_AGE_MS,
+  MAX_CHOICES,
+  MAX_INSTALLS,
+  checkWholeInstall,
+  chooseToken,
+  connectState,
+  isConnectStep,
+  linkableInstalls,
+  readChooseToken,
+  saveAppConnection,
+  verifyLinkableInstall,
+  type InstallChoice,
+} from "./githubAppLink";
 
 // Linking the read-only GitHub App: every hop's state carries a nonce, and the list of installs a
 // person may link is a signed token for one brand, one card and ten minutes, never OAuth state.
@@ -65,7 +79,9 @@ describe("the choose token", () => {
   it("carries how many installs were left out as partial, so the card can say why", () => {
     expect(readChooseToken(chooseToken("ten_fern", "card-1", [sam], 2), "ten_fern")?.partial).toBe(2);
     expect(readChooseToken(chooseToken("ten_fern", "card-1", [sam], -1), "ten_fern")?.partial).toBe(0);
-    expect(readChooseToken(chooseToken("ten_fern", "card-1", [sam], 999), "ten_fern")?.partial).toBe(MAX_CHOICES);
+    // Up to every install GitHub lists, not just a card's worth.
+    expect(readChooseToken(chooseToken("ten_fern", "card-1", [sam], 35), "ten_fern")?.partial).toBe(35);
+    expect(readChooseToken(chooseToken("ten_fern", "card-1", [sam], 999), "ten_fern")?.partial).toBe(MAX_INSTALLS);
     const odd = signState({ t: "ten_fern", p: "github", n: "card-1", ts: Date.now(), m: "choose", c: [{ i: 9 }], x: "3" });
     expect(readChooseToken(odd, "ten_fern")?.partial).toBe(0);
   });
@@ -173,5 +189,127 @@ describe("saveAppConnection", () => {
     await saveAppConnection("ten_fern", "usr_nina", fernhillWeb);
     expect(f).not.toHaveBeenCalled();
     expect((await read("ten_fern"))?.installationId).toBe(48213075);
+  });
+});
+
+describe("which installs a person may link", () => {
+  // A real key, made for this file, so the check can sign as the app.
+  const KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+  const app = { appId: "12345", slug: "yougrow-test", clientId: "Iv1.test", clientSecret: "test-only-secret", privateKey: KEY };
+  const input = { code: "c", redirectUri: "https://yougrow.test/api/admin/integrations/github/callback" };
+  type Install = { id: number; account: { login: string; type: string }; permissions: Record<string, string>; repository_selection: string; suspended_at?: string | null };
+  const install = (id: number, over: Partial<Install> = {}): Install => ({
+    id,
+    account: { login: `fernhill-${id}`, type: "Organization" },
+    permissions: { contents: "read", metadata: "read" },
+    repository_selection: "selected",
+    ...over,
+  });
+
+  /**
+   * GitHub for one person: their installs, how many repositories they see in each (unset: all 9),
+   * and any call that fails, by install id: "mint" for the app's token, "mine" for the person's count.
+   */
+  function github(installs: Install[], mine: Record<number, number> = {}, fail: Record<number, "mint" | "mine"> = {}) {
+    const calls: string[] = [];
+    const f = (async (url: string) => {
+      const u = String(url);
+      calls.push(u);
+      if (u.includes("login/oauth/access_token")) return new Response(JSON.stringify({ access_token: "ghu_user" }), { status: 200 });
+      const userRepos = u.match(/\/user\/installations\/(\d+)\/repositories/);
+      if (userRepos) {
+        const id = Number(userRepos[1]);
+        if (fail[id] === "mine") return new Response("{}", { status: 503 });
+        return new Response(JSON.stringify({ total_count: mine[id] ?? 9 }), { status: 200 });
+      }
+      if (u.endsWith("/user/installations?per_page=100")) return new Response(JSON.stringify({ installations: installs }), { status: 200 });
+      const mint = u.match(/\/app\/installations\/(\d+)\/access_tokens$/);
+      if (mint) {
+        // A suspended install, or a GitHub outage, refuses the app's token.
+        if (fail[Number(mint[1])] === "mint") return new Response(JSON.stringify({ message: "This installation has been suspended" }), { status: 502 });
+        return new Response(JSON.stringify({ token: "ghs_app" }), { status: 201 });
+      }
+      if (u.includes("/installation/repositories")) return new Response(JSON.stringify({ total_count: 9 }), { status: 200 });
+      return new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+    return { f, calls };
+  }
+
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => warn.mockRestore());
+
+  it("tells a short count apart from a GitHub that didn't answer", async () => {
+    expect(await checkWholeInstall("ghu_user", 1, app, github([], {}).f)).toBe("whole");
+    expect(await checkWholeInstall("ghu_user", 1, app, github([], { 1: 2 }).f)).toBe("partial");
+    expect(await checkWholeInstall("ghu_user", 1, app, github([], {}, { 1: "mint" }).f)).toBe("unknown");
+    expect(await checkWholeInstall("ghu_user", 1, app, github([], {}, { 1: "mine" }).f)).toBe("unknown");
+    // Whoever runs the copy sees what failed, and never a token.
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([
+      "[github-link] whole-install check failed for installation 1: github_app_token_failed:502",
+      "[github-link] whole-install check failed for installation 1: github_repo_count_failed:503",
+    ]);
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/ghu_|ghs_/);
+  });
+
+  it("a wrong private key is unknown, not partial", async () => {
+    const bad = { ...app, privateKey: "not-a-key" };
+    expect(await checkWholeInstall("ghu_user", 1, bad, github([]).f)).toBe("unknown");
+  });
+
+  it("a suspended install is never offered or counted", async () => {
+    const gh = github([install(1, { suspended_at: "2026-11-20T00:00:00Z" }), install(2)]);
+    expect(await linkableInstalls(input, app, null, gh.f)).toMatchObject({ ok: true, whole: [{ installationId: 2 }], partial: 0 });
+    expect(gh.calls.some((u) => u.includes("/installations/1/"))).toBe(false);
+  });
+
+  it("an install whose check failed is neither listed nor counted as partial", async () => {
+    const gh = github([install(1), install(2), install(3)], { 2: 2 }, { 3: "mint" });
+    expect(await linkableInstalls(input, app, null, gh.f)).toEqual({
+      ok: true,
+      whole: [expect.objectContaining({ installationId: 1 })],
+      partial: 1,
+    });
+  });
+
+  it("is an exception, not installation_partial, when no install can be linked and a check failed", async () => {
+    // A suspended install GitHub didn't mark, so the token mint fails: the only install.
+    expect(await linkableInstalls(input, app, null, github([install(1)], {}, { 1: "mint" }).f)).toEqual({ ok: false, reason: "exception" });
+    // An outage on the person's count, beside an install they see only part of.
+    expect(await linkableInstalls(input, app, null, github([install(1), install(2)], { 1: 2 }, { 2: "mine" }).f)).toEqual({ ok: false, reason: "exception" });
+    // Every install partial, with no failure, is still a real answer.
+    expect(await linkableInstalls(input, app, null, github([install(1), install(2)], { 1: 2, 2: 2 }).f)).toEqual({ ok: true, whole: [], partial: 2 });
+  });
+
+  it("checks every install, not just the first card's worth, and counts every partial one", async () => {
+    // A consultant: 24 organisations where they see part, then their own account, which they see whole.
+    const many = Array.from({ length: 24 }, (_, k) => install(100 + k));
+    const own = install(900, { account: { login: "sam-example", type: "User" } });
+    const mine = Object.fromEntries(many.map((i) => [i.id, 2]));
+    const r = await linkableInstalls(input, app, null, github([...many, own], mine).f);
+    expect(r).toEqual({ ok: true, whole: [expect.objectContaining({ installationId: 900, accountType: "User" })], partial: 24 });
+  });
+
+  it("stops checking once the card is full", async () => {
+    const many = Array.from({ length: 40 }, (_, k) => install(100 + k));
+    const gh = github(many);
+    const r = await linkableInstalls(input, app, null, gh.f);
+    expect(r.ok && r.whole).toHaveLength(MAX_CHOICES);
+    expect(gh.calls.filter((u) => u.endsWith("/access_tokens")).length).toBeLessThan(40);
+  });
+
+  it("lists the install GitHub named first", async () => {
+    const r = await linkableInstalls(input, app, 3, github([install(1), install(2), install(3)]).f);
+    expect(r.ok && r.whole.map((c) => c.installationId)).toEqual([3, 1, 2]);
+  });
+
+  it("an install returned with our state: partial is installation_partial, a failed check is exception", async () => {
+    const one = { ...input, installationId: 1 };
+    expect(await verifyLinkableInstall(one, app, github([install(1)]).f)).toMatchObject({ ok: true, install: { installationId: 1 } });
+    expect(await verifyLinkableInstall(one, app, github([install(1)], { 1: 2 }).f)).toEqual({ ok: false, reason: "installation_partial" });
+    expect(await verifyLinkableInstall(one, app, github([install(1)], {}, { 1: "mint" }).f)).toEqual({ ok: false, reason: "exception" });
+    expect(await verifyLinkableInstall(one, app, github([install(1)], {}, { 1: "mine" }).f)).toEqual({ ok: false, reason: "exception" });
   });
 });

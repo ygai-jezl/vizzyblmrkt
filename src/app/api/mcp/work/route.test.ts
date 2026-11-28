@@ -55,7 +55,7 @@ describe("/api/mcp/work", () => {
     expect(init.status).toBe(200);
     expect((await json(init)).result.serverInfo.name).toBe("YouGrow Work");
     const list = await json(await route.POST(post(header, { jsonrpc: "2.0", id: 2, method: "tools/list" })));
-    expect(list.result.tools).toHaveLength(12);
+    expect(list.result.tools).toHaveLength(15);
     const who = await json(await route.POST(post(header, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "whoami", arguments: {} } })));
     expect(who.result.structuredContent).toMatchObject({ organisation: "Lumen", brand: "Lumen Notes" });
     // The shared limiter counted the calls in the control plane.

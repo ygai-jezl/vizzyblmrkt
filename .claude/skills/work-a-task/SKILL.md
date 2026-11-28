@@ -114,3 +114,37 @@ you never suggest what is already there.
 - Never touch production, read `.env.local` or print a key.
 - Never put keys, passwords or anyone's personal details in a plan, a log entry or a commit.
 - Never wait in a loop for an approval. Do one quick check when your person says they've answered.
+
+## Coding sessions
+
+When Work records this chat (its Work key has Record coding sessions on, and the hook is
+installed), these steps come with the ones above, in this order.
+
+### 1. This chat may be a Work session
+
+- The chat's first lines say "This chat is recorded in Work as session ws_…". Pass that id as
+  `session` to every Work tool, so what you write lands on this chat's session even when your
+  person runs several at once.
+
+### 2. Link it once
+
+- Branch from the latest `dev` as `feat/work-76-short-name`, with the task's number in the name:
+  the session links to the task by itself.
+- Otherwise call `link_session` with the task's number. Ask your person only if you can't tell, and
+  call `link_session` with `none` when the chat isn't task work.
+
+### 3. Read what came before
+
+- `get_task` lists the task's earlier sessions with their closing notes. Read the newest with
+  `get_session` before you plan, and carry on from its next step.
+
+### 4. Close it
+
+- When your person says the work is done, or before you stop for the day, call
+  `save_session_note` with kind `closing`: what got done, what's left and the next step. Name the
+  pull request and its switch, and whether the switch is still off in production.
+
+### 5. Nothing secret in a note
+
+- Never put keys, passwords or anyone's personal details in a session note. A note is kept on
+  the task for the whole team.

@@ -51,9 +51,9 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the tools a key sees", () => {
-  it("are 12 for a key that writes back, and the 6 reads otherwise", async () => {
+  it("are 15 for a key that writes back, and the 7 reads otherwise", async () => {
     expect(KEY_TOOLS.map((x) => x.name)).toEqual([...KEY_READ_TOOLS, ...KEY_WRITE_TOOLS]);
-    expect((await keyToolsFor({ access: async () => "write" })).map((x) => x.name)).toHaveLength(12);
+    expect((await keyToolsFor({ access: async () => "write" })).map((x) => x.name)).toHaveLength(15);
     for (const access of ["read_only", "plan_read_only"] as const) expect((await keyToolsFor({ access: async () => access })).map((x) => x.name)).toEqual([...KEY_READ_TOOLS]);
   });
 

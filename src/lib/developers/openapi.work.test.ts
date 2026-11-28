@@ -38,7 +38,7 @@ describe("Work's reads in the OpenAPI spec (WORK_KEYS_ENABLED)", () => {
     expect(s.components.securitySchemes).not.toHaveProperty("workKeyAuth");
   });
 
-  it("are the six reads while it's on, each a GET served by a route, with the Work key as its own Bearer scheme", () => {
+  it("are the reads while it's on, each a GET served by a route, with the Work key as its own Bearer scheme", () => {
     const s = spec(true);
     const work = Object.keys(s.paths).filter((p) => p.startsWith("/api/v2/work"));
     expect(work.sort()).toEqual(WORK_REST_READS.map((r) => r.path).sort());

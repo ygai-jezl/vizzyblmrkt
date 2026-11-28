@@ -72,7 +72,7 @@ export const DOC_PAGES: DocPage[] = [
     path: "/developers/work",
     label: "Work for coding agents",
     summary:
-      "Connect Claude Code, Cursor or a script to a team's Work list with a person's Work key: the MCP server's 12 tools, the 6 REST reads, what next says, the errors and the limits.",
+      "Connect Claude Code, Cursor or a script to a team's Work list with a person's Work key: the MCP server's tools, its REST reads, what next says, the errors and the limits.",
     onlyWhen: "work_keys",
   },
   {

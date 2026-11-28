@@ -14,11 +14,11 @@ import { WORK_MESSAGES } from "@/lib/work/words";
 
 /** One REST read: the route, the read tool it runs, and the query it takes. */
 export interface WorkRestRead {
-  /** As OpenAPI writes it, with `{ref}` and `{step}`. */
+  /** As OpenAPI writes it, with `{ref}`, `{step}` and `{id}`. */
   path: string;
   tool: KeyReadTool;
   /** The path's own parameters, which are the tool's too. */
-  pathParams: readonly ("ref" | "step")[];
+  pathParams: readonly ("ref" | "step" | "id")[];
   /** The query parameters the route reads, each one of the tool's arguments. */
   query: readonly string[];
   summary: string;
@@ -79,6 +79,15 @@ export const WORK_REST_READS: readonly WorkRestRead[] = [
     summary: "List decisions",
     example: `${WORK_REST_BASE}/decisions?ref=76`,
     refusals: ["invalid_input", "ref_bad", "not_found", "list_limited", "list_organisation_limited"],
+  },
+  {
+    path: `${WORK_REST_BASE}/sessions/{id}`,
+    tool: "get_session",
+    pathParams: ["id"],
+    query: ["part"],
+    summary: "Read a coding session",
+    example: `${WORK_REST_BASE}/sessions/ws_abcdefghijklmnopqrst?part=2`,
+    refusals: ["invalid_input", "session_missing", "part_missing"],
   },
 ];
 
@@ -199,6 +208,14 @@ export const WORK_TOOL_ERRORS: readonly WorkErrorRow[] = [
   workError("plan_decided", 409),
   workError("plans_full", 409),
   workError("plan_too_long", 400),
+  // Coding sessions.
+  workError("session_missing", 404),
+  gateError("no_session", 409, "mcp"),
+  gateError("session_unknown", 404),
+  gateError("notes_full_key", 429, "mcp"),
+  workError("session_tasks_full", 409),
+  workError("session_linked", 409),
+  workError("session_notes_full", 409),
 ];
 
 /** What each HTTP status a key's call answers means, for the OpenAPI spec. */

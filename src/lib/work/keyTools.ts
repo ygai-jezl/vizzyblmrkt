@@ -41,18 +41,21 @@ import {
 } from "./types";
 import { dayOf, PLAN_STATE_LABEL, WORK_MESSAGES, WORK_STATUS_LABEL } from "./words";
 import { typedLinkKey } from "./validate";
+import { callSession, keySessionWords, linkByTool, linkSessionByRef, markNoTask, notePullRequest, readSession, saveSessionNote, sessionsOfTask, withSession, type CallSession } from "./sessions/service";
+import { WORK_SESSION_ID, WORK_SESSION_LIMITS, type WorkSession } from "./sessions/types";
+import { notePartWords, notesInParts, SESSION_AGENT_LINES, SESSION_COPY, sessionAgentLine, type SessionQuotedBy } from "./sessions/view";
 
 /**
  * The Work tools a person's coding agent or script calls with their Work key (K's Work slice, plan
- * section 5): the MCP server's 12 tools (src/app/api/mcp/work) and the 6 REST reads
+ * section 5): the MCP server's tools (src/app/api/mcp/work) and the REST reads
  * (src/app/api/v2/work). Each runs over the key's Work scope, which sees exactly what its person
  * sees, with the coding agent as its actor, so every row it writes names the key.
  *
- * - Reads: whoami, list_tasks, get_task, get_plan, get_log, list_decisions. Every answer about a
- *   task carries `next`, the build gate's state in words (src/lib/work/buildGate.ts).
+ * - Reads: whoami, list_tasks, get_task, get_plan, get_log, list_decisions, get_session. Every
+ *   answer about a task carries `next`, the build gate's state in words (src/lib/work/buildGate.ts).
  * - Writes, each only suggests or records: add_log_entry, suggest_task, save_plan,
- *   ask_plan_approval, link_pull_request, draft_decision. A Read only key, a script and a brand
- *   whose plan connects keys read only see only the reads. No tool sets Must have, changes a
+ *   ask_plan_approval, link_pull_request, draft_decision, link_session, save_session_note. A Read
+ *   only key, a script and a brand whose plan connects keys read only see only the reads. No tool sets Must have, changes a
  *   task's fields or status, approves a plan, chooses a decision, marks a check, ticks Agent can
  *   build, deletes, imports, or touches a loop line.
  * - Words a coding agent, Vizzy or an import wrote come back in `quoted` blocks, each with who wrote
@@ -62,8 +65,12 @@ import { typedLinkKey } from "./validate";
  *   and 120 an hour a key; a day, a key, 100 log entries, 20 suggestions, 20 decision drafts and 40
  *   plan versions; 10 suggestions and 10 drafted decisions from coding agents waiting a brand.
  *
- * Coding sessions add their tools (link_session, save_session_note, get_session, read_transcript)
- * and a `session` on every tool here when they are built: each tool is one entry of KEY_TOOLS.
+ * Coding sessions (decisions S4, S5 and S16): get_session reads one, link_session links this chat's
+ * session to a task (or marks it as not task work) and save_session_note keeps a progress or
+ * closing note on it. Every tool takes an optional `session`, the id the chat's first lines name;
+ * without one a call is the key's only session active in the last 2 hours, and with two or more
+ * active, none (a write's answer then asks for it). The first write about a task from a session
+ * not linked yet links it; get_task never does. read_transcript comes with transcripts.
  */
 
 // --- What a call carries -----------------------------------------------------------------------
@@ -84,6 +91,8 @@ export interface KeyToolCall {
   /** Whether the key may write back now, read live once a call. */
   access(): Promise<KeyAccess>;
   deps: KeyToolDeps;
+  /** The coding session this call is (decision S5), once runKeyTool has worked it out. */
+  sessionState?: Extract<CallSession, { ok: true }>;
 }
 
 export type KeyToolRefusal = { ok: false; status: number; error: string; message: string; issues?: string[]; allowed?: Record<string, readonly string[]>; retryAfter?: number };
@@ -210,8 +219,8 @@ const PEOPLES_FIELDS = ["must_have", "mustHave"];
 
 // --- The tools ---------------------------------------------------------------------------------
 
-export const KEY_READ_TOOLS = ["whoami", "list_tasks", "get_task", "get_plan", "get_log", "list_decisions"] as const;
-export const KEY_WRITE_TOOLS = ["add_log_entry", "suggest_task", "save_plan", "ask_plan_approval", "link_pull_request", "draft_decision"] as const;
+export const KEY_READ_TOOLS = ["whoami", "list_tasks", "get_task", "get_plan", "get_log", "list_decisions", "get_session"] as const;
+export const KEY_WRITE_TOOLS = ["add_log_entry", "suggest_task", "save_plan", "ask_plan_approval", "link_pull_request", "draft_decision", "link_session", "save_session_note"] as const;
 export type KeyReadTool = (typeof KEY_READ_TOOLS)[number];
 export type KeyToolName = KeyReadTool | (typeof KEY_WRITE_TOOLS)[number];
 
@@ -251,6 +260,7 @@ async function whoami(call: KeyToolCall): Promise<KeyToolAnswer> {
     canDo: access === "write" ? [...KEY_CAN.read, ...KEY_CAN.write] : [...KEY_CAN.read],
     neverDoes: [...KEY_CAN.never],
     loops: KEY_CAN.loops,
+    sessions: keySessionWords(key, call.sessionState ?? { ok: true, session: null, ambiguous: false }),
   });
 }
 
@@ -346,6 +356,9 @@ async function listTasksTool(call: KeyToolCall, input: z.output<typeof ListInput
 
 const nameOf = (n: Namer) => (id: string) => (Object.hasOwn(n.names, id) ? n.names[id]! : "A former team member");
 
+/** A session's coding agent, as this key's answers name it ("This key", "Claude Code, with Nina's key"). */
+const sessionBy = (s: Pick<WorkSession, "keyId">, n: Namer): SessionQuotedBy => ({ kind: "coding_agent", keyId: s.keyId, name: byOf({ kind: "coding_agent", id: s.keyId }, n).name });
+
 const planStatesOf = (task: WorkTask, decisions: ReadonlyArray<WorkLogRowOf<"decision">>): PlanLinkState[] => planStates(task.typedLinks, decisions);
 
 // get_task --------------------------------------------------------------------------------------
@@ -381,11 +394,12 @@ async function getTask(call: KeyToolCall, input: z.output<typeof TaskInput>): Pr
   const now = nowOf(deps);
   const tz = page.timeZone;
   const today = dayIn(now, tz);
-  const [reads, entries, versions, drafts] = await Promise.all([
+  const [reads, entries, versions, drafts, sessions] = await Promise.all([
     listTaskLog(scope.organisationId, t.region, t.id, { kind: "check" }, deps).catch(() => ({ rows: [] as WorkLogRow[] })),
     listTaskLog(scope.organisationId, t.region, t.id, { kind: "entry" }, deps).catch(() => ({ rows: [] as WorkLogRow[] })),
     listWorkPlans(scope.organisationId, t.region, t.id, {}, deps).catch(() => ({ rows: [] })),
     openDraftsFor(call, t.id),
+    sessionsOfTask(scope, t, deps).catch(() => ({ sessions: [], more: 0, regionsDown: [] })),
   ]);
   const rows = entries.rows.filter((x): x is WorkLogRowOf<"entry"> => x.kind === "entry");
   const fromOthers = (e: WorkLogRowOf<"entry">) => e.source.who.kind === "coding_agent" && e.source.who.id !== call.key.id;
@@ -394,8 +408,16 @@ async function getTask(call: KeyToolCall, input: z.output<typeof TaskInput>): Pr
   const showOthers = input.include === "other_keys";
   const n = await namerFor(
     call,
-    [wordsWriter(t) as WorkWho | null, ...t.recent.map((x) => x.who), ...mine.map((e) => e.source.who), ...(showOthers ? others.map((e) => e.source.who) : []), ...page.planLinks.map((p) => p.by), ...drafts.map((d) => d.by)],
-    [...Object.keys(page.names), ...page.planLinks.map((p) => p.decided?.by)],
+    [
+      wordsWriter(t) as WorkWho | null,
+      ...t.recent.map((x) => x.who),
+      ...mine.map((e) => e.source.who),
+      ...(showOthers ? others.map((e) => e.source.who) : []),
+      ...page.planLinks.map((p) => p.by),
+      ...drafts.map((d) => d.by),
+      ...sessions.sessions.map((f): WorkWho => ({ kind: "coding_agent", id: f.session.keyId })),
+    ],
+    [...Object.keys(page.names), ...page.planLinks.map((p) => p.decided?.by), ...sessions.sessions.map((f) => f.session.userId)],
   );
   Object.assign(n.names, page.names);
   const lines = new Map(versions.rows.map((v) => [v.id, v.lines]));
@@ -412,6 +434,10 @@ async function getTask(call: KeyToolCall, input: z.output<typeof TaskInput>): Pr
     log: mine.map((e) => entryWords(e, n, tz, today)),
     otherKeys: others.length === 0 ? null : showOthers ? others.map((e) => entryWords(e, n, tz, today)) : `${others.length} log ${others.length === 1 ? "entry" : "entries"} from other keys left out. Call get_task with include other_keys to read them, quoted.`,
     draftsWaiting: drafts.map((d) => ({ id: d.id, quoted: d.quoted, by: byOf(d.by, n) })),
+    sessions: sessions.sessions.map((f) => sessionAgentLine({ session: f.session, summary: f.summary, closing: f.closing, refs: [`#${t.ref}`] }, { timeZone: tz, today, by: sessionBy(f.session, n), person: nameOf(n)(f.session.userId) })),
+    ...(sessions.more ? { moreSessions: `${sessions.more} older ${sessions.more === 1 ? "session" : "sessions"} left out.` } : {}),
+    // get_task never links: it only says how, when this call's session has no task yet.
+    ...(call.sessionState?.session && !call.sessionState.session.linkedAny ? { thisSession: SESSION_AGENT_LINES.notLinked(t.ref) } : {}),
     link: `/admin/work/${t.ref}`,
     ...(page.regionsDown.length ? { regionsDown: page.regionsDown.map((d) => d.name) } : {}),
   });
@@ -755,6 +781,7 @@ async function linkPull(call: KeyToolCall, input: z.output<typeof PullInput>): P
   if (full) return { ok: false, status: 409, error: "links_full", message: WORK_MESSAGES.links_full };
   if (!r.ok && r.why === "not_found") return { ok: false, status: 404, error: "not_found", message: WORK_MESSAGES.not_found };
   forgetReviewCount(scope.ctx.tenantId);
+  if (call.sessionState?.session) await notePullRequest(scope, call.sessionState.session, { provider: input.provider, repo: repo.fullPath, number: input.number }, deps);
   const kept = r.ok ? r.task : r.task;
   return done({
     outcome: r.ok ? "linked" : "linked_already",
@@ -795,6 +822,98 @@ async function draftDecision(call: KeyToolCall, input: z.output<typeof DraftInpu
     outcome: r.value.outcome === "open" ? "waiting" : "drafted",
     message: r.value.outcome === "open" ? "That decision is drafted already, and waits for a person." : `Drafted the decision on #${r.value.draft.ref}. Nothing is recorded until a person chooses.`,
   });
+}
+
+// get_session, link_session and save_session_note ----------------------------------------------
+
+const SessionId = z.string().regex(WORK_SESSION_ID);
+
+const GetSessionInput = z
+  .object({
+    id: SessionId.optional().describe("A session's id, ws_ and 20 letters, as get_task lists it. Leave out for this chat's own session."),
+    part: z.number().int().min(1).max(200).optional().describe("Which part of its notes, from 1. Leave out for the first."),
+  })
+  .strict();
+
+async function getSession(call: KeyToolCall, input: z.output<typeof GetSessionInput>): Promise<KeyToolAnswer> {
+  const { scope, deps } = call;
+  const id = input.id ?? call.sessionState?.session?.id;
+  if (!id) return refuse("no_session", 409);
+  const r = await readSession(scope, id, deps);
+  if (!r) return { ok: false, status: 404, error: "session_missing", message: WORK_MESSAGES.session_missing };
+  const s = r.facts.session;
+  const tz = scope.session.timeZone;
+  const today = dayIn(nowOf(deps), tz);
+  const n = await namerFor(call, [{ kind: "coding_agent", id: s.keyId }], [s.userId, ...r.notes.map((x) => x.textRemoved?.by)]);
+  const by = sessionBy(s, n);
+  const parts = notesInParts(r.notes, { size: WORK_SESSION_LIMITS.notePartChars, timeZone: tz, today, names: n.names, me: call.key.userId });
+  const at = input.part ?? 1;
+  if (at > parts.length) return refuse("part_missing", 404);
+  const words = notePartWords(at, parts.length);
+  const line = sessionAgentLine({ session: s, summary: r.facts.summary, closing: r.facts.closing, refs: r.tasks.map((t) => `#${t.ref}`) }, { timeZone: tz, today, by, person: nameOf(n)(s.userId) });
+  return done({
+    ...line,
+    tasks: r.tasks.map((t) => `#${t.ref} ${t.title}`),
+    where: s.where === "cloud" ? "in the cloud" : "on a computer",
+    ...(s.folder ? { folder: s.folder } : {}),
+    started: whenWords(s.startedAt, tz, today),
+    turns: s.turns,
+    compactions: s.compactions,
+    commits: s.commits.list.length ? { quoted: s.commits.list.map((c) => `${c.sha.slice(0, 7)} ${c.subject}`), by } : null,
+    notes: parts[at - 1]!.map(({ text, removed, ...rest }) => (text === null ? { ...rest, removed } : { ...rest, quoted: text, by })),
+    part: words.part,
+    ...(words.more ? { more: words.more } : {}),
+    transcript: SESSION_COPY.noTranscript,
+  });
+}
+
+const LinkSessionInput = z
+  .object({
+    ref: z.union([z.number().int(), z.string().max(20)]).describe("The task's number, such as 76, or none when this chat isn't task work."),
+  })
+  .strict();
+
+async function linkSessionTool(call: KeyToolCall, input: z.output<typeof LinkSessionInput>): Promise<KeyToolAnswer> {
+  const session = call.sessionState?.session;
+  if (!session) return refuse("no_session", 409);
+  if (typeof input.ref === "string" && input.ref.trim().toLowerCase() === "none") {
+    const r = await markNoTask(call.scope, session, call.deps);
+    if (!r.ok) return refusedBy(r);
+    return done({ outcome: "not_task_work", message: "This session is marked as not task work, so nobody asks again." });
+  }
+  const ref = refOf(input.ref);
+  if (ref === null) return refuse("ref_bad");
+  const r = await linkSessionByRef(call.scope, session, ref, "link_session", call.deps, "link_session");
+  if (!r.ok) return refusedBy(r);
+  return done(
+    r.value.outcome === "linked"
+      ? { outcome: "linked", message: `Linked this session to #${r.value.task.ref}. It shows on the task, and its workstream on Today.` }
+      : { outcome: "linked_already", message: `This session is linked to #${r.value.task.ref} already.` },
+  );
+}
+
+const SessionNoteInput = z
+  .object({
+    kind: z.enum(["progress", "closing"]).default("progress").describe("progress for a note on the way, closing when your person says the work is done or before you stop for the day."),
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(WORK_SESSION_LIMITS.noteChars)
+      .describe("Up to 4,000 characters. A closing note says what got done, what's left and the next step. Never a key, a password or anyone's personal details."),
+  })
+  .strict();
+
+async function saveNoteTool(call: KeyToolCall, input: z.output<typeof SessionNoteInput>): Promise<KeyToolAnswer> {
+  const session = call.sessionState?.session;
+  if (!session) return refuse("no_session", 409);
+  const r = await saveSessionNote(call, session, input);
+  if (!r.ok) return r.error === "notes_full_key" ? refuse("notes_full_key", 429) : refusedBy(r as Extract<WorkResult<never>, { ok: false }>);
+  return done(
+    input.kind === "closing"
+      ? { outcome: "closed", message: "Kept the closing note, and closed this session. The next session on its task starts with it." }
+      : { outcome: "kept", message: `Kept the note as number ${r.value.note.n} on this session.` },
+  );
 }
 
 // --- The list ----------------------------------------------------------------------------------
@@ -857,6 +976,16 @@ export const KEY_TOOLS: readonly KeyTool[] = [
     run: listDecisions,
   }),
   tool({
+    name: "get_session",
+    title: "Read a coding session",
+    description:
+      "One coding session, this chat's own unless an id is named: who ran it, its tasks, branch, pull requests and commits, the line to resume it, and its summaries and notes oldest first in parts of 20,000 characters, quoted. Read the newest one on a task before you plan. Reads only.",
+    kind: "read",
+    list: false,
+    input: GetSessionInput,
+    run: getSession,
+  }),
+  tool({
     name: "add_log_entry",
     title: "Log what you did",
     description: "Write an entry for today in the team's Log, as this key's coding agent: a workstream, its state, a short note and up to 3 links, about a task when you name one. Use it at each step: planned, building, pull request open, blocked. It records; it never changes the task.",
@@ -914,6 +1043,26 @@ export const KEY_TOOLS: readonly KeyTool[] = [
     first: draftsPlan,
     run: draftDecision,
   }),
+  tool({
+    name: "link_session",
+    title: "Link this chat to a task",
+    description:
+      "Link this chat's coding session to the task it works on, by its number, or say none when it isn't task work, so nobody asks again. Ask your person once if you can't tell. A branch named like feat/work-76-short-name links by itself. It records; it never changes the task.",
+    kind: "write",
+    list: false,
+    input: LinkSessionInput,
+    run: linkSessionTool,
+  }),
+  tool({
+    name: "save_session_note",
+    title: "Keep a note on this session",
+    description:
+      "Keep a note on this chat's coding session: progress on the way, or closing when your person says the work is done or before you stop for the day (what got done, what's left, the next step). A closing note closes the session. Never put keys, passwords or anyone's personal details in a note.",
+    kind: "write",
+    list: false,
+    input: SessionNoteInput,
+    run: saveNoteTool,
+  }),
 ];
 
 /** The tools a key sees: the reads, and the writes when it may write back now. */
@@ -927,6 +1076,18 @@ export function inputSchemaOf(t: KeyTool): Record<string, unknown> {
   const { $schema: _s, ...schema } = z.toJSONSchema(t.input, { io: "input", target: "draft-2020-12" }) as Record<string, unknown>;
   return schema;
 }
+
+/** What every tool's `session` says, in the MCP server's tools/list. */
+export const SESSION_ARG_WORDS = "This chat's Work session, ws_ and 20 letters, from the chat's first lines. Leave out when it has none.";
+
+/** A tool's input as MCP's tools/list gives it: its own arguments and `session` (decision S5). REST takes the session as X-Work-Session. */
+export function withSessionArg(schema: Record<string, unknown>): Record<string, unknown> {
+  const properties = (schema.properties ?? {}) as Record<string, unknown>;
+  return { ...schema, properties: { ...properties, session: { type: "string", pattern: WORK_SESSION_ID.source, description: SESSION_ARG_WORDS } } };
+}
+
+/** The tools whose first write about a task, from a session not linked yet, links it (decision S4). */
+const LINKING_TOOLS = new Set(["save_plan", "ask_plan_approval", "link_pull_request", "draft_decision", "add_log_entry"]);
 
 /**
  * Run one tool as the key: a write needs a key that may write back now; then the list and write
@@ -945,13 +1106,30 @@ export async function runKeyTool(call: KeyToolCall, name: string, args: Record<s
     if (await limited(call, `org:${organisationOf(call)}`, KEY_LIST_ORG_LIMIT)) return refuse("list_organisation_limited", 429, { retryAfter: 600 });
   }
   if (t.kind === "write" && (await limited(call, `key:${call.key.id}`, KEY_WRITE_LIMIT))) return refuse("writes_limited", 429, { retryAfter: 60 });
-  const first = t.first?.(args);
+  const { session: given, ...own } = args;
+  // An empty session reads as none: an agent with no session id may still send the field.
+  const sent = given === "" || given === null ? undefined : given;
+  if (sent !== undefined && (typeof sent !== "string" || !WORK_SESSION_ID.test(sent))) {
+    return { ok: false, status: 400, error: "invalid_input", message: WORK_MESSAGES.invalid_input, issues: ["session: a Work session's id, ws_ and 20 letters"] };
+  }
+  const first = t.first?.(own);
   if (first) return first;
-  const parsed = t.input.safeParse(args);
+  const parsed = t.input.safeParse(own);
   if (!parsed.success) return invalid(parsed.error);
-  const r = await t.run(call, parsed.data);
+  // The call's coding session: the one it names (or a REST call's X-Work-Session), else the key's only active one.
+  const header = call.scope.actor.kind === "coding_agent" && call.scope.actor.session && WORK_SESSION_ID.test(call.scope.actor.session) ? call.scope.actor.session : null;
+  const cs = await callSession(call, typeof sent === "string" ? sent : header);
+  if (!cs.ok) return refuse("session_unknown", 404);
+  const sessioned: KeyToolCall = { ...call, scope: withSession(call.scope, cs.session?.id ?? null), sessionState: cs };
+  const r = await t.run(sessioned, parsed.data);
   if (!r.ok) return r;
+  const ref = (parsed.data as { ref?: unknown }).ref;
+  if (t.kind === "write" && cs.session && LINKING_TOOLS.has(t.name) && ref !== undefined) {
+    const n = refOf(ref as number | string);
+    if (n !== null) await linkByTool(sessioned.scope, cs.session, n, t.name, call.deps);
+  }
   const now = nowOf(call.deps);
   const notice = isExpiringWorkKey(call.key, now) ? keyExpiresNotice(dayIn(call.key.expiresAt, call.scope.session.timeZone)) : null;
-  return { ok: true, value: { ...r.value, ...(notice ? { notice } : {}), note: KEY_NOTE } };
+  const passSession = t.kind === "write" && cs.ambiguous ? { sessionNotice: SESSION_AGENT_LINES.passSession } : {};
+  return { ok: true, value: { ...r.value, ...passSession, ...(notice ? { notice } : {}), note: KEY_NOTE } };
 }

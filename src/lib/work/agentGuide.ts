@@ -5,7 +5,8 @@
  * own: a team's own conventions belong in its own repo (YouGrow's are in its work-a-task skill).
  * src/lib/work/agentGuide.test.ts holds them to that.
  *
- * Coding sessions add their own steps here once they are built. Pure.
+ * Coding sessions add their own steps (plan section 6, v3), for a chat Work records: pass the
+ * session, link it once, read what came before, and close it with a note. Pure.
  */
 
 export interface AgentStep {
@@ -61,9 +62,34 @@ export const AGENT_STEPS: readonly AgentStep[] = [
   },
 ];
 
+/** The steps for a chat Work records as a coding session (decisions S4, S5 and S9), for any repo. */
+export const SESSION_STEPS: readonly AgentStep[] = [
+  {
+    name: "This chat may be a Work session",
+    text: "If its first lines say it is recorded in Work as a session (ws_ and 20 letters), pass that id as session to Work tools.",
+  },
+  {
+    name: "Link it once",
+    text: "Name your branch with the task's number, such as feat/work-76-short-name, or call link_session with the task's number. Ask your person only if you can't tell. If this chat isn't task work, call link_session with none.",
+  },
+  {
+    name: "Read what came before",
+    text: "get_task lists the task's earlier sessions with their closing notes. Read the newest with get_session before you plan.",
+  },
+  {
+    name: "Close it",
+    text: "When your person says the work is done, or before you stop for the day, call save_session_note with kind closing: what got done, what's left, and the next step.",
+  },
+  {
+    name: "Nothing secret in a note",
+    text: "Never put keys, passwords or anyone's personal details in a session note.",
+  },
+];
+
 /** The steps as one text, numbered, for the MCP server's instructions. */
 export function agentGuideText(): string {
   const intro =
     "Work is your team's list of tasks and its daily log. You work as your person, through their Work key, and see what they see. You only suggest and record: people add tasks, approve plans, choose decisions and close tasks.";
-  return [intro, ...AGENT_STEPS.map((s, i) => `${i + 1}. ${s.name}. ${s.text}`)].join("\n");
+  const sessions = "When Work records this chat as a coding session:";
+  return [intro, ...AGENT_STEPS.map((s, i) => `${i + 1}. ${s.name}. ${s.text}`), sessions, ...SESSION_STEPS.map((s, i) => `${i + 1}. ${s.name}. ${s.text}`)].join("\n");
 }

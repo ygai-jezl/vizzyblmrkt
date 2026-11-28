@@ -17,8 +17,8 @@ const n = (x: number) => x.toLocaleString("en-GB");
 
 /**
  * /developers/work (WORK_KEYS_ENABLED, K's Work slice): Work for coding agents. Connecting Claude
- * Code and Cursor with a person's Work key, the generic steps every agent gets, the 12 tools, the
- * 6 REST reads with curl, what `next` says, the errors and the limits, and the work-a-task skill
+ * Code and Cursor with a person's Work key, the generic steps every agent gets, the tools, the
+ * REST reads with curl, what `next` says, the errors and the limits, and the work-a-task skill
  * as an example. Served, listed in llms.txt and in the OpenAPI spec only while the switch is on.
  */
 export default function WorkDocs() {

@@ -324,7 +324,7 @@ function siteSignupPath(): Json {
 }
 
 /**
- * GET /api/v2/work/...: Work's six reads for a person's own scripts, with their Work key as a
+ * GET /api/v2/work/...: Work's reads for a person's own scripts, with their Work key as a
  * Bearer token (WORK_KEYS_ENABLED; listed only while on). Each runs the read tool of the same name,
  * so its parameters are the tool's own arguments, from the tool's schema.
  */

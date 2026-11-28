@@ -18,18 +18,21 @@ function routeFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-// Coding sessions' own routes (the hook's two doors) come with their group and their own gate.
-const SESSIONS = `${sep}sessions${sep}`;
+// A transcript's parts come with transcripts, and their own door.
+const TRANSCRIPT = `${sep}transcript${sep}`;
+const EVENTS = `${sep}sessions${sep}events${sep}`;
 
 describe("the routes a Work key opens", () => {
-  const files = ROOTS.flatMap((r) => routeFiles(r)).filter((f) => !f.includes(SESSIONS));
+  const files = ROOTS.flatMap((r) => routeFiles(r)).filter((f) => !f.includes(TRANSCRIPT));
 
-  it("are all found: the MCP server and the 6 reads", () => {
+  it("are all found: the MCP server, the 7 reads and the hook's door", () => {
     expect(files.map((f) => relative(process.cwd(), f).split(sep).join("/")).sort()).toEqual([
       "src/app/api/mcp/work/route.ts",
       "src/app/api/v2/work/decisions/route.ts",
       "src/app/api/v2/work/log/route.ts",
       "src/app/api/v2/work/me/route.ts",
+      "src/app/api/v2/work/sessions/[id]/route.ts",
+      "src/app/api/v2/work/sessions/events/route.ts",
       "src/app/api/v2/work/tasks/[ref]/plans/[step]/route.ts",
       "src/app/api/v2/work/tasks/[ref]/route.ts",
       "src/app/api/v2/work/tasks/route.ts",
@@ -45,10 +48,14 @@ describe("the routes a Work key opens", () => {
     if (file.includes(`${sep}mcp${sep}`)) {
       expect(handlers.sort()).toEqual(["DELETE", "GET", "POST"]);
       expect(src.match(/return handleWorkMcp\(req\);/g)).toHaveLength(3);
+    } else if (file.includes(EVENTS)) {
+      // The hook's door: session events and nothing else.
+      expect(handlers).toEqual(["POST"]);
+      expect(src).toContain("return handleWorkSessionEvent(req);");
     } else {
-      // Reads only: no REST write route.
+      // Reads only: no other REST write route.
       expect(handlers).toEqual(["GET"]);
-      expect(src).toMatch(/return handleWorkRead\(req, "(whoami|list_tasks|get_task|get_plan|get_log|list_decisions)"/);
+      expect(src).toMatch(/return handleWorkRead\(req, "(whoami|list_tasks|get_task|get_plan|get_log|list_decisions|get_session)"/);
     }
   });
 });

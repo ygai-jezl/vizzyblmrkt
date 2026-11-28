@@ -169,15 +169,15 @@ describe("the MCP server", () => {
     expect(lines.at(-1)).toMatchObject({ event: "work_key_call", keyId: key.id, organisationId: "org_ten_lumen", status: 202 });
   });
 
-  it("lists 12 tools for a key that writes back, and 6 for a Read only key, a script or a Free brand", async () => {
+  it("lists 15 tools for a key that writes back, and the 7 reads for a Read only key, a script or a Free brand", async () => {
     const names = async (header: string) => ((await json(await handleWorkMcp(mcp(header, rpc("tools/list")), deps))).result.tools as Body[]).map((x) => x.name);
-    expect(await names((await storedKey(w.control, NINA, LUMEN_US)).header)).toHaveLength(12);
-    expect(await names((await storedKey(w.control, NINA, LUMEN_US, { access: "read" })).header)).toHaveLength(6);
-    expect(await names((await storedKey(w.control, NINA, LUMEN_US, { app: "script", access: "read_write" })).header)).toHaveLength(6);
+    expect(await names((await storedKey(w.control, NINA, LUMEN_US)).header)).toHaveLength(15);
+    expect(await names((await storedKey(w.control, NINA, LUMEN_US, { access: "read" })).header)).toHaveLength(7);
+    expect(await names((await storedKey(w.control, NINA, LUMEN_US, { app: "script", access: "read_write" })).header)).toHaveLength(7);
     const free = await storedKey(w.control, NINA, LUMEN_US);
     w.control.seed("tenants", LUMEN_US, { ...w.control.raw("tenants", LUMEN_US), orgPlan: "free" });
     vi.stubEnv("PLANS_ENABLED", "true");
-    expect(await names(free.header)).toEqual(["whoami", "list_tasks", "get_task", "get_plan", "get_log", "list_decisions"]);
+    expect(await names(free.header)).toEqual(["whoami", "list_tasks", "get_task", "get_plan", "get_log", "list_decisions", "get_session"]);
     const write = await json(await handleWorkMcp(mcp(free.header, call("add_log_entry", { workstream: "Export" })), deps));
     expect(write.result).toMatchObject({ isError: true, content: [{ type: "text", text: KEY_CALL_MESSAGES.plan_read_only }] });
   });

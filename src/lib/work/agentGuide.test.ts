@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { AGENT_STEPS, agentGuideText } from "./agentGuide";
+import { AGENT_STEPS, agentGuideText, SESSION_STEPS } from "./agentGuide";
 import { KEY_TOOLS } from "./keyTools";
 
 // The steps every coding agent gets (K's Work slice, plan section 6) are for any repo and any
@@ -40,6 +40,17 @@ describe("the generic steps for coding agents", () => {
     expect(dashesIn(text)).toEqual([]);
     expect(aiTellsIn(text)).toEqual([]);
   });
+
+  it("add the coding session steps after them, for any repo: pass the session, link once, read what came before, close it", () => {
+    expect(SESSION_STEPS.map((x) => x.name)).toEqual(["This chat may be a Work session", "Link it once", "Read what came before", "Close it", "Nothing secret in a note"]);
+    const lines = text.split("\n");
+    const at = lines.indexOf("When Work records this chat as a coding session:");
+    expect(at).toBe(AGENT_STEPS.length + 1);
+    expect(lines[at + 1]).toMatch(/^1\. This chat may be a Work session\. /);
+    for (const tool of ["link_session", "get_session", "save_session_note"]) expect(text, tool).toContain(tool);
+    expect(text).toContain("feat/work-76-short-name");
+    expect(text).toContain("Never put keys, passwords or anyone's personal details in a session note.");
+  });
 });
 
 describe("the work-a-task skill", () => {
@@ -57,6 +68,14 @@ describe("the work-a-task skill", () => {
   it("names every generic step, in order, as its own heading", () => {
     const headings = [...body.matchAll(/^## (\d+)\. (.+)$/gm)].map((m) => `${m[1]}. ${m[2]}`);
     expect(headings).toEqual(AGENT_STEPS.map((s, i) => `${i + 1}. ${s.name}`));
+  });
+
+  it("names every session step, in order, under Coding sessions", () => {
+    const part = body.slice(body.indexOf("\n## Coding sessions\n"));
+    expect(part.length).toBeGreaterThan(20);
+    const headings = [...part.matchAll(/^### (\d+)\. (.+)$/gm)].map((m) => `${m[1]}. ${m[2]}`);
+    expect(headings).toEqual(SESSION_STEPS.map((x, i) => `${i + 1}. ${x.name}`));
+    for (const words of ["`feat/work-76-short-name`", "`dev`", "`link_session`", "`get_session`", "`save_session_note`", "Name the\n  pull request and its switch"]) expect(part, words).toContain(words);
   });
 
   it("adds this repo's own habits to them", () => {

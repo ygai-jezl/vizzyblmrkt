@@ -5,11 +5,14 @@ import { readRequestTextCapped } from "@/lib/http/readBody";
 import { MCP_SESSION_ID, serveMcp, type McpServerTool } from "@/lib/connectors/mcp/server";
 import { agentGuideText } from "../agentGuide";
 import { isWorkKeysEnabled } from "../flags";
-import { inputSchemaOf, keyToolsFor, runKeyTool, type KeyAccess, type KeyReadTool, type KeyToolCall, type KeyToolDeps, type KeyToolRefusal } from "../keyTools";
+import { inputSchemaOf, keyToolsFor, runKeyTool, withSessionArg, type KeyAccess, type KeyReadTool, type KeyToolCall, type KeyToolDeps, type KeyToolRefusal } from "../keyTools";
+import { stoppedLine } from "../sessions/context";
+import { sessionEvent } from "../sessions/service";
+import { HookEventSchema, WORK_SESSION_LIMITS } from "../sessions/types";
 import { workScopeFor } from "../scope";
 import { authenticateWorkKey, noteWorkKeyUse } from "./auth";
 import { brandMayWriteBack } from "./service";
-import { WORK_KEY_CALL_LIMITS } from "./types";
+import { recordsSessions, WORK_KEY_CALL_LIMITS } from "./types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
 
 /**
@@ -31,6 +34,11 @@ import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
  * Every call writes one log line, work_key_call, with the key id, the organisation, the tool, the
  * status and the time taken: no task text and no address. Answers are never cached and take no
  * CORS: they are for coding apps and scripts on a person's own computer.
+ *
+ * The hook's door (POST /api/v2/work/sessions/events, decision 17 v3) goes through the same gate,
+ * then the key's own checks: Claude Code, Record coding sessions on, and a key that may write
+ * back, with the hook's own limit of 20 events a minute and 600 an hour a key. It takes session
+ * events and nothing else, so no task, plan or decision is ever written through REST.
  */
 
 export interface WorkKeyHttpDeps extends KeyToolDeps {
@@ -177,7 +185,7 @@ function asMcpTool(t: Awaited<ReturnType<typeof keyToolsFor>>[number]): McpServe
     name: t.name,
     title: t.title,
     description: t.description,
-    inputSchema: inputSchemaOf(t),
+    inputSchema: withSessionArg(inputSchemaOf(t)),
     annotations: { title: t.title, readOnlyHint: t.kind === "read", destructiveHint: false, openWorldHint: false },
   };
 }
@@ -224,4 +232,77 @@ export function queryArgs(url: string, o: { text?: readonly string[]; flags?: re
     if (v !== null && v !== "") out[k] = /^\d{1,7}$/.test(v) ? Number(v) : v;
   }
   return out;
+}
+
+/** The hook's events: 20 a minute and 600 an hour a key, apart from the key's other calls. */
+export const KEY_HOOK_LIMIT: RateLimitConfig = { prefix: "work_key_hook", burstLimit: WORK_SESSION_LIMITS.hookMinute, hourlyLimit: WORK_SESSION_LIMITS.hookHour };
+
+/**
+ * A refusal for the hook: its code and words, and when Work isn't recording because of the key,
+ * the one line the hook shows at start (`context`), so the agent can tell its person.
+ */
+function hookSaid(error: KeyCallRefusal, status: number, headers: Record<string, string> = {}): Response {
+  const context = stoppedLine(error);
+  return json(status, { error, message: KEY_CALL_MESSAGES[error], ...(context ? { context } : {}) }, headers);
+}
+
+/** The gate's own refusal, with the stopped line for the hook when the key is why. */
+async function withStoppedLine(response: Response): Promise<Response> {
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { error?: unknown } | null;
+  const context = typeof body?.error === "string" ? stoppedLine(body.error) : null;
+  if (!body || !context) return response;
+  const headers: Record<string, string> = {};
+  response.headers.forEach((v, k) => (headers[k] = v));
+  return new Response(JSON.stringify({ ...body, context }), { status: response.status, headers });
+}
+
+/**
+ * POST /api/v2/work/sessions/events: one of the hook's events (start, stop, compact or end) for a
+ * person's Claude Code chat, through their Work key (plan section 6b). It answers the session, its
+ * task, the lines the model reads first, the facts PreCompact prints, and where the transcript
+ * stands; or a refusal with the line the hook shows when Work isn't recording.
+ */
+export async function handleWorkSessionEvent(req: Request, deps: WorkKeyHttpDeps = {}): Promise<Response> {
+  const started = Date.now();
+  if (!isWorkKeysEnabled()) return hookSaid("work_off", 404);
+  const g = await gate(req, deps, { readBody: true, session: null });
+  if (!g.ok) {
+    logCall(deps, { keyId: g.keyId, organisationId: g.organisationId, tool: "work_hook", status: g.response.status, started });
+    return withStoppedLine(g.response);
+  }
+  const { call } = g;
+  const answer = async (): Promise<Response> => {
+    const limit = deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: deps.controlDb }));
+    if (await limit(`key:${call.key.id}`, KEY_HOOK_LIMIT)) return hookSaid("hook_limited", 429, { "retry-after": "60" });
+    if (call.key.app !== "claude_code") return hookSaid("sessions_app", 403);
+    const access = await call.access();
+    if (access !== "write") return hookSaid(access, 403);
+    if (!recordsSessions(call.key)) return hookSaid("sessions_off", 403);
+    let body: unknown;
+    try {
+      body = JSON.parse(g.body);
+    } catch {
+      body = undefined;
+    }
+    const parsed = HookEventSchema.safeParse(body);
+    if (!parsed.success) return json(400, { error: "invalid_input", message: "That isn't an event Work's hook sends.", issues: parsed.error.issues.slice(0, 5).map((i) => `${i.path.map(String).join(".") || "event"}: ${i.message}`) });
+    const bytes = new TextEncoder().encode(g.body).length;
+    if (bytes > (parsed.data.event === "compact" ? WORK_SESSION_LIMITS.eventBytesWithSummary : WORK_SESSION_LIMITS.eventBytes)) return hookSaid("event_too_big", 413);
+    const r = await sessionEvent(call, parsed.data);
+    if (!r.ok) return hookSaid(r.error, r.status);
+    await noteWorkKeyUse(call.key, "work_hook", deps);
+    return json(r.status, r.value);
+  };
+  let response: Response;
+  try {
+    response = await answer();
+  } catch (err) {
+    const f = failed("work_hook", err);
+    response = json(f.status, { error: f.error, message: f.message });
+  }
+  logCall(deps, { keyId: call.key.id, organisationId: g.organisationId, tool: "work_hook", status: response.status, started });
+  return response;
 }

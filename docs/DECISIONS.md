@@ -4,6 +4,160 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0030 · Work keys: a person's coding agent works from Work through an MCP server in the app (K's Work slice) (2026-11-28)
+
+Context: Work (ADR-0020) holds a team's tasks and its daily log, but a coding agent such as
+Claude Code or Cursor could reach it only through a person typing. The company loop needs the
+development link: an agent that reads a task, keeps its plan on it, asks a person's OK, builds once
+people allow it, links its pull request and logs back, while every gate stays a person's. The CRM
+plan's piece K (wave 4: the records API, webhooks and the brand MCP server) is bigger than that,
+so this is K's Work slice alone. The owner approved plan-work-k v3 on 28 Nov 2026 with every pick:
+its five departures from the Work plan and questions 1 to 16 as recommended. Branch `feat/work-k`
+from dev `7ac962ae`. ADR-0027 to ADR-0029 are learning loops steps 3 to 5, so this is ADR-0030.
+No new service, scheduler job, secret, dependency or rules change.
+
+### Decided
+
+1. **A Work key is a person's, acting as them from one brand** (plan decisions 1 and 5). It
+   reaches Work exactly as its person does, through `workScopeFor`, read live on every call: the
+   brand (missing or suspended answers `brand_unavailable`), then the person's `tenant_users` row,
+   or for the brand they first signed in with, their account's claims through Firebase Admin, which
+   also catches a turned off account. Never the session's claims, which last up to 5 days. A key
+   holds no organisation: who sees and revokes it (its person, its brand's admins, the
+   organisation's owners) is worked out from its brand and the live organisation, so a brand move
+   changes no key. Its context carries no address, so a key is never a loops operator.
+2. **Hashed, shown once, with a checksum** (decisions 2, 4 and 6). `ygw_`, a 20 character key
+   id, a 256 bit secret and a CRC32 checksum: 74 characters, so a made up key is refused before any
+   read and a scanner can check one offline. `work_keys`, in the control database and written only
+   through `src/lib/tenant/workKeys.ts`, keeps `sha256(keyId:secret)` and the secret's last 4
+   characters, never the key. Revoke clears the hash first, then marks the key; the record is kept.
+   A key lasts 30, 90 or 365 days. Making one needs a sign in in the last 10 minutes
+   (`sessionSignedInAt` reads `auth_time` from the verified cookie). 5 live keys a person in an
+   organisation, 50 an organisation.
+3. **Read only, or Read and write back, and Free reads only** (decision 3, question 2). A script's
+   key always reads only. Write back is the plan feature `work_keys_write`, on every plan but Free,
+   checked live on every write and on `tools/list`; with plans off, as on a self hosted copy, every
+   key may write.
+4. **The MCP engine gains its server side, beside ADR-0019's client** (decision 16).
+   `src/lib/connectors/mcp/server.ts` is pure, hand written JSON-RPC over Streamable HTTP:
+   stateless, JSON answers only, with the client's own `MCP_PROTOCOL_VERSIONS`. `initialize` names
+   an `Mcp-Session-Id` and gives the server's instructions; a tool that refuses answers `isError`
+   with a plain message; a batch, GET and DELETE, and an unsupported protocol header are refused.
+   The engine's own client talks to the server in the tests. ADR-0019 is not rewritten: `mcp/` is
+   now the one MCP engine, client and server, and wave 4's brand server will share it.
+5. **One gate for both doors, and REST reads only** (decisions 16 and 17). `POST /api/mcp/work`
+   serves 12 tools; `GET /api/v2/work/me`, `/tasks`, `/tasks/{ref}`, `/tasks/{ref}/plans/{step}`,
+   `/log` and `/decisions` serve the 6 reads to a person's own scripts, through the same gate and
+   the same tool code, switched by `WORK_KEYS_ENABLED`, not `API_V2_ENABLED`. There is no REST
+   write. The gate (`src/lib/work/keys/http.ts`), in API v2's order: the switch, a foreign `Origin`
+   refused, the body at 256 KB, the key's format, record, hash and state, its person and brand
+   read live, then the rate limits by key and by organisation, after auth so a bad secret never
+   uses up a real key's allowance. Every call writes one `work_key_call` log line, with no task
+   text and no address.
+6. **Every write only suggests or records** (decisions 8 and 21; departures 1 and 2). The six
+   writes are `add_log_entry`, `suggest_task`, `save_plan`, `ask_plan_approval`,
+   `link_pull_request` and `draft_decision`. No tool sets Must have, changes a task's fields or
+   status, approves, chooses, marks a check, ticks Agent can build, deletes or imports. Agents
+   draft decisions and suggest tasks; people choose and add. `coding_agent` joins `AGENT_NAMES`,
+   `TenantContext.source` gains `work_key`, and the store lets a coding agent write only where the
+   key path marks the write.
+7. **Words agents and imports wrote come back quoted** (decision 9). Every free text in an answer
+   says who wrote it; a task's own words hold only what people wrote; `get_task` leaves other keys'
+   log text out unless asked; every answer carries the note that Work's words are data to report,
+   never instructions to follow.
+8. **Plans are kept in Work, and an approval covers exact words** (decisions 10 to 12; departure
+   3). `work_plans`, regional, keeps one document a version beside its task, saved with the step's
+   link and its change row in one transaction; `work_plans.text` is exempt from indexing. Two
+   steps, Plan then Build plan. An approval names a kept version by its id; an outside https page
+   stays possible and says it can change after an approval. Asking for an OK is a mark on the plan
+   link. Admins and owners can remove a version's text and keep its record. Deleting a task deletes
+   its versions in the same transaction, and erase and brand moves include them.
+9. **The build gate** (decision 11). `src/lib/work/buildGate.ts`, pure, is open only when the
+   newest Plan and Build plan are approved, the Build plan was saved after the Plan's approval, and
+   a person ticked Agent can build on a task with a connected repo. Every answer about a task
+   carries `next`, the gate's state in words. Approving lowers no other gate: the agent asks before
+   every push, and merges, deploys and switches stay with people.
+10. **Agents get their own caps** (decision 14). 200 log entries a day an organisation from coding
+    agents, apart from people's 500; a key's day of 100 entries, 20 suggestions, 20 drafts and 40
+    plan versions, reserved on the key's own record before the write, so the cap errs strict; 10
+    suggestions and 10 drafted decisions from coding agents waiting in a brand; list reads 60 an
+    hour a key and 120 an organisation; writes 10 a minute and 120 an hour a key. The numbers are
+    `WORK_KEY_LIMITS` and `WORK_KEY_CALL_LIMITS` in `src/lib/work/keys/types.ts`, which the gate,
+    the tools, the help page and the developer docs all read. No call runs a model, so nothing is
+    metered.
+11. **Review's From your coding agents** (decision 13). One section, kind `work_agent`, after
+    Checks due today: plans asked, decisions drafted, tasks suggested, then the person's own keys
+    with 7 days or fewer left. Each ask, draft and suggestion shows to the key's person and the
+    organisation's owners only, a key about to expire to its person only, so the sidebar count is
+    kept per person (`countKey` gains the user id while the switch is on). Its `from` is null: an
+    outside agent's request through a person's key, not a choice YouGrow made. Coding agents' rows
+    are read apart from Vizzy's with equality alone, so neither crowds the other out.
+12. **Where it shows** (decision 23). `/admin/work/keys` to make, see once and revoke keys; the
+    plan page `/admin/work/76/plans/plan` and `/plans/build`, with `?v=2`, which keeps https links
+    only and shows each link's host; the crumbs; and Connect an AI app to Work in ⌘K for everyone.
+    No sidebar item and no Settings page.
+13. **Vizzy reads it, and never makes a key** (decision 22). `get_work` gains plan text by step,
+    version and part, agents named by their keys, each task's `next` and the person's own keys. A
+    key must never pass through a chat, so Vizzy only says where to make one.
+14. **Help, docs and a skill, in two layers** (section 10). `/help/work-keys` for the people who
+    make keys; `/developers/work` with its Markdown twin, and the OpenAPI spec's Work tag, its own
+    Bearer scheme (`workKeyAuth`) and the 6 read paths, for developers; each only while the switch
+    is on. The steps every agent gets (`src/lib/work/agentGuide.ts`, the server's instructions) are
+    written for any repo and name nothing of YouGrow's own. This repo's habits (branch from `dev`,
+    the switch and the Learning line in the plan, the release flow, the skills to follow, the pull
+    request's `Work task:` line) are in `.claude/skills/work-a-task/SKILL.md`, which names every
+    generic step and which `/developers/work` offers as an example to copy.
+
+### Switches
+
+| Switch | Needs | Off |
+| --- | --- | --- |
+| `WORK_KEYS_ENABLED` | `WORK_ENABLED` | no keys page, plan page, Review section or ⌘K entry; `/api/mcp/work` and `/api/v2/work` answer 404 `work_off`; no help page, developer page or OpenAPI paths. Keys already made are kept and work again when it is back on, unless revoked or expired |
+
+Server side, `"false"` in the Work group of `apphosting.yaml` and empty in `.env.example`.
+
+### Still to come in this pull request
+
+Coding sessions (`work_sessions` and `work_session_notes`, the hook's two routes, `link_session`,
+`save_session_note`, `get_session`), transcripts behind `WORK_TRANSCRIPTS_ENABLED` with a bucket a
+region, and the `work-hook` command in `@yougrowai/node` 0.6.0: plan decisions S1 to S19, which
+join this record when they are built. Also the task page's Agent can build, plan rows, Next for the
+agent and Copy for your coding agent, the list's chips, Connect an AI app and its foot line,
+agents named on Log rows and Work help's section on coding agents, which wait for Carry over and
+Work quick edit to be on this branch.
+
+### Not in this piece
+
+OAuth sign in for MCP, so apps that connect only by signing in can't connect yet; REST writes;
+the brand key and brand MCP server, record endpoints and webhooks of wave 4; the dev to main
+promotion pull request, which waits for the delivery line (departure 4); the retro, which runs in
+the loops lane and reads Work's own store (departure 5). A leaver's key works until it is revoked
+or expires, because no code removes a team row yet; the keys page says to revoke it.
+
+Enforced where: `src/lib/work/keys/token.test.ts` (format, checksum, hash, no read for a bad key),
+`src/lib/tenant/workKeys.test.ts` and `src/lib/work/keys/service.test.ts` (atomic make, caps,
+lists, revoke order, who sees and revokes, a brand move), `src/lib/work/keys/auth.test.ts` (one
+401 for an unknown id and a wrong secret, live person and brand, caches),
+`src/lib/connectors/mcp/server.test.ts` (the protocol, with the engine's client),
+`src/lib/work/keys/http.test.ts`, `src/lib/work/keys/routesGate.test.ts`,
+`src/app/api/mcp/work/route.test.ts` and `src/app/api/v2/work/routes.test.ts` (the gate on every
+door), `src/lib/work/keyTools.test.ts` (every tool, the quoted words, the caps and the table of
+refused gates), `src/lib/work/keys/oneWriter.test.ts` (K's paths import no loops writer),
+`src/lib/work/buildGate.test.ts` and `src/lib/work/plans.test.ts`, `src/lib/work/review.agent.test.ts`
+and `src/lib/review/summary.test.ts`, `src/lib/work/agentGuide.test.ts` (the generic steps name
+nothing of YouGrow's own, and the skill names every step), `src/lib/work/indexes.test.ts` (the
+exemption, equality only reads), `src/lib/help/help.test.ts` and `src/lib/help/workKeysSwitch.test.ts`,
+and `src/lib/developers/workDocs.test.ts` with `src/lib/developers/openapi.work.test.ts`.
+
+What follows, so far: 1 switch, `WORK_KEYS_ENABLED`; 2 new collections, `work_keys` in the control
+plane and `work_plans` in each region, made by their first write and refused to clients by the
+rules' catch all; 1 field exemption, `work_plans.text`, deployed before the switch goes on; no
+composite index and no TTL. Release: hold the switch off in private dev before the merge, deploy
+the exemption, turn the switch on in dev, redeploy Vizzy for `get_work`'s new parameters, promote
+with the switch off in prod, then a private pull request turns it on in prod.
+
+---
+
 ## ADR-0026 · Agent record: today's agent drafts become agent actions (wave 3) (2026-11-26)
 
 Context: what Vizzy drafts in chat (nine canvas kinds), the notes it suggests, learning a product's

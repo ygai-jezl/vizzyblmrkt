@@ -23,13 +23,15 @@ import { KEY_CALL_MESSAGES, keyExpiresNotice, keySeesLine, keyStoppedLine, keyWa
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { STREAM_NOTES } from "@/lib/work/sessions/link";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
-import { SESSION_AGENT_LINES, SESSION_COPY } from "@/lib/work/sessions/view";
+import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
+import { REMOVED_WORDS, removedLabel } from "@/lib/work/sessions/scan";
+import { hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 
 /**
  * /help/work-keys (WORK_KEYS_ENABLED, K's Work slice): make a Work key, connect Claude Code,
  * Cursor, another MCP app or a script with it, keep it safe, what it can and never does, how its
- * plans are approved, Agent can build, what waits in Review, coding sessions, revoking, the limits
- * and the messages.
+ * plans are approved, Agent can build, what waits in Review, coding sessions and their full
+ * transcripts, revoking, the limits and the messages.
  * Every word it quotes is the app's own, from the modules the screens use, so it stays true to
  * them; src/lib/help/help.test.ts checks the quotes. The businesses are made up: a
  * bakery that reads its list from an MCP app, and a software team whose agent builds.
@@ -380,6 +382,88 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         first lines the agent reads say why, such as &quot;{STOPPED_LINES.key_revoked}&quot;
       </P>
 
+      <H2 id="transcripts">Full transcripts</H2>
+      <P>
+        Where your organisation keeps them, each coding session also keeps its whole conversation: every message, every tool
+        call and its result, and Claude Code&apos;s summaries when it compacts. Claude Code&apos;s own bookkeeping, thinking
+        signatures, images and subagents&apos; own files are left out; a subagent&apos;s answer is in the conversation as its
+        tool result. A transcript can hold secrets and personal details the agent saw, so it starts off for every organisation.
+      </P>
+      <H3>Turn them on</H3>
+      <Steps>
+        <li>
+          An owner opens <Open href="/admin/work/keys">{KEYS_PAGE_COPY.title}</Open> and presses{" "}
+          <strong>{TRANSCRIPT_COPY.turnOn}</strong> on <strong>{TRANSCRIPT_COPY.orgTitle}</strong>. It is for the whole
+          organisation, and the row says who turned it on and when.
+        </li>
+        <li>
+          Each new Claude Code key then has <strong>{TRANSCRIPT_COPY.keyTick}</strong> ticked beside{" "}
+          <strong>{SESSION_COPY.record}</strong>. Its person can untick it.
+        </li>
+      </Steps>
+      <P>
+        Your copy of YouGrow needs <C>WORK_TRANSCRIPTS_ENABLED</C> and a private bucket in each region it keeps them
+        (self-hosting: <C>npm run selfhost -- --project &lt;id&gt; --apply addon:work-transcripts</C>). A region with no bucket
+        keeps none and says so: &quot;{transcriptOffLine("region", { region: "Europe", organisation: null })}&quot;
+      </P>
+      <H3>Two scans</H3>
+      <P>
+        The hook scans every line on your computer before anything leaves it, and Work scans it again before it is kept. What
+        they find is replaced with a label and the rest of the line stays:
+      </P>
+      <UL>
+        <li>
+          private keys, Work keys and tokens of known shapes (GitHub, Google, AWS, Slack, Stripe, npm, OpenAI and Anthropic, web
+          tokens): <C>{removedLabel("private_key")}</C>, <C>{removedLabel("api_key")}</C> or <C>{removedLabel("token")}</C>;
+        </li>
+        <li>
+          Authorization headers and passwords in addresses: <C>{removedLabel("password")}</C>; a value given to a name ending in
+          KEY, SECRET, TOKEN or PASSWORD that looks random: <C>{removedLabel("secret")}</C>;
+        </li>
+        <li>
+          what a tool read from a secret file such as <C>.env.local</C>, a key file or <C>.npmrc</C>, whole:{" "}
+          <C>{removedLabel("secret_file", ".env.local")}</C>;
+        </li>
+        <li>
+          {REMOVED_WORDS.email}es (except at <C>example.com</C> and other example and test domains), {REMOVED_WORDS.phone}s
+          written with + or tel:, card numbers and bank accounts that pass their checks, and images.
+        </li>
+      </UL>
+      <P>
+        The scans find the shapes they know. A secret of a new shape, a person&apos;s name or a postal address can still get
+        through, which is why few people can open a transcript and why it goes after {TRANSCRIPT_LIMITS.keepDays} days. When Work
+        finds what the hook missed, it removes it too and the key&apos;s person sees in Review: &quot;
+        {hookAlertTitle("caught", "Laptop", "2 Dec")}&quot;
+      </P>
+      <H3>Who can open one</H3>
+      <P>
+        The session&apos;s person, the admins of the brand its key was made in and your organisation&apos;s owners open it from the
+        session&apos;s page, with <strong>{TRANSCRIPT_COPY.messages}</strong> always shown and{" "}
+        <strong>{TRANSCRIPT_COPY.toolCalls}</strong> and <strong>{TRANSCRIPT_COPY.toolResults}</strong> when you want them, and{" "}
+        <strong>{TRANSCRIPT_COPY.find}</strong>. Everyone else who sees the task reads &quot;
+        {transcriptOpenersLine({ person: "Tom", mine: false, brandName: "Hearth Bakery", organisationName: "Hearth Bakery" })}
+        &quot; An agent reads as its person with <C>read_transcript</C>, so a member&apos;s key reads only that member&apos;s own
+        transcripts, and every line comes back quoted, as data.
+      </P>
+      <H3>How long it is kept</H3>
+      <UL>
+        <li>
+          Each part is kept {TRANSCRIPT_LIMITS.keepDays} days in its region, then deleted. The session&apos;s summaries and notes
+          stay.
+        </li>
+        <li>
+          <strong>{SESSION_COPY.remove}</strong> deletes the transcript with the session at once, and so does deleting a task
+          linked only to it.
+        </li>
+      </UL>
+      <H3>When the hook is out of date</H3>
+      <P>
+        Work refuses parts from a hook whose scan is older than it takes, and the key&apos;s person sees in Review: &quot;
+        {hookAlertTitle("old_scan", "Laptop", "2 Dec")}&quot; and the hook hears &quot;{hookOldLine("https://app.hearth.example")}&quot; Run
+        that line in your own terminal, with your copy&apos;s address in place of <C>https://app.hearth.example</C>: <C>{hookUpdateLine(null)}</C> and the
+        address.
+      </P>
+
       <H2 id="revoke">Revoke a key</H2>
       <P>&quot;{WORK_KEY_LINES.leavers}&quot;</P>
       <Steps>
@@ -433,6 +517,9 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
             `${day.sessions} new a day a key, ${n(WORK_SESSION_LIMITS.newPerOrganisationDay)} an organisation; ${WORK_SESSION_LIMITS.activeAtOnce} active at once a key; ${WORK_SESSION_LIMITS.tasks} tasks a session`,
           ],
           ["Session notes", `${WORK_SESSION_LIMITS.notes} a session, ${day.notes} a day a key; ${n(WORK_SESSION_LIMITS.noteChars)} characters a note, ${n(WORK_SESSION_LIMITS.compactionChars)} a summary`],
+          ["Transcript parts", "4 MiB gzipped, 16 MiB unzipped and 1 MiB a line; a longer line is kept as a label"],
+          ["Transcripts kept", `200 MB a session, 1 GB a day a key, 20 GB a month an organisation, for ${TRANSCRIPT_LIMITS.keepDays} days`],
+          ["Reading transcripts", `${TRANSCRIPT_LIMITS.readsHour} pages an hour a key; a page is ${TRANSCRIPT_LIMITS.pageItems} lines or ${n(TRANSCRIPT_LIMITS.pageChars)} characters`],
         ]}
       />
       <P>Each limit, once reached, says what is full, so the agent can tell you.</P>
@@ -477,6 +564,13 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           [KEY_CALL_MESSAGES.sessions_at_once, "Nothing to do: Work records the next chat once one of the others ends."],
           [WORK_MESSAGES.session_tasks_full, "Unlink the session from a task it no longer works on, on that task."],
           [WORK_MESSAGES.session_note_text_admins, "Ask an admin or an owner of the brand to remove it."],
+          [transcriptOffLine("copy", { region: "Europe", organisation: null }), <>Whoever runs your copy of YouGrow turns on <C>WORK_TRANSCRIPTS_ENABLED</C>, with a bucket in each region (<C>addon:work-transcripts</C>).</>],
+          [transcriptOffLine("key", { region: "Europe", organisation: null }), "Make a Claude Code key with Keep full transcripts ticked, and revoke the old one."],
+          [TRANSCRIPT_MESSAGES.other_session, "Nothing to do: the hook sends that chat's lines to its own session."],
+          [TRANSCRIPT_MESSAGES.uploads_busy, "Nothing to do: the hook sends the part again."],
+          [KEY_CALL_MESSAGES.transcript_reads_limited, "Nothing to do: the agent reads more in an hour."],
+          [WORK_MESSAGES.transcript_forbidden, "Ask the session's person, an admin of its brand or an owner to read it."],
+          [WORK_MESSAGES.transcripts_owners, "Ask one of your organisation's owners."],
         ]}
       />
 

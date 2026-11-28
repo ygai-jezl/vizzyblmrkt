@@ -59,7 +59,8 @@ import { WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
-import { SESSION_AGENT_LINES, SESSION_COPY } from "@/lib/work/sessions/view";
+import { TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
+import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
 
 
 /**
@@ -1640,7 +1641,7 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     const ids = elements(HELP_BODIES[SLUG]!())
       .filter((e) => e.type === H2)
       .map((e) => String(e.props.id));
-    expect(ids).toEqual(["make-a-key", "connect", "keep-it-safe", "what-it-can-do", "plans", "agent-can-build", "review", "sessions", "revoke", "limits", "check", "messages"]);
+    expect(ids).toEqual(["make-a-key", "connect", "keep-it-safe", "what-it-can-do", "plans", "agent-can-build", "review", "sessions", "transcripts", "revoke", "limits", "check", "messages"]);
     expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(true);
     vi.stubEnv("WORK_KEYS_ENABLED", "");
     expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(false);
@@ -1713,6 +1714,36 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     for (const m of [STOPPED_LINES.key_revoked, STOPPED_LINES.read_only, STOPPED_LINES.sessions_off, KEY_CALL_MESSAGES.sessions_at_once, WORK_MESSAGES.session_tasks_full, WORK_MESSAGES.session_note_text_admins]) expect(messages, m).toContain(`"${m}"`);
     const limits = section(md(), "## Limits", "## Check it worked");
     expect(limits).toContain(`${WORK_KEY_LIMITS.day.sessions} new a day a key, ${WORK_SESSION_LIMITS.newPerOrganisationDay} an organisation; ${WORK_SESSION_LIMITS.activeAtOnce} active at once a key`);
+  });
+
+  it("says what a full transcript keeps and leaves out, the two scans, who opens one, 180 days and the out of date hook, in the app's words", () => {
+    const part = section(md(), "## Full transcripts", "## Revoke a key");
+    for (const words of [
+      TRANSCRIPT_COPY.orgTitle,
+      TRANSCRIPT_COPY.keyTick,
+      "`WORK_TRANSCRIPTS_ENABLED`",
+      "addon:work-transcripts",
+      "`[removed: API key]`",
+      "`[removed: contents of .env.local]`",
+      "180 days",
+      "`read_transcript`",
+    ]) {
+      expect(part, words).toContain(words);
+    }
+    // The plan's quoted lines, in the app's own words.
+    for (const m of [
+      "Transcripts aren't kept in Europe on this copy.",
+      "Only Tom, Hearth Bakery's admins and its owners can open this transcript.",
+      "Your hook on Laptop is out of date, so its transcripts stopped on 2 Dec.",
+    ]) {
+      expect(part, m).toContain(`"${m}"`);
+    }
+    expect(transcriptOpenersLine({ person: "Tom", mine: false, brandName: "Hearth Bakery", organisationName: "Hearth Bakery" })).toBe("Only Tom, Hearth Bakery's admins and its owners can open this transcript.");
+    const messages = section(md(), "## If you see this", "Next: ");
+    for (const m of [transcriptOffLine("copy", { region: "Europe", organisation: null }), transcriptOffLine("key", { region: "Europe", organisation: null }), TRANSCRIPT_MESSAGES.uploads_busy, KEY_CALL_MESSAGES.transcript_reads_limited, WORK_MESSAGES.transcript_forbidden, WORK_MESSAGES.transcripts_owners]) {
+      expect(messages, m).toContain(`"${m}"`);
+    }
+    expect(section(md(), "## Limits", "## Check it worked")).toContain("200 MB a session, 1 GB a day a key, 20 GB a month an organisation");
   });
 
   it("says how to keep a key safe: user scope, the global Cursor file, never a project's file or a chat, the scanning pattern, and nothing secret in a plan", () => {

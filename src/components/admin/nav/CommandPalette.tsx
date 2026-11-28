@@ -11,6 +11,7 @@ import {
   ChartLine,
   House,
   Inbox,
+  KeyRound,
   ListTodo,
   MailPlus,
   NotebookPen,
@@ -109,6 +110,16 @@ export function launchWords(ideas: boolean): string[] {
   return ideas ? ["launch", "idea", "waitlist", "campaign"] : ["launch", "waitlist"];
 }
 
+/**
+ * Connect an AI app to Work (WORK_KEYS_ENABLED): the way to Work keys for everyone, a business
+ * with no repo too, found by the words a person uses for a coding agent and its key.
+ */
+export const WORK_KEYS_ITEM = {
+  label: "Connect an AI app to Work",
+  href: "/admin/work/keys",
+  keywords: ["work keys", "key", "mcp", "claude code", "cursor", "coding agent", "script", "api"],
+} as const;
+
 const ITEM =
   "flex cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-sm text-shell-ink data-[selected=true]:bg-shell-active";
 
@@ -130,6 +141,7 @@ export function CommandPalette({
   ideas = false,
   canAddPerson = false,
   work = false,
+  workKeys = false,
 }: {
   launches: LaunchRef[];
   archivedLaunches: LaunchRef[];
@@ -142,6 +154,8 @@ export function CommandPalette({
   canAddPerson?: boolean;
   /** Work is on (isWorkEnabled(), worked out by the layout on the server): Go to offers Work, and Create a new task and a note in the Log. */
   work?: boolean;
+  /** Work keys are on (isWorkKeysEnabled(), worked out by the layout on the server): Create offers Connect an AI app to Work. */
+  workKeys?: boolean;
 }) {
   const shell = useShell();
   const nav = useMemo(() => navItems(people, ideas, work), [people, ideas, work]);
@@ -383,6 +397,12 @@ export function CommandPalette({
             <Command.Item value="log a note work today workstream" onSelect={() => go("/admin/work/log")} className={ITEM}>
               <NotebookPen size={16} aria-hidden className="shrink-0 text-shell-muted" />
               Log a note
+            </Command.Item>
+          ) : null}
+          {work && workKeys ? (
+            <Command.Item value={`connect ${WORK_KEYS_ITEM.label}`} keywords={[...WORK_KEYS_ITEM.keywords]} onSelect={() => go(WORK_KEYS_ITEM.href)} className={ITEM}>
+              <KeyRound size={16} aria-hidden className="shrink-0 text-shell-muted" />
+              {WORK_KEYS_ITEM.label}
             </Command.Item>
           ) : null}
           {canAddPerson ? (

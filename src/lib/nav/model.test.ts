@@ -399,6 +399,15 @@ describe("Work (WORK_ENABLED)", () => {
     expect(labels("/admin/work/new")).toEqual(["Work", "New task"]);
     expect(labels("/admin/work/73")).toEqual(["Work", "Task #73"]);
     expect(labels("/admin/work/not-a-ref")).toEqual(["Work", "Task"]);
+    // K's Work slice: Work keys, and a task's plan by its step, never its title.
+    expect(labels("/admin/work/keys")).toEqual(["Work", "Work keys"]);
+    expect(breadcrumbsFor("/admin/work/76/plans/plan", names)).toEqual([
+      { label: "Work", href: "/admin/work" },
+      { label: "Task #76", href: "/admin/work/76" },
+      { label: "Plan" },
+    ]);
+    expect(labels("/admin/work/76/plans/build")).toEqual(["Work", "Task #76", "Build plan"]);
+    expect(labels("/admin/work/76/plans/other")).toEqual(["Work", "Task #76"]);
     expect(breadcrumbsFor("/admin/work/73", names)[0]).toEqual({ label: "Work", href: "/admin/work" });
     // Content keeps its own crumbs.
     expect(labels("/admin/workspace")).toEqual(["Content"]);

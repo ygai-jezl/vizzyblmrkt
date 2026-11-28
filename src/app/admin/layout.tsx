@@ -52,7 +52,7 @@ import { isAssetTranslationsEnabled, isLanguageReadersEnabled } from "@/lib/i18n
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isPasteEnabled, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
-import { isWorkEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkEnabled, isWorkKeysEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -206,6 +206,7 @@ export default async function AdminLayout({
             ideas={ideaWords}
             canAddPerson={canAddPeople(ctx.role)}
             work={work}
+            workKeys={isWorkKeysEnabled()}
           />
         ) : null}
       </>

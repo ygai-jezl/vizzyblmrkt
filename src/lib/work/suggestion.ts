@@ -3,7 +3,7 @@ import { DECLINE_WHY, type AgentAction, type AgentActionId, type DeclineWhy } fr
 import { MeasureInputSchema, type AddTaskBody, type MeasureInput, type ThenInput } from "./inputs";
 import { MEASURE_KIND_LABEL, partLine } from "./screenWords";
 import { COMPANY_STAGE_IDS, stageById, type CompanyStage } from "./stages";
-import { MEASURE_KINDS, startingDirection, TypedLinkSchema, WORK_LIMITS, type MeasureKind, type ThenMeasure, type TypedLink, type WorkStatus } from "./types";
+import { MEASURE_KINDS, startingDirection, TypedLinkInputSchema, WORK_LIMITS, type MeasureKind, type ThenMeasure, type TypedLink, type WorkStatus } from "./types";
 import { WORK_STATUS_LABEL } from "./words";
 
 /**
@@ -51,7 +51,7 @@ export const SuggestedTaskSchema = z
     stage: z.enum(COMPANY_STAGE_IDS).nullable(),
     /** The brand it is for; null for the whole business. */
     brandId: z.string().regex(TENANT_ID).nullable(),
-    typedLinks: z.array(TypedLinkSchema).max(WORK_LIMITS.typedLinks),
+    typedLinks: z.array(TypedLinkInputSchema).max(WORK_LIMITS.typedLinks),
     /** How we'll know it worked, as Vizzy would set it; null when it suggests only a kind. */
     measure: MeasureInputSchema.nullable(),
     /** The kind of win Vizzy proposes, with its reason, kept beside the kind the person picks. */

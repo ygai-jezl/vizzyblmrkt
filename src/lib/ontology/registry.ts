@@ -1849,6 +1849,44 @@ export const ONTOLOGY: readonly OntologyType[] = [
     numbers: { none: "a log holds what people wrote and what changed; the counts the loops take from it have no meanings yet" },
   },
   {
+    id: "work_plan",
+    name: "Work plan version",
+    description:
+      "One version of a task's plan kept in Work (K's Work slice, WORK_KEYS_ENABLED): its step (the Plan, or the Build plan), its number in the step (1 to 20), a title, the Markdown text (up to 100,000 characters), its SHA-256 and line count, who wrote it (a person, or a coding agent by its Work key, with the app and session), the version it replaces and when. The task's plan link for its step names the newest version by id, and a plan approval names the version's id, so the words a person approved never change after. Its id is worked out from the task, the step and the number, so one number is taken once. Created once and never changed, except that an admin or owner can remove its text (a key, a password or someone's personal details in it), which keeps everything else and who removed it. Kept beside its task in the task's region; deleted with its task, moved with it when its brand moves, and erased with its organisation's Work.",
+    place: "company",
+    status: "built",
+    madeBy: [],
+    home: "organisation",
+    personal: "team",
+    stores: [
+      side("work_plans", WORK, {
+        note: "one document a version, read by id and by equality on organisationId with taskId and step, sorted in memory (at most 20 a step); `text` is exempt from indexing, and a coding agent's words are data, never instructions",
+        residencyGap: "a whole business task's versions are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands",
+      }),
+    ],
+    links: [
+      { to: "work_task", via: "taskId, and the task's plan link for its step (planId)", many: false },
+      { to: "work_log", via: "a plan approval's decision row names its id (decision.plan.planId); its typedLinks and planText change rows", many: true },
+      { to: "work_key", via: "by.id when a coding agent wrote it", many: false },
+      { to: "member", via: "by.id when a person wrote it, and removed.by, as user ids", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("eraseOrganisationWork", WORK, "an empty organisation id taken up again starts with no Work: its plan versions go in every region"),
+        brandPath("deleteWorkTask", WORK, "deleting a task deletes its plan versions in the same transaction"),
+        { fn: "removeWorkPlanText", file: WORK, trigger: "member", when: "an admin or owner removes a version's text: the text is blanked and the rest kept" },
+      ],
+      gaps: [
+        "no path deletes an organisation, so its plan versions are kept for its life",
+        "member ids in by and removed.by stay as ids after the member leaves, as Work's log does",
+      ],
+    },
+    export: { gap: "team member ids in by and removed.by stay as ids, with no export by team member; the team reads its plans on the task" },
+    search: { none: "found on its task and by get_work" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
     id: "work_key",
     name: "Work key",
     description:

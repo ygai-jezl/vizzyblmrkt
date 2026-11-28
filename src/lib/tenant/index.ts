@@ -278,10 +278,18 @@ export type {
   EndPartResult,
   RepairOutcome,
 } from "./organisationConnections";
-// Work (ADR-0020): an organisation's tasks and daily log, in regional databases, and its task counter.
+// Work (ADR-0020): an organisation's tasks and daily log, in regional databases, and its task
+// counter; and the plan versions kept in Work, beside their tasks (K's Work slice).
 export {
   WORK_TASKS,
   WORK_LOG,
+  WORK_PLANS,
+  workPlanId,
+  withStepLink,
+  saveWorkPlanVersion,
+  getWorkPlan,
+  listWorkPlans,
+  removeWorkPlanText,
   newWorkTaskId,
   newWorkLogId,
   newWorkImportId,
@@ -307,7 +315,7 @@ export {
   saveDraftedWorkLog,
   findWorkLogRow,
 } from "./work";
-export type { WorkStores, WorkWrite, NewWorkTask, WorkTaskPatch, WorkChangePlan, WorkChangeResult, NewWorkLogRow, WorkRead, WorkEraseCounts, SuggestionAccept, SuggestedTaskResult, DraftAccept, DraftedRowResult } from "./work";
+export type { WorkStores, WorkWrite, NewWorkTask, WorkTaskPatch, WorkChangePlan, WorkChangeResult, NewWorkLogRow, WorkRead, WorkEraseCounts, SuggestionAccept, SuggestedTaskResult, DraftAccept, DraftedRowResult, NewWorkPlanVersion, WorkPlanSaved, WorkPlanTextRemoved } from "./work";
 // Work keys (K's Work slice): a person's key for their coding agent or a script, in the control plane.
 export { WORK_KEYS, createWorkKey, getWorkKey, listWorkKeysByUser, listWorkKeysByBrand, listWorkKeysByBrands, revokeWorkKey, touchWorkKey, reserveWorkKeyDay } from "./workKeys";
 export type { WorkKeyRevoke, WorkKeyReservation } from "./workKeys";

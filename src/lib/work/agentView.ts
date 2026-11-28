@@ -58,11 +58,14 @@ const clip = (s: string, max: number) => {
 
 export const taskRefWords = (t: Pick<WorkTask, "ref" | "title">): string => `#${t.ref} ${t.title}`;
 
+/** A plan link's approval, as get_work reads it: a kept version by its id, an outside page by url and version. */
+type PlanApproval = { url: string | null; planId: string | null; version: string | null; state: PlanState };
+
 /** A typed link in words, and a plan with its approval when the decisions were read. */
-export function linkWords(l: TypedLink, plans: ReadonlyArray<{ url: string; version: string | null; state: PlanState }> | null = null, ideaWords = false): string {
+export function linkWords(l: TypedLink, plans: ReadonlyArray<PlanApproval> | null = null, ideaWords = false): string {
   const w = typedLinkWords(l, { ideaWords });
   if (l.kind !== "plan" || plans === null) return `${w.where}: ${w.label}`;
-  const state = plans.find((p) => p.url === l.url && p.version === (l.version ?? null))?.state ?? "not_approved_yet";
+  const state = plans.find((p) => (l.planId ? p.planId === l.planId : p.planId === null && p.url === l.url && p.version === (l.version ?? null)))?.state ?? "not_approved_yet";
   return `${w.where}: ${w.label} (${PLAN_STATE_LABEL[state]})`;
 }
 
@@ -75,7 +78,7 @@ export function taskLine(
     today: string;
     description?: number;
     names?: Readonly<Record<string, string>>;
-    plans?: ReadonlyArray<{ url: string; version: string | null; state: PlanState }> | null;
+    plans?: ReadonlyArray<PlanApproval> | null;
     /** This copy calls a launch an idea. */
     ideaWords?: boolean;
   },
@@ -125,7 +128,7 @@ export function decisionWords(d: WorkLogRowOf<"decision">, o: { names: Readonly<
     agreed: dec.agreed,
     why: dec.why,
     when: whenWords(d.at, o.timeZone, o.today),
-    planApproval: dec.plan ? `Approves the plan at ${dec.plan.url}${dec.plan.version ? `, version ${dec.plan.version}` : ""}` : null,
+    planApproval: dec.plan ? (dec.plan.url ? `Approves the plan at ${dec.plan.url}${dec.plan.version ? `, version ${dec.plan.version}` : ""}` : `Approves version ${dec.plan.version ?? ""} of a plan kept in Work`) : null,
     changedLater: o.replaced,
   };
 }
@@ -138,7 +141,7 @@ export function taskDetail(page: WorkTaskPage, o: { multiBrand: boolean; today: 
   const replaced = new Set(page.decisions.flatMap((d) => (d.decision.replaces ? [d.decision.replaces] : [])));
   const check = t.check;
   return {
-    ...taskLine(page, { multiBrand: o.multiBrand, timeZone: tz, today: o.today, names: page.names, plans: page.plans, ideaWords: o.ideaWords }),
+    ...taskLine(page, { multiBrand: o.multiBrand, timeZone: tz, today: o.today, names: page.names, plans: page.planLinks, ideaWords: o.ideaWords }),
     description: t.description,
     notes: t.notes,
     origin: `${origin.from} ${origin.rest}`,

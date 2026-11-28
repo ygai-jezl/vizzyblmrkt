@@ -259,7 +259,9 @@ export function sameTypedLink(a: TypedLink, b: TypedLink): boolean {
     case "idea":
       return b.kind === "idea" && a.brandId === b.brandId && a.ideaId === b.ideaId;
     case "plan":
-      return b.kind === "plan" && a.url === b.url && (a.version ?? null) === (b.version ?? null);
+      if (b.kind !== "plan") return false;
+      if (a.planId || b.planId) return a.planId === b.planId;
+      return a.url === b.url && (a.version ?? null) === (b.version ?? null);
     case "loop_line":
       return b.kind === "loop_line" && (a.loopKind ?? null) === (b.loopKind ?? null) && (a.none ?? null) === (b.none ?? null);
   }
@@ -277,20 +279,25 @@ export function typedLinkWords(l: TypedLink, o: { ideaName?: (brandId: string, i
     case "plan": {
       let host = "";
       try {
-        host = new URL(l.url).hostname;
+        host = l.url ? new URL(l.url).hostname : "";
       } catch {
         host = "";
       }
-      return { label: l.title, where: `Plan${l.version ? `, version ${l.version}` : ""}${host ? ` · ${host}` : ""}` };
+      const step = l.step === "build" ? "Build plan" : "Plan";
+      const where = l.planId ? WORK_COPY.planKept : host;
+      return { label: l.title, where: `${step}${l.version ? `, version ${l.version}` : ""}${where ? ` · ${where}` : ""}` };
     }
     case "loop_line":
       return l.loopKind ? { label: l.loopKind, where: "Loop line" } : { label: `No loop line: ${l.none}`, where: "Loop line" };
   }
 }
 
-/** Where a typed link opens: a pull request on its host, a plan's page, an idea's Overview. Null for a switch or a loop line. */
+/**
+ * Where a typed link opens: a pull request on its host, an outside plan's page, an idea's
+ * Overview. Null for a switch, a loop line, or a plan kept in Work, which its task shows.
+ */
 export function typedLinkHref(l: TypedLink, sessionBrandId: string): string | null {
-  if (l.kind === "plan") return l.url;
+  if (l.kind === "plan") return l.url ?? null;
   if (l.kind === "pull_request") return l.provider === "github" ? `https://github.com/${l.repo}/pull/${l.number}` : `https://gitlab.com/${l.repo}/-/merge_requests/${l.number}`;
   if (l.kind === "idea") return l.brandId === sessionBrandId ? `/admin/launches/${encodeURIComponent(l.ideaId)}` : null;
   return null;

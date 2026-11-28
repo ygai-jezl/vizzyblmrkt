@@ -1674,6 +1674,11 @@
       "collectionGroup": "work_log",
       "fieldPath": "check",
       "indexes": []
+    },
+    {
+      "collectionGroup": "work_plans",
+      "fieldPath": "text",
+      "indexes": []
     }
   ]
 }

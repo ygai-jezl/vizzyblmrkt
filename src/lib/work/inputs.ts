@@ -11,12 +11,13 @@ import {
   MAX_WORK_REF,
   READS,
   RUNS_BETTER_WHAT,
-  TypedLinkSchema,
+  TypedLinkInputSchema,
   UsedCountsSchema,
   WORK_LIMITS,
   WORK_STATUSES,
   WorkLinkSchema,
   WorkLogIdSchema,
+  WorkPlanIdSchema,
   PlanUrlSchema,
 } from "./types";
 
@@ -100,7 +101,8 @@ const TaskFields = {
   blockedBy: z.array(RefSchema).max(WORK_LIMITS.blockedBy),
   waitingOn: oneLine(WORK_LIMITS.waitingOn).nullable(),
   clipping: ClippingSchema.nullable(),
-  typedLinks: z.array(TypedLinkSchema).max(WORK_LIMITS.typedLinks),
+  /** A plan link's step, who saved it, when and its ask are Work's own (save_plan), never sent. */
+  typedLinks: z.array(TypedLinkInputSchema).max(WORK_LIMITS.typedLinks),
   measure: MeasureInputSchema.nullable(),
   check: CheckInputSchema.nullable(),
 };
@@ -138,6 +140,8 @@ export const EditTaskBodySchema = z
     title: TaskFields.title.optional(),
     ...OptionalTaskFields,
     idea: z.object({ brandId: TenantId, ideaId: PlainId }).strict().nullable().optional(),
+    /** Tick or untick Agent can build (K's Work slice): who and when are the server's. */
+    agentCanBuild: z.boolean().optional(),
     baseUpdatedAt: SeenAtSchema.optional(),
   })
   .strict()
@@ -223,8 +227,15 @@ export const DecisionBodySchema = z
     chosen: z.enum(DECISION_OPTION_IDS).nullable().optional(),
     why: z.string().trim().max(WORK_LIMITS.why).optional(),
     replaces: WorkLogIdSchema.optional(),
-    /** A plan approval: the plan link on the task, and the version it approves. */
-    plan: z.object({ url: PlanUrlSchema, version: oneLine(WORK_LIMITS.planVersion).min(1).optional() }).strict().optional(),
+    /**
+     * A plan approval: the plan link on the task it approves, a version kept in Work by its id, or
+     * an outside page by its url and the version.
+     */
+    plan: z
+      .object({ url: PlanUrlSchema.optional(), planId: WorkPlanIdSchema.optional(), version: oneLine(WORK_LIMITS.planVersion).min(1).optional() })
+      .strict()
+      .refine((p) => (p.url === undefined) !== (p.planId === undefined), { message: "a plan approval names an outside page or a version kept in Work" })
+      .optional(),
     /**
      * Choosing on a decision Vizzy drafted: its question, options and pick come from the draft on
      * the server, never from here, and a draft is never a plan approval.

@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Check, Sparkles } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import { Chip } from "@/components/admin/people/Chip";
-import { initialsOf, whenWords, whoWords, WORK_COPY } from "@/lib/work/screenWords";
+import { initialsOf, planApprovalWords, whenWords, whoWords, WORK_COPY } from "@/lib/work/screenWords";
 import { isPlanApprovalQuestion, PLAN_APPROVAL_OPTIONS, WORK_LIMITS, type DecisionOptionId, type TypedLink, type WorkLogRowOf } from "@/lib/work/types";
 import { PLAN_STATE_LABEL } from "@/lib/work/words";
 import { DRAFT_COPY } from "@/lib/work/draft";
@@ -39,8 +39,10 @@ export function decisionView(d: DecisionRow, o: { me: string; names: Readonly<Re
   const recBy = dec.recommended ? (dec.recommended.by.kind === "vizzy" ? "Vizzy" : (dec.recommended.by.name ?? "A coding agent")) : null;
   const label = (id: string | undefined) => dec.options.find((x) => x.id === id)?.label ?? "";
   const chooser = dec.chosen ? whoWords({ kind: "person", id: dec.chosen.by }, o.me, o.names) : null;
-  const plan = dec.plan ? o.typedLinks.find((l) => l.kind === "plan" && l.url === dec.plan!.url) : undefined;
-  const planTitle = dec.plan ? `${plan && plan.kind === "plan" ? plan.title : dec.plan.url}${dec.plan.version ? `, version ${dec.plan.version}` : ""}` : null;
+  // A version kept in Work by its id, an outside page by its url.
+  const plan = dec.plan ? o.typedLinks.find((l) => l.kind === "plan" && (dec.plan!.planId ? l.planId === dec.plan!.planId : !l.planId && l.url === dec.plan!.url)) : undefined;
+  const version = dec.plan?.version ? `, version ${dec.plan.version}` : "";
+  const planTitle = dec.plan ? (plan && plan.kind === "plan" ? `${plan.title}${version}` : dec.plan.url ? `${dec.plan.url}${version}` : planApprovalWords(dec.plan, undefined)) : null;
   let verdict: string;
   let tone: DecisionView["tone"] = "neutral";
   if (dec.plan) {

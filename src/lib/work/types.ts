@@ -43,6 +43,13 @@ export const WORK_LIMITS = {
   tasks: 5000,
   /** Log entries people write in one organisation on one day. */
   entriesPerDay: 500,
+  /** Log entries coding agents write in one organisation on one day, apart from people's 500. */
+  agentEntriesPerDay: 200,
+  /** Plan versions kept in Work for one step of one task. */
+  planVersions: 20,
+  /** A kept plan version's text: characters, and bytes as UTF-8. */
+  planText: 100_000,
+  planBytes: 200_000,
   /** Changes kept on the task itself; every change is also a log row. */
   recent: 20,
   /** Signals a Vizzy suggestion's origin keeps. */
@@ -78,6 +85,13 @@ export const WORK_TASK_ID = /^wt_[a-z2-7]{20}$/;
 export const WORK_LOG_ID = /^wl_[0-9a-f]{24}$/;
 /** An import's id, shared by every task it made. */
 export const WORK_IMPORT_ID = /^wi_[0-9a-f]{16}$/;
+/** `wp_` and 20 base32 characters: one plan version kept in Work. */
+export const WORK_PLAN_ID = /^wp_[a-z2-7]{20}$/;
+/** `wk_` and the 20 lower case base32 characters a Work key carries (src/lib/work/keys/types.ts). */
+export const WORK_KEY_ID = /^wk_[a-z2-7]{20}$/;
+/** The apps a Work key is made for. A script is always read only. */
+export const WORK_KEY_APPS = ["claude_code", "cursor", "mcp_other", "script"] as const;
+export type WorkKeyApp = (typeof WORK_KEY_APPS)[number];
 /** The largest ref; the task page's address takes 1 to 6 digits. */
 export const MAX_WORK_REF = 999_999;
 
@@ -102,6 +116,7 @@ const MemberId = z.string().regex(PLAIN_ID);
 const TenantId = z.string().regex(TENANT_ID);
 export const WorkTaskIdSchema = z.string().regex(WORK_TASK_ID);
 export const WorkLogIdSchema = z.string().regex(WORK_LOG_ID);
+export const WorkPlanIdSchema = z.string().regex(WORK_PLAN_ID);
 export const OrganisationIdSchema = z.string().regex(ORGANISATION_ID);
 export const RegionSchema = z.enum(REGION_IDS);
 export const WorkRefSchema = z.number().int().min(1).max(MAX_WORK_REF);
@@ -129,6 +144,31 @@ export const CLOSED_STATUSES = ["done", "dropped"] as const satisfies readonly W
 export function isClosedStatus(s: WorkStatus): boolean {
   return (CLOSED_STATUSES as readonly string[]).includes(s);
 }
+
+// --- Who did it --------------------------------------------------------------------------------
+
+export const WHO_KINDS = ["person", "vizzy", "coding_agent", "system"] as const;
+
+/**
+ * Who did it: a team member by user id, Vizzy, a coding agent by its Work key's id, or the system.
+ * Ids only.
+ */
+export const WhoSchema = z.object({ kind: z.enum(WHO_KINDS), id: PlainId.nullable() });
+export type WorkWho = z.infer<typeof WhoSchema>;
+
+/** Who wrote a row, with which tool and in which session. */
+export const WorkSourceSchema = z.object({ who: WhoSchema, tool: z.string().regex(TOOL), session: PlainId.nullable() });
+export type WorkSource = z.infer<typeof WorkSourceSchema>;
+
+// --- Plans -------------------------------------------------------------------------------------
+
+/** A plan's two steps (K's Work slice, decision 11): the Plan, then the Build plan. */
+export const PLAN_STEPS = ["plan", "build"] as const;
+export type PlanStep = (typeof PLAN_STEPS)[number];
+export const PLAN_STEP_LABEL: Record<PlanStep, string> = { plan: "Plan", build: "Build plan" };
+
+/** A kept version's `version` on its link: its number in the step, as text. */
+const KEPT_VERSION = /^(?:[1-9]|1\d|20)$/;
 
 // --- Links -------------------------------------------------------------------------------------
 
@@ -170,26 +210,80 @@ const LoopKindSchema = z.string().refine(isLoopKind, { message: "not a kind in s
 export const TYPED_LINK_KINDS = ["pull_request", "switch", "idea", "loop_line", "plan"] as const;
 export type TypedLinkKind = (typeof TYPED_LINK_KINDS)[number];
 
+const PullRequestLink = z.object({ kind: z.literal("pull_request"), provider: z.enum(["github", "gitlab"]), repo: z.string().max(200).regex(REPO_PATH), number: z.number().int().min(1).max(2_147_483_647) });
+const SwitchLink = z.object({ kind: z.literal("switch"), name: z.string().regex(SWITCH_NAME).optional(), none: oneLine(WORK_LIMITS.noneReason).min(1).optional() });
+const IdeaLink = z.object({ kind: z.literal("idea"), brandId: TenantId, ideaId: PlainId });
+const LoopLineLink = z.object({ kind: z.literal("loop_line"), loopKind: LoopKindSchema.optional(), none: oneLine(WORK_LIMITS.noneReason).min(1).optional() });
+
+/** A plan link as anyone may send it: an outside https page, or a version kept in Work, with its title. */
+const PlanLinkFields = {
+  kind: z.literal("plan"),
+  title: oneLine(WORK_LIMITS.planTitle).min(1),
+  /** An outside https page, which can change after an approval. */
+  url: PlanUrlSchema.optional(),
+  /** A version kept in Work (work_plans), whose words never change: exactly one of url and planId. */
+  planId: WorkPlanIdSchema.optional(),
+  version: oneLine(WORK_LIMITS.planVersion).min(1).optional(),
+};
+
+/**
+ * A plan link as Work keeps it. Only a plan saved with a step counts for the build gate
+ * (src/lib/work/buildGate.ts); a plan link a person adds is a page for reference. The step, who
+ * saved it, when, and the ask for a person's OK are set by Work (save_plan, ask_plan_approval),
+ * never read from a request: the input shape below has none of them.
+ */
+const PlanLink = z.object({
+  ...PlanLinkFields,
+  step: z.enum(PLAN_STEPS).optional(),
+  by: WhoSchema.optional(),
+  /** When this version was saved. */
+  at: Canonical.optional(),
+  /** Asked for a person's OK (ask_plan_approval): Review shows it until a person decides. */
+  asked: z.object({ at: Canonical, by: WhoSchema }).optional(),
+});
+
+type LinkForCheck = { kind: string; name?: string; none?: string; loopKind?: string; url?: string; planId?: string; version?: string; step?: string; by?: unknown; at?: string; asked?: unknown };
+
+/** What a typed link must hold: as Work keeps it (`stored`), or as a request sends it. */
+function typedLinkProblems(l: LinkForCheck, stored: boolean): Array<{ path: string; message: string }> {
+  if (l.kind === "switch" || l.kind === "loop_line") {
+    const named = l.kind === "switch" ? l.name : l.loopKind;
+    if ((named === undefined) !== (l.none === undefined)) return [];
+    return [{ path: "none", message: l.kind === "switch" ? "a switch link names a switch, or none with why" : "a loop line names a LOOPS kind, or none with why" }];
+  }
+  if (l.kind !== "plan") return [];
+  const out: Array<{ path: string; message: string }> = [];
+  if ((l.url === undefined) === (l.planId === undefined)) out.push({ path: "url", message: "a plan link is an https page or a version kept in Work, never both" });
+  // A request names a kept version by its id alone: the rest is the task's own.
+  if (!stored) return out;
+  if (l.planId !== undefined && (l.step === undefined || l.version === undefined || !KEPT_VERSION.test(l.version))) {
+    out.push({ path: "version", message: "a kept version names its step and its number in the step" });
+  }
+  if (l.step !== undefined && (l.by === undefined || l.at === undefined || l.version === undefined)) out.push({ path: "step", message: "a plan saved with a step says who saved it, when, and its version" });
+  if (l.asked !== undefined && l.step === undefined) out.push({ path: "asked", message: "only a plan saved with a step is asked for an OK" });
+  return out;
+}
+
 /**
  * The join keys of the delivery chain, beside the free links: agents can't read free links
- * reliably. A switch or a loop line is named, or `none` with the reason why there is none.
+ * reliably. A switch or a loop line is named, or `none` with the reason why there is none. A plan
+ * is an outside page or a version kept in Work.
  */
-export const TypedLinkSchema = z
-  .discriminatedUnion("kind", [
-    z.object({ kind: z.literal("pull_request"), provider: z.enum(["github", "gitlab"]), repo: z.string().max(200).regex(REPO_PATH), number: z.number().int().min(1).max(2_147_483_647) }),
-    z.object({ kind: z.literal("switch"), name: z.string().regex(SWITCH_NAME).optional(), none: oneLine(WORK_LIMITS.noneReason).min(1).optional() }),
-    z.object({ kind: z.literal("idea"), brandId: TenantId, ideaId: PlainId }),
-    z.object({ kind: z.literal("loop_line"), loopKind: LoopKindSchema.optional(), none: oneLine(WORK_LIMITS.noneReason).min(1).optional() }),
-    z.object({ kind: z.literal("plan"), url: PlanUrlSchema, title: oneLine(WORK_LIMITS.planTitle).min(1), version: oneLine(WORK_LIMITS.planVersion).min(1).optional() }),
-  ])
-  .superRefine((l, c) => {
-    if (l.kind !== "switch" && l.kind !== "loop_line") return;
-    const named = l.kind === "switch" ? l.name : l.loopKind;
-    if ((named === undefined) === (l.none === undefined)) {
-      c.addIssue({ code: "custom", path: ["none"], message: l.kind === "switch" ? "a switch link names a switch, or none with why" : "a loop line names a LOOPS kind, or none with why" });
-    }
-  });
+export const TypedLinkSchema = z.discriminatedUnion("kind", [PullRequestLink, SwitchLink, IdeaLink, LoopLineLink, PlanLink]).superRefine((l, c) => {
+  for (const p of typedLinkProblems(l, true)) c.addIssue({ code: "custom", path: [p.path], message: p.message });
+});
 export type TypedLink = z.infer<typeof TypedLinkSchema>;
+export type PlanLink = Extract<TypedLink, { kind: "plan" }>;
+
+/**
+ * Typed links as a request sends them: a plan link without the step, who saved it, when or its
+ * ask, which Work sets. A kept version sent back is matched to the task's own by its id, and one
+ * the task doesn't have is refused (src/lib/work/validate.ts).
+ */
+export const TypedLinkInputSchema = z.discriminatedUnion("kind", [PullRequestLink, SwitchLink, IdeaLink, LoopLineLink, z.object(PlanLinkFields)]).superRefine((l, c) => {
+  for (const p of typedLinkProblems(l, false)) c.addIssue({ code: "custom", path: [p.path], message: p.message });
+});
+export type TypedLinkInput = z.infer<typeof TypedLinkInputSchema>;
 
 /** Typed links without loop lines, which only operators see (decision 14). */
 export function withoutLoopLines<T extends { kind: string }>(links: readonly T[]): T[] {
@@ -244,8 +338,8 @@ const RunsBetterFields = { kind: z.literal("runs_better"), what: z.enum(RUNS_BET
 export const ThenSchema = z.discriminatedUnion("kind", [z.object(UsedFields), z.object(MovesFields), z.object(RunsBetterFields)]);
 export type ThenMeasure = z.infer<typeof ThenSchema>;
 
-/** The kind proposed for the task, set by the server: the rule's (measureKind.ts) or Vizzy's. */
-export const ProposedKindSchema = z.object({ kind: z.enum(MEASURE_KINDS), reason: oneLine(WORK_LIMITS.proposedReason).min(1), by: z.enum(["rule", "vizzy"]) });
+/** The kind proposed for the task, set by the server: the rule's (measureKind.ts), Vizzy's or a coding agent's. */
+export const ProposedKindSchema = z.object({ kind: z.enum(MEASURE_KINDS), reason: oneLine(WORK_LIMITS.proposedReason).min(1), by: z.enum(["rule", "vizzy", "coding_agent"]) });
 export type ProposedKind = z.infer<typeof ProposedKindSchema>;
 
 const SetFields = { setBy: MemberId, setAt: Canonical, proposed: ProposedKindSchema.nullable().optional() };
@@ -292,10 +386,13 @@ export const ORIGIN_KINDS = ["person", "import", "suggestion", "coding_agent"] a
 export type OriginKind = (typeof ORIGIN_KINDS)[number];
 
 /**
- * Where a task came from, set by the path that made it, never read from a request. A coding
- * agent's origin waits for piece K: the store refuses it.
+ * Where a task came from, set by the path that made it, never read from a request. A suggestion
+ * is Vizzy's or a coding agent's (with its Work key's id), added by a person. A coding agent's
+ * own origin, adding straight to the list, stays refused by the store: agents suggest tasks, and
+ * people add them.
  */
-export const OriginSchema = z.discriminatedUnion("kind", [
+export const OriginSchema = z
+  .discriminatedUnion("kind", [
   z.object({ kind: z.literal("person"), by: MemberId }),
   z.object({
     kind: z.literal("import"),
@@ -305,30 +402,23 @@ export const OriginSchema = z.discriminatedUnion("kind", [
     /** The file's base name, as the task page shows it ("Imported from Backlog.csv"). */
     file: oneLine(WORK_LIMITS.importFile).min(1).optional(),
   }),
-  z.object({
-    kind: z.literal("suggestion"),
-    agent: z.literal("vizzy"),
-    agentActionId: AgentActionIdSchema,
-    evidence: z.array(SignalRefSchema).max(WORK_LIMITS.evidence),
-    /** Who added it from Review. */
-    by: MemberId,
-    chatId: PlainId.optional(),
-  }),
-  z.object({ kind: z.literal("coding_agent"), tool: z.string().regex(TOOL), session: PlainId, keyId: PlainId }),
-]);
+    z.object({
+      kind: z.literal("suggestion"),
+      agent: z.enum(["vizzy", "coding_agent"]),
+      /** The Work key a coding agent suggested it through. */
+      keyId: z.string().regex(WORK_KEY_ID).optional(),
+      agentActionId: AgentActionIdSchema,
+      evidence: z.array(SignalRefSchema).max(WORK_LIMITS.evidence),
+      /** Who added it from Review. */
+      by: MemberId,
+      chatId: PlainId.optional(),
+    }),
+    z.object({ kind: z.literal("coding_agent"), tool: z.string().regex(TOOL), session: PlainId, keyId: PlainId }),
+  ])
+  .superRefine((o, c) => {
+    if (o.kind === "suggestion" && (o.agent === "coding_agent") !== (o.keyId !== undefined)) c.addIssue({ code: "custom", path: ["keyId"], message: "a coding agent's suggestion names its key, and only it" });
+  });
 export type WorkOrigin = z.infer<typeof OriginSchema>;
-
-// --- Who did it --------------------------------------------------------------------------------
-
-export const WHO_KINDS = ["person", "vizzy", "coding_agent", "system"] as const;
-
-/** Who did it: a team member by user id, Vizzy, a coding agent (after K) or the system. Ids only. */
-export const WhoSchema = z.object({ kind: z.enum(WHO_KINDS), id: PlainId.nullable() });
-export type WorkWho = z.infer<typeof WhoSchema>;
-
-/** Who wrote a row, with which tool and in which session. */
-export const WorkSourceSchema = z.object({ who: WhoSchema, tool: z.string().regex(TOOL), session: PlainId.nullable() });
-export type WorkSource = z.infer<typeof WorkSourceSchema>;
 
 // --- Checks ------------------------------------------------------------------------------------
 
@@ -416,6 +506,8 @@ export const WORK_CHANGE_FIELDS = [
   "typedLinks",
   "measure",
   "check",
+  "agentCanBuild",
+  "planText",
 ] as const;
 export type WorkChangeField = (typeof WORK_CHANGE_FIELDS)[number];
 
@@ -473,6 +565,11 @@ export const WorkTaskSchema = z
     typedLinks: z.array(TypedLinkSchema).max(WORK_LIMITS.typedLinks),
     measure: MeasureSchema.nullable(),
     origin: OriginSchema,
+    /**
+     * Agent can build: who ticked it and when, set by people only (K's Work slice, decision 11).
+     * Missing on tasks kept before it, which read as not ticked.
+     */
+    agentCanBuild: z.object({ by: MemberId, at: Canonical }).nullable().optional(),
     check: CheckSchema.nullable(),
     /** check !== null, so checks are found by equality alone. */
     hasCheck: z.boolean(),
@@ -544,8 +641,11 @@ export const DecisionSchema = z
     why: z.string().max(WORK_LIMITS.why).nullable(),
     /** The decision row a changed mind replaces: a new row, the first kept. */
     replaces: WorkLogIdSchema.nullable(),
-    /** On a plan approval: the plan link and the version it approves. */
-    plan: z.object({ url: PlanUrlSchema, version: oneLine(WORK_LIMITS.planVersion).min(1).optional() }).nullable(),
+    /**
+     * On a plan approval: the plan it approves, an outside page by its url and version, or a
+     * version kept in Work by its id (with its version), so the approved words can't change after.
+     */
+    plan: z.object({ url: PlanUrlSchema.optional(), planId: WorkPlanIdSchema.optional(), version: oneLine(WORK_LIMITS.planVersion).min(1).optional() }).nullable(),
   })
   .superRefine((d, c) => {
     const issue = (path: string, message: string) => c.addIssue({ code: "custom", path: [path], message });
@@ -555,6 +655,8 @@ export const DecisionSchema = z
     if (d.chosen && !ids.has(d.chosen.option)) issue("chosen", "the choice is one of the options");
     if (d.agreed !== agreedOf(d)) issue("agreed", "agreed is worked out from the pick and the choice");
     if (d.plan) {
+      if ((d.plan.url === undefined) === (d.plan.planId === undefined)) issue("plan", "a plan approval names an outside page or a version kept in Work, never both");
+      if (d.plan.planId !== undefined && d.plan.version === undefined) issue("plan", "a kept version's approval names its version");
       if (d.question !== PLAN_APPROVAL_QUESTION) issue("question", `a plan approval asks "${PLAN_APPROVAL_QUESTION}"`);
       if (d.options.length !== PLAN_APPROVAL_OPTIONS.length || d.options.some((o, i) => o.label !== PLAN_APPROVAL_OPTIONS[i]!.label)) {
         issue("options", "a plan approval's options are Approve, Change it and Not now");
@@ -636,3 +738,56 @@ export const WorkLogRowSchema = z.discriminatedUnion("kind", [
 ]);
 export type WorkLogRow = z.infer<typeof WorkLogRowSchema>;
 export type WorkLogRowOf<K extends WorkLogKind> = Extract<WorkLogRow, { kind: K }>;
+
+// --- Plan versions -----------------------------------------------------------------------------
+
+/** A text's length in UTF-8 bytes, in the browser and on the server. */
+export function utf8Bytes(s: string): number {
+  return new TextEncoder().encode(s).length;
+}
+
+/**
+ * One plan version kept in Work (`work_plans`, K's Work slice, decision 10), in the regional
+ * database beside its task, written only through src/lib/tenant/work.ts. Created once and never
+ * changed, except that removing its text (a key, a password or someone's personal details in it)
+ * blanks `text` and keeps everything else. A plan approval names its id, so the words a person
+ * approved can't change after. Deleted with its task, and erased with its organisation.
+ *
+ * Its id is worked out from its task, step and number (src/lib/tenant/work.ts), so two saves at
+ * once can't both take one number, and a task's versions are found by id.
+ */
+export const WorkPlanSchema = z
+  .object({
+    id: WorkPlanIdSchema,
+    organisationId: OrganisationIdSchema,
+    /** The task's brand; null for a whole business task. */
+    brandId: TenantId.nullable(),
+    region: RegionSchema,
+    taskId: WorkTaskIdSchema,
+    step: z.enum(PLAN_STEPS),
+    /** Its number in the step, from 1. */
+    n: z.number().int().min(1).max(WORK_LIMITS.planVersions),
+    title: oneLine(WORK_LIMITS.planTitle).min(1),
+    /** Markdown, as its writer wrote it; "" once removed. */
+    text: z.string().max(WORK_LIMITS.planText),
+    /** SHA-256 hex of the text as saved, kept after a removal. */
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    lines: z.number().int().min(1),
+    by: WhoSchema,
+    /** For a coding agent: the app its key was made for, and its session. */
+    app: z.enum(WORK_KEY_APPS).nullable(),
+    session: PlainId.nullable(),
+    /** The version before it in the step; null for the first. */
+    replaces: WorkPlanIdSchema.nullable(),
+    at: Canonical,
+    removed: z.object({ by: MemberId, at: Canonical }).nullable(),
+  })
+  .superRefine((p, c) => {
+    const issue = (path: string, message: string) => c.addIssue({ code: "custom", path: [path], message });
+    if (p.removed === null && p.text.length === 0) issue("text", "a plan version has its text, until it is removed");
+    if (p.removed !== null && p.text !== "") issue("text", "a removed version keeps no text");
+    if (utf8Bytes(p.text) > WORK_LIMITS.planBytes) issue("text", `a plan version's text is at most ${WORK_LIMITS.planBytes} bytes`);
+    if ((p.n === 1) !== (p.replaces === null)) issue("replaces", "every version but the first replaces the one before");
+    if ((p.by.kind === "coding_agent") !== (p.app !== null)) issue("app", "a coding agent's version names its app, and only it");
+  });
+export type WorkPlan = z.infer<typeof WorkPlanSchema>;

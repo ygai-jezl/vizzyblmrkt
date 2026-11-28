@@ -110,7 +110,7 @@ describe("approving a plan", () => {
       replaces: null,
       plan: { url: PLAN_URL, version: "v1" },
     });
-    expect(r.plans).toEqual([{ url: PLAN_URL, version: "v1", title: "Shared notebooks plan", state: "change_it", decisionId: r.row.id }]);
+    expect(r.plans).toEqual([expect.objectContaining({ url: PLAN_URL, planId: null, version: "v1", title: "Shared notebooks plan", step: null, state: "change_it", decisionId: r.row.id })]);
     // Even in the same millisecond, the row that replaces another is the newer one.
     const approved = value(await decide({ plan: { url: PLAN_URL, version: "v1" }, chosen: "a", replaces: r.row.id }));
     expect(approved.plans[0]).toMatchObject({ state: "approved", decisionId: approved.row.id });
@@ -141,7 +141,7 @@ describe("approving a plan", () => {
     expect(value(await taskPage(await w.scope(PEOPLE.nina), t.ref, w.deps)).plans[0]!.state).toBe("approved");
     value(await editTask(await w.scope(PEOPLE.nina), t.ref, { typedLinks: [plan("v2")] }, w.deps));
     const page = value(await taskPage(await w.scope(PEOPLE.nina), t.ref, w.deps));
-    expect(page.plans).toEqual([{ url: PLAN_URL, version: "v2", title: "Shared notebooks plan", state: "not_approved_yet", decisionId: null }]);
+    expect(page.plans).toEqual([expect.objectContaining({ url: PLAN_URL, planId: null, version: "v2", title: "Shared notebooks plan", state: "not_approved_yet", decisionId: null, decided: null })]);
     // The old approval stays in place.
     expect(page.decisions.map((d) => d.decision.plan?.version)).toEqual(["v1"]);
     expect(value(await decide({ plan: { url: PLAN_URL, version: "v2" }, chosen: "c" })).plans[0]!.state).toBe("not_now");

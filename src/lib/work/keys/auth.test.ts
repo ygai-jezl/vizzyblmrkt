@@ -173,7 +173,7 @@ describe("Work's view through a key", () => {
   const scopeOf = async (header: string) => {
     const r = await authenticateWorkKey(header, deps);
     if (!r.ok) throw new Error(r.error);
-    const s = await workScopeFor(r.ctx, w.deps);
+    const s = await workScopeFor(r.ctx, w.deps, { actor: { kind: "coding_agent", keyId: r.key.id, app: r.key.app, session: null } });
     if (!s.ok) throw new Error(s.why);
     return s.scope;
   };
@@ -181,7 +181,8 @@ describe("Work's view through a key", () => {
   it("sees what its person sees: an owner both regions, a member their brand only, and no loop lines", async () => {
     vi.stubEnv("LOOPS_OPERATOR_EMAILS", "nina@lumen.example");
     const owner = await scopeOf((await aKey(NINA, LUMEN_US)).header);
-    expect(owner).toMatchObject({ organisationId: ORG, owner: true, view: "organisation", operator: false });
+    // An owner's agent sees what they see, but deletes, imports and counts for operators never.
+    expect(owner).toMatchObject({ organisationId: ORG, owner: true, view: "organisation", operator: false, canDelete: false, canImport: false, actor: { kind: "coding_agent", app: "claude_code" } });
     expect(owner.brands.map((b) => b.region).sort()).toEqual(["eu", "us"]);
     const member = await scopeOf((await aKey(SAM, LUMEN_US)).header);
     expect(member).toMatchObject({ owner: false, view: "brand", canDelete: false });

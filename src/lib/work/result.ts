@@ -78,6 +78,19 @@ const STATUS: Record<WorkRefusal, WorkStatusCode> = {
   plan_drafted: 400,
   pick_unknown: 400,
   draft_choice: 400,
+  agent_not_allowed: 403,
+  agent_entries_full: 409,
+  agent_build_no_repo: 400,
+  plan_kept_only: 400,
+  plan_closed: 409,
+  plans_full: 409,
+  plan_too_long: 400,
+  plan_empty: 400,
+  plan_build_first: 409,
+  plan_missing: 404,
+  plan_decided: 409,
+  plan_text_admins: 403,
+  plan_text_removed: 409,
 };
 
 export function ok<T>(value: T, status: 200 | 201 = 200): WorkResult<T> {

@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { isCanonicalInstant } from "@/lib/ontology/events";
-import { isDay } from "@/lib/work/types";
+import { isDay, WORK_KEY_APPS, WORK_KEY_ID, type WorkKeyApp } from "@/lib/work/types";
+
+// Kept with Work's own shapes, which name a key's id and app on plans and suggestions.
+export { WORK_KEY_APPS, WORK_KEY_ID, type WorkKeyApp };
 
 /**
  * Work keys (K's Work slice, plan decisions 1 to 6): a person's key for their coding agent or a
@@ -17,14 +20,7 @@ import { isDay } from "@/lib/work/types";
  * Pure: zod and plain data, so the keys page can use it in the browser.
  */
 
-/** `wk_` and the 20 lower case base32 characters the key itself carries. */
-export const WORK_KEY_ID = /^wk_[a-z2-7]{20}$/;
-
-/** The apps a key is made for. A script is always read only (decision 3). */
-export const WORK_KEY_APPS = ["claude_code", "cursor", "mcp_other", "script"] as const;
-export type WorkKeyApp = (typeof WORK_KEY_APPS)[number];
-
-/** What people read for each app. */
+/** What people read for each app a key is made for. A script is always read only (decision 3). */
 export const WORK_KEY_APP_LABEL: Record<WorkKeyApp, string> = {
   claude_code: "Claude Code",
   cursor: "Cursor",

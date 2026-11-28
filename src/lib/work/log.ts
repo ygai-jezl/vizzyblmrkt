@@ -6,7 +6,7 @@ import { draftRefusal, ok, refuse, type DraftedSave, type WorkResult } from "./r
 import { dayIn } from "./schedule";
 import { planKeyOf } from "./screenWords";
 import { nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
-import { dueChecks, entriesToday, loadTasks, type RegionDown, type WorkTaskView } from "./service";
+import { dueChecks, entriesToday, loadTasks, writeOf, type RegionDown, type WorkTaskView } from "./service";
 import { isDay, withoutLoopLines, WORK_LIMITS, type WorkLogRow, type WorkLogRowOf, type WorkStatus } from "./types";
 import { placeForNew } from "./validate";
 import { REGION_CONFIGS } from "@/lib/tenant";
@@ -26,7 +26,7 @@ export interface LogDayView extends LogDay {
   timeZone: string;
   /** The tasks the day's rows name, by id: ref, title and status, for the ones the person sees. */
   tasks: Record<string, { ref: number; title: string; status: WorkStatus; brandId: string | null }>;
-  /** The title of each plan the day's decisions approve, by planKeyOf(url, version), from its task's plan link. */
+  /** The title of each plan the day's decisions approve, by planKeyOf(url, version, planId), from its task's plan link. */
   planTitles: Record<string, string>;
   /** Today only: the checks due now. */
   checks: WorkTaskView[];
@@ -93,11 +93,11 @@ export async function logDay(scope: WorkScope, day: string | null, deps: WorkDep
   }
   // Each approved plan by its title on the task, when the task was read; the Log falls back to its host.
   const planTitles: LogDayView["planTitles"] = {};
-  const approved = new Set(derived.decisions.flatMap((d) => (d.decision.plan ? [planKeyOf(d.decision.plan.url, d.decision.plan.version)] : [])));
+  const approved = new Set(derived.decisions.flatMap((d) => (d.decision.plan ? [planKeyOf(d.decision.plan.url, d.decision.plan.version, d.decision.plan.planId)] : [])));
   if (approved.size) {
     for (const t of loaded.tasks) {
       if (!seesTask(scope, t)) continue;
-      for (const l of t.typedLinks) if (l.kind === "plan" && approved.has(planKeyOf(l.url, l.version))) planTitles[planKeyOf(l.url, l.version)] = l.title;
+      for (const l of t.typedLinks) if (l.kind === "plan" && approved.has(planKeyOf(l.url, l.version, l.planId))) planTitles[planKeyOf(l.url, l.version, l.planId)] = l.title;
     }
   }
   const down = new Set([...read.unanswered, ...loaded.unanswered, ...(railRead?.unanswered ?? [])]);
@@ -117,10 +117,13 @@ export async function logDay(scope: WorkScope, day: string | null, deps: WorkDep
 /**
  * Log an entry for today: a workstream with its state, an optional note and links, and the task
  * it is about. Members log for their own brand; others for the brand they name, the session
- * brand, or the whole business. At most 500 entries a day for the organisation. Saved from a draft
- * of Vizzy's, the row and the draft's move are written together (src/lib/work/drafts.ts).
+ * brand, or the whole business. At most 500 entries a day from the organisation's people, and
+ * apart from them 200 from its coding agents, so agents never use up people's. The row names who
+ * wrote it from the scope's actor: a person, or a coding agent by its Work key. Saved from a draft
+ * of Vizzy's, the row and the draft's move are written together (src/lib/work/drafts.ts); only a
+ * person saves a draft.
  */
-export async function addLogEntry(scope: WorkScope, body: LogEntryBody, deps: WorkDeps = {}, opts: { draft?: DraftedSave } = {}): Promise<WorkResult<{ row: WorkLogRowOf<"entry"> }>> {
+export async function addLogEntry(scope: WorkScope, body: LogEntryBody, deps: WorkDeps = {}, opts: { draft?: DraftedSave; tool?: string } = {}): Promise<WorkResult<{ row: WorkLogRowOf<"entry"> }>> {
   const now = nowOf(deps);
   let place = placeForNew(scope, body.brandId === undefined ? scope.session.id : body.brandId);
   let taskId: string | null = null;
@@ -131,15 +134,18 @@ export async function addLogEntry(scope: WorkScope, body: LogEntryBody, deps: Wo
     place = { brandId: task.brandId, region: task.region };
   }
   if ("error" in place) return place;
+  if (opts.draft && scope.actor.kind !== "person") return refuse("agent_not_allowed");
   const day = dayIn(now, scope.session.timeZone);
-  if ((await entriesToday(scope, day, deps)) >= WORK_LIMITS.entriesPerDay) return refuse("entries_full");
+  const agent = scope.actor.kind === "coding_agent";
+  if ((await entriesToday(scope, day, deps)) >= (agent ? WORK_LIMITS.agentEntriesPerDay : WORK_LIMITS.entriesPerDay)) return refuse(agent ? "agent_entries_full" : "entries_full");
+  const write = writeOf(scope, now, opts.draft?.tool ?? opts.tool ?? "work_log");
   const entry = {
     organisationId: scope.organisationId,
     brandId: place.brandId,
     region: place.region,
     day,
-    at: now.toISOString(),
-    source: { who: { kind: "person" as const, id: scope.userId }, tool: opts.draft?.tool ?? "work_log", session: null },
+    at: write.at,
+    source: write.source,
     kind: "entry" as const,
     taskId,
     workstream: body.workstream,
@@ -152,6 +158,6 @@ export async function addLogEntry(scope: WorkScope, body: LogEntryBody, deps: Wo
     if (!saved.ok) return draftRefusal(saved.error);
     return ok({ row: saved.row as WorkLogRowOf<"entry"> }, 201);
   }
-  const [row] = await appendWorkLog([entry], deps);
+  const [row] = await appendWorkLog([entry], deps, { viaKey: write.viaKey });
   return ok({ row: row as WorkLogRowOf<"entry"> }, 201);
 }

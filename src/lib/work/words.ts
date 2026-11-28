@@ -92,6 +92,20 @@ export const WORK_MESSAGES = {
   plan_drafted: "Vizzy never drafts Approve the plan: approving a plan stays with people. Answer it yourself on the task's plan link.",
   pick_unknown: "Vizzy's pick has to be one of the options.",
   draft_choice: "Choose one of the options, then save the decision.",
+  // K's Work slice: coding agents, plans kept in Work and the build gate.
+  agent_not_allowed: "A coding agent can't do that: it only suggests and records. Your person adds, changes, approves and closes in Work.",
+  agent_entries_full: "Coding agents have logged 200 entries in this organisation today, the most Work takes from them in a day. People can still log theirs.",
+  agent_build_no_repo: "Agent can build needs a connected repo for this task's brand. Connect one in Settings › Connections first.",
+  plan_kept_only: "A plan kept in Work is added by saving a version of it, never as a link. Link an outside plan page instead.",
+  plan_closed: "This task is Done or Dropped, so it takes no new plan.",
+  plans_full: "This task keeps 20 versions of this plan, the most Work keeps for one step.",
+  plan_too_long: "A plan kept in Work is at most 100,000 characters. Link a longer plan as an outside page instead.",
+  plan_empty: "A plan kept in Work needs its text.",
+  plan_build_first: "Write the build plan once the plan is approved: the newest plan isn't approved yet.",
+  plan_missing: "There's no plan with that step or version on this task that you can see.",
+  plan_decided: "That plan version has a decision already. Save a new version to ask again.",
+  plan_text_admins: "Only an admin or an owner can remove a plan version's text.",
+  plan_text_removed: "That plan version's text was removed already.",
 } as const;
 
 export type WorkRefusal = Exclude<keyof typeof WORK_MESSAGES, "invalid_input">;

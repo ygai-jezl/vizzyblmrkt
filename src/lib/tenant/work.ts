@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { isAlreadyExists } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import { provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
@@ -11,17 +11,26 @@ import type { EventActor } from "@/lib/ontology/events";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import {
+  isClosedStatus,
+  PLAN_STEPS,
   WORK_CHANGE_FIELDS,
   WORK_LIMITS,
   WORK_LOG_ID,
+  WORK_PLAN_ID,
   WORK_TASK_ID,
   WorkLogRowSchema,
+  WorkPlanSchema,
   WorkTaskSchema,
   workTaskOpen,
+  type PlanLink,
+  type PlanStep,
+  type TypedLink,
   type WorkChangeField,
   type WorkCheckRow,
+  type WorkKeyApp,
   type WorkLogRow,
   type WorkLogRowOf,
+  type WorkPlan,
   type WorkRecent,
   type WorkSource,
   type WorkTask,
@@ -29,7 +38,8 @@ import {
 } from "@/lib/work/types";
 
 /**
- * Work's only writer and reader (ADR-0020): `work_tasks` and `work_log`, in regional databases.
+ * Work's only writer and reader (ADR-0020): `work_tasks`, `work_log` and the plan versions kept
+ * in Work (`work_plans`, K's Work slice), in regional databases.
  *
  * Where things are kept (the Connectors 3 pattern, src/lib/tenant/organisationConnections.ts):
  * - A task lives in the regional database of the brand it names, or for a whole business task of
@@ -52,6 +62,7 @@ import {
 
 export const WORK_TASKS = "work_tasks";
 export const WORK_LOG = "work_log";
+export const WORK_PLANS = "work_plans";
 const ORG_FIELD = "organisationId";
 /** One page of an equality read; reads take every page. */
 const PAGE = 300;
@@ -97,6 +108,11 @@ export interface WorkWrite {
   at: string;
   /** YYYY-MM-DD in the time zone of the brand it is written from. */
   day: string;
+  /**
+   * The Work key the key path checked, on a coding agent's write. A coding agent's source is
+   * refused without it, or with another key's id, and on every write a key never makes.
+   */
+  viaKey?: string;
 }
 
 /** A new task: the store works out open, hasCheck and recent, and stamps createdAt and updatedAt. */
@@ -121,9 +137,14 @@ const FIXED = ["id", ORG_FIELD, "region", "addedFrom", "ref", "origin", "recent"
 const QUIET = new Set<string>(["closedAt"]);
 const CHANGE_FIELDS = new Set<string>(WORK_CHANGE_FIELDS.filter((f) => f !== "added" && f !== "deleted"));
 
-function checkSource(s: WorkSource): void {
-  // A coding agent writes to Work only once piece K gives it a key of its own.
-  if (s.who.kind === "coding_agent") invalid("source:coding agents write to Work after piece K");
+/**
+ * A coding agent writes to Work only through its person's Work key (K's Work slice): on a write
+ * the key path marks with that key's id, and only the writes a key makes (log entries, a typed
+ * link change, a plan version). Adding, deleting and saving a draft stay with people.
+ */
+function checkSource(s: WorkSource, viaKey?: string): void {
+  if (s.who.kind !== "coding_agent") return;
+  if (!viaKey || s.who.id !== viaKey) invalid("source:a coding agent writes to Work only through its Work key");
 }
 
 /** JSON with sorted keys, so two values read from different places compare equal. */
@@ -316,7 +337,7 @@ export async function changeWorkTask(
   stores: WorkStores = {},
 ): Promise<WorkChangeResult> {
   if (!WORK_TASK_ID.test(id) || !organisationId) return { ok: false, why: "not_found" };
-  checkSource(write.source);
+  checkSource(write.source, write.viaKey);
   const store = regionStore(region, stores);
   return store.runTransaction(async (txn): Promise<WorkChangeResult> => {
     const snap = await txn.get(taskRef(store, id));
@@ -359,9 +380,17 @@ export async function changeWorkTask(
 
 /**
  * Delete a task (admins and owners), leaving its "deleted" row and every earlier row in the log.
- * Not found for another organisation's task.
+ * Its plan versions kept in Work go in the same transaction: each is found by its id (at most 20
+ * a step), so a version saved at the same moment is never left behind. Not found for another
+ * organisation's task.
  */
-export async function deleteWorkTask(organisationId: string, id: string, region: Region, write: WorkWrite, stores: WorkStores = {}): Promise<{ ok: true; row: WorkLogRow } | { ok: false; why: "not_found" }> {
+export async function deleteWorkTask(
+  organisationId: string,
+  id: string,
+  region: Region,
+  write: WorkWrite,
+  stores: WorkStores = {},
+): Promise<{ ok: true; row: WorkLogRow; plans: number } | { ok: false; why: "not_found" }> {
   if (!WORK_TASK_ID.test(id) || !organisationId) return { ok: false, why: "not_found" };
   checkSource(write.source);
   const store = regionStore(region, stores);
@@ -369,10 +398,13 @@ export async function deleteWorkTask(organisationId: string, id: string, region:
     const snap = await txn.get(taskRef(store, id));
     const current = snap.exists ? parseStored(organisationId, id, snap.data()) : null;
     if (!current) return { ok: false as const, why: "not_found" as const };
+    const plans: DocRefLike[] = [];
+    for (const step of PLAN_STEPS) plans.push(...(await keptVersions(txn, store, id, step)).map((v) => v.ref));
     const row = changeRow(current, write, "deleted", addedSnapshot(current), null);
     txn.delete(taskRef(store, id));
+    for (const ref of plans) txn.delete(ref);
     stageRow(txn, store, row);
-    return { ok: true as const, row };
+    return { ok: true as const, row, plans: plans.length };
   });
 }
 
@@ -382,13 +414,14 @@ export type NewWorkLogRow = Omit<WorkLogRowOf<"entry">, "id"> | Omit<WorkLogRowO
 /**
  * Append log entries and decisions, create only, each in its region. A decision's task must be in
  * that region and the organisation's; changes and checks are written only with their task
- * (changeWorkTask). An id given that exists already is refused (TenantIsolationError).
+ * (changeWorkTask). An id given that exists already is refused (TenantIsolationError). A coding
+ * agent appends only entries, through its Work key (`viaKey`): decisions are people's.
  */
-export async function appendWorkLog(rows: ReadonlyArray<NewWorkLogRow & { id?: string }>, stores: WorkStores = {}): Promise<WorkLogRow[]> {
+export async function appendWorkLog(rows: ReadonlyArray<NewWorkLogRow & { id?: string }>, stores: WorkStores = {}, opts: { viaKey?: string } = {}): Promise<WorkLogRow[]> {
   const parsed = rows.map((r) => {
     if ((r as { kind: string }).kind !== "entry" && (r as { kind: string }).kind !== "decision") invalid("log:only entries and decisions are appended; changes go with their task");
     if (r.id !== undefined && !WORK_LOG_ID.test(r.id)) invalid("log:id");
-    checkSource(r.source);
+    checkSource(r.source, r.kind === "entry" ? opts.viaKey : undefined);
     return parsedRow({ ...r, id: r.id ?? newWorkLogId() });
   });
   const byRegion = new Map<Region, WorkLogRow[]>();
@@ -723,13 +756,208 @@ export async function listTaskDecisions(organisationId: string, region: Region, 
   return rows.filter((r): r is WorkLogRowOf<"decision"> => r.kind === "decision");
 }
 
-/** How many rows of one kind the organisation wrote on one day, in every region (the 500 entries a day cap). */
-export async function countWorkLog(organisationId: string, opts: { day: string; kind: WorkLogRow["kind"] }, stores: WorkStores = {}): Promise<{ count: number; unanswered: Region[] }> {
+/**
+ * How many rows of one kind the organisation wrote on one day, in every region, by one kind of
+ * writer when given (`who`: people's 500 entries a day, coding agents' 200). Equality alone.
+ */
+export async function countWorkLog(
+  organisationId: string,
+  opts: { day: string; kind: WorkLogRow["kind"]; who?: WorkWho["kind"] },
+  stores: WorkStores = {},
+): Promise<{ count: number; unanswered: Region[] }> {
   const r = await acrossRegions(async (region) => {
-    const snap = await regionStore(region, stores).collection(WORK_LOG).where(ORG_FIELD, "==", organisationId).where("day", "==", opts.day).where("kind", "==", opts.kind).count().get();
+    let q: QueryLike = regionStore(region, stores).collection(WORK_LOG).where(ORG_FIELD, "==", organisationId).where("day", "==", opts.day).where("kind", "==", opts.kind);
+    if (opts.who) q = q.where("source.who.kind", "==", opts.who);
+    const snap = await q.count().get();
     return { rows: [snap.data().count], unreadable: 0 };
   });
   return { count: r.rows.reduce((a, b) => a + b, 0), unanswered: r.unanswered };
+}
+
+// --- Plan versions -----------------------------------------------------------------------------
+
+/**
+ * A plan version's id: `wp_` and 20 base32 characters of SHA-256 of its task, step and number.
+ * One number in a step is one document, so two saves at once can't both take it (the second
+ * transaction finds it and takes the next), and a task's versions are found by id.
+ */
+export function workPlanId(taskId: string, step: PlanStep, n: number): string {
+  const digest = createHash("sha256").update(`${taskId}:${step}:${n}`).digest();
+  let out = "wp_";
+  for (let i = 0; i < 20; i++) out += BASE32[digest[i]! & 31];
+  return out;
+}
+
+const planRef = (store: FirestoreLike, id: string): DocRefLike => store.collection(WORK_PLANS).doc(id);
+
+/** The step's versions kept for a task, read by id inside a transaction, oldest first: numbers run from 1 with no gap. */
+async function keptVersions(txn: TransactionLike, store: FirestoreLike, taskId: string, step: PlanStep): Promise<Array<{ ref: DocRefLike; n: number }>> {
+  const out: Array<{ ref: DocRefLike; n: number }> = [];
+  for (let n = 1; n <= WORK_LIMITS.planVersions; n++) {
+    const ref = planRef(store, workPlanId(taskId, step, n));
+    if (!(await txn.get(ref)).exists) break;
+    out.push({ ref, n });
+  }
+  return out;
+}
+
+function parsePlan(organisationId: string | null, id: string, data: Record<string, unknown> | undefined): WorkPlan | null {
+  if (!data) return null;
+  if (organisationId !== null && data[ORG_FIELD] !== organisationId) return null;
+  const parsed = WorkPlanSchema.safeParse({ ...data, id });
+  if (!parsed.success) throw new TenantValidationError(`bad_work:stored_plan:${firstIssue(parsed.error)}`);
+  return parsed.data;
+}
+
+/** A new plan version as its writer gives it: the store numbers it, links it and hashes it. */
+export interface NewWorkPlanVersion {
+  step: PlanStep;
+  title: string;
+  /** Markdown, 1 to 100,000 characters and at most 200 KB. */
+  text: string;
+  /** For a coding agent, the app its key was made for. */
+  app: WorkKeyApp | null;
+}
+
+export type WorkPlanSaved =
+  | { ok: true; plan: WorkPlan; task: WorkTask; rows: WorkLogRow[] }
+  /** closed: Done or Dropped; full: 20 versions in the step; links_full: no room under Connected to. */
+  | { ok: false; why: "not_found" | "closed" | "full" | "links_full" };
+
+/** The task's typed links with the step's link replaced by this one, where it was, or added last. */
+export function withStepLink(links: readonly TypedLink[], link: PlanLink): TypedLink[] {
+  const at = links.findIndex((l) => l.kind === "plan" && l.step !== undefined && l.step === link.step);
+  if (at < 0) return [...links, link];
+  return [...links.slice(0, at), link, ...links.filter((l, i) => i > at && !(l.kind === "plan" && l.step === link.step))];
+}
+
+/**
+ * Keep a plan version in Work: the version, the task's link for its step (replaced by this
+ * version's, which names it by id), and the typedLinks change row, in ONE transaction in the
+ * task's region. Its number is the next free one in the step, read by id in the transaction. A
+ * Done or Dropped task takes none, and a step keeps at most 20. Reads first: the task, then the
+ * step's versions.
+ */
+export async function saveWorkPlanVersion(
+  organisationId: string,
+  taskId: string,
+  region: Region,
+  input: NewWorkPlanVersion,
+  write: WorkWrite,
+  stores: WorkStores = {},
+): Promise<WorkPlanSaved> {
+  if (!WORK_TASK_ID.test(taskId) || !organisationId) return { ok: false, why: "not_found" };
+  checkSource(write.source, write.viaKey);
+  const store = regionStore(region, stores);
+  const hash = createHash("sha256").update(input.text).digest("hex");
+  return store.runTransaction(async (txn): Promise<WorkPlanSaved> => {
+    const snap = await txn.get(taskRef(store, taskId));
+    const current = snap.exists ? parseStored(organisationId, taskId, snap.data()) : null;
+    if (!current) return { ok: false, why: "not_found" };
+    if (isClosedStatus(current.status)) return { ok: false, why: "closed" };
+    const kept = await keptVersions(txn, store, taskId, input.step);
+    if (kept.length >= WORK_LIMITS.planVersions) return { ok: false, why: "full" };
+    const n = kept.length + 1;
+    const id = workPlanId(taskId, input.step, n);
+    const plan = WorkPlanSchema.safeParse({
+      id,
+      organisationId,
+      brandId: current.brandId,
+      region: current.region,
+      taskId,
+      step: input.step,
+      n,
+      title: input.title,
+      text: input.text,
+      hash,
+      lines: input.text.split("\n").length,
+      by: write.source.who,
+      app: input.app,
+      session: write.source.session,
+      replaces: n > 1 ? workPlanId(taskId, input.step, n - 1) : null,
+      at: write.at,
+      removed: null,
+    });
+    if (!plan.success) invalid(`plan:${firstIssue(plan.error)}`);
+    const link: PlanLink = { kind: "plan", planId: id, title: plan.data.title, version: String(n), step: input.step, by: write.source.who, at: write.at };
+    const links = withStepLink(current.typedLinks, link);
+    if (links.length > WORK_LIMITS.typedLinks) return { ok: false, why: "links_full" };
+    const read = WorkTaskSchema.safeParse({ ...current, typedLinks: links, updatedAt: write.at });
+    if (!read.success) invalid(firstIssue(read.error));
+    const rows = [changeRow(current, write, "typedLinks", current.typedLinks, read.data.typedLinks)];
+    const next: WorkTask = { ...read.data, recent: withRecent(current.recent, rows) };
+    const { id: _id, ...doc } = plan.data;
+    txn.create(planRef(store, id), doc as unknown as Record<string, unknown>);
+    txn.update(taskRef(store, taskId), { typedLinks: next.typedLinks, recent: next.recent, updatedAt: write.at });
+    for (const r of rows) stageRow(txn, store, r);
+    return { ok: true, plan: plan.data, task: next, rows };
+  });
+}
+
+/** A plan version by id in one region; null when missing or another organisation's. */
+export async function getWorkPlan(organisationId: string, id: string, region: Region, stores: WorkStores = {}): Promise<WorkPlan | null> {
+  if (!WORK_PLAN_ID.test(id) || !organisationId) return null;
+  const snap = await planRef(regionStore(region, stores), id).get();
+  return snap.exists ? parsePlan(organisationId, id, snap.data()) : null;
+}
+
+/**
+ * A task's plan versions, of one step when given: equality on organisationId, taskId and step,
+ * sorted in memory (at most 20 a step), by step and then number. Rows that don't parse are counted.
+ */
+export async function listWorkPlans(organisationId: string, region: Region, taskId: string, opts: { step?: PlanStep } = {}, stores: WorkStores = {}): Promise<{ rows: WorkPlan[]; unreadable: number }> {
+  if (!organisationId || !WORK_TASK_ID.test(taskId)) return { rows: [], unreadable: 0 };
+  const docs = await allPages(() => {
+    let q: QueryLike = regionStore(region, stores).collection(WORK_PLANS).where(ORG_FIELD, "==", organisationId).where("taskId", "==", taskId);
+    if (opts.step) q = q.where("step", "==", opts.step);
+    return q;
+  }, 100);
+  const rows: WorkPlan[] = [];
+  let unreadable = 0;
+  for (const d of docs) {
+    try {
+      const p = parsePlan(organisationId, d.id, d.data);
+      if (p) rows.push(p);
+    } catch {
+      unreadable += 1;
+    }
+  }
+  rows.sort((a, b) => PLAN_STEPS.indexOf(a.step) - PLAN_STEPS.indexOf(b.step) || a.n - b.n);
+  return { rows, unreadable };
+}
+
+export type WorkPlanTextRemoved = { ok: true; plan: WorkPlan; task: WorkTask; rows: WorkLogRow[] } | { ok: false; why: "not_found" } | { ok: false; why: "removed"; plan: WorkPlan };
+
+/**
+ * Remove a plan version's text (a key, a password or someone's personal details in it): the text
+ * is blanked and everything else kept, its id, hash, step, number, who wrote it and its decisions
+ * among them, with `removed` naming who and when. Its change row (planText) names the version,
+ * never its words. People only. One transaction in the task's region; a version removed already
+ * is left as it is.
+ */
+export async function removeWorkPlanText(organisationId: string, id: string, region: Region, write: WorkWrite, stores: WorkStores = {}): Promise<WorkPlanTextRemoved> {
+  if (!WORK_PLAN_ID.test(id) || !organisationId) return { ok: false, why: "not_found" };
+  checkSource(write.source);
+  if (write.source.who.kind !== "person" || !write.source.who.id) invalid("source:a person removes a plan version's text");
+  const by = write.source.who.id;
+  const store = regionStore(region, stores);
+  return store.runTransaction(async (txn): Promise<WorkPlanTextRemoved> => {
+    const snap = await txn.get(planRef(store, id));
+    const plan = snap.exists ? parsePlan(organisationId, id, snap.data()) : null;
+    if (!plan) return { ok: false, why: "not_found" };
+    const taskSnap = await txn.get(taskRef(store, plan.taskId));
+    const task = taskSnap.exists ? parseStored(organisationId, plan.taskId, taskSnap.data()) : null;
+    if (!task) return { ok: false, why: "not_found" };
+    if (plan.removed) return { ok: false, why: "removed", plan };
+    const removed = { by, at: write.at };
+    const version = { planId: plan.id, step: plan.step, version: String(plan.n) };
+    const rows = [changeRow(task, write, "planText", version, { ...version, removed: true })];
+    const next: WorkTask = { ...task, updatedAt: write.at, recent: withRecent(task.recent, rows) };
+    txn.update(planRef(store, id), { text: "", removed });
+    txn.update(taskRef(store, task.id), { recent: next.recent, updatedAt: write.at });
+    for (const r of rows) stageRow(txn, store, r);
+    return { ok: true, plan: { ...plan, text: "", removed }, task: next, rows };
+  });
 }
 
 // --- Erase and moves ---------------------------------------------------------------------------
@@ -737,6 +965,7 @@ export async function countWorkLog(organisationId: string, opts: { day: string; 
 export interface WorkEraseCounts {
   tasks: number;
   rows: number;
+  plans: number;
   /** The organisation's task counter was there and is gone. */
   refs: boolean;
 }
@@ -756,21 +985,22 @@ async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, o
 }
 
 /**
- * Erase an organisation's Work: every task and log row under its id in every provisioned region,
- * then its task counter. Run when an empty organisation id is taken up again (Connectors 3's take
+ * Erase an organisation's Work: every task, log row and kept plan version under its id in every
+ * provisioned region, then its task counter. Run when an empty organisation id is taken up again (Connectors 3's take
  * up: a new brand, the backfill, move-brand --to new and Move out), so the new owners start with no
  * Work, whatever WORK_ENABLED says. Every region is tried; one that fails throws at the end, so a
  * take up never goes ahead on silence.
  */
 export async function eraseOrganisationWork(organisationId: string, by: string, stores: WorkStores = {}): Promise<WorkEraseCounts> {
   if (!organisationId || !organisationId.startsWith("org_")) invalid("organisationId");
-  const out: WorkEraseCounts = { tasks: 0, rows: 0, refs: false };
+  const out: WorkEraseCounts = { tasks: 0, rows: 0, plans: 0, refs: false };
   const failed: Region[] = [];
   for (const region of provisionedRegions()) {
     try {
       const store = regionStore(region, stores);
       out.tasks += await deleteAllWhere(store, () => store.collection(WORK_TASKS), organisationId);
       out.rows += await deleteAllWhere(store, () => store.collection(WORK_LOG), organisationId);
+      out.plans += await deleteAllWhere(store, () => store.collection(WORK_PLANS), organisationId);
     } catch (err) {
       console.warn(`[work] erasing ${organisationId} in ${region} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
       failed.push(region);
@@ -778,7 +1008,7 @@ export async function eraseOrganisationWork(organisationId: string, by: string, 
   }
   if (failed.length) throw new Error(`work_erase_failed:${failed.join(",")}`);
   out.refs = await deleteWorkRefs(organisationId, stores.controlDb);
-  if (out.tasks || out.rows) console.log(`[work] erased ${out.tasks} tasks and ${out.rows} log rows of ${organisationId} (by ${by.slice(0, 80)})`);
+  if (out.tasks || out.rows || out.plans) console.log(`[work] erased ${out.tasks} tasks, ${out.rows} log rows and ${out.plans} plan versions of ${organisationId} (by ${by.slice(0, 80)})`);
   return out;
 }
 
@@ -793,7 +1023,7 @@ const ROW_READS_AT_ONCE = 8;
 
 /**
  * After a brand moved from one organisation to another (move-brand, Bring in, Move out): its
- * tasks, and the log rows of its tasks and its entries, move with it, in the brand's own region (a
+ * tasks, the log rows of its tasks and its entries, and its tasks' plan versions, move with it, in the brand's own region (a
  * move never changes a brand's region). Each task takes a new ref from the organisation it joins,
  * so two never share one, with change rows for its organisation and ref. Whole business tasks stay
  * with the organisation, and so do their rows, even those filed under the brand before a change of
@@ -811,8 +1041,8 @@ export async function repointBrandWork(
   by: string,
   stores: WorkStores = {},
   now: Date = new Date(),
-): Promise<{ tasks: number; rows: number }> {
-  if (!fromOrganisationId || !toOrganisationId || fromOrganisationId === toOrganisationId) return { tasks: 0, rows: 0 };
+): Promise<{ tasks: number; rows: number; plans: number }> {
+  if (!fromOrganisationId || !toOrganisationId || fromOrganisationId === toOrganisationId) return { tasks: 0, rows: 0, plans: 0 };
   if (!toOrganisationId.startsWith("org_")) invalid("toOrganisationId");
   const store = regionStore(brand.region, stores);
   const at = now.toISOString();
@@ -860,11 +1090,15 @@ export async function repointBrandWork(
     rowIds.add(d.id);
   }
   const ids = [...arrived];
+  const planIds = new Set<string>();
   for (let i = 0; i < ids.length; i += ROW_READS_AT_ONCE) {
     const pages = await Promise.all(
       ids.slice(i, i + ROW_READS_AT_ONCE).map((id) => allPages(() => store.collection(WORK_LOG).where(ORG_FIELD, "==", fromOrganisationId).where("taskId", "==", id), 50_000)),
     );
     for (const page of pages) for (const d of page) rowIds.add(d.id);
+    // A moved task's plan versions go with it (at most 20 a step).
+    const plans = await Promise.all(ids.slice(i, i + ROW_READS_AT_ONCE).map((id) => allPages(() => store.collection(WORK_PLANS).where(ORG_FIELD, "==", fromOrganisationId).where("taskId", "==", id), 100)));
+    for (const page of plans) for (const d of page) planIds.add(d.id);
   }
   const rows = [...rowIds];
   for (let i = 0; i < rows.length; i += PAGE) {
@@ -873,7 +1107,14 @@ export async function repointBrandWork(
       for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: toOrganisationId });
     });
   }
-  return { tasks: moved, rows: rows.length };
+  const plans = [...planIds];
+  for (let i = 0; i < plans.length; i += PAGE) {
+    const page = plans.slice(i, i + PAGE);
+    await store.runTransaction(async (txn) => {
+      for (const id of page) txn.update(store.collection(WORK_PLANS).doc(id), { [ORG_FIELD]: toOrganisationId });
+    });
+  }
+  return { tasks: moved, rows: rows.length, plans: plans.length };
 }
 
 /**

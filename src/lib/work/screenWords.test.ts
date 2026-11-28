@@ -45,6 +45,10 @@ import {
   vizzyWroteLine,
   whenWords,
   whoWords,
+  whoInline,
+  agentSuggestionOtherRegion,
+  planApprovalWords,
+  planKeyOf,
   winLine,
   WORK_COPY,
   zoneHint,
@@ -151,11 +155,45 @@ describe("Work's screen words", () => {
     expect(possessive("Fernhill")).toBe("Fernhill's");
   });
 
+  it("name a coding agent by its key: the app, then whose key, yours, or a former team member's", () => {
+    const names = { uid_nina: "Nina", uid_leo: "Leo" };
+    const keys = { wk_ninalaptopaaaaaaaaaa: { app: "claude_code" as const, userId: "uid_nina" }, wk_leobuildboxaaaaaaaaa: { app: "cursor" as const, userId: "uid_leo" }, wk_goneaaaaaaaaaaaaaaaa: { app: "mcp_other" as const, userId: "uid_gone" } };
+    const agent = (id: string) => ({ kind: "coding_agent" as const, id });
+    expect(whoWords(agent("wk_ninalaptopaaaaaaaaaa"), "uid_nina", names, keys)).toBe("Claude Code, with your key");
+    expect(whoWords(agent("wk_ninalaptopaaaaaaaaaa"), "uid_sam", names, keys)).toBe("Claude Code, with Nina's key");
+    expect(whoWords(agent("wk_leobuildboxaaaaaaaaa"), "uid_nina", names, keys)).toBe("Cursor, with Leo's key");
+    expect(whoWords(agent("wk_goneaaaaaaaaaaaaaaaa"), "uid_nina", names, keys)).toBe("Another MCP app, with a former team member's key");
+    // A key that couldn't be read, or no keys at all, as before.
+    expect(whoWords(agent("wk_unknownaaaaaaaaaaaaa"), "uid_nina", names, keys)).toBe("A coding agent");
+    expect(whoWords(agent("wk_ninalaptopaaaaaaaaaa"), "uid_nina", names)).toBe("A coding agent");
+    expect(whoInline(agent("wk_unknownaaaaaaaaaaaaa"), "uid_nina", names)).toBe("a coding agent");
+    expect(whoInline(agent("wk_ninalaptopaaaaaaaaaa"), "uid_nina", names, keys)).toBe("Claude Code, with your key");
+  });
+
+  it("say what an agent's save, ask and link did, a tick, and a version's text removed with no words", () => {
+    expect(changeWords("typedLinks", [], [], { tool: "save_plan" })).toBe("saved a plan version");
+    expect(changeWords("typedLinks", [], [], { tool: "ask_plan_approval" })).toBe("asked for an OK on a plan");
+    expect(changeWords("typedLinks", [], [], { tool: "link_pull_request" })).toBe("linked a pull request");
+    expect(changeWords("typedLinks", [], [], { tool: "work_page" })).toBe("changed what it's connected to");
+    expect(changeWords("agentCanBuild", null, { by: "uid_nina", at: "2026-11-26T10:00:00.000Z" })).toBe("ticked Agent can build");
+    expect(changeWords("agentCanBuild", { by: "uid_nina" }, null)).toBe("took off Agent can build");
+    expect(changeWords("planText", { planId: "wp_aaaaaaaaaaaaaaaaaaaa", step: "build", version: "2" }, { removed: true })).toBe("removed the text of build plan v2");
+    expect(changeWords("planText", null, null)).toBe("removed a plan version's text");
+    expect(agentSuggestionOtherRegion("Lumen Docs", "Lumen Notes")).toBe("This task would live in Lumen Docs, and this key's suggestions wait in Lumen Notes' Review. Make a key in Lumen Docs to suggest its tasks.");
+    expect(planApprovalWords({ planId: "wp_aaaaaaaaaaaaaaaaaaaa", version: "1" }, undefined)).toBe("A plan kept in Work, version 1");
+    expect(planKeyOf(undefined, "1", "wp_aaaaaaaaaaaaaaaaaaaa")).toBe("plan:wp_aaaaaaaaaaaaaaaaaaaa");
+    expect(planKeyOf("https://docs.lumen.example/p", "v2")).toBe("https://docs.lumen.example/p v2");
+  });
+
   it("say where a task came from", () => {
     const names = { uid_sam: "Sam" };
     expect(originParts({ kind: "person", by: "uid_sam" }, "2026-11-18T10:00:00.000Z", "Europe/London", "uid_nina", names)).toEqual({ from: "Added by Sam", rest: "on 18 Nov." });
     expect(originParts({ kind: "import", by: "uid_nina", importId: "wi_0123456789abcdef", row: 4, file: "Backlog.csv" }, "2026-11-02T17:31:00.000Z", "Europe/London", "uid_nina", names)).toEqual({ from: "Imported from Backlog.csv", rest: "by you on 2 Nov, row 4." });
     expect(originParts({ kind: "suggestion", agent: "vizzy", agentActionId: `aa_${"1".repeat(40)}`, evidence: [], by: "uid_nina" }, "2026-11-18T10:00:00.000Z", "UTC", "uid_nina", names).from).toBe("From Vizzy:");
+    expect(originParts({ kind: "suggestion", agent: "coding_agent", keyId: "wk_ninalaptopaaaaaaaaaa", agentActionId: `aa_${"1".repeat(40)}`, evidence: [], by: "uid_sam" }, "2026-11-18T10:00:00.000Z", "UTC", "uid_nina", names)).toEqual({
+      from: "From a coding agent:",
+      rest: "added from its suggestion by Sam on 18 Nov.",
+    });
   });
 
   it("say each change with its before and after", () => {

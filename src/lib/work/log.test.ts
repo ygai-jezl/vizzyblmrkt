@@ -6,7 +6,7 @@ import type { LogEntryBody } from "./inputs";
 import { planApprovalWords, planKeyOf } from "./screenWords";
 import type { WorkResult } from "./result";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
-import { LUMEN_EU, LUMEN_US, SAM } from "./testing/fixtures";
+import { LUMEN_EU, LUMEN_US, NINA, SAM } from "./testing/fixtures";
 import type { TenantContext } from "@/lib/tenant/types";
 
 // Lumen Notes is in New York time: 15:00 UTC is 10:00 there.
@@ -163,7 +163,7 @@ describe("the Log", () => {
   it("refuses a day after today or one it can't read, and past 500 entries a day in the organisation", async () => {
     expect(await logDay(await w.scope(PEOPLE.nina), "2026-11-21", w.deps)).toMatchObject({ ok: false, error: "day_bad" });
     expect(await logDay(await w.scope(PEOPLE.nina), "yesterday", w.deps)).toMatchObject({ ok: false, error: "day_bad" });
-    for (let i = 0; i < 500; i++) w.eu.seed(WORK_LOG, `wl_${i.toString(16).padStart(24, "0")}`, { organisationId: "org_ten_lumen", day: "2026-11-20", kind: "entry" });
+    for (let i = 0; i < 500; i++) w.eu.seed(WORK_LOG, `wl_${i.toString(16).padStart(24, "0")}`, { organisationId: "org_ten_lumen", day: "2026-11-20", kind: "entry", source: { who: { kind: "person", id: NINA }, tool: "work_log", session: null } });
     expect(await log({ workstream: "One more", state: "doing" })).toMatchObject({ ok: false, status: 409, error: "entries_full" });
   });
 });

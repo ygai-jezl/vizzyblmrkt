@@ -73,7 +73,7 @@ export function typedLinkKey(l: TypedLink): string {
     case "loop_line":
       return `loop:${l.loopKind ?? `none:${l.none}`}`;
     case "plan":
-      return `plan:${l.url}@${l.version ?? ""}`;
+      return l.planId ? `plan:${l.planId}` : `plan:${l.url}@${l.version ?? ""}`;
   }
 }
 
@@ -103,7 +103,10 @@ export async function ideaExists(scope: WorkScope, brandId: string, ideaId: stri
  * - an idea: one that exists, in a brand the person sees;
  * - a loop line: operators only, and only beside a pull request from LOOPS_SOURCE_REPO. Nobody
  *   else sees one (decision 14), so their edit keeps the task's loop lines where they were, and
- *   they count toward the 10.
+ *   they count toward the 10;
+ * - a plan: an outside page, as a page for reference. A version kept in Work comes only from
+ *   saving one (src/lib/work/plans.ts): sent back, it is the task's own, kept as stored with its
+ *   step and its ask; one the task doesn't have is refused.
  */
 export async function checkTypedLinks(
   scope: WorkScope,
@@ -128,6 +131,9 @@ export async function checkTypedLinks(
       continue;
     }
     let link = raw;
+    if (raw.kind === "plan" && raw.planId) return refuse("plan_kept_only");
+    // A new outside plan page is for reference: what saving a plan sets is never taken from here.
+    if (raw.kind === "plan") link = { kind: "plan", url: raw.url!, title: raw.title, ...(raw.version ? { version: raw.version } : {}) };
     if (raw.kind === "pull_request" || raw.kind === "switch") {
       if (!repos.length) return refuse("no_repo");
     }

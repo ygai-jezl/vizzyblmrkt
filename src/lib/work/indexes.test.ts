@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
+import { countWorkLog, listWorkPlans } from "@/lib/tenant/work";
 import { countProductEventsExact, productEventCount } from "./counted";
-import { LUMEN_US } from "./testing/fixtures";
+import { LUMEN_US, ORG } from "./testing/fixtures";
 
 /**
  * The composite indexes Work's queries need (ADR-0020), by shape, in firestore.indexes.json (one
@@ -57,9 +58,10 @@ describe("the indexes Work's queries need", () => {
     expect(indexed(s.collection, s.fields), `${s.by} needs ${s.collection} (${s.fields.join(", ")}) in firestore.indexes.json`).toBe(true);
   });
 
-  it("adds only these two composite indexes for Work's own collections", () => {
+  it("adds only these two composite indexes for Work's own collections, and none for plan versions", () => {
     const mine = FILE.indexes.filter((i) => i.collectionGroup === "work_tasks" || i.collectionGroup === "work_log");
     expect(mine).toHaveLength(2);
+    expect(FILE.indexes.filter((i) => i.collectionGroup === "work_plans")).toEqual([]);
   });
 });
 
@@ -120,6 +122,8 @@ describe("the exact Used count's index", () => {
 const EXEMPT: Record<string, string[]> = {
   work_tasks: ["description", "notes", "recent", "links", "typedLinks", "origin", "measure", "check"],
   work_log: ["note", "links", "before", "after", "decision", "check"],
+  // A plan version kept in Work runs to 100,000 characters, and nothing queries its words (K's Work slice).
+  work_plans: ["text"],
 };
 
 describe("the values Work stores", () => {
@@ -136,6 +140,30 @@ describe("the values Work stores", () => {
   it("is in no time to live setup: work_log rows go only when the organisation's Work is erased", () => {
     const ttl = readFileSync(join(process.cwd(), "infra", "lifecycle", "setup.sh"), "utf8");
     expect(ttl).toContain("product_events");
-    expect(ttl).not.toMatch(/work_(?:tasks|log)/);
+    expect(ttl).not.toMatch(/work_(?:tasks|log|plans)/);
+  });
+});
+
+/**
+ * K's Work slice reads by equality alone, which single field indexes serve with no composite
+ * index: a day's entries by kind of writer (people's 500 and coding agents' 200), and a task's
+ * plan versions by step, sorted in memory. Document id order is the paging, as every other Work read.
+ */
+describe("K's counts and plan reads", () => {
+  const equalityOnly = (ops: readonly string[]) => ops.every((o) => / ==$/.test(o) || o === "orderBy __name__" || o === "startAfter");
+
+  it("count a day's entries by writer with equality alone", async () => {
+    const ops: string[] = [];
+    const db = shapeRecordingFirestore(new FakeFirestore(), ops);
+    await countWorkLog(ORG, { day: "2026-11-26", kind: "entry", who: "coding_agent" }, { regionDb: () => db });
+    expect(ops.slice(0, 4)).toEqual(["where organisationId ==", "where day ==", "where kind ==", "where source.who.kind =="]);
+    expect(equalityOnly(ops)).toBe(true);
+  });
+
+  it("read a task's plan versions with equality alone", async () => {
+    const ops: string[] = [];
+    await listWorkPlans(ORG, "us", "wt_aaaaaaaaaaaaaaaaaaab", { step: "plan" }, { regionDb: () => shapeRecordingFirestore(new FakeFirestore(), ops) });
+    expect(ops.filter((o) => o.startsWith("where"))).toEqual(["where organisationId ==", "where taskId ==", "where step =="]);
+    expect(equalityOnly(ops)).toBe(true);
   });
 });

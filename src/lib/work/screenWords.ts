@@ -4,7 +4,8 @@ import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { dayIn } from "./schedule";
 import { stageById, stageLabel, type CompanyStage } from "./stages";
 import { dayOf, movesWhat, WORK_STATUS_LABEL } from "./words";
-import type { EntryState, Look, Measure, MeasureKind, RunsBetterWhat, ThenMeasure, WorkChangeField, WorkOrigin, WorkStatus, WorkWho } from "./types";
+import { WORK_KEY_APP_LABEL } from "./keys/types";
+import type { EntryState, Look, Measure, MeasureKind, RunsBetterWhat, ThenMeasure, WorkChangeField, WorkKeyApp, WorkOrigin, WorkStatus, WorkWho } from "./types";
 
 /**
  * The words Work's screens say (ADR-0020): the list, the task page, the add page and the Log. Fixed
@@ -137,6 +138,9 @@ export const WORK_COPY = {
   approveAsk: "Approve the plan?",
   approveNote: "No one recommends approving a plan. Your pick is kept as a decision on this task.",
   planNoRecommendation: "No one recommends approving a plan. People keep this gate.",
+  planKept: "Kept in Work",
+  planOutside: "This plan is outside Work: the page can change after you approve it.",
+  agentCanBuildHint: "A coding agent may build this once you approve its plan and its build plan.",
   noDecisions: "No decisions yet. When there's a choice to make, record the options, the pick and why.",
   planQuestionHere: "Approve the plan is asked from its plan link, under Connected to.",
   historyHint: "People and Vizzy, newest first",
@@ -187,20 +191,42 @@ export const WORK_COPY = {
 
 // --- People ------------------------------------------------------------------------------------
 
-/** Who did something, as a sentence starts: "You", a team member's name, Vizzy, Work itself or Former team member. */
-export function whoWords(who: WorkWho | { kind: "person"; id: string | null }, me: string, names: Readonly<Record<string, string>>): string {
+/** What a row says about a Work key, to name the coding agent that wrote it: its app and its person. */
+export interface KeyWho {
+  app: WorkKeyApp;
+  userId: string;
+}
+
+/**
+ * A coding agent by its Work key: "Claude Code, with Nina's key", "with your key" for the key's
+ * own person, and "with a former team member's key" once its person isn't on a team the viewer
+ * sees. A key that couldn't be read is "A coding agent".
+ */
+export function codingAgentWords(keyId: string | null, me: string, names: Readonly<Record<string, string>>, keys: Readonly<Record<string, KeyWho>>): string {
+  const key = keyId && Object.hasOwn(keys, keyId) ? keys[keyId]! : null;
+  if (!key) return "A coding agent";
+  const app = WORK_KEY_APP_LABEL[key.app];
+  if (key.userId === me) return `${app}, with your key`;
+  return Object.hasOwn(names, key.userId) ? `${app}, with ${possessive(names[key.userId]!)} key` : `${app}, with a former team member's key`;
+}
+
+/**
+ * Who did something, as a sentence starts: "You", a team member's name, Vizzy, Work itself,
+ * Former team member, or a coding agent by its key (codingAgentWords) when `keys` holds it.
+ */
+export function whoWords(who: WorkWho | { kind: "person"; id: string | null }, me: string, names: Readonly<Record<string, string>>, keys: Readonly<Record<string, KeyWho>> = {}): string {
   if (who.kind === "vizzy") return "Vizzy";
   if (who.kind === "system") return "Work";
-  if (who.kind === "coding_agent") return "A coding agent";
+  if (who.kind === "coding_agent") return codingAgentWords(who.id, me, names, keys);
   if (!who.id) return FORMER_TEAM_MEMBER;
   if (who.id === me) return "You";
   return Object.hasOwn(names, who.id) ? names[who.id]! : FORMER_TEAM_MEMBER;
 }
 
-/** The same, in the middle of a sentence: "you" for the viewer. */
-export function whoInline(who: WorkWho | { kind: "person"; id: string | null }, me: string, names: Readonly<Record<string, string>>): string {
-  const w = whoWords(who, me, names);
-  return w === "You" ? "you" : w;
+/** The same, in the middle of a sentence: "you" for the viewer, "a coding agent" for an unread key. */
+export function whoInline(who: WorkWho | { kind: "person"; id: string | null }, me: string, names: Readonly<Record<string, string>>, keys: Readonly<Record<string, KeyWho>> = {}): string {
+  const w = whoWords(who, me, names, keys);
+  return w === "You" ? "you" : w === "A coding agent" ? "a coding agent" : w;
 }
 
 /** Two letters for an avatar: initials of a name, or V for Vizzy and W for Work. */
@@ -211,6 +237,14 @@ export function initialsOf(name: string): string {
   const words = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
   const letters = words.length > 1 ? `${words[0]![0]}${words[1]![0]}` : (words[0] ?? "?").slice(0, 2);
   return letters.toUpperCase();
+}
+
+/**
+ * A coding agent's suggestion for a brand in another region: it waits in Review in the key's own
+ * brand, and a transaction can't span two regions, so it needs a key made in that brand.
+ */
+export function agentSuggestionOtherRegion(taskBrand: string, keyBrand: string): string {
+  return `This task would live in ${taskBrand}, and this key's suggestions wait in ${possessive(keyBrand)} Review. Make a key in ${taskBrand} to suggest its tasks.`;
 }
 
 /** "Lumen Notes'" or "Fernhill's". */
@@ -381,11 +415,14 @@ export function originParts(
 ): { from: string; rest: string } {
   const day = dayOf(createdAt, timeZone);
   if (origin.kind === "suggestion" && suggested) {
-    return { from: "From Vizzy:", rest: `${suggested.from}. Added by ${whoInline({ kind: "person", id: origin.by }, me, names)} on ${day}${suggested.edited ? ", edited before adding" : ""}.` };
+    return { from: origin.agent === "coding_agent" ? "From a coding agent:" : "From Vizzy:", rest: `${suggested.from}. Added by ${whoInline({ kind: "person", id: origin.by }, me, names)} on ${day}${suggested.edited ? ", edited before adding" : ""}.` };
   }
   if (origin.kind === "person") return { from: `Added by ${whoInline({ kind: "person", id: origin.by }, me, names)}`, rest: `on ${day}.` };
   if (origin.kind === "import") {
     return { from: `Imported from ${origin.file ?? "a sheet"}`, rest: `by ${whoInline({ kind: "person", id: origin.by }, me, names)} on ${day}, row ${origin.row}.` };
+  }
+  if (origin.kind === "suggestion" && origin.agent === "coding_agent") {
+    return { from: "From a coding agent:", rest: `added from its suggestion by ${whoInline({ kind: "person", id: origin.by }, me, names)} on ${day}.` };
   }
   if (origin.kind === "suggestion") return { from: "From Vizzy:", rest: `added from its suggestion by ${whoInline({ kind: "person", id: origin.by }, me, names)} on ${day}.` };
   return { from: "From a coding agent", rest: `on ${day}.` };
@@ -397,18 +434,22 @@ const short = (v: unknown, max = 80): string | null => {
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
 };
 
-/** A plan link's key: its url and version, as a plan approval names them. */
-export function planKeyOf(url: string, version: string | null | undefined): string {
-  return `${url} ${version ?? ""}`;
+/**
+ * A plan link's key, as a plan approval names it: a version kept in Work by its id, an outside
+ * page by its url and version.
+ */
+export function planKeyOf(url: string | null | undefined, version: string | null | undefined, planId?: string | null): string {
+  return planId ? `plan:${planId}` : `${url ?? ""} ${version ?? ""}`;
 }
 
 /**
  * The plan a decision approves, as Today names it: its title from the task's plan link (the page's
  * host when the task wasn't read), with its version: "Shared notebooks plan, version v2".
  */
-export function planApprovalWords(plan: { url: string; version?: string }, title: string | undefined): string {
+export function planApprovalWords(plan: { url?: string; planId?: string; version?: string }, title: string | undefined): string {
   let name = title;
-  if (!name) {
+  if (!name && plan.url === undefined) name = "A plan kept in Work";
+  if (!name && plan.url !== undefined) {
     try {
       name = new URL(plan.url).hostname;
     } catch {
@@ -487,11 +528,18 @@ export function changeWords(field: WorkChangeField, before: unknown, after: unkn
     case "clipping":
       return after === null ? "took off the clipping" : "linked a clipping";
     case "typedLinks":
-      return "changed what it's connected to";
+      return ctx.tool === "save_plan" ? "saved a plan version" : ctx.tool === "ask_plan_approval" ? "asked for an OK on a plan" : ctx.tool === "link_pull_request" ? "linked a pull request" : "changed what it's connected to";
     case "measure":
       return after === null ? "took off how we'll know it worked" : "set how we'll know it worked";
     case "check":
       return checkChangeWords(after, ctx.tool);
+    case "agentCanBuild":
+      return after ? "ticked Agent can build" : "took off Agent can build";
+    case "planText": {
+      const v = (before ?? {}) as { step?: unknown; version?: unknown };
+      const name = v.step === "build" ? "build plan" : "plan";
+      return typeof v.version === "string" ? `removed the text of ${name} v${v.version}` : "removed a plan version's text";
+    }
   }
 }
 

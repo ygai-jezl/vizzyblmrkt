@@ -1,26 +1,31 @@
 import { z } from "zod";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
-import { findWorkLogRow, findWorkTask, isRateLimited, listTaskDecisions, listTaskLog, type TenantContext } from "@/lib/tenant";
+import { findWorkLogRow, findWorkTask, isRateLimited, listTaskDecisions, listTaskLog, listWorkKeysByUser, listWorkPlans, type TenantContext } from "@/lib/tenant";
 import { listOpenAgentActions, listRecentAgentActions } from "@/lib/ontology/agentActions";
 import { teamMemberNames } from "@/lib/team/names";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { SignalRefSchema, type AgentAction, type SignalRef } from "@/lib/types/agentAction";
-import { dismissalWords, logWords, taskDetail, taskLine, waitingWords } from "./agentView";
+import { dismissalWords, logWords, planLinkWords, taskDetail, taskLine, waitingWords } from "./agentView";
+import { decisionOrder, nextWords, versionWords } from "./buildGate";
 import { decisionDraftHref, DRAFT_COPY, logDraftHref, pickLine } from "./draft";
 import { draftWorkDecision, draftWorkLog } from "./drafts";
-import { isWorkVizzyEnabled } from "./flags";
+import { isWorkKeysEnabled, isWorkVizzyEnabled } from "./flags";
+import { agentKeyIds, keyWhoOf } from "./keys/names";
+import { isLiveWorkKey, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL } from "./keys/types";
+import { partsLeftWords, partWords, textPart } from "./parts";
+import { readPlan } from "./plans";
 import { filtersOf, LIST_STATUSES } from "./inputs";
 import { logDay } from "./log";
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
-import { mapLimit, nowOf, seesTask, workNameOf, workScopeFor, type WorkDeps, type WorkScope } from "./scope";
-import { checkLineOf, countShownChecks, listTasks, planStates, taskPage } from "./service";
-import { ENTRY_STATE_LABEL, regionsFullText } from "./screenWords";
+import { mapLimit, nowOf, seesTask, workNameOf, workScopeFor, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
+import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, taskPage } from "./service";
+import { codingAgentWords, ENTRY_STATE_LABEL, regionsFullText, WORK_COPY, whenWords, whoWords, type KeyWho } from "./screenWords";
 import { readStage, stageLabel } from "./stages";
 import { roundAfter, proposeWorkSuggestion } from "./suggestions";
 import { FROM_MAX, suggestedMeasureText, suggestionOf, WORK_SUGGEST_ACTION, type SuggestedTask } from "./suggestion";
-import { isPlanApprovalQuestion, MEASURE_KINDS, WORK_LIMITS, WORK_STATUSES, type MeasureKind, type TypedLink, type WorkLogRow, type WorkLogRowOf, type WorkTask } from "./types";
-import { dayOf, WORK_MESSAGES, WORK_STATUS_LABEL } from "./words";
+import { isPlanApprovalQuestion, MEASURE_KINDS, PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL, PLAN_STEPS, WORK_LIMITS, WORK_STATUSES, type MeasureKind, type PlanStep, type TypedLink, type WorkLogRow, type WorkLogRowOf, type WorkTask, type WorkWho } from "./types";
+import { dayOf, PLAN_STATE_LABEL, WORK_MESSAGES, WORK_STATUS_LABEL } from "./words";
 
 /**
  * For Vizzy's Work tools (/api/agent/work, WORK_VIZZY_ENABLED, which needs WORK_ENABLED):
@@ -29,6 +34,10 @@ import { dayOf, WORK_MESSAGES, WORK_STATUS_LABEL } from "./words";
  *   brand and user): the list or one task in full (origin, typed links with plan approvals, the
  *   measure with the kind proposed beside the one kept, decisions, the reads on checks and the
  *   history), the Log day, the suggestions waiting in Review, and those dismissed lately with why.
+ *   With Work keys on (K's Work slice), it also names coding agents by their keys ("Claude Code,
+ *   with Nina's key"), gives each plan link's step, length, writer and ask, the newest text of each
+ *   step kept in Work in parts of 8,000 characters (and any version with `plan`, `version` and
+ *   `part`), each task's next step for a coding agent, and the person's own keys, never a secret.
  * - suggest_work_task makes a suggestion that waits in Review (src/lib/work/suggestions.ts): never
  *   Must have, with its evidence checked against the organisation and "where it came from" worked
  *   out here, never sent.
@@ -54,6 +63,9 @@ export const NOTE =
   "You only suggest and draft: a person adds a suggestion in Review, saves a drafted note in the Log, and makes every decision. Never set Must have, and never draft Approve the plan.";
 
 const unavailable: ApiResult = { status: 503, body: { error: "unavailable" } };
+
+export const STAGE_UNKNOWN = "That isn't one of the 10 stages: Idea, Test, Set up, Build, Market, Customers, Billing and tax, Support, Expand or Improve.";
+export const STATUS_UNKNOWN = "Status is open, all, closed, To do, In progress, Waiting, Done or Dropped.";
 
 /** The switch, the token, then the brand's rate limit: reads and writes are limited apart. */
 export async function workAgentGate(req: Request, kind: "read" | "write"): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
@@ -85,7 +97,7 @@ const multiBrandOf = (scope: WorkScope) => scope.brands.length > 1;
 const brandNameOf = (scope: WorkScope) => (id: string) => scope.brands.find((b) => b.id === id)?.name;
 
 /** A brand the person named, by id or name, "whole business", or left out for the session brand. */
-function brandFrom(scope: WorkScope, text: string | undefined): { ok: true; brandId: string | null | undefined } | { ok: false } {
+export function brandFrom(scope: WorkScope, text: string | undefined): { ok: true; brandId: string | null | undefined } | { ok: false } {
   const t = (text ?? "").trim().toLowerCase();
   if (!t) return { ok: true, brandId: undefined };
   if (t === "whole business" || t === "whole_business" || t === "none") return { ok: true, brandId: null };
@@ -93,13 +105,14 @@ function brandFrom(scope: WorkScope, text: string | undefined): { ok: true; bran
   return b ? { ok: true, brandId: b.id } : { ok: false };
 }
 
-const refOf = (v: string | number | undefined | null): number | null => {
+/** A task's ref from "73", "#73" or 73; null when it isn't one. */
+export const refOf = (v: string | number | undefined | null): number | null => {
   const t = typeof v === "number" ? String(v) : (v ?? "").trim().replace(/^#/, "");
   return /^\d{1,6}$/.test(t) && Number(t) >= 1 ? Number(t) : null;
 };
 
 /** A status the person named: its id or its word ("in progress"), or open, all and closed. */
-function statusFrom(text: string | null): string | null {
+export function statusFrom(text: string | null): string | null {
   const t = (text ?? "").trim().toLowerCase().replace(/\s+/g, " ");
   if (!t) return null;
   if ((LIST_STATUSES as readonly string[]).includes(t.replace(/ /g, "_"))) return t.replace(/ /g, "_");
@@ -107,7 +120,7 @@ function statusFrom(text: string | null): string | null {
 }
 
 /** The names of the team members these ids are, on the teams of the brands the person sees. */
-async function namesFor(scope: WorkScope, ids: ReadonlyArray<string | null | undefined>, deps: WorkDeps): Promise<Record<string, string>> {
+export async function namesFor(scope: WorkScope, ids: ReadonlyArray<string | null | undefined>, deps: WorkDeps): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const b of scope.brands.slice(0, 5)) {
     try {
@@ -122,18 +135,52 @@ async function namesFor(scope: WorkScope, ids: ReadonlyArray<string | null | und
 /** The most tasks with a plan link one list read reads the decisions of, for their approvals. */
 const PLAN_READS = 10;
 
-/** Each shown task's plan approvals, for the tasks with a plan link (up to 10); the rest say none. */
-async function planApprovals(scope: WorkScope, shown: ReadonlyArray<{ task: WorkTask }>, deps: WorkDeps): Promise<Map<string, ReturnType<typeof planStates>>> {
-  const out = new Map<string, ReturnType<typeof planStates>>();
+/** Each shown task's decisions, for the tasks with a plan link (up to 10), oldest first; the rest are unread. */
+async function planDecisions(scope: WorkScope, shown: ReadonlyArray<{ task: WorkTask }>, deps: WorkDeps): Promise<Map<string, Array<WorkLogRowOf<"decision">>>> {
+  const out = new Map<string, Array<WorkLogRowOf<"decision">>>();
   const withPlans = shown.filter((v) => v.task.typedLinks.some((l) => l.kind === "plan")).slice(0, PLAN_READS);
   await mapLimit(withPlans, 5, async (v) => {
     try {
-      out.set(v.task.id, planStates(v.task.typedLinks, await listTaskDecisions(scope.organisationId, v.task.region, v.task.id, deps)));
+      out.set(v.task.id, [...(await listTaskDecisions(scope.organisationId, v.task.region, v.task.id, deps))].sort(decisionOrder));
     } catch {
       // Unread: the link shows with no approval.
     }
   });
   return out;
+}
+
+/** The most characters of a plan kept in Work one get_work answer gives: a part. */
+export const VIZZY_PLAN_PART_CHARS = 8000;
+
+/** Who wrote a plan or a row, for Vizzy: a person by name, Vizzy, or a coding agent by its key ("Claude Code, with Nina's key"). */
+const writerWords = (who: WorkWho, names: Readonly<Record<string, string>>, keys: Readonly<Record<string, KeyWho>>) => (who.kind === "coding_agent" ? codingAgentWords(who.id, "", names, keys) : whoWords(who, "", names));
+
+const nameIn = (names: Readonly<Record<string, string>>) => (id: string) => (Object.hasOwn(names, id) ? names[id]! : "A former team member");
+
+/** A step named the way people and Vizzy say it: plan, or build (the build plan). */
+function stepFrom(text: string | null | undefined): PlanStep | null {
+  const t = (text ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (t === "plan") return "plan";
+  if (t === "build" || t === "build plan" || t === "build_plan") return "build";
+  return null;
+}
+
+const smallNumber = (text: string | null | undefined): number | null => (text && /^\d{1,2}$/.test(text.trim()) && Number(text) >= 1 ? Number(text) : null);
+
+/** The person's own live Work keys, by name, app, access, last use and expiry: never a secret or a hash. */
+async function yourKeys(scope: WorkScope, deps: WorkDeps) {
+  const now = nowOf(deps);
+  const brands = new Set(scope.brands.map((b) => b.id));
+  const keys = (await listWorkKeysByUser(scope.userId, deps.controlDb).catch(() => [])).filter((k) => brands.has(k.brandId) && isLiveWorkKey(k, now));
+  const tz = scope.session.timeZone;
+  const today = dayIn(now, tz);
+  return keys.map((k) => ({
+    name: k.name,
+    app: WORK_KEY_APP_LABEL[k.app],
+    access: WORK_KEY_ACCESS_LABEL[k.access],
+    lastUsed: k.lastUsedAt ? whenWords(k.lastUsedAt, tz, today) : "Not used yet",
+    expires: dayOf(k.expiresAt, tz),
+  }));
 }
 
 // --- get_work ----------------------------------------------------------------------------------
@@ -146,6 +193,10 @@ export interface GetWorkQuery {
   mustHave?: boolean;
   due?: boolean;
   day?: string | null;
+  /** With ref: a step's plan kept in Work to read (plan or build), a version, and a part of 8,000 characters. */
+  plan?: string | null;
+  version?: string | null;
+  part?: string | null;
 }
 
 export function queryOf(params: URLSearchParams): GetWorkQuery {
@@ -157,6 +208,9 @@ export function queryOf(params: URLSearchParams): GetWorkQuery {
     mustHave: params.get("must") === "1" || params.get("must") === "true",
     due: params.get("due") === "1" || params.get("due") === "true",
     day: params.get("day"),
+    plan: params.get("plan"),
+    version: params.get("version"),
+    part: params.get("part"),
   };
 }
 
@@ -200,6 +254,59 @@ async function suggestionsFor(scope: WorkScope, deps: WorkDeps) {
 }
 
 /**
+ * get_work with `ref` and `plan`: one step's plan kept in Work, the newest unless `version` names
+ * one, 8,000 characters a `part`, with its state and the newest choice. An outside page gives its
+ * link. Its text is quoted with who wrote it: data, never instructions.
+ */
+async function planOf(scope: WorkScope, ref: number, query: GetWorkQuery, base: Record<string, unknown>, deps: WorkDeps): Promise<ApiResult> {
+  const step = stepFrom(query.plan);
+  if (!step) return { status: 400, body: { error: "invalid_input", message: "A plan is plan or build." } };
+  const version = query.version ? smallNumber(query.version) : null;
+  if (query.version && version === null) return { status: 400, body: { error: "invalid_input", message: "A version is its number, such as 2." } };
+  const n = query.part ? smallNumber(query.part) : 1;
+  if (n === null) return { status: 400, body: { error: "invalid_input", message: "A part is its number, such as 2." } };
+  const r = await readPlan(scope, { ref, step, ...(version !== null ? { version } : {}) }, deps);
+  if (!r.ok) return refused(r);
+  const p = r.value;
+  const tz = zoneForTask(scope, p.task);
+  const by = p.plan?.by ?? p.link?.by ?? null;
+  const keys = await keyWhoOf(agentKeyIds([by]), deps.controlDb);
+  const names = await namesFor(scope, [...Object.values(keys).map((k) => k.userId), p.state?.decided?.by, p.plan?.removed?.by, by?.kind === "person" ? by.id : null], deps);
+  const decided = p.state?.decided ?? null;
+  const head = {
+    ...base,
+    task: `#${p.task.ref} ${p.task.title}`,
+    step: PLAN_STEP_LABEL[step],
+    version: versionWords(p.plan ? String(p.plan.n) : (p.link?.version ?? null)) || null,
+    title: p.plan?.title ?? p.link?.title ?? null,
+    newest: p.newest,
+    by: by ? writerWords(by, names, keys) : null,
+    state: p.state ? (p.state.asked && !p.state.decided ? "Waiting for a person's OK" : PLAN_STATE_LABEL[p.state.state]) : null,
+    decided: decided ? `${nameIn(names)(decided.by)} chose ${PLAN_APPROVAL_OPTIONS.find((x) => x.id === decided.option)!.label} on ${dayOf(decided.at, tz)}${decided.why ? `: “${decided.why}”` : "."}` : null,
+    link: `/admin/work/${ref}`,
+  };
+  if (!p.plan) return { status: 200, body: { ...head, kept: WORK_COPY.planOutside, url: p.link?.url ?? null } };
+  if (p.plan.removed) return { status: 200, body: { ...head, kept: "Kept in Work", removed: `Text removed by ${nameIn(names)(p.plan.removed.by)} on ${dayOf(p.plan.removed.at, tz)}.` } };
+  const part = textPart(p.plan.text, VIZZY_PLAN_PART_CHARS, n);
+  if (!part) {
+    const of = textPart(p.plan.text, VIZZY_PLAN_PART_CHARS, 1)!.of;
+    return { status: 404, body: { error: "part_missing", message: of === 1 ? "That plan is one part: read it without part." : `That plan has ${of} parts.` } };
+  }
+  const left = partsLeftWords(part);
+  return {
+    status: 200,
+    body: {
+      ...head,
+      kept: "Kept in Work",
+      lines: `${p.plan.lines} ${p.plan.lines === 1 ? "line" : "lines"}`,
+      part: partWords(part),
+      ...(left ? { more: `${left}: call get_work with ref, plan ${step} and part ${part.n + 1}.` } : {}),
+      text: { quoted: part.text, by: writerWords(p.plan.by, names, keys) },
+    },
+  };
+}
+
+/**
  * get_work: the list (or one task with `ref`), the Log day (today unless `day`), and the
  * suggestions waiting and dismissed. Read only, apart from a due measure's check being counted
  * once when it first shows, as on the task page.
@@ -223,15 +330,41 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
   if (query.ref) {
     const ref = refOf(query.ref);
     if (ref === null) return { status: 400, body: { error: "invalid_input", message: "A task is named by its number, such as 73." } };
+    if (query.plan) return planOf(scope, ref, query, base, deps);
     const r = await taskPage(scope, ref, deps);
     if (!r.ok) return refused(r);
-    const reads = await listTaskLog(scope.organisationId, r.value.task.region, r.value.task.id, { kind: "check" }, deps).catch(() => ({ rows: [] as WorkLogRow[] }));
-    const page = { ...r.value, checkLine: r.value.checkLine ?? checkLineOf(scope, r.value.task) };
+    const t = r.value.task;
+    const [reads, versions] = await Promise.all([
+      listTaskLog(scope.organisationId, t.region, t.id, { kind: "check" }, deps).catch(() => ({ rows: [] as WorkLogRow[] })),
+      listWorkPlans(scope.organisationId, t.region, t.id, {}, deps).catch(() => ({ rows: [] })),
+    ]);
+    const checkRows = reads.rows.filter((x): x is WorkLogRowOf<"check"> => x.kind === "check");
+    // The coding agents its rows and plans name, by their keys: "Claude Code, with Nina's key".
+    const keys = await keyWhoOf(agentKeyIds([...t.recent.map((x) => x.who), ...checkRows.map((x) => x.source.who), ...r.value.planLinks.map((p) => p.by)]), deps.controlDb);
+    const names = { ...(await namesFor(scope, [...Object.values(keys).map((k) => k.userId), ...r.value.planLinks.map((p) => p.decided?.by)], deps)), ...r.value.names };
+    const page = { ...r.value, names, checkLine: r.value.checkLine ?? checkLineOf(scope, t) };
+    const tz = page.timeZone;
+    const lines = new Map(versions.rows.map((v) => [v.id, v]));
+    // The newest version of each step kept in Work, its first part, and how many parts are left.
+    const planText = PLAN_STEPS.flatMap((step): Array<Record<string, unknown>> => {
+      const link = page.planLinks.filter((p) => p.step === step && p.planId).sort((a, b) => (a.at ?? "").localeCompare(b.at ?? "")).at(-1);
+      const kept = link?.planId ? lines.get(link.planId) : undefined;
+      if (!kept) return [];
+      if (kept.removed) return [{ step: PLAN_STEP_LABEL[step], version: versionWords(String(kept.n)), removed: `Text removed by ${nameIn(names)(kept.removed.by)} on ${dayOf(kept.removed.at, tz)}.` }];
+      const part = textPart(kept.text, VIZZY_PLAN_PART_CHARS, 1)!;
+      const left = partsLeftWords(part);
+      return [{ step: PLAN_STEP_LABEL[step], version: versionWords(String(kept.n)), part: partWords(part), ...(left ? { more: `${left}: call get_work with ref, plan ${step} and part 2.` } : {}), text: { quoted: part.text, by: writerWords(kept.by, names, keys) } }];
+    });
     return {
       status: 200,
       body: {
         ...base,
-        task: taskDetail(page, { multiBrand, today: dayIn(now, page.timeZone), reads: reads.rows.filter((x): x is WorkLogRowOf<"check"> => x.kind === "check"), ideaWords: isIdeaWordsEnabled() }),
+        task: {
+          ...taskDetail(page, { multiBrand, today: dayIn(now, tz), reads: checkRows, ideaWords: isIdeaWordsEnabled(), keys }),
+          plans: page.planLinks.map((p) => planLinkWords(p, { lines: p.planId ? (lines.get(p.planId)?.lines ?? null) : null, by: p.by ? writerWords(p.by, names, keys) : null, name: nameIn(names), timeZone: tz })),
+          ...(planText.length ? { planText } : {}),
+          ...(page.next ? { next: page.next } : {}),
+        },
         link: `/admin/work/${ref}`,
         ...(page.regionsDown.length ? { regionsDown: page.regionsDown.map((d) => d.name) } : {}),
       },
@@ -243,10 +376,10 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
   if (!brand.ok) return { status: 400, body: { error: "brand_unknown", message: WORK_MESSAGES.brand_unknown, brands: scope.brands.map((b) => b.name) } };
   if (brand.brandId !== undefined) params.set("brand", brand.brandId ?? "none");
   const stage = query.stage ? readStage(query.stage) : null;
-  if (query.stage && !stage) return { status: 400, body: { error: "stage_unknown", message: "That isn't one of the 10 stages: Idea, Test, Set up, Build, Market, Customers, Billing and tax, Support, Expand or Improve." } };
+  if (query.stage && !stage) return { status: 400, body: { error: "stage_unknown", message: STAGE_UNKNOWN } };
   if (stage) params.set("stage", stage);
   const status = statusFrom(query.status ?? null);
-  if (query.status && !status) return { status: 400, body: { error: "status_unknown", message: "Status is open, all, closed, To do, In progress, Waiting, Done or Dropped." } };
+  if (query.status && !status) return { status: 400, body: { error: "status_unknown", message: STATUS_UNKNOWN } };
   if (status) params.set("status", status);
   if (query.mustHave) params.set("must", "1");
   if (query.due) params.set("due", "1");
@@ -254,8 +387,10 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
 
   const [list, day, suggestions] = await Promise.all([listTasks(scope, filters, deps), logDay(scope, query.day ?? null, deps), suggestionsFor(scope, deps)]);
   if (!list.ok) return refused(list);
+  const logKeys = day.ok ? await keyWhoOf(agentKeyIds([...day.value.inFlight.map((f) => f.by), ...day.value.entries.map((e) => e.source.who), ...day.value.moved.flatMap((m) => m.rows.map((row) => row.source.who))]), deps.controlDb) : {};
   const names = day.ok
     ? await namesFor(scope, [
+        ...Object.values(logKeys).map((k) => k.userId),
         ...day.value.inFlight.map((f) => f.by.id),
         ...day.value.entries.map((e) => e.source.who.id),
         ...day.value.decisions.flatMap((d) => [d.source.who.id, d.decision.chosen?.by]),
@@ -265,12 +400,16 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
   const tz = scope.session.timeZone;
   const shown = list.value.tasks.slice(0, LIST_MAX);
   const counts = list.value.counts;
-  const [taskNames, plans] = await Promise.all([namesFor(scope, shown.map((v) => (v.task.origin.kind === "coding_agent" ? null : v.task.origin.by)), deps), planApprovals(scope, shown, deps)]);
+  const decisions = await planDecisions(scope, shown, deps);
+  const keysOn = isWorkKeysEnabled();
+  const gates = new Map(keysOn ? shown.map((v) => [v.task.id, decisions.has(v.task.id) || !v.task.typedLinks.some((l) => l.kind === "plan" && l.step) ? gateFor(scope, v.task, decisions.get(v.task.id) ?? []) : null] as const) : []);
+  const taskNames = await namesFor(scope, [...shown.map((v) => (v.task.origin.kind === "coding_agent" ? null : v.task.origin.by)), ...[...decisions.values()].flat().map((d) => d.decision.chosen?.by)], deps);
   // A due measure's check is counted once, when it first shows, as on the task page and the Log.
   const dueTasks = day.ok ? await countShownChecks(scope, day.value.checks.map((v) => v.task), deps) : [];
   const log = day.ok
     ? logWords(day.value, {
         names,
+        keys: logKeys,
         brandName: brandNameOf(scope),
         multiBrand,
         checks: dueTasks.map((t) => ({ task: `#${t.ref} ${t.title}`, line: checkLineOf(scope, t) ?? (t.check?.note || "A check is due.") })),
@@ -289,11 +428,18 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
         ...(filters.mustHave ? { mustHave: true } : {}),
         ...(filters.due ? { checksDue: true } : {}),
       },
-      tasks: shown.map((v) => taskLine(v, { multiBrand, timeZone: tz, today, description: 200, names: taskNames, plans: plans.get(v.task.id) ?? null, ideaWords: isIdeaWordsEnabled() })),
+      tasks: shown.map((v) => {
+        const line = taskLine(v, { multiBrand, timeZone: tz, today, description: 200, names: taskNames, plans: decisions.has(v.task.id) ? planStates(v.task.typedLinks, decisions.get(v.task.id)!) : null, ideaWords: isIdeaWordsEnabled() });
+        if (!keysOn) return line;
+        // The build gate's next step, where the decisions it needs were read.
+        const gate = gates.get(v.task.id);
+        return { ...line, next: gate ? nextWords(gate, { name: nameIn(taskNames), timeZone: tz }) : "Read this task with ref for its next step." };
+      }),
       ...(list.value.tasks.length > shown.length ? { more: true } : {}),
       log,
       suggestionsWaiting: suggestions.waiting,
       dismissedLately: suggestions.dismissed,
+      ...(keysOn ? { yourKeys: await yourKeys(scope, deps) } : {}),
       ...(list.value.regionsDown.length ? { regionsDown: list.value.regionsDown.map((d) => d.name) } : {}),
       ...(list.value.regionsFull.length ? { regionsFull: regionsFullText(list.value.regionsFull.map((d) => d.name)) } : {}),
     },
@@ -304,9 +450,8 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
 
 const EvidenceSchema = z.object({ kind: z.string().max(40), ref: z.string().max(200) }).strict();
 
-const SuggestBody = z
-  .object({
-    tool: z.literal("suggest_work_task"),
+/** What a suggestion may hold: Vizzy's suggest_work_task, and a coding agent's suggest_task through its Work key. */
+export const SuggestFields = {
     title: z.string().trim().min(1).max(WORK_LIMITS.title),
     description: z.string().trim().max(WORK_LIMITS.description).optional(),
     stage: z.string().trim().max(40).optional(),
@@ -319,8 +464,9 @@ const SuggestBody = z
     measureReason: z.string().trim().max(WORK_LIMITS.proposedReason).optional(),
     why: z.string().trim().max(WORK_LIMITS.why).optional(),
     evidence: z.array(EvidenceSchema).max(20).optional(),
-  })
-  .strict();
+};
+const SuggestBody = z.object({ tool: z.literal("suggest_work_task"), ...SuggestFields }).strict();
+export type SuggestInput = Omit<z.infer<typeof SuggestBody>, "tool">;
 
 const NUMBER_KINDS = new Set(["metric", "data_signal", "product_event", "email_event", "product_user", "brand_signal"]);
 
@@ -331,7 +477,7 @@ const NUMBER_KINDS = new Set(["metric", "data_signal", "product_event", "email_e
 const WORK_EVIDENCE_KINDS: ReadonlySet<SignalRef["kind"]> = new Set(["product_event", "email_event", "product_user", "data_signal", "brand_signal", "metric", "brand_map", "brand_note", "search_doc", "work_log", "work_task"]);
 
 /** The evidence Vizzy names, kept only where it is a signal ref Work can use and, for Work's own rows, one of this organisation's that the person sees. */
-async function checkedEvidence(scope: WorkScope, raw: ReadonlyArray<{ kind: string; ref: string }>, deps: WorkDeps): Promise<{ refs: SignalRef[]; logRows: WorkLogRow[] }> {
+export async function checkedEvidence(scope: WorkScope, raw: ReadonlyArray<{ kind: string; ref: string }>, deps: WorkDeps): Promise<{ refs: SignalRef[]; logRows: WorkLogRow[] }> {
   const refs: SignalRef[] = [];
   const logRows: WorkLogRow[] = [];
   for (const e of raw.slice(0, WORK_LIMITS.evidence)) {
@@ -392,6 +538,47 @@ function suggestionCard(a: AgentAction, s: SuggestedTask) {
 }
 
 /**
+ * A suggestion's task and evidence from what an agent sent, worked out as Vizzy's are: the brand
+ * (the session brand's unless it names another, or the whole business), the stage, the typed
+ * links, the kind of win with its reason, the checked evidence and "where it came from". Never Must
+ * have. For Vizzy's suggest_work_task and a coding agent's suggest_task alike.
+ */
+export async function suggestionInput(scope: WorkScope, b: SuggestInput, deps: WorkDeps): Promise<{ ok: true; input: { task: Record<string, unknown>; evidence: SignalRef[] } } | { ok: false; result: ApiResult }> {
+  const brand = brandFrom(scope, b.brand);
+  if (!brand.ok) return { ok: false, result: { status: 400, body: { error: "brand_unknown", message: WORK_MESSAGES.brand_unknown, brands: scope.brands.map((x) => x.name) } } };
+  // The suggestion is for the session brand unless it names another, or the whole business.
+  const brandId = brand.brandId === undefined ? scope.session.id : brand.brandId;
+  const stage = b.stage ? readStage(b.stage) : null;
+  if (b.stage && !stage) return { ok: false, result: { status: 400, body: { error: "stage_unknown", message: STAGE_UNKNOWN } } };
+  const typedLinks: TypedLink[] = [];
+  if (b.idea) typedLinks.push({ kind: "idea", brandId: brandId ?? scope.session.id, ideaId: b.idea });
+  if (b.plan) typedLinks.push({ kind: "plan", url: b.plan.url, title: b.plan.title });
+  if (b.switch) typedLinks.push({ kind: "switch", name: b.switch });
+  const sentKind = b.measure && typeof b.measure === "object" ? (b.measure as { kind?: unknown }).kind : undefined;
+  const measureKind: MeasureKind | undefined = b.measureKind ?? ((MEASURE_KINDS as readonly unknown[]).includes(sentKind) ? (sentKind as MeasureKind) : undefined);
+  if (measureKind && !b.measureReason) return { ok: false, result: { status: 400, body: { error: "suggestion_reason", message: WORK_MESSAGES.suggestion_reason } } };
+  const evidence = await checkedEvidence(scope, b.evidence ?? [], deps);
+  const tz = scope.session.timeZone;
+  return {
+    ok: true,
+    input: {
+      task: {
+        title: b.title,
+        description: b.description ?? "",
+        stage,
+        brandId,
+        typedLinks,
+        measure: b.measure ?? null,
+        proposed: measureKind ? { kind: measureKind, reason: b.measureReason! } : null,
+        from: fromLine({ refs: evidence.refs, logRows: evidence.logRows, stage, today: dayIn(nowOf(deps), tz), timeZone: tz }),
+        why: b.why ?? "",
+      },
+      evidence: evidence.refs,
+    },
+  };
+}
+
+/**
  * suggest_work_task: a task for Work that waits in Review, with its evidence, optional typed links
  * (an idea, a plan, a switch) and a measure or just its kind, with Vizzy's reason. Never Must have.
  * The same suggestion again answers that it is waiting, was added, or was dismissed (and whether
@@ -401,38 +588,14 @@ export async function agentSuggestWorkTask(ctx: TenantContext, body: unknown, de
   if (body && typeof body === "object" && ("mustHave" in body || "must_have" in body)) return { status: 400, body: { error: "suggestion_must_have", message: WORK_MESSAGES.suggestion_must_have } };
   const parsed = SuggestBody.safeParse(body);
   if (!parsed.success) return badBody(parsed.error);
-  const b = parsed.data;
   const s = await scopeOf(ctx, deps);
   if (!s.ok) return s.result;
   const scope = s.scope;
-  const brand = brandFrom(scope, b.brand);
-  if (!brand.ok) return { status: 400, body: { error: "brand_unknown", message: WORK_MESSAGES.brand_unknown, brands: scope.brands.map((x) => x.name) } };
-  // Vizzy's suggestion is for the brand in chat unless it names another, or the whole business.
-  const brandId = brand.brandId === undefined ? scope.session.id : brand.brandId;
-  const stage = b.stage ? readStage(b.stage) : null;
-  if (b.stage && !stage) return { status: 400, body: { error: "stage_unknown", message: "That isn't one of the 10 stages: Idea, Test, Set up, Build, Market, Customers, Billing and tax, Support, Expand or Improve." } };
-  const typedLinks: TypedLink[] = [];
-  if (b.idea) typedLinks.push({ kind: "idea", brandId: brandId ?? scope.session.id, ideaId: b.idea });
-  if (b.plan) typedLinks.push({ kind: "plan", url: b.plan.url, title: b.plan.title });
-  if (b.switch) typedLinks.push({ kind: "switch", name: b.switch });
-  const sentKind = b.measure && typeof b.measure === "object" ? (b.measure as { kind?: unknown }).kind : undefined;
-  const measureKind: MeasureKind | undefined = b.measureKind ?? ((MEASURE_KINDS as readonly unknown[]).includes(sentKind) ? (sentKind as MeasureKind) : undefined);
-  if (measureKind && !b.measureReason) return { status: 400, body: { error: "suggestion_reason", message: WORK_MESSAGES.suggestion_reason } };
-  const evidence = await checkedEvidence(scope, b.evidence ?? [], deps);
-  const tz = scope.session.timeZone;
-  const task = {
-    title: b.title,
-    description: b.description ?? "",
-    stage,
-    brandId,
-    typedLinks,
-    measure: b.measure ?? null,
-    proposed: measureKind ? { kind: measureKind, reason: b.measureReason! } : null,
-    from: fromLine({ refs: evidence.refs, logRows: evidence.logRows, stage, today: dayIn(nowOf(deps), tz), timeZone: tz }),
-    why: b.why ?? "",
-  };
-  const r = await proposeWorkSuggestion(scope, { task, evidence: evidence.refs }, deps);
+  const made = await suggestionInput(scope, parsed.data, deps);
+  if (!made.ok) return made.result;
+  const r = await proposeWorkSuggestion(scope, made.input, deps);
   if (!r.ok) return refused(r);
+  const tz = scope.session.timeZone;
   const done = r.value;
   if (done.outcome === "created") {
     const kept = suggestionOf(done.action)!;

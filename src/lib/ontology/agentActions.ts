@@ -61,6 +61,20 @@ export async function listOpenAgentActions(
 }
 
 /**
+ * How many of one action are open from one agent in the brand: an equality only count (action,
+ * state proposed, agent), which single field indexes serve. Ones past their expiry still count
+ * until the sweep declines them, so a cap read from it errs strict. For a coding agent's caps on
+ * what waits in Review (K's Work slice): 10 suggestions and 10 drafted decisions a brand.
+ */
+export async function countOpenAgentActions(ctx: TenantContext, opts: { action: string; agent: AgentAction["agent"]; db?: FirestoreLike }): Promise<number> {
+  return forTenant(ctx, opts.db).agentActions.count([
+    ["action", "==", opts.action],
+    ["state", "==", "proposed"],
+    ["agent", "==", opts.agent],
+  ]);
+}
+
+/**
  * One action's newest suggestions in one state, newest first, through the same index as the open
  * ones (action and state, createdAt desc), with none left out: for Vizzy's get_work, the Work
  * suggestions people dismissed lately and why, so it doesn't word one back.

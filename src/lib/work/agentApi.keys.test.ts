@@ -1,0 +1,106 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TenantContext } from "@/lib/tenant/types";
+import { numberKeys } from "@/lib/metrics/meanings";
+import { agentGetWork, queryOf, VIZZY_PLAN_PART_CHARS } from "./agentApi";
+import { runKeyTool } from "./keyTools";
+import type { WorkResult } from "./result";
+import { addTask, recordDecision } from "./service";
+import { LUMEN_US, NINA, SAM } from "./testing/fixtures";
+import { keyCall } from "./testing/keyCall";
+import { makeWorld, PEOPLE, T0, type World } from "./testing/world";
+import type { WorkTask } from "./types";
+
+// Vizzy's get_work once Work keys are on (K's Work slice, plan section 8): coding agents named on
+// rows, each plan link's step, length, writer and ask, a plan kept in Work read in parts of 8,000
+// characters, each task's next, and the person's own keys. Words only, never a bare number. Made up
+// Lumen and its people.
+
+type Body = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+let w: World;
+let t: WorkTask;
+const vizzy = (p: TenantContext): TenantContext => ({ tenantId: p.tenantId, region: p.region, source: "agent", userId: p.userId, role: p.role });
+const NINA_VIZZY = vizzy(PEOPLE.nina);
+function value<T>(r: WorkResult<T>): T {
+  if (!r.ok) throw new Error(`refused: ${r.error}`);
+  return r.value;
+}
+const body = async (q: Record<string, string>) => (await agentGetWork(NINA_VIZZY, queryOf(new URLSearchParams(q)), w.deps)).body as Body;
+
+beforeEach(async () => {
+  vi.stubEnv("WORK_ENABLED", "true");
+  vi.stubEnv("WORK_KEYS_ENABLED", "true");
+  w = makeWorld("2026-11-26T09:00:00.000Z");
+  w.control.seed("tenant_users", `${SAM}_${LUMEN_US}`, { userId: SAM, tenantId: LUMEN_US, role: "member", joinedAt: T0 });
+  t = value(await addTask(await w.scope(PEOPLE.nina), { title: "Export notes as Markdown", brandId: LUMEN_US }, w.deps)).task.task;
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("get_work with Work keys on", () => {
+  it("names a coding agent by its key, gives each task's next, and the person's own keys", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    await runKeyTool(call, "add_log_entry", { workstream: "Export notes", note: "Saved plan v1", ref: t.ref });
+    const b = await body({});
+    expect(b.log.entries).toEqual([expect.objectContaining({ workstream: "Export notes", by: "Claude Code, with nina's key" })]);
+    expect(b.tasks[0].next).toBe("Write a plan, save it with save_plan (step plan), then ask_plan_approval.");
+    expect(b.yourKeys).toEqual([{ name: "Laptop", app: "Claude Code", access: "Read and write back", lastUsed: "Not used yet", expires: "18 Feb" }]);
+    expect(JSON.stringify(b)).not.toContain(call.key.hint);
+    expect([...numberKeys(b)]).toEqual([]);
+  });
+
+  it("gives a task's plans with their step, length, writer and ask, and the newest text in its first part", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    const long = Array.from({ length: 400 }, (_, i) => `Step ${i}: write the next part of the export, then test it.`).join("\n");
+    await runKeyTool(call, "save_plan", { ref: t.ref, step: "plan", title: "Export plan", text: long });
+    await runKeyTool(call, "ask_plan_approval", { ref: t.ref, step: "plan" });
+    const b = await body({ ref: String(t.ref) });
+    expect(b.task.plans).toEqual([
+      { step: "Plan", version: "v1", title: "Export plan", kept: "Kept in Work", length: "400 lines", by: "Claude Code, with nina's key", asked: "Asked on 26 Nov", state: "Waiting for a person's OK", decided: null },
+    ]);
+    expect(b.task.next).toBe("Plan v1 waits for a person's OK, asked 26 Nov. Stop and tell them. Don't check again in a loop.");
+    expect(b.task.planText).toEqual([expect.objectContaining({ step: "Plan", version: "v1", part: "Part 1 of 3", more: "2 more parts: call get_work with ref, plan plan and part 2.", text: { quoted: expect.any(String), by: "Claude Code, with nina's key" } })]);
+    expect(b.task.planText[0].text.quoted.length).toBeLessThanOrEqual(VIZZY_PLAN_PART_CHARS);
+    expect([...numberKeys(b)]).toEqual([]);
+  });
+
+  it("reads any version whole with plan, version and part", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    const long = Array.from({ length: 400 }, (_, i) => `Step ${i}: write the next part of the export, then test it.`).join("\n");
+    await runKeyTool(call, "save_plan", { ref: t.ref, step: "plan", title: "Export plan", text: long });
+    await runKeyTool(call, "save_plan", { ref: t.ref, step: "plan", title: "Export plan", text: "# Short\n" });
+    const parts: string[] = [];
+    for (const part of ["1", "2", "3"]) {
+      const b = await body({ ref: String(t.ref), plan: "plan", version: "1", part });
+      expect(b).toMatchObject({ step: "Plan", version: "v1", newest: false, part: `Part ${part} of 3`, by: "Claude Code, with nina's key" });
+      parts.push(b.text.quoted);
+    }
+    expect(parts.join("")).toBe(long);
+    expect(await body({ ref: String(t.ref), plan: "build plan" })).toMatchObject({ error: "plan_missing" });
+    expect(await body({ ref: String(t.ref), plan: "draft" })).toMatchObject({ error: "invalid_input" });
+    expect(await body({ ref: String(t.ref), plan: "plan", part: "9" })).toMatchObject({ error: "part_missing", message: "That plan is one part: read it without part." });
+    const newest = await body({ ref: String(t.ref), plan: "plan" });
+    expect(newest).toMatchObject({ version: "v2", newest: true, part: "The whole text", text: { quoted: "# Short\n" } });
+    expect([...numberKeys(newest)]).toEqual([]);
+  });
+
+  it("says who chose, and why, on a plan", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    await runKeyTool(call, "save_plan", { ref: t.ref, step: "plan", title: "Export plan", text: "# Export\n" });
+    const b0 = await body({ ref: String(t.ref) });
+    expect(b0.task.plans[0].state).toBe("Not asked yet");
+    const task = (await (await import("@/lib/tenant")).getWorkTask("org_ten_lumen", t.id, "us", w.deps))!;
+    const planId = (task.typedLinks.find((l) => l.kind === "plan") as { planId: string }).planId;
+    value(await recordDecision(await w.scope(PEOPLE.nina), { ref: t.ref, plan: { planId }, chosen: "b", why: "Keep each export under 5 MB" }, w.deps));
+    const b = await body({ ref: String(t.ref), plan: "plan" });
+    expect(b.decided).toBe("nina chose Change it on 26 Nov: “Keep each export under 5 MB”");
+    expect(b.state).toBe("Change it");
+  });
+
+  it("gives none of it while Work keys are off", async () => {
+    vi.stubEnv("WORK_KEYS_ENABLED", "false");
+    const b = await body({});
+    expect(b.yourKeys).toBeUndefined();
+    expect(b.tasks[0].next).toBeUndefined();
+    expect((await body({ ref: String(t.ref) })).task.next).toBeUndefined();
+    expect(NINA).toBe("uid_nina");
+  });
+});

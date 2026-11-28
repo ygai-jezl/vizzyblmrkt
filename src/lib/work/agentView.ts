@@ -4,10 +4,13 @@ import type { LogDayView } from "./log";
 import type { WorkTaskPage, WorkTaskView } from "./service";
 import { typedLinkWords } from "./form";
 import { READ_LABEL } from "./reviewCards";
-import { changeWords, checkSideLine, dayNWords, dayTitle, ENTRY_STATE_LABEL, MEASURE_KIND_LABEL, originParts, partLine, proposedLine, whenWords, whoWords, winLine } from "./screenWords";
+import { changeWords, checkSideLine, dayNWords, dayTitle, ENTRY_STATE_LABEL, MEASURE_KIND_LABEL, originParts, partLine, proposedLine, whenWords, whoWords, winLine, type KeyWho } from "./screenWords";
 import { stageLabel } from "./stages";
 import type { TypedLink, WorkLogRow, WorkLogRowOf, WorkTask } from "./types";
 import { dayOf, PLAN_STATE_LABEL, timeOf, WORK_STATUS_LABEL, type PlanState } from "./words";
+import { versionWords, type PlanLinkState } from "./buildGate";
+import { PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL } from "./types";
+import { WORK_COPY } from "./screenWords";
 
 /**
  * Work as Vizzy's get_work reads it (ADR-0020, plan group 5): tasks, one task in full, the Log
@@ -115,6 +118,28 @@ export function measureWords(t: WorkTask): { kind: string; line: string; then: s
   return { kind: MEASURE_KIND_LABEL[m.kind], line: partLine(m), then: m.then ? partLine(m.then) : null, suggested: proposedLine(m) };
 }
 
+/**
+ * A plan link in words, for Vizzy and for a coding agent (K's Work slice): its step, version,
+ * where it is kept, its length when read, who wrote it (as the caller names them), whether it was
+ * asked, its state, and the newest choice with why.
+ */
+export function planLinkWords(p: PlanLinkState, o: { lines: number | null; by: string | null; name: (userId: string) => string; timeZone: string }) {
+  const waiting = p.asked !== null && p.decided === null;
+  const choice = p.decided ? PLAN_APPROVAL_OPTIONS.find((x) => x.id === p.decided!.option)!.label : null;
+  return {
+    step: p.step ? PLAN_STEP_LABEL[p.step] : "A page for reference",
+    version: versionWords(p.version) || null,
+    title: p.title,
+    kept: p.planId ? "Kept in Work" : WORK_COPY.planOutside,
+    ...(p.url ? { url: p.url } : {}),
+    length: o.lines === null ? null : `${o.lines} ${o.lines === 1 ? "line" : "lines"}`,
+    by: o.by,
+    asked: p.asked ? `Asked on ${dayOf(p.asked.at, o.timeZone)}` : null,
+    state: waiting ? "Waiting for a person's OK" : p.decided || !p.step ? PLAN_STATE_LABEL[p.state] : "Not asked yet",
+    decided: p.decided ? `${o.name(p.decided.by)} chose ${choice} on ${dayOf(p.decided.at, o.timeZone)}${p.decided.why ? `: “${p.decided.why}”` : "."}` : null,
+  };
+}
+
 /** A decision in words: the question, the options, who recommended which, the choice and why. */
 export function decisionWords(d: WorkLogRowOf<"decision">, o: { names: Readonly<Record<string, string>>; timeZone: string; today: string; replaced: boolean }) {
   const dec = d.decision;
@@ -134,7 +159,18 @@ export function decisionWords(d: WorkLogRowOf<"decision">, o: { names: Readonly<
 }
 
 /** One task in full: the list's line, and its words, origin, links, measure, check, decisions, reads and history. */
-export function taskDetail(page: WorkTaskPage, o: { multiBrand: boolean; today: string; reads: ReadonlyArray<WorkLogRowOf<"check">>; ideaWords?: boolean }) {
+export function taskDetail(
+  page: WorkTaskPage,
+  o: {
+    multiBrand: boolean;
+    today: string;
+    reads: ReadonlyArray<WorkLogRowOf<"check">>;
+    ideaWords?: boolean;
+    /** The Work keys its rows name, so a coding agent reads "Claude Code, with Nina's key". */
+    keys?: Readonly<Record<string, KeyWho>>;
+  },
+) {
+  const keys = o.keys ?? {};
   const t = page.task;
   const tz = page.timeZone;
   const origin = originParts(t.origin, t.createdAt, tz, NOBODY, page.names, null);
@@ -162,14 +198,14 @@ export function taskDetail(page: WorkTaskPage, o: { multiBrand: boolean; today: 
         read: READ_LABEL[r.check.read!],
         on: r.check.which === "then" ? "the then" : "the first measure",
         kind: r.check.measureKind ? MEASURE_KIND_LABEL[r.check.measureKind] : null,
-        by: whoWords(r.source.who, NOBODY, page.names),
+        by: whoWords(r.source.who, NOBODY, page.names, keys),
         when: whenWords(r.at, tz, o.today),
       })),
     // A value too long for the recent list is left out (undefined), which is not a clear (null).
     history: t.recent
       .filter((r) => r.field !== "ideaBrandId")
       .slice(0, 10)
-      .map((r) => `${whoWords(r.who, NOBODY, page.names)} ${changeWords(r.field, r.before, r.after, { ideaWords: o.ideaWords })} (${whenWords(r.at, tz, o.today)})`),
+      .map((r) => `${whoWords(r.who, NOBODY, page.names, keys)} ${changeWords(r.field, r.before, r.after, { ideaWords: o.ideaWords })} (${whenWords(r.at, tz, o.today)})`),
   };
 }
 
@@ -179,17 +215,29 @@ const rowTask = (day: LogDayView, id: string | null) => {
 };
 
 /** What a moved task's rows did, in words. The idea's brand, which changes with the idea, goes unsaid, as in History. */
-function movedLine(rows: ReadonlyArray<WorkLogRowOf<"change"> | WorkLogRowOf<"check">>, names: Readonly<Record<string, string>>, ideaWords = false): string {
+function movedLine(rows: ReadonlyArray<WorkLogRowOf<"change"> | WorkLogRowOf<"check">>, names: Readonly<Record<string, string>>, ideaWords = false, keys: Readonly<Record<string, KeyWho>> = {}): string {
   return rows
     .filter((r) => r.kind === "check" || r.field !== "ideaBrandId")
     .slice(-3)
-    .map((r) => `${whoWords(r.source.who, NOBODY, names)} ${r.kind === "check" ? changeWords("check", null, r.check.read ?? r.check.action) : changeWords(r.field, r.before, r.after, { tool: r.source.tool, ideaWords })}`)
+    .map((r) => `${whoWords(r.source.who, NOBODY, names, keys)} ${r.kind === "check" ? changeWords("check", null, r.check.read ?? r.check.action) : changeWords(r.field, r.before, r.after, { tool: r.source.tool, ideaWords })}`)
     .join("; ");
 }
 
 /** The Log day in words: in flight, entries, tasks that moved, decisions and, today, the checks due. */
-export function logWords(day: LogDayView, o: { names: Readonly<Record<string, string>>; brandName: (id: string) => string | undefined; multiBrand: boolean; checks: ReadonlyArray<{ task: string; line: string }>; ideaWords?: boolean }) {
-  const who = (row: Pick<WorkLogRow, "source">) => whoWords(row.source.who, NOBODY, o.names);
+export function logWords(
+  day: LogDayView,
+  o: {
+    names: Readonly<Record<string, string>>;
+    brandName: (id: string) => string | undefined;
+    multiBrand: boolean;
+    checks: ReadonlyArray<{ task: string; line: string }>;
+    ideaWords?: boolean;
+    /** The Work keys its rows name, so a coding agent reads "Claude Code, with Nina's key". */
+    keys?: Readonly<Record<string, KeyWho>>;
+  },
+) {
+  const keys = o.keys ?? {};
+  const who = (row: Pick<WorkLogRow, "source">) => whoWords(row.source.who, NOBODY, o.names, keys);
   const brand = (id: string | null) => (o.multiBrand ? { brand: id ? (o.brandName(id) ?? "a brand you can't see") : "Whole business" } : {});
   return {
     day: dayTitle(day.day),
@@ -201,12 +249,12 @@ export function logWords(day: LogDayView, o: { names: Readonly<Record<string, st
       state: ENTRY_STATE_LABEL[f.state],
       note: f.note,
       since: dayNWords(f.dayN, f.longer),
-      by: whoWords(f.by, NOBODY, o.names),
+      by: whoWords(f.by, NOBODY, o.names, keys),
       task: rowTask(day, f.taskId),
       ...brand(f.brandId),
     })),
     entries: day.entries.map((e) => ({ id: e.id, workstream: e.workstream, state: ENTRY_STATE_LABEL[e.state], note: e.note, by: who(e), at: timeOf(e.at, day.timeZone), task: rowTask(day, e.taskId), drafted: e.source.tool === "draft_work_log" })),
-    moved: day.moved.map((m) => ({ task: rowTask(day, m.taskId) ?? "a task you can't see", what: movedLine(m.rows, o.names, o.ideaWords === true) })),
+    moved: day.moved.map((m) => ({ task: rowTask(day, m.taskId) ?? "a task you can't see", what: movedLine(m.rows, o.names, o.ideaWords === true, keys) })),
     decisions: day.decisions.map((d) => ({
       id: d.id,
       task: rowTask(day, d.taskId),

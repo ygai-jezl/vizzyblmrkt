@@ -122,6 +122,20 @@ describe("search vectors on the meter", () => {
     });
   });
 
+  it("keeps the month's split by purpose and model when a batch of failed requests comes after", async () => {
+    const db = new FakeFirestore();
+    await embeddingBatch(A, "search_index", async () => request(4, 25), { db, now: NOV });
+    // A lookup whose one request failed (or a key that reports no tokens): 0 tokens, one lost call.
+    await embeddingBatch(A, "search_lookup", async () => countEmbedding("gemini-embedding-001", 0, { lost: true }), { db, now: NOV });
+    expect((await usageThisMonth(A, { db, now: NOV })).embedding_tokens).toEqual({
+      total: 100,
+      calls: 2,
+      lostCalls: 1,
+      byPurpose: { search_index: 100 },
+      byModel: { "gemini-embedding-001": 100 },
+    });
+  });
+
   it("writes nothing for a batch that made no request, outside any batch, or with the meter off", async () => {
     const db = new FakeFirestore();
     await embeddingBatch(A, "search_index", async () => undefined, { db, now: NOV });

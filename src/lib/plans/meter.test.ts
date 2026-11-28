@@ -147,6 +147,24 @@ describe("the usage meter", () => {
     expect((await organisationUsageThisMonth([A, B], { db, now: NOV }))?.model_tokens?.byKind).toEqual({ input: 1520, output: 310, thinking: 50, cached: 305 });
   });
 
+  it("keeps the month's split by feature, model and kind when a record of nothing comes last", async () => {
+    const db = new FakeFirestore();
+    const usage = aiUsage(A, "blog_write", { db, now: NOV, tenant: brand() });
+    await usage.recordModel({ total: 1250, input: 1000, output: 200, thinking: 50, cached: 300 }, "gemini-3.8-flash");
+    // A broken chat's lost call, a call whose kinds are all 0, and another feature's 0.
+    await aiUsage(A, "vizzy_chat", { db, now: NOV, tenant: brand() }).recordModel(0, "gemini-3.8-flash", { lost: true, sameCall: true });
+    await usage.recordModel({ total: 0, input: 0, output: 0, thinking: 0, cached: 0 }, "gemini-3.8-pro");
+    expect((await usageThisMonth(A, { db, now: NOV })).model_tokens).toEqual({
+      total: 1250,
+      calls: 3,
+      lostCalls: 1,
+      byPurpose: { blog_write: 1250 },
+      callsByPurpose: { blog_write: 2 },
+      byModel: { "gemini-3.8-flash": 1250 },
+      byKind: { input: 1000, output: 200, thinking: 50, cached: 300 },
+    });
+  });
+
   it("checks searches and images against their caps, and records each on its own meter", async () => {
     const db = new FakeFirestore();
     const capped = brand({ featureLimits: { images: 4, web_searches: 100 } } as Partial<Tenant>);

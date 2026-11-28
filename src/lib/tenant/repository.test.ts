@@ -478,6 +478,25 @@ describe("TenantCollection.increment (counters with no read)", () => {
     expect(db.raw("loop_days", "lw:ten_A:2026-W48:0")).toEqual({ tenantId: "ten_A", d: { t: { image_asset: { made: 1 } } } });
   });
 
+  it("never sends a map its zeros left empty, so a merged write keeps what is stored under it", async () => {
+    const db = new FakeFirestore();
+    const meters = forTenant(ctxA, db).usageMeters;
+    await meters.increment("um_ten_A_2026-11", { meters: { model_tokens: { total: 900, calls: 1, byPurpose: { blog_write: 900 }, byModel: { "gemini-3.8-flash": 900 }, byKind: { input: 800, output: 100 } } } });
+    // A lost call: 0 tokens, so its maps hold only zeros (or nothing at all).
+    await meters.increment("um_ten_A_2026-11", { meters: { model_tokens: { total: 0, calls: 1, lostCalls: 1, byPurpose: { vizzy_chat: 0 }, byModel: {}, byKind: { input: 0, output: 0 } } } });
+    expect(db.raw("usage_meters", "um_ten_A_2026-11")).toMatchObject({
+      meters: { model_tokens: { total: 900, calls: 2, lostCalls: 1, byPurpose: { blog_write: 900 }, byModel: { "gemini-3.8-flash": 900 }, byKind: { input: 800, output: 100 } } },
+    });
+  });
+
+  it("FakeFirestore writes an empty map in a merged set as {} over what is stored, as Firestore does", async () => {
+    const db = new FakeFirestore();
+    const ref = db.collection("usage_meters").doc("um_ten_A_2026-11");
+    await ref.set({ tenantId: "ten_A", meters: { images: { total: 2, byPurpose: { carousel: 2 } } } });
+    await ref.set({ meters: { images: { byPurpose: {} } } }, { merge: true });
+    expect(db.raw("usage_meters", "um_ten_A_2026-11")).toEqual({ tenantId: "ten_A", meters: { images: { total: 2, byPurpose: {} } } });
+  });
+
   it("refuses an id that names another tenant, or a longer id that starts with this one", async () => {
     const db = new FakeFirestore();
     for (const id of ["lw:ten_B:2026-W48:0", "lw:ten_AB:2026-W48:0", "lw:ten_A", "ten_A"]) {

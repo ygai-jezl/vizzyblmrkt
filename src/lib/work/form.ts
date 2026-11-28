@@ -6,6 +6,7 @@ import { EVENT_NAME_RE } from "@/lib/types/productConnection";
 import type { CheckInput, MeasureInput, ThenInput } from "./inputs";
 import { PlanUrlSchema, SWITCH_NAME, startingDirection, WorkLinkSchema, type Look, type Measure, type MeasureKind, type RunsBetterWhat, type ThenMeasure, type TypedLink, type WorkLink } from "./types";
 import { WORK_COPY } from "./screenWords";
+import { planPageHref } from "./planView";
 
 /**
  * The add page's and the task page's forms as plain data (ADR-0020), and what each sends Work's
@@ -294,10 +295,14 @@ export function typedLinkWords(l: TypedLink, o: { ideaName?: (brandId: string, i
 
 /**
  * Where a typed link opens: a pull request on its host, an outside plan's page, an idea's
- * Overview. Null for a switch, a loop line, or a plan kept in Work, which its task shows.
+ * Overview, and with the task's ref a plan kept in Work on its plan page. Null for a switch, a
+ * loop line, or a kept plan without the ref.
  */
-export function typedLinkHref(l: TypedLink, sessionBrandId: string): string | null {
-  if (l.kind === "plan") return l.url ?? null;
+export function typedLinkHref(l: TypedLink, sessionBrandId: string, ref?: number): string | null {
+  if (l.kind === "plan") {
+    if (l.url) return l.url;
+    return l.planId && l.step && ref !== undefined ? planPageHref(ref, l.step, l.version ?? null) : null;
+  }
   if (l.kind === "pull_request") return l.provider === "github" ? `https://github.com/${l.repo}/pull/${l.number}` : `https://gitlab.com/${l.repo}/-/merge_requests/${l.number}`;
   if (l.kind === "idea") return l.brandId === sessionBrandId ? `/admin/launches/${encodeURIComponent(l.ideaId)}` : null;
   return null;

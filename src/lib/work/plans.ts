@@ -279,6 +279,8 @@ export interface PlanRead {
   /** The version read, with its approval and its decision rows. */
   state: PlanLinkState | null;
   decisions: Array<WorkLogRowOf<"decision">>;
+  /** Every decision on the task, so the plan page can say what was chosen on the version before. */
+  taskDecisions: Array<WorkLogRowOf<"decision">>;
   /** Every version of the step kept in Work, oldest first, without their text. */
   versions: Array<Omit<WorkPlan, "text">>;
   /** The version read is the step's newest. */
@@ -334,6 +336,7 @@ export async function readPlan(scope: WorkScope, input: PlanQuery, deps: WorkDep
     plan,
     state,
     decisions: mine,
+    taskDecisions: decisions,
     versions: versions.rows.map(({ text: _text, ...v }) => v),
     newest: plan ? link?.planId === plan.id || (!link && plan.n === newestN) : link !== null,
   });

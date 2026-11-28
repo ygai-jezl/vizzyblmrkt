@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useLiveConversation } from "@/lib/hooks/useLiveConversation";
 import { translate, type MessageCatalog } from "@/lib/i18n/messages";
 import { VOICE_CHAT_PROBLEM_KEYS } from "@/lib/waitlist/voiceChat";
+import { VOICE_NOTICE_VERSION } from "@/lib/voiceInsights/words";
 
 /**
  * Post-signup Gemini Live VOICE conversation, shown as a modal launched from the
@@ -14,6 +15,7 @@ export function ConversationModal({
   campaignId,
   referralToken,
   introLine,
+  notice,
   buttonColor,
   onClose,
   messages,
@@ -21,12 +23,17 @@ export function ConversationModal({
   campaignId: string;
   referralToken: string;
   introLine?: string;
+  /**
+   * While the launch reads its chats with AI (ADR-0032): the brand's name for the notice line. The
+   * notice's version goes with the token request, so the chat records it was held under the notice.
+   */
+  notice?: { brand: string };
   buttonColor: string;
   onClose: () => void;
   messages: MessageCatalog;
 }) {
   const { status, problem, isModelSpeaking, transcript, result, endedEarly, start, retry, end } =
-    useLiveConversation({ campaignId, referralToken });
+    useLiveConversation({ campaignId, referralToken, notice: notice ? VOICE_NOTICE_VERSION : undefined });
   const captionsRef = useRef<HTMLDivElement | null>(null);
   const t = (key: string, vars?: Record<string, string | number>) =>
     translate(messages, key, vars);
@@ -70,6 +77,12 @@ export function ConversationModal({
               {introLine || t("widget.voice.intro")}
             </p>
             <p className="text-xs text-neutral-400">{t("widget.voice.micNotice")}</p>
+            {notice ? (
+              <p className="flex gap-1.5 rounded-md border border-neutral-200 px-3 py-2 text-xs text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
+                <span aria-hidden>✦</span>
+                <span>{t("widget.voice.aiNotice", { brand: notice.brand })}</span>
+              </p>
+            ) : null}
             <button
               type="button"
               onClick={() => start()}

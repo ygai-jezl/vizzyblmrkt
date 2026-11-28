@@ -9,6 +9,8 @@ import { ideaMessages } from "@/lib/ideas/words";
 import { isWaitlistAbWinnerEnabled } from "@/lib/lifecycle/waitlist/flags";
 import { isResultsChatEnabled } from "@/lib/metrics/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
+import { READ_WITH_AI, SUM_UP_LABEL, VOICE_INSIGHTS_LABEL } from "@/lib/voiceInsights/words";
 
 /**
  * With ideas on (LAUNCH_IDEAS_ENABLED) the page explains a launch's idea, and handing it off; comparing
@@ -22,6 +24,8 @@ export default function LaunchAndWaitlistHelp({ ideas = isIdeasEnabled(), ideaWo
   const messages = ideaMessages(ideaWords);
   // A server switch: /help and its Markdown copies show the section; the How to drawer leaves it out.
   const abWinner = isWaitlistAbWinnerEnabled();
+  // Voice chat insights (VOICE_INSIGHTS_ENABLED, ADR-0032), a server switch like abWinner.
+  const voiceInsights = isVoiceInsightsEnabled();
   return (
     <article>
       <H1>{w.One} and waitlist</H1>
@@ -291,6 +295,37 @@ export default function LaunchAndWaitlistHelp({ ideas = isIdeasEnabled(), ideaWo
           <P>
             To change it, pick another product while the status is Launched and press <strong>Hand off</strong> again. Each
             change is kept. The line stays if the status moves on later.
+          </P>
+        </>
+      ) : null}
+
+      {voiceInsights ? (
+        <>
+          <H2 id="voice-insights">{READ_WITH_AI.label}</H2>
+          <P>
+            The voice chat after someone joins asks why they joined and moves them up the list. AI can also read each chat
+            for you: a short summary in their own words, which of your topics came up, and values for their fields that
+            someone on your team confirms.
+          </P>
+          <Steps>
+            <li>
+              Open your {w.one}, then the <strong>Settings</strong> tab. Under <strong>AI Conversation</strong>, tick{" "}
+              <strong>Enable post-signup AI voice conversation</strong> if it isn&apos;t on.
+            </li>
+            <li>
+              Tick <strong>{READ_WITH_AI.label}</strong> and press <strong>Save changes</strong>.
+            </li>
+          </Steps>
+          <P>
+            From then on the chat tells people, before they start, that your brand keeps what they say and that AI reads it to
+            sum up the chat. Within a few minutes of each chat, its summary and topics show on the person&apos;s page for
+            admins, as the conversation does. Members see that a chat happened and on which {w.one}.
+          </P>
+          <P>
+            AI reads only chats saved under that line, so chats from before you ticked the box, or after you untick it, are
+            never read. Each brand reads up to 200 chats a day. A chat that waits longer, or that AI couldn&apos;t read after 3
+            tries, has <strong>{SUM_UP_LABEL}</strong> on the person&apos;s page for an admin. It needs{" "}
+            <strong>{VOICE_INSIGHTS_LABEL}</strong> in your plan: see <Open href="/help/plan-and-usage">Plan and usage</Open>.
           </P>
         </>
       ) : null}

@@ -3,6 +3,7 @@ import { generateTextWithDeadline, parseFirstJson, type AiUsage } from "@/lib/ag
 import { TEXT_MODEL } from "@/lib/agents/modelConfig";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { aiTellsIn } from "@/lib/content/writingRules";
+import { quoteIn, quoteKey } from "@/lib/agents/grounding";
 import { PROFILE_CHOICES, PROFILE_KEYS, type ProfileKey } from "@/lib/types/businessProfile";
 import {
   ONBOARDING_LIMITS,
@@ -63,29 +64,8 @@ export function notesForPrompt(notes: readonly Pick<ConversationNote, "topic" | 
   return lines.length ? lines.join("\n") : "none";
 }
 
-/**
- * Words as compared: one form of each character, lower case, every apostrophe dropped (so "it's"
- * and "its", or a quote in single quotes, compare alike), and every run of anything that is not a
- * letter or a digit made one space.
- */
-export function quoteKey(s: string): string {
-  return s
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/['‘’ʼ`´′]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
-
-/**
- * Whether `quote` is inside ONE of the member's turns, as whole words, ignoring case, spacing and
- * punctuation. Never stitched across turns. False when its words are shorter than `min`.
- */
-export function quoteIn(memberTurns: readonly string[], quote: string, min: number): boolean {
-  const key = quoteKey(quote);
-  if (key.length < Math.max(1, min)) return false;
-  return memberTurns.some((t) => ` ${quoteKey(t)} `.includes(` ${key} `));
-}
+// The grounding checks are shared with voice chat insights; re-exported for this file's callers.
+export { quoteIn, quoteKey } from "@/lib/agents/grounding";
 
 /** Words that say nothing on their own: an answer's words need one that isn't one of these. */
 const FILLER = new Set(

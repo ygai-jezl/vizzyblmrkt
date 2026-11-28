@@ -140,6 +140,9 @@ const AiConversationSettingsSchema = z.object({
   conversationGoal: z.string().trim().max(1000).optional(),
   probeTopics: z.array(z.string().trim().min(1).max(200)).max(10).default([]),
   leaderboardBonus: z.number().int().min(0).max(1000).default(0),
+  // Read voice chats with AI (VOICE_INSIGHTS_ENABLED): off unless an admin ticks it. Kept as saved
+  // whatever the switch says, so a save with the box hidden never changes it.
+  readWithAi: z.boolean().default(false),
 });
 
 // Offboarding lifecycle email. Subject/body accept merge tokens; blank → default
@@ -273,6 +276,7 @@ export function defaultCampaignSettings(): CampaignSettings {
       enabled: false,
       probeTopics: [],
       leaderboardBonus: 0,
+      readWithAi: false,
     },
     offboardingEmail: { enabled: false },
   };
@@ -393,6 +397,7 @@ export function toCampaignSettings(campaign: Campaign): CampaignSettings {
       conversationGoal: campaign.aiConversation?.conversationGoal,
       probeTopics: campaign.aiConversation?.probeTopics ?? [],
       leaderboardBonus: campaign.aiConversation?.leaderboardBonus ?? 0,
+      readWithAi: campaign.aiConversation?.readWithAi ?? false,
     },
   };
 }

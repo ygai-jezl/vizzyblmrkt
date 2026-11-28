@@ -22,6 +22,8 @@ import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { VIEW_MESSAGES } from "@/lib/views/words";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
+import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
+import { SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/lib/voiceInsights/words";
 
 /**
  * Shown only while AUDIENCE_ONE_VIEW_ENABLED is on (src/lib/help/pages.ts). With People on
@@ -417,6 +419,31 @@ export default function YourAudienceHelp({
               <strong>Read the conversation</strong> to read what was said.
             </li>
           </UL>
+          {isVoiceInsightsEnabled() ? (
+            <>
+              <P>
+                Where {w.a} reads its voice chats with AI (see{" "}
+                <Open href="/help/launch-and-waitlist#voice-insights">Read voice chats with AI</Open>), admins also see AI&apos;s
+                summary of each chat in the person&apos;s own words, and the {w.own} topics that came up, under &quot;
+                {SUMMED_UP_NOTE}&quot;{timeline ? " The timeline's voice chat entry shows the same summary to admins." : ""} Members see
+                that a chat happened and on which {w.one}, as with the conversation. The summary is exported and erased with
+                the sign-up.
+              </P>
+              <P>
+                A chat AI hasn&apos;t summed up, because it waited past the brand&apos;s daily limit or AI couldn&apos;t read it
+                after 3 tries, has <strong>{SUM_UP_LABEL}</strong> for admins. A chat saved before the {w.one} read chats with AI
+                is never read.
+              </P>
+              <Messages
+                rows={[
+                  [SUM_UP_MESSAGES.not_reading, `Tick it in the ${w.own} settings, or leave the chat as it is.`],
+                  [SUM_UP_MESSAGES.not_included, "Your plan decides it. See Plan and usage."],
+                  [SUM_UP_MESSAGES.nothing_found, "Read the conversation instead: the person said too little for a summary."],
+                  [SUM_UP_MESSAGES.failed, "Press it again in a minute."],
+                ]}
+              />
+            </>
+          ) : null}
           <P>
             Admins change fields and values; everyone else on your team can read them. A person&apos;s export lists their values with
             each field&apos;s name, archived ones marked, and erasing them removes their values and every change. A list holds up to 100

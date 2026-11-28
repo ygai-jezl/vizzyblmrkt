@@ -79,6 +79,7 @@
   "widget.voice.boostedTitle": "順位がアップしました！ 🚀",
   "widget.voice.intro": "登録した理由について簡単な音声チャットをしましょう。順位がアップします。",
   "widget.voice.micNotice": "マイクへのアクセス許可を求められます。自然に話してください。1分ほどで終わります。",
+  "widget.voice.aiNotice": "{brand}はここでの発言を保存し、AIが会話を要約するために読み取ります。",
   "widget.voice.start": "話し始める",
   "widget.voice.connecting": "接続中…",
   "widget.voice.speaking": "お話し中…",

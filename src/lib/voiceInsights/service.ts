@@ -1,0 +1,117 @@
+import { forTenant, getTenantById } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { brandCanUse } from "@/lib/plans/brandAccess";
+import type { EventActor } from "@/lib/ontology/events";
+import type { Signup, VoiceInsight } from "@/lib/types/signup";
+import type { Tenant } from "@/lib/types/tenant";
+import { voiceChatDone } from "@/lib/waitlist/voiceChat";
+export { canSumUp, doneInsight, PASSED_OVER_MS } from "./view";
+import { isVoiceInsightsEnabled } from "./flags";
+import { launchReadsWithAi, voiceNoticeFor } from "./notice";
+import { readVoiceChat, VOICE_INSIGHT_TRIES, type ReadDeps, type ReadOutcome } from "./read";
+
+/**
+ * Sum up one sign-up voice chat (VOICE_INSIGHTS_ENABLED, ADR-0032): the tick's lane does it for
+ * each chat marked due, and an admin's Sum up this chat for one the lane passed over or gave up on.
+ *
+ * Only a chat saved under the notice is read (decision 40), and only while the launch still reads
+ * its chats with AI and the brand may use voice_insights. The summary is written on the sign-up in
+ * a transaction that checks the chat is the one read. A failed read counts a try; after
+ * VOICE_INSIGHT_TRIES the lane gives up. Whatever happens, the due marker goes once there is
+ * nothing more for the lane to do.
+ */
+
+export type SummarizeError =
+  | "disabled"
+  | "not_found"
+  | "not_under_notice"
+  | "not_waiting"
+  | "not_reading"
+  | "not_included"
+  | "nothing_found"
+  | "capped"
+  | "failed";
+
+export type SummarizeResult = { ok: true; insight: VoiceInsight; fields: Extract<ReadOutcome, { ok: true }>["fields"] } | { ok: false; error: SummarizeError };
+
+export interface SummarizeDeps extends ReadDeps {
+  /** The brand record, when the caller has it. */
+  tenant?: Tenant | null;
+  nowMs?: number;
+  /** Just before the model is asked: false holds the chat back (the lane's daily cap), with its marker kept. */
+  beforeRead?: () => Promise<boolean>;
+}
+
+/** Take the due marker off, best effort: the lane has nothing more to do with this chat. */
+async function clearDue(ctx: TenantContext, signup: Pick<Signup, "id" | "voiceInsightDue">, db?: FirestoreLike): Promise<void> {
+  if (!signup.voiceInsightDue) return;
+  await forTenant(ctx, db)
+    .signups.update(signup.id, { voiceInsightDue: false })
+    .catch(() => undefined);
+}
+
+/**
+ * Read one chat and keep what AI found. `manual`: an admin's Sum up this chat, which may read a chat
+ * the lane gave up on. `by`: who asked, for the field suggestions it makes (group 2).
+ */
+export async function summarizeChat(
+  ctx: TenantContext,
+  signupId: string,
+  opts: { manual?: boolean; by?: EventActor } = {},
+  deps: SummarizeDeps = {},
+): Promise<SummarizeResult> {
+  if (!isVoiceInsightsEnabled()) return { ok: false, error: "disabled" };
+  const repo = forTenant(ctx, deps.db);
+  const signup = await repo.signups.getById(signupId);
+  const chat = signup?.aiConversation;
+  if (!signup || !chat || !voiceChatDone(chat)) {
+    if (signup) await clearDue(ctx, signup, deps.db);
+    return { ok: false, error: "not_found" };
+  }
+  if (!chat.notice) {
+    await clearDue(ctx, signup, deps.db);
+    return { ok: false, error: "not_under_notice" };
+  }
+  if (chat.insight?.state === "done" || (!opts.manual && chat.insight?.state === "failed")) {
+    await clearDue(ctx, signup, deps.db);
+    return { ok: false, error: "not_waiting" };
+  }
+  const tenant = deps.tenant !== undefined ? deps.tenant : await getTenantById(ctx.tenantId).catch(() => null);
+  const load = async () => tenant;
+  const campaign = await repo.campaigns.getById(signup.campaignId).catch(() => null);
+  if (!(await voiceNoticeFor(ctx, campaign, load))) {
+    await clearDue(ctx, signup, deps.db);
+    return { ok: false, error: launchReadsWithAi(campaign) && !(await brandCanUse(ctx, "voice_insights", load)) ? "not_included" : "not_reading" };
+  }
+
+  if (deps.beforeRead && !(await deps.beforeRead())) return { ok: false, error: "capped" };
+  const read = await readVoiceChat(
+    ctx,
+    {
+      brandName: tenant?.tenantName || campaign?.productName || campaign?.waitlistName || "the brand",
+      goal: campaign?.aiConversation?.conversationGoal ?? null,
+      probeTopics: campaign?.aiConversation?.probeTopics ?? [],
+      turns: chat.transcript,
+      person: { name: [signup.firstName, signup.lastName].filter(Boolean).join(" ") || null, email: signup.email ?? null },
+    },
+    deps,
+  );
+
+  const nowMs = deps.nowMs ?? Date.now();
+  const at = new Date(nowMs).toISOString();
+  const tries = (chat.insight?.tries ?? 0) + 1;
+  const insight: VoiceInsight = read.ok
+    ? { ...read.insight, at, state: "done", tries }
+    : { summary: "", topics: [], model: chat.insight?.model ?? "", promptVersion: chat.insight?.promptVersion ?? 0, at, state: tries >= VOICE_INSIGHT_TRIES ? "failed" : "pending", tries };
+  // Kept only on the chat that was read: a chat replaced meanwhile is left alone.
+  const saved = await repo.signups
+    .claim(signup.id, (current) => {
+      const now = current.aiConversation;
+      if (!now || now.capturedAt !== chat.capturedAt || now.notice !== chat.notice || now.insight?.state === "done") return null;
+      return { aiConversation: { ...now, insight }, voiceInsightDue: insight.state === "pending" && !opts.manual };
+    })
+    .catch(() => null);
+  if (!saved) return { ok: false, error: "failed" };
+  if (!read.ok) return { ok: false, error: read.reason === "nothing_grounded" ? "nothing_found" : "failed" };
+  return { ok: true, insight, fields: read.fields };
+}

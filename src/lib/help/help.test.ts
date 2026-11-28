@@ -149,6 +149,11 @@ vi.hoisted(() => {
   process.env.RAISE_KIT_ENABLED = "true";
   // Connected accounts' GitHub link steps and messages (ADR-0030), so the messages it quotes are checked.
   process.env.GITHUB_APP_LINK_ENABLED = "true";
+  // Voice chat insights (ADR-0032): the launch's box, the summary on a person's page, themes and the search kind.
+  process.env.VOICE_INSIGHTS_ENABLED = "true";
+  process.env.VOICE_INSIGHTS_THEMES_ENABLED = "true";
+  process.env.SEARCH_INDEX_ENABLED = "true";
+  process.env.SEARCH_KIND_VOICE_CHAT_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -473,7 +478,7 @@ describe("ideas on Launch and waitlist", () => {
 
   it("say nothing about ideas while they are off", () => {
     vi.stubEnv("NEXT_PUBLIC_NAV_V2_ENABLED", "true");
-    expect(ids(false)).toEqual(["create", "welcome", "share", "own-form", "check", "messages"]);
+    expect(ids(false)).toEqual(["create", "welcome", "share", "own-form", "voice-insights", "check", "messages"]);
     const text = md(false);
     for (const word of ["Hypothesis", "Idea card", "Just a list", "Hand off", "Compare"]) expect(text).not.toContain(word);
   });

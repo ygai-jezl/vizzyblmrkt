@@ -42,13 +42,22 @@ describe("GET /api/admin/audience/everyone/[personId]", () => {
     const res = await call("ct_1");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ person: { id: "ct_1", name: "Ada" } });
-    expect(whole.loadWholePerson).toHaveBeenCalledWith(admin, "ct_1", undefined, { fields: false, groups: false });
+    expect(whole.loadWholePerson).toHaveBeenCalledWith(admin, "ct_1", undefined, { fields: false, groups: false, insights: false });
+  });
+
+  it("gives AI's voice chat summaries to an admin only, with VOICE_INSIGHTS_ENABLED (ADR-0032)", async () => {
+    vi.stubEnv("VOICE_INSIGHTS_ENABLED", "true");
+    await call("ct_1");
+    expect(whole.loadWholePerson).toHaveBeenLastCalledWith(admin, "ct_1", undefined, { fields: false, groups: false, insights: true });
+    session.getAdminContext.mockResolvedValue({ ...admin, role: "member" });
+    await call("ct_1");
+    expect(whole.loadWholePerson).toHaveBeenLastCalledWith({ ...admin, role: "member" }, "ct_1", undefined, { fields: false, groups: false, insights: false });
   });
 
   it("adds their fields with AUDIENCE_FIELDS_ENABLED (and the person ids it needs)", async () => {
     vi.stubEnv("ONTOLOGY_PERSON_IDS_ENABLED", "true");
     vi.stubEnv("AUDIENCE_FIELDS_ENABLED", "true");
     await call("ct_1");
-    expect(whole.loadWholePerson).toHaveBeenCalledWith(admin, "ct_1", undefined, { fields: true, groups: false });
+    expect(whole.loadWholePerson).toHaveBeenCalledWith(admin, "ct_1", undefined, { fields: true, groups: false, insights: false });
   });
 });

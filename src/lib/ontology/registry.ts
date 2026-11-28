@@ -228,10 +228,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "signup",
     name: "Sign-up",
-    description: "One person joining one launch's waitlist: their address or phone, answers, referral and consent. An identity of a person.",
+    description:
+      "One person joining one launch's waitlist: their address or phone, answers, referral and consent, and their voice chat with AI's summary of it where the launch reads chats with AI. An identity of a person.",
     place: "idea",
     status: "built",
-    madeBy: ["waitlist_rank", "waitlist_voice"],
+    madeBy: ["waitlist_rank", "waitlist_voice", "voice_insights"],
     home: "brand",
     personal: "people",
     stores: [regional("signups"), ...mirrors("signups")],

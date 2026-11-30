@@ -17,6 +17,16 @@ import {
   dayNWords,
   dayTitle,
   deletedLine,
+  DRAFT_KEPT_WORD,
+  DRAFT_KIND_WORD,
+  DRAFT_OUTCOME_TONE,
+  DRAFT_OUTCOME_WORD,
+  draftAskedLine,
+  draftDecidedLine,
+  draftKindWord,
+  logDayLink,
+  draftOutcomeWord,
+  draftsCount,
   emptyText,
   emptyTitle,
   ENTRY_STATE_LABEL,
@@ -60,6 +70,38 @@ import {
 import { WORK_CHANGE_FIELDS, WORK_LIMITS, type Measure } from "./types";
 
 // The words Work's screens say. Made-up Lumen, Fernhill Plants and their people.
+
+/** Who asked, for a person, Vizzy, research and the autopilot. */
+const ASKED: Array<[string, { type: string; id: string | null }]> = [
+  ["vizzy", { type: "member", id: "uid_sam" }],
+  ["vizzy", { type: "member", id: "uid_nina" }],
+  ["vizzy", { type: "member", id: "uid_gone" }],
+  ["vizzy", { type: "system", id: "agent_record" }],
+  ["research", { type: "member", id: "uid_sam" }],
+  ["research", { type: "system", id: "agent_record" }],
+  ["autopilot", { type: "system", id: "autopilot" }],
+];
+const NINA_ACTOR = { type: "member", id: "uid_nina" };
+const PRIYA_ACTOR = { type: "member", id: "uid_priya" };
+const BLANK = { keptAs: null, decidedBy: null, decidedAt: null, edited: null, kept: null, dismissed: null, why: null } as const;
+/** Fernhill Plants in London, Tuesday 25 Nov shown. */
+const DAY = { me: "uid_nina", names: { uid_sam: "Sam", uid_priya: "Priya" }, timeZone: "Europe/London", day: "2026-11-25" };
+const DECIDED: Parameters<typeof draftDecidedLine>[0][] = [
+  { ...BLANK, outcome: "waiting" },
+  { ...BLANK, outcome: "kept", keptAs: "published", decidedBy: PRIYA_ACTOR, decidedAt: "2026-11-25T11:00:00.000Z", edited: true },
+  { ...BLANK, outcome: "kept", keptAs: "approved", decidedBy: PRIYA_ACTOR, decidedAt: "2026-11-26T09:00:00.000Z", edited: false },
+  { ...BLANK, outcome: "kept", keptAs: "added", decidedBy: NINA_ACTOR, decidedAt: "2026-11-25T11:00:00.000Z", edited: true },
+  { ...BLANK, outcome: "kept", keptAs: "accepted", decidedBy: { type: "system", id: "agent_record" }, decidedAt: "2026-11-27T09:00:00.000Z", kept: 4, dismissed: 8 },
+  { ...BLANK, outcome: "kept", keptAs: "accepted", decidedBy: { type: "system", id: "agent_record" }, decidedAt: "2026-11-25T09:00:00.000Z", kept: 3, dismissed: 0 },
+  { ...BLANK, outcome: "kept", keptAs: "turned on", decidedBy: { type: "system", id: "agent_record" }, decidedAt: "2026-11-25T09:00:00.000Z" },
+  { ...BLANK, outcome: "dismissed", decidedBy: NINA_ACTOR, decidedAt: "2026-11-25T12:00:00.000Z" },
+  { ...BLANK, outcome: "dismissed", decidedBy: PRIYA_ACTOR, decidedAt: "2026-11-25T12:00:00.000Z", why: "not_for_us" },
+  { ...BLANK, outcome: "dismissed", decidedBy: { type: "system", id: "agent_record" }, decidedAt: "2026-11-25T12:00:00.000Z" },
+  { ...BLANK, outcome: "superseded" },
+  { ...BLANK, outcome: "replaced" },
+  { ...BLANK, outcome: "stale" },
+  { ...BLANK, outcome: "expired" },
+];
 
 function stringsIn(value: unknown, out: string[] = []): string[] {
   if (typeof value === "string") out.push(value);
@@ -120,6 +162,12 @@ describe("Work's screen words", () => {
       ...[WORK_COPY.rowCheckLabel, WORK_COPY.rowBlockedLabel, WORK_COPY.rowLinksLabel, WORK_COPY.rowDecisionLabel, WORK_COPY.rowPickLabel, WORK_COPY.rowApproveLabel, WORK_COPY.measureTitle].map(unsavedLine),
       deletedLine(81, "Register for VAT"),
       closeTaskLabel(81),
+      // Drafts from Vizzy on the Log.
+      ...stringsIn([DRAFT_KIND_WORD, DRAFT_KEPT_WORD, DRAFT_OUTCOME_WORD]),
+      ...ASKED.map(([agent, by]) => draftAskedLine(agent, by, "uid_nina", names)),
+      ...DECIDED.map((d) => draftDecidedLine(d, DAY) ?? ""),
+      logDayLink("2026-11-27"),
+      draftsCount(6),
     ];
     for (const s of all) {
       expect(dashesIn(s), s).toEqual([]);
@@ -260,5 +308,63 @@ describe("the measure picker's hint for an operator's own counts", () => {
     expect(loopsCountHint({ counts: "loopKind", loopKind: "next_up" }, { ...on, loops: false })).toBeNull();
     expect(loopsCountHint({ counts: "type" }, null)).toBeNull();
     for (const line of [WORK_COPY.loopsCountHint, WORK_COPY.meterOffHint]) expect([...dashesIn(line), ...aiTellsIn(line)]).toEqual([]);
+  });
+});
+
+describe("the words for Vizzy's drafts on the Log", () => {
+  it("name who asked: the member's chat, research run by someone, or the autopilot", () => {
+    expect(ASKED.map(([agent, by]) => draftAskedLine(agent, by, "uid_nina", { uid_sam: "Sam" }))).toEqual([
+      "Vizzy, in Sam's chat",
+      "Vizzy, in your chat",
+      "Vizzy, in a former team member's chat",
+      "Vizzy",
+      "Research, run by Sam",
+      "Research",
+      "Autopilot",
+    ]);
+  });
+
+  it("say what became of each, with the day decided only when it isn't the day shown", () => {
+    expect(DECIDED.map((d) => draftDecidedLine(d, DAY))).toEqual([
+      null,
+      "Published by Priya after changes",
+      "Approved by Priya on 26 Nov",
+      "Added by you after edits",
+      "4 of 12 accepted on 27 Nov",
+      "3 accepted",
+      "Turned on by YouGrow",
+      "Dismissed by you",
+      "Dismissed by Priya: Not for us",
+      "Dismissed on the brand map",
+      null,
+      "Replaced by newer research",
+      null,
+      null,
+    ]);
+  });
+
+  it("give each outcome its chip word and tone, and each kind its word", () => {
+    expect(DECIDED.map((d) => [draftOutcomeWord(d), DRAFT_OUTCOME_TONE[d.outcome]])).toEqual([
+      ["Waiting", "blue"],
+      ["Published", "green"],
+      ["Approved", "green"],
+      ["Added", "green"],
+      ["Accepted", "green"],
+      ["Accepted", "green"],
+      ["Turned on", "green"],
+      ["Dismissed", "neutral"],
+      ["Dismissed", "neutral"],
+      ["Dismissed", "neutral"],
+      ["Saved again later", "muted"],
+      ["Replaced", "muted"],
+      ["Gone", "muted"],
+      ["Nobody decided", "muted"],
+    ]);
+    expect(draftKindWord("launch_journey")).toBe("Welcome emails");
+    expect(draftKindWord("work_task")).toBe("Task");
+    expect(draftKindWord("something_new")).toBe("Draft");
+    expect(logDayLink("2026-11-27")).toBe("On the Log for Fri 27 Nov");
+    expect([draftsCount(1), draftsCount(6)]).toEqual(["1 draft from Vizzy", "6 drafts from Vizzy"]);
+    expect([WORK_COPY.draftsTitle, WORK_COPY.noDraftsToday, WORK_COPY.noDraftsPast]).toEqual(["Drafts from Vizzy", "Nothing drafted yet today.", "Nothing drafted that day."]);
   });
 });

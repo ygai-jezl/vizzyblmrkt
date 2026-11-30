@@ -278,7 +278,7 @@ export const DUE: TaskScreen = {
   makeIdeaHref: null,
   checkPartLine: "Used: notes made from a template from Lumen app, 7 days after it's done.",
   afterRef: null,
-  suggested: { from: "from your numbers", edited: [{ label: "Title", was: "Templates for notes" }] },
+  suggested: { from: "from your numbers", edited: [{ label: "Title", was: "Templates for notes" }], log: null },
   draftedDecision: null,
 };
 

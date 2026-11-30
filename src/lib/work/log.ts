@@ -13,12 +13,17 @@ import { dueChecks, entriesToday, loadTasks, type RegionDown, type WorkTaskView 
 import { isDay, isOperatorCounted, withoutLoopLines, WORK_LIMITS, type WorkLogRow, type WorkLogRowOf, type WorkStatus } from "./types";
 import { placeForNew } from "./validate";
 import { REGION_CONFIGS } from "@/lib/tenant";
+import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
+import { isWorkVizzyEnabled } from "./flags";
+import { logDrafts, type LogDraft } from "./logDrafts";
 
 /**
  * The Log (ADR-0020): the day's entries people type, what is still in flight, the tasks that
  * moved, the decisions made and, today, the checks due. Entries are stored; the rest of the day is
  * worked out from the rows when it is read (src/lib/work/day.ts). Days are the session brand's.
- * In the brand view only the brand's own rows show.
+ * In the brand view only the brand's own rows show. While the agent record is on, the day also
+ * lists what Vizzy, research and the autopilot drafted that day, read from the same records Review
+ * reads (src/lib/work/logDrafts.ts, ADR-0031).
  */
 
 /** The most rows one Log read takes in each region. */
@@ -41,6 +46,13 @@ export interface LogDayView extends LogDay {
    * out (carryable). None on a past day, and none while a region didn't answer, when it refuses.
    */
   carry: number;
+  /**
+   * Drafts from Vizzy made that day, as they stand now, newest first (src/lib/work/logDrafts.ts):
+   * null while the agent record is off (AGENT_RECORD_ENABLED).
+   */
+  drafts: LogDraft[] | null;
+  /** A read of the drafts was full: say there may be more. */
+  draftsAtLeast: boolean;
 }
 
 /** The rows the Log reads for one day: a year back for what is in flight, to the end of the day. */
@@ -126,11 +138,17 @@ export async function logDay(scope: WorkScope, day: string | null, deps: WorkDep
   // The day rail always ends today: a past day reads the rail's own 14 days beside its own rows.
   const railFrom = new Date(wallTimeToUtc(addDaysToKey(today, -(LOG_RAIL_DAYS - 1)), 0, 0, tz)).toISOString();
   const railTo = new Date(wallTimeToUtc(addDaysToKey(today, 1), 0, 0, tz)).toISOString();
-  const [read, loaded, checks, railRead] = await Promise.all([
+  const loading = loadTasks(scope, { brandId: scope.view === "brand" ? scope.session.id : undefined, allClosed: false }, deps);
+  // Drafts from Vizzy: the shown day only, on the same wall clock, never the year the rest reads.
+  const dayFrom = new Date(wallTimeToUtc(shown, 0, 0, tz)).toISOString();
+  const [read, loaded, checks, railRead, drafts] = await Promise.all([
     listWorkLog(scope.organisationId, { from, to, limit: LOG_ROWS }, deps),
-    loadTasks(scope, { brandId: scope.view === "brand" ? scope.session.id : undefined, allClosed: false }, deps),
+    loading,
     shown === today ? dueChecks(scope, deps) : Promise.resolve({ tasks: [], regionsDown: [] }),
     shown === today ? Promise.resolve(null) : listWorkLog(scope.organisationId, { from: railFrom, to: railTo, limit: LOG_ROWS }, deps),
+    isAgentRecordEnabled()
+      ? logDrafts(scope, { from: dayFrom, to, workVizzy: isWorkVizzyEnabled() }, loading.then((l) => new Map(l.tasks.map((t) => [t.id, t]))), deps)
+      : Promise.resolve(null),
   ]);
   const mine = mineOf(scope);
   const rows = read.rows.filter(mine).map((r) => rowForViewer(scope, r));
@@ -153,7 +171,7 @@ export async function logDay(scope: WorkScope, day: string | null, deps: WorkDep
       for (const l of t.typedLinks) if (l.kind === "plan" && approved.has(planKeyOf(l.url, l.version))) planTitles[planKeyOf(l.url, l.version)] = l.title;
     }
   }
-  const down = new Set([...read.unanswered, ...loaded.unanswered, ...(railRead?.unanswered ?? [])]);
+  const down = new Set([...read.unanswered, ...loaded.unanswered, ...(railRead?.unanswered ?? []), ...(drafts?.down ?? [])]);
   return ok({
     ...derived,
     today: shown === today,
@@ -165,6 +183,8 @@ export async function logDay(scope: WorkScope, day: string | null, deps: WorkDep
     // Each region's read stops at LOG_ROWS on its own: rows from several regions can add up past it with none cut.
     capped: read.full.length > 0,
     carry: shown === today && !read.unanswered.length ? carryable(scope, rows, today, readFrom).length : 0,
+    drafts: drafts?.drafts ?? null,
+    draftsAtLeast: drafts?.atLeast ?? false,
   });
 }
 

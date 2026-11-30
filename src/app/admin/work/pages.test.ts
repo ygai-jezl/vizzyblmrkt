@@ -365,8 +365,12 @@ describe("Edit then add", WHOLE_PAGE, () => {
     const deps = { ...w.deps, regionDb: (r: "us" | "eu" | "asia") => (r === "us" ? w.control : w.dbOf(r)) };
     const r = await addSuggestion(await w.scope(PEOPLE.nina), { actionId: a.id, rev: 1 }, deps);
     if (!r.ok) throw new Error(r.error);
-    // Read again, the suggestion's own address refuses: it is decided now.
-    expect(await newPage({ suggestion: a.id })).toContain("That suggestion was added or dismissed already.");
+    // Read again, the suggestion's own address refuses: it is decided now, and it names and links
+    // the task it became, not Review (the one list, ADR-0031).
+    const again = await newPage({ suggestion: a.id });
+    expect(again).toContain("Already added to Work as #1 Answer “Does Lumen work offline?” on your site.");
+    expect(again).toContain('href="/admin/work/1"');
+    expect(again).not.toContain("New task from Vizzy");
     // So the form reads nothing again after adding: it keeps its done note and moves the address
     // to the plain add page, which is what a reload or Add another opens.
     const { afterAddSteps } = await import("@/components/admin/work/TaskForm");

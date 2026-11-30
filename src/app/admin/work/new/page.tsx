@@ -34,9 +34,15 @@ export default async function NewWorkTaskPage({ searchParams }: { searchParams: 
           <h1 className="text-xl font-semibold">Add a task</h1>
           <WorkNote tone="warn">
             {r.message}{" "}
-            <Link href={REVIEW_SUGGESTIONS} className="font-medium underline underline-offset-4">
-              Open Review
-            </Link>
+            {"task" in r && r.task ? (
+              <Link href={`/admin/work/${r.task.ref}`} className="font-medium underline underline-offset-4">
+                Open #{r.task.ref}
+              </Link>
+            ) : (
+              <Link href={REVIEW_SUGGESTIONS} className="font-medium underline underline-offset-4">
+                Open Review
+              </Link>
+            )}
           </WorkNote>
         </div>
       );

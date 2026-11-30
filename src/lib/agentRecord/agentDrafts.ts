@@ -55,8 +55,8 @@ export async function draftsAgentGate(req: Request): Promise<{ ok: true; ctx: Te
   return { ok: true, ctx };
 }
 
-/** Who decided, in words: a team member's name, YouGrow for the system, Vizzy. */
-function whoOf(by: EventActor | null): Who | null {
+/** Who decided, in words: a team member's name, YouGrow for the system, Vizzy. Shared with Work's Log (dayDrafts.ts). */
+export function whoOf(by: EventActor | null): Who | null {
   if (!by) return null;
   if (by.type === "member") return { member: by.id };
   if (by.type === "agent") return { label: "Vizzy" };
@@ -64,7 +64,7 @@ function whoOf(by: EventActor | null): Who | null {
 }
 
 /** Nobody decided it: Vizzy saved it again, it went away, or it expired. */
-const nobodys = (a: AgentAction) => a.state === "declined" && (SYSTEM_REASONS as readonly string[]).includes(a.declined?.reason ?? "");
+export const nobodys = (a: Pick<AgentAction, "state" | "declined">) => a.state === "declined" && (SYSTEM_REASONS as readonly string[]).includes(a.declined?.reason ?? "");
 
 interface KindCount {
   kind: string;
@@ -89,8 +89,12 @@ async function readKind(ctx: TenantContext, line: SourceLine, since: string, now
   return { rows, atLeast };
 }
 
-/** Who decided a record: who kept it, or who dismissed it. */
-const deciderOf = (a: AgentAction): Who | null => (a.state === "proposed" ? null : whoOf(a.state === "acted" ? (a.actedBy ?? a.decidedBy) : a.decidedBy));
+/** Who decided a record, as stored: who kept it, or who dismissed it; null while it waits. */
+export const decidedByOf = (a: Pick<AgentAction, "state" | "actedBy" | "decidedBy">): EventActor | null =>
+  a.state === "proposed" || a.state === "approved" ? null : a.state === "acted" || a.state === "undone" ? (a.actedBy ?? a.decidedBy) : a.decidedBy;
+
+/** Who decided a record, in words: who kept it, or who dismissed it. */
+export const deciderOf = (a: AgentAction): Who | null => whoOf(decidedByOf(a));
 
 const stateWord = (a: AgentAction, line: SourceLine) => (a.state === "proposed" ? "waiting" : a.state === "acted" ? line.kept : "dismissed");
 

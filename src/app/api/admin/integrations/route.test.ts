@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
 
 // The connections status: what's connected for this brand, and canEdit so the panel can
 // hide what a member can't use. Never a token, sealed or not.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
-const tenant = vi.hoisted(() => ({ getTenantById: vi.fn() }));
+const tenant = vi.hoisted(() => ({ getTenantById: vi.fn(), refreshTenantGitAppAccount: vi.fn(async () => true) }));
 vi.mock("@/lib/tenant", () => tenant);
 
 const { GET } = await import("./route");
@@ -149,5 +150,81 @@ describe("GET /api/admin/integrations", () => {
   it("401s when signed out", async () => {
     session.getAdminContext.mockResolvedValue(null);
     expect((await GET(req())).status).toBe(401);
+  });
+});
+
+describe("GET /api/admin/integrations: GitHub's manage link", () => {
+  const appConn = (over: Record<string, unknown> = {}) => ({
+    id: "ten_A",
+    gitConnections: { github: { provider: "github", kind: "app", installationId: 9, accountLogin: "sam-example", connectedAt: "2026-11-01T00:00:00.000Z", ...over } },
+  });
+  // A real key, made for this block, so the one lookup can sign as the app.
+  const KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+  let githubCalls: string[] = [];
+  let answer: () => Promise<Response> = async () => new Response(JSON.stringify({ account: { login: "sam-example", type: "User" } }), { status: 200 });
+  beforeEach(() => {
+    vi.stubEnv("GITHUB_APP_ID", "12345");
+    vi.stubEnv("GITHUB_APP_SLUG", "yougrow-test");
+    vi.stubEnv("GITHUB_APP_CLIENT_ID", "Iv1.test");
+    vi.stubEnv("GITHUB_APP_CLIENT_SECRET", "test-only-secret");
+    vi.stubEnv("GITHUB_APP_PRIVATE_KEY", KEY);
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
+    githubCalls = [];
+    answer = async () => new Response(JSON.stringify({ account: { login: "sam-example", type: "User" } }), { status: 200 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        githubCalls.push(String(url));
+        if (init?.signal) return Promise.race([answer(), new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))]);
+        return answer();
+      }),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const github = async () => ((await (await GET(req())).json()) as { providers: Record<string, { manageUrl: string | null }> }).providers.github!;
+
+  it("is the install's own settings page when its account type is stored", async () => {
+    tenant.getTenantById.mockResolvedValue(appConn({ accountType: "User" }));
+    expect((await github()).manageUrl).toBe("https://github.com/settings/installations/9");
+  });
+
+  it("stays GitHub's page for the app without a stored type and the switch off", async () => {
+    tenant.getTenantById.mockResolvedValue(appConn());
+    expect((await github()).manageUrl).toBe("https://github.com/apps/yougrow-test/installations/new");
+  });
+
+  it("asks GitHub nothing when the account is stored, switch on or off", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    tenant.getTenantById.mockResolvedValue(appConn({ accountType: "User" }));
+    expect((await github()).manageUrl).toBe("https://github.com/settings/installations/9");
+    expect(githubCalls).toEqual([]);
+    expect(tenant.refreshTenantGitAppAccount).not.toHaveBeenCalled();
+  });
+
+  it("with the switch on and no stored account, asks GitHub once and keeps the answer on the connection", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    tenant.getTenantById.mockResolvedValue(appConn());
+    expect((await github()).manageUrl).toBe("https://github.com/settings/installations/9");
+    expect(githubCalls).toEqual(["https://api.github.com/app/installations/9"]);
+    expect(tenant.refreshTenantGitAppAccount).toHaveBeenCalledWith("ten_A", 9, { accountLogin: "sam-example", accountType: "User" });
+  });
+
+  it("doesn't hold every row for long when GitHub is slow: the app's page after 2 seconds", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    tenant.getTenantById.mockResolvedValue(appConn());
+    answer = () => new Promise<Response>(() => undefined);
+    const t0 = Date.now();
+    const body = (await (await GET(req())).json()) as { providers: Record<string, { manageUrl: string | null; connected: boolean }> };
+    expect(Date.now() - t0).toBeLessThan(4_000);
+    expect(body.providers.github!.manageUrl).toBe("https://github.com/apps/yougrow-test/installations/new");
+    expect(body.providers.gitlab).toBeDefined();
+    expect(tenant.refreshTenantGitAppAccount).not.toHaveBeenCalled();
+  }, 10_000);
+
+  it("is none for a classic connection or no connection", async () => {
+    tenant.getTenantById.mockResolvedValue({ id: "ten_A", gitConnections: { github: { provider: "github", kind: "oauth", connectedAt: "2026-11-01T00:00:00.000Z" } } });
+    expect((await github()).manageUrl).toBeNull();
+    tenant.getTenantById.mockResolvedValue({ id: "ten_A", gitConnections: {} });
+    expect((await github()).manageUrl).toBeNull();
   });
 });

@@ -11,6 +11,8 @@ import { suggestMeasureKind } from "@/lib/work/measureKind";
 import type { WorkLogRowOf } from "@/lib/work/types";
 import { carryOffer } from "@/lib/work/day";
 import { NO_LOG_AGENTS } from "@/lib/work/taskAgents";
+import type { LogDraft } from "@/lib/work/logDrafts";
+import { REVIEW_IDS, reviewRowHref } from "@/lib/review/ids";
 
 // Work's screens as they draw. Made-up Lumen Notes and Fernhill Plants.
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/admin/work" }));
@@ -483,7 +485,7 @@ describe("the Log's Today before anyone has logged", () => {
     workVizzy: false,
     ideaWords: false,
     me: "uid_priya",
-    day: { day: "2026-11-25", entries: [], inFlight, moved: [], decisions: [], rail: [], today: true, timeZone: "Europe/London", tasks: {}, planTitles: {}, regionsDown: [], capped: false, carry: 3, ...over },
+    day: { day: "2026-11-25", entries: [], inFlight, moved: [], decisions: [], rail: [], today: true, timeZone: "Europe/London", tasks: {}, planTitles: {}, regionsDown: [], capped: false, carry: 3, drafts: null, draftsAtLeast: false, ...over },
     openCount: 0,
     checks: [],
     names: { uid_rosa: "Rosa" },
@@ -578,5 +580,113 @@ describe("the Log's Today before anyone has logged", () => {
     expect(html).toContain(">Carried over 3 workstreams from yesterday.<");
     expect(renderToStaticMarkup(createElement(CarriedNotice, { n: 1 }))).toContain(">Carried over 1 workstream from yesterday.<");
     expect(renderToStaticMarkup(createElement(CarriedNotice, { n: 0 }))).toContain(">Someone else carried these over first, so nothing more was logged.<");
+  });
+});
+
+describe("the Log's Drafts from Vizzy (ADR-0031)", () => {
+  // Fernhill Plants [made up]: Priya an admin, Sam a member, one brand.
+  const BLANK = { keptAs: null, decidedBy: null, decidedAt: null, edited: null, kept: null, dismissed: null, why: null, reviewId: null, task: null, open: null, later: null };
+  const row = (over: Partial<LogDraft> & Pick<LogDraft, "id" | "kind" | "outcome" | "made">): LogDraft => ({
+    ...BLANK,
+    brandId: "ten_fernhill",
+    agent: "vizzy",
+    label: null,
+    requestedBy: { type: "member", id: "uid_sam" },
+    ...over,
+  });
+  const waiting = row({
+    id: "aa_spring",
+    kind: "lifecycle_journey",
+    outcome: "waiting",
+    made: "2026-11-25T10:42:00.000Z",
+    label: "Spring repotting",
+    reviewId: REVIEW_IDS.lifecycleJourney("lcj_spring"),
+    open: { to: "review", href: reviewRowHref(REVIEW_IDS.lifecycleJourney("lcj_spring")) },
+  });
+  const dismissed = row({ id: "aa_style", kind: "email_style", outcome: "dismissed", made: "2026-11-25T08:30:00.000Z", requestedBy: { type: "member", id: "uid_priya" }, decidedBy: { type: "member", id: "uid_priya" }, decidedAt: "2026-11-25T09:00:00.000Z" });
+  const added = row({
+    id: "aa_task",
+    kind: "work_task",
+    outcome: "kept",
+    keptAs: "added",
+    made: "2026-11-25T09:55:00.000Z",
+    label: "Check the test accounts",
+    edited: true,
+    decidedBy: { type: "member", id: "uid_priya" },
+    decidedAt: "2026-11-25T10:00:00.000Z",
+    task: { ref: 82, title: "Check both test accounts" },
+    open: { to: "task", href: "/admin/work/82" },
+  });
+  const screenOf = (over: Partial<LogScreen["day"]>): LogScreen => ({
+    name: "Fernhill Plants",
+    view: "organisation",
+    owner: false,
+    oneBrand: true,
+    multiBrand: false,
+    member: false,
+    sessionBrand: { id: "ten_fernhill", name: "Fernhill Plants" },
+    canImport: true,
+    canDelete: true,
+    workVizzy: true,
+    ideaWords: false,
+    me: "uid_priya",
+    day: { day: "2026-11-25", entries: [], inFlight: [], moved: [], decisions: [], rail: [], today: true, timeZone: "Europe/London", tasks: {}, planTitles: {}, regionsDown: [], capped: false, carry: 0, drafts: null, draftsAtLeast: false, ...over },
+    openCount: 0,
+    checks: [],
+    names: { uid_sam: "Sam", uid_priya: "Priya" },
+    brandNames: { ten_fernhill: "Fernhill Plants" },
+    openTasks: [],
+    logBrands: [{ id: "ten_fernhill", name: "Fernhill Plants" }],
+    wholeBusiness: false,
+    draft: null,
+  });
+
+  it("draws nothing of drafts while the agent record is off", () => {
+    const html = renderToStaticMarkup(createElement(WorkLog, { screen: screenOf({}) }));
+    expect(html).not.toContain(WORK_COPY.draftsTitle);
+    expect(html).not.toContain("from Vizzy");
+  });
+
+  it("counts the drafts in the day's line and lists each after Decisions made, linking back to the one list", () => {
+    const html = renderToStaticMarkup(createElement(WorkLog, { screen: screenOf({ drafts: [waiting, added, dismissed] }) }));
+    expect(html).toContain("<b class=\"text-neutral-800 dark:text-neutral-200\">3</b> drafts from Vizzy");
+    expect(html.indexOf(WORK_COPY.draftsTitle)).toBeGreaterThan(html.indexOf("Decisions made"));
+    expect(html).toContain(WORK_COPY.draftsHint);
+    // Waiting: the label, the kind word, who asked, and its row in Review.
+    expect(html).toContain("“Spring repotting”");
+    expect(html).toContain("· Journey");
+    expect(html).toContain(">Waiting<");
+    expect(html).toContain("Vizzy, in Sam&#x27;s chat");
+    expect(html).toContain(`href="${reviewRowHref(REVIEW_IDS.lifecycleJourney("lcj_spring"))}"`);
+    expect(html).toContain(`>${WORK_COPY.openInReview}<`);
+    // Added: the task it became, linked, and who added it after edits.
+    expect(html).toContain(">Added<");
+    expect(html).toContain("Added by you after edits");
+    expect(html).toContain('href="/admin/work/82"');
+    expect(html).toContain(">#82 Check both test accounts</a>");
+    // Dismissed: no label left, so the kind word only.
+    expect(html).toContain('<span class="font-medium">Email style</span>');
+    expect(html).toContain("Dismissed by you");
+    // Each row has its anchor, for the task page's link back.
+    expect(html).toContain('id="draft-aa_task"');
+  });
+
+  it("opens a waiting draft Review doesn't list on its own page, and draws the muted chips dark enough to read", () => {
+    const live = row({ id: "aa_live", kind: "lifecycle_journey", outcome: "waiting", made: "2026-11-25T11:00:00.000Z", label: "Welcome", open: { to: "page", href: "/admin/lifecycle/lcj_live" } });
+    const gone = row({ id: "aa_gone", kind: "brand_note", outcome: "stale", made: "2026-11-25T07:00:00.000Z" });
+    const html = renderToStaticMarkup(createElement(WorkLog, { screen: screenOf({ drafts: [live, gone] }) }));
+    const liveRow = html.slice(html.indexOf('id="draft-aa_live"'), html.indexOf('id="draft-aa_gone"'));
+    expect(liveRow).toContain(`<a href="/admin/lifecycle/lcj_live" class="underline underline-offset-4 hover:text-neutral-800 dark:hover:text-neutral-200">${WORK_COPY.openDraft}</a>`);
+    expect(liveRow).not.toContain(WORK_COPY.openInReview);
+    // Gone, saved again later and nobody decided: 11px text needs 4.5:1, so neutral 600 on 100, and 400 on 900 in dark mode.
+    expect(html).toContain('bg-neutral-100 text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">Gone<');
+  });
+
+  it("says nothing was drafted, on Today and on a past day, and that a past day reads as it stands now", () => {
+    expect(renderToStaticMarkup(createElement(WorkLog, { screen: screenOf({ drafts: [] }) }))).toContain(WORK_COPY.noDraftsToday);
+    const past = renderToStaticMarkup(createElement(WorkLog, { screen: screenOf({ day: "2026-11-24", today: false, drafts: [], draftsAtLeast: true }) }));
+    expect(past).toContain(WORK_COPY.noDraftsPast);
+    expect(past).toContain(WORK_COPY.draftsPastHint);
+    expect(past).toContain(WORK_COPY.draftsAtLeast);
   });
 });

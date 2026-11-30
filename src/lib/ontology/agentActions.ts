@@ -1,6 +1,7 @@
 import { expireAgentActions, forTenant, type WhereClause } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ReviewItem } from "@/lib/review/summary";
+import { REVIEW_IDS } from "@/lib/review/ids";
 import { AgentActionSchema, type AgentAction, type AgentActionId, type AgentActionState } from "@/lib/types/agentAction";
 import type { ContactPersonId } from "./person";
 
@@ -102,20 +103,21 @@ export async function listOpenAgentActionsFrom(
 /**
  * One action's newest suggestions in one state, newest first, through the same index as the open
  * ones (action and state, createdAt desc), with none left out: for Vizzy's get_work, the Work
- * suggestions people dismissed lately and why, so it doesn't word one back.
+ * suggestions people dismissed lately and why, so it doesn't word one back. `createdFrom` and
+ * `createdBefore` bound it to the ones made in a range (createdAt >= from and < before), on the
+ * same field the index orders by, so the same index serves it: Work's Log reads one day this way.
  */
 export async function listRecentAgentActions(
   ctx: TenantContext,
-  opts: { action: string; state: AgentActionState; limit?: number; db?: FirestoreLike },
+  opts: { action: string; state: AgentActionState; limit?: number; createdFrom?: string; createdBefore?: string; db?: FirestoreLike },
 ): Promise<AgentAction[]> {
-  const rows = await forTenant(ctx, opts.db).agentActions.find({
-    where: [
-      ["action", "==", opts.action],
-      ["state", "==", opts.state],
-    ],
-    orderBy: [["createdAt", "desc"]],
-    limit: clamp(opts.limit, OPEN_PAGE),
-  });
+  const where: WhereClause[] = [
+    ["action", "==", opts.action],
+    ["state", "==", opts.state],
+  ];
+  if (opts.createdFrom) where.push(["createdAt", ">=", opts.createdFrom]);
+  if (opts.createdBefore) where.push(["createdAt", "<", opts.createdBefore]);
+  const rows = await forTenant(ctx, opts.db).agentActions.find({ where, orderBy: [["createdAt", "desc"]], limit: clamp(opts.limit, OPEN_PAGE) });
   return parsed(ctx, rows);
 }
 
@@ -177,9 +179,9 @@ export function pageAgentActions(
   );
 }
 
-/** An action's Review item id, beside the others' prefixes ("repo:", "lcj:"). */
+/** An action's Review item id, beside the others' prefixes ("repo:", "lcj:"): built in one place (src/lib/review/ids.ts). */
 export function agentActionReviewItemId(id: AgentActionId): `aa:${string}` {
-  return `aa:${id}`;
+  return REVIEW_IDS.agentAction(id);
 }
 
 /**

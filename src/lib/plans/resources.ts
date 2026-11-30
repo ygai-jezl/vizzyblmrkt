@@ -82,6 +82,18 @@ export const RESOURCES = {
       "other",
     ],
   },
+  /**
+   * Tokens the embedding models read to turn text into search vectors (search by meaning): records
+   * as they are saved or checked, questions as they are looked up, and the knowledge a brand adds.
+   * Counted once per batch of requests (src/lib/plans/meter.ts, embeddingBatch), split by model.
+   */
+  embedding_tokens: {
+    label: "Search vectors",
+    unit: "tokens",
+    capped: false,
+    shownAs: null,
+    purposes: ["search_index", "search_lookup", "knowledge"],
+  },
   /** Images a model draws (blog heroes, post art, email images, ebook images, carousels). */
   images: {
     label: "Images made",
@@ -116,13 +128,17 @@ export const RESOURCES = {
     shownAs: "article_autopilot",
     purposes: ["autopilot"],
   },
-  /** Seconds of Talk with Vizzy calls (Gemini Live audio, billed by the second), counted once as each ends. */
+  /**
+   * Seconds of Gemini Live audio, billed by the second: Talk with Vizzy calls, counted once as each
+   * ends, and sign-up voice chats on waitlist pages, counted once per sign-up when the chat is saved
+   * (the length the browser reported, at most 5 minutes).
+   */
   voice_seconds: {
     label: "Voice conversations",
     unit: "seconds",
     capped: false,
     shownAs: null,
-    purposes: ["onboarding_voice"],
+    purposes: ["onboarding_voice", "waitlist_voice"],
   },
 } as const;
 
@@ -194,6 +210,10 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   get_from_google: "Get from Google",
   autopilot: "Autopilot",
   onboarding_voice: "Talk with Vizzy",
+  search_index: "Keeping search up to date",
+  search_lookup: "Finding by meaning",
+  knowledge: "Reading your knowledge",
+  waitlist_voice: "Sign-up voice chat",
 };
 
 /**

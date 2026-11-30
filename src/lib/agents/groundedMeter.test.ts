@@ -49,9 +49,10 @@ describe("Gemini use is always metered", () => {
   });
 
   it("only gemini.ts calls the models", () => {
-    // embeddings.ts: knowledge search vectors (not counted, help says so). useLiveConversation.ts:
-    // the waitlist's voice chat, which talks to Google directly with a short-lived token (not counted).
-    // useVoiceCall.ts: Talk with Vizzy, the same way; the server counts its seconds as each call ends.
+    // embeddings.ts: search vectors, counted as Search vectors by the batch each caller opens (below). useLiveConversation.ts:
+    // the waitlist's voice chat, which talks to Google directly with a short-lived token; the server
+    // counts its seconds once, when the chat is saved. useVoiceCall.ts: Talk with Vizzy, the same
+    // way; the server counts its seconds as each call ends.
     expect(matching(/\.generateContent(Stream)?\(|new GoogleGenAI\(/)).toEqual(
       [
         join("lib", "agents", "embeddings.ts"),
@@ -68,13 +69,25 @@ describe("Gemini use is always metered", () => {
     // UNMETERED_CALLS (src/lib/loops/registry.ts), so it has its line in LOOPS. Files that call a
     // model and choose nothing, each with its reason:
     const CHOOSES_NOTHING: Record<string, string> = {
-      [join("lib", "agents", "embeddings.ts")]: "knowledge search vectors only turn text into numbers to find similar records (not counted, help says so)",
+      [join("lib", "agents", "embeddings.ts")]: "search vectors only turn text into numbers to find similar records (counted as Search vectors, once per batch)",
     };
     const sdk = /\.generateContent(Stream)?\(|new GoogleGenAI\(/;
     const rest = /aiplatform\.googleapis\.com|discoveryengine\.googleapis\.com|generativelanguage\.googleapis\.com/;
     // useVoiceCall.ts is Talk with Vizzy: the browser talks to Google with a short-lived token, and the
     // server meters each call's seconds under onboarding_voice as it ends (it has its line in LOOPS).
-    const metered = [join("lib", "agents", "gemini.ts"), join("lib", "agents", "agentRuntime.ts"), join("lib", "onboarding", "voice", "useVoiceCall.ts")];
+    // useLiveConversation.ts is the waitlist's voice chat, the same way: the complete route meters
+    // the chat's seconds under waitlist_voice once per sign-up (it has its line in LOOPS).
+    const metered = [
+      join("lib", "agents", "gemini.ts"),
+      join("lib", "agents", "agentRuntime.ts"),
+      join("lib", "onboarding", "voice", "useVoiceCall.ts"),
+      join("lib", "hooks", "useLiveConversation.ts"),
+    ];
+    // Both browser calls are counted on the server, each under its own purpose.
+    const meters = (file: string, purpose: string) =>
+      new RegExp(`usageMeter\\(\\s*[^,()]+,\\s*"voice_seconds",\\s*"${purpose}"`).test(readFileSync(join(SRC, file), "utf8"));
+    expect(meters(join("lib", "onboarding", "voice", "calls.ts"), "onboarding_voice")).toBe(true);
+    expect(meters(join("app", "api", "waitlist", "[campaignId]", "conversation", "complete", "route.ts"), "waitlist_voice")).toBe(true);
     const unmetered = Object.values(UNMETERED_CALLS).map((c) => join(...c.file.split("/").slice(1)));
     const callers = [...new Set([...matching(sdk), ...matching(rest)])].sort();
     expect(callers).toEqual([...new Set([...metered, ...unmetered, ...Object.keys(CHOOSES_NOTHING)])].sort());
@@ -83,6 +96,28 @@ describe("Gemini use is always metered", () => {
     expect(rest.test("`https://${location}-aiplatform.googleapis.com/v1beta1/projects/p`")).toBe(true);
     expect(rest.test("https://us-discoveryengine.googleapis.com/v1/projects/p/locations/us/rankingConfigs/c:rank")).toBe(true);
     expect(rest.test("https://www.googleapis.com/auth/cloud-platform")).toBe(false);
+  });
+
+  it("every file that makes search vectors counts them in a batch on the meter", () => {
+    // embeddings.ts tells the batch open around a request what it spent (embeddingTally.ts); with
+    // none open there is no brand to count it for. So a file that embeds opens one (embeddingBatch,
+    // src/lib/plans/meter.ts), or calls embedForFamily, which does.
+    const EMBEDS = new Set(["embedQuery", "embedDocuments", "embedDocument", "embedForSearch"]);
+    const importsEmbedding = (text: string) =>
+      [...text.matchAll(/import\s+(type\s+)?\{([^}]*)\}\s+from\s+["'](?:@\/lib\/agents\/|\.\/)embeddings["']/g)].some(
+        (m) => !m[1] && m[2]!.split(",").some((part) => EMBEDS.has(part.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0]!.trim()) && !/^\s*type\s/.test(part)),
+      );
+    const embedders = files(SRC).filter((f) => {
+      const text = readFileSync(f, "utf8");
+      return importsEmbedding(text) || /\bembedForFamily\(/.test(text);
+    });
+    expect(embedders.length).toBeGreaterThan(10);
+    const uncounted = embedders.filter((f) => !/\bembeddingBatch\(/.test(readFileSync(f, "utf8"))).map((f) => f.slice(SRC.length + 1));
+    expect(uncounted).toEqual([]);
+    // The scan finds an embedding import when there is one, and skips a type-only one.
+    expect(importsEmbedding('import { embedQuery as q } from "@/lib/agents/embeddings";')).toBe(true);
+    expect(importsEmbedding('import type { embedQuery } from "@/lib/agents/embeddings";')).toBe(false);
+    expect(importsEmbedding('import { SEARCH_EMBEDDING_MODEL } from "@/lib/agents/embeddings";')).toBe(false);
   });
 
   it('never spends under the purpose "other": every call names what it is for', () => {

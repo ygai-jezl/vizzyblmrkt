@@ -413,8 +413,8 @@ export default function YourAudienceHelp({
             <li>each product&apos;s stage for them, and the traits and facts your product sends;</li>
             <li>their company&apos;s size, from company enrichment;</li>
             <li>
-              a voice chat on a sign-up page: its summary, which their browser sent when the chat ended and nobody has checked. An admin
-              can press <strong>Read the conversation</strong> to read what was said.
+              a voice chat on a sign-up page: when it happened and on which {w.one}. An admin can press{" "}
+              <strong>Read the conversation</strong> to read what was said.
             </li>
           </UL>
           <P>

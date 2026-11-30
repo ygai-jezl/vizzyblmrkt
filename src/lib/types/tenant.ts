@@ -239,6 +239,12 @@ export const GitConnectionSchema = z.object({
   reconnect: GitReconnectMarkSchema.optional().catch(undefined),
   /** The connected account handle (for display). */
   accountLogin: z.string().optional(),
+  /**
+   * GitHub App only: the kind of account the install is on, so the manage link can open the
+   * install's own settings page. Written only by a save with GITHUB_APP_LINK_ENABLED on; lenient on
+   * read, so a value this code doesn't know never breaks the tenant read.
+   */
+  accountType: z.enum(["User", "Organization"]).optional().catch(undefined),
   scope: z.string().optional(),
   /** Firebase UID of the admin who connected. */
   connectedBy: z.string().optional(),

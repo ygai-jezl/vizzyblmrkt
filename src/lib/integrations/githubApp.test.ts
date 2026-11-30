@@ -1,6 +1,22 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { generateKeyPairSync, createVerify } from "node:crypto";
-import { appJwt, githubAppConfig, installUrl, listInstallationRepos, manageInstallationUrl, mintInstallationToken, verifyUserInstallation } from "./githubApp";
+import {
+  appJwt,
+  authorizeUrl,
+  canSeeWholeInstall,
+  getInstallationAccount,
+  githubAppConfig,
+  installUrl,
+  installationSettingsUrl,
+  listInstallationRepos,
+  listUserInstallations,
+  manageInstallationUrl,
+  manageUrlFor,
+  mintInstallationToken,
+  storedSettingsUrl,
+  userTokenFromCode,
+  verifyUserInstallation,
+} from "./githubApp";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const pem = privateKey.export({ format: "pem", type: "pkcs8" }).toString();
@@ -93,3 +109,137 @@ describe("GitHub App (read-only)", () => {
   });
 });
 
+describe("linking an install that already exists (GITHUB_APP_LINK_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("sends people to GitHub's authorize page with our callback and state", () => {
+    const u = new URL(authorizeUrl(cfg, "https://yougrow.test/api/admin/integrations/github/callback", "st.ate"));
+    expect(u.origin + u.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      client_id: "Iv1.test",
+      redirect_uri: "https://yougrow.test/api/admin/integrations/github/callback",
+      state: "st.ate",
+    });
+  });
+
+  it("exchanges the code for a user token it never keeps", async () => {
+    const ok = fakeFetch(() => ({ status: 200, body: { access_token: "ghu_user" } }));
+    expect(await userTokenFromCode({ code: "c", redirectUri: "https://yougrow.test/cb" }, cfg, ok.f)).toEqual({ ok: true, token: "ghu_user" });
+    expect(new URLSearchParams(String(ok.calls[0]!.init?.body)).get("redirect_uri")).toBe("https://yougrow.test/cb");
+    const refused = fakeFetch(() => ({ status: 200, body: { error: "bad_verification_code" } }));
+    expect(await userTokenFromCode({ code: "c", redirectUri: "x" }, cfg, refused.f)).toEqual({ ok: false, reason: "token_exchange_failed" });
+  });
+
+  it("lists the installs the person can reach, with each account's kind, whether it only reads and whether it is suspended", async () => {
+    const { f, calls } = fakeFetch(() => ({
+      status: 200,
+      body: {
+        installations: [
+          { id: 11, account: { login: "fernhill-web", type: "Organization" }, permissions: { contents: "read", metadata: "read" }, repository_selection: "all" },
+          { id: 12, account: { login: "sam-example", type: "User" }, permissions: { contents: "read" }, repository_selection: "selected" },
+          { id: 13, account: { login: "writer-org", type: "Organization" }, permissions: { contents: "write" }, repository_selection: "all" },
+          { id: "14", account: { login: "bad-id" } },
+          { id: 15, account: null },
+          { id: 16, account: { login: "paused-org", type: "Organization" }, permissions: { contents: "read" }, repository_selection: "all", suspended_at: "2026-11-20T00:00:00Z" },
+        ],
+      },
+    }));
+    const r = await listUserInstallations("ghu_user", f);
+    expect(new Headers(calls[0]!.init?.headers).get("authorization")).toBe("Bearer ghu_user");
+    expect(r).toEqual({
+      ok: true,
+      installations: [
+        { installationId: 11, accountLogin: "fernhill-web", accountType: "Organization", repositorySelection: "all", readOnly: true, suspended: false },
+        { installationId: 12, accountLogin: "sam-example", accountType: "User", repositorySelection: "selected", readOnly: true, suspended: false },
+        { installationId: 13, accountLogin: "writer-org", accountType: "Organization", repositorySelection: "all", readOnly: false, suspended: false },
+        { installationId: 15, accountLogin: null, accountType: null, repositorySelection: null, readOnly: true, suspended: false },
+        { installationId: 16, accountLogin: "paused-org", accountType: "Organization", repositorySelection: "all", readOnly: true, suspended: true },
+      ],
+    });
+    expect(await listUserInstallations("ghu_user", fakeFetch(() => ({ status: 401, body: {} })).f)).toEqual({ ok: false, reason: "installations_lookup_failed" });
+  });
+
+  /** GitHub answering with `mine` repositories for the person and `all` for the install. */
+  const counts = (mine: number, all: number) =>
+    fakeFetch((url) =>
+      url.includes("/user/installations/")
+        ? { status: 200, body: { total_count: mine, repositories: [] } }
+        : url.endsWith("/access_tokens")
+          ? { status: 201, body: { token: "ghs_app" } }
+          : { status: 200, body: { total_count: all, repositories: [] } },
+    );
+
+  it("offers an install only when the person sees every repository it covers", async () => {
+    const equal = counts(9, 9);
+    expect(await canSeeWholeInstall("ghu_user", 77, cfg, equal.f)).toBe(true);
+    expect(equal.calls[0]!.url).toBe("https://api.github.com/user/installations/77/repositories?per_page=1");
+    expect(new Headers(equal.calls[0]!.init?.headers).get("authorization")).toBe("Bearer ghu_user");
+    expect(equal.calls[1]!.url).toBe("https://api.github.com/app/installations/77/access_tokens");
+    expect(equal.calls[2]!.url).toBe("https://api.github.com/installation/repositories?per_page=1");
+    expect(new Headers(equal.calls[2]!.init?.headers).get("authorization")).toBe("Bearer ghs_app");
+    // A member who can reach 2 of the organisation's 9.
+    expect(await canSeeWholeInstall("ghu_user", 77, cfg, counts(2, 9).f)).toBe(false);
+    expect(await canSeeWholeInstall("ghu_user", 77, cfg, counts(0, 0).f)).toBe(true);
+  });
+
+  it("throws when GitHub doesn't give a count, so callers can tell it apart from a short one", async () => {
+    const down = fakeFetch(() => ({ status: 502, body: {} }));
+    await expect(canSeeWholeInstall("ghu_user", 77, cfg, down.f)).rejects.toThrow("github_repo_count_failed:502");
+  });
+
+  it("links to the install's own settings page, by the kind of account it's on", () => {
+    expect(installationSettingsUrl({ installationId: 48213075, accountLogin: "fernhill-web", accountType: "Organization" })).toBe(
+      "https://github.com/organizations/fernhill-web/settings/installations/48213075",
+    );
+    expect(installationSettingsUrl({ installationId: 9, accountLogin: "sam-example", accountType: "User" })).toBe("https://github.com/settings/installations/9");
+    expect(installationSettingsUrl({ installationId: 9, accountLogin: "sam-example" })).toBeNull();
+    expect(installationSettingsUrl({ installationId: 9, accountLogin: "../evil", accountType: "Organization" })).toBeNull();
+    expect(installationSettingsUrl({ installationId: 0, accountLogin: "x", accountType: "User" })).toBeNull();
+  });
+
+  it("asks GitHub, as the app, which account an install is on", async () => {
+    const { f, calls } = fakeFetch(() => ({ status: 200, body: { account: { login: "fernhill-web", type: "Organization" } } }));
+    expect(await getInstallationAccount(77, cfg, f)).toEqual({ accountLogin: "fernhill-web", accountType: "Organization" });
+    expect(calls[0]!.url).toBe("https://api.github.com/app/installations/77");
+    expect(new Headers(calls[0]!.init?.headers).get("authorization")).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+    expect(await getInstallationAccount(77, cfg, fakeFetch(() => ({ status: 404, body: {} })).f)).toBeNull();
+  });
+
+  it("gives up on the account lookup after the time it is given", async () => {
+    const hang = (async (_u: string, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof fetch;
+    const t0 = Date.now();
+    await expect(getInstallationAccount(77, cfg, hang, 30)).rejects.toThrow();
+    expect(Date.now() - t0).toBeLessThan(2_000);
+  });
+
+  describe("the manage link", () => {
+    const app = (over: Record<string, unknown> = {}) => ({ kind: "app", installationId: 77, accountLogin: "fernhill-web", ...over });
+    const orgPage = "https://github.com/organizations/fernhill-web/settings/installations/77";
+    const picker = "https://github.com/apps/yougrow-connect/installations/new";
+
+    it("uses the stored account type, switch on or off", () => {
+      vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
+      expect(manageUrlFor(app({ accountType: "Organization" }), cfg)).toBe(orgPage);
+      vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+      expect(manageUrlFor(app({ accountType: "Organization" }), cfg)).toBe(orgPage);
+      expect(storedSettingsUrl(app({ accountType: "User" }))).toBe("https://github.com/settings/installations/77");
+    });
+
+    it("prefers the account GitHub just named, so a renamed organisation's link still opens", () => {
+      const renamed = { accountLogin: "fernhill-studio", accountType: "Organization" as const };
+      expect(manageUrlFor(app({ accountType: "Organization" }), cfg, renamed)).toBe("https://github.com/organizations/fernhill-studio/settings/installations/77");
+      expect(manageUrlFor(app(), cfg, renamed)).toBe("https://github.com/organizations/fernhill-studio/settings/installations/77");
+      // GitHub naming nothing useful keeps the stored page.
+      expect(manageUrlFor(app({ accountType: "Organization" }), cfg, { accountLogin: null, accountType: null })).toBe(orgPage);
+    });
+
+    it("is today's page with nothing stored and nothing fresh, for a classic connection, or with no install", () => {
+      expect(manageUrlFor(app(), cfg)).toBe(picker);
+      expect(manageUrlFor(app(), cfg, null)).toBe(picker);
+      expect(manageUrlFor({ kind: "oauth" }, cfg, { accountLogin: "fernhill-web", accountType: "Organization" })).toBe(picker);
+      expect(manageUrlFor({ kind: "app" }, cfg)).toBe(picker);
+      expect(storedSettingsUrl({ kind: "oauth", installationId: 77, accountType: "User" })).toBeNull();
+    });
+  });
+});

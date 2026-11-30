@@ -29,8 +29,12 @@ export interface FunctionDecl {
 }
 export interface ModelTurn {
   parts: Part[];
-  /** total: the tokens the call was billed for, when the model says (prompt, answer, thinking and tools). */
-  usage: { input: number; output: number; total?: number };
+  /**
+   * total: the tokens the call was billed for, when the model says (prompt, answer, thinking and
+   * tools). output holds the answer and the thinking (billed alike); thinking and cached, when the
+   * model says, are the part of output spent thinking and the part of input read from a cache.
+   */
+  usage: { input: number; output: number; total?: number; thinking?: number; cached?: number };
 }
 export interface ModelClient {
   /** The model id, for the usage meter. */

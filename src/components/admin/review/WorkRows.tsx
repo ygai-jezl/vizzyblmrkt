@@ -7,6 +7,7 @@ import { workCall, workErrorText } from "@/components/admin/work/api";
 import { PlanText } from "@/components/admin/work/PlanView";
 import { useFocusSwap } from "@/components/admin/work/useFocusSwap";
 import type { ReviewItem } from "@/lib/review/summary";
+import { reviewAnchor } from "@/lib/review/ids";
 import {
   agentFromWords,
   agentSuggestsKind,
@@ -21,7 +22,7 @@ import {
   type CheckTap,
   type WorkReviewPayload,
 } from "@/lib/work/reviewCards";
-import { addedToWorkLine, DECLINE_WHY_CHOICES, dismissedLine } from "@/lib/work/suggestion";
+import { addedToWorkLine, alreadyAddedLine, DECLINE_WHY_CHOICES, dismissedLine } from "@/lib/work/suggestion";
 import type { DeclineWhy } from "@/lib/types/agentAction";
 import { WORK_LIMITS, type DecisionOptionId, type WorkRead, type WorkStatus } from "@/lib/work/types";
 
@@ -188,7 +189,17 @@ export function suggestionButtons(busy: SuggestionBusy): { add: { label: string;
   };
 }
 
-type SuggestionDone = { kind: "added"; ref: number; title: string; status: WorkStatus } | { kind: "dismissed"; line: string };
+type SuggestionDone =
+  | { kind: "added"; ref: number; title: string; status: WorkStatus }
+  /** Added already, on the add page or by someone else: the task it became, named by the server. */
+  | { kind: "already"; ref: number; title: string }
+  | { kind: "dismissed"; line: string };
+
+/** The task a refusal says the suggestion became, if any. */
+function becameOf(data: unknown): { ref: number; title: string } | null {
+  const t = (data as { task?: { ref?: unknown; title?: unknown } } | null)?.task;
+  return t && typeof t.ref === "number" && typeof t.title === "string" ? { ref: t.ref, title: t.title } : null;
+}
 
 export function WorkSuggestionRow({ item }: { item: Of<"suggestion"> }) {
   const [busy, setBusy] = useState<SuggestionBusy>(null);
@@ -202,7 +213,10 @@ export function WorkSuggestionRow({ item }: { item: Of<"suggestion"> }) {
     setError(null);
     const r = await workCall<{ task: { task: { ref: number; title: string; status: WorkStatus } } }>(path, "POST", { decision: "add", rev: item.work.rev });
     setBusy(null);
-    if (!r.ok) return setError(workErrorText(r.data));
+    if (!r.ok) {
+      const became = becameOf(r.data);
+      return became ? setDone({ kind: "already", ...became }) : setError(workErrorText(r.data));
+    }
     const t = r.data.task.task;
     setDone({ kind: "added", ref: t.ref, title: t.title, status: t.status });
   }
@@ -211,7 +225,10 @@ export function WorkSuggestionRow({ item }: { item: Of<"suggestion"> }) {
     setError(null);
     const r = await workCall<{ line: string }>(path, "POST", { decision: "dismiss", rev: item.work.rev, ...(why ? { why } : {}) });
     setBusy(null);
-    if (!r.ok) return setError(workErrorText(r.data));
+    if (!r.ok) {
+      const became = becameOf(r.data);
+      return became ? setDone({ kind: "already", ...became }) : setError(workErrorText(r.data));
+    }
     setDone({ kind: "dismissed", line: r.data.line ?? dismissedLine(item.work.title, why) });
   }
 
@@ -219,6 +236,17 @@ export function WorkSuggestionRow({ item }: { item: Of<"suggestion"> }) {
     return (
       <DoneLine>
         {addedToWorkLine(done.ref, done.title, done.status)}{" "}
+        <Link href={`/admin/work/${done.ref}`} className="font-medium text-shell-ink underline underline-offset-4">
+          {C.openIt}
+        </Link>
+      </DoneLine>
+    );
+  }
+  if (done?.kind === "already") {
+    // Decided elsewhere: the row names and links the task the suggestion became.
+    return (
+      <DoneLine>
+        {alreadyAddedLine(done.ref, done.title)}{" "}
         <Link href={`/admin/work/${done.ref}`} className="font-medium text-shell-ink underline underline-offset-4">
           {C.openIt}
         </Link>
@@ -265,7 +293,8 @@ export function WorkSuggestionRowView({
   // Dismiss opens its reasons in place of the buttons: focus moves to the first reason, and back to Dismiss on Cancel.
   const focus = useFocusSwap(asking);
   return (
-    <li className={ROW}>
+    // Work's Log links to the suggestion's row here by this anchor (src/lib/review/ids.ts).
+    <li id={reviewAnchor(item.id)} className={`${ROW} scroll-mt-16 target:ring-2 target:ring-sky-400`}>
       <span className={ICON} aria-hidden>
         <Sparkles size={14} />
       </span>

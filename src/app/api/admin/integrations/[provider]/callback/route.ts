@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { integrationsHopAdmin } from "@/lib/integrations/admin";
+import { randomUUID } from "node:crypto";
+import { integrationsHopAdmin, type HopGate } from "@/lib/integrations/admin";
 import {
+  GIT_LINK_CHOICE_COOKIE,
   GIT_STATE_COOKIE,
   PROVIDERS,
   gitCallbackPath,
+  gitLinkChoiceCookieOptions,
+  gitStateCookieOptions,
   isGitProvider,
   oauthOrigin,
   grantedScopes,
@@ -13,9 +17,18 @@ import {
 import { verifyState, encryptToken, gitRefreshAad } from "@/lib/integrations/crypto";
 import { getTenantById, setTenantGitConnection } from "@/lib/tenant";
 import { isGitRepoSelectionEnabled } from "@/lib/integrations/repos";
-import { githubAppConfig, verifyUserInstallation } from "@/lib/integrations/githubApp";
-import { isConnectorRevokeEnabled } from "@/lib/integrations/flags";
+import { authorizeUrl, githubAppConfig, installUrl, verifyUserInstallation, type GitHubAppConfig } from "@/lib/integrations/githubApp";
+import { isConnectorRevokeEnabled, isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
 import { revokeReplacedGitConnection } from "@/lib/integrations/revoke";
+import {
+  chooseToken,
+  connectState,
+  isConnectStep,
+  linkableInstalls,
+  saveAppConnection,
+  verifyLinkableInstall,
+  type InstallChoice,
+} from "@/lib/integrations/githubAppLink";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,6 +52,33 @@ async function priorConnection(tenantId: string, provider: GitProvider) {
   return (await getTenantById(tenantId))?.gitConnections?.[provider];
 }
 
+/** On to GitHub with a fresh nonce cookie: the authorize page (link) or the install page. */
+function hopWithNonce(url: string, nonce: string, origin: string): NextResponse {
+  const res = NextResponse.redirect(url);
+  res.cookies.set(GIT_STATE_COOKIE, nonce, gitStateCookieOptions("github", origin));
+  return res;
+}
+
+/** Through GitHub's authorize page with a fresh state and nonce, to "Which GitHub account?".
+ *  `hint` is an install GitHub named, listed first when the person may link it. */
+function toAuthorize(app: GitHubAppConfig, origin: string, tenantId: string, hint: number | null): NextResponse {
+  const nonce = randomUUID();
+  const state = connectState(tenantId, "link", nonce, hint);
+  return hopWithNonce(authorizeUrl(app, `${origin}${gitCallbackPath("github")}`, state), nonce, origin);
+}
+
+/** The signed-in person's session whatever their role, or null when signed out. */
+function sessionOf(gate: HopGate) {
+  if (gate.ok) return gate.ctx;
+  return gate.why === "forbidden" ? gate.member : null;
+}
+
+/** Whether the brand's GitHub connection is this install. */
+async function holdsInstall(tenantId: string, installationId: number): Promise<boolean> {
+  const conn = (await getTenantById(tenantId))?.gitConnections?.github;
+  return conn?.kind === "app" && conn.installationId === installationId;
+}
+
 /**
  * OAuth callback: provider redirects here with code+state. CSRF is the signed,
  * tenant-bound state plus the nonce cookie set by /start, which binds the flow to the
@@ -50,6 +90,15 @@ async function priorConnection(tenantId: string, provider: GitProvider) {
  * With CONNECTOR_REVOKE_ENABLED on, a token this callback replaces (a reconnect, or an
  * older GitHub connection switched to the GitHub App) is revoked after the save, only
  * when it differs from the new one.
+ *
+ * GitHub without our state (ADR-0030): a change to the app's repositories made on GitHub
+ * says "updated" only when the brand the person has open holds that install, and otherwise
+ * not_connected, for members too and with linking off. With GITHUB_APP_LINK_ENABLED on, an
+ * admin is sent on through the authorize page instead, as is an install made on GitHub (its
+ * unbound code is never exchanged). A link state comes back from the authorize page with no
+ * install: the installs the person may link go into the git_link_choice cookie and the page
+ * opens "Which GitHub account?" (`choose=github`), with how many were left out (even when that is
+ * all of them), or GitHub's install page when the app is on none they can reach.
  */
 export async function GET(
   req: Request,
@@ -74,15 +123,32 @@ export async function GET(
   }
   const code = sp.get("code");
   const stateRaw = sp.get("state");
-  // A customer changed the GitHub App's repositories on GitHub, which sends them
-  // back here without our state. Nothing to store — the installation id is
-  // unchanged and GitHub enforces the new repo list — so confirm, write nothing.
-  if (provider === "github" && githubAppConfig() && sp.get("setup_action") === "update" && !stateRaw) {
-    return back(origin, { status: "ok", provider, updated: "1" });
+  const redirectUri = `${origin}${gitCallbackPath(provider)}`;
+  // GitHub App installation (read-only): store the installation, never a token.
+  const app = provider === "github" ? githubAppConfig() : null;
+  const linking = app && isGitHubAppLinkEnabled() ? app : null;
+  const installationId = Number(sp.get("installation_id"));
+  const hasInstallation = Number.isInteger(installationId) && installationId > 0;
+  // A customer changed the GitHub App's repositories on GitHub, which sends them back
+  // here without our state. Nothing to store: the installation id is unchanged and
+  // GitHub enforces the new repo list. Say so only when the brand they have open holds
+  // that install; otherwise it would be a false success (decision 11, with linking off too).
+  if (app && sp.get("setup_action") === "update" && !stateRaw) {
+    const session = sessionOf(gate);
+    if (!session) return back(origin, { status: "error", reason: "forbidden", provider });
+    try {
+      if (hasInstallation && (await holdsInstall(session.tenantId, installationId))) {
+        return back(origin, { status: "ok", provider, updated: "1" });
+      }
+    } catch {
+      return back(origin, { status: "error", reason: "exception", provider });
+    }
+    if (linking && gate.ok) return toAuthorize(linking, origin, gate.ctx.tenantId, hasInstallation ? installationId : null);
+    return back(origin, { status: "error", reason: "not_connected", provider });
   }
   // An organisation MEMBER (not an owner) asked their org to install the app.
   // GitHub has notified the owners; there's no installation to store yet.
-  if (provider === "github" && githubAppConfig() && sp.get("setup_action") === "request") {
+  if (app && sp.get("setup_action") === "request") {
     return back(origin, { status: "requested", provider });
   }
   // Everything below can store a connection: admins only. The two GitHub branches
@@ -90,10 +156,17 @@ export async function GET(
   // whoever changed the app there.
   if (!gate.ok) return back(origin, { status: "error", reason: "forbidden", provider });
   const { ctx } = gate;
+  // Installed straight from GitHub (or an owner approved a request): no state, so we
+  // can't tell who started it. Its code is never exchanged; the admin goes through the
+  // authorize page with a fresh state and nonce, and picks the install on the card.
+  if (linking && !stateRaw && sp.get("setup_action") === "install") {
+    return toAuthorize(linking, origin, ctx.tenantId, hasInstallation ? installationId : null);
+  }
   if (!code || !stateRaw) return back(origin, { status: "error", reason: "missing_code", provider });
 
   const state = verifyState(stateRaw);
-  if (!state || state.t !== ctx.tenantId || state.p !== provider) {
+  // A choose token only lists installs to pick from; it never stands in for OAuth state.
+  if (!state || state.t !== ctx.tenantId || state.p !== provider || !isConnectStep(state.m)) {
     return back(origin, { status: "error", reason: "bad_state", provider });
   }
   if (typeof state.ts !== "number" || Date.now() - state.ts > STATE_MAX_AGE_MS) {
@@ -107,31 +180,46 @@ export async function GET(
     return back(origin, { status: "error", reason: "bad_state", provider });
   }
 
-  const redirectUri = `${origin}${gitCallbackPath(provider)}`;
-
-  // GitHub App installation (read-only): store the installation, never a token.
-  const app = provider === "github" ? githubAppConfig() : null;
-  const installationId = Number(sp.get("installation_id"));
-  const revokeReplaced = isConnectorRevokeEnabled();
-  if (app && Number.isInteger(installationId) && installationId > 0) {
+  // Back from the authorize page: list the installs this person may link. Never linked
+  // without a click, even with one (decision 9): a crafted link can't attach an install
+  // to whichever brand is open.
+  if (linking && state.m === "link" && !hasInstallation) {
     try {
-      const v = await verifyUserInstallation({ code, installationId, redirectUri }, app);
-      if (!v.ok) return back(origin, { status: "error", reason: v.reason, provider });
-      // Switch now: an older GitHub connection's token is replaced by the installation.
-      const prior = revokeReplaced ? await priorConnection(ctx.tenantId, provider) : undefined;
-      await setTenantGitConnection(ctx.tenantId, provider, {
-        provider,
-        kind: "app",
-        installationId,
-        accountLogin: v.accountLogin ?? undefined,
-        scope: "contents:read",
-        connectedBy: ctx.userId,
-        connectedAt: new Date().toISOString(),
-      });
-      // After the save, best effort (never throws). An installation is never uninstalled.
-      if (revokeReplaced) {
-        await revokeReplacedGitConnection(ctx.tenantId, prior, { accessToken: null, refreshToken: null });
+      const hint = typeof state.i === "number" ? state.i : null;
+      const r = await linkableInstalls({ code, redirectUri }, linking, hint);
+      if (!r.ok) return back(origin, { status: "error", reason: r.reason, provider });
+      if (!r.whole.length && !r.partial) {
+        // Not installed anywhere they can reach yet: on to GitHub's install page.
+        const nonce = randomUUID();
+        return hopWithNonce(installUrl(linking, connectState(ctx.tenantId, "install", nonce)), nonce, origin);
       }
+      // The card even when every install is one they see only part of: it says how many it left
+      // out, and Install on another account is the way on.
+      const res = back(origin, { choose: provider, provider });
+      res.cookies.set(GIT_LINK_CHOICE_COOKIE, chooseToken(ctx.tenantId, randomUUID(), r.whole, r.partial), gitLinkChoiceCookieOptions(origin));
+      return res;
+    } catch {
+      return back(origin, { status: "error", reason: "exception", provider });
+    }
+  }
+
+  const revokeReplaced = isConnectorRevokeEnabled();
+  if (app && hasInstallation) {
+    try {
+      // With linking on, an install is linked only when the person sees all of it (decision 7).
+      let install: Omit<InstallChoice, "repositorySelection">;
+      if (linking) {
+        const v = await verifyLinkableInstall({ code, redirectUri, installationId }, linking);
+        if (!v.ok) return back(origin, { status: "error", reason: v.reason, provider });
+        install = v.install;
+      } else {
+        const v = await verifyUserInstallation({ code, installationId, redirectUri }, app);
+        if (!v.ok) return back(origin, { status: "error", reason: v.reason, provider });
+        install = { installationId, accountLogin: v.accountLogin, accountType: null };
+      }
+      // Switch now: an older GitHub connection's token is replaced by the installation,
+      // and revoked after the save (CONNECTOR_REVOKE_ENABLED). An install is never uninstalled.
+      await saveAppConnection(ctx.tenantId, ctx.userId, install);
       return back(origin, { status: "ok", provider });
     } catch {
       return back(origin, { status: "error", reason: "exception", provider });

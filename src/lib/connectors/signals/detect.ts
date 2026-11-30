@@ -1,4 +1,5 @@
 import { embedDocuments } from "@/lib/agents/embeddings";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { isBrandMapEnabled, isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { nearestSubjectsMany } from "@/lib/brandMap/embed";
 import { proposedQuestion } from "@/lib/brandMap/proposals";
@@ -742,7 +743,9 @@ async function nearQuestions(ctx: TenantContext, searches: Array<{ text: string;
   for (const s of searches) if (s.subjectId && !bySubject.has(s.subjectId)) bySubject.set(s.subjectId, await map.questionsOf(s.subjectId).catch(() => []));
   const questions = [...new Set([...bySubject.values()].flat())];
   if (!questions.length) return out;
-  const vectors = await (deps.embed ?? embedDocuments)([...searches.map((s) => ({ content: s.text, title: "Question" })), ...questions.map((q) => ({ content: q, title: "Question" }))], ctx.region).catch(() => null);
+  const vectors = await embeddingBatch(ctx, "search_lookup", () =>
+    (deps.embed ?? embedDocuments)([...searches.map((s) => ({ content: s.text, title: "Question" })), ...questions.map((q) => ({ content: q, title: "Question" }))], ctx.region),
+  ).catch(() => null);
   const vectorOf = new Map(questions.map((q, i) => [q, vectors?.[searches.length + i] ?? null] as const));
   searches.forEach((s, i) => {
     const mine = s.subjectId ? (bySubject.get(s.subjectId) ?? []) : questions;

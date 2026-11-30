@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { BRAND_STYLE, BrandMark, type FlatBrandId } from "@/components/site/BrandIcons";
 import { GitRepoPicker } from "./GitRepoPicker";
 import { connectErrorMessage } from "./connectErrors";
+import { GitHubAccountChooser, type ChooseResult } from "./connect/GitHubAccountChooser";
 
 interface ProviderStatus {
   label: string;
@@ -123,6 +124,13 @@ export function ConnectionsPanel() {
     window.open(`/api/admin/integrations/${p}/start`, "git-oauth", "width=920,height=820");
   }
 
+  // "Which GitHub account?" finished (GITHUB_APP_LINK_ENABLED): reload with the usual banner.
+  const chosen = useCallback((r: ChooseResult | null) => {
+    const q = !r ? "" : r.ok ? "?status=ok&provider=github" : `?status=error&reason=${encodeURIComponent(r.reason)}&provider=github`;
+    window.location.replace(`/admin/account/connections${q}`);
+  }, []);
+  const choosing = sp.get("choose") === "github";
+
   async function disconnect(p: string) {
     const label = providers?.[p]?.label ?? p;
     if (!window.confirm(`Disconnect ${label}?`)) return;
@@ -191,6 +199,8 @@ export function ConnectionsPanel() {
           {banner.msg}
         </p>
       ) : null}
+
+      {choosing ? <GitHubAccountChooser onDone={chosen} /> : null}
 
       <div className="space-y-2">
         {PROVIDER_IDS.map((p) => {

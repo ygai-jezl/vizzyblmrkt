@@ -234,7 +234,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     description: "One person joining one launch's waitlist: their address or phone, answers, referral and consent. An identity of a person.",
     place: "idea",
     status: "built",
-    madeBy: ["waitlist_rank", "waitlist_voice_chat"],
+    madeBy: ["waitlist_rank", "waitlist_voice"],
     home: "brand",
     personal: "people",
     stores: [regional("signups"), ...mirrors("signups")],
@@ -882,7 +882,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     description: "Sites, files and repos the brand chose to read, in chunks with embeddings, plus a record of each page and each run.",
     place: "support",
     status: "built",
-    madeBy: [],
+    madeBy: ["knowledge"],
     home: "brand",
     personal: "none",
     stores: [
@@ -1438,7 +1438,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "usage_meter",
     name: "Usage meter",
-    description: "What a brand used of each paid resource this month, such as web searches for research, by the feature that used it.",
+    description: "What a brand used of each paid resource this month, such as web searches for research, by the feature that used it, with AI model use by model and by token kind.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -1450,7 +1450,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { none: "counts only, kept as the record of what the brand used" },
     export: { none: NOT_PERSONAL },
     search: { none: "counts, read on Plan and usage" },
-    numbers: { meanings: ["usedThisMonth", "monthlyLimit", "leftThisMonth"], tool: "get_usage" },
+    numbers: { meanings: ["usedThisMonth", "monthlyLimit", "leftThisMonth", "inputTokens", "outputTokens", "thinkingTokens", "cachedTokens"], tool: "get_usage" },
   },
   {
     id: "loop_day",
@@ -2237,7 +2237,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "The brand's own index of what it wrote, by words and meaning, in its region's search database. With SEARCH_FAMILY_INDEX_ENABLED it also keeps the brand map family for every brand, each with its status (subjects and situations decided or proposed, kept notes, questions asked or answered, competitor articles), for the readers that match by meaning; people's search shows no proposal or answered question (ADR-0025).",
     place: "platform",
     status: "built",
-    madeBy: [],
+    madeBy: ["search_index"],
     home: "brand",
     personal: "none",
     stores: [
@@ -3003,7 +3003,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "agent_action",
     name: "Agent action",
     description:
-      "One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired). Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts; a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.",
+      "One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired). Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts; a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.",
     place: "partner_agent",
     status: "built",
     madeBy: [
@@ -3058,7 +3058,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     personFields: [{ field: "personId", stampedAtWrite: true }],
     erase: HISTORY_ERASE,
     export: HISTORY_EXPORT,
-    search: { none: `found on Review; ${HISTORY_SEARCH}` },
+    search: { none: `found on Review and Work's Log; ${HISTORY_SEARCH}` },
     numbers: { none: NO_NUMBERS },
   },
   {

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { ModelTokens } from "@/lib/types/usageMeter";
 import { addChatUsage, parseUpstreamRecords } from "./agentRuntime";
 
 // Vizzy's chat tokens are counted from the agent's own events (Agent Engine sends ADK events as
-// snake_case JSON): only events that aren't partial, by model.
+// snake_case JSON): only events that aren't partial, by model and by kind.
 describe("Vizzy chat tokens", () => {
   it("adds final events' tokens by model, and skips partials", () => {
     const lines = [
@@ -12,8 +13,36 @@ describe("Vizzy chat tokens", () => {
       `data: ${JSON.stringify({ content: { parts: [{ text: "Done." }] }, usageMetadata: { totalTokenCount: 50 }, modelVersion: "gemini-3.1-pro" })}`,
       `data: ${JSON.stringify({ content: { parts: [{ text: "no usage" }] } })}`,
     ];
-    const totals = new Map<string, number>();
+    const totals = new Map<string, ModelTokens>();
     for (const evt of parseUpstreamRecords(lines)) addChatUsage(evt, totals);
-    expect(Object.fromEntries(totals)).toEqual({ "gemini-3.8-flash": 1500, "gemini-3.1-pro": 50 });
+    expect(Object.fromEntries([...totals].map(([m, t]) => [m, t.total]))).toEqual({ "gemini-3.8-flash": 1500, "gemini-3.1-pro": 50 });
+  });
+
+  it("splits each model's tokens into input, output, thinking and cached, in either spelling", () => {
+    const lines = [
+      `data: ${JSON.stringify({
+        content: { parts: [{ function_call: { name: "search_brand" } }] },
+        usage_metadata: { prompt_token_count: 8000, tool_use_prompt_token_count: 0, candidates_token_count: 40, thoughts_token_count: 300, cached_content_token_count: 6000, total_token_count: 8340 },
+        model_version: "gemini-3.8-flash",
+      })}`,
+      `data: ${JSON.stringify({
+        content: { parts: [{ text: "Mostly reading." }] },
+        usage_metadata: { prompt_token_count: 9000, candidates_token_count: 200, thoughts_token_count: 100, total_token_count: 9300 },
+        model_version: "gemini-3.8-flash",
+      })}`,
+      `data: ${JSON.stringify({
+        content: { parts: [{ text: "Done." }] },
+        usageMetadata: { promptTokenCount: 30, toolUsePromptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 50 },
+        modelVersion: "gemini-3.1-pro",
+      })}`,
+      // A partial carries the same usage as its final copy: never counted twice.
+      `data: ${JSON.stringify({ content: { parts: [{ text: "Mos" }] }, partial: true, usage_metadata: { prompt_token_count: 9000, total_token_count: 9300 }, model_version: "gemini-3.8-flash" })}`,
+    ];
+    const totals = new Map<string, ModelTokens>();
+    for (const evt of parseUpstreamRecords(lines)) addChatUsage(evt, totals);
+    expect(totals.get("gemini-3.8-flash")).toEqual({ total: 17_640, input: 17_000, output: 240, thinking: 400, cached: 6000 });
+    expect(totals.get("gemini-3.1-pro")).toEqual({ total: 50, input: 40, output: 10, thinking: 0, cached: 0 });
+    const flash = totals.get("gemini-3.8-flash")!;
+    expect(flash.input + flash.output + flash.thinking).toBe(flash.total);
   });
 });

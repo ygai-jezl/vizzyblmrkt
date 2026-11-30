@@ -1,4 +1,5 @@
 import { embedForSearch } from "@/lib/agents/embeddings";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { TenantContext } from "@/lib/tenant/types";
 import { isSearchFamilyIndexEnabled } from "./flags";
@@ -52,9 +53,12 @@ export async function embedForFamily(
 ): Promise<Array<number[] | null>> {
   if (!texts.length) return [];
   const embed = deps.embedSearch ?? embedForSearch;
-  const out = "query" in as
-    ? embed(texts.map((content) => ({ content: content.slice(0, 2000) })), ctx.region, "RETRIEVAL_QUERY")
-    : embed(texts.map((content) => ({ content: content.slice(0, 2000), title: as.title(content) })), ctx.region, "RETRIEVAL_DOCUMENT");
+  // A lookup batch on the meter: one write for all these texts.
+  const out = embeddingBatch(ctx, "search_lookup", () =>
+    "query" in as
+      ? embed(texts.map((content) => ({ content: content.slice(0, 2000) })), ctx.region, "RETRIEVAL_QUERY")
+      : embed(texts.map((content) => ({ content: content.slice(0, 2000), title: as.title(content) })), ctx.region, "RETRIEVAL_DOCUMENT"),
+  );
   return out.catch(() => texts.map(() => null));
 }
 

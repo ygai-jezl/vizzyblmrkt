@@ -5,7 +5,7 @@ import { keptMade } from "@/lib/loops/made";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { learnedFor } from "@/lib/loops/read";
 import type { Made } from "@/lib/types/loopStamp";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, embeddingBatch } from "@/lib/plans/meter";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { fence, oneLine } from "@/lib/brandMap/lineChecks";
 import { readBrandMap } from "@/lib/brandMap/store";
@@ -469,12 +469,19 @@ export async function pickNextUp(
   const byQuery = new Map(signals.map((s) => [queryKey(s.about.query), s] as const));
   const search = deps.search ?? ((c, q, o) => searchBrand(c, q, o));
   let searched = true;
-  const rows = await eachLimited(searchable, SEARCH_PARALLEL, async (c) => {
-    // No search once the model call wouldn't fit: the map line still goes in.
-    const found = Date.now() < opts.deadlineMs - PICK_MS ? await search(ctx, c.question, { limit: 8 }).catch(() => null) : null;
-    if (!found?.ok) searched = false;
-    return { candidate: c, found };
-  });
+  // One lookup batch on the meter for every candidate's search: one write, not one a search.
+  const rows = await embeddingBatch(
+    ctx,
+    "search_lookup",
+    () =>
+      eachLimited(searchable, SEARCH_PARALLEL, async (c) => {
+        // No search once the model call wouldn't fit: the map line still goes in.
+        const found = Date.now() < opts.deadlineMs - PICK_MS ? await search(ctx, c.question, { limit: 8 }).catch(() => null) : null;
+        if (!found?.ok) searched = false;
+        return { candidate: c, found };
+      }),
+    { db: deps.db, now: deps.now },
+  );
   const found = new Map(rows.map((r) => [r.candidate.questionId, r.found] as const));
   // In the candidates' order: refresh and combine candidates carry their own lines; nothing more is read for them.
   const weighed: Weighed[] = candidates.map((c, i) => {

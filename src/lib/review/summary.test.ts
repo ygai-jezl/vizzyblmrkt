@@ -641,7 +641,7 @@ describe("Vizzy's styles and notes (agent record)", () => {
     expect(r.items.filter((i) => i.kind === "agent_draft")).toEqual([
       expect.objectContaining({ title: "“Spring repotting”" }),
       {
-        id: "email_style:2026-12-03T10:00:00.000Z",
+        id: "email_style",
         kind: "agent_draft",
         title: "Email style Vizzy suggested",
         detail: "Suggested in a chat on 3 Dec · Nothing changes until an admin saves it on Brand › Email style.",

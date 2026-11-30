@@ -9,11 +9,15 @@ import { moveItem, readRunApi, startFind, suggestOthers } from "./adminApi";
 import { listLearned } from "./learned";
 import { claimRun, createRun, finishStep, getRun, RUN_LEASE_MS } from "./runs";
 import { forTenant } from "@/lib/tenant";
-import { nextUpDocId } from "@/lib/types/autopilot";
+import { nextUpDocId, type AutopilotRun } from "@/lib/types/autopilot";
 import { countMade, loopWeekOf } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import { readNextUp } from "@/lib/nextUp/pick";
+import { countEmbedding } from "@/lib/agents/embeddingTally";
+import { embeddingBatch, usageThisMonth } from "@/lib/plans/meter";
+import { TenantCollection } from "@/lib/tenant/repository";
+import { sortStep } from "./find";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const B: TenantContext = { ...A, tenantId: "ten_B" };
@@ -175,5 +179,29 @@ describe("moving and filing", () => {
     const { deps, id } = await sortedRun();
     expect(await suggestOthers({ ...A, role: "member" }, id, { texts: ["How is AI visibility measured?"] }, deps)).toEqual({ status: 403, body: { error: "forbidden" } });
     expect(await suggestOthers(A, id, { texts: ["Something made up"] }, deps)).toEqual({ status: 400, body: { error: "invalid_input" } });
+  });
+});
+
+describe("the sort step on the meter", () => {
+  it("counts its brand searches for the brand's own pages as one lookup batch: one write, not one a search", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { deps } = setup();
+    const now = () => new Date("2026-11-18T12:00:00.000Z");
+    // Eight items for the article, as many as get the brand's own page.
+    deps.judge = vi.fn(async () => Array.from({ length: 8 }, (_, i) => ({ text: `Question ${i + 1}?`, kind: "paa" as const, verdict: "use" as const, reason: "the article's own topic" })));
+    // As searchBrand does: each search opens a batch around its one embedding request.
+    deps.search = (ctx) => embeddingBatch(ctx, "search_lookup", async () => (countEmbedding("gemini-embedding-001", 5), own), { db: deps.db, now });
+    const run = { id: "run_1", tenantId: "ten_A", mode: "find", question: { questionId: Q.questionId, text: Q.question, subjectId: Q.subjectId, subjectName: Q.subjectName }, signalId: null } as unknown as AutopilotRun;
+    const writes = vi.spyOn(TenantCollection.prototype, "increment");
+    try {
+      const patch = await sortStep(A, run, deps);
+      expect(patch.trays?.use.map((i) => i.you)).toEqual(Array.from({ length: 8 }, () => "Our LinkedIn post"));
+      const embeddingWrites = writes.mock.calls.filter(([, deltas]) => "embedding_tokens" in ((deltas as { meters?: object }).meters ?? {}));
+      expect(embeddingWrites).toHaveLength(1);
+      expect((await usageThisMonth(A, { db: deps.db, now })).embedding_tokens).toMatchObject({ total: 40, calls: 8, byPurpose: { search_lookup: 40 } });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

@@ -45,6 +45,9 @@ describe("voiceChatDone", () => {
 describe("tokenProblem", () => {
   it("names why the token route gave no token", () => {
     expect(tokenProblem(503, "unavailable")).toBe("unavailable");
+    // A sign-up that has had its tokens, or a brand that has had its chats for now: no new copy.
+    expect(tokenProblem(429, "too_many_tokens")).toBe("unavailable");
+    expect(tokenProblem(429, "rate_limited")).toBe("unavailable");
     expect(tokenProblem(409, "already_completed")).toBe("already_done");
     expect(tokenProblem(403, "no_signup")).toBe("start_failed");
     expect(tokenProblem(409, "waitlist_closed")).toBe("start_failed");
@@ -89,6 +92,17 @@ describe("the voice chat's messages", () => {
         expect(text, `${locale} ${key}`).toBeTruthy();
         expect(text, `${locale} ${key}`).not.toBe(en[key]);
       }
+    }
+  });
+
+  it("writes every line of the voice chat and its button with no dashes as punctuation, in all six", () => {
+    const voiceLine = (key: string) => key.startsWith("widget.voice.") || key.startsWith("widget.success.voice");
+    for (const locale of locales) {
+      const catalog = getMessages(locale);
+      const keys = Object.keys(catalog).filter(voiceLine);
+      // The intro, the thanks and the button are among them.
+      expect(keys, locale).toEqual(expect.arrayContaining(["widget.voice.intro", "widget.voice.thanks", "widget.success.voiceCta"]));
+      for (const key of keys) expect(dashesIn(catalog[key] ?? ""), `${locale} ${key}`).toEqual([]);
     }
   });
 

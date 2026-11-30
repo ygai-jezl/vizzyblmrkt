@@ -16,6 +16,7 @@ import {
   checkSideLine,
   historyNewest,
   initialsOf,
+  logDayLink,
   noLinksText,
   originParts,
   planKeyOf,
@@ -160,6 +161,14 @@ export function OriginLine({ screen, task, page }: { screen: TaskScreen; task: W
       </span>
       <span>
         <span className="font-medium">{origin.from}</span> {origin.rest}
+        {screen.suggested?.log ? (
+          <>
+            {" "}
+            <Link href={screen.suggested.log.href} className="underline underline-offset-4">
+              {logDayLink(screen.suggested.log.day)}
+            </Link>
+          </>
+        ) : null}
       </span>
     </p>
   );

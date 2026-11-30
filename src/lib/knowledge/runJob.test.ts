@@ -99,6 +99,19 @@ describe("buildRunJobRequest", () => {
   });
 });
 
+describe("the usage meter on a scrape job", () => {
+  it("tells the job to count its embedding tokens only while the meter is on", () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");
+    vi.stubEnv("KNOWLEDGE_JOB_NAME", "knowledge-scraper");
+    const on = buildRunJobRequest({ ...vars, usageMeter: true });
+    expect(on.overrides.containerOverrides[0]!.env.find((e) => e.name === "USAGE_METER_ENABLED")?.value).toBe("true");
+    // Off, nothing is sent, so an older job image sees nothing new.
+    for (const v of [vars, { ...vars, usageMeter: false }]) {
+      expect(buildRunJobRequest(v).overrides.containerOverrides[0]!.env.some((e) => e.name === "USAGE_METER_ENABLED")).toBe(false);
+    }
+  });
+});
+
 describe("a source read as one page", () => {
   it("caps this run at one page, through the setting the worker has always read", () => {
     vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");

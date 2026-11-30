@@ -154,15 +154,13 @@ export function FieldsPanel({
                 <dt className="w-40 shrink-0 text-neutral-500">Voice chat</dt>
                 <dd className="min-w-0 flex-1 space-y-0.5 break-words">
                   <span className="block">Completed on {day(c.at)}</span>
-                  {c.summary ? <q className="block italic">{c.summary}</q> : null}
-                  <span className="block text-xs text-neutral-500">
-                    {c.summary ? "Summary sent by their browser. " : ""}
-                    {canEdit && c.turns > 0 ? (
+                  {canEdit && c.turns > 0 ? (
+                    <span className="block text-xs text-neutral-500">
                       <button type="button" className="underline underline-offset-2" onClick={() => setReading(c.signupId)}>
                         Read the conversation
                       </button>
-                    ) : null}
-                  </span>
+                    </span>
+                  ) : null}
                   <span className="block text-xs text-neutral-500">{c.launchName} sign-up page</span>
                 </dd>
               </div>

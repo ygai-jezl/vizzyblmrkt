@@ -17,12 +17,13 @@ import { dayIn, partOf } from "./schedule";
 import { countsProductEvent, eventLabelOf, eventLabelsFor } from "./counted";
 import { brandChoices, checkLineOf, countShownChecks, listTasks, loadTasks, pickerReadOf, readTaskPage, shownOn, type WorkTaskPage } from "./service";
 import { brandForTask, brandIn, mapLimit, nowOf, workNameOf, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
-import { codingAgentWords, partLine, SUGGESTED_FIELD_LABEL, WORK_COPY, type OperatorCounting } from "./screenWords";
+import { codingAgentWords, logDraftHref, partLine, SUGGESTED_FIELD_LABEL, WORK_COPY, type OperatorCounting } from "./screenWords";
 import { namesFor } from "./agentApi";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { stageLabel } from "./stages";
-import { suggestedMeasureText, suggestionOf } from "./suggestion";
+import { seesSuggestion, suggestedMeasureText, suggestionOf } from "./suggestion";
+import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { onOpenList, SET_BY_MEASURE, type WorkStatus, type WorkTask } from "./types";
 import { WORK_MESSAGES } from "./words";
 import { suggestionForForm } from "./suggestions";
@@ -336,9 +337,14 @@ export interface SuggestionScreen extends AddScreen {
  * in one transaction, so the brand picker offers only brands kept in the session brand's region,
  * and the whole business where the person may choose it.
  */
-export async function suggestionScreen(scope: WorkScope, id: AgentActionId, deps: WorkDeps = {}): Promise<{ ok: true; screen: SuggestionScreen } | { ok: false; message: string }> {
+export async function suggestionScreen(
+  scope: WorkScope,
+  id: AgentActionId,
+  deps: WorkDeps = {},
+): Promise<{ ok: true; screen: SuggestionScreen } | { ok: false; message: string; task?: { ref: number; title: string } }> {
   const r = await suggestionForForm(scope, id, deps);
-  if (!r.ok) return { ok: false, message: r.message };
+  // One added already says which task it became, so the page links it rather than Review.
+  if (!r.ok) return { ok: false, message: r.message, ...(r.task ? { task: r.task } : {}) };
   const base = await addScreen(scope, deps);
   const s = r.value.suggestion;
   const brands = base.options.brands.filter((b) => b.region === scope.session.region);
@@ -391,8 +397,12 @@ export interface TaskScreen extends WorkChrome {
   checkPartLine: string | null;
   /** The ref of the task an after_task check waits for, when the person sees it. */
   afterRef: number | null;
-  /** On a task added from a Vizzy suggestion: where Vizzy wrote it from, and what it suggested for each field the person changed. */
-  suggested: { from: string; edited: Array<{ label: string; was: string }> } | null;
+  /**
+   * On a task added from a Vizzy suggestion: where Vizzy wrote it from, what it suggested for each
+   * field the person changed, and, while the Log lists Vizzy's drafts, the suggestion's row there
+   * (the day it was made and the link), so the task shows where it came from in the one list.
+   */
+  suggested: { from: string; edited: Array<{ label: string; was: string }>; log: { day: string; href: string } | null } | null;
   /** Opened from a decision Vizzy or a coding agent drafted (`?decision=aa_…`): the draft to choose on, or why it can't be. */
   draftedDecision: DraftedDecision | { gone: string } | null;
   /** Coding agents on the task (K's Work slice, WORK_KEYS_ENABLED; NO_AGENTS while off). */
@@ -432,7 +442,10 @@ async function suggestedOf(scope: WorkScope, task: WorkTask, deps: WorkDeps): Pr
       if (field === "typedLinks") return s.typedLinks.length ? s.typedLinks.map((l) => typedLinkWords(l, { ideaWords: isIdeaWordsEnabled() }).label).join(", ") : WORK_COPY.noMeasure;
       return suggestedMeasureText(s) ?? WORK_COPY.noMeasure;
     };
-    return { from: s.from, edited: edited.map((f) => ({ label: SUGGESTED_FIELD_LABEL[f]!, was: was(f) })) };
+    // The Log lists the suggestion on the day it was made while the record and Vizzy's Work tools are on, to those who see it.
+    const logDay = dayIn(new Date(a.createdAt), scope.session.timeZone);
+    const log = isAgentRecordEnabled() && isWorkVizzyEnabled() && seesSuggestion(scope, s) ? { day: logDay, href: logDraftHref(logDay, a.id) } : null;
+    return { from: s.from, edited: edited.map((f) => ({ label: SUGGESTED_FIELD_LABEL[f]!, was: was(f) })), log };
   } catch {
     return null;
   }
@@ -593,6 +606,8 @@ export async function logScreen(scope: WorkScope, day: string | null, deps: Work
     ...rest.entries.map((e) => e.source.who.id),
     ...rest.decisions.flatMap((d) => [d.source.who.id, d.decision.chosen?.by]),
     ...rest.moved.flatMap((m) => m.rows.map((row) => row.source.who.id)),
+    // Who asked for each of Vizzy's drafts, and who decided it.
+    ...(rest.drafts ?? []).flatMap((d) => [d.requestedBy, d.decidedBy, d.later?.decidedBy].flatMap((a) => (a?.type === "member" && a.id ? [a.id] : []))),
   ];
   const names: Record<string, string> = {};
   for (const b of scope.brands.slice(0, 5)) {

@@ -1424,6 +1424,12 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Connecting GitHub authorises first and offers "Which GitHub account?", so an app already
+  # installed can be linked and installs made on GitHub finish (needs the GitHub App).
+  - variable: GITHUB_APP_LINK_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Social distribution and what it learns ==
   # Real posting to X and LinkedIn, and the carousel builder.

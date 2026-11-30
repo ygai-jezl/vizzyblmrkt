@@ -52,10 +52,14 @@ same time; this number is taken at merge.
    region, never copied into the control database. A brand that couldn't be read leaves the total
    unknown, never low.
 6. **A brand moved mid-month splits its month**: the move's transaction adds it to the old
-   organisation's `formerBrands` (brand id, region and month, this month only), and after the
-   commit the move path writes its counts so far onto its own meter doc as that organisation's part
-   (`orgParts`, best effort, logged). An organisation reads a brand it lists now less every other
-   organisation's part, and a former brand's part by its own id.
+   organisation's `formerBrands` (brand id, region, month and the name it had when it left, this
+   month only), and after the commit the move path writes its counts so far onto its own meter doc
+   as that organisation's part (`orgParts`, best effort, logged, before Work is moved). An
+   organisation reads a brand it lists now less every other organisation's part, and a former
+   brand's part by its own id. A former brand is shown by the name it left with, never one read
+   live, and only to the owners: a member who isn't an owner stays in brand view for the rest of
+   that month, so they never see a brand they had no access to. An empty organisation taken up again
+   keeps its agreed allowance, and keeps its former brands only when no new owner takes it up.
 7. **Nothing stops** (decision 29). The soft limit, packs and the 80% and 100% notices come with
    billing (piece H); `limits.ts` caps stay as safety rails.
 8. **An allowance set for an organisation** (decision 33): `aiCreditsOverride` on the organisation,

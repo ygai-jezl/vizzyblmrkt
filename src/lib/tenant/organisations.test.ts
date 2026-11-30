@@ -358,10 +358,41 @@ describe("organisations", () => {
       const month = new Date().toISOString().slice(0, 7);
       const db = world();
       expect(await attachBrandToOrganisation("ten_B", "org_ten_C", { actor: "script:ops" }, db)).toBe("moved");
-      expect((await getOrganisation("org_ten_A", db))?.formerBrands).toEqual([{ brandId: "ten_B", region: "eu", month }]);
+      // Its name as it is when it leaves: a later rename by its new organisation never reaches this one.
+      expect((await getOrganisation("org_ten_A", db))?.formerBrands).toEqual([{ brandId: "ten_B", region: "eu", month, name: "Beta" }]);
       const out = world();
       expect((await moveBrandToNewOrganisation("ten_B", { plan: "pro", actor: "script:ops" }, out))?.moved).toBe(true);
-      expect((await getOrganisation("org_ten_A", out))?.formerBrands).toEqual([{ brandId: "ten_B", region: "eu", month }]);
+      expect((await getOrganisation("org_ten_A", out))?.formerBrands).toEqual([{ brandId: "ten_B", region: "eu", month, name: "Beta" }]);
+    });
+
+    it("keeps an organisation's agreed AI credits when a brand takes it up again, and its former brands only for the owners who had them", async () => {
+      credits();
+      const month = new Date().toISOString().slice(0, 7);
+      const left = [{ brandId: "ten_X", region: "us", month, name: "Xeno" }];
+      const world2 = () => {
+        const db = world();
+        // org_ten_B, emptied when Beta was combined into Acme's, had 2,600 a month agreed and a brand that left this month.
+        db.seed(ORGANISATIONS, "org_ten_B", org("org_ten_B", { plan: "ultra", ownerIds: ["usr_1"], aiCreditsOverride: 2600, formerBrands: left }));
+        return db;
+      };
+      const kept = world2();
+      expect(await moveBrandToNewOrganisation("ten_B", { plan: "ultra", actor: "script:ops", takeUp: "org_ten_B" }, kept)).toMatchObject({ organisationId: "org_ten_B", moved: true });
+      expect(await getOrganisation("org_ten_B", kept)).toMatchObject({ aiCreditsOverride: 2600, formerBrands: left, ownerIds: ["usr_1"] });
+      // Taken up by someone who wasn't an owner: the agreement stays with the organisation, its former brands don't.
+      const fresh = world2();
+      await moveBrandToNewOrganisation("ten_B", { plan: "ultra", actor: "script:ops", takeUp: "org_ten_B", ownerIds: ["usr_new"] }, fresh);
+      const taken = await getOrganisation("org_ten_B", fresh);
+      expect(taken).toMatchObject({ aiCreditsOverride: 2600, ownerIds: ["usr_new"] });
+      expect(taken?.formerBrands).toBeUndefined();
+      // Nothing changed hands, so nothing about credits is logged.
+      expect(changes(kept).map((c) => c.kind)).not.toContain("credits.changed");
+
+      // The same for a brand given its own organisation again by the backfill.
+      const back = world2();
+      back.seed("tenants", "ten_B", brand({ tenantName: "Beta", region: "eu" }));
+      back.seed(ORGANISATIONS, "org_ten_A", org("org_ten_A", { plan: "ultra", brandIds: ["ten_A"] }));
+      expect(await ensureBrandOrganisation("ten_B", { plan: "ultra", createdBy: "backfill" }, back)).toEqual({ status: "created", organisationId: "org_ten_B" });
+      expect(await getOrganisation("org_ten_B", back)).toMatchObject({ aiCreditsOverride: 2600, formerBrands: left });
     });
 
     it("writes nothing new while AI credits are off", async () => {

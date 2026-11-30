@@ -457,6 +457,30 @@ describe("AI credits on Plan and usage (AI_CREDITS_ENABLED)", () => {
     expect(s.credits!.byAction.map((a) => a.label)).toEqual(["Blog article", "Ask Vizzy"]);
   });
 
+  it("keeps a member who isn't an owner in brand view while a brand that left this month still counts here", async () => {
+    credits();
+    // Beta moved out on the 15th, with 3 images counted for Acme group, and its new owners renamed it.
+    const org = control.raw("organisations", "org_ten_A")!;
+    control.seed("organisations", "org_ten_A", { ...org, brandIds: ["ten_A"], formerBrands: [{ brandId: "ten_B", region: "eu", month: "2026-11", name: "Beta" }] });
+    control.seed("tenants", "ten_B", brand("Gamma", "eu", { organisationId: "org_ten_B", orgPlan: "pro" }));
+    eu.seed("usage_meters", "um_ten_B_2026-11", meterDoc("ten_B", { image: 5 }, { orgParts: { org_ten_A: { actions: { image: 3 }, at: "2026-11-15T12:00:00.000Z" } } }));
+    const member = await organisationUsage(ctxOf("ten_A", "us", "usr_member"), deps);
+    expect(member.organisation).toMatchObject({ id: null, name: null, view: "brand" });
+    expect(member.credits).toMatchObject({ used: null, limit: null, byBrand: null, thisBrand: 110 });
+    expect(member.credits!.byAction.map((a) => a.label)).toEqual(["Blog article", "Ask Vizzy"]);
+    expect(JSON.stringify(member)).not.toMatch(/Beta|Gamma/);
+    // Its owner sees it, named as it was when it left.
+    const owner = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect(owner.credits).toMatchObject({ used: 110 + 12 });
+    expect(owner.credits!.byBrand).toEqual([
+      { id: "ten_A", name: "Acme", credits: 110, moved: false },
+      { id: "ten_B", name: "Beta", credits: 12, moved: true },
+    ]);
+    // Next month the organisation is just their brand again.
+    control.seed("organisations", "org_ten_A", { ...org, brandIds: ["ten_A"], formerBrands: [{ brandId: "ten_B", region: "eu", month: "2026-10", name: "Beta" }] });
+    expect((await organisationUsage(ctxOf("ten_A", "us", "usr_member"), deps)).organisation?.view).toBe("organisation");
+  });
+
   it("says couldn't count when a brand's meter can't be read, never a low total", async () => {
     credits();
     const s = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), { ...deps, dataDb: (r) => (r === "eu" ? failingFirestore(eu, { collections: ["usage_meters"] }) : us) });
@@ -490,13 +514,18 @@ describe("AI credits on Plan and usage (AI_CREDITS_ENABLED)", () => {
     expect(await splitMonthAtMove({ tenantId: "ten_B", region: "eu" }, "org_ten_A", mid)).toBe(true);
     const doc = eu.raw("usage_meters", "um_ten_B_2026-11")!;
     eu.seed("usage_meters", "um_ten_B_2026-11", { ...doc, actions: { image: 5 } });
-    const acme = { id: "org_ten_A", formerBrands: [{ brandId: "ten_B", region: "eu" as const, month: "2026-11" }] };
+    const acme = { id: "org_ten_A", formerBrands: [{ brandId: "ten_B", region: "eu" as const, month: "2026-11", name: "Beta" }] };
+    // Its new organisation renamed it: Acme group still sees the name it knew.
+    control.seed("tenants", "ten_B", brand("Gamma", "eu", { organisationId: "org_ten_B", orgPlan: "pro" }));
     const old = await organisationCreditsThisMonth(acme, [{ id: "ten_A", name: "Acme", region: "us" }], deps, NOW);
     expect(old.used).toBe(110 + 12);
     expect(old.byBrand).toEqual([
       { id: "ten_A", name: "Acme", credits: 110, moved: false },
       { id: "ten_B", name: "Beta", credits: 12, moved: true },
     ]);
+    // One that left with no name kept shows by its id, never a name read now.
+    const unnamed = await organisationCreditsThisMonth({ id: "org_ten_A", formerBrands: [{ brandId: "ten_B", region: "eu", month: "2026-11" }] }, [], deps, NOW);
+    expect(unnamed.byBrand).toEqual([{ id: "ten_B", name: "ten_B", credits: 12, moved: true }]);
     const joined = await organisationCreditsThisMonth({ id: "org_ten_B" }, [{ id: "ten_B", name: "Beta", region: "eu" }], deps, NOW);
     expect(joined.used).toBe(8);
     // A former brand from last month is not this month's.

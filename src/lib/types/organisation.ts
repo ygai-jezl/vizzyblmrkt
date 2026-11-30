@@ -58,15 +58,18 @@ const Id = z.string().min(1).max(128);
 
 /**
  * A brand that left the organisation this month (AI credits, AI_CREDITS_ENABLED): its id, the
- * region its usage meter is in, and the month ("YYYY-MM", UTC). The organisation's credits for the
- * month add up that brand's counts up to the move, read from the brand's own meter by id (its
- * `orgParts`), so a move never shifts what was used before it. Only this month's are kept: each
- * move drops the earlier months'. No counts are held here.
+ * region its usage meter is in, the month ("YYYY-MM", UTC) and its name as it was when it left.
+ * The organisation's credits for the month add up that brand's counts up to the move, read from
+ * the brand's own meter by id (its `orgParts`), so a move never shifts what was used before it.
+ * The name is kept from the move so the owners it left see what they knew, never a name its new
+ * organisation gave it later. Only this month's are kept: each move drops the earlier months'. No
+ * counts are held here.
  */
 export const FormerBrandSchema = z.object({
   brandId: Id,
   region: z.enum(["us", "eu", "asia"]),
   month: z.string().regex(/^\d{4}-\d{2}$/),
+  name: z.string().max(MAX_ORGANISATION_NAME).optional(),
 });
 export type FormerBrand = z.infer<typeof FormerBrandSchema>;
 

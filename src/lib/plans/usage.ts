@@ -283,8 +283,9 @@ function nextMonthStart(d: Date): string {
 /**
  * An organisation's AI credits this month: each brand it lists now (only its part since it joined,
  * when it moved in this month) and each brand that left it this month (its part up to the move,
- * from `formerBrands`), every meter read by id in the brand's own region. Priced with the table in
- * force on the 1st. Null `used` when a brand couldn't be read, so a total is never shown low.
+ * from `formerBrands`, named as it was when it left), every meter read by id in the brand's own
+ * region. Priced with the table in force on the 1st. Null `used` when a brand couldn't be read, so
+ * a total is never shown low.
  */
 export async function organisationCreditsThisMonth(
   org: Pick<Organisation, "id" | "formerBrands">,
@@ -295,19 +296,16 @@ export async function organisationCreditsThisMonth(
   const month = monthOf(now);
   const current = new Set(brands.map((b) => b.id));
   const former = (org.formerBrands ?? []).filter((f) => f.month === month && !current.has(f.brandId));
-  const load = loaderOf(deps);
   const read = async (b: { id: string; region: Region }, isCurrent: boolean) => {
     const doc = await meterDocThisMonth({ tenantId: b.id, region: b.region }, { db: dataDbFor(deps, b.region), month });
     return organisationPartOf(doc, org.id, isCurrent);
   };
+  // A brand that left is named as it was when it left (or by its id), never read live: its new
+  // organisation's owners may have renamed it since, and that name is theirs.
   const rows = await mapLimit(
-    [...brands.map((b) => ({ ...b, isCurrent: true })), ...former.map((f) => ({ id: f.brandId, region: f.region, name: "", isCurrent: false }))],
+    [...brands.map((b) => ({ ...b, isCurrent: true })), ...former.map((f) => ({ id: f.brandId, region: f.region, name: f.name ?? f.brandId, isCurrent: false }))],
     5,
-    async (b) => {
-      const part = await soft(() => read(b, b.isCurrent));
-      const name = b.isCurrent ? b.name : ((await soft(() => load(b.id)))?.tenantName ?? b.id);
-      return { id: b.id, name, part, moved: !b.isCurrent };
-    },
+    async (b) => ({ id: b.id, name: b.name, part: await soft(() => read(b, b.isCurrent)), moved: !b.isCurrent }),
   );
   let all: Record<string, number> = {};
   for (const r of rows) if (r.part) all = addActionCounts(all, r.part);
@@ -495,7 +493,11 @@ export async function organisationUsage(ctx: TenantContext, deps: UsageDeps = {}
   // An organisation that doesn't list this brand is drift (--check reports it): show none.
   if (!org || !org.brandIds.includes(ctx.tenantId)) return summary;
   const owner = Boolean(ctx.userId && org.ownerIds.includes(ctx.userId));
-  const view = owner || org.brandIds.length === 1 ? "organisation" : "brand";
+  // A member who isn't an owner sees the organisation only while it is just their brand. With AI
+  // credits that includes this month: a brand that left it this month keeps them in brand view, so
+  // they never see a brand they had no access to, nor its credits inside the total.
+  const leftThisMonth = isAiCreditsEnabled() && (org.formerBrands ?? []).some((f) => f.month === monthOf(now) && !org.brandIds.includes(f.brandId));
+  const view = owner || (org.brandIds.length === 1 && !leftThisMonth) ? "organisation" : "brand";
   if (view === "brand") {
     summary.organisation = { id: null, name: null, plan: org.plan, planSince: org.planSince, owner, view };
     return summary;

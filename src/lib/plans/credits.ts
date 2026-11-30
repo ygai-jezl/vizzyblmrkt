@@ -74,7 +74,8 @@ type ActionInfo = Omit<CreditAction, "credits">;
 const ACTION_INFO: readonly ActionInfo[] = [
   { id: "vizzy_message", label: "Ask Vizzy", purposes: ["vizzy_chat"], headline: true },
   { id: "vizzy_thinking", label: "Ask Vizzy, thinking", purposes: ["vizzy_chat"], headline: true },
-  // A turn in which one of Vizzy's helpers (a sub-agent) answered: it hands work on to build something.
+  // A turn in which one of Vizzy's helpers (a sub-agent) built something: a journey, a content plan, a deck
+  // or a plan for one person, its building tool answering success (SUB_AGENT_BUILD_TOOLS). Reads are not builds.
   { id: "vizzy_build", label: "Vizzy builds something", note: "plus what it makes", purposes: ["vizzy_chat"], headline: true },
   // A plan's layout (architect) is priced inside the pieces written from it.
   { id: "post_or_email", label: "Post or email", purposes: ["content_write", "content_email", "email_copy", "email_layout", "architect"], headline: true },

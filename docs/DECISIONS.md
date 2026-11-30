@@ -31,7 +31,8 @@ same time; this number is taken at merge.
    (`PRICES_PROVISIONAL`) on the page, the help and `get_usage` until it is signed off.
    `credits.test.ts` fails when a purpose the meter counts is neither covered nor free.
 3. **One count where each action succeeds**, so a failure costs nothing: a finished Vizzy turn (by
-   mode, plus a build when a helper agent answered, in the same write as its tokens); a post, email,
+   mode, plus a build when one of its helper agents' building tools answered success in it, never
+   for a helper that only read or kept answering later turns, in the same write as its tokens); a post, email,
    newsletter or blog article saved written (the autopilot counts its whole article once as its run
    finishes); Research with Google once it answers; Vizzy in Edit mode; eBook outlines, chapters
    and changes the model made; templates; journeys drafted with AI; decks; translations; Get from

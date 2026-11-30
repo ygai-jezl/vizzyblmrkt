@@ -46,6 +46,10 @@ const req = (mode?: "thinking" | "fast") =>
   });
 const event = (usage: Record<string, number>, text = "Hi", model = "gemini-3.8-flash", author?: string) =>
   `data: ${JSON.stringify({ content: { role: "model", parts: [{ text }] }, usage_metadata: usage, model_version: model, ...(author ? { author } : {}) })}\n\n`;
+/** A helper calling one of its tools, and the tool's reply, as ADK streams them (each written by that agent). */
+const toolCall = (author: string, name: string) => `data: ${JSON.stringify({ author, content: { role: "model", parts: [{ function_call: { name, args: {} } }] } })}\n\n`;
+const toolReply = (author: string, name: string, response: Record<string, unknown>) =>
+  `data: ${JSON.stringify({ author, content: { role: "user", parts: [{ function_response: { name, response } }] } })}\n\n`;
 
 /** An agent stream that sends these records, then ends, or breaks when `breakAfter` is set. */
 function upstream(records: string[], breakAfter = false): Response {
@@ -134,10 +138,39 @@ describe("Vizzy chat tokens on the meter", () => {
     expect(recorded.actions).toEqual([{ vizzy_message: 1 }]);
   });
 
-  it("counts a build when one of Vizzy's helpers answered in the turn", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => upstream([event(first, "On it", "gemini-3.8-flash", "vizzy_root"), event(second, "Drafted.", "gemini-3.8-flash", "content_ops_agent")])));
+  it("counts a build when one of Vizzy's helpers finished building something in the turn", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        upstream([
+          event(first, "On it", "gemini-3.8-flash", "vizzy_root"),
+          toolCall("content_ops_agent", "draft_content_plan"),
+          toolReply("content_ops_agent", "draft_content_plan", { status: "success", planId: "pl_1" }),
+          event(second, "Drafted.", "gemini-3.8-flash", "content_ops_agent"),
+        ]),
+      ),
+    );
     await readAll(await POST(req("fast")));
     expect(recorded.actions).toEqual([{ vizzy_message: 1, vizzy_build: 1 }]);
+  });
+
+  it("counts no build for a helper that only read, asked, or failed to build", async () => {
+    const turns = [
+      // How many investors are overdue? The lifecycle helper reads the raise pipeline.
+      [toolCall("lifecycle_ops_agent", "get_raise_pipeline"), toolReply("lifecycle_ops_agent", "get_raise_pipeline", { status: "success", stages: [] }), event(first, "Three.", "gemini-3.8-flash", "lifecycle_ops_agent")],
+      // A later turn in the same session, still answered by the content helper, with no tool at all.
+      [event(first, "Post 2 says hello.", "gemini-3.8-flash", "content_ops_agent")],
+      // A build tool that asked a question or failed.
+      [toolReply("content_ops_agent", "draft_content_plan", { status: "needs_workspace", message: "Which programme?" }), event(first, "Which programme?", "gemini-3.8-flash", "content_ops_agent")],
+      [toolReply("raise_ops_agent", "draft_raise_doc", { status: "error", message: "No." }), event(first, "That didn't work.", "gemini-3.8-flash", "raise_ops_agent")],
+      // The root agent's own tools are never a helper's build.
+      [toolReply("vizzy_root", "draft_content_plan", { status: "success" }), event(first, "Done.", "gemini-3.8-flash", "vizzy_root")],
+    ];
+    for (const records of turns) {
+      vi.stubGlobal("fetch", vi.fn(async () => upstream(records)));
+      await readAll(await POST(req("fast")));
+    }
+    expect(recorded.actions).toEqual(turns.map(() => ({ vizzy_message: 1 })));
   });
 
   it("counts no action for a turn that broke or never answered", async () => {

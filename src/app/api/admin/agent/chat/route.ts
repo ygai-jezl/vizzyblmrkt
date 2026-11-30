@@ -16,7 +16,7 @@ import {
   mapVertexEvent,
   parseUpstreamRecords,
   addChatUsage,
-  bySubAgent,
+  subAgentBuilt,
   chatTurnActions,
 } from "@/lib/agents/agentRuntime";
 import { mintCanvasContextOrNull } from "@/lib/canvas/auth";
@@ -130,7 +130,7 @@ export async function POST(req: Request) {
       let streaming = false;
       let broke = false;
       // AI credits: a turn that ran to its end counts one message by its mode, and a build when
-      // one of Vizzy's helpers answered in it. A turn that failed or broke counts none.
+      // one of Vizzy's helpers finished building something in it. A turn that failed or broke counts none.
       let finished = false;
       let built = false;
       try {
@@ -179,7 +179,7 @@ export async function POST(req: Request) {
           buffer = lines.pop() ?? "";
           for (const evt of parseUpstreamRecords(lines)) {
             addChatUsage(evt, tokens);
-            built ||= bySubAgent(evt);
+            built ||= subAgentBuilt(evt);
             for (const normalized of mapVertexEvent(evt, dedup)) emit(normalized);
           }
         }
@@ -187,7 +187,7 @@ export async function POST(req: Request) {
         if (buffer.trim()) {
           for (const evt of parseUpstreamRecords([buffer])) {
             addChatUsage(evt, tokens);
-            built ||= bySubAgent(evt);
+            built ||= subAgentBuilt(evt);
             for (const normalized of mapVertexEvent(evt, dedup)) emit(normalized);
           }
         }

@@ -58,7 +58,8 @@ async function main() {
   const tenantLib = await import("@/lib/tenant");
   const { TenantValidationError } = await import("@/lib/tenant/errors");
   const { accessChangeLines, accessChanges, creditsAllowanceWords, creditsChangeLine, guardChanges, previewSettingsLines } = await import("@/lib/plans/preview");
-  const { ALLOWANCES, ALLOWANCE_LABELS, COUNTED_ALLOWANCES, allowanceLimit, allowanceText, planById } = await import("@/lib/plans/catalog");
+  const { ALLOWANCES, ALLOWANCE_LABELS, allowanceLimit, allowanceText, countedAllowances, planById } = await import("@/lib/plans/catalog");
+  const { isAiCreditsEnabled } = await import("@/lib/plans/flags");
   const { organisationAllowance } = await import("@/lib/plans/usage");
   const { MAX_ORGANISATION_NAME, MAX_ORGANISATION_OWNERS, PLAN_IDS, PlanIdSchema } = await import("@/lib/types/organisation");
 
@@ -113,6 +114,9 @@ async function main() {
   }
   const users = (await tenantLib.organisationUserIds(org)).size;
   const people = (await organisationAllowance(org, "people")).used;
+  // AI credits are counted while AI_CREDITS_ENABLED is on in this shell, as on Plan and usage.
+  const counting = countedAllowances(isAiCreditsEnabled());
+  const credits = counting.includes("aiCreditsPerMonth") ? (await organisationAllowance(org, "aiCreditsPerMonth")).used : null;
 
   say(`${org.id} "${org.name}": ${plan.name} (${plan.id}) since ${org.planSince.slice(0, 10)}, created by ${org.createdBy}`);
   console.log(`  Brands: ${org.brandIds.length}${allowanceLimit(plan, "brands") === null ? "" : ` of ${n(allowanceLimit(plan, "brands")!)}`}`);
@@ -123,8 +127,8 @@ async function main() {
   console.log(`  Owners: ${org.ownerIds.length}`);
   for (const key of ALLOWANCES) {
     if (key === "brands") continue;
-    const used = key === "users" ? users : key === "people" ? people : null;
-    const counted = COUNTED_ALLOWANCES.includes(key) && key !== "liveIdeas";
+    const used = key === "users" ? users : key === "people" ? people : key === "aiCreditsPerMonth" ? credits : null;
+    const counted = counting.includes(key) && key !== "liveIdeas";
     const usedText = key === "liveIdeas" ? "per brand, above" : counted ? (used === null ? "couldn't count" : `${n(used)} used`) : "not counted yet";
     const text = key === "aiCreditsPerMonth" && typeof org.aiCreditsOverride === "number" ? creditsAllowanceWords(plan, org.aiCreditsOverride) : allowanceText(plan, key);
     console.log(`  ${ALLOWANCE_LABELS[key]}: ${text} (${usedText})`);

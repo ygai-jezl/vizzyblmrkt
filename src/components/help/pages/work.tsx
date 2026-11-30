@@ -8,7 +8,7 @@ import { isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { DRAFT_COPY } from "@/lib/work/draft";
 import { carriedLine, carryOverLabel, DRAFT_KEPT_WORD, DRAFT_OUTCOME_WORD, IMPORT_COLUMNS, MEASURE_KIND_HINT, WORK_COPY } from "@/lib/work/screenWords";
 import { COMPANY_STAGES } from "@/lib/work/stages";
-import { DECLINE_WHY_CHOICES } from "@/lib/work/suggestion";
+import { alreadyAddedLine, DECLINE_WHY_CHOICES } from "@/lib/work/suggestion";
 import { WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { CARRIED_NOTE, countedLine, IMAGES_OFF_LINE, LOOPS_COUNT_NOTE, OPERATOR_COUNT_LINE, WORK_MESSAGES } from "@/lib/work/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -34,6 +34,9 @@ const DRAFT_WORDS = (() => {
   const all = [DRAFT_OUTCOME_WORD.waiting, DRAFT_KEPT_WORD.published, DRAFT_OUTCOME_WORD.dismissed, DRAFT_OUTCOME_WORD.superseded, DRAFT_OUTCOME_WORD.stale, DRAFT_OUTCOME_WORD.expired];
   return `${all.slice(0, -1).join(", ")} or ${all[all.length - 1]}`;
 })();
+
+/** The line a suggestion someone already added shows, on its Review row and its add page, for a made-up task. */
+const ALREADY_ADDED = alreadyAddedLine(12, "Check the test accounts");
 
 /** The ten stages, as the list and the add page name them: "1 Idea, 2 Test, ... and 10 Improve". */
 const STAGES = (() => {
@@ -484,8 +487,10 @@ export default function WorkHelp({
             the autopilot{workVizzy ? ", and the tasks it suggested for Work" : ""}, each as it stands now: who asked for it,
             and what became of it, such as {DRAFT_WORDS}. They are the drafts Review lists while they wait, not a copy of them.
             A person decides each one in Review or on its own page: while one waits,{" "}
-            <strong>{WORK_COPY.openInReview}</strong> opens its row in Review, and once it is kept,{" "}
-            <strong>{WORK_COPY.openDraft}</strong> opens what it became.{" "}
+            <strong>{WORK_COPY.openInReview}</strong> opens its row in Review. When Review doesn&apos;t list a draft, such as
+            Vizzy&apos;s changes to a journey that is already live, its row&apos;s <strong>{WORK_COPY.openDraft}</strong> opens the
+            draft itself. Once a draft is kept, <strong>{WORK_COPY.openDraft}</strong> opens what it became. Brand map research
+            reads as decided as soon as every one of its suggestions is accepted or dismissed on the map.{" "}
             {workVizzy ? "A suggested task that someone added names the task, and the task links back to this row. " : ""}
             Members don&apos;t see the styles and notes Vizzy suggested. The list starts on the day the record was turned on in
             your copy of YouGrow, so a day before that says &quot;{WORK_COPY.noDraftsPast}&quot;
@@ -646,6 +651,7 @@ export default function WorkHelp({
           ...(workVizzy
             ? ([
                 [WORK_MESSAGES.suggestion_decided, "Someone on your team added or dismissed it a moment ago. Refresh Review."],
+                [ALREADY_ADDED, "Someone added it already. Open the task from the link next to it; nothing was added twice."],
                 [DRAFT_COPY.logDraftGone, "Ask Vizzy to draft the note again, or type it in the Log box yourself."],
               ] as Array<[string, string]>)
             : []),

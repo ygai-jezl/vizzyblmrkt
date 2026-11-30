@@ -48,6 +48,7 @@ import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { WORK_COPY } from "@/lib/work/screenWords";
+import { alreadyAddedLine } from "@/lib/work/suggestion";
 import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages";
 import { SUGGEST_WORDS, basedOnLine, cantSeeLine } from "@/lib/brandStrategy/suggestRules";
 
@@ -211,6 +212,8 @@ function isAppMessage(message: string): boolean {
     .replace(/&apos;|&#39;|\\'/g, "'")
     .replace(/&quot;|\\"/g, '"');
   if (appSource.includes(message)) return true;
+  // Built from a made-up task, as the app builds it from the real one.
+  if (message === alreadyAddedLine(12, "Check the test accounts")) return true;
   return allConnectors().some((m) =>
     [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message,
   );
@@ -1558,6 +1561,14 @@ describe("Drafts from Vizzy and the agent record (AGENT_RECORD_ENABLED)", () => 
     expect(noTasks).not.toContain("the tasks it suggested for Work");
     expect(noTasks).not.toContain("links back to this row");
     for (const workVizzy of [true, false]) expect(logOf(work({ agentRecord: false, workVizzy }))).not.toContain(WORK_COPY.draftsTitle);
+    // A draft Review doesn't list opens on its own page, and brand map research reads as decided once the map is.
+    expect(on).toContain(`When Review doesn't list a draft, such as Vizzy's changes to a journey that is already live, its row's **${WORK_COPY.openDraft}** opens the draft itself.`);
+    expect(on).toContain("Brand map research reads as decided as soon as every one of its suggestions is accepted or dismissed on the map.");
+    // A suggestion someone already added names the task on Review's row and its add page: the Messages say so, with Vizzy's Work tools on.
+    const already = alreadyAddedLine(12, "Check the test accounts");
+    expect(work({ agentRecord: false, workVizzy: true })).toContain(already);
+    expect(work({ agentRecord: false, workVizzy: true })).toContain("Someone added it already. Open the task from the link next to it; nothing was added twice.");
+    expect(work({ agentRecord: true, workVizzy: false })).not.toContain(already);
     for (const line of on.split("\n")) {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);

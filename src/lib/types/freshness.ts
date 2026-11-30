@@ -56,4 +56,10 @@ export interface FreshnessWatchDoc {
    * leaves the next look due soon. Missing means none yet.
    */
   searchConsoleClears?: number;
+  /**
+   * Keep up with them (REFRESH_THEIR_POINTS_ENABLED): when the brand's first look with it on was, and
+   * its last, from which competitor articles published since count. Missing: not looked yet, so the
+   * next look only notes the time.
+   */
+  theirPoints?: { from: string; lookedAt: string };
 }

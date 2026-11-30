@@ -2,6 +2,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { FINISHED_STEPS, MAX_PER_WEEK, type AutopilotRun, type RunMode, type RunStep } from "@/lib/types/autopilot";
+import { joinFigures, joinMarks, textMark } from "@/lib/content/blog/brief";
+import type { BlogBrief } from "@/lib/types/contentPlan";
+import { theirsOnBrief } from "./trays";
 
 /**
  * Autopilot runs (`autopilot_runs`): one question found, sorted and, in Draft mode, written. A run
@@ -84,6 +87,21 @@ export async function getRun(ctx: TenantContext, id: string, deps: RunDeps = {})
 export async function activeRuns(ctx: TenantContext, deps: RunDeps = {}): Promise<AutopilotRun[]> {
   const rows = await repoOf(ctx, deps).find({ where: [["active", "==", true]], limit: 50 });
   return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/**
+ * A brief started from a run's sort (Write it, CONTENT_THEIR_FIGURES_ENABLED): the competitors'
+ * questions in the run's In this article tray, read from the stored run when it is the brief's own
+ * question, added to what the page sent. The brief as it was for any other run, or none.
+ */
+export async function briefWithRun<B extends Pick<BlogBrief, "primaryRef" | "theirFigures" | "suggested">>(ctx: TenantContext, brief: B, runId: string, deps: RunDeps = {}): Promise<B> {
+  if (!brief.primaryRef) return brief;
+  const run = await getRun(ctx, runId, deps).catch(() => null);
+  if (!run?.trays || run.question?.questionId !== brief.primaryRef) return brief;
+  const theirs = theirsOnBrief(run.trays.use);
+  const theirFigures = joinFigures(brief.theirFigures, theirs.theirFigures);
+  const suggested = joinMarks(brief.suggested, theirs.suggested.map(textMark));
+  return { ...brief, ...(theirFigures.length ? { theirFigures } : {}), ...(suggested.length ? { suggested } : {}) };
 }
 
 /** The brand's recent runs (this month and last), newest first. */

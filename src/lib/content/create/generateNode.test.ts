@@ -603,3 +603,34 @@ describe("generateNode: what a node's writing is counted as", () => {
     expect(usageSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("generateNode: the numbers in competitors' words", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("hands the blog writer the figures in the competitors' words it shows it, for its meta (CONTENT_THEIR_FIGURES_ENABLED)", async () => {
+    vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    const hub = node({ type: "hub", channel: "blog", brief: "Explain it." });
+    const blogPlan: ContentPlan = {
+      ...plan([hub], { objective: "brand_visibility", hubUrl: "https://acme.example/blog/visibility" }),
+      topology: { hubChannel: "blog", spokeChannels: [] },
+      blog: BlogBriefSchema.parse({ primaryQuestion: "Why do clinics lose patients?", publisherName: "Acme", theirFigures: ["1200"] }),
+    };
+    const draftBlog = vi.fn(async () => ({ body: "# Why?\n\nBecause.", meta: BlogArticleMetaSchema.parse({}), warnings: [], report: {} }));
+    const competitors = vi.fn(async () => ({
+      angles: [{ competitor: "37signals", title: "7 ways to keep patients", angle: "Clinics lose 40% of patients", question: "How does GA4 attribute ChatGPT traffic?", format: null, publishedAt: "2026-11-02" }],
+      stats: [],
+    }));
+    await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true }, noRag, undefined, draftBlog as never, competitors as never);
+    // Never a name, "GA4" or a bare "7 ways"; the brief's own list is read with it, never cut by it.
+    expect(draftBlog).toHaveBeenCalledWith(expect.objectContaining({ theirFigures: ["40"], competitorAngles: expect.stringContaining("37signals") }));
+    // With no competitors now, none; with the switch off, nothing is passed.
+    draftBlog.mockClear();
+    await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true }, noRag, undefined, draftBlog as never, (async () => null) as never);
+    expect(draftBlog).toHaveBeenCalledWith(expect.objectContaining({ theirFigures: [] }));
+    draftBlog.mockClear();
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "false");
+    await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true }, noRag, undefined, draftBlog as never, competitors as never);
+    expect((draftBlog.mock.calls[0] as unknown[])[0]).not.toHaveProperty("theirFigures");
+  });
+});

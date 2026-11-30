@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { anglesBlock, competitorContext } from "@/lib/competitors/planning";
+import { theirFiguresIn } from "@/lib/content/blog/figures";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { generateTextWithDeadline, isGeminiConfigured } from "@/lib/agents/gemini";
 import { aiUsage } from "@/lib/plans/meter";
 import { retrieveSemanticKnowledgeContext } from "@/lib/agents/knowledgeRetrieval";
@@ -34,7 +36,8 @@ export const SuggestAngleBody = z.object({
 export type SuggestAngleInput = z.infer<typeof SuggestAngleBody>;
 
 export type SuggestAngleResult =
-  | { ok: true; spark: string; basis: "map" | "brand" }
+  /** theirFigures: the numbers in the competitors' angles it was shown, carried onto the brief (absent = none). */
+  | { ok: true; spark: string; basis: "map" | "brand"; theirFigures?: string[] }
   | { ok: false; status: number; error: string };
 
 export interface SuggestAngleDeps {
@@ -208,5 +211,7 @@ export async function suggestAngle(
   if (answer === null) return { ok: false, status: 502, error: "suggest_failed" };
   const spark = parseAngle(answer);
   if (!spark) return { ok: false, status: 502, error: "suggest_failed" };
-  return { ok: true, spark, basis: hit || situation ? "map" : "brand" };
+  // Their angles may colour the Spark: the numbers in the ones shown ride with it, so none counts as checked in the article.
+  const theirFigures = isTheirFiguresEnabled() ? theirFiguresIn((theirs?.angles ?? []).map((a) => a.angle)) : [];
+  return { ok: true, spark, basis: hit || situation ? "map" : "brand", ...(theirFigures.length ? { theirFigures } : {}) };
 }

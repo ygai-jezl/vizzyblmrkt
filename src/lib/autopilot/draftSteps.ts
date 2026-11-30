@@ -22,6 +22,8 @@ import type { Tenant } from "@/lib/types/tenant";
 import type { Workspace } from "@/lib/types/workspace";
 import type { AdvanceDeps, StepFn } from "./advance";
 import { draftsThisMonth, heldQuestionIds, notePlan, type StepPatch } from "./runs";
+import { asksText, theirsOnBrief, trayAskLines } from "./trays";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { recordPlanDraft } from "@/lib/agentRecord/drafts";
 import { isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
 
@@ -194,14 +196,23 @@ export const createStep: StepFn = async (ctx, run, opts, deps: DraftDeps) => {
     const q = run.question;
     // Written for a slot of the approved content plan: the slot's other questions go in the brief too.
     const slotAsks = await slotQuestionsFor(ctx, q.questionId, { db: deps.db }).catch(() => [] as string[]);
-    const asks = [...slotAsks, ...(run.trays?.use ?? []).map((i) => (i.kind === "also" ? `Also searched: ${i.text}` : i.text))].join("\n");
+    const use = run.trays?.use ?? [];
+    // Cut at whole lines, so a competitor's line still reads as theirs.
+    const asks = asksText([...slotAsks, ...trayAskLines(use)]);
     const intake = IntakeSchema.parse({
       name: q.text.slice(0, 200),
       strategy: { objective: "brand_visibility", hubUrl: null },
       scope: { topics: [], spark: "" },
       knowledge: {},
       topology: { hubChannel: "blog", spokeChannels: settings.channels },
-      blog: { primaryQuestion: q.text.slice(0, 300), buyerQuestions: asks.slice(0, 6000), subjectId: q.subjectId, questionId: q.questionId },
+      blog: {
+        primaryQuestion: q.text.slice(0, 300),
+        buyerQuestions: asks,
+        subjectId: q.subjectId,
+        questionId: q.questionId,
+        // Competitors' questions go in as asked, with their figures and words noted (CONTENT_THEIR_FIGURES_ENABLED).
+        ...(isTheirFiguresEnabled() ? theirsOnBrief(use) : {}),
+      },
     });
     const fields = planFromIntake(intake);
     if (fields.blog) fields.blog = await reconcileWithSavedMap(ctx, fields.blog);

@@ -71,6 +71,8 @@ export interface ReviewEvidence {
   year: number | null;
   /** More about it: a publisher, where a page moved to, a search's numbers. */
   detail: string;
+  /** Numbers in its text that came from competitors' words (a question research was led to by them): never support for a change. */
+  theirFigures?: string[];
 }
 
 export const PROPOSAL_KINDS = ["newer_figure", "answer_search", "new_question", "product_fact", "note", "dead_source", "source_link"] as const;

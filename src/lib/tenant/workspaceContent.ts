@@ -512,6 +512,7 @@ export async function updateContentPlan(
                   hero: n.blog?.hero,
                   dates: n.blog?.dates,
                   freshness: n.blog?.freshness,
+                  theirFigures: n.blog?.theirFigures,
                   status: n.status,
                   body: n.body,
                   made: n.made,
@@ -530,6 +531,7 @@ export async function updateContentPlan(
             hero: BlogHero | undefined;
             dates: BlogArticleDates | undefined;
             freshness: BlogArticleFreshness | undefined;
+            theirFigures: string[] | undefined;
             status: ContentNode["status"];
             body: string;
             made: ContentNode["made"];
@@ -543,10 +545,10 @@ export async function updateContentPlan(
         // Vizzy's draft and the node's stamps are only ever the stored ones: a Save can't set,
         // change or clear them (learning loops step 5: a Save can't forge or clear a stamp).
         if (!keep) return withoutStamps(withoutAiDraft(n));
-        const { live, hero, dates, freshness, aiDraft, status, body, made, imageMade, ...distribution } = keep;
+        const { live, hero, dates, freshness, theirFigures, aiDraft, status, body, made, imageMade, ...distribution } = keep;
         const merged = withoutStamps(withoutAiDraft({ ...n, ...distribution, ...(keepsLiveApproval(n, { live, status, body }) ? { status } : {}) }));
         const stamped = { ...merged, ...(made ? { made } : {}), ...(imageMade ? { imageMade } : {}) };
-        return withStoredBlog(aiDraft ? { ...stamped, aiDraft } : stamped, { live, hero, dates, freshness });
+        return withStoredTheirFigures(withStoredBlog(aiDraft ? { ...stamped, aiDraft } : stamped, { live, hero, dates, freshness }), theirFigures);
       }),
     };
     tx.update(ref, { ...fields, ...strategy, graph, updatedAt: new Date().toISOString() });
@@ -625,6 +627,19 @@ function withStoredBlog<N extends Pick<ContentNode, "blog">>(
   else blog.dates = dates;
   if (freshness === undefined) delete blog.freshness;
   else blog.freshness = freshness;
+  return { ...node, blog };
+}
+
+/**
+ * The competitors' numbers an article's checks read (`blog.theirFigures`, CONTENT_THEIR_FIGURES_ENABLED)
+ * are the writer's: a canvas Save keeps the stored list, whatever it sends. The writer and the fact
+ * check write theirs with the meta they save.
+ */
+function withStoredTheirFigures<N extends Pick<ContentNode, "blog">>(node: N, stored: string[] | undefined): N {
+  if (stored === undefined && node.blog?.theirFigures === undefined) return node;
+  const blog = { ...(node.blog ?? BlogArticleMetaSchema.parse({})) };
+  if (stored === undefined) delete blog.theirFigures;
+  else blog.theirFigures = stored;
   return { ...node, blog };
 }
 

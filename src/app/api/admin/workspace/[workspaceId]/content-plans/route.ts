@@ -9,6 +9,8 @@ import { syncPlanPageSoftly } from "@/lib/content/blog/pageActions";
 import { reconcileWithSavedMap } from "@/lib/content/blog/mapActions";
 import { briefWithPick } from "@/lib/brandStrategy/basedOn";
 import { usedPick } from "@/lib/nextUp/pick";
+import { briefWithRun } from "@/lib/autopilot/runs";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,6 +37,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ workspa
   if (fields.blog) fields.blog = await reconcileWithSavedMap(ctx, fields.blog);
   // Written from one of Next up's picks: the brief says what the pick came from, read from the stored pick.
   if (fields.blog) fields.blog = await briefWithPick(ctx, fields.blog);
+  // Write it from Next up's sort: the competitors' questions are read from the stored run too, never only from the page.
+  const runId = parsed.data.blog?.runId;
+  if (fields.blog && runId && isTheirFiguresEnabled()) fields.blog = await briefWithRun(ctx, fields.blog, runId);
   const plan = await createContentPlan(ctx, workspaceId, fields);
   // Written from one of Next up's picks: the pick counts kept once (LOOPS_ENABLED), read on the server by the brief's question.
   if (fields.blog?.primaryRef) await usedPick(ctx, fields.blog.primaryRef);

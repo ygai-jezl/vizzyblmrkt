@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { draftBlogArticle, enforceLinks, parseDraft, stampLastUpdated, type BlogDraftInput } from "./draft";
 import { NO_USAGE } from "@/lib/agents/gemini";
 import { SAMPLE_ARTICLE, SAMPLE_BRIEF } from "./testing/sampleArticle";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import { projectArticleMap } from "./articleMap";
+import { textMark } from "./brief";
 
 const node = { id: "hub", type: "hub", channel: "blog", role: "Hub", brief: "Explain it.", body: "" } as unknown as ContentNode;
 const plan = {
@@ -138,6 +139,24 @@ describe("the blog writer", () => {
     expect(d!.meta.removedLinks).toEqual(["https://made-up.example.com/r"]);
     expect(d!.meta.unsupportedFigures).toEqual(["38%"]);
     expect(d!.warnings).toEqual(["unsupported_figures", "unlisted_links_removed", "citable_gaps"]);
+  });
+
+  it("never counts a competitor's number it was shown as checked from their question, and keeps the list it read on the meta", async () => {
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const invented = SAMPLE_ARTICLE.replace("Acme Visibility is an alternative to Rivalco.", "Acme Visibility is an alternative to Rivalco, and churn fell 38%.");
+    const theirs = "Why did churn fall 38% for Rivalco users?";
+    const brief = { ...SAMPLE_BRIEF, buyerQuestions: theirs, suggested: [textMark(theirs)] };
+    const d = await draftBlogArticle(input({ quick: true, brief, theirFigures: ["38"] }), { generate: async () => answer(invented), now: clock(1000) });
+    expect(d!.meta.unsupportedFigures).toEqual(["38%"]);
+    expect(d!.meta.theirFigures).toEqual(["38"]);
+    // Without competitors, or with the switch off, the question supports it as it always did, and the meta is as before.
+    const before = await draftBlogArticle(input({ quick: true, brief: { ...brief, suggested: undefined } }), { generate: async () => answer(invented), now: clock(1000) });
+    expect(before!.meta.unsupportedFigures).toEqual([]);
+    expect(before!.meta).not.toHaveProperty("theirFigures");
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "false");
+    const off = await draftBlogArticle(input({ quick: true, brief, theirFigures: ["38"] }), { generate: async () => answer(invented), now: clock(1000) });
+    expect(off!.meta.unsupportedFigures).toEqual([]);
   });
 
   it("skips the second pass when a deadline leaves no time for it (an unattended run)", async () => {

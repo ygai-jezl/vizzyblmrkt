@@ -1204,6 +1204,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Next up keeps up (needs BRAND_MAP_NEXT_UP_ENABLED and BRAND_MAP_PAGES_ENABLED): a pick leaves the list
+  # once its question has an article, its chips are checked again at most hourly, and Review's next
+  # article rows close when another article answers their question. An empty list refills once a day
+  # in the autopilot lane, so that part also needs CREATE_ARTICLE_AUTOPILOT_ENABLED.
+  - variable: NEXT_UP_KEEP_UP_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Blog research and the writer read the context pack (needs BRAND_CONTEXT_ENABLED), manual runs too.
   - variable: CREATE_RESEARCH_CONTEXT_ENABLED
     value: "false"

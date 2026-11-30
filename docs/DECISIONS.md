@@ -29,7 +29,12 @@ same time; this number is taken at merge.
    each takes effect. A month is priced with the table in force on its 1st, so a price change never
    moves a month already counted. The table is the plan's starting pick, marked provisional
    (`PRICES_PROVISIONAL`) on the page, the help and `get_usage` until it is signed off.
-   `credits.test.ts` fails when a purpose the meter counts is neither covered nor free.
+   `credits.test.ts` fails when a purpose the meter counts is neither covered nor free. It follows
+   the research's corrected table, with lines for the purposes added since, and two of that table's
+   lines left out on purpose for the owner's sign-off: brand notes from a paste (3 there) are setup
+   and free (decision 31), and a content plan (4 there) has no price of its own, since its layout is
+   priced inside each piece written from it. A journey drafted with AI costs 1 for each email the
+   model wrote, as the table has it.
 3. **One count where each action succeeds**, so a failure costs nothing: a finished Vizzy turn (by
    mode, plus a build when one of its helper agents' building tools answered success in it, never
    for a helper that only read or kept answering later turns, in the same write as its tokens); a post, email,

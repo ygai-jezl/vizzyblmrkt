@@ -810,8 +810,8 @@ export async function generateJourneyDraft(
   if (!saved.ok) return fail(saved.status, saved.error, saved.detail);
   // Counted made where it is saved (LOOPS_ENABLED, learning loops step 5).
   await countMade(ctx, "journeys", (await learnedFor(ctx, "journeys")).stamp, { type: "lifecycle_journey", db: deps.db });
-  // AI credits: a journey drafted with AI and saved counts once.
-  await countAction(ctx, "journey_draft", 1, { db: deps.db });
+  // AI credits: once saved, each email whose copy the model wrote (none when it kept the template's).
+  if (built.written) await countAction(ctx, "journey_email", built.written, { db: deps.db });
   return ok({ journey: saved.value.journey, issues: saved.value.issues, notes: built.notes });
 }
 

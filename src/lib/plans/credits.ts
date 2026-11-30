@@ -33,7 +33,7 @@ export const CREDIT_ACTION_IDS = [
   "ebook_change",
   "template_make",
   "template_posts",
-  "journey_draft",
+  "journey_email",
   "translation",
   "article_translation",
   "deck_draft",
@@ -98,7 +98,8 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "ebook_change", label: "eBook change with Vizzy", purposes: ["ebook"], headline: false },
   { id: "template_make", label: "Make a template", purposes: ["templates"], headline: false },
   { id: "template_posts", label: "Posts from a template", purposes: ["templates"], headline: false },
-  { id: "journey_draft", label: "Journey drafted with AI", purposes: ["journeys"], headline: false },
+  // Each email the model wrote in a journey drafted with AI (one that kept its template copy costs nothing).
+  { id: "journey_email", label: "Journey email written with AI", purposes: ["journeys"], headline: false },
   { id: "translation", label: "Translation of an email or page", purposes: ["translation"], headline: false },
   { id: "article_translation", label: "Translation of an article", purposes: ["translation"], headline: false },
   { id: "deck_draft", label: "Deck drafted by Vizzy", purposes: ["raise_write"], headline: false },
@@ -117,6 +118,12 @@ export type CreditTable = Readonly<Record<CreditActionId, number>>;
 /**
  * The first table (provisional): the research's corrected table (20 Nov 2026), with lines for the
  * purposes added since. Unmeasured rows use the high estimate until recorded numbers replace them.
+ *
+ * Two of the corrected table's lines are left out on purpose, for the owner's sign-off:
+ * - "Brand notes from a paste: 3" is free here: notes about your brand are setup, which decision
+ *   31 makes free (FREE_PURPOSES.brand_notes).
+ * - "Content plan: 4" has no price of its own: a plan's layout (architect) is priced inside the
+ *   pieces written from it (post or email, newsletter or hub page, blog or autopilot article).
  */
 const TABLE_2026_11: CreditTable = {
   vizzy_message: 4,
@@ -131,7 +138,7 @@ const TABLE_2026_11: CreditTable = {
   ebook_change: 6,
   template_make: 9,
   template_posts: 5,
-  journey_draft: 6,
+  journey_email: 1,
   translation: 1,
   article_translation: 8,
   deck_draft: 6,

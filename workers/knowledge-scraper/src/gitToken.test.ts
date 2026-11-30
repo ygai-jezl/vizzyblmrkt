@@ -2,12 +2,21 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
 
 // fetchGitToken reads the tenant document straight from Firestore: a stub stands in for it here.
-const stored = vi.hoisted(() => ({ doc: undefined as Record<string, unknown> | undefined }));
+const stored = vi.hoisted(() => ({ doc: undefined as Record<string, unknown> | undefined, fail: false }));
 vi.mock("./firestore", () => ({
-  getDb: () => ({ collection: () => ({ doc: () => ({ get: async () => ({ data: () => stored.doc }) }) }) }),
+  getDb: () => ({
+    collection: () => ({
+      doc: () => ({
+        get: async () => {
+          if (stored.fail) throw new Error("unavailable");
+          return { data: () => stored.doc };
+        },
+      }),
+    }),
+  }),
 }));
 
-const { fetchGitToken, githubAppTokenFor, isRepoSelected, mintGitHubAppToken, repoPathFromUrl, seenReposOf } = await import("./gitToken");
+const { fetchGitToken, githubAppOnJob, githubAppTokenFor, isRepoSelected, mintGitHubAppToken, repoPathFromUrl, seenReposOf } = await import("./gitToken");
 
 const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString();
 
@@ -169,6 +178,57 @@ describe("GitHub App tokens limited to the repositories a brand may read (ADR-00
       // Selected but not on the list (added later): still none.
       stored.doc = tenant({ ...app, seenRepos, repos: [{ fullPath: "fernhill-web/private" }] });
       expect(await fetchGitToken("ten_fern", "github", "https://github.com/fernhill-web/private")).toBeUndefined();
+    });
+  });
+
+  describe("the Job's static token", () => {
+    // With the GitHub App set up on the Job, GitHub access is per brand through the app: GIT_TOKEN_GITHUB is
+    // never handed out. A Job without the app keeps it, as a self-hosted copy that clones with one token does.
+    const throwing = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    beforeEach(() => {
+      stored.fail = false;
+      vi.stubEnv("GIT_TOKEN_GITHUB", "static-job-token");
+    });
+    afterEach(() => {
+      stored.fail = false;
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+
+    it("is never used with the app set up: not when the brand can't be read, a mint throws, or there's no connection", async () => {
+      vi.stubEnv("GITHUB_APP_ID", "1");
+      vi.stubEnv("GITHUB_APP_PRIVATE_KEY", pem);
+      expect(githubAppOnJob()).toBe(true);
+      stored.fail = true;
+      expect(await fetchGitToken("ten_fern", "github", "https://github.com/fernhill-web/shop")).toBeUndefined();
+      stored.fail = false;
+      vi.stubGlobal("fetch", throwing);
+      stored.doc = { gitConnections: { github: { kind: "app", installationId: 77 } } };
+      expect(await fetchGitToken("ten_fern", "github", "https://github.com/fernhill-web/shop")).toBeUndefined();
+      stored.doc = { gitConnections: {} };
+      expect(await fetchGitToken("ten_fern", "github", "https://github.com/fernhill-web/shop")).toBeUndefined();
+      // A classic connection whose token won't open doesn't fall back either.
+      stored.doc = { gitConnections: { github: { kind: "oauth", enc: { ct: "x", iv: "y", tag: "z" } } } };
+      expect(await fetchGitToken("ten_fern", "github", "https://github.com/fernhill-web/shop")).toBeUndefined();
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("github_connection_read_failed"))).toBe(true);
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("github_token_failed"))).toBe(true);
+    });
+
+    it("a mint that throws on the path with no list is no token, never a throw", async () => {
+      expect(await githubAppTokenFor("ten_fern", { installationId: 77 }, "https://github.com/fernhill-web/shop", ENV, throwing)).toBeUndefined();
+    });
+
+    it("is kept for a Job without the app, as before", async () => {
+      vi.stubEnv("GITHUB_APP_ID", "");
+      vi.stubEnv("GITHUB_APP_PRIVATE_KEY", "");
+      expect(githubAppOnJob()).toBe(false);
+      stored.fail = true;
+      expect(await fetchGitToken("ten_fern", "github", "https://github.com/fernhill-web/shop")).toBe("static-job-token");
+      stored.fail = false;
+      stored.doc = { gitConnections: {} };
+      expect(await fetchGitToken("ten_fern", "github", "https://github.com/fernhill-web/shop")).toBe("static-job-token");
     });
   });
 });

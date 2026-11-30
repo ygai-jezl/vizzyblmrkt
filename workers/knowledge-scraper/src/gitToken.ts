@@ -182,7 +182,8 @@ async function seenRepoId(
  * the list; otherwise none, with a code in the log and never a token: `github_repo_held_back` (added
  * to the install after the list was kept, or never on it), `github_seen_repos_unreadable` (the stored
  * list can't be read). A repository removed from the install since gets no token either: GitHub
- * refuses one for it. Never throws, and never falls back to the Job's static secret.
+ * refuses one for it. Never throws (a mint that fails or throws, on either path, is no token), and never
+ * falls back to the Job's static secret.
  */
 export async function githubAppTokenFor(
   tenantId: string,
@@ -192,7 +193,14 @@ export async function githubAppTokenFor(
   fetchImpl: typeof fetch = fetch,
 ): Promise<string | undefined> {
   const seen = seenReposOf(conn.seenRepos);
-  if (seen === undefined) return mintGitHubAppToken(conn.installationId, env, fetchImpl);
+  if (seen === undefined) {
+    try {
+      return await mintGitHubAppToken(conn.installationId, env, fetchImpl);
+    } catch (e) {
+      console.warn(`[gitToken] tenant=${tenantId} github_token_failed: ${e instanceof Error ? e.name : "error"}. Cloning without a token.`);
+      return undefined;
+    }
+  }
   if (seen === null) {
     console.warn(`[gitToken] tenant=${tenantId} github_seen_repos_unreadable: cloning without a token.`);
     return undefined;
@@ -210,11 +218,23 @@ export async function githubAppTokenFor(
   }
 }
 
+/**
+ * Whether this Job has the GitHub App set up (GITHUB_APP_ID and its key). Then GitHub access is per brand
+ * through the app, and the Job's static GIT_TOKEN_GITHUB is never handed out: not when the tenant document
+ * can't be read, not when a mint fails, and not for a brand with no connection, since that token could
+ * reach repositories no brand's admin checked (ADR-0030, addendum of 2026-11-30). A Job without the app
+ * (a self-hosted copy that clones with one token) keeps the static fallback.
+ */
+export function githubAppOnJob(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.GITHUB_APP_ID?.trim() && env.GITHUB_APP_PRIVATE_KEY?.trim());
+}
+
 export async function fetchGitToken(
   tenantId: string,
   provider: "github" | "gitlab",
   sourceUri: string,
 ): Promise<string | undefined> {
+  const appOnly = provider === "github" && githubAppOnJob();
   // 1. Per-tenant OAuth connection (encrypted) on the control-plane tenant doc.
   try {
     const snap = await getDb("(default)").collection("tenants").doc(tenantId).get();
@@ -255,13 +275,18 @@ export async function fetchGitToken(
       console.warn(
         `[gitToken] tenant=${tenantId} has a ${provider} connection but the token ` +
           `could not be decrypted — verify GIT_TOKEN_ENC_KEY is set on this Job ` +
-          `and matches the app. Falling back to static secret (likely unset).`,
+          `and matches the app. Falling back to the static secret only on a Job without the GitHub App.`,
       );
     }
-  } catch {
+  } catch (e) {
+    if (appOnly) {
+      console.warn(`[gitToken] tenant=${tenantId} github_connection_read_failed: ${e instanceof Error ? e.name : "error"}. Cloning without a token.`);
+      return undefined;
+    }
     /* fall through to static secret */
   }
-  // 2. Legacy fallback: a static job-level secret.
+  // 2. Legacy fallback: a static job-level secret, only for a Job without the GitHub App.
+  if (appOnly) return undefined;
   if (provider === "github") return process.env.GIT_TOKEN_GITHUB || undefined;
   if (provider === "gitlab") return process.env.GIT_TOKEN_GITLAB || undefined;
   return undefined;

@@ -12,7 +12,7 @@ vi.mock("google-auth-library", () => ({
   },
 }));
 
-const { createAgentSession, agentErrorCode, agentEngineName, setAgentSessionExpiry } = await import("./agentRuntime");
+const { createAgentSession, agentErrorCode, agentEngineName, listAgentSessionTimes, setAgentSessionExpiry } = await import("./agentRuntime");
 
 const NOW = Date.parse("2026-12-01T10:00:00.000Z");
 const DAY = 86_400_000;
@@ -207,6 +207,66 @@ describe("setAgentSessionExpiry", () => {
     expect(agentEngineName()).toBe("projects/proj-test/locations/us-central1/reasoningEngines/4242");
     vi.stubEnv("ROOT_AGENT_RESOURCE_ID", "");
     expect(() => agentEngineName()).toThrow("agent_runtime_not_configured");
+  });
+});
+
+describe("listAgentSessionTimes", () => {
+  const ENGINE = "projects/proj-test/locations/us-central1/reasoningEngines/4242";
+  const session = (id: number) => ({
+    name: `${ENGINE}/sessions/${id}`,
+    userId: "ten_A_usr_1",
+    sessionState: { note: "words" },
+    createTime: "2026-06-01T10:00:00Z",
+    expireTime: "2027-06-01T10:00:00Z",
+  });
+  /** Pages of sessions, each answered once for its token. */
+  function pages(byToken: Record<string, { sessions?: unknown[]; nextPageToken?: string }>) {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = new URL(String(input));
+      const page = byToken[url.searchParams.get("pageToken") ?? ""];
+      return page ? Response.json(page) : new Response("no", { status: 400 });
+    });
+    return { fetchMock, io: { fetch: fetchMock as unknown as typeof fetch, token: async () => "op-tok" } };
+  }
+
+  it("follows every page, 100 at a time, and keeps only the name and the two times", async () => {
+    const { fetchMock, io } = pages({
+      "": { sessions: [session(1), session(2)], nextPageToken: "p2" },
+      p2: { sessions: [session(3)], nextPageToken: "p3" },
+      p3: { sessions: [] },
+    });
+    const got = await listAgentSessionTimes(ENGINE, io);
+    expect(got.map((s) => s.name)).toEqual([1, 2, 3].map((id) => `${ENGINE}/sessions/${id}`));
+    expect(got[0]).toEqual({ name: `${ENGINE}/sessions/1`, createTime: "2026-06-01T10:00:00Z", expireTime: "2027-06-01T10:00:00Z" });
+    expect(JSON.stringify(got)).not.toContain("ten_A_usr_1");
+    expect(JSON.stringify(got)).not.toContain("words");
+    const urls = fetchMock.mock.calls.map((c) => new URL(String(c[0])));
+    expect(urls.map((u) => u.pathname)).toEqual(Array(3).fill(`/v1beta1/${ENGINE}/sessions`));
+    expect(urls.map((u) => u.host)).toEqual(Array(3).fill("us-central1-aiplatform.googleapis.com"));
+    expect(urls.map((u) => u.searchParams.get("pageSize"))).toEqual(["100", "100", "100"]);
+    expect(urls.map((u) => u.searchParams.get("pageToken"))).toEqual([null, "p2", "p3"]);
+    const init = fetchMock.mock.calls[0]![1] as RequestInit | undefined;
+    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer op-tok");
+  });
+
+  it("reads an engine with no chats", async () => {
+    expect(await listAgentSessionTimes(ENGINE, pages({ "": {} }).io)).toEqual([]);
+  });
+
+  it("throws the status of a refused page as a code", async () => {
+    const { io } = pages({ "": { sessions: [session(1)], nextPageToken: "gone" } });
+    await expect(listAgentSessionTimes(ENGINE, io)).rejects.toThrow(/^chat_sessions_list_400$/);
+  });
+
+  it("stops with an error when a page token comes back twice, rather than loop", async () => {
+    const { io } = pages({ "": { sessions: [], nextPageToken: "a" }, a: { sessions: [], nextPageToken: "a" } });
+    await expect(listAgentSessionTimes(ENGINE, io)).rejects.toThrow("chat_sessions_list_loop");
+  });
+
+  it("never calls Google for an engine name that isn't one", async () => {
+    const { fetchMock, io } = pages({});
+    await expect(listAgentSessionTimes("projects/x/locations/evil.example.test/reasoningEngines/1", io)).rejects.toThrow("chat_sessions_bad_engine");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

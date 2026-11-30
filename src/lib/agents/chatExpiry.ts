@@ -1,7 +1,7 @@
 /**
  * Vizzy's chats are deleted a set number of days after they start (VIZZY_CHAT_EXPIRY_ENABLED,
- * ADR-0035): the maths. Pure and client safe. The sessions REST calls are in
- * src/lib/agents/agentRuntime.ts, with the engine's other session calls.
+ * ADR-0035): the maths, and the backfill for chats made before the switch. Pure and client safe. The
+ * sessions REST calls are in src/lib/agents/agentRuntime.ts, with the engine's other session calls.
  *
  * Google's rules (the v1beta1 sessions reference): every session has an expiry, 365 days after it
  * was made unless it was given one. `ttl` is input only, at least 24 hours, and counts from the
@@ -47,4 +47,97 @@ const SESSION_NAME = /^projects\/[A-Za-z0-9-]{1,64}\/locations\/[a-z0-9-]{1,40}\
  */
 export function isSessionName(name: unknown): name is string {
   return typeof name === "string" && SESSION_NAME.test(name);
+}
+
+// ── The backfill for chats made before (scripts/vizzy-chat-expiry.ts) ───────────
+
+/** Sessions changed at once by the backfill. */
+const BACKFILL_CONCURRENCY = 4;
+
+/** What the backfill reads of a session: never its user or its state. */
+export interface SessionTimes {
+  name?: string;
+  createTime?: string;
+  expireTime?: string;
+}
+
+/**
+ * What the backfill does with one session:
+ * - in_time: it already goes by its start plus `days`, or within a day anyway: left alone;
+ * - set: it goes later, so it is set to go at its start plus `days`;
+ * - next_day: it is already older than `days`, so it is set to go 24 hours from now. That keeps
+ *   every time set in the future, and so past Google's own minimum of 24 hours after the start;
+ * - unreadable: no start or expiry to read: left alone, and counted.
+ */
+export type ExpiryPlan = { kind: "in_time" } | { kind: "unreadable" } | { kind: "set" | "next_day"; expireTime: string };
+
+export function expiryPlan(session: SessionTimes, days: number, nowMs: number): ExpiryPlan {
+  const created = timeMs(session.createTime);
+  const expires = timeMs(session.expireTime);
+  if (created === null || expires === null) return { kind: "unreadable" };
+  const due = created + days * DAY_MS;
+  if (expires <= due) return { kind: "in_time" };
+  const floor = nowMs + DAY_MS;
+  const target = Math.max(due, floor);
+  // Never later than it already goes: a session due within the day is left to go.
+  if (target >= expires) return { kind: "in_time" };
+  return { kind: due >= floor ? "set" : "next_day", expireTime: new Date(target).toISOString() };
+}
+
+export interface BackfillCounts {
+  /** Sessions listed on the engine. */
+  read: number;
+  inTime: number;
+  toSet: number;
+  nextDay: number;
+  unreadable: number;
+  /** With apply: sessions whose expiry was set. */
+  set: number;
+  /** With apply: sessions Google refused, by HTTP status (or "error"). */
+  failed: Record<string, number>;
+}
+
+/**
+ * Give every chat made before the switch the expiry a new chat gets. `list` reads every session on
+ * the engine and `set` changes one (src/lib/agents/agentRuntime.ts, with the operator's
+ * credentials). A dry run (`apply` false) lists and counts, and never calls `set`. Running it again
+ * is safe: a session already set counts as in time.
+ */
+export async function backfillChatExpiry(opts: {
+  list: () => Promise<SessionTimes[]>;
+  set: (name: string, expireTime: string) => Promise<void>;
+  days: number;
+  nowMs: number;
+  apply: boolean;
+}): Promise<BackfillCounts> {
+  const sessions = await opts.list();
+  const counts: BackfillCounts = { read: sessions.length, inTime: 0, toSet: 0, nextDay: 0, unreadable: 0, set: 0, failed: {} };
+  const changes: Array<{ name: string; expireTime: string }> = [];
+  for (const s of sessions) {
+    const plan = expiryPlan(s, opts.days, opts.nowMs);
+    if (plan.kind === "in_time") counts.inTime += 1;
+    else if (plan.kind === "unreadable" || !isSessionName(s.name)) counts.unreadable += 1;
+    else {
+      if (plan.kind === "set") counts.toSet += 1;
+      else counts.nextDay += 1;
+      changes.push({ name: s.name, expireTime: plan.expireTime });
+    }
+  }
+  if (!opts.apply) return counts;
+
+  let next = 0;
+  const worker = async () => {
+    while (next < changes.length) {
+      const change = changes[next++]!;
+      try {
+        await opts.set(change.name, change.expireTime);
+        counts.set += 1;
+      } catch (err) {
+        const status = (err instanceof Error ? err.message : "").match(/^chat_expiry_(\d{3})$/)?.[1] ?? "error";
+        counts.failed[status] = (counts.failed[status] ?? 0) + 1;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(BACKFILL_CONCURRENCY, changes.length) }, worker));
+  return counts;
 }

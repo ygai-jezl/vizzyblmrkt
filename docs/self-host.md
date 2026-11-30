@@ -158,6 +158,17 @@ off. With it on, that hold covers post edits only: Edit mode learning then comes
 for brands that keep their data in the agent's region (`ROOT_AGENT_LOCATION`), so to keep Edit mode
 learning to some brands, add `edit_vizzy` to `GRANTED_ONLY_FEATURES` as well, or leave the switch off.
 
+**How long Vizzy keeps chats.** With `VIZZY_CHAT_EXPIRY_ENABLED` on, each chat with Vizzy is
+deleted `VIZZY_CHAT_DAYS` days after it starts (180 unless you set it, at least 1). Without it,
+Google deletes a chat 365 days after it starts. The app sets each new chat's expiry itself, so the
+App Hosting runtime account needs `aiplatform.sessions.update`: `addon:vizzy` grants it on a new
+copy, and on a copy set up before, run `bash infra/agent/setup.sh roles <your-project-id>` once
+before you turn the switch on. Chats made before keep their 365 days until you run
+`GOOGLE_CLOUD_PROJECT=<your-project-id> ROOT_AGENT_RESOURCE_ID=<engine id> npx tsx scripts/vizzy-chat-expiry.ts`,
+a dry run that counts them, and then the same with `--apply`. It runs with your own credentials,
+which need `aiplatform.sessions.list` and `aiplatform.sessions.update`, and prints counts only.
+Say how long you keep chats in your privacy policy.
+
 **Competitors.** `COMPETITORS_ENABLED` and `NEXT_PUBLIC_COMPETITORS_ENABLED` add Brand › Competitors:
 a person types a competitor's website and presses Monitor, and the app reads that site's sitemap, then
 checks its news page every week and its sitemap every month. That means your copy fetches other
@@ -742,6 +753,7 @@ to be framed (see `next.config.ts`).
   [request logging](https://cloud.google.com/identity-platform/docs/activity-logging),
   [Admin API config](https://cloud.google.com/identity-platform/docs/reference/rest/v2/projects/updateConfig)
 - Costs: [budgets](https://cloud.google.com/billing/docs/how-to/budgets)
+- Vizzy's chats: [sessions and their time to live](https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/sessions/manage-with-api)
 - Vizzy's memory: [Memory Bank](https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/memory-bank),
   [scopes](https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/memory-bank/fetch-memories),
   [IAM conditions on scope](https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/memory-bank/iam-conditions)

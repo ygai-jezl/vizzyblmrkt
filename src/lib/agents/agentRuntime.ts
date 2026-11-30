@@ -4,7 +4,7 @@ import type { Region } from "@/lib/types/tenant";
 import type { ChatMode } from "@/components/admin/chat/chatModes";
 import type { ModelTokens } from "@/lib/types/usageMeter";
 import type { CreditActionId } from "@/lib/plans/credits";
-import { chatExpireTime, chatTtl, DAY_MS, expiryMatches, isSessionName } from "./chatExpiry";
+import { chatExpireTime, chatTtl, DAY_MS, expiryMatches, isSessionName, type SessionTimes } from "./chatExpiry";
 import { vizzyChatExpiryDays } from "./flags";
 
 /**
@@ -246,7 +246,7 @@ export function agentEngineName(): string {
   return `projects/${project}/locations/${agentLocation()}/reasoningEngines/${resourceId}`;
 }
 
-/** The v1beta1 REST root a session's own location serves it from. */
+/** The v1beta1 REST root a session's or an engine's own location serves it from. */
 function sessionsApi(name: string): string {
   return `https://${name.split("/")[3]}-aiplatform.googleapis.com/v1beta1`;
 }
@@ -264,6 +264,34 @@ export async function setAgentSessionExpiry(name: string, expireTime: string, io
     body: JSON.stringify({ expireTime }),
   });
   if (!res.ok) throw new Error(`chat_expiry_${res.status}`);
+}
+
+/**
+ * Every session on an engine (`GET …/sessions`, 100 a page, following nextPageToken), for
+ * scripts/vizzy-chat-expiry.ts. Needs aiplatform.sessions.list, which the runtime account doesn't
+ * have. Keeps only each session's name and its two times, never its user or its state. Throws
+ * `chat_sessions_list_<status>` when Google refuses a page, and `chat_sessions_list_loop` when a
+ * page token comes back twice.
+ */
+export async function listAgentSessionTimes(engine: string, io: SessionIo = runtimeIo()): Promise<SessionTimes[]> {
+  if (!isSessionName(`${engine}/sessions/0`)) throw new Error("chat_sessions_bad_engine");
+  const out: SessionTimes[] = [];
+  const seen = new Set<string>();
+  let pageToken = "";
+  for (;;) {
+    const query = new URLSearchParams({ pageSize: "100", ...(pageToken ? { pageToken } : {}) });
+    const res = await io.fetch(`${sessionsApi(engine)}/${engine}/sessions?${query}`, {
+      headers: { Authorization: `Bearer ${await io.token()}` },
+    });
+    if (!res.ok) throw new Error(`chat_sessions_list_${res.status}`);
+    const page = (await res.json()) as { sessions?: SessionTimes[]; nextPageToken?: string };
+    for (const s of page.sessions ?? []) out.push({ name: s.name, createTime: s.createTime, expireTime: s.expireTime });
+    const next = typeof page.nextPageToken === "string" ? page.nextPageToken : "";
+    if (!next) return out;
+    if (seen.has(next)) throw new Error("chat_sessions_list_loop");
+    seen.add(next);
+    pageToken = next;
+  }
 }
 
 /**

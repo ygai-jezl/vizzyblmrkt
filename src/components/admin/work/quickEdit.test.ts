@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { WorkFilters } from "@/lib/work/inputs";
 import type { OpenRow } from "@/lib/work/screens";
 import { WORK_COPY } from "@/lib/work/screenWords";
-import { DUE, MEMBER, PLAIN, ROWS } from "@/lib/work/testing/screens";
+import { BUILD, BUILD_ROW, DUE, MEMBER, PLAIN, ROWS } from "@/lib/work/testing/screens";
+import { SESSION_COPY } from "@/lib/work/sessions/view";
 
 // Work's list with quick edit (WORK_QUICK_EDIT_ENABLED), as it draws. The repo has no browser test
 // kit, so clicks and keys are proven through src/lib/work/quickEdit.ts's pure rules; this holds the
@@ -197,5 +198,52 @@ describe("the open row", () => {
     expect(none).toContain(">Close<");
     const unread = draw({ kind: "unread", ref: 12, regions: ["Europe"] });
     expect(unread).toContain("Work couldn&#x27;t read the tasks kept in Europe just now");
+  });
+});
+
+describe("the open row where the organisation builds software (K's Work slice)", () => {
+  const html = draw({ kind: "task", ref: 76, screen: BUILD, row: BUILD_ROW, kept: false }, { rows: [BUILD_ROW, ...ROWS] });
+  const panel = panelOf(html);
+
+  it("marks the row's chip from coding agents, so a click on it opens the row on its agent section", () => {
+    expect(html).toMatch(/data-cell="agent"[^>]*>.*Plan waiting/);
+    expect(panel).toContain('data-qe="agent"');
+  });
+
+  it("has the task page's new sections: plan rows, the section for coding agents and Sessions, and nothing moves", () => {
+    for (const s of [
+      "Plan · v2 · Kept in Work · 38 lines · Claude Code, with your key",
+      WORK_COPY.planWaitingForYou,
+      "On v1 you chose Change it",
+      WORK_COPY.planOutside.replace(/'/g, "&#x27;"),
+      WORK_COPY.agentCanBuild,
+      WORK_COPY.nextForAgent,
+      "Work on Work task 76: call get_task and follow next.",
+      `>${SESSION_COPY.title} `,
+      "Claude Code, with your key Laptop",
+      "feat/work-76-export-notes",
+      SESSION_COPY.copyResume,
+    ])
+      expect(panel, s).toContain(s);
+    // Stacked (as drawn before the list is measured): the agent section before How we'll know it worked, Sessions between links and decisions.
+    const marks = [">Description</p>", ">Notes</p>", WORK_COPY.agentCanBuild, ">How we&#x27;ll know it worked</h2>", ">Links</h2>", 'id="wk-sess-h"', ">Decisions</h2>", ">History</h2>", ">Delete task</button>"];
+    const at = marks.map((m) => {
+      const i = panel.indexOf(m);
+      expect(i, m).toBeGreaterThan(-1);
+      return i;
+    });
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    // Drafted decisions still open the full page, an agent's as Vizzy's.
+    expect(panel).not.toContain("Which format do tables use?");
+  });
+
+  it("repeats no id with the new sections in", () => {
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("shows none of it for a business that doesn't build software", () => {
+    const plain = panelOf(draw({ kind: "task", ref: 3, screen: PLAIN, row: { ...ROWS[2]!, id: PLAIN.page.task.id }, kept: false }));
+    for (const s of [WORK_COPY.agentCanBuild, WORK_COPY.nextForAgent, WORK_COPY.copyForAgent, 'id="wk-sess-h"', 'data-qe="agent"']) expect(plain, s).not.toContain(s);
   });
 });

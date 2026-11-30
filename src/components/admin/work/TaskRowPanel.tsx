@@ -17,6 +17,7 @@ import { Decisions } from "./Decisions";
 import { InlineArea, InlineTitle } from "./InlineText";
 import { RowEditorsContext, type RowEditor, type RowEditors } from "./rowEditors";
 import {
+  AgentSection,
   BlockedByField,
   BrandField,
   CheckField,
@@ -29,6 +30,7 @@ import {
   MustHaveField,
   OriginLine,
   RegionsDownNote,
+  SessionsSection,
   StageField,
   StatusField,
   TaskChips,
@@ -43,9 +45,11 @@ import { useRowQueue } from "./useRowQueue";
  * the task's row. Its heading (click the title to rename it), Open the full page and Close, one
  * status line, the quick fields in the columns' order (Status, Stage, Brand, Idea, Blocked by,
  * Check, Must have), then the description and notes, How we'll know it worked, links, decisions,
- * the newest 5 of History and Delete. Changes go through the row's line (useRowQueue). Closing,
- * opening another row, a filter, Open the full page and Make it an idea all wait for its saves,
- * and an editor holding unsaved input asks first. Esc closes the innermost thing first.
+ * the newest 5 of History and Delete; where the organisation builds software (K's Work slice), the
+ * section for coding agents and the task's Sessions too. Changes go through the row's line
+ * (useRowQueue), the Agent can build tick among them. Closing, opening another row, a filter, Open
+ * the full page and Make it an idea all wait for its saves, and an editor holding unsaved input
+ * asks first. Esc closes the innermost thing first.
  */
 
 /** What the list asks of the open row: to leave once its saves are in, asking first about unsaved input. */
@@ -320,7 +324,14 @@ export function TaskRowPanel({
       {err("links")}
     </div>
   );
-  const decisions = <Decisions taskRef={ref} decisions={page.decisions} typedLinks={task.typedLinks} me={screen.me} names={page.names} timeZone={page.timeZone} today={screen.today} drafted={null} />;
+  const agent = screen.agents.buildsSoftware ? (
+    <div className="space-y-1">
+      <AgentSection screen={screen} task={task} page={page} disabled={false} onTick={(v) => q.tick(v)} />
+      {err("agentCanBuild")}
+    </div>
+  ) : null;
+  const sessions = <SessionsSection sessions={screen.agents.sessions} taskRef={ref} />;
+  const decisions = <Decisions taskRef={ref} decisions={page.decisions} typedLinks={task.typedLinks} me={screen.me} names={page.names} timeZone={page.timeZone} today={screen.today} drafted={null} plans={screen.agents.plans} />;
   const history = <HistorySection screen={screen} task={task} page={page} limit={5} />;
   const del = page.can.delete ? (
     <div className="space-y-1">
@@ -480,9 +491,11 @@ export function TaskRowPanel({
               {description}
               {notes}
               {links}
+              {sessions}
               {decisions}
             </div>
             <div className="min-w-0 space-y-5">
+              {agent}
               {measure}
               {history}
               {del}
@@ -492,8 +505,10 @@ export function TaskRowPanel({
           <div className="space-y-5">
             {description}
             {notes}
+            {agent}
             {measure}
             {links}
+            {sessions}
             {decisions}
             {history}
             {del}

@@ -8,6 +8,9 @@
  * (learning loops step 4). Kept apart from ./agentAction.ts so a stamp
  * (./loopStamp.ts) can name its agent and an agent action can keep its stamp without the two files
  * importing each other.
+ * "coding_agent" is a person's coding agent (Claude Code, Cursor, another MCP app) through their
+ * Work key (K's Work slice): it suggests tasks and drafts decisions for Work, and requestedBy names
+ * the key.
  */
-export const AGENT_NAMES = ["vizzy", "autopilot", "connector_signals", "lifecycle", "research", "raise_followups", "paste", "learning"] as const;
+export const AGENT_NAMES = ["vizzy", "autopilot", "connector_signals", "lifecycle", "research", "raise_followups", "paste", "learning", "coding_agent"] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];

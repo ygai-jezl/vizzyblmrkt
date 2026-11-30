@@ -52,6 +52,19 @@ import { WORK_COPY } from "@/lib/work/screenWords";
 import { alreadyAddedLine } from "@/lib/work/suggestion";
 import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages";
 import { SUGGEST_WORDS, basedOnLine, cantSeeLine } from "@/lib/brandStrategy/suggestRules";
+import { KEY_CALL_LIMIT, KEY_CALL_ORG_LIMIT } from "@/lib/work/keys/http";
+import { AGENT_WAITING_MAX, KEY_LIST_LIMIT, KEY_LIST_MAX, KEY_LIST_ORG_LIMIT, KEY_WRITE_LIMIT, PLAN_PART_CHARS } from "@/lib/work/keyTools";
+import { connectLines, keyExpiryWords, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
+import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { agentSuggestionOtherRegion } from "@/lib/work/screenWords";
+import { WORK_LIMITS } from "@/lib/work/types";
+import { WORK_MESSAGES } from "@/lib/work/words";
+import { STOPPED_LINES } from "@/lib/work/sessions/context";
+import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
+import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
+import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
+import { copyForAgentLine } from "@/lib/work/taskAgents";
 
 
 /**
@@ -131,6 +144,8 @@ vi.hoisted(() => {
   process.env.WORK_VIZZY_ENABLED = "true";
   // Quick edit on Work's list, so its lines in Your tasks and the messages it quotes are checked too.
   process.env.WORK_QUICK_EDIT_ENABLED = "true";
+  // Work keys (K's Work slice): From your coding agents on Review and approvals.
+  process.env.WORK_KEYS_ENABLED = "true";
   // Tell Vizzy about your business, on the hub (the switch folds in no nav switch), with Talk with
   // Vizzy by voice, so its lines and the messages it quotes are checked too.
   process.env.ONBOARDING_ENABLED = "true";
@@ -418,6 +433,15 @@ describe("links into the help", () => {
     expect(HELP_PLACES).toEqual(expect.arrayContaining(["/help/work", "/help/work#tasks", "/help/work#log"]));
   });
 
+  it("sends Work keys and a task's plan pages to Work keys' help, and a task's own page to Work's", () => {
+    expect(helpFor("/admin/work/keys")).toBe("/help/work-keys");
+    expect(helpFor("/admin/work/76/plans/plan")).toBe("/help/work-keys#plans");
+    expect(helpFor("/admin/work/76/plans/build")).toBe("/help/work-keys#plans");
+    expect(helpFor("/admin/work/76")).toBe("/help/work");
+    expect(helpFor("/admin/work/keysmith")).toBe("/help/work");
+    expect(HELP_PLACES).toEqual(expect.arrayContaining(["/help/work-keys", "/help/work-keys#plans"]));
+  });
+
   it("opens the People list's page from the People area only with People on", () => {
     expect(helpFor("/admin/crm")).toBe("/help/people");
     expect(helpFor("/admin/crm/people/pu_3f9a")).toBe("/help/people");
@@ -515,6 +539,7 @@ describe("Ideas in place of Launches", () => {
     ideas: true,
     work: true,
     workVizzy: true,
+    workKeys: true,
   };
   // Told, not read: the How to drawer renders in the browser, where server switches read off.
   const body = (slug: string, ideaWords: boolean) => HELP_BODIES[slug]!({ ...ALL, ideaWords });
@@ -1755,6 +1780,350 @@ describe("Review and approvals with Work and the board's follow-ups", () => {
     expect([told.work, told.workVizzy, told.raiseFollowUps]).toEqual([true, true, true]);
     const none = drawerBodyProps(null as never);
     expect([none.work, none.workVizzy, none.raiseFollowUps]).toEqual([false, false, false]);
+  });
+});
+
+describe("Review and approvals with From your coding agents (WORK_KEYS_ENABLED)", () => {
+  const page = (p: { work: boolean; workKeys: boolean }) => docToMarkdown(HELP_BODIES["review-and-approvals"]!({ workVizzy: true, ...p }), "https://app.example.com");
+  const els = (p: { work: boolean; workKeys: boolean }) => elements(HELP_BODIES["review-and-approvals"]!({ workVizzy: true, ...p }));
+  const title = `**${REVIEW_SECTIONS.work_agent.title}**`;
+
+  it("lists the section once, between Checks due today and Ready to start as Review draws it, with how to answer each card", () => {
+    const text = page({ work: true, workKeys: true });
+    const what = text.slice(text.indexOf("## What lands in Review"), text.indexOf("## Check Vizzy"));
+    expect(what.split(title).length - 1).toBe(1);
+    const at = (k: "work_check" | "work_agent" | "work_ready") => what.indexOf(`**${REVIEW_SECTIONS[k].title}**`);
+    expect(REVIEW_ORDER.indexOf("work_agent")).toBe(REVIEW_ORDER.indexOf("work_check") + 1);
+    expect(at("work_check")).toBeLessThan(at("work_agent"));
+    expect(at("work_agent")).toBeLessThan(at("work_ready"));
+    expect(what).toContain("Each plan, decision and task shows only to the key's person and your organisation's owners, and a key about to expire or a hook to update only to its person");
+    expect(what).toContain("the hook on your computer when it needs updating");
+    // The hook card, quoted as Review draws it, with where to read more.
+    expect(text).toContain(hookAlertTitle("old_scan", "Laptop", "2 Dec"));
+    expect(text).toContain(hookAlertTitle("caught", "Laptop", "2 Dec"));
+    expect(text).toContain("[Full transcripts](https://app.example.com/help/work-keys.md");
+    expect(text).toContain("## Answer your coding agents");
+    for (const words of ["**Approve**", "**Change it**", "**Not now**", "**Read the plan**", "**Open Work keys**", "**Add to Work**", "**Edit then add**", "12 lines and 1,200 characters"]) expect(text, words).toContain(words);
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("links only to sections and app pages that exist", () => {
+    const hrefs = els({ work: true, workKeys: true })
+      .map((e) => e.props.href)
+      .filter((h): h is string => typeof h === "string");
+    expect(hrefs).toEqual(expect.arrayContaining(["/help/review-and-approvals#coding-agents", "/admin/work/keys", "/help/work-keys#transcripts"]));
+    for (const href of hrefs) {
+      if (href.startsWith("/help")) expectHelpPath(href, "/help/review-and-approvals");
+      else if (href.startsWith("/admin")) expect(adminRouteExists(href), href).toBe(true);
+    }
+  });
+
+  it("says nothing of coding agents while Work keys or Work are off", () => {
+    for (const p of [
+      { work: true, workKeys: false },
+      { work: false, workKeys: true },
+    ]) {
+      const text = page(p);
+      expect(text, JSON.stringify(p)).not.toContain(REVIEW_SECTIONS.work_agent.title);
+      expect(text, JSON.stringify(p)).not.toContain("## Answer your coding agents");
+    }
+  });
+
+  it("follows what the How to drawer is told", () => {
+    expect(drawerBodyProps({ workKeys: true } as never).workKeys).toBe(true);
+    expect(drawerBodyProps(null as never).workKeys).toBe(false);
+  });
+});
+
+describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const SLUG = "work-keys";
+  const md = () => docToMarkdown(HELP_BODIES[SLUG]!(), "https://app.example.com");
+  const section = (text: string, id: string, next: string) => text.slice(text.indexOf(id), text.indexOf(next));
+
+  it("is listed right after Work, only while Work keys are on, with the sections the plan names", () => {
+    const i = HELP_PAGES.findIndex((p) => p.slug === SLUG);
+    expect(HELP_PAGES[i - 1]?.slug).toBe("work");
+    expect(HELP_PAGES[i]).toMatchObject({ label: "Work keys", group: "start", path: "/help/work-keys", onlyWhen: "work_keys" });
+    const ids = elements(HELP_BODIES[SLUG]!())
+      .filter((e) => e.type === H2)
+      .map((e) => String(e.props.id));
+    expect(ids).toEqual(["make-a-key", "connect", "keep-it-safe", "what-it-can-do", "plans", "agent-can-build", "review", "sessions", "transcripts", "revoke", "limits", "check", "messages"]);
+    expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(true);
+    vi.stubEnv("WORK_KEYS_ENABLED", "");
+    expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(false);
+    expect(shownHelpPages().map((p) => p.slug)).not.toContain(SLUG);
+    // Work keys need Work.
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_ENABLED", "");
+    expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(false);
+  });
+
+  it("quotes the messages the plan names, and screen 7c's refusals, in the app's own words", () => {
+    const text = md();
+    for (const m of ["To make a key, sign in again.", "Free plans connect read only. Writing back to Work comes with Pro.", "When someone leaves, revoke their keys here."]) {
+      expect(text, m).toContain(m);
+    }
+    expect(WORK_KEY_MESSAGES.sign_in_again.startsWith("To make a key, sign in again.")).toBe(true);
+    expect(text).toContain(`"${WORK_KEY_LINES.readOnlyPlan}"`);
+    expect(text).toContain(`"${WORK_KEY_LINES.leavers}"`);
+    // Screen 7c: a suggestion for another region, and a full Review.
+    expect(text).toContain(`"${agentSuggestionOtherRegion("Lumen Docs", "Lumen Notes")}"`);
+    expect(text).toContain(`"${KEY_CALL_MESSAGES.suggestions_waiting}"`);
+    // An expiring key's row says how many days it has left, as keyExpiryWords gives it, not a date.
+    const expiring = keyExpiryWords({ state: "expiring", expiresAt: "2026-12-02T09:00:00.000Z", expiresDay: "2026-12-02", revokedAt: null, revokedBy: null, revokedWhyLabel: null, stopped: null }, new Date("2026-11-26T09:00:00.000Z"));
+    expect(expiring).toEqual({ text: "expires in 6 days", tone: "amber" });
+    expect(text).toContain(`says how many days it has left in amber, such as "${expiring.text}"`);
+    // What a person or their agent can see from a key, each with what to do.
+    const messages = section(text, "## If you see this", "Next: ");
+    for (const m of [
+      WORK_KEY_MESSAGES.sign_in_again,
+      WORK_KEY_MESSAGES.keys_full_person,
+      WORK_KEY_MESSAGES.keys_full_organisation,
+      WORK_KEY_MESSAGES.key_invalid,
+      WORK_KEY_MESSAGES.key_expired,
+      WORK_KEY_MESSAGES.key_revoked,
+      WORK_KEY_MESSAGES.not_on_team,
+      WORK_KEY_MESSAGES.account_disabled,
+      WORK_KEY_MESSAGES.brand_unavailable,
+      KEY_CALL_MESSAGES.work_off,
+      KEY_CALL_MESSAGES.read_only,
+      KEY_CALL_MESSAGES.plan_read_only,
+      KEY_CALL_MESSAGES.suggestions_waiting,
+      KEY_CALL_MESSAGES.drafts_waiting,
+      WORK_MESSAGES.agent_entries_full,
+      WORK_MESSAGES.plan_build_first,
+      WORK_MESSAGES.agent_build_no_repo,
+      WORK_MESSAGES.plan_text_admins,
+    ]) {
+      expect(messages, m).toContain(`"${m}"`);
+    }
+  });
+
+  it("says what a coding session records, how it finds its task, Today, Remove, and the lines an agent reads", () => {
+    const part = section(md(), "## Coding sessions", "## Revoke a key");
+    for (const words of [
+      SESSION_COPY.record,
+      "`feat/work-42-order-cutoff`",
+      "`fix/issue-12`",
+      "`link_session`",
+      `"${SESSION_AGENT_LINES.notLinked(42)}"`,
+      SESSION_COPY.notLinked,
+      SESSION_COPY.copyResume,
+      SESSION_COPY.closingNote,
+      `"${SESSION_COPY.removeAbout}"`,
+      `"${STOPPED_LINES.key_revoked}"`,
+      "Never put keys, passwords or anyone's personal details in a session note.",
+      "Hearth Bakery",
+      // The hook: its install line (the third Claude Code line), the settings it changes, uninstall and the cloud.
+      "`npx -y @yougrowai/node@0.6.0 work-hook install https://your-yougrow-address`",
+      "`~/.claude/settings.json`",
+      "`npx -y @yougrowai/node@0.6.0 work-hook uninstall`",
+      "`npx -y @yougrowai/node@0.6.0 work-hook entries --cloud`",
+      "`YOUGROW_WORK_URL`",
+    ]) {
+      expect(part, words).toContain(words);
+    }
+    expect(connectLines("claude_code", workKeyUrls("")).lines[2]).toBe("npx -y @yougrowai/node@0.6.0 work-hook install https://your-yougrow-address");
+    // The plan's quoted lines, in the app's own words.
+    expect(STOPPED_LINES.key_revoked).toBe("Work isn't recording this chat: the Work key on this computer was revoked. Make a new one on Work keys.");
+    expect(SESSION_AGENT_LINES.notLinked(76)).toBe("This session isn't linked to a task yet. If it works on #76, call link_session.");
+    const messages = section(md(), "## If you see this", "Next: ");
+    for (const m of [STOPPED_LINES.key_revoked, STOPPED_LINES.read_only, STOPPED_LINES.sessions_off, KEY_CALL_MESSAGES.sessions_at_once, WORK_MESSAGES.session_tasks_full, WORK_MESSAGES.session_note_text_admins]) expect(messages, m).toContain(`"${m}"`);
+    const limits = section(md(), "## Limits", "## Check it worked");
+    expect(limits).toContain(`${WORK_KEY_LIMITS.day.sessions} new a day a key, ${WORK_SESSION_LIMITS.newPerOrganisationDay} an organisation; ${WORK_SESSION_LIMITS.activeAtOnce} active at once a key`);
+  });
+
+  it("says what a full transcript keeps and leaves out, the two scans, who opens one, 180 days and the out of date hook, in the app's words", () => {
+    const part = section(md(), "## Full transcripts", "## Revoke a key");
+    for (const words of [
+      TRANSCRIPT_COPY.orgTitle,
+      TRANSCRIPT_COPY.keyTick,
+      "`WORK_TRANSCRIPTS_ENABLED`",
+      "addon:work-transcripts",
+      "`[removed: API key]`",
+      "`[removed: contents of .env.local]`",
+      "180 days",
+      "`read_transcript`",
+    ]) {
+      expect(part, words).toContain(words);
+    }
+    // The plan's quoted lines, in the app's own words.
+    for (const m of [
+      "Transcripts aren't kept in Europe on this copy.",
+      "Only Tom, Hearth Bakery's admins and its owners can open this transcript.",
+      "Your hook on Laptop is out of date, so its transcripts stopped on 2 Dec.",
+    ]) {
+      expect(part, m).toContain(`"${m}"`);
+    }
+    expect(transcriptOpenersLine({ person: "Tom", mine: false, brandName: "Hearth Bakery", organisationName: "Hearth Bakery" })).toBe("Only Tom, Hearth Bakery's admins and its owners can open this transcript.");
+    const messages = section(md(), "## If you see this", "Next: ");
+    for (const m of [transcriptOffLine("copy", { region: "Europe", organisation: null }), transcriptOffLine("key", { region: "Europe", organisation: null }), TRANSCRIPT_MESSAGES.uploads_busy, KEY_CALL_MESSAGES.transcript_reads_limited, WORK_MESSAGES.transcript_forbidden, WORK_MESSAGES.transcripts_owners]) {
+      expect(messages, m).toContain(`"${m}"`);
+    }
+    expect(section(md(), "## Limits", "## Check it worked")).toContain("200 MB a session, 1 GB a day a key, 20 GB a month an organisation");
+  });
+
+  it("says how to keep a key safe: user scope, the global Cursor file, never a project's file or a chat, the scanning pattern, and nothing secret in a plan", () => {
+    const safe = section(md(), "## Keep it safe", "## What a key can do");
+    for (const words of ["`--scope user`", "`--scope project`", "`~/.cursor/mcp.json`", "`.cursor/mcp.json`", "never ask your agent to print one", WORK_KEY_LINES.keepItOut, WORK_KEY_LINES.shownOnce]) {
+      expect(safe, words).toContain(words);
+    }
+    expect(safe).toContain(`\`\`\`\n${WORK_KEY_SCAN_PATTERN}\n\`\`\``);
+    expect(safe).toContain("Never put keys, passwords or anyone's personal details in a plan. If one gets in, an admin can remove that version's text.");
+  });
+
+  it("shows the lines Work keys shows for every app, with a stand in for the address", () => {
+    const text = section(md(), "## Connect your app", "## Keep it safe");
+    for (const app of WORK_KEY_APPS) {
+      const l = connectLines(app, workKeyUrls(""));
+      expect(text, app).toContain(`### ${l.label}`);
+      expect(text, app).toContain(l.lines.join("\n"));
+      expect(text, app).toContain(l.note);
+    }
+    expect(text).toContain("https://your-yougrow-address/api/mcp/work");
+  });
+
+  it("says when an agent builds, in the task page's words", () => {
+    const build = section(md(), "## Agent can build", "## In Review");
+    expect(build).toContain(`"${WORK_COPY.agentCanBuildHint}"`);
+    expect(build).toContain("saved after the plan's approval");
+    expect(build).toContain("asks you before it pushes");
+    expect(build).toContain("lowers no other gate");
+  });
+
+  it("gives the limits the gate and the tools hold a key to", () => {
+    const limits = section(md(), "## Limits", "## Check it worked");
+    const n = (x: number) => x.toLocaleString("en-GB");
+    for (const words of [
+      `${KEY_CALL_LIMIT.burstLimit} a minute and ${n(KEY_CALL_LIMIT.hourlyLimit)} an hour a key, ${n(KEY_CALL_ORG_LIMIT.hourlyLimit)} an hour an organisation`,
+      `${KEY_LIST_LIMIT.hourlyLimit} an hour a key, ${KEY_LIST_ORG_LIMIT.hourlyLimit} an hour an organisation`,
+      `${KEY_WRITE_LIMIT.burstLimit} a minute and ${KEY_WRITE_LIMIT.hourlyLimit} an hour a key`,
+      `${WORK_KEY_LIMITS.day.logs} log entries, ${WORK_KEY_LIMITS.day.suggestions} suggestions, ${WORK_KEY_LIMITS.day.drafts} drafted decisions and ${WORK_KEY_LIMITS.day.plans} plan versions`,
+      `${WORK_LIMITS.agentEntriesPerDay} log entries from coding agents; people keep their own ${WORK_LIMITS.entriesPerDay}`,
+      `${AGENT_WAITING_MAX} suggestions and ${AGENT_WAITING_MAX} drafted decisions`,
+      `${KEY_LIST_MAX} tasks a list; a long plan in parts of ${n(PLAN_PART_CHARS)} characters`,
+      `${WORK_KEY_LIMITS.livePerPerson} a person in an organisation, ${WORK_KEY_LIMITS.livePerOrganisation} an organisation`,
+      `${WORK_LIMITS.planVersions} versions for each step of a task, ${n(WORK_LIMITS.planText)} characters a version`,
+    ]) {
+      expect(limits, words).toContain(words);
+    }
+  });
+
+  it("links to Work, Connected accounts, Review's coding agents section, Work keys and the developer page", () => {
+    const hrefs = elements(HELP_BODIES[SLUG]!())
+      .map((e) => e.props.href)
+      .filter((h): h is string => typeof h === "string");
+    expect(hrefs).toEqual(expect.arrayContaining(["/help/work", "/help/connected-accounts#github", "/help/review-and-approvals#coding-agents", "/admin/work/keys", "/developers/work", "/help/work-keys#connect"]));
+  });
+
+  it("uses made up businesses only, and keeps to house style", () => {
+    const text = md();
+    expect(text).toContain("Hearth Bakery");
+    expect(text).toContain("Lumen Notes");
+    expect(text).not.toMatch(/vizzybl/i);
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+});
+
+describe("Work with coding agents on Work's help (WORK_KEYS_ENABLED)", () => {
+  const md = (workKeys: boolean) => docToMarkdown(HELP_BODIES.work!({ workKeys }), "https://app.example.com");
+  const section = (text: string, from: string, to: string) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
+
+  it("has #agents only while Work keys are on, after Work in Review", () => {
+    const ids = (workKeys: boolean) =>
+      elements(HELP_BODIES.work!({ workKeys }))
+        .filter((e) => e.type === H2)
+        .map((e) => String(e.props.id));
+    expect(ids(true)).toContain("agents");
+    expect(ids(true).indexOf("agents")).toBe(ids(true).indexOf("vizzy") + 1);
+    expect(ids(false)).not.toContain("agents");
+    expect(md(false)).not.toContain(WORK_COPY.copyForAgent);
+  });
+
+  it("quotes what the list, the task page and the Log say about coding agents, in the app's own words", () => {
+    const part = section(md(true), "## Work with coding agents", "## Check it worked");
+    for (const words of [
+      `**${WORK_COPY.connectApp}**`,
+      `${WORK_COPY.keysFoot} ${WORK_COPY.keysFootLink}`,
+      `**${WORK_COPY.forCodingAgents}**`,
+      `"${WORK_COPY.agentCanBuildHint}"`,
+      `**${WORK_COPY.nextForAgent}**`,
+      `**${WORK_COPY.copyForAgent}**`,
+      `"${copyForAgentLine(76)}"`,
+      '"Plan · v1 · Kept in Work · 38 lines · Claude Code, with your key"',
+      `"${WORK_COPY.planWaitingForYou}"`,
+      `"${WORK_COPY.planWaitingForPerson}"`,
+      `"${WORK_COPY.planOutside}"`,
+      `**${WORK_COPY.planWaiting}**`,
+      `**${SESSION_COPY.title}**`,
+      "Claude Code, with Nina's key",
+      "From your coding agents",
+    ]) {
+      expect(part, words).toContain(words);
+    }
+    expect(copyForAgentLine(76)).toBe("Work on Work task 76: call get_task and follow next.");
+    const log = section(md(true), "## The Log", "## Import your backlog");
+    for (const words of [`**${SESSION_COPY.notLinked}**`, `**${SESSION_COPY.linkIt}**`, "Carry over leaves it out"]) expect(log, words).toContain(words);
+    expect(section(md(false), "## The Log", "## Import your backlog")).not.toContain(SESSION_COPY.notLinked);
+  });
+
+  it("says a coding agent's suggestions and drafts aren't in Drafts from Vizzy, only while the agent record is on", () => {
+    const page = (agentRecord: boolean) => section(docToMarkdown(HELP_BODIES.work!({ workKeys: true, agentRecord }), "https://app.example.com"), "## Work with coding agents", "## Check it worked");
+    const line = `They aren't in **${WORK_COPY.draftsTitle}** on the Log, which lists only what Vizzy drafted.`;
+    expect(page(true)).toContain(line);
+    expect(page(false)).not.toContain(WORK_COPY.draftsTitle);
+    expect(dashesIn(line)).toEqual([]);
+    expect(aiTellsIn(line)).toEqual([]);
+  });
+
+  it("links to Work keys help, its Sessions and Full transcripts, Review's coding agents section and Work keys", () => {
+    const hrefs = elements(HELP_BODIES.work!({ workKeys: true }))
+      .map((e) => e.props.href)
+      .filter((h): h is string => typeof h === "string");
+    expect(hrefs).toEqual(expect.arrayContaining(["/help/work-keys", "/help/work-keys#sessions", "/help/work-keys#transcripts", "/help/review-and-approvals#coding-agents", "/admin/work/keys"]));
+  });
+
+  it("lists the messages a coding agent's plans and the tick can bring, each with what to do", () => {
+    const messages = section(md(true), "## If you see this", "Next: ");
+    for (const m of [
+      WORK_MESSAGES.agent_not_allowed,
+      WORK_MESSAGES.agent_entries_full,
+      WORK_MESSAGES.agent_build_no_repo,
+      WORK_MESSAGES.plan_kept_only,
+      WORK_MESSAGES.plan_closed,
+      WORK_MESSAGES.plans_full,
+      WORK_MESSAGES.plan_too_long,
+      WORK_MESSAGES.plan_empty,
+      WORK_MESSAGES.plan_build_first,
+      WORK_MESSAGES.plan_missing,
+      WORK_MESSAGES.plan_decided,
+      WORK_MESSAGES.plan_text_admins,
+      WORK_MESSAGES.plan_text_removed,
+    ]) {
+      expect(messages, m).toContain(`"${m}"`);
+    }
+    expect(section(md(false), "## If you see this", "Next: ")).not.toContain(WORK_MESSAGES.plan_kept_only);
+  });
+
+  it("keeps to house style, and Work keys help names the list's lines and the line to copy", () => {
+    for (const line of md(true).split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+    const keys = docToMarkdown(HELP_BODIES["work-keys"]!(), "https://app.example.com");
+    const make = section(keys, "## Make a key", "## Connect your app");
+    expect(make).toContain(`**${WORK_COPY.connectApp}**`);
+    expect(make).toContain(`"${WORK_COPY.keysFoot} ${WORK_COPY.keysFootLink}"`);
+    const build = section(keys, "## Agent can build", "## In Review");
+    expect(build).toContain(`"${copyForAgentLine(76)}"`);
+    expect(build).toContain(`**${WORK_COPY.planWaiting}**`);
   });
 });
 

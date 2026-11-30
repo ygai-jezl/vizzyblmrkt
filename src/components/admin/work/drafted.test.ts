@@ -45,6 +45,31 @@ describe("a decision Vizzy drafted", () => {
   });
 });
 
+describe("a decision a coding agent drafted (K's Work slice)", () => {
+  const AGENT = { ...DRAFT, id: `aa_${"3".repeat(40)}`, by: "Claude Code" };
+
+  it("names the app that drafted it, its pick and why, and has no Leave it when the task page lists it", () => {
+    const html = renderToStaticMarkup(createElement(DraftedDecisionBox, { taskRef: 1, draft: AGENT, listed: true }));
+    expect(html).toContain("Claude Code drafted this decision. Nothing is recorded until you choose.");
+    expect(html).toMatch(/Fernhill Pots.*Claude Code&#x27;s pick/);
+    expect(html).toContain("Claude Code recommended “Fernhill Pots”.");
+    expect(html).not.toContain("Vizzy");
+    expect(html).not.toContain("Leave it");
+    // Opened from Review's card, it keeps Leave it, as Vizzy's does.
+    expect(renderToStaticMarkup(createElement(DraftedDecisionBox, { taskRef: 1, draft: AGENT }))).toContain("Leave it");
+    expect(renderToStaticMarkup(createElement(DraftedDecisionBox, { taskRef: 1, draft: { ...AGENT, recommended: null } }))).toContain("Claude Code didn&#x27;t pick one.");
+  });
+
+  it("lists every draft waiting on the task under Decisions, each with its own heading id", () => {
+    const base = { taskRef: 1, decisions: [], typedLinks: [], me: "uid_nina", names: {}, timeZone: "UTC", today: "2026-11-20" };
+    const html = renderToStaticMarkup(createElement(Decisions, { ...base, drafted: DRAFT, agentDrafts: [AGENT] }));
+    expect(html).toContain("Vizzy drafted this decision.");
+    expect(html).toContain("Claude Code drafted this decision.");
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
 describe("a Log note Vizzy drafted", () => {
   const screen = { openTasks: [{ ref: 1, title: "Pick a pottery supplier", status: "todo" as const }], logBrands: [{ id: "ten_lumen", name: "Lumen Notes" }], wholeBusiness: false, multiBrand: false, sessionBrand: { id: "ten_lumen", name: "Lumen Notes" } };
   const note: DraftedNote = { id: `aa_${"2".repeat(40)}`, rev: 1, line: "Supplier calls: Called two", state: "done", ref: 1, brandId: "ten_lumen", links: [] };

@@ -3,7 +3,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { isLoopsOperator } from "@/lib/loops/operators";
 import type { UserLookup } from "@/lib/team/names";
 import type { Region, Tenant } from "@/lib/types/tenant";
-import type { WorkTask } from "./types";
+import { WORK_KEY_APPS, WORK_KEY_ID, type WorkKeyApp, type WorkTask } from "./types";
 import { zoneOf } from "./schedule";
 
 /**
@@ -20,6 +20,10 @@ import { zoneOf } from "./schedule";
  *   tasks only, and no whole business tasks.
  * - Members add, edit, log, decide and accept; admins and owners also delete and import.
  * - A brand's region and time zone come from its registry record, never from a request.
+ * - Who acts (`actor`): the person, or their coding agent through their Work key (K's Work
+ *   slice), which sees exactly what its person sees and is never an operator. A coding agent only
+ *   suggests and records: it never deletes or imports, and the service refuses it every gate a
+ *   person keeps.
  */
 
 /** What Work reads besides the regional databases: the control plane, a clock, and a way to look people up (tests). */
@@ -57,8 +61,33 @@ export interface WorkBrand {
   repos: Array<{ provider: "github" | "gitlab"; fullPath: string }>;
 }
 
+/**
+ * Who acts in Work: the person themselves, or their coding agent through their Work key, with the
+ * key's app and the session its call names. The key's person is the scope's userId.
+ */
+export type WorkActor = { kind: "person" } | CodingAgentActor;
+
+export interface CodingAgentActor {
+  kind: "coding_agent";
+  keyId: string;
+  app: WorkKeyApp;
+  /** The session the call names (an MCP session or a coding session), or null. */
+  session: string | null;
+}
+
+const SESSION_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+/** A coding agent's actor as the key path gives it, or null when it isn't one Work can name. */
+function checkedActor(a: CodingAgentActor | undefined): CodingAgentActor | null {
+  if (!a || a.kind !== "coding_agent" || !WORK_KEY_ID.test(a.keyId) || !(WORK_KEY_APPS as readonly string[]).includes(a.app)) return null;
+  if (a.session !== null && !SESSION_ID.test(a.session)) return null;
+  return { kind: "coding_agent", keyId: a.keyId, app: a.app, session: a.session };
+}
+
 export interface WorkScope {
   ctx: TenantContext;
+  /** Who acts: the person, or their coding agent through their Work key. */
+  actor: WorkActor;
   userId: string;
   organisationId: string;
   /** The organisation's name, or null for a brand on its own. */
@@ -107,14 +136,23 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (it
 
 const control = (deps: WorkDeps): FirestoreLike | undefined => deps.controlDb;
 
-/** Who the person is in Work, or why Work can't say. */
-export async function workScopeFor(ctx: TenantContext, deps: WorkDeps = {}): Promise<{ ok: true; scope: WorkScope } | { ok: false; why: ScopeRefusal }> {
+/**
+ * Who the person is in Work, or why Work can't say. A Work key's context (source work_key) acts
+ * as its coding agent and must name it (`actor`, from the key the key path checked); any other
+ * context acts as the person and names none, so a session can never write as an agent, and a
+ * key never as its person.
+ */
+export async function workScopeFor(ctx: TenantContext, deps: WorkDeps = {}, opts: { actor?: CodingAgentActor } = {}): Promise<{ ok: true; scope: WorkScope } | { ok: false; why: ScopeRefusal }> {
   if (!ctx.userId) return { ok: false, why: "signed_out" };
+  const agent = checkedActor(opts.actor);
+  if ((ctx.source === "work_key") !== (agent !== null) || (opts.actor !== undefined && agent === null)) return { ok: false, why: "signed_out" };
+  const actor: WorkActor = agent ?? { kind: "person" };
   const db = control(deps);
   const tenant = db ? await getTenantById(ctx.tenantId, db) : await getTenantById(ctx.tenantId);
   if (!tenant || tenant.status === "suspended") return { ok: false, why: "no_brand" };
   const session = brandOf(tenant);
-  const role = { canDelete: ctx.role === "admin", operator: isLoopsOperator(ctx) };
+  // A coding agent never deletes or imports, and is never an operator (a key's context carries no address).
+  const role = { canDelete: !agent && ctx.role === "admin", operator: !agent && isLoopsOperator(ctx) };
 
   if (!tenant.organisationId) {
     const id = organisationIdFor(tenant.id);
@@ -126,6 +164,7 @@ export async function workScopeFor(ctx: TenantContext, deps: WorkDeps = {}): Pro
       ok: true,
       scope: {
         ctx,
+        actor,
         userId: ctx.userId,
         organisationId: id,
         organisationName: null,
@@ -164,10 +203,10 @@ export async function workScopeFor(ctx: TenantContext, deps: WorkDeps = {}): Pro
     );
     brands = [session, ...others.filter((b): b is WorkBrand => b !== null)];
   }
-  const canDelete = role.canDelete || owner;
+  const canDelete = !agent && (role.canDelete || owner);
   return {
     ok: true,
-    scope: { ctx, userId: ctx.userId, organisationId: org.id, organisationName: org.name, standalone: false, owner, view, oneBrand, session, brands, canDelete, canImport: canDelete, operator: role.operator },
+    scope: { ctx, actor, userId: ctx.userId, organisationId: org.id, organisationName: org.name, standalone: false, owner, view, oneBrand, session, brands, canDelete, canImport: canDelete, operator: role.operator },
   };
 }
 

@@ -55,6 +55,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   waitlist_voice: "The voice chat on sign-up pages stops starting new chats. Saved chats are kept.",
   // src/lib/voiceInsights/tick.ts (granted brands only), src/lib/voiceInsights/notice.ts (no notice, so no chat is read)
   voice_insights: "AI stops reading voice chats and the notice no longer shows on sign-up pages. Summaries already made are kept.",
+  // src/lib/work/keys/service.ts (new keys read only); the write tools ask on every call
+  work_keys_write: "Work keys read only: their writes are refused and new keys are made read only. Keys and what they wrote are kept.",
 };
 
 export interface FeatureChange {

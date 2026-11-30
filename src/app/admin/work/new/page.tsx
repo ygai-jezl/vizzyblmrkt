@@ -10,8 +10,9 @@ import { WorkNote, WorkUnavailable } from "@/components/admin/work/WorkTabs";
 
 export const dynamic = "force-dynamic";
 
-/** Where Edit then add's Cancel goes: Review's Tasks Vizzy suggests. */
+/** Where Edit then add's Cancel goes: Review's Tasks Vizzy suggests, or From your coding agents for a coding agent's. */
 const REVIEW_SUGGESTIONS = "/admin/approvals#work_suggestion";
+const REVIEW_AGENTS = "/admin/approvals#work_agent";
 
 /**
  * The add page (WORK_ENABLED): the full form for one task, with Connected to and How we'll know it
@@ -49,7 +50,7 @@ export default async function NewWorkTaskPage({ searchParams }: { searchParams: 
     }
     return (
       <div className="mx-auto max-w-6xl">
-        <TaskForm screen={r.screen} suggestion={r.screen.suggestion} cancelHref={REVIEW_SUGGESTIONS} />
+        <TaskForm screen={r.screen} suggestion={r.screen.suggestion} cancelHref={r.screen.suggestion.agent ? REVIEW_AGENTS : REVIEW_SUGGESTIONS} />
       </div>
     );
   }

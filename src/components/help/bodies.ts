@@ -4,6 +4,7 @@ import GetSetUpHelp from "./pages/get-set-up";
 import PlanAndUsageHelp from "./pages/plan-and-usage";
 import SignInAndPasswordsHelp from "./pages/sign-in-and-passwords";
 import WorkHelp from "./pages/work";
+import WorkKeysHelp from "./pages/work-keys";
 import EmailSendingHelp from "./pages/email-sending";
 import YourBrandHelp from "./pages/your-brand";
 import EmailStyleHelp from "./pages/email-style";
@@ -38,6 +39,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "organisation-brands": OrganisationBrandsHelp,
   "sign-in-and-passwords": SignInAndPasswordsHelp,
   "work": WorkHelp,
+  "work-keys": WorkKeysHelp,
   "email-sending": EmailSendingHelp,
   "your-brand": YourBrandHelp,
   "email-style": EmailStyleHelp,

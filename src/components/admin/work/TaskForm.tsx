@@ -11,7 +11,7 @@ import { startingMeasureOf } from "@/lib/work/suggestion";
 import type { MeasureInput } from "@/lib/work/inputs";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import { suggestMeasureKind } from "@/lib/work/measureKind";
-import { addedLine, brandHint, nextRefLine, suggestionFromLine, vizzyWroteLine, WORK_COPY, WORK_STATUS_TONE } from "@/lib/work/screenWords";
+import { addedLine, agentSuggestionFromLine, agentSuggestionWords, agentWroteLine, brandHint, nextRefLine, suggestionFromLine, vizzyWroteLine, WORK_COPY, WORK_STATUS_TONE } from "@/lib/work/screenWords";
 import { COMPANY_STAGES, type CompanyStage } from "@/lib/work/stages";
 import { WORK_LIMITS, WORK_STATUSES, type MeasureKind, type TypedLink, type WorkLink, type WorkStatus } from "@/lib/work/types";
 import { WORK_STATUS_LABEL } from "@/lib/work/words";
@@ -36,6 +36,8 @@ export interface SuggestionFill {
   measure: MeasureInput | null;
   /** Where Vizzy wrote it from, such as "from today's log". */
   from: string;
+  /** A coding agent's suggestion (K's Work slice): who sent it ("Claude Code, with your key") and its app, named in Vizzy's place. */
+  agent?: { words: string; app: string };
 }
 
 export interface TaskFormProps {
@@ -171,7 +173,7 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
     <form aria-labelledby="wk-new-h" onSubmit={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-5">
         <div className="space-y-1">
-          <p className="text-xs uppercase tracking-wide text-neutral-400">{suggestion ? "New task from Vizzy" : "New task"}</p>
+          <p className="text-xs uppercase tracking-wide text-neutral-400">{suggestion ? (suggestion.agent ? agentSuggestionWords(suggestion.agent.app).header : "New task from Vizzy") : "New task"}</p>
           <h1 id="wk-new-h" className="text-xl font-semibold">
             Add a task
           </h1>
@@ -180,7 +182,15 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
             <p className="flex items-start gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
               <Sparkles size={14} aria-hidden className="mt-0.5 shrink-0" />
               <span>
-                <span className="font-medium">{WORK_COPY.fromSuggestion}</span> {suggestionFromLine(suggestion.from)}
+                {suggestion.agent ? (
+                  <>
+                    <span className="font-medium">{agentSuggestionWords(suggestion.agent.app).from}</span> {agentSuggestionFromLine(suggestion.agent.words, suggestion.from)}
+                  </>
+                ) : (
+                  <>
+                    <span className="font-medium">{WORK_COPY.fromSuggestion}</span> {suggestionFromLine(suggestion.from)}
+                  </>
+                )}
               </span>
             </p>
           ) : null}
@@ -195,7 +205,7 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
             </span>
           </div>
           <input id="wk-f-title" type="text" required maxLength={WORK_LIMITS.title} placeholder="For example: Register for VAT" value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
-          {titleWas ? <span className="block text-xs text-neutral-500">{vizzyWroteLine(titleWas)}</span> : null}
+          {titleWas ? <span className="block text-xs text-neutral-500">{suggestion?.agent ? agentWroteLine(suggestion.agent.app, titleWas) : vizzyWroteLine(titleWas)}</span> : null}
         </div>
         <div className="space-y-1">
           <label htmlFor="wk-f-desc" className="text-sm font-medium">
@@ -314,7 +324,7 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
             value={measure}
             onChange={setMeasure}
             suggestion={proposed}
-            suggestedBy={suggestion?.proposed ? "vizzy" : "rule"}
+            suggestedBy={suggestion?.proposed && !suggestion.agent ? "vizzy" : "rule"}
             products={brand ? brand.products : null}
             meanings={options.meanings}
             operator={options.operator}

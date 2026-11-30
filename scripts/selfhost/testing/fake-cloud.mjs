@@ -84,7 +84,9 @@ function gcloud() {
   }
   if (has("firestore", "indexes", "composite", "list")) return json(state.indexesDeployed ? [{ name: "idx" }] : []);
   if (has("firestore", "fields", "ttls", "update")) return;
-  if (has("storage", "buckets", "describe")) return (state.buckets ?? []).includes(args[3]) ? json({ name: args[3] }) : err(`NOT_FOUND: ${args[3]} not found: 404`);
+  // A bucket's settings and IAM policy, when a test gives them (bucketDetails, bucketPolicies, by gs:// name).
+  if (has("storage", "buckets", "describe")) return (state.buckets ?? []).includes(args[3]) ? json({ name: args[3], ...((state.bucketDetails ?? {})[args[3]] ?? {}) }) : err(`NOT_FOUND: ${args[3]} not found: 404`);
+  if (has("storage", "buckets", "get-iam-policy")) return json((state.bucketPolicies ?? {})[args[3]] ?? { bindings: [] });
   if (has("storage", "buckets", "create")) {
     state.buckets = [...(state.buckets ?? []), args[3]];
     return save();

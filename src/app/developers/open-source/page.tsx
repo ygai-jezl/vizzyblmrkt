@@ -85,7 +85,7 @@ claude "${SETUP_PROMPT}"`}</Code>
         ]}
       />
       <P>
-        The agent follows <C>AGENTS.md</C> and five step by step skills in <C>.claude/skills/</C>. Claude Code and Cursor
+        The agent follows <C>AGENTS.md</C> and seven step by step skills in <C>.claude/skills/</C>. Claude Code and Cursor
         both read them.
       </P>
 

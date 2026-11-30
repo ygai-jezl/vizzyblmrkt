@@ -1,0 +1,85 @@
+"use client";
+
+import { useState } from "react";
+import { Check, Copy, Eye, EyeOff } from "lucide-react";
+import { Button, Tabs } from "@/components/admin/connect/ui";
+import { connectLines, KEYS_PAGE_COPY, maskedKey } from "@/lib/work/keys/screenWords";
+import { WORK_KEY_APPS, type WorkKeyApp } from "@/lib/work/keys/types";
+import { WORK_KEY_LINES } from "@/lib/work/keys/words";
+
+/**
+ * A new Work key, shown once (K's Work slice, plan section 9, screen 1d): the key with Copy, and
+ * for each app the lines a person runs in their own terminal or puts in their own app's settings.
+ * The key is never put into those lines: they read it from a shell variable, so it stays out of
+ * shell history, repos and chats. Work keeps only a fingerprint, so this is the only time it shows.
+ */
+
+function CopyButton({ value, label, copiedLabel = KEYS_PAGE_COPY.copied }: { value: string; label: string; copiedLabel?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      aria-label={label}
+      onClick={() => {
+        void navigator.clipboard
+          ?.writeText(value)
+          .then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          })
+          .catch(() => {});
+      }}
+    >
+      {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+      {copied ? copiedLabel : label}
+    </Button>
+  );
+}
+
+/** The lines that connect one app, with Copy; for a Claude Code key that records sessions, with the hook's line. */
+export function ConnectSteps({ app, urls, records = false }: { app: WorkKeyApp; urls: { mcp: string; rest: string }; records?: boolean }) {
+  const c = connectLines(app, urls, { records });
+  const body = c.lines.join("\n");
+  return (
+    <div className="space-y-2">
+      <p className="text-neutral-700 dark:text-neutral-300">{c.intro}</p>
+      {c.file ? <p className="font-mono text-xs text-neutral-500 dark:text-neutral-400">{c.file}</p> : null}
+      <div className="relative">
+        <pre aria-label={c.file ? c.file : `${c.label} lines`} className="overflow-x-auto rounded-md bg-neutral-900 p-3 pr-24 font-mono text-xs leading-5 text-neutral-100 dark:bg-black">
+          {c.lines.map((line, i) => (
+            <div key={i} className="whitespace-pre">
+              {c.file || c.app === "mcp_other" ? line : `$ ${line}`}
+            </div>
+          ))}
+        </pre>
+        <div className="absolute right-2 top-2">
+          <CopyButton value={body} label={KEYS_PAGE_COPY.copy} />
+        </div>
+      </div>
+      <p className="text-xs text-neutral-500 dark:text-neutral-400">{c.note}</p>
+    </div>
+  );
+}
+
+export function KeyShownOnce({ token, app, urls, records = false }: { token: string; app: WorkKeyApp; urls: { mcp: string; rest: string }; records?: boolean }) {
+  const [tab, setTab] = useState<WorkKeyApp>(app);
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="min-w-0 flex-1 break-all rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 font-mono text-xs dark:border-neutral-800 dark:bg-neutral-900">{shown ? token : maskedKey(token)}</code>
+        <Button aria-pressed={shown} aria-label={shown ? KEYS_PAGE_COPY.hideKey : KEYS_PAGE_COPY.showKey} onClick={() => setShown((s) => !s)}>
+          {shown ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+        </Button>
+        <CopyButton value={token} label={KEYS_PAGE_COPY.copyKey} />
+      </div>
+      <ul className="space-y-1 text-sm text-neutral-700 dark:text-neutral-300">
+        <li>{WORK_KEY_LINES.shownOnce}</li>
+        <li className="font-medium">{WORK_KEY_LINES.keepItOut}</li>
+      </ul>
+      <Tabs tabs={WORK_KEY_APPS.map((a) => ({ id: a, label: connectLines(a, urls).label }))} value={tab} onChange={setTab} />
+      <div role="tabpanel">
+        <ConnectSteps app={tab} urls={urls} records={records && tab === app} />
+      </div>
+    </div>
+  );
+}

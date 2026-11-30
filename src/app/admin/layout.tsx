@@ -56,7 +56,7 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteEnabled, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
-import { isWorkEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -214,6 +214,7 @@ export default async function AdminLayout({
             ideas={ideaWords}
             canAddPerson={canAddPeople(ctx.role)}
             work={work}
+            workKeys={isWorkKeysEnabled()}
           />
         ) : null}
       </>
@@ -256,6 +257,7 @@ export default async function AdminLayout({
             work={work}
             workVizzy={isWorkVizzyEnabled()}
             workQuickEdit={isWorkQuickEditEnabled()}
+            workKeys={isWorkKeysEnabled()}
             onboarding={isOnboardingEnabled()}
             onboardingVoice={isOnboardingVoiceEnabled()}
             settingsHistory={isSettingsHistoryEnabled()}

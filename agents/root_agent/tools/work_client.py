@@ -138,15 +138,50 @@ def is_plan_approval(question: str) -> bool:
     return re.sub(r"\s+", " ", text.lower()).rstrip(".?!") == "approve the plan"
 
 
-def get_work(state: "dict | None", brand: str = "", stage: str = "", status: str = "", ref: str = "", day: str = "", must_have: bool = False, checks_due: bool = False) -> dict:
+# The two steps of a plan, as the app takes them (PLAN_STEPS in src/lib/work/types.ts).
+_STEPS = {"plan": "plan", "build": "build", "build plan": "build", "build_plan": "build"}
+# A step keeps at most 20 versions, and a plan of 100,000 characters is 13 parts of 8,000.
+_MAX_VERSION = 20
+_MAX_PART = 20
+
+
+def get_work(
+    state: "dict | None",
+    brand: str = "",
+    stage: str = "",
+    status: str = "",
+    ref: str = "",
+    day: str = "",
+    must_have: bool = False,
+    checks_due: bool = False,
+    plan: str = "",
+    version: "int | str" = 0,
+    part: "int | str" = 0,
+) -> dict:
     """Read Work as the person sees it: the list, or one task with `ref`, the Log day, and the
-    suggestions waiting and dismissed. Never raises."""
+    suggestions waiting and dismissed; with `ref` and `plan`, one step's plan kept in Work, a part
+    at a time. Never raises."""
     params = {}
     if (ref or "").strip():
         number = ref_of(ref)
         if number is None:
             return {"status": "error", "code": "invalid_input", "message": "A task is named by its number, such as 73."}
         params["ref"] = str(number)
+    if (plan or "").strip():
+        step = _STEPS.get(re.sub(r"\s+", " ", plan.strip().lower()))
+        if step is None:
+            return {"status": "error", "code": "invalid_input", "message": "A plan is plan or build."}
+        if "ref" not in params:
+            return {"status": "error", "code": "invalid_input", "message": "Name the task with ref to read its plan."}
+        params["plan"] = step
+        for key, value, most in (("version", version, _MAX_VERSION), ("part", part, _MAX_PART)):
+            number = _small(value)
+            if number is None:
+                return {"status": "error", "code": "invalid_input", "message": f"A {key} is its number, such as 2."}
+            if number > most:
+                return {"status": "error", "code": "invalid_input", "message": f"A {key} is at most {most}."}
+            if number:
+                params[key] = str(number)
     for key, value in (("brand", brand), ("stage", stage), ("status", status), ("day", day)):
         if (value or "").strip():
             params[key] = value.strip()[:200]
@@ -156,6 +191,16 @@ def get_work(state: "dict | None", brand: str = "", stage: str = "", status: str
         params["due"] = "1"
     query = f"?{urllib.parse.urlencode(params)}" if params else ""
     return _call(state, "GET", query)
+
+
+def _small(value: "int | str | None") -> "int | None":
+    """A version's or a part's number from 2 or "2"; 0 when left out; None when it isn't one."""
+    if value is None or isinstance(value, bool):
+        return 0 if value is None else None
+    text = str(value).strip()
+    if text in ("", "0"):
+        return 0
+    return int(text) if re.fullmatch(r"\d{1,2}", text) else None
 
 
 def evidence_of(items: "list | None") -> "tuple[list, list]":

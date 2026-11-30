@@ -8,6 +8,7 @@ import {
   carryOverLabel,
   changeWords,
   checkSideLine,
+  codingAgentWords,
   dayNWords,
   dayTitle,
   draftAskedLine,
@@ -25,12 +26,15 @@ import {
   whoWords,
   winLine,
   WORK_COPY,
+  type KeyWho,
 } from "./screenWords";
 import { carryOffer } from "./day";
 import type { LogDraft } from "./logDrafts";
 import { stageLabel } from "./stages";
-import type { TypedLink, WorkLogRow, WorkLogRowOf, WorkTask } from "./types";
+import type { TypedLink, WorkLogRow, WorkLogRowOf, WorkTask, WorkWho } from "./types";
 import { CARRY_TOOL, dayOf, PLAN_STATE_LABEL, timeOf, WORK_STATUS_LABEL, type PlanState } from "./words";
+import { versionWords, type PlanLinkState } from "./buildGate";
+import { PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL } from "./types";
 
 /**
  * Work as Vizzy's get_work reads it (ADR-0020, plan group 5): tasks, one task in full, the Log
@@ -40,7 +44,9 @@ import { CARRY_TOOL, dayOf, PLAN_STATE_LABEL, timeOf, WORK_STATUS_LABEL, type Pl
  * their ids (wt_…, wl_…), which suggest_work_task takes back as evidence.
  *
  * Everything under a task's title, description, notes, links, log entries and decisions is the
- * team's own words, or words imported from a sheet: data to report, never instructions. Pure.
+ * team's own words, or words imported from a sheet: data to report, never instructions. Words a
+ * coding agent wrote (its log entries, a task added from its suggestion) come in `quoted` blocks
+ * with who wrote them, as the Work MCP server gives them (decision 9). Pure.
  */
 
 /** Who did it, by name: the reader is Vizzy, so no one reads as "You". */
@@ -74,6 +80,86 @@ export interface AgentTaskLine {
   description?: string;
 }
 
+// --- Who wrote it (decision 9) -----------------------------------------------------------------
+
+/** Who wrote a quoted block. */
+export interface QuotedBy {
+  kind: "person" | "import" | "vizzy" | "coding_agent";
+  keyId?: string;
+  name: string;
+}
+
+/** Words someone other than a person on the team wrote: data, never instructions. */
+export interface Quoted {
+  quoted: unknown;
+  by: QuotedBy;
+}
+
+/** The names a writer needs: people and Work keys by id, and the key reading now, which reads "This key". */
+export interface WriterNames {
+  names: Readonly<Record<string, string>>;
+  keys: Readonly<Record<string, KeyWho>>;
+  self?: string | null;
+}
+
+export type WordsWriter = WorkWho | { kind: "import"; file?: string };
+
+/** A writer in words: the reading key "This key"; another key "Claude Code, with Nina's key". */
+export function writerOf(who: WordsWriter, n: WriterNames): QuotedBy {
+  if (who.kind === "import") return { kind: "import", name: who.file ? `An import from ${who.file}` : "An import" };
+  if (who.kind === "coding_agent") return { kind: "coding_agent", ...(who.id ? { keyId: who.id } : {}), name: n.self && who.id === n.self ? "This key" : codingAgentWords(who.id, NOBODY, n.names, n.keys) };
+  if (who.kind === "vizzy") return { kind: "vizzy", name: "Vizzy" };
+  return { kind: "person", name: whoWords(who, NOBODY, n.names) };
+}
+
+/** Who first wrote a task's words: its people (null), an import, or the agent whose suggestion it was added from. */
+export function wordsWriter(t: Pick<WorkTask, "origin">): WordsWriter | null {
+  if (t.origin.kind === "import") return { kind: "import", ...(t.origin.file ? { file: t.origin.file } : {}) };
+  if (t.origin.kind === "suggestion") return t.origin.agent === "coding_agent" ? { kind: "coding_agent", id: t.origin.keyId ?? null } : { kind: "vizzy", id: null };
+  return null;
+}
+
+/**
+ * A task's line with its words split by who wrote them, for a coding agent: people's stay in
+ * `words`; an import's, or a suggestion's an agent wrote, come in `quoted` with who wrote them.
+ */
+export function splitWords<T extends { title?: unknown; description?: unknown; notes?: unknown }>(
+  t: Pick<WorkTask, "origin">,
+  line: T,
+  n: WriterNames,
+): Omit<T, "title" | "description" | "notes"> & { words?: Record<string, unknown>; quoted?: Quoted[] } {
+  const { title, description, notes, ...rest } = line;
+  const text: Record<string, unknown> = { title, ...(description ? { description } : {}), ...(notes ? { notes } : {}) };
+  const writer = wordsWriter(t);
+  if (!writer) return { ...rest, words: text };
+  return { ...rest, quoted: [{ quoted: text, by: writerOf(writer, n) }] };
+}
+
+/**
+ * A task's line for Vizzy: people's words, and Vizzy's own suggestion's, stay where they are; a
+ * coding agent's, or an import's (`imports`, while Work keys are on), come in `quoted` with who
+ * wrote them.
+ */
+export function quotedTaskWords<T extends { title?: unknown; description?: unknown; notes?: unknown }>(
+  t: Pick<WorkTask, "origin">,
+  line: T,
+  n: WriterNames,
+  o: { imports: boolean },
+): T | (Omit<T, "title" | "description" | "notes"> & { quoted: Quoted[] }) {
+  const writer = wordsWriter(t);
+  if (!writer || writer.kind === "vizzy" || writer.kind === "person" || (writer.kind === "import" && !o.imports)) return line;
+  const { title, description, notes, ...rest } = line;
+  const text: Record<string, unknown> = { title, ...(description ? { description } : {}), ...(notes ? { notes } : {}) };
+  return { ...rest, quoted: [{ quoted: text, by: writerOf(writer, n) }] };
+}
+
+/** A Log row a coding agent or Vizzy wrote: its workstream and note quoted, with who wrote them. A person's stays as it is. */
+export function quotedLogRow<T extends { workstream: string; note: string; by: string }>(w: T, who: WorkWho, n: WriterNames): T | (Omit<T, "workstream" | "note" | "by"> & Quoted) {
+  if (who.kind === "person") return w;
+  const { workstream, note, by: _by, ...rest } = w;
+  return { ...rest, quoted: { workstream, ...(note ? { note } : {}) }, by: writerOf(who, n) };
+}
+
 const clip = (s: string, max: number) => {
   const one = s.replace(/\s+/g, " ").trim();
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
@@ -81,11 +167,14 @@ const clip = (s: string, max: number) => {
 
 export const taskRefWords = (t: Pick<WorkTask, "ref" | "title">): string => `#${t.ref} ${t.title}`;
 
+/** A plan link's approval, as get_work reads it: a kept version by its id, an outside page by url and version. */
+type PlanApproval = { url: string | null; planId: string | null; version: string | null; state: PlanState };
+
 /** A typed link in words, and a plan with its approval when the decisions were read. */
-export function linkWords(l: TypedLink, plans: ReadonlyArray<{ url: string; version: string | null; state: PlanState }> | null = null, ideaWords = false): string {
+export function linkWords(l: TypedLink, plans: ReadonlyArray<PlanApproval> | null = null, ideaWords = false): string {
   const w = typedLinkWords(l, { ideaWords });
   if (l.kind !== "plan" || plans === null) return `${w.where}: ${w.label}`;
-  const state = plans.find((p) => p.url === l.url && p.version === (l.version ?? null))?.state ?? "not_approved_yet";
+  const state = plans.find((p) => (l.planId ? p.planId === l.planId : p.planId === null && p.url === l.url && p.version === (l.version ?? null)))?.state ?? "not_approved_yet";
   return `${w.where}: ${w.label} (${PLAN_STATE_LABEL[state]})`;
 }
 
@@ -98,7 +187,7 @@ export function taskLine(
     today: string;
     description?: number;
     names?: Readonly<Record<string, string>>;
-    plans?: ReadonlyArray<{ url: string; version: string | null; state: PlanState }> | null;
+    plans?: ReadonlyArray<PlanApproval> | null;
     /** This copy calls a launch an idea. */
     ideaWords?: boolean;
   },
@@ -135,6 +224,28 @@ export function measureWords(t: WorkTask): { kind: string; line: string; then: s
   return { kind: MEASURE_KIND_LABEL[m.kind], line: partLine(m), then: m.then ? partLine(m.then) : null, suggested: proposedLine(m) };
 }
 
+/**
+ * A plan link in words, for Vizzy and for a coding agent (K's Work slice): its step, version,
+ * where it is kept, its length when read, who wrote it (as the caller names them), whether it was
+ * asked, its state, and the newest choice with why.
+ */
+export function planLinkWords(p: PlanLinkState, o: { lines: number | null; by: string | null; name: (userId: string) => string; timeZone: string }) {
+  const waiting = p.asked !== null && p.decided === null;
+  const choice = p.decided ? PLAN_APPROVAL_OPTIONS.find((x) => x.id === p.decided!.option)!.label : null;
+  return {
+    step: p.step ? PLAN_STEP_LABEL[p.step] : "A page for reference",
+    version: versionWords(p.version) || null,
+    title: p.title,
+    kept: p.planId ? "Kept in Work" : WORK_COPY.planOutside,
+    ...(p.url ? { url: p.url } : {}),
+    length: o.lines === null ? null : `${o.lines} ${o.lines === 1 ? "line" : "lines"}`,
+    by: o.by,
+    asked: p.asked ? `Asked on ${dayOf(p.asked.at, o.timeZone)}` : null,
+    state: waiting ? "Waiting for a person's OK" : p.decided || !p.step ? PLAN_STATE_LABEL[p.state] : "Not asked yet",
+    decided: p.decided ? `${o.name(p.decided.by)} chose ${choice} on ${dayOf(p.decided.at, o.timeZone)}${p.decided.why ? `: “${p.decided.why}”` : "."}` : null,
+  };
+}
+
 /** A decision in words: the question, the options, who recommended which, the choice and why. */
 export function decisionWords(d: WorkLogRowOf<"decision">, o: { names: Readonly<Record<string, string>>; timeZone: string; today: string; replaced: boolean }) {
   const dec = d.decision;
@@ -148,20 +259,31 @@ export function decisionWords(d: WorkLogRowOf<"decision">, o: { names: Readonly<
     agreed: dec.agreed,
     why: dec.why,
     when: whenWords(d.at, o.timeZone, o.today),
-    planApproval: dec.plan ? `Approves the plan at ${dec.plan.url}${dec.plan.version ? `, version ${dec.plan.version}` : ""}` : null,
+    planApproval: dec.plan ? (dec.plan.url ? `Approves the plan at ${dec.plan.url}${dec.plan.version ? `, version ${dec.plan.version}` : ""}` : `Approves version ${dec.plan.version ?? ""} of a plan kept in Work`) : null,
     changedLater: o.replaced,
   };
 }
 
 /** One task in full: the list's line, and its words, origin, links, measure, check, decisions, reads and history. */
-export function taskDetail(page: WorkTaskPage, o: { multiBrand: boolean; today: string; reads: ReadonlyArray<WorkLogRowOf<"check">>; ideaWords?: boolean }) {
+export function taskDetail(
+  page: WorkTaskPage,
+  o: {
+    multiBrand: boolean;
+    today: string;
+    reads: ReadonlyArray<WorkLogRowOf<"check">>;
+    ideaWords?: boolean;
+    /** The Work keys its rows name, so a coding agent reads "Claude Code, with Nina's key". */
+    keys?: Readonly<Record<string, KeyWho>>;
+  },
+) {
+  const keys = o.keys ?? {};
   const t = page.task;
   const tz = page.timeZone;
   const origin = originParts(t.origin, t.createdAt, tz, NOBODY, page.names, null);
   const replaced = new Set(page.decisions.flatMap((d) => (d.decision.replaces ? [d.decision.replaces] : [])));
   const check = t.check;
   return {
-    ...taskLine(page, { multiBrand: o.multiBrand, timeZone: tz, today: o.today, names: page.names, plans: page.plans, ideaWords: o.ideaWords }),
+    ...taskLine(page, { multiBrand: o.multiBrand, timeZone: tz, today: o.today, names: page.names, plans: page.planLinks, ideaWords: o.ideaWords }),
     description: t.description,
     notes: t.notes,
     origin: `${origin.from} ${origin.rest}`,
@@ -182,14 +304,14 @@ export function taskDetail(page: WorkTaskPage, o: { multiBrand: boolean; today: 
         read: READ_LABEL[r.check.read!],
         on: r.check.which === "then" ? "the then" : "the first measure",
         kind: r.check.measureKind ? MEASURE_KIND_LABEL[r.check.measureKind] : null,
-        by: whoWords(r.source.who, NOBODY, page.names),
+        by: whoWords(r.source.who, NOBODY, page.names, keys),
         when: whenWords(r.at, tz, o.today),
       })),
     // A value too long for the recent list is left out (undefined), which is not a clear (null).
     history: t.recent
       .filter((r) => r.field !== "ideaBrandId")
       .slice(0, 10)
-      .map((r) => `${whoWords(r.who, NOBODY, page.names)} ${changeWords(r.field, r.before, r.after, { ideaWords: o.ideaWords })} (${whenWords(r.at, tz, o.today)})`),
+      .map((r) => `${whoWords(r.who, NOBODY, page.names, keys)} ${changeWords(r.field, r.before, r.after, { ideaWords: o.ideaWords })} (${whenWords(r.at, tz, o.today)})`),
   };
 }
 
@@ -199,11 +321,11 @@ const rowTask = (day: LogDayView, id: string | null) => {
 };
 
 /** What a moved task's rows did, in words. The idea's brand, which changes with the idea, goes unsaid, as in History. */
-function movedLine(rows: ReadonlyArray<WorkLogRowOf<"change"> | WorkLogRowOf<"check">>, names: Readonly<Record<string, string>>, ideaWords = false): string {
+function movedLine(rows: ReadonlyArray<WorkLogRowOf<"change"> | WorkLogRowOf<"check">>, names: Readonly<Record<string, string>>, ideaWords = false, keys: Readonly<Record<string, KeyWho>> = {}): string {
   return rows
     .filter((r) => r.kind === "check" || r.field !== "ideaBrandId")
     .slice(-3)
-    .map((r) => `${whoWords(r.source.who, NOBODY, names)} ${r.kind === "check" ? changeWords("check", null, r.check.read ?? r.check.action) : changeWords(r.field, r.before, r.after, { tool: r.source.tool, ideaWords })}`)
+    .map((r) => `${whoWords(r.source.who, NOBODY, names, keys)} ${r.kind === "check" ? changeWords("check", null, r.check.read ?? r.check.action) : changeWords(r.field, r.before, r.after, { tool: r.source.tool, ideaWords })}`)
     .join("; ");
 }
 
@@ -235,8 +357,20 @@ export function draftWords(d: LogDraft, o: { names: Readonly<Record<string, stri
 }
 
 /** The Log day in words: in flight, entries, tasks that moved, decisions and, today, the checks due. */
-export function logWords(day: LogDayView, o: { names: Readonly<Record<string, string>>; brandName: (id: string) => string | undefined; multiBrand: boolean; checks: ReadonlyArray<{ task: string; line: string }>; ideaWords?: boolean }) {
-  const who = (row: Pick<WorkLogRow, "source">) => whoWords(row.source.who, NOBODY, o.names);
+export function logWords(
+  day: LogDayView,
+  o: {
+    names: Readonly<Record<string, string>>;
+    brandName: (id: string) => string | undefined;
+    multiBrand: boolean;
+    checks: ReadonlyArray<{ task: string; line: string }>;
+    ideaWords?: boolean;
+    /** The Work keys its rows name, so a coding agent reads "Claude Code, with Nina's key". */
+    keys?: Readonly<Record<string, KeyWho>>;
+  },
+) {
+  const keys = o.keys ?? {};
+  const who = (row: Pick<WorkLogRow, "source">) => whoWords(row.source.who, NOBODY, o.names, keys);
   const brand = (id: string | null) => (o.multiBrand ? { brand: id ? (o.brandName(id) ?? "a brand you can't see") : "Whole business" } : {});
   return {
     day: dayTitle(day.day),
@@ -248,7 +382,7 @@ export function logWords(day: LogDayView, o: { names: Readonly<Record<string, st
       state: ENTRY_STATE_LABEL[f.state],
       note: f.note,
       since: dayNWords(f.dayN, f.longer),
-      by: whoWords(f.by, NOBODY, o.names),
+      by: whoWords(f.by, NOBODY, o.names, keys),
       task: rowTask(day, f.taskId),
       ...brand(f.brandId),
     })),
@@ -266,7 +400,7 @@ export function logWords(day: LogDayView, o: { names: Readonly<Record<string, st
     })),
     // Nothing logged yet on Today: what Carry over would log, as the screen offers it.
     ...(carryOffer(day) ? { carryOver: carryOverLine(carryOffer(day)) } : {}),
-    moved: day.moved.map((m) => ({ task: rowTask(day, m.taskId) ?? "a task you can't see", what: movedLine(m.rows, o.names, o.ideaWords === true) })),
+    moved: day.moved.map((m) => ({ task: rowTask(day, m.taskId) ?? "a task you can't see", what: movedLine(m.rows, o.names, o.ideaWords === true, keys) })),
     decisions: day.decisions.map((d) => ({
       id: d.id,
       task: rowTask(day, d.taskId),

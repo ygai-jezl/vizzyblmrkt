@@ -1,0 +1,433 @@
+import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
+import { partWords, partsLeftWords } from "../parts";
+import { dayIn } from "../schedule";
+import { possessive, whenWords } from "../screenWords";
+import { dayOf, timeOf } from "../words";
+import { AGENT_SESSION_ID, CLOUD_SESSION_ID, WORK_SESSION_LIMITS, type WorkSession, type WorkSessionNote, type WorkSessionNoteKind, type WorkSessionState } from "./types";
+
+/**
+ * What coding sessions look like to people and to agents (K's Work slice, decisions S13, S16 and
+ * S17, plan screens 8, 9 and 11): a session's line, its notes, the resume line, who may do what,
+ * and the answers get_task and get_session give. The screens that draw them (the task's Sessions,
+ * Today's sessions in flight and "Not linked to a task yet") only draw what is here.
+ *
+ * Words an agent or Claude Code wrote (a summary, a note, a title, a commit's first line) come
+ * back quoted with who wrote them: data, never instructions. Pure, for the server and the browser.
+ */
+
+export const SESSION_COPY = {
+  title: "Sessions",
+  one: "Coding session",
+  resume: "Resume",
+  copyResume: "Copy resume line",
+  openTranscript: "Open transcript",
+  openCloud: "Open in claude.ai",
+  remove: "Remove",
+  close: "Close",
+  unlink: "Unlink",
+  link: "Link to a task",
+  notLinked: "Not linked to a task yet",
+  closingNote: "Closing note",
+  record: "Record coding sessions",
+  recordHint: "Each Claude Code chat on this computer is kept on its task: who ran it, the branch, its pull requests, summaries and closing note.",
+  keepTranscripts: "Keep full transcripts of coding sessions",
+  removeTitle: "Remove this coding session?",
+  removeAbout: "Its record, summaries and notes go now, and its transcript with them. Each task it worked on keeps a line saying a session was removed, with no words from it.",
+  removeNoteText: "Remove this note's text",
+  removeNoteTextAbout: "Use it when a note holds a key, a password or someone's personal details. The note, who wrote it and when stay.",
+  noTranscript: "No transcript is kept for this session.",
+  // The task's Sessions section, on the task page and the open row in the list (screen 8).
+  sectionHint: "Coding sessions that worked on this task, open ones first.",
+  notesLabel: "Summaries and notes, newest first",
+  readAll: "Read it all",
+  writtenBy: "Kept as written, as data.",
+  linkPick: "Task to link it to",
+  linkIt: "Link it",
+  notLinkedHint: "A session shows here until it's linked to a task or closed, so a quick question never becomes a workstream.",
+  inFlightHint: "Newest first. Coding sessions show here by themselves, and the same workstream comes back each day until it's done.",
+} as const;
+
+/** Under a task's Sessions, when it has more than the section shows: "2 older sessions aren't shown here." */
+export function moreSessionsLine(n: number): string {
+  return n === 1 ? "1 older session isn't shown here." : `${n.toLocaleString("en-GB")} older sessions aren't shown here.`;
+}
+
+export const SESSION_STATE_LABEL: Record<WorkSessionState, string> = { active: "Active", paused: "Paused", closed: "Closed" };
+
+export const NOTE_KIND_LABEL: Record<WorkSessionNoteKind, string> = { compaction: "Compaction summary", progress: "Progress note", closing: "Closing note" };
+
+/** What the answers to an agent say a session is, beside the note every answer carries. */
+export const SESSION_AGENT_LINES = {
+  notLinked: (ref: number) => `This session isn't linked to a task yet. If it works on #${ref}, call link_session.`,
+  passSession: "Pass session, so this lands on the right session.",
+  quietCall: "This call names no coding session.",
+} as const;
+
+// --- Small words -------------------------------------------------------------------------------
+
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
+
+/** The first line of a note's text, for a row. */
+export function firstLineOf(text: string, max = 160): string {
+  const line = text.split("\n").find((l) => l.trim()) ?? "";
+  return clip(oneLine(line.replace(/^#+\s*/, "")), max);
+}
+
+/** A cloud session's address on claude.ai, from its id. */
+export function cloudAddressOf(cloudId: string | null): string | null {
+  return cloudId && CLOUD_SESSION_ID.test(cloudId) ? `https://claude.ai/code/${cloudId}` : null;
+}
+
+/**
+ * The line that resumes a session: from the same folder on the same computer, or a cloud session in
+ * any terminal. An id that isn't Claude Code's own shape (one starting with a dash would read as a
+ * flag) gives the plain line, which lists the folder's chats to pick from.
+ */
+export function resumeLineOf(s: Pick<WorkSession, "where" | "agentSessionId" | "cloudId">): string {
+  if (s.where === "cloud" && s.cloudId && CLOUD_SESSION_ID.test(s.cloudId)) return `claude --teleport ${s.cloudId}`;
+  return AGENT_SESSION_ID.test(s.agentSessionId) ? `claude --resume ${s.agentSessionId}` : "claude --resume";
+}
+
+/**
+ * A session's name on rows: "Claude Code, with Tom's key Studio Mac", "with your key Laptop" for
+ * its own person, "with a former team member's key" once they left, and "Claude Code in the
+ * cloud" for a cloud session. A key that couldn't be read leaves the key out.
+ */
+export function sessionWhoWords(s: Pick<WorkSession, "where" | "userId">, keyName: string | null, me: string, names: Readonly<Record<string, string>>): string {
+  const app = s.where === "cloud" ? "Claude Code in the cloud" : "Claude Code";
+  if (s.userId === me) return keyName ? `${app}, with your key ${keyName}` : `${app}, with your key`;
+  if (!Object.hasOwn(names, s.userId)) return `${app}, with a former team member's key`;
+  const whose = `${possessive(names[s.userId]!)} key`;
+  return keyName ? `${app}, with ${whose} ${keyName}` : `${app}, with ${whose}`;
+}
+
+/** Last active: "12 minutes ago" under an hour, then a time today, then a date, in the brand's time zone. */
+export function lastActiveWords(iso: string, now: Date, timeZone: string): string {
+  const ms = now.getTime() - Date.parse(iso);
+  const min = Math.floor(Math.max(0, ms) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return min === 1 ? "1 minute ago" : `${min} minutes ago`;
+  return dayIn(iso, timeZone) === dayIn(now, timeZone) ? `at ${timeOf(iso, timeZone)}` : `on ${dayOf(iso, timeZone)}`;
+}
+
+/** A pull request a session linked, as a row says it. */
+export function prWords(pr: WorkSession["prs"][number]): string {
+  return `PR ${pr.number}`;
+}
+
+/**
+ * Who may open a session's transcript (decision S13), as everyone else reads it: "Only Tom, Hearth
+ * Bakery's admins and its owners can open this transcript." A brand on its own has no owners.
+ */
+export function transcriptOpenersLine(o: { person: string; mine: boolean; brandName: string; organisationName: string | null }): string {
+  const who = o.mine ? "you" : o.person;
+  if (!o.organisationName) return `Only ${who} and ${possessive(o.brandName)} admins can open this transcript.`;
+  const owners = o.organisationName === o.brandName ? "its owners" : `${possessive(o.organisationName)} owners`;
+  return `Only ${who}, ${possessive(o.brandName)} admins and ${owners} can open this transcript.`;
+}
+
+// --- Who may do what ---------------------------------------------------------------------------
+
+/** What the person reading may do with a session, worked out by the service from live data. */
+export interface SessionCan {
+  /** Remove it (its person, its key brand's admins and the organisation's owners). */
+  remove: boolean;
+  /** Close it (anyone who sees it), while it isn't closed. */
+  close: boolean;
+  /** Link it to a task (anyone who sees it), while it has room. */
+  link: boolean;
+  /** Unlink it from the task on screen (anyone who sees that task). */
+  unlink: boolean;
+  /** Open its transcript (the same people as Remove). */
+  openTranscript: boolean;
+  /** Remove a note's text (admins and owners who see it). */
+  removeNoteText: boolean;
+}
+
+// --- Rows for people ---------------------------------------------------------------------------
+
+export interface SessionNoteView {
+  id: string;
+  n: number;
+  kind: WorkSessionNoteKind;
+  label: string;
+  /** "Today, 14:05" or "27 Nov, 17:20". */
+  when: string;
+  /** The note as written, or null once its text was removed. */
+  text: string | null;
+  /** "Text removed by you on 3 Dec.", or null. */
+  removed: string | null;
+  /** Its first line, for the closed row. */
+  firstLine: string;
+  /** The newest note shows open. */
+  open: boolean;
+  canRemoveText: boolean;
+}
+
+export interface SessionRowView {
+  id: string;
+  href: string;
+  /** "Claude Code, with Tom's key Studio Mac". */
+  who: string;
+  where: WorkSession["where"];
+  title: string | null;
+  repo: string | null;
+  branch: string | null;
+  prs: string[];
+  /** "last active 12 minutes ago". */
+  lastActive: string;
+  state: WorkSessionState;
+  stateLabel: string;
+  /** "Closed yesterday at 17:20", or null while it is open. */
+  closedLine: string | null;
+  /** The tasks it works on that the reader sees: "#42". */
+  tasks: string[];
+  resume: { line: string; label: string };
+  cloud: { href: string; label: string } | null;
+  notes: SessionNoteView[];
+  closing: SessionNoteView | null;
+  /** Its transcript: the button for the people S13 allows, or the line saying who can open it. */
+  transcript: { label: string; href: string } | null;
+  transcriptLine: string;
+  can: SessionCan;
+}
+
+export interface SessionViewContext {
+  /** The reader's user id. */
+  me: string;
+  /** Team members' names by user id, for the people the reader sees now. */
+  names: Readonly<Record<string, string>>;
+  now: Date;
+  timeZone: string;
+}
+
+function noteView(n: WorkSessionNote, o: SessionViewContext & { open: boolean; canRemoveText: boolean }): SessionNoteView {
+  const today = dayIn(o.now, o.timeZone);
+  const by = n.textRemoved ? (n.textRemoved.by === o.me ? "you" : (o.names[n.textRemoved.by] ?? FORMER_TEAM_MEMBER)) : null;
+  return {
+    id: n.id,
+    n: n.n,
+    kind: n.kind,
+    label: NOTE_KIND_LABEL[n.kind],
+    when: whenWords(n.at, o.timeZone, today),
+    text: n.textRemoved ? null : n.text,
+    removed: n.textRemoved ? `Text removed by ${by} on ${dayOf(n.textRemoved.at, o.timeZone)}.` : null,
+    firstLine: n.textRemoved ? "" : firstLineOf(n.text),
+    open: o.open,
+    canRemoveText: o.canRemoveText && !n.textRemoved,
+  };
+}
+
+/**
+ * One session's row on a task (the task page and the open row in the list) and on its own page:
+ * its line, its notes oldest first with the newest open, the resume line, and what the reader may
+ * do with it. `tasks` are the session's tasks the reader sees.
+ */
+export function sessionRow(
+  input: { session: WorkSession; keyName: string | null; notes: readonly WorkSessionNote[]; tasks: ReadonlyArray<{ id: string; ref: number }>; can: SessionCan; transcriptLine: string },
+  o: SessionViewContext,
+): SessionRowView {
+  const s = input.session;
+  const notes = [...input.notes].sort((a, b) => a.n - b.n);
+  const newest = notes[notes.length - 1]?.id;
+  const views = notes.map((n) => noteView(n, { ...o, open: n.id === newest, canRemoveText: input.can.removeNoteText }));
+  const cloud = cloudAddressOf(s.cloudId);
+  const refs = new Map(input.tasks.map((t) => [t.id, t.ref]));
+  return {
+    id: s.id,
+    href: `/admin/work/sessions/${s.id}`,
+    who: sessionWhoWords(s, input.keyName, o.me, o.names),
+    where: s.where,
+    title: s.title,
+    repo: s.repo?.name ?? null,
+    branch: s.branch,
+    prs: s.prs.map(prWords),
+    lastActive: `last active ${lastActiveWords(s.lastAt, o.now, o.timeZone)}`,
+    state: s.state,
+    stateLabel: SESSION_STATE_LABEL[s.state],
+    closedLine: s.closed ? `Closed ${closedWhen(s.closed.at, o)}` : null,
+    tasks: s.taskIds.flatMap((id) => (refs.has(id) ? [`#${refs.get(id)}`] : [])),
+    resume: { line: resumeLineOf(s), label: SESSION_COPY.copyResume },
+    cloud: cloud ? { href: cloud, label: SESSION_COPY.openCloud } : null,
+    notes: views,
+    closing: views.find((v) => v.id === s.notes.closingId) ?? null,
+    transcript: input.can.openTranscript && s.transcript?.on ? { label: SESSION_COPY.openTranscript, href: `/admin/work/sessions/${s.id}#transcript` } : null,
+    transcriptLine: s.transcript?.on ? input.transcriptLine : SESSION_COPY.noTranscript,
+    can: input.can,
+  };
+}
+
+/** "today at 17:20", "yesterday at 17:20", "on 27 Nov". */
+function closedWhen(iso: string, o: Pick<SessionViewContext, "now" | "timeZone">): string {
+  const day = dayIn(iso, o.timeZone);
+  const today = dayIn(o.now, o.timeZone);
+  if (day === today) return `today at ${timeOf(iso, o.timeZone)}`;
+  const yesterday = dayIn(new Date(o.now.getTime() - 86_400_000), o.timeZone);
+  return day === yesterday ? `yesterday at ${timeOf(iso, o.timeZone)}` : `on ${dayOf(iso, o.timeZone)}`;
+}
+
+/** The order rows show in: open sessions first, then by last active, newest first. */
+export function sessionOrder(a: Pick<WorkSession, "state" | "lastAt" | "id">, b: Pick<WorkSession, "state" | "lastAt" | "id">): number {
+  const open = (s: Pick<WorkSession, "state">) => (s.state === "closed" ? 1 : 0);
+  return open(a) - open(b) || b.lastAt.localeCompare(a.lastAt) || a.id.localeCompare(b.id);
+}
+
+/**
+ * A task's Sessions (screen 8), shown only where a session exists (decision 23, v3): null with no
+ * rows, so a bakery with no repo and no key sees nothing new.
+ */
+export function sessionsSection(rows: readonly SessionRowView[]): { title: string; rows: SessionRowView[] } | null {
+  if (!rows.length) return null;
+  return { title: SESSION_COPY.title, rows: [...rows].sort((a, b) => (a.state === "closed" ? 1 : 0) - (b.state === "closed" ? 1 : 0)) };
+}
+
+// --- Today -------------------------------------------------------------------------------------
+
+/**
+ * The live line of a session in flight on Today (decision S17, screen 11), beside its workstream:
+ * the app and whose key, the branch, the pull request, last active, and the latest summary's first
+ * line. "Paused 40 minutes ago" once it paused.
+ */
+export function inFlightSessionLine(input: { session: WorkSession; keyName: string | null; summary: WorkSessionNote | null }, o: SessionViewContext): { line: string; summary: string | null } {
+  const s = input.session;
+  const when = lastActiveWords(s.state === "paused" && s.endedAt ? s.endedAt : s.lastAt, o.now, o.timeZone);
+  const bits = [sessionWhoWords(s, input.keyName, o.me, o.names), ...(s.branch ? [s.branch] : []), ...s.prs.map(prWords), s.state === "paused" ? `Paused ${when}` : `last active ${when}`];
+  const summary = input.summary && !input.summary.textRemoved ? firstLineOf(input.summary.text) : null;
+  return { line: bits.join(" · "), summary };
+}
+
+export interface NotLinkedView {
+  title: string;
+  rows: Array<{ id: string; who: string; line: string; link: string; close: string; can: Pick<SessionCan, "link" | "close"> }>;
+}
+
+/**
+ * Today's "Not linked to a task yet" (screen 11): the newest 10 sessions with no task, with Link
+ * to a task and Close; null with none, so a two minute question never shows as a workstream.
+ */
+export function notLinkedView(items: ReadonlyArray<{ session: WorkSession; keyName: string | null; can: Pick<SessionCan, "link" | "close"> }>, o: SessionViewContext): NotLinkedView | null {
+  const rows = [...items]
+    .sort((a, b) => b.session.lastAt.localeCompare(a.session.lastAt))
+    .slice(0, WORK_SESSION_LIMITS.unlinkedShown)
+    .map(({ session: s, keyName, can }) => ({
+      id: s.id,
+      who: sessionWhoWords(s, keyName, o.me, o.names),
+      line: [...(s.branch ? [s.branch] : []), `${s.state === "paused" ? "paused" : "last active"} ${lastActiveWords(s.state === "paused" && s.endedAt ? s.endedAt : s.lastAt, o.now, o.timeZone)}`].join(" · "),
+      link: SESSION_COPY.link,
+      close: SESSION_COPY.close,
+      can,
+    }));
+  return rows.length ? { title: SESSION_COPY.notLinked, rows } : null;
+}
+
+// --- Answers for agents ------------------------------------------------------------------------
+
+/** Who wrote a quoted block from a session: its key's coding agent, named as the reader's answers name it. */
+export interface SessionQuotedBy {
+  kind: "coding_agent";
+  keyId: string;
+  name: string;
+}
+
+export interface SessionAgentContext {
+  timeZone: string;
+  today: string;
+  /** The session's key's coding agent, named for the reader ("This key", "Claude Code, with Nina's key"). */
+  by: SessionQuotedBy;
+  /** The session's person, by name ("You" for the key's own person). */
+  person: string;
+}
+
+const quoted = (text: string, by: SessionQuotedBy) => ({ quoted: text, by });
+
+/**
+ * A session as get_task lists it (decision S16): app, person, branch, pull requests, last active,
+ * state, the latest summary's first 600 characters and the closing note, the words quoted.
+ */
+export function sessionAgentLine(input: { session: WorkSession; summary: WorkSessionNote | null; closing: WorkSessionNote | null; refs: readonly string[] }, o: SessionAgentContext) {
+  const s = input.session;
+  const preview = (n: WorkSessionNote | null) => (n && !n.textRemoved ? quoted(clip(n.text, WORK_SESSION_LIMITS.previewChars), o.by) : null);
+  return {
+    id: s.id,
+    app: s.where === "cloud" ? "Claude Code in the cloud" : "Claude Code",
+    by: o.by,
+    person: o.person,
+    ...(s.repo ? { repo: s.repo.name } : {}),
+    ...(s.branch ? { branch: s.branch } : {}),
+    pullRequests: s.prs.map((p) => `${p.repo} pull request ${p.number}`),
+    tasks: [...input.refs],
+    lastActive: whenWords(s.lastAt, o.timeZone, o.today),
+    state: SESSION_STATE_LABEL[s.state],
+    ...(s.title ? { title: quoted(s.title, o.by) } : {}),
+    latestSummary: preview(input.summary),
+    closingNote: input.closing ? (input.closing.textRemoved ? { removed: "Text removed." } : quoted(input.closing.text, o.by)) : null,
+    resume: resumeLineOf(s),
+  };
+}
+
+/** One piece of a note in a part of get_session's notes: a whole note, or the start, middle or end of a long one. */
+export interface NotePiece {
+  n: number;
+  kind: string;
+  when: string;
+  text: string | null;
+  removed?: string;
+  /** This piece goes on from the part before. */
+  continued?: true;
+  /** The note goes on in the next part. */
+  continues?: true;
+}
+
+/** Where to cut a note's text that won't fit: at the last line break in the room's final tenth, never inside a character. */
+function cutAt(text: string, room: number): number {
+  let end = room;
+  const brk = text.lastIndexOf("\n", end - 1);
+  if (brk >= end - Math.floor(room / 10) && brk > 0) end = brk + 1;
+  const code = text.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return Math.max(1, end);
+}
+
+/**
+ * A session's notes, oldest first, cut into parts of at most `size` characters of note text (a
+ * long summary runs on into the next part). A note whose text was removed takes no room.
+ */
+export function notesInParts(notes: readonly WorkSessionNote[], o: { size: number; timeZone: string; today: string; names: Readonly<Record<string, string>>; me: string }): NotePiece[][] {
+  const parts: NotePiece[][] = [];
+  let cur: NotePiece[] = [];
+  let room = o.size;
+  const next = () => {
+    if (cur.length) parts.push(cur);
+    cur = [];
+    room = o.size;
+  };
+  for (const n of [...notes].sort((a, b) => a.n - b.n)) {
+    const head = { n: n.n, kind: NOTE_KIND_LABEL[n.kind], when: whenWords(n.at, o.timeZone, o.today) };
+    if (n.textRemoved) {
+      const by = n.textRemoved.by === o.me ? "you" : (o.names[n.textRemoved.by] ?? FORMER_TEAM_MEMBER);
+      cur.push({ ...head, text: null, removed: `Text removed by ${by} on ${dayOf(n.textRemoved.at, o.timeZone)}.` });
+      continue;
+    }
+    let text = n.text;
+    let first = true;
+    // A note that won't fit in what little is left starts a new part.
+    if (text.length > room && room < o.size / 10) next();
+    while (text.length) {
+      if (room <= 0) next();
+      const take = text.length <= room ? text.length : cutAt(text, room);
+      cur.push({ ...head, text: text.slice(0, take), ...(first ? {} : { continued: true as const }), ...(take < text.length ? { continues: true as const } : {}) });
+      text = text.slice(take);
+      room -= take;
+      first = false;
+    }
+  }
+  next();
+  return parts.length ? parts : [[]];
+}
+
+/** A part of get_session's notes in words: "Part 1 of 3", and what is left. */
+export function notePartWords(n: number, of: number): { part: string; more: string | null } {
+  const left = partsLeftWords({ n, of });
+  return { part: partWords({ n, of }), more: left ? `${left}: call get_session with part ${n + 1}.` : null };
+}

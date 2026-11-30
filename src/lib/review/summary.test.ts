@@ -828,7 +828,9 @@ describe("the choices each Review section shows", () => {
       expect(new Set(from).size, kind).toBe(from.length);
       for (const k of from) expect(kinds.has(k), `${kind} shows ${k}, which src/lib/loops/registry.ts has no line for`).toBe(true);
     }
-    expect(none.sort()).toEqual(["connection", "data_source", "failed_post"]);
+    // From your coding agents holds an outside coding agent's requests through a person's Work key
+    // (and their keys about to expire), not a choice YouGrow made.
+    expect(none.sort()).toEqual(["connection", "data_source", "failed_post", "work_agent"]);
     // Sections whose rows come from more than one choice name each one.
     expect(REVIEW_SECTIONS.content_refresh.from).toEqual(["blog_refresh", "refresh_due", "freshness_clock"]);
     expect(REVIEW_SECTIONS.next_article.from).toEqual(["next_up", "autopilot", "judge", "seen_notes"]);
@@ -849,11 +851,14 @@ describe("the choices each Review section shows", () => {
     expect(REVIEW_SECTIONS.content_hub.from).toEqual(["content_hub", "blog_write", "ebook", "blog_refresh"]);
   });
 
-  it("names Work's three sections by the rule or the chat behind them, checks and Ready to start after AI lines and Vizzy's tasks before its drafts", () => {
+  it("names Work's sections by the rule or the chat behind them, checks, From your coding agents and Ready to start after AI lines and Vizzy's tasks before its drafts", () => {
     expect(REVIEW_SECTIONS.work_check.from).toEqual(["work_check_due"]);
     expect(REVIEW_SECTIONS.work_ready.from).toEqual(["work_ready"]);
     expect(REVIEW_SECTIONS.work_suggestion.from).toEqual(["vizzy_chat"]);
-    expect(REVIEW_ORDER.slice(0, 3)).toEqual(["ai_line", "work_check", "work_ready"]);
+    // K's Work slice: right after Checks due today (plan section 9, screen 4).
+    expect(REVIEW_SECTIONS.work_agent.title).toBe("From your coding agents");
+    expect(REVIEW_SECTIONS.work_agent.from).toBeNull();
+    expect(REVIEW_ORDER.slice(0, 4)).toEqual(["ai_line", "work_check", "work_agent", "work_ready"]);
     expect(REVIEW_ORDER.indexOf("work_suggestion")).toBe(REVIEW_ORDER.indexOf("agent_draft") - 1);
     expect(new Set(REVIEW_ORDER).size).toBe(Object.keys(REVIEW_SECTIONS).length);
   });
@@ -1011,12 +1016,42 @@ describe("Work in Review (WORK_ENABLED)", () => {
     expect(await countReview(sam, { lifecycle: false, now: 4_000 }, db)).toBe(3);
   });
 
-  it("names each key: brand, role and, while Work is on, the owner flag", async () => {
+  it("names each key: brand, role and, while Work is on, the owner flag, and while Work keys are on, the person", async () => {
     const { countKey } = await import("./summary");
     expect(countKey("ten_A", "admin")).toBe("ten_A|admin");
     expect(countKey("ten_A", "member", true)).toBe("ten_A|member|owner");
     expect(countKey("ten_A", "admin", false)).toBe("ten_A|admin|not_owner");
     expect(countKey("ten_AB", "admin", false).startsWith("ten_A|")).toBe(false);
+    expect(countKey("ten_A", "admin", false, "uid_sam")).toBe("ten_A|admin|not_owner|uid_sam");
+    expect(countKey("ten_A", "admin", false, "uid_sam").startsWith("ten_A|")).toBe(true);
+  });
+
+  it("counts From your coding agents per person while Work keys are on, so Sam's agent's ask never reaches Tom's count", { timeout: 30_000 }, async () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    const db = world();
+    const tom: TenantContext = { ...sam, userId: "uid_tom" };
+    const { storedKey } = await import("@/lib/work/testing/keys");
+    const { workScopeFor } = await import("@/lib/work/scope");
+    const { proposeWorkSuggestion } = await import("@/lib/work/suggestions");
+    const deps = { controlDb: db, regionDb: () => db };
+    const { key } = await storedKey(db, "uid_sam", "ten_A");
+    const r = await workScopeFor({ ...sam, source: "work_key" }, deps, { actor: { kind: "coding_agent", keyId: key.id, app: "claude_code", session: null } });
+    if (!r.ok) throw new Error(r.why);
+    const made = await proposeWorkSuggestion(
+      r.scope,
+      { task: { title: "Fix the flaky export test", description: "", stage: null, brandId: "ten_A", typedLinks: [], measure: null, proposed: null, from: "from the task's log", why: "It failed 3 times this week." } },
+      deps,
+    );
+    expect(made.ok).toBe(true);
+    // Sam and Tom share brand, role and owner flag: only the person tells their counts apart.
+    expect(await countReview(sam, { lifecycle: false, now: 1_000 }, db)).toBe(3);
+    expect(await countReview(tom, { lifecycle: false, now: 1_000 }, db)).toBe(2);
+    // Nina owns the organisation, so her agents' section holds Sam's agent's suggestion too.
+    expect(await countReview(nina, { lifecycle: false, now: 1_000 }, db)).toBe(4);
+    const items = (await loadReview(sam, { lifecycle: false, includeContent: false }, db)).items;
+    expect(items.filter((i) => i.kind === "work_agent").map((i) => i.title)).toEqual(["Fix the flaky export test"]);
+    expect(items.filter((i) => i.kind === "work_suggestion")).toEqual([]);
   });
 });
 
@@ -1196,7 +1231,7 @@ describe("Work and the board's follow-ups together (WORK_ENABLED and RAISE_FOLLO
       expect(items.filter((i) => i.followUp).map((i) => i.kind)).toEqual(["raise_followup"]);
       expect(items.filter((i) => i.work).map((i) => i.kind).sort()).toEqual(["work_check", "work_ready", "work_suggestion"]);
     }
-    expect(REVIEW_ORDER.filter((k) => k === "raise_followup" || k.startsWith("work_"))).toEqual(["work_check", "work_ready", "work_suggestion", "raise_followup"]);
+    expect(REVIEW_ORDER.filter((k) => k === "raise_followup" || k.startsWith("work_"))).toEqual(["work_check", "work_agent", "work_ready", "work_suggestion", "raise_followup"]);
     expect(await countReview(nina, { lifecycle: false, now: 1_000 }, db)).toBe(4);
     expect(await countReview(theo, { lifecycle: false, now: 1_000 }, db)).toBe(4);
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveDay, inFlightOn, LOG_RAIL_DAYS } from "./day";
+import { carryOffer, carryOverOn, deriveDay, inFlightOn, isTypedEntry, LOG_RAIL_DAYS } from "./day";
 import type { EntryState, WorkLogRow } from "./types";
 import { ORG, LUMEN_US, NINA, SAM } from "./testing/fixtures";
 
@@ -84,5 +84,61 @@ describe("a day of the Log", () => {
   it("says when a workstream began before the days read", () => {
     const old = [entry("2026-10-21T09:00:00.000Z", "Long one", "doing")];
     expect(inFlightOn(old, "2026-11-20", TZ, "2026-10-21")[0]).toMatchObject({ longer: true, dayN: 31 });
+  });
+});
+
+describe("a coding session's workstream (K's Work slice, decision S17)", () => {
+  // Claude Code on Nina's key works task #42; Work writes its rows with the session's id. Nina also
+  // types her own workstream, and Sam logs his.
+  const SESSION = "ws_aaaaaaaaaaaaaaaaaaaa";
+  const KEY = "wk_ninalaptopaaaaaaaaaa";
+  const sessionRow = (at: string, state: EntryState, who: { kind: "coding_agent" | "person"; id: string } = { kind: "coding_agent", id: KEY }): WorkLogRow => ({
+    ...base(at),
+    source: { who, tool: "work_hook", session: SESSION },
+    kind: "entry",
+    taskId: T1,
+    workstream: "#42 Order cut-off time on the website",
+    state,
+    note: "",
+    links: [],
+    sessionId: SESSION,
+  });
+  const rows = [
+    sessionRow("2026-11-19T09:00:00.000Z", "doing"),
+    sessionRow("2026-11-19T17:00:00.000Z", "waiting"),
+    entry("2026-11-19T10:00:00.000Z", "Christmas price list", "waiting", "Waiting on the printer"),
+  ];
+
+  it("is in flight like a typed one, carrying the session's id on its newest entry, and only once", () => {
+    const day = deriveDay(rows, "2026-11-20", TZ, "2026-10-21");
+    expect(day.inFlight.map((f) => [f.workstream, f.state, f.dayN, f.sessionId])).toEqual([
+      ["#42 Order cut-off time on the website", "waiting", 2, SESSION],
+      ["Christmas price list", "waiting", 2, null],
+    ]);
+    // A person's own entry on the same workstream joins it, not a second row; the newest entry decides.
+    const typed = deriveDay([...rows, entry("2026-11-20T08:00:00.000Z", "#42 order cut-off time on the website", "doing", "Checked the tests")], "2026-11-20", TZ, "2026-10-21");
+    expect(typed.inFlight.filter((f) => f.workstream.toLowerCase().startsWith("#42"))).toHaveLength(1);
+    expect(typed.inFlight[0]).toMatchObject({ sessionId: null, note: "Checked the tests" });
+  });
+
+  it("is left out of Carry over, which the session keeps going by itself", () => {
+    expect(carryOverOn(rows, "2026-11-20", TZ, "2026-10-21").map((f) => f.workstream)).toEqual(["Christmas price list"]);
+  });
+
+  it("leaves Nothing logged yet in place: only what people typed counts as logged today", () => {
+    const today = [...rows, sessionRow("2026-11-20T09:00:00.000Z", "doing")];
+    const day = { ...deriveDay(today, "2026-11-20", TZ, "2026-10-21"), today: true, carry: 1 };
+    expect(day.entries).toHaveLength(1);
+    expect(carryOffer(day)).toBe(1);
+    // A coding agent's own entry (add_log_entry) doesn't take it away either.
+    const agentEntry: WorkLogRow = { ...entry("2026-11-20T09:30:00.000Z", "Export tests", "doing"), source: { who: { kind: "coding_agent", id: KEY }, tool: "add_log_entry", session: null } };
+    expect(carryOffer({ ...day, entries: [...day.entries, agentEntry as never] })).toBe(1);
+    // A person closing a session writes its Done row in their name, with the session's id: not typed either.
+    const closed = sessionRow("2026-11-20T10:00:00.000Z", "done", { kind: "person", id: NINA });
+    expect(isTypedEntry(closed as never)).toBe(false);
+    // What Nina types does.
+    const typed = entry("2026-11-20T10:30:00.000Z", "Christmas price list", "done");
+    expect(isTypedEntry(typed as never)).toBe(true);
+    expect(carryOffer({ ...day, entries: [...day.entries, typed as never] })).toBe(0);
   });
 });

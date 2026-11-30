@@ -83,6 +83,7 @@ env:
   #     MANDRILL_WEBHOOK_URL                                        https://app.example.com/api/webhooks/mandrill
   #   Storage, keys and workers
   #     EMAIL_ASSET_BUCKET, AUDIT_LOG_BUCKET                        my-project-email-assets
+  #     WORK_TRANSCRIPT_BUCKET_US, _EU, _ASIA                       my-project-yougrow-work-us, -eu, -asia
   #     CONNECT_SIGNING_KMS_KEY                                     projects/.../cryptoKeys/...
   #     CONNECT_SECRET_ENC_KEY, UNSUBSCRIBE_SIGNING_KEY             secrets
   #     INVITE_LINK_SIGNING_KEY, CANVAS_CONTEXT_SIGNING_KEY         secrets
@@ -392,6 +393,22 @@ env:
   # Quick edit on Work's list: a task opens in place under its row, with everything its page has, and
   # saves each change in turn. Needs WORK_ENABLED. Off: the list is today's and ignores ?open.
   - variable: WORK_QUICK_EDIT_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Work keys: a person's key for their coding agent or a script, made on /admin/work/keys after a
+  # fresh sign in, kept as a hash in work_keys (control plane). Needs WORK_ENABLED. Off: the keys
+  # routes answer 404 and no key is accepted; keys already made are kept.
+  - variable: WORK_KEYS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Transcripts of coding sessions: the hook's parts, scanned on the computer and again on the
+  # server, kept 180 days in the region's own bucket (WORK_TRANSCRIPT_BUCKET_US, _EU, _ASIA, made by
+  # infra/work-transcripts/setup.sh or npm run selfhost's addon:work-transcripts). Needs
+  # WORK_KEYS_ENABLED. Each organisation's owners still turn them on, on Work keys. Off: no part is
+  # kept and none is read; sessions keep their summaries and notes.
+  - variable: WORK_TRANSCRIPTS_ENABLED
     value: "false"
     availability:
       - RUNTIME

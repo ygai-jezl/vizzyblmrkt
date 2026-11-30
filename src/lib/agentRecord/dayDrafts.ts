@@ -1,7 +1,7 @@
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
-import { listRecentAgentActions } from "@/lib/ontology/agentActions";
+import { listRecentAgentActions, listRecentAgentActionsKept } from "@/lib/ontology/agentActions";
 import type { EventActor } from "@/lib/ontology/events";
 import { journeyListed, launchJourneyListed, planReviewId, REVIEW_IDS, reviewIdOfDraft, ROW_BY_DRAFT } from "@/lib/review/ids";
 import { AgentActionSchema, type AgentAction, type AgentActionId, type AgentActionState, type AgentName, type DeclineWhy } from "@/lib/types/agentAction";
@@ -138,8 +138,23 @@ export function standingOf(a: AgentAction, keptWord: string, nowIso: string): Dr
   }
 }
 
-/** One action's records made in the range, in each of the three states, a page each, newest first within a state. */
-export async function actionsMadeBetween(ctx: TenantContext, action: string, range: { from: string; to: string }, db?: FirestoreLike): Promise<{ rows: AgentAction[]; atLeast: boolean }> {
+/**
+ * One action's records made in the range, in each of the three states, a page each, newest first
+ * within a state. With `keep`, only the records it takes, read a page at a time until a page's
+ * worth are kept in each state (listRecentAgentActionsKept), so another agent's records never push
+ * them out, and `atLeast` says only that the kept ones may be more than were read.
+ */
+export async function actionsMadeBetween(
+  ctx: TenantContext,
+  action: string,
+  range: { from: string; to: string },
+  db?: FirestoreLike,
+  keep?: (a: AgentAction) => boolean,
+): Promise<{ rows: AgentAction[]; atLeast: boolean }> {
+  if (keep) {
+    const kept = await Promise.all(STATES.map((state) => listRecentAgentActionsKept(ctx, { action, state, limit: DAY_PAGE, keep, createdFrom: range.from, createdBefore: range.to, db })));
+    return { rows: kept.flatMap((p) => p.rows).filter((a) => a.tenantId === ctx.tenantId), atLeast: kept.some((p) => p.more) };
+  }
   const pages = await Promise.all(STATES.map((state) => listRecentAgentActions(ctx, { action, state, limit: DAY_PAGE, createdFrom: range.from, createdBefore: range.to, db })));
   return { rows: pages.flat().filter((a) => a.tenantId === ctx.tenantId), atLeast: pages.some((p) => p.length === DAY_PAGE) };
 }

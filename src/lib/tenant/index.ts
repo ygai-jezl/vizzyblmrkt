@@ -112,6 +112,7 @@ export {
   reusableOrganisationId,
   setOrganisationPlan,
   setOrganisationName,
+  setOrganisationWorkTranscripts,
   setOrganisationOwners,
   setOrganisationCredits,
   organisationUserIds,
@@ -286,16 +287,25 @@ export type {
   EndPartResult,
   RepairOutcome,
 } from "./organisationConnections";
-// Work (ADR-0020): an organisation's tasks and daily log, in regional databases, and its task counter.
+// Work (ADR-0020): an organisation's tasks and daily log, in regional databases, and its task
+// counter; and the plan versions kept in Work, beside their tasks (K's Work slice).
 export {
   WORK_TASKS,
   WORK_LOG,
+  WORK_PLANS,
+  workPlanId,
+  withStepLink,
+  saveWorkPlanVersion,
+  getWorkPlan,
+  listWorkPlans,
+  removeWorkPlanText,
   newWorkTaskId,
   newWorkLogId,
   newWorkImportId,
   createWorkTask,
   changeWorkTask,
   deleteWorkTask,
+  noteWorkTaskSessions,
   appendWorkLog,
   appendWorkLogOnce,
   getWorkTask,
@@ -316,7 +326,36 @@ export {
   saveDraftedWorkLog,
   findWorkLogRow,
 } from "./work";
-export type { WorkStores, WorkWrite, NewWorkTask, WorkTaskPatch, WorkChangePlan, WorkChangeResult, NewWorkLogRow, WorkRead, WorkEraseCounts, SuggestionAccept, SuggestedTaskResult, DraftAccept, DraftedRowResult } from "./work";
+export type { WorkStores, WorkWrite, NewWorkTask, WorkTaskPatch, WorkChangePlan, WorkChangeResult, NewWorkLogRow, WorkRead, WorkEraseCounts, SuggestionAccept, SuggestedTaskResult, DraftAccept, DraftedRowResult, NewWorkPlanVersion, WorkPlanSaved, WorkPlanTextRemoved } from "./work";
+// Coding sessions (K's Work slice): one Claude Code chat recorded through a person's Work key, and
+// its summaries and notes, in the regional database of the key's brand.
+export {
+  WORK_SESSIONS,
+  WORK_SESSION_NOTES,
+  getWorkSession,
+  findWorkSession,
+  listWorkSessionsOfTask,
+  listWorkSessionsOfKey,
+  countWorkSessionsOfKey,
+  countWorkSessionsStarted,
+  lastDaysBetween,
+  listUnlinkedWorkSessions,
+  listWorkSessionNotes,
+  getWorkSessionNote,
+  changeWorkSession,
+  addWorkSessionNote,
+  removeWorkSessionNoteText,
+  deleteWorkSession,
+  unlinkTaskSessions,
+  sumWorkTranscriptBytes,
+} from "./workSessions";
+export type { WorkSessionStores, WorkSessionRead, WorkSessionChange, NewWorkSessionNote, WorkSessionNoteAdded, WorkSessionNoteTextRemoved, TaskSessionsUnlinked } from "./workSessions";
+// Work keys (K's Work slice): a person's key for their coding agent or a script, in the control plane.
+export { WORK_KEYS, createWorkKey, getWorkKey, listWorkKeysByUser, listWorkKeysByBrand, listWorkKeysByBrands, hasLiveWorkKeyIn, revokeWorkKey, touchWorkKey, reserveWorkKeyDay, addWorkKeyTranscriptBytes, noteWorkKeyHook } from "./workKeys";
+// Coding sessions' transcript parts (K's Work slice): Cloud Storage in a deployment, a folder in npm run local.
+export { TRANSCRIPT_BUCKET_ENV, transcriptBucketFor, transcriptPartName, transcriptStoreOf, gcsTranscriptStore, localTranscriptStore, deleteSessionTranscript } from "./workTranscripts";
+export type { TranscriptStore, TranscriptStores, TranscriptPartInfo, TranscriptPartMeta } from "./workTranscripts";
+export type { WorkKeyRevoke, WorkKeyReservation } from "./workKeys";
 export { WORK_REFS, IMPORT_HOLD_MS, allocateWorkRefs, raiseWorkRefs, peekWorkRefs, peekImportRefs, claimImportRefs, releaseImportRefs, deleteWorkRefs } from "./workRefs";
 export type { ImportRefsPeek } from "./workRefs";
 // Who may act for an organisation, read live.

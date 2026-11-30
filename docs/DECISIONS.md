@@ -4,6 +4,373 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0034 · Work keys: a person's coding agent works from Work through an MCP server in the app, and its Claude Code chats are kept as coding sessions (K's Work slice) (2026-11-28)
+
+Context: Work (ADR-0020) holds a team's tasks and its daily log, but a coding agent such as
+Claude Code or Cursor could reach it only through a person typing. The company loop needs the
+development link: an agent that reads a task, keeps its plan on it, asks a person's OK, builds once
+people allow it, links its pull request and logs back, while every gate stays a person's. The owner
+then asked for each Claude Code chat to be kept on the task it worked on, so the context it built
+is saved for the next session and for people. The CRM plan's piece K (wave 4: the records API,
+webhooks and the brand MCP server) is bigger than that, so this is K's Work slice alone. The owner
+approved plan-work-k v3 on 28 Nov 2026 with every pick: its five departures from the Work plan and
+questions 1 to 16 as recommended. Branch `feat/work-k` from dev `7ac962ae`, merged with dev up to
+#295. ADR-0027 to ADR-0029 are learning loops steps 3 to 5, and dev took ADR-0030 (linking a GitHub
+App install), ADR-0031 (Drafts from Vizzy on Work's Log), ADR-0032 (voice chat insights) and
+ADR-0033 (AI credits) while this was open, so this is ADR-0034. No new service, scheduler job,
+secret, dependency, Google API or rules change.
+
+### Decided
+
+1. **A Work key is a person's, acting as them from one brand** (plan decisions 1 and 5). It
+   reaches Work exactly as its person does, through `workScopeFor`, read live on every call: the
+   brand (missing or suspended answers `brand_unavailable`), then the person's `tenant_users` row,
+   or for the brand they first signed in with, their account's claims through Firebase Admin. The
+   account is read for every brand, cached 60 seconds as the key is, so a turned off or deleted
+   account stops its keys everywhere. Never the session's claims, which last up to 5 days. A key
+   holds no organisation: who sees and revokes it (its person, its brand's admins, the
+   organisation's owners) is worked out from its brand and the live organisation, so a brand move
+   changes no key. Its context carries no address, so a key is never a loops operator.
+2. **Hashed, shown once, with a checksum** (decisions 2, 4 and 6). `ygw_`, a 20 character key
+   id, a 256 bit secret and a CRC32 checksum: 74 characters, so a made up key is refused before any
+   read and a scanner can check one offline. `work_keys`, in the control database and written only
+   through `src/lib/tenant/workKeys.ts`, keeps `sha256(keyId:secret)` and the secret's last 4
+   characters, never the key. Revoke clears the hash first, then marks the key; the record is kept.
+   A key lasts 30, 90 or 365 days. Making one needs a sign in in the last 10 minutes
+   (`sessionSignedInAt` reads `auth_time` from the verified cookie). 5 live keys a person in an
+   organisation, 50 an organisation.
+3. **Read only, or Read and write back, and Free reads only** (decision 3, question 2). A script's
+   key always reads only. Write back is the plan feature `work_keys_write`, on every plan but Free,
+   checked live on every write and on `tools/list`; with plans off, as on a self hosted copy, every
+   key may write. Recording sessions is a write, so a key that reads only records none.
+4. **The MCP engine gains its server side, beside ADR-0019's client** (decision 16).
+   `src/lib/connectors/mcp/server.ts` is pure, hand written JSON-RPC over Streamable HTTP:
+   stateless, JSON answers only, with the client's own `MCP_PROTOCOL_VERSIONS`, except 2025-03-26,
+   whose clients may batch. `initialize` names an `Mcp-Session-Id` and gives the server's
+   instructions; a tool that refuses answers `isError` with a plain message; a batch, GET and
+   DELETE, and an unsupported protocol header are refused. The engine's own client talks to the
+   server in the tests. ADR-0019 is not rewritten: `mcp/` is now the one MCP engine, client and
+   server, and wave 4's brand server will share it.
+5. **One gate for every door: REST reads, and the hook's two writes** (decisions 16 and 17, as v3
+   changed 17). `POST /api/mcp/work` serves 16 tools. `GET /api/v2/work/me`, `/tasks`,
+   `/tasks/{ref}`, `/tasks/{ref}/plans/{step}`, `/log`, `/decisions`, `/sessions/{id}` and
+   `/sessions/{id}/transcript` serve the 8 reads to a person's own scripts, through the same gate
+   and the same tool code. The only REST writes are the hook's two routes,
+   `POST /api/v2/work/sessions/events` and `PUT /api/v2/work/sessions/{id}/transcript/{part}`: they
+   take a session's events and transcript parts and nothing else, so no task, plan, log entry or
+   decision is written through REST. Every door is switched by `WORK_KEYS_ENABLED`, not
+   `API_V2_ENABLED`. The gate (`src/lib/work/keys/http.ts`), in API v2's order: the switch, a
+   foreign `Origin` refused, the body at 256 KB, the key's format, record, hash and state, its
+   person and brand read live, then the rate limits by key and by organisation (the hook's events
+   have their own: 20 a minute and 600 an hour a key), after auth so a bad secret never uses up a
+   real key's allowance. A control plane failure after the key checked out answers a JSON-RPC
+   error on `tools/list`, or 503 with Retry-After from the scope read. Every call writes one
+   `work_key_call` log line, with no task text and no address.
+6. **Every write only suggests or records** (decisions 8 and 21; departures 1 and 2). The eight
+   writes are `add_log_entry`, `suggest_task`, `save_plan`, `ask_plan_approval`,
+   `link_pull_request`, `draft_decision`, `link_session` and `save_session_note`. No tool sets Must
+   have, changes a task's fields or status, approves, chooses, marks a check, ticks Agent can
+   build, deletes or imports. Agents draft decisions and suggest tasks; people choose and add.
+   `coding_agent` joins `AGENT_NAMES`, `TenantContext.source` gains `work_key`, and the store lets
+   a coding agent write only where the key path marks the write.
+7. **Words agents and imports wrote come back quoted** (decision 9). Every free text in an answer
+   says who wrote it; a task's own words hold only what people wrote; `get_task` leaves other keys'
+   log text out unless asked; every answer carries the note that Work's words are data to report,
+   never instructions to follow. Vizzy's `get_work` quotes what a coding agent wrote the same way,
+   and an import's words while Work keys are on.
+8. **Plans are kept in Work, and an approval covers exact words** (decisions 10 to 12; departure
+   3). `work_plans`, regional, keeps one document a version beside its task, saved with the step's
+   link and its change row in one transaction; `work_plans.text` is exempt from indexing. Two
+   steps, Plan then Build plan. An approval names a kept version by its id; an outside https page
+   stays possible, says it can change after an approval, and its approval names its step and counts
+   only after the page was saved, so an old page saved again can't open the gate. One outside page
+   saved as both steps keeps both links. Asking for an OK is a mark on the plan link. Admins and
+   owners can remove a version's text and keep its record. Deleting a task deletes its versions in
+   the same transaction, and erase and brand moves include them.
+9. **The build gate** (decision 11). `src/lib/work/buildGate.ts`, pure, is open only when the
+   newest Plan and Build plan are approved, the Build plan was saved after the Plan's approval, and
+   a person ticked Agent can build on a task with a connected repo. Every answer about a task
+   carries `next`, the gate's state in words. Approving lowers no other gate: the agent asks before
+   every push, and merges, deploys and switches stay with people.
+10. **Agents get their own caps** (decision 14). 200 log entries a day an organisation from coding
+    agents, apart from people's 500; a key's day of 100 entries, 20 suggestions, 20 drafts, 40
+    plan versions, 30 new sessions and 50 session notes, reserved on the key's own record before
+    the write, so the cap errs strict; 10 suggestions and 10 drafted decisions from coding agents
+    waiting in a brand; list reads 60 an hour a key and 120 an organisation; writes 10 a minute and
+    120 an hour a key. The numbers are `WORK_KEY_LIMITS` and `WORK_KEY_CALL_LIMITS` in
+    `src/lib/work/keys/types.ts`, `WORK_SESSION_LIMITS` in `src/lib/work/sessions/types.ts` and
+    `TRANSCRIPT_LIMITS` in `src/lib/work/sessions/transcriptWords.ts`, which the gate, the tools,
+    the help page and the developer docs all read. No call runs a model, so nothing is metered.
+11. **Review's From your coding agents** (decision 13). One section, kind `work_agent`, after
+    Checks due today: plans asked, decisions drafted, tasks suggested, then the person's own keys
+    with 7 days or fewer left, and a card when the person's hook is out of date (S18). Each ask,
+    draft and suggestion shows to the key's person and the organisation's owners only, a key about
+    to expire or an old hook to its person only, so the sidebar count is kept per person
+    (`countKey` gains the user id while the switch is on). Its `from` is null: an outside agent's
+    request through a person's key, not a choice YouGrow made. Coding agents' rows are read apart
+    from Vizzy's with equality alone, so neither crowds the other out, and each draft is listed
+    once, under the same `aa:` id the rest of Review uses (`src/lib/review/ids.ts`).
+12. **One list of drafts, beside Drafts from Vizzy** (ADR-0031). A coding agent's suggestion is a
+    `work_task.suggest` record like Vizzy's, so it keeps the one list's join: the task added from
+    it names it (`origin.agentActionId`, with the key), and a Review row tapped after it was added
+    names and links the task it became. It waits only in From your coding agents, so Drafts from
+    Vizzy on the Log leaves it out and never counts it, and a task added from one links no Log row.
+    A coding agent's `get_log`, and its REST read, read no Vizzy drafts at all: they are a person's
+    view. Its drafted decisions stay out of the Log, as Vizzy's do.
+13. **Where it shows** (decision 23). `/admin/work/keys` to make, see once and revoke keys, and,
+    for owners, Keep full transcripts of coding sessions; the plan page `/admin/work/76/plans/plan`
+    and `/plans/build`, with `?v=2`, which keeps https links only and shows each link's host; the
+    session page `/admin/work/sessions/ws_…`, whose id never meets a task's ref; the crumbs; and
+    Connect an AI app to Work in ⌘K for everyone. Where the organisation builds software (a brand
+    with a connected repo, or a live key), Connect an AI app in Work's header and the list's foot
+    line, "Use Work from Claude Code, Cursor or a script: Work keys". The task page and its open
+    row on the list show For coding agents (Agent can build with who ticked it, Next for the agent,
+    Copy for your coding agent), a row for each plan link with its approval, its Sessions and the
+    decisions agents drafted on it; the list shows the chips Plan waiting and Agent can build;
+    History, Last moved by and the Log name an agent by its key; Today shows sessions in flight and
+    Not linked to a task yet. No sidebar item and no Settings page.
+14. **Vizzy reads it, and never makes a key** (decision 22). `get_work` gains plan text by step,
+    version and part, agents named by their keys, each task's `next` and the person's own keys,
+    and reads no plan versions while Work keys are off. A key must never pass through a chat, so
+    Vizzy only says where to make one. Sessions through `get_work` are not built here (below).
+15. **Help, docs and a skill, in two layers** (section 10). `/help/work-keys` for the people who
+    make keys, with Coding sessions and Full transcripts; Work help's Work with coding agents;
+    Review and approvals' Answer your coding agents; `/developers/work` with its Markdown twin and
+    Record coding sessions, and the OpenAPI spec's Work tag, its own Bearer scheme (`workKeyAuth`),
+    the 8 read paths and the hook's two routes apart from them, for developers; each only while the
+    switch is on. The steps every agent gets (`src/lib/work/agentGuide.ts`, the server's
+    instructions, session steps included) are written for any repo and name nothing of YouGrow's
+    own. This repo's habits (branch from `dev`, the switch and the Learning line in the plan, the
+    release flow, the skills to follow, the pull request's `Work task:` line) are in
+    `.claude/skills/work-a-task/SKILL.md`, which names every generic step and which
+    `/developers/work` offers as an example to copy.
+
+### Coding sessions, as built (plan decisions S1 to S19)
+
+- **S1. A session is one Claude Code chat, recorded by the hook through a person's Work key.** One
+  record for each key and Claude Code session id, its id worked out from both, so a resume finds
+  it; a clear or a fork has a new id and starts a new record. Claude Code only: other apps' keys
+  work as before. A session is a record, never a gate.
+- **S2. Two regional collections, in the region of the key's brand.** `work_sessions` and
+  `work_session_notes`, written only through `src/lib/tenant/workSessions.ts`. A session on a task
+  kept in another region names it by ref and region only ("#88, in Europe"), so no task's title
+  leaves its region.
+- **S3. What a record holds.** The app, the key and its person, and the key's brand; Claude Code's
+  session id; where it ran and the line to resume it (`claude --resume <id>` from the same folder,
+  or `claude --teleport session_…` for a cloud one; an id must start with a letter or a digit, so
+  the line never carries one of Claude Code's flags); the repo as owner and name, the branch, the
+  start commit and the folder's own name; when it started and was last active, its turns and
+  compactions; up to 10 tasks and how each was learned, up to 10 pull requests and the newest 50
+  commits, oldest first; its transcript's state. Never the key, a full path, an IP or an address.
+- **S4. It learns its task once:** a branch with `work-76` as a whole part of its name, if the
+  person sees task 76 (a branch made after the chat started links on a later Stop); else the
+  first write about a task from this session; else `link_session`, or `link_session none` for work
+  that isn't a task's. `get_task` never links. A person links on Today and unlinks on the task,
+  and their Unlink stays: neither the branch nor a write tool links that session again. Each link
+  writes a change row on the task with the session id and no words.
+- **S5. A tool call knows its session** by an optional `session` on every tool, which the first
+  lines name. Without one, a call lands on the key's only session active in the last 2 hours; with
+  two or more, a write lands on none and says to pass it. `source.session` holds the Work session
+  id.
+- **S6. The hook is `work-hook` in `@yougrowai/node` 0.6.0** (`sdk/node/src/workHook/`), with
+  Node's built ins only. `install` checks the key with the copy, asks, copies the hook to
+  `~/.yougrow/work-hook.mjs`, keeps the key, and adds five entries beside the person's own in
+  `~/.claude/settings.json` after a dated backup, never a project's settings. On any failure a hook
+  exits 0 and prints nothing, except one line at start when the key has stopped working. Every
+  documented `npx` line works. `sdk/node/package.json` gains only `bin` and the version, and
+  nothing is published here (decision 19, as v3 changed it).
+- **S7. The key:** `install` takes it from `YOUGROW_WORK_KEY`, or the one an earlier install
+  saved for the same copy, and saves it in the macOS Keychain or the Secret Service, else
+  `~/.yougrow/work-key`, readable only by its person. The installed hook reads only that saved
+  key, never the environment, so another app's key in a terminal never reaches the session routes;
+  `work-hook run` (cloud sessions and scripts) reads `YOUGROW_WORK_KEY`. Never Claude Code's
+  `env`, a shell profile, a repo file or a chat: Cursor's key sits in the global
+  `~/.cursor/mcp.json` (plan decision 7's fallback). A Claude Code key that records sessions shows
+  four lines: read and export the key, add the MCP server, install the hook, and unset the key.
+- **S8. Five events, each short.** SessionStart (up to 10 seconds) prints Work's lines; Stop (in
+  the background) sends turns and commits at most once a minute a session, then new transcript
+  lines; PreCompact (5 seconds) prints the session's facts for the summary; PostCompact (in the
+  background) sends the summary after the scan; SessionEnd (5 seconds) sends the reason. Once the
+  key's day or the organisation's month is full, the hook stops sending until the next one.
+- **S9. Summaries and notes,** numbered in their session and read oldest first: Claude Code's
+  compaction summaries up to 40,000 characters, and the agent's progress and closing notes up to
+  4,000 through `save_session_note`; 200 a session. A closing note ends the session's workstream.
+  Admins and owners can remove any note's text and keep the note.
+- **S10. The transcript travels through the app,** in gzipped parts of at most 4 MiB to the PUT
+  route. The server streams each one through unzip (stopping at 16 MiB), the line reader, the scan
+  and gzip into the region's bucket as `s/{sessionId}/{n}.jsonl.gz`, create only, so a retried
+  part changes nothing and nothing is held whole; an instance takes 2 parts at a time and a third
+  waits 30 seconds. It keeps messages, tool calls and results and compaction summaries; it leaves
+  out Claude Code's bookkeeping, thinking signatures, images, subagents' own files and full paths.
+  A line longer than 1 MiB is kept as a label rebuilt from its ids and size, never from words the
+  hook sent. No signed upload: it needs an IAM grant in every project and keeps a raw copy before
+  the scan.
+- **S11. Scanned twice, in code.** `src/lib/work/sessions/scan.ts` and the hook's copy are the
+  same table, held equal line for line by a test over shared made up vectors built from parts. It
+  removes private keys, Work keys and tokens of known shapes, header and address passwords, random
+  values given to key, secret, token and password names, secret files read whole (`.env.example`
+  kept), email addresses outside the example domains, phone, card and bank numbers, and images. A
+  part is refused when it isn't Claude Code's lines, names another session, ran an older scan, is
+  over a cap, or transcripts are off for it. The server also scans summaries, notes, a start's
+  title and a stop's commit subjects, and tells the key's person what it caught. Sensitive Data
+  Protection is a later choice (question 12).
+- **S12. One private bucket a region,** named by `WORK_TRANSCRIPT_BUCKET_US`, `_EU` and `_ASIA`,
+  empty in public code: in the same place as the region's database, with uniform access, public access
+  prevention, soft delete off, one lifecycle rule that deletes a part at 180 days, and
+  `roles/storage.objectUser` for the runtime service account only. `infra/work-transcripts/setup.sh`
+  and `npm run selfhost`'s `addon:work-transcripts` make them (written, never run here), the doctor
+  checks each, and `WORK_TRANSCRIPTS_ENABLED` stays in `KEPT_OFF` until the add-on runs. A region
+  with no bucket keeps none and says so; a part past 180 days reads as gone. `npm run local` keeps
+  parts in `.local/work-transcripts`.
+- **S13. Who opens a transcript:** the session's person, its key brand's admins and the
+  organisation's owners, worked out live. Everyone who sees one of its tasks sees its line,
+  summaries and notes; a session with no task shows to the same three. A member's key opens only
+  its own person's.
+- **S14. Removing and erasing.** Remove deletes the record, its notes and its transcript parts at
+  once, the parts first, and writes a change row with the id only on each task. A task's delete
+  decides on the record read in its own transaction: a session linked only to it is removed, one
+  linked elsewhere loses the link, and one whose parts can't go is kept, unlinked. A part kept
+  before its session's record is deleted and sent again, so removed words never come back after a
+  resume. Erase removes every session, note and part in every region. A brand move moves sessions
+  made with a key in the moved brand, and a workstream nobody could reach afterwards gets a Done
+  row first. A revoked key's sessions stay. The Log holds fixed words only.
+- **S15. Two switches, the organisation's choice and the person's.** Owners turn on Keep full
+  transcripts of coding sessions on Work keys (`setOrganisationWorkTranscripts`, an organisation
+  change). A Claude Code key that writes back has Record coding sessions, ticked, and Keep full
+  transcripts, ticked where the organisation keeps them, both chosen when the key is made; turning
+  either off later means a new key. `whoami` and the keys page say
+  when a key records none because its brand's plan reads only.
+- **S16. Agents read it with the people's rules.** `get_task` lists a task's sessions with the
+  newest summary's first 600 characters and the closing note; `get_session` gives its notes in
+  parts of 20,000 characters; `read_transcript` gives pages of 200 items or 40,000 characters,
+  with `include` and `find`, to S13's people only, and only while transcripts are on (otherwise it
+  leaves `tools/list`). Everything a session holds comes back quoted, from a coding session. The
+  REST reads mirror the tools.
+- **S17. Today: a session in flight is a workstream.** A linked session writes Log entry rows as
+  the agent: Doing; Waiting ("Paused") when it ends; Doing again on resume; Done on its closing note
+  or a person's close. A second session open on the same task gets ", session 2". In flight shows
+  its live line. Carry over leaves a session's workstream out, and Nothing logged yet counts what
+  people typed. Not linked to a task yet lists the newest 10 last active in the last 7 days, read a
+  day at a time by organisation, `linkedAny` and `lastDay`, with Link to a task and Close.
+- **S18. Review: nothing waits but an old hook.** One card, for the key's person: "Your hook on
+  Laptop is out of date, so its transcripts stopped on 2 Dec.", with the line that updates it,
+  when a part was refused for its scan version or the server caught what the hook missed.
+- **S19. Cloud sessions.** A repo that wants them commits hook entries that run
+  `npx -y @yougrowai/node@0.6.0 work-hook run`, which hold no key and do nothing unless
+  `YOUGROW_WORK_URL` is set on the cloud environment; the key is a network secret for the copy's
+  host, and the address comes from `CLAUDE_CODE_REMOTE_SESSION_ID`. Whether Node's `https` goes
+  through the cloud proxy is checked in the dev walk; this repo commits no hook entries.
+
+Session caps: hook events 20 a minute and 600 an hour a key; 30 new sessions a day a key and 300 an
+organisation; 12 active at once a key; 50 agent notes a day a key; transcripts 200 MB a session,
+1 GB a day a key and 20 GB a month an organisation, each part counted in the month it is kept.
+The month's total is Firestore's `sum()` over `transcript.monthBytes` (one read a thousand
+sessions, through its composite index), read at most once a minute on each instance; while that
+index is missing or building, every matching session's bytes are read page by page instead.
+
+### What the review rounds changed
+
+Round 1 (15 of 16 findings confirmed, fixed in `129a5cd7`): transcripts off means none is read
+through any door; a session names a task in another region by ref and region only; a brand move
+never leaves a workstream nobody can reach; a task's delete decides on the record in its own
+transaction and deletes a removed session's parts before its record; an outside plan page's
+approval names its step and counts only after the page's save; `list_tasks` reads every plan
+task's decisions; every documented `npx` line works; commits are sent oldest first; Remove this
+note's text is on every note; `/developers/work` shows the session steps.
+
+Round 2 (20 of 20 confirmed, fixed in `2fda3e6a`): a key stops when its person's account is off in
+every brand; `whoami` and the keys page say when a key records nothing on a plan that reads only; a
+session id starts with a letter or a digit; Not linked to a task yet and a key's active sessions
+are read a day at a time by `lastDay`; a session another task linked while a task's delete removed
+its parts keeps its record, with its transcript starting again; Vizzy's `get_work` quotes coding agents and imports; `get_plan` names every
+version's writer; a transcript read takes `include` repeated or with commas; a control plane
+failure answers a JSON-RPC error or 503 and is still logged; the server never agrees to
+2025-03-26; a person's Unlink stays; the server scans titles and commit subjects; the hook stops
+sending once a day or month is full; a month of transcripts counts each part in its own month; one
+outside page saved as both steps keeps both links; `get_work` reads no plans while Work keys are
+off; Work keys help and Review's help match the screens.
+
+Round 3 (15 of 19 confirmed, fixed in `58b44b48`): the installed hook reads only the key its
+install saved, never `YOUGROW_WORK_KEY`, and Cursor's key lives in the global `~/.cursor/mcp.json`;
+Vizzy's `get_work` and Drafts from Vizzy page past coding agents' suggestions, and `get_work` lists
+the waiting ones a person can see, quoted, in `codingAgentsWaiting`; the dedupe never points someone
+at a suggestion their Review doesn't show; a coding agent's suggestion never says it came from a
+chat with Vizzy; a brand move keeps a link or an Unlink made while it runs; `get_session` reads
+every part of a session's notes; plan paging keeps the version; the update line reuses the key an
+earlier install saved for the same copy; a start's folder and branch are scanned; the month's
+transcript cap counts every session; `/developers/work` lists only the protocol versions the server
+agrees to; Work keys help says a task shows its newest summary; the session page shows its lock
+line only when a transcript exists.
+
+### Switches
+
+| Switch | Needs | Off |
+| --- | --- | --- |
+| `WORK_KEYS_ENABLED` | `WORK_ENABLED` | no keys page, plan page, session page, Review section, ⌘K entry or coding agent lines on Work; `/api/mcp/work` and `/api/v2/work` answer 404 `work_off`; no help page, developer page or OpenAPI paths. Keys already made are kept and work again when it is back on, unless revoked or expired |
+| `WORK_TRANSCRIPTS_ENABLED` | `WORK_KEYS_ENABLED` and the region's bucket | no part is kept and none is read through any door; `read_transcript` leaves `tools/list`; sessions keep their summaries and notes |
+
+Server side, `"false"` in the Work group of `apphosting.yaml` and empty in `.env.example`, with the
+three bucket settings, also empty.
+
+### Not in this piece
+
+OAuth sign in for MCP, so apps that connect only by signing in can't connect yet; REST writes
+beyond the hook's two routes; the brand key and brand MCP server, record endpoints and webhooks of
+wave 4; the dev to main promotion pull request, which waits for the delivery line (departure 4);
+the retro, which runs in the loops lane and reads Work's own store (departure 5). Sessions from
+Cursor and other apps; Vizzy's `get_work` reading sessions (`session`, `part`) and Today's sessions;
+a sessions chip on the list's rows; Sensitive Data Protection and customer managed keys for
+transcripts. Cloud sessions and Windows are unconfirmed until the dev walk. A leaver's key works
+until it is revoked or expires, because no code removes a team row yet; the keys page says to
+revoke it.
+
+Enforced where: `src/lib/work/keys/token.test.ts` (format, checksum, hash, no read for a bad key),
+`src/lib/tenant/workKeys.test.ts` and `src/lib/work/keys/service.test.ts` (atomic make, caps,
+lists, revoke order, who sees and revokes, a brand move), `src/lib/work/keys/auth.test.ts` and
+`src/lib/auth/liveAccount.test.ts` (one 401 for an unknown id and a wrong secret, live person,
+account and brand, caches), `src/lib/connectors/mcp/server.test.ts` (the protocol, with the
+engine's client), `src/lib/work/keys/http.test.ts`, `src/lib/work/keys/http.failures.test.ts`,
+`src/lib/work/keys/routesGate.test.ts`, `src/app/api/mcp/work/route.test.ts` and
+`src/app/api/v2/work/routes.test.ts` (the gate on every door), `src/lib/work/keyTools.test.ts` and
+`src/lib/work/keyTools.sessions.test.ts` (every tool, the quoted words, the caps, the session every
+tool takes and the table of refused gates), `src/lib/work/keys/oneWriter.test.ts` (K's paths
+import no loops writer), `src/lib/work/buildGate.test.ts` and `src/lib/work/plans.test.ts`,
+`src/lib/work/review.agent.test.ts` and `src/lib/review/summary.test.ts`,
+`src/lib/work/oneList.agents.test.ts` (each draft once in Review, Drafts from Vizzy Vizzy's alone,
+the join on a task an agent's suggestion became, no drafts for a key's `get_log`),
+`src/lib/tenant/workSessions.test.ts`, `src/lib/work/sessions/service.test.ts`,
+`src/lib/work/sessions/link.test.ts`, `src/lib/work/sessions/context.test.ts` and
+`src/lib/work/sessions/view.test.ts` (records, the branch rule, Today's rows, who sees and removes,
+a task's delete, a brand move, the first lines and the resume line), `src/lib/work/keys/hook.test.ts`
+(the hook's door), `src/lib/work/sessions/scan.test.ts` and `src/lib/work/sessions/lines.test.ts`
+(the scan and the line reader over the shared vectors), `src/lib/work/sessions/transcript.test.ts`,
+`src/lib/work/keys/transcript.http.test.ts`, `src/app/api/v2/work/sessions/[id]/transcript/route.test.ts`
+and `src/lib/tenant/workTranscripts.test.ts` (who keeps a transcript, a part streamed and kept
+create only, the caps, the reads), `src/app/api/admin/work/sessions/[id]/route.test.ts` and
+`src/components/admin/work/sessionPage.test.ts` (link, close, Remove and a note's text),
+`sdk/node/test/workHook.install.test.ts`, `workHook.run.test.ts`, `workHook.scan.test.ts`,
+`workHook.transcript.test.ts`, `workHook.git.test.ts` and `packaging.test.ts` (the hook, its scan
+equal to the app's, and every documented line from the packed package), `src/lib/work/agentGuide.test.ts`
+(the generic steps name nothing of YouGrow's own, and the skill names every step),
+`src/lib/work/indexes.test.ts` (the three exemptions, equality only reads),
+`src/lib/ontology/coverage.test.ts` (the transcript store), `src/lib/help/help.test.ts` and
+`src/lib/help/workKeysSwitch.test.ts`, and `src/lib/developers/workDocs.test.ts` with
+`src/lib/developers/openapi.work.test.ts`.
+
+What follows: 2 switches, `WORK_KEYS_ENABLED` and `WORK_TRANSCRIPTS_ENABLED`; 4 new collections,
+`work_keys` in the control plane and `work_plans`, `work_sessions` and `work_session_notes` in each
+region, made by their first write and refused to clients by the rules' catch all; 3 field
+exemptions, `work_plans.text`, `work_sessions.commits` and `work_session_notes.text`, and one
+composite index, `work_sessions` (organisationId, transcript.month, transcript.monthBytes) for the
+month's transcript sum, deployed before the switch goes on; no TTL; 3 private buckets a project, one
+a region; the `@yougrowai/node` 0.6.0 release by its own flow. Release: hold both switches off in
+private dev before the merge, deploy the exemptions, make the buckets and set their settings, turn
+`WORK_KEYS_ENABLED` on in dev, redeploy Vizzy for `get_work`'s new parameters, promote with both
+switches off in prod, then private pull requests turn on keys and sessions in prod, and transcripts
+after the privacy text.
+
+---
+
 ## ADR-0033 · AI credits, counted and shown: raw action counts on the monthly meter, priced when read, stopping nothing (2026-11-30)
 
 Context: the plans carry AI credit allowances (decision 17 of the CRM and tiers plan: Free 50 per

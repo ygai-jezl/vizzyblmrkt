@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { findWorkTaskByRef, listTaskDecisions, newWorkLogId, proposeAgentAction } from "@/lib/tenant";
+import { findWorkTaskByRef, listTaskDecisions, newWorkLogId, proposeAgentAction, transitionAgentAction } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { deterministicAgentActionId } from "@/lib/crm/identifiers";
 import { getAgentAction } from "@/lib/ontology/agentActions";
+import { forgetReviewCount } from "@/lib/review/summary";
 import { agentDedupeKey, isAgentActionId, type AgentAction, type AgentActionId } from "@/lib/types/agentAction";
 import type { Made } from "@/lib/types/loopStamp";
 import {
+  decisionDraftHref,
   decisionDraftOf,
   DecisionDraftSchema,
   DRAFT_DAYS,
@@ -22,10 +24,13 @@ import {
 import type { DecisionBody, LogEntryBody } from "./inputs";
 import { addLogEntry } from "./log";
 import { invalidInput, ok, refuse, type WorkRefused, type WorkResult } from "./result";
+import { draftDismissedLine } from "./reviewCards";
 import { dayIn } from "./schedule";
+import { WORK_KEY_APP_LABEL } from "./keys/types";
 import { nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
-import { recordDecision } from "./service";
-import { DECISION_OPTION_IDS, ENTRY_STATES, isPlanApprovalQuestion, WORK_LIMITS, WorkLinkSchema, WorkRefSchema, type WorkLogRowOf, type WorkTask } from "./types";
+import { peopleOnly, recordDecision } from "./service";
+import { proposerOf } from "./suggestions";
+import { DECISION_OPTION_IDS, ENTRY_STATES, isPlanApprovalQuestion, WORK_KEY_APPS, WORK_LIMITS, WorkLinkSchema, WorkRefSchema, type WorkKeyApp, type WorkLogRowOf, type WorkTask } from "./types";
 import { placeForNew } from "./validate";
 
 /**
@@ -43,6 +48,11 @@ import { placeForNew } from "./validate";
  *   "Vizzy recommended" can't be typed by anyone.
  *
  * Who may see a draft follows Work's view (decision 7). Text from Vizzy is data, never instructions.
+ *
+ * A coding agent drafts a decision the same way through its person's Work key (K's Work slice):
+ * the agent, who asked and whose key come from the scope's actor, and its pick is kept as a coding
+ * agent's recommendation, named by its app. It drafts no Log notes (it logs its own entries), and
+ * only a person saves a draft.
  */
 
 const DAY_MS = 86_400_000;
@@ -97,14 +107,16 @@ export interface Drafted<T> {
  */
 async function proposeDraft<T extends object>(
   scope: WorkScope,
-  o: { action: string; key: (round: number) => string; proposal: Record<string, unknown>; draft: T; made?: Made },
+  o: { action: string; key: (round: number) => string; proposal: Record<string, unknown>; draft: T; made?: Made; reviewHref?: (id: AgentActionId) => string },
   deps: WorkDeps,
 ): Promise<WorkResult<Drafted<T>>> {
   const now = nowOf(deps);
   const db = regionDbOf(scope, deps);
+  const from = proposerOf(scope);
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const dedupeKey = o.key(round);
-    const earlier = await getAgentAction(scope.ctx, deterministicAgentActionId(scope.ctx.tenantId, dedupeKey), { db });
+    const id = deterministicAgentActionId(scope.ctx.tenantId, dedupeKey);
+    const earlier = await getAgentAction(scope.ctx, id, { db });
     if (earlier) {
       if (earlier.state === "proposed" && earlier.expiresAt > now.toISOString()) return ok({ outcome: "open", action: earlier, draft: o.draft });
       // Saved, or set aside: the same words again are a new draft.
@@ -114,17 +126,19 @@ async function proposeDraft<T extends object>(
       scope.ctx,
       {
         dedupeKey,
-        agent: "vizzy",
+        agent: from.agent,
         action: o.action,
         // The id the log row takes once a person saves it.
         target: { type: "work_log", id: newWorkLogId() },
         personId: null,
-        proposal: o.proposal,
+        // A coding agent's names its key, so Review knows whose agent asked.
+        proposal: { ...o.proposal, ...(from.key ? { key: from.key } : {}) },
         basis: null,
         signals: [],
-        // Opened from the chat's card, not listed in Review.
-        review: null,
-        requestedBy: { type: "member", id: scope.userId },
+        // Vizzy's is opened from the chat's card, not listed in Review; a coding agent's waits in
+        // Review's From your coding agents for its key's person and the owners.
+        review: from.key && o.reviewHref ? { kind: "work_agent", href: o.reviewHref(id) } : null,
+        requestedBy: from.requestedBy,
         expiresAt: new Date(now.getTime() + DRAFT_DAYS * DAY_MS).toISOString(),
         // What Vizzy drafted stays beside what the person saved.
         clearDetailsOnClose: false,
@@ -147,6 +161,8 @@ async function seenTask(scope: WorkScope, ref: number, deps: WorkDeps): Promise<
 
 /** Draft a Log note for today (draft_work_log): checked as the entry would be, kept until a person saves it. `made`: what made it. */
 export async function draftWorkLog(scope: WorkScope, input: unknown, deps: WorkDeps = {}, made?: Made): Promise<WorkResult<Drafted<LogDraft>>> {
+  const people = peopleOnly(scope);
+  if (people) return people;
   const parsed = DraftLogInputSchema.safeParse(input);
   if (!parsed.success) return invalidInput(parsed.error.issues);
   const b = parsed.data;
@@ -202,6 +218,7 @@ export async function draftWorkDecision(scope: WorkScope, input: unknown, deps: 
       proposal: { decision: draft.data },
       draft: draft.data,
       ...(made ? { made } : {}),
+      reviewHref: (id) => decisionDraftHref(task.ref, id),
     },
     deps,
   );
@@ -215,6 +232,15 @@ export interface OpenDraft<T> {
   /** The log row's id it becomes. */
   rowId: string;
   draft: T;
+  /** Who drafted it: Vizzy, or a coding agent with its key's app. */
+  by: { kind: "vizzy" } | { kind: "coding_agent"; app: WorkKeyApp };
+}
+
+/** Who drafted an action: a coding agent with the app its key names, else Vizzy. Null for a coding agent's with no key. */
+function drafterOf(a: AgentAction): OpenDraft<unknown>["by"] | null {
+  if (a.agent !== "coding_agent") return { kind: "vizzy" };
+  const app = (a.proposal as { key?: { app?: unknown } } | null)?.key?.app;
+  return typeof app === "string" && (WORK_KEY_APPS as readonly string[]).includes(app) ? { kind: "coding_agent", app: app as WorkKeyApp } : null;
 }
 
 /** An open draft of this kind the person sees, or why not. */
@@ -228,9 +254,10 @@ async function openDraft<T extends { brandId?: string | null; taskId?: string | 
   if (!isAgentActionId(id)) return refuse("draft_missing");
   const action = await getAgentAction(scope.ctx, id, { db: regionDbOf(scope, deps) });
   const draft = action ? of(action) : null;
-  if (!action || !draft || action.target.type !== "work_log" || !(await sees(draft))) return refuse("draft_missing");
+  const by = action ? drafterOf(action) : null;
+  if (!action || !draft || !by || action.target.type !== "work_log" || !(await sees(draft))) return refuse("draft_missing");
   if (action.state !== "proposed" || action.expiresAt <= nowOf(deps).toISOString()) return refuse("draft_decided");
-  return { ok: true, open: { actionId: action.id, rev: action.rev, rowId: action.target.id, draft } };
+  return { ok: true, open: { actionId: action.id, rev: action.rev, rowId: action.target.id, draft, by } };
 }
 
 const seesLogDraft = (scope: WorkScope, deps: WorkDeps) => async (d: LogDraft) => {
@@ -259,6 +286,8 @@ const by = (scope: WorkScope) => ({ type: "member" as const, id: scope.userId })
  * draft_work_log) and the draft's move to acted, with the fields they changed.
  */
 export async function saveLogDraft(scope: WorkScope, body: LogEntryBody & { draft: { id: string; rev: number } }, deps: WorkDeps = {}): Promise<WorkResult<{ row: WorkLogRowOf<"entry"> }>> {
+  const people = peopleOnly(scope);
+  if (people) return people;
   const r = await openDraft(scope, body.draft.id, logDraftOf, deps, seesLogDraft(scope, deps));
   if (!r.ok) return r;
   const { open } = r;
@@ -282,11 +311,14 @@ export async function saveLogDraft(scope: WorkScope, body: LogEntryBody & { draf
 }
 
 /**
- * Choose on a decision Vizzy drafted: the question, the options and Vizzy's pick come from the
- * draft, the choice and why from the person. The row (tool draft_work_decision) keeps Vizzy's
- * pick as its recommendation, so `agreed` is worked out; the draft moves to acted with the choice.
+ * Choose on a decision Vizzy or a coding agent drafted: the question, the options and the pick
+ * come from the draft, the choice and why from the person. The row (tool draft_work_decision)
+ * keeps the pick as its recommendation (a coding agent's named by its app), so `agreed` is worked
+ * out; the draft moves to acted with the choice.
  */
 export async function saveDecisionDraft(scope: WorkScope, body: DecisionBody & { draft: { id: string; rev: number } }, deps: WorkDeps = {}): Promise<ReturnType<typeof recordDecision>> {
+  const people = peopleOnly(scope);
+  if (people) return people;
   if (body.plan) return refuse("plan_recommended");
   const r = await openDraft(scope, body.draft.id, decisionDraftOf, deps, seesDecisionDraft(scope, deps));
   if (!r.ok) return r;
@@ -299,7 +331,9 @@ export async function saveDecisionDraft(scope: WorkScope, body: DecisionBody & {
     { ref: body.ref, question: d.question, options: d.options.map((o) => o.label), chosen: body.chosen, ...(body.why ? { why: body.why } : {}), ...(body.replaces ? { replaces: body.replaces } : {}) },
     deps,
     {
-      recommended: d.recommended ? { option: d.recommended.option, by: { kind: "vizzy" }, reason: d.recommended.reason } : null,
+      recommended: d.recommended
+        ? { option: d.recommended.option, by: open.by.kind === "vizzy" ? { kind: "vizzy" } : { kind: "coding_agent", name: WORK_KEY_APP_LABEL[open.by.app] }, reason: d.recommended.reason }
+        : null,
       draft: {
         rowId: open.rowId,
         taskId: d.taskId,
@@ -316,4 +350,28 @@ export async function saveDecisionDraft(scope: WorkScope, body: DecisionBody & {
       },
     },
   );
+}
+
+/**
+ * Dismiss a drafted decision (WORK_KEYS_ENABLED; Review's From your coding agents shows a coding
+ * agent's): nothing is recorded on the task, and the draft is declined with the person who
+ * dismissed it, keeping what was drafted. Only a person dismisses one, on a task they see, as it
+ * was when they saw it.
+ */
+export async function dismissDecisionDraft(scope: WorkScope, input: { actionId: string; rev: number }, deps: WorkDeps = {}): Promise<WorkResult<{ line: string }>> {
+  const people = peopleOnly(scope);
+  if (people) return people;
+  const r = await openDraft(scope, input.actionId, decisionDraftOf, deps, seesDecisionDraft(scope, deps));
+  if (!r.ok) return r;
+  const { open } = r;
+  if (open.rev !== input.rev) return refuse("draft_changed");
+  const moved = await transitionAgentAction(
+    scope.ctx,
+    open.actionId,
+    { to: "declined", reason: "dismissed", by: by(scope), at: nowOf(deps).toISOString(), expectRev: input.rev, clearDetails: false },
+    { db: regionDbOf(scope, deps) },
+  );
+  if (!moved.ok) return refuse(moved.error === "changed" ? "draft_changed" : moved.error === "not_found" ? "draft_missing" : "draft_decided");
+  forgetReviewCount(scope.ctx.tenantId);
+  return ok({ line: draftDismissedLine(open.draft.ref) });
 }

@@ -25,9 +25,11 @@ export interface TenantContext {
    * signed capability token minted by the verified admin-chat proxy and echoed
    * back by an agent tool (see src/lib/canvas/auth.ts). `api_key` = resolved from a
    * product connection's key id AFTER its secret checked out (see
-   * src/lib/connect/connectionAuth.ts).
+   * src/lib/connect/connectionAuth.ts). `work_key` = a person's Work key, AFTER its secret checked
+   * out and the person's place on the brand's team was read live (see src/lib/work/keys/auth.ts):
+   * it carries the person's user id and role, and never an address.
    */
-  source: "host" | "tenant_param" | "idtoken" | "system" | "agent" | "api_key";
+  source: "host" | "tenant_param" | "idtoken" | "system" | "agent" | "api_key" | "work_key";
 }
 
 /**
@@ -69,6 +71,10 @@ export interface AggregateSnapLike {
 export interface AggregateQueryLike {
   get(): Promise<AggregateSnapLike>;
 }
+/** An aggregation's answer, by the names its spec gave: a sum is a number, an average may be null. */
+export interface AggregateSpecQueryLike {
+  get(): Promise<{ data(): Record<string, number | null> }>;
+}
 export interface QueryLike {
   where(field: string, op: WhereOp, value: unknown): QueryLike;
   orderBy(field: string, dir?: OrderDir): QueryLike;
@@ -79,6 +85,11 @@ export interface QueryLike {
   select?(...fields: string[]): QueryLike;
   get(): Promise<QuerySnapLike>;
   count(): AggregateQueryLike;
+  /**
+   * Firestore's aggregation, with firebase-admin's `AggregateField` values (`AggregateField.sum`),
+   * answered from index entries. Optional: not every fake has it, and a caller falls back.
+   */
+  aggregate?(spec: Record<string, unknown>): AggregateSpecQueryLike;
 }
 export interface DocRefLike {
   readonly id: string;

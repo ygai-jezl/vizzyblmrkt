@@ -24,6 +24,11 @@ import { isAiCreditsEnabled, isPlansEnabled } from "./flags";
  * `onboarding_voice` (Talk with Vizzy) is in every plan: no plan holds it back, so access needs no
  * read, but a copy can still keep it for granted brands with GRANTED_ONLY_FEATURES.
  */
+/**
+ * `work_keys_write` (Work keys that write back, K's Work slice question 2) is in every plan but
+ * Free: on Free a Work key reads only. It runs no model, so it is held back by tier, not by cost,
+ * and it is checked live on every write.
+ */
 export const METERED_FEATURES = [
   "edit_vizzy",
   "edit_vizzy_learning",
@@ -42,6 +47,7 @@ export const METERED_FEATURES = [
   "repo_rerun",
   "waitlist_voice",
   "voice_insights",
+  "work_keys_write",
 ] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
 

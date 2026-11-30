@@ -152,9 +152,16 @@ describe("Carry over on Today", () => {
 
   it("refuses past 500 entries a day for the organisation, logging none", async () => {
     await tuesday();
-    for (let i = 0; i < 498; i++) w.eu.seed(WORK_LOG, `wl_${i.toString(16).padStart(24, "0")}`, { organisationId: "org_ten_lumen", day: "2026-11-25", kind: "entry" });
+    for (let i = 0; i < 498; i++) w.eu.seed(WORK_LOG, `wl_${i.toString(16).padStart(24, "0")}`, { organisationId: "org_ten_lumen", day: "2026-11-25", kind: "entry", source: { who: { kind: "person", id: "uid_nina" } } });
     expect(await carry(PEOPLE.nina)).toMatchObject({ ok: false, error: "entries_full" });
     expect(carried()).toEqual([]);
+  });
+
+  // K's Work slice: coding agents keep their own 200 entries a day, so theirs never use up people's 500.
+  it("counts people's entries only against the 500, not a coding agent's", async () => {
+    await tuesday();
+    for (let i = 0; i < 498; i++) w.eu.seed(WORK_LOG, `wl_${i.toString(16).padStart(24, "0")}`, { organisationId: "org_ten_lumen", day: "2026-11-25", kind: "entry", source: { who: { kind: "coding_agent", id: "wk_made_up" } } });
+    expect(value(await carry(PEOPLE.nina)).carried).toHaveLength(4);
   });
 
   it("is an ordinary entry in what the Log keeps", async () => {

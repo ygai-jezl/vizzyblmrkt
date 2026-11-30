@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Bot } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
 import { isWorkEnabled, isWorkQuickEditEnabled } from "@/lib/work/flags";
 import { refParam } from "@/lib/work/http";
@@ -25,6 +27,10 @@ export const dynamic = "force-dynamic";
  * With quick edit on (WORK_QUICK_EDIT_ENABLED), a task opens in place under its row: `?open=<ref>`
  * is read beside the list, sharing one read of the team's tasks for this page load. Off, the list
  * is exactly as before, `?open` is ignored and nothing more is read.
+ *
+ * Where the organisation builds software (K's Work slice, WORK_KEYS_ENABLED, decision 23), the
+ * header has Connect an AI app and the list ends with a line about Work keys, both to
+ * /admin/work/keys. A business with no repo and no key sees neither.
  */
 export default async function WorkPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (!isWorkEnabled()) notFound();
@@ -45,6 +51,15 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
         sub={listSubLine({ name, view: s.view, brandCount: s.brands.length, empty: s.empty, vizzy: s.workVizzy })}
         actions={
           <>
+            {s.buildsSoftware ? (
+              <Link
+                href="/admin/work/keys"
+                className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-900"
+              >
+                <Bot size={14} aria-hidden />
+                {WORK_COPY.connectApp}
+              </Link>
+            ) : null}
             {s.canImport && !s.empty ? <ImportButton brands={s.brands} wholeBusiness={s.view === "organisation" && !s.oneBrand} /> : null}
             <QuickAdd brandId={quickBrand} />
           </>
@@ -73,6 +88,14 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
         </>
       )}
       <p className="text-xs text-neutral-500 dark:text-neutral-400">{WORK_COPY.foot}</p>
+      {s.buildsSoftware ? (
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">
+          {WORK_COPY.keysFoot}{" "}
+          <Link href="/admin/work/keys" className="underline underline-offset-4">
+            {WORK_COPY.keysFootLink}
+          </Link>
+        </p>
+      ) : null}
     </div>
   );
   return quick ? <QuickGuardProvider>{page}</QuickGuardProvider> : page;

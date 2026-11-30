@@ -19,6 +19,12 @@ import { BATCH_ITEM_NOTES, BatchItemDocSchema, BatchRequestDocSchema, describePr
 import { STATE_NOTES, USER_ID_NOTES } from "./userFields";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { SITE_SIGNUP_LIMITS, SITE_SIGNUPS_PATH, SiteSignupReplySchema, SiteSignupRequestSchema } from "@/lib/waitlist/siteSignupContract";
+import { isWorkKeysEnabled } from "@/lib/work/flags";
+import { inputSchemaOf, KEY_TOOLS } from "@/lib/work/keyTools";
+import { KEY_NOTE } from "@/lib/work/keys/words";
+import { TRANSCRIPT_LIMITS } from "@/lib/work/sessions/transcriptWords";
+import { HookEventSchema, WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
+import { HOOK_ROUTES, WORK_GATE_ERRORS, WORK_REST_READS, WORK_STATUS_WORDS, WORK_TOOL_ERRORS, type WorkErrorRow } from "./workDocs";
 
 /**
  * API v2 as an OpenAPI 3.1 document, built from the contract's Zod schemas
@@ -319,8 +325,141 @@ function siteSignupPath(): Json {
   };
 }
 
+/**
+ * GET /api/v2/work/...: Work's reads for a person's own scripts, with their Work key as a
+ * Bearer token (WORK_KEYS_ENABLED; listed only while on). Each runs the read tool of the same name,
+ * so its parameters are the tool's own arguments, from the tool's schema.
+ */
+function workPaths(): Json {
+  const errors = [...WORK_GATE_ERRORS.filter((e) => e.where === "both"), ...WORK_TOOL_ERRORS];
+  const out: Json = {};
+  for (const r of WORK_REST_READS) {
+    const tool = KEY_TOOLS.find((t) => t.name === r.tool)!;
+    const props = (inputSchemaOf(tool).properties ?? {}) as Record<string, Json>;
+    const param = (name: string, where: "path" | "query") => {
+      const { description, ...schema } = props[name] ?? {};
+      // A task's number: REST takes it as digits, where the tool also takes text.
+      const typed = name === "ref" ? { type: "integer", minimum: 1 } : schema;
+      // A session's id is required in the address: the tool's "leave out for this chat's own" is MCP's alone.
+      const said = where === "path" && name === "id" ? "The coding session's id (ws_ and 20 characters), as get_task's sessions give it." : description;
+      // An array is sent repeated (include=tool_calls&include=tool_results); the route takes commas too.
+      const array = (typed as { type?: unknown }).type === "array" ? { style: "form", explode: true } : {};
+      return { name, in: where, required: where === "path", ...(typeof said === "string" ? { description: said } : {}), ...array, schema: typed };
+    };
+    const answers = [...WORK_GATE_ERRORS.filter((e) => e.where === "both").map((e) => e.code), ...r.refusals];
+    const byStatus = new Map<number, WorkErrorRow[]>();
+    for (const code of answers) {
+      const e = errors.find((x) => x.code === code)!;
+      byStatus.set(e.status, [...(byStatus.get(e.status) ?? []), e]);
+    }
+    const refusals = Object.fromEntries(
+      [...byStatus].sort(([a], [b]) => a - b).map(([status, rows]) => [
+        String(status),
+        {
+          description: WORK_STATUS_WORDS[status]!,
+          ...(status === 429 || status === 503 ? { headers: { "Retry-After": { description: "Seconds to wait before trying again.", schema: { type: "integer", minimum: 0 } } } } : {}),
+          content: body("Error", Object.fromEntries(rows.map((e) => [e.code, { summary: e.code, value: { error: e.code, message: e.message } }]))),
+        },
+      ]),
+    );
+    const pascal = r.tool.replace(/(^|_)([a-z])/g, (_m, _s, c: string) => c.toUpperCase());
+    out[r.path] = {
+      get: {
+        operationId: `work${pascal}`,
+        tags: ["Work"],
+        security: [{ workKeyAuth: [] }],
+        summary: r.summary,
+        description: `The \`${r.tool}\` tool of Work's MCP server, for a script. ${tool.description}`,
+        parameters: [...r.pathParams.map((p) => param(p, "path")), ...r.query.map((q) => param(q, "query"))],
+        responses: {
+          "200": {
+            description: "The tool's answer, as JSON.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["note"],
+                  properties: {
+                    note: { type: "string", description: `Every answer carries it: "${KEY_NOTE}"` },
+                    notice: { type: "string", description: "Once the key has 7 days or fewer left: when it expires, so a script can tell its person." },
+                  },
+                },
+              },
+            },
+          },
+          ...refusals,
+        },
+      },
+    };
+  }
+  return out;
+}
+
+/**
+ * The two routes the work-hook command sends a coding session to (K's Work slice, plan section 6b):
+ * its events and its transcript's parts, with the person's Work key. The only Work writes outside
+ * the MCP server, and they take session events and transcript parts only.
+ */
+function hookPaths(): Json {
+  const { $schema: _dialect, ...event } = z.toJSONSchema(HookEventSchema, { io: "input", target: "draft-2020-12" }) as Json;
+  const refusal = (status: number, words: string) => [String(status), { description: words, content: body("Error") }] as const;
+  const retry = { headers: { "Retry-After": { description: "Seconds to wait before trying again.", schema: { type: "integer", minimum: 0 } } } };
+  const gate = [refusal(401, WORK_STATUS_WORDS[401]!), refusal(404, "Work keys aren't switched on in this copy, or Work has no such session for this key.")] as const;
+  return {
+    [HOOK_ROUTES.events]: {
+      post: {
+        operationId: "workHookEvent",
+        tags: ["Work"],
+        security: [{ workKeyAuth: [] }],
+        summary: "A coding session's event, from the hook",
+        description: `What the \`work-hook\` command in \`@yougrowai/node\` sends when Claude Code starts, stops, compacts or ends a chat: \`start\`, \`stop\`, \`compact\` or \`end\`. At most ${WORK_SESSION_LIMITS.eventBytes / 1000} KB, or ${WORK_SESSION_LIMITS.eventBytesWithSummary / 1000} KB with a summary. Only for a Claude Code key that writes back and records sessions.`,
+        requestBody: { required: true, content: { "application/json": { schema: event } } },
+        responses: {
+          "200": { description: "The session as it stands: `{session, task, context, facts, transcript}`. `context` holds the lines the model reads first, on a start only; `facts` is what the hook prints before a compaction; `transcript` is `{on: true, nextPart, offset, minScan}` or `{on: false, why, message}`." },
+          "201": { description: "The same, for a session this event started." },
+          ...Object.fromEntries([
+            refusal(400, "That isn't an event the hook sends: `issues` says what's wrong."),
+            ...gate,
+            refusal(403, "The key isn't for Claude Code, reads only, or doesn't record sessions; or its person or brand stopped. `context` holds the one line the hook prints at start."),
+            refusal(413, "The event is over its size."),
+          ]),
+          "429": { description: "Too many events just now, too many sessions at once, or the day's new sessions are full. `context` says which when it stops recording.", content: body("Error"), ...retry },
+        },
+      },
+    },
+    [HOOK_ROUTES.part]: {
+      put: {
+        operationId: "workHookTranscriptPart",
+        tags: ["Work"],
+        security: [{ workKeyAuth: [] }],
+        summary: "A part of a coding session's transcript, from the hook",
+        description: `Gzipped JSON lines, as Claude Code wrote them less what the hook leaves out, after the hook's scan; Work scans them again before it keeps them. At most ${TRANSCRIPT_LIMITS.partBytes / 1024 / 1024} MiB. Parts come in order, from 1, and a part kept already answers 200 and changes nothing.`,
+        parameters: [
+          { name: "id", in: "path", required: true, description: "The Work session, `ws_` and 20 letters.", schema: { type: "string", pattern: "^ws_[a-z2-7]{20}$" } },
+          { name: "part", in: "path", required: true, description: "The part's number, from 1.", schema: { type: "integer", minimum: 1 } },
+          { name: "X-Work-Offset", in: "header", required: true, description: "How far into Claude Code's transcript file this part reaches, in bytes.", schema: { type: "integer", minimum: 1 } },
+          { name: "X-Work-Scan", in: "header", required: true, description: "The version of the scan the hook ran.", schema: { type: "integer", minimum: 0 } },
+        ],
+        requestBody: { required: true, content: { "application/gzip": { schema: { type: "string", contentMediaType: "application/gzip" } } } },
+        responses: {
+          "200": { description: "That part was kept already: `{part, kept: false, nextPart, offset}`." },
+          "201": { description: "Kept: `{part, kept: true, nextPart, offset, lines, removed, serverCaught}`, where `removed` counts the hook's labels by kind and `serverCaught` what Work removed that the hook missed." },
+          ...Object.fromEntries([
+            refusal(400, "The part isn't Claude Code transcript lines, or names another session."),
+            ...gate,
+            refusal(403, "Transcripts are off for this key, this organisation, this copy or this region; or the key can't record sessions."),
+            refusal(409, "The part is out of order (`nextPart` and `offset` say where Work is), the session or the day is full, or the hook is out of date: `message` holds the line that updates it."),
+            refusal(413, "The part is over its size."),
+          ]),
+          "429": { description: "Work is keeping other parts just now: send it again after `Retry-After`.", content: body("Error"), ...retry },
+        },
+      },
+    },
+  };
+}
+
 function paths(): Json {
-  return { ...apiPaths(), ...(isSiteSignupsEnabled() ? siteSignupPath() : {}) };
+  return { ...apiPaths(), ...(isSiteSignupsEnabled() ? siteSignupPath() : {}), ...(isWorkKeysEnabled() ? { ...workPaths(), ...hookPaths() } : {}) };
 }
 
 function apiPaths(): Json {
@@ -638,6 +777,15 @@ export function openApiSpec(origin: string): Json {
       { name: "Events", description: "Optional milestones." },
       { name: "Connection", description: "Check the key you're using." },
       ...(isSiteSignupsEnabled() ? [{ name: "Sign-ups", description: "Add sign-ups from your own site to a launch, with its site key." }] : []),
+      ...(isWorkKeysEnabled()
+        ? [
+            {
+              name: "Work",
+              description:
+                "Read a team's Work list with a person's Work key: the tasks they see, one task, its plans, the Log, decisions and coding sessions. Coding agents write back through Work's MCP server; the only writes here are the two routes the work-hook command sends a coding session's events and transcript to.",
+            },
+          ]
+        : []),
     ],
     paths: paths(),
     webhooks: webhooks(o),
@@ -659,6 +807,15 @@ export function openApiSpec(origin: string): Json {
                 type: "http",
                 scheme: "basic",
                 description: "For POST /api/v2/signups only. Username: a launch's site key id (`ygl_…`). Password: its secret (`ygls_…`). HTTPS only, from your server.",
+              },
+            }
+          : {}),
+        ...(isWorkKeysEnabled()
+          ? {
+              workKeyAuth: {
+                type: "http",
+                scheme: "bearer",
+                description: "For /api/v2/work only: a person's Work key (`ygw_…`), made on Work keys in the app, as `Authorization: Bearer`. It reads what its person sees in Work. HTTPS only, from your own computer.",
               },
             }
           : {}),

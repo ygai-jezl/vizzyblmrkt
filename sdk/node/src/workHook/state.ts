@@ -1,0 +1,339 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+/**
+ * What the Work hook keeps on the person's computer (K's Work slice, plan section 6b), all under
+ * `~/.yougrow/`, readable only by them:
+ *
+ * - `work-hook.mjs`: the file Claude Code runs, written by `work-hook install`, and `hook/`, the
+ *   hook's own modules it loads, copied from the package, so no event waits on npx or the
+ *   network to start;
+ * - `work-hook.json`: this copy's address and where the key is saved (never the key);
+ * - `work-key`: the key, only where no keychain is there to keep it (keychain.ts);
+ * - `notice.txt`: a line the next SessionStart prints once (the hook is out of date);
+ * - `sessions/<Claude Code's session id>.json`: one a chat: its Work session id, how far it has
+ *   sent the transcript, the next part, the scan's running state and the last send. Deleted 30
+ *   days after the chat's last event.
+ *
+ * Nothing here holds a transcript's words, except the scanned compaction summaries waiting to be
+ * sent again after a failed send.
+ */
+
+/** The environment the hook reads: a few named variables, never all of it. */
+export type HookEnv = Readonly<Record<string, string | undefined>>;
+
+/** The package version this hook ships in; a part's answers and the update line name it. */
+export const HOOK_VERSION = "0.6.0";
+export const HOOK_PACKAGE = "@yougrowai/node";
+
+const DAY_MS = 86_400_000;
+/** A chat's state is deleted this long after its last event. */
+export const STATE_KEEP_MS = 30 * DAY_MS;
+/** A lock older than this was left by a hook that stopped; it is taken over. */
+export const LOCK_STALE_MS = 10 * 60_000;
+
+export interface HookPaths {
+  home: string;
+  dir: string;
+  hookFile: string;
+  /** The hook's modules, one folder a version. */
+  hookRoot: string;
+  config: string;
+  keyFile: string;
+  sessions: string;
+  flushLock: string;
+  notice: string;
+}
+
+export function pathsFor(home: string = os.homedir()): HookPaths {
+  const dir = path.join(home, ".yougrow");
+  return {
+    home,
+    dir,
+    hookFile: path.join(dir, "work-hook.mjs"),
+    hookRoot: path.join(dir, "hook"),
+    config: path.join(dir, "work-hook.json"),
+    keyFile: path.join(dir, "work-key"),
+    sessions: path.join(dir, "sessions"),
+    flushLock: path.join(dir, "flush.lock"),
+    notice: path.join(dir, "notice.txt"),
+  };
+}
+
+/**
+ * Claude Code's own session id, the only thing a state file is named by: never a path. It starts
+ * with a letter or a digit, as Work's own check does, so it never reads as a flag.
+ */
+export const AGENT_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
+
+export type KeyStoreKind = "keychain" | "secret_service" | "file";
+
+/** `~/.yougrow/work-hook.json`: this copy, and where the key is saved. */
+export interface HookConfig {
+  v: 1;
+  /** This copy of YouGrow, as an origin: `https://app.hearth.example`. */
+  url: string;
+  store: KeyStoreKind;
+  /** The account the key is saved under: the copy's host. */
+  account: string;
+  installedAt: string;
+  version: string;
+}
+
+/** Where the transcript stands, as Work's last answer said it. */
+export type TranscriptState = { on: true; nextPart: number; offset: number; minScan: number } | { on: false; why: string; message: string };
+
+/** A compaction summary, scanned, whose send failed: sent again with the next event. */
+export interface PendingCompact {
+  trigger: "auto" | "manual";
+  summary: string;
+  at: number;
+}
+
+/** The start event as first sent, kept when Work didn't answer, so a later event can start the session. */
+export type StartBody = Record<string, unknown>;
+
+/** `~/.yougrow/sessions/<id>.json`: one chat. */
+export interface SessionState {
+  v: 1;
+  agentSessionId: string;
+  /** Work's session id, `ws_…`, once Work has answered a start. */
+  session: string | null;
+  /** Claude Code's transcript file on this computer: read here, never sent. */
+  transcriptPath: string | null;
+  cwd: string | null;
+  /** The commit the chat started on, and the last head the stop event sent. */
+  startHead: string | null;
+  sentHead: string | null;
+  turns: number;
+  startedAt: number;
+  lastEventAt: number;
+  /** When the last stop event went to Work: at most one a minute. */
+  lastStopAt: number | null;
+  /** What PreCompact prints, from Work's last answer. */
+  facts: string | null;
+  transcript: TranscriptState | null;
+  /** How far into Claude Code's file the hook has read and sent (or left out). */
+  offset: number;
+  nextPart: number;
+  /** The tool calls that read a secret file, waiting for their results. */
+  scan: { secretCalls: Array<{ id: string; file: string }> };
+  lastPartAt: number | null;
+  /** Parts Work refused as not transcript lines, skipped so the hook never sends one again. */
+  refusedParts: number;
+  /** Why Work refused this chat's start, when sending it again won't change that: no later event sends until the next start. */
+  refused: string | null;
+  pending: PendingCompact[];
+  /** The start Work never answered, sent again before the next event. */
+  retryStart: StartBody | null;
+}
+
+export function newSessionState(agentSessionId: string, now: number): SessionState {
+  return {
+    v: 1,
+    agentSessionId,
+    session: null,
+    transcriptPath: null,
+    cwd: null,
+    startHead: null,
+    sentHead: null,
+    turns: 0,
+    startedAt: now,
+    lastEventAt: now,
+    lastStopAt: null,
+    facts: null,
+    transcript: null,
+    offset: 0,
+    nextPart: 1,
+    scan: { secretCalls: [] },
+    lastPartAt: null,
+    refusedParts: 0,
+    refused: null,
+    pending: [],
+    retryStart: null,
+  };
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** A folder only its person can open. */
+export function ensureDir(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(dir, 0o700);
+  } catch {
+    // Windows keeps its own permissions.
+  }
+}
+
+/** Write a file whole, readable only by its person: a reader never sees half of it. */
+export function writeFileAtomic(file: string, data: string | Buffer, mode = 0o600): void {
+  ensureDir(path.dirname(file));
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  fs.writeFileSync(tmp, data, { mode });
+  try {
+    fs.chmodSync(tmp, mode);
+  } catch {
+    // Windows keeps its own permissions.
+  }
+  fs.renameSync(tmp, file);
+}
+
+function readJson(file: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+export function readConfig(paths: HookPaths): HookConfig | null {
+  const c = readJson(paths.config);
+  if (!isObject(c) || c.v !== 1 || typeof c.url !== "string" || typeof c.account !== "string") return null;
+  if (c.store !== "keychain" && c.store !== "secret_service" && c.store !== "file") return null;
+  return c as unknown as HookConfig;
+}
+
+export function writeConfig(paths: HookPaths, config: HookConfig): void {
+  writeFileAtomic(paths.config, `${JSON.stringify(config, null, 2)}\n`);
+}
+
+export function stateFile(paths: HookPaths, agentSessionId: string): string {
+  if (!AGENT_SESSION_ID.test(agentSessionId)) throw new Error("not a session id");
+  return path.join(paths.sessions, `${agentSessionId}.json`);
+}
+
+export function readState(paths: HookPaths, agentSessionId: string): SessionState | null {
+  if (!AGENT_SESSION_ID.test(agentSessionId)) return null;
+  const s = readJson(stateFile(paths, agentSessionId));
+  if (!isObject(s) || s.v !== 1 || s.agentSessionId !== agentSessionId) return null;
+  const base = newSessionState(agentSessionId, typeof s.startedAt === "number" ? s.startedAt : 0);
+  return { ...base, ...(s as Partial<SessionState>), scan: isObject(s.scan) && Array.isArray(s.scan.secretCalls) ? (s.scan as SessionState["scan"]) : base.scan, pending: Array.isArray(s.pending) ? (s.pending as PendingCompact[]) : [] };
+}
+
+/**
+ * Change a chat's state: read the newest copy, change it, write it whole. The events change the
+ * session's fields and the transcript upload its own, so reading just before each write keeps
+ * both.
+ */
+export function updateState(paths: HookPaths, agentSessionId: string, now: number, change: (s: SessionState) => SessionState): SessionState {
+  const cur = readState(paths, agentSessionId) ?? newSessionState(agentSessionId, now);
+  const next = { ...change(cur), lastEventAt: now };
+  writeFileAtomic(stateFile(paths, agentSessionId), `${JSON.stringify(next)}\n`);
+  return next;
+}
+
+/** Every chat this computer has state for, newest first. */
+export function listStates(paths: HookPaths): SessionState[] {
+  let names: string[];
+  try {
+    names = fs.readdirSync(paths.sessions);
+  } catch {
+    return [];
+  }
+  const out: SessionState[] = [];
+  for (const n of names) {
+    const m = /^([A-Za-z0-9][A-Za-z0-9_-]{7,127})\.json$/.exec(n);
+    if (!m) continue;
+    const s = readState(paths, m[1]!);
+    if (s) out.push(s);
+  }
+  return out.sort((a, b) => b.lastEventAt - a.lastEventAt);
+}
+
+/** Delete what a chat left once it has been quiet for 30 days: its state and any lock. */
+export function cleanUp(paths: HookPaths, now: number, keepMs = STATE_KEEP_MS): number {
+  let names: string[];
+  try {
+    names = fs.readdirSync(paths.sessions);
+  } catch {
+    return 0;
+  }
+  let n = 0;
+  for (const name of names.slice(0, 2_000)) {
+    if (!/^[A-Za-z0-9_-]{8,128}\.(?:json|lock)$/.test(name) && !name.endsWith(".tmp")) continue;
+    const file = path.join(paths.sessions, name);
+    try {
+      if (now - fs.statSync(file).mtimeMs > keepMs) {
+        fs.unlinkSync(file);
+        n += 1;
+      }
+    } catch {
+      // Gone already.
+    }
+  }
+  return n;
+}
+
+// --- Locks ---------------------------------------------------------------------------------------
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as { code?: string }).code === "EPERM";
+  }
+}
+
+/**
+ * Take a lock file, so two uploads of one chat never overlap. A lock left by a hook that stopped
+ * (its process gone, or older than 10 minutes) is taken over. Answers a release, or null when
+ * another hook holds it.
+ */
+export function takeLock(file: string, now: number, staleMs = LOCK_STALE_MS): (() => void) | null {
+  ensureDir(path.dirname(file));
+  const mine = JSON.stringify({ pid: process.pid, at: now });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const fd = fs.openSync(file, "wx", 0o600);
+      fs.writeSync(fd, mine);
+      fs.closeSync(fd);
+      return () => {
+        try {
+          if (fs.readFileSync(file, "utf8") === mine) fs.unlinkSync(file);
+        } catch {
+          // Taken over or gone.
+        }
+      };
+    } catch (err) {
+      if ((err as { code?: string }).code !== "EEXIST") return null;
+      const held = readJson(file);
+      const pid = isObject(held) && typeof held.pid === "number" ? held.pid : null;
+      const at = isObject(held) && typeof held.at === "number" ? held.at : 0;
+      const stale = now - at > staleMs || (pid !== null && pid !== process.pid && !alive(pid));
+      if (!stale) return null;
+      try {
+        fs.unlinkSync(file);
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+export function lockFile(paths: HookPaths, agentSessionId: string): string {
+  if (!AGENT_SESSION_ID.test(agentSessionId)) throw new Error("not a session id");
+  return path.join(paths.sessions, `${agentSessionId}.lock`);
+}
+
+// --- The one line the next start prints ----------------------------------------------------------
+
+/** Keep a line for the next SessionStart on this computer to print, once. */
+export function keepNotice(paths: HookPaths, text: string): void {
+  writeFileAtomic(paths.notice, `${text.replace(/[\r\n]+/g, " ").slice(0, 600)}\n`);
+}
+
+/** The line kept for this start, taken so no other start prints it again. */
+export function takeNotice(paths: HookPaths): string | null {
+  let text: string;
+  try {
+    text = fs.readFileSync(paths.notice, "utf8").trim();
+    fs.unlinkSync(paths.notice);
+  } catch {
+    return null;
+  }
+  return text || null;
+}

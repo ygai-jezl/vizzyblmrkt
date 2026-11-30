@@ -42,6 +42,10 @@ const raiseFollowups = vi.hoisted(() => ({ runRaiseFollowups: vi.fn(async () => 
 vi.mock("@/lib/raise/pipeline/followupsTick", () => (loaded.add("raise-followups"), raiseFollowups));
 const translations = vi.hoisted(() => ({ runTranslations: vi.fn(async () => ({ brands: 1, planned: 1, queued: 2, made: 2, failed: 0, capped: 0 })) }));
 vi.mock("@/lib/i18n/translationsTick", () => (loaded.add("translations"), translations));
+const bqAnonymise = vi.hoisted(() => ({
+  runBqAnonymiseLane: vi.fn(async (): Promise<unknown> => ({ region: "us", configured: true, tables: [{ collection: "signups", state: "done", docs: 3, rows: 9, left: 0 }], docs: 3, rows: 9, left: 0 })),
+}));
+vi.mock("@/lib/analytics/anonymise", () => (loaded.add("bq-anonymise"), bqAnonymise));
 // The clean-up runs for real over a fake account list; only its hourly gate and Auth are stubbed.
 const rateLimit = vi.hoisted(() => ({ isRateLimited: vi.fn(async () => false) }));
 vi.mock("@/lib/tenant/rateLimit", () => rateLimit);
@@ -311,6 +315,7 @@ describe("each job's code loads only when its switch is on", () => {
     ["agent-record", "@/lib/agentRecord/catchUp", agentRecord],
     ["raise-followups", "@/lib/raise/pipeline/followupsTick", raiseFollowups],
     ["translations", "@/lib/i18n/translationsTick", translations],
+    ["bq-anonymise", "@/lib/analytics/anonymise", bqAnonymise],
   ];
 
   /**
@@ -473,6 +478,42 @@ describe("each job's code loads only when its switch is on", () => {
     const own = await post(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }));
     expect(await own.json()).toMatchObject({ ok: true, mode: "tenant" });
     expect(translations.runTranslations).not.toHaveBeenCalled();
+  });
+
+  it("loads the BigQuery mirror's anonymising lane only with BQ_ANONYMISE_DELETED_ENABLED on, within its own budget, whatever ANALYTICS_BQ_ENABLED says, never on an admin's own call", async () => {
+    vi.stubEnv("ANALYTICS_BQ_ENABLED", "true");
+    let post = await freshRoute();
+    expect(await (await post(machine())).json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
+    expect([...loaded]).toEqual([]);
+    vi.stubEnv("ANALYTICS_BQ_ENABLED", "false");
+    vi.stubEnv("BQ_ANONYMISE_DELETED_ENABLED", "true");
+    post = await freshRoute();
+    const before = Date.now();
+    const res = await post(machine());
+    expect(await res.json()).toEqual({ ok: true, mode: "all_tenants", bqAnonymise: { region: "us", docs: 3, rows: 9, left: 0 } });
+    expect([...loaded]).toEqual(["bq-anonymise"]);
+    expect(jobLines().some((l) => /^\[tick\] bq-anonymise \d+ms$/.test(l))).toBe(true);
+    const [{ deadlineMs }] = bqAnonymise.runBqAnonymiseLane.mock.calls.at(-1) as unknown as [{ deadlineMs: number }];
+    expect(deadlineMs - before).toBeLessThanOrEqual(90_000 + 1000);
+    expect(deadlineMs - before).toBeGreaterThan(80_000);
+    // Outside its slot it adds nothing, and a failure never fails the call.
+    bqAnonymise.runBqAnonymiseLane.mockResolvedValueOnce(null);
+    expect(await (await post(machine())).json()).toEqual({ ok: true, mode: "all_tenants" });
+    bqAnonymise.runBqAnonymiseLane.mockRejectedValueOnce(new Error("boom"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const failed = await post(machine());
+      expect(failed.status).toBe(200);
+      expect(await failed.json()).toEqual({ ok: true, mode: "all_tenants" });
+    } finally {
+      warn.mockRestore();
+    }
+    bqAnonymise.runBqAnonymiseLane.mockClear();
+    session.getAdminContext.mockResolvedValue({ tenantId: "ten_a", region: "us", source: "idtoken", userId: "u_admin", role: "admin" });
+    post = await freshRoute();
+    const own = await post(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }));
+    expect(own.status).toBe(404);
+    expect(bqAnonymise.runBqAnonymiseLane).not.toHaveBeenCalled();
   });
 
   it("loads How it went's monthly look only with STRATEGY_RESULTS_ENABLED and the strategy on, within its own 25 s budget, whatever Competitors says", async () => {

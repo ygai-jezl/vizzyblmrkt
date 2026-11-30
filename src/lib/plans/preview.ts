@@ -1,7 +1,7 @@
 import type { PlanId } from "@/lib/types/organisation";
 import type { Tenant } from "@/lib/types/tenant";
 import { FEATURE_NEEDS, METERED_FEATURES, mayReachWith, mayUseWith, type MeteredFeature } from "./brandAccess";
-import { FEATURE_LABELS } from "./catalog";
+import { FEATURE_LABELS, allowanceText, type Plan } from "./catalog";
 import { LIMITED_FEATURES, monthlyLimitWith, type CapSource, type CapKey, LIMITED_RESOURCES } from "./limits";
 
 /**
@@ -152,4 +152,19 @@ export function previewSettingsLines(env: Record<string, string | undefined> = p
     `${show("GRANTED_ONLY_FEATURES")} ${show("FEATURE_MONTHLY_LIMITS")}`,
     "These come from this shell. Export the deployment's own values first, or the preview won't match it.",
   ];
+}
+
+/** What an organisation's AI credits a month are, in words: its own number, or its plan's. */
+export function creditsAllowanceWords(plan: Plan, override: number | null | undefined): string {
+  return typeof override === "number" ? `${override.toLocaleString("en-US")}, set for this organisation` : `the plan's ${allowanceText(plan, "aiCreditsPerMonth")}`;
+}
+
+/**
+ * The dry run's line for set-plan --credits: from what is in force to what would be, or that it is
+ * so already. `next` null: back to the plan's allowance.
+ */
+export function creditsChangeLine(plan: Plan, current: number | null | undefined, next: number | null): string {
+  const was = typeof current === "number" ? current : null;
+  if (was === next) return `AI credits a month: ${creditsAllowanceWords(plan, was)} already.`;
+  return `AI credits a month: ${creditsAllowanceWords(plan, was)} to ${creditsAllowanceWords(plan, next)}. Nothing is charged and nothing stops at the allowance yet.`;
 }

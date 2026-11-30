@@ -16,6 +16,8 @@
  *   GOOGLE_CLOUD_PROJECT=<your-project> npx tsx scripts/set-plan.ts --organisation <orgId> --plan pro
  *   GOOGLE_CLOUD_PROJECT=<your-project> npx tsx scripts/set-plan.ts --organisation <orgId> --plan pro --apply --by <label> --allow-narrower
  * Change flags:  --plan <plan>   --name "<name>"   --add-owner <uid>   --remove-owner <uid>
+ *   --credits <N|default>  (AI credits a month set for the organisation by agreement, or default for
+ *   the plan's own allowance again; logged as credits.changed)
  *   (owner flags may repeat, or take ids separated by commas)
  * Optional:  --allow-narrower   --allow-wider   --local (the emulators only)
  *
@@ -34,7 +36,7 @@ const TOOL = "set-plan";
 const args = parseOperatorArgs(
   TOOL,
   process.argv.slice(2),
-  ["organisation", "tenant", "plan", "name", "add-owner", "remove-owner", "by"],
+  ["organisation", "tenant", "plan", "name", "add-owner", "remove-owner", "by", "credits"],
   ["apply", "local", "allow-narrower", "allow-wider"],
 );
 const APPLY = args.has("apply");
@@ -55,7 +57,7 @@ async function main() {
   // Imported after the environment is settled, so the library reads it.
   const tenantLib = await import("@/lib/tenant");
   const { TenantValidationError } = await import("@/lib/tenant/errors");
-  const { accessChangeLines, accessChanges, guardChanges, previewSettingsLines } = await import("@/lib/plans/preview");
+  const { accessChangeLines, accessChanges, creditsAllowanceWords, creditsChangeLine, guardChanges, previewSettingsLines } = await import("@/lib/plans/preview");
   const { ALLOWANCES, ALLOWANCE_LABELS, COUNTED_ALLOWANCES, allowanceLimit, allowanceText, planById } = await import("@/lib/plans/catalog");
   const { organisationAllowance } = await import("@/lib/plans/usage");
   const { MAX_ORGANISATION_NAME, MAX_ORGANISATION_OWNERS, PLAN_IDS, PlanIdSchema } = await import("@/lib/types/organisation");
@@ -78,6 +80,15 @@ async function main() {
   const nameRaw = args.get("name");
   const nextName = nameRaw === undefined ? null : nameRaw.trim();
   if (nextName !== null && (!nextName || nextName.length > MAX_ORGANISATION_NAME)) refuse(TOOL, `--name takes 1 to ${MAX_ORGANISATION_NAME} characters.`);
+  const creditsRaw = args.get("credits");
+  const nextCredits: number | null | undefined =
+    creditsRaw === undefined
+      ? undefined
+      : creditsRaw.trim().toLowerCase() === "default"
+        ? null
+        : /^\d{1,8}$/.test(creditsRaw.trim()) && Number(creditsRaw.trim()) <= 10_000_000
+          ? Number(creditsRaw.trim())
+          : refuse(TOOL, "--credits takes a whole number of AI credits a month (0 to 10,000,000), or default for the plan's own.");
   const addOwners = args.all("add-owner");
   const removeOwners = args.all("remove-owner");
   if ([...addOwners, ...removeOwners].some((id) => id.length > 128 || /\s/.test(id))) refuse(TOOL, "An owner is a Firebase user id (uid), with no spaces.");
@@ -115,10 +126,11 @@ async function main() {
     const used = key === "users" ? users : key === "people" ? people : null;
     const counted = COUNTED_ALLOWANCES.includes(key) && key !== "liveIdeas";
     const usedText = key === "liveIdeas" ? "per brand, above" : counted ? (used === null ? "couldn't count" : `${n(used)} used`) : "not counted yet";
-    console.log(`  ${ALLOWANCE_LABELS[key]}: ${allowanceText(plan, key)} (${usedText})`);
+    const text = key === "aiCreditsPerMonth" && typeof org.aiCreditsOverride === "number" ? creditsAllowanceWords(plan, org.aiCreditsOverride) : allowanceText(plan, key);
+    console.log(`  ${ALLOWANCE_LABELS[key]}: ${text} (${usedText})`);
   }
 
-  const wantsChange = nextPlanId !== null || nextName !== null || addOwners.length > 0 || removeOwners.length > 0;
+  const wantsChange = nextPlanId !== null || nextName !== null || addOwners.length > 0 || removeOwners.length > 0 || nextCredits !== undefined;
   if (!wantsChange) return;
 
   // What would change.
@@ -161,7 +173,9 @@ async function main() {
     say(ownersChange ? `Owners: ${org.ownerIds.length} to ${owners.length}${addOwners.length ? `, adding ${addOwners.join(", ")}` : ""}${removeOwners.length ? `, removing ${removeOwners.join(", ")}` : ""}.` : "Owners: no change.");
     if (owners.length > MAX_ORGANISATION_OWNERS) refuse(TOOL, `An organisation has at most ${MAX_ORGANISATION_OWNERS} owners.`);
   }
-  if (!planChange && !nameChange && !ownersChange) {
+  const creditsChange = nextCredits !== undefined && (org.aiCreditsOverride ?? null) !== nextCredits;
+  if (nextCredits !== undefined) say(creditsChangeLine(planById(nextPlanId ?? org.plan)!, org.aiCreditsOverride, nextCredits));
+  if (!planChange && !nameChange && !ownersChange && !creditsChange) {
     say("nothing to change");
     return;
   }
@@ -185,6 +199,11 @@ async function main() {
     const res = await tenantLib.setOrganisationName(org.id, nextName, actor!);
     if (!res) refuse(TOOL, `${org.id} went missing.`);
     say(`done: ${org.id} is named "${res.name}".`);
+  }
+  if (creditsChange && nextCredits !== undefined) {
+    const res = await tenantLib.setOrganisationCredits(org.id, nextCredits, actor!);
+    if (!res) refuse(TOOL, `${org.id} went missing.`);
+    say(`done: ${org.id} AI credits a month: ${creditsAllowanceWords(planById(res.plan)!, res.aiCreditsOverride)}.`);
   }
   if (ownersChange) {
     const res = await tenantLib.setOrganisationOwners(org.id, { add: addOwners, remove: removeOwners }, actor!);

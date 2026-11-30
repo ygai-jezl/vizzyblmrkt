@@ -15,6 +15,7 @@ import {
   organisationUserIds,
   reusableOrganisationId,
   scriptActor,
+  setOrganisationCredits,
   setOrganisationName,
   setOrganisationOwners,
   setOrganisationPlan,
@@ -312,6 +313,26 @@ describe("organisations", () => {
         expect(db.raw(ORGANISATIONS, "org_ten_B")?.brandIds).toEqual([]);
         expect(changes(db).find((c) => c.kind === "brand.joined")).toMatchObject({ organisationId: "org_ten_A", tenantId: "ten_B", from: "org_ten_B", actor: "usr_priya" });
       });
+    });
+  });
+
+  describe("setOrganisationCredits", () => {
+    it("sets an organisation's own AI credits a month and takes them off again, each change logged", async () => {
+      const db = new FakeFirestore();
+      db.seed(ORGANISATIONS, "org_ten_A", org("org_ten_A", { plan: "ultra", brandIds: ["ten_A"] }));
+      expect(await setOrganisationCredits("org_ten_A", 2600, "script:ops", db)).toMatchObject({ aiCreditsOverride: 2600 });
+      expect((await getOrganisation("org_ten_A", db))?.aiCreditsOverride).toBe(2600);
+      // The same again: no write, no row.
+      await setOrganisationCredits("org_ten_A", 2600, "script:ops", db);
+      expect(await setOrganisationCredits("org_ten_A", null, "script:ops", db)).not.toHaveProperty("aiCreditsOverride");
+      expect(db.raw(ORGANISATIONS, "org_ten_A")).not.toHaveProperty("aiCreditsOverride");
+      expect(changes(db).map((c) => [c.kind, c.from, c.to, c.actor])).toEqual([
+        ["credits.changed", "plan", "2600", "script:ops"],
+        ["credits.changed", "2600", "plan", "script:ops"],
+      ]);
+      expect(await setOrganisationCredits("org_nope", 10, "script:ops", db)).toBeNull();
+      await expect(setOrganisationCredits("org_ten_A", -1, "script:ops", db)).rejects.toThrow();
+      await expect(setOrganisationCredits("org_ten_A", 1.5, "script:ops", db)).rejects.toThrow();
     });
   });
 

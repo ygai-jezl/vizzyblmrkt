@@ -32,6 +32,8 @@ export const ORGANISATION_CHANGE_KINDS = [
   "brand.left",
   "organisation.renamed",
   "owners.changed",
+  // An organisation's own AI credits a month (aiCreditsOverride): from and to hold the number, or "plan" for none.
+  "credits.changed",
   // An organisation's own connections (Connectors 3, ADR-0015): ids only, written after the commit.
   "connection.connected",
   "connection.signed_in_again",

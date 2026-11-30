@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
 import { getDb } from "./firestore";
 import { TenantValidationError } from "./errors";
 import type { DocRefLike, DocSnapLike, FirestoreLike, TransactionLike } from "./types";
@@ -463,6 +464,33 @@ export async function setOrganisationName(
     tx.update(orgRef, { name: next, updatedAt: now });
     logChange(tx, db, { organisationId, kind: "organisation.renamed", from: org.name, to: next, actor, at: now });
     return { ...org, name: next, updatedAt: now };
+  });
+}
+
+/**
+ * Set the AI credits a month agreed for an organisation (`aiCreditsOverride`), used instead of its
+ * plan's allowance, or take it off (`null`: the plan's allowance again). Logged as credits.changed,
+ * with "plan" for none, in the same transaction. Setting what is there already changes nothing and
+ * logs nothing. Null when there is no such organisation.
+ */
+export async function setOrganisationCredits(
+  organisationId: string,
+  credits: number | null,
+  actor: string,
+  db: FirestoreLike = defaultDb(),
+): Promise<Organisation | null> {
+  if (credits !== null && (!Number.isInteger(credits) || credits < 0 || credits > 10_000_000)) throw new TenantValidationError("credits are a whole number from 0 to 10,000,000");
+  const orgRef = db.collection(ORGANISATIONS).doc(organisationId);
+  return db.runTransaction(async (tx) => {
+    const org = organisationOf(await tx.get(orgRef));
+    if (!org) return null;
+    const was = org.aiCreditsOverride ?? null;
+    if (was === credits) return org;
+    const now = new Date().toISOString();
+    tx.update(orgRef, { aiCreditsOverride: credits === null ? FieldValue.delete() : credits, updatedAt: now });
+    logChange(tx, db, { organisationId, kind: "credits.changed", from: was === null ? "plan" : String(was), to: credits === null ? "plan" : String(credits), actor, at: now });
+    const { aiCreditsOverride: _gone, ...rest } = org;
+    return { ...rest, ...(credits === null ? {} : { aiCreditsOverride: credits }), updatedAt: now };
   });
 }
 

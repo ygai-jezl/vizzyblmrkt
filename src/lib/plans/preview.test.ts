@@ -170,3 +170,18 @@ describe("plan change previews", () => {
     expect(accessChangeLines(accessChanges(brand(), "free"))[0]).toMatch(/^loses .+ \(.+\): .+ kept\.$/);
   });
 });
+
+describe("set-plan --credits, in words", () => {
+  it("says what the organisation's AI credits a month would be, its own or its plan's", async () => {
+    const { creditsChangeLine } = await import("./preview");
+    const { planById } = await import("./catalog");
+    const ultra = planById("ultra")!;
+    expect(creditsChangeLine(ultra, undefined, 2600)).toBe(
+      "AI credits a month: the plan's 1,200 per user to 2,600, set for this organisation. Nothing is charged and nothing stops at the allowance yet.",
+    );
+    expect(creditsChangeLine(ultra, 2600, null)).toBe(
+      "AI credits a month: 2,600, set for this organisation to the plan's 1,200 per user. Nothing is charged and nothing stops at the allowance yet.",
+    );
+    expect(creditsChangeLine(ultra, 2600, 2600)).toBe("AI credits a month: 2,600, set for this organisation already.");
+  });
+});

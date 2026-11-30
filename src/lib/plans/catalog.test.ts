@@ -211,3 +211,15 @@ describe("plan catalog", () => {
     expect(planById("ultra")?.name).toBe("Ultra");
   });
 });
+
+describe("an organisation's own AI credits", () => {
+  it("come first, as they are, whatever the plan or its users", async () => {
+    const { allowanceLimit, planById } = await import("./catalog");
+    const pro = planById("pro")!;
+    expect(allowanceLimit(pro, "aiCreditsPerMonth", 2)).toBe(500);
+    expect(allowanceLimit(pro, "aiCreditsPerMonth", 2, { aiCreditsOverride: 2600 })).toBe(2600);
+    expect(allowanceLimit(pro, "aiCreditsPerMonth", 2, {})).toBe(500);
+    // Only AI credits: every other allowance stays the plan's.
+    expect(allowanceLimit(pro, "people", 2, { aiCreditsOverride: 2600 })).toBe(10_000);
+  });
+});

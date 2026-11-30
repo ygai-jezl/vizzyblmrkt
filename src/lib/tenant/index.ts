@@ -108,6 +108,7 @@ export {
   setOrganisationPlan,
   setOrganisationName,
   setOrganisationOwners,
+  setOrganisationCredits,
   organisationUserIds,
   recordOrganisationConnectionChange,
   OPERATOR_LABEL,

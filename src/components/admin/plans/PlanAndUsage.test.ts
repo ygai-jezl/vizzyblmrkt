@@ -331,7 +331,7 @@ describe("Plan and usage", () => {
     expect(on).toContain("AI credits 212 of 1,200 used");
     expect(on).toContain("They reset on 1 December. Not charged yet.");
     expect(on).toContain("By brand: Northwind 160 · Northwind Labs 52");
-    expect(on).toContain("By action: Ask Vizzy 84 · Blog article 70");
+    expect(on).toContain("By action: Ask Vizzy, 21 for 84; Blog article, 2 for 70");
     expect(on).toContain("What things cost");
     expect(on).toContain(PLAN_AND_USAGE_COPY.creditsHeading);
     expect(on).toContain("Ask Vizzy 4");
@@ -363,7 +363,7 @@ describe("Plan and usage", () => {
       ),
     );
     expect(text).toContain(`${PLAN_AND_USAGE_COPY.creditsThisBrand} 16`);
-    expect(text).toContain("By action: Image 16");
+    expect(text).toContain("By action: Image, 4 for 16. They reset on 1 December. Not charged yet.");
     expect(text).not.toContain("By brand");
   });
 

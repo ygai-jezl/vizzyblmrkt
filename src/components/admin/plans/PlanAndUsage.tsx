@@ -51,10 +51,10 @@ export function creditsResetText(resetsOn: string): string {
   return `They reset on ${day}. ${PLAN_AND_USAGE_COPY.notCharged}`;
 }
 
-/** "Ask Vizzy 84 · Blog article 70": credits by what used them. */
+/** "By action: Blog article, 3 for 105; Ask Vizzy, 21 for 84": how many times each ran, and its credits. */
 export function creditsByActionText(byAction: readonly ActionCredits[]): string | null {
-  const parts = byAction.filter((a) => a.credits > 0).map((a) => `${a.label} ${fmt(a.credits)}`);
-  return parts.length ? `By action: ${parts.join(" · ")}` : null;
+  const parts = byAction.filter((a) => a.credits > 0).map((a) => `${a.label}, ${fmt(a.count)} for ${fmt(a.credits)}`);
+  return parts.length ? `By action: ${parts.join("; ")}` : null;
 }
 
 /** "2,600 a month, set for your organisation." */
@@ -447,7 +447,7 @@ export function PlanAndUsage({
                   <Meter
                     label={PLAN_AND_USAGE_COPY.creditsThisBrand}
                     value={credits.thisBrand === null ? PLAN_AND_USAGE_COPY.couldNotCount : fmt(credits.thisBrand)}
-                    note={[creditsByActionText(credits.byAction), creditsResetText(credits.resetsOn)].filter(Boolean).join(" ")}
+                    note={[creditsByActionText(credits.byAction), creditsResetText(credits.resetsOn)].filter(Boolean).join(". ")}
                   />
                 ) : null}
                 {summary.monthly.map((row) => (

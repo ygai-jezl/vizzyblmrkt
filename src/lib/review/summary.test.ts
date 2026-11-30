@@ -534,6 +534,26 @@ describe("Vizzy's suggestions about people", () => {
     vi.stubEnv("AUDIENCE_VIZZY_FIELDS_ENABLED", "false");
     expect((await loadReview(ctx, { lifecycle: false, includeContent: false }, db)).items).toEqual([]);
   });
+
+  it("say when one came from a sign-up voice chat, naming the launch and never what was said (ADR-0032)", async () => {
+    const { suggestFieldChanges } = await import("@/lib/audience/fieldSuggestions");
+    const { db, person } = await world();
+    db.seed("campaigns", "spring", { tenantId: "ten_A", waitlistName: "Spring sale", createdAt: "2026-11-01T00:00:00Z" });
+    db.seed("signups", "su1", { tenantId: "ten_A", campaignId: "spring", email: "rosa.diaz@example.com", createdAt: "2026-11-28T08:00:00Z" });
+    for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "AUDIENCE_VIZZY_FIELDS_ENABLED"]) vi.stubEnv(k, "true");
+    const system: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
+    const one = await suggestFieldChanges(
+      system,
+      { personId: person, changes: { [SEATS]: 7 }, why: 'They said: "we have seven people now"' },
+      { db, requestedBy: { type: "system", id: null }, signals: [{ kind: "voice_chat", ref: "su1" }] },
+    );
+    if (!one.ok) throw new Error(one.error);
+    const r = await loadReview(ctx, { lifecycle: false, includeContent: false }, db);
+    expect(r.items.map((i) => [i.title, i.detail])).toEqual([
+      ["Vizzy suggests a change to Seats", "From their voice chat on the Spring sale sign-up page. On one person's page. Nothing changes until someone confirms."],
+    ]);
+    expect(JSON.stringify(r.items)).not.toMatch(/seven|Rosa|example\.com/);
+  });
 });
 
 describe("New person forms Vizzy filled in", () => {

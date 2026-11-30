@@ -9,6 +9,7 @@ export { canSumUp, doneInsight, PASSED_OVER_MS } from "./view";
 import { isVoiceInsightsEnabled } from "./flags";
 import { launchReadsWithAi, voiceNoticeFor } from "./notice";
 import { readVoiceChat, VOICE_INSIGHT_TRIES, type ReadDeps, type ReadOutcome } from "./read";
+import { insightFieldsFor, suggestFromChat } from "./fields";
 
 /**
  * Sum up one sign-up voice chat (VOICE_INSIGHTS_ENABLED, ADR-0032): the tick's lane does it for
@@ -32,7 +33,9 @@ export type SummarizeError =
   | "capped"
   | "failed";
 
-export type SummarizeResult = { ok: true; insight: VoiceInsight; fields: Extract<ReadOutcome, { ok: true }>["fields"] } | { ok: false; error: SummarizeError };
+export type SummarizeResult =
+  | { ok: true; insight: VoiceInsight; fields: Extract<ReadOutcome, { ok: true }>["fields"]; /** How many field values went to Vizzy's suggestions. */ suggested: number }
+  | { ok: false; error: SummarizeError };
 
 export interface SummarizeDeps extends ReadDeps {
   /** The brand record, when the caller has it. */
@@ -85,6 +88,8 @@ export async function summarizeChat(
   }
 
   if (deps.beforeRead && !(await deps.beforeRead())) return { ok: false, error: "capped" };
+  // The fields Vizzy may read, while its field suggestions are on (group 2): values the person stated become suggestions.
+  const fields = await insightFieldsFor(ctx, deps.db).catch(() => ({ offered: [], items: [] }));
   const read = await readVoiceChat(
     ctx,
     {
@@ -93,6 +98,7 @@ export async function summarizeChat(
       probeTopics: campaign?.aiConversation?.probeTopics ?? [],
       turns: chat.transcript,
       person: { name: [signup.firstName, signup.lastName].filter(Boolean).join(" ") || null, email: signup.email ?? null },
+      fields: fields.offered,
     },
     deps,
   );
@@ -113,5 +119,15 @@ export async function summarizeChat(
     .catch(() => null);
   if (!saved) return { ok: false, error: "failed" };
   if (!read.ok) return { ok: false, error: read.reason === "nothing_grounded" ? "nothing_found" : "failed" };
-  return { ok: true, insight, fields: read.fields };
+  // Each value the person stated, as Vizzy's suggestion that someone confirms: the system asked
+  // for the tick, the admin for Sum up this chat. Best effort: the summary is kept either way.
+  let suggested = 0;
+  if (read.fields.length) {
+    const made = await suggestFromChat(ctx, { signup, candidates: read.fields, items: fields.items, by: opts.by ?? { type: "system", id: null } }, { db: deps.db, nowMs }).catch((err: unknown) => {
+      console.warn(`[voice-insights] suggesting fields failed for ${ctx.tenantId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+      return null;
+    });
+    if (made?.ok) suggested = made.fields;
+  }
+  return { ok: true, insight, fields: read.fields, suggested };
 }

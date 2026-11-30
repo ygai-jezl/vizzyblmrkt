@@ -23,7 +23,7 @@ import { isViewsEnabled } from "@/lib/views/flags";
 import { VIEW_MESSAGES } from "@/lib/views/words";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
-import { SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/lib/voiceInsights/words";
+import { fromVoiceChat, SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/lib/voiceInsights/words";
 
 /**
  * Shown only while AUDIENCE_ONE_VIEW_ENABLED is on (src/lib/help/pages.ts). With People on
@@ -519,6 +519,16 @@ export default function YourAudienceHelp({
             <P>
               Vizzy can also fill in New person for someone you tell it about; you confirm it and record how they agreed yourself (
               <Open href="/help/your-audience#add">Add someone by hand</Open>).
+            </P>
+          ) : null}
+          {isVoiceInsightsEnabled() ? (
+            <P>
+              Where {w.a} reads its voice chats with AI (
+              <Open href="/help/launch-and-waitlist#voice-insights">Read voice chats with AI</Open>), a value someone states for one of
+              the fields Vizzy reads, such as &quot;I grow herbs on my balcony&quot;, becomes a suggestion the same way, with their own
+              words as the reason. It is marked &quot;{fromVoiceChat("Spring sale")}&quot;, with your {w.own} name. Only their own
+              words count: nothing the voice agent said becomes a value, and currency fields are left out. Nothing from the chat goes
+              into Vizzy&apos;s chat.
             </P>
           ) : null}
         </>

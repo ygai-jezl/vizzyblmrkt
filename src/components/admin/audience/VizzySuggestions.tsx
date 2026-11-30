@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Mic } from "lucide-react";
 import type { SuggestionLine, SuggestionView } from "@/lib/audience/fieldSuggestions";
 import { SUGGESTION_NOTES, suggestionErrorText } from "@/lib/audience/suggestionWords";
 import { api } from "../connect/api";
@@ -83,6 +84,12 @@ export function VizzySuggestions({ personId, canEdit, onChanged }: { personId: s
         <div key={s.id} className="space-y-2">
           <Lines lines={s.lines} />
           {s.why ? <p className="text-sm text-neutral-600 dark:text-neutral-300">{s.why}</p> : null}
+          {s.from ? (
+            <p className="flex items-center gap-1 text-xs text-blue-800 dark:text-blue-300">
+              <Mic aria-hidden className="h-3 w-3 shrink-0" />
+              {s.from}
+            </p>
+          ) : null}
           {canEdit ? (
             <div className="flex flex-wrap gap-2">
               <Button tone="primary" disabled={busy !== null} onClick={() => void decide(s, "confirm")}>

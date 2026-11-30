@@ -148,3 +148,56 @@ describe("the lane", () => {
     expect((await run({ listTenants: async () => [{ ...tenant, grantedFeatures: ["voice_insights"] } as Tenant] })).brands).toBe(1);
   });
 });
+
+describe("fields from a chat", () => {
+  const SPACE = "fld_vvvvvvvvvvv1";
+  const FIELD_FLAGS = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "AUDIENCE_VIZZY_FIELDS_ENABLED"];
+  const WITH_FIELD = JSON.stringify({
+    points: [{ text: "Grows herbs on a balcony", quote: "grow herbs on my balcony" }],
+    topics: [],
+    fields: [
+      { field: SPACE, value: "Balcony", quote: "on my balcony" },
+      // Words the agent said never count.
+      { field: SPACE, value: "Back garden", quote: "What brought you here" },
+    ],
+  });
+
+  async function withFields() {
+    seed();
+    const { saveFieldListChange } = await import("@/lib/audience/fieldList");
+    const { deterministicContactId } = await import("@/lib/crm/identifiers");
+    const admin: TenantContext = { ...ctx, source: "idtoken", userId: "u_admin", role: "admin" };
+    await saveFieldListChange(
+      admin,
+      "person",
+      { baseRev: 0, change: { op: "add", label: "Growing space", type: "select", options: ["Balcony", "Back garden"] }, by: { type: "member", id: "u_admin" }, newFieldId: () => SPACE },
+      db as never,
+    );
+    const person = deterministicContactId("ten_A", "alex@example.com");
+    db.seed("contacts", person, { tenantId: "ten_A", email: "alex@example.com", firstName: "Alex", fields: {} });
+    return person;
+  }
+
+  it("suggest the values the person stated, asked by the system for the lane and by the admin for Sum up", async () => {
+    for (const k of FIELD_FLAGS) vi.stubEnv(k, "true");
+    const person = await withFields();
+    const d = deps(async () => WITH_FIELD);
+    const out = await summarizeChat(ctx, "su1", { by: { type: "system", id: null } }, d);
+    expect(out).toMatchObject({ ok: true, suggested: 1 });
+    // The prompt offered the brand's field, by its key and options.
+    expect(String((d.generate.mock.calls[0] as unknown[])[0])).toContain(`${SPACE}: Growing space (select; options: Balcony | Back garden)`);
+    const actions = db.dump("agent_actions") as Array<{ personId: string; requestedBy: unknown; signals: unknown; proposal: { fields: Record<string, string> } }>;
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ personId: person, requestedBy: { type: "system", id: null }, signals: [{ kind: "voice_chat", ref: "su1" }] });
+    expect(Object.keys(actions[0]!.proposal.fields)).toEqual([SPACE]);
+  });
+
+  it("offer no fields and suggest nothing while Vizzy's field suggestions are off", async () => {
+    await withFields();
+    const d = deps(async () => WITH_FIELD);
+    const out = await summarizeChat(ctx, "su1", {}, d);
+    expect(out).toMatchObject({ ok: true, suggested: 0, fields: [] });
+    expect(String((d.generate.mock.calls[0] as unknown[])[0])).not.toContain(SPACE);
+    expect(db.dump("agent_actions")).toEqual([]);
+  });
+});

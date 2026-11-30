@@ -22,9 +22,9 @@ export const SUMMED_UP_NOTE = "Summed up by AI from what they said.";
 /** The admin's button on a chat the tick passed over or gave up on. */
 export const SUM_UP_LABEL = "Sum up this chat";
 
-/** Where a suggestion from a chat came from, on the person's page and in Review. */
-export function fromVoiceChat(launchName: string): string {
-  return `From their voice chat on the ${launchName} sign-up page`;
+/** Where a suggestion from a chat came from, on the person's page and in Review. A launch with no name, or gone: "a sign-up page". */
+export function fromVoiceChat(launchName: string | null): string {
+  return launchName?.trim() ? `From their voice chat on the ${launchName.trim()} sign-up page` : "From their voice chat on a sign-up page";
 }
 
 /** What Sum up this chat says when it can't, by the route's error. */

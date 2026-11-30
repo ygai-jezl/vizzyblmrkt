@@ -231,7 +231,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     description: "One person joining one launch's waitlist: their address or phone, answers, referral and consent. An identity of a person.",
     place: "idea",
     status: "built",
-    madeBy: ["waitlist_rank", "waitlist_voice_chat"],
+    madeBy: ["waitlist_rank", "waitlist_voice"],
     home: "brand",
     personal: "people",
     stores: [regional("signups"), ...mirrors("signups")],

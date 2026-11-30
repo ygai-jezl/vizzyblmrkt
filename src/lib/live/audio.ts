@@ -1,6 +1,6 @@
 "use client";
 
-import { base64ToInt16, bytesToBase64, downsample, float32ToInt16, int16ToFloat32 } from "./pcm";
+import { base64ToInt16, bytesToBase64, downsample, float32ToInt16, int16ToFloat32, rms } from "./pcm";
 
 /**
  * The browser's side of a Gemini Live voice call, for Talk with Vizzy
@@ -47,7 +47,8 @@ export function askForMicrophone(): Promise<MediaStream> {
 
 /**
  * The microphone as base64 PCM chunks of about a tenth of a second, at 16 kHz (or the device's
- * rate when that is lower). Muted, nothing is sent and the track itself is off.
+ * rate when that is lower), each with how loud it was (rms in ./pcm.ts). Muted, nothing is sent
+ * and the track itself is off.
  */
 export class MicCapture {
   private source: MediaStreamAudioSourceNode | null = null;
@@ -58,7 +59,7 @@ export class MicCapture {
   constructor(
     private readonly ctx: AudioContext,
     private readonly stream: MediaStream,
-    private readonly onChunk: (data: string, mimeType: string) => void,
+    private readonly onChunk: (data: string, mimeType: string, level: number) => void,
   ) {}
 
   start(): void {
@@ -69,8 +70,9 @@ export class MicCapture {
     this.processor = this.ctx.createScriptProcessor(FRAMES, 1, 1);
     this.processor.onaudioprocess = (e) => {
       if (this.muted) return;
-      const pcm = float32ToInt16(downsample(e.inputBuffer.getChannelData(0), this.ctx.sampleRate, rate));
-      if (pcm.length) this.onChunk(bytesToBase64(new Uint8Array(pcm.buffer)), mimeType);
+      const samples = downsample(e.inputBuffer.getChannelData(0), this.ctx.sampleRate, rate);
+      const pcm = float32ToInt16(samples);
+      if (pcm.length) this.onChunk(bytesToBase64(new Uint8Array(pcm.buffer)), mimeType, rms(samples));
     };
     // A processor runs only when it is connected on to the output; the gain keeps it silent.
     this.sink = this.ctx.createGain();

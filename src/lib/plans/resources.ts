@@ -128,13 +128,17 @@ export const RESOURCES = {
     shownAs: "article_autopilot",
     purposes: ["autopilot"],
   },
-  /** Seconds of Talk with Vizzy calls (Gemini Live audio, billed by the second), counted once as each ends. */
+  /**
+   * Seconds of Gemini Live audio, billed by the second: Talk with Vizzy calls, counted once as each
+   * ends, and sign-up voice chats on waitlist pages, counted once per sign-up when the chat is saved
+   * (the length the browser reported, at most 5 minutes).
+   */
   voice_seconds: {
     label: "Voice conversations",
     unit: "seconds",
     capped: false,
     shownAs: null,
-    purposes: ["onboarding_voice"],
+    purposes: ["onboarding_voice", "waitlist_voice"],
   },
 } as const;
 
@@ -209,6 +213,7 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   search_index: "Keeping search up to date",
   search_lookup: "Finding by meaning",
   knowledge: "Reading your knowledge",
+  waitlist_voice: "Sign-up voice chat",
 };
 
 /**

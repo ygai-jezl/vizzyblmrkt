@@ -36,12 +36,6 @@ export function VoiceChatDialog({ personId, signupId, onClose }: { personId: str
               {[chat.personName, day(chat.at), `${chat.turns.length} ${chat.turns.length === 1 ? "turn" : "turns"}`].filter(Boolean).join(" · ")}
             </p>
           </div>
-          {chat.summary ? (
-            <div className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
-              <q className="italic">{chat.summary}</q>
-              <p className="mt-1 text-xs text-neutral-500">Summary sent by their browser when the chat ended. We haven&rsquo;t checked it.</p>
-            </div>
-          ) : null}
           <ol className="space-y-3">
             {chat.turns.map((t, i) => (
               <li key={i} className={t.role === "user" ? "pl-6" : "pr-6"}>

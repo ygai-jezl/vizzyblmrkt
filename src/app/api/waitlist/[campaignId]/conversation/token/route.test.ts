@@ -2,9 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateAuthTokenParameters } from "@google/genai";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
-const { db, create, live } = vi.hoisted(() => {
+const { db, create, live, isRateLimited } = vi.hoisted(() => {
   const create = vi.fn(async (_params: unknown) => ({ name: "auth_tokens/abc" }));
-  return { db: { current: null as unknown }, create, live: { current: { authTokens: { create } } as unknown } };
+  return {
+    db: { current: null as unknown },
+    create,
+    live: { current: { authTokens: { create } } as unknown },
+    isRateLimited: vi.fn(async (_subject: string, _config: unknown) => false),
+  };
 });
 vi.mock("@/lib/tenant", async (orig) => {
   const actual = await orig<typeof import("@/lib/tenant")>();
@@ -12,6 +17,7 @@ vi.mock("@/lib/tenant", async (orig) => {
     ...actual,
     resolveTenantForRequest: async () => ({ tenantId: "ten_A", region: "us", source: "tenant_param" }),
     forTenant: (ctx: Parameters<typeof actual.forTenant>[0]) => actual.forTenant(ctx, db.current as never),
+    isRateLimited,
   };
 });
 vi.mock("@/lib/agents/gemini", () => ({ getLiveTokenClient: () => live.current }));
@@ -20,8 +26,10 @@ vi.mock("@/lib/content/create/activeBrandVoice", () => ({ activeBrandVoiceText: 
 import { POST } from "./route";
 import { LIVE_MODEL } from "@/lib/agents/liveConversation";
 
+let fake: FakeFirestore;
+
 function seed(signup: Record<string, unknown> = {}) {
-  const fake = new FakeFirestore();
+  fake = new FakeFirestore();
   fake.seed("campaigns", "beta", {
     tenantId: "ten_A",
     waitlistName: "Acme beta",
@@ -50,9 +58,12 @@ const token = () =>
     { params: Promise.resolve({ campaignId: "beta" }) },
   );
 
+const minted = () => (fake.raw("signups", "su1")?.voiceTokens as { minted?: number } | undefined)?.minted ?? 0;
+
 beforeEach(() => {
   vi.clearAllMocks();
   live.current = { authTokens: { create } };
+  isRateLimited.mockResolvedValue(false);
 });
 
 describe("starting a waitlist voice chat (POST conversation/token)", () => {
@@ -70,6 +81,20 @@ describe("starting a waitlist voice chat (POST conversation/token)", () => {
     expect(locked?.systemInstruction).toEqual(expect.stringContaining("Acme beta"));
     expect(locked).not.toHaveProperty("sessionResumption");
     expect(locked).not.toHaveProperty("speechConfig");
+  });
+
+  it("lets the chat send for 5 minutes, above the widget's own 3, and start within 1", async () => {
+    seed();
+    const before = Date.now();
+    await token();
+    const after = Date.now();
+    const { config } = create.mock.calls[0]![0] as CreateAuthTokenParameters;
+    const sendFor = Date.parse(String(config?.expireTime));
+    expect(sendFor).toBeGreaterThanOrEqual(before + 5 * 60_000);
+    expect(sendFor).toBeLessThanOrEqual(after + 5 * 60_000);
+    const startWithin = Date.parse(String(config?.newSessionExpireTime));
+    expect(startWithin).toBeGreaterThanOrEqual(before + 60_000);
+    expect(startWithin).toBeLessThanOrEqual(after + 60_000);
   });
 
   it("says the chat is already done for a sign-up that finished one", async () => {
@@ -106,5 +131,77 @@ describe("starting a waitlist voice chat (POST conversation/token)", () => {
     const res = await token();
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "unavailable" });
+  });
+});
+
+describe("how many voice chat tokens a sign-up and a brand get (POST conversation/token)", () => {
+  it("gives one sign-up at most 3 tokens, and refuses a fourth with 429 before asking Google", async () => {
+    seed();
+    for (let i = 1; i <= 3; i++) {
+      expect((await token()).status).toBe(200);
+      expect(minted()).toBe(i);
+    }
+    const fourth = await token();
+    expect(fourth.status).toBe(429);
+    expect(await fourth.json()).toEqual({ error: "too_many_tokens" });
+    expect(create).toHaveBeenCalledTimes(3);
+    expect(minted()).toBe(3);
+    // A sign-up that has had its tokens never uses up the brand's limit.
+    expect(isRateLimited).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the count beside the chat, with when the last token went", async () => {
+    seed();
+    await token();
+    expect(fake.raw("signups", "su1")).toMatchObject({ voiceTokens: { minted: 1, lastAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) } });
+    expect(fake.raw("signups", "su1")?.aiConversation).toBeUndefined();
+  });
+
+  it("counts two mints at once as two", async () => {
+    seed({ voiceTokens: { minted: 1, lastAt: "2026-11-27T09:00:00.000Z" } });
+    const [a, b] = await Promise.all([token(), token()]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(minted()).toBe(3);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it("never lets mints at once pass the cap together", async () => {
+    seed({ voiceTokens: { minted: 2, lastAt: "2026-11-27T09:00:00.000Z" } });
+    const statuses = (await Promise.all([token(), token(), token()])).map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 429, 429]);
+    expect(minted()).toBe(3);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses with 429 when the brand has had its chats for now, and counts nothing", async () => {
+    seed();
+    isRateLimited.mockResolvedValue(true);
+    const res = await token();
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "rate_limited" });
+    expect(create).not.toHaveBeenCalled();
+    expect(minted()).toBe(0);
+    expect(isRateLimited).toHaveBeenCalledWith("tenant:ten_A", { prefix: "waitlist_voice_token", burstLimit: 20, hourlyLimit: 200 });
+  });
+
+  it("gives the try back when Google gives no token", async () => {
+    seed();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    create.mockRejectedValueOnce(new Error("refused"));
+    expect((await token()).status).toBe(503);
+    expect(minted()).toBe(0);
+    create.mockResolvedValueOnce({ name: "" });
+    expect((await token()).status).toBe(503);
+    expect(minted()).toBe(0);
+    expect((await token()).status).toBe(200);
+    expect(minted()).toBe(1);
+  });
+
+  it("counts nothing when no Live key is set", async () => {
+    seed();
+    live.current = null;
+    expect((await token()).status).toBe(503);
+    expect(minted()).toBe(0);
+    expect(isRateLimited).not.toHaveBeenCalled();
   });
 });

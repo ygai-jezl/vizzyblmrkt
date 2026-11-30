@@ -144,7 +144,9 @@ describe("get_usage", () => {
     const voice = summary();
     voice.monthly.push({ feature: "voice_seconds", label: "Voice conversations", unit: "seconds", used: 252, limit: null, from: null, included: true, needs: null, byPurpose: { onboarding_voice: 252 } });
     const withVoice = (await agentUsage(ctx, { summary: async () => voice })).body as { note: string; thisBrand: Array<Record<string, unknown>> };
-    expect(withVoice.note).toContain("Voice conversations counts the seconds of each Talk with Vizzy call, from its start to its end.");
+    expect(withVoice.note).toContain("Voice conversations counts the seconds of each Talk with Vizzy call, from its start to its end, and of each sign-up voice chat");
+    expect(withVoice.note).toContain("A sign-up voice chat is counted once per sign-up, when the chat is saved; a chat that is never saved");
+    expect(withVoice.note).toContain("is not counted.");
     expect(withVoice.thisBrand.find((x) => x.key === "voice_seconds")).toMatchObject({ usedThisMonth: 252, byFeature: [{ feature: "Talk with Vizzy", usedThisMonth: 252 }] });
   });
 });

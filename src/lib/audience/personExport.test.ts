@@ -26,6 +26,7 @@ describe("exportWholePerson", () => {
       referralLink: "https://example.test/r",
       score: 0,
       createdAt: new Date(T0).toISOString(),
+      voiceTokens: { minted: 2, lastAt: new Date(T0).toISOString() },
     });
     db.seed("email_events", "ev1", { tenantId: TENANT_ID, signupId: "s_ada", type: "open" });
     db.seed("invites", "inv_1", { tenantId: TENANT_ID, signupId: "s_ada", campaignId: "camp1" });
@@ -42,6 +43,8 @@ describe("exportWholePerson", () => {
     const signups = doc.signups as Array<Record<string, unknown>>;
     expect(signups).toHaveLength(1);
     expect(signups[0]!.verificationToken).toBeUndefined();
+    // How many voice chat tokens the sign-up was given goes out with it.
+    expect(signups[0]!.voiceTokens).toEqual({ minted: 2, lastAt: new Date(T0).toISOString() });
     expect(doc.launchEmails).toHaveLength(1);
     expect(doc.invites).toHaveLength(1);
     expect(doc.waitlistJourneys).toHaveLength(1);

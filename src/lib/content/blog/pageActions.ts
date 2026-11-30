@@ -6,7 +6,8 @@ import { forTenant } from "@/lib/tenant";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { isBrandMapPagesEnabled, isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { recountForRows } from "@/lib/brandMap/recount";
-import { pickWritten } from "@/lib/nextUp/done";
+import { articlesGone, pickWritten } from "@/lib/nextUp/done";
+import { questionsNow } from "@/lib/contentStrategy/questions";
 import { buildPlanPage, pageFingerprint } from "./pageRow";
 import { softly } from "./mapActions";
 
@@ -34,6 +35,12 @@ async function recountAfter(ctx: TenantContext, rows: Array<Partial<BrandMapPage
 }
 
 export type PageSync = "written" | "unchanged" | "removed" | "off";
+
+/** Which of the questions named are open now (for Done lately once an article is deleted). */
+const openNowOf = (ctx: TenantContext, deps: PageDeps) => async (ids: string[]) => {
+  const now = await questionsNow(ctx, ids, { db: deps.db });
+  return new Set(ids.filter((id) => now.get(id)?.state === "open"));
+};
 
 /**
  * Bring a plan's row up to date: written when its facts changed, removed when the plan is
@@ -75,11 +82,15 @@ export async function writePageRow(ctx: TenantContext, id: string, facts: BrandM
       return wrote ? row : null;
     },
   );
-  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): a pick whose question this article answers moves to
-  // Done lately. Not in a bulk backfill, and never failing the write.
-  if (wrote && deps.recount !== false && facts.kind === "article") await pickWritten(ctx, facts, { db: deps.db, now: deps.now });
-  if (wrote) await recountAfter(ctx, [before, facts], deps);
-  return wrote;
+  if (!wrote) return false;
+  // The recount, and Next up keeping up beside it (NEXT_UP_KEEP_UP_ENABLED): a pick whose question
+  // this article answers moves to Done lately. Together, so the hook never eats the recount's time
+  // in a hook's bounded wait. Not in a bulk backfill, and never failing the write.
+  await Promise.all([
+    recountAfter(ctx, [before, facts], deps),
+    deps.recount !== false && facts.kind === "article" ? pickWritten(ctx, facts, { db: deps.db, now: deps.now }) : null,
+  ]);
+  return true;
 }
 
 /** Remove an article's row (its plan was deleted). True when there was one. */
@@ -91,13 +102,19 @@ export async function removePlanPage(ctx: TenantContext, planId: string, deps: P
   if (!row) return false;
   await pages.delete(id);
   await recountAfter(ctx, [row], deps);
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): its question is open again, so it leaves Done lately
+  // (after the recount, so a moved map's subjects already say which questions are open).
+  await articlesGone(ctx, { planIds: [planId] }, { db: deps.db, openNow: openNowOf(ctx, deps) });
   return true;
 }
 
 /** Remove every article row of a programme (it was deleted). */
 export async function removeWorkspacePages(ctx: TenantContext, workspaceId: string, deps: PageDeps = {}): Promise<number> {
   if (!isBrandMapPagesEnabled()) return 0;
-  return forTenant(ctx, deps.db).brandMapPages.deleteWhere([["workspaceId", "==", workspaceId]]);
+  const removed = await forTenant(ctx, deps.db).brandMapPages.deleteWhere([["workspaceId", "==", workspaceId]]);
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): the programme's articles leave Done lately.
+  await articlesGone(ctx, { workspaceId }, { db: deps.db, openNow: openNowOf(ctx, deps) });
+  return removed;
 }
 
 /** The hooks' form of syncPlanPage: after the caller's own write, bounded, never throwing. */

@@ -4,13 +4,16 @@ import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BrandMapPageFactsSchema, type BrandMapPageFacts } from "@/lib/types/brandMapPage";
 import { nextUpDocId, type NextUpDoc, type NextUpPick } from "@/lib/types/autopilot";
-import { syncPlanPage, writePageRow } from "@/lib/content/blog/pageActions";
+import { removePlanPage, removeWorkspacePages, syncPlanPage, writePageRow } from "@/lib/content/blog/pageActions";
 import { samplePlan } from "@/lib/content/blog/testing/samplePlan";
 import { learnedFor } from "@/lib/loops/read";
 import { countMade, loopWeekOf } from "@/lib/loops/count";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import { dropPick, pickWritten, rowQuestionIds, withDone } from "./done";
 import { usedPick } from "./pick";
+import { keepNextUpTrue } from "./chips";
+import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
+import { saveBrandMap } from "@/lib/brandMap/store";
 
 /** Next up keeps up: a pick whose question gets an article moves to Done lately. A made-up physio clinic. */
 
@@ -19,6 +22,18 @@ const B: TenantContext = { tenantId: "ten_B", region: "us", source: "idtoken", u
 const NOW = new Date("2026-11-28T20:24:00.000Z");
 const now = () => NOW;
 const SWITCHES = ["BRAND_MAP_ENABLED", "BRAND_MAP_PAGES_ENABLED", "BRAND_MAP_NEXT_UP_ENABLED", "NEXT_UP_KEEP_UP_ENABLED", "CREATE_ARTICLE_AUTOPILOT_ENABLED"];
+
+/** The same questions on a saved map, for what reads it. */
+const KNEES = BrandMapDecidedSchema.parse({
+  identity: { name: "Acme Physio" },
+  subjects: [
+    {
+      id: "sub_knees001",
+      name: "Knees",
+      questions: [1, 2, 3].map((n) => ({ id: `q_knee000${n}`, text: `Why does my knee click ${n}?`, intent: "other" })),
+    },
+  ],
+});
 
 const pick = (n: number, over: Partial<NextUpPick> = {}): NextUpPick => ({
   questionId: `q_knee000${n}`,
@@ -52,7 +67,7 @@ describe("a pick whose question gets an article", () => {
       expect(await writePageRow(A, "p_plan_1", row({ state }), { db, now })).toBe(true);
       const doc = await stored(db);
       expect(doc!.picks.map((p) => p.questionId)).toEqual(["q_knee0002"]);
-      expect(doc!.done).toEqual([{ questionId: "q_knee0001", question: "Why does my knee click 1?", planId: "plan_1", workspaceId: "ws1", state: "writing", url: null, at: NOW.toISOString() }]);
+      expect(doc!.done).toEqual([{ questionId: "q_knee0001", question: "Why does my knee click 1?", planId: "plan_1", workspaceId: "ws1", state: "writing", url: null, at: NOW.toISOString(), writtenAt: NOW.toISOString() }]);
       expect(doc!.refillAt).toBeUndefined();
     }
     const db = new FakeFirestore();
@@ -62,7 +77,7 @@ describe("a pick whose question gets an article", () => {
     const later = () => new Date("2026-11-28T20:35:00.000Z");
     await writePageRow(A, "p_plan_1", row({ state: "live", url: "https://physio.example/blog/knee-click", liveAt: "2026-11-28T20:35:00.000Z" }), { db, now: later });
     expect((await stored(db))!.done).toEqual([
-      { questionId: "q_knee0001", question: "Why does my knee click 1?", planId: "plan_1", workspaceId: "ws1", state: "live", url: "https://physio.example/blog/knee-click", at: NOW.toISOString(), liveAt: "2026-11-28T20:35:00.000Z" },
+      { questionId: "q_knee0001", question: "Why does my knee click 1?", planId: "plan_1", workspaceId: "ws1", state: "live", url: "https://physio.example/blog/knee-click", at: NOW.toISOString(), writtenAt: NOW.toISOString(), liveAt: "2026-11-28T20:35:00.000Z" },
     ]);
   });
 
@@ -156,6 +171,101 @@ describe("a pick whose question gets an article", () => {
   });
 });
 
+describe("a deleted article", () => {
+  const entry = (n: number, planId: string, workspaceId = "ws1") => ({ questionId: `q_knee000${n}`, question: `Why does my knee click ${n}?`, planId, workspaceId, state: "writing" as const, url: null, at: "2026-11-28T20:24:00.000Z" });
+
+  it("leaves Done lately, since its question is open again; a deleted programme takes its articles with it", async () => {
+    const db = new FakeFirestore();
+    await seedNextUp(db, [], { done: [entry(1, "plan_1"), entry(2, "plan_2"), entry(3, "plan_3", "ws2")] });
+    await seedNextUp(db, [], { done: [entry(1, "plan_1")] }, B);
+    await writePageRow(A, "p_plan_1", row(), { db, now });
+    expect(await removePlanPage(A, "plan_1", { db })).toBe(true);
+    expect((await stored(db))!.done!.map((d) => d.planId)).toEqual(["plan_2", "plan_3"]);
+    await removeWorkspacePages(A, "ws2", { db });
+    expect((await stored(db))!.done!.map((d) => d.planId)).toEqual(["plan_2"]);
+    // Another brand's entry for the same plan id stays.
+    expect((await stored(db, B))!.done!.map((d) => d.planId)).toEqual(["plan_1"]);
+  });
+
+  it("gives way to a new article on its question when its own row is gone", async () => {
+    const db = new FakeFirestore();
+    await seedNextUp(db, [], { done: [entry(1, "plan_old")] });
+    // plan_old's row was deleted while the hooks were off; plan_new now answers the question.
+    await writePageRow(A, "p_plan_new", row({ planId: "plan_new" }), { db, now });
+    expect((await stored(db))!.done).toEqual([{ ...entry(1, "plan_new"), at: NOW.toISOString(), writtenAt: NOW.toISOString() }]);
+    // While the other article is still there, a draft of a second one leaves the entry alone.
+    const kept = new FakeFirestore();
+    await seedNextUp(kept, [], { done: [entry(1, "plan_old")] });
+    await writePageRow(A, "p_plan_old", row({ planId: "plan_old" }), { db: kept, now });
+    await writePageRow(A, "p_plan_new", row({ planId: "plan_new" }), { db: kept, now });
+    expect((await stored(kept))!.done![0]!.planId).toBe("plan_old");
+  });
+
+  it("also takes off an entry found answered on read once its question is open again", async () => {
+    const db = new FakeFirestore();
+    await saveBrandMap(A, { baseRev: 0, decided: KNEES }, { db, nowMs: NOW.getTime() });
+    // Found answered on read: no article named. Another entry's question is still answered by its own article.
+    const found = { ...entry(1, "plan_x"), planId: null, workspaceId: null, state: "live" as const };
+    await seedNextUp(db, [], { done: [found, entry(2, "plan_2")] });
+    await writePageRow(A, "p_plan_1", row(), { db, now });
+    await writePageRow(A, "p_plan_2", row({ planId: "plan_2", primaryRef: "q_knee0002", primaryQuestion: "Why does my knee click 2?" }), { db, now });
+    await removePlanPage(A, "plan_1", { db });
+    expect((await stored(db))!.done!.map((d) => d.questionId)).toEqual(["q_knee0002"]);
+  });
+
+  it("with the switch off, leaves Done lately as it is", async () => {
+    const db = new FakeFirestore();
+    await seedNextUp(db, [], { done: [entry(1, "plan_1")] });
+    await writePageRow(A, "p_plan_1", row(), { db, now });
+    vi.stubEnv("NEXT_UP_KEEP_UP_ENABLED", "false");
+    await removePlanPage(A, "plan_1", { db });
+    expect((await stored(db))!.done).toHaveLength(1);
+  });
+});
+
+describe("an entry found answered on read", () => {
+  const found = { questionId: "q_knee0001", question: "Why does my knee click 1?", planId: null, workspaceId: null, state: "live" as const, url: null, at: "2026-11-29T09:00:00.000Z" };
+
+  it("stays live when another article only plans its question, and takes an article only from a live row", async () => {
+    const db = new FakeFirestore();
+    await seedNextUp(db, [], { done: [found] });
+    await writePageRow(A, "p_plan_9", row({ planId: "plan_9", primaryRef: "q_other001", questions: [{ text: "Why does my knee click 1?", ref: "q_knee0001" }] }), { db, now });
+    expect((await stored(db))!.done).toEqual([found]);
+    await writePageRow(A, "p_plan_9", row({ planId: "plan_9", primaryRef: "q_other001", questions: [{ text: "Why does my knee click 1?", ref: "q_knee0001" }], state: "live", url: "https://physio.example/b", liveAt: NOW.toISOString() }), { db, now });
+    expect((await stored(db))!.done).toEqual([{ ...found, planId: "plan_9", workspaceId: "ws1", url: "https://physio.example/b", liveAt: NOW.toISOString() }]);
+  });
+
+  it("goes back to writing only for its own article", async () => {
+    const db = new FakeFirestore();
+    await seedNextUp(db, [pick(1)]);
+    const live = { state: "live", url: "https://physio.example/a", liveAt: NOW.toISOString() };
+    await writePageRow(A, "p_plan_1", row(live), { db, now });
+    await writePageRow(A, "p_plan_2", row({ planId: "plan_2" }), { db, now });
+    expect((await stored(db))!.done![0]).toMatchObject({ planId: "plan_1", state: "live" });
+    // Its own live mark was taken off.
+    await writePageRow(A, "p_plan_1", row({ state: "approved" }), { db, now });
+    expect((await stored(db))!.done![0]).toMatchObject({ planId: "plan_1", state: "writing" });
+  });
+
+  it("counts nothing for the learning loops: only a row written for the pick counts it kept", async () => {
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const db = new FakeFirestore();
+    await saveBrandMap(A, { baseRev: 0, decided: KNEES }, { db, nowMs: NOW.getTime() });
+    const { stamp } = await learnedFor(A, "next_up", { promptId: "next_up.pick" });
+    await seedNextUp(db, [pick(1, { made: stamp })]);
+    await countMade(A, "next_up", stamp, { type: "next_up", db });
+    // The article was saved while the switch was off, so only the read finds it.
+    vi.stubEnv("NEXT_UP_KEEP_UP_ENABLED", "false");
+    await writePageRow(A, "p_plan_1", row(), { db, now });
+    vi.stubEnv("NEXT_UP_KEEP_UP_ENABLED", "true");
+    const doc = await keepNextUpTrue(A, await stored(db), { db, now, theirs: async () => null });
+    expect(doc!.done).toEqual([expect.objectContaining({ questionId: "q_knee0001", planId: "plan_1" })]);
+    expect(doc!.done![0]).not.toHaveProperty("writtenAt");
+    const week = sumWeek(db, A.tenantId, loopWeekOf(new Date())) as { c: Record<string, Record<string, unknown>> };
+    expect(week.c.next_up!.next_up).toEqual({ v0: { none: { made: 1 } } });
+  });
+});
+
 describe("a pick the autopilot takes (dropPick kept)", () => {
   it("isn't said to be done until its article exists: it waits unseen, then the article's row moves it to Done lately", async () => {
     const db = new FakeFirestore();
@@ -170,7 +280,7 @@ describe("a pick the autopilot takes (dropPick kept)", () => {
     const later = () => new Date("2026-12-01T09:00:00.000Z");
     await writePageRow(A, "p_ap_1", row({ planId: "ap_1", state: "draft" }), { db, now: later });
     doc = await stored(db);
-    expect(doc!.done).toEqual([{ questionId: "q_knee0001", question: "Why does my knee click 1?", planId: "ap_1", workspaceId: "ws1", state: "writing", url: null, at: "2026-12-01T09:00:00.000Z" }]);
+    expect(doc!.done).toEqual([{ questionId: "q_knee0001", question: "Why does my knee click 1?", planId: "ap_1", workspaceId: "ws1", state: "writing", url: null, at: "2026-12-01T09:00:00.000Z", writtenAt: "2026-12-01T09:00:00.000Z" }]);
     expect(doc!.taken).toEqual([]);
   });
 

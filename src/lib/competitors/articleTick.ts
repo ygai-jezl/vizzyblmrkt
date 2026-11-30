@@ -46,10 +46,12 @@ import { cleanTitle } from "./titles";
  * under a lease. A brand stops at its monthly cap. A read starts only with enough time left to
  * finish, so a busy tick reads nothing rather than leaving a read half done.
  *
- * When nothing is waiting for a brand, a spare slot reads again an article an older reader read
- * (readerVersion), newest first, while the brand keeps REFRESH_RESERVE of its month's reads for new
- * posts. A read again keeps the day it was first read, so an old article without a date never looks
- * new, and one that finds nothing keeps what the older reader found.
+ * New posts come first, for every brand: only once each brand's waiting articles have had their
+ * turn do slots left in the tick read again an article an older reader read (readerVersion), newest
+ * first, for brands with nothing new waiting, while each keeps REFRESH_RESERVE of its month's reads
+ * for new posts. A read keeps the day the article was first read, so an old article without a date
+ * never looks new; a read again that finds nothing keeps what the older reader found, and its model
+ * call still counts against the month.
  */
 
 export interface ArticleTickDeps extends ReadDeps, ArticleStoreDeps, FetchDeps {
@@ -148,7 +150,8 @@ type Outcome = "read" | "failed" | "skipped" | "again" | "kept";
 
 /**
  * Close a read that saved nothing. A first read records why; a read again keeps what the older
- * reader found and is marked current, so it isn't tried again.
+ * reader found and is marked current, so it isn't tried again. Either way, a model call made counts
+ * against the month (`readMonth` in the patch), as readsThisMonth counts reads.
  */
 async function unread(
   ctx: TenantContext,
@@ -160,7 +163,7 @@ async function unread(
   deps: ArticleTickDeps,
 ): Promise<Outcome> {
   if (refresh) {
-    await finishArticle(ctx, a.id, leaseId, { status: "read", version: readerVersion(a.readBy ?? "direct") }, deps);
+    await finishArticle(ctx, a.id, leaseId, { status: "read", version: readerVersion(a.readBy ?? "direct"), ...(patch.readMonth ? { readMonth: patch.readMonth } : {}) }, deps);
     return "kept";
   }
   await finishArticle(ctx, a.id, leaseId, patch, deps);
@@ -197,9 +200,10 @@ export async function readOneArticle(
   const now = new Date(clock());
   const refresh = Boolean(opts.refresh);
   const timeLeft = () => deadlineMs - clock() - SAVE_MS;
-  // A read again keeps the day the article was first read: where it has no date of its own, that
-  // day is the one it counts on (coverage.ts articleDay), so it must not look new.
-  const readAt = refresh && a.readAt ? a.readAt : now.toISOString();
+  // A read keeps the day the article was first read: where it has no date of its own, that day is
+  // the one it counts on (coverage.ts articleDay), so it must not look new. A queued article has
+  // none yet; one whose read again stopped half way comes back as waiting with its day still on it.
+  const readAt = a.readAt ?? now.toISOString();
   const saved = (patch: Partial<CompetitorArticle> & { readBy: "direct" | "google" }) =>
     finishArticle(ctx, a.id, leaseId, { status: "read", problem: null, readAt, readMonth: monthOf(now), version: readerVersion(patch.readBy), ...patch }, deps);
   const stop = (patch: Partial<CompetitorArticle>, outcome: Outcome) => unread(ctx, a, leaseId, patch, outcome, refresh, deps);
@@ -279,6 +283,29 @@ export async function runArticleReads(opts: { deadlineMs: number }, deps: Articl
   const order = [...tenants.slice(offset), ...tenants.slice(0, offset)];
 
   const reads: Array<Promise<void>> = [];
+  const full = () => reads.length >= READS_PER_TICK || opts.deadlineMs - clock() < MIN_LEFT_MS;
+  /** Claim and start reading one article, in a slot of this tick. */
+  const start = async (t: Tenant, ctx: TenantContext, c: Competitor, a: CompetitorArticle, refresh: boolean) => {
+    const leaseId = randomUUID();
+    const mine = await claimArticle(ctx, a.id, leaseId, deps, { refresh });
+    if (!mine) return;
+    const deadline = Math.min(opts.deadlineMs, clock() + READ_MS);
+    reads.push(
+      readOneArticle(ctx, c, mine, leaseId, t.tenantName, deadline, deps, { refresh })
+        .then((outcome) => {
+          if (outcome === "read") result[refresh ? "refreshed" : "read"] += 1;
+          else if (outcome === "skipped") result.skipped += 1;
+          else if (outcome === "failed") result.failed += 1;
+        })
+        .catch((err: unknown) => {
+          result.failed += 1;
+          console.warn(`[competitors] ${t.id} article ${a.id} read failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+        }),
+    );
+  };
+
+  // Brands with nothing new waiting and reads to spare: they read again only in the slots new posts leave.
+  const spare: Array<{ t: Tenant; ctx: TenantContext; cap: number; watching: Map<string, Competitor> }> = [];
   for (const t of order) {
     if (opts.deadlineMs - clock() < MIN_LEFT_MS) break;
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
@@ -297,32 +324,31 @@ export async function runArticleReads(opts: { deadlineMs: number }, deps: Articl
 
       // Only competitors still watched: a paused one's articles wait.
       const watching = new Map(competitors.filter((c) => c.status === "watching").map((c) => [c.id, c]));
-      const watched = (a: CompetitorArticle) => watching.has(a.competitorId);
-      const waiting = (await articlesToRead(ctx, READS_PER_TICK * 3, deps)).filter(watched);
-      // Nothing new waiting: a spare slot reads again what an older reader read, short of the cap.
-      const refresh = !waiting.length && month < cap - REFRESH_RESERVE;
-      const next = refresh ? await articlesToRefresh(ctx, READS_PER_TICK * 3, watched, deps, { cap }) : waiting;
-      for (const a of next) {
-        if (reads.length >= READS_PER_TICK || opts.deadlineMs - clock() < MIN_LEFT_MS) break;
-        const leaseId = randomUUID();
-        const mine = await claimArticle(ctx, a.id, leaseId, deps, { refresh });
-        if (!mine) continue;
-        const deadline = Math.min(opts.deadlineMs, clock() + READ_MS);
-        reads.push(
-          readOneArticle(ctx, watching.get(a.competitorId)!, mine, leaseId, t.tenantName, deadline, deps, { refresh })
-            .then((outcome) => {
-              if (outcome === "read") result[refresh ? "refreshed" : "read"] += 1;
-              else if (outcome === "skipped") result.skipped += 1;
-              else if (outcome === "failed") result.failed += 1;
-            })
-            .catch((err: unknown) => {
-              result.failed += 1;
-              console.warn(`[competitors] ${t.id} article ${a.id} read failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
-            }),
-        );
+      const waiting = (await articlesToRead(ctx, READS_PER_TICK * 3, deps)).filter((a) => watching.has(a.competitorId));
+      // Nothing new waiting: this brand may read again what an older reader read, short of the cap, once every brand's new posts have had their turn.
+      if (!waiting.length) {
+        if (month < cap - REFRESH_RESERVE) spare.push({ t, ctx, cap, watching });
+        continue;
+      }
+      for (const a of waiting) {
+        if (full()) break;
+        await start(t, ctx, watching.get(a.competitorId)!, a, false);
       }
     } catch (err) {
       console.warn(`[competitors] tenant ${t.id} (${t.region}) articles failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+    }
+  }
+
+  for (const s of spare) {
+    if (full()) break;
+    try {
+      const older = await articlesToRefresh(s.ctx, READS_PER_TICK * 3, (a) => s.watching.has(a.competitorId), deps, { cap: s.cap });
+      for (const a of older) {
+        if (full()) break;
+        await start(s.t, s.ctx, s.watching.get(a.competitorId)!, a, true);
+      }
+    } catch (err) {
+      console.warn(`[competitors] tenant ${s.t.id} (${s.t.region}) reading again failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     }
   }
   await Promise.all(reads);

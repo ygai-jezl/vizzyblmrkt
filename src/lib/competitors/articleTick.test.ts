@@ -8,7 +8,7 @@ import type { BrandMap } from "@/lib/types/brandMap";
 import type { CompetitorArticle } from "@/lib/types/competitor";
 import type { Tenant } from "@/lib/types/tenant";
 import { usageThisMonth } from "@/lib/plans/meter";
-import { listArticles } from "./articles";
+import { listArticles, readsThisMonth } from "./articles";
 import { runArticleReads, type ArticleTickDeps } from "./articleTick";
 import { listPosts, monitorCompetitor, savePosts } from "./store";
 
@@ -60,11 +60,11 @@ const MAP = {
   names: [],
 } as unknown as BrandMap;
 
-async function competitor(posts: number, opts: { reader?: "google"; status?: "paused" } = {}): Promise<string> {
-  const r = await monitorCompetitor(A, { website: "rival.test", name: "Rival" }, { db });
+async function competitor(posts: number, opts: { reader?: "google"; status?: "paused" } = {}, ctx: TenantContext = A): Promise<string> {
+  const r = await monitorCompetitor(ctx, { website: "rival.test", name: "Rival" }, { db });
   if (!r.ok) throw new Error(r.error);
   const id = r.value.competitor.id;
-  await forTenant(A, db).competitors.update(id, {
+  await forTenant(ctx, db).competitors.update(id, {
     status: opts.status ?? "watching",
     stage: null,
     reader: opts.reader ?? "direct",
@@ -72,7 +72,7 @@ async function competitor(posts: number, opts: { reader?: "google"; status?: "pa
     lastPostsCheckAt: "2026-11-10T00:00:00.000Z",
   });
   await savePosts(
-    A,
+    ctx,
     id,
     Array.from({ length: posts }, (_, i) => ({
       url: `${W}/blog/post-${i + 1}`,
@@ -345,6 +345,46 @@ describe("reading again for their points (COMPETITOR_COVERAGE_ENABLED)", () => {
     expect(await one(p1!.id)).toMatchObject({ version: 4, readAt: "2026-10-03T09:00:00.000Z", readMonth: "2026-11", publishedAt: null, points: ["Better forms beat more traffic"] });
     expect(await one(p2!.id)).toMatchObject({ version: 4, readAt: p2!.readAt, points: ["Better forms beat more traffic"] });
     expect(await tick()).toMatchObject({ refreshed: 0 });
+  });
+
+  it("reads every brand's new posts before any brand reads again, so a new post never waits behind re-reads", async () => {
+    const B: TenantContext = { tenantId: "ten_B", region: "us", source: "system" };
+    const both = [tenant("ten_A", ["competitors", "competitor_articles"]), tenant("ten_B", ["competitors", "competitor_articles"])];
+    // Brand A is first in this tick's turn order.
+    const offset = Math.floor(NOW / 120_000) % 2;
+    const listTenants = async () => (offset === 0 ? both : [both[1]!, both[0]!]);
+    await competitor(4);
+    await tick();
+    await tick();
+    expect((await listArticles(A, (await forTenant(A, db).competitors.find({}))[0]!.id, deps)).filter((a) => a.status === "read")).toHaveLength(4);
+    // On: every one of A's articles is stale, enough to fill the tick. Then B starts watching, with one new post.
+    coverageOn();
+    const b = await competitor(1, {}, B);
+    expect(await runArticleReads({ deadlineMs: NOW + 40_000 }, { ...deps, listTenants })).toMatchObject({ read: 1, refreshed: 2 });
+    expect((await listArticles(B, b, deps)).map((a) => a.status)).toEqual(["read"]);
+  });
+
+  it("keeps the day first read when a read again that stopped half way is read as new", async () => {
+    const id = await competitor(1);
+    await tick();
+    const [a] = await listArticles(A, id, deps);
+    // A read again that died after its claim: still reading, its lease long gone, its first day on it.
+    await forTenant(A, db).competitorArticles.update(a!.id, { status: "reading", leaseId: "gone", leaseUntil: "2026-11-17T11:00:00.000Z", readAt: "2026-10-03T09:00:00.000Z" });
+    expect(await tick()).toMatchObject({ read: 1 });
+    expect(await one(a!.id)).toMatchObject({ status: "read", readAt: "2026-10-03T09:00:00.000Z", readMonth: "2026-11" });
+  });
+
+  it("counts a read again that keeps what it had against the month, as its model call was made", async () => {
+    const id = await competitor(1);
+    await tick();
+    const [a] = await listArticles(A, id, deps);
+    await forTenant(A, db).competitorArticles.update(a!.id, { readMonth: "2026-10" });
+    expect(await readsThisMonth(A, deps)).toBe(0);
+    coverageOn();
+    deps.generate.mockResolvedValue(null);
+    await tick();
+    expect(await one(a!.id)).toMatchObject({ status: "read", version: 4, readMonth: "2026-11", summary: ANSWER.summary });
+    expect(await readsThisMonth(A, deps)).toBe(1);
   });
 
   it("goes newest first, by the month each was read in", async () => {

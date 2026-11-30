@@ -4,6 +4,122 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0032 · Voice chat insights: AI reads sign-up voice chats saved under a notice, for admins only (2026-11-30)
+
+Context: the sign-up voice chat (piece 3, `fix/voice-chat`) saves each chat on the sign-up and
+meters its seconds, but nothing reads it: an admin opens the transcript and reads it whole. The
+follow-ups plan's piece 4 was approved on 27 Nov with every decision as picked (17 to 25, 40 and 41),
+25 included after the explanation that browser voice needs single use tokens, which only the Gemini
+API issues. Branch `feat/voice-insights`. Three new switches, all `"false"`: `VOICE_INSIGHTS_ENABLED`,
+`VOICE_INSIGHTS_THEMES_ENABLED` and `SEARCH_KIND_VOICE_CHAT_ENABLED`. One new regional store
+(`voice_themes`), one new search kind outside `SEARCH_KINDS`, no new index, rules change, dependency,
+service or Vizzy change. ADR-0030 is held by another pull request open at the same time, and ADR-0031
+is Work's Log drafts.
+
+### Decided
+
+1. **A launch opts in, under a notice** (decisions 19 and 40). Read voice chats with AI is a box in a
+   launch's AI Conversation settings, off by default. While it is on, the switch is on and the brand
+   may use `voice_insights`, the widget shows a notice line before the chat ("{brand} keeps what you
+   say here, and AI reads it to sum up the chat."), sends the notice version it showed with the token
+   request, the token route keeps it on `voiceTokens.notice`, and `/complete` copies it to
+   `aiConversation.notice` only while the opt-in still holds. Only then does `/complete` mark the
+   chat `voiceInsightDue`. A chat without `notice` is never read by AI: not by the tick, not by Sum up
+   this chat, not by the themes.
+2. **A tick lane reads each chat** (decision 18): `voice-insights`, every 5th tick at offset 3, loaded
+   lazily inside the tick's branch. It reads a page of each granted brand's due chats by equality
+   (the brand and `voiceInsightDue`), at most 5 a brand a run and 200 a brand a day (a count on the
+   brand record, taken in a transaction just before the model is asked), with 3 tries before it
+   gives up. Sum up this chat is an admin's button for a chat under the notice that the lane passed
+   over (still due 30 minutes after it was saved) or gave up on.
+3. **One grounded call** (`src/lib/voiceInsights/read.ts`, prompt `voice_chat.insight`): the turns
+   fenced as data, the newest 12,000 characters kept. A point, a topic or a field value survives
+   only when its quote sits inside one of the person's own turns (`quoteKey` and `quoteIn`, moved to
+   `src/lib/agents/grounding.ts`): an agent turn never counts, so a made up model turn can't put
+   words in their mouth. Topics must be the launch's probe topics as written. The summary is the
+   surviving points, scrubbed of the person's name and address, in house style, at most 280
+   characters, refused on an AI tell. Metered as `voice_insights` on `model_tokens`, with its LOOPS
+   line (`none`: learning would carry one person's words into another's summary) and counted made.
+4. **Where it runs** (decision 23): `generateJsonWithSchema` takes an optional `region`, passed only
+   by the voice insight and themes calls. On Vertex with the runtime service account it uses a client
+   per location (us-central1, europe-west4, asia-southeast1, each overridable with
+   `GEMINI_TEXT_LOCATION_*`, "global" keeping that region global), and asks once more on the global
+   endpoint when Vertex says the model isn't served there (a 404, nothing ran). An express key and
+   the Developer API keep the one client. Calls without `region` don't move. The Live audio stays on
+   the Gemini API (decision 25).
+5. **The summary lives on the sign-up** (decision 17): `aiConversation.insight` (summary, topics,
+   model, prompt version, when, state, tries). Erase, export and launch deletion already cover it;
+   the BigQuery mirror keeps it after an erase, as it keeps the transcript (`BQ_GAP`).
+6. **Admins only** (decision 41): the person view and `personTimelineView.ts` leave the summary and
+   topics out on the server for a member, so they never reach the browser. Members see that a chat
+   happened, and on which launch, as before.
+7. **Fields are proposed on the server** (decision 20). While `AUDIENCE_VIZZY_FIELDS_ENABLED` is on,
+   the read is offered the person fields Vizzy may read whose value can be spoken (select, status,
+   multi select, checkbox, number, date, and text fields Vizzy may read; never currency, since minor
+   units can't be heard safely). Each grounded value becomes one Vizzy suggestion through
+   `suggestFieldChanges`, with the person's words as the reason, a new `voice_chat` signal naming
+   the sign-up, and who asked: the system for the tick, the admin for Sum up this chat
+   (`requestedBy`). Vizzy suggests on the person's page and Review's Suggestions about people say
+   "From their voice chat on the {launch} sign-up page", read when shown ("a sign-up page" once the
+   sign-up or the launch's name is gone). No words enter Vizzy's chat.
+8. **Themes per launch** (decision 22): a new regional collection, `voice_themes` (`vt_<campaignId>`),
+   through `forTenant`. Each summary done counts toward its launch (`newSince`); at 10 the launch is
+   due (`due`, found by equality) and the lane rebuilds it with one call on `voice_chat.themes`, in
+   the brand's region, metered as `voice_insights`, reading up to 500 summaries and never the
+   transcripts. A theme survives only when at least 2 summaries rest on it by id; its label is in
+   house style, at most 60 characters, with no AI tell, scrubber mark or anyone's name or address
+   (dropped, never rewritten). Up to 8 themes, most people first, at most 500 sign-up ids each, a
+   person once a theme. Three failed builds set the launch aside until 10 more summaries come in.
+   The launch's Overview shows What people said to everyone on the team (labels and counts); an
+   admin opens a theme to its people, newest first, through an admin only route. The person's erase
+   takes their sign-up out of each theme (a theme left with nobody goes), their export lists the
+   themes that hold it, and deleting the launch deletes the document, whatever the switches say.
+9. **Chats in brand search, for admins only** (decision 21): a new kind, `voice_chat`, with the
+   sign-up id as its ref, the summary and topics as its body, titled by its launch and opening the
+   person's page, never the transcript or the name. It sits in `PEOPLE_SEARCH_KINDS`, outside
+   `SEARCH_KINDS`. With no kinds asked, the store filters to `SEARCH_KINDS` before the search, so a
+   voice chat comes back only when named, and `searchBrand` names it only for a person in the app
+   whose role is admin (`findsPeopleKinds`). Members, Vizzy and callers with no viewer (the brand
+   context, Next up, the autopilot, brand strategy) never get it, and the three that put hits in
+   prompts also keep brand hits only (`isBrandHit`). It is never sent to the Ranking API: the rest is
+   reranked around it in its place. `/api/agent/search` still reads `SEARCH_KINDS` only, so Vizzy's
+   `search_client.py` doesn't change and no Vizzy redeploy is needed. The feeder lists none while the
+   switch is off or the brand lacks `voice_insights`, so the scheduled check removes them; a summary
+   is written through when it is done; the person's erase and launch deletion remove them, forced.
+10. **Plans** (decision 24): `voice_insights` is in Pro and Ultra (and every metered feature on a
+    self-hosted copy). The hosted copy lists it in `GRANTED_ONLY_FEATURES` until AI credits are
+    charged, so only brands granted it get insights.
+
+### Indexes and cost
+
+No new index: every query is equality only on the brand and one or two fields (`voiceInsightDue`,
+`due`, `campaignId` with `aiConversation.insight.state`), served by single field indexes, paged by
+id where it pages. Per chat: one model call (up to 3 on failures), one sign-up write, one brand
+counter transaction, and, with themes, one upsert on the launch's themes. Per 10 summaries on a
+launch: one read of up to 500 sign-ups (summaries and names only, by projection) and one call. Per
+brand per lane run: one due query, and one themes query while themes are on. Search: one embedding
+batch per changed summary, as any record.
+
+### Gaps we accept
+
+- The BigQuery mirror keeps a summary after an erase, as it keeps the transcript (`BQ_GAP`).
+- A launch with more than 500 summaries builds its themes from 500 of them, newest first by when AI
+  read them among those the query returns.
+- Themes count only summaries made while their switch is on: turning it on later starts from the
+  next 10.
+- The search feeder reads at most 20,000 summed up chats a brand a check; past that the kind isn't
+  read in full and nothing of it is removed until it is.
+- The length and content of a chat come from the browser (piece 3); grounding checks the summary
+  against the person's turns as saved, not against the audio.
+
+### Rollback
+
+Each switch off, or a revert. Off, nothing reads, shows or indexes; the scheduled check removes the
+voice chat kind. Summaries stay on the sign-ups and themes in `voice_themes` until each person's
+erase or the launch's deletion, which work whatever the switches say.
+
+---
+
 ## ADR-0031 · Work's Log shows Vizzy's drafts, as a view over the one list of drafts (2026-11-28)
 
 Context: ADR-0026 decision 10 left Work's Log showing the agent record to a small PR after Work

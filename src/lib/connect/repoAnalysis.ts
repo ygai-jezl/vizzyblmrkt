@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { forTenant, type TenantContext } from "@/lib/tenant";
+import { forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRateLimited } from "@/lib/tenant/rateLimit";
 import { validateIngestUrl } from "@/lib/knowledge/url";
@@ -11,7 +11,8 @@ import { zodReason } from "./protocol";
 import { recordCatalogRevision } from "./catalogHistory";
 import { invalidateConnectionCaches } from "./connectionAuth";
 import { isDateFactsEnabled } from "./v2/flags";
-import { isUsageMeterEnabled } from "@/lib/plans/flags";
+import { isAiCreditsEnabled, isUsageMeterEnabled } from "@/lib/plans/flags";
+import { brandCanUseCostly } from "@/lib/plans/brandAccess";
 import { prepareGitTokenForWorker } from "@/lib/integrations/tokenRefresh";
 import { closeDraft, memberOf, recordDraft } from "@/lib/agentRecord/record";
 
@@ -73,7 +74,7 @@ export interface StartDeps {
   db?: FirestoreLike;
   nowMs?: number;
   /** Dispatches the Job (tests inject a stub). */
-  trigger?: (vars: { analysisId: string; tenantId: string; region: TenantContext["region"] }) => Promise<void>;
+  trigger?: (vars: { analysisId: string; tenantId: string; region: TenantContext["region"]; creditAction?: "repo_learn" }) => Promise<void>;
   /** Refreshes a GitLab token before the Job clones (tests inject a stub). It gets
    *  `db` too, so tests and the Vizzy path never reach the real database through it. */
   prepareGit?: (ctx: TenantContext, provider: "gitlab", opts: { db?: FirestoreLike }) => Promise<void>;
@@ -101,6 +102,16 @@ export async function startRepoAnalysis(
     labels.add(label);
     repos.push({ provider: p.provider, url: p.url, ref: r.ref ?? null, label });
   }
+
+  // AI credits: each product's first learn from its repo is setup, and free. A run after one of
+  // that product's finished learns the app again: refused before any limit is used when the plan
+  // leaves it out, and counted as repo_learn once it finishes (the Job counts it). Equality filters
+  // only, so no composite index.
+  const again =
+    isAiCreditsEnabled() &&
+    (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["status", "==", "done"]], limit: 1 })).length > 0;
+  // Learning again, per brand (AI_CREDITS_ENABLED only, decision 34): a product's first learn always runs.
+  if (again && !(await brandCanUseCostly(ctx, "repo_rerun", (id) => getTenantById(id, deps.db)))) return fail(403, "repo_learn_not_included");
 
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
@@ -131,7 +142,7 @@ export async function startRepoAnalysis(
     await (deps.prepareGit ?? prepareGitTokenForWorker)(ctx, "gitlab", { db: deps.db }).catch(() => {});
   }
   try {
-    await (deps.trigger ?? defaultTrigger)({ analysisId: id, tenantId: ctx.tenantId, region: ctx.region });
+    await (deps.trigger ?? defaultTrigger)({ analysisId: id, tenantId: ctx.tenantId, region: ctx.region, ...(again ? { creditAction: "repo_learn" as const } : {}) });
   } catch (err) {
     const error = err instanceof Error && err.message === "product_map_job_not_configured" ? "job_not_configured" : "job_dispatch_failed";
     await repo.repoAnalyses.update(id, { status: "failed", error, finishedAt: now });
@@ -147,7 +158,7 @@ export async function startRepoAnalysis(
   return { ok: true, value: { analysis } };
 }
 
-async function defaultTrigger(vars: { analysisId: string; tenantId: string; region: TenantContext["region"] }): Promise<void> {
+async function defaultTrigger(vars: { analysisId: string; tenantId: string; region: TenantContext["region"]; creditAction?: "repo_learn" }): Promise<void> {
   const { triggerProductMapJob } = await import("@/lib/knowledge/runJob");
   // The analysis proposes date facts only where this app takes them.
   await triggerProductMapJob({ ...vars, dateFacts: isDateFactsEnabled(), usageMeter: isUsageMeterEnabled() });

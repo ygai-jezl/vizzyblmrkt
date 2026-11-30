@@ -11,9 +11,10 @@ import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { TenantRole } from "@/lib/types/tenantUser";
 import { isSearchEnabled } from "./flags";
+import { findsPeopleKinds } from "./peopleKinds";
 import { rerank } from "./rerank";
 import { queryTerms, reciprocalRankFusion, wordsQueries } from "./text";
-import { shownToPeople, type RankedChunk, type SearchKind, type SearchStore } from "./types";
+import { isPeopleSearchKind, PEOPLE_SEARCH_KINDS, SEARCH_KINDS, shownToPeople, type IndexKind, type RankedChunk, type SearchKind, type SearchStore } from "./types";
 
 /**
  * One brand's search: by words (the whole query, then each key term, because Firestore's text
@@ -25,6 +26,12 @@ import { shownToPeople, type RankedChunk, type SearchKind, type SearchStore } fr
  * (src/lib/connectors/grants.ts), only while it is connected and CONNECTORS_SEARCH_TEXT_ENABLED is
  * on. A caller that names no viewer gets none of them. A brand's part of its organisation's
  * connection (Connectors 3) shows only while its organisation still gives it (partLive).
+ *
+ * People's words (PEOPLE_SEARCH_KINDS: a sign-up voice chat's AI summary, ADR-0032) are asked for
+ * only for a person in the app whose role is admin (findsPeopleKinds), and dropped before the merge
+ * for anyone else: never Vizzy, a member, or a caller with no viewer (the brand context, Next up,
+ * the autopilot, brand strategy). They are never sent to the Ranking API: the rest is reranked
+ * around them, and they keep their merged place.
  */
 
 export const MAX_QUERY_CHARS = 500;
@@ -34,7 +41,7 @@ const SNIPPET_CHARS = 220;
 
 export interface SearchHit {
   sourceKey: string;
-  kind: SearchKind;
+  kind: IndexKind;
   ref: string;
   title: string;
   url: string;
@@ -42,6 +49,17 @@ export interface SearchHit {
   /** Which side found it: its words, its meaning, or both. */
   matched: "words" | "meaning" | "both";
   score: number;
+}
+
+/** A hit of what the brand wrote (SEARCH_KINDS), never people's words. */
+export type BrandHit = SearchHit & { kind: SearchKind };
+
+/**
+ * Whether a hit is of what the brand wrote. A caller that puts hits in a prompt keeps only these:
+ * it searches with no viewer, so it never gets people's words anyway, and this says so in its code.
+ */
+export function isBrandHit(h: SearchHit): h is BrandHit {
+  return !isPeopleSearchKind(h.kind);
 }
 
 export interface SearchResult {
@@ -70,6 +88,8 @@ export interface QueryDeps {
  * whose role its canvas token carries. A search with no viewer never shows a connection's searches.
  */
 export type SearchViewer = { role: TenantRole | undefined; uid: string } | { agent: "vizzy"; forRole: TenantRole | undefined };
+
+export { findsPeopleKinds };
 
 /** The viewer as the connections' grants table sees them. */
 export function viewerActor(viewer: SearchViewer): ConnectorActor {
@@ -116,7 +136,7 @@ export function snippetFor(text: string, query: string): string {
 export async function searchBrand(
   ctx: Pick<TenantContext, "tenantId" | "region">,
   query: string,
-  opts: { kinds?: SearchKind[]; limit?: number; viewer?: SearchViewer } = {},
+  opts: { kinds?: IndexKind[]; limit?: number; viewer?: SearchViewer } = {},
   deps: QueryDeps = {},
 ): Promise<SearchOutcome> {
   if (!isSearchEnabled()) return { ok: false, error: "search_disabled" };
@@ -125,7 +145,11 @@ export async function searchBrand(
   const limit = Math.max(1, Math.min(opts.limit ?? 20, 50));
   if (!q) return { ok: true, result: { hits: [], reranked: false, meaning: false } };
   const store = deps.store ?? searchStoreFor(ctx);
-  const kinds = opts.kinds?.length ? opts.kinds : undefined;
+  // People kinds only for an admin: asked for by name (the store leaves them out otherwise).
+  const people = findsPeopleKinds(opts.viewer);
+  const asked = opts.kinds?.length ? opts.kinds.filter((k) => people || !isPeopleSearchKind(k)) : null;
+  if (asked && !asked.length) return { ok: true, result: { hits: [], reranked: false, meaning: false } };
+  const kinds: IndexKind[] | undefined = asked ?? (people ? [...SEARCH_KINDS, ...PEOPLE_SEARCH_KINDS] : undefined);
 
   const wq = wordsQueries(q);
   const [wordsLists, vector] = await Promise.all([
@@ -136,7 +160,8 @@ export async function searchBrand(
 
   // The store keeps proposals and answered questions out (ADR-0025); this makes sure.
   const chunks = new Map<string, RankedChunk>();
-  for (const c of [...wordsLists.flat(), ...meaningList]) if (!chunks.has(c.id) && shownToPeople(c.status)) chunks.set(c.id, c);
+  // And a people kind only for an admin, whatever a store gave back.
+  for (const c of [...wordsLists.flat(), ...meaningList]) if (!chunks.has(c.id) && shownToPeople(c.status) && (people || !isPeopleSearchKind(c.kind))) chunks.set(c.id, c);
   // The whole query counts twice as much as a single term.
   const words = reciprocalRankFusion(wordsLists.map((l) => l.map((c) => c.id)), wordsLists.map((_, i) => (i === 0 ? 2 : 1))).map((x) => x.id);
   const fused = reciprocalRankFusion([words, meaningList.map((c) => c.id)]);
@@ -169,15 +194,19 @@ export async function searchBrand(
     if (hits.length >= Math.max(limit, 20)) break;
   }
 
+  // People's words never go to the Ranking API: the rest is reranked around them, in their places.
+  const sendable = hits.filter((h) => !isPeopleSearchKind(h.kind));
   const order = await (deps.rerank ?? rerank)(
     q,
-    hits.map((h) => ({ id: h.sourceKey, title: h.title, content: bestText.get(h.sourceKey) ?? h.snippet })),
+    sendable.map((h) => ({ id: h.sourceKey, title: h.title, content: bestText.get(h.sourceKey) ?? h.snippet })),
     ctx.region,
   );
   let reranked = false;
   if (order) {
     const pos = new Map(order.map((id, i) => [id, i]));
-    hits = [...hits].sort((a, b) => (pos.get(a.sourceKey) ?? 1e9) - (pos.get(b.sourceKey) ?? 1e9));
+    const sorted = [...sendable].sort((a, b) => (pos.get(a.sourceKey) ?? 1e9) - (pos.get(b.sourceKey) ?? 1e9));
+    let next = 0;
+    hits = hits.map((h) => (isPeopleSearchKind(h.kind) ? h : sorted[next++]!));
     reranked = true;
   }
   return { ok: true, result: { hits: hits.slice(0, limit), reranked, meaning: Boolean(vector) } };

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { countAction, type ActionTally } from "@/lib/plans/meter";
 import { z } from "zod";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import { markTranslationsQueued, takeTranslationCall } from "@/lib/tenant/translations";
@@ -121,7 +122,14 @@ export async function translateLaunchOne(
   ctx: TenantContext,
   tenant: Tenant,
   id: string,
-  opts: { db?: FirestoreLike; nowMs: number; dailyCap: number; translate?: (input: LaunchTranslateInput) => Promise<LaunchTranslateResult> },
+  opts: {
+    db?: FirestoreLike;
+    nowMs: number;
+    dailyCap: number;
+    translate?: (input: LaunchTranslateInput) => Promise<LaunchTranslateResult>;
+    /** AI credits: the lane run's translations, written once per brand as its turn ends. */
+    tally?: ActionTally;
+  },
 ): Promise<"made" | "failed" | "capped" | "busy"> {
   const repo = forTenant(ctx, opts.db);
   const now = iso(opts.nowMs);
@@ -149,6 +157,9 @@ export async function translateLaunchOne(
   // What made it (LOOPS_ENABLED, learning loops step 5): counted made once its draft is kept, as a
   // journey email's is, with no stamp on the record yet and no type, as it is part of its launch.
   if (res.ok) await countMade(ctx, "translation", (await learnedFor(ctx, "translation", { promptId: "i18n.translate_launch" })).stamp, { db: opts.db });
+  // AI credits: a translation kept as a draft counts once; one that failed costs nothing.
+  if (res.ok && opts.tally) opts.tally.add("translation");
+  else if (res.ok) await countAction(ctx, "translation", 1, { db: opts.db });
   return res.ok ? "made" : "failed";
 }
 

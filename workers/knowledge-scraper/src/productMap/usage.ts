@@ -70,7 +70,14 @@ export function countingModel(model: ModelClient): { model: ModelClient; spend: 
  */
 export async function recordModelSpend(
   db: Firestore,
-  o: { tenantId: string; model: string; spend: ModelSpend; now: Date },
+  o: {
+    tenantId: string;
+    model: string;
+    spend: ModelSpend;
+    now: Date;
+    /** A paid action (AI credits) the run finished, counted once in the same write. */
+    action?: string;
+  },
 ): Promise<void> {
   const { spend } = o;
   if (spend.calls === 0) return;
@@ -101,10 +108,11 @@ export async function recordModelSpend(
               },
             },
           },
+          ...(o.action ? { actions: { [o.action]: inc(1) } } : {}),
         },
         { merge: true },
       );
-    console.info(`[usage] ${o.tenantId} model_tokens ${PURPOSE} ${spend.tokens} ${model}`);
+    console.info(`[usage] ${o.tenantId} model_tokens ${PURPOSE} ${spend.tokens} ${model}${o.action ? ` ${o.action}x1` : ""}`);
   } catch (err) {
     console.warn(`[usage] ${o.tenantId} model_tokens record failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
   }

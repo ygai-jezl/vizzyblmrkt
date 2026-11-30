@@ -41,6 +41,8 @@ const { getContentPlan, listContentPlans, updateContentPlan } = await import("@/
 const { forTenant } = await import("@/lib/tenant");
 const { nextArticleItems } = await import("@/lib/review/summary");
 const { isoWeek, runAutopilot } = await import("./tick");
+const { blogReference, textMark } = await import("@/lib/content/blog/brief");
+const { unsupportedFigures } = await import("@/lib/content/blog/figures");
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
 const Q = { questionId: "q_aaaaaaa1", text: "How do I get cited by AI answers?", subjectId: "sub_aaaaaaaa", subjectName: "Getting cited" };
@@ -84,6 +86,9 @@ describe("a Draft run", () => {
     expect(plan).toMatchObject({ authoredBy: "agent", agentBrief: `autopilot:${id}`, autopilot: { runId: id, state: "working" } });
     expect(plan!.topology).toMatchObject({ hubChannel: "blog", spokeChannels: ["linkedin"] });
     expect(plan!.blog!.buyerQuestions).toBe("How does ChatGPT choose sources?");
+    // Nothing of a competitor's in it, and the switch off: the brief is as it always was.
+    expect(plan!.blog).not.toHaveProperty("theirFigures");
+    expect(plan!.blog).not.toHaveProperty("suggested");
 
     expect(await step(id, deps)).toMatchObject({ step: "write", askedIds: ["note_1"] });
     expect(await step(id, deps)).toMatchObject({ step: "check" });
@@ -97,6 +102,35 @@ describe("a Draft run", () => {
       ["li", "generated"],
     ]);
     expect(done!.graph.nodes.every((n) => !n.scheduledAt)).toBe(true);
+  });
+
+  it("puts competitors' questions in What buyers ask as asked, with their figures and words on the brief, so the figure check refuses them", async () => {
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    const { deps } = setup();
+    const id = await draftRun(deps);
+    const use = [
+      { text: "Why do 73% of pages never get cited by AI answers?", kind: "theirs" as const, reason: "fits", subject: null, you: null, them: "Rival" },
+      { text: "How does GA4 attribute ChatGPT traffic?", kind: "theirs" as const, reason: "fits", subject: null, you: null, them: "Rival" },
+      { text: "Do AI answers cite pages older than 2 years?", kind: "paa" as const, reason: "fits", subject: null, you: null, them: null },
+    ];
+    await forTenant(A, deps.db).autopilotRuns.update(id, { trays: { use, other: [], drop: [] } });
+    await step(id, deps);
+    const plan = (await getContentPlan(A, "ws1", "ap_aaaaaaaaaaaaaaaaaaaaaaaa", deps.db))!;
+    expect(plan.blog!.buyerQuestions).toBe(use.map((i) => i.text).join("\n"));
+    // Their claims and their words; Google's are neither.
+    expect(plan.blog!.theirFigures).toEqual(["73"]);
+    expect(plan.blog!.suggested).toEqual([textMark(use[0]!.text), textMark(use[1]!.text)]);
+
+    // The writer's check and the fact check read figures against this reference.
+    const draft = "Most pages are never cited: 73% of them, by one count, after 2 years.";
+    const reference = (brief: NonNullable<ContentPlan["blog"]>) => blogReference({ plan, brief, knowledgeContext: "", proofBlock: "" });
+    expect(unsupportedFigures(draft, reference(plan.blog!))).toEqual(["73%"]);
+    // As it was: their question in What buyers ask made the same number look supported, as it still does
+    // with the switch off, or once a person has edited their line.
+    expect(unsupportedFigures(draft, reference({ ...plan.blog!, theirFigures: undefined }))).toEqual([]);
+    expect(unsupportedFigures(draft, reference({ ...plan.blog!, buyerQuestions: plan.blog!.buyerQuestions.replace("never get cited", "never get quoted") }))).toEqual([]);
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "false");
+    expect(unsupportedFigures(draft, reference(plan.blog!))).toEqual([]);
   });
 
   it("puts the strategy and plan its pick came from on the article's brief, only with How it went on", async () => {
@@ -133,6 +167,27 @@ describe("a Draft run", () => {
     await step(id, deps);
     const { usageThisMonth } = await import("@/lib/plans/meter");
     expect((await usageThisMonth(A, { db: deps.db })).autopilot_drafts).toMatchObject({ total: 1, calls: 1, byPurpose: { autopilot: 1 } });
+    vi.unstubAllEnvs();
+  });
+
+  it("counts one autopilot article as its run finishes, and none for a run that ends early (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const actions = async (db: FakeFirestore) => (await forTenant(A, db).usageMeters.getById(usageMeterId("ten_A", meterMonth(new Date()))))?.actions;
+    const { deps } = setup();
+    const id = await draftRun(deps);
+    for (let i = 0; i < 4; i += 1) await step(id, deps);
+    expect(await actions(deps.db)).toBeUndefined();
+    await step(id, deps);
+    expect(await actions(deps.db)).toEqual({ autopilot_article: 1 });
+    // A run with no programme to write into fails before anything is written: nothing counted.
+    const empty = setup({ autopilot: { mode: "draft", workspaceId: "ws_missing", channels: ["linkedin"] } });
+    const failed = await draftRun(empty.deps);
+    await step(failed, empty.deps);
+    expect(await actions(empty.db)).toBeUndefined();
     vi.unstubAllEnvs();
   });
 

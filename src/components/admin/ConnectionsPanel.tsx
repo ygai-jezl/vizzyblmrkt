@@ -6,6 +6,8 @@ import { BRAND_STYLE, BrandMark, type FlatBrandId } from "@/components/site/Bran
 import { GitRepoPicker } from "./GitRepoPicker";
 import { connectErrorMessage } from "./connectErrors";
 import { GitHubAccountChooser, type ChooseResult } from "./connect/GitHubAccountChooser";
+import { HELD_BACK_COPY } from "./connect/GitHubRepoChooser";
+import { GitHubRefreshCard } from "./connect/GitHubRefreshCard";
 
 interface ProviderStatus {
   label: string;
@@ -27,6 +29,10 @@ interface ProviderStatus {
   selectedRepos?: { fullPath: string; webUrl: string }[] | null;
   /** The service no longer accepts this connection, or it is an older GitLab one. */
   needsReconnect?: boolean;
+  /** GitHub only: linked before YouGrow kept the list of repositories this brand may read. */
+  relink?: boolean;
+  /** GitHub only: an admin may connect again, to make a fresh list of the repositories this brand reads. */
+  linkAgain?: boolean;
 }
 
 const GIT_IDS = new Set(["github", "gitlab"]);
@@ -131,6 +137,17 @@ export function ConnectionsPanel() {
   }, []);
   const choosing = sp.get("choose") === "github";
 
+  // "Add repositories to this brand?" finished: added, refused, or Not now (they stay held back).
+  const refreshed = useCallback((r: ChooseResult | null) => {
+    const q = !r
+      ? "?status=ok&provider=github&updated=1&held=1"
+      : r.ok
+        ? "?status=ok&provider=github&updated=1"
+        : `?status=error&reason=${encodeURIComponent(r.reason)}&provider=github`;
+    window.location.replace(`/admin/account/connections${q}`);
+  }, []);
+  const confirming = sp.get("confirm") === "github";
+
   async function disconnect(p: string) {
     const label = providers?.[p]?.label ?? p;
     if (!window.confirm(`Disconnect ${label}?`)) return;
@@ -154,7 +171,11 @@ export function ConnectionsPanel() {
       ? {
           tone: "ok",
           msg: sp.get("updated")
-            ? `Your ${bannerLabel ?? "GitHub"} repositories were updated.`
+            ? sp.get("confirm")
+              ? HELD_BACK_COPY.updatedConfirm
+              : sp.get("held")
+                ? HELD_BACK_COPY.updatedHeld
+                : `Your ${bannerLabel ?? "GitHub"} repositories were updated.`
             : `Connected ${bannerLabel ?? "the service"}.`,
         }
       : status === "requested"
@@ -201,6 +222,7 @@ export function ConnectionsPanel() {
       ) : null}
 
       {choosing ? <GitHubAccountChooser onDone={chosen} /> : null}
+      {confirming ? <GitHubRefreshCard onDone={refreshed} /> : null}
 
       <div className="space-y-2">
         {PROVIDER_IDS.map((p) => {
@@ -231,6 +253,11 @@ export function ConnectionsPanel() {
                         Add or remove repositories on GitHub
                       </a>
                     ) : null}
+                    {canEdit && s.linkAgain ? (
+                      <button type="button" className="ml-2 text-neutral-500 underline" onClick={() => connect(p)}>
+                        {HELD_BACK_COPY.again}
+                      </button>
+                    ) : null}
                       {s.needsReconnect ? (
                         <span className="mt-1 block text-amber-700 dark:text-amber-400">
                           This connection needs reconnecting.{" "}
@@ -240,6 +267,18 @@ export function ConnectionsPanel() {
                             </button>
                           ) : (
                             "Ask an admin to reconnect it."
+                          )}
+                        </span>
+                      ) : null}
+                      {s.relink ? (
+                        <span className="mt-1 block text-amber-700 dark:text-amber-400">
+                          {HELD_BACK_COPY.relink}{" "}
+                          {canEdit ? (
+                            <button type="button" className="underline" onClick={() => connect(p)}>
+                              {HELD_BACK_COPY.again}
+                            </button>
+                          ) : (
+                            HELD_BACK_COPY.askAdmin
                           )}
                         </span>
                       ) : null}

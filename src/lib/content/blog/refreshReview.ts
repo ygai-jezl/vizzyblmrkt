@@ -19,8 +19,10 @@ import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import type { Tenant } from "@/lib/types/tenant";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { askOfPlan, loadArticleMap } from "./mapActions";
+import { briefTexts, textKey } from "./brief";
+import { isTheirFiguresEnabled } from "./flags";
 import { computeCoverage } from "./coverage";
-import { articleFigures, factFiguresOnPage, wordsOf } from "./figures";
+import { articleFigures, factFiguresOnPage, figureSet, wordsOf } from "./figures";
 import { accountCovers, bareHost } from "./freshnessPages";
 import { checkLinkState, outboundLinks, type LinkState } from "./freshnessWatch";
 import { isSeenOn, tenantBrand } from "./hubActions";
@@ -144,7 +146,7 @@ export function talliedUsage(usage: AiUsage, spent: { searches: number; tokens: 
       if (!o?.lost) spent.searches += Math.max(0, Math.round(n));
       return usage.recordSearches(n, o);
     },
-    recordImages: (n) => usage.recordImages(n),
+    recordImages: (n, m) => usage.recordImages(n, m),
   };
 }
 
@@ -421,10 +423,15 @@ async function researchStep(ctx: TenantContext, { review, plan, usage, deadlineM
   }
   const headings = review.reading?.headings ?? [];
   const planned = new Set((plan.blog?.questions ?? []).map((q) => norm(q.question)));
+  // A question research wrote may carry a number from competitors' words it was shown: marked, it never
+  // backs a change (CONTENT_THEIR_FIGURES_ENABLED). One that reads as a question of the brand's or Google's is not research's.
+  const theirs = new Set(isTheirFiguresEnabled() ? (result.brief.theirFigures ?? []) : []);
+  const researchWrote = new Set(briefTexts(plan, result.brief).suggested.map(textKey));
   for (const q of result.brief.questions) {
     if (evidence.filter((e) => e.kind === "new_question").length >= REVIEW.MAX_QUESTIONS) break;
     if (planned.has(norm(q.question)) || answeredIn(q.question, headings)) continue;
-    evidence.push({ kind: "new_question", text: q.question, url: null, year: null, detail: "Asked now, found by research" });
+    const theirFigures = researchWrote.has(textKey(q.question)) ? [...figureSet(q.question)].filter((f) => theirs.has(f)) : [];
+    evidence.push({ kind: "new_question", text: q.question, url: null, year: null, detail: "Asked now, found by research", ...(theirFigures.length ? { theirFigures } : {}) });
   }
   return { evidence, notes: result.searchLimited ? [REVIEW_NOTES.searchLimited] : [] };
 }

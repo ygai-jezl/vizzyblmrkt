@@ -5,7 +5,7 @@ import { integrationsAdmin } from "@/lib/integrations/admin";
 import { getTenantById } from "@/lib/tenant";
 import { githubAppConfig } from "@/lib/integrations/githubApp";
 import { isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
-import { readChooseToken, saveAppConnection } from "@/lib/integrations/githubAppLink";
+import { readChooseToken, saveAppConnection, seenForLink } from "@/lib/integrations/githubAppLink";
 import { GIT_LINK_CHOICE_COOKIE, GIT_LINK_PATH } from "@/lib/integrations/providers";
 
 export const runtime = "nodejs";
@@ -17,13 +17,17 @@ export const dynamic = "force-dynamic";
  * (signed for this brand, ten minutes, never in the address) with the brand's name, so the card
  * can say which brand it links, and how many installs were left out because the person sees only
  * part of them. POST saves the one picked: only an install in that cookie, from the card with its
- * nonce, and the cookie is cleared whatever the answer. Admins only.
+ * nonce, and the cookie is cleared whatever the answer. Admins only. The save keeps the repositories the
+ * install has now as the ones the brand may read (ADR-0030, addendum of 2026-11-30), only while it
+ * covers as many as the whole-install check counted; otherwise the person starts again.
  */
 async function linkGate(req: Request, params: Promise<{ provider: string }>) {
-  if ((await params).provider !== "github" || !githubAppConfig() || !isGitHubAppLinkEnabled()) {
+  const app = githubAppConfig();
+  if ((await params).provider !== "github" || !app || !isGitHubAppLinkEnabled()) {
     return { ok: false as const, response: NextResponse.json({ error: "not_found" }, { status: 404 }) };
   }
-  return integrationsAdmin(req, { adminOnly: true });
+  const gate = await integrationsAdmin(req, { adminOnly: true });
+  return gate.ok ? { ...gate, app } : gate;
 }
 
 /** The answer, with the choice cookie removed. */
@@ -52,7 +56,7 @@ const PickSchema = z.object({ installationId: z.number().int().positive(), nonce
 export async function POST(req: Request, { params }: { params: Promise<{ provider: string }> }) {
   const gate = await linkGate(req, params);
   if (!gate.ok) return gate.response;
-  const { ctx } = gate;
+  const { ctx, app } = gate;
   const parsed = PickSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return clearing({ error: "invalid_input" }, 400);
   // The card the person was shown: a newer list in the cookie, or none, is expired.
@@ -61,7 +65,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ provide
   const pick = read.choices.find((c) => c.installationId === parsed.data.installationId);
   if (!pick) return clearing({ error: "not_a_choice" }, 400);
   try {
-    await saveAppConnection(ctx.tenantId, ctx.userId, pick);
+    const kept = await seenForLink(pick, app, ctx.userId);
+    if (!kept.ok) return kept.reason === "exception" ? clearing({ error: "exception" }, 500) : clearing({ error: kept.reason }, 400);
+    await saveAppConnection(ctx.tenantId, ctx.userId, pick, kept.seen);
   } catch {
     return clearing({ error: "exception" }, 500);
   }

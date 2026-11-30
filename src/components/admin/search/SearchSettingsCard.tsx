@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { shownGroups } from "@/lib/search/labels";
-import type { SearchKind } from "@/lib/search/types";
+import type { IndexKind } from "@/lib/search/types";
 
 interface Summary {
   records: number;
   chunks: number;
   waitingForMeaning: number;
-  byKind: Partial<Record<SearchKind, number>>;
+  byKind: Partial<Record<IndexKind, number>>;
   lastIndexedAt: string | null;
   database: string;
   location: string;
@@ -30,8 +30,9 @@ function ago(iso: string | null): string {
  * Settings › Search (NEXT_PUBLIC_SEARCH_ENABLED): what the brand's search index holds, where it
  * lives, and a rebuild for admins. The help page /help/search explains each line. `decks` is the
  * Raise kit's switch (RAISE_KIT_ENABLED), read on the server: its Decks row shows only while it is on.
+ * `voiceChats`: the Voice chats row, for an admin while SEARCH_KIND_VOICE_CHAT_ENABLED is on (ADR-0032).
  */
-export function SearchSettingsCard({ isAdmin, decks = false }: { isAdmin: boolean; decks?: boolean }) {
+export function SearchSettingsCard({ isAdmin, decks = false, voiceChats = false }: { isAdmin: boolean; decks?: boolean; voiceChats?: boolean }) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,7 +91,7 @@ export function SearchSettingsCard({ isAdmin, decks = false }: { isAdmin: boolea
               ))}
             </dl>
             <div className="grid grid-cols-2 gap-x-6 gap-y-1 border-t border-neutral-100 px-4 py-3 sm:grid-cols-3 dark:border-neutral-900">
-              {shownGroups({ decks }).map((g) => (
+              {shownGroups({ decks, voiceChats }).map((g) => (
                 <div key={g.key} className="flex justify-between gap-2">
                   <span className="text-neutral-500 dark:text-neutral-400">{g.label}</span>
                   <span className="tabular-nums">{g.kinds.reduce((n, k) => n + (summary.byKind[k] ?? 0), 0)}</span>

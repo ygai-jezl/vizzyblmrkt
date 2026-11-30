@@ -6,6 +6,7 @@ import {
   getTenantById,
   getTenantsForUser,
   deriveFaviconUrl,
+  noteAdminVisit,
 } from "@/lib/tenant";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { SessionKeeper } from "@/components/admin/SessionKeeper";
@@ -84,6 +85,10 @@ export default async function AdminLayout({
       ? forTenant(ctx).workspaces.find({ where: [], limit: 200 }).catch(() => [])
       : Promise.resolve([]),
   ]);
+
+  // A person opened this brand (AI_CREDITS_ENABLED, decision 37): at most one write a day, never
+  // failing the page. Scheduled trending topics run only for brands opened in the last 14 days.
+  await noteAdminVisit(tenant);
 
   const brand = {
     name: tenant?.tenantName ?? ctx.tenantId,

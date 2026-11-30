@@ -4,7 +4,7 @@ import { TEXT_MODEL } from "@/lib/agents/modelConfig";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countAction } from "@/lib/plans/meter";
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
@@ -472,5 +472,7 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   if (!saved.ok) return saved;
   // Counted made once, as the deck is saved with the model's words; an outline alone made none.
   if (made) await countMade(ctx, "raise_write", made, { type: "raise_doc", db: deps.db, now });
+  // AI credits: a deck saved with the model's words counts once; an outline alone costs nothing.
+  if (answer) await countAction(ctx, "deck_draft", 1, { db: deps.db, now: () => now });
   return { ok: true, value: { doc: saved.value, drafted: Boolean(answer), warnings: [...new Set(warnings)] } };
 }

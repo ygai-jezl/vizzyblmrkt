@@ -56,6 +56,10 @@ export async function GET(req: Request) {
       readOnly: p === "gitlab" || c?.kind === "app",
       // A classic GitHub connection can be replaced with the read-only app.
       upgradeAvailable: appMode && Boolean(c) && c?.kind !== "app",
+      // With linking on, an app connection linked before YouGrow kept its list of repositories reads
+      // none through the install until an admin connects again (ADR-0030, addendum of 2026-11-30).
+      // Either way an admin can connect it again from the row, to make a fresh list after a whole-install check.
+      ...(appMode && c?.kind === "app" && isGitHubAppLinkEnabled() ? (c.seenRepos ? { linkAgain: true } : { relink: true }) : {}),
       appInstall: appMode,
       manageUrl: appMode ? githubManageUrl : null,
       // Repo selection: null = legacy "any repo"; otherwise the chosen repos. A GitHub

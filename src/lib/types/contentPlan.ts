@@ -375,6 +375,8 @@ const MAX_BLOG_QUESTIONS = 10;
 const MAX_BLOG_LINKS = 12;
 const MAX_BLOG_SOURCES = 12;
 const MAX_BLOG_ENTITIES = 16;
+const MAX_BLOG_THEIR_FIGURES = 400;
+const MAX_BLOG_SUGGESTED = 120;
 
 /**
  * Which approved strategy and content plan a piece of work came from (STRATEGY_RESULTS_ENABLED), on a
@@ -389,6 +391,30 @@ export const BasedOnSchema = z.object({
   slotId: z.string().max(64).nullable().catch(null).default(null),
 });
 export type BasedOn = z.infer<typeof BasedOnSchema>;
+
+/**
+ * The figures in competitors' words an article was shown on its way (their questions, angles,
+ * titles, summaries and the numbers they cite), as the figure check normalises them ("2,300" is
+ * "2300"), newest first (CONTENT_THEIR_FIGURES_ENABLED). One counts as checked only when the
+ * brand's own material, a checked source or a person states it. Read leniently: anything that
+ * isn't such a number is dropped, and something that isn't a list reads as none.
+ */
+export const TheirFiguresSchema = z
+  .array(z.unknown())
+  .transform((xs) => [...new Set(xs.filter((x): x is string => typeof x === "string" && /^\d{1,24}(?:\.\d{1,12})?$/.test(x)))].slice(0, MAX_BLOG_THEIR_FIGURES))
+  .optional()
+  .catch(undefined);
+
+/**
+ * Marks of text on a brief that a model or a competitor wrote (textMark in content/blog/brief.ts: 16
+ * hex characters of its words), newest first (CONTENT_THEIR_FIGURES_ENABLED). Text that no longer
+ * reads the same was edited by a person and is theirs. Read leniently, like TheirFiguresSchema.
+ */
+export const TextMarksSchema = z
+  .array(z.unknown())
+  .transform((xs) => [...new Set(xs.filter((x): x is string => typeof x === "string" && /^[0-9a-f]{16}$/.test(x)))].slice(0, MAX_BLOG_SUGGESTED))
+  .optional()
+  .catch(undefined);
 
 /** The blog hub's brief. Lives on the plan; research fills it and the operator edits it. */
 export const BlogBriefSchema = z.object({
@@ -425,6 +451,14 @@ export const BlogBriefSchema = z.object({
   situationId: z.string().max(64).nullable().optional(),
   /** The strategy and plan the article came from (STRATEGY_RESULTS_ENABLED): set when Next up's pick made it. */
   basedOn: BasedOnSchema.optional().catch(undefined),
+  /** The numbers in competitors' words it was shown (TheirFiguresSchema): the server's, kept on every save. Absent = none. */
+  theirFigures: TheirFiguresSchema,
+  /** Marks of text on it a model or a competitor wrote: a competitor's question in What buyers ask, a suggested
+   *  Spark, what Vizzy wrote (TextMarksSchema). The server's, kept on every save. Absent = none. */
+  suggested: TextMarksSchema,
+  /** Marks of research's questions and the main question it chose (TextMarksSchema): a question a person only
+   *  re-labelled is still research's words. The server's, kept on every save. Absent = none. */
+  researchQuestions: TextMarksSchema,
   /** The author's role, for the byline and the author box (CREATE_BLOG_EDITORIAL_ENABLED).
    *  Optional with no default, so briefs saved before parse exactly as they did. */
   authorRole: z.string().max(120).optional(),
@@ -584,6 +618,8 @@ export const BlogArticleMetaSchema = z.object({
   unsupportedFigures: z.array(z.string().max(60)).max(20).default([]),
   /** Links the writer used that were not on the allowed lists (taken out of the copy). */
   removedLinks: z.array(z.string().max(300)).max(20).default([]),
+  /** The competitors' numbers the writer was shown at draft time (TheirFiguresSchema): both checks read them with the brief's. Absent = none. */
+  theirFigures: TheirFiguresSchema,
   /** When the fact check last ran on this copy (ISO); null = not yet. */
   checkedAt: z.string().nullable().default(null),
   /** What the fact check changed, for the operator to see. */
@@ -815,4 +851,6 @@ export const CONTENT_PLAN_LIMITS = {
   MAX_BLOG_LINKS,
   MAX_BLOG_SOURCES,
   MAX_BLOG_ENTITIES,
+  MAX_BLOG_THEIR_FIGURES,
+  MAX_BLOG_SUGGESTED,
 } as const;

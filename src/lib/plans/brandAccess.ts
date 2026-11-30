@@ -2,7 +2,7 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { activePlanOf, INCLUDED_IN_EVERY_PLAN } from "./catalog";
-import { isPlansEnabled } from "./flags";
+import { isAiCreditsEnabled, isPlansEnabled } from "./flags";
 
 /**
  * Which brands may use a feature that costs money to run. Each feature also has its own switch;
@@ -24,8 +24,43 @@ import { isPlansEnabled } from "./flags";
  * `onboarding_voice` (Talk with Vizzy) is in every plan: no plan holds it back, so access needs no
  * read, but a copy can still keep it for granted brands with GRANTED_ONLY_FEATURES.
  */
-export const METERED_FEATURES = ["edit_vizzy", "edit_vizzy_learning", "competitors", "competitor_articles", "competitor_finder", "brand_search", "next_up", "article_autopilot", "article_refresh", "onboarding_voice", "raise_kit", "translations"] as const;
+export const METERED_FEATURES = [
+  "edit_vizzy",
+  "edit_vizzy_learning",
+  "competitors",
+  "competitor_articles",
+  "competitor_finder",
+  "brand_search",
+  "next_up",
+  "article_autopilot",
+  "article_refresh",
+  "onboarding_voice",
+  "raise_kit",
+  "translations",
+  "company_lookup",
+  "lifecycle_ai_lines",
+  "repo_rerun",
+  "waitlist_voice",
+  "voice_insights",
+] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
+
+/**
+ * Four costly paths with no switch of their own that get a per brand check with AI credits
+ * (decision 34): company lookups for new sign-up domains, AI lines in lifecycle emails, learning an
+ * app again from its repo (each product's first learn is setup), and the voice chat on sign-up pages.
+ * The check is read only while AI_CREDITS_ENABLED is on: off, every brand keeps all four whatever
+ * its plan says, so turning plans on takes nothing from anyone. Ask with brandCanUseCostly.
+ */
+export const CREDIT_CHECKED_FEATURES = ["company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"] as const satisfies readonly MeteredFeature[];
+export type CreditCheckedFeature = (typeof CREDIT_CHECKED_FEATURES)[number];
+
+const isCreditChecked = (f: MeteredFeature): f is CreditCheckedFeature => (CREDIT_CHECKED_FEATURES as readonly string[]).includes(f);
+
+/** The metered features in force: the four checked with AI credits only while those are on. Plan and usage and the dry runs list these. */
+export function meteredFeaturesInForce(creditsOn: boolean = isAiCreditsEnabled()): MeteredFeature[] {
+  return METERED_FEATURES.filter((f) => creditsOn || !isCreditChecked(f));
+}
 
 /** The features this deployment keeps for granted brands. */
 export function grantedOnlyFeatures(): Set<string> {
@@ -70,6 +105,19 @@ export function mayReachWith(tenant: AccessFields | null | undefined, feature: M
 /** Whether a brand may use the feature, given its record. Pure. */
 export function tenantMayUse(tenant: AccessFields | null, feature: MeteredFeature): boolean {
   return mayUseWith(tenant, feature, isPlansEnabled());
+}
+
+/**
+ * Whether a brand may use one of the four costly paths (CREDIT_CHECKED_FEATURES). Always yes while
+ * AI_CREDITS_ENABLED is off (decision 34); on, as brandCanUse answers.
+ */
+export async function brandCanUseCostly(
+  ctx: Pick<TenantContext, "tenantId">,
+  feature: CreditCheckedFeature,
+  load: (id: string) => Promise<Tenant | null> = getTenantById,
+): Promise<boolean> {
+  if (!isAiCreditsEnabled()) return true;
+  return brandCanUse(ctx, feature, load);
 }
 
 /**

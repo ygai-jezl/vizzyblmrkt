@@ -1,4 +1,5 @@
-import { forTenant, getTenantById, listAllTenants, TenantIsolationError } from "@/lib/tenant";
+import { forTenant, getTenantById, isActiveBrand, listAllTenants, TenantIsolationError } from "@/lib/tenant";
+import { isAiCreditsEnabled } from "@/lib/plans/flags";
 import { isPostMetricsDetailEnabled } from "./flags";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
@@ -224,6 +225,9 @@ export async function processScheduledPosts(
   if (isTrendingTopicsEnabled()) {
     try {
       const tenant = await getTenantById(ctx.tenantId, db);
+      // With AI credits on, only for a brand a person opened in the last 14 days (decision 37):
+      // trending is the biggest scheduled cost a brand has, and it is free, so it runs where it is used.
+      if (isAiCreditsEnabled() && !isActiveBrand(tenant, Date.now())) return { processed, done, failed };
       // A concrete brand/domain the researcher can look up — NOT a tone summary (which degrades
       // relevance and inflates the empty-result rate).
       const industry = [tenant?.tenantName, tenant?.rootDomain].filter(Boolean).join(" — ");

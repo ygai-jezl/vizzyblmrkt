@@ -29,6 +29,51 @@ export function figureSet(text: string): Set<string> {
   return out;
 }
 
+/**
+ * The figures in competitors' words, read as figureSet reads a reference (so they match the text
+ * they are taken out of the same way: "10min", "24/7" and "GA4" hold numbers there too): once each,
+ * in the order first met. Left out, as written: a year (a bare 1900 to 2099, which dates a thing;
+ * "2,000" and "$2,000" stay) and a bare single digit (an article never states one as a claim; "5%",
+ * "3x" and "$9" stay). Callers never pass a competitor's name.
+ */
+export function theirFiguresIn(texts: Iterable<string | null | undefined>): string[] {
+  const out = new Set<string>();
+  for (const t of texts) {
+    const text = t ?? "";
+    for (const m of text.matchAll(NUMBER)) {
+      const raw = m[0];
+      const start = m.index ?? 0;
+      const end = start + raw.length;
+      const marked = UNIT_AFTER.test(text.slice(end, end + 12)) || CURRENCY_BEFORE.test(text.slice(Math.max(0, start - 2), start));
+      if (!marked && (/^\d$/.test(raw) || /^(19|20)\d\d$/.test(raw))) continue;
+      out.add(normalizeFigure(raw));
+    }
+  }
+  return [...out];
+}
+
+/**
+ * What a figure in the copy may be traced to (CONTENT_THEIR_FIGURES_ENABLED). `trusted` is the
+ * brand's own material, the checked sources and what a person typed: any number in it is support.
+ * `derived` is what a model or a competitor wrote on the way (research's questions, a competitor's
+ * question in What buyers ask, a suggested Spark, the node's brief): a number in it is support only
+ * when it is not one of `theirs`. With none of theirs, it reads exactly as one reference did.
+ */
+export interface FigureReference {
+  trusted: string;
+  derived: string;
+  theirs: Iterable<string>;
+}
+
+/** The numbers a reference supports. */
+export function knownFigures(reference: string | FigureReference): Set<string> {
+  if (typeof reference === "string") return figureSet(reference);
+  const theirs = new Set(reference.theirs);
+  const known = figureSet(reference.trusted);
+  for (const f of figureSet(reference.derived)) if (!theirs.has(f)) known.add(f);
+  return known;
+}
+
 export interface Figure {
   /** As written, with its unit ("$1.2 billion", "45%", "4x"). */
   display: string;
@@ -96,13 +141,13 @@ export function articleFigures(markdown: string, opts: { ignoreYears?: number[] 
   return out;
 }
 
-/** The figures in `markdown` that appear nowhere in `reference`, as written. */
+/** The figures in `markdown` that `reference` does not support, as written. */
 export function unsupportedFigures(
   markdown: string,
-  reference: string,
+  reference: string | FigureReference,
   opts: { ignoreYears?: number[] } = {},
 ): string[] {
-  const known = figureSet(reference);
+  const known = knownFigures(reference);
   return articleFigures(markdown, opts)
     .filter((f) => !known.has(f.core))
     .map((f) => f.display);

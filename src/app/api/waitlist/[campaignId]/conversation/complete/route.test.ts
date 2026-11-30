@@ -203,11 +203,99 @@ describe("counting a waitlist voice chat's seconds (POST conversation/complete)"
     expect(fake.writeCountFor("signups", "su1")).toBe(0);
   });
 
+  it("counts one sign-up voice chat in the same write as its seconds, once per sign-up (AI credits)", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const meterDoc = () => fake.raw("usage_meters", usageMeterId("ten_A", meterMonth(new Date()))) as { actions?: Record<string, number> } | undefined;
+    seed();
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 95 })).status).toBe(200);
+    expect(meterDoc()?.actions).toEqual({ waitlist_voice: 1 });
+    expect(fake.writeCountFor("usage_meters", usageMeterId("ten_A", meterMonth(new Date())))).toBe(1);
+    // Saved already: a retry counts nothing more.
+    await post({ referralToken: "REF1", transcript: CHAT, seconds: 95 });
+    expect(meterDoc()?.actions).toEqual({ waitlist_voice: 1 });
+  });
+
+  it("counts no voice chat for one that was never saved (AI credits)", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    seed();
+    expect((await post({ referralToken: "REF1", transcript: [], seconds: 30 })).status).toBe(400);
+    expect(await voiceMeter()).toBeUndefined();
+  });
+
   it("saves the chat but counts nothing while the usage meter is off", async () => {
     vi.stubEnv("USAGE_METER_ENABLED", "false");
     seed();
     expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 95 })).status).toBe(200);
     expect(fake.raw("signups", "su1")?.aiConversation).toMatchObject({ completed: true, transcript: CHAT });
     expect(await voiceMeter()).toBeUndefined();
+  });
+});
+
+describe("a chat held under the notice (voice chat insights, ADR-0032)", () => {
+  const reading = () =>
+    fake.seed("campaigns", "beta", {
+      tenantId: "ten_A",
+      waitlistName: "Acme beta",
+      aiConversation: { enabled: true, leaderboardBonus: 5, readWithAi: true },
+      createdAt: "2026-10-01T00:00:00Z",
+    });
+  const saved = () => fake.raw("signups", "su1") as { aiConversation?: { notice?: string }; voiceInsightDue?: boolean };
+
+  it("keeps the notice and marks the chat for AI's reading when the switch, the grant, the box and the token's notice are all there", async () => {
+    vi.stubEnv("VOICE_INSIGHTS_ENABLED", "true");
+    seed({ voiceTokens: { minted: 1, lastAt: "2026-10-22T09:01:00Z", notice: "v1" } });
+    reading();
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 40 })).status).toBe(200);
+    expect(saved().aiConversation?.notice).toBe("v1");
+    expect(saved().voiceInsightDue).toBe(true);
+  });
+
+  it("never marks a chat whose token had no notice: it was saved before the box was ticked", async () => {
+    vi.stubEnv("VOICE_INSIGHTS_ENABLED", "true");
+    seed({ voiceTokens: { minted: 1, lastAt: "2026-10-22T09:01:00Z" } });
+    reading();
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 40 })).status).toBe(200);
+    expect(saved().aiConversation?.notice).toBeUndefined();
+    expect(saved().voiceInsightDue).toBeUndefined();
+  });
+
+  it("marks nothing while the switch is off, or once the box is unticked", async () => {
+    seed({ voiceTokens: { minted: 1, lastAt: "2026-10-22T09:01:00Z", notice: "v1" } });
+    reading();
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 40 })).status).toBe(200);
+    expect(saved().aiConversation?.notice).toBeUndefined();
+    expect(saved().voiceInsightDue).toBeUndefined();
+
+    vi.stubEnv("VOICE_INSIGHTS_ENABLED", "true");
+    seed({ voiceTokens: { minted: 1, lastAt: "2026-10-22T09:01:00Z", notice: "v1" } });
+    expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 40 })).status).toBe(200);
+    expect(saved().aiConversation?.notice).toBeUndefined();
+    expect(saved().voiceInsightDue).toBeUndefined();
+  });
+
+  it("marks nothing for a brand the deployment keeps voice_insights from", async () => {
+    vi.stubEnv("VOICE_INSIGHTS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "voice_insights");
+    vi.resetModules();
+    seed({ voiceTokens: { minted: 1, lastAt: "2026-10-22T09:01:00Z", notice: "v1" } });
+    reading();
+    const access = await import("@/lib/plans/brandAccess");
+    const spy = vi.spyOn(access, "brandCanUse").mockResolvedValue(false);
+    const { POST: fresh } = await import("./route");
+    const res = await fresh(
+      new Request("https://yougrow.test/api/waitlist/beta/conversation/complete?t=ten_A", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ referralToken: "REF1", transcript: CHAT, seconds: 40 }),
+      }),
+      { params: Promise.resolve({ campaignId: "beta" }) },
+    );
+    expect(res.status).toBe(200);
+    expect(spy).toHaveBeenCalled();
+    expect(saved().aiConversation?.notice).toBeUndefined();
+    expect(saved().voiceInsightDue).toBeUndefined();
   });
 });

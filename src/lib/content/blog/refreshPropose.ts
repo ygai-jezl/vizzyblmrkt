@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { generateTextWithDeadline } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
+import { isTheirFiguresEnabled } from "./flags";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -125,8 +126,13 @@ export function checkProposal(body: string, c: Candidate, evidence: Map<string, 
   if (dashesIn(next).length > dashesIn(before).length) return null;
   const tellsBefore = new Set(aiTellsIn(before));
   if (aiTellsIn(next).some((t) => !tellsBefore.has(t))) return null;
-  // Every figure it states is in what it replaces or in its evidence.
-  const known = figureSet([before, ...used.map((e) => `${e.text} ${e.detail}`)].join(" "));
+  // Every figure it states is in what it replaces or in its evidence, never only in a competitor's
+  // number that research carried into a question (CONTENT_THEIR_FIGURES_ENABLED).
+  const known = figureSet(before);
+  for (const e of used) {
+    const theirs = new Set(isTheirFiguresEnabled() ? (e.theirFigures ?? []) : []);
+    for (const f of figureSet(`${e.text} ${e.detail}`)) if (!theirs.has(f)) known.add(f);
+  }
   if (articleFigures(next).some((f) => !known.has(f.core))) return null;
   // Every link goes to a page its evidence names, or one it already had.
   const allowed = new Set([...used.map((e) => e.url).filter(Boolean), ...inlineLinks(before).map((l) => l.href)]);

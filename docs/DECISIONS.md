@@ -4,6 +4,255 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0033 · AI credits, counted and shown: raw action counts on the monthly meter, priced when read, stopping nothing (2026-11-30)
+
+Context: the plans carry AI credit allowances (decision 17 of the CRM and tiers plan: Free 50 per
+organisation, Pro 250 and Ultra 1,200 per user), but nothing counted them: Plan and usage said
+"Not counted yet". The meter counted units by purpose and calls per resource, so it couldn't say how
+many Vizzy messages, articles or images ran. Four costly paths (company lookups, AI lines, learning
+an app again from its repo and the sign-up voice chat) had no per brand check. The follow-ups
+plan's piece 6 was approved with every decision as picked (27 to 37). Token kinds (piece 5, #287)
+and the voice chat's seconds and token cap (piece 3, #286) were already on dev. Branch
+`feat/ai-credits`. Switches `AI_CREDITS_ENABLED` (server; needs `USAGE_METER_ENABLED` and
+`PLANS_ENABLED`) and `NEXT_PUBLIC_AI_CREDITS_ENABLED` (the page and help), both off. No new store,
+index, rules change, dependency or service. ADR-0030 is held by another pull request open at the
+same time; this number is taken at merge.
+
+### Decided
+
+1. **Credits are raw action counts on the monthly meter doc** (decision 27): an `actions` map on
+   each brand's `um_<tenantId>_<YYYY-MM>`, written with increments (`countAction`, `countActions`,
+   `ActionTally`). Nothing priced is stored: `creditsOf` prices a month when it is read.
+2. **Prices live in code, versioned by month** (decisions 28 and 36): `src/lib/plans/credits.ts`
+   holds `CREDIT_ACTIONS` (label, the purposes each price covers, 12 headline prices),
+   `FREE_PURPOSES` with a reason each under the free rule, and `CREDIT_TABLES` keyed by the month
+   each takes effect. A month is priced with the table in force on its 1st, so a price change never
+   moves a month already counted. The table is the plan's starting pick, marked provisional
+   (`PRICES_PROVISIONAL`) on the page, the help and `get_usage` until it is signed off.
+   `credits.test.ts` fails when a purpose the meter counts is neither covered nor free. It follows
+   the research's corrected table, with lines for the purposes added since, and two of that table's
+   lines left out on purpose for the owner's sign-off: brand notes from a paste (3 there) are setup
+   and free (decision 31), and a content plan (4 there) has no price of its own, since its layout is
+   priced inside each piece written from it. A journey drafted with AI costs 1 for each email the
+   model wrote, as the table has it. A voice chat summed up by AI (ADR-0032) costs 1, counted once its
+   summary is saved, with a launch's themes inside that price.
+3. **One count where each action succeeds**, so a failure costs nothing: a finished Vizzy turn (by
+   mode, plus a build when one of its helper agents' building tools answered success in it, never
+   for a helper that only read or kept answering later turns, in the same write as its tokens); a post, email,
+   newsletter or blog article saved written (the autopilot counts its whole article once as its run
+   finishes); Research with Google once it answers; Vizzy in Edit mode; eBook outlines, chapters
+   and changes the model made; templates; journeys drafted with AI; decks; translations; Get from
+   Google lookups (in the same write as the lookup); a competitor when its setup first reaches
+   watching (`setupCountedAt`); a learn from the repo after the first, in the Job's own meter write
+   when it finishes (`CREDIT_ACTION` with the run); and the sign-up voice chat once per sign-up when
+   `/complete` saves it, in the same write as its seconds (decision 32), never at a token mint.
+   Images count as the action their purpose and model make them (standard or detailed by the
+   model's list price an image, so the default email hero model draws a standard image), in the
+   same write as the image, so `recordImages` takes the model. AI lines are tallied and written once per brand per lifecycle tick, and company
+   lookups once per brand per email worker run.
+4. **Shown, and agent readable**: Plan and usage counts AI credits under This month, with when they
+   reset, "Not charged yet", by brand and by action for owners, this brand's own for everyone else,
+   and What things cost. `get_usage` gains a credits block (`creditsUsedThisMonth`,
+   `creditAllowance`, `creditsLeft`, `actionsThisMonth`, `creditsEach`, each with its meaning) and a
+   NOTE sentence. The help page lists every price.
+5. **An organisation's total is added up at read time**, each brand's meter read by id in its own
+   region, never copied into the control database. A brand that couldn't be read leaves the total
+   unknown, never low.
+6. **A brand moved mid-month splits its month**: the move's transaction adds it to the old
+   organisation's `formerBrands` (brand id, region, month and the name it had when it left, this
+   month only), and after the commit the move path writes its counts so far onto its own meter doc
+   as that organisation's part (`orgParts`, best effort, logged, before Work is moved). An
+   organisation reads a brand it lists now less every other organisation's part, and a former
+   brand's part by its own id. A former brand is shown by the name it left with, never one read
+   live, and only to the owners: a member who isn't an owner stays in brand view for the rest of
+   that month, so they never see a brand they had no access to. An empty organisation taken up again
+   keeps its agreed allowance, and keeps its former brands only when no new owner takes it up.
+7. **Nothing stops** (decision 29). The soft limit, packs and the 80% and 100% notices come with
+   billing (piece H); `limits.ts` caps stay as safety rails.
+8. **An allowance set for an organisation** (decision 33): `aiCreditsOverride` on the organisation,
+   set with `scripts/set-plan.ts --credits N|default` (dry run first) and logged as
+   `credits.changed`. `allowanceLimit` reads it first.
+9. **Per brand checks on four costly paths, only with credits on** (decision 34):
+   `company_lookup`, `lifecycle_ai_lines`, `repo_rerun` and `waitlist_voice` join
+   `METERED_FEATURES`, asked through `brandCanUseCostly`, which answers yes while
+   `AI_CREDITS_ENABLED` is off, so the promotion takes nothing from anyone. Ultra, Enterprise,
+   self-hosted and Pro include all four; Free keeps the voice chat and AI lines and leaves out
+   company lookups and learning an app again (a provisional pick for the owner, made because each
+   costs more than Free's month of credits). Each product's first learn from its repo is setup and
+   always runs; learning it again is counted and checked.
+10. **Trending topics for active brands only** (decision 37): with credits on, the admin layout
+    notes `lastAdminVisitAt` on the brand record at most once a day (no member id), and the
+    scheduled trending refresh runs only for a brand opened in the last 14 days.
+    `TRENDING_REFRESH_MS=604800000` makes it weekly.
+11. **Calibration**: `src/lib/plans/modelPrices.ts` keeps Google's list prices with their dates
+    (Flash text doubles from 1 January 2027), and the read only `scripts/credit-calibration.ts`
+    costs each brand month from its token kinds and units, works out each action's cost a credit,
+    flags any outside $0.008 to $0.012, and shows how full each plan's allowances get.
+
+### Write rate
+
+No second write per model call. A count rides the token write where the action ends with it (a
+Vizzy turn, the voice chat's seconds, a lookup, an image); AI lines and company lookups are one write
+per brand per run; every other action is one write, far fewer than the model calls under it.
+
+### Gaps we accept
+
+- Before the prod flip, actions are counted only where the switch was on: a month counted in part
+  shows only the part counted, and calibration reads such months' paid work as unattributed.
+- Vizzy's own canvas fills count their pieces as well as the turn that asked for them ("plus what
+  it makes"); ongoing competitor checks and article reads after the first 20 are inside the price
+  of adding one; email assist, invite waves, email layouts and Vizzy's journey canvases count no
+  action of their own yet. The calibration shows their cost as unattributed or inside the price
+  that covers them.
+- A brand moved while credits were off, or whose split write failed, keeps its whole month with
+  the organisation it is in now.
+- `scripts/credit-calibration.ts` costs searches without the 5,000 free a month, and images by
+  model only where the model was kept (with credits on), so its costs read high.
+
+### Rollback
+
+Both switches off, or a revert. The counts are raw and harmless; `formerBrands`,
+`aiCreditsOverride`, `orgParts`, `setupCountedAt` and `lastAdminVisitAt` are read only by this
+work.
+
+---
+
+## ADR-0032 · Voice chat insights: AI reads sign-up voice chats saved under a notice, for admins only (2026-11-30)
+
+Context: the sign-up voice chat (piece 3, `fix/voice-chat`) saves each chat on the sign-up and
+meters its seconds, but nothing reads it: an admin opens the transcript and reads it whole. The
+follow-ups plan's piece 4 was approved on 27 Nov with every decision as picked (17 to 25, 40 and 41),
+25 included after the explanation that browser voice needs single use tokens, which only the Gemini
+API issues. Branch `feat/voice-insights`. Three new switches, all `"false"`: `VOICE_INSIGHTS_ENABLED`,
+`VOICE_INSIGHTS_THEMES_ENABLED` and `SEARCH_KIND_VOICE_CHAT_ENABLED`. One new regional store
+(`voice_themes`), one new search kind outside `SEARCH_KINDS`, no new index, rules change, dependency,
+service or Vizzy change. ADR-0030 is held by another pull request open at the same time, and ADR-0031
+is Work's Log drafts.
+
+### Decided
+
+1. **A launch opts in, under a notice** (decisions 19 and 40). Read voice chats with AI is a box in a
+   launch's AI Conversation settings, off by default. While it is on, the switch is on and the brand
+   may use `voice_insights`, the widget shows a notice line before the chat ("{brand} keeps what you
+   say here, and AI reads it to sum up the chat."), sends the notice version it showed with the token
+   request, the token route keeps it on `voiceTokens.notice`, and `/complete` copies it to
+   `aiConversation.notice` only while the opt-in still holds. Only then does `/complete` mark the
+   chat `voiceInsightDue`. A chat without `notice` is never read by AI: not by the tick, not by Sum up
+   this chat, not by the themes.
+2. **A tick lane reads each chat** (decision 18): `voice-insights`, every 5th tick at offset 3, loaded
+   lazily inside the tick's branch. It reads a page of each granted brand's due chats by equality
+   (the brand and `voiceInsightDue`), at most 5 a brand a run and 200 a brand a day (a count on the
+   brand record, taken in a transaction just before the model is asked), with 3 tries before it
+   gives up. Sum up this chat is an admin's button for a chat under the notice that the lane passed
+   over (still due 30 minutes after it was saved) or gave up on.
+3. **One grounded call** (`src/lib/voiceInsights/read.ts`, prompt `voice_chat.insight`): the turns
+   fenced as data, the newest 12,000 characters kept. A point, a topic or a field value survives
+   only when its quote sits inside one of the person's own turns (`quoteKey` and `quoteIn`, moved to
+   `src/lib/agents/grounding.ts`): an agent turn never counts, so a made up model turn can't put
+   words in their mouth. Topics must be the launch's probe topics as written. The summary is the
+   surviving points, scrubbed of the person's name and address, in house style, at most 280
+   characters, refused on an AI tell. Metered as `voice_insights` on `model_tokens`, with its LOOPS
+   line (`none`: learning would carry one person's words into another's summary) and counted made.
+4. **Where it runs** (decision 23): `generateJsonWithSchema` takes an optional `region`, passed only
+   by the voice insight and themes calls. On Vertex with the runtime service account it uses a client
+   per location (us-central1, europe-west4, asia-southeast1, each overridable with
+   `GEMINI_TEXT_LOCATION_*`, "global" keeping that region global), and asks once more on the global
+   endpoint when Vertex says the model isn't served there (a 404, nothing ran). An express key and
+   the Developer API keep the one client. Calls without `region` don't move. The Live audio stays on
+   the Gemini API (decision 25).
+5. **The summary lives on the sign-up** (decision 17): `aiConversation.insight` (summary, topics,
+   model, prompt version, when, state, tries). Erase, export and launch deletion already cover it;
+   the BigQuery mirror keeps it after an erase, as it keeps the transcript (`BQ_GAP`).
+6. **Admins only** (decision 41): the person view and `personTimelineView.ts` leave the summary and
+   topics out on the server for a member, so they never reach the browser. Members see that a chat
+   happened, and on which launch, as before.
+7. **Fields are proposed on the server** (decision 20). While `AUDIENCE_VIZZY_FIELDS_ENABLED` is on,
+   the read is offered the person fields Vizzy may read whose value can be spoken (select, status,
+   multi select, checkbox, number, date, and text fields Vizzy may read; never currency, since minor
+   units can't be heard safely). Each grounded value becomes one Vizzy suggestion through
+   `suggestFieldChanges`, with a new `voice_chat` signal naming the sign-up and who asked: the
+   system for the tick, the admin for Sum up this chat (`requestedBy`). It has no reason of its own
+   and never quotes the person: everyone on the team reads suggestions, while only admins read the
+   chat and its summary (decision 41). Vizzy suggests on the person's page and Review's Suggestions
+   about people say "From their voice chat on the {launch} sign-up page", read when shown ("a
+   sign-up page" once the sign-up or the launch's name is gone). Values are checked before the
+   suggestion is made, and one the save refuses on its own (a text value Vizzy read cut) is dropped
+   without losing the others. A number is read only in digits with a "." decimal: "3,5" is skipped,
+   never read as 35. No words enter Vizzy's chat.
+8. **Themes per launch** (decision 22): a new regional collection, `voice_themes` (`vt_<campaignId>`),
+   through `forTenant`. Each summary done counts toward its launch (`newSince`); at 10 the launch is
+   due (`due`, found by equality) and the lane rebuilds it with one call on `voice_chat.themes`, in
+   the brand's region, metered as `voice_insights`, reading up to 500 summaries and never the
+   transcripts. A theme survives only when at least 2 summaries rest on it by id; its label is in
+   house style, at most 60 characters, with no AI tell, scrubber mark or anyone's name or address
+   (dropped, never rewritten). Up to 8 themes, most people first, at most 500 sign-up ids each, a
+   person once a theme. Three failed builds set the launch aside until 10 more summaries come in.
+   The launch's Overview shows What people said to everyone on the team (labels and counts), and
+   before the first themes, how many more summaries they wait for; an admin opens a theme to its
+   people, newest first, through an admin only route. The person's erase takes their sign-up out of
+   each theme (a theme left with nobody goes), their export lists the themes that hold it, and
+   deleting the launch deletes the document, whatever the switches say. Each erase also counts on
+   the document (`erasures`, a count of no one), before and after it deletes the sign-up: a build
+   writes its themes only while that count is what it last saw, and otherwise checks who is still
+   on the launch by id first, so an erase while the model was asked never puts the sign-up back.
+9. **Chats in brand search, for admins only** (decision 21): a new kind, `voice_chat`, with the
+   sign-up id as its ref, the summary and topics as its body, titled by its launch and opening the
+   person's page, never the transcript or the name. It sits in `PEOPLE_SEARCH_KINDS`, outside
+   `SEARCH_KINDS`. With no kinds asked, the store filters to `SEARCH_KINDS` before the search, so a
+   voice chat comes back only when named, and `searchBrand` names it only for a person in the app
+   whose role is admin (`findsPeopleKinds`). Members, Vizzy and callers with no viewer (the brand
+   context, Next up, the autopilot, brand strategy) never get it, and the three that put hits in
+   prompts also keep brand hits only (`isBrandHit`). It is never sent to the Ranking API: the rest is
+   reranked around it in its place. `/api/agent/search` still reads `SEARCH_KINDS` only, so Vizzy's
+   `search_client.py` doesn't change and no Vizzy redeploy is needed. A summary is written through
+   when it is done, and the sign-up is read again after the write: one erased meanwhile comes
+   straight back out. The person's erase and launch deletion remove them, forced, before the
+   sign-ups go; a removal that fails stops the erase job (it is tried again while the sign-up still
+   names the chat) or refuses the launch's deletion ("Delete failed", nothing deleted). The
+   scheduled check reads voice chats only on the brand's own turn, about every 6 hours, each stub
+   reading its sign-up again when it loads and once more after it is written; the feeder lists none
+   while the switch is off or the brand lacks `voice_insights`, so that turn removes them.
+10. **Plans** (decision 24): `voice_insights` is in Pro and Ultra (and every metered feature on a
+    self-hosted copy). The hosted copy lists it in `GRANTED_ONLY_FEATURES` until AI credits are
+    charged, so only brands granted it get insights.
+
+### Indexes and cost
+
+No new index: every query is equality only on the brand and one or two fields (`voiceInsightDue`,
+`due`, `campaignId` with `aiConversation.insight.state`), served by single field indexes, paged by
+id where it pages. Per chat: one model call (up to 3 on failures), one sign-up write, one brand
+counter transaction, and, with themes, one upsert on the launch's themes. Per 10 summaries on a
+launch: one read of up to 500 sign-ups (summaries and names only, by projection) and one call,
+plus, only when an erase landed on the launch during the build, one read by id of each sign-up in
+its themes. Per brand per lane run: one due query, and one themes query while themes are on. Per
+erase: two writes on the launch's themes document. Search: one embedding batch per changed
+summary, as any record, and one read of the sign-up after each write. The scheduled check reads
+every summed up chat of a brand (one read a chat, by projection) on the brand's turn only, about
+every 6 hours rather than every 10 minutes, so 10,000 chats cost about 40,000 reads a day.
+
+### Gaps we accept
+
+- The BigQuery mirror keeps a summary after an erase, as it keeps the transcript (`BQ_GAP`).
+- A launch with more than 500 summaries builds its themes from 500 of them, newest first by when AI
+  read them among those the query returns.
+- Themes count only summaries made while their switch is on: turning it on later starts from the
+  next 10, and the card says so.
+- A summary whose write-through failed is indexed on the brand's next turn, up to about 6 hours
+  later; turning the kind off removes it on that turn too (searches stop finding it at once, since
+  `findsPeopleKinds` reads the switch).
+- The search feeder reads at most 20,000 summed up chats a brand a check; past that the kind isn't
+  read in full and nothing of it is removed until it is.
+- The length and content of a chat come from the browser (piece 3); grounding checks the summary
+  against the person's turns as saved, not against the audio.
+
+### Rollback
+
+Each switch off, or a revert. Off, nothing reads, shows or indexes; the scheduled check removes the
+voice chat kind on each brand's turn, within about 6 hours. Summaries stay on the sign-ups and themes in `voice_themes` until each person's
+erase or the launch's deletion, which work whatever the switches say.
+
+---
+
 ## ADR-0031 · Work's Log shows Vizzy's drafts, as a view over the one list of drafts (2026-11-28)
 
 Context: ADR-0026 decision 10 left Work's Log showing the agent record to a small PR after Work
@@ -151,7 +400,8 @@ Decision, behind `GITHUB_APP_LINK_ENABLED` (server, RUNTIME, "false" in `apphost
   reads code its admin can't read on GitHub. Repositories added to the install later can be
   read by every brand linked to it, and the help says so. Keeping the check after the link
   (storing what the admin saw, and holding back repositories added since until someone who
-  sees the whole install links it again) is not done here.
+  sees the whole install links it again) is not done here. Replaced by the addendum of
+  2026-11-30 below, which does that.
 - **The choice lives in a cookie (decision 8).** The installs on offer are a signed token
   (brand, nonce, ten minutes, `m: "choose"`) in `git_link_choice`: httpOnly, SameSite lax,
   Secure on https, path `/api/admin/integrations/github/link`. It is never in the address,
@@ -199,6 +449,127 @@ Where: `src/lib/integrations/githubApp.ts`, `githubAppLink.ts`, `admin.ts`, `fla
 `[provider]/{start,callback,link,installation}/route.ts`;
 `src/components/admin/connect/GitHubAccountChooser.tsx`; help `/help/connected-accounts`
 and `/developers/connect-your-code`.
+
+### Addendum (2026-11-30): the repositories an install had when it was linked
+
+Context: a review of #289 found that after the whole-install check a brand reads the whole
+install, so a repository added to it later can be read by every brand linked to it. Bob, an
+outside collaborator on the only repository on Alice's personal install, links it to his brand;
+later Alice adds her private repositories to that install for her own brand, and Bob's brand
+can read them too. The owner chose to keep the check after the link.
+
+Decision, behind the same `GITHUB_APP_LINK_ENABLED` (no new switch):
+- **A link keeps a list, of exactly the set the check passed.** The link route's POST, and an
+  install that comes back with our state, store on `gitConnections.github.seenRepos` the
+  repositories the install has: GitHub's id (it survives a rename) and the lowercased path,
+  with `takenAt` and `takenBy` (the uid of the admin who passed the check). The whole-install
+  check compares sets as well as counts: after the counts, it lists the install's repositories
+  (names only) and then the ones the person's own token reaches in it, and passes only when
+  every repository on the install's list is on theirs. Past 500, where neither list is
+  complete, the counts decide as before. A card signs a digest of the sorted id set its check
+  passed (`d`, `repoSetDigest`), and the link stores the install's listing only when its
+  digest matches (`listingMatching`); otherwise `choice_expired`. A count would not do: one
+  repository removed and another added keeps it. So a card sent again within its ten minutes
+  can only ever store the set its own check passed. An install that comes back with our state
+  stores the very listing its check passed. `GitSeenReposSchema` is lenient on read
+  (`.catch(undefined)`), replaced whole and never merged, at most 500 entries.
+- **Every read through the install goes through it.** The installation route (Learn from
+  repo's `GitHubRepoChooser`) lists only the repositories on the list, matched by id, so a
+  renamed one keeps its place and one removed on GitHub drops out. The rest are counted as
+  `heldBack`, never named, and the chooser says how many and why, with Connect again for
+  admins ("Ask an admin to connect it again." for members). The listing and the whole-install
+  check now mint a token that reads names only (`metadataOnly`): both must see the whole
+  install, to count what is held back and to make the check, so neither gets a token that
+  can read code. The app mints no token that reads code; code is read only by the scraper.
+  When a complete listing no longer has some kept repositories, they are dropped from the
+  list (`pruneTenantGitSeenRepos`, best effort, a compare-and-set keyed on the install id and
+  on the list read, so a newer list is never cut), so one removed and added back later needs a
+  fresh check. Never on a failed or partial listing; it only ever removes.
+- **The scraper limits by the data** (`workers/knowledge-scraper/src/gitToken.ts`). With no
+  list stored it mints as before. With one, each clone gets a token for that one repository
+  (`repository_ids: [id]`), only when it is on the list: matched by path, or, for a path the
+  list doesn't hold (renamed since), looked up with a names-only token and passed only by id.
+  Anything else gets no token and logs a code, never a token: `github_repo_held_back` or
+  `github_seen_repos_unreadable` (a stored list it can't read fails closed). GitHub refuses a
+  token for a repository removed from the install, so a removed one simply drops out.
+  `isRepoSelected` (`GIT_REPO_SELECTION_ENABLED`) still applies first. On a Job with the
+  GitHub App set up (`GITHUB_APP_ID` and its key) the Job's static `GIT_TOKEN_GITHUB` is never
+  handed out: not when the tenant document can't be read, not when a mint fails or throws on
+  either path, and not for a brand with no connection, since it could reach repositories no
+  brand's admin checked (`github_connection_read_failed`, `github_token_failed`). A Job
+  without the app keeps the static fallback, as a self-hosted copy that clones with one token
+  does today.
+- **Past 500.** GitHub takes at most 500 `repository_ids` for one token, and the listing reads
+  the first 500. The list keeps the first 500 GitHub lists and is marked `capped`; the rest are
+  held back and the line adds "YouGrow reads at most 500 repositories from one GitHub
+  account." The scraper's tokens name one repository, so the limit never binds them. A scope
+  that is empty or past 500 mints nothing, so a scope can never fall open to the whole install.
+- **Added on GitHub, confirmed on a card (story step 6).** Redirect on update to a brand that
+  holds the install sends an admin through the authorize page with a signed `refresh` state
+  (`i` the install) and this browser's nonce, as every hop is bound (ADR-0006); GitHub's own
+  code on that redirect is still never exchanged (decision 10). Back with that state, the code
+  is exchanged and the whole-install check made, and nothing is written: a GET never writes the
+  list. An earlier draft wrote it there, which let a brand left open by mistake, or a crafted
+  update link, change it with no one choosing to. When the person passes and the install has
+  repositories the brand's list doesn't, the page opens "Add repositories to {brand}?"
+  (`confirm=github`), with the banner "Your GitHub repositories were updated. To let this
+  brand read the ones you added, confirm below." The card names the brand and lists those
+  repositories by name, from a signed token in the `git_refresh_card` cookie (this brand, this
+  admin, a nonce, ten minutes, the install and the digest of the set the check passed; never
+  OAuth state or a choose card). Only its POST (`[provider]/refresh`, admins only, the card's
+  own admin only, behind the origin check) writes, through `setTenantGitSeenRepos`, a
+  compare-and-set on the install id: exactly the card's set, only while the install still has
+  it (`choice_expired` otherwise) and the brand still holds it (`not_connected`). Not now
+  leaves them held back. Someone who sees only part of the install or isn't on it, and every
+  member, get no card and read `held=1`: "Your GitHub repositories were updated. Any you added
+  are held back until an admin who can see every repository on that GitHub account connects
+  again." A refresh state never finishes a connection and is `bad_state` with the switch off.
+  The card adds only to the brand it names ("Other brands connected to this GitHub account
+  keep their own list.").
+- **Connections linked before this change: ask for a relink, not a snapshot on first read.**
+  With the switch on, an app connection with no list shows none of its repositories on Learn
+  from repo and asks an admin to connect again, there and on Settings › Connections
+  ("Connect GitHub again so YouGrow keeps a list of the repositories this brand may read.").
+  Nothing is written for it on a read. Why: a snapshot on first read records what the install
+  covers at that moment, not what anyone saw. Repositories added between the link and that
+  read are the very leak this fixes, and the snapshot would store them as if checked, on a
+  read that may be a member's or nobody's, with no whole-install check; after that nothing
+  would ever prompt a relink. A relink makes an admin who sees the whole install take the
+  list (so does confirming the card above, which lists every repository for such a
+  connection). The cost: until then the scraper reads such a
+  connection as before (it acts only on stored lists), so a GitHub repository typed by address
+  on Learn from repo or in knowledge still clones with an install-wide token; and when the
+  switch is turned on in production, every existing GitHub App connection asks for one relink.
+- **Settings › Connections** shows Connect again beside "Add or remove repositories on GitHub"
+  for admins while the switch is on, since the update banner lands there.
+
+Switch off: nothing changes in the app. No list is written; the listing, its token and the
+update return are as before; a refresh state is refused and the refresh route 404s. The
+scraper limits only by stored lists, which are written only with the switch on; its rule on
+the static token follows whether the GitHub App is set up on the Job, not the switch.
+
+Data and cost: no new collection, index, rules change or personal data (repository ids and
+paths, and an admin uid the connection already holds as `connectedBy`). The tenant document
+grows by up to about 40 KB for a 500 repository install. One more GitHub call per clone only
+for a path the list doesn't hold. The whole-install check lists an install twice more (up to
+5 pages each) for each install whose counts pass, and the refresh card lists it again on its
+GET and POST.
+
+Rollback: turning the switch off leaves stored lists in place; the app ignores them, but the
+scraper keeps limiting those brands to them. To lift that for a brand, connect it again with
+the switch off (the connection is rewritten without a list). Reverting the pull request: older
+app code drops `seenRepos` on read (`GitConnectionSchema` isn't strict), and the scraper image
+goes back too to stop limiting.
+
+Where: `GitSeenReposSchema` in `src/lib/types/tenant.ts`; `setTenantGitSeenRepos` and
+`pruneTenantGitSeenRepos` in `src/lib/tenant/control.ts`; `src/lib/integrations/seenRepos.ts`
+(`repoSetDigest`), `githubApp.ts` (`installRepoCounts`, `listUserInstallationRepoIds`,
+`metadataOnly`), `githubAppLink.ts` (`seenForLink`, `listingMatching`, `refreshCardToken`,
+`checkRefresh`), `providers.ts` (`git_refresh_card`);
+`[provider]/{link,callback,installation,refresh}/route.ts` and
+`src/app/api/admin/integrations/route.ts`; `GitHubRepoChooser.tsx`, `GitHubRefreshCard.tsx` and
+`ConnectionsPanel.tsx`; `workers/knowledge-scraper/src/gitToken.ts`; help
+`/help/connected-accounts` and `/developers/connect-your-code`.
 
 ---
 

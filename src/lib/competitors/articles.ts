@@ -216,6 +216,18 @@ export async function articlesOnSubject(ctx: TenantContext, subjectId: string, d
 }
 
 /**
+ * listReadArticles' query, reading only what counting articles on a subject uses (a projection),
+ * so the count Next up's chips say again holds no summaries (NEXT_UP_KEEP_UP_ENABLED).
+ */
+export async function listReadArticleFacts(
+  ctx: TenantContext,
+  deps: ArticleStoreDeps = {},
+): Promise<Array<Pick<CompetitorArticle, "id" | "competitorId" | "status" | "publishedAt" | "readAt" | "subjectIds" | "newTopic" | "format">>> {
+  const rows = await repoOf(ctx, deps).findFields(["competitorId", "status", "publishedAt", "readAt", "subjectIds", "newTopic", "format"], { where: [["status", "==", "read"]], limit: LIST_MAX });
+  return rows.map((a) => ({ ...a, subjectIds: a.subjectIds ?? [] }));
+}
+
+/**
  * Articles read that fitted no subject when read, and whose topic is this subject's name: the
  * ones a subject added from "They write about these" came from. Newest first.
  */

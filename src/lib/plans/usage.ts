@@ -12,12 +12,12 @@ import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
 import { reviewsThisMonth } from "@/lib/content/blog/refreshRecords";
 import { isCompetitorFinderEnabled } from "@/lib/brandStrategy/flags";
 import { finderRunsThisMonth } from "@/lib/brandStrategy/store";
-import { FEATURE_NEEDS, METERED_FEATURES, mayReachWith, mayUseWith, type MeteredFeature } from "./brandAccess";
+import { FEATURE_NEEDS, METERED_FEATURES, mayReachWith, mayUseWith, meteredFeaturesInForce, type MeteredFeature } from "./brandAccess";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import {
   ALLOWANCES,
   allowanceLabels,
-  COUNTED_ALLOWANCES,
+  countedAllowances,
   EE_FEATURES,
   FEATURE_LABELS,
   PER_BRAND_ALLOWANCES,
@@ -28,9 +28,10 @@ import {
   type Plan,
   type PlanFeature,
 } from "./catalog";
-import { isPlansEnabled } from "./flags";
+import { isAiCreditsEnabled, isPlansEnabled } from "./flags";
 import { isLimitedResource, monthlyLimitWith, type CapKey, type CapSource, type LimitedFeature } from "./limits";
-import { addCounts, countedTowardCap, usageThisMonth } from "./meter";
+import { addCounts, countedTowardCap, meterDocThisMonth, usageThisMonth } from "./meter";
+import { addActionCounts, creditsOf, organisationPartOf, PRICES_PROVISIONAL, type ActionCredits } from "./credits";
 import type { ResourceCount, TokenKind } from "@/lib/types/usageMeter";
 import { RESOURCE_IDS, RESOURCES, type ResourceId } from "./resources";
 import { isUsageMeterEnabled } from "./flags";
@@ -158,6 +159,41 @@ export interface FeatureRow {
   needs: MeteredFeature | null;
 }
 
+/** One brand's AI credits this month, as its organisation counts them. */
+export interface BrandCredits {
+  id: string;
+  name: string;
+  /** Null: its meter couldn't be read. */
+  credits: number | null;
+  /** It left the organisation this month: only its part up to the move counts here. */
+  moved: boolean;
+}
+
+/**
+ * AI credits this month (AI_CREDITS_ENABLED): raw action counts on each brand's meter, priced with
+ * the table in force on the 1st (src/lib/plans/credits.ts). Nothing is charged and nothing stops.
+ */
+export interface CreditsSummary {
+  /** "YYYY-MM", UTC. */
+  month: string;
+  /** The 1st of next month (ISO date), when they start again. */
+  resetsOn: string;
+  /** Organisation view: its brands' credits added up, each read in its own region. Null: a brand couldn't be read, or brand view. */
+  used: number | null;
+  /** The organisation's allowance; null: no limit, or brand view. */
+  limit: number | null;
+  /** The allowance is set for this organisation (aiCreditsOverride), not the plan's. */
+  setForOrganisation: boolean;
+  /** Organisation view: each brand's credits, a brand that left this month marked moved. */
+  byBrand: BrandCredits[] | null;
+  /** What used them, most first: the organisation's in organisation view, this brand's otherwise. */
+  byAction: ActionCredits[];
+  /** This brand's own credits this month (its part, when it moved this month). Null: couldn't count. */
+  thisBrand: number | null;
+  /** The table in force is the starting pick, not yet signed off. */
+  provisional: boolean;
+}
+
 export interface UsageSummary {
   /** The calendar month counted, UTC (YYYY-MM). */
   month: string;
@@ -187,6 +223,8 @@ export interface UsageSummary {
   /** This brand only, and only for features whose switch is on. */
   monthly: MonthlyRow[];
   features: FeatureRow[];
+  /** With AI_CREDITS_ENABLED: AI credits this month. */
+  credits?: CreditsSummary;
 }
 
 const loaderOf = (deps: UsageDeps) => deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db));
@@ -235,6 +273,60 @@ function sumOf(values: Array<number | null>): number | null {
 
 function monthOf(d: Date): string {
   return d.toISOString().slice(0, 7);
+}
+
+/** The 1st of the month after `d` (UTC), as an ISO date. */
+function nextMonthStart(d: Date): string {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * An organisation's AI credits this month: each brand it lists now (only its part since it joined,
+ * when it moved in this month) and each brand that left it this month (its part up to the move,
+ * from `formerBrands`, named as it was when it left), every meter read by id in the brand's own
+ * region. Priced with the table in force on the 1st. Null `used` when a brand couldn't be read, so
+ * a total is never shown low.
+ */
+export async function organisationCreditsThisMonth(
+  org: Pick<Organisation, "id" | "formerBrands">,
+  brands: Array<{ id: string; name: string; region: Region }>,
+  deps: UsageDeps = {},
+  now: Date = (deps.now ?? (() => new Date()))(),
+): Promise<{ used: number | null; byBrand: BrandCredits[]; byAction: ActionCredits[] }> {
+  const month = monthOf(now);
+  const current = new Set(brands.map((b) => b.id));
+  const former = (org.formerBrands ?? []).filter((f) => f.month === month && !current.has(f.brandId));
+  const read = async (b: { id: string; region: Region }, isCurrent: boolean) => {
+    const doc = await meterDocThisMonth({ tenantId: b.id, region: b.region }, { db: dataDbFor(deps, b.region), month });
+    return organisationPartOf(doc, org.id, isCurrent);
+  };
+  // A brand that left is named as it was when it left (or by its id), never read live: its new
+  // organisation's owners may have renamed it since, and that name is theirs.
+  const rows = await mapLimit(
+    [...brands.map((b) => ({ ...b, isCurrent: true })), ...former.map((f) => ({ id: f.brandId, region: f.region, name: f.name ?? f.brandId, isCurrent: false }))],
+    5,
+    async (b) => ({ id: b.id, name: b.name, part: await soft(() => read(b, b.isCurrent)), moved: !b.isCurrent }),
+  );
+  let all: Record<string, number> = {};
+  for (const r of rows) if (r.part) all = addActionCounts(all, r.part);
+  const unread = rows.some((r) => r.part === null);
+  return {
+    used: unread ? null : creditsOf({ actions: all }, month).total,
+    byBrand: rows.map((r) => ({ id: r.id, name: r.name, credits: r.part ? creditsOf({ actions: r.part }, month).total : null, moved: r.moved })),
+    byAction: creditsOf({ actions: all }, month).byAction,
+  };
+}
+
+/** This brand's own credits this month, as its organisation (if any) counts them. */
+async function brandCreditsThisMonth(ctx: Pick<TenantContext, "tenantId" | "region">, organisationId: string | null, deps: UsageDeps, now: Date): Promise<{ credits: number; byAction: ActionCredits[] } | null> {
+  const month = monthOf(now);
+  // A brand with no count yet has no doc (null): that is 0, unlike a read that failed.
+  const read = await soft(async () => ({ doc: await meterDocThisMonth(ctx, { db: dataDbFor(deps, ctx.region), month }) }));
+  if (read === null) return null;
+  const doc = read.doc;
+  const actions = organisationId ? organisationPartOf(doc, organisationId, true) : addActionCounts({}, doc?.actions ?? {});
+  const priced = creditsOf({ actions }, month);
+  return { credits: priced.total, byAction: priced.byAction };
 }
 
 /** What a feature this brand may use still needs and can't use: a granted autopilot without Next up. */
@@ -319,7 +411,8 @@ async function organisationResources(brands: Array<{ id: string; region: Region 
 
 function featureRows(tenant: Tenant | null, plan: Plan | null, plansOn: boolean): FeatureRow[] {
   const ee = EE_FEATURES.filter((f) => plan?.features.includes(f));
-  const metered = METERED_FEATURES.filter((f) => f !== "onboarding_voice" || voiceShown(0));
+  // The four checked with AI credits are listed only while those are on: off, every brand has them.
+  const metered = meteredFeaturesInForce().filter((f) => f !== "onboarding_voice" || voiceShown(0));
   return [...metered, ...ee].map((feature) => {
     const included = plan ? plan.features.includes(feature) : true;
     const metered = (METERED_FEATURES as readonly string[]).includes(feature) ? (feature as MeteredFeature) : null;
@@ -334,9 +427,9 @@ function featureRows(tenant: Tenant | null, plan: Plan | null, plansOn: boolean)
   });
 }
 
-function allowanceRow(key: Allowance, plan: Plan | null, used: number | null, users: number | null, capped = false): AllowanceRow {
-  const counted = COUNTED_ALLOWANCES.includes(key);
-  const limit = plan ? allowanceLimit(plan, key, users) : null;
+function allowanceRow(key: Allowance, plan: Plan | null, used: number | null, users: number | null, capped = false, org?: Pick<Organisation, "aiCreditsOverride">): AllowanceRow {
+  const counted = countedAllowances(isAiCreditsEnabled()).includes(key);
+  const limit = plan ? allowanceLimit(plan, key, users, org) : null;
   const value = counted ? used : null;
   return {
     key,
@@ -378,13 +471,33 @@ export async function organisationUsage(ctx: TenantContext, deps: UsageDeps = {}
     monthly,
     features: featureRows(tenant, plan, plansOn),
   };
+  const creditsOn = isAiCreditsEnabled();
+  if (creditsOn) {
+    // This brand's own credits, for everyone in it; the organisation's totals are added below for its owners.
+    const mineCredits = await brandCreditsThisMonth(ctx, plansOn ? (tenant?.organisationId ?? null) : null, deps, now);
+    summary.credits = {
+      month: monthOf(now),
+      resetsOn: nextMonthStart(now),
+      used: null,
+      limit: null,
+      setForOrganisation: false,
+      byBrand: null,
+      byAction: mineCredits?.byAction ?? [],
+      thisBrand: mineCredits?.credits ?? null,
+      provisional: PRICES_PROVISIONAL,
+    };
+  }
   if (!plansOn || !tenant?.organisationId) return summary;
 
   const org = await soft(() => getOrganisation(tenant.organisationId!, deps.db));
   // An organisation that doesn't list this brand is drift (--check reports it): show none.
   if (!org || !org.brandIds.includes(ctx.tenantId)) return summary;
   const owner = Boolean(ctx.userId && org.ownerIds.includes(ctx.userId));
-  const view = owner || org.brandIds.length === 1 ? "organisation" : "brand";
+  // A member who isn't an owner sees the organisation only while it is just their brand. With AI
+  // credits that includes this month: a brand that left it this month keeps them in brand view, so
+  // they never see a brand they had no access to, nor its credits inside the total.
+  const leftThisMonth = isAiCreditsEnabled() && (org.formerBrands ?? []).some((f) => f.month === monthOf(now) && !org.brandIds.includes(f.brandId));
+  const view = owner || (org.brandIds.length === 1 && !leftThisMonth) ? "organisation" : "brand";
   if (view === "brand") {
     summary.organisation = { id: null, name: null, plan: org.plan, planSince: org.planSince, owner, view };
     return summary;
@@ -416,6 +529,19 @@ export async function organisationUsage(ctx: TenantContext, deps: UsageDeps = {}
   }
   const orgPlan = planById(org.plan);
   const people = sumOf(summary.brands.map((b) => b.people).concat(summary.brands.length < org.brandIds.length ? [null] : []));
+  if (summary.credits) {
+    const credits = await organisationCreditsThisMonth(org, summary.brands, deps, now);
+    // A listed brand that couldn't be shown counts as unread: the total says "Couldn't count".
+    const missing = summary.brands.length < org.brandIds.length;
+    summary.credits = {
+      ...summary.credits,
+      used: missing ? null : credits.used,
+      limit: orgPlan ? allowanceLimit(orgPlan, "aiCreditsPerMonth", users, org) : null,
+      setForOrganisation: typeof org.aiCreditsOverride === "number",
+      byBrand: credits.byBrand,
+      byAction: credits.byAction,
+    };
+  }
   summary.allowances = ALLOWANCES.map((key) => {
     switch (key) {
       case "brands":
@@ -426,8 +552,10 @@ export async function organisationUsage(ctx: TenantContext, deps: UsageDeps = {}
         return allowanceRow(key, orgPlan, people, users);
       case "liveIdeas":
         return allowanceRow(key, orgPlan, mine.liveLaunches, users, mine.liveLaunchesCapped);
+      case "aiCreditsPerMonth":
+        return allowanceRow(key, orgPlan, summary.credits?.used ?? null, users, false, org);
       default:
-        return allowanceRow(key, orgPlan, null, users);
+        return allowanceRow(key, orgPlan, null, users, false, org);
     }
   });
   return summary;
@@ -446,7 +574,7 @@ export interface AllowanceUse {
  * so they need the brand (`brand`); without it they read as not counted.
  */
 export async function organisationAllowance(
-  org: Pick<Organisation, "plan" | "brandIds">,
+  org: Pick<Organisation, "plan" | "brandIds"> & Partial<Pick<Organisation, "id" | "formerBrands" | "aiCreditsOverride">>,
   allowance: Allowance,
   deps: UsageDeps = {},
   brand?: Pick<TenantContext, "tenantId" | "region">,
@@ -454,8 +582,8 @@ export async function organisationAllowance(
   const plan = planById(org.plan);
   const needsUsers = allowance === "users" || Boolean(plan?.perUser.includes(allowance));
   const users = needsUsers ? await soft(async () => (await organisationUserIds(org, deps.db)).size) : null;
-  const limit = plan ? allowanceLimit(plan, allowance, users) : null;
-  if (!COUNTED_ALLOWANCES.includes(allowance)) return { used: null, limit, counted: false };
+  const limit = plan ? allowanceLimit(plan, allowance, users, org) : null;
+  if (!countedAllowances(isAiCreditsEnabled()).includes(allowance)) return { used: null, limit, counted: false };
   switch (allowance) {
     case "brands":
       return { used: org.brandIds.length, limit, counted: true };
@@ -465,6 +593,17 @@ export async function organisationAllowance(
       if (!brand) return { used: null, limit, counted: false };
       const live = await soft(() => countLiveLaunches(brand, {}, dataDbFor(deps, brand.region)));
       return { used: live?.count ?? null, limit, counted: true };
+    }
+    case "aiCreditsPerMonth": {
+      // Each listed brand whose record points back, read in its region: one that can't be read leaves the total unknown.
+      const load = loaderOf(deps);
+      const brands = await mapLimit(org.brandIds, 5, async (id) => {
+        const t = await soft(() => load(id));
+        return t && t.organisationId === org.id ? { id, name: t.tenantName, region: t.region } : null;
+      });
+      if (brands.some((b) => b === null) || !("id" in org)) return { used: null, limit, counted: true };
+      const credits = await organisationCreditsThisMonth(org as Pick<Organisation, "id" | "formerBrands">, brands as Array<{ id: string; name: string; region: Region }>, deps);
+      return { used: credits.used, limit, counted: true };
     }
     default: {
       const load = loaderOf(deps);
@@ -490,7 +629,7 @@ export async function checkAllowance(
   deps: UsageDeps = {},
 ): Promise<{ allowed: boolean; used: number | null; limit: number | null; organisationId: string | null }> {
   const open = (organisationId: string | null = null, used: number | null = null, limit: number | null = null) => ({ allowed: true, used, limit, organisationId });
-  if (!isPlansEnabled() || !COUNTED_ALLOWANCES.includes(allowance)) return open();
+  if (!isPlansEnabled() || !countedAllowances(isAiCreditsEnabled()).includes(allowance)) return open();
   const tenant = await soft(() => loaderOf(deps)(ctx.tenantId));
   if (!tenant?.organisationId) return open();
   const org = await soft(() => getOrganisation(tenant.organisationId!, deps.db));

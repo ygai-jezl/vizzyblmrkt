@@ -1,3 +1,5 @@
+import { isBrandMapPagesEnabled } from "@/lib/brandMap/flags";
+
 /**
  * Next article autopilot (src/lib/autopilot, src/lib/nextUp).
  *
@@ -8,6 +10,9 @@
  * - CREATE_ARTICLE_AUTOPILOT_ENABLED (needs Next up): the scheduled run, its settings and Review
  *   rows. Draft runs per brand: the article_autopilot feature.
  * - CREATE_AUTOPILOT_LEARNING_ENABLED (needs Next up): the Learned list feeds picks and the judge.
+ * - NEXT_UP_KEEP_UP_ENABLED (needs Next up and BRAND_MAP_PAGES_ENABLED): Next up keeps up with what
+ *   the brand writes. Its refill of an empty list runs in the autopilot lane, so that part also
+ *   needs CREATE_ARTICLE_AUTOPILOT_ENABLED.
  */
 export function isNextUpEnabled(): boolean {
   return process.env.BRAND_MAP_NEXT_UP_ENABLED === "true";
@@ -33,4 +38,16 @@ export function isAutopilotEnabled(): boolean {
 
 export function isAutopilotLearningEnabled(): boolean {
   return isNextUpEnabled() && process.env.CREATE_AUTOPILOT_LEARNING_ENABLED === "true";
+}
+
+/**
+ * Next up keeps up (needs Next up and BRAND_MAP_PAGES_ENABLED): a pick leaves the list for Done
+ * lately once its question has an article (written, then live), the chips' numbers are worked out
+ * again at most hourly when the card is read, the autopilot never takes a pick that is already
+ * written, and Review's next article rows close when another article answers their question. An
+ * empty list gets new picks once a day from the autopilot lane, which runs only with
+ * CREATE_ARTICLE_AUTOPILOT_ENABLED. Off: Next up behaves exactly as before.
+ */
+export function isNextUpKeepUpEnabled(): boolean {
+  return isNextUpEnabled() && isBrandMapPagesEnabled() && process.env.NEXT_UP_KEEP_UP_ENABLED === "true";
 }

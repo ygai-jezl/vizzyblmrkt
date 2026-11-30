@@ -5,7 +5,9 @@ import {
   clearTenantGitReconnect,
   markTenantGitReconnect,
   refreshTenantGitAppAccount,
+  pruneTenantGitSeenRepos,
   setTenantGitRepos,
+  setTenantGitSeenRepos,
   swapTenantGitToken,
 } from "./control";
 import { getTenantById } from "./registry";
@@ -293,5 +295,128 @@ describe("refreshTenantGitAppAccount", () => {
     expect(await refreshTenantGitAppAccount("ten_A", 77, { accountLogin: "fernhill-studio", accountType: "Organization" }, gone)).toBe(false);
     expect(stored(gone).github).toBeUndefined();
     expect(await getTenantById("ten_A", gone)).not.toBeNull();
+  });
+});
+
+describe("setTenantGitSeenRepos", () => {
+  // The repositories a GitHub App connection may read (ADR-0030, addendum of 2026-11-30): replaced only
+  // while the brand still holds that install, so a relink or a Disconnect meanwhile wins.
+  const app = (over: Record<string, unknown> = {}) => ({
+    provider: "github",
+    kind: "app",
+    installationId: 77,
+    accountLogin: "fernhill-web",
+    connectedAt: "2026-11-01T00:00:00.000Z",
+    seenRepos: { repos: [{ id: 1, fullPath: "fernhill-web/shop" }], takenAt: "2026-11-01T00:00:00.000Z", takenBy: "usr_admin" },
+    ...over,
+  });
+  const next = { repos: [{ id: 1, fullPath: "fernhill-web/shop" }, { id: 2, fullPath: "fernhill-web/site" }], takenAt: "2026-11-30T09:00:00.000Z", takenBy: "usr_nina" };
+  const appDb = (conn: Record<string, unknown> = app()) => {
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_A", tenantDoc({ github: conn }));
+    db.seed("tenants", "ten_B", tenantDoc({ github: app() }));
+    return db;
+  };
+
+  it("replaces the list whole and keeps the rest of the connection", async () => {
+    const db = appDb();
+    expect(await setTenantGitSeenRepos("ten_A", 77, next, db)).toBe(true);
+    expect(stored(db).github).toEqual(app({ seenRepos: next }));
+    expect((await getTenantById("ten_A", db))?.gitConnections?.github?.seenRepos).toEqual(next);
+  });
+
+  it("gives a connection linked before lists were kept its first one", async () => {
+    const { seenRepos: _none, ...legacy } = app();
+    const db = appDb(legacy);
+    expect(await setTenantGitSeenRepos("ten_A", 77, next, db)).toBe(true);
+    expect(stored(db).github?.seenRepos).toEqual(next);
+  });
+
+  it("writes nothing once the brand holds another install, a classic token, or none", async () => {
+    const relinked = appDb(app({ installationId: 88 }));
+    expect(await setTenantGitSeenRepos("ten_A", 77, next, relinked)).toBe(false);
+    expect(stored(relinked).github).toEqual(app({ installationId: 88 }));
+
+    const classic = appDb(github());
+    expect(await setTenantGitSeenRepos("ten_A", 77, next, classic)).toBe(false);
+    expect(stored(classic).github).toEqual(github());
+
+    const gone = new FakeFirestore();
+    gone.seed("tenants", "ten_A", tenantDoc({}));
+    expect(await setTenantGitSeenRepos("ten_A", 77, next, gone)).toBe(false);
+    expect(stored(gone).github).toBeUndefined();
+    expect(await getTenantById("ten_A", gone)).not.toBeNull();
+  });
+
+  it("never touches another brand on the same install", async () => {
+    const db = appDb();
+    await setTenantGitSeenRepos("ten_A", 77, next, db);
+    expect(stored(db, "ten_B").github).toEqual(app());
+  });
+
+  it("refuses a list that isn't one, before anything is written", async () => {
+    const db = appDb();
+    await expect(setTenantGitSeenRepos("ten_A", 77, { repos: [{ id: -1, fullPath: "x" }], takenAt: "now" } as never, db)).rejects.toThrow();
+    expect(stored(db).github).toEqual(app());
+  });
+
+  it("reads a list it can't make sense of as none, so the brand still loads and reads nothing new", async () => {
+    const db = appDb(app({ seenRepos: { repos: "everything" } }));
+    const conn = (await getTenantById("ten_A", db))?.gitConnections?.github;
+    expect(conn?.installationId).toBe(77);
+    expect(conn?.seenRepos).toBeUndefined();
+  });
+});
+
+describe("pruneTenantGitSeenRepos", () => {
+  // Repositories removed from the install drop off the brand's list, so one added back later needs a fresh
+  // check (ADR-0030, addendum of 2026-11-30). Only ever removes, and never cuts a newer list.
+  const TAKEN = "2026-11-01T00:00:00.000Z";
+  const list = (...ids: number[]) => ({ repos: ids.map((id) => ({ id, fullPath: `fernhill-web/r${id}` })), takenAt: TAKEN, takenBy: "usr_admin" });
+  const app = (over: Record<string, unknown> = {}) => ({
+    provider: "github",
+    kind: "app",
+    installationId: 77,
+    connectedAt: "2026-11-01T00:00:00.000Z",
+    seenRepos: list(1, 2, 3),
+    ...over,
+  });
+  const appDb = (conn: Record<string, unknown> = app()) => {
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_A", tenantDoc({ github: conn }));
+    db.seed("tenants", "ten_B", tenantDoc({ github: app() }));
+    return db;
+  };
+
+  it("drops the ones no longer on the install, keeping when and by whom the list was taken", async () => {
+    const db = appDb();
+    expect(await pruneTenantGitSeenRepos("ten_A", 77, TAKEN, [1, 3, 9], db)).toBe(true);
+    expect(stored(db).github?.seenRepos).toEqual(list(1, 3));
+    // Never adds: 9 is on the install but wasn't on the list.
+    expect((await getTenantById("ten_A", db))?.gitConnections?.github?.seenRepos?.repos.map((r) => r.id)).toEqual([1, 3]);
+  });
+
+  it("writes nothing when nothing was removed", async () => {
+    const db = appDb();
+    expect(await pruneTenantGitSeenRepos("ten_A", 77, TAKEN, [1, 2, 3], db)).toBe(false);
+    expect(db.raw("tenants", "ten_A")?.updatedAt).toBe("2026-11-01T00:00:00.000Z");
+  });
+
+  it("never cuts a newer list, another install's, a classic token or a gone connection", async () => {
+    const newer = appDb(app({ seenRepos: { ...list(1, 2, 3), takenAt: "2026-11-30T09:00:00.000Z" } }));
+    expect(await pruneTenantGitSeenRepos("ten_A", 77, TAKEN, [1], newer)).toBe(false);
+    expect((stored(newer).github?.seenRepos as { repos: unknown[] }).repos).toHaveLength(3);
+    expect(await pruneTenantGitSeenRepos("ten_A", 77, TAKEN, [1], appDb(app({ installationId: 88 })))).toBe(false);
+    expect(await pruneTenantGitSeenRepos("ten_A", 77, TAKEN, [1], appDb(github()))).toBe(false);
+    const gone = new FakeFirestore();
+    gone.seed("tenants", "ten_A", tenantDoc({}));
+    expect(await pruneTenantGitSeenRepos("ten_A", 77, TAKEN, [1], gone)).toBe(false);
+    expect(await getTenantById("ten_A", gone)).not.toBeNull();
+  });
+
+  it("never touches another brand on the same install", async () => {
+    const db = appDb();
+    await pruneTenantGitSeenRepos("ten_A", 77, TAKEN, [1], db);
+    expect(stored(db, "ten_B").github?.seenRepos).toEqual(list(1, 2, 3));
   });
 });

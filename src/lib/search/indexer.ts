@@ -7,7 +7,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { isFamilyRecord } from "./family";
 import { isSearchFamilyIndexEnabled, isSearchIndexEnabled, isSearchKindIdeaBoardEnabled } from "./flags";
 import { chunkText, contentHash, toPlainText } from "./text";
-import type { SearchChunkDoc, SearchKind, SearchManifest, SearchSource, SearchStore, StoredSearchKind, StoredSearchManifest } from "./types";
+import type { IndexKind, SearchChunkDoc, SearchManifest, SearchSource, SearchStore, StoredSearchKind, StoredSearchManifest } from "./types";
 import { sourceKeyOf, storedKindsFor } from "./types";
 
 /**
@@ -43,12 +43,12 @@ export const MAX_PARTS_PER_SOURCE = 3000;
  * SEARCH_KIND_IDEA_BOARD_ENABLED. Reads take both names (SEARCH_KIND_ALIASES), and the scheduled
  * check moves what is stored to the name in use, since a record's key holds the name.
  */
-export function storedKindOf(kind: SearchKind): StoredSearchKind {
+export function storedKindOf(kind: IndexKind): StoredSearchKind {
   return kind === "idea_board" && !isSearchKindIdeaBoardEnabled() ? "idea" : kind;
 }
 
 /** A record's key in the index, under the name its kind is written as now. */
-export function storedSourceKey(kind: SearchKind, ref: string): string {
+export function storedSourceKey(kind: IndexKind, ref: string): string {
   return sourceKeyOf(storedKindOf(kind), ref);
 }
 
@@ -247,7 +247,7 @@ function isMissingDatabase(err: unknown): boolean {
  * Remove one record from the index (its record was deleted). Off does nothing, unless forced.
  * A copy that never made the search databases has nothing indexed, so that counts as removed.
  */
-export async function removeFromIndex(ctx: Ctx, kind: SearchKind, ref: string, deps: RemoveDeps = {}): Promise<IndexOutcome> {
+export async function removeFromIndex(ctx: Ctx, kind: IndexKind, ref: string, deps: RemoveDeps = {}): Promise<IndexOutcome> {
   // A delete clears the index even when the brand has since lost access: nothing is left behind.
   if (!deps.force && !isSearchIndexEnabled()) return "off";
   try {
@@ -285,7 +285,7 @@ export function indexInBackground(ctx: Ctx, source: SearchSource): void {
 }
 
 /** Remove a record in the background, after a delete. */
-export function removeInBackground(ctx: Ctx, kind: SearchKind, ref: string): void {
+export function removeInBackground(ctx: Ctx, kind: IndexKind, ref: string): void {
   if (!isSearchIndexEnabled()) return;
   afterResponse(() => removeFromIndex(ctx, kind, ref));
 }

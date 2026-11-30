@@ -34,6 +34,8 @@ export async function agentContextPack(ctx: TenantContext, ask: PackAsk, deps: P
     return { status: 400, body: { error: "invalid_input", note: "Give a brand map question id, a subject id, or the question in words." } };
   }
   const pack = await contextPack(ctx, ask, deps);
-  const { figures, ...rest } = pack;
+  // The competitors' numbers are for the figure check, not for Vizzy: its lines say what they are.
+  const { figures, theirFigures: _theirs, ...rest } = pack;
+  void _theirs;
   return { status: 200, body: { ...rest, figures, meanings: meaningsOf(Object.keys(figures)), note: NOTE } };
 }

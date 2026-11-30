@@ -149,4 +149,79 @@ describe("get_usage", () => {
     expect(withVoice.note).toContain("is not counted.");
     expect(withVoice.thisBrand.find((x) => x.key === "voice_seconds")).toMatchObject({ usedThisMonth: 252, byFeature: [{ feature: "Talk with Vizzy", usedThisMonth: 252 }] });
   });
+
+  it("answers how many AI credits are left, by brand and by action, every number with a meaning (AI credits)", async () => {
+    const r = await agentUsage(ctx, {
+      summary: async () =>
+        summary({
+          organisation: { id: "org_ten_A", name: "Fernhill", plan: "ultra", planSince: "2026-11-01T00:00:00.000Z", owner: true, view: "organisation" },
+          credits: {
+            month: "2026-11",
+            resetsOn: "2026-12-01",
+            used: 215,
+            limit: 1200,
+            setForOrganisation: false,
+            byBrand: [{ id: "ten_A", name: "Fernhill Plants", credits: 215, moved: false }],
+            byAction: [
+              { action: "blog_article", label: "Blog article", count: 3, each: 35, credits: 105 },
+              { action: "vizzy_message", label: "Ask Vizzy", count: 21, each: 4, credits: 84 },
+            ],
+            thisBrand: 215,
+            provisional: true,
+          },
+        }),
+    });
+    const body = r.body as { note: string; credits: Record<string, unknown>; meanings: Record<string, unknown> };
+    expect(body.credits).toMatchObject({
+      view: "organisation",
+      resetsOn: "2026-12-01",
+      charged: false,
+      creditsUsedThisMonth: 215,
+      creditAllowance: 1200,
+      creditsLeft: 985,
+      byBrand: [{ brand: "Fernhill Plants", movedOut: false, creditsUsedThisMonth: 215 }],
+      byAction: [
+        { action: "Blog article", actionsThisMonth: 3, creditsEach: 35, creditsUsedThisMonth: 105 },
+        { action: "Ask Vizzy", actionsThisMonth: 21, creditsEach: 4, creditsUsedThisMonth: 84 },
+      ],
+    });
+    for (const key of numberKeys(r.body)) expect(MEANINGS, key).toHaveProperty(key);
+    for (const key of ["creditsUsedThisMonth", "creditAllowance", "creditsLeft", "actionsThisMonth", "creditsEach"]) expect(body.meanings, key).toHaveProperty(key);
+    expect(body.note).toContain("Nothing is charged yet and nothing stops at the allowance.");
+    expect(body.note).toContain("Free: setting up, Talk with Vizzy");
+    expect(dashesIn(body.note)).toEqual([]);
+    expect(aiTellsIn(body.note)).toEqual([]);
+    expect(body.note).not.toContain("credits.view is brand");
+    // Without credits: no block and no sentence.
+    const plain = (await agentUsage(ctx, { summary: async () => summary() })).body as Record<string, unknown>;
+    expect(plain).not.toHaveProperty("credits");
+    expect(String(plain.note)).not.toContain("AI credits");
+  });
+
+  it("gives a member who isn't an owner only this brand's credits, with no total or allowance to misread as none (AI credits)", async () => {
+    const r = await agentUsage(ctx, {
+      summary: async () =>
+        summary({
+          organisation: { id: null, name: null, plan: "pro", planSince: "2026-11-01T00:00:00.000Z", owner: false, view: "brand" },
+          credits: {
+            month: "2026-11",
+            resetsOn: "2026-12-01",
+            used: null,
+            limit: null,
+            setForOrganisation: false,
+            byBrand: null,
+            byAction: [{ action: "waitlist_voice", label: "Voice chat on a sign-up page", count: 18, each: 20, credits: 360 }],
+            thisBrand: 360,
+            provisional: true,
+          },
+        }),
+    });
+    const body = r.body as { note: string; credits: Record<string, unknown> };
+    expect(body.credits).toMatchObject({ view: "brand", thisBrand: { creditsUsedThisMonth: 360 }, byAction: [{ action: "Voice chat on a sign-up page", actionsThisMonth: 18, creditsUsedThisMonth: 360 }] });
+    for (const key of ["creditsUsedThisMonth", "creditAllowance", "creditsLeft", "setForOrganisation", "byBrand"]) expect(body.credits, key).not.toHaveProperty(key);
+    expect(body.note).toContain("shown only to its owners");
+    expect(dashesIn(body.note)).toEqual([]);
+    expect(aiTellsIn(body.note)).toEqual([]);
+    for (const key of numberKeys(r.body)) expect(MEANINGS, key).toHaveProperty(key);
+  });
 });

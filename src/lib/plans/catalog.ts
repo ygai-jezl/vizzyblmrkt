@@ -1,7 +1,7 @@
 import type { MeteredFeature } from "./brandAccess";
 import type { CapKey } from "./limits";
 import { ENTERPRISE_FEATURES, ENTERPRISE_FEATURE_IDS, type EnterpriseFeature } from "@/lib/enterprise/features";
-import { PLAN_IDS, type PlanId } from "@/lib/types/organisation";
+import { PLAN_IDS, type Organisation, type PlanId } from "@/lib/types/organisation";
 import type { Tenant } from "@/lib/types/tenant";
 import { isPlansEnabled } from "./flags";
 
@@ -43,6 +43,14 @@ export type Allowance = (typeof ALLOWANCES)[number];
 /** The allowances counted today. Emails and AI credits wait for their meters ("Not counted yet"). */
 export const COUNTED_ALLOWANCES: readonly Allowance[] = ["brands", "users", "liveIdeas", "people"];
 
+/** The allowances counted, with AI credits counted while AI_CREDITS_ENABLED is on (`creditsOn`). */
+export function countedAllowances(creditsOn: boolean): readonly Allowance[] {
+  return creditsOn ? [...COUNTED_ALLOWANCES, "aiCreditsPerMonth"] : COUNTED_ALLOWANCES;
+}
+
+/** Allowances counted over a calendar month (UTC), shown under This month; the rest are what you have now. */
+export const MONTHLY_ALLOWANCES: readonly Allowance[] = ["emailsPerMonth", "aiCreditsPerMonth"];
+
 /** Allowances that apply to each brand on its own ("Live ideas per brand"); the rest are shared. */
 export const PER_BRAND_ALLOWANCES: readonly Allowance[] = ["liveIdeas"];
 
@@ -83,6 +91,11 @@ const ALL_METERED: readonly MeteredFeature[] = [
   "onboarding_voice",
   "raise_kit",
   "translations",
+  "company_lookup",
+  "lifecycle_ai_lines",
+  "repo_rerun",
+  "waitlist_voice",
+  "voice_insights",
 ];
 
 const NO_LIMITS: Record<Allowance, null> = {
@@ -116,8 +129,10 @@ export const PLANS: readonly Plan[] = [
     summaryAsIdeas: "One brand and one live idea, to try YouGrow with a small team.",
     pricePerUserMonthUsd: 0,
     hosted: true,
-    // Talk with Vizzy is in every plan (src/lib/plans/brandAccess.ts).
-    features: ["onboarding_voice"],
+    // Talk with Vizzy is in every plan (src/lib/plans/brandAccess.ts). With AI credits on, Free keeps
+    // the sign-up voice chat and AI lines, and leaves out company lookups and learning an app again
+    // from its repo, each more than Free's month of credits (decision 34, a provisional pick).
+    features: ["onboarding_voice", "waitlist_voice", "lifecycle_ai_lines"],
     allowances: { brands: 1, users: 2, liveIdeas: 1, people: 1_000, emailsPerMonth: 1_000, aiCreditsPerMonth: 50 },
     perUser: [],
     monthlyCaps: { web_searches: 300 },
@@ -131,7 +146,8 @@ export const PLANS: readonly Plan[] = [
     summary: "Up to three brands, with Vizzy in Edit mode and brand search.",
     pricePerUserMonthUsd: 9,
     hosted: true,
-    features: ["edit_vizzy", "brand_search", "onboarding_voice"],
+    // Voice chat insights (ADR-0032): held for granted brands on the hosted copy until AI credits are charged.
+    features: ["edit_vizzy", "brand_search", "onboarding_voice", "company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice", "voice_insights"],
     allowances: { brands: 3, users: null, liveIdeas: 5, people: 10_000, emailsPerMonth: 5_000, aiCreditsPerMonth: 250 },
     perUser: ["aiCreditsPerMonth"],
     monthlyCaps: { web_searches: 1_500 },
@@ -180,6 +196,11 @@ export const FEATURE_LABELS: Record<PlanFeature, string> = {
   onboarding_voice: "Talk with Vizzy by voice",
   raise_kit: "Raise kit",
   translations: "Emails in your readers' languages",
+  company_lookup: "Company lookups",
+  lifecycle_ai_lines: "AI lines in emails",
+  repo_rerun: "Learning your app again from its repo",
+  waitlist_voice: "Voice chat on sign-up pages",
+  voice_insights: "Voice chat insights",
   ...(Object.fromEntries(ENTERPRISE_FEATURES.map((f) => [f.id, f.label])) as Record<EnterpriseFeature, string>),
 };
 
@@ -232,9 +253,16 @@ export function activePlanOf(tenant: Pick<Tenant, "orgPlan"> | null | undefined,
 
 /**
  * An organisation's limit for an allowance: the plan's number, times its users for a per user
- * allowance (at least one user). null means no limit.
+ * allowance (at least one user). null means no limit. AI credits set for the organisation
+ * (`aiCreditsOverride`) come first, as they are, whatever the plan or its users.
  */
-export function allowanceLimit(plan: Plan, allowance: Allowance, users: number | null = null): number | null {
+export function allowanceLimit(
+  plan: Plan,
+  allowance: Allowance,
+  users: number | null = null,
+  org?: Pick<Organisation, "aiCreditsOverride"> | null,
+): number | null {
+  if (allowance === "aiCreditsPerMonth" && typeof org?.aiCreditsOverride === "number") return org.aiCreditsOverride;
   const amount = plan.allowances[allowance];
   if (amount === null) return null;
   if (!plan.perUser.includes(allowance)) return amount;

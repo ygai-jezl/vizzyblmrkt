@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countAction } from "@/lib/plans/meter";
+import { isAiCreditsEnabled } from "@/lib/plans/flags";
 import { isGeminiConfigured, type AiUsage } from "@/lib/agents/gemini";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -88,7 +89,7 @@ function usageFor(ctx: TenantContext, purpose: StepPurpose, deps: StepDeps): AiU
       return usage.recordModel(tokens, model, o);
     },
     recordSearches: (n, o) => usage.recordSearches(n, o),
-    recordImages: (n) => usage.recordImages(n),
+    recordImages: (n, m) => usage.recordImages(n, m),
   };
 }
 
@@ -186,10 +187,17 @@ export async function advanceCompetitor(ctx: TenantContext, id: string, deadline
       const used = new Set<StepPurpose>();
       const patch = await runStep(step, c, ctx, deadlineMs, { ...deps, used });
       if (!patch) break;
-      const stamped = { ...patch, updatedAt: isoOf(clock()) };
+      // AI credits: a competitor counts as added once, when its setup first reaches watching (its
+      // analysis, sitemap and first read done). Setup that needs a person costs nothing until then.
+      // One that was watched before (set up before credits, now read again after a sitemap change,
+      // a retry or a restart) is stamped without a count: it was added long ago.
+      const reached = isAiCreditsEnabled() && patch.status === "watching" && c.status !== "watching" && !c.setupCountedAt;
+      const added = reached && !watchedBefore(c);
+      const stamped = { ...patch, ...(reached ? { setupCountedAt: isoOf(clock()) } : {}), updatedAt: isoOf(clock()) };
       await repo.update(id, stamped);
       c = { ...c, ...stamped };
       if (used.size) await countStep(ctx, used, deps);
+      if (added) await countAction(ctx, "add_competitor", 1, { db: deps.db });
     }
   } catch (err) {
     console.warn(`[competitors] ${ctx.tenantId}/${id} step failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
@@ -199,6 +207,15 @@ export async function advanceCompetitor(ctx: TenantContext, id: string, deadline
       .catch(() => undefined);
   }
   return { ...c, leaseUntil: null, leaseId: null };
+}
+
+/**
+ * Whether a competitor was watched before (AI credits): it has had a check of its site or posts,
+ * or a baseline of its news, all written only once it first reached watching. A new one reaching
+ * watching for the first time has none of these yet.
+ */
+function watchedBefore(c: Competitor): boolean {
+  return Boolean(c.lastSiteCheckAt || c.lastPostsCheckAt || c.news?.baselineAt);
 }
 
 async function runStep(step: Step, c: Competitor, ctx: TenantContext, deadlineMs: number, deps: StepDeps): Promise<Partial<Competitor> | null> {

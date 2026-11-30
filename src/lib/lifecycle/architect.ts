@@ -250,7 +250,7 @@ export async function architectLifecycleDraft(a: {
   after?: ArchitectAfter | null;
   /** The brand's usage: every email's tokens are counted. */
   usage: AiUsage;
-}): Promise<{ draft: LifecycleDraft; notes: string[] } | { error: "invalid_options"; detail: string }> {
+}): Promise<{ draft: LifecycleDraft; notes: string[]; /** Emails whose copy the model wrote (AI credits count each). */ written: number } | { error: "invalid_options"; detail: string }> {
   const parsed = ArchitectOptionsSchema.safeParse(a.options ?? {});
   if (!parsed.success) return { error: "invalid_options", detail: parsed.error.issues[0]?.message ?? "invalid" };
   const options = parsed.data;
@@ -269,13 +269,14 @@ export async function architectLifecycleDraft(a: {
       : after
         ? startingAfter(applyOptions(buildProductOnboardingDraft(a.connection.catalog as ConnectionCatalog), options), after.journeyId, after.name)
         : applyOptions(buildProductOnboardingDraft(a.connection.catalog as ConnectionCatalog), options);
-  if (!options.writeCopy) return { draft, notes: [] };
+  if (!options.writeCopy) return { draft, notes: [], written: 0 };
 
   const generate: Generate = a.generate ?? ((prompt) => generateTextWithDeadline(prompt, { timeoutMs: 25_000, json: true, usage: a.usage }));
   const items = draft.pools.flatMap((p) => p.items.map((item) => ({ poolId: p.id, item })));
   const written = new Map<string, PoolItem>();
   const notes: string[] = [];
   let next = 0;
+  let wrote = 0;
   const worker = async () => {
     while (next < items.length) {
       const i = next++;
@@ -290,6 +291,7 @@ export async function architectLifecycleDraft(a: {
       }).catch(() => ({ item, fellBack: true }));
       written.set(`${poolId}:${item.id}`, r.item);
       if (r.fellBack) notes.push(`kept template copy for "${item.label}"`);
+      else wrote += 1;
     }
   };
   await Promise.all(Array.from({ length: Math.min(3, items.length) }, worker));
@@ -299,5 +301,6 @@ export async function architectLifecycleDraft(a: {
       pools: draft.pools.map((p) => ({ ...p, items: p.items.map((it) => written.get(`${p.id}:${it.id}`) ?? it) })),
     },
     notes,
+    written: wrote,
   };
 }

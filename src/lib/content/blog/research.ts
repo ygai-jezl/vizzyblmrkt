@@ -1,4 +1,4 @@
-import { competitorContext, questionsBlock, statsBlock } from "@/lib/competitors/planning";
+import { competitorContext, questionsBlock, statsBlock, theirFiguresOf } from "@/lib/competitors/planning";
 import { contextPack, packOwnUrls, packPromptBlock, type ContextPack } from "@/lib/brandContext/pack";
 import { isBrandContextEnabled } from "@/lib/brandContext/flags";
 import { isResearchContextEnabled } from "@/lib/autopilot/flags";
@@ -35,7 +35,7 @@ import {
   type BlogSource,
   type ContentPlan,
 } from "@/lib/types/contentPlan";
-import { briefOf, hostOf, isCodeHostUrl, mergeResearch, normalizeUrl, textKey } from "./brief";
+import { briefOf, hostOf, isCodeHostUrl, joinFigures, mergeResearch, normalizeUrl, textKey } from "./brief";
 import { researchMapBlock, researchSituationLine, researchSubjectLine, type ArticleMap, mapQuestion, reconcileMapRefs } from "./articleMap";
 import { canonicaliseEntities, indexNames } from "./names";
 import { OLD_SOURCE_YEARS, oldFigureYears } from "./freshness";
@@ -1108,6 +1108,8 @@ export async function researchBlogBrief(
       ...(mapSubject && current.subjectId === undefined ? { subjectId: mapSubject.id } : {}),
       ...(primaryRef ? { primaryRef } : {}),
       ...(situated ? { situationId: situated.id } : {}),
+      // The numbers in competitors' words research was shown: its questions can carry them, but never as checked.
+      theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures),
     },
     now.toISOString(),
   );

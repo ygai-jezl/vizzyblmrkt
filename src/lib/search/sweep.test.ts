@@ -282,21 +282,34 @@ describe("the brand map family's turn (ADR-0025)", () => {
     const plainTurn = turnOf("ten_plain");
     expect(await sweep(plainTurn)).toMatchObject({ scanned: true, swept: 2 });
     expect(read.mock.calls.map(([c, o]) => [c.tenantId, o])).toEqual([
-      ["ten_plain", { familyOnly: true, familyNow: true, kinds: undefined }],
-      ["ten_granted", { familyOnly: false, familyNow: isFamilyTurn("ten_granted", plainTurn), kinds: undefined }],
+      ["ten_plain", { familyOnly: true, familyNow: true, kinds: undefined, peopleNow: true }],
+      ["ten_granted", { familyOnly: false, familyNow: isFamilyTurn("ten_granted", plainTurn), kinds: undefined, peopleNow: isFamilyTurn("ten_granted", plainTurn) }],
     ]);
 
     // Off its turn: only the granted brand, which leaves the family for its own turn.
     read.mockClear();
     const off = Array.from({ length: FAMILY_TURNS }, (_, i) => i * CHECK_MS).find((t) => !isFamilyTurn("ten_plain", t) && !isFamilyTurn("ten_granted", t))!;
     expect(await sweep(off)).toMatchObject({ swept: 1 });
-    expect(read.mock.calls.map(([c, o]) => [c.tenantId, o])).toEqual([["ten_granted", { familyOnly: false, familyNow: false, kinds: undefined }]]);
+    expect(read.mock.calls.map(([c, o]) => [c.tenantId, o])).toEqual([["ten_granted", { familyOnly: false, familyNow: false, kinds: undefined, peopleNow: false }]]);
 
     // With the family switch off, as before: granted brands only, everything read.
     vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "false");
     read.mockClear();
     expect(await sweep(plainTurn)).toMatchObject({ swept: 1 });
     expect(read.mock.calls[0]?.[0]).toMatchObject({ tenantId: "ten_granted" });
+  });
+
+  it("reads people kinds (voice chats) on the brand's own turn only, whatever the family switch says (ADR-0032)", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    const index = new MemorySearchIndex();
+    const read = vi.fn(async (_ctx: { tenantId: string }, _opts: unknown) => ({ stubs: [], complete: new Set<SearchKind>() }));
+    const tenants = [tenant("ten_granted", ["brand_search"])];
+    const at = (turn: boolean) => Array.from({ length: FAMILY_TURNS }, (_, i) => i * CHECK_MS).find((t) => isFamilyTurn("ten_granted", t) === turn)!;
+    for (const turn of [true, false]) {
+      read.mockClear();
+      await runSearchSweeps({ deadlineMs: 1e15 }, { listTenants: async () => tenants, clock: () => at(turn), read, store: index.storeFor({ tenantId: "x" }) });
+      expect(read.mock.calls[0]?.[1]).toMatchObject({ familyNow: false, peopleNow: turn });
+    }
   });
 
   it("indexes a brand without search for the family only, and leaves kinds not read alone", async () => {

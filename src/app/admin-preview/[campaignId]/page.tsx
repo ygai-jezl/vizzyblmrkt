@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireAdminContext } from "@/lib/auth/session";
-import { forTenant } from "@/lib/tenant";
+import { forTenant, getTenantById } from "@/lib/tenant";
+import { widgetVoiceNotice } from "@/lib/voiceInsights/notice";
 import { getLeaderboard } from "@/lib/waitlist/leaderboard";
 import { SignupForm } from "@/components/waitlist/SignupForm";
 import { SignupSuccess } from "@/components/waitlist/SignupSuccess";
@@ -107,8 +108,10 @@ export default async function LaunchPreviewPage({
         resolveProductName(campaign),
       )
     : "";
+  // As a visitor sees it: the notice line while the launch reads its chats with AI (ADR-0032).
+  const aiNotice = campaign.aiConversation?.enabled ? await widgetVoiceNotice(ctx, campaign, await getTenantById(ctx.tenantId).catch(() => null)) : undefined;
   const aiConversation = campaign.aiConversation?.enabled
-    ? { enabled: true, introLine: campaign.aiConversation.introLine }
+    ? { enabled: true, introLine: campaign.aiConversation.introLine, ...(aiNotice ? { notice: aiNotice } : {}) }
     : undefined;
 
   const totalSignups = showCount

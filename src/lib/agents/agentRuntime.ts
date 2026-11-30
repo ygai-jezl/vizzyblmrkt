@@ -3,6 +3,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Region } from "@/lib/types/tenant";
 import type { ChatMode } from "@/components/admin/chat/chatModes";
 import type { ModelTokens } from "@/lib/types/usageMeter";
+import type { CreditActionId } from "@/lib/plans/credits";
 
 /**
  * Server-side client for the deployed root agent on the Gemini Enterprise Agent
@@ -226,6 +227,8 @@ type VertexEvent = {
   usageMetadata?: EventUsage;
   model_version?: string;
   modelVersion?: string;
+  /** The agent that wrote the event (ADK): the root agent, or one of its helpers. */
+  author?: string;
 };
 
 /** A stream event's token counts, under either spelling. */
@@ -269,6 +272,46 @@ export function addChatUsage(evt: VertexEvent, totals: Map<string, ModelTokens>)
     thinking: was.thinking + count(meta?.thoughts_token_count, meta?.thoughtsTokenCount),
     cached: was.cached + count(meta?.cached_content_token_count, meta?.cachedContentTokenCount),
   });
+}
+
+/**
+ * The tools with which Vizzy's helpers (its sub-agents, each named `<area>_ops_agent`) build
+ * something for a person to accept: a journey or its graph, an invite wave, a content plan or
+ * pieces rewritten in it, a deck or its revision, a plan for one person. Their other tools read,
+ * look up or propose fields, which are not builds.
+ */
+export const SUB_AGENT_BUILD_TOOLS: ReadonlySet<string> = new Set([
+  "build_email_journey",
+  "draft_invite_wave",
+  "draft_content_plan",
+  "rewrite_content_nodes",
+  "draft_lifecycle_journey",
+  "save_lifecycle_graph",
+  "save_person_plan",
+  "draft_raise_doc",
+  "revise_raise_doc",
+]);
+
+/**
+ * Whether the event shows one of Vizzy's helpers finishing a build (AI credits, "Vizzy builds
+ * something"): a helper's reply from one of its building tools that says success. Who wrote a
+ * turn is not enough on its own: a helper keeps answering the turns after it was handed one, and
+ * reads, questions and refusals (needs_*, unavailable, error) build nothing.
+ */
+export function subAgentBuilt(evt: VertexEvent): boolean {
+  if (typeof evt.author !== "string" || !/_ops_agent$/.test(evt.author)) return false;
+  return (evt.content?.parts ?? []).some((part) => {
+    const fr = part.functionResponse ?? part.function_response;
+    return Boolean(fr?.name && SUB_AGENT_BUILD_TOOLS.has(fr.name) && fr.response?.status === "success");
+  });
+}
+
+/**
+ * The paid actions a finished chat turn counts (AI credits): one message, by its mode, and a
+ * build when a helper finished building something in it.
+ */
+export function chatTurnActions(mode: "thinking" | "fast", built: boolean): Partial<Record<CreditActionId, number>> {
+  return { [mode === "thinking" ? "vizzy_thinking" : "vizzy_message"]: 1, ...(built ? { vizzy_build: 1 } : {}) };
 }
 
 /**

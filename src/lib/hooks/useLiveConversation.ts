@@ -69,6 +69,8 @@ export interface UseLiveConversationOptions {
   referralToken: string;
   /** Auto-end the conversation after this many seconds (safety budget). */
   maxDurationSeconds?: number;
+  /** The notice version the widget showed (ADR-0032), sent with the token request. */
+  notice?: string;
 }
 
 const DEFAULT_MAX_DURATION = 180;
@@ -206,7 +208,7 @@ export class LiveConversationController {
   }
 
   private async open(gen: number): Promise<void> {
-    const { campaignId, referralToken, maxDurationSeconds = DEFAULT_MAX_DURATION } = this.options();
+    const { campaignId, referralToken, notice, maxDurationSeconds = DEFAULT_MAX_DURATION } = this.options();
 
     let stream: MediaStream;
     try {
@@ -223,7 +225,7 @@ export class LiveConversationController {
       const res = await this.deps.fetch(appendTenantParam(`/api/waitlist/${campaignId}/conversation/token`), {
         method: "POST",
         headers: JSON_HEADERS,
-        body: JSON.stringify({ referralToken, recaptchaToken }),
+        body: JSON.stringify({ referralToken, recaptchaToken, ...(notice ? { notice } : {}) }),
       });
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || typeof body.token !== "string" || typeof body.model !== "string") {
@@ -434,14 +436,14 @@ function browserDeps(): LiveConversationDeps {
 }
 
 /** The waitlist voice chat for ConversationModal. Closing the modal mid call stops it. */
-export function useLiveConversation({ campaignId, referralToken, maxDurationSeconds }: UseLiveConversationOptions) {
+export function useLiveConversation({ campaignId, referralToken, maxDurationSeconds, notice }: UseLiveConversationOptions) {
   const [view, setView] = useState<LiveConversationView>(INITIAL_CONVERSATION_VIEW);
-  const options = useRef<UseLiveConversationOptions>({ campaignId, referralToken, maxDurationSeconds });
+  const options = useRef<UseLiveConversationOptions>({ campaignId, referralToken, maxDurationSeconds, notice });
   const controller = useRef<LiveConversationController | null>(null);
   if (!controller.current) controller.current = new LiveConversationController(browserDeps(), () => options.current, setView);
   useEffect(() => {
-    options.current = { campaignId, referralToken, maxDurationSeconds };
-  }, [campaignId, referralToken, maxDurationSeconds]);
+    options.current = { campaignId, referralToken, maxDurationSeconds, notice };
+  }, [campaignId, referralToken, maxDurationSeconds, notice]);
   useEffect(() => {
     const c = controller.current;
     return () => c?.dispose();

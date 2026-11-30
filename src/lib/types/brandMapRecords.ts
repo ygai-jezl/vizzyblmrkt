@@ -155,6 +155,11 @@ export const BrandMapSubjectRecordSchema = z.object({
   answeredIds: z.array(QuestionId).max(BRAND_MAP_RECORD_LIMITS.questionsPerSubject).catch([]).default([]),
   draftedIds: z.array(QuestionId).max(BRAND_MAP_RECORD_LIMITS.questionsPerSubject).catch([]).default([]),
   plannedIds: z.array(QuestionId).max(BRAND_MAP_RECORD_LIMITS.questionsPerSubject).catch([]).default([]),
+  /**
+   * When an article written for it last went live (NEXT_UP_KEEP_UP_ENABLED), kept with the counts;
+   * null for none, absent until it is first worked out.
+   */
+  lastLiveAt: z.string().max(40).nullable().optional().catch(undefined),
   /** Merged into another subject: old links to this one lead there. */
   mergedInto: SubjectId.nullable().catch(null).default(null),
   order: z.number().int().default(0),

@@ -171,6 +171,8 @@ describe("the review's steps", () => {
       ["e5", "page_search"],
     ]);
     expect(r!.evidence[4]!.detail).toBe("410 impressions, 3 clicks, position 8.2 in 28 days, and the page doesn't answer it");
+    // Research's question holds no competitor's number: nothing is marked.
+    expect(r!.evidence[3]).not.toHaveProperty("theirFigures");
     // Code's link change first, then the model's that passed: the invented figure and the dash are gone.
     expect(r!.proposals.map((p) => [p.id, p.kind, p.real, p.ticked])).toEqual([
       ["p1", "dead_source", false, true],
@@ -182,6 +184,33 @@ describe("the review's steps", () => {
     const record = db.raw("refresh_records", `rr_${r!.reviewId}`) as unknown as RefreshRecord;
     expect(record.proposal).toMatchObject({ count: 3, kinds: { dead_source: 1, newer_figure: 1, answer_search: 1 } });
     expect(record.observation.liveUrl).toBe(live.url);
+  });
+
+  it("marks the competitors' numbers in a question research wrote, never in one that reads as Google's", async () => {
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    const db = new FakeFirestore();
+    const plan = seed(db);
+    // Google's question came in through What buyers ask; a competitor's "Top 10" put 10 among their numbers too.
+    const google = "Is 10 minutes enough for a first visit?";
+    const research: ReviewDeps["research"] = async (input) =>
+      ({
+        brief: BlogBriefSchema.parse({
+          ...input.plan.blog,
+          buyerQuestions: google,
+          questions: [
+            { question: "Why do 73% of teams switch in 2 years?", intent: "other", by: "research" },
+            { question: google, intent: "other", by: "research" },
+          ],
+          theirFigures: ["73", "10"],
+        }),
+        searched: true,
+        found: { questions: 2, links: 0, facts: 0, sources: 0, verifiedSources: 0 },
+      }) as never;
+    await startReview(ctx, { plan, by: "person" }, deps(db, { research }));
+    const r = await runAll(deps(db, { research }));
+    const asked = r!.evidence.filter((e) => e.kind === "new_question");
+    expect(asked.find((e) => e.text.startsWith("Why do 73%"))).toMatchObject({ theirFigures: ["73"] });
+    expect(asked.find((e) => e.text === google)).not.toHaveProperty("theirFigures");
   });
 
   it("gives the model a whole article's time, with its thinking capped", async () => {
@@ -262,6 +291,20 @@ describe("checking a proposed change", () => {
     expect(no({ ...section, new: SECTION })).toMatchObject({ kind: "answer_search", after: "How does it work?" });
     // One a person dismissed before.
     expect(checkProposal(BODY, ok, ev, new Set([fingerprintOf("newer_figure", [ev.get("e1")!])]), "p1")).toBeNull();
+  });
+
+  it("never lets a competitor's number in a question research found back a change (CONTENT_THEIR_FIGURES_ENABLED)", () => {
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    const asked = "Why do 73% of teams switch tracking tools?";
+    const section = `## Why do teams switch tracking tools?\n\n73% of teams switch within a year. ${Array.from({ length: 36 }, (_, i) => `word${i % 9}`).join(" ")}.`;
+    const theirs = new Map([["e3", { id: "e3", kind: "new_question" as const, text: asked, url: null, year: null, detail: "Asked now, found by research", theirFigures: ["73"] }]]);
+    const proposal = { kind: "new_question", old: null, new: section, after: "How does it work?", evidence: ["e3"], why: "" };
+    expect(checkProposal(BODY, proposal, theirs, new Set(), "p1")).toBeNull();
+    // The same question with no competitor behind its number, or the switch off: as before.
+    const mine = new Map([["e3", { ...theirs.get("e3")!, theirFigures: undefined }]]);
+    expect(checkProposal(BODY, proposal, mine, new Set(), "p1")).toMatchObject({ kind: "new_question" });
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "false");
+    expect(checkProposal(BODY, proposal, theirs, new Set(), "p1")).toMatchObject({ kind: "new_question" });
   });
 
   it("puts a new section after the heading it names, else before the closing sections", () => {

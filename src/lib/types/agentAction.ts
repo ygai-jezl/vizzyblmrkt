@@ -81,6 +81,7 @@ export { AGENT_NAMES, type AgentName } from "./agentNames";
 /**
  * What a suggestion was based on, by kind of source. "work_log" and "work_task" are the Work rows
  * Vizzy read (ADR-0020): a log row's or a task's id, checked against the organisation.
+ * "voice_chat" is a sign-up voice chat AI read (ADR-0032): the sign-up's id.
  */
 export const SIGNAL_KINDS = [
   "field_value",
@@ -95,6 +96,7 @@ export const SIGNAL_KINDS = [
   "search_doc",
   "work_log",
   "work_task",
+  "voice_chat",
 ] as const;
 export type SignalKind = (typeof SIGNAL_KINDS)[number];
 

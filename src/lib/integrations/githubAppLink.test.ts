@@ -13,7 +13,10 @@ import {
   freshInstallAccount,
   isConnectStep,
   linkableInstalls,
+  addedSince,
   readChooseToken,
+  readRefreshCard,
+  refreshCardToken,
   saveAppConnection,
   verifyLinkableInstall,
   type InstallChoice,
@@ -87,6 +90,13 @@ describe("the choose token", () => {
     expect(readChooseToken(odd, "ten_fern")?.partial).toBe(0);
   });
 
+  it("carries a digest of the repositories each install covered when the check passed", () => {
+    const counted = { ...fernhillWeb, repoDigest: "AbCdEfGhIjKlMnOpQrSt_-" };
+    expect(readChooseToken(chooseToken("ten_fern", "card-1", [counted, sam]), "ten_fern")?.choices).toEqual([counted, sam]);
+    const odd = signState({ t: "ten_fern", p: "github", n: "card-1", ts: Date.now(), m: "choose", c: [{ i: 9, d: 12 }, { i: 10, d: "short" }] });
+    expect(readChooseToken(odd, "ten_fern")?.choices.map((c) => c.repoDigest)).toEqual([undefined, undefined]);
+  });
+
   it("is refused when tampered with", () => {
     const token = chooseToken("ten_fern", "card-1", [sam]);
     const [body, sig] = token.split(".") as [string, string];
@@ -148,6 +158,16 @@ describe("saveAppConnection", () => {
     expect(conn).not.toHaveProperty("enc");
     // The other brand on the same install is untouched.
     expect(await read("ten_trade")).toEqual({ provider: "github", kind: "app", installationId: 48213075, accountLogin: "fernhill-web", connectedAt: "2026-11-01T00:00:00.000Z" });
+  });
+
+  it("stores the repositories the brand may read when a link gives them, and none otherwise", async () => {
+    const seen = { repos: [{ id: 701, fullPath: "fernhill-web/shop" }], takenAt: "2026-11-30T09:00:00.000Z", takenBy: "usr_nina" };
+    await saveAppConnection("ten_fern", "usr_nina", fernhillWeb, seen);
+    expect((await read("ten_fern"))?.seenRepos).toEqual(seen);
+    await saveAppConnection("ten_fern", "usr_nina", fernhillWeb);
+    expect(await read("ten_fern")).not.toHaveProperty("seenRepos");
+    // The other brand on the same install keeps its own connection.
+    expect(await read("ten_trade")).not.toHaveProperty("seenRepos");
   });
 
   it("writes no account type when it isn't known", async () => {
@@ -298,12 +318,34 @@ describe("which installs a person may link", () => {
     const gh = github(many);
     const r = await linkableInstalls(input, app, null, gh.f);
     expect(r.ok && r.whole).toHaveLength(MAX_CHOICES);
-    expect(gh.calls.filter((u) => u.endsWith("/access_tokens")).length).toBeLessThan(40);
+    // Each install checked asks GitHub for the person's count once.
+    const checked = new Set(gh.calls.filter((u) => /\/user\/installations\/\d+\/repositories\?per_page=1$/.test(u)));
+    expect(checked.size).toBeLessThan(40);
   });
 
   it("lists the install GitHub named first", async () => {
     const r = await linkableInstalls(input, app, 3, github([install(1), install(2), install(3)]).f);
     expect(r.ok && r.whole.map((c) => c.installationId)).toEqual([3, 1, 2]);
+  });
+
+  it("an install returned with our state is partial when the person can't reach one of its repositories, even at the same count", async () => {
+    // Nine on the install and nine the person reaches, but not the same nine.
+    const onInstall = Array.from({ length: 9 }, (_, k) => k + 1);
+    const theirs = [...onInstall.slice(0, 8), 99];
+    const f = (async (url: string) => {
+      const u = String(url);
+      if (u.includes("login/oauth/access_token")) return new Response(JSON.stringify({ access_token: "ghu_user" }), { status: 200 });
+      if (u.endsWith("/user/installations?per_page=100")) return new Response(JSON.stringify({ installations: [install(77)] }), { status: 200 });
+      if (/\/user\/installations\/77\/repositories\?per_page=1$/.test(u)) return new Response(JSON.stringify({ total_count: 9 }), { status: 200 });
+      if (u.includes("/user/installations/77/repositories")) return new Response(JSON.stringify({ total_count: 9, repositories: theirs.map((id) => ({ id })) }), { status: 200 });
+      if (u.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "ghs_app" }), { status: 201 });
+      if (u.includes("/installation/repositories?per_page=1")) {
+        const all = onInstall.map((id) => ({ id, full_name: `fernhill-77/r${id}`, html_url: `https://github.com/fernhill-77/r${id}` }));
+        return new Response(JSON.stringify({ total_count: 9, repositories: u.endsWith("per_page=1") ? [] : all }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+    expect(await verifyLinkableInstall({ ...input, installationId: 77 }, app, f)).toEqual({ ok: false, reason: "installation_partial" });
   });
 
   it("an install returned with our state: partial is installation_partial, a failed check is exception", async () => {
@@ -369,5 +411,48 @@ describe("keeping the install's account on the connection", () => {
     db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: { ...conn, installationId: 9, accountLogin: "sam-example", accountType: "User" } }));
     await freshInstallAccount("ten_fern", conn, app, { fetchImpl: answering({ login: "fernhill-studio", type: "Organization" }).f });
     expect(await read()).toMatchObject({ installationId: 9, accountLogin: "sam-example", accountType: "User" });
+  });
+});
+
+describe("the refresh card", () => {
+  // "Add repositories to this brand?" after a change on GitHub (ADR-0030, addendum of 2026-11-30): a signed
+  // card for one brand, one admin, one install and one set, ten minutes, never OAuth state or a choose card.
+  const DIGEST = "AbCdEfGhIjKlMnOpQrSt_-";
+  const token = () => refreshCardToken("ten_fern", "usr_nina", "card-1", 48213075, DIGEST);
+
+  it("reads back for its brand and its admin, with the install, the set and the nonce", () => {
+    expect(readRefreshCard(token(), "ten_fern", "usr_nina")).toEqual({ nonce: "card-1", installationId: 48213075, digest: DIGEST });
+    expect(readRefreshCard(token(), "ten_fern", "usr_nina", { nonce: "card-1" })).not.toBeNull();
+  });
+
+  it("is refused for another brand, another admin, no admin, another card's nonce, or after ten minutes", () => {
+    expect(readRefreshCard(token(), "ten_trade", "usr_nina")).toBeNull();
+    expect(readRefreshCard(token(), "ten_fern", "usr_omar")).toBeNull();
+    expect(readRefreshCard(token(), "ten_fern", undefined)).toBeNull();
+    expect(readRefreshCard(token(), "ten_fern", "usr_nina", { nonce: "card-0" })).toBeNull();
+    expect(readRefreshCard(token(), "ten_fern", "usr_nina", { now: Date.now() + LINK_MAX_AGE_MS + 1 })).toBeNull();
+  });
+
+  it("is refused when tampered with, or without an install or a set", () => {
+    const t = token();
+    expect(readRefreshCard(`${t.slice(0, -2)}xx`, "ten_fern", "usr_nina")).toBeNull();
+    const base = { t: "ten_fern", p: "github", n: "card-1", ts: Date.now(), m: "refresh_card", u: "usr_nina" };
+    expect(readRefreshCard(signState({ ...base, d: DIGEST }), "ten_fern", "usr_nina")).toBeNull();
+    expect(readRefreshCard(signState({ ...base, i: 48213075, d: "short" }), "ten_fern", "usr_nina")).toBeNull();
+  });
+
+  it("is never OAuth state or a choose card, and neither is ever a refresh card", () => {
+    expect(isConnectStep(verifyState(token())?.m)).toBe(false);
+    expect(readChooseToken(token(), "ten_fern")).toBeNull();
+    expect(readRefreshCard(chooseToken("ten_fern", "card-1", [fernhillWeb]), "ten_fern", "usr_nina")).toBeNull();
+    expect(readRefreshCard(connectState("ten_fern", "refresh", "card-1", 48213075), "ten_fern", "usr_nina")).toBeNull();
+  });
+
+  it("lists what the install has that the brand's list doesn't, or everything with no list", () => {
+    const repo = (id: number) => ({ id, fullName: `fernhill-web/r${id}`, url: `https://github.com/fernhill-web/r${id}`, defaultBranch: null, private: true });
+    const listing = { repos: [repo(1), repo(2), repo(3)], truncated: false, total: 3 };
+    const seen = { repos: [{ id: 1, fullPath: "fernhill-web/r1" }, { id: 9, fullPath: "fernhill-web/gone" }], takenAt: "2026-11-01T00:00:00.000Z" };
+    expect(addedSince(listing, seen).map((r) => r.id)).toEqual([2, 3]);
+    expect(addedSince(listing, undefined).map((r) => r.id)).toEqual([1, 2, 3]);
   });
 });

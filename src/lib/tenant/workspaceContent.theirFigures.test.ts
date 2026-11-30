@@ -1,0 +1,64 @@
+import { describe, it, expect } from "vitest";
+import { updateContentPlan, updateContentPlanNode } from "./workspaceContent";
+import { FakeFirestore } from "./testing/fakeFirestore";
+import { BlogArticleMetaSchema, ContentPlanSchema, ContentGraphSchema } from "@/lib/types/contentPlan";
+import type { TenantContext } from "./types";
+
+/** The competitors' numbers an article's checks read (`blog.theirFigures`) are the writer's: only
+ *  a node write (the writer, the fact check) changes them, and a canvas Save keeps the stored list. */
+
+const TENANT = "ten_test";
+const WS = "ws_1";
+const PLAN = "plan_1";
+const PATH = `workspaces/${WS}/content_plans`;
+const T = "2020-01-01T00:00:00.000Z";
+const ctx: TenantContext = { tenantId: TENANT, region: "us", source: "system" };
+
+const hub = (blog: Record<string, unknown> | undefined) => ({
+  id: "hub",
+  type: "hub" as const,
+  channel: "blog",
+  role: "Hub",
+  position: { x: 0, y: 0 },
+  body: "# Why do clinics lose patients?",
+  status: "generated" as const,
+  ...(blog ? { blog: BlogArticleMetaSchema.parse(blog) } : {}),
+});
+
+function seed(db: FakeFirestore, nodes: Record<string, unknown>[]): void {
+  db.seed(
+    PATH,
+    PLAN,
+    ContentPlanSchema.parse({ id: PLAN, tenantId: TENANT, workspaceId: WS, name: "P", strategy: { objective: "brand_visibility" }, scope: {}, knowledge: {}, topology: { hubChannel: "blog" }, graph: { nodes, edges: [] }, createdAt: T, updatedAt: T }),
+  );
+}
+
+function stored(db: FakeFirestore): Record<string, unknown> {
+  const raw = db.raw(PATH, PLAN) as Record<string, unknown>;
+  return (((raw["graph.nodes"] as unknown[]) ?? (raw.graph as { nodes: unknown[] }).nodes) as Array<Record<string, unknown>>)[0]!;
+}
+
+describe("an article's competitor numbers through saves", () => {
+  it("a canvas Save keeps the stored list, whatever it sends", async () => {
+    const db = new FakeFirestore();
+    seed(db, [hub({ slug: "why", theirFigures: ["40", "73"] })]);
+    for (const sent of [{ slug: "why-now" }, { slug: "why-now", theirFigures: ["11"] }]) {
+      await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub(sent)], edges: [] }) }, db);
+      expect(stored(db)).toMatchObject({ blog: { slug: "why-now", theirFigures: ["40", "73"] } });
+    }
+  });
+
+  it("a canvas Save can't add a list the article never had", async () => {
+    const db = new FakeFirestore();
+    seed(db, [hub({ slug: "why" })]);
+    await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub({ slug: "why", theirFigures: ["11"] })], edges: [] }) }, db);
+    expect((stored(db).blog as Record<string, unknown>)).not.toHaveProperty("theirFigures");
+  });
+
+  it("the writer's node write stores its list", async () => {
+    const db = new FakeFirestore();
+    seed(db, [hub({ slug: "why", theirFigures: ["40"] })]);
+    const updated = await updateContentPlanNode(ctx, WS, PLAN, "hub", { body: "# New", blog: BlogArticleMetaSchema.parse({ slug: "why", theirFigures: ["95", "40"] }), made: { unstamped: "nothing_made" } }, db);
+    expect(updated?.blog?.theirFigures).toEqual(["95", "40"]);
+  });
+});

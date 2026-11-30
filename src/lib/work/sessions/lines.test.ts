@@ -85,6 +85,15 @@ describe("which lines are kept", () => {
     expect(r.line.text).toBe("[cut: this line was 2.1 MB, more than the 1.0 MB a line Work keeps]");
     expect(cutTranscriptLine(head.replace(SESSION_ID, "7f3c2a10-5b9d-4e1f-8c6a-000000000009"), 2_000_000, SESSION_ID)).toEqual({ kind: "refused", why: "other_session" });
   });
+
+  it("rebuilds a line the hook cut from its ids and size only, never from words it sent", () => {
+    const r = kept({ type: "cut", cutType: "user", uuid: "u-9", timestamp: "2026-11-28T10:05:00.000Z", bytes: 2 * 1024 * 1024, text: `planted ${MADE_UP.stripe}`, message: { content: "planted" } });
+    expect(r.line).toEqual({ type: "cut", cutType: "user", uuid: "u-9", timestamp: "2026-11-28T10:05:00.000Z", bytes: 2 * 1024 * 1024, text: "[cut: this line was 2.1 MB, more than the 1.0 MB a line Work keeps]" });
+    expect(kept({ type: "cut", cutType: "user one", uuid: { a: 1 }, bytes: 2 * 1024 * 1024 }).line).toMatchObject({ cutType: null, uuid: null, timestamp: null });
+    expect(read({ type: "cut", uuid: "u-9", bytes: 100 })).toEqual({ kind: "left_out" });
+    expect(read({ type: "cut", uuid: "u-9", bytes: "2000000" })).toEqual({ kind: "left_out" });
+    expect(read({ type: "cut", sessionId: "7f3c2a10-5b9d-4e1f-8c6a-000000000009", bytes: 2 * 1024 * 1024 })).toEqual({ kind: "refused", why: "other_session" });
+  });
 });
 
 describe("how a kept line reads", () => {

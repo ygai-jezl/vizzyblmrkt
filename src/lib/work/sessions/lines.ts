@@ -14,6 +14,10 @@ import { addRemoved, labelsIn, removedLabel, removedTotal, scanText, secretFileO
  * Refused, so the whole part is: a line that isn't a Claude Code transcript line, or one that
  * names another session. Claude Code's format isn't documented, so only types it knows are kept,
  * and a change shows as fewer kept lines, never a failure.
+ *
+ * A line longer than Work keeps is cut to a label: here when it reaches the server whole, and on
+ * the computer by the hook, which then sends only the label's ids and size (`type: "cut"`). Work
+ * rebuilds that label from those, never from words the hook sent.
  */
 
 /** The longest line Work keeps; a longer one is cut to a label. */
@@ -153,6 +157,7 @@ export function readTranscriptLine(text: string, o: { agentSessionId: string; st
   }
   if (!isObject(raw) || typeof raw.type !== "string") return { kind: "refused", why: "not_transcript" };
   if (typeof raw.sessionId === "string" && raw.sessionId !== o.agentSessionId) return { kind: "refused", why: "other_session" };
+  if (raw.type === "cut") return cutByHook(raw);
   if (!KEPT_TYPES.has(raw.type) || raw.isSidechain === true) return { kind: "left_out" };
   if (raw.type === "system" && raw.subtype !== "compact_boundary") return { kind: "left_out" };
 
@@ -176,6 +181,21 @@ function mb(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
+/** A cut line's ids, as its first bytes or the hook say them. */
+const CUT_FIELD = /^[A-Za-z0-9_:.+-]{1,80}$/;
+
+function cutLine(f: { cutType: string | null; uuid: string | null; timestamp: string | null }, bytes: number): LineOutcome {
+  const line: Record<string, unknown> = {
+    type: "cut",
+    cutType: f.cutType,
+    uuid: f.uuid,
+    timestamp: f.timestamp,
+    bytes,
+    text: `[cut: this line was ${mb(bytes)}, more than the ${mb(TRANSCRIPT_LINE_MAX)} a line Work keeps]`,
+  };
+  return { kind: "kept", line, json: JSON.stringify(line), removed: {}, hookRemoved: {} };
+}
+
 /**
  * A line longer than Work keeps, as the label that takes its place: its type, id and time when its
  * first bytes say them, and how long it was. None of its words are kept, since a cut line can't be
@@ -185,15 +205,15 @@ export function cutTranscriptLine(head: string, bytes: number, agentSessionId: s
   const field = (name: string) => new RegExp(`"${name}"\\s*:\\s*"([A-Za-z0-9_:.+-]{1,80})"`).exec(head)?.[1] ?? null;
   const sessionId = field("sessionId");
   if (sessionId && sessionId !== agentSessionId) return { kind: "refused", why: "other_session" };
-  const line: Record<string, unknown> = {
-    type: "cut",
-    cutType: field("type"),
-    uuid: field("uuid"),
-    timestamp: field("timestamp"),
-    bytes,
-    text: `[cut: this line was ${mb(bytes)}, more than the ${mb(TRANSCRIPT_LINE_MAX)} a line Work keeps]`,
-  };
-  return { kind: "kept", line, json: JSON.stringify(line), removed: {}, hookRemoved: {} };
+  return cutLine({ cutType: field("type"), uuid: field("uuid"), timestamp: field("timestamp") }, bytes);
+}
+
+/** A line the hook cut on the computer: its label rebuilt from the ids and size alone. One that isn't longer than Work keeps is left out. */
+function cutByHook(raw: Record<string, unknown>): LineOutcome {
+  const id = (v: unknown) => (typeof v === "string" && CUT_FIELD.test(v) ? v : null);
+  const bytes = raw.bytes;
+  if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes <= TRANSCRIPT_LINE_MAX) return { kind: "left_out" };
+  return cutLine({ cutType: id(raw.cutType), uuid: id(raw.uuid), timestamp: id(raw.timestamp) }, bytes);
 }
 
 // --- How a kept line reads --------------------------------------------------------------------

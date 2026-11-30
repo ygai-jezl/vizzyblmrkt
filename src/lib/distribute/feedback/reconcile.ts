@@ -1,4 +1,5 @@
 import { embedDocument } from "@/lib/agents/embeddings";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { recordExemplar, scrubExemplarText } from "./recordExemplar";
 import { exemplarTags } from "./harvest";
 import { isClosedLoopEnabled } from "./retrieveExemplars";
@@ -59,7 +60,7 @@ async function reconcilePost(
   // Embed the (scrubbed) copy for near-duplicate clustering. If embeddings are off/failed,
   // treat the post as novel (no cluster) rather than blocking the score.
   const text = scrubExemplarText(post.body ?? "");
-  const vector = text ? await embedDocument(text, ctx.region) : null;
+  const vector = text ? await embeddingBatch(ctx, "search_index", () => embedDocument(text, ctx.region)) : null;
 
   let sim = 0;
   let clusterId = post.id;
@@ -146,6 +147,12 @@ export async function reconcileTenantRewards(
   db?: FirestoreLike,
 ): Promise<number> {
   if (!isClosedLoopEnabled()) return 0;
+  // One batch on the meter for the whole pass (each post's copy and each exemplar embedded):
+  // one write, not one a post.
+  return embeddingBatch(ctx, "search_index", () => reconcileChannels(ctx, db), { db });
+}
+
+async function reconcileChannels(ctx: TenantContext, db?: FirestoreLike): Promise<number> {
   let scored = 0;
   const sinceIso = new Date(Date.now() - BASELINE_WINDOW_MS).toISOString();
   for (const channel of CHANNELS) {

@@ -19,6 +19,13 @@ import { createSign } from "node:crypto";
  * it for a user token and confirm the installation is in /user/installations —
  * so nobody can attach an installation id they don't have access to. The user
  * token is used once and discarded.
+ *
+ * With GITHUB_APP_LINK_ENABLED on, connecting starts at GitHub's authorize page
+ * instead (authorizeUrl), so an app ALREADY installed on the person's account or
+ * organisation can be linked: GitHub's install page only offers "Configure" for
+ * those, which never returns a code. The person's token lists the installs they
+ * can use (listUserInstallations), and only an install whose every repository
+ * they can see is offered (canSeeWholeInstall). See ADR-0030.
  */
 
 export interface GitHubAppConfig {
@@ -58,6 +65,19 @@ export function installUrl(cfg: Pick<GitHubAppConfig, "slug">, state: string): s
   return u.toString();
 }
 
+/**
+ * GitHub's "Authorize YouGrow" page. It only proves who is connecting (the app's permissions
+ * stay read-only) and returns a code that lists the installs this person can use. GitHub skips
+ * the prompt for someone who already authorised. `state` round-trips to our callback.
+ */
+export function authorizeUrl(cfg: Pick<GitHubAppConfig, "clientId">, redirectUri: string, state: string): string {
+  const u = new URL("https://github.com/login/oauth/authorize");
+  u.searchParams.set("client_id", cfg.clientId);
+  u.searchParams.set("redirect_uri", redirectUri);
+  u.searchParams.set("state", state);
+  return u.toString();
+}
+
 const b64url = (b: Buffer | string) => Buffer.from(b).toString("base64url");
 
 /** The app's own short-lived JWT (RS256, ≤10 min) for calling GitHub as the app. */
@@ -90,15 +110,31 @@ export async function mintInstallationToken(
 
 const WRITE_LEVELS = new Set(["write", "admin"]);
 
+export type GitHubAccountType = "User" | "Organization";
+
+const accountTypeOf = (t: unknown): GitHubAccountType | null => (t === "User" || t === "Organization" ? t : null);
+
+/** One install of this app that the signed-in GitHub user can reach. */
+export interface UserInstallation {
+  installationId: number;
+  accountLogin: string | null;
+  accountType: GitHubAccountType | null;
+  repositorySelection: string | null;
+  /** false when the install grants anything beyond reading: we refuse those. */
+  readOnly: boolean;
+  /** true when the account suspended the install on GitHub: it can't be read, so it isn't offered. */
+  suspended: boolean;
+}
+
 /**
- * Confirm `installationId` belongs to the user who just authorised, and that it
- * grants nothing beyond reading. Returns the account it's installed on.
+ * Exchange the one-time code from GitHub for a user token. The token only proves who is
+ * connecting: callers use it for a few reads and drop it. It is never stored or logged.
  */
-export async function verifyUserInstallation(
-  input: { code: string; installationId: number; redirectUri: string },
+export async function userTokenFromCode(
+  input: { code: string; redirectUri: string },
   cfg: Pick<GitHubAppConfig, "clientId" | "clientSecret">,
   fetchImpl: Fetch = fetch,
-): Promise<{ ok: true; accountLogin: string | null; repositorySelection: string | null } | { ok: false; reason: string }> {
+): Promise<{ ok: true; token: string } | { ok: false; reason: "token_exchange_failed" }> {
   const tokRes = await fetchImpl("https://github.com/login/oauth/access_token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
@@ -112,26 +148,156 @@ export async function verifyUserInstallation(
   });
   const tok = (await tokRes.json().catch(() => ({}))) as { access_token?: string };
   if (!tokRes.ok || !tok.access_token) return { ok: false, reason: "token_exchange_failed" };
+  return { ok: true, token: tok.access_token };
+}
 
-  // The user token only proves who's connecting; it's never stored.
+/** The installs of this app the user behind `userToken` can reach (GitHub's first 100). */
+export async function listUserInstallations(
+  userToken: string,
+  fetchImpl: Fetch = fetch,
+): Promise<{ ok: true; installations: UserInstallation[] } | { ok: false; reason: "installations_lookup_failed" }> {
   const res = await fetchImpl(`${API}/user/installations?per_page=100`, {
-    headers: { ...API_HEADERS, Authorization: `Bearer ${tok.access_token}` },
+    headers: { ...API_HEADERS, Authorization: `Bearer ${userToken}` },
     signal: AbortSignal.timeout(10_000),
   });
   const data = (await res.json().catch(() => ({}))) as {
-    installations?: Array<{ id: number; account?: { login?: string } | null; permissions?: Record<string, string>; repository_selection?: string }>;
+    installations?: Array<{
+      id?: unknown;
+      account?: { login?: unknown; type?: unknown } | null;
+      permissions?: Record<string, string>;
+      repository_selection?: unknown;
+      suspended_at?: unknown;
+    }>;
   };
   if (!res.ok) return { ok: false, reason: "installations_lookup_failed" };
-  const inst = (data.installations ?? []).find((i) => i.id === input.installationId);
+  const installations: UserInstallation[] = [];
+  for (const i of data.installations ?? []) {
+    if (typeof i.id !== "number" || !Number.isInteger(i.id) || i.id <= 0) continue;
+    installations.push({
+      installationId: i.id,
+      accountLogin: typeof i.account?.login === "string" ? i.account.login : null,
+      accountType: accountTypeOf(i.account?.type),
+      repositorySelection: typeof i.repository_selection === "string" ? i.repository_selection : null,
+      readOnly: !Object.values(i.permissions ?? {}).some((level) => WRITE_LEVELS.has(level)),
+      suspended: i.suspended_at != null,
+    });
+  }
+  return { ok: true, installations };
+}
+
+/**
+ * Confirm `installationId` belongs to the user who just authorised, and that it
+ * grants nothing beyond reading. Returns the account it's installed on.
+ */
+export async function verifyUserInstallation(
+  input: { code: string; installationId: number; redirectUri: string },
+  cfg: Pick<GitHubAppConfig, "clientId" | "clientSecret">,
+  fetchImpl: Fetch = fetch,
+): Promise<{ ok: true; accountLogin: string | null; repositorySelection: string | null } | { ok: false; reason: string }> {
+  const tok = await userTokenFromCode(input, cfg, fetchImpl);
+  if (!tok.ok) return tok;
+  const list = await listUserInstallations(tok.token, fetchImpl);
+  if (!list.ok) return list;
+  const inst = list.installations.find((i) => i.installationId === input.installationId);
   if (!inst) return { ok: false, reason: "installation_not_yours" };
-  const perms = inst.permissions ?? {};
-  if (Object.values(perms).some((level) => WRITE_LEVELS.has(level))) return { ok: false, reason: "app_not_read_only" };
-  return { ok: true, accountLogin: inst.account?.login ?? null, repositorySelection: inst.repository_selection ?? null };
+  if (!inst.readOnly) return { ok: false, reason: "app_not_read_only" };
+  return { ok: true, accountLogin: inst.accountLogin, repositorySelection: inst.repositorySelection };
+}
+
+/** `total_count` from a GitHub list of repositories, asked for one row only. */
+async function repoCount(url: string, token: string, fetchImpl: Fetch): Promise<number> {
+  const res = await fetchImpl(url, {
+    headers: { ...API_HEADERS, Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const data = (await res.json().catch(() => ({}))) as { total_count?: unknown };
+  if (!res.ok || typeof data.total_count !== "number") throw new Error(`github_repo_count_failed:${res.status}`);
+  return data.total_count;
+}
+
+/**
+ * Whether the person can see every repository the install covers: the count their own token
+ * sees in it against the count the install itself reads. A member of an organisation with
+ * access to 2 of its 9 repositories sees 2 of 9, so linking it would let a brand read code its
+ * admin can't read on GitHub (decision 7). Throws when GitHub doesn't answer or the app can't
+ * sign in (an outage, a rate limit, a suspended install, a wrong key): callers treat that as
+ * unknown, never as partial.
+ */
+export async function canSeeWholeInstall(
+  userToken: string,
+  installationId: number,
+  cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
+  fetchImpl: Fetch = fetch,
+): Promise<boolean> {
+  const mine = await repoCount(`${API}/user/installations/${installationId}/repositories?per_page=1`, userToken, fetchImpl);
+  const { token } = await mintInstallationToken(installationId, cfg, fetchImpl);
+  const all = await repoCount(`${API}/installation/repositories?per_page=1`, token, fetchImpl);
+  return mine >= all;
 }
 
 /** Where a customer adds or removes repositories (GitHub lists their installs with "Configure"). */
 export function manageInstallationUrl(cfg: Pick<GitHubAppConfig, "slug">): string {
   return `https://github.com/apps/${cfg.slug}/installations/new`;
+}
+
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+/**
+ * The install's own settings page on GitHub, where its repositories are changed. Unlike the
+ * app's page it can't start a new install on another account by mistake. null when we don't
+ * know which kind of account it is on.
+ */
+export function installationSettingsUrl(i: {
+  installationId: number;
+  accountLogin?: string | null;
+  accountType?: GitHubAccountType | null;
+}): string | null {
+  if (!Number.isInteger(i.installationId) || i.installationId <= 0) return null;
+  if (i.accountType === "User") return `https://github.com/settings/installations/${i.installationId}`;
+  if (i.accountType === "Organization" && i.accountLogin && GITHUB_LOGIN.test(i.accountLogin)) {
+    return `https://github.com/organizations/${i.accountLogin}/settings/installations/${i.installationId}`;
+  }
+  return null;
+}
+
+export type InstallAccount = { accountLogin: string | null; accountType: GitHubAccountType | null };
+
+/** Which account an install is on, asked as the app: its login now (an organisation can be renamed)
+ *  and its kind. `timeoutMs` keeps a lookup short where a page waits on it. */
+export async function getInstallationAccount(
+  installationId: number,
+  cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
+  fetchImpl: Fetch = fetch,
+  timeoutMs = 10_000,
+): Promise<InstallAccount | null> {
+  const res = await fetchImpl(`${API}/app/installations/${installationId}`, {
+    headers: { ...API_HEADERS, Authorization: `Bearer ${appJwt(cfg)}` },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) return null;
+  const d = (await res.json().catch(() => ({}))) as { account?: { login?: unknown; type?: unknown } | null };
+  return { accountLogin: typeof d.account?.login === "string" ? d.account.login : null, accountType: accountTypeOf(d.account?.type) };
+}
+
+/** The install's own settings page from what the connection stores, or null when it can't say. */
+export function storedSettingsUrl(conn: { kind?: string; installationId?: number; accountLogin?: string; accountType?: GitHubAccountType }): string | null {
+  if (conn.kind !== "app" || !conn.installationId) return null;
+  return installationSettingsUrl({ installationId: conn.installationId, accountLogin: conn.accountLogin, accountType: conn.accountType });
+}
+
+/**
+ * Where a connection's repositories are changed. The install's own page from the account GitHub
+ * just named (`fresh`), else from the one stored on the connection (a link save, or an earlier
+ * lookup, writes it). Otherwise today's page for the app. Never calls GitHub itself.
+ */
+export function manageUrlFor(
+  conn: { kind?: string; installationId?: number; accountLogin?: string; accountType?: GitHubAccountType },
+  cfg: Pick<GitHubAppConfig, "slug">,
+  fresh?: InstallAccount | null,
+): string {
+  if (conn.kind !== "app" || !conn.installationId) return manageInstallationUrl(cfg);
+  const now = fresh ? installationSettingsUrl({ installationId: conn.installationId, ...fresh }) : null;
+  return now ?? storedSettingsUrl(conn) ?? manageInstallationUrl(cfg);
 }
 
 export interface InstallationRepo {

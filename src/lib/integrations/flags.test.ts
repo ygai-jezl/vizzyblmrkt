@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isConnectorRevokeEnabled, isConnectorRevokeXEnabled } from "./flags";
+import { isConnectorRevokeEnabled, isConnectorRevokeXEnabled, isGitHubAppLinkEnabled } from "./flags";
 
 // Both switches ship off. X revoke has its own switch and only acts when the main
 // revoke switch is on too. Anything but the exact string "true" is off.
@@ -40,5 +40,22 @@ describe("revoke switches", () => {
     vi.stubEnv("CONNECTOR_REVOKE_ENABLED", "true");
     vi.stubEnv("CONNECTOR_REVOKE_X_ENABLED", "true");
     expect(isConnectorRevokeXEnabled()).toBe(true);
+  });
+});
+
+describe("the GitHub App link switch", () => {
+  it("is off when unset, and for anything but the exact string true", () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
+    expect(isGitHubAppLinkEnabled()).toBe(false);
+    for (const v of ["1", "TRUE", "yes", " true", "false"]) {
+      vi.stubEnv("GITHUB_APP_LINK_ENABLED", v);
+      expect(isGitHubAppLinkEnabled(), v).toBe(false);
+    }
+  });
+
+  it("is on for true, whatever the revoke switches say", () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_REVOKE_ENABLED", "");
+    expect(isGitHubAppLinkEnabled()).toBe(true);
   });
 });

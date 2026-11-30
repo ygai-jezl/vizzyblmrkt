@@ -254,6 +254,31 @@ describe("Plan and usage", () => {
     expect(aiTellsIn(text)).toEqual([]);
   });
 
+  it("shows voice conversations in seconds, the sign-up voice chat beside Talk with Vizzy", () => {
+    const text = render(
+      proOwner({
+        monthly: [
+          {
+            feature: "voice_seconds",
+            label: "Voice conversations",
+            used: 2940,
+            limit: null,
+            from: null,
+            included: true,
+            needs: null,
+            unit: "seconds",
+            byPurpose: { waitlist_voice: 2460, onboarding_voice: 480 },
+          },
+        ],
+        organisationResources: [{ resource: "voice_seconds", label: "Voice conversations", unit: "seconds", used: 3100 }],
+      }),
+    );
+    expect(text).toContain("Voice conversations 2,940 seconds, no limit");
+    expect(text).toContain("Sign-up voice chat 2,460 · Talk with Vizzy 480");
+    expect(text).toContain("Voice conversations 3,100 seconds");
+    expect(dashesIn(text)).toEqual([]);
+  });
+
   it("names each kind of workflow writing, and shows a stored key it doesn't know as itself", () => {
     const text = render(
       proOwner({

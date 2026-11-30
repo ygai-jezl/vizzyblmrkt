@@ -46,6 +46,31 @@ export interface EmbedItem {
   content: string;
 }
 
+/**
+ * What a job's embedding requests spent, for the app's usage meter (src/embedUsage.ts): the input
+ * tokens Google reports for each text, the requests that embedded, and the requests that failed
+ * for good after their retries. A retried or split request is counted once, by how it ended.
+ */
+export interface EmbedSpend {
+  tokens: number;
+  calls: number;
+  lostCalls: number;
+}
+
+export function newEmbedSpend(): EmbedSpend {
+  return { tokens: 0, calls: 0, lostCalls: 0 };
+}
+
+/** The input tokens a :predict response reports (each prediction's statistics.token_count). */
+export function predictTokens(preds: Array<{ embeddings?: { statistics?: { token_count?: unknown } } }>): number {
+  let n = 0;
+  for (const p of preds) {
+    const t = p.embeddings?.statistics?.token_count;
+    if (typeof t === "number" && t > 0) n += t;
+  }
+  return Math.floor(n);
+}
+
 function estTokens(s: string): number {
   return Math.ceil(s.length / 4);
 }
@@ -111,6 +136,7 @@ async function embedBatch(
   batch: EmbedItem[],
   token: string,
   url: string,
+  spend: EmbedSpend,
   attempt = 0,
 ): Promise<number[][]> {
   const body = {
@@ -131,18 +157,22 @@ async function embedBatch(
     if ((res.status === 429 || res.status >= 500) && attempt < MAX_TRANSIENT_RETRIES) {
       const delay = BASE_BACKOFF_MS * 2 ** attempt + Math.floor(Math.random() * 250);
       await sleep(delay);
-      return embedBatch(batch, token, url, attempt + 1);
+      return embedBatch(batch, token, url, spend, attempt + 1);
     }
     if (isTokenLimitError(res.status, detail) && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2);
-      const left = await embedBatch(batch.slice(0, mid), token, url);
-      const right = await embedBatch(batch.slice(mid), token, url);
+      const left = await embedBatch(batch.slice(0, mid), token, url, spend);
+      const right = await embedBatch(batch.slice(mid), token, url, spend);
       return [...left, ...right];
     }
+    spend.calls += 1;
+    spend.lostCalls += 1;
     throw new Error(`embeddings_${res.status}: ${detail.slice(0, 200)}`);
   }
-  const json = (await res.json()) as { predictions?: Array<{ embeddings?: { values?: number[] } }> };
+  const json = (await res.json()) as { predictions?: Array<{ embeddings?: { values?: number[]; statistics?: { token_count?: unknown } } }> };
   const preds = json.predictions ?? [];
+  spend.calls += 1;
+  spend.tokens += predictTokens(preds);
   if (preds.length !== batch.length) {
     throw new Error(`embeddings_count_mismatch: got ${preds.length} for ${batch.length}`);
   }
@@ -181,11 +211,15 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
-/** Embed document chunks. Throws on any failure (so the pipeline fails the ticket). */
+/**
+ * Embed document chunks. Throws on any failure (so the pipeline fails the ticket). `spend` adds up
+ * what the requests spent, for the job's one meter write.
+ */
 export async function embedDocuments(
   items: EmbedItem[],
   project: string,
   region: Region,
+  spend: EmbedSpend = newEmbedSpend(),
 ): Promise<number[][]> {
   if (items.length === 0) return [];
   const token = await auth.getAccessToken();
@@ -194,7 +228,7 @@ export async function embedDocuments(
 
   // Embed the planned request-batches concurrently (bounded), preserving order.
   const batched = await mapWithConcurrency(planEmbedBatches(items), EMBED_CONCURRENCY, (batch) =>
-    embedBatch(batch, token, url),
+    embedBatch(batch, token, url, spend),
   );
   return batched.flat();
 }

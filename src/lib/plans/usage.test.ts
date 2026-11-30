@@ -261,7 +261,14 @@ describe("organisationUsage", () => {
       tenantId: "ten_A",
       month: "2026-11",
       meters: {
-        model_tokens: { total: 9000, calls: 4, lostCalls: 1, byPurpose: { vizzy_chat: 6000, blog_write: 3000 }, byModel: { "gemini-3.8-flash": 9000 } },
+        model_tokens: {
+          total: 9000,
+          calls: 4,
+          lostCalls: 1,
+          byPurpose: { vizzy_chat: 6000, blog_write: 3000 },
+          byModel: { "gemini-3.8-flash": 9000 },
+          byKind: { input: 7000, output: 1500, thinking: 500, cached: 2000 },
+        },
         // One image was the first remake of a held back image: counted, never toward the cap.
         images: { total: 4, calls: 4, lostCalls: 0, byPurpose: { blog_hero: 3, loop_learn: 1 } },
         google_lookups: { total: 1, calls: 1, lostCalls: 0, byPurpose: { get_from_google: 1 } },
@@ -279,7 +286,17 @@ describe("organisationUsage", () => {
 
     const s = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
     const row = (f: string) => s.monthly.find((r) => r.feature === f);
-    expect(row("model_tokens")).toMatchObject({ label: "AI model use", used: 9000, limit: null, from: null, unit: "tokens", byModel: { "gemini-3.8-flash": 9000 } });
+    expect(row("model_tokens")).toMatchObject({
+      label: "AI model use",
+      used: 9000,
+      limit: null,
+      from: null,
+      unit: "tokens",
+      byModel: { "gemini-3.8-flash": 9000 },
+      byKind: { input: 7000, output: 1500, thinking: 500, cached: 2000 },
+    });
+    // A resource with no kinds has none on its row.
+    expect(row("images")).not.toHaveProperty("byKind");
     expect(row("images")).toMatchObject({ label: "Images made", used: 3, limit: 100_000, from: "default", byPurpose: { blog_hero: 3, loop_learn: 1 } });
     expect(row("next_up")).toMatchObject({ used: 1, byPurpose: { get_from_google: 1 } });
     // google_lookups is shown on Next up, never as a row of its own.
@@ -288,6 +305,9 @@ describe("organisationUsage", () => {
     // The owner sees each resource across the organisation's brands, each read in its own region.
     expect(s.organisationResources?.find((r) => r.resource === "model_tokens")).toMatchObject({ used: 10_000 });
     expect(s.organisationResources?.find((r) => r.resource === "images")).toMatchObject({ used: 3 });
+    // The kinds add up across brands; Beta's month has none, so the total holds more than they do.
+    expect(s.organisationResources?.find((r) => r.resource === "model_tokens")?.byKind).toEqual({ input: 7000, output: 1500, thinking: 500, cached: 2000 });
+    expect(s.organisationResources?.find((r) => r.resource === "images")).not.toHaveProperty("byKind");
 
     // A brand that can't be read makes the totals unknown, never low.
     const broken: UsageDeps = { ...deps, dataDb: (r: Region) => (r === "eu" ? failingFirestore(eu, { collections: ["usage_meters"] }) : us) };

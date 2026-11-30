@@ -30,6 +30,11 @@ with per-execution env overrides), it:
    up to 100 links to the same site), and removes the records a re-read no longer
    found. The app lists a source's pages from these, and the brand map reads which
    page links to which. A failure here is logged and never fails the ingest.
+7. **Counts** what embedding cost, when the app passed `USAGE_METER_ENABLED=true`
+   with the run: the input tokens Google reports for each chunk, added up over
+   the whole job and written once, however the job ends, to the brand's usage
+   meter as Search vectors (`src/embedUsage.ts`). A failed write never fails the
+   ingest.
 
 ## Keep in sync with the app
 
@@ -37,6 +42,8 @@ The region maps (`src/config.ts`) and the embedding request (`src/embed.ts`)
 deliberately duplicate `src/lib/tenant/region.ts` and `src/lib/agents/embeddings.ts`.
 The stored chunk shape must match `src/lib/types/knowledgeBase.ts`, and the page
 record's must match what `listKnowledgePages` reads in `src/lib/tenant/knowledge.ts`.
+The usage meter writes (`src/embedUsage.ts`, `src/productMap/usage.ts`) must match
+`UsageMeterDoc` in `src/lib/types/usageMeter.ts`.
 If you change one, change the other.
 
 ## Limitations (documented, not silent)

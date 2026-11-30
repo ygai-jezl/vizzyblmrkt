@@ -4,8 +4,30 @@ import type { LogDayView } from "./log";
 import type { WorkTaskPage, WorkTaskView } from "./service";
 import { typedLinkWords } from "./form";
 import { READ_LABEL } from "./reviewCards";
-import { carryOverLabel, changeWords, checkSideLine, dayNWords, dayTitle, ENTRY_STATE_LABEL, MEASURE_KIND_LABEL, originParts, partLine, plural, proposedLine, whenWords, whoWords, winLine } from "./screenWords";
+import {
+  carryOverLabel,
+  changeWords,
+  checkSideLine,
+  dayNWords,
+  dayTitle,
+  draftAskedLine,
+  draftDecidedLine,
+  draftKindWord,
+  draftOutcomeWord,
+  ENTRY_STATE_LABEL,
+  logDayLink,
+  MEASURE_KIND_LABEL,
+  originParts,
+  partLine,
+  plural,
+  proposedLine,
+  whenWords,
+  whoWords,
+  winLine,
+  WORK_COPY,
+} from "./screenWords";
 import { carryOffer } from "./day";
+import type { LogDraft } from "./logDrafts";
 import { stageLabel } from "./stages";
 import type { TypedLink, WorkLogRow, WorkLogRowOf, WorkTask } from "./types";
 import { CARRY_TOOL, dayOf, PLAN_STATE_LABEL, timeOf, WORK_STATUS_LABEL, type PlanState } from "./words";
@@ -190,6 +212,28 @@ export function carryOverLine(n: number): string {
   return `Nothing is logged today yet. ${plural(n, "workstream is", "workstreams are")} still open from yesterday: a person presses ${carryOverLabel(n)} on Today to log ${n === 1 ? "it" : "them"} for today.`;
 }
 
+/**
+ * One of Vizzy's drafts on the Log, in words: what it is, its label, who asked, what became of it
+ * (with the day decided when it isn't the day shown, the task it became, or the day it was saved
+ * again), when it was made and, with several brands, whose. Labels are the brand's own words.
+ */
+export function draftWords(d: LogDraft, o: { names: Readonly<Record<string, string>>; timeZone: string; day: string; brand?: string }) {
+  const at = { me: NOBODY, names: o.names, timeZone: o.timeZone };
+  let became = d.outcome === "waiting" ? "Waiting for a person to decide" : (draftDecidedLine(d, { ...at, day: o.day }) ?? draftOutcomeWord(d));
+  if (d.task === "deleted") became += `, as ${WORK_COPY.deletedTask.toLowerCase()}`;
+  else if (d.task === "hidden") became += `, as ${WORK_COPY.hiddenTask.toLowerCase()}`;
+  else if (d.task) became += `, as #${d.task.ref} ${d.task.title}`;
+  if (d.later) became += `. ${logDayLink(d.later.day)}: ${draftDecidedLine(d.later, { ...at, day: d.later.day }) ?? draftOutcomeWord(d.later)}`;
+  return {
+    what: draftKindWord(d.kind),
+    label: d.label,
+    by: draftAskedLine(d.agent, d.requestedBy, NOBODY, o.names),
+    became,
+    at: timeOf(d.made, o.timeZone),
+    ...(o.brand !== undefined ? { brand: o.brand } : {}),
+  };
+}
+
 /** The Log day in words: in flight, entries, tasks that moved, decisions and, today, the checks due. */
 export function logWords(day: LogDayView, o: { names: Readonly<Record<string, string>>; brandName: (id: string) => string | undefined; multiBrand: boolean; checks: ReadonlyArray<{ task: string; line: string }>; ideaWords?: boolean }) {
   const who = (row: Pick<WorkLogRow, "source">) => whoWords(row.source.who, NOBODY, o.names);
@@ -233,6 +277,15 @@ export function logWords(day: LogDayView, o: { names: Readonly<Record<string, st
       planApproval: d.decision.plan !== null,
     })),
     checksDue: day.today ? o.checks : [],
+    // What Vizzy, research and the autopilot drafted that day, while the agent record is on.
+    ...(day.drafts
+      ? {
+          drafts: day.drafts.map((d) =>
+            draftWords(d, { names: o.names, timeZone: day.timeZone, day: day.day, ...(o.multiBrand ? { brand: o.brandName(d.brandId) ?? "a brand you can't see" } : {}) }),
+          ),
+          ...(day.draftsAtLeast ? { draftsAtLeast: true } : {}),
+        }
+      : {}),
     ...(day.regionsDown.length ? { regionsDown: day.regionsDown.map((r) => r.name) } : {}),
     ...(day.capped ? { capped: true } : {}),
   };

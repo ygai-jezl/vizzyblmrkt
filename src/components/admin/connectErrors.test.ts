@@ -21,6 +21,15 @@ describe("connectErrorMessage", () => {
     }
   });
 
+  it("says why a GitHub install can't be linked, and never a false success", () => {
+    expect(connectErrorMessage("not_connected", "GitHub")).toBe(
+      "This brand isn't connected to that GitHub account. Ask an admin of the brand to connect it.",
+    );
+    expect(connectErrorMessage("installation_partial", "GitHub")).toMatch(/^You can see only some of the repositories on that install/);
+    expect(connectErrorMessage("choice_expired", "GitHub")).toBe("That choice expired. Please start again from here.");
+    expect(connectErrorMessage("not_a_choice", "GitHub")).toMatch(/^That GitHub account wasn't one of the choices\./);
+  });
+
   it("says only admins connect", () => {
     expect(connectErrorMessage("forbidden", "GitHub")).toBe("Only admins can connect accounts. Ask an admin on your team.");
   });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { planEmbedBatches, mapWithConcurrency, type EmbedItem } from "./embed";
+import { planEmbedBatches, mapWithConcurrency, predictTokens, type EmbedItem } from "./embed";
 
 const item = (chars: number): EmbedItem => ({ content: "x".repeat(chars) });
 
@@ -66,5 +66,12 @@ describe("mapWithConcurrency", () => {
 
   it("handles empty input", async () => {
     expect(await mapWithConcurrency([], 4, async () => 1)).toEqual([]);
+  });
+});
+
+describe("predictTokens", () => {
+  it("adds up the input tokens each prediction reports, 0 when none do", () => {
+    expect(predictTokens([{ embeddings: { statistics: { token_count: 6 } } }, { embeddings: { statistics: { token_count: 4.0 } } }])).toBe(10);
+    expect(predictTokens([{ embeddings: {} }, {}])).toBe(0);
   });
 });

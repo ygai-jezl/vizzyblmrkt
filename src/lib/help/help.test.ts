@@ -39,6 +39,7 @@ import {
   WELCOME_WORDS,
 } from "@/lib/onboarding/words";
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
+import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
 import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
@@ -47,6 +48,8 @@ import { PERSON_ONLY_HEADERS } from "@/lib/crm/paste/columns";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
+import { WORK_COPY } from "@/lib/work/screenWords";
+import { alreadyAddedLine } from "@/lib/work/suggestion";
 import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages";
 import { SUGGEST_WORDS, basedOnLine, cantSeeLine } from "@/lib/brandStrategy/suggestRules";
 
@@ -144,6 +147,8 @@ vi.hoisted(() => {
   process.env.MANDRILL_API_KEY = "test-key-not-real";
   // Content › Raise kit, with its help page.
   process.env.RAISE_KIT_ENABLED = "true";
+  // Connected accounts' GitHub link steps and messages (ADR-0030), so the messages it quotes are checked.
+  process.env.GITHUB_APP_LINK_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -210,6 +215,8 @@ function isAppMessage(message: string): boolean {
     .replace(/&apos;|&#39;|\\'/g, "'")
     .replace(/&quot;|\\"/g, '"');
   if (appSource.includes(message)) return true;
+  // Built from a made-up task, as the app builds it from the real one.
+  if (message === alreadyAddedLine(12, "Check the test accounts")) return true;
   return allConnectors().some((m) =>
     [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message,
   );
@@ -1308,6 +1315,7 @@ describe("Tell Vizzy about your business (ONBOARDING_ENABLED)", () => {
   it("says how Talk with Vizzy works only with voice: the buttons, what is kept, and every message it shows", () => {
     const voice = md({ onboarding: true, onboardingVoice: true });
     for (const w of [WELCOME_WORDS.talk, VOICE_WORDS.mute, VOICE_WORDS.end, "Skip for now"]) expect(voice).toContain(`**${w}**`);
+    expect(voice).toContain("It moves on to the next one by itself.");
     expect(voice).toContain("Vizzy keeps the words, never the audio.");
     expect(voice).toContain("Gemini API");
     expect(voice).toContain("one call a day");
@@ -1364,13 +1372,36 @@ describe("Tell Vizzy about your business (ONBOARDING_ENABLED)", () => {
     expect(md({ onboarding: false })).not.toContain(COMING_UP_WORDS.title);
   });
 
-  it("counts voice conversations on Plan and usage only with voice", () => {
+  it("counts voice conversations on Plan and usage: sign-up voice chats always, Talk with Vizzy with voice", () => {
     vi.stubEnv("NEXT_PUBLIC_USAGE_METER_ENABLED", "true");
     const plan = (onboardingVoice: boolean) => docToMarkdown(HELP_BODIES["plan-and-usage"]!({ onboardingVoice }), "https://app.example.com");
-    expect(plan(true)).toContain("**Voice conversations**: the seconds of each Talk with Vizzy call");
-    expect(plan(true)).toContain("the voice chat on your waitlist pages");
-    expect(plan(false)).not.toContain("Voice conversations");
-    expect(plan(false)).toContain("the voice chat in your browser");
+    expect(plan(true)).toContain(
+      "**Voice conversations**: the seconds of each Talk with Vizzy call, from its start to its end, counted once the call ends, and of each voice chat on your sign-up pages",
+    );
+    expect(plan(false)).toContain("**Voice conversations**: the seconds of each voice chat on your sign-up pages.");
+    expect(plan(false)).not.toContain("Talk with Vizzy");
+    for (const text of [plan(true), plan(false)]) {
+      // A sign-up voice chat counts only once it is saved: one closed early or with nothing said never reaches the meter.
+      expect(text).toContain(
+        "A sign-up voice chat is counted when it is saved, once for each sign-up: the length the person's browser reported, at most 5 minutes.",
+      );
+      expect(text).toContain(
+        "Not counted: the model Google runs for Vizzy's memory, and a sign-up voice chat that is never saved (the person closed it early or said nothing).",
+      );
+      expect(text).not.toContain("voice chat on your sign-up pages, from its start to its end");
+      expect(text).not.toContain("voice chat on your waitlist pages");
+    }
+  });
+
+  it("counts search vectors on Plan and usage, and no longer lists them as not counted", () => {
+    vi.stubEnv("NEXT_PUBLIC_USAGE_METER_ENABLED", "true");
+    const plan = (onboardingVoice: boolean) => docToMarkdown(HELP_BODIES["plan-and-usage"]!({ onboardingVoice }), "https://app.example.com");
+    for (const voice of [true, false]) {
+      expect(plan(voice)).toContain(`**${RESOURCES.embedding_tokens.label}**: the tokens the embedding models read`);
+      expect(plan(voice)).not.toContain("turning your knowledge into search");
+      for (const p of RESOURCES.embedding_tokens.purposes) expect(plan(voice).toLowerCase()).toContain(purposeLabel(p).toLowerCase());
+    }
+    expect(plan(true)).toContain("how much of its AI model use was read, written or spent thinking");
   });
 
   it("says how Your next action works only while Vizzy's card is on, in the card's own words", () => {
@@ -1534,6 +1565,38 @@ describe("Drafts from Vizzy and the agent record (AGENT_RECORD_ENABLED)", () => 
     // Work's own rows still show with the record off.
     expect(page({ agentRecord: false, work: true, workVizzy: true })).toContain("**Tasks Vizzy suggests**");
     for (const line of both.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("says what Drafts from Vizzy on Work's Log shows only while the record is on, in the Log's own words (ADR-0031)", () => {
+    const work = (p: { agentRecord: boolean; workVizzy: boolean }) => docToMarkdown(HELP_BODIES.work!(p), "https://app.example.com");
+    const logOf = (md: string) => md.slice(md.indexOf("## The Log"), md.indexOf("## Import your backlog"));
+    const on = logOf(work({ agentRecord: true, workVizzy: true }));
+    expect(on).toContain(`**${WORK_COPY.draftsTitle}** lists what Vizzy drafted that day`);
+    expect(on).toContain("such as Waiting, Published, Dismissed, Saved again later, Gone or Nobody decided");
+    expect(on).toContain("They are the drafts Review lists while they wait, not a copy of them.");
+    expect(on).toContain(`**${WORK_COPY.openInReview}** opens its row in Review`);
+    expect(on).toContain("the tasks it suggested for Work");
+    expect(on).toContain("the task links back to this row");
+    expect(on).toContain("Members don't see the styles and notes Vizzy suggested.");
+    expect(on).toContain(`a day before that says "${WORK_COPY.noDraftsPast}"`);
+    // Without Vizzy's Work tools there are no task suggestions to name.
+    const noTasks = logOf(work({ agentRecord: true, workVizzy: false }));
+    expect(noTasks).toContain(WORK_COPY.draftsTitle);
+    expect(noTasks).not.toContain("the tasks it suggested for Work");
+    expect(noTasks).not.toContain("links back to this row");
+    for (const workVizzy of [true, false]) expect(logOf(work({ agentRecord: false, workVizzy }))).not.toContain(WORK_COPY.draftsTitle);
+    // A draft Review doesn't list opens on its own page, and brand map research reads as decided once the map is.
+    expect(on).toContain(`When Review doesn't list a draft, such as Vizzy's changes to a journey that is already live, its row's **${WORK_COPY.openDraft}** opens the draft itself.`);
+    expect(on).toContain("Brand map research reads as decided as soon as every one of its suggestions is accepted or dismissed on the map.");
+    // A suggestion someone already added names the task on Review's row and its add page: the Messages say so, with Vizzy's Work tools on.
+    const already = alreadyAddedLine(12, "Check the test accounts");
+    expect(work({ agentRecord: false, workVizzy: true })).toContain(already);
+    expect(work({ agentRecord: false, workVizzy: true })).toContain("Someone added it already. Open the task from the link next to it; nothing was added twice.");
+    expect(work({ agentRecord: true, workVizzy: false })).not.toContain(already);
+    for (const line of on.split("\n")) {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }

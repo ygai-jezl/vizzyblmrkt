@@ -1,4 +1,5 @@
 import { embedForSearch } from "@/lib/agents/embeddings";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { isConnectorsSearchTextEnabled } from "@/lib/connectors/flags";
 import { can, type ConnectorActor } from "@/lib/connectors/grants";
 import { connectionOfSearchRef } from "@/lib/connectors/keys";
@@ -129,7 +130,7 @@ export async function searchBrand(
   const wq = wordsQueries(q);
   const [wordsLists, vector] = await Promise.all([
     Promise.all(wq.map((w) => store.words(w, { limit: CANDIDATES, kinds }).catch(() => [] as RankedChunk[]))),
-    (deps.embed ?? embedForSearch)([{ content: q }], ctx.region, "RETRIEVAL_QUERY").then((v) => v[0] ?? null).catch(() => null),
+    embeddingBatch(ctx, "search_lookup", () => (deps.embed ?? embedForSearch)([{ content: q }], ctx.region, "RETRIEVAL_QUERY")).then((v) => v[0] ?? null).catch(() => null),
   ]);
   const meaningList = vector ? await store.meaning(vector, { limit: CANDIDATES, kinds }).catch(() => [] as RankedChunk[]) : [];
 

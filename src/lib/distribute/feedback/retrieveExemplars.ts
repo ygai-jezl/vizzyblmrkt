@@ -1,6 +1,7 @@
 import { performanceExemplarsRef } from "@/lib/tenant";
 import type { TenantContext, KnowledgeCollectionLike } from "@/lib/tenant/types";
 import { embedQuery as defaultEmbedQuery } from "@/lib/agents/embeddings";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { isApprovedExamplesEnabled } from "@/lib/content/create/flags";
 import { approvedRefOf, isApprovedExemplar, pieceTag, type ExamplePiece, type ExampleRef } from "@/lib/types/performanceExemplar";
 
@@ -76,7 +77,7 @@ export async function retrieveExemplars(
   if (!req.channel || !req.queryText?.trim()) return null;
 
   const embed = deps.embed ?? defaultEmbedQuery;
-  const queryVector = await embed(req.queryText, req.ctx.region);
+  const queryVector = await embeddingBatch(req.ctx, "search_lookup", () => embed(req.queryText, req.ctx.region));
   if (!queryVector) return null;
 
   const ref = performanceExemplarsRef(req.ctx, deps.exemplars).where("channel", "==", req.channel);

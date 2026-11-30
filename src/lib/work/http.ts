@@ -41,7 +41,7 @@ export async function workAdmin(req: Request): Promise<WorkGate> {
 /** A service result as a response. */
 export function respond<T>(r: WorkResult<T>): NextResponse {
   if (r.ok) return json(r.status, r.value);
-  return json(r.status, { error: r.error, message: r.message, ...(r.issues ? { issues: r.issues } : {}) });
+  return json(r.status, { error: r.error, message: r.message, ...(r.issues ? { issues: r.issues } : {}), ...(r.task ? { task: r.task } : {}) });
 }
 
 /**

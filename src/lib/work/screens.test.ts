@@ -133,7 +133,7 @@ describe("the task page", () => {
     const nina = await w.scope(PEOPLE.nina);
     const made = value(await proposeWorkSuggestion(nina, { task: { title: "Publish a getting started guide", description: "", stage: "market", brandId: LUMEN_US, typedLinks: [], measure: null, proposed: null, from: "from your numbers", why: "" } }, w.deps)).action!;
     const t = value(await addSuggestion(nina, { actionId: made.id, rev: 1, task: { title: "Publish a getting started guide for teams", brandId: LUMEN_US, stage: "market" } }, w.deps)).task.task;
-    expect((await taskScreen(nina, t.ref, w.deps))!.suggested).toEqual({ from: "from your numbers", edited: [{ label: "Title", was: "Publish a getting started guide" }] });
+    expect((await taskScreen(nina, t.ref, w.deps))!.suggested).toEqual({ from: "from your numbers", edited: [{ label: "Title", was: "Publish a getting started guide" }], log: null });
     expect((await taskScreen(await w.scope(PEOPLE.sam), t.ref, w.deps))!.suggested).not.toBeNull();
     // Once the task's brand moved organisation, the brand it was added from is another organisation's.
     w.us.seed(WORK_TASKS, t.id, { ...(w.us.raw(WORK_TASKS, t.id) as object), addedFrom: FERNHILL });

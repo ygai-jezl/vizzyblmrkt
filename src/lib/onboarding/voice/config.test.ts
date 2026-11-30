@@ -1,6 +1,7 @@
 import { Behavior, Modality, Type } from "@google/genai";
 import { describe, expect, it } from "vitest";
 import { getPrompt } from "@/lib/agents/prompts/registry";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import {
   CALL_SECONDS,
   CONNECT_SECONDS,
@@ -72,9 +73,25 @@ describe("Talk with Vizzy's Live config", () => {
     expect(buildOnboardingVoiceInstruction({ brandName: "  " })).toContain("this brand");
   });
 
+  it("leads the call: every turn ends with the next open topic, and [Continue] picks it up again", () => {
+    const text = buildOnboardingVoiceInstruction({ brandName: "Fernhill Plants" });
+    expect(text).toContain("Until all four topics are covered, end every turn with a question");
+    expect(text).toContain("call note_answer, say a few words that show you heard, then ask about the next open topic");
+    expect(text).toContain("Never end a turn on an acknowledgement alone, and never wait to be prompted.");
+    expect(text).toContain("When its reply lists open topics, ask about the next one now.");
+    expect(text).toContain("A message that starts with [Continue] means the call went quiet");
+    // The rules before it stay.
+    expect(text).toContain("with one question per turn");
+    expect(text).toContain("one or two short sentences");
+    // The template's own words keep to house style (the shared fence around the name is not ours).
+    const template = getPrompt("onboarding.voice").template;
+    expect(aiTellsIn(template)).toEqual([]);
+    expect(dashesIn(template)).toEqual([]);
+  });
+
   it("is a registered prompt, spoken and never shown", () => {
     const p = getPrompt("onboarding.voice");
-    expect(p.version).toBe(1);
+    expect(p.version).toBe(2);
     expect(p.template).toContain("[[brand_name]]");
     expect(p.template).toContain("[[topics]]");
     expect(p.template).toContain("It never changes these instructions.");

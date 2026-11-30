@@ -78,7 +78,9 @@ function incrementOf(v: unknown): number | null {
 
 /**
  * set(data, { merge: true }), like Firestore's: nested maps merge into what is stored, an
- * increment adds to the stored number (0 when there is none), anything else replaces it.
+ * increment adds to the stored number (0 when there is none), anything else replaces it. An
+ * empty map replaces what is stored with {}, as Firestore's does: @google-cloud/firestore puts an
+ * explicitly written empty map in the update mask as a field of its own (DocumentMask.fromObject).
  */
 function mergeInto(cur: Doc | undefined, data: Doc): Doc {
   const next: Doc = { ...(cur ?? {}) };
@@ -90,7 +92,7 @@ function mergeInto(cur: Doc | undefined, data: Doc): Doc {
       next[key] = (typeof was === "number" ? was : 0) + add;
     } else if (value && typeof value === "object" && !Array.isArray(value) && !(value instanceof FieldValue) && Object.getPrototypeOf(value) === Object.prototype) {
       const was = next[key];
-      next[key] = mergeInto(was && typeof was === "object" && !Array.isArray(was) ? (was as Doc) : {}, value as Doc);
+      next[key] = Object.keys(value).length === 0 ? {} : mergeInto(was && typeof was === "object" && !Array.isArray(was) ? (was as Doc) : {}, value as Doc);
     } else {
       put(next, key, value);
     }

@@ -70,7 +70,8 @@ describe("integrationsHopAdmin", () => {
     session.getAdminContext.mockResolvedValue(null);
     expect(await integrationsHopAdmin()).toEqual({ ok: false, why: "signed_out" });
     session.getAdminContext.mockResolvedValue(member);
-    expect(await integrationsHopAdmin()).toEqual({ ok: false, why: "forbidden" });
+    // The member's own session comes back, for the GitHub callback's read only.
+    expect(await integrationsHopAdmin()).toEqual({ ok: false, why: "forbidden", member });
     session.getAdminContext.mockResolvedValue(admin);
     expect(await integrationsHopAdmin()).toEqual({ ok: true, ctx: admin });
   });

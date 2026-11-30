@@ -10,7 +10,10 @@ import {
   parsePredictResponse,
   embedQuery,
   embedDocuments,
+  embedForSearch,
+  predictTokens,
 } from "./embeddings";
+import { newTally, withTally } from "./embeddingTally";
 
 // Make the ADC client deterministic for the network-path test.
 vi.mock("google-auth-library", () => ({
@@ -268,5 +271,72 @@ describe("embedDocuments", () => {
     vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 500, text: async () => "boom" }));
     expect(await embedDocuments([{ content: "a" }, { content: "b" }], "us")).toEqual([null, null]);
+  });
+});
+
+describe("counting what embedding spends", () => {
+  it("reads the input tokens a :predict response reports, 0 when it reports none", () => {
+    expect(predictTokens({ predictions: [{ embeddings: { statistics: { token_count: 6, truncated: false } } }, { embeddings: { statistics: { token_count: 4.0 } } }] })).toBe(10);
+    expect(predictTokens({ predictions: [{ embeddings: { values: [1] } }] })).toBe(0);
+    expect(predictTokens(null)).toBe(0);
+  });
+
+  it("tells the batch open around it each request's tokens, and a failed request as lost", async () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ predictions: [{ embeddings: { values: [1, 0], statistics: { token_count: 7 } } }, { embeddings: { values: [0, 1], statistics: { token_count: 5 } } }] }),
+      }),
+    );
+    const tally = newTally("ten_A");
+    await withTally(tally, async () => {
+      await embedDocuments([{ content: "Share of voice" }, { content: "Citations" }], "us");
+      await embedQuery("what is share of voice", "us");
+    });
+    expect(tally).toMatchObject({ tokens: 24, calls: 2, lostCalls: 0, byModel: { "text-embedding-005": 24 } });
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 503, text: async () => "busy" }));
+    await withTally(tally, async () => {
+      expect(await embedQuery("q", "us")).toBeNull();
+    });
+    expect(tally).toMatchObject({ tokens: 24, calls: 3, lostCalls: 1 });
+  });
+
+  it("counts brand search's tokens per text on Vertex, from the SDK's statistics", async () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");
+    const values = Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0));
+    embedContentMock.mockResolvedValueOnce({ embeddings: [{ values, statistics: { tokenCount: 12 } }] }).mockRejectedValueOnce(new Error("UNAVAILABLE"));
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const tally = newTally("ten_A");
+    const out = await withTally(tally, () => embedForSearch([{ content: "Repot in spring" }, { content: "Fans love citrus" }], "eu", "RETRIEVAL_DOCUMENT"));
+    expect(out[0]).not.toBeNull();
+    expect(out[1]).toBeNull();
+    expect(tally).toMatchObject({ tokens: 12, calls: 2, lostCalls: 1, byModel: { "gemini-embedding-001": 12 } });
+  });
+
+  it("tells no batch it isn't inside, and never one already written", async () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ predictions: [{ embeddings: { values: [1], statistics: { token_count: 3 } } }] }) }));
+    // A batch open at the same time around other work: a request outside it is never its.
+    const other = newTally("ten_A");
+    let release = () => {};
+    const otherOpen = withTally(other, () => new Promise<void>((resolve) => (release = resolve)));
+    await embedQuery("q", "us");
+    release();
+    await otherOpen;
+    expect(other).toMatchObject({ tokens: 0, calls: 0, lostCalls: 0, byModel: {} });
+    // A batch already written to the meter takes nothing more, even for a request inside it.
+    const written = newTally("ten_A");
+    await withTally(written, async () => {
+      written.closed = true;
+      await embedQuery("q", "us");
+    });
+    expect(written).toMatchObject({ tokens: 0, calls: 0, lostCalls: 0, byModel: {} });
+    // The same request inside an open batch is counted, so the two above could have failed.
+    const open = newTally("ten_A");
+    await withTally(open, () => embedQuery("q", "us"));
+    expect(open).toMatchObject({ tokens: 3, calls: 1 });
   });
 });

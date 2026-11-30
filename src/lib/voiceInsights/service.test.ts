@@ -5,6 +5,10 @@ import type { Tenant } from "@/lib/types/tenant";
 import { canSumUp, PASSED_OVER_MS, summarizeChat } from "./service";
 import { LANE, runVoiceInsights } from "./tick";
 import { VOICE_INSIGHT_TRIES } from "./read";
+import { countAction } from "@/lib/plans/meter";
+
+// AI credits (ADR-0033): what a summary counts, checked on the call (the meter has its own tests).
+vi.mock("@/lib/plans/meter", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/plans/meter")>()), countAction: vi.fn(async () => undefined) }));
 
 /** Made-up people only. */
 const ctx: TenantContext = { tenantId: "ten_A", region: "eu", source: "system" };
@@ -101,6 +105,28 @@ describe("summing up a chat", () => {
     const done = { summary: "x", topics: [], model: "m", promptVersion: 1, at: chat.capturedAt, state: "done" as const, tries: 1 };
     expect(canSumUp({ aiConversation: { ...chat, insight: done }, voiceInsightDue: false }, at)).toBe(false);
     expect(canSumUp({ aiConversation: { ...chat, insight: { ...done, state: "failed" } }, voiceInsightDue: false }, at)).toBe(true);
+  });
+});
+
+describe("AI credits for a summary", () => {
+  beforeEach(() => vi.mocked(countAction).mockClear());
+
+  it("counts one voice chat summed up once its summary is saved, and never again for the same chat", async () => {
+    seed();
+    expect((await summarizeChat(ctx, "su1", {}, deps(async () => ANSWER))).ok).toBe(true);
+    expect(countAction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(countAction).mock.calls[0]?.slice(0, 3)).toEqual([ctx, "voice_insight", 1]);
+    await summarizeChat(ctx, "su1", { manual: true }, deps(async () => ANSWER));
+    expect(countAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts nothing when the model gives no answer or nothing it said is grounded", async () => {
+    seed();
+    expect((await summarizeChat(ctx, "su1", {}, deps(async () => null))).ok).toBe(false);
+    seed();
+    const ungrounded = JSON.stringify({ points: [{ text: "Runs a nursery", quote: "I run a nursery" }], topics: [], fields: [] });
+    expect((await summarizeChat(ctx, "su1", {}, deps(async () => ungrounded))).ok).toBe(false);
+    expect(countAction).not.toHaveBeenCalled();
   });
 });
 

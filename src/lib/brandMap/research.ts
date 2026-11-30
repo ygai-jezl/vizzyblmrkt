@@ -1,6 +1,6 @@
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { generateGroundedText, isGeminiConfigured, isSearchLimited, type AiUsage } from "@/lib/agents/gemini";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countAction } from "@/lib/plans/meter";
 import { retrieveSemanticKnowledgeContext, type KnowledgeContext } from "@/lib/agents/knowledgeRetrieval";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -449,6 +449,8 @@ export async function proposeBrandMap(
   const firstParty = fold([knowledgeText, siteText, ...pages.map((p) => p.title), ...typedNames].join("\n"));
   const profiles = home ? profileLinksFromHtml(home.html, home.baseUrl, [...domains, site]) : [];
   const items = checkProposal(proposal, { current: args.current, firstParty, pages, profiles, brandName, site, ...(args.scale ? { scale: { known: args.scale.known } } : {}) });
+  // AI credits: research that answered counts once, a larger run at its own price.
+  await countAction(ctx, args.scale ? "brand_map_large" : "research_google", 1, { db: deps.db });
   return { ok: true, items, notes: notes.slice(0, 5) };
 }
 

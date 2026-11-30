@@ -128,6 +128,52 @@ describe("setting up a competitor", () => {
     expect(deps.grounded).toHaveBeenCalled();
   });
 
+  it("counts one added competitor when its setup first reaches watching, and none when it needs a person (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const actions = async (context: TenantContext) => (await forTenant(context, db).usageMeters.getById(usageMeterId(context.tenantId, meterMonth(new Date()))))?.actions;
+    const c = await watched();
+    expect(c.setupCountedAt).toBeTruthy();
+    expect(await actions(ctx)).toEqual({ add_competitor: 1 });
+    // Watching on: a later check never counts it again.
+    await forTenant(ctx, db).competitors.update(c.id, { nextPostsCheckAt: new Date(Date.now() - 1000).toISOString() });
+    await advanceCompetitor(ctx, c.id, far(), deps);
+    expect(await actions(ctx)).toEqual({ add_competitor: 1 });
+    web = new Map();
+    const lost = await watched(other);
+    expect(lost.status).toBe("needs_you");
+    expect(await actions(other)).toBeUndefined();
+    vi.restoreAllMocks();
+  });
+
+  it("never counts a competitor watched before credits as added when it is read again (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const { updateCompetitor, retryCompetitor } = await import("./store");
+    const actions = async () => (await forTenant(ctx, db).usageMeters.getById(usageMeterId(ctx.tenantId, meterMonth(new Date()))))?.actions;
+    // Set up and watched while AI credits were off.
+    const c = await watched();
+    expect(c.setupCountedAt).toBeUndefined();
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    // A person gives it a new sitemap: it reads the site again and goes back to watching.
+    expect((await updateCompetitor(ctx, c.id, { sitemapUrl: `${W}/sitemap_index.xml` }, { db })).ok).toBe(true);
+    const again = await advanceCompetitor(ctx, c.id, far(), deps);
+    expect(again?.status).toBe("watching");
+    expect(again?.setupCountedAt).toBeTruthy();
+    expect(await actions()).toBeUndefined();
+    // Stamped, so a later restart or retry never asks again.
+    await forTenant(ctx, db).competitors.update(c.id, { status: "needs_you", problem: "read_failed" });
+    expect((await retryCompetitor(ctx, c.id, { db })).ok).toBe(true);
+    await advanceCompetitor(ctx, c.id, far(), deps);
+    expect(await actions()).toBeUndefined();
+    vi.restoreAllMocks();
+  });
+
   it("counts what the model made in each saved step, with LOOPS_ENABLED on (learning loops step 5)", async () => {
     // A model that answers records its tokens, as gemini.ts does.
     const answered: NonNullable<StepDeps["generate"]> = async (prompt, opts) => {

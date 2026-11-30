@@ -92,6 +92,9 @@ export {
   getSocialSubscription,
   deleteSocialSubscription,
   setTenantLearnedChannelPatterns,
+  noteAdminVisit,
+  isActiveBrand,
+  ACTIVE_BRAND_DAYS,
 } from "./control";
 export type { DomainGrantAudit, SocialSubscription } from "./control";
 export {
@@ -108,6 +111,7 @@ export {
   setOrganisationPlan,
   setOrganisationName,
   setOrganisationOwners,
+  setOrganisationCredits,
   organisationUserIds,
   recordOrganisationConnectionChange,
   OPERATOR_LABEL,

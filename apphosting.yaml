@@ -328,6 +328,20 @@ env:
     availability:
       - BUILD
       - RUNTIME
+  # AI credits (ADR-0033): count each paid action as it finishes, work out credits from the price
+  # table (src/lib/plans/credits.ts), and read the per brand checks on company lookups, AI lines,
+  # learning an app again from its repo and sign-up voice chats. Needs USAGE_METER_ENABLED and
+  # PLANS_ENABLED. Nothing is charged and nothing stops at the allowance. Off: no brand loses a feature.
+  - variable: AI_CREDITS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # The AI credits row and What things cost on Plan and usage, and their help.
+  - variable: NEXT_PUBLIC_AI_CREDITS_ENABLED
+    value: "false"
+    availability:
+      - BUILD
+      - RUNTIME
 
   # == Settings history ==
   # Settings > History (ADR-0023): every change to the brand's fields, journeys, product catalogs and
@@ -1503,6 +1517,9 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Trending topics: a grounded refresh per brand every TRENDING_REFRESH_MS (48 hours by default;
+  # 604800000 makes it weekly, set in a deployment's own file). With AI_CREDITS_ENABLED it runs only
+  # for brands a person opened in the last 14 days.
   - variable: TRENDING_TOPICS_ENABLED
     value: "false"
     availability:

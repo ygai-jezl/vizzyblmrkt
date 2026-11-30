@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
 import { getDb } from "./firestore";
 import { TenantValidationError } from "./errors";
 import type { DocRefLike, DocSnapLike, FirestoreLike, TransactionLike } from "./types";
@@ -6,14 +7,17 @@ import {
   MAX_ORGANISATION_BRANDS,
   MAX_ORGANISATION_NAME,
   MAX_ORGANISATION_OWNERS,
+  FormerBrandSchema,
   OrganisationChangeSchema,
   OrganisationSchema,
   PlanIdSchema,
+  type FormerBrand,
   type Organisation,
   type OrganisationChange,
   type PlanId,
 } from "@/lib/types/organisation";
 import { TenantSchema, type Tenant } from "@/lib/types/tenant";
+import { isAiCreditsEnabled } from "@/lib/plans/flags";
 
 /**
  * Organisations in the control database ((default)), above brands (PLANS_ENABLED; the plans are
@@ -80,6 +84,40 @@ function cleanOwners(ids: readonly string[] | undefined): string[] {
   if (out.length > MAX_ORGANISATION_OWNERS) throw new TenantValidationError(`at most ${MAX_ORGANISATION_OWNERS} owners`);
   if (out.some((s) => s.length > 128)) throw new TenantValidationError("an owner id is too long");
   return out;
+}
+
+/**
+ * The organisation's former brands with one more that leaves now (AI credits): this month's only,
+ * one entry a brand, with its name as it is when it leaves. Null while AI credits are off, so a
+ * move writes exactly what it did before.
+ */
+function withFormerBrand(raw: unknown, brand: { id: string; region: unknown; name: unknown }, now: string): FormerBrand[] | null {
+  if (!isAiCreditsEnabled()) return null;
+  const month = now.slice(0, 7);
+  const kept = (Array.isArray(raw) ? raw : [])
+    .map((x) => FormerBrandSchema.safeParse(x))
+    .flatMap((r) => (r.success && r.data.month === month && r.data.brandId !== brand.id ? [r.data] : []));
+  const name = typeof brand.name === "string" && brand.name.trim() ? brand.name.trim().slice(0, MAX_ORGANISATION_NAME) : undefined;
+  const parsed = FormerBrandSchema.safeParse({ brandId: brand.id, region: brand.region, month, ...(name ? { name } : {}) });
+  return parsed.success ? [...kept, parsed.data].slice(-MAX_ORGANISATION_BRANDS) : kept;
+}
+
+/**
+ * What an empty organisation keeps when a brand takes it up again (AI credits):
+ * - its agreed allowance (`aiCreditsOverride`), which belongs to the organisation's id until
+ *   set-plan --credits changes it, so taking it up again never drops it unlogged;
+ * - this month's former brands, whose use here still counts, unless someone who wasn't an owner
+ *   takes it up: they never had those brands, so they don't see them or pay for them.
+ */
+function keptOnTakeUp(current: Organisation | null, tenantId: string, ownerIds: readonly string[], now: string): Pick<Organisation, "aiCreditsOverride" | "formerBrands"> {
+  if (!current) return {};
+  const month = now.slice(0, 7);
+  const newOwners = ownerIds.some((id) => !current.ownerIds.includes(id));
+  const former = newOwners ? [] : (current.formerBrands ?? []).filter((f) => f.month === month && f.brandId !== tenantId);
+  return {
+    ...(typeof current.aiCreditsOverride === "number" ? { aiCreditsOverride: current.aiCreditsOverride } : {}),
+    ...(former.length ? { formerBrands: former } : {}),
+  };
 }
 
 function nameFor(raw: unknown, fallback: string): string {
@@ -180,13 +218,16 @@ export async function ensureBrandOrganisation(
       }
       if (brandIds.length > 0) return { status: "conflict", organisationId: orgId };
       // Empty, left behind by a move: reuse it.
+      const reusedOwners = opts.ownerIds ? ownerIds : (current?.ownerIds ?? []);
       const reused: Organisation = {
         id: orgId,
         name: nameFor(opts.name ?? brandName, current?.name ?? tenantId),
         plan,
         planSince: current?.plan === plan ? current.planSince : now,
         brandIds: [tenantId],
-        ownerIds: opts.ownerIds ? ownerIds : (current?.ownerIds ?? []),
+        ownerIds: reusedOwners,
+        // AI credits: its agreed allowance stays, and this month's former brands unless new owners take it up.
+        ...keptOnTakeUp(current, tenantId, reusedOwners, now),
         // Whoever takes it up chose its plan, so --replan (the backfill's only) follows them.
         createdBy: opts.createdBy,
         createdAt: current?.createdAt ?? now,
@@ -271,7 +312,9 @@ export async function attachBrandToOrganisation(
     if (fromRef && fromSnap?.exists) {
       const left = idsOf(fromSnap.data()?.brandIds);
       if (left.includes(tenantId)) {
-        tx.update(fromRef, { brandIds: left.filter((id) => id !== tenantId), updatedAt: now });
+        // AI credits: the organisation it leaves keeps the month's counts up to now (formerBrands).
+        const former = withFormerBrand(fromSnap.data()?.formerBrands, { id: tenantId, region: brandSnap.data()?.region, name: brandSnap.data()?.tenantName }, now);
+        tx.update(fromRef, { brandIds: left.filter((id) => id !== tenantId), ...(former ? { formerBrands: former } : {}), updatedAt: now });
       }
       logChange(tx, db, { organisationId: fromId!, kind: "brand.left", tenantId, to: organisationId, actor: opts.actor, at: now });
     }
@@ -346,20 +389,26 @@ export async function moveBrandToNewOrganisation(
 
     const now = new Date().toISOString();
     const current = targetSnap.exists ? organisationOf(targetSnap) : null;
+    const targetOwners = opts.ownerIds ? ownerIds : (current?.ownerIds ?? []);
     const org: Organisation = {
       id: targetRef.id,
       name: nameFor(brandSnap.data()?.tenantName, tenantId),
       plan,
       planSince: current?.plan === plan ? current.planSince : now,
       brandIds: [tenantId],
-      ownerIds: opts.ownerIds ? ownerIds : (current?.ownerIds ?? []),
+      ownerIds: targetOwners,
+      // An id taken up again keeps its agreed AI credits, and this month's former brands (what they
+      // used here still counts) unless new owners take it up.
+      ...keptOnTakeUp(current, tenantId, targetOwners, now),
       // A reused one too: the operator chose its plan, so --replan (the backfill's only) leaves it.
       createdBy: opts.actor,
       createdAt: current?.createdAt ?? now,
       updatedAt: now,
     };
     if (fromRef && fromSnap?.exists && fromBrands.includes(tenantId)) {
-      tx.update(fromRef, { brandIds: fromBrands.filter((id) => id !== tenantId), updatedAt: now });
+      // AI credits: the organisation it leaves keeps the month's counts up to now (formerBrands).
+      const former = withFormerBrand(fromSnap.data()?.formerBrands, { id: tenantId, region: brandSnap.data()?.region, name: brandSnap.data()?.tenantName }, now);
+      tx.update(fromRef, { brandIds: fromBrands.filter((id) => id !== tenantId), ...(former ? { formerBrands: former } : {}), updatedAt: now });
     }
     if (fromId) logChange(tx, db, { organisationId: fromId, kind: "brand.left", tenantId, to: targetRef.id, actor: opts.actor, at: now });
     if (targetSnap.exists) {
@@ -440,6 +489,33 @@ export async function setOrganisationName(
     tx.update(orgRef, { name: next, updatedAt: now });
     logChange(tx, db, { organisationId, kind: "organisation.renamed", from: org.name, to: next, actor, at: now });
     return { ...org, name: next, updatedAt: now };
+  });
+}
+
+/**
+ * Set the AI credits a month agreed for an organisation (`aiCreditsOverride`), used instead of its
+ * plan's allowance, or take it off (`null`: the plan's allowance again). Logged as credits.changed,
+ * with "plan" for none, in the same transaction. Setting what is there already changes nothing and
+ * logs nothing. Null when there is no such organisation.
+ */
+export async function setOrganisationCredits(
+  organisationId: string,
+  credits: number | null,
+  actor: string,
+  db: FirestoreLike = defaultDb(),
+): Promise<Organisation | null> {
+  if (credits !== null && (!Number.isInteger(credits) || credits < 0 || credits > 10_000_000)) throw new TenantValidationError("credits are a whole number from 0 to 10,000,000");
+  const orgRef = db.collection(ORGANISATIONS).doc(organisationId);
+  return db.runTransaction(async (tx) => {
+    const org = organisationOf(await tx.get(orgRef));
+    if (!org) return null;
+    const was = org.aiCreditsOverride ?? null;
+    if (was === credits) return org;
+    const now = new Date().toISOString();
+    tx.update(orgRef, { aiCreditsOverride: credits === null ? FieldValue.delete() : credits, updatedAt: now });
+    logChange(tx, db, { organisationId, kind: "credits.changed", from: was === null ? "plan" : String(was), to: credits === null ? "plan" : String(credits), actor, at: now });
+    const { aiCreditsOverride: _gone, ...rest } = org;
+    return { ...rest, ...(credits === null ? {} : { aiCreditsOverride: credits }), updatedAt: now };
   });
 }
 

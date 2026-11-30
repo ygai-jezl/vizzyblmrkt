@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getDb, isAlreadyExists } from "./firestore";
 import type { FirestoreLike } from "./types";
 import { TenantIsolationError } from "./errors";
+import { isAiCreditsEnabled } from "@/lib/plans/flags";
 import { deriveFaviconUrl } from "./favicon";
 import {
   TenantSchema,
@@ -115,6 +116,38 @@ export async function updateTenantConfig(
     .collection("tenants")
     .doc(id)
     .update({ ...rest, updatedAt: new Date().toISOString() });
+}
+
+/** A brand counts as active, for scheduled trending topics, when a person opened it in this many days (decision 37). */
+export const ACTIVE_BRAND_DAYS = 14;
+const DAY_MS = 86_400_000;
+
+/** Whether a person opened the brand's admin in the last ACTIVE_BRAND_DAYS days. Pure. */
+export function isActiveBrand(tenant: Pick<Tenant, "lastAdminVisitAt"> | null | undefined, nowMs: number): boolean {
+  const at = Date.parse(tenant?.lastAdminVisitAt ?? "");
+  return Number.isFinite(at) && nowMs - at <= ACTIVE_BRAND_DAYS * DAY_MS;
+}
+
+/**
+ * Note that a person opened the brand's admin (AI_CREDITS_ENABLED, decision 37): `lastAdminVisitAt`
+ * on its registry record, written at most once a day, with no member id and no change to
+ * `updatedAt`. Returns whether it wrote. Never throws: a page view never fails over it.
+ */
+export async function noteAdminVisit(
+  tenant: Pick<Tenant, "id" | "lastAdminVisitAt"> | null,
+  nowMs: number = Date.now(),
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<boolean> {
+  if (!tenant || !isAiCreditsEnabled()) return false;
+  const last = Date.parse(tenant.lastAdminVisitAt ?? "");
+  if (Number.isFinite(last) && nowMs - last < DAY_MS) return false;
+  try {
+    await db.collection("tenants").doc(tenant.id).update({ lastAdminVisitAt: new Date(nowMs).toISOString() });
+    return true;
+  } catch (err) {
+    console.warn(`[tenant] ${tenant.id} visit not noted:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+    return false;
+  }
 }
 
 /**

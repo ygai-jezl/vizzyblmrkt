@@ -77,3 +77,41 @@ describe("fillPlanNode and Vizzy's draft", () => {
     expect(vi.mocked(generate).mock.calls[1]![0]).not.toHaveProperty("editPreferences");
   });
 });
+
+describe("fillPlanNode and AI credits", () => {
+  const actions = async (db: FakeFirestore) => {
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const { forTenant } = await import("@/lib/tenant");
+    return (await forTenant(ctx, db).usageMeters.getById(usageMeterId(TENANT, meterMonth(new Date()))))?.actions;
+  };
+  const credits = () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+  };
+  const madeBy = (purpose: string) => ({ purpose, promptId: "content.fill", sources: [] });
+
+  it("counts a written post once, where it is saved", async () => {
+    credits();
+    const db = new FakeFirestore();
+    const plan = seed(db, "linkedin");
+    const gen = vi.fn(async () => ({ body: "A post.", placeholderValues: {}, status: "generated" as const, warnings: [], format: "linkedin-post", madeBy: madeBy("content_write") })) as unknown as typeof generateNode;
+    await fillPlanNode(ctx, { workspace: { id: WS }, plan, nodeId: "n1" }, { db, generate: gen, preferences: vi.fn(async () => []) });
+    expect(await actions(db)).toEqual({ post_or_email: 1 });
+  });
+
+  it("counts nothing for a piece that failed, one the autopilot wrote, or with the switch off", async () => {
+    credits();
+    const db = new FakeFirestore();
+    const plan = seed(db, "linkedin");
+    const failed = vi.fn(async () => ({ body: "", placeholderValues: {}, status: "error" as const, warnings: ["generation_failed"], format: "linkedin-post" })) as unknown as typeof generateNode;
+    await fillPlanNode(ctx, { workspace: { id: WS }, plan, nodeId: "n1" }, { db, generate: failed, preferences: vi.fn(async () => []) });
+    const ok = vi.fn(async () => ({ body: "A post.", placeholderValues: {}, status: "generated" as const, warnings: [], format: "linkedin-post", madeBy: madeBy("content_write") })) as unknown as typeof generateNode;
+    await fillPlanNode(ctx, { workspace: { id: WS }, plan, nodeId: "n1" }, { db, generate: ok, preferences: vi.fn(async () => []), by: "autopilot" });
+    expect(await actions(db)).toBeUndefined();
+    vi.stubEnv("AI_CREDITS_ENABLED", "false");
+    await fillPlanNode(ctx, { workspace: { id: WS }, plan, nodeId: "n1" }, { db, generate: ok, preferences: vi.fn(async () => []) });
+    expect(await actions(db)).toBeUndefined();
+  });
+});

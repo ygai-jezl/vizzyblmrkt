@@ -1,5 +1,6 @@
 import { GoogleGenAI, Modality } from "@google/genai";
 import type { ModelTokens } from "@/lib/types/usageMeter";
+import type { CreditActionId } from "@/lib/plans/credits";
 import { TEXT_MODEL, IMAGE_MODEL, CAROUSEL_IMAGE_MODEL, EBOOK_IMAGE_MODEL } from "./modelConfig";
 import type { Region } from "@/lib/types/tenant";
 
@@ -467,9 +468,10 @@ export interface AiUsage {
    * `lost`: the call failed after it may have used tokens, so they couldn't be counted. `sameCall`:
    * another model in a use already counted.
    */
-  recordModel(tokens: ModelTokens | number, model: string, opts?: { lost?: boolean; sameCall?: boolean }): Promise<void>;
+  recordModel(tokens: ModelTokens | number, model: string, opts?: { lost?: boolean; sameCall?: boolean; actions?: Partial<Record<CreditActionId, number>> }): Promise<void>;
   recordSearches(searches: number, opts?: { lost?: boolean }): Promise<void>;
-  recordImages(images: number): Promise<void>;
+  /** `model`: the image model that drew them, which prices them (AI credits: standard or detailed). */
+  recordImages(images: number, model?: string): Promise<void>;
   /**
    * The brand's default content language (a base code like "fr"), for a writer to write in
    * (CONTENT_LANGUAGE_ENABLED, src/lib/i18n/writingLanguage.ts). Optional: a usage made for a test
@@ -753,7 +755,7 @@ async function imageOf(
   for (const part of res.candidates?.[0]?.content?.parts ?? []) {
     const data = part.inlineData?.data;
     if (data) {
-      await usage.recordImages(1).catch(() => undefined);
+      await usage.recordImages(1, model).catch(() => undefined);
       return { bytes: Buffer.from(data, "base64"), mimeType: part.inlineData?.mimeType ?? "image/png" };
     }
   }

@@ -46,3 +46,27 @@ describe("Vizzy chat tokens", () => {
     expect(flash.input + flash.output + flash.thinking).toBe(flash.total);
   });
 });
+
+// AI credits: "Vizzy builds something" counts only a helper's building tool that says success.
+describe("Vizzy's helpers' builds (AI credits)", () => {
+  it("names only tools the helpers have, so a renamed tool can't stop builds counting unnoticed", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { SUB_AGENT_BUILD_TOOLS } = await import("./agentRuntime");
+    const root = join(process.cwd(), "agents", "root_agent", "sub_agents");
+    const helpers = readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("_"));
+    const lists = helpers.map((d) => readFileSync(join(root, d.name, "agent.py"), "utf8").match(/tools=\[([\s\S]*?)\]/)?.[1] ?? "").join("\n");
+    for (const tool of SUB_AGENT_BUILD_TOOLS) expect(lists, tool).toMatch(new RegExp(`\\b${tool}\\b`));
+  });
+
+  it("counts a build from a helper's building tool that says success, and nothing else", async () => {
+    const { subAgentBuilt } = await import("./agentRuntime");
+    const reply = (author: string, name: string, status: string) => ({ author, content: { parts: [{ function_response: { name, response: { status } } }] } });
+    expect(subAgentBuilt(reply("content_ops_agent", "draft_content_plan", "success"))).toBe(true);
+    expect(subAgentBuilt(reply("lifecycle_ops_agent", "get_raise_pipeline", "success"))).toBe(false);
+    expect(subAgentBuilt(reply("raise_ops_agent", "draft_raise_doc", "error"))).toBe(false);
+    expect(subAgentBuilt(reply("content_ops_agent", "draft_content_plan", "needs_workspace"))).toBe(false);
+    expect(subAgentBuilt(reply("vizzy_root", "draft_content_plan", "success"))).toBe(false);
+    expect(subAgentBuilt({ author: "content_ops_agent", content: { parts: [{ text: "Thanks." }] } })).toBe(false);
+  });
+});

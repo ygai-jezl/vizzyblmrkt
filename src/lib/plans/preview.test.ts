@@ -22,8 +22,19 @@ describe("plan change previews", () => {
     const c = accessChanges(brand(), "free");
     const lost = c.features.filter((f) => f.before && !f.after).map((f) => f.feature);
     expect(lost).toEqual(expect.arrayContaining(["next_up", "competitors"]));
-    // Every metered feature but Talk with Vizzy by voice, which every plan includes.
-    expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice").sort());
+    // Every metered feature but Talk with Vizzy by voice, which every plan includes, and the four
+    // checked with AI credits, which no plan takes while those are off.
+    const checked = ["company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"];
+    expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice" && !checked.includes(f)).sort());
+    // With AI credits on, Free also leaves out company lookups and learning an app again.
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    const withCredits = accessChanges(brand(), "free").features.filter((f) => f.before && !f.after).map((f) => f.feature);
+    expect(withCredits).toEqual(expect.arrayContaining(["company_lookup", "repo_rerun"]));
+    expect(withCredits).not.toContain("waitlist_voice");
+    expect(accessChanges(brand(), "free").features.find((f) => f.feature === "repo_rerun")?.hidden).toBe(EXCLUDED_EFFECT.repo_rerun);
+    vi.stubEnv("AI_CREDITS_ENABLED", "false");
     expect(c.features.find((f) => f.feature === "competitors")?.hidden).toBe(EXCLUDED_EFFECT.competitors);
     expect(c.features.find((f) => f.feature === "next_up")?.hidden).toBe(EXCLUDED_EFFECT.next_up);
     expect(c.narrower).toBe(true);
@@ -168,5 +179,20 @@ describe("plan change previews", () => {
       expect(aiTellsIn(line), line).toEqual([]);
     }
     expect(accessChangeLines(accessChanges(brand(), "free"))[0]).toMatch(/^loses .+ \(.+\): .+ kept\.$/);
+  });
+});
+
+describe("set-plan --credits, in words", () => {
+  it("says what the organisation's AI credits a month would be, its own or its plan's", async () => {
+    const { creditsChangeLine } = await import("./preview");
+    const { planById } = await import("./catalog");
+    const ultra = planById("ultra")!;
+    expect(creditsChangeLine(ultra, undefined, 2600)).toBe(
+      "AI credits a month: the plan's 1,200 per user to 2,600, set for this organisation. Nothing is charged and nothing stops at the allowance yet.",
+    );
+    expect(creditsChangeLine(ultra, 2600, null)).toBe(
+      "AI credits a month: 2,600, set for this organisation to the plan's 1,200 per user. Nothing is charged and nothing stops at the allowance yet.",
+    );
+    expect(creditsChangeLine(ultra, 2600, 2600)).toBe("AI credits a month: 2,600, set for this organisation already.");
   });
 });

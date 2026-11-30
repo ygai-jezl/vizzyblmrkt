@@ -4,6 +4,119 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0033 · AI credits, counted and shown: raw action counts on the monthly meter, priced when read, stopping nothing (2026-11-30)
+
+Context: the plans carry AI credit allowances (decision 17 of the CRM and tiers plan: Free 50 per
+organisation, Pro 250 and Ultra 1,200 per user), but nothing counted them: Plan and usage said
+"Not counted yet". The meter counted units by purpose and calls per resource, so it couldn't say how
+many Vizzy messages, articles or images ran. Four costly paths (company lookups, AI lines, learning
+an app again from its repo and the sign-up voice chat) had no per brand check. The follow-ups
+plan's piece 6 was approved with every decision as picked (27 to 37). Token kinds (piece 5, #287)
+and the voice chat's seconds and token cap (piece 3, #286) were already on dev. Branch
+`feat/ai-credits`. Switches `AI_CREDITS_ENABLED` (server; needs `USAGE_METER_ENABLED` and
+`PLANS_ENABLED`) and `NEXT_PUBLIC_AI_CREDITS_ENABLED` (the page and help), both off. No new store,
+index, rules change, dependency or service. ADR-0030 is held by another pull request open at the
+same time; this number is taken at merge.
+
+### Decided
+
+1. **Credits are raw action counts on the monthly meter doc** (decision 27): an `actions` map on
+   each brand's `um_<tenantId>_<YYYY-MM>`, written with increments (`countAction`, `countActions`,
+   `ActionTally`). Nothing priced is stored: `creditsOf` prices a month when it is read.
+2. **Prices live in code, versioned by month** (decisions 28 and 36): `src/lib/plans/credits.ts`
+   holds `CREDIT_ACTIONS` (label, the purposes each price covers, 12 headline prices),
+   `FREE_PURPOSES` with a reason each under the free rule, and `CREDIT_TABLES` keyed by the month
+   each takes effect. A month is priced with the table in force on its 1st, so a price change never
+   moves a month already counted. The table is the plan's starting pick, marked provisional
+   (`PRICES_PROVISIONAL`) on the page, the help and `get_usage` until it is signed off.
+   `credits.test.ts` fails when a purpose the meter counts is neither covered nor free. It follows
+   the research's corrected table, with lines for the purposes added since, and two of that table's
+   lines left out on purpose for the owner's sign-off: brand notes from a paste (3 there) are setup
+   and free (decision 31), and a content plan (4 there) has no price of its own, since its layout is
+   priced inside each piece written from it. A journey drafted with AI costs 1 for each email the
+   model wrote, as the table has it. A voice chat summed up by AI (ADR-0032) costs 1, counted once its
+   summary is saved, with a launch's themes inside that price.
+3. **One count where each action succeeds**, so a failure costs nothing: a finished Vizzy turn (by
+   mode, plus a build when one of its helper agents' building tools answered success in it, never
+   for a helper that only read or kept answering later turns, in the same write as its tokens); a post, email,
+   newsletter or blog article saved written (the autopilot counts its whole article once as its run
+   finishes); Research with Google once it answers; Vizzy in Edit mode; eBook outlines, chapters
+   and changes the model made; templates; journeys drafted with AI; decks; translations; Get from
+   Google lookups (in the same write as the lookup); a competitor when its setup first reaches
+   watching (`setupCountedAt`); a learn from the repo after the first, in the Job's own meter write
+   when it finishes (`CREDIT_ACTION` with the run); and the sign-up voice chat once per sign-up when
+   `/complete` saves it, in the same write as its seconds (decision 32), never at a token mint.
+   Images count as the action their purpose and model make them (standard or detailed by the
+   model's list price an image, so the default email hero model draws a standard image), in the
+   same write as the image, so `recordImages` takes the model. AI lines are tallied and written once per brand per lifecycle tick, and company
+   lookups once per brand per email worker run.
+4. **Shown, and agent readable**: Plan and usage counts AI credits under This month, with when they
+   reset, "Not charged yet", by brand and by action for owners, this brand's own for everyone else,
+   and What things cost. `get_usage` gains a credits block (`creditsUsedThisMonth`,
+   `creditAllowance`, `creditsLeft`, `actionsThisMonth`, `creditsEach`, each with its meaning) and a
+   NOTE sentence. The help page lists every price.
+5. **An organisation's total is added up at read time**, each brand's meter read by id in its own
+   region, never copied into the control database. A brand that couldn't be read leaves the total
+   unknown, never low.
+6. **A brand moved mid-month splits its month**: the move's transaction adds it to the old
+   organisation's `formerBrands` (brand id, region, month and the name it had when it left, this
+   month only), and after the commit the move path writes its counts so far onto its own meter doc
+   as that organisation's part (`orgParts`, best effort, logged, before Work is moved). An
+   organisation reads a brand it lists now less every other organisation's part, and a former
+   brand's part by its own id. A former brand is shown by the name it left with, never one read
+   live, and only to the owners: a member who isn't an owner stays in brand view for the rest of
+   that month, so they never see a brand they had no access to. An empty organisation taken up again
+   keeps its agreed allowance, and keeps its former brands only when no new owner takes it up.
+7. **Nothing stops** (decision 29). The soft limit, packs and the 80% and 100% notices come with
+   billing (piece H); `limits.ts` caps stay as safety rails.
+8. **An allowance set for an organisation** (decision 33): `aiCreditsOverride` on the organisation,
+   set with `scripts/set-plan.ts --credits N|default` (dry run first) and logged as
+   `credits.changed`. `allowanceLimit` reads it first.
+9. **Per brand checks on four costly paths, only with credits on** (decision 34):
+   `company_lookup`, `lifecycle_ai_lines`, `repo_rerun` and `waitlist_voice` join
+   `METERED_FEATURES`, asked through `brandCanUseCostly`, which answers yes while
+   `AI_CREDITS_ENABLED` is off, so the promotion takes nothing from anyone. Ultra, Enterprise,
+   self-hosted and Pro include all four; Free keeps the voice chat and AI lines and leaves out
+   company lookups and learning an app again (a provisional pick for the owner, made because each
+   costs more than Free's month of credits). Each product's first learn from its repo is setup and
+   always runs; learning it again is counted and checked.
+10. **Trending topics for active brands only** (decision 37): with credits on, the admin layout
+    notes `lastAdminVisitAt` on the brand record at most once a day (no member id), and the
+    scheduled trending refresh runs only for a brand opened in the last 14 days.
+    `TRENDING_REFRESH_MS=604800000` makes it weekly.
+11. **Calibration**: `src/lib/plans/modelPrices.ts` keeps Google's list prices with their dates
+    (Flash text doubles from 1 January 2027), and the read only `scripts/credit-calibration.ts`
+    costs each brand month from its token kinds and units, works out each action's cost a credit,
+    flags any outside $0.008 to $0.012, and shows how full each plan's allowances get.
+
+### Write rate
+
+No second write per model call. A count rides the token write where the action ends with it (a
+Vizzy turn, the voice chat's seconds, a lookup, an image); AI lines and company lookups are one write
+per brand per run; every other action is one write, far fewer than the model calls under it.
+
+### Gaps we accept
+
+- Before the prod flip, actions are counted only where the switch was on: a month counted in part
+  shows only the part counted, and calibration reads such months' paid work as unattributed.
+- Vizzy's own canvas fills count their pieces as well as the turn that asked for them ("plus what
+  it makes"); ongoing competitor checks and article reads after the first 20 are inside the price
+  of adding one; email assist, invite waves, email layouts and Vizzy's journey canvases count no
+  action of their own yet. The calibration shows their cost as unattributed or inside the price
+  that covers them.
+- A brand moved while credits were off, or whose split write failed, keeps its whole month with
+  the organisation it is in now.
+- `scripts/credit-calibration.ts` costs searches without the 5,000 free a month, and images by
+  model only where the model was kept (with credits on), so its costs read high.
+
+### Rollback
+
+Both switches off, or a revert. The counts are raw and harmless; `formerBrands`,
+`aiCreditsOverride`, `orgParts`, `setupCountedAt` and `lastAdminVisitAt` are read only by this
+work.
+
+---
+
 ## ADR-0032 · Voice chat insights: AI reads sign-up voice chats saved under a notice, for admins only (2026-11-30)
 
 Context: the sign-up voice chat (piece 3, `fix/voice-chat`) saves each chat on the sign-up and

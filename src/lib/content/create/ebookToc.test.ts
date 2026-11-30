@@ -15,7 +15,7 @@ vi.mock("@/lib/agents/gemini", () => ({
   },
 }));
 
-import { generateEbookToc, type EbookTocInput } from "./ebookToc";
+import { generateEbookToc, isFallbackToc, type EbookTocInput } from "./ebookToc";
 import { generateText, NO_USAGE } from "@/lib/agents/gemini";
 import { CONTENT_PLAN_LIMITS } from "@/lib/types/contentPlan";
 
@@ -55,6 +55,8 @@ describe("generateEbookToc", () => {
     expect(ebook.chapters.every((c) => c.id.length > 0 && c.status === "planned" && c.bodyHtml === "")).toBe(true);
     // ids are unique
     expect(new Set(ebook.chapters.map((c) => c.id)).size).toBe(2);
+    // Written by the model: it costs AI credits.
+    expect(isFallbackToc(ebook)).toBe(false);
   });
 
   it("falls back to a topic-derived ToC when Gemini returns nothing", async () => {
@@ -62,6 +64,8 @@ describe("generateEbookToc", () => {
     const ebook = await generateEbookToc(baseInput);
     expect(ebook.title).toBe("My Workflow");
     expect(ebook.chapters.map((c) => c.title)).toEqual(["Writing", "Audience"]);
+    // The stand-in costs no AI credits.
+    expect(isFallbackToc(ebook)).toBe(true);
   });
 
   it("falls back when the model returns zero valid chapters", async () => {

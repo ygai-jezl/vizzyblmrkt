@@ -7,6 +7,15 @@ import { addQuestion, createSubject, listSubjects } from "./records";
 import { askSituationQuestions, parseQuestionLines } from "./situationQuestions";
 import { createSituation, readSituation } from "./situations";
 
+// AI credits: the actions each success counts (countAction), recorded here.
+const counted = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+vi.mock("@/lib/plans/meter", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/plans/meter")>()),
+  countAction: async (...args: unknown[]) => {
+    counted.calls.push(args.slice(1, 3));
+  },
+}));
+
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const NOW = Date.parse("2026-10-15T10:00:00.000Z");
 // No meaning to be had: the nearest subjects come from shared words.
@@ -17,7 +26,10 @@ beforeEach(() => {
   vi.stubEnv("BRAND_MAP_SCALE_ENABLED", "true");
   vi.stubEnv("BRAND_MAP_SITUATIONS_ENABLED", "true");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  counted.calls = [];
+});
 
 describe("reading the questions a situation's people ask", () => {
   it("places each by a subject's number or a new subject, keeps two comparisons at most, and drops addresses", () => {
@@ -85,6 +97,8 @@ describe("what people in a situation ask", () => {
     expect((await brandMapRecords(ctx, db).get("q", changes.ok ? changes.value.id : ""))?.situationIds).toEqual([sid]);
     expect((await readSituation(ctx, sid, deps))?.questions).toHaveLength(5);
     expect(reporting.ok).toBe(true);
+    // AI credits: one Research with Google, counted once it answered.
+    expect(counted.calls).toEqual([["research_google", 1]]);
   });
 
   it("says when the situation has gone, and when nothing usable came back", async () => {
@@ -97,5 +111,6 @@ describe("what people in a situation ask", () => {
     expect(await askSituationQuestions(ctx, sit.ok ? sit.value.id : "", { ...deps, modelReady: () => true, grounded: empty as never })).toEqual({ ok: false, status: 502, error: "research_failed" });
     const limited = async () => ({ limited: true, used: 300, limit: 300 });
     expect(await askSituationQuestions(ctx, sit.ok ? sit.value.id : "", { ...deps, modelReady: () => true, grounded: limited as never })).toEqual({ ok: false, status: 429, error: "search_limit" });
+    expect(counted.calls).toEqual([]);
   });
 });

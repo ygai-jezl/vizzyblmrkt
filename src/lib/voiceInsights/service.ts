@@ -1,6 +1,7 @@
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { brandCanUse } from "@/lib/plans/brandAccess";
+import { countAction } from "@/lib/plans/meter";
 import type { EventActor } from "@/lib/ontology/events";
 import type { Signup, VoiceInsight } from "@/lib/types/signup";
 import type { Tenant } from "@/lib/types/tenant";
@@ -120,6 +121,8 @@ export async function summarizeChat(
     .catch(() => null);
   if (!saved) return { ok: false, error: "failed" };
   if (!read.ok) return { ok: false, error: read.reason === "nothing_grounded" ? "nothing_found" : "failed" };
+  // AI credits (ADR-0033): one chat summed up, counted once its summary is saved. Themes are part of its price.
+  await countAction(ctx, "voice_insight", 1, { db: deps.db });
   // Into brand search for admins now (group 4), rather than at the next check. Best effort.
   if (isSearchKindVoiceChatEnabled() && insight.summary) {
     const { indexVoiceChat } = await import("./searchKind");

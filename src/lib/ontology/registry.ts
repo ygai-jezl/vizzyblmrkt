@@ -1489,7 +1489,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "usage_meter",
     name: "Usage meter",
-    description: "What a brand used of each paid resource this month, such as web searches for research, by the feature that used it, with AI model use by model and by token kind.",
+    description:
+      "What a brand used of each paid resource this month, such as web searches for research, by the feature that used it, with AI model use by model and by token kind, and how many times each paid action finished (AI credits), with each organisation's part when the brand moved during the month.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -1501,7 +1502,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { none: "counts only, kept as the record of what the brand used" },
     export: { none: NOT_PERSONAL },
     search: { none: "counts, read on Plan and usage" },
-    numbers: { meanings: ["usedThisMonth", "monthlyLimit", "leftThisMonth", "inputTokens", "outputTokens", "thinkingTokens", "cachedTokens"], tool: "get_usage" },
+    numbers: {
+      meanings: ["usedThisMonth", "monthlyLimit", "leftThisMonth", "inputTokens", "outputTokens", "thinkingTokens", "cachedTokens", "creditsUsedThisMonth", "creditAllowance", "creditsLeft", "actionsThisMonth", "creditsEach"],
+      tool: "get_usage",
+    },
   },
   {
     id: "loop_day",
@@ -1901,7 +1905,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "organisation",
     name: "Organisation",
     description:
-      "The account above brands: its plan (self_hosted, free, pro, ultra or enterprise, from `src/lib/plans/catalog.ts`), the brands it lists, its users counted once across them, and the owners who see its totals on Plan and usage. Its id is `org_<tenantId>` for the brand it started with, or `org_<tenantId>_<6 characters>` when a brand split back out finds that id taken. Written only through `src/lib/tenant/organisations.ts`, in one transaction with its brands and its change log. Never deleted, even when a move leaves it empty. Never a brand's people.",
+      "The account above brands: its plan (self_hosted, free, pro, ultra or enterprise, from `src/lib/plans/catalog.ts`), the brands it lists, its users counted once across them, and the owners who see its totals on Plan and usage, with any AI credits a month set for it by agreement (`aiCreditsOverride`) and the brands that left it this month (`formerBrands`: brand id, region, month and the name it had when it left, no counts). Its id is `org_<tenantId>` for the brand it started with, or `org_<tenantId>_<6 characters>` when a brand split back out finds that id taken. Written only through `src/lib/tenant/organisations.ts`, in one transaction with its brands and its change log. Never deleted, even when a move leaves it empty. Never a brand's people.",
     place: "platform",
     status: "built",
     madeBy: [],

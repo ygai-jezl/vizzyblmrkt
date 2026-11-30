@@ -1,7 +1,7 @@
 import type { PlanId } from "@/lib/types/organisation";
 import type { Tenant } from "@/lib/types/tenant";
-import { FEATURE_NEEDS, METERED_FEATURES, mayReachWith, mayUseWith, type MeteredFeature } from "./brandAccess";
-import { FEATURE_LABELS } from "./catalog";
+import { FEATURE_NEEDS, mayReachWith, mayUseWith, meteredFeaturesInForce, type MeteredFeature } from "./brandAccess";
+import { FEATURE_LABELS, allowanceText, type Plan } from "./catalog";
 import { LIMITED_FEATURES, monthlyLimitWith, type CapSource, type CapKey, LIMITED_RESOURCES } from "./limits";
 
 /**
@@ -45,6 +45,14 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   raise_kit: "Vizzy stops drafting decks and New deck is hidden. Decks already made are kept, and you can still edit, present and save them as PDF.",
   // src/lib/i18n/translationsTick.ts (no new translations), src/lib/i18n/emailVersion.ts (sending never asks)
   translations: "No new translations are made, and the language tabs are hidden. Approved translations are kept and still sent.",
+  // With AI credits on only (CREDIT_CHECKED_FEATURES). src/lib/crm/enrichWorker.ts
+  company_lookup: "New sign-up domains are no longer looked up. Companies already looked up are kept.",
+  // src/lib/lifecycle/prepare.ts (the standard line is used)
+  lifecycle_ai_lines: "Lifecycle emails go out with their standard line, with no AI line. Lines already approved are kept.",
+  // src/lib/connect/repoAnalysis.ts (each product's first learn is setup and still runs)
+  repo_rerun: "Learning your app again from its repo is refused. The first learn, and what was learned, are kept.",
+  // src/app/api/waitlist/[campaignId]/conversation/token/route.ts
+  waitlist_voice: "The voice chat on sign-up pages stops starting new chats. Saved chats are kept.",
   // src/lib/voiceInsights/tick.ts (granted brands only), src/lib/voiceInsights/notice.ts (no notice, so no chat is read)
   voice_insights: "AI stops reading voice chats and the notice no longer shows on sign-up pages. Summaries already made are kept.",
 };
@@ -84,7 +92,8 @@ export function accessChanges(tenant: PreviewFields | null, nextPlan: PlanId | n
   const after: PreviewFields = { ...before, orgPlan: nextPlan ?? undefined };
 
   const features: FeatureChange[] = [];
-  for (const feature of METERED_FEATURES) {
+  // The four checked with AI credits count only while those are on (decision 34): off, no plan takes them.
+  for (const feature of meteredFeaturesInForce()) {
     const was = mayReachWith(before, feature, true);
     const will = mayReachWith(after, feature, true);
     if (was === will) continue;
@@ -152,6 +161,23 @@ export function previewSettingsLines(env: Record<string, string | undefined> = p
   };
   return [
     `${show("GRANTED_ONLY_FEATURES")} ${show("FEATURE_MONTHLY_LIMITS")}`,
+    // The four checked with AI credits are previewed only with it on (it needs the usage meter and plans too).
+    `${show("AI_CREDITS_ENABLED")} ${show("USAGE_METER_ENABLED")}`,
     "These come from this shell. Export the deployment's own values first, or the preview won't match it.",
   ];
+}
+
+/** What an organisation's AI credits a month are, in words: its own number, or its plan's. */
+export function creditsAllowanceWords(plan: Plan, override: number | null | undefined): string {
+  return typeof override === "number" ? `${override.toLocaleString("en-US")}, set for this organisation` : `the plan's ${allowanceText(plan, "aiCreditsPerMonth")}`;
+}
+
+/**
+ * The dry run's line for set-plan --credits: from what is in force to what would be, or that it is
+ * so already. `next` null: back to the plan's allowance.
+ */
+export function creditsChangeLine(plan: Plan, current: number | null | undefined, next: number | null): string {
+  const was = typeof current === "number" ? current : null;
+  if (was === next) return `AI credits a month: ${creditsAllowanceWords(plan, was)} already.`;
+  return `AI credits a month: ${creditsAllowanceWords(plan, was)} to ${creditsAllowanceWords(plan, next)}. Nothing is charged and nothing stops at the allowance yet.`;
 }

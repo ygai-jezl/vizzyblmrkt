@@ -170,6 +170,27 @@ describe("a Draft run", () => {
     vi.unstubAllEnvs();
   });
 
+  it("counts one autopilot article as its run finishes, and none for a run that ends early (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const actions = async (db: FakeFirestore) => (await forTenant(A, db).usageMeters.getById(usageMeterId("ten_A", meterMonth(new Date()))))?.actions;
+    const { deps } = setup();
+    const id = await draftRun(deps);
+    for (let i = 0; i < 4; i += 1) await step(id, deps);
+    expect(await actions(deps.db)).toBeUndefined();
+    await step(id, deps);
+    expect(await actions(deps.db)).toEqual({ autopilot_article: 1 });
+    // A run with no programme to write into fails before anything is written: nothing counted.
+    const empty = setup({ autopilot: { mode: "draft", workspaceId: "ws_missing", channels: ["linkedin"] } });
+    const failed = await draftRun(empty.deps);
+    await step(failed, empty.deps);
+    expect(await actions(empty.db)).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
   it("stops when a person takes over, and when the article was approved meanwhile", async () => {
     const { deps } = setup();
     const id = await draftRun(deps);

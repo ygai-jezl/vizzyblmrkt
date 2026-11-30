@@ -20,6 +20,15 @@ vi.mock("@/lib/agents/gemini", () => ({ isGeminiConfigured: gemini.isGeminiConfi
 const learning = vi.hoisted(() => ({ editPreferencesFor: vi.fn(async (): Promise<string[]> => []) }));
 vi.mock("@/lib/content/editor/vizzyLearningAccess", () => learning);
 
+// AI credits: the actions each success counts (countAction), recorded here.
+const counted = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+vi.mock("@/lib/plans/meter", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/plans/meter")>()),
+  countAction: async (...args: unknown[]) => {
+    counted.calls.push(args.slice(1, 3));
+  },
+}));
+
 const { POST } = await import("./route");
 
 const member = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "member" };
@@ -58,6 +67,7 @@ const selection = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  counted.calls = [];
   gemini.prompts.length = 0;
   gemini.signals.length = 0;
   vi.stubEnv("NEXT_PUBLIC_EDIT_MODE_VIZZY_ENABLED", "true");
@@ -83,6 +93,8 @@ describe("POST /api/admin/editor/vizzy", () => {
     expect(voice.activeBrandVoiceText).toHaveBeenCalledWith("ten_A", "Workspace voice.");
     expect(gemini.prompts[0]).toContain("Plain words.");
     expect(gemini.signals[0]).toBeInstanceOf(AbortSignal);
+    // AI credits: one selection edit, counted once it was handed over.
+    expect(counted.calls).toEqual([["edit_selection"]]);
   });
 
   it("asks for the person's Edit mode preferences, never the post drafts' ones", async () => {
@@ -101,6 +113,7 @@ describe("POST /api/admin/editor/vizzy", () => {
       type: "error",
       message: "Vizzy's version added a link to https://evil.example that isn't in your text, so it wasn't used.",
     });
+    expect(counted.calls).toEqual([]);
   });
 
   it("sends the edits for the whole piece with the ones skipped", async () => {
@@ -112,6 +125,7 @@ describe("POST /api/admin/editor/vizzy", () => {
       skipped: [{ excerpt: "", reason: "One suggested edit wasn't usable." }],
     });
     expect(voice.activeBrandVoiceText).toHaveBeenCalledWith("ten_A", undefined);
+    expect(counted.calls).toEqual([["edit_whole"]]);
   });
 
   it("is off until switched on, before anything else is read", async () => {

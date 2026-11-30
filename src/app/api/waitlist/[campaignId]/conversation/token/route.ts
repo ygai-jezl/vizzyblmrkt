@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   resolveTenantForRequest,
   forTenant,
+  getTenantById,
   isRateLimited,
   TenantNotFoundError,
 } from "@/lib/tenant";
@@ -15,6 +16,7 @@ import { LIVE_MODEL, buildLiveConnectConfig } from "@/lib/agents/liveConversatio
 import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
 import { isLiveSupportedLocale, resolveCampaignLocale } from "@/lib/i18n/locale";
 import { VOICE_TOKEN_WINDOW_MS, VOICE_TOKENS_PER_SIGNUP, voiceChatDone } from "@/lib/waitlist/voiceChat";
+import { brandCanUseCostly } from "@/lib/plans/brandAccess";
 import { voiceNoticeFor } from "@/lib/voiceInsights/notice";
 
 export const runtime = "nodejs";
@@ -81,6 +83,11 @@ export async function POST(
   // Feature gate: the whole conversation surface is off unless the launch enabled it.
   if (!campaign.aiConversation?.enabled) {
     return NextResponse.json({ error: "feature_disabled" }, { status: 404 });
+  }
+  // Per brand (AI_CREDITS_ENABLED only, decision 34): a brand whose plan leaves the sign-up voice
+  // chat out gets no token, before anything is counted or sent to Google. Off: every brand keeps it.
+  if (!(await brandCanUseCostly(ctx, "waitlist_voice", (id) => getTenantById(id)))) {
+    return NextResponse.json({ error: "not_included" }, { status: 403 });
   }
 
   // Graceful degradation when no Developer-API key is provisioned.

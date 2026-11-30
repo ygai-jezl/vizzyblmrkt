@@ -7,7 +7,7 @@ import { readRequestTextCapped } from "@/lib/http/readBody";
 import { forTenant, isRateLimited } from "@/lib/tenant";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import { generateTextStream, isGeminiConfigured } from "@/lib/agents/gemini";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countAction } from "@/lib/plans/meter";
 import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
 import { isEditModeVizzyEnabled } from "@/lib/content/editor/flags";
 import { VizzyRequestSchema, extractVizzyResult, replyBoundary, type VizzyEvent } from "@/lib/content/editor/vizzyOps";
@@ -131,10 +131,15 @@ export async function POST(req: Request) {
           } else if (body.mode === "selection" && result.mode === "selection") {
             const reviewed = reviewSelection(body, result);
             if (reviewed && "error" in reviewed) emit({ type: "error", message: reviewed.error });
-            else if (reviewed) emit(withStampToken({ type: "selection" as const, replacement: reviewed.replacement, warnings: reviewed.warnings }, await handOver()));
+            else if (reviewed) {
+              emit(withStampToken({ type: "selection" as const, replacement: reviewed.replacement, warnings: reviewed.warnings }, await handOver()));
+              // AI credits: a suggestion handed to the editor counts once; one that failed its checks never.
+              await countAction(ctx, "edit_selection");
+            }
           } else if (body.mode === "whole" && result.mode === "whole") {
             const reviewed = reviewWhole(body, result);
             emit(withStampToken({ type: "whole" as const, ops: reviewed.ops, skipped: reviewed.skipped }, reviewed.ops.length ? await handOver() : null));
+            if (reviewed.ops.length) await countAction(ctx, "edit_whole");
           }
         }
         emit({ type: "done" });

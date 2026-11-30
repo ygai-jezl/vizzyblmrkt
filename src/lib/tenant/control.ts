@@ -1107,6 +1107,35 @@ export async function setTenantGitSeenRepos(
   });
 }
 
+/**
+ * Drop the repositories that are no longer on a GitHub App install from the brand's list (ADR-0030, addendum
+ * of 2026-11-30), so one removed and added back later needs a fresh whole-install check. `onInstall` is every
+ * repository id a complete listing of the install gave. A compare-and-set like setTenantGitSeenRepos, keyed on
+ * the install id, and also on the list the caller read (`takenAt`), so a newer list written meanwhile is never
+ * cut. Only ever removes; keeps when and by whom the list was taken. Returns whether it wrote.
+ */
+export async function pruneTenantGitSeenRepos(
+  id: string,
+  installationId: number,
+  takenAt: string,
+  onInstall: readonly number[],
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<boolean> {
+  const ref = db.collection("tenants").doc(id);
+  const still = new Set(onInstall);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const conn = snap.exists ? (storedGitConnection(snap.data(), "github") as Record<string, unknown> | null) : null;
+    if (!conn || conn.kind !== "app" || conn.installationId !== installationId) return false;
+    const seen = GitSeenReposSchema.safeParse(conn.seenRepos);
+    if (!seen.success || seen.data.takenAt !== takenAt) return false;
+    const repos = seen.data.repos.filter((r) => still.has(r.id));
+    if (repos.length === seen.data.repos.length) return false;
+    tx.update(ref, { "gitConnections.github.seenRepos": { ...seen.data, repos }, updatedAt: new Date().toISOString() });
+    return true;
+  });
+}
+
 type EncBlob = { ct: string; iv: string; tag: string };
 
 /** The raw stored connection for a provider, or null when there is none. */

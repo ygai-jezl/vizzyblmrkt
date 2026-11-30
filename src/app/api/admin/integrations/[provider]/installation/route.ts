@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { integrationsAdmin } from "@/lib/integrations/admin";
-import { getTenantById } from "@/lib/tenant";
+import { getTenantById, pruneTenantGitSeenRepos } from "@/lib/tenant";
 import { githubAppConfig, listInstallationRepos, manageInstallationUrl, manageUrlFor } from "@/lib/integrations/githubApp";
 import { isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
 import { freshInstallAccount } from "@/lib/integrations/githubAppLink";
@@ -23,7 +23,9 @@ export const dynamic = "force-dynamic";
  * when it was linked (ADR-0030, addendum of 2026-11-30), with how many on the install are held
  * back. The list is read with a token that reads names only, and held back repositories are
  * counted, never named. A connection linked before lists were kept shows none and asks for a
- * relink (`relink`), so nobody picks a repository nobody checked.
+ * relink (`relink`), so nobody picks a repository nobody checked. Repositories on the list that a
+ * complete listing no longer has are dropped from it (best effort, never on a failed or partial
+ * listing), so one removed and added back later needs a fresh check.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ provider: string }> }) {
   // Members can read this too: it shows what's connected, never a token.
@@ -60,6 +62,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ provider
       linking ? freshInstallAccount(ctx.tenantId, conn, app) : null,
     ]);
     const shown = seen ? limitToSeen(list, seen) : { repos: list.repos, heldBack: 0 };
+    if (seen && !list.truncated && list.total === list.repos.length) {
+      const onInstall = new Set(list.repos.map((r) => r.id));
+      if (seen.repos.some((r) => !onInstall.has(r.id))) {
+        await pruneTenantGitSeenRepos(ctx.tenantId, conn.installationId, seen.takenAt, [...onInstall]).catch(() => {
+          console.warn(`[github-link] dropping removed repositories from the kept list failed for ${ctx.tenantId}`);
+        });
+      }
+    }
     return NextResponse.json({
       mode: "app",
       connected: true,

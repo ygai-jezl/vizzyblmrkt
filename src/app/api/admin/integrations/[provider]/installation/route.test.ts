@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // (stored by a link save, or asked of GitHub with linking on), else GitHub's page for the app.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
-const tenant = vi.hoisted(() => ({ getTenantById: vi.fn(), refreshTenantGitAppAccount: vi.fn(async () => true) }));
+const tenant = vi.hoisted(() => ({
+  getTenantById: vi.fn(),
+  refreshTenantGitAppAccount: vi.fn(async () => true),
+  pruneTenantGitSeenRepos: vi.fn(async () => true),
+}));
 vi.mock("@/lib/tenant", () => tenant);
 
 const { GET } = await import("./route");
@@ -199,5 +203,61 @@ describe("GET /api/admin/integrations/github/installation: only the repositories
     });
     expect(tenant.getTenantById).toHaveBeenCalledWith("ten_fern");
     expect(tenant.getTenantById).not.toHaveBeenCalledWith("ten_trade");
+  });
+});
+
+describe("GET /api/admin/integrations/github/installation: repositories removed on GitHub drop off the list", () => {
+  // ADR-0030, addendum of 2026-11-30: a kept repository that a complete listing no longer has is dropped,
+  // best effort, so one added back later needs a fresh check. Never on a failed or partial listing.
+  const kept = { repos: [{ id: 101, fullPath: "fernhill-web/shop" }, { id: 102, fullPath: "fernhill-web/site" }], takenAt: "2026-11-30T09:00:00.000Z" };
+
+  beforeEach(() => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization", seenRepos: kept }));
+  });
+
+  it("drops the ones the install no longer has, for this brand's install and list", async () => {
+    onGitHub = [gh(101, "shop"), gh(103, "private")];
+    expect((await get()).repos.map((r: { fullName: string }) => r.fullName)).toEqual(["fernhill-web/shop"]);
+    const [tenantId, installationId, takenAt, onInstall] = tenant.pruneTenantGitSeenRepos.mock.calls[0] as unknown as [string, number, string, number[]];
+    expect([tenantId, installationId, takenAt]).toEqual(["ten_fern", 48213075, "2026-11-30T09:00:00.000Z"]);
+    expect([...onInstall].sort((a, b) => a - b)).toEqual([101, 103]);
+  });
+
+  it("writes nothing when nothing was removed, with the switch off, or for a connection with no list", async () => {
+    onGitHub = [gh(101, "shop"), gh(102, "site"), gh(103, "private")];
+    await get();
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
+    onGitHub = [gh(101, "shop")];
+    await get();
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization" }));
+    await get();
+    expect(tenant.pruneTenantGitSeenRepos).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing on a failed or partial listing", async () => {
+    reposStatus = 404;
+    await get();
+    reposStatus = 200;
+    // GitHub says the install has more than it listed.
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).includes("/installation/repositories") ? new Response(JSON.stringify({ total_count: 3, repositories: [gh(101, "shop")] }), { status: 200 }) : usual(url),
+    );
+    try {
+      await get();
+    } finally {
+      fetchMock.mockImplementation(usual);
+    }
+    expect(tenant.pruneTenantGitSeenRepos).not.toHaveBeenCalled();
+  });
+
+  it("still answers when dropping them fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    tenant.pruneTenantGitSeenRepos.mockRejectedValueOnce(new Error("unavailable"));
+    onGitHub = [gh(101, "shop")];
+    expect(await get()).toMatchObject({ repos: [{ fullName: "fernhill-web/shop" }], heldBack: 0 });
+    warn.mockRestore();
   });
 });

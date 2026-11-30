@@ -3,6 +3,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { pageMarkdown } from "@/lib/developers/agentDocs";
 import { connectErrorMessage } from "@/components/admin/connectErrors";
 import { HELD_BACK_COPY } from "@/components/admin/connect/GitHubRepoChooser";
+import { REFRESH_COPY } from "@/components/admin/connect/GitHubRefreshCard";
 import { helpPageMarkdown } from "./agentFiles";
 
 // Connecting GitHub with GITHUB_APP_LINK_ENABLED on authorises first and offers Which GitHub
@@ -29,6 +30,8 @@ const NEW_ROWS = [
   '"That choice expired."',
   '"That GitHub account wasn\'t one of the choices."',
   '"You can see only some of the repositories on that install"',
+  '"Your GitHub repositories were updated. To let this brand read the ones you added, confirm below."',
+  '"Other brands connected to this GitHub account keep their own list."',
   '"Your GitHub repositories were updated. Any you added are held back"',
   '"Repositories added after it was connected wait until an admin who can see all of its repositories connects again."',
   '"Connect GitHub again so YouGrow keeps a list of the repositories this brand may read."',
@@ -45,7 +48,9 @@ describe("Connected accounts: Connect GitHub", () => {
     expect(md).toContain("which opens that install's own settings page");
     // The whole-install check is made when an install is linked, and repos added later are held back.
     expect(md).toContain("YouGrow reads only the repos an install had when you connected it. A repo added to it later is held back");
-    expect(md).toContain("If that admin adds the repo on GitHub themselves, with the brand open in YouGrow, it's ready for that brand");
+    // Adding on GitHub asks to confirm, on a card naming the brand.
+    expect(md).toContain("If that admin adds the repo on GitHub themselves, YouGrow asks them when GitHub sends them back");
+    expect(md).toContain("Check the brand, then press **Add to** it, or **Not now**.");
     expect(md).not.toContain("Every brand connected to that install can read the repos you add.");
     for (const row of [...NEW_ROWS, NOT_CONNECTED]) expect(md).toContain(row);
   });
@@ -84,6 +89,9 @@ describe("Connected accounts: Connect GitHub", () => {
     expect(HELD_BACK_COPY.why).toBe("Repositories added after it was connected wait until an admin who can see all of its repositories connects again.");
     expect(HELD_BACK_COPY.relink).toBe("Connect GitHub again so YouGrow keeps a list of the repositories this brand may read.");
     expect(HELD_BACK_COPY.again).toBe("Connect again");
+    expect(HELD_BACK_COPY.updatedConfirm).toBe("Your GitHub repositories were updated. To let this brand read the ones you added, confirm below.");
+    expect(REFRESH_COPY.note).toBe("Other brands connected to this GitHub account keep their own list.");
+    expect([REFRESH_COPY.titleStart, REFRESH_COPY.add, REFRESH_COPY.notNow]).toEqual(["Add repositories to", "Add to", "Not now"]);
   });
 });
 
@@ -97,7 +105,7 @@ describe("/developers/connect-your-code: Connect GitHub", () => {
     expect(md).toContain(
       "That check is made when you connect, and YouGrow keeps the list of repositories the install had then. Repositories added to the install later are held back until an admin who can see every repository on it connects again.",
     );
-    expect(md).toContain("One you add is ready when GitHub sends you back, if you're an admin of the brand and can see every repository on the install.");
+    expect(md).toContain("YouGrow shows a card that names the brand you have open and lists the new repositories");
     expect(md).toContain("One added later is held back, and the list says how many");
     expect(md).toContain("again in YouGrow and pick the organisation under **Which GitHub account?** to finish.");
     expect(md).toContain("That opens the install's own settings page on GitHub.");

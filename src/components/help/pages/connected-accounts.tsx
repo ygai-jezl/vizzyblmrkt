@@ -16,6 +16,14 @@ export default function ConnectedAccountsHelp() {
           "Ask whoever manages the app on GitHub for access to all its repositories, or install it on another account.",
         ],
         [
+          "Your GitHub repositories were updated. To let this brand read the ones you added, confirm below.",
+          "You added repositories on GitHub and can see every repository on that install. The card below names the brand you have open and lists what it would add. Press Add to add them to that brand, or Not now to leave them held back.",
+        ],
+        [
+          "Other brands connected to this GitHub account keep their own list.",
+          "Adding repositories on that card changes only the brand it names. Another brand on the same install adds them from its own Settings › Connections.",
+        ],
+        [
           "Your GitHub repositories were updated. Any you added are held back",
           "Someone changed the YouGrow app's repositories on GitHub, and YouGrow couldn't confirm they can see every repository on that install, or they're a member. An admin who can see them all presses Connect again next to GitHub.",
         ],
@@ -145,9 +153,10 @@ export default function ConnectedAccountsHelp() {
         <P>
           YouGrow reads only the repos an install had when you connected it. A repo added to it later is held back, in
           every brand connected to that install, until an admin of the brand who can see every repo on it presses{" "}
-          <strong>Connect again</strong> next to GitHub. If that admin adds the repo on GitHub themselves, with the brand
-          open in YouGrow, it&apos;s ready for that brand as soon as GitHub sends them back. A repo removed on GitHub is gone
-          from YouGrow at once.
+          <strong>Connect again</strong> next to GitHub. If that admin adds the repo on GitHub themselves, YouGrow asks them
+          when GitHub sends them back: a card named <strong>Add repositories to</strong> the brand they have open lists the
+          new repos. Check the brand, then press <strong>Add to</strong> it, or <strong>Not now</strong>. A repo removed on
+          GitHub is gone from YouGrow at once.
         </P>
       ) : null}
 

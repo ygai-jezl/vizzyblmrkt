@@ -13,8 +13,10 @@ import {
   freshInstallAccount,
   isConnectStep,
   linkableInstalls,
+  addedSince,
   readChooseToken,
-  refreshSeenRepos,
+  readRefreshCard,
+  refreshCardToken,
   saveAppConnection,
   verifyLinkableInstall,
   type InstallChoice,
@@ -412,65 +414,45 @@ describe("keeping the install's account on the connection", () => {
   });
 });
 
-describe("refreshSeenRepos", () => {
-  // After a change on GitHub, an admin who sees the whole install replaces their brand's list; nobody
-  // else's (ADR-0030, addendum of 2026-11-30). Two made-up Fernhill brands share one install.
-  const KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString();
-  const app = { appId: "12345", slug: "yougrow-test", clientId: "Iv1.test", clientSecret: "test-only-secret", privateKey: KEY };
-  const input = { code: "c", redirectUri: "https://yougrow.test/api/admin/integrations/github/callback", installationId: 48213075 };
-  const gh = (id: number) => ({ id, full_name: `fernhill-web/r${id}`, html_url: `https://github.com/fernhill-web/r${id}` });
-  const old = { repos: [{ id: 1, fullPath: "fernhill-web/r1" }], takenAt: "2026-11-01T00:00:00.000Z", takenBy: "usr_owner" };
-  const conn = { provider: "github", kind: "app", installationId: 48213075, accountLogin: "fernhill-web", connectedAt: "2026-11-01T00:00:00.000Z", seenRepos: old };
-  let db: FakeFirestore;
-  const read = async (id: string) => (await getTenantById(id, db))?.gitConnections?.github;
-  /** GitHub with the install's repositories now, and how many the person sees. */
-  const github = (repos: ReturnType<typeof gh>[], mine = repos.length) =>
-    (async (url: string) => {
-      const u = String(url);
-      if (u.includes("login/oauth/access_token")) return new Response(JSON.stringify({ access_token: "ghu_user" }), { status: 200 });
-      if (/\/user\/installations\/\d+\/repositories\?per_page=1$/.test(u)) return new Response(JSON.stringify({ total_count: mine }), { status: 200 });
-      if (/\/user\/installations\/\d+\/repositories/.test(u)) return new Response(JSON.stringify({ total_count: mine, repositories: repos.slice(0, mine) }), { status: 200 });
-      if (u.endsWith("/user/installations?per_page=100")) {
-        return new Response(JSON.stringify({ installations: [{ id: 48213075, account: { login: "fernhill-web", type: "Organization" }, permissions: { contents: "read", metadata: "read" } }] }), { status: 200 });
-      }
-      if (u.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "ghs_app" }), { status: 201 });
-      if (u.includes("/installation/repositories")) return new Response(JSON.stringify({ total_count: repos.length, repositories: repos }), { status: 200 });
-      return new Response("{}", { status: 404 });
-    }) as unknown as typeof fetch;
+describe("the refresh card", () => {
+  // "Add repositories to this brand?" after a change on GitHub (ADR-0030, addendum of 2026-11-30): a signed
+  // card for one brand, one admin, one install and one set, ten minutes, never OAuth state or a choose card.
+  const DIGEST = "AbCdEfGhIjKlMnOpQrSt_-";
+  const token = () => refreshCardToken("ten_fern", "usr_nina", "card-1", 48213075, DIGEST);
 
-  beforeEach(() => {
-    db = new FakeFirestore();
-    store.db = db;
-    db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: conn }));
-    db.seed("tenants", "ten_trade", tenantDoc("Fernhill Trade", { github: conn }));
+  it("reads back for its brand and its admin, with the install, the set and the nonce", () => {
+    expect(readRefreshCard(token(), "ten_fern", "usr_nina")).toEqual({ nonce: "card-1", installationId: 48213075, digest: DIGEST });
+    expect(readRefreshCard(token(), "ten_fern", "usr_nina", { nonce: "card-1" })).not.toBeNull();
   });
 
-  it("replaces this brand's list with what the install has now, and leaves the other brand's alone", async () => {
-    expect(await refreshSeenRepos("ten_fern", "usr_nina", input, app, github([gh(1), gh(2)]))).toBe("refreshed");
-    expect((await read("ten_fern"))?.seenRepos?.repos).toEqual([
-      { id: 1, fullPath: "fernhill-web/r1" },
-      { id: 2, fullPath: "fernhill-web/r2" },
-    ]);
-    expect((await read("ten_fern"))?.seenRepos?.takenBy).toBe("usr_nina");
-    expect((await read("ten_trade"))?.seenRepos).toEqual(old);
+  it("is refused for another brand, another admin, no admin, another card's nonce, or after ten minutes", () => {
+    expect(readRefreshCard(token(), "ten_trade", "usr_nina")).toBeNull();
+    expect(readRefreshCard(token(), "ten_fern", "usr_omar")).toBeNull();
+    expect(readRefreshCard(token(), "ten_fern", undefined)).toBeNull();
+    expect(readRefreshCard(token(), "ten_fern", "usr_nina", { nonce: "card-0" })).toBeNull();
+    expect(readRefreshCard(token(), "ten_fern", "usr_nina", { now: Date.now() + LINK_MAX_AGE_MS + 1 })).toBeNull();
   });
 
-  it("lets a repository removed on GitHub drop out of the list", async () => {
-    expect(await refreshSeenRepos("ten_fern", "usr_nina", input, app, github([gh(2)]))).toBe("refreshed");
-    expect((await read("ten_fern"))?.seenRepos?.repos).toEqual([{ id: 2, fullPath: "fernhill-web/r2" }]);
+  it("is refused when tampered with, or without an install or a set", () => {
+    const t = token();
+    expect(readRefreshCard(`${t.slice(0, -2)}xx`, "ten_fern", "usr_nina")).toBeNull();
+    const base = { t: "ten_fern", p: "github", n: "card-1", ts: Date.now(), m: "refresh_card", u: "usr_nina" };
+    expect(readRefreshCard(signState({ ...base, d: DIGEST }), "ten_fern", "usr_nina")).toBeNull();
+    expect(readRefreshCard(signState({ ...base, i: 48213075, d: "short" }), "ten_fern", "usr_nina")).toBeNull();
   });
 
-  it("keeps the list for someone who sees only part of the install", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    expect(await refreshSeenRepos("ten_fern", "usr_sam", input, app, github([gh(1), gh(2)], 1))).toBe("held");
-    expect((await read("ten_fern"))?.seenRepos).toEqual(old);
-    warn.mockRestore();
+  it("is never OAuth state or a choose card, and neither is ever a refresh card", () => {
+    expect(isConnectStep(verifyState(token())?.m)).toBe(false);
+    expect(readChooseToken(token(), "ten_fern")).toBeNull();
+    expect(readRefreshCard(chooseToken("ten_fern", "card-1", [fernhillWeb]), "ten_fern", "usr_nina")).toBeNull();
+    expect(readRefreshCard(connectState("ten_fern", "refresh", "card-1", 48213075), "ten_fern", "usr_nina")).toBeNull();
   });
 
-  it("writes nothing onto a brand that no longer holds the install", async () => {
-    db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: { ...conn, installationId: 9 } }));
-    expect(await refreshSeenRepos("ten_fern", "usr_nina", input, app, github([gh(1), gh(2)]))).toBe("not_connected");
-    expect((await read("ten_fern"))?.installationId).toBe(9);
-    expect((await read("ten_fern"))?.seenRepos).toEqual(old);
+  it("lists what the install has that the brand's list doesn't, or everything with no list", () => {
+    const repo = (id: number) => ({ id, fullName: `fernhill-web/r${id}`, url: `https://github.com/fernhill-web/r${id}`, defaultBranch: null, private: true });
+    const listing = { repos: [repo(1), repo(2), repo(3)], truncated: false, total: 3 };
+    const seen = { repos: [{ id: 1, fullPath: "fernhill-web/r1" }, { id: 9, fullPath: "fernhill-web/gone" }], takenAt: "2026-11-01T00:00:00.000Z" };
+    expect(addedSince(listing, seen).map((r) => r.id)).toEqual([2, 3]);
+    expect(addedSince(listing, undefined).map((r) => r.id)).toEqual([1, 2, 3]);
   });
 });

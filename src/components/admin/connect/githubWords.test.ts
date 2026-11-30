@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { CHOOSER_COPY, choiceLine, partialLine } from "./GitHubAccountChooser";
 import { HELD_BACK_COPY, heldBackLine } from "./GitHubRepoChooser";
+import { REFRESH_COPY, refreshIntro } from "./GitHubRefreshCard";
 
 // The GitHub cards people read on Learn from repo and Settings › Connections keep the house
 // style: no dashes as punctuation and no AI tells, in everything outside code comments.
@@ -19,7 +20,7 @@ function outsideComments(src: string): string {
 }
 
 describe("the GitHub cards' words", () => {
-  it.each(["GitHubRepoChooser.tsx", "GitHubAccountChooser.tsx"])("%s has no dashes or AI tells outside comments", (file) => {
+  it.each(["GitHubRepoChooser.tsx", "GitHubAccountChooser.tsx", "GitHubRefreshCard.tsx"])("%s has no dashes or AI tells outside comments", (file) => {
     const text = outsideComments(readFileSync(join(DIR, file), "utf8"));
     expect(dashesIn(text)).toEqual([]);
     expect(aiTellsIn(text)).toEqual([]);
@@ -61,6 +62,15 @@ describe("the GitHub cards' words", () => {
     );
     expect(heldBackLine(140, true)).toMatch(/connects again\. YouGrow reads at most 500 repositories from one GitHub account\.$/);
     for (const line of [heldBackLine(1), heldBackLine(2, true), ...Object.values(HELD_BACK_COPY)]) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("asks to add the repositories a change on GitHub brought, one or several", () => {
+    expect(refreshIntro(1)).toBe("1 repository on this GitHub account isn't on this brand's list yet. The brand reads it only once you add it here.");
+    expect(refreshIntro(3)).toBe("3 repositories on this GitHub account aren't on this brand's list yet. The brand reads them only once you add them here.");
+    for (const line of [refreshIntro(1), refreshIntro(2), ...Object.values(REFRESH_COPY), HELD_BACK_COPY.updatedConfirm]) {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }

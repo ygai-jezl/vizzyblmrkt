@@ -42,6 +42,8 @@ export const HELD_BACK_COPY = {
   relinkChooser: "Until then none are listed here.",
   again: "Connect again",
   askAdmin: "Ask an admin to connect it again.",
+  /** Back from changing the install on GitHub, with a card to confirm what was added. */
+  updatedConfirm: "Your GitHub repositories were updated. To let this brand read the ones you added, confirm below.",
   /** Back from changing the install on GitHub, when the list wasn't refreshed. */
   updatedHeld:
     "Your GitHub repositories were updated. Any you added are held back until an admin who can see every repository on that GitHub account connects again.",

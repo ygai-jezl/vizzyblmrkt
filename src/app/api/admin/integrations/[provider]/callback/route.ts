@@ -4,10 +4,12 @@ import { randomUUID } from "node:crypto";
 import { integrationsHopAdmin, type HopGate } from "@/lib/integrations/admin";
 import {
   GIT_LINK_CHOICE_COOKIE,
+  GIT_REFRESH_CARD_COOKIE,
   GIT_STATE_COOKIE,
   PROVIDERS,
   gitCallbackPath,
   gitLinkChoiceCookieOptions,
+  gitRefreshCardCookieOptions,
   gitStateCookieOptions,
   isGitProvider,
   oauthOrigin,
@@ -26,7 +28,9 @@ import {
   isConnectStep,
   type HopStep,
   linkableInstalls,
-  refreshSeenRepos,
+  addedSince,
+  checkRefresh,
+  refreshCardToken,
   saveAppConnection,
   verifyLinkableInstall,
   type InstallChoice,
@@ -107,9 +111,12 @@ async function holdsInstall(tenantId: string, installationId: number): Promise<b
  *
  * The list of repositories a brand may read (ADR-0030, addendum of 2026-11-30): with linking on, a
  * change made on GitHub to an install the brand holds sends an admin through the authorize page with
- * a `refresh` state, and their code (bound to this browser like every hop) refreshes the list only
- * when they see the whole install, so a repository they just added is ready at once. Anyone who sees
- * only part of it, and every member, refreshes nothing: what was added stays held back (`held=1`).
+ * a `refresh` state. Back with their code (bound to this browser like every hop), when they see the
+ * whole install and it has repositories the brand's list doesn't, the page opens "Add repositories to
+ * this brand?" (`confirm=github`), naming the brand and the repositories, from a signed card in the
+ * git_refresh_card cookie. Only that card's POST writes. This route never writes the list, so a
+ * crafted link, or a brand left open by mistake, can't change it. Anyone who sees only part of the
+ * install, and every member, gets no card: what was added stays held back (`held=1`).
  */
 export async function GET(
   req: Request,
@@ -196,16 +203,26 @@ export async function GET(
     return back(origin, { status: "error", reason: "bad_state", provider });
   }
 
-  // Back from the authorize page after a change on GitHub: refresh the brand's list of repositories
-  // when this person sees the whole install, else leave it as it is.
+  // Back from the authorize page after a change on GitHub: when this person sees the whole install and
+  // it has repositories the brand's list doesn't, a card to confirm them. Nothing is written here.
   if (linking && refreshing) {
     const id = state.i;
-    if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) return back(origin, { status: "error", reason: "bad_state", provider });
+    if (typeof id !== "number" || !Number.isInteger(id) || id <= 0 || !ctx.userId) {
+      return back(origin, { status: "error", reason: "bad_state", provider });
+    }
     try {
-      const r = await refreshSeenRepos(ctx.tenantId, ctx.userId, { code, redirectUri, installationId: id }, linking);
-      if (r === "refreshed") return back(origin, { status: "ok", provider, updated: "1" });
-      if (r === "held") return back(origin, { status: "ok", provider, updated: "1", held: "1" });
-      return back(origin, { status: "error", reason: r, provider });
+      const r = await checkRefresh({ code, redirectUri, installationId: id }, linking);
+      if (!r.ok) {
+        if (r.reason === "held") return back(origin, { status: "ok", provider, updated: "1", held: "1" });
+        return back(origin, { status: "error", reason: r.reason, provider });
+      }
+      const conn = (await getTenantById(ctx.tenantId))?.gitConnections?.github;
+      if (conn?.kind !== "app" || conn.installationId !== id) return back(origin, { status: "error", reason: "not_connected", provider });
+      // Nothing new: a removal needs no confirming, and drops out of the list on its own.
+      if (!addedSince(r.listing, conn.seenRepos).length) return back(origin, { status: "ok", provider, updated: "1" });
+      const res = back(origin, { status: "ok", provider, updated: "1", confirm: provider });
+      res.cookies.set(GIT_REFRESH_CARD_COOKIE, refreshCardToken(ctx.tenantId, ctx.userId, randomUUID(), id, r.digest), gitRefreshCardCookieOptions(origin));
+      return res;
     } catch {
       return back(origin, { status: "error", reason: "exception", provider });
     }

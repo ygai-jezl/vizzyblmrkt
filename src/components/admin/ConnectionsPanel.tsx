@@ -7,6 +7,7 @@ import { GitRepoPicker } from "./GitRepoPicker";
 import { connectErrorMessage } from "./connectErrors";
 import { GitHubAccountChooser, type ChooseResult } from "./connect/GitHubAccountChooser";
 import { HELD_BACK_COPY } from "./connect/GitHubRepoChooser";
+import { GitHubRefreshCard } from "./connect/GitHubRefreshCard";
 
 interface ProviderStatus {
   label: string;
@@ -136,6 +137,17 @@ export function ConnectionsPanel() {
   }, []);
   const choosing = sp.get("choose") === "github";
 
+  // "Add repositories to this brand?" finished: added, refused, or Not now (they stay held back).
+  const refreshed = useCallback((r: ChooseResult | null) => {
+    const q = !r
+      ? "?status=ok&provider=github&updated=1&held=1"
+      : r.ok
+        ? "?status=ok&provider=github&updated=1"
+        : `?status=error&reason=${encodeURIComponent(r.reason)}&provider=github`;
+    window.location.replace(`/admin/account/connections${q}`);
+  }, []);
+  const confirming = sp.get("confirm") === "github";
+
   async function disconnect(p: string) {
     const label = providers?.[p]?.label ?? p;
     if (!window.confirm(`Disconnect ${label}?`)) return;
@@ -159,9 +171,11 @@ export function ConnectionsPanel() {
       ? {
           tone: "ok",
           msg: sp.get("updated")
-            ? sp.get("held")
-              ? HELD_BACK_COPY.updatedHeld
-              : `Your ${bannerLabel ?? "GitHub"} repositories were updated.`
+            ? sp.get("confirm")
+              ? HELD_BACK_COPY.updatedConfirm
+              : sp.get("held")
+                ? HELD_BACK_COPY.updatedHeld
+                : `Your ${bannerLabel ?? "GitHub"} repositories were updated.`
             : `Connected ${bannerLabel ?? "the service"}.`,
         }
       : status === "requested"
@@ -208,6 +222,7 @@ export function ConnectionsPanel() {
       ) : null}
 
       {choosing ? <GitHubAccountChooser onDone={chosen} /> : null}
+      {confirming ? <GitHubRefreshCard onDone={refreshed} /> : null}
 
       <div className="space-y-2">
         {PROVIDER_IDS.map((p) => {

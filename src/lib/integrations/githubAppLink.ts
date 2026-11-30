@@ -1,4 +1,4 @@
-import { getTenantById, refreshTenantGitAppAccount, setTenantGitConnection, setTenantGitSeenRepos } from "@/lib/tenant";
+import { getTenantById, refreshTenantGitAppAccount, setTenantGitConnection } from "@/lib/tenant";
 import type { GitSeenRepos } from "@/lib/types/tenant";
 import { signState, verifyState } from "./crypto";
 import { isConnectorRevokeEnabled } from "./flags";
@@ -25,8 +25,8 @@ import {
  *    (ADR-0006). A link state may carry an install GitHub already named (`i`), listed first.
  *  - refresh: the hop through the authorize page after someone changed an install's repositories on
  *    GitHub, for an admin of a brand that holds it (`i` names the install). It never finishes a
- *    connection: it can only replace the list of repositories the brand may read, and only for an
- *    admin who sees the whole install (refreshSeenRepos).
+ *    connection and writes nothing: an admin who sees the whole install gets a card to confirm
+ *    (refreshCardToken), and only that card's POST replaces the brand's list.
  *  - choose: the installs this person may link, held in the git_link_choice cookie for
  *    "Which GitHub account?". It is never accepted as OAuth state, and an OAuth state is
  *    never accepted as a choice.
@@ -304,38 +304,64 @@ export async function seenForLink(
   return r.ok ? { ok: true, seen: seenFromListing(r.listing, takenBy) } : r;
 }
 
-/** What a refresh after a change on GitHub did. `held` refreshed nothing: what was added stays held back. */
-export type RefreshOutcome =
-  | "refreshed"
-  | "held"
-  | "not_connected"
-  | "exception"
-  | "token_exchange_failed"
-  | "installations_lookup_failed"
-  | "app_not_read_only";
+/**
+ * "Add repositories to this brand?" (ADR-0030, addendum of 2026-11-30): the card an admin sees after
+ * changing an install's repositories on GitHub, when they passed the whole-install check and the install
+ * has repositories the brand's list doesn't. A signed token in the git_refresh_card cookie, bound to the
+ * brand, the person who passed the check, a nonce, ten minutes, the install and the digest of the set the
+ * check passed. Nothing is written until that person presses Add, by a same-origin POST. It is never OAuth
+ * state and never a choose token.
+ */
+export function refreshCardToken(tenantId: string, userId: string, nonce: string, installationId: number, digest: string): string {
+  return signState({ t: tenantId, p: "github", n: nonce, ts: Date.now(), m: "refresh_card", u: userId, i: installationId, d: digest });
+}
+
+/** A refresh card's install, digest and nonce, or null when it is forged, old, another brand's or person's,
+ *  not a refresh card, or (with `nonce`) for another card than the one shown. */
+export function readRefreshCard(
+  token: string,
+  tenantId: string,
+  userId: string | undefined,
+  opts: { nonce?: string; now?: number } = {},
+): { nonce: string; installationId: number; digest: string } | null {
+  const s = token ? verifyState(token) : null;
+  if (!s || s.m !== "refresh_card" || s.t !== tenantId || s.p !== "github") return null;
+  if (!userId || s.u !== userId) return null;
+  if (typeof s.ts !== "number" || (opts.now ?? Date.now()) - s.ts > LINK_MAX_AGE_MS) return null;
+  if (typeof s.n !== "string" || !s.n || (opts.nonce !== undefined && opts.nonce !== s.n)) return null;
+  const id = s.i;
+  if (typeof id !== "number" || !Number.isInteger(id) || id <= 0 || !isDigest(s.d)) return null;
+  return { nonce: s.n, installationId: id, digest: s.d };
+}
+
+/** What the check after a change on GitHub found. `held`: the person doesn't see all of the install, or isn't on it. */
+export type RefreshCheck =
+  | { ok: true; listing: Listing; digest: string }
+  | { ok: false; reason: "held" | "exception" | "token_exchange_failed" | "installations_lookup_failed" | "app_not_read_only" };
 
 /**
  * Back through the authorize page (a `refresh` state) after someone changed an install's repositories on
- * GitHub, for an admin of a brand that holds it (story step 6). When the person behind the code sees every
- * repository on the install, the brand's list is replaced with what the install has now, so a repository
- * they just added is ready at once and one they removed drops out. Someone who sees only part of it, or
- * isn't on it, refreshes nothing (`held`). The write is a compare-and-set on the install, so a relink or a
- * Disconnect meanwhile wins (`not_connected`). The user token is used here and dropped.
+ * GitHub: whether the person behind the code sees every repository on it, with the listing that check
+ * passed. Writes nothing. The user token is used here and dropped.
  */
-export async function refreshSeenRepos(
-  tenantId: string,
-  takenBy: string | undefined,
+export async function checkRefresh(
   input: { code: string; redirectUri: string; installationId: number },
   app: GitHubAppConfig,
   fetchImpl: Fetch = fetch,
-): Promise<RefreshOutcome> {
+): Promise<RefreshCheck> {
   const v = await verifyLinkableInstall(input, app, fetchImpl);
-  if (!v.ok) {
-    if (v.reason === "installation_partial" || v.reason === "installation_not_yours") return "held";
-    if (v.reason === "token_exchange_failed" || v.reason === "installations_lookup_failed" || v.reason === "app_not_read_only") return v.reason;
-    return "exception";
+  if (v.ok) return { ok: true, listing: v.listing, digest: v.install.repoDigest ?? repoSetDigest(v.listing) };
+  if (v.reason === "installation_partial" || v.reason === "installation_not_yours") return { ok: false, reason: "held" };
+  if (v.reason === "token_exchange_failed" || v.reason === "installations_lookup_failed" || v.reason === "app_not_read_only") {
+    return { ok: false, reason: v.reason };
   }
-  return (await setTenantGitSeenRepos(tenantId, input.installationId, seenFromListing(v.listing, takenBy))) ? "refreshed" : "not_connected";
+  return { ok: false, reason: "exception" };
+}
+
+/** The install's repositories that aren't on the brand's list (all of them for a connection with no list). */
+export function addedSince(listing: Listing, seen: GitSeenRepos | undefined) {
+  const ids = new Set((seen?.repos ?? []).map((r) => r.id));
+  return listing.repos.filter((r) => !ids.has(r.id));
 }
 
 /** How long the Connections list waits on GitHub for an install's account, the one time it asks. */

@@ -1,4 +1,5 @@
 import { embedDocument } from "@/lib/agents/embeddings";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { writePerformanceExemplar } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 
@@ -64,7 +65,7 @@ export async function recordExemplar(
   const text = scrubExemplarText(input.text).slice(0, MAX_EXEMPLAR_CHARS);
   if (!text) return "skipped";
 
-  const vector = await embed(text, ctx.region);
+  const vector = await embeddingBatch(ctx, "search_index", () => embed(text, ctx.region));
   if (!vector) return "skipped"; // embeddings off / failed → skip, don't block the loop
 
   const tags = (input.tags ?? [])

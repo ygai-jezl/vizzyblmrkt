@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { aiUsage } from "@/lib/plans/meter";
+import type { ModelTokens } from "@/lib/types/usageMeter";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
@@ -120,6 +121,11 @@ export async function POST(req: Request) {
       };
 
       let resolvedSession = sessionId ?? null;
+      // Vizzy's own model calls this turn, by model: counted for the brand however the turn ends.
+      const tokens = new Map<string, ModelTokens>();
+      // The agent's stream had started: a turn that breaks after this may have used tokens it never reported.
+      let streaming = false;
+      let broke = false;
       try {
         // A stable session id is needed for multi-turn continuity. Mint one if
         // the client didn't supply it; degrade to runtime auto-create on failure.
@@ -155,8 +161,7 @@ export async function POST(req: Request) {
         const reader = upstream.body.getReader();
         const decoder = new TextDecoder();
         const dedup = { sawPartialText: false };
-        // Vizzy's own model calls this turn, by model: counted for the brand once the turn ends.
-        const tokens = new Map<string, number>();
+        streaming = true;
         let buffer = "";
 
         while (true) {
@@ -178,19 +183,15 @@ export async function POST(req: Request) {
           }
         }
 
-        const usage = aiUsage(ctx, "vizzy_chat");
-        // One turn is one use of the chat, however many models answered in it.
-        let first = true;
-        for (const [model, n] of tokens) {
-          await usage.recordModel(n, model, first ? undefined : { sameCall: true });
-          first = false;
-        }
         emit({ type: "done", sessionId: resolvedSession ?? undefined });
       } catch (err) {
+        broke = streaming;
         console.error("[agent-chat] stream error:", err);
         emit({ type: "error", message: "Sorry — I hit an error. Please try again." });
         emit({ type: "done", sessionId: resolvedSession ?? undefined });
       } finally {
+        // What the turn used is counted even when its stream broke halfway.
+        await recordChatTokens(ctx, tokens, broke);
         try {
           controller.close();
         } catch {
@@ -201,6 +202,27 @@ export async function POST(req: Request) {
   });
 
   return new Response(stream, { headers: SSE_HEADERS });
+}
+
+/**
+ * A turn's tokens, by model, told to the brand's meter once the turn ends. A turn whose stream
+ * broke also counts one lost call, since the model call in flight never reported its tokens.
+ */
+async function recordChatTokens(ctx: Parameters<typeof aiUsage>[0], tokens: Map<string, ModelTokens>, broke: boolean): Promise<void> {
+  const usage = aiUsage(ctx, "vizzy_chat");
+  // One turn is one use of the chat, however many models answered in it (and a lost call with them).
+  let first = true;
+  const next = () => {
+    const opts = first ? {} : { sameCall: true };
+    first = false;
+    return opts;
+  };
+  try {
+    for (const [model, n] of tokens) await usage.recordModel(n, model, next());
+    if (broke) await usage.recordModel(0, [...tokens.keys()].pop() ?? "vizzy", { lost: true, ...next() });
+  } catch (err) {
+    console.warn("[agent-chat] usage not recorded:", err instanceof Error ? err.message.slice(0, 200) : "error");
+  }
 }
 
 const SSE_HEADERS = {

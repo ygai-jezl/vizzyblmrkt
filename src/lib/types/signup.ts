@@ -41,14 +41,15 @@ export type ConversationTurn = z.infer<typeof ConversationTurnSchema>;
 
 /**
  * Captured "golden data" from a completed Gemini Live voice conversation: the
- * full transcript (built from input/output audio transcriptions) plus an
- * optional summary. `bonusApplied` guards the one-time leaderboard boost so a
- * re-submitted completion can't double-credit.
+ * full transcript (built from input/output audio transcriptions).
+ * `bonusApplied` guards the one-time leaderboard boost so a re-submitted
+ * completion can't double-credit. The complete route replaces it whole. A
+ * `summary` the browser once could send is no longer taken, and one stored
+ * before is never read.
  */
 export const AiConversationDataSchema = z.object({
   completed: z.boolean(),
   transcript: z.array(ConversationTurnSchema).max(200),
-  summary: z.string().optional(),
   capturedAt: z.string(), // ISO 8601
   bonusApplied: z.boolean(),
 });
@@ -124,11 +125,22 @@ export const SignupSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
   answers: z.array(AnswerSchema).optional(),
 
-  // Post-signup AI voice conversation: captured transcript/summary + the
+  // Post-signup AI voice conversation: the captured transcript + the
   // referral-equivalent boost folded into ranking. Both optional so existing
   // signups read cleanly; see lib/waitlist/rank.ts for how the bonus is applied.
   aiConversation: AiConversationDataSchema.optional(),
   engagementBonus: z.number().int().min(0).optional(),
+  /**
+   * The voice chat tokens this sign-up was given (at most VOICE_TOKENS_PER_SIGNUP), counted by
+   * the token route in a transaction. Kept apart from `aiConversation`, which the complete route
+   * replaces whole. Erased and exported with the sign-up.
+   */
+  voiceTokens: z
+    .object({
+      minted: z.number().int().min(0),
+      lastAt: z.string(), // ISO 8601
+    })
+    .optional(),
 
   /**
    * Admin "Move up" boost — a manual, additive queue-position bump set from the

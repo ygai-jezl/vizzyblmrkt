@@ -124,6 +124,47 @@ describe("the usage meter", () => {
     expect(doc?.tenantId).toBe("ten_A");
   });
 
+  it("keeps model tokens by kind beside the total, which stays as it was", async () => {
+    const db = new FakeFirestore();
+    const usage = aiUsage(A, "blog_write", { db, now: NOV, tenant: brand() });
+    await usage.recordModel({ total: 1250, input: 1000, output: 200, thinking: 50, cached: 300 }, "gemini-3.8-flash");
+    await usage.recordModel({ total: 600, input: 500, output: 100, thinking: 0, cached: 0 }, "gemini-3.8-pro");
+    // A bare total (a call whose kinds aren't known) adds to the total only.
+    await usage.recordModel(400, "gemini-3.8-flash");
+    await usage.recordModel(0, "gemini-3.8-flash", { lost: true });
+    const m = (await usageThisMonth(A, { db, now: NOV })).model_tokens!;
+    expect(m).toEqual({
+      total: 2250,
+      calls: 4,
+      lostCalls: 1,
+      byPurpose: { blog_write: 2250 },
+      callsByPurpose: { blog_write: 4 },
+      byModel: { "gemini-3.8-flash": 1650, "gemini-3.8-pro": 600 },
+      byKind: { input: 1500, output: 300, thinking: 50, cached: 300 },
+    });
+    // An organisation's totals add the kinds up too.
+    await aiUsage(B, "vizzy_chat", { db, now: NOV, tenant: brand({ id: "ten_B" } as Partial<Tenant>) }).recordModel({ total: 30, input: 20, output: 10, thinking: 0, cached: 5 }, "gemini-3.8-flash");
+    expect((await organisationUsageThisMonth([A, B], { db, now: NOV }))?.model_tokens?.byKind).toEqual({ input: 1520, output: 310, thinking: 50, cached: 305 });
+  });
+
+  it("keeps the month's split by feature, model and kind when a record of nothing comes last", async () => {
+    const db = new FakeFirestore();
+    const usage = aiUsage(A, "blog_write", { db, now: NOV, tenant: brand() });
+    await usage.recordModel({ total: 1250, input: 1000, output: 200, thinking: 50, cached: 300 }, "gemini-3.8-flash");
+    // A broken chat's lost call, a call whose kinds are all 0, and another feature's 0.
+    await aiUsage(A, "vizzy_chat", { db, now: NOV, tenant: brand() }).recordModel(0, "gemini-3.8-flash", { lost: true, sameCall: true });
+    await usage.recordModel({ total: 0, input: 0, output: 0, thinking: 0, cached: 0 }, "gemini-3.8-pro");
+    expect((await usageThisMonth(A, { db, now: NOV })).model_tokens).toEqual({
+      total: 1250,
+      calls: 3,
+      lostCalls: 1,
+      byPurpose: { blog_write: 1250 },
+      callsByPurpose: { blog_write: 2 },
+      byModel: { "gemini-3.8-flash": 1250 },
+      byKind: { input: 1000, output: 200, thinking: 50, cached: 300 },
+    });
+  });
+
   it("checks searches and images against their caps, and records each on its own meter", async () => {
     const db = new FakeFirestore();
     const capped = brand({ featureLimits: { images: 4, web_searches: 100 } } as Partial<Tenant>);

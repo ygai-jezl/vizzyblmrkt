@@ -1,4 +1,5 @@
 import { embedDocuments, embedQuery } from "@/lib/agents/embeddings";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { cutOff, situationSearchSource, subjectSearchSource, type CutOff } from "@/lib/search/family";
 import { embedForFamily, indexFamily, nearestFamily, removeFamily, type FamilyDeps } from "@/lib/search/familyIndex";
 import { isOldVectorsRetired, isSearchFamilyIndexEnabled, isSearchSubjectReadsEnabled } from "@/lib/search/flags";
@@ -86,9 +87,11 @@ export async function embedSubjects(ctx: TenantContext, ids: string[], deps: Emb
   // brand_map_vectors, until it is retired: then nothing is embedded for it.
   const old = isOldVectorsRetired()
     ? subjects.map(() => null)
-    : await (deps.embed ?? embedDocuments)(
-        subjects.map(({ s }, i) => ({ content: subjectText(s.name, questions[i]!.map((q) => q.text)), title: "Subject" })),
-        ctx.region,
+    : await embeddingBatch(ctx, "search_index", () =>
+        (deps.embed ?? embedDocuments)(
+          subjects.map(({ s }, i) => ({ content: subjectText(s.name, questions[i]!.map((q) => q.text)), title: "Subject" })),
+          ctx.region,
+        ),
       );
   let done = 0;
   for (const [i, { s }] of subjects.entries()) {
@@ -122,7 +125,7 @@ export async function embedSituations(ctx: TenantContext, situations: BrandMapSi
 
   const vectors = isOldVectorsRetired()
     ? situations.map(() => null)
-    : await (deps.embed ?? embedDocuments)(situations.map((s) => ({ content: situationText(s), title: "Buying situation" })), ctx.region);
+    : await embeddingBatch(ctx, "search_index", () => (deps.embed ?? embedDocuments)(situations.map((s) => ({ content: situationText(s), title: "Buying situation" })), ctx.region));
   let done = 0;
   for (const [i, s] of situations.entries()) {
     const vector = vectors[i];
@@ -176,7 +179,7 @@ export async function nearestSubjects(
     }
     return nearestByWords(ctx, text, opts.limit, statuses, Boolean(opts.fill), deps);
   }
-  const vector = await (deps.query ?? embedQuery)(text, ctx.region).catch(() => null);
+  const vector = await embeddingBatch(ctx, "search_lookup", () => (deps.query ?? embedQuery)(text, ctx.region)).catch(() => null);
   if (vector) {
     const found = await nearestBrandMapRecords(ctx, { kind: "subject", vector, limit: opts.limit, statuses }, deps.vectors).catch(() => null);
     if (found?.length) return found;
@@ -212,7 +215,7 @@ export async function nearestSubjectsMany(
     const names = (await subjectIndex(ctx, deps).catch(() => [])).filter((n) => statuses.includes(n.status));
     return texts.map((text) => byWords(names, text, opts.limit, Boolean(opts.fill)));
   }
-  const vectors = await (deps.embed ?? embedDocuments)(texts.map((content) => ({ content, title: "Question" })), ctx.region).catch(() => texts.map(() => null));
+  const vectors = await embeddingBatch(ctx, "search_lookup", () => (deps.embed ?? embedDocuments)(texts.map((content) => ({ content, title: "Question" })), ctx.region)).catch(() => texts.map(() => null));
   if (vectors.some(Boolean)) {
     return Promise.all(
       vectors.map((vector) => (vector ? nearestBrandMapRecords(ctx, { kind: "subject", vector, limit: opts.limit, statuses }, deps.vectors).catch(() => []) : Promise.resolve([]))),
@@ -236,7 +239,7 @@ export async function nearestSituations(
     if (!vector) return [];
     return nearestFamily(ctx, ["situation"], vector, { statuses: searchStatuses(statuses), limit: opts.limit }, deps).then((hits) => hits.map(neighbour)).catch(() => []);
   }
-  const vector = await (deps.query ?? embedQuery)(text, ctx.region).catch(() => null);
+  const vector = await embeddingBatch(ctx, "search_lookup", () => (deps.query ?? embedQuery)(text, ctx.region)).catch(() => null);
   if (!vector) return [];
   return nearestBrandMapRecords(ctx, { kind: "situation", vector, limit: opts.limit, statuses }, deps.vectors).catch(() => []);
 }

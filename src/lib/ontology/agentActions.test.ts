@@ -4,7 +4,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { deterministicContactId } from "@/lib/crm/identifiers";
 import { agentDedupeKey, type AgentActionId } from "@/lib/types/agentAction";
-import { agentActionReviewItem, agentActionReviewItemId, getAgentAction, listAgentActionsForPerson, listOpenAgentActions, pageAgentActions } from "./agentActions";
+import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
+import { agentActionReviewItem, agentActionReviewItemId, getAgentAction, listAgentActionsForPerson, listOpenAgentActions, listRecentAgentActions, pageAgentActions } from "./agentActions";
 import type { ContactPersonId } from "./person";
 
 const ctx: TenantContext = { tenantId: "ten_demo", region: "us", source: "system" };
@@ -60,6 +61,26 @@ describe("listOpenAgentActions", () => {
     const mine = await propose(db, "mine");
     const open = await listOpenAgentActions(ctx, { action: "person_fields.suggest", now: "2026-11-20T12:00:00.000Z", limit: 50, db });
     expect(open.map((a) => a.id)).toEqual([mine]);
+  });
+});
+
+describe("listRecentAgentActions", () => {
+  it("reads one action in one state made in a range, newest first, through the same index", async () => {
+    const db = new FakeFirestore();
+    const before = await propose(db, "before", { at: "2026-11-19T23:59:59.999Z" });
+    const first = await propose(db, "first", { at: "2026-11-20T00:00:00.000Z" });
+    const later = await propose(db, "later", { at: "2026-11-20T18:00:00.000Z" });
+    const next = await propose(db, "next", { at: "2026-11-21T00:00:00.000Z" });
+    const ops: string[] = [];
+    const range = { createdFrom: "2026-11-20T00:00:00.000Z", createdBefore: "2026-11-21T00:00:00.000Z" };
+    const day = await listRecentAgentActions(ctx, { action: "person_fields.suggest", state: "proposed", ...range, db: shapeRecordingFirestore(db, ops) });
+    expect(day.map((a) => a.id)).toEqual([later, first]);
+    expect(day.map((a) => a.id)).not.toEqual(expect.arrayContaining([before, next]));
+    // Equality on action and state, a range on createdAt and its order: (tenantId, action, state, createdAt desc).
+    expect(ops).toContain("where tenantId ==");
+    expect(ops.filter((o) => o !== "where tenantId ==")).toEqual(["where action ==", "where state ==", "where createdAt >=", "where createdAt <", "orderBy createdAt"]);
+    // With no range, as its other callers read it.
+    expect((await listRecentAgentActions(ctx, { action: "person_fields.suggest", state: "proposed", db })).map((a) => a.id)).toEqual([next, later, first, before]);
   });
 });
 

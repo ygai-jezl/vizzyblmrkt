@@ -18,16 +18,30 @@ const LIMIT = { prefix: "usage_agent", burstLimit: 10, hourlyLimit: 120 };
 
 export const NOTE =
   "Counts run from the 1st of the month (UTC). A null monthlyLimit means no limit. AI model use counts the tokens of every Gemini call the app makes for this brand, Vizzy's chat included; " +
-  "it doesn't count the Memory Bank's own model or the voice chat on waitlist pages. " +
+  "it doesn't count the Memory Bank's own model, and voice calls count in seconds, not tokens. " +
   "In a month counted, even in part, before workflow writing was split (late 2026), Writing posts also holds the workflow emails, hub content, briefs and angles written before the split. " +
   "To change a limit or plan, ask whoever runs this copy of YouGrow.";
 
-/** Said only where Talk with Vizzy by voice is on, or its seconds are listed. */
-export const VOICE_NOTE = "Voice conversations counts the seconds of each Talk with Vizzy call, from its start to its end.";
+/** Said only where its row is listed: Talk with Vizzy by voice is on, or some seconds were counted. */
+export const VOICE_NOTE =
+  "Voice conversations counts the seconds of each Talk with Vizzy call, from its start to its end, and of each sign-up voice chat on a waitlist page, " +
+  "as the person's browser reported it, at most 5 minutes a chat. A sign-up voice chat is counted once per sign-up, when the chat is saved; " +
+  "a chat that is never saved (closed early, or nothing said) is not counted.";
 
-/** The note for a usage answer: the voice sentence only when its row is there. */
-export function usageNote(rows: ReadonlyArray<{ feature?: string; key?: string }>): string {
-  return rows.some((r) => (r.feature ?? r.key) === "voice_seconds") ? `${NOTE} ${VOICE_NOTE}` : NOTE;
+/** Said where AI model use has its tokens by kind. */
+export const TOKEN_KINDS_NOTE =
+  "AI model use's byKind splits its tokens: inputTokens are what the models read (prompts, and results a tool fed back such as pages a search found), outputTokens what they wrote, " +
+  "thinkingTokens what they spent reasoning before they answered, and cachedTokens the part of inputTokens read from a cache, which costs less. Calls counted before the split are in usedThisMonth only, so the kinds can add up to less.";
+
+/** Said where Search vectors is listed. */
+export const SEARCH_VECTORS_NOTE =
+  "Search vectors counts the tokens the embedding models read to turn the brand's records, its knowledge and the questions looked up into vectors, for search by meaning.";
+
+/** The note for a usage answer: each extra sentence only when its row is there. */
+export function usageNote(rows: ReadonlyArray<{ feature?: string; key?: string; byKind?: unknown }>): string {
+  const has = (key: string) => rows.some((r) => (r.feature ?? r.key) === key);
+  const kinds = rows.some((r) => (r.feature ?? r.key) === "model_tokens" && r.byKind);
+  return [NOTE, kinds ? TOKEN_KINDS_NOTE : null, has("embedding_tokens") ? SEARCH_VECTORS_NOTE : null, has("voice_seconds") ? VOICE_NOTE : null].filter(Boolean).join(" ");
 }
 
 export async function usageAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
@@ -63,7 +77,22 @@ function rowForAgent(row: MonthlyRow) {
             .map(([model, n]) => ({ model, usedThisMonth: n })),
         }
       : {}),
+    ...kindsForAgent(row.byKind),
   };
+}
+
+/** AI model use's tokens by kind, under their own number names (each has its meaning). */
+function kindsForAgent(byKind: MonthlyRow["byKind"]) {
+  return byKind
+    ? {
+        byKind: {
+          inputTokens: byKind.input ?? 0,
+          outputTokens: byKind.output ?? 0,
+          thinkingTokens: byKind.thinking ?? 0,
+          cachedTokens: byKind.cached ?? 0,
+        },
+      }
+    : {};
 }
 
 export async function agentUsage(ctx: TenantContext, deps: UsageDeps & { summary?: (ctx: TenantContext) => Promise<UsageSummary> } = {}): Promise<ApiResult> {
@@ -77,11 +106,11 @@ export async function agentUsage(ctx: TenantContext, deps: UsageDeps & { summary
           organisation: {
             name: summary.organisation?.name ?? null,
             brandNames: (summary.brands ?? []).map((b) => b.name),
-            thisMonth: summary.organisationResources.map((r) => ({ key: r.resource, label: r.label, unit: r.unit, usedThisMonth: r.used })),
+            thisMonth: summary.organisationResources.map((r) => ({ key: r.resource, label: r.label, unit: r.unit, usedThisMonth: r.used, ...kindsForAgent(r.byKind) })),
           },
         }
       : {}),
-    note: usageNote([...summary.monthly, ...(summary.organisationResources ?? []).map((r) => ({ key: r.resource }))]),
+    note: usageNote([...summary.monthly, ...(summary.organisationResources ?? []).map((r) => ({ key: r.resource, byKind: r.byKind }))]),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
 }

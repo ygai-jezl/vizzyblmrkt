@@ -1,4 +1,5 @@
 import { forTenant, getTenantById, verifyOwner, knowledgeChunksRef } from "@/lib/tenant";
+import { embeddingBatch } from "@/lib/plans/meter";
 import type {
   FirestoreLike,
   KnowledgeCollectionLike,
@@ -96,7 +97,7 @@ export async function retrieveSemanticKnowledgeContext(
 
   // 2. Embed the query (asymmetric: RETRIEVAL_QUERY / CODE_RETRIEVAL_QUERY).
   const embed = deps.embed ?? defaultEmbedQuery;
-  const queryVector = await embed(req.queryText, req.ctx.region, { code: req.code });
+  const queryVector = await embeddingBatch(req.ctx, "search_lookup", () => embed(req.queryText, req.ctx.region, { code: req.code }));
   if (!queryVector) return null;
 
   // 3. K-NN over the owner's knowledge subcollection, with optional pre-filters.

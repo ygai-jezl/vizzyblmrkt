@@ -4,6 +4,7 @@ import { parseSubject } from "@/lib/brandMap/records";
 import { readBrandMap } from "@/lib/brandMap/store";
 import { articlesOnSubject } from "@/lib/competitors/articles";
 import { listCompetitors } from "@/lib/competitors/store";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { searchBrand, type SearchOutcome } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
 import { collectSignal, lookUpQuestion, ownHostsOf, type CollectDeps } from "@/lib/signals/collect";
@@ -111,10 +112,13 @@ export async function sortStep(ctx: TenantContext, run: AutopilotRun, deps: Find
     trays[v.verdict].push(item);
   });
   const search = deps.search ?? ((c, t, o) => searchBrand(c, t, o));
-  for (const item of trays.use.slice(0, YOU_MARKS)) {
-    const found = await search(ctx, item.text, { limit: 3 }).catch(() => null);
-    const own = found?.ok ? found.result.hits.find((h) => OWN_KINDS.has(h.kind)) : undefined;
-    item.you = own ? own.title.slice(0, 120) : null;
-  }
+  // One lookup batch on the meter for these searches: one write, not one a search.
+  await embeddingBatch(ctx, "search_lookup", async () => {
+    for (const item of trays.use.slice(0, YOU_MARKS)) {
+      const found = await search(ctx, item.text, { limit: 3 }).catch(() => null);
+      const own = found?.ok ? found.result.hits.find((h) => OWN_KINDS.has(h.kind)) : undefined;
+      item.you = own ? own.title.slice(0, 120) : null;
+    }
+  }, { db: deps.db });
   return { step: run.mode === "draft" ? "create" : "sorted", trays, error: null };
 }

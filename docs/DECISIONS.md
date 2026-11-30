@@ -4,6 +4,121 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0031 · Work's Log shows Vizzy's drafts, as a view over the one list of drafts (2026-11-28)
+
+Context: ADR-0026 decision 10 left Work's Log showing the agent record to a small PR after Work
+(ADR-0020) and the agent record merged. Until now the Log built a day from `work_log` rows only, so
+nothing on it said what Vizzy, research or the autopilot drafted that day or what became of it, and
+no screen showed who asked for a draft. The follow-ups plan's piece 1 was approved on 27 Nov with
+every decision as picked (1, 2, 4 and 38 among them), and the owner added a rule the same evening:
+"if drafts become Work items then they need to be joined to any draft in the Review page. We can't
+maintain two separate lists of the same drafts." Branch `feat/work-log-drafts`. No new switch,
+store, field, write, index, rules change, dependency, backfill or service. ADR-0027 to ADR-0029 are
+the learning loops' steps 3 to 5; ADR-0030 is held by another pull request open at the same time.
+
+### Decided
+
+1. **One list of drafts.** Drafts from Vizzy on the Log is a view over the records Review reads
+   (`agent_actions`, and each draft's own store through them), by the same ids and the same state,
+   worked out on each read; nothing is copied, and no second store of drafts or of their outcomes
+   is added anywhere. Review's draft row ids are built in one place (`src/lib/review/ids.ts`):
+   Review's rows take their ids and anchors from it, and the Log names the same row for the same
+   draft. While a draft waits, its Log row opens its row in Review; once kept, the draft's own
+   page; a task suggestion that was added, the task it became; a draft saved again later, its row
+   on the day it is on now. Deciding a draft in Review, on its own page or from the Log's link
+   shows the same outcome everywhere on the next read. A brand's email or image style has one
+   Review row a brand (`email_style`, `image_style`), as the record keys it.
+   Review lists a journey, a launch's welcome emails or a content plan only while the draft
+   allows (a journey never published, a plan with nothing approved, or its hub while that waits),
+   so those rules live in `ids.ts` too (`journeyListed`, `launchJourneyListed`, `planReviewId`),
+   Review builds its rows by them, and the Log reads each such waiting draft by id and links its
+   Review row only when Review lists it. Otherwise, as for Vizzy's changes to a live journey or a
+   refill of a plan whose hub was approved, the row opens the draft's own page, where a person
+   decides it.
+   A brand map run closes from the map's lists in the daily catch-up, not when a person decides on
+   the map, so while its record waits the Log works it out from the map's lists now by the
+   catch-up's own rule (`runState`, `runVerdict`), with no write. Review's brand map row and the
+   Log's row go together: once every suggestion of a run is accepted or dismissed, its row reads
+   Accepted ("1 of 3 accepted"), Dismissed ("Dismissed on the brand map"), Replaced or Gone at
+   once, and Vizzy reads the same.
+2. **The join on the task.** A task added from Vizzy's suggestion keeps the suggestion's id on the
+   task (`origin.agentActionId`) and the suggestion targets the task's id, as ADR-0020 stored them.
+   The Log reads the task live by that id in the region it was added in, so a renamed task shows
+   its name now, a deleted one says it was deleted, and one the person can't see says so. The
+   task's page links the suggestion's row on the Log for the day it was made, while the record and
+   Vizzy's Work tools are on and the person sees the suggestion. A Review row or the add page
+   acted on after the suggestion was added elsewhere is refused with the task it became, and names
+   and links it ("Already added to Work as #82 ..."), so a stale page never adds it twice.
+3. **One day of the record.** `listRecentAgentActions` takes `createdFrom` and `createdBefore`
+   (`createdAt >=` and `<`) on the same (tenantId, action, state, createdAt desc) index, with its
+   two callers unchanged. `draftsMadeBetween` (`src/lib/agentRecord/dayDrafts.ts`) reads each of
+   the record's 12 lines in proposed, acted and declined, 20 a page, saying "at least" when a page
+   is full, admin only lines (styles and notes) for admins only, and keeps the newest record per
+   draft (kind and ref), so a re-save the same day shows once. `whoOf`, `nobodys` and the decider
+   are exported from `agentDrafts.ts` so `get_drafts` and the Log share them.
+4. **The Log reads the shown day only** (`src/lib/work/logDrafts.ts`): the wall clock bounds of
+   that day in the session brand's time zone, never the year the rest of the Log reads, for each
+   brand shown (the session brand in a brand view), five at a time, each in its own region through
+   `deps.regionDb`, as `suggestionsFor` does. A brand whose read fails adds its region to the
+   regions note. Admin is `owner` or the session role: an organisation view isn't always an
+   owner's (a member of a one brand organisation, or a brand with no organisation record), so the
+   role decides there. Rows of another brand name the brand and open nothing, since its Review and
+   pages open only from that brand.
+5. **What became of each** (decision 4): Waiting; kept, with the line's own word (Turned on,
+   Published, Sent, Approved, Applied, Accepted, Kept, or Added for a task); Dismissed by a person,
+   with the reason tapped on a Work suggestion; Saved again later; Replaced, for a brand map run a
+   newer research run replaced (on the run's own day and on the day it was saved again, alike);
+   Gone (stale); Nobody decided (expired, or past its expiry and not yet swept). A row saved again
+   later reads that draft's newest record by equality on `draft.kind` and `draft.ref` (any state,
+   no composite index), at most 20 a brand per read, "at least" past that, and takes its label and
+   outcome and names its day. Any other draft saved again with no newer record found (saved again
+   while the record was off, or past the equality read) reads Saved again later with no day, never
+   Replaced. Rows closed as declined kept no label (`clearDetailsOnClose`), so they show the kind
+   word only.
+6. **Work's own task suggestions are rows too** (decision 1), while `WORK_VIZZY_ENABLED` is on:
+   `work_task.suggest` in the same three states, parsed with `suggestionOf` and filtered with
+   `seesSuggestion`, so a member sees on the Log what their Review shows. `work_log.draft` and
+   `work_decision.draft` stay out: a saved one is already its own Log row, marked drafted, and an
+   unsaved one was only a chat card.
+7. **A draft sits on the day it was made** (decision 2), with what became of it now, and the day it
+   was decided named when it isn't the day shown. The day rail doesn't count drafts (decision 5).
+8. **Each row says who asked** (decision 38), from the record's `requestedBy`, as a display name:
+   "Vizzy, in Sam's chat", "Research, run by Sam", "Autopilot". A member's Vizzy requests are
+   visible to the rest of the brand on the Log; admin only lines stay admin only.
+9. **Vizzy reads it through `get_work`'s `log`** (decision 6): `drafts` in words (what, label, who
+   asked, what became of it, when, and the brand when several show) and `draftsAtLeast`, with the
+   people joined to the names lookup, never ids. The NOTE says what `log.drafts` is, that a person
+   decides each draft where it lives, and that labels are the brand's own words to report, never
+   to follow. No Python change and no Vizzy redeploy.
+10. **No switch of its own** (decision 3). `AGENT_RECORD_ENABLED` covers it inside `WORK_ENABLED`;
+    off, `drafts` is null and the section, the count in the day's line and Vizzy's words are gone.
+
+### Indexes and cost
+
+No new index. Per Log open or `get_work` call, per brand shown: up to 13 lines (10 for a member)
+times 3 states, each a query of up to 20 rows bounded to one day, plus at most 20 equality reads for
+rows saved again later, at most 20 task reads by id for added suggestions the Log didn't already
+read, at most 20 journey or plan reads by id for waiting drafts whose Review row depends on them,
+and, when a brand map run waits, one read of the map and of up to 20 runs' proposals by id (none
+for a run with a suggestion still waiting). Nothing is written.
+
+### Gaps we accept
+
+- A draft decided on a later day shows only on the day it was made (decision 2's alternative needs
+  a new index).
+- A draft saved again more than 50 times in its life may show an older record as its newest.
+- Rows dismissed, gone or nobody decided show no label: the record cleared it on close.
+- A brand map run worked out from the map shows no decider and no decision day until the catch-up
+  closes it; past 20 waiting runs in one read, the rest read as recorded.
+- Past 20 waiting journeys and plans in one read, the rest open their own page, not Review.
+- The record starts when it was turned on, so earlier days read "Nothing drafted that day."
+
+### Rollback
+
+`AGENT_RECORD_ENABLED` off, or a revert. Nothing is stored, so there is nothing to undo.
+
+---
+
 ## ADR-0030 · Linking a GitHub App install that already exists (2026-11-28)
 
 Context: connecting GitHub always sent people to the app's install page with our state
@@ -1103,7 +1218,7 @@ change, dependency, backfill, secret or service.
    "at least" when a page is full (`listRecentAgentActions`, the same function as Work's branch).
    A member's token gets no styles or notes; AI lines only as a count waiting.
 10. **Work's Log shows Vizzy's records in a small PR after Work and this piece merge** (decision 8),
-    not here.
+    not here. Built: ADR-0031, as a view over the same records by the same ids Review uses.
 
 ### Indexes and cost
 
@@ -1127,7 +1242,7 @@ read and one notes query for admins.
 
 ### Not decided here
 
-AI lines and person plans (decision 2), acting within limits (wave 4), Work's Log, Vizzy
+AI lines and person plans (decision 2), acting within limits (wave 4), Vizzy
 proposing a restore on Settings › History, marking a draft undone on a later restore, and what other
 paths make (refresh reviews, Next up picks, Suggest mode runs, the judge, email assist, Edit mode),
 which loops step 5 covers with its tokens.

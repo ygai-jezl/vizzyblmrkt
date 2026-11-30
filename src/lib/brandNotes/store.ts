@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { embedDocuments, embedQuery } from "@/lib/agents/embeddings";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { noteIdOfQuestionRef, noteQuestionRef, noteSearchSources } from "@/lib/search/family";
 import { embedForFamily, indexFamily, nearestFamily, removeFamily, type FamilyDeps } from "@/lib/search/familyIndex";
 import { isOldVectorsRetired, isSearchFamilyIndexEnabled, isSearchNoteReadsEnabled } from "@/lib/search/flags";
@@ -76,7 +77,7 @@ export async function embedNote(
   if (isOldVectorsRetired()) return false;
   try {
     const content = [note.question, note.text].filter((s) => s?.trim()).join("\n");
-    const [vector] = await (deps.embed ?? embedDocuments)([{ content, title: "What we've seen" }], ctx.region);
+    const [vector] = await embeddingBatch(ctx, "search_index", () => (deps.embed ?? embedDocuments)([{ content, title: "What we've seen" }], ctx.region));
     if (!vector) return false;
     await writeBrandMapVector(ctx, { kind: "note", ref: note.id, status: note.status }, vector, deps.db);
     return true;
@@ -118,8 +119,9 @@ export async function noteVectors(ctx: TenantContext, texts: string[], as: "quer
   if (!texts.length) return [];
   const tag = (onIndex: boolean) => (v: number[] | null | undefined): NoteVector | null => (v?.length ? { onIndex, values: v } : null);
   if (readsIndex()) return (await embedForFamily(ctx, texts, as === "query" ? { query: true } : { title: (t) => t }, deps)).map(tag(true));
-  if (as === "query") return Promise.all(texts.map(async (t) => tag(false)(await (deps.query ?? embedQuery)(t.slice(0, 2000), ctx.region).catch(() => null))));
-  const made = await (deps.embed ?? embedDocuments)(texts.map((content) => ({ content, title: QUESTION_TITLE })), ctx.region).catch(() => texts.map(() => null));
+  // One lookup batch on the meter for all the texts.
+  if (as === "query") return embeddingBatch(ctx, "search_lookup", () => Promise.all(texts.map(async (t) => tag(false)(await (deps.query ?? embedQuery)(t.slice(0, 2000), ctx.region).catch(() => null)))));
+  const made = await embeddingBatch(ctx, "search_lookup", () => (deps.embed ?? embedDocuments)(texts.map((content) => ({ content, title: QUESTION_TITLE })), ctx.region)).catch(() => texts.map(() => null));
   return texts.map((_, i) => tag(false)(made[i]));
 }
 
@@ -346,9 +348,11 @@ async function embedQuestions(ctx: TenantContext, notes: BrandNote[], deps: Note
     const all = given && notes.every((n) => given.has(n.question ?? ""));
     const vectors = all
       ? notes.map((n) => given.get(n.question ?? "")!)
-      : await (deps.embed ?? embedDocuments)(
-          notes.map((n) => ({ content: n.question ?? "", title: QUESTION_TITLE })),
-          ctx.region,
+      : await embeddingBatch(ctx, "search_index", () =>
+          (deps.embed ?? embedDocuments)(
+            notes.map((n) => ({ content: n.question ?? "", title: QUESTION_TITLE })),
+            ctx.region,
+          ),
         );
     await Promise.all(
       notes.map((n, i) => {

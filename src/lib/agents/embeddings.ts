@@ -2,6 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { GoogleAuth } from "google-auth-library";
 import type { Region } from "@/lib/types/tenant";
 import { EMBEDDING_DIM, EMBEDDING_MODEL } from "@/lib/types/knowledgeBase";
+import { countEmbedding } from "./embeddingTally";
 
 /**
  * Vertex AI text-embedding service (`text-embedding-005`, 768-dim) for the
@@ -33,6 +34,11 @@ import { EMBEDDING_DIM, EMBEDDING_MODEL } from "@/lib/types/knowledgeBase";
  *    indexes. Its vectors are NOT comparable with text-embedding-005 ones, which
  *    is fine on a laptop where every stored vector comes from this path; never
  *    copy laptop vectors into a deployed project.
+ *
+ * Metered (USAGE_METER_ENABLED): each request tells the batch open around it (embeddingTally.ts)
+ * the input tokens Google reports for it, or that it failed. The batch, opened by the caller with
+ * embeddingBatch (src/lib/plans/meter.ts), writes them once. The Gemini Developer API reports no
+ * tokens, so a laptop counts requests only.
  */
 
 const CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
@@ -143,6 +149,24 @@ export function parsePredictResponse(payload: unknown): number[][] {
   });
 }
 
+/** The input tokens a :predict response reports (each prediction's statistics.token_count); 0 when none. */
+export function predictTokens(payload: unknown): number {
+  const preds = (payload as { predictions?: unknown })?.predictions;
+  if (!Array.isArray(preds)) return 0;
+  let n = 0;
+  for (const p of preds) {
+    const stats = (p as { embeddings?: { statistics?: { token_count?: unknown; tokenCount?: unknown } } })?.embeddings?.statistics;
+    const t = stats?.token_count ?? stats?.tokenCount;
+    if (typeof t === "number" && t > 0) n += t;
+  }
+  return Math.floor(n);
+}
+
+/** The input tokens an SDK embedContent response reports (Vertex only); 0 when none. */
+function embedContentTokens(res: { embeddings?: Array<{ statistics?: { tokenCount?: number } }> } | null | undefined): number {
+  return (res?.embeddings ?? []).reduce((n, e) => n + (typeof e.statistics?.tokenCount === "number" && e.statistics.tokenCount > 0 ? e.statistics.tokenCount : 0), 0);
+}
+
 /** Max instances per :predict call — the API caps batch size; chunk above this. */
 const MAX_BATCH = 200;
 /** Max texts per Gemini Developer API batchEmbedContents call. */
@@ -161,19 +185,27 @@ async function predict(
   const out: number[][] = [];
   for (let i = 0; i < instances.length; i += MAX_BATCH) {
     const batch = instances.slice(i, i + MAX_BATCH);
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(buildPredictBody(batch, taskType)),
-    });
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      throw new Error(`embeddings_${res.status}: ${detail.slice(0, 200)}`.trim());
+    let payload: unknown;
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(buildPredictBody(batch, taskType)),
+      });
+      if (!res.ok) {
+        const detail = await res.text().catch(() => "");
+        throw new Error(`embeddings_${res.status}: ${detail.slice(0, 200)}`.trim());
+      }
+      payload = await res.json();
+    } catch (err) {
+      countEmbedding(EMBEDDING_MODEL, 0, { lost: true });
+      throw err;
     }
-    out.push(...parsePredictResponse(await res.json()));
+    countEmbedding(EMBEDDING_MODEL, predictTokens(payload));
+    out.push(...parsePredictResponse(payload));
   }
   return out;
 }
@@ -210,11 +242,18 @@ async function embedWithGeminiApi(
   }
   const out: number[][] = [];
   for (const run of runs) {
-    const res = await geminiApiClient().models.embedContent({
-      model: LOCAL_EMBEDDING_MODEL,
-      contents: run.contents,
-      config: { taskType, outputDimensionality: EMBEDDING_DIM, ...(run.title ? { title: run.title } : {}) },
-    });
+    let res: Awaited<ReturnType<GoogleGenAI["models"]["embedContent"]>>;
+    try {
+      res = await geminiApiClient().models.embedContent({
+        model: LOCAL_EMBEDDING_MODEL,
+        contents: run.contents,
+        config: { taskType, outputDimensionality: EMBEDDING_DIM, ...(run.title ? { title: run.title } : {}) },
+      });
+    } catch (err) {
+      countEmbedding(LOCAL_EMBEDDING_MODEL, 0, { lost: true });
+      throw err;
+    }
+    countEmbedding(LOCAL_EMBEDDING_MODEL, embedContentTokens(res));
     const embeddings = res.embeddings ?? [];
     if (embeddings.length !== run.contents.length) {
       throw new Error(`embeddings_bad_response: expected ${run.contents.length} embeddings, got ${embeddings.length}`);
@@ -346,9 +385,11 @@ export async function embedForSearch(
             ...(taskType === "RETRIEVAL_DOCUMENT" && item.title ? { title: item.title } : {}),
           },
         });
+        countEmbedding(SEARCH_EMBEDDING_MODEL, embedContentTokens(res));
         const values = res.embeddings?.[0]?.values;
         out[i] = Array.isArray(values) && values.length === SEARCH_EMBEDDING_DIM ? normalizeVector(values) : null;
       } catch (err) {
+        countEmbedding(SEARCH_EMBEDDING_MODEL, 0, { lost: true });
         if (failures++ === 0) console.warn("[embeddings] embedForSearch failed:", err instanceof Error ? err.message.slice(0, 200) : "error");
       }
     }

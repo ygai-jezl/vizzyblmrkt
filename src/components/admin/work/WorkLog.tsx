@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarClock, GitCommitHorizontal, ListChecks, Scale, Sparkles } from "lucide-react";
@@ -14,9 +14,16 @@ import {
   checkSaidLine,
   dayNWords,
   dayTitle,
+  draftAskedLine,
+  draftDecidedLine,
+  draftKindWord,
+  logDayLink,
+  draftOutcomeWord,
+  DRAFT_OUTCOME_TONE,
   ENTRY_STATE_LABEL,
   ENTRY_STATE_TONE,
   initialsOf,
+  logDraftAnchor,
   logRegionsDownText,
   planApprovalWords,
   planKeyOf,
@@ -31,6 +38,7 @@ import { timeOf } from "@/lib/work/words";
 import type { DraftedNote, LogScreen } from "@/lib/work/screens";
 import { DRAFT_COPY } from "@/lib/work/draft";
 import { carryOffer, type MovedTask } from "@/lib/work/day";
+import type { LogDraft } from "@/lib/work/logDrafts";
 import { workCall, workErrorText } from "./api";
 import { CheckActions } from "./CheckActions";
 
@@ -59,11 +67,84 @@ export function decisionWords(d: WorkLogRowOf<"decision">, o: { me: string; name
   return `${label(dec.chosen.option)}, by ${who}.${rec}`;
 }
 
+/** Parts of a line, with a dot between each. */
+function dotted(parts: ReadonlyArray<ReactNode | null | false>): ReactNode {
+  const shown = parts.filter((p): p is ReactNode => p !== null && p !== false && p !== "");
+  return shown.map((p, i) => (
+    <Fragment key={i}>
+      {i > 0 ? " · " : null}
+      {p}
+    </Fragment>
+  ));
+}
+
+const LINK = "underline underline-offset-4 hover:text-neutral-800 dark:hover:text-neutral-200";
+
+/**
+ * One of Vizzy's drafts on the Log (ADR-0031): the draft's label and kind, what became of it, who
+ * asked and who decided, and a link back to the one list: its row on Review while it waits, its
+ * own page once kept, the task it became, or the day it was saved again. The label is the brand's
+ * own words, shown as written.
+ */
+export function DraftRow({ d, me, names, timeZone, day, brandName }: { d: LogDraft; me: string; names: Readonly<Record<string, string>>; timeZone: string; day: string; brandName: string | null }) {
+  const kind = draftKindWord(d.kind);
+  const later = d.later;
+  const task = d.task;
+  return (
+    <li id={logDraftAnchor(d.id)} className="flex scroll-mt-16 items-start gap-2 rounded-md border border-neutral-200 p-2.5 text-sm target:ring-2 target:ring-sky-400 dark:border-neutral-800">
+      <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+        <Sparkles size={14} />
+      </span>
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className="flex flex-wrap items-center gap-1.5">
+          {d.label ? (
+            <>
+              <span className="font-medium">“{d.label}”</span>
+              <span className="text-neutral-500">· {kind}</span>
+            </>
+          ) : (
+            <span className="font-medium">{kind}</span>
+          )}
+          <Chip tone={DRAFT_OUTCOME_TONE[d.outcome]}>{draftOutcomeWord(d)}</Chip>
+        </p>
+        <p className="text-xs text-neutral-500">
+          {dotted([
+            draftAskedLine(d.agent, d.requestedBy, me, names),
+            draftDecidedLine(d, { me, names, timeZone, day }),
+            task === "deleted" ? WORK_COPY.deletedTask : task === "hidden" ? WORK_COPY.hiddenTask : null,
+            task && typeof task === "object" && d.open?.to === "task" ? (
+              <Link href={d.open.href} className={LINK}>
+                #{task.ref} {task.title}
+              </Link>
+            ) : null,
+            later ? (
+              <span>
+                <Link href={later.href} className={LINK}>
+                  {logDayLink(later.day)}
+                </Link>
+                : {draftDecidedLine(later, { me, names, timeZone, day: later.day }) ?? draftOutcomeWord(later)}
+              </span>
+            ) : null,
+            brandName,
+            d.open && d.open.to !== "task" ? (
+              <Link href={d.open.href} className={LINK}>
+                {d.open.to === "review" ? WORK_COPY.openInReview : WORK_COPY.openDraft}
+              </Link>
+            ) : null,
+          ])}
+        </p>
+      </div>
+      <span className="shrink-0 text-xs tabular-nums text-neutral-500">{timeOf(d.made, timeZone)}</span>
+    </li>
+  );
+}
+
 /**
  * The Log (/admin/work/log): it opens on Today. A day rail, the workstreams still in flight (each
  * carries over until someone logs it Done, never retyped), the box to log one, today's checks due
  * with their buttons, the tasks that moved and the decisions made. Before anyone has logged today,
- * Nothing logged yet offers Carry over. A past day is read only.
+ * Nothing logged yet offers Carry over. While the agent record is on, Drafts from Vizzy lists what
+ * Vizzy drafted that day as it stands now. A past day is read only.
  */
 export function WorkLog({ screen }: { screen: LogScreen }) {
   const { day, me, names } = screen;
@@ -118,6 +199,11 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
             <span>
               <b className="text-neutral-800 dark:text-neutral-200">{decisions.length}</b> {decisions.length === 1 ? "decision" : "decisions"}
             </span>
+            {day.drafts !== null ? (
+              <span>
+                <b className="text-neutral-800 dark:text-neutral-200">{day.drafts.length}</b> {day.drafts.length === 1 ? "draft" : "drafts"} from Vizzy
+              </span>
+            ) : null}
           </p>
         </div>
         {screen.day.regionsDown.length ? (
@@ -288,6 +374,28 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
             <p className="text-sm text-neutral-500">{today ? WORK_COPY.noDecisionsToday : WORK_COPY.noDecisionsPast}</p>
           )}
         </section>
+
+        {day.drafts !== null ? (
+          <section aria-labelledby="wk-dr-h" className="space-y-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 id="wk-dr-h" className="flex items-center gap-1.5 text-sm font-semibold">
+                <Sparkles size={14} aria-hidden />
+                {WORK_COPY.draftsTitle}
+              </h3>
+              <span className="text-xs text-neutral-500">{today ? WORK_COPY.draftsHint : WORK_COPY.draftsPastHint}</span>
+            </div>
+            {day.drafts.length ? (
+              <ul className="space-y-2">
+                {day.drafts.map((d) => (
+                  <DraftRow key={d.id} d={d} me={me} names={names} timeZone={tz} day={day.day} brandName={screen.multiBrand ? (brandName(d.brandId) ?? null) : null} />
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-neutral-500">{today ? WORK_COPY.noDraftsToday : WORK_COPY.noDraftsPast}</p>
+            )}
+            {day.draftsAtLeast ? <p className="text-xs text-neutral-500">{WORK_COPY.draftsAtLeast}</p> : null}
+          </section>
+        ) : null}
 
         <p className="text-xs text-neutral-500 dark:text-neutral-400">
           {WORK_COPY.logFoot}

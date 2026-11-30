@@ -1,4 +1,5 @@
 import { embedDocuments, embedQuery } from "@/lib/agents/embeddings";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { articleIdOfRef, competitorArticleRef, competitorArticleSource } from "@/lib/search/family";
 import { embedForFamily, indexFamily, nearestFamily, removeFamily, type FamilyDeps } from "@/lib/search/familyIndex";
 import { isOldVectorsRetired, isSearchCompetitorReadsEnabled, isSearchFamilyIndexEnabled } from "@/lib/search/flags";
@@ -286,7 +287,7 @@ export async function embedArticle(
   // Retired (ADR-0025): nothing is embedded for brand_map_vectors.
   if (isOldVectorsRetired()) return indexed;
   try {
-    const [vector] = await (deps.embed ?? embedDocuments)([{ content: articleText(a), title: "Competitor article" }], ctx.region);
+    const [vector] = await embeddingBatch(ctx, "search_index", () => (deps.embed ?? embedDocuments)([{ content: articleText(a), title: "Competitor article" }], ctx.region));
     if (!vector) return indexed;
     await writeBrandMapVector(ctx, { kind: "competitor_article", ref: a.id, status: "kept" }, vector, deps.db);
     return true;
@@ -331,13 +332,16 @@ export async function questionsNobodyCovers(
     if (checked.some((c) => c === null)) return null;
     return checked.flatMap((c) => (c && !c.covered ? [c.id] : []));
   }
-  const checked = await Promise.all(
-    questions.map(async (q) => {
-      const vector = await (deps.query ?? embedQuery)(q.text.slice(0, 2000), ctx.region).catch(() => null);
-      if (!vector) return null;
-      const near = await nearestBrandMapRecords(ctx, { kind: "competitor_article", vector, limit: 1, statuses: ["kept"], minSim }, deps.vectors).catch(() => null);
-      return near ? { id: q.id, covered: near.length > 0 } : null;
-    }),
+  // One lookup batch on the meter for all the questions.
+  const checked = await embeddingBatch(ctx, "search_lookup", () =>
+    Promise.all(
+      questions.map(async (q) => {
+        const vector = await (deps.query ?? embedQuery)(q.text.slice(0, 2000), ctx.region).catch(() => null);
+        if (!vector) return null;
+        const near = await nearestBrandMapRecords(ctx, { kind: "competitor_article", vector, limit: 1, statuses: ["kept"], minSim }, deps.vectors).catch(() => null);
+        return near ? { id: q.id, covered: near.length > 0 } : null;
+      }),
+    ),
   );
   if (checked.some((c) => c === null)) return null;
   return checked.flatMap((c) => (c && !c.covered ? [c.id] : []));
@@ -351,7 +355,9 @@ export async function nearestCompetitorArticles(
   deps: ArticleStoreDeps = {},
 ): Promise<Array<{ article: CompetitorArticle; sim: number }>> {
   const onIndex = isSearchCompetitorReadsEnabled();
-  const [vector] = onIndex ? await embedForFamily(ctx, [text], { query: true }, deps) : [await (deps.query ?? embedQuery)(text.slice(0, 2000), ctx.region).catch(() => null)];
+  const [vector] = onIndex
+    ? await embedForFamily(ctx, [text], { query: true }, deps)
+    : [await embeddingBatch(ctx, "search_lookup", () => (deps.query ?? embedQuery)(text.slice(0, 2000), ctx.region)).catch(() => null)];
   if (!vector) return [];
   const near = onIndex
     ? articleHits(await nearestFamily(ctx, ["competitor"], vector, { statuses: ["kept"], limit: opts.limit, minScore: opts.minSim, keep: (h) => articleIdOfRef(h.ref) !== null }, deps).catch(() => []))

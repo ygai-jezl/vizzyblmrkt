@@ -15,8 +15,8 @@ import { voiceChatDone } from "@/lib/waitlist/voiceChat";
  * - A connected product's stage, traits and facts, from the person's product users and the
  *   product's catalog.
  * - Company enrichment.
- * - The voice chat on a sign-up page: its summary, which the person's browser sent and nobody has
- *   checked. The conversation itself is served only to admins (its own route), never here.
+ * - The voice chat on a sign-up page: when it happened, on which launch, and how many turns. The
+ *   conversation itself is served only to admins (its own route), never here.
  */
 
 /** What the Data model shows for a field from elsewhere. */
@@ -45,8 +45,6 @@ export interface ReadOnlyValue {
 export interface VoiceChatSummary {
   signupId: string;
   launchName: string;
-  /** What the person's browser sent when the chat ended. Unchecked. */
-  summary: string | null;
   at: string;
   turns: number;
 }
@@ -142,7 +140,7 @@ export function personReadOnly(input: {
     });
     const chat = signup.aiConversation;
     if (chat && voiceChatDone(chat)) {
-      voiceChats.push({ signupId: signup.id, launchName, summary: chat.summary?.trim() || null, at: chat.capturedAt, turns: chat.transcript?.length ?? 0 });
+      voiceChats.push({ signupId: signup.id, launchName, at: chat.capturedAt, turns: chat.transcript?.length ?? 0 });
     }
   }
   const users = new Map(input.users.map((u) => [u.id, u]));

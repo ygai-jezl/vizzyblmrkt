@@ -99,6 +99,57 @@ function resolveTarget(region: Region): QueryTarget | null {
   return { region, project, dataset };
 }
 
+// --- the changelog mirror, for the deleted-rows sweep (./anonymise.ts) --------
+
+/** A region's mirror dataset: where the export extensions write `<collection>_raw_changelog`. */
+export interface MirrorTarget {
+  region: Region;
+  project: string;
+  dataset: string;
+  /** The BigQuery job location, matching the dataset's. */
+  location: string;
+}
+
+/**
+ * The region's mirror dataset, whatever ANALYTICS_BQ_ENABLED says (the extensions mirror every
+ * change either way). Null when the project or the region's dataset isn't configured. Both come
+ * from the server's env allowlist only, never from a request.
+ */
+export function mirrorTarget(region: Region): MirrorTarget | null {
+  const project = projectId();
+  const dataset = datasetForRegion(region);
+  if (!project || !dataset) return null;
+  return { region, project, dataset, location: BQ_LOCATION[region] };
+}
+
+/** Fully qualified, quoted name of a table in a mirror dataset (identifiers are env-only). */
+export function mirrorTable(target: MirrorTarget, table: string): string {
+  if (!DATASET_ID_RE.test(table)) throw new Error("invalid_table_name");
+  return fqtn(target.project, target.dataset, table);
+}
+
+/**
+ * Run one statement against a mirror dataset and return its rows. Unlike runQuery it THROWS on
+ * any failure, so the sweep can tell a missing dataset from a streaming buffer clash or a real
+ * error. `types` names each parameter's BigQuery type.
+ */
+export async function queryMirror<T = Record<string, unknown>>(
+  target: MirrorTarget,
+  sql: string,
+  params: Record<string, unknown>,
+  types?: Record<string, unknown>,
+): Promise<T[]> {
+  const client = await getClient(target.project);
+  if (!client) throw new Error("bigquery_client_unavailable");
+  const [rows] = await client.query({
+    query: sql,
+    params,
+    ...(types ? { types: types as never } : {}),
+    location: target.location,
+  });
+  return rows as T[];
+}
+
 /**
  * Run a parameterized query against a region's dataset. Returns the rows, or
  * `null` on any failure (missing table, auth, quota) — callers treat null as

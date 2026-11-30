@@ -58,3 +58,20 @@ export function isUsageMeterEnabled(): boolean {
 export function isUsageMeterUiEnabled(): boolean {
   return process.env.NEXT_PUBLIC_USAGE_METER_ENABLED === "true";
 }
+
+/**
+ * AI credits (ADR-0032, src/lib/plans/credits.ts): each paid action is counted on the brand's
+ * monthly meter as it finishes, credits are worked out from the price table when read, and the per
+ * brand checks on company lookups, AI lines, learning an app again from its repo and sign-up voice
+ * chats are read (CREDIT_CHECKED_FEATURES). Needs the usage meter and plans. Nothing is charged and
+ * nothing stops at the allowance (decision 29). Off: nothing is counted as credits and every brand
+ * keeps those four, whatever its plan says (decision 34).
+ */
+export function isAiCreditsEnabled(): boolean {
+  return isUsageMeterEnabled() && isPlansEnabled() && process.env.AI_CREDITS_ENABLED === "true";
+}
+
+/** Client mirror (build time): the AI credits row, What things cost and their help. */
+export function isAiCreditsUiEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_AI_CREDITS_ENABLED === "true";
+}

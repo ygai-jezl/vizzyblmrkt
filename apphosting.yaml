@@ -328,6 +328,20 @@ env:
     availability:
       - BUILD
       - RUNTIME
+  # AI credits (ADR-0032): count each paid action as it finishes, work out credits from the price
+  # table (src/lib/plans/credits.ts), and read the per brand checks on company lookups, AI lines,
+  # learning an app again from its repo and sign-up voice chats. Needs USAGE_METER_ENABLED and
+  # PLANS_ENABLED. Nothing is charged and nothing stops at the allowance. Off: no brand loses a feature.
+  - variable: AI_CREDITS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # The AI credits row and What things cost on Plan and usage, and their help.
+  - variable: NEXT_PUBLIC_AI_CREDITS_ENABLED
+    value: "false"
+    availability:
+      - BUILD
+      - RUNTIME
 
   # == Settings history ==
   # Settings > History (ADR-0023): every change to the brand's fields, journeys, product catalogs and

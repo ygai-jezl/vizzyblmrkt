@@ -144,7 +144,7 @@ export function talliedUsage(usage: AiUsage, spent: { searches: number; tokens: 
       if (!o?.lost) spent.searches += Math.max(0, Math.round(n));
       return usage.recordSearches(n, o);
     },
-    recordImages: (n) => usage.recordImages(n),
+    recordImages: (n, m) => usage.recordImages(n, m),
   };
 }
 

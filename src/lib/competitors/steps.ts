@@ -88,7 +88,7 @@ function usageFor(ctx: TenantContext, purpose: StepPurpose, deps: StepDeps): AiU
       return usage.recordModel(tokens, model, o);
     },
     recordSearches: (n, o) => usage.recordSearches(n, o),
-    recordImages: (n) => usage.recordImages(n),
+    recordImages: (n, m) => usage.recordImages(n, m),
   };
 }
 

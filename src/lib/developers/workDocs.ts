@@ -1,6 +1,7 @@
 import { GATE_STATES, nextWords, type Gate, type GateState, type PlanLinkState } from "@/lib/work/buildGate";
 import type { KeyReadTool } from "@/lib/work/keyTools";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import type { RemovedKind } from "@/lib/work/sessions/scan";
 import type { WorkWho } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
 
@@ -241,4 +242,40 @@ export const WORK_STATUS_WORDS: Readonly<Record<number, string>> = {
   413: "The body is over 256 KB.",
   429: "Too many calls just now: wait `Retry-After` seconds, then try again.",
   503: "Work can't check keys just now. Try again after `Retry-After`.",
+};
+
+// --- Recording coding sessions (plan sections 6b and decisions S6 to S11) -------------------------
+
+/** The hook's two routes: the only REST writes, and they take session events and transcript parts only. */
+export const HOOK_ROUTES = {
+  events: `${WORK_REST_BASE}/sessions/events`,
+  part: `${WORK_REST_BASE}/sessions/{id}/transcript/{part}`,
+} as const;
+
+/** What the hook does at each Claude Code event, as /developers/work lists it: the event, how long Claude Code waits, what is sent and what Work does. */
+export const HOOK_EVENT_ROWS: ReadonlyArray<readonly [string, string, string]> = [
+  [
+    "SessionStart",
+    "up to 10 seconds",
+    "Sends `start`: Claude Code's session id, how the chat started, the model, its title, where it runs, the repo as `owner/name`, the branch, the head commit and the folder's own name. Work finds or starts the session and links it by its branch; the hook prints the lines Work answers, which Claude Code adds to the chat before the first prompt.",
+  ],
+  ["Stop", "in the background", "Sends `stop`, at most once a minute a chat: the turns, the head and the new commits, each its id and first line. Then the transcript's new lines, in parts."],
+  ["PreCompact", "up to 5 seconds", "Sends nothing. It prints the session's facts, so Claude Code's summary keeps the session, the task, the branch and the pull request."],
+  ["PostCompact", "in the background", "Sends `compact`: Claude Code's summary, after the scan. Work keeps it as a compaction note."],
+  ["SessionEnd", "up to 5 seconds", "Sends `end` with its reason. Work marks the session paused. What is left to send goes in the background, or with the next start."],
+];
+
+/** What the scans replace, by the kind each part and note counts it as. */
+export const SCAN_ROWS: Readonly<Record<RemovedKind, string>> = {
+  private_key: "Private key blocks, whole.",
+  api_key: "Work keys, and Google, AWS, Stripe, OpenAI and Anthropic keys.",
+  token: "GitHub, Google access, Slack and npm tokens, and JSON web tokens.",
+  password: "`Authorization` and `X-Api-Key` header values, and the password in an address such as `https://user:password@host`.",
+  secret: "A random looking value given to a name ending in KEY, SECRET, TOKEN or PASSWORD, such as `STRIPE_SECRET=…` or `\"apiKey\": \"…\"`.",
+  secret_file: "What a tool read from a secret file, whole: `.env` files other than `.env.example`, `.pem`, `.key` and `.p12` files, ssh keys, `credentials*.json`, service account files, `.npmrc` and `.netrc`.",
+  email: "Email addresses, except at `example.com`, `example.org`, `example.net` and domains ending `.example`, `.test` or `.invalid`.",
+  phone: "Phone numbers written with + or tel:.",
+  card: "Card numbers that pass the Luhn check.",
+  bank_account: "IBANs that pass their check.",
+  image: "Images.",
 };

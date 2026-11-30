@@ -3,7 +3,11 @@ import { notFound } from "next/navigation";
 import { C, Code, Fields, H1, H2, H3, Lead, Note, OL, P, Pairs, UL } from "@/components/developers/Doc";
 import { MCP_PROTOCOL_VERSIONS } from "@/lib/connectors/mcp/client";
 import { docsOrigin, sourceRepoUrl } from "@/lib/developers/flags";
-import { nextExamples, WORK_GATE_ERRORS, WORK_REST_READS, WORK_SKILL_PATH, WORK_TOOL_ERRORS } from "@/lib/developers/workDocs";
+import { HOOK_EVENT_ROWS, HOOK_ROUTES, nextExamples, SCAN_ROWS, WORK_GATE_ERRORS, WORK_REST_READS, WORK_SKILL_PATH, WORK_TOOL_ERRORS } from "@/lib/developers/workDocs";
+import { REMOVED_KINDS, removedLabel } from "@/lib/work/sessions/scan";
+import { HOOK_CLOUD_ENTRIES_LINE, TRANSCRIPT_LIMITS } from "@/lib/work/sessions/transcriptWords";
+import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
+import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { AGENT_STEPS } from "@/lib/work/agentGuide";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
 import { KEY_TOOLS } from "@/lib/work/keyTools";
@@ -175,6 +179,56 @@ export default function WorkDocs() {
       <P>
         A flag such as <C>plan_waiting</C> is on with <C>1</C> or <C>true</C>. An answer is the tool&apos;s, as JSON; a
         refusal is <C>{"{error, message}"}</C>, with <C>issues</C> or <C>allowed</C> when they help. {script.note}
+      </P>
+
+      <H2 id="sessions">Record coding sessions</H2>
+      <P>
+        A Claude Code key with <strong>{SESSION_COPY.record}</strong> ticked records each chat on its person&apos;s computer as a
+        coding session on its task, through a hook in the MIT Node SDK. The third of the Claude Code lines above installs it:{" "}
+        <C>{claude.lines[2]}</C>. It asks before it adds five hooks to the person&apos;s own <C>~/.claude/settings.json</C>,
+        keeps the key in the system keychain, and never writes a project&apos;s settings. Whatever fails, a hook exits 0 and
+        prints nothing, so it never stops a chat.
+      </P>
+      <Fields head={["Claude Code event", "Waits", "What the hook does"]} rows={HOOK_EVENT_ROWS.map(([event, waits, what]) => [event, waits, what])} />
+      <H3>The hook&apos;s two routes</H3>
+      <UL>
+        <li>
+          <C>POST {HOOK_ROUTES.events}</C>: one event as JSON, <C>{"{v: 1, event, agentSessionId, …}"}</C>, at most{" "}
+          {n(WORK_SESSION_LIMITS.eventBytes / 1000)} KB, or {n(WORK_SESSION_LIMITS.eventBytesWithSummary / 1000)} KB with a
+          summary. It answers <C>{"{session, task, context, facts, transcript}"}</C>, where <C>transcript</C> is{" "}
+          <C>{"{on: true, nextPart, offset, minScan}"}</C> or <C>{"{on: false, why, message}"}</C>. A refusal is{" "}
+          <C>{"{error, message}"}</C>, with <C>context</C> when Work isn&apos;t recording because of the key: the one line the
+          hook prints at start.
+        </li>
+        <li>
+          <C>PUT {HOOK_ROUTES.part}</C>: one part of the transcript as gzipped JSON lines, at most{" "}
+          {TRANSCRIPT_LIMITS.partBytes / 1024 / 1024} MiB, with <C>X-Work-Offset</C> (how far into Claude Code&apos;s file it
+          reaches) and <C>X-Work-Scan</C> (the hook&apos;s scan version). It answers 201 when kept, 200 when that part was kept
+          already, or a refusal with its code and words.
+        </li>
+      </UL>
+      <P>
+        They take session events and transcript parts and nothing else: no task, plan or decision is written through REST. Both
+        go through the gate above, then check that the key is for Claude Code, writes back and records sessions.
+      </P>
+      <H3>What the scans remove</H3>
+      <P>
+        The hook scans every line, summary and commit&apos;s first line on the computer before it leaves, and Work scans
+        everything again with the same table before it keeps it. What they find is replaced with its label, and the rest of the
+        line stays. Answers count what was removed by kind.
+      </P>
+      <Fields head={["Label", "Kind", "What it replaces"]} rows={REMOVED_KINDS.map((k) => [removedLabel(k, ".env.local"), k, SCAN_ROWS[k]])} />
+      <P>
+        A scan finds the shapes it knows. A secret of a new shape, a person&apos;s name or a postal address can still get through,
+        so transcripts are off until an organisation&apos;s owners turn them on.
+      </P>
+      <H3>Cloud sessions</H3>
+      <P>
+        Claude Code on the web doesn&apos;t read a person&apos;s own settings. A repo that wants its cloud sessions recorded
+        commits the hooks that <C>{HOOK_CLOUD_ENTRIES_LINE}</C> prints to its <C>.claude/settings.json</C>. They hold no key and
+        run <C>work-hook run</C>, which does nothing unless <C>YOUGROW_WORK_URL</C> is set. On the cloud environment, set{" "}
+        <C>YOUGROW_WORK_URL</C> to your copy&apos;s address and add the key as a network secret for that host, so the session
+        never holds it.
       </P>
 
       <H2 id="errors">Errors</H2>

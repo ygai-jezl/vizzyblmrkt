@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { COMPONENTS, openApiSpec } from "./openapi";
-import { WORK_REST_READS } from "./workDocs";
+import { HookEventSchema } from "@/lib/work/sessions/types";
+import { HOOK_ROUTES, WORK_REST_READS } from "./workDocs";
 
 type S = Record<string, unknown>;
 type Spec = { paths: Record<string, Record<string, S>>; tags: Array<{ name: string; description: string }>; components: { securitySchemes: S } };
@@ -40,7 +41,8 @@ describe("Work's reads in the OpenAPI spec (WORK_KEYS_ENABLED)", () => {
 
   it("are the reads while it's on, each a GET served by a route, with the Work key as its own Bearer scheme", () => {
     const s = spec(true);
-    const work = Object.keys(s.paths).filter((p) => p.startsWith("/api/v2/work"));
+    const hook = Object.values(HOOK_ROUTES) as string[];
+    const work = Object.keys(s.paths).filter((p) => p.startsWith("/api/v2/work") && !hook.includes(p));
     expect(work.sort()).toEqual(WORK_REST_READS.map((r) => r.path).sort());
     expect(s.tags.map((t) => t.name)).toContain("Work");
     expect(s.components.securitySchemes.workKeyAuth).toMatchObject({ type: "http", scheme: "bearer" });
@@ -80,5 +82,28 @@ describe("Work's reads in the OpenAPI spec (WORK_KEYS_ENABLED)", () => {
     expect(dashesIn(words)).toEqual([]);
     expect(aiTellsIn(words)).toEqual([]);
     expect(dashesIn(s.tags.find((t) => t.name === "Work")!.description)).toEqual([]);
+  });
+
+  it("list the hook's two writes apart, each served by its route, and the event body is the one Work parses", () => {
+    expect(spec(false).paths).not.toHaveProperty(HOOK_ROUTES.events);
+    const s = spec(true);
+    const events = s.paths[HOOK_ROUTES.events]!;
+    const part = s.paths[HOOK_ROUTES.part]!;
+    expect(Object.keys(events)).toEqual(["post"]);
+    expect(Object.keys(part)).toEqual(["put"]);
+    for (const [path, method, op] of [[HOOK_ROUTES.events, "POST", events.post!], [HOOK_ROUTES.part, "PUT", part.put!]] as const) {
+      expect(op.tags).toEqual(["Work"]);
+      expect(op.security).toEqual([{ workKeyAuth: [] }]);
+      for (const code of ["200", "201", "400", "401", "403", "404", "413", "429"]) expect(op.responses, `${path} ${code}`).toHaveProperty(code);
+      const file = `${process.cwd()}/src/app${path.replace(/\{(\w+)\}/g, "[$1]")}/route.ts`;
+      expect(existsSync(file), file).toBe(true);
+      expect(readFileSync(file, "utf8")).toMatch(new RegExp(`export\\s+async\\s+function\\s+${method}\\b`));
+    }
+    const schema = ((events.post!.requestBody as S).content as S)["application/json"] as S;
+    expect(JSON.stringify(schema.schema)).toContain('"start"');
+    expect(HookEventSchema.safeParse({ v: 1, event: "end", agentSessionId: "7f3c2a10-5b9d-4e1f-8c6a-000000000001", reason: "other" }).success).toBe(true);
+    const words = JSON.stringify([events, part]);
+    expect(dashesIn(words)).toEqual([]);
+    expect(aiTellsIn(words)).toEqual([]);
   });
 });

@@ -8,7 +8,8 @@ import { inputSchemaOf, KEY_READ_TOOLS, KEY_TOOLS } from "@/lib/work/keyTools";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { invalidInput, refuse } from "@/lib/work/result";
 import { WORK_MESSAGES, type WorkRefusal } from "@/lib/work/words";
-import { nextExamples, WORK_GATE_ERRORS, WORK_REST_READS, WORK_SKILL_PATH, WORK_STATUS_WORDS, WORK_TOOL_ERRORS } from "./workDocs";
+import { REMOVED_KINDS, removedLabel } from "@/lib/work/sessions/scan";
+import { HOOK_EVENT_ROWS, HOOK_ROUTES, nextExamples, WORK_GATE_ERRORS, WORK_REST_READS, WORK_SKILL_PATH, WORK_STATUS_WORDS, WORK_TOOL_ERRORS } from "./workDocs";
 
 // Work for coding agents (K's Work slice): what /developers/work and the OpenAPI spec say about
 // Work keys has to be what the routes and the code do.
@@ -150,6 +151,13 @@ describe("/developers/work (WORK_KEYS_ENABLED)", () => {
     expect(md).toContain('-H "Authorization: Bearer $YOUGROW_WORK_KEY"');
     expect(md).not.toMatch(/ygw_[a-z2-7]{20}_/);
     expect(md).toContain(`(${ORIGIN}/help/work-keys.md)`);
+    // Record coding sessions: the install line, the events, the hook's two routes, the scan's table and the cloud.
+    expect(md).toMatch(/`npx -y @yougrowai\/node@0\.6\.0 work-hook install https?:\/\/[^`\s]+`/);
+    for (const [event, waits] of HOOK_EVENT_ROWS) expect(md, event).toContain(`| \`${event}\` | \`${waits}\` |`);
+    for (const route of [`POST ${HOOK_ROUTES.events}`, `PUT ${HOOK_ROUTES.part}`]) expect(md, route).toContain(`\`${route}\``);
+    for (const kind of REMOVED_KINDS) expect(md, kind).toContain(`| \`${removedLabel(kind, ".env.local")}\` | \`${kind}\` |`);
+    expect(md).toContain("`npx -y @yougrowai/node@0.6.0 work-hook entries --cloud`");
+    expect(md).toContain("`YOUGROW_WORK_URL`");
     for (const line of md.split("\n")) {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);

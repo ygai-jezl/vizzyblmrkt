@@ -115,6 +115,7 @@ describe("pricing a month", () => {
     expect(imageActionOf("post_image", "gemini-3.1-flash-image")).toBe("image_detailed");
     expect(imageActionOf("ebook_image", "gemini-3.1-flash-image")).toBe("image_detailed");
     expect(imageActionOf("loop_learn", "gemini-3.1-flash-image")).toBeNull();
+    expect(imageActionOf("images", "gemini-3.1-flash-image")).toBeNull();
   });
 });
 

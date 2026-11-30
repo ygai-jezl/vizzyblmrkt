@@ -239,10 +239,12 @@ export function actionsCovering(purpose: ResourcePurpose): CreditActionId[] {
 /**
  * The action an image counts as, from what drew it and the model that drew it (decision: images
  * are priced by purpose and model). A blog hero and a carousel slide have their own prices; an
- * image the learning loops remade is free; any other is detailed unless a lite model drew it.
+ * image drawn under a free purpose (one the learning loops remade) is free; any other is detailed
+ * unless a lite model drew it.
  */
 export function imageActionOf(purpose: string, model: string | undefined): CreditActionId | null {
-  if (purpose === "loop_learn") return null;
+  // Drawn for work the system chose (a remake the learning loops made, learning an image style): free.
+  if (purpose === "loop_learn" || FREE_PURPOSES[purpose as ResourcePurpose]) return null;
   if (purpose === "blog_hero") return "blog_hero";
   if (purpose === "carousel") return "carousel_slide";
   return model && !/lite/i.test(model) ? "image_detailed" : "image";

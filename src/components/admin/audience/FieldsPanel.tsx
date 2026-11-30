@@ -20,6 +20,7 @@ import { Banner, Button, inputClass, Section } from "../connect/ui";
 import { day, dayTime } from "../people/format";
 import { fieldErrorText, loadFieldLists, saveFieldValues, type Team } from "./fieldsApi";
 import { VoiceChatDialog } from "./VoiceChatDialog";
+import { VoiceChatInsight } from "./VoiceChatInsight";
 
 /**
  * The Fields panel (AUDIENCE_FIELDS_ENABLED) on a person's page and a company's: the brand's own
@@ -154,13 +155,19 @@ export function FieldsPanel({
                 <dt className="w-40 shrink-0 text-neutral-500">Voice chat</dt>
                 <dd className="min-w-0 flex-1 space-y-0.5 break-words">
                   <span className="block">Completed on {day(c.at)}</span>
-                  {canEdit && c.turns > 0 ? (
-                    <span className="block text-xs text-neutral-500">
-                      <button type="button" className="underline underline-offset-2" onClick={() => setReading(c.signupId)}>
-                        Read the conversation
-                      </button>
-                    </span>
-                  ) : null}
+                  {/* AI's summary reaches the page for admins only (the server leaves it out for members). */}
+                  <VoiceChatInsight
+                    personId={recordId}
+                    chat={c}
+                    canEdit={canEdit}
+                    readButton={
+                      canEdit && c.turns > 0 ? (
+                        <button type="button" className="underline underline-offset-2" onClick={() => setReading(c.signupId)}>
+                          Read the conversation
+                        </button>
+                      ) : null
+                    }
+                  />
                   <span className="block text-xs text-neutral-500">{c.launchName} sign-up page</span>
                 </dd>
               </div>

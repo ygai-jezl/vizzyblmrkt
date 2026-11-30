@@ -273,6 +273,13 @@ describe("CampaignSettingsSchema — AI Strategy & Context", () => {
 });
 
 describe("CampaignSettingsSchema — AI Conversation", () => {
+  it("keeps Read voice chats with AI as saved, off unless ticked (ADR-0032)", () => {
+    const parsed = CampaignSettingsSchema.safeParse({ ...(VALID as object), aiConversation: { enabled: true, leaderboardBonus: 0, readWithAi: true } });
+    expect(parsed.success && parsed.data.aiConversation.readWithAi).toBe(true);
+    const settings = toCampaignSettings({ ...(VALID as object), id: "c1", tenantId: "t", aiConversation: { enabled: true, leaderboardBonus: 0, readWithAi: true } } as never);
+    expect(settings.aiConversation.readWithAi).toBe(true);
+  });
+
   it("defaults to a disabled, no-bonus conversation when omitted", () => {
     const parsed = CampaignSettingsSchema.safeParse(VALID);
     expect(parsed.success).toBe(true);
@@ -281,6 +288,7 @@ describe("CampaignSettingsSchema — AI Conversation", () => {
         enabled: false,
         probeTopics: [],
         leaderboardBonus: 0,
+        readWithAi: false,
       });
     }
   });
@@ -366,6 +374,7 @@ describe("toCampaignSettings", () => {
       conversationGoal: undefined,
       probeTopics: [],
       leaderboardBonus: 0,
+      readWithAi: false,
     });
     // And the projection itself is a valid settings payload.
     expect(CampaignSettingsSchema.safeParse(settings).success).toBe(true);

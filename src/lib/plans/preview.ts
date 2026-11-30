@@ -45,6 +45,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   raise_kit: "Vizzy stops drafting decks and New deck is hidden. Decks already made are kept, and you can still edit, present and save them as PDF.",
   // src/lib/i18n/translationsTick.ts (no new translations), src/lib/i18n/emailVersion.ts (sending never asks)
   translations: "No new translations are made, and the language tabs are hidden. Approved translations are kept and still sent.",
+  // src/lib/voiceInsights/tick.ts (granted brands only), src/lib/voiceInsights/notice.ts (no notice, so no chat is read)
+  voice_insights: "AI stops reading voice chats and the notice no longer shows on sign-up pages. Summaries already made are kept.",
 };
 
 export interface FeatureChange {

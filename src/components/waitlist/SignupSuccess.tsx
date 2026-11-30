@@ -39,7 +39,7 @@ export interface SignupSuccessProps {
   enabledPlatforms: SharePlatformId[];
   buttonColor: string;
   /** When enabled (and we have a referralToken), shows the voice conversation CTA. */
-  aiConversation?: { enabled: boolean; introLine?: string };
+  aiConversation?: { enabled: boolean; introLine?: string; /** The notice line, while the launch reads chats with AI (ADR-0032). */ notice?: { brand: string } };
   /** Arrived via an email voice-chat link — auto-open the conversation modal. */
   autoOpenVoice?: boolean;
   /** Resolved message catalog + locale for the visitor's language. */
@@ -119,6 +119,7 @@ export function SignupSuccess({
           campaignId={campaignId}
           referralToken={referralToken}
           introLine={aiConversation?.introLine}
+          notice={aiConversation?.notice}
           buttonColor={buttonColor}
           onClose={() => setConvoOpen(false)}
           messages={messages}

@@ -5,18 +5,22 @@ import { SEARCH_TEXT_HELP } from "@/lib/connectors/helpText";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
+import { isSearchKindVoiceChatEnabled } from "@/lib/voiceInsights/flags";
 
 /**
  * /help/search. `connectorsSearchText` is whether Search Console's searches are in brand search
  * (CONNECTORS_SEARCH_TEXT_ENABLED, ADR-0013), and `searchFamily` whether the brand map family is
  * kept there with its first questions (SEARCH_FAMILY_INDEX_ENABLED, ADR-0025), and `raiseKit`
  * whether the Raise kit's decks are (RAISE_KIT_ENABLED); the How to drawer passes what the server said.
+ * With SEARCH_KIND_VOICE_CHAT_ENABLED (a server switch, ADR-0032) it says admins also find sign-up
+ * voice chats by their AI summary.
  */
 export default function SearchHelp({
   connectorsSearchText = isConnectorsSearchTextEnabled(),
   searchFamily = isSearchFamilyIndexEnabled(),
   raiseKit = isRaiseKitEnabled(),
 }: HelpBodyProps = {}) {
+  const voiceChats = isSearchKindVoiceChatEnabled();
   return (
     <article>
       <H1>Search</H1>
@@ -97,6 +101,15 @@ export default function SearchHelp({
         It leaves out people&apos;s own words: sign-up answers, voice conversations, social comments and person plans. It
         also leaves out notes marked as naming a customer, and competitors&apos; quotes and authors.
       </P>
+      {voiceChats ? (
+        <P>
+          One exception, for admins only: where a sign-up page reads its voice chats with AI (
+          <Open href="/help/launch-and-waitlist#voice-insights">Read voice chats with AI</Open>), each chat&apos;s AI summary
+          and the topics that came up are found under <strong>Voice chats</strong>, never what was said. A result names the
+          sign-up page and opens the person&apos;s page. Members never see them, and neither does Vizzy, nor anything YouGrow
+          writes for you. They are never sent to Google to reorder, and a person&apos;s erase takes theirs out.
+        </P>
+      ) : null}
       {connectorsSearchText ? (
         <P>
           {SEARCH_TEXT_HELP.why} {SEARCH_TEXT_HELP.who} {SEARCH_TEXT_HELP.vizzy} {SEARCH_TEXT_HELP.when}

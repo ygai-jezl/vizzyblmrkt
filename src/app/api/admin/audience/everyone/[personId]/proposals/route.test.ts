@@ -176,3 +176,36 @@ describe("a person's suggestions from Vizzy", () => {
     expect((await post({ id: a.id, rev: 1, decision: "approve" })).status).toBe(400);
   });
 });
+
+describe("a suggestion from a sign-up voice chat (ADR-0032)", () => {
+  it("shows a member the values and the launch it came from, never what the person said", async () => {
+    vi.stubEnv("VOICE_INSIGHTS_ENABLED", "true");
+    const { suggestFromChat } = await import("@/lib/voiceInsights/fields");
+    const { readFieldList } = await import("@/lib/audience/fieldList");
+    db.seed("campaigns", "spring", { tenantId: "ten_A", waitlistName: "Spring sale", createdAt: "2026-11-01T00:00:00Z" });
+    db.seed("signups", "su1", { tenantId: "ten_A", campaignId: "spring", email: "jo@example.com", createdAt: "2026-11-28T08:00:00Z" });
+    const made = await suggestFromChat(
+      { tenantId: "ten_A", region: "us", source: "system" },
+      {
+        signup: { id: "su1", email: "jo@example.com" },
+        candidates: [{ fieldId: SEATS, value: "15", quote: "we are fifteen people now since the merger" }],
+        items: (await readFieldList(admin, "person", db as never)).items,
+        by: { type: "system", id: null },
+      },
+      { db: db as never },
+    );
+    expect(made).toMatchObject({ ok: true, fields: 1 });
+    session.getAdminContext.mockResolvedValue(member);
+    const res = await get();
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toMatch(/fifteen|merger/);
+    const body = JSON.parse(text);
+    expect(body.open).toHaveLength(1);
+    expect(body.open[0]).toMatchObject({
+      why: "",
+      from: "From their voice chat on the Spring sale sign-up page",
+      lines: [{ fieldId: SEATS, label: "Seats", before: "12", after: "15" }],
+    });
+  });
+});

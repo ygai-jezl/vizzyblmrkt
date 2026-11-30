@@ -5,6 +5,7 @@ import type { ProductConnection } from "@/lib/types/productConnection";
 import type { ProductUser } from "@/lib/types/productUser";
 import type { Signup } from "@/lib/types/signup";
 import { voiceChatDone } from "@/lib/waitlist/voiceChat";
+import { canSumUp, doneInsight } from "@/lib/voiceInsights/view";
 
 /**
  * Fields from elsewhere (piece B, AUDIENCE_FIELDS_ENABLED): shown beside the brand's own fields,
@@ -16,7 +17,9 @@ import { voiceChatDone } from "@/lib/waitlist/voiceChat";
  *   product's catalog.
  * - Company enrichment.
  * - The voice chat on a sign-up page: when it happened, on which launch, and how many turns. The
- *   conversation itself is served only to admins (its own route), never here.
+ *   conversation itself is served only to admins (its own route), never here. With `insights`
+ *   (VOICE_INSIGHTS_ENABLED and an admin viewer, ADR-0032), AI's summary and topics too, and
+ *   whether an admin may press Sum up this chat: never for a member, so it never reaches their browser.
  */
 
 /** What the Data model shows for a field from elsewhere. */
@@ -47,6 +50,10 @@ export interface VoiceChatSummary {
   launchName: string;
   at: string;
   turns: number;
+  /** AI's summary and topics (admins only, with voice chat insights on); absent otherwise. */
+  insight?: { summary: string; topics: string[] } | null;
+  /** Sum up this chat is offered (admins only, with voice chat insights on). */
+  canSumUp?: boolean;
 }
 
 type NamedConnection = Pick<ProductConnection, "id" | "catalog"> & { name: string };
@@ -124,11 +131,13 @@ function words(v: unknown): string | null {
  * product's stage, traits and facts, and their company's size.
  */
 export function personReadOnly(input: {
-  signups: ReadonlyArray<{ signup: Pick<Signup, "id" | "answers" | "aiConversation">; launchName: string }>;
+  signups: ReadonlyArray<{ signup: Pick<Signup, "id" | "answers" | "aiConversation"> & Partial<Pick<Signup, "voiceInsightDue">>; launchName: string }>;
   products: ReadonlyArray<Pick<PersonProductLink, "connectionId" | "productUserId" | "stage">>;
   users: ReadonlyArray<Pick<ProductUser, "id" | "traits" | "facts">>;
   connections: ReadonlyMap<string, NamedConnection>;
   company: Pick<Company, "domain" | "profile"> | null;
+  /** AI's reading of each chat, for an admin with voice chat insights on (ADR-0032). */
+  insights?: { nowMs: number } | null;
 }): { values: ReadOnlyValue[]; voiceChats: VoiceChatSummary[] } {
   const values: ReadOnlyValue[] = [];
   const voiceChats: VoiceChatSummary[] = [];
@@ -140,7 +149,14 @@ export function personReadOnly(input: {
     });
     const chat = signup.aiConversation;
     if (chat && voiceChatDone(chat)) {
-      voiceChats.push({ signupId: signup.id, launchName, at: chat.capturedAt, turns: chat.transcript?.length ?? 0 });
+      const insights = input.insights;
+      voiceChats.push({
+        signupId: signup.id,
+        launchName,
+        at: chat.capturedAt,
+        turns: chat.transcript?.length ?? 0,
+        ...(insights ? { insight: doneInsight(chat), canSumUp: canSumUp(signup, insights.nowMs) } : {}),
+      });
     }
   }
   const users = new Map(input.users.map((u) => [u.id, u]));

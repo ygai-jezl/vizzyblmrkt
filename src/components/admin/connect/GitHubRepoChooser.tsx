@@ -81,7 +81,7 @@ export function GitHubRepoChooser({
       <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm">
-            <div className="font-medium">Connect GitHub — read-only</div>
+            <div className="font-medium">Connect GitHub, read-only</div>
             <p className="text-neutral-500">
               Install the YouGrow app on the repositories you choose. It can only read code; it can&apos;t change anything.
             </p>
@@ -93,7 +93,7 @@ export function GitHubRepoChooser({
           ) : null}
         </div>
         <p className="mt-2 text-xs text-neutral-500">
-          In a GitHub organisation that isn&apos;t yours? GitHub will offer to <strong>request</strong> it from your org&apos;s owners — once they
+          In a GitHub organisation that isn&apos;t yours? GitHub will offer to <strong>request</strong> it from your org&apos;s owners. Once they
           approve, come back and pick your repos.
           {docs ? (
             <>
@@ -109,8 +109,8 @@ export function GitHubRepoChooser({
   if (info.legacy) {
     return (
       <Banner tone="info">
-        Your GitHub connection uses an older app that can also <strong>write</strong> to your repositories. Switch to the read-only YouGrow app —
-        it only takes a minute.{" "}
+        Your GitHub connection uses an older app that can also <strong>write</strong> to your repositories. Switch to the read-only YouGrow app.
+        It only takes a minute.{" "}
         {canEdit ? (
           <button type="button" className="underline" onClick={openConnect}>
             Switch to read-only
@@ -128,7 +128,7 @@ export function GitHubRepoChooser({
     <div className="space-y-2 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span className="flex items-center gap-1.5 text-green-700 dark:text-green-400">
-          <ShieldCheck size={14} /> GitHub connected, read-only{info.accountLogin ? ` — ${info.accountLogin}` : ""}
+          <ShieldCheck size={14} /> GitHub connected, read-only{info.accountLogin ? `, as ${info.accountLogin}` : ""}
         </span>
         {info.manageUrl ? (
           <a className="inline-flex items-center gap-1 text-xs text-neutral-500 underline" href={info.manageUrl} target="_blank" rel="noreferrer">
@@ -138,7 +138,7 @@ export function GitHubRepoChooser({
       </div>
       {info.error === "installation_unavailable" ? (
         <Banner tone="err">
-          We can&apos;t reach the YouGrow app on GitHub — it may have been uninstalled.{" "}
+          We can&apos;t reach the YouGrow app on GitHub. It may have been uninstalled.{" "}
           {canEdit ? (
             <button type="button" className="underline" onClick={openConnect}>
               Connect again
@@ -146,11 +146,11 @@ export function GitHubRepoChooser({
           ) : null}
         </Banner>
       ) : repos.length === 0 ? (
-        <p className="text-sm text-neutral-500">The app can&apos;t see any repositories yet — add some on GitHub, then come back here.</p>
+        <p className="text-sm text-neutral-500">The app can&apos;t see any repositories yet. Add some on GitHub, then come back here.</p>
       ) : (
         <>
           <p className="text-xs text-neutral-500">
-            Choose up to {max} — for example your web app and your backend.{selected.length ? " We've ticked the likely one — change it if needed." : ""}
+            Choose up to {max}, for example your web app and your backend.{selected.length ? " We've ticked the likely one. Change it if needed." : ""}
           </p>
           <ul className="grid gap-1 sm:grid-cols-2">
             {repos.map((r) => (

@@ -86,6 +86,25 @@ export function gitCallbackPath(p: GitProvider): string {
   return `/api/admin/integrations/${p}/callback`;
 }
 
+/** The nonce cookie's settings: SameSite lax so it survives the top-level GET back from the
+ *  provider; path-scoped to the callback (its only reader); httpOnly so scripts can't read it. */
+export function gitStateCookieOptions(p: GitProvider, origin: string) {
+  return { httpOnly: true, secure: origin.startsWith("https"), sameSite: "lax" as const, path: gitCallbackPath(p), maxAge: 600 };
+}
+
+/**
+ * httpOnly cookie holding the signed list of GitHub installs a person may link, from the
+ * callback to "Which GitHub account?". It keeps the list out of the address (history and
+ * referrers), and only the link route reads it (ADR-0030).
+ */
+export const GIT_LINK_CHOICE_COOKIE = "git_link_choice";
+export const GIT_LINK_PATH = "/api/admin/integrations/github/link";
+
+/** The choice cookie's settings: ten minutes, scoped to the link route, Secure on https. */
+export function gitLinkChoiceCookieOptions(origin: string) {
+  return { httpOnly: true, secure: origin.startsWith("https"), sameSite: "lax" as const, path: GIT_LINK_PATH, maxAge: 600 };
+}
+
 /**
  * Server-trusted origin for the OAuth `redirect_uri`. Pinned via GIT_OAUTH_ORIGIN
  * so a spoofed `Host`/`x-forwarded-host` header can't redirect the auth code to an

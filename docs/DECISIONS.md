@@ -119,6 +119,89 @@ for a run with a suggestion still waiting). Nothing is written.
 
 ---
 
+## ADR-0030 · Linking a GitHub App install that already exists (2026-11-28)
+
+Context: connecting GitHub always sent people to the app's install page with our state
+(ADR-0006's gate and nonce). An account that already has the app shows Configure there,
+and GitHub drops our state and sends no code, so the connection never finishes. An install
+started on GitHub, or finished after an owner approves a member's request, comes back
+without our state and was refused as `missing_code`. A change of repositories made on
+GitHub answered "Your GitHub repositories were updated." for any brand, connected or not.
+The manage link opened the same account picker, so the same dead end. Two brands could
+not share an install, and uninstalling to start again broke every brand on it. PR #46
+tried to fix this and was closed; this redoes it on the ADR-0006 gate.
+
+Decision, behind `GITHUB_APP_LINK_ENABLED` (server, RUNTIME, "false" in `apphosting.yaml`):
+- **Link first.** Connect goes to GitHub's authorize page with a signed `link` state and the
+  `git_oauth_state` nonce, as every hop now does (`connectState` in
+  `src/lib/integrations/githubAppLink.ts`). The code lists the person's installs
+  (`listUserInstallations`); the user token is used for that and dropped.
+- **The whole-install check (decision 7).** An install is offered only when it is
+  read-only, not suspended, and the person sees every repository it covers: their token's
+  repository count for it against the install's own (`canSeeWholeInstall`). Every install
+  GitHub lists is checked, five at a time, until the card holds 20. An install the person
+  sees only part of is left out, and the card says how many it left out; when every install
+  is partial the card still opens, empty, with Install on another account. A check GitHub
+  didn't answer (an outage, a rate limit, a token the app can't mint, a wrong key) is
+  unknown, never partial: it is logged, and when nothing can be listed the person reads
+  `exception`. An install returned with our state is checked the same way
+  (`installation_partial` or `exception`). No installs at all goes on to the install page
+  with a new state and nonce.
+- **The check is made when an install is linked, not after.** At that moment a brand never
+  reads code its admin can't read on GitHub. Repositories added to the install later can be
+  read by every brand linked to it, and the help says so. Keeping the check after the link
+  (storing what the admin saw, and holding back repositories added since until someone who
+  sees the whole install links it again) is not done here.
+- **The choice lives in a cookie (decision 8).** The installs on offer are a signed token
+  (brand, nonce, ten minutes, `m: "choose"`) in `git_link_choice`: httpOnly, SameSite lax,
+  Secure on https, path `/api/admin/integrations/github/link`. It is never in the address,
+  never accepted as OAuth state, and an OAuth state is never accepted as a choice.
+- **Always one click (decision 9).** "Which GitHub account?" lists the installs, names the
+  brand, and links nothing until Use this is pressed, even with one install. The link
+  route's POST takes only an install from the cookie, from the card the person was shown
+  (its nonce), clears the cookie, saves through `saveAppConnection` and, with
+  `CONNECTOR_REVOKE_ENABLED` on, revokes a classic token it replaces. It goes through
+  `integrationsAdmin` with `adminOnly: true`, so `routesGate.test.ts` is unchanged.
+- **Installs made on GitHub (decision 10).** A return without our state from an install,
+  or from a change to an install the open brand doesn't hold, sends an admin through the
+  authorize page with a fresh state and nonce, the install as a hint listed first. Its
+  unbound code is never exchanged.
+- **The manage link** opens the install's own settings page (`manageUrlFor`), from the
+  account stored on the connection (`gitConnections.github.accountType` and `accountLogin`,
+  lenient on read). A link save stores it. With the switch on, a connection saved before
+  that is asked of GitHub as the app once, for 2 seconds at most, by the Connections list,
+  and the answer is kept (`refreshTenantGitAppAccount`, a compare-and-set on the install
+  id), so the list never waits on GitHub after that. Learn from repo's installation route
+  asks beside the repositories it already fetches and keeps an organisation's new login
+  after a rename. Otherwise, and on any failure, today's page for the app.
+
+Unswitched repair (decision 11, on the ADR-0006 precedent): a change of repositories made
+on GitHub says "updated" only when the brand the person has open holds that install, and
+otherwise `not_connected` ("This brand isn't connected to that GitHub account."), for
+members too and with the switch off. `integrationsHopAdmin` now answers a signed-in member
+with their session as `member` for that read; nothing that stores a connection reads it.
+
+Switches and self-hosting: off, every route behaves as before apart from that repair.
+`npm run selfhost` keeps it off until the GitHub App add-on is applied (`KEPT_OFF`, addon
+`github-app`), like `GIT_REPO_SELECTION_ENABLED`. The app must be public, with user
+authorisation during install and redirect on update on (`infra/github-app/create-app.mjs`
+already asks for both).
+
+Consequences:
+- No new collection, index, rules change or personal data. Two brands may hold the same
+  install; Disconnect still never uninstalls.
+- Built on the integrations routes now (decision 13). Connectors piece 5 moves GitHub onto
+  the connector platform later, with its secrets in the brand's region.
+
+Where: `src/lib/integrations/githubApp.ts`, `githubAppLink.ts`, `admin.ts`, `flags.ts`,
+`providers.ts`; `refreshTenantGitAppAccount` in `src/lib/tenant/control.ts`;
+`src/app/api/admin/integrations/route.ts` and
+`[provider]/{start,callback,link,installation}/route.ts`;
+`src/components/admin/connect/GitHubAccountChooser.tsx`; help `/help/connected-accounts`
+and `/developers/connect-your-code`.
+
+---
+
 ## ADR-0029 · Everything YouGrow makes carries a stamp, the lane counts every kind, and only the people who run the copy see where learning stalls (learning loops step 5) (2026-11-27)
 
 Context: after step 4 only images recorded what made them. Posts, emails, AI lines, picks and

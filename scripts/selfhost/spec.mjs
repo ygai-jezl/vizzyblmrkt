@@ -123,6 +123,7 @@ export const KEPT_OFF = {
   RECAPTCHA_ENABLED: { addon: "recaptcha", why: "needs a reCAPTCHA Enterprise key; on without one, every waitlist sign-up is refused" },
   KNOWLEDGE_RAG_ENABLED: { addon: "knowledge", why: "needs the knowledge worker" },
   GIT_REPO_SELECTION_ENABLED: { addon: "github-app", why: "needs a connected repo (the read-only GitHub App)" },
+  GITHUB_APP_LINK_ENABLED: { addon: "github-app", why: "links a read-only GitHub App already installed on an account, so it needs the app" },
   CONNECTOR_REVOKE_X_ENABLED: {
     addon: null,
     why: "Disconnect may end another brand's X access when two brands share one X account; turn it on after checking that",

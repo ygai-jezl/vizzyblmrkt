@@ -1053,6 +1053,33 @@ export async function setTenantGitRepos(
   });
 }
 
+/**
+ * Keep a GitHub App connection's account as GitHub names it now (ADR-0030): the login, which an
+ * organisation can rename, and whether it is a person or an organisation, for the install's own
+ * settings link. A transaction that writes only while the brand's connection is still that install
+ * (a relink or a Disconnect in between wins), and only what changed. A login GitHub didn't give
+ * never clears the stored one. Returns whether it wrote.
+ */
+export async function refreshTenantGitAppAccount(
+  id: string,
+  installationId: number,
+  account: { accountLogin: string | null; accountType: "User" | "Organization" | null },
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<boolean> {
+  const ref = db.collection("tenants").doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const conn = snap.exists ? (storedGitConnection(snap.data(), "github") as Record<string, unknown> | null) : null;
+    if (!conn || conn.kind !== "app" || conn.installationId !== installationId) return false;
+    const next: Record<string, string> = {};
+    if (account.accountLogin && account.accountLogin !== conn.accountLogin) next["gitConnections.github.accountLogin"] = account.accountLogin;
+    if (account.accountType && account.accountType !== conn.accountType) next["gitConnections.github.accountType"] = account.accountType;
+    if (!Object.keys(next).length) return false;
+    tx.update(ref, { ...next, updatedAt: new Date().toISOString() });
+    return true;
+  });
+}
+
 type EncBlob = { ct: string; iv: string; tag: string };
 
 /** The raw stored connection for a provider, or null when there is none. */

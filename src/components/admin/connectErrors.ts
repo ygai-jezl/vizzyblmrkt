@@ -25,6 +25,10 @@ export const CONNECT_REASONS = [
   "linkedin_cm_not_configured",
   "unknown_provider",
   "forbidden",
+  "choice_expired",
+  "not_a_choice",
+  "installation_partial",
+  "not_connected",
 ] as const;
 
 export type ConnectReason = (typeof CONNECT_REASONS)[number];
@@ -57,6 +61,13 @@ const MESSAGES: Record<ConnectReason, (label: string) => string> = {
   linkedin_cm_not_configured: () => NOT_SET_UP,
   unknown_provider: () => "That service can't be connected here.",
   forbidden: () => "Only admins can connect accounts. Ask an admin on your team.",
+  // Which GitHub account? (GITHUB_APP_LINK_ENABLED): its list lasts ten minutes.
+  choice_expired: () => "That choice expired. Please start again from here.",
+  not_a_choice: () => "That GitHub account wasn't one of the choices. Please start again from here and pick from the list.",
+  installation_partial: () =>
+    "You can see only some of the repositories on that install, so it can't be used here. Ask whoever manages it on GitHub, or install the app on another account.",
+  // The repositories changed on GitHub belong to an install the open brand doesn't hold (decision 11).
+  not_connected: () => "This brand isn't connected to that GitHub account. Ask an admin of the brand to connect it.",
 };
 
 const isReason = (r: string): r is ConnectReason => (CONNECT_REASONS as readonly string[]).includes(r);

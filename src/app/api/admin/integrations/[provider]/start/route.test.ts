@@ -11,8 +11,8 @@ const { verifyState } = await import("@/lib/integrations/crypto");
 
 const ORIGIN = "https://yougrow.test";
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
-const start = (provider: "github" | "gitlab") =>
-  GET(new Request(`${ORIGIN}/api/admin/integrations/${provider}/start`), {
+const start = (provider: "github" | "gitlab", query = "") =>
+  GET(new Request(`${ORIGIN}/api/admin/integrations/${provider}/start${query}`), {
     params: Promise.resolve({ provider }),
   });
 const APP_ENV = {
@@ -43,6 +43,7 @@ beforeEach(() => {
   vi.stubEnv("GITLAB_OAUTH_CLIENT_ID", "gitlab-test-client");
   vi.stubEnv("GITLAB_OAUTH_CLIENT_SECRET", "gitlab-test-secret");
   for (const k of Object.keys(APP_ENV)) vi.stubEnv(k, "");
+  vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
   session.getAdminContext.mockResolvedValue(admin);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -93,5 +94,51 @@ describe("Install the GitHub App", () => {
     expect(cookie.name).toBe("git_oauth_state");
     expect(cookie.attrs.path).toBe("/api/admin/integrations/github/callback");
     expect(verifyState(to.searchParams.get("state")!)?.n).toBe(cookie.value);
+  });
+
+  it("with linking off, goes straight to the install page with today's state", async () => {
+    const res = await start("github", "?install=1");
+    const to = new URL(res.headers.get("location") ?? "");
+    expect(to.origin + to.pathname).toBe("https://github.com/apps/yougrow-test/installations/new");
+    expect(verifyState(to.searchParams.get("state")!)).not.toHaveProperty("m");
+  });
+});
+
+describe("Connect GitHub with linking on (GITHUB_APP_LINK_ENABLED)", () => {
+  beforeEach(() => {
+    for (const [k, v] of Object.entries(APP_ENV)) vi.stubEnv(k, v);
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+  });
+
+  it("authorises first, with a link state whose nonce is the cookie's", async () => {
+    const res = await start("github");
+    const to = new URL(res.headers.get("location") ?? "");
+    expect(to.origin + to.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(to.searchParams.get("client_id")).toBe("Iv1.test");
+    expect(to.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/api/admin/integrations/github/callback`);
+    const cookie = nonceCookie(res);
+    expect(cookie.name).toBe("git_oauth_state");
+    expect(cookie.attrs.path).toBe("/api/admin/integrations/github/callback");
+    expect(cookie.attrs.httponly).toBe(true);
+    expect(cookie.attrs["max-age"]).toBe("600");
+    const state = verifyState(to.searchParams.get("state")!);
+    expect(state).toMatchObject({ t: "ten_A", p: "github", m: "link" });
+    expect(state).not.toHaveProperty("i");
+    expect(state?.n).toBe(cookie.value);
+  });
+
+  it("Install on another account goes to the install page, with an install state and a nonce", async () => {
+    const res = await start("github", "?install=1");
+    const to = new URL(res.headers.get("location") ?? "");
+    expect(to.origin + to.pathname).toBe("https://github.com/apps/yougrow-test/installations/new");
+    const state = verifyState(to.searchParams.get("state")!);
+    expect(state).toMatchObject({ t: "ten_A", p: "github", m: "install" });
+    expect(state?.n).toBe(nonceCookie(res).value);
+  });
+
+  it("leaves GitLab as it was", async () => {
+    const to = new URL((await start("gitlab")).headers.get("location") ?? "");
+    expect(to.origin + to.pathname).toBe("https://gitlab.com/oauth/authorize");
+    expect(verifyState(to.searchParams.get("state")!)).not.toHaveProperty("m");
   });
 });

@@ -1,9 +1,22 @@
 import { H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
-import { isConnectorRevokeEnabled, isConnectorRevokeXEnabled } from "@/lib/integrations/flags";
+import type { ReactNode } from "react";
+import { isConnectorRevokeEnabled, isConnectorRevokeXEnabled, isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
 import { isConnectorsScreenEnabled } from "@/lib/connectors/flags";
 
 export default function ConnectedAccountsHelp() {
+  // Connecting GitHub authorises first and offers Which GitHub account? (GITHUB_APP_LINK_ENABLED).
+  const linking = isGitHubAppLinkEnabled();
+  const linkMessages: Array<[string, ReactNode]> = linking
+    ? [
+        ["That choice expired.", "The list of accounts lasts ten minutes. Press Install on GitHub (read-only) again."],
+        ["That GitHub account wasn't one of the choices.", "Start again from Settings › Connections and pick from the list."],
+        [
+          "You can see only some of the repositories on that install",
+          "Ask whoever manages the app on GitHub for access to all its repositories, or install it on another account.",
+        ],
+      ]
+    : [];
   return (
     <article>
       <H1>Connected accounts</H1>
@@ -77,6 +90,16 @@ export default function ConnectedAccountsHelp() {
         <li>
           Next to <strong>GitHub</strong>, press <strong>Install on GitHub (read-only)</strong>.
         </li>
+        {linking ? (
+          <>
+            <li>GitHub asks you to authorise YouGrow. This only checks who you are.</li>
+            <li>
+              Already installed on your account or organisation? Under <strong>Which GitHub account?</strong>, press{" "}
+              <strong>Use this</strong> next to it. You&apos;re done. Otherwise press <strong>Install on another account</strong>.
+              Installs where you can see only some of the repositories aren&apos;t listed, and the card says how many it left out.
+            </li>
+          </>
+        ) : null}
         <li>On GitHub, choose the account or organisation that owns your code.</li>
         <li>
           Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong> and pick your repos.
@@ -90,12 +113,23 @@ export default function ConnectedAccountsHelp() {
         YouGrow renews GitLab&apos;s access by itself. A GitLab connection made before YouGrow started renewing it needs
         reconnecting once: press <strong>Reconnect</strong> next to it. The repos you chose stay chosen.
       </P>
-      <P>
-        In an organisation you don&apos;t own, GitHub shows <strong>Request</strong> instead of Install. Once an owner approves
-        it, press <strong>Install on GitHub (read-only)</strong> again. To change which repos YouGrow can read, use{" "}
-        <strong>Add or remove repositories on GitHub</strong>. More detail is in{" "}
-        <Open href="/developers/connect-your-code">Connecting your code</Open>.
-      </P>
+      {linking ? (
+        <P>
+          In an organisation you don&apos;t own, GitHub shows <strong>Request</strong> instead of Install, and YouGrow says
+          Request sent. Once an owner approves it, press <strong>Install on GitHub (read-only)</strong> again and pick the
+          organisation under <strong>Which GitHub account?</strong>. To change which repos YouGrow can read, use{" "}
+          <strong>Add or remove repositories on GitHub</strong>, which opens that install&apos;s own settings page. Every brand
+          connected to that install can read the repos you add. More detail is in{" "}
+          <Open href="/developers/connect-your-code">Connecting your code</Open>.
+        </P>
+      ) : (
+        <P>
+          In an organisation you don&apos;t own, GitHub shows <strong>Request</strong> instead of Install. Once an owner approves
+          it, press <strong>Install on GitHub (read-only)</strong> again. To change which repos YouGrow can read, use{" "}
+          <strong>Add or remove repositories on GitHub</strong>. More detail is in{" "}
+          <Open href="/developers/connect-your-code">Connecting your code</Open>.
+        </P>
+      )}
 
       <H2 id="check">Check it worked</H2>
       <Checks>
@@ -161,7 +195,14 @@ export default function ConnectedAccountsHelp() {
           ],
           [
             "Request sent",
-            "Your GitHub organisation's owners must approve the app. Once one does, press Install on GitHub (read-only) again.",
+            linking
+              ? "Your GitHub organisation's owners must approve the app. Once one does, press Install on GitHub (read-only) again and pick the organisation."
+              : "Your GitHub organisation's owners must approve the app. Once one does, press Install on GitHub (read-only) again.",
+          ],
+          ...linkMessages,
+          [
+            "This brand isn't connected to that GitHub account.",
+            "Someone changed the YouGrow app's repositories on GitHub, and the brand you have open doesn't use that install. Ask an admin of the brand to connect it, or open the brand that uses it.",
           ],
           [
             "This older connection can also write to your repos.",

@@ -93,6 +93,7 @@ env:
   #     KNOWLEDGE_JOB_NAME, KNOWLEDGE_JOB_LOCATION                  knowledge-scraper, us-central1
   #     ROOT_AGENT_RESOURCE_ID, ROOT_AGENT_LOCATION                 your agent engine, us-central1
   #     VIZZY_MEMORY_BANK_ID                                        infra/agent/setup.sh memory prints it
+  #     VIZZY_CHAT_DAYS                                             days a chat is kept (unset: 180)
   #     GRANTED_ONLY_FEATURES                                       features only for brands granted them
   #     FEATURE_MONTHLY_LIMITS                                      next_up=100,competitor_articles=200
   #     PLANS_NEW_ORGANISATION_PLAN                                 free (unset: self_hosted, everything open)
@@ -291,6 +292,14 @@ env:
   # where the brand is (needs ONBOARDING_ENABLED): one text model call each time those change or an
   # admin asks for another, kept in the brand's region. Off, Home lists the stage's steps as before.
   - variable: NEXT_ACTION_CARD_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Vizzy's chats are deleted VIZZY_CHAT_DAYS (180 unless set) after they start, and a turn never
+  # runs without a chat of our own (ADR-0035). The App Hosting runtime account needs
+  # aiplatform.sessions.update first (infra/agent/setup.sh roles). Chats made before keep Google's
+  # 365 days until scripts/vizzy-chat-expiry.ts --apply runs.
+  - variable: VIZZY_CHAT_EXPIRY_ENABLED
     value: "false"
     availability:
       - RUNTIME

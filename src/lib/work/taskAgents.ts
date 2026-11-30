@@ -1,7 +1,7 @@
 import { versionWords, type Gate, type PlanLinkState } from "./buildGate";
 import { linesWords } from "./planView";
 import { whoInline, whoWords, WORK_COPY, type KeyWho, type WorkTone } from "./screenWords";
-import type { SessionRowView } from "./sessions/view";
+import type { NotLinkedView, SessionRowView } from "./sessions/view";
 import { PLAN_STEP_LABEL, type WorkTask, type WorkWho } from "./types";
 import { dayOf, PLAN_STATE_LABEL } from "./words";
 
@@ -142,3 +142,26 @@ export function mayShowAgentChip(t: Pick<WorkTask, "agentCanBuild" | "typedLinks
   if (t.status === "done" || t.status === "dropped") return false;
   return Boolean(t.agentCanBuild) || t.typedLinks.some((l) => l.kind === "plan" && l.step !== undefined && l.asked !== undefined);
 }
+
+// --- The Log -------------------------------------------------------------------------------------
+
+/** A session in flight's live line on Today, beside its workstream. */
+export interface InFlightSession {
+  line: string;
+  summary: string | null;
+  href: string;
+}
+
+export interface LogAgents {
+  buildsSoftware: boolean;
+  /** Which app and person each Work key on the day's rows is, by key id. */
+  keys: Record<string, KeyWho>;
+  /** Plan versions kept in Work that the day's decisions answer, by planKeyOf: their title and page. */
+  planPages: Record<string, { title: string; href: string }>;
+  /** Sessions in flight, by session id. */
+  sessions: Record<string, InFlightSession>;
+  /** Today only: sessions not linked to a task yet, for the people who open them. */
+  notLinked: NotLinkedView | null;
+}
+
+export const NO_LOG_AGENTS: LogAgents = { buildsSoftware: false, keys: {}, planPages: {}, sessions: {}, notLinked: null };

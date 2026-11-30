@@ -41,6 +41,10 @@ export const SESSION_COPY = {
   notesLabel: "Summaries and notes, newest first",
   readAll: "Read it all",
   writtenBy: "Kept as written, as data.",
+  linkPick: "Task to link it to",
+  linkIt: "Link it",
+  notLinkedHint: "A session shows here until it's linked to a task or closed, so a quick question never becomes a workstream.",
+  inFlightHint: "Newest first. Coding sessions show here by themselves, and the same workstream comes back each day until it's done.",
 } as const;
 
 /** Under a task's Sessions, when it has more than the section shows: "2 older sessions aren't shown here." */

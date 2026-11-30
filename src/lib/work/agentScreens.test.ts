@@ -4,12 +4,13 @@ import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { draftWorkDecision } from "./drafts";
 import type { KeyToolCall } from "./keyTools";
 import { buildsSoftware } from "./keys/software";
+import { addLogEntry } from "./log";
 import { askPlanApproval, savePlan } from "./plans";
 import type { WorkResult } from "./result";
-import { listScreen, openRow, taskScreen } from "./screens";
+import { listScreen, logScreen, openRow, taskScreen } from "./screens";
 import { addTask, editTask, recordDecision } from "./service";
 import { sessionEvent } from "./sessions/service";
-import { NO_AGENTS } from "./taskAgents";
+import { NO_AGENTS, NO_LOG_AGENTS } from "./taskAgents";
 import { LUMEN_US, SAM } from "./testing/fixtures";
 import { keyCall } from "./testing/keyCall";
 import { storedKey } from "./testing/keys";
@@ -148,5 +149,40 @@ describe("the list", () => {
     const l = await listScreen(await w.scope(PEOPLE.priya), new URLSearchParams(), w.deps);
     expect(l.buildsSoftware).toBe(false);
     expect(l.rows.every((r) => r.agent === undefined)).toBe(true);
+  });
+});
+
+describe("the Log", () => {
+  it("names the agent on its rows, links a kept plan version's decision to its plan page, and shows a session in flight", async () => {
+    await save(1);
+    const v1 = stepLink((await screen()).page.task);
+    value(await recordDecision(await w.scope(PEOPLE.nina), { ref: t.ref, plan: { planId: v1.planId! }, chosen: "a" }, w.deps));
+    value(await addLogEntry(nina.scope, { workstream: "Export tests", state: "doing", ref: t.ref }, w.deps));
+    await sessionEvent(nina, { v: 1, event: "start", agentSessionId: agentId(2), source: "startup", where: "local", branch: `feat/work-${t.ref}-export-notes` });
+    const r = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);
+    if (!r.ok) throw new Error(r.message);
+    const { agents } = r.screen;
+    expect(agents.keys[nina.key.id]).toEqual({ app: "claude_code", userId: PEOPLE.nina.userId });
+    expect(Object.values(agents.planPages)).toEqual([{ title: "Export notes plan", href: `/admin/work/${t.ref}/plans/plan?v=1` }]);
+    const stream = r.screen.day.inFlight.find((f) => f.sessionId);
+    expect(stream).toBeDefined();
+    expect(agents.sessions[stream!.sessionId!]).toMatchObject({ href: `/admin/work/sessions/${stream!.sessionId}` });
+    expect(agents.sessions[stream!.sessionId!]!.line).toMatch(/^Claude Code, with your key Laptop · feat\/work-1-export-notes · last active/);
+    expect(agents.notLinked).toBeNull();
+  });
+
+  it("lists a session not linked to a task yet for the person who opens it, not for a member who doesn't", async () => {
+    await sessionEvent(nina, { v: 1, event: "start", agentSessionId: agentId(3), source: "startup", where: "local" });
+    const r = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);
+    if (!r.ok) throw new Error(r.message);
+    expect(r.screen.agents.notLinked?.rows).toEqual([expect.objectContaining({ who: "Claude Code, with your key Laptop", can: expect.objectContaining({ link: true, close: true }) })]);
+    const sam = await logScreen(await w.scope(PEOPLE.sam), null, w.deps);
+    expect(sam.ok && sam.screen.agents.notLinked).toBeNull();
+  });
+
+  it("reads nothing about coding agents with Work keys off", async () => {
+    vi.stubEnv("WORK_KEYS_ENABLED", "");
+    const r = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);
+    expect(r.ok && r.screen.agents).toBe(NO_LOG_AGENTS);
   });
 });

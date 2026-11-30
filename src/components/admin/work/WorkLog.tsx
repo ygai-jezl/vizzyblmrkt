@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarClock, GitCommitHorizontal, ListChecks, Scale, Sparkles } from "lucide-react";
+import { Bot, CalendarClock, GitCommitHorizontal, ListChecks, Scale, Sparkles } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import { Chip } from "@/components/admin/people/Chip";
 import { logLineOf } from "@/lib/work/form";
@@ -25,12 +25,15 @@ import {
   whoInline,
   whoWords,
   WORK_COPY,
+  type KeyWho,
 } from "@/lib/work/screenWords";
 import { ENTRY_STATES, WORK_LIMITS, type EntryState, type WorkLogRowOf } from "@/lib/work/types";
 import { timeOf } from "@/lib/work/words";
 import type { DraftedNote, LogScreen } from "@/lib/work/screens";
 import { DRAFT_COPY } from "@/lib/work/draft";
 import { carryOffer, type MovedTask } from "@/lib/work/day";
+import { SESSION_COPY } from "@/lib/work/sessions/view";
+import type { InFlightSession, LogAgents } from "@/lib/work/taskAgents";
 import { workCall, workErrorText } from "./api";
 import { CheckActions } from "./CheckActions";
 
@@ -38,10 +41,13 @@ import { CheckActions } from "./CheckActions";
  * What moved on a task that day, in words: "Nina moved it from To do to In progress; you set the
  * check". The idea's brand, which changes with the idea, goes unsaid, as in History.
  */
-export function movedWords(m: MovedTask, o: { me: string; names: Readonly<Record<string, string>>; brandName: (id: string) => string | undefined; ideaWords?: boolean }): string {
+export function movedWords(
+  m: MovedTask,
+  o: { me: string; names: Readonly<Record<string, string>>; brandName: (id: string) => string | undefined; ideaWords?: boolean; keys?: Readonly<Record<string, KeyWho>> },
+): string {
   const rows = m.rows.filter((r) => r.kind === "check" || r.field !== "ideaBrandId");
   const shown = rows.slice(-3).map((r, i) => {
-    const who = i === 0 ? whoWords(r.source.who, o.me, o.names) : whoInline(r.source.who, o.me, o.names);
+    const who = i === 0 ? whoWords(r.source.who, o.me, o.names, o.keys) : whoInline(r.source.who, o.me, o.names, o.keys);
     const what = r.kind === "check" ? changeWords("check", null, r.check.read ?? r.check.action) : changeWords(r.field, r.before, r.after, { brandName: o.brandName, tool: r.source.tool, ideaWords: o.ideaWords });
     return `${who} ${what}`;
   });
@@ -64,9 +70,15 @@ export function decisionWords(d: WorkLogRowOf<"decision">, o: { me: string; name
  * carries over until someone logs it Done, never retyped), the box to log one, today's checks due
  * with their buttons, the tasks that moved and the decisions made. Before anyone has logged today,
  * Nothing logged yet offers Carry over. A past day is read only.
+ *
+ * With coding agents (K's Work slice, WORK_KEYS_ENABLED): every row names an agent by its key
+ * ("Claude Code, with Nina's key"), a kept plan version's decision links to its plan page, a coding
+ * session's workstream shows its live line, and Today lists the sessions not linked to a task yet.
  */
 export function WorkLog({ screen }: { screen: LogScreen }) {
   const { day, me, names } = screen;
+  const agents = screen.agents;
+  const keys = agents.keys;
   // A check's answer on Today: kept here, since the answered check leaves the list when the page reads itself again.
   const [checkSaid, setCheckSaid] = useState<{ ref: number; notice: string } | null>(null);
   // What Carry over did: kept here, since its box and button leave Today when the page reads itself again.
@@ -132,7 +144,7 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
             <h3 id="wk-ws-h" className="text-sm font-semibold">
               In flight
             </h3>
-            <span className="text-xs text-neutral-500">{today ? WORK_COPY.inFlightHint : WORK_COPY.pastDayHint}</span>
+            <span className="text-xs text-neutral-500">{today ? (agents.buildsSoftware ? SESSION_COPY.inFlightHint : WORK_COPY.inFlightHint) : WORK_COPY.pastDayHint}</span>
           </div>
           {today && screen.draft && "gone" in screen.draft ? (
             <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
@@ -142,11 +154,13 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
           {today && carried !== null ? <CarriedNotice n={carried} /> : null}
           {today ? <LogBox key={screen.draft && "id" in screen.draft ? screen.draft.id : "box"} screen={screen} draft={screen.draft && "id" in screen.draft ? screen.draft : null} /> : null}
           {carryOffer(day) ? <NothingLoggedYet day={day.day} count={carryOffer(day)} onCarried={setCarried} /> : null}
+          {today && agents.notLinked ? <NotLinked view={agents.notLinked} openTasks={screen.openTasks} /> : null}
           {day.inFlight.length ? (
             <ul className="space-y-2">
               {day.inFlight.map((f) => {
-                const who = whoWords(f.by, me, names);
+                const who = whoWords(f.by, me, names, keys);
                 const task = f.taskId ? day.tasks[f.taskId] : undefined;
+                const live = f.sessionId ? agents.sessions[f.sessionId] : undefined;
                 return (
                   <li key={`${f.brandId ?? ""}${f.workstream}`} className="flex items-start gap-2 rounded-md border border-neutral-200 p-2.5 text-sm dark:border-neutral-800">
                     <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-neutral-100 text-[10px] font-semibold dark:bg-neutral-800">
@@ -161,6 +175,7 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
                         </span>
                       </p>
                       {f.note ? <p className="text-neutral-600 dark:text-neutral-300">{f.note}</p> : null}
+                      {live ? <SessionLive live={live} /> : null}
                       <p className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
                         <span>{who}</span>
                         {screen.multiBrand ? <span>{f.brandId ? (brandName(f.brandId) ?? "") : "Whole business"}</span> : null}
@@ -231,7 +246,7 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
                         ) : (
                           <span className="font-medium text-neutral-500">{WORK_COPY.hiddenTask}</span>
                         )}
-                        <span className="block text-xs text-neutral-500">{movedWords(m, { me, names, brandName, ideaWords: screen.ideaWords })}</span>
+                        <span className="block text-xs text-neutral-500">{movedWords(m, { me, names, brandName, ideaWords: screen.ideaWords, keys })}</span>
                       </span>
                       <span className="shrink-0 text-xs tabular-nums text-neutral-500">{timeOf(m.at, tz)}</span>
                     </li>
@@ -271,10 +286,7 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
                       </span>
                       {d.decision.plan ? (
                         <span className="block text-xs text-neutral-500">
-                          Plan:{" "}
-                          <a href={d.decision.plan.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
-                            {planApprovalWords(d.decision.plan, day.planTitles[planKeyOf(d.decision.plan.url, d.decision.plan.version)])}
-                          </a>
+                          Plan: <PlanLink plan={d.decision.plan} titles={day.planTitles} pages={agents.planPages} />
                         </span>
                       ) : null}
                       {d.decision.why ? <span className="block text-xs text-neutral-500">Why: {d.decision.why}</span> : null}
@@ -295,6 +307,117 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
         </p>
       </div>
     </div>
+  );
+}
+
+/**
+ * The plan a decision approves: a version kept in Work opens its plan page (K's Work slice), an
+ * outside page opens in a new tab, and a kept version whose page wasn't read reads as text.
+ */
+function PlanLink({ plan, titles, pages }: { plan: { url?: string; planId?: string; version?: string }; titles: Readonly<Record<string, string>>; pages: LogAgents["planPages"] }) {
+  const key = planKeyOf(plan.url, plan.version, plan.planId);
+  const page = plan.planId ? pages[key] : undefined;
+  if (page) {
+    return (
+      <Link href={page.href} className="underline underline-offset-2">
+        {planApprovalWords(plan, page.title)}
+      </Link>
+    );
+  }
+  if (!plan.url) return <>{planApprovalWords(plan, titles[key])}</>;
+  return (
+    <a href={plan.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+      {planApprovalWords(plan, titles[key])}
+    </a>
+  );
+}
+
+/** A coding session's live line beside its workstream on Today (decision S17): who, the branch, the pull request, when; its newest summary's first line. */
+function SessionLive({ live }: { live: InFlightSession }) {
+  return (
+    <div className="space-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+      {live.summary ? <p className="italic text-neutral-600 dark:text-neutral-300">{live.summary}</p> : null}
+      <p className="flex flex-wrap items-center gap-1.5">
+        <Bot size={12} aria-hidden className="shrink-0" />
+        <span>{live.line}</span>
+        <Link href={live.href} className="underline underline-offset-2">
+          {SESSION_COPY.one}
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Today's Not linked to a task yet (decision S17): sessions with no task, for the people who open
+ * them, with Link to a task and Close. Linking one makes its workstream on Today; closing it ends it.
+ */
+export function NotLinked({ view, openTasks }: { view: NonNullable<LogAgents["notLinked"]>; openTasks: LogScreen["openTasks"] }) {
+  return (
+    <section aria-labelledby="wk-unl-h" className="space-y-2 rounded-lg border border-dashed border-neutral-300 p-3 dark:border-neutral-700">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 id="wk-unl-h" className="text-sm font-semibold">
+          {view.title} <span className="font-normal text-neutral-500">{view.rows.length}</span>
+        </h4>
+        <span className="text-xs text-neutral-500">{SESSION_COPY.notLinkedHint}</span>
+      </div>
+      <ul className="space-y-2">
+        {view.rows.map((r) => (
+          <NotLinkedRow key={r.id} row={r} openTasks={openTasks} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function NotLinkedRow({ row, openTasks }: { row: NonNullable<LogAgents["notLinked"]>["rows"][number]; openTasks: LogScreen["openTasks"] }) {
+  const router = useRouter();
+  const [ref, setRef] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async (path: string, body?: unknown) => {
+    setBusy(true);
+    setError(null);
+    const r = await workCall(path, "POST", body);
+    setBusy(false);
+    if (!r.ok) return setError(workErrorText(r.data));
+    router.refresh();
+  };
+  return (
+    <li className="space-y-1.5 text-sm">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Bot size={14} aria-hidden className="shrink-0 text-neutral-500" />
+        <span className="font-medium">{row.who}</span>
+        <span className="text-xs text-neutral-500">{row.line}</span>
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {row.can.link ? (
+          <>
+            <select aria-label={SESSION_COPY.linkPick} value={ref ?? ""} onChange={(e) => setRef(e.target.value ? Number(e.target.value) : null)} className={`${inputClass} w-auto max-w-xs`}>
+              <option value="">{row.link}</option>
+              {openTasks.map((t) => (
+                <option key={t.ref} value={t.ref}>
+                  #{t.ref} {t.title}
+                </option>
+              ))}
+            </select>
+            <Button disabled={!ref || busy} onClick={() => void send(`/sessions/${row.id}/link`, { ref })}>
+              {SESSION_COPY.linkIt}
+            </Button>
+          </>
+        ) : null}
+        {row.can.close ? (
+          <Button disabled={busy} onClick={() => void send(`/sessions/${row.id}/close`)}>
+            {row.close}
+          </Button>
+        ) : null}
+      </div>
+      {error ? (
+        <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+          {error}
+        </p>
+      ) : null}
+    </li>
   );
 }
 

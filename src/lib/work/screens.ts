@@ -29,8 +29,8 @@ import { suggestionForForm } from "./suggestions";
 import type { SuggestedTask } from "./suggestion";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import { DRAFT_COPY, logDraftLine, type DecisionDraft } from "./draft";
-import { agentChipsFor, taskAgentsFor } from "./agentScreens";
-import type { TaskAgents } from "./taskAgents";
+import { agentChipsFor, logAgentsFor, taskAgentsFor } from "./agentScreens";
+import type { LogAgents, TaskAgents } from "./taskAgents";
 import { readDecisionDraft, readLogDraft } from "./drafts";
 import type { EntryState, WorkLink } from "./types";
 
@@ -549,6 +549,8 @@ export interface LogScreen extends WorkChrome {
   wholeBusiness: boolean;
   /** Opened from a note Vizzy drafted in chat (`?draft=aa_…`), today only: the Log box filled with it, or why it can't be. */
   draft: DraftedNote | { gone: string } | null;
+  /** Coding agents on the day (K's Work slice, WORK_KEYS_ENABLED; NO_LOG_AGENTS while off). */
+  agents: LogAgents;
 }
 
 /** A note Vizzy drafted, as the Log box takes it: the person can change it, then saves it. */
@@ -597,7 +599,8 @@ export async function logScreen(scope: WorkScope, day: string | null, deps: Work
     Object.assign(names, await teamMemberNames({ tenantId: b.id, region: b.region, source: "system" }, who, { db: deps.controlDb, lookup: deps.lookup }));
   }
   const choices = brandChoices(scope);
-  const loaded = await loadTasks(scope, { brandId: scope.view === "brand" ? scope.session.id : undefined, allClosed: false }, deps);
+  const [loaded, agents] = await Promise.all([loadTasks(scope, { brandId: scope.view === "brand" ? scope.session.id : undefined, allClosed: false }, deps), logAgentsFor(scope, r.value, names, deps)]);
+  Object.assign(names, agents.names);
   return {
     ok: true,
     screen: {
@@ -614,6 +617,7 @@ export async function logScreen(scope: WorkScope, day: string | null, deps: Work
       logBrands: choices.brands.map((b) => ({ id: b.id, name: b.name })),
       wholeBusiness: choices.wholeBusiness,
       draft,
+      agents: agents.agents,
     },
   };
 }

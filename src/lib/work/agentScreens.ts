@@ -8,20 +8,22 @@ import { isWorkKeysEnabled } from "./flags";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { buildsSoftware } from "./keys/software";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
+import type { LogDayView } from "./log";
 import { planPageHref, priorChoiceLine } from "./planView";
 import { brandIn, mapLimit, nowOf, type WorkDeps, type WorkScope } from "./scope";
-import { whoInline } from "./screenWords";
+import { planKeyOf, whoInline } from "./screenWords";
 import { gateFor, type WorkTaskPage } from "./service";
-import { sessionCan, sessionsOfTask } from "./sessions/service";
-import { sessionRow, transcriptOpenersLine } from "./sessions/view";
-import { agentChipOf, mayShowAgentChip, NO_AGENTS, type AgentChip, type AgentDraft, type KeptPlanFacts, type TaskAgents } from "./taskAgents";
+import { sessionCan, sessionsInFlight, sessionsOfTask, unlinkedSessions } from "./sessions/service";
+import { inFlightSessionLine, notLinkedView, sessionRow, transcriptOpenersLine } from "./sessions/view";
+import { agentChipOf, mayShowAgentChip, NO_AGENTS, NO_LOG_AGENTS, type AgentChip, type AgentDraft, type KeptPlanFacts, type LogAgents, type TaskAgents } from "./taskAgents";
 import { WORK_KEY_APPS, type WorkKeyApp, type WorkTask, type WorkWho } from "./types";
 
 /**
  * What Work's screens read about coding agents on the server (K's Work slice, WORK_KEYS_ENABLED):
  * the task's (its plan versions' length and the choice before, the decisions coding agents drafted
- * on it, its Sessions, and the agents named on its rows), and the list's chips. Off, nothing here
- * reads anything. Who sees what comes from the services;
+ * on it, its Sessions, and the agents named on its rows), the list's chips, and the Log's (agents
+ * named on rows, the kept plan versions its decisions answer, sessions in flight and the ones not
+ * linked to a task yet). Off, nothing here reads anything. Who sees what comes from the services;
  * nothing is read from the request.
  */
 
@@ -159,4 +161,52 @@ export async function agentChipsFor(scope: WorkScope, tasks: readonly WorkTask[]
     }
   });
   return { buildsSoftware: true, chips };
+}
+
+// --- The Log -------------------------------------------------------------------------------------
+
+/**
+ * What the Log shows about coding agents for a day, and the names that adds. Agents are named on
+ * every row; a kept plan version's decision links to its plan page; each workstream whose newest
+ * entry is a session's shows its live line; and on Today, the sessions not linked to a task yet.
+ */
+export async function logAgentsFor(scope: WorkScope, day: LogDayView, have: Readonly<Record<string, string>>, deps: WorkDeps): Promise<{ agents: LogAgents; names: Record<string, string> }> {
+  if (!isWorkKeysEnabled()) return { agents: NO_LOG_AGENTS, names: {} };
+  const whos: WorkWho[] = [
+    ...day.inFlight.map((f) => f.by),
+    ...day.entries.map((e) => e.source.who),
+    ...day.decisions.map((d) => d.source.who),
+    ...day.moved.flatMap((m) => m.rows.map((r) => r.source.who)),
+  ];
+  const [software, keys] = await Promise.all([buildsSoftware(scope, deps), keyWhoOf(agentKeyIds(whos), deps.controlDb)]);
+  const names: Record<string, string> = { ...have };
+  Object.assign(names, await moreNames(scope, names, Object.values(keys).map((k) => k.userId), deps));
+
+  const planPages: LogAgents["planPages"] = {};
+  await mapLimit(
+    day.decisions.filter((d) => d.decision.plan?.planId),
+    3,
+    async (d) => {
+      const t = day.tasks[d.taskId];
+      const plan = t ? await getWorkPlan(d.organisationId, d.decision.plan!.planId!, d.region, deps).catch(() => null) : null;
+      if (t && plan) planPages[planKeyOf(undefined, d.decision.plan!.version, plan.id)] = { title: plan.title, href: planPageHref(t.ref, plan.step, plan.n) };
+    },
+  );
+
+  const now = nowOf(deps);
+  const ctx = { me: scope.userId, names, now, timeZone: day.timeZone };
+  const ids = day.inFlight.flatMap((f) => (f.sessionId ? [f.sessionId] : []));
+  const [found, unlinked] = await Promise.all([
+    ids.length ? sessionsInFlight(scope, ids, deps).catch(() => new Map()) : Promise.resolve(new Map()),
+    software && day.today ? unlinkedSessions(scope, deps).catch(() => []) : Promise.resolve([]),
+  ]);
+  Object.assign(names, await moreNames(scope, names, [...found.values(), ...unlinked].map((f) => f.session.userId), deps));
+  const sessions: LogAgents["sessions"] = {};
+  for (const f of found.values()) {
+    const live = inFlightSessionLine({ session: f.session, keyName: f.keyName, summary: f.summary }, ctx);
+    sessions[f.session.id] = { ...live, href: `/admin/work/sessions/${f.session.id}` };
+  }
+  const notLinked = notLinkedView(unlinked, ctx);
+  const added = Object.fromEntries(Object.entries(names).filter(([id]) => !Object.hasOwn(have, id)));
+  return { agents: { buildsSoftware: software, keys, planPages, sessions, notLinked }, names: added };
 }

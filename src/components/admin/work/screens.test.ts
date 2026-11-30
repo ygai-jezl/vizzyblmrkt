@@ -10,6 +10,7 @@ import { IMAGES_OFF_LINE } from "@/lib/work/words";
 import { suggestMeasureKind } from "@/lib/work/measureKind";
 import type { WorkLogRowOf } from "@/lib/work/types";
 import { carryOffer } from "@/lib/work/day";
+import { NO_LOG_AGENTS } from "@/lib/work/taskAgents";
 
 // Work's screens as they draw. Made-up Lumen Notes and Fernhill Plants.
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/admin/work" }));
@@ -221,6 +222,8 @@ describe("history and the Log's moves", () => {
     // A task added from a coding agent's suggestion says so, not Vizzy's.
     const fromAgent = { kind: "suggestion" as const, agent: "coding_agent" as const, keyId: KEY, agentActionId: `aa_${"2".repeat(40)}` as const, evidence: [], by: "uid_nina" };
     expect(historyLine({ at, field: "added", who }, { ...o, origin: fromAgent }).what).toBe("added it from a coding agent's suggestion");
+    const agentMoved = { ...moved, rows: [{ ...moved.rows[0]!, source: { ...SOURCE, who: agentWho } }] };
+    expect(movedWords(agentMoved, { me: "uid_nina", names: {}, brandName: () => undefined, keys })).toBe("Claude Code, with your key moved it from To do to Done.");
   });
 
   it("leave out the idea's brand, which changes with the idea, as History does, and say you in lower case after the first line", () => {
@@ -461,7 +464,7 @@ describe("the Log's Today before anyone has logged", () => {
     links: [],
   });
   const open = [entry("Christmas gift guide", "doing", "2026-11-24T16:30:00.000Z", 1), entry("Plant health certificate", "waiting", "2026-11-24T10:05:00.000Z", 2), entry("Workshop dates", "doing", "2026-11-24T14:45:00.000Z", 3)];
-  const inFlight = open.map((e) => ({ id: e.id, workstream: e.workstream, brandId: e.brandId, state: e.state as "doing" | "waiting", note: e.note, links: [], by: e.source.who, at: e.at, taskId: null, since: "2026-11-24", dayN: 2, longer: false }));
+  const inFlight = open.map((e) => ({ id: e.id, workstream: e.workstream, brandId: e.brandId, state: e.state as "doing" | "waiting", note: e.note, links: [], by: e.source.who, at: e.at, taskId: null, since: "2026-11-24", dayN: 2, longer: false, sessionId: null }));
   const screenOf = (over: Partial<LogScreen["day"]>): LogScreen => ({
     name: "Fernhill Plants",
     view: "organisation",
@@ -484,6 +487,7 @@ describe("the Log's Today before anyone has logged", () => {
     logBrands: [{ id: "ten_fernhill", name: "Fernhill Plants" }],
     wholeBusiness: false,
     draft: null,
+    agents: NO_LOG_AGENTS,
   });
   const NOTHING = "Nothing logged today yet. Type what you&#x27;re on, or carry over what was still open yesterday.";
 
@@ -511,6 +515,55 @@ describe("the Log's Today before anyone has logged", () => {
     expect(html).toContain("Read only. Newest first.");
     // Even a day that says it could carry: only Today offers it.
     expect(carryOffer({ ...past.day, carry: 3 })).toBe(0);
+  });
+
+  it("shows a coding session's live line beside its workstream, and the sessions not linked to a task yet (K's Work slice)", () => {
+    const SESSION = "ws_aaaaaaaaaaaaaaaaaaaa";
+    const KEY = "wk_ninalaptopaaaaaaaaaa";
+    const session = { ...inFlight[0]!, workstream: "#42 Order cut-off time on the website", by: { kind: "coding_agent" as const, id: KEY }, sessionId: SESSION };
+    const screen = {
+      ...screenOf({ inFlight: [session, ...inFlight.slice(1)], carry: 0 }),
+      agents: {
+        ...NO_LOG_AGENTS,
+        buildsSoftware: true,
+        keys: { [KEY]: { app: "claude_code" as const, userId: "uid_rosa" } },
+        sessions: { [SESSION]: { line: "Claude Code, with Rosa's key Studio Mac · feat/work-42-order-cutoff · PR 18 · last active 12 minutes ago", summary: "The cut-off reads the shop's own time zone.", href: `/admin/work/sessions/${SESSION}` } },
+        notLinked: { title: "Not linked to a task yet", rows: [{ id: "ws_bbbbbbbbbbbbbbbbbbbb", who: "Claude Code, with your key Laptop", line: "main · last active 3 minutes ago", link: "Link to a task", close: "Close", can: { link: true, close: true } }] },
+      },
+    };
+    const html = renderToStaticMarkup(createElement(WorkLog, { screen }));
+    expect(html).toContain("Claude Code, with Rosa&#x27;s key");
+    expect(html).toContain("feat/work-42-order-cutoff · PR 18");
+    expect(html).toContain("The cut-off reads the shop&#x27;s own time zone.");
+    expect(html).toContain(`href="/admin/work/sessions/${SESSION}"`);
+    expect(html).toContain("Coding sessions show here by themselves");
+    expect(html).toContain(">Not linked to a task yet <");
+    expect(html).toContain(">Link it<");
+    expect(html).toContain(">Close<");
+    // Still one row a workstream: three in flight, as before.
+    expect(html).toContain('<b class="text-neutral-800 dark:text-neutral-200">3</b> in flight');
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    // A business that doesn't build software sees Today as before.
+    expect(renderToStaticMarkup(createElement(WorkLog, { screen: screenOf({}) }))).not.toContain("Coding sessions");
+  });
+
+  it("links a decision on a plan version kept in Work to its plan page, and reads an unread one as text", () => {
+    const PLAN = `wp_${"d".repeat(20)}`;
+    const TASK = `wt_${"a".repeat(20)}`;
+    const decided: WorkLogRowOf<"decision"> = {
+      ...entry("x", "doing", "2026-11-25T10:00:00.000Z", 7),
+      kind: "decision",
+      taskId: TASK,
+      decision: { question: "Approve the plan", options: [{ id: "a", label: "Approve" }, { id: "b", label: "Change it" }, { id: "c", label: "Not now" }], recommended: null, chosen: { option: "a", by: "uid_rosa" }, agreed: null, why: null, replaces: null, plan: { planId: PLAN, version: "2" } },
+    } as never;
+    const base = screenOf({ decisions: [decided], tasks: { [TASK]: { ref: 42, title: "Order cut-off time", status: "in_progress", brandId: "ten_fernhill" } } });
+    const linked = renderToStaticMarkup(createElement(WorkLog, { screen: { ...base, agents: { ...NO_LOG_AGENTS, planPages: { [`plan:${PLAN}`]: { title: "Cut-off plan", href: "/admin/work/42/plans/plan?v=2" } } } } }));
+    expect(linked).toContain('href="/admin/work/42/plans/plan?v=2"');
+    expect(linked).toContain("Cut-off plan, version 2");
+    const unread = renderToStaticMarkup(createElement(WorkLog, { screen: base }));
+    expect(unread).toContain("A plan kept in Work, version 2");
+    expect(unread).not.toContain("plans/plan");
   });
 
   it("says what the tap carried on a line that takes focus, since the button leaves when the page reads itself again", () => {

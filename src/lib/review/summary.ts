@@ -38,7 +38,7 @@ import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { Competitor, CompetitorChange } from "@/lib/types/competitor";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { agentActionReviewItem, listOpenAgentActions } from "@/lib/ontology/agentActions";
-import { REVIEW_IDS } from "./ids";
+import { hubWaiting, journeyListed, launchJourneyListed, planListed, REVIEW_IDS } from "./ids";
 import { canAddPeople, isVizzyAddPersonEnabled, isVizzyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { PERSON_FIELDS_ACTION } from "@/lib/audience/fieldSuggestions";
 import { NEW_PERSON_ACTION } from "@/lib/audience/personDrafts";
@@ -338,7 +338,7 @@ export function agentJourneyItem(
   j: Pick<LifecycleJourney, "id" | "name" | "authoredBy" | "publishedVersion" | "status"> & Partial<Pick<LifecycleJourney, "audience">>,
   launchName?: string,
 ): ReviewItem | null {
-  if (j.authoredBy !== "agent" || j.publishedVersion != null || j.status === "archived") return null;
+  if (!journeyListed(j)) return null;
   // A launch's welcome journey on the lifecycle engine (engine move) reads as the launch's.
   if (j.audience?.kind === "waitlist") {
     return {
@@ -365,8 +365,7 @@ export function agentLaunchJourneyItem(
   j: Pick<Journey, "id" | "campaignId" | "status" | "graph">,
   launchName: string | undefined,
 ): ReviewItem | null {
-  if (j.status !== "draft") return null;
-  if (!j.graph?.nodes?.some((n) => n.data?.agentMeta?.source === "agent3")) return null;
+  if (!launchJourneyListed(j)) return null;
   return {
     id: REVIEW_IDS.launchJourney(j.id),
     kind: "agent_draft",
@@ -398,8 +397,7 @@ export function agentContentPlanItem(
   workspace: { id: string; name: string },
   plan: Pick<ContentPlan, "id" | "name" | "graph" | "status" | "authoredBy">,
 ): ReviewItem | null {
-  if (plan.authoredBy !== "agent" || plan.status === "archived" || plan.status === "scheduled") return null;
-  if (plan.graph?.nodes?.some((n) => n.status === "approved")) return null;
+  if (!planListed(plan)) return null;
   const hubWritten = plan.graph?.nodes?.some((n) => n.type === "hub" && n.status === "generated");
   return {
     id: REVIEW_IDS.contentPlan(workspace.id, plan.id),
@@ -489,10 +487,9 @@ export function contentHubItem(
   workspace: { id: string; name: string },
   plan: Pick<ContentPlan, "id" | "name" | "graph">,
 ): ReviewItem | null {
-  const hub = plan.graph?.nodes?.find((n) => n.type === "hub");
-  if (!hub || hub.status !== "generated" || !hub.body?.trim()) return null;
+  if (!hubWaiting(plan)) return null;
   return {
-    id: `hub:${workspace.id}:${plan.id}`,
+    id: REVIEW_IDS.contentHub(workspace.id, plan.id),
     kind: "content_hub",
     title: `Approve the hub of “${plan.name}”`,
     detail: `${workspace.name} · its spokes are waiting`,

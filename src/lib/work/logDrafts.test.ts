@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { planHref, recordPlanDraft } from "@/lib/agentRecord/drafts";
 import { closeDraft, recordDraft, styleKeyPart, type RecordDraftInput } from "@/lib/agentRecord/record";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
+import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { TenantContext } from "@/lib/tenant/types";
 import { REVIEW_IDS, reviewRowHref } from "@/lib/review/ids";
+import { agentContentPlanItem, agentJourneyItem, contentHubItem } from "@/lib/review/summary";
+import { ContentPlanSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { logDay, type LogDayView } from "./log";
 import type { WorkResult } from "./result";
 import { logDraftHref } from "./screenWords";
@@ -35,6 +39,19 @@ const journey = (ref: string, label: string, fp = "aaaaaaaaaaaaaaaa"): RecordDra
   fingerprint: fp,
 });
 const note = (ref: string): RecordDraftInput => ({ action: "brand_note.suggest", draft: { kind: "brand_note", ref }, href: "/admin/brand-kit/notes" });
+/** A journey in Lumen Notes' store, as Review reads it: by default one Vizzy drafted that nobody published. */
+const seedJourney = (id: string, over: Record<string, unknown> = {}) =>
+  w.us.seed("lifecycle_journeys", id, { tenantId: LUMEN_US, name: id, authoredBy: "agent", publishedVersion: null, status: "draft", ...over });
+
+const WS = { id: "ws_blog", name: "The Notes blog" };
+const node = (id: string, type: "hub" | "spoke", status: string, body: string) => ({ id, type, channel: type === "hub" ? "blog" : "linkedin", role: type === "hub" ? "Article" : "LinkedIn Post", position: { x: 0, y: 0 }, body, status });
+/** A content plan Vizzy wrote in Lumen Notes' blog programme. */
+function seedPlan(id: string, name: string, nodes: Array<ReturnType<typeof node>>): ContentPlan {
+  const plan = ContentPlanSchema.parse({ id, tenantId: LUMEN_US, workspaceId: WS.id, name, authoredBy: "agent", strategy: { objective: "product_launch" }, scope: {}, knowledge: {}, topology: {}, graph: { nodes, edges: [] }, createdAt: NOW, updatedAt: NOW });
+  w.us.seed(`workspaces/${WS.id}/content_plans`, id, plan as unknown as Record<string, unknown>);
+  return plan;
+}
+
 const style = (tenantId: string, at: string): RecordDraftInput => ({
   action: "email_style.suggest",
   draft: { kind: "email_style", ref: tenantId },
@@ -52,6 +69,7 @@ describe("Drafts from Vizzy on the Log", () => {
   });
 
   it("reads the shown day on the session brand's clock: the session brand in a brand view, every brand in the owner's", async () => {
+    seedJourney("lcj_us");
     await rec(PEOPLE.sam, journey("lcj_us", "Spring repotting"), "2026-11-20T14:00:00.000Z");
     await rec(PEOPLE.ninaEu, journey("lcj_eu", "Willkommen"), "2026-11-20T13:00:00.000Z");
     // 23:30 the day before in New York, though the 20th in UTC.
@@ -125,6 +143,40 @@ describe("Drafts from Vizzy on the Log", () => {
     expect(row).toMatchObject({ outcome: "superseded", label: "Spring repotting", open: null });
     const now = (await day()).drafts![0]!;
     expect(row!.later).toMatchObject({ day: "2026-11-20", outcome: "waiting", href: logDraftHref("2026-11-20", now.id) });
+  });
+
+  it("opens Review only where Review lists the draft: Vizzy's changes to a live journey and a refill of a plan whose hub was approved open their own page", async () => {
+    // Never published: Review lists it.
+    seedJourney("lcj_new", { name: "Spring repotting" });
+    // Nina's Welcome journey is live, and Vizzy reworded it in her chat.
+    seedJourney("lcj_live", { name: "Welcome", publishedVersion: 2, status: "active" });
+    await rec(PEOPLE.sam, journey("lcj_new", "Spring repotting"), "2026-11-20T13:00:00.000Z");
+    await rec(PEOPLE.nina, journey("lcj_live", "Welcome"), "2026-11-20T13:10:00.000Z");
+    // A plan Vizzy refilled after its hub was approved, one with nothing approved, and one with a piece approved and its hub waiting.
+    const refill = seedPlan("p_refill", "Repotting guide", [node("hub", "hub", "approved", "Words"), node("s1", "spoke", "generated", "Post")]);
+    const fresh = seedPlan("p_fresh", "Soil basics", [node("hub", "hub", "generated", "Words")]);
+    const hubWaits = seedPlan("p_hub", "Pot sizes", [node("hub", "hub", "generated", "Words"), node("s1", "spoke", "approved", "Post")]);
+    const at = (iso: string) => ({ db: w.us, nowMs: Date.parse(iso) });
+    await recordPlanDraft(PEOPLE.nina, WS.id, refill, "vizzy", at("2026-11-20T13:20:00.000Z"));
+    await recordPlanDraft(PEOPLE.nina, WS.id, fresh, "vizzy", at("2026-11-20T13:30:00.000Z"));
+    await recordPlanDraft(PEOPLE.nina, WS.id, hubWaits, "vizzy", at("2026-11-20T13:40:00.000Z"));
+
+    const rows = new Map((await day()).drafts!.map((d) => [d.label, d]));
+    expect(rows.get("Spring repotting")).toMatchObject({ outcome: "waiting", reviewId: REVIEW_IDS.lifecycleJourney("lcj_new"), open: { to: "review", href: reviewRowHref(REVIEW_IDS.lifecycleJourney("lcj_new")) } });
+    expect(rows.get("Welcome")).toMatchObject({ outcome: "waiting", reviewId: null, open: { to: "page", href: "/admin/lifecycle/lcj_live" } });
+    expect(rows.get("Repotting guide")).toMatchObject({ outcome: "waiting", reviewId: null, open: { to: "page", href: planHref(WS.id, "p_refill") } });
+    expect(rows.get("Soil basics")).toMatchObject({ reviewId: REVIEW_IDS.contentPlan(WS.id, "p_fresh"), open: { to: "review", href: reviewRowHref(REVIEW_IDS.contentPlan(WS.id, "p_fresh")) } });
+    expect(rows.get("Pot sizes")).toMatchObject({ reviewId: REVIEW_IDS.contentHub(WS.id, "p_hub"), open: { to: "review", href: reviewRowHref(REVIEW_IDS.contentHub(WS.id, "p_hub")) } });
+
+    // Review, by its own rules on the same drafts, lists exactly the rows the Log links to.
+    expect(["lcj_new", "lcj_live"].map((id) => agentJourneyItem({ id, ...w.us.raw("lifecycle_journeys", id) } as never)?.id ?? null)).toEqual([REVIEW_IDS.lifecycleJourney("lcj_new"), null]);
+    const plans = await Promise.all(
+      ["p_refill", "p_fresh", "p_hub"].map(async (id) => {
+        const p = (await getContentPlan(PEOPLE.nina, WS.id, id, w.us))!;
+        return (agentContentPlanItem(WS, p) ?? contentHubItem(WS, p))?.id ?? null;
+      }),
+    );
+    expect(plans).toEqual([null, REVIEW_IDS.contentPlan(WS.id, "p_fresh"), REVIEW_IDS.contentHub(WS.id, "p_hub")]);
   });
 
   it("marks the region of a brand whose drafts can't be read, and shows the rest", async () => {

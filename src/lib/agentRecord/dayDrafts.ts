@@ -1,10 +1,12 @@
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { listRecentAgentActions } from "@/lib/ontology/agentActions";
 import type { EventActor } from "@/lib/ontology/events";
-import { reviewIdOfDraft } from "@/lib/review/ids";
+import { journeyListed, launchJourneyListed, planReviewId, REVIEW_IDS, reviewIdOfDraft, ROW_BY_DRAFT } from "@/lib/review/ids";
 import { AgentActionSchema, type AgentAction, type AgentActionId, type AgentActionState, type AgentName, type DeclineWhy } from "@/lib/types/agentAction";
 import { decidedByOf } from "./agentDrafts";
+import { readMapLists, runState, runVerdict, type MapLists } from "./mapRuns";
 import { lineFor, SOURCES, type SourceLine } from "./sources";
 
 /**
@@ -21,24 +23,37 @@ import { lineFor, SOURCES, type SourceLine } from "./sources";
  * - A record Vizzy saved again on a later day (superseded) reads that draft's newest record, by
  *   equality on its kind and ref, any state, as openRecordsFor does without the state: at most 20
  *   such reads a call, `atLeast` past that. The row takes that record's label and what became of
- *   it, and names its day. Superseded with no newer save of the same draft (a brand map run a newer
- *   research run replaced) reads as replaced.
+ *   it, and names its day. A brand map run superseded with nothing newer saved (a newer research
+ *   run replaced it) reads as replaced; any other draft stays saved again later, with no day to
+ *   name (saved again while the record was off, or past the equality read).
+ * - A brand map run closes from the map's own lists in the daily catch-up, never when a person
+ *   decides on the map. So while its record still waits, the run is worked out from the map's
+ *   lists now, as the catch-up will close it (mapRuns.ts), with no write: at most MAP_RUN_READS a
+ *   call, the rest as recorded.
  * - A record closed as declined kept no label (clearDetailsOnClose), so dismissed, gone and nobody
  *   decided rows show the kind word only.
- * - While it waits, a row names the Review row that lists it (src/lib/review/ids.ts).
+ * - While it waits, a row names the Review row that lists it (src/lib/review/ids.ts). Review lists
+ *   a journey, a launch's welcome emails or a plan only while the draft allows (a journey never
+ *   published, a plan with nothing approved), so those drafts are read by id and checked by
+ *   Review's own rules, at most REVIEW_READS a call. One Review doesn't list names none.
  */
 
 /** Each state's page in a day's read. */
 export const DAY_PAGE = 20;
 /** The most "saved again later" reads one call makes. */
 export const LATER_READS = 20;
+/** The most waiting brand map runs one call works out from the map's lists. */
+export const MAP_RUN_READS = 20;
+/** The most journeys and plans one call reads by id to see whether Review lists them. */
+export const REVIEW_READS = 20;
 /** The records one draft's equality read takes (a draft saved again more often than this in its life may show an older one). */
 const SAME_DRAFT_READ = 50;
 const STATES: readonly AgentActionState[] = ["proposed", "acted", "declined"];
 
 /**
  * What became of a draft: waiting; kept (with the line's word); dismissed by a person; saved again
- * later (superseded); replaced by newer research; gone (stale); nobody decided (expired).
+ * later (superseded); replaced by newer research (a brand map run only); gone (stale); nobody
+ * decided (expired).
  */
 export type DayOutcome = "waiting" | "kept" | "dismissed" | "superseded" | "replaced" | "stale" | "expired";
 
@@ -150,6 +165,82 @@ export async function newestRecordOf(ctx: TenantContext, draft: { kind: string; 
 
 const draftKey = (a: AgentAction) => (a.draft ? `${a.draft.kind}\n${a.draft.ref}` : a.id);
 
+/** Still open and not past its expiry. */
+const waits = (a: AgentAction, nowIso: string) => (a.state === "proposed" || a.state === "approved") && a.expiresAt > nowIso;
+
+/** A line whose records are brand map runs, each closed from the map's lists. */
+const isMapRun = (line: SourceLine) => line.catchUp === "brand_map_run";
+
+const listOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+const WAITING: DraftStanding = { outcome: "waiting", keptAs: null, decidedBy: null, decidedAt: null, edited: null, kept: null, dismissed: null, why: null };
+
+/**
+ * A waiting brand map run as the map's lists stand now: what the catch-up will close it as
+ * (runVerdict), or null while any of it still waits. A run with a key still waiting on the map
+ * waits, with no read of its proposals. Writes nothing.
+ */
+async function mapRunNow(ctx: TenantContext, a: AgentAction, line: SourceLine, lists: MapLists, db?: FirestoreLike): Promise<DraftStanding | null> {
+  if (listOf(a.proposal?.keys).some((k) => lists.waiting.has(k))) return null;
+  const verdict = runVerdict(await runState(ctx, a, lists, db));
+  if (!verdict) return null;
+  if (verdict.to === "acted") return { ...WAITING, outcome: "kept", keptAs: line.kept, kept: verdict.result.kept, dismissed: verdict.result.dismissed };
+  // Nothing newer is saved for a run still open, so one research replaced reads as replaced.
+  return { ...WAITING, outcome: verdict.reason === "superseded" ? "replaced" : verdict.reason };
+}
+
+/** The waiting runs as the map stands now, by record id: the map's lists read once. */
+async function mapRunsNow(ctx: TenantContext, runs: ReadonlyArray<{ a: AgentAction; line: SourceLine }>, db?: FirestoreLike): Promise<Map<AgentActionId, DraftStanding>> {
+  const out = new Map<AgentActionId, DraftStanding>();
+  if (!runs.length) return out;
+  const lists = await readMapLists(ctx, db).catch(() => null);
+  if (!lists) return out;
+  await Promise.all(
+    runs.slice(0, MAP_RUN_READS).map(async ({ a, line }) => {
+      const now = await mapRunNow(ctx, a, line, lists, db).catch(() => null);
+      if (now) out.set(a.id, now);
+    }),
+  );
+  return out;
+}
+
+/** The Review row a journey, a launch's welcome emails or a plan is listed in now, by Review's own rules; null for none. */
+async function reviewRowNow(ctx: TenantContext, draft: { kind: string; ref: string }, db?: FirestoreLike): Promise<string | null> {
+  switch (draft.kind) {
+    case "lifecycle_journey": {
+      const j = await forTenant(ctx, db).lifecycleJourneys.getById(draft.ref);
+      return j && journeyListed(j) ? REVIEW_IDS.lifecycleJourney(draft.ref) : null;
+    }
+    case "launch_journey": {
+      const j = await forTenant(ctx, db).journeys.getById(draft.ref);
+      return j && launchJourneyListed(j) ? REVIEW_IDS.launchJourney(draft.ref) : null;
+    }
+    case "content_plan": {
+      // A plan's ref is its programme and its id (planRef).
+      const at = draft.ref.indexOf(":");
+      if (at <= 0) return null;
+      const workspaceId = draft.ref.slice(0, at);
+      const plan = await getContentPlan(ctx, workspaceId, draft.ref.slice(at + 1), db);
+      return plan ? planReviewId(workspaceId, plan) : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Review's row for each waiting journey and plan, by draft, for the first REVIEW_READS drafts; one unread names none. */
+async function reviewRowsNow(ctx: TenantContext, records: readonly AgentAction[], db?: FirestoreLike): Promise<Map<string, string | null>> {
+  const drafts = new Map<string, { kind: string; ref: string }>();
+  for (const a of records) if (a.draft && ROW_BY_DRAFT.has(a.draft.kind) && !drafts.has(draftKey(a))) drafts.set(draftKey(a), a.draft);
+  const out = new Map<string, string | null>();
+  await Promise.all(
+    [...drafts].slice(0, REVIEW_READS).map(async ([k, draft]) => {
+      out.set(k, await reviewRowNow(ctx, draft, db).catch(() => null));
+    }),
+  );
+  return out;
+}
+
 /**
  * What the brand's record lines drafted in [from, to) and what became of each, newest first. A
  * member (`admin` false) gets no styles or notes. `nowMs` is the clock an unswept expiry is read
@@ -183,13 +274,33 @@ export async function draftsMadeBetween(ctx: TenantContext, q: { from: string; t
     }),
   );
 
+  // The records still waiting that the rows show, each row's own and the newer save it points at:
+  // a brand map run worked out from the map now, and Review's row for a journey or a plan.
+  const shown: Array<{ a: AgentAction; line: SourceLine }> = [];
+  for (const r of rows) {
+    shown.push(r);
+    const found = laterOf.get(r.a.id);
+    if (found) shown.push({ a: found, line: lineFor(found.action) ?? r.line });
+  }
+  const waiting = shown.filter(({ a }) => waits(a, nowIso));
+  const [runsNow, rowsNow] = await Promise.all([mapRunsNow(ctx, waiting.filter(({ line }) => isMapRun(line)), deps.db), reviewRowsNow(ctx, waiting.map(({ a }) => a), deps.db)]);
+  const standingNow = (a: AgentAction, line: SourceLine): DraftStanding => ({ ...(runsNow.get(a.id) ?? standingOf(a, line.kept, nowIso)) });
+  const reviewIdNow = (a: AgentAction, s: DraftStanding): string | null => {
+    if (s.outcome !== "waiting") return null;
+    return a.draft && ROW_BY_DRAFT.has(a.draft.kind) ? (rowsNow.get(draftKey(a)) ?? null) : reviewIdOfDraft(a.draft, a.proposal);
+  };
+
   const drafts = rows.map(({ a, line }): DayDraft => {
-    const standing = standingOf(a, line.kept, nowIso);
+    const standing = standingNow(a, line);
     const found = laterOf.get(a.id);
-    // Read, with no newer save of the same draft: a newer run replaced it.
-    if (standing.outcome === "superseded" && found === null) standing.outcome = "replaced";
+    // A brand map run read with no newer save of it: a newer research run replaced it. Any other
+    // draft was saved again where the record didn't keep it (while it was off): saved again later.
+    if (standing.outcome === "superseded" && found === null && isMapRun(line)) standing.outcome = "replaced";
     const laterLine = found ? (lineFor(found.action) ?? line) : null;
-    const laterStanding = found && laterLine ? standingOf(found, laterLine.kept, nowIso) : null;
+    const laterStanding = found && laterLine ? standingNow(found, laterLine) : null;
+    // The newer save is the draft's newest record, so nothing is newer: a run superseded there was
+    // replaced by research, and reads so on both days.
+    if (laterStanding?.outcome === "superseded" && laterLine && isMapRun(laterLine)) laterStanding.outcome = "replaced";
     const later =
       found && laterStanding
         ? {
@@ -198,7 +309,7 @@ export async function draftsMadeBetween(ctx: TenantContext, q: { from: string; t
             made: found.createdAt,
             label: labelOf(found),
             href: found.review?.href ?? null,
-            reviewId: laterStanding.outcome === "waiting" ? reviewIdOfDraft(found.draft, found.proposal) : null,
+            reviewId: reviewIdNow(found, laterStanding),
           }
         : null;
     return {
@@ -211,7 +322,7 @@ export async function draftsMadeBetween(ctx: TenantContext, q: { from: string; t
       made: a.createdAt,
       requestedBy: a.requestedBy,
       href: a.review?.href ?? null,
-      reviewId: standing.outcome === "waiting" ? reviewIdOfDraft(a.draft, a.proposal) : null,
+      reviewId: reviewIdNow(a, standing),
       later,
     };
   });

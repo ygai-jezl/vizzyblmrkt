@@ -1,11 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The map's records (subjects, questions, situations) by status, as runState reads them.
+const recs = vi.hoisted(() => ({ status: new Map<string, string>() }));
+vi.mock("@/lib/tenant/brandMapRecords", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  brandMapRecords: () => ({
+    get: async (kind: string, id: string) => (recs.status.has(`${kind}:${id}`) ? { id, status: recs.status.get(`${kind}:${id}`) } : null),
+  }),
+}));
+
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import type { TenantContext } from "@/lib/tenant/types";
+import { applyChange } from "@/lib/brandMap/changes";
+import { dismissBrandMapSuggestions, fileBrandMapSuggestions, readBrandMap, saveBrandMap } from "@/lib/brandMap/store";
 import { REVIEW_IDS } from "@/lib/review/ids";
+import { brandMapItem } from "@/lib/review/summary";
+import { BrandMapChangeSchema, BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import type { AgentAction } from "@/lib/types/agentAction";
-import { DAY_PAGE, draftsMadeBetween, LATER_READS } from "./dayDrafts";
-import { actAsSystem, closeAsSystem, closeDraft, openRecordsFor, recordDraft, styleKeyPart, type RecordDraftInput } from "./record";
+import { catchUpBrand } from "./catchUp";
+import { DAY_PAGE, draftsMadeBetween, LATER_READS, MAP_RUN_READS } from "./dayDrafts";
+import { closeResearchBefore, recordMapRun } from "./mapRuns";
+import { closeAsSystem, closeDraft, openRecordsFor, recordDraft, styleKeyPart, type RecordDraftInput } from "./record";
 
 // Made-up brand and people: Fernhill Plants, Nina an admin, Sam a member.
 const admin: TenantContext = { tenantId: "ten_fern", region: "us", source: "idtoken", userId: "uid_nina", role: "admin" };
@@ -30,10 +46,44 @@ const research = (ref: string, keys: string[]): RecordDraftInput => ({
   keys,
 });
 
+const SAM = { type: "member" as const, id: "uid_sam" };
+const FRI = { from: "2026-11-27T00:00:00.000Z", to: "2026-11-28T00:00:00.000Z" };
+
+/** A journey Vizzy drafted that nobody published: Review lists it. */
+const vizzyJourney = (ref: string, on = db) => on.seed("lifecycle_journeys", ref, { tenantId: "ten_fern", name: ref, authoredBy: "agent", publishedVersion: null, status: "draft" });
+
+/** Suggestions filed on the brand map, as research or Vizzy file them: their keys. */
+async function file(from: "vizzy" | "research", names: string[], nowMs: number): Promise<string[]> {
+  const items = names.map((name) => ({ change: BrandMapChangeSchema.parse({ type: "add_subject", name }) }));
+  const r = await fileBrandMapSuggestions(admin, { from, items, ...(from === "research" ? { replaceOwn: true } : {}) }, { db, nowMs });
+  if (!r.ok) throw new Error(r.error);
+  return r.value.filed.map((x) => x.key);
+}
+
+/** A person accepts one suggestion on the map. */
+async function accept(key: string) {
+  const read = await readBrandMap(admin, db);
+  if (read.state !== "ok") throw new Error("no map");
+  const s = read.map.suggestions.find((x) => x.key === key)!;
+  const decided = applyChange(BrandMapDecidedSchema.parse(read.map), s.change).decided;
+  const saved = await saveBrandMap(admin, { baseRev: read.map.rev, decided, accepted: [key] }, { db });
+  if (!saved.ok) throw new Error(saved.error);
+}
+
+/** Review's brand map row, as Review builds it from the map now. */
+async function reviewMapRow() {
+  const read = await readBrandMap(admin, db);
+  return brandMapItem(read.state === "ok" ? read.map : null, [...recs.status.values()].filter((v) => v === "proposed").length);
+}
+
+/** The daily catch-up for the brand, at `nowMs`. */
+const catchUpAt = (nowMs: number) => catchUpBrand(admin, { deadlineMs: nowMs + 60_000, db, now: () => nowMs });
+
 let db: FakeFirestore;
 beforeEach(() => {
   vi.stubEnv("AGENT_RECORD_ENABLED", "true");
   db = new FakeFirestore();
+  recs.status.clear();
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -43,6 +93,7 @@ const openOf = async (kind: string, ref: string, on = db): Promise<AgentAction> 
 
 describe("one day of the agent record", () => {
   it("keeps the newest record per draft that day, leaves the days around it out, and names Review's row while it waits", async () => {
+    vizzyJourney("lcj_1");
     await recordDraft(admin, journey("lcj_mon", "Monday's journey"), { db, nowMs: at("2026-11-23T23:59:00.000Z") });
     await recordDraft(sam, journey("lcj_1", "Spring"), { db, nowMs: at("2026-11-24T09:00:00.000Z") });
     // Saved again the same day: one row, the newest.
@@ -94,6 +145,7 @@ describe("one day of the agent record", () => {
     await recordDraft(admin, { action: "email_style.suggest", draft: { kind: "email_style", ref: "ten_fern" }, keyPart: styleKeyPart("2026-11-24T11:15:00.000Z"), href: "/admin/brand-kit/email-style" }, { db, nowMs: at("2026-11-24T11:15:00.000Z") });
     await recordDraft(admin, { action: "brand_note.suggest", draft: { kind: "brand_note", ref: "bn_a0000000" }, href: "/admin/brand-kit/notes" }, { db, nowMs: at("2026-11-24T11:20:00.000Z") });
     await recordDraft(sam, journey("lcj_1", "Spring repotting"), { db, nowMs: at("2026-11-24T10:42:00.000Z") });
+    vizzyJourney("lcj_1");
 
     expect((await tuesday(admin)).drafts.map((d) => [d.key, d.reviewId])).toEqual([
       ["brand_note", REVIEW_IDS.notes],
@@ -151,21 +203,125 @@ describe("one day of the agent record", () => {
     expect(r.atLeast).toBe(true);
   });
 
-  it("keeps a research run with suggestions still waiting as Waiting, and once a newer run records it again, the first day reads Saved again later and the newer day holds the row", async () => {
-    await recordDraft(sam, { ...research("run_tue", ["k1", "k2", "k3"]), requestedBy: { type: "member", id: "uid_sam" } }, { db, nowMs: at("2026-11-24T08:02:00.000Z") });
-    expect((await tuesday()).drafts[0]).toMatchObject({ key: "brand_map_research", agent: "research", outcome: "waiting", requestedBy: { type: "member", id: "uid_sam" }, reviewId: REVIEW_IDS.brandMap });
+  it("keeps a research run with suggestions still waiting on the map as Waiting, and once a newer run records it again, the first day reads Saved again later and the newer day holds the row", async () => {
+    const keys = await file("research", ["Repotting", "Soil mixes", "Pot sizes"], at("2026-11-24T08:01:00.000Z"));
+    recs.status.set("sub:sub_wait1", "proposed");
+    await recordMapRun(sam, { action: "brand_map.research", keys, refs: ["sub:sub_wait1"] }, { db, nowMs: at("2026-11-24T08:02:00.000Z") });
+    expect((await tuesday()).drafts[0]).toMatchObject({ key: "brand_map_research", agent: "research", outcome: "waiting", requestedBy: SAM, reviewId: REVIEW_IDS.brandMap });
 
-    // Friday's research recorded the run again, as replaceRun does, keeping who asked.
-    const tue = await openOf("brand_map", "run_tue");
-    await recordDraft(admin, { ...research("run_tue", ["k3"]), replaced: 2, requestedBy: tue.requestedBy }, { db, nowMs: at("2026-11-27T08:00:00.000Z") });
+    // Friday's research replaces the suggestions still waiting: the run stays open for its
+    // proposal, recorded again on Friday and keeping who asked (closeResearchBefore).
+    await closeResearchBefore(admin, { db, nowMs: at("2026-11-27T08:00:00.000Z") });
+    await file("research", ["Spring sale"], at("2026-11-27T08:00:01.000Z"));
     const r = await tuesday();
     expect(r.drafts[0]).toMatchObject({ outcome: "superseded", later: { made: "2026-11-27T08:00:00.000Z", outcome: "waiting", reviewId: REVIEW_IDS.brandMap } });
-    const friday = await draftsMadeBetween(admin, { from: "2026-11-27T00:00:00.000Z", to: "2026-11-28T00:00:00.000Z", admin: true }, { db, nowMs: NOW });
-    expect(friday.drafts).toEqual([expect.objectContaining({ key: "brand_map_research", outcome: "waiting", requestedBy: { type: "member", id: "uid_sam" } })]);
+    const friday = await draftsMadeBetween(admin, { ...FRI, admin: true }, { db, nowMs: NOW });
+    expect(friday.drafts).toEqual([expect.objectContaining({ key: "brand_map_research", outcome: "waiting", requestedBy: SAM })]);
 
-    // Nina accepts 4 and dismisses 8 on Saturday: the map's own close, as the system.
-    await actAsSystem(admin, await openOf("brand_map", "run_tue"), { kept: 4, dismissed: 8 }, { db, nowMs: at("2026-11-28T09:00:00.000Z") });
-    const after = await draftsMadeBetween(admin, { from: "2026-11-27T00:00:00.000Z", to: "2026-11-28T00:00:00.000Z", admin: true }, { db, nowMs: at("2026-11-28T10:00:00.000Z") });
-    expect(after.drafts[0]).toMatchObject({ outcome: "kept", keptAs: "accepted", kept: 4, dismissed: 8, decidedBy: { type: "system", id: "agent_record" } });
+    // Nina keeps the proposal on Saturday, and the catch-up closes the run from the map, as the system.
+    recs.status.set("sub:sub_wait1", "active");
+    await catchUpAt(at("2026-11-28T09:00:00.000Z"));
+    const after = await draftsMadeBetween(admin, { ...FRI, admin: true }, { db, nowMs: at("2026-11-28T10:00:00.000Z") });
+    expect(after.drafts[0]).toMatchObject({ outcome: "kept", keptAs: "accepted", kept: 1, dismissed: 0, decidedBy: { type: "system", id: "agent_record" } });
+  });
+
+  it("reads a brand map run as a person left it on the map, before the catch-up closes it, and writes nothing", async () => {
+    const keys = await file("research", ["Repotting", "Soil mixes", "Pot sizes"], at("2026-11-24T08:01:00.000Z"));
+    await recordMapRun(sam, { action: "brand_map.research", keys, refs: [] }, { db, nowMs: at("2026-11-24T08:02:00.000Z") });
+    const vizzyKeys = await file("vizzy", ["Watering", "Light"], at("2026-11-24T10:00:00.000Z"));
+    await recordMapRun(admin, { action: "brand_map.suggest", keys: vizzyKeys, refs: [] }, { db, nowMs: at("2026-11-24T10:01:00.000Z") });
+
+    // Thursday: Nina accepts one research suggestion and dismisses the other two; one of Vizzy's still waits.
+    await accept(keys[0]!);
+    expect((await dismissBrandMapSuggestions(admin, [keys[1]!, keys[2]!, vizzyKeys[0]!], { db })).ok).toBe(true);
+    const thursday = new Map((await tuesday()).drafts.map((d) => [d.key, d]));
+    expect(thursday.get("brand_map_research")).toMatchObject({ outcome: "kept", keptAs: "accepted", kept: 1, dismissed: 2, decidedBy: null, reviewId: null });
+    expect(thursday.get("brand_map")).toMatchObject({ outcome: "waiting", reviewId: REVIEW_IDS.brandMap });
+    expect(await reviewMapRow()).toMatchObject({ id: REVIEW_IDS.brandMap });
+
+    // Then she dismisses Vizzy's last one: Review has no brand map row, and neither run reads Waiting.
+    expect((await dismissBrandMapSuggestions(admin, [vizzyKeys[1]!], { db })).ok).toBe(true);
+    expect(await reviewMapRow()).toBeNull();
+    const done = new Map((await tuesday()).drafts.map((d) => [d.key, d]));
+    expect(done.get("brand_map")).toMatchObject({ outcome: "dismissed", decidedBy: null, reviewId: null });
+    expect(done.get("brand_map_research")).toMatchObject({ outcome: "kept", kept: 1, dismissed: 2, reviewId: null });
+    // Worked out on the read only: both records still wait for the catch-up.
+    for (const d of done.values()) expect((await openRecordsFor(admin, d.draft as never, db)).map((a) => a.state)).toEqual(["proposed"]);
+
+    // The catch-up closes them as the read said.
+    await catchUpAt(NOW);
+    const closed = new Map((await tuesday()).drafts.map((d) => [d.key, d]));
+    expect(closed.get("brand_map_research")).toMatchObject({ outcome: "kept", kept: 1, dismissed: 2 });
+    expect(closed.get("brand_map")).toMatchObject({ outcome: "dismissed" });
+  });
+
+  it("works out at most MAP_RUN_READS waiting runs a call, and reads the rest as recorded", async () => {
+    // Split across Vizzy's runs and research's, so no day's page is full.
+    for (let i = 0; i < MAP_RUN_READS + 1; i++) {
+      const from = i % 2 ? "research" : "vizzy";
+      const keys = await file(from, [`Topic ${i}`], at("2026-11-24T08:00:00.000Z") + i * 60_000);
+      await recordMapRun(admin, { action: from === "research" ? "brand_map.research" : "brand_map.suggest", keys, refs: [] }, { db, nowMs: at("2026-11-24T08:00:30.000Z") + i * 60_000 });
+      expect((await dismissBrandMapSuggestions(admin, keys, { db })).ok).toBe(true);
+    }
+    const r = await tuesday();
+    expect(r.drafts).toHaveLength(MAP_RUN_READS + 1);
+    expect(r.drafts.filter((d) => d.outcome === "dismissed")).toHaveLength(MAP_RUN_READS);
+    expect(r.drafts.filter((d) => d.outcome === "waiting")).toHaveLength(1);
+  });
+
+  it("reads a research run a newer run replaced the same on both days: Replaced", async () => {
+    const keys = await file("research", ["Repotting", "Soil mixes"], at("2026-11-24T08:01:00.000Z"));
+    recs.status.set("q:q_wait1", "proposed");
+    await recordMapRun(sam, { action: "brand_map.research", keys, refs: ["q:q_wait1"] }, { db, nowMs: at("2026-11-24T08:02:00.000Z") });
+    await closeResearchBefore(admin, { db, nowMs: at("2026-11-27T08:00:00.000Z") });
+    await file("research", ["Spring sale"], at("2026-11-27T08:00:01.000Z"));
+    // Its proposal dismissed: research replaced the rest, and nothing was accepted.
+    recs.status.set("q:q_wait1", "dismissed");
+
+    const read = async () => ({
+      tue: (await tuesday(admin, at("2026-11-28T10:00:00.000Z"))).drafts[0]!,
+      fri: (await draftsMadeBetween(admin, { ...FRI, admin: true }, { db, nowMs: at("2026-11-28T10:00:00.000Z") })).drafts[0]!,
+    });
+    // Before the catch-up, worked out from the map; after it, as the record closed.
+    for (const when of ["before the catch-up", "after it"]) {
+      if (when === "after it") await catchUpAt(at("2026-11-28T09:00:00.000Z"));
+      const { tue, fri } = await read();
+      expect(tue, when).toMatchObject({ outcome: "superseded", later: { outcome: "replaced", made: "2026-11-27T08:00:00.000Z", reviewId: null } });
+      expect(fri, when).toMatchObject({ outcome: "replaced", later: null, reviewId: null });
+    }
+  });
+
+  it("never reads a journey or a style saved again while the record was off as replaced research", async () => {
+    const style = (iso: string): RecordDraftInput => ({ action: "email_style.suggest", draft: { kind: "email_style", ref: "ten_fern" }, keyPart: styleKeyPart(iso), href: "/admin/brand-kit/email-style" });
+    await recordDraft(sam, journey("lcj_1", "Spring repotting"), { db, nowMs: at("2026-11-24T10:42:00.000Z") });
+    await recordDraft(admin, style("2026-11-24T11:15:00.000Z"), { db, nowMs: at("2026-11-24T11:15:00.000Z") });
+    // Rolled back on Wednesday: Vizzy saves both again, which closes the open records and opens none.
+    vi.stubEnv("AGENT_RECORD_ENABLED", "false");
+    await recordDraft(sam, journey("lcj_1", "Spring repotting", "bbbbbbbbbbbbbbbb"), { db, nowMs: at("2026-11-25T09:00:00.000Z") });
+    await recordDraft(admin, style("2026-11-25T09:30:00.000Z"), { db, nowMs: at("2026-11-25T09:30:00.000Z") });
+    vi.stubEnv("AGENT_RECORD_ENABLED", "true");
+
+    expect((await tuesday()).drafts.map((d) => [d.key, d.outcome, d.later])).toEqual([
+      ["email_style", "superseded", null],
+      ["lifecycle_journey", "superseded", null],
+    ]);
+  });
+
+  it("names Review's row for a journey only while Review lists it", async () => {
+    vizzyJourney("lcj_new");
+    db.seed("lifecycle_journeys", "lcj_live", { tenantId: "ten_fern", name: "Welcome", authoredBy: "agent", publishedVersion: 3, status: "active" });
+    await recordDraft(sam, journey("lcj_new", "Spring repotting"), { db, nowMs: at("2026-11-24T09:00:00.000Z") });
+    // Vizzy reworded a live journey: Review lists no row for it.
+    await recordDraft(admin, journey("lcj_live", "Welcome"), { db, nowMs: at("2026-11-24T09:10:00.000Z") });
+    // A journey whose draft is gone: nothing on Review either.
+    await recordDraft(admin, journey("lcj_gone", "Gone"), { db, nowMs: at("2026-11-24T09:20:00.000Z") });
+    const ids = new Map((await tuesday()).drafts.map((d) => [d.draft!.ref, [d.outcome, d.reviewId]]));
+    expect(ids).toEqual(
+      new Map([
+        ["lcj_gone", ["waiting", null]],
+        ["lcj_live", ["waiting", null]],
+        ["lcj_new", ["waiting", REVIEW_IDS.lifecycleJourney("lcj_new")]],
+      ]),
+    );
   });
 });

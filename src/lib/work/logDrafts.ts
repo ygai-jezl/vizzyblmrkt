@@ -22,8 +22,9 @@ import type { WorkTask } from "./types";
  *   them (seesSuggestion). Each brand is read in its own region; a brand whose read fails adds its
  *   region to the Log's regions note.
  * - Styles and notes for admins only: owners, and admins of the session brand.
- * - While a draft waits, its row opens its row on Review; once kept, the draft's own page; a task
- *   suggestion that was added opens the task it became, read live by the id the suggestion
+ * - While a draft waits, its row opens its row on Review, or the draft's own page when Review
+ *   doesn't list it (Vizzy's changes to a live journey, a refill of a plan with a piece approved);
+ *   once kept, the draft's own page; a task suggestion that was added opens the task it became, read live by the id the suggestion
  *   targets, so a renamed task shows its new title and a deleted one says so. Pages of another brand
  *   open only from that brand, so their rows name the brand and open nothing.
  */
@@ -44,7 +45,7 @@ export interface LogDraft extends DraftStanding {
   reviewId: string | null;
   /** A task suggestion that was added: the task as it is now, or that it was deleted, or isn't one this person sees. */
   task: TaskBecame | null;
-  /** Where the row opens: its row on Review while it waits, its own page once kept, the task it became. */
+  /** Where the row opens: its row on Review while it waits (its own page when Review doesn't list it), its own page once kept, the task it became. */
   open: { to: "review" | "page" | "task"; href: string } | null;
   /** Saved again later: the day it is on now, the link to its row there, and what became of it. */
   later: (DraftStanding & { day: string; href: string }) | null;
@@ -81,10 +82,11 @@ const standingPart = (s: DraftStanding): DraftStanding => ({
 /** A row from the agent record. */
 function recordRow(d: DayDraft, b: WorkBrand, scope: WorkScope, tz: string): LogDraft {
   const own = b.id === scope.session.id;
-  const open: LogDraft["open"] =
-    own && d.outcome === "waiting" && d.reviewId
+  const open: LogDraft["open"] = !own
+    ? null
+    : d.outcome === "waiting" && d.reviewId
       ? { to: "review", href: reviewRowHref(d.reviewId) }
-      : own && d.outcome === "kept" && d.href
+      : (d.outcome === "waiting" || d.outcome === "kept") && d.href
         ? { to: "page", href: d.href }
         : null;
   const laterDay = d.later ? dayIn(new Date(d.later.made), tz) : null;

@@ -18,6 +18,8 @@ export const REVIEW_IDS = {
   launchJourney: (journeyId: string) => `journey:${journeyId}`,
   inviteWave: (waveId: string) => `wave:${waveId}`,
   contentPlan: (workspaceId: string, planId: string) => `plan:${workspaceId}:${planId}`,
+  /** A plan whose hub is written and waits for its approval (a person's plan, or Vizzy's once a piece is approved). */
+  contentHub: (workspaceId: string, planId: string) => `hub:${workspaceId}:${planId}`,
   /** A brand has one style suggestion of each kind at a time, so the kind names its row. */
   style: (kind: "email" | "image") => `${kind}_style`,
   /** One row for every note Vizzy suggested in chats. */
@@ -40,10 +42,57 @@ export function reviewRowHref(id: string): string {
   return `${REVIEW_PATH}#${reviewAnchor(id)}`;
 }
 
+// --- When Review lists a draft whose row depends on the draft ---------------------------------
+// Review lists a journey, a launch's welcome emails or a content plan only while the draft itself
+// allows. The rules are here, so Review builds its rows by them and the Log checks the same rules
+// against the draft as it is now before it links a row on Review.
+
+/** Review lists a lifecycle journey as Vizzy's draft (agentJourneyItem): Vizzy wrote it, it was never published, and it isn't archived. */
+export function journeyListed(j: { authoredBy?: string | null; publishedVersion?: number | null; status?: string | null }): boolean {
+  return j.authoredBy === "agent" && j.publishedVersion == null && j.status !== "archived";
+}
+
+type LaunchJourneyShape = { status?: string | null; graph?: { nodes?: ReadonlyArray<{ data?: { agentMeta?: { source?: string | null } | null } | null }> | null } | null };
+
+/** Review lists a launch's welcome emails on the original engine (agentLaunchJourneyItem): still a draft, with emails Vizzy wrote. */
+export function launchJourneyListed(j: LaunchJourneyShape): boolean {
+  return j.status === "draft" && !!j.graph?.nodes?.some((n) => n.data?.agentMeta?.source === "agent3");
+}
+
+type PlanShape = { authoredBy?: string | null; status?: string | null; graph?: { nodes?: ReadonlyArray<{ type?: string | null; status?: string | null; body?: string | null }> | null } | null };
+
+/** Review lists a content plan as Vizzy's draft (agentContentPlanItem): Vizzy wrote it, it isn't archived or scheduled, and nothing in it is approved. */
+export function planListed(plan: PlanShape): boolean {
+  if (plan.authoredBy !== "agent" || plan.status === "archived" || plan.status === "scheduled") return false;
+  return !plan.graph?.nodes?.some((n) => n.status === "approved");
+}
+
+/** Review lists a plan's hub (contentHubItem): written, with words, and not approved yet. */
+export function hubWaiting(plan: PlanShape): boolean {
+  const hub = plan.graph?.nodes?.find((n) => n.type === "hub");
+  return !!hub && hub.status === "generated" && !!hub.body?.trim();
+}
+
+/**
+ * The row Review lists a content plan in (loadContentHubItems): its own while it is Vizzy's draft,
+ * else its hub's while that waits, else none. A plan the article autopilot is still writing shows
+ * only once it is done.
+ */
+export function planReviewId(workspaceId: string, plan: PlanShape & { id: string; autopilot?: { state?: string | null } | null }): string | null {
+  if (plan.autopilot?.state === "working") return null;
+  if (planListed(plan)) return REVIEW_IDS.contentPlan(workspaceId, plan.id);
+  return hubWaiting(plan) ? REVIEW_IDS.contentHub(workspaceId, plan.id) : null;
+}
+
+/** The kinds whose Review row depends on the draft as it is now, not on the record alone. */
+export const ROW_BY_DRAFT: ReadonlySet<string> = new Set(["lifecycle_journey", "launch_journey", "content_plan"]);
+
 /**
  * The Review row that lists a recorded draft while it waits, from what the agent record keeps:
  * its draft (kind and ref) and, for learning from a repo, the run. Null for a kind Review has no
- * row for, or a learning run whose run id is gone (a closed record keeps none).
+ * row for, or a learning run whose run id is gone (a closed record keeps none). For a ROW_BY_DRAFT
+ * kind it is the row Review gives that kind; whether Review lists it now depends on the draft,
+ * which the Log checks by the rules above.
  */
 export function reviewIdOfDraft(draft: { kind: string; ref: string } | null | undefined, proposal?: Record<string, unknown> | null): string | null {
   if (!draft) return null;

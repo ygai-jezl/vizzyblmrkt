@@ -71,6 +71,10 @@ export interface AggregateSnapLike {
 export interface AggregateQueryLike {
   get(): Promise<AggregateSnapLike>;
 }
+/** An aggregation's answer, by the names its spec gave: a sum is a number, an average may be null. */
+export interface AggregateSpecQueryLike {
+  get(): Promise<{ data(): Record<string, number | null> }>;
+}
 export interface QueryLike {
   where(field: string, op: WhereOp, value: unknown): QueryLike;
   orderBy(field: string, dir?: OrderDir): QueryLike;
@@ -81,6 +85,11 @@ export interface QueryLike {
   select?(...fields: string[]): QueryLike;
   get(): Promise<QuerySnapLike>;
   count(): AggregateQueryLike;
+  /**
+   * Firestore's aggregation, with firebase-admin's `AggregateField` values (`AggregateField.sum`),
+   * answered from index entries. Optional: not every fake has it, and a caller falls back.
+   */
+  aggregate?(spec: Record<string, unknown>): AggregateSpecQueryLike;
 }
 export interface DocRefLike {
   readonly id: string;

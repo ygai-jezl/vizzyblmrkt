@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { AggregateField } from "firebase-admin/firestore";
 import { isAlreadyExists } from "./firestore";
-import { TenantIsolationError, TenantValidationError } from "./errors";
+import { isIndexNotReady, TenantIsolationError, TenantValidationError } from "./errors";
 import { provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
 import type { TranscriptStores } from "./workTranscripts";
 import type { CollectionLike, DocRefLike, FirestoreLike, QueryLike } from "./types";
@@ -554,36 +555,54 @@ export async function eraseWorkSessionsIn(store: FirestoreLike, organisationId: 
 
 /**
  * The transcript bytes an organisation's sessions kept in `month` (YYYY-MM, UTC), in every region:
- * equality on organisationId and transcript.month (the month of a session's newest part), reading
- * only each one's monthBytes (a projection), every page, summed as it goes. A cap here would keep
- * an arbitrary set in document id order and undercount past it, so the organisation's 20 GB would
- * not hold. A session resumed in a new month counts there from its first part that month. Regions
- * that don't answer are named.
+ * equality on organisationId and transcript.month (the month of a session's newest part), summed
+ * by Firestore over transcript.monthBytes. That reads index entries, one read a thousand sessions,
+ * through the composite index (organisationId, transcript.month, transcript.monthBytes) in
+ * firestore.indexes.json. While that index is missing or still building, and on a store with no
+ * aggregation, it reads only each session's monthBytes (a projection), every page, summed as it
+ * goes: a cap there would keep an arbitrary set in document id order and undercount past it, so the
+ * organisation's 20 GB would not hold. A session resumed in a new month counts there from its first
+ * part that month. Regions that don't answer are named.
  */
 export async function sumWorkTranscriptBytes(organisationId: string, month: string, stores: WorkSessionStores = {}): Promise<{ bytes: number; unanswered: Region[] }> {
   const regions = provisionedRegions();
   const settled = await Promise.allSettled(
     regions.map(async (region) => {
-      let bytes = 0;
-      let after: string | null = null;
-      for (;;) {
-        const base = regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("transcript.month", "==", month);
-        let q = (base.select ? base.select("transcript.monthBytes") : base).orderBy("__name__", "asc");
-        if (after) q = q.startAfter(after);
-        const snap = await q.limit(PAGE).get();
-        for (const d of snap.docs) {
-          const t = d.data().transcript as { monthBytes?: unknown } | null | undefined;
-          if (typeof t?.monthBytes === "number") bytes += t.monthBytes;
+      const base = regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("transcript.month", "==", month);
+      if (base.aggregate) {
+        try {
+          const snap = await base.aggregate({ bytes: AggregateField.sum("transcript.monthBytes") }).get();
+          const bytes = snap.data().bytes;
+          return typeof bytes === "number" ? bytes : 0;
+        } catch (e) {
+          if (!isIndexNotReady(e)) throw e;
+          console.warn(`[work] month of transcripts read page by page in ${region}: its index is missing or building`);
         }
-        if (snap.docs.length < PAGE) return bytes;
-        after = snap.docs[snap.docs.length - 1]!.id;
       }
+      return pagedMonthBytes(base);
     }),
   );
   let bytes = 0;
   const unanswered: Region[] = [];
   settled.forEach((x, i) => (x.status === "fulfilled" ? (bytes += x.value) : unanswered.push(regions[i]!)));
   return { bytes, unanswered };
+}
+
+/** A region's month of transcript bytes from every matching session's monthBytes, a page at a time. */
+async function pagedMonthBytes(base: QueryLike): Promise<number> {
+  let bytes = 0;
+  let after: string | null = null;
+  for (;;) {
+    let q = (base.select ? base.select("transcript.monthBytes") : base).orderBy("__name__", "asc");
+    if (after) q = q.startAfter(after);
+    const snap = await q.limit(PAGE).get();
+    for (const d of snap.docs) {
+      const t = d.data().transcript as { monthBytes?: unknown } | null | undefined;
+      if (typeof t?.monthBytes === "number") bytes += t.monthBytes;
+    }
+    if (snap.docs.length < PAGE) return bytes;
+    after = snap.docs[snap.docs.length - 1]!.id;
+  }
 }
 
 /** A session's workstream on a task it no longer works on, whose open row on the Log needs a Done row. */

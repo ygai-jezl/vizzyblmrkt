@@ -1,6 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import type {
   AggregateQueryLike,
+  AggregateSpecQueryLike,
   CollectionLike,
   DocRefLike,
   DocSnapLike,
@@ -266,6 +267,34 @@ class FakeQuery implements QueryLike {
   count(): AggregateQueryLike {
     return {
       get: async () => ({ data: () => ({ count: this.rows().length }) }),
+    };
+  }
+
+  /**
+   * firebase-admin's `AggregateField.count()`, `.sum(field)` and `.average(field)`, as Firestore
+   * answers them: a sum or average over the numbers only (an average of none is null). The field
+   * is the one `AggregateField` was given, which it keeps as `_field` (firebase-admin 13);
+   * fakeFirestore.test.ts reads it from the real class, so a change there fails loudly.
+   */
+  aggregate(spec: Record<string, unknown>): AggregateSpecQueryLike {
+    return {
+      get: async () => {
+        const rows = this.rows();
+        const out: Record<string, number | null> = {};
+        for (const [name, f] of Object.entries(spec)) {
+          const a = f as { aggregateType?: unknown; _field?: unknown };
+          if (a.aggregateType === "count") {
+            out[name] = rows.length;
+            continue;
+          }
+          if (typeof a._field !== "string") throw new Error(`fake aggregate: ${name} names no field`);
+          const nums = rows.map((r) => FakeQuery.atPath(r.data, a._field as string)).filter((v): v is number => typeof v === "number");
+          if (a.aggregateType === "sum") out[name] = nums.reduce((x, y) => x + y, 0);
+          else if (a.aggregateType === "avg") out[name] = nums.length ? nums.reduce((x, y) => x + y, 0) / nums.length : null;
+          else throw new Error(`fake aggregate: ${String(a.aggregateType)} isn't one`);
+        }
+        return { data: () => out };
+      },
     };
   }
 }

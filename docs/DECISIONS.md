@@ -263,6 +263,9 @@ ADR-0032. No new service, scheduler job, secret, dependency, Google API or rules
 Session caps: hook events 20 a minute and 600 an hour a key; 30 new sessions a day a key and 300 an
 organisation; 12 active at once a key; 50 agent notes a day a key; transcripts 200 MB a session,
 1 GB a day a key and 20 GB a month an organisation, each part counted in the month it is kept.
+The month's total is Firestore's `sum()` over `transcript.monthBytes` (one read a thousand
+sessions, through its composite index), read at most once a minute on each instance; while that
+index is missing or building, every matching session's bytes are read page by page instead.
 
 ### What the review rounds changed
 
@@ -356,9 +359,10 @@ equal to the app's, and every documented line from the packed package), `src/lib
 What follows: 2 switches, `WORK_KEYS_ENABLED` and `WORK_TRANSCRIPTS_ENABLED`; 4 new collections,
 `work_keys` in the control plane and `work_plans`, `work_sessions` and `work_session_notes` in each
 region, made by their first write and refused to clients by the rules' catch all; 3 field
-exemptions, `work_plans.text`, `work_sessions.commits` and `work_session_notes.text`, deployed
-before the switch goes on; no composite index and no TTL; 3 private buckets a project, one a
-region; the `@yougrowai/node` 0.6.0 release by its own flow. Release: hold both switches off in
+exemptions, `work_plans.text`, `work_sessions.commits` and `work_session_notes.text`, and one
+composite index, `work_sessions` (organisationId, transcript.month, transcript.monthBytes) for the
+month's transcript sum, deployed before the switch goes on; no TTL; 3 private buckets a project, one
+a region; the `@yougrowai/node` 0.6.0 release by its own flow. Release: hold both switches off in
 private dev before the merge, deploy the exemptions, make the buckets and set their settings, turn
 `WORK_KEYS_ENABLED` on in dev, redeploy Vizzy for `get_work`'s new parameters, promote with both
 switches off in prod, then private pull requests turn on keys and sessions in prod, and transcripts

@@ -1521,6 +1521,24 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "work_sessions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "organisationId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "transcript.month",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "transcript.monthBytes",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [

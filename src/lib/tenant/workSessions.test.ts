@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 import { FakeFirestore } from "./testing/fakeFirestore";
+import { refusingAggregates } from "./testing/refusingAggregates";
 import { FakeTranscriptStore } from "./testing/fakeTranscriptStore";
 import { failingFirestore } from "./testing/failingFirestore";
 import { readsFirst } from "./testing/readsFirst";
@@ -243,6 +244,26 @@ describe("the month's transcript bytes", () => {
     // Past the organisation's 20 GB, so the next part is refused.
     expect(r.bytes).toBeGreaterThan(20_000_000_000);
   }, 60_000);
+
+  it("gives the same total page by page while the sum's index is missing or building, and names a region that fails otherwise", async () => {
+    for (let i = 0; i < 700; i++) {
+      us.seed(WORK_SESSIONS, `ws_${String(i).padStart(20, "a")}`, { organisationId: ORG, transcript: { month: "2026-11", monthBytes: 1000 } });
+    }
+    eu.seed(WORK_SESSIONS, `ws_${"europe".padEnd(20, "a")}`, { organisationId: ORG, transcript: { month: "2026-11", monthBytes: 5 } });
+    const summed = await sumWorkTranscriptBytes(ORG, "2026-11", stores);
+    expect(summed).toEqual({ bytes: 700_005, unanswered: [] });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const building = { ...stores, regionDb: (r: Region) => refusingAggregates(by(eu, us, asia)(r)) };
+      expect(await sumWorkTranscriptBytes(ORG, "2026-11", building)).toEqual(summed);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("[work] month of transcripts read page by page in us"));
+      // Any other failure is not an index building: that region is named, not read some other way.
+      const down = { ...stores, regionDb: (r: Region) => (r === "us" ? refusingAggregates(us, () => new Error("14 UNAVAILABLE")) : by(eu, us, asia)(r)) };
+      expect(await sumWorkTranscriptBytes(ORG, "2026-11", down)).toEqual({ bytes: 5, unanswered: ["us"] });
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe("with its task", () => {

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
+import { refusingAggregates } from "@/lib/tenant/testing/refusingAggregates";
 import { countWorkLog, listWorkPlans } from "@/lib/tenant/work";
 import { countWorkSessionsOfKey, countWorkSessionsStarted, listUnlinkedWorkSessions, listWorkSessionNotes, listWorkSessionsOfKey, listWorkSessionsOfTask, sumWorkTranscriptBytes } from "@/lib/tenant/workSessions";
 import { countOpenAgentActions, listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
@@ -31,6 +32,8 @@ interface Shape {
 
 /** The exact Used count's index, approved for all three databases. */
 const EXACT = ["tenantId:ASCENDING", "connectionId:ASCENDING", "event:ASCENDING", "receivedAt:ASCENDING"];
+/** The month of coding session transcripts' sum (K's Work slice, the organisation's 20 GB a month). */
+const MONTH_SUM = ["organisationId:ASCENDING", "transcript.month:ASCENDING", "transcript.monthBytes:ASCENDING"];
 /** The Connected product's events list index, which the Used count falls back to. */
 const NEWEST = ["tenantId:ASCENDING", "connectionId:ASCENDING", "receivedAt:DESCENDING"];
 
@@ -45,6 +48,9 @@ const SHAPES: Shape[] = [
   // While that index is missing or still building, the newest 2,000 events instead, through the
   // index the Connected product's events list already has.
   { collection: "product_events", fields: NEWEST, by: "the Used count's fallback to the newest 2,000 events (src/lib/work/counted.ts)" },
+  // An organisation's month of coding session transcripts: Firestore's sum() over monthBytes, which
+  // reads index entries and so needs the summed field in the index.
+  { collection: "work_sessions", fields: MONTH_SUM, by: "the month of transcripts' sum(), sumWorkTranscriptBytes (src/lib/tenant/workSessions.ts)" },
 ];
 
 type IndexField = { fieldPath: string; order?: string; arrayConfig?: string };
@@ -61,10 +67,11 @@ describe("the indexes Work's queries need", () => {
     expect(indexed(s.collection, s.fields), `${s.by} needs ${s.collection} (${s.fields.join(", ")}) in firestore.indexes.json`).toBe(true);
   });
 
-  it("adds only these two composite indexes for Work's own collections, and none for plan versions or coding sessions", () => {
+  it("adds only these two composite indexes for Work's own collections, one for coding sessions' month sum, and none for plan versions or notes", () => {
     const mine = FILE.indexes.filter((i) => i.collectionGroup === "work_tasks" || i.collectionGroup === "work_log");
     expect(mine).toHaveLength(2);
-    for (const c of ["work_plans", "work_sessions", "work_session_notes"]) expect(FILE.indexes.filter((i) => i.collectionGroup === c), c).toEqual([]);
+    expect(FILE.indexes.filter((i) => i.collectionGroup === "work_sessions").map((i) => i.fields.map(has).join("|"))).toEqual([MONTH_SUM.join("|")]);
+    for (const c of ["work_plans", "work_session_notes"]) expect(FILE.indexes.filter((i) => i.collectionGroup === c), c).toEqual([]);
   });
 });
 
@@ -236,13 +243,27 @@ describe("coding sessions' reads", () => {
     expect(wheres(b.ops)).toEqual(["where organisationId ==", "where startDay =="]);
   });
 
-  it("sum an organisation's month of transcripts from an equality read, in memory", async () => {
+  it("sum an organisation's month of transcripts with Firestore's sum(), served by MONTH_SUM", async () => {
     const r = recorded();
     await sumWorkTranscriptBytes(ORG, "2026-11", r.stores);
-    expect(wheres(r.ops)).toEqual(["where organisationId ==", "where transcript.month =="]);
+    // The same shape in each region, and no page of documents read.
+    expect([...new Set(r.ops)]).toEqual(["where organisationId ==", "where transcript.month ==", "aggregate sum transcript.monthBytes"]);
+    expect(indexed("work_sessions", MONTH_SUM)).toBe(true);
+  });
+
+  it("while that index is missing or building, sum from an equality read of each session's monthBytes", async () => {
+    const ops: string[] = [];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await sumWorkTranscriptBytes(ORG, "2026-11", { regionDb: () => shapeRecordingFirestore(refusingAggregates(new FakeFirestore()), ops) });
+    } finally {
+      warn.mockRestore();
+    }
+    const read = ops.filter((o) => !o.startsWith("aggregate "));
+    expect(wheres(read)).toEqual(["where organisationId ==", "where transcript.month =="]);
     // Only the bytes kept that month are read back.
-    expect(r.ops).toContain("select transcript.monthBytes");
-    expect(plain(r.ops.filter((o) => !o.startsWith("select ")))).toBe(true);
+    expect(read).toContain("select transcript.monthBytes");
+    expect(plain(read.filter((o) => !o.startsWith("select ")))).toBe(true);
   });
 });
 

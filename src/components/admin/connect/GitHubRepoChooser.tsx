@@ -11,6 +11,10 @@ import { Banner, Button } from "./ui";
  * read-only YouGrow app right here, then tick repositories from exactly the list
  * the customer granted on GitHub — no URLs to type. Adding or removing repos is
  * one link to GitHub's own page; this list refreshes when they come back.
+ *
+ * With GITHUB_APP_LINK_ENABLED on, the list is the repositories the brand may read (ADR-0030,
+ * addendum of 2026-11-30), and a line says how many on the install are held back and why, with
+ * Connect again for admins. A connection linked before lists were kept asks to be connected again.
  */
 
 interface Installation {
@@ -21,7 +25,34 @@ interface Installation {
   manageUrl?: string;
   repos?: Array<{ fullName: string; url: string; defaultBranch: string | null; private: boolean }>;
   truncated?: boolean;
+  /** Repositories on the install this brand may not read: added since it was linked, or past 500. */
+  heldBack?: number;
+  /** The install had more than 500 repositories when it was linked. */
+  capped?: boolean;
+  /** Linked before YouGrow kept its list: an admin connects again. */
+  relink?: boolean;
   error?: string;
+}
+
+/** The words for repositories held back, here and on Settings › Connections. */
+export const HELD_BACK_COPY = {
+  why: "Repositories added after it was connected wait until an admin who can see all of its repositories connects again.",
+  cap: "YouGrow reads at most 500 repositories from one GitHub account.",
+  relink: "Connect GitHub again so YouGrow keeps a list of the repositories this brand may read.",
+  relinkChooser: "Until then none are listed here.",
+  again: "Connect again",
+  askAdmin: "Ask an admin to connect it again.",
+  /** Back from changing the install on GitHub, with a card to confirm what was added. */
+  updatedConfirm: "Your GitHub repositories were updated. To let this brand read the ones you added, confirm below.",
+  /** Back from changing the install on GitHub, when the list wasn't refreshed. */
+  updatedHeld:
+    "Your GitHub repositories were updated. Any you added are held back until an admin who can see every repository on that GitHub account connects again.",
+} as const;
+
+/** "3 repositories on this GitHub account are held back." */
+export function heldBackLine(n: number, capped = false): string {
+  const count = n === 1 ? "1 repository on this GitHub account is held back." : `${n} repositories on this GitHub account are held back.`;
+  return [count, HELD_BACK_COPY.why, capped ? HELD_BACK_COPY.cap : ""].filter(Boolean).join(" ");
 }
 
 function openConnect() {
@@ -106,6 +137,21 @@ export function GitHubRepoChooser({
     );
   }
 
+  if (info.relink) {
+    return (
+      <Banner tone="info">
+        {HELD_BACK_COPY.relink} {HELD_BACK_COPY.relinkChooser}{" "}
+        {canEdit ? (
+          <button type="button" className="underline" onClick={openConnect}>
+            {HELD_BACK_COPY.again}
+          </button>
+        ) : (
+          HELD_BACK_COPY.askAdmin
+        )}
+      </Banner>
+    );
+  }
+
   if (info.legacy) {
     return (
       <Banner tone="info">
@@ -121,6 +167,20 @@ export function GitHubRepoChooser({
   }
 
   const repos = info.repos ?? [];
+  const heldBack = info.heldBack ?? 0;
+  const heldNote =
+    heldBack > 0 ? (
+      <p className="text-xs text-neutral-500">
+        {heldBackLine(heldBack, info.capped)}{" "}
+        {canEdit ? (
+          <button type="button" className="underline" onClick={openConnect}>
+            {HELD_BACK_COPY.again}
+          </button>
+        ) : (
+          HELD_BACK_COPY.askAdmin
+        )}
+      </p>
+    ) : null;
   const toggle = (url: string) =>
     onChange(selected.includes(url) ? selected.filter((u) => u !== url) : selected.length < max ? [...selected, url] : selected);
 
@@ -146,7 +206,7 @@ export function GitHubRepoChooser({
           ) : null}
         </Banner>
       ) : repos.length === 0 ? (
-        <p className="text-sm text-neutral-500">The app can&apos;t see any repositories yet. Add some on GitHub, then come back here.</p>
+        heldNote ?? <p className="text-sm text-neutral-500">The app can&apos;t see any repositories yet. Add some on GitHub, then come back here.</p>
       ) : (
         <>
           <p className="text-xs text-neutral-500">
@@ -169,6 +229,7 @@ export function GitHubRepoChooser({
             ))}
           </ul>
           {info.truncated ? <p className="text-xs text-neutral-500">Showing the first 500 repositories.</p> : null}
+          {heldNote}
         </>
       )}
     </div>

@@ -82,6 +82,8 @@ export {
   deleteTenantGitConnection,
   setTenantGitRepos,
   refreshTenantGitAppAccount,
+  setTenantGitSeenRepos,
+  pruneTenantGitSeenRepos,
   swapTenantGitToken,
   markTenantGitReconnect,
   clearTenantGitReconnect,

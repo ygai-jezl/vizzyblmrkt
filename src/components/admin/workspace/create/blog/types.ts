@@ -1,6 +1,6 @@
 import type { ArticleLanguagesHandle } from "./ArticleLanguages";
 import type { AiOriginalView } from "@/lib/content/create/aiOriginalView";
-import type { BlogBrief } from "@/lib/types/contentPlan";
+import type { BlogBrief, BlogTheirPoints } from "@/lib/types/contentPlan";
 import type { VersionsControls } from "./VersionsCard";
 import type { RefreshControls } from "./RefreshReviewCard";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
@@ -66,6 +66,12 @@ export interface BlogHubControls {
   seenRest?: boolean;
   /** Articles are written in the editorial shape (CREATE_BLOG_EDITORIAL_ENABLED): the author's role and bio can be set. */
   editorial?: boolean;
+  /**
+   * What competitors' articles on its question cover (COMPETITOR_COVERAGE_ENABLED, and the brand has
+   * competitor articles), with which of their points the copy covers as last written. Left out while
+   * that is off, and then the section isn't shown.
+   */
+  theirCoverage?: { checked: BlogTheirPoints | null };
   /** Check, mark or clear that the article is live at its address. Present with onSetAddress. */
   onLive?: (nodeId: string, action: LiveAction, day?: string) => Promise<LiveResult>;
   /** True dates (BLOG_DATES_ENABLED): the brand's time zone for the date line, the copy and the markup. */

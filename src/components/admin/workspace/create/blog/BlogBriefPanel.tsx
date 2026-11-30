@@ -18,7 +18,10 @@ import {
   type BlogLink,
   type BlogQuestion,
   type BlogSource,
+  type BlogTheirCoverage,
+  type BlogTheirPoints,
 } from "@/lib/types/contentPlan";
+import { dayMonth } from "@/lib/nextUp/chipText";
 import { hostOf, normalizeUrl } from "@/lib/content/blog/brief";
 import { mapQuestion, withSubject, type ArticleMap } from "@/lib/content/blog/articleMap";
 import { notOnMap } from "@/lib/content/blog/names";
@@ -1195,6 +1198,94 @@ function SituationPicker({ map, brief, onChange }: { map: ArticleMap; brief: Blo
   );
 }
 
+/** The line under What they cover: what the article takes from them, and what it never does. */
+export const THEIR_WORDS_LINE = "Their words and figures are never copied; only their points guide the article.";
+
+/** "Heel Clinic, Knee Co, 2 more": who makes a point. */
+const makers = (by: string[]) => (by.length > 2 ? `${by.slice(0, 2).join(", ")}, ${by.length - 2} more` : by.join(", "));
+const isWebLink = (url: string) => /^https?:\/\//i.test(url);
+
+/**
+ * What they cover (COMPETITOR_COVERAGE_ENABLED): the points competitors' articles on this question
+ * make, in our words, with who makes each and, once written, whether this article covers it (✓) or
+ * not (○); the brief's questions none of them answer; their pages to beat. An article of theirs read
+ * before it had points shows its headings instead, here only: they are their words, so the writer
+ * never sees them.
+ */
+export function TheirCoverageBox({ coverage, checked }: { coverage: BlogTheirCoverage; checked: BlogTheirPoints | null }) {
+  const covered = new Set(checked?.covered ?? []);
+  const missing = new Set(checked?.missing ?? []);
+  const total = covered.size + missing.size;
+  const standIns = coverage.pages.filter((p) => p.headings?.length);
+  return (
+    <section aria-label="What they cover" className="space-y-2.5 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100">What they cover</span>
+        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
+          {total ? `You cover ${covered.size} of ${total} of their points` : coverage.points.length ? "Checked once the article is written" : "No points read yet"}
+        </span>
+      </div>
+      {coverage.points.length ? (
+        <ul className="space-y-1">
+          {coverage.points.map((p) => {
+            const mark = covered.has(p.text) ? "✓" : missing.has(p.text) ? "○" : "·";
+            return (
+              <li key={p.text} className="flex items-start gap-2 text-xs text-neutral-800 dark:text-neutral-200">
+                <span aria-hidden className={`w-3 shrink-0 ${mark === "✓" ? "text-emerald-700 dark:text-emerald-300" : "text-neutral-500"}`}>
+                  {mark}
+                </span>
+                <span className="min-w-0 flex-1">
+                  {p.text}
+                  {missing.has(p.text) ? <span className="ml-1 text-[11px] text-amber-700 dark:text-amber-400">(missing)</span> : null}
+                  {covered.has(p.text) ? <span className="sr-only"> (covered)</span> : null}
+                </span>
+                <span className={`shrink-0 text-right ${HINT}`}>{makers(p.by)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {standIns.length ? (
+        <div className="space-y-1">
+          <p className={HINT}>Until we read their articles again for their points, their headings stand in. They guide you only: the writer never sees them.</p>
+          {standIns.map((p) => (
+            <p key={`h-${p.url}`} className="text-xs text-neutral-700 dark:text-neutral-300">
+              <b className="font-medium">{p.competitor}:</b> {(p.headings ?? []).join(" · ")}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      {coverage.nobody?.length ? (
+        <p className="text-xs text-neutral-800 dark:text-neutral-200">
+          <b className="font-medium">Nobody answers:</b> {coverage.nobody.map((q) => `“${q}”`).join(", ")}
+        </p>
+      ) : null}
+      {coverage.pages.length ? (
+        <p className="text-xs text-neutral-800 dark:text-neutral-200">
+          <b className="font-medium">Their pages to beat:</b>{" "}
+          {coverage.pages.map((p, i) => {
+            const day = dayMonth(p.publishedAt);
+            const label = `${p.competitor} “${p.title}”${day ? ` (${day})` : ""}`;
+            return (
+              <span key={`p-${p.url}-${i}`}>
+                {i ? " · " : null}
+                {isWebLink(p.url) ? (
+                  <a href={p.url} target="_blank" rel="noopener noreferrer" className="underline decoration-neutral-300 underline-offset-2 hover:decoration-neutral-600">
+                    {label} ↗
+                  </a>
+                ) : (
+                  label
+                )}
+              </span>
+            );
+          })}
+        </p>
+      ) : null}
+      <p className={HINT}>{THEIR_WORDS_LINE}</p>
+    </section>
+  );
+}
+
 export function BlogBriefPanel({ controls, disabled }: { controls: BlogHubControls; disabled?: boolean }) {
   const id = useId();
   const { brief, busy } = controls;
@@ -1280,6 +1371,8 @@ export function BlogBriefPanel({ controls, disabled }: { controls: BlogHubContro
           rest={Boolean(controls.seenRest && controls.answers)}
         />
       ) : null}
+
+      {controls.theirCoverage && brief.theirCoverage ? <TheirCoverageBox coverage={brief.theirCoverage} checked={controls.theirCoverage.checked} /> : null}
 
       <div className="flex flex-wrap items-center gap-2">
         <button

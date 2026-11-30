@@ -262,7 +262,8 @@ export function sameTypedLink(a: TypedLink, b: TypedLink): boolean {
     case "plan":
       if (b.kind !== "plan") return false;
       if (a.planId || b.planId) return a.planId === b.planId;
-      return a.url === b.url && (a.version ?? null) === (b.version ?? null);
+      // One page saved as both steps is two links; a person's new link without a step matches either.
+      return a.url === b.url && (a.version ?? null) === (b.version ?? null) && (a.step === undefined || b.step === undefined || a.step === b.step);
     case "loop_line":
       return b.kind === "loop_line" && (a.loopKind ?? null) === (b.loopKind ?? null) && (a.none ?? null) === (b.none ?? null);
   }

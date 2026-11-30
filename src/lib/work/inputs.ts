@@ -9,6 +9,7 @@ import {
   ENTRY_STATES,
   LookSchema,
   MAX_WORK_REF,
+  PLAN_STEPS,
   READS,
   RUNS_BETTER_WHAT,
   TypedLinkInputSchema,
@@ -233,10 +234,11 @@ export const DecisionBodySchema = z
     replaces: WorkLogIdSchema.optional(),
     /**
      * A plan approval: the plan link on the task it approves, a version kept in Work by its id, or
-     * an outside page by its url and the version.
+     * an outside page by its url and the version, and the step when one page is both the Plan and
+     * the Build plan.
      */
     plan: z
-      .object({ url: PlanUrlSchema.optional(), planId: WorkPlanIdSchema.optional(), version: oneLine(WORK_LIMITS.planVersion).min(1).optional() })
+      .object({ url: PlanUrlSchema.optional(), planId: WorkPlanIdSchema.optional(), version: oneLine(WORK_LIMITS.planVersion).min(1).optional(), step: z.enum(PLAN_STEPS).optional() })
       .strict()
       .refine((p) => (p.url === undefined) !== (p.planId === undefined), { message: "a plan approval names an outside page or a version kept in Work" })
       .optional(),

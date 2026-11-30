@@ -217,6 +217,9 @@ describe("Work's screen words", () => {
     expect(planApprovalWords({ planId: "wp_aaaaaaaaaaaaaaaaaaaa", version: "1" }, undefined)).toBe("A plan kept in Work, version 1");
     expect(planKeyOf(undefined, "1", "wp_aaaaaaaaaaaaaaaaaaaa")).toBe("plan:wp_aaaaaaaaaaaaaaaaaaaa");
     expect(planKeyOf("https://docs.lumen.example/p", "v2")).toBe("https://docs.lumen.example/p v2");
+    // One outside page saved as both steps: a key a step, so the Plan's state never shows on the Build plan's row.
+    expect(planKeyOf("https://docs.lumen.example/p", "v2", null, "plan")).not.toBe(planKeyOf("https://docs.lumen.example/p", "v2", null, "build"));
+    expect(planKeyOf(undefined, "1", "wp_aaaaaaaaaaaaaaaaaaaa", "build")).toBe("plan:wp_aaaaaaaaaaaaaaaaaaaa");
   });
 
   it("say where a task came from", () => {

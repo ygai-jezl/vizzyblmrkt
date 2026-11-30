@@ -57,7 +57,7 @@ beforeEach(async () => {
   lines = [];
   deps = {
     ...w.deps,
-    account: vi.fn(async () => null),
+    account: vi.fn(async () => ({ disabled: false, tenantId: null, role: null })),
     limit: async (subject: string, c: RateLimitConfig) => {
       limited.push({ subject, prefix: c.prefix });
       return over.has(c.prefix);

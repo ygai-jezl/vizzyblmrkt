@@ -63,7 +63,29 @@ export async function transcriptAnswer(call: SessionCall, s: Pick<WorkSession, "
   if (off) return { on: false, why: off, message: offWords(off, call.scope, call.brand.region) };
   const t = s.transcript;
   if (t && t.storedBytes >= TRANSCRIPT_LIMITS.sessionBytes) return { on: false, why: "full", message: TRANSCRIPT_MESSAGES.session_full };
+  // The key's day or the organisation's month at its cap: the hook stops sending until it ends,
+  // rather than read, scan and send a part each minute that Work refuses.
+  const full = await capReached(call, t);
+  if (full) return { on: false, why: "full", message: TRANSCRIPT_MESSAGES[full] };
   return { on: true, nextPart: (t?.parts ?? 0) + 1, offset: t?.offset ?? 0, minScan: SCAN_VERSION_MIN };
+}
+
+/**
+ * Whether the key has kept its 1 GB today or the organisation its 20 GB this month: from the key's
+ * own day counter, from a part of this session refused for it today (the key the call holds may
+ * be a minute old), and from the organisation's month total, read at most once a minute.
+ */
+async function capReached(call: SessionCall, t: WorkSession["transcript"]): Promise<"key_day_full" | "organisation_month_full" | null> {
+  const now = nowOf(call.deps);
+  const tz = call.scope.session.timeZone;
+  const day = dayIn(now, tz);
+  const month = now.toISOString().slice(0, 7);
+  const today = call.key.today;
+  if (today && today.day === day && (today.transcriptBytes ?? 0) >= TRANSCRIPT_LIMITS.keyDayBytes) return "key_day_full";
+  if (t?.why === "key_day_full" && t.refused && dayIn(t.refused.at, tz) === day) return "key_day_full";
+  if (t?.why === "organisation_month_full" && t.refused?.at.slice(0, 7) === month) return "organisation_month_full";
+  const kept = await monthBytes(call.scope.organisationId, month, call.deps).catch(() => 0);
+  return kept >= TRANSCRIPT_LIMITS.organisationMonthBytes ? "organisation_month_full" : null;
 }
 
 // --- Taking a part -----------------------------------------------------------------------------
@@ -89,6 +111,7 @@ export const emptyTranscript = (): WorkSessionTranscript => ({
   deleteAfter: null,
   offset: 0,
   month: null,
+  monthBytes: 0,
   firstAt: null,
   lastAt: null,
   secretCalls: [],
@@ -328,7 +351,8 @@ export async function keepTranscriptPart(call: SessionCall, sessionId: string, i
   if (input.declared !== null && input.declared > TRANSCRIPT_LIMITS.partBytes) return refuse("part_too_big");
   if (t.storedBytes >= TRANSCRIPT_LIMITS.sessionBytes) return refuse("session_full");
   const day = dayIn(now, call.scope.session.timeZone);
-  const month = t.month ?? at.slice(0, 7);
+  // The month this part is kept in: the organisation's cap and its count are this month's.
+  const month = at.slice(0, 7);
   const keyDay = await addWorkKeyTranscriptBytes(key.id, 0, TRANSCRIPT_LIMITS.keyDayBytes, day, deps.controlDb);
   if (!keyDay.ok) return keyDay.why === "full" ? refuse("key_day_full") : refusedPart(404, "session_unknown", KEY_CALL_MESSAGES.session_unknown);
   if ((await monthBytes(s.organisationId, month, deps)) >= TRANSCRIPT_LIMITS.organisationMonthBytes) return refuse("organisation_month_full");
@@ -381,7 +405,8 @@ export async function keepTranscriptPart(call: SessionCall, sessionId: string, i
           serverCaught: c.serverCaught + (written.created ? serverCaught : 0),
           scanVersion: input.scan,
           offset: written.created ? input.offset : (info?.offset ?? input.offset),
-          month: c.month ?? month,
+          month,
+          monthBytes: (c.month === month ? c.monthBytes : 0) + bytes,
           firstAt,
           lastAt: at,
           deleteAfter: addDays(firstAt, TRANSCRIPT_LIMITS.keepDays),

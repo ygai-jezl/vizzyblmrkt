@@ -516,10 +516,11 @@ const short = (v: unknown, max = 80): string | null => {
 
 /**
  * A plan link's key, as a plan approval names it: a version kept in Work by its id, an outside
- * page by its url and version.
+ * page by its url and version, and the step it was saved as, when it was (one page and version may
+ * be both the Plan and the Build plan).
  */
-export function planKeyOf(url: string | null | undefined, version: string | null | undefined, planId?: string | null): string {
-  return planId ? `plan:${planId}` : `${url ?? ""} ${version ?? ""}`;
+export function planKeyOf(url: string | null | undefined, version: string | null | undefined, planId?: string | null, step?: string | null): string {
+  return planId ? `plan:${planId}` : `${url ?? ""} ${version ?? ""}${step ? ` #${step}` : ""}`;
 }
 
 /**

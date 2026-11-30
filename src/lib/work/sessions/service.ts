@@ -10,6 +10,7 @@ import {
   getWorkSession,
   getWorkSessionNote,
   getWorkTask,
+  lastDaysBetween,
   listUnlinkedWorkSessions,
   listWorkSessionNotes,
   listWorkSessionsOfKey,
@@ -118,6 +119,16 @@ export function isActiveNow(s: Pick<WorkSession, "state" | "lastAt">, now: Date)
 export type CallSession = { ok: true; session: WorkSession | null; ambiguous: boolean } | { ok: false; error: "session_unknown" };
 
 /**
+ * A key's sessions active now: those last active today or yesterday, read a day at a time, then
+ * the last 2 hours. A chat whose end never reached Work stays active on its record, so reading the
+ * key's every active session by id would let those crowd out the one running now.
+ */
+async function activeSessionsOf(key: Pick<WorkKey, "id">, region: WorkSession["region"], now: Date, deps: WorkDeps): Promise<WorkSession[]> {
+  const days = lastDaysBetween(new Date(now.getTime() - WORK_SESSION_LIMITS.activeWindowMs), now);
+  return (await listWorkSessionsOfKey(key.id, region, { state: "active", days }, deps)).filter((s) => isActiveNow(s, now));
+}
+
+/**
  * Which session a tool call is (decision S5): the one it names, which must be this key's; else
  * the key's only session active in the last 2 hours; with two or more, none, and the answer asks
  * for `session`. A key that records no sessions has none.
@@ -129,7 +140,7 @@ export async function callSession(call: SessionCall, sent: string | null): Promi
     return s && s.keyId === call.key.id ? { ok: true, session: s, ambiguous: false } : { ok: false, error: "session_unknown" };
   }
   if (!recordsSessions(call.key)) return { ok: true, session: null, ambiguous: false };
-  const active = (await listWorkSessionsOfKey(call.key.id, call.brand.region, { state: "active", limit: 50 }, call.deps)).filter((s) => s.organisationId === call.scope.organisationId && isActiveNow(s, now));
+  const active = (await activeSessionsOf(call.key, call.brand.region, now, call.deps)).filter((s) => s.organisationId === call.scope.organisationId);
   return active.length === 1 ? { ok: true, session: active[0]!, ambiguous: false } : { ok: true, session: null, ambiguous: active.length > 1 };
 }
 
@@ -233,12 +244,21 @@ export async function markNoTask(scope: WorkScope, session: WorkSession, deps: W
 }
 
 /**
+ * Whether a session has learned its task already (decision S4, "once"): it was linked at some time,
+ * or marked as not task work. After that only a person, or link_session, links it again, so a
+ * person's Unlink stays.
+ */
+export function learnedItsTask(s: Pick<WorkSession, "linked" | "noTask" | "taskIds">): boolean {
+  return s.linked !== null || s.noTask !== null || s.taskIds.length > 0;
+}
+
+/**
  * The first save_plan, ask_plan_approval, link_pull_request, draft_decision or add_log_entry with
- * a task, from a session not linked yet and not marked as not task work, links it (decision S4).
- * Never fails the write it follows: a failure is logged.
+ * a task, from a session that never learned its task, links it (decision S4). Never fails the
+ * write it follows: a failure is logged.
  */
 export async function linkByTool(scope: WorkScope, session: WorkSession, ref: number, tool: string, deps: WorkDeps): Promise<void> {
-  if (session.linkedAny || session.taskIds.length) return;
+  if (learnedItsTask(session)) return;
   try {
     await linkSessionByRef(scope, session, ref, "tool", deps, tool);
   } catch (err) {
@@ -367,9 +387,9 @@ async function answerFor(call: SessionCall, scope: WorkScope, s: WorkSession, de
   };
 }
 
-/** Link by the branch when the session has no task and isn't marked as not task work. */
+/** Link by the branch when the session never learned its task: a person's Unlink is never undone here. */
 async function linkByBranch(scope: WorkScope, s: WorkSession, deps: WorkDeps): Promise<WorkSession> {
-  if (s.linkedAny || s.taskIds.length) return s;
+  if (learnedItsTask(s)) return s;
   const ref = refFromBranch(s.branch);
   if (ref === null) return s;
   const r = await linkSessionByRef(scope, s, ref, "branch", deps, "work_hook");
@@ -377,14 +397,37 @@ async function linkByBranch(scope: WorkScope, s: WorkSession, deps: WorkDeps): P
 }
 
 /**
+ * A start's title and a stop's commit subjects through the server's scan (decision S11), as notes
+ * are: the hook scanned them already, and what it missed (an older hook's table, or any other
+ * client of the key) is removed here, so a session never keeps an address or a key.
+ */
+function scannedEvent(e: HookEvent): { event: HookEvent; caught: number } {
+  let caught = 0;
+  const line = (text: string, max: number) => {
+    const r = scanNoteText(text, max);
+    caught += r.serverCaught;
+    return r.text;
+  };
+  if (e.event === "start" && e.title !== undefined) return { event: { ...e, title: line(e.title, WORK_SESSION_LIMITS.title) }, caught };
+  if (e.event === "stop" && e.commits?.length) {
+    const commits = e.commits.map((c) => ({ ...c, subject: line(c.subject, WORK_SESSION_LIMITS.commitSubject) }));
+    return { event: { ...e, commits }, caught };
+  }
+  return { event: e, caught };
+}
+
+/**
  * One of the hook's events (plan section 6b), through the key's scope with the coding agent as
  * actor. The key path (src/lib/work/keys/http.ts) has checked the key records sessions and may
  * write. Only a start makes a record; the others answer session_not_started without one.
  */
-export async function sessionEvent(call: SessionCall, e: HookEvent): Promise<SessionEventResult> {
+export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<SessionEventResult> {
   const { key, deps } = call;
   const now = nowOf(deps);
   const at = now.toISOString();
+  const { event: e, caught } = scannedEvent(sent);
+  // What the server caught shows on the key's person's Review, as for a compaction summary.
+  if (caught > 0) await noteWorkKeyHook(key.id, { alert: "caught", at, scan: null }, deps.controlDb).catch(() => null);
   const tz = call.scope.session.timeZone;
   const day = dayIn(now, tz);
   const id = workSessionId(key.id, e.agentSessionId);
@@ -395,7 +438,7 @@ export async function sessionEvent(call: SessionCall, e: HookEvent): Promise<Ses
   if (e.event === "start") {
     const had = await getWorkSession(org, id, region, deps);
     if (!had) {
-      const active = (await listWorkSessionsOfKey(key.id, region, { state: "active", limit: 50 }, deps)).filter((s) => isActiveNow(s, now));
+      const active = await activeSessionsOf(key, region, now, deps);
       if (active.length >= WORK_SESSION_LIMITS.activeAtOnce) return refuseEvent("sessions_at_once", 429);
       if ((await countWorkSessionsStarted(org, day, deps)).count >= WORK_SESSION_LIMITS.newPerOrganisationDay) return refuseEvent("sessions_full_organisation", 429);
       const day1 = await reserveKeyDay(key, "sessions", tz, deps);
@@ -681,8 +724,9 @@ export async function readSession(scope: WorkScope, sessionId: string, deps: Wor
  * not task work, for the people who open them (they have no task to be seen by), newest first.
  */
 export async function unlinkedSessions(scope: WorkScope, deps: WorkDeps = {}): Promise<Array<SessionFacts & { can: SessionCan }>> {
-  const read = await listUnlinkedWorkSessions(scope.organisationId, {}, deps);
-  const mine = read.rows.filter((s) => opensSession(scope, s)).slice(0, WORK_SESSION_LIMITS.unlinkedShown);
+  // Kept as they are read, so a member's own sessions are never cut off by other people's.
+  const read = await listUnlinkedWorkSessions(scope.organisationId, { now: nowOf(deps), limit: WORK_SESSION_LIMITS.unlinkedShown, keep: (s) => opensSession(scope, s) }, deps);
+  const mine = read.rows.slice(0, WORK_SESSION_LIMITS.unlinkedShown);
   const facts = await factsOf(scope, mine, deps);
   return facts.map((f) => ({ ...f, can: sessionCan(scope, f.session, { seesTask: false }) }));
 }
@@ -703,10 +747,20 @@ export async function sessionsInFlight(scope: WorkScope, sessionIds: readonly st
   return out;
 }
 
-/** What whoami says about a key's sessions. */
-export function keySessionWords(key: Pick<WorkKey, "app" | "access" | "sessions">, s: CallSession): { records: string; session: string | null } {
-  if (!recordsSessions(key)) {
-    const why = key.app !== "claude_code" ? "Work records coding sessions from Claude Code only, for now." : key.access !== "read_write" ? "A Read only key records none." : "Record coding sessions is off for this key.";
+/**
+ * What whoami says about a key's sessions. `access` is the call's, read live: a key that may not
+ * write back now (a Free brand's) records none, as the hook's events are refused (decision S15).
+ */
+export function keySessionWords(key: Pick<WorkKey, "app" | "access" | "sessions">, s: CallSession, access: "write" | "read_only" | "plan_read_only" = "write"): { records: string; session: string | null } {
+  if (!recordsSessions(key) || access !== "write") {
+    const why =
+      key.app !== "claude_code"
+        ? "Work records coding sessions from Claude Code only, for now."
+        : key.access !== "read_write"
+          ? "A Read only key records none."
+          : !key.sessions
+            ? "Record coding sessions is off for this key."
+            : KEY_CALL_MESSAGES.plan_read_only;
     return { records: `This key records no coding sessions. ${why}`, session: null };
   }
   const records = `This key records each Claude Code chat its hook sees as a coding session, with its summaries and closing note. At most ${WORK_KEY_LIMITS.day.sessions} new sessions a day.`;

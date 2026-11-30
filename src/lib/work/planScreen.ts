@@ -52,7 +52,7 @@ export interface PlanScreen {
   /** The person may choose on it now: the newest version, on the task, with no choice yet, on an open task. */
   canDecide: boolean;
   /** The plan the decisions route approves: a kept version by its id, an outside page by its url. */
-  approves: { planId: string; version: string } | { url: string; version?: string } | null;
+  approves: { planId: string; version: string } | { url: string; version?: string; step?: PlanStep } | null;
   /** Admins and owners may remove a kept version's text. */
   canRemove: boolean;
   planId: string | null;
@@ -131,7 +131,7 @@ export async function planScreen(scope: WorkScope, input: { ref: number; step: P
       newest: !p.newest && newestChip ? { line: newestLine(newestChip.label), href: newestChip.href } : null,
       outside: outsideUrl ? { url: planHref(outsideUrl), host, line: WORK_COPY.planOutside } : null,
       canDecide: p.newest && onTask && open && decided === null,
-      approves: !onTask ? null : kept ? { planId: p.plan!.id, version: String(p.plan!.n) } : outsideUrl ? { url: outsideUrl, ...(p.link?.version ? { version: p.link.version } : {}) } : null,
+      approves: !onTask ? null : kept ? { planId: p.plan!.id, version: String(p.plan!.n) } : outsideUrl ? { url: outsideUrl, ...(p.link?.version ? { version: p.link.version } : {}), ...(p.link?.step ? { step: p.link.step } : {}) } : null,
       canRemove: kept && scope.canDelete && p.plan!.removed === null,
       planId: p.plan?.id ?? null,
     },

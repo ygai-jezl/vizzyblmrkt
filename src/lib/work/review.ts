@@ -175,7 +175,7 @@ export function workPlanAskItem(o: { task: Pick<WorkTask, "id" | "ref" | "title"
   if (!link.step || !link.asked || link.decided) return null;
   const step: PlanStep = link.step;
   const version = versionWords(link.version);
-  const approves = link.planId ? { planId: link.planId, version: link.version! } : link.url ? { url: link.url, ...(link.version ? { version: link.version } : {}) } : null;
+  const approves = link.planId ? { planId: link.planId, version: link.version! } : link.url ? { url: link.url, ...(link.version ? { version: link.version } : {}), step } : null;
   if (!approves) return null;
   const readHref = planPageHref(task.ref, step, link.planId ? link.version : null);
   const text = link.planId && plan && !plan.removed && planFitsCard(plan) ? plan.text : null;

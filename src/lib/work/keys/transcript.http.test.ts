@@ -75,7 +75,7 @@ beforeEach(async () => {
   store = new FakeTranscriptStore();
   Object.assign(w.deps, { transcripts: store });
   await setOrganisationWorkTranscripts(ORG, true, NINA, w.control);
-  deps = { ...w.deps, account: vi.fn(async () => null), limit: async (_s: string, _c: RateLimitConfig) => false, log: () => {} };
+  deps = { ...w.deps, account: vi.fn(async () => ({ disabled: false, tenantId: null, role: null })), limit: async (_s: string, _c: RateLimitConfig) => false, log: () => {} };
   header = (await storedKey(w.control, NINA, LUMEN_US, { transcripts: true })).header;
   const start = await handleWorkSessionEvent(
     new Request(`https://${HOST}/api/v2/work/sessions/events`, { method: "POST", headers: { host: HOST, authorization: header, "content-type": "application/json" }, body: JSON.stringify({ v: 1, event: "start", agentSessionId: agentId(1), source: "startup" }) }),

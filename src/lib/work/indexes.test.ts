@@ -213,15 +213,18 @@ describe("coding sessions' reads", () => {
 
   it("read Today's sessions with no task, a key's sessions, and a session's notes with equality alone", async () => {
     const a = recorded();
-    await listUnlinkedWorkSessions(ORG, {}, a.stores);
-    expect(wheres(a.ops)).toEqual(["where organisationId ==", "where state ==", "where linkedAny =="]);
+    await listUnlinkedWorkSessions(ORG, { now: new Date("2026-11-26T09:00:00.000Z") }, a.stores);
+    expect(wheres(a.ops)).toEqual(["where organisationId ==", "where linkedAny ==", "where lastDay =="]);
     const b = recorded();
     await listWorkSessionsOfKey(KEY, "us", { state: "active" }, b.stores);
     expect(wheres(b.ops)).toEqual(["where keyId ==", "where state =="]);
+    const d = recorded();
+    await listWorkSessionsOfKey(KEY, "us", { state: "active", days: ["2026-11-26", "2026-11-25"] }, d.stores);
+    expect(wheres(d.ops)).toEqual(["where keyId ==", "where state ==", "where lastDay =="]);
     const c = recorded();
     await listWorkSessionNotes(ORG, `ws_${"a".repeat(20)}`, "us", c.stores);
     expect(wheres(c.ops)).toEqual(["where organisationId ==", "where sessionId =="]);
-    for (const x of [a, b, c]) expect(plain(x.ops)).toBe(true);
+    for (const x of [a, b, c, d]) expect(plain(x.ops)).toBe(true);
   });
 
   it("count a key's sessions and a day's new ones with equality alone", async () => {
@@ -237,8 +240,8 @@ describe("coding sessions' reads", () => {
     const r = recorded();
     await sumWorkTranscriptBytes(ORG, "2026-11", r.stores);
     expect(wheres(r.ops)).toEqual(["where organisationId ==", "where transcript.month =="]);
-    // Only the stored bytes are read back.
-    expect(r.ops).toContain("select transcript.storedBytes");
+    // Only the bytes kept that month are read back.
+    expect(r.ops).toContain("select transcript.monthBytes");
     expect(plain(r.ops.filter((o) => !o.startsWith("select ")))).toBe(true);
   });
 });

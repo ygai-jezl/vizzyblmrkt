@@ -340,7 +340,11 @@ function workPaths(): Json {
       const { description, ...schema } = props[name] ?? {};
       // A task's number: REST takes it as digits, where the tool also takes text.
       const typed = name === "ref" ? { type: "integer", minimum: 1 } : schema;
-      return { name, in: where, required: where === "path", ...(typeof description === "string" ? { description } : {}), schema: typed };
+      // A session's id is required in the address: the tool's "leave out for this chat's own" is MCP's alone.
+      const said = where === "path" && name === "id" ? "The coding session's id (ws_ and 20 characters), as get_task's sessions give it." : description;
+      // An array is sent repeated (include=tool_calls&include=tool_results); the route takes commas too.
+      const array = (typed as { type?: unknown }).type === "array" ? { style: "form", explode: true } : {};
+      return { name, in: where, required: where === "path", ...(typeof said === "string" ? { description: said } : {}), ...array, schema: typed };
     };
     const answers = [...WORK_GATE_ERRORS.filter((e) => e.where === "both").map((e) => e.code), ...r.refusals];
     const byStatus = new Map<number, WorkErrorRow[]>();

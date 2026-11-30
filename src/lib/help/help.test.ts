@@ -51,7 +51,7 @@ import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages
 import { SUGGEST_WORDS, basedOnLine, cantSeeLine } from "@/lib/brandStrategy/suggestRules";
 import { KEY_CALL_LIMIT, KEY_CALL_ORG_LIMIT } from "@/lib/work/keys/http";
 import { AGENT_WAITING_MAX, KEY_LIST_LIMIT, KEY_LIST_MAX, KEY_LIST_ORG_LIMIT, KEY_WRITE_LIMIT, PLAN_PART_CHARS } from "@/lib/work/keyTools";
-import { connectLines, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { connectLines, keyExpiryWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
@@ -59,7 +59,7 @@ import { WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
-import { TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
+import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 
@@ -1707,7 +1707,12 @@ describe("Review and approvals with From your coding agents (WORK_KEYS_ENABLED)"
     expect(REVIEW_ORDER.indexOf("work_agent")).toBe(REVIEW_ORDER.indexOf("work_check") + 1);
     expect(at("work_check")).toBeLessThan(at("work_agent"));
     expect(at("work_agent")).toBeLessThan(at("work_ready"));
-    expect(what).toContain("Each plan, decision and task shows only to the key's person and your organisation's owners, and a key about to expire only to its person");
+    expect(what).toContain("Each plan, decision and task shows only to the key's person and your organisation's owners, and a key about to expire or a hook to update only to its person");
+    expect(what).toContain("the hook on your computer when it needs updating");
+    // The hook card, quoted as Review draws it, with where to read more.
+    expect(text).toContain(hookAlertTitle("old_scan", "Laptop", "2 Dec"));
+    expect(text).toContain(hookAlertTitle("caught", "Laptop", "2 Dec"));
+    expect(text).toContain("[Full transcripts](https://app.example.com/help/work-keys.md");
     expect(text).toContain("## Answer your coding agents");
     for (const words of ["**Approve**", "**Change it**", "**Not now**", "**Read the plan**", "**Open Work keys**", "**Add to Work**", "**Edit then add**", "12 lines and 1,200 characters"]) expect(text, words).toContain(words);
     for (const line of text.split("\n")) {
@@ -1720,7 +1725,7 @@ describe("Review and approvals with From your coding agents (WORK_KEYS_ENABLED)"
     const hrefs = els({ work: true, workKeys: true })
       .map((e) => e.props.href)
       .filter((h): h is string => typeof h === "string");
-    expect(hrefs).toEqual(expect.arrayContaining(["/help/review-and-approvals#coding-agents", "/admin/work/keys"]));
+    expect(hrefs).toEqual(expect.arrayContaining(["/help/review-and-approvals#coding-agents", "/admin/work/keys", "/help/work-keys#transcripts"]));
     for (const href of hrefs) {
       if (href.startsWith("/help")) expectHelpPath(href, "/help/review-and-approvals");
       else if (href.startsWith("/admin")) expect(adminRouteExists(href), href).toBe(true);
@@ -1779,6 +1784,10 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     // Screen 7c: a suggestion for another region, and a full Review.
     expect(text).toContain(`"${agentSuggestionOtherRegion("Lumen Docs", "Lumen Notes")}"`);
     expect(text).toContain(`"${KEY_CALL_MESSAGES.suggestions_waiting}"`);
+    // An expiring key's row says how many days it has left, as keyExpiryWords gives it, not a date.
+    const expiring = keyExpiryWords({ state: "expiring", expiresAt: "2026-12-02T09:00:00.000Z", expiresDay: "2026-12-02", revokedAt: null, revokedBy: null, revokedWhyLabel: null, stopped: null }, new Date("2026-11-26T09:00:00.000Z"));
+    expect(expiring).toEqual({ text: "expires in 6 days", tone: "amber" });
+    expect(text).toContain(`says how many days it has left in amber, such as "${expiring.text}"`);
     // What a person or their agent can see from a key, each with what to do.
     const messages = section(text, "## If you see this", "Next: ");
     for (const m of [

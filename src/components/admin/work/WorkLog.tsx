@@ -314,8 +314,8 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
  * The plan a decision approves: a version kept in Work opens its plan page (K's Work slice), an
  * outside page opens in a new tab, and a kept version whose page wasn't read reads as text.
  */
-function PlanLink({ plan, titles, pages }: { plan: { url?: string; planId?: string; version?: string }; titles: Readonly<Record<string, string>>; pages: LogAgents["planPages"] }) {
-  const key = planKeyOf(plan.url, plan.version, plan.planId);
+function PlanLink({ plan, titles, pages }: { plan: { url?: string; planId?: string; version?: string; step?: string }; titles: Readonly<Record<string, string>>; pages: LogAgents["planPages"] }) {
+  const key = planKeyOf(plan.url, plan.version, plan.planId, plan.step);
   const page = plan.planId ? pages[key] : undefined;
   if (page) {
     return (

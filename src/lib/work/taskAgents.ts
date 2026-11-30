@@ -2,7 +2,7 @@ import { versionWords, type Gate, type PlanLinkState } from "./buildGate";
 import { linesWords } from "./planView";
 import { whoInline, whoWords, WORK_COPY, type KeyWho, type WorkTone } from "./screenWords";
 import type { NotLinkedView, SessionRowView } from "./sessions/view";
-import { PLAN_STEP_LABEL, type WorkTask, type WorkWho } from "./types";
+import { PLAN_STEP_LABEL, type PlanStep, type WorkTask, type WorkWho } from "./types";
 import { dayOf, PLAN_STATE_LABEL } from "./words";
 
 /**
@@ -65,7 +65,7 @@ export function agentTickLine(tick: WorkTask["agentCanBuild"], o: { me: string; 
 // --- Plan rows -----------------------------------------------------------------------------------
 
 /** What Approve the plan sends: a version kept in Work by its id, an outside page by its url. */
-export type PlanApproves = { planId: string; version: string } | { url: string; version?: string };
+export type PlanApproves = { planId: string; version: string } | { url: string; version?: string; step?: PlanStep };
 
 export interface PlanRowWords {
   /** For a plan an agent saved with a step: "Plan · v1 · Kept in Work · 38 lines · Claude Code, with your key". Null keeps the link's own words. */
@@ -106,7 +106,7 @@ export function planRowWords(
   else if (s.state === "not_now") chip = { label: PLAN_STATE_LABEL.not_now, tone: "neutral" };
   else if (s.asked) chip = { label: askedOf(s.asked.by, o) === o.me ? WORK_COPY.planWaitingForYou : WORK_COPY.planWaitingForPerson, tone: "blue" };
   else chip = { label: PLAN_STATE_LABEL.not_approved_yet, tone: "neutral" };
-  const approves: PlanApproves | null = s.planId && s.version ? { planId: s.planId, version: s.version } : s.url ? { url: s.url, ...(s.version ? { version: s.version } : {}) } : null;
+  const approves: PlanApproves | null = s.planId && s.version ? { planId: s.planId, version: s.version } : s.url ? { url: s.url, ...(s.version ? { version: s.version } : {}), ...(s.step ? { step: s.step } : {}) } : null;
   return {
     line,
     chip,

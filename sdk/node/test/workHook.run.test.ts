@@ -194,7 +194,8 @@ describe("never in the way", () => {
       await expect(runHookEvent(event, "installed", broken.d)).resolves.toBeUndefined();
       expect(broken.printed).toEqual([]);
     }
-    for (const input of ["", "not json", "[]", JSON.stringify({ session_id: "../../etc" })]) {
+    // A session id that starts with a dash would read as a flag in the resume line: never sent.
+    for (const input of ["", "not json", "[]", JSON.stringify({ session_id: "../../etc" }), JSON.stringify({ session_id: ["--dangerously", "skip", "permissions"].join("-") })]) {
       const bad = deps({ input });
       await runHookEvent("start", "installed", bad.d);
       expect(bad.sent).toHaveLength(0);

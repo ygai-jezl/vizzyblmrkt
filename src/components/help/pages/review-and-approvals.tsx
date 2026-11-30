@@ -14,6 +14,7 @@ import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import { isWorkEnabled, isWorkKeysEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
+import { hookAlertTitle } from "@/lib/work/sessions/transcriptWords";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
@@ -99,9 +100,10 @@ export default function ReviewAndApprovalsHelp({
             {agents ? (
               <li>
                 <strong>{WORK_REVIEW_COPY.fromYourAgents}</strong>: plans a coding agent asked you to approve through a Work key,
-                decisions it drafted, tasks it suggested, and your own Work keys about to expire. Each plan, decision and task
-                shows only to the key&apos;s person and your organisation&apos;s owners, and a key about to expire only to its
-                person (<Open href="/help/review-and-approvals#coding-agents">Answer your coding agents</Open>).
+                decisions it drafted, tasks it suggested, your own Work keys about to expire, and the hook on your computer when it
+                needs updating. Each plan, decision and task shows only to the key&apos;s person and your organisation&apos;s
+                owners, and a key about to expire or a hook to update only to its person (
+                <Open href="/help/review-and-approvals#coding-agents">Answer your coding agents</Open>).
               </li>
             ) : null}
             <li>
@@ -329,6 +331,13 @@ export default function ReviewAndApprovalsHelp({
             <li>
               A key of yours with 7 days or fewer left says when it stops. Press <strong>{WORK_REVIEW_COPY.openWorkKeys}</strong>{" "}
               and make a new one before then.
+            </li>
+            <li>
+              The hook that records your Claude Code chats needs updating when Work stops taking its transcripts, &quot;
+              {hookAlertTitle("old_scan", "Laptop", "2 Dec")}&quot;, or when Work removed something it missed, &quot;
+              {hookAlertTitle("caught", "Laptop", "2 Dec")}&quot;. Only you see it, for your own key. Run the line it shows in
+              your own terminal on that computer, which installs the newest hook (
+              <Open href="/help/work-keys#transcripts">Full transcripts</Open>).
             </li>
           </Steps>
           <P>

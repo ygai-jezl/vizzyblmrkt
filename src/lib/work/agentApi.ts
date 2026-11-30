@@ -8,7 +8,7 @@ import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import type { Made } from "@/lib/types/loopStamp";
 import { SignalRefSchema, type AgentAction, type SignalRef } from "@/lib/types/agentAction";
-import { dismissalWords, logWords, planLinkWords, taskDetail, taskLine, waitingWords } from "./agentView";
+import { dismissalWords, logWords, planLinkWords, quotedLogRow, quotedTaskWords, taskDetail, taskLine, waitingWords, wordsWriter } from "./agentView";
 import { decisionOrder, nextWords, versionWords } from "./buildGate";
 import { decisionDraftHref, DRAFT_COPY, logDraftHref, pickLine } from "./draft";
 import { draftWorkDecision, draftWorkLog } from "./drafts";
@@ -18,7 +18,7 @@ import { isLiveWorkKey, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL } from "./keys
 import { partsLeftWords, partWords, textPart } from "./parts";
 import { readPlan } from "./plans";
 import { filtersOf, LIST_STATUSES } from "./inputs";
-import { logDay } from "./log";
+import { logDay, type LogDayView } from "./log";
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
 import { mapLimit, nowOf, seesTask, workNameOf, workScopeFor, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
@@ -203,6 +203,31 @@ async function yourKeys(scope: WorkScope, deps: WorkDeps) {
   }));
 }
 
+/**
+ * The Log day for Vizzy: a coding agent's in flight rows and entries come quoted, with who wrote
+ * them, as the Work MCP server's get_log gives them; people's, and Vizzy's own, as they are.
+ */
+function vizzyLogWords(
+  day: LogDayView,
+  o: { names: Readonly<Record<string, string>>; keys: Readonly<Record<string, KeyWho>>; scope: WorkScope; multiBrand: boolean; dueTasks: readonly WorkTask[] },
+) {
+  const words = logWords(day, {
+    names: o.names,
+    keys: o.keys,
+    brandName: brandNameOf(o.scope),
+    multiBrand: o.multiBrand,
+    checks: o.dueTasks.map((t) => ({ task: `#${t.ref} ${t.title}`, line: checkLineOf(o.scope, t) ?? (t.check?.note || "A check is due.") })),
+    ideaWords: isIdeaWordsEnabled(),
+  });
+  const n = { names: o.names, keys: o.keys };
+  const quote = <T extends { workstream: string; note: string; by: string }>(w: T, who: WorkWho) => (who.kind === "coding_agent" ? quotedLogRow(w, who, n) : w);
+  return {
+    ...words,
+    inFlight: words.inFlight.map((f, i) => quote(f, day.inFlight[i]!.by)),
+    entries: words.entries.map((e, i) => quote(e, day.entries[i]!.source.who)),
+  };
+}
+
 // --- get_work ----------------------------------------------------------------------------------
 
 export interface GetWorkQuery {
@@ -347,26 +372,33 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
     note: NOTE,
   };
 
+  // Plans kept in Work, a task's plan rows and its next step come with Work keys (K's Work slice).
+  const keysOn = isWorkKeysEnabled();
+
   if (query.ref) {
     const ref = refOf(query.ref);
     if (ref === null) return { status: 400, body: { error: "invalid_input", message: "A task is named by its number, such as 73." } };
-    if (query.plan) return planOf(scope, ref, query, base, deps);
+    if (query.plan && keysOn) return planOf(scope, ref, query, base, deps);
     const r = await taskPage(scope, ref, deps);
     if (!r.ok) return refused(r);
     const t = r.value.task;
     const [reads, versions] = await Promise.all([
       listTaskLog(scope.organisationId, t.region, t.id, { kind: "check" }, deps).catch(() => ({ rows: [] as WorkLogRow[] })),
-      listWorkPlans(scope.organisationId, t.region, t.id, {}, deps).catch(() => ({ rows: [] })),
+      keysOn ? listWorkPlans(scope.organisationId, t.region, t.id, {}, deps).catch(() => ({ rows: [] })) : Promise.resolve({ rows: [] }),
     ]);
     const checkRows = reads.rows.filter((x): x is WorkLogRowOf<"check"> => x.kind === "check");
-    // The coding agents its rows and plans name, by their keys: "Claude Code, with Nina's key".
-    const keys = await keyWhoOf(agentKeyIds([...t.recent.map((x) => x.who), ...checkRows.map((x) => x.source.who), ...r.value.planLinks.map((p) => p.by)]), deps.controlDb);
+    // The coding agents its rows, plans and words name, by their keys: "Claude Code, with Nina's key".
+    const origin = wordsWriter(t);
+    const keys = await keyWhoOf(
+      agentKeyIds([...t.recent.map((x) => x.who), ...checkRows.map((x) => x.source.who), ...r.value.planLinks.map((p) => p.by), origin?.kind === "coding_agent" ? origin : null]),
+      deps.controlDb,
+    );
     const names = { ...(await namesFor(scope, [...Object.values(keys).map((k) => k.userId), ...r.value.planLinks.map((p) => p.decided?.by)], deps)), ...r.value.names };
     const page = { ...r.value, names, checkLine: r.value.checkLine ?? checkLineOf(scope, t) };
     const tz = page.timeZone;
     const lines = new Map(versions.rows.map((v) => [v.id, v]));
     // The newest version of each step kept in Work, its first part, and how many parts are left.
-    const planText = PLAN_STEPS.flatMap((step): Array<Record<string, unknown>> => {
+    const planText = (keysOn ? PLAN_STEPS : []).flatMap((step): Array<Record<string, unknown>> => {
       const link = page.planLinks.filter((p) => p.step === step && p.planId).sort((a, b) => (a.at ?? "").localeCompare(b.at ?? "")).at(-1);
       const kept = link?.planId ? lines.get(link.planId) : undefined;
       if (!kept) return [];
@@ -380,8 +412,9 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
       body: {
         ...base,
         task: {
-          ...taskDetail(page, { multiBrand, today: dayIn(now, tz), reads: checkRows, ideaWords: isIdeaWordsEnabled(), keys }),
-          plans: page.planLinks.map((p) => planLinkWords(p, { lines: p.planId ? (lines.get(p.planId)?.lines ?? null) : null, by: p.by ? writerWords(p.by, names, keys) : null, name: nameIn(names), timeZone: tz })),
+          // A coding agent's or an import's words come quoted, with who wrote them.
+          ...quotedTaskWords(t, taskDetail(page, { multiBrand, today: dayIn(now, tz), reads: checkRows, ideaWords: isIdeaWordsEnabled(), keys }), { names, keys }, { imports: keysOn }),
+          ...(keysOn ? { plans: page.planLinks.map((p) => planLinkWords(p, { lines: p.planId ? (lines.get(p.planId)?.lines ?? null) : null, by: p.by ? writerWords(p.by, names, keys) : null, name: nameIn(names), timeZone: tz })) } : {}),
           ...(planText.length ? { planText } : {}),
           ...(page.next ? { next: page.next } : {}),
         },
@@ -421,21 +454,17 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
   const shown = list.value.tasks.slice(0, LIST_MAX);
   const counts = list.value.counts;
   const decisions = await planDecisions(scope, shown, deps);
-  const keysOn = isWorkKeysEnabled();
   const gates = new Map(keysOn ? shown.map((v) => [v.task.id, decisions.has(v.task.id) || !v.task.typedLinks.some((l) => l.kind === "plan" && l.step) ? gateFor(scope, v.task, decisions.get(v.task.id) ?? []) : null] as const) : []);
-  const taskNames = await namesFor(scope, [...shown.map((v) => (v.task.origin.kind === "coding_agent" ? null : v.task.origin.by)), ...[...decisions.values()].flat().map((d) => d.decision.chosen?.by)], deps);
+  // The keys whose agents' suggestions became tasks, so their words are quoted with who wrote them.
+  const originKeys = await keyWhoOf(agentKeyIds(shown.map((v) => wordsWriter(v.task)).filter((x): x is WorkWho => x?.kind === "coding_agent")), deps.controlDb);
+  const taskNames = await namesFor(
+    scope,
+    [...shown.map((v) => (v.task.origin.kind === "coding_agent" ? null : v.task.origin.by)), ...[...decisions.values()].flat().map((d) => d.decision.chosen?.by), ...Object.values(originKeys).map((k) => k.userId)],
+    deps,
+  );
   // A due measure's check is counted once, when it first shows, as on the task page and the Log.
   const dueTasks = day.ok ? await countShownChecks(scope, day.value.checks.map((v) => v.task), deps) : [];
-  const log = day.ok
-    ? logWords(day.value, {
-        names,
-        keys: logKeys,
-        brandName: brandNameOf(scope),
-        multiBrand,
-        checks: dueTasks.map((t) => ({ task: `#${t.ref} ${t.title}`, line: checkLineOf(scope, t) ?? (t.check?.note || "A check is due.") })),
-        ideaWords: isIdeaWordsEnabled(),
-      })
-    : { error: day.message };
+  const log = day.ok ? vizzyLogWords(day.value, { names, keys: logKeys, scope, multiBrand, dueTasks }) : { error: day.message };
   return {
     status: 200,
     body: {
@@ -449,7 +478,8 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
         ...(filters.due ? { checksDue: true } : {}),
       },
       tasks: shown.map((v) => {
-        const line = taskLine(v, { multiBrand, timeZone: tz, today, description: 200, names: taskNames, plans: decisions.has(v.task.id) ? planStates(v.task.typedLinks, decisions.get(v.task.id)!) : null, ideaWords: isIdeaWordsEnabled() });
+        const plain = taskLine(v, { multiBrand, timeZone: tz, today, description: 200, names: taskNames, plans: decisions.has(v.task.id) ? planStates(v.task.typedLinks, decisions.get(v.task.id)!) : null, ideaWords: isIdeaWordsEnabled() });
+        const line = quotedTaskWords(v.task, plain, { names: taskNames, keys: originKeys }, { imports: keysOn });
         if (!keysOn) return line;
         // The build gate's next step, where the decisions it needs were read.
         const gate = gates.get(v.task.id);

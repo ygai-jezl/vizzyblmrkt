@@ -13,13 +13,17 @@ import { MCP_PROTOCOL_VERSIONS } from "./client";
  *   `initialize` names a session in `Mcp-Session-Id` (`ms_` and 24 hex). Nothing stores it; the
  *   caller may use what later requests send back to group what they did.
  * - POST only: GET (a stream this server never opens) and DELETE answer 405.
- * - One message a request: a batch is refused, as the 2025-06-18 version dropped batching.
- * - An `MCP-Protocol-Version` header naming a version not in the list answers 400.
+ * - One message a request: a batch is refused, as the 2025-06-18 version dropped batching. So it
+ *   never agrees to 2025-03-26, whose clients may send batches: `initialize` asking for it is
+ *   answered with 2025-06-18, as version negotiation allows (MCP_SERVER_VERSIONS).
+ * - An `MCP-Protocol-Version` header naming a version not in that list answers 400.
  * - Notifications and responses from the client are accepted with 202 and nothing more.
  * - `initialize` answers the client's version when this server speaks it, else the first.
  * - `tools/call`: a tool that refuses answers a result with `isError: true` and a plain message,
  *   so the model reads why. Protocol errors are JSON-RPC errors: -32700 (not JSON), -32600 (not a
  *   request), -32601 (no such method) and -32602 (bad params, or no such tool).
+ * - The setup's own failure (listing the tools or running one throws) answers -32603 with a plain
+ *   message, never a thrown error, so the caller still writes its log line.
  */
 
 export const JSONRPC_ERRORS = {
@@ -73,6 +77,13 @@ export interface McpHttpAnswer {
   tool: string | null;
 }
 
+/**
+ * The protocol versions this server speaks: the engine's client's, without 2025-03-26. That version
+ * says implementations must take JSON-RPC batches, which this server refuses, so agreeing to it
+ * would refuse a conforming client later; 2025-06-18 dropped batching.
+ */
+export const MCP_SERVER_VERSIONS: readonly string[] = MCP_PROTOCOL_VERSIONS.filter((v) => v !== "2025-03-26");
+
 const SESSION_HEADER = "mcp-session-id";
 const VERSION_HEADER = "mcp-protocol-version";
 /** The session ids this server makes. */
@@ -112,8 +123,8 @@ export function toolResult(outcome: Extract<McpToolOutcome, { ok: boolean }>): R
 export async function serveMcp(req: McpHttpRequest, setup: McpServerSetup): Promise<McpHttpAnswer> {
   if (req.method !== "POST") return answer(405, { error: "method_not_allowed", message: "This MCP server takes POST only: it opens no event stream and keeps no session to end." }, { headers: { allow: "POST" } });
   const version = req.header(VERSION_HEADER);
-  if (version !== null && !(MCP_PROTOCOL_VERSIONS as readonly string[]).includes(version)) {
-    return answer(400, rpcError(null, JSONRPC_ERRORS.invalidRequest, `Unsupported protocol version. This server speaks ${MCP_PROTOCOL_VERSIONS.join(", ")}.`));
+  if (version !== null && !MCP_SERVER_VERSIONS.includes(version)) {
+    return answer(400, rpcError(null, JSONRPC_ERRORS.invalidRequest, `Unsupported protocol version. This server speaks ${MCP_SERVER_VERSIONS.join(", ")}.`));
   }
   let message: unknown;
   try {
@@ -141,7 +152,7 @@ export async function serveMcp(req: McpHttpRequest, setup: McpServerSetup): Prom
     case "initialize": {
       const asked = params.protocolVersion;
       if (typeof asked !== "string") return fail(JSONRPC_ERRORS.invalidParams, "Invalid params: initialize names the client's protocolVersion.");
-      const agreed = (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(asked) ? asked : MCP_PROTOCOL_VERSIONS[0];
+      const agreed = MCP_SERVER_VERSIONS.includes(asked) ? asked : MCP_SERVER_VERSIONS[0]!;
       const session = (setup.newSessionId ?? newMcpSessionId)();
       return ok(
         { protocolVersion: agreed, capabilities: { tools: { listChanged: false } }, serverInfo: setup.serverInfo, instructions: setup.instructions },
@@ -150,14 +161,26 @@ export async function serveMcp(req: McpHttpRequest, setup: McpServerSetup): Prom
     }
     case "ping":
       return ok({});
-    case "tools/list":
-      return ok({ tools: [...(await setup.tools())] });
+    case "tools/list": {
+      let tools: readonly McpServerTool[];
+      try {
+        tools = await setup.tools();
+      } catch {
+        return fail(JSONRPC_ERRORS.internal, "The server couldn't list its tools just now. Try again in a minute.");
+      }
+      return ok({ tools: [...tools] });
+    }
     case "tools/call": {
       const name = params.name;
       if (typeof name !== "string" || !name) return fail(JSONRPC_ERRORS.invalidParams, "Invalid params: tools/call names a tool.");
       if (params.arguments !== undefined && !isObject(params.arguments)) return fail(JSONRPC_ERRORS.invalidParams, "Invalid params: arguments is an object.", name);
       const sent = req.header(SESSION_HEADER);
-      const outcome = await setup.call(name, (params.arguments ?? {}) as Record<string, unknown>, { session: sent && MCP_SESSION_ID.test(sent) ? sent : null });
+      let outcome: McpToolOutcome;
+      try {
+        outcome = await setup.call(name, (params.arguments ?? {}) as Record<string, unknown>, { session: sent && MCP_SESSION_ID.test(sent) ? sent : null });
+      } catch {
+        return fail(JSONRPC_ERRORS.internal, "The server couldn't run that tool just now. Try again in a minute.", name);
+      }
       if ("unknown" in outcome) return fail(JSONRPC_ERRORS.invalidParams, `Unknown tool: ${name.slice(0, 60)}`, name);
       return ok(toolResult(outcome), {}, name);
     }

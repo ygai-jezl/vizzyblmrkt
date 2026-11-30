@@ -13,7 +13,7 @@ import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 // No REST route writes a task, plan or decision; the hook's two routes are tested on their own.
 // Made up people and brands only.
 vi.mock("@/lib/auth/session", () => ({ getAdminContext: vi.fn(async () => null), sessionSignedInAt: vi.fn(async () => null) }));
-vi.mock("@/lib/auth/adminAuth", () => ({ adminAuth: () => ({ getUsers: async () => ({ users: [] }), getUser: async () => null }) }));
+vi.mock("@/lib/auth/adminAuth", () => ({ adminAuth: () => ({ getUsers: async () => ({ users: [] }), getUser: async (uid: string) => ({ uid, disabled: false, customClaims: {} }) }) }));
 const dbs = vi.hoisted(() => ({ map: {} as Record<string, unknown> }));
 vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),

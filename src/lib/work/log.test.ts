@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WORK_LOG } from "@/lib/tenant";
 import { addLogEntry, logDay } from "./log";
 import { addTask, editTask, recordDecision } from "./service";
+import { savePlan } from "./plans";
+import { agentScope } from "./testing/keys";
 import type { LogEntryBody } from "./inputs";
 import { planApprovalWords, planKeyOf } from "./screenWords";
 import type { WorkResult } from "./result";
@@ -131,6 +133,23 @@ describe("the Log", () => {
     expect(today.planTitles).toEqual({ [planKeyOf(url, "v2")]: "Shared notebooks plan" });
     expect(planApprovalWords(plan, today.planTitles[planKeyOf(plan.url, plan.version)])).toBe("Shared notebooks plan, version v2");
     expect(planApprovalWords({ url }, undefined)).toBe("plans.lumen.example");
+  });
+
+  it("names each step's own title when one outside page is both the Plan and the Build plan", async () => {
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    const url = "https://plans.lumen.example/export";
+    const scope = await w.scope(PEOPLE.nina);
+    const t = value(await addTask(scope, { title: "Export notes", brandId: LUMEN_US }, w.deps)).task.task;
+    const agent = await agentScope(w, PEOPLE.nina);
+    value(await savePlan(agent, { ref: t.ref, step: "plan", title: "Export plan", url, version: "1" }, w.deps));
+    value(await recordDecision(scope, { ref: t.ref, plan: { url, version: "1", step: "plan" }, chosen: "a" }, w.deps));
+    w.at("2026-11-20T16:00:00.000Z");
+    value(await savePlan(agent, { ref: t.ref, step: "build", title: "Export build plan", url, version: "1" }, w.deps));
+    value(await recordDecision(scope, { ref: t.ref, plan: { url, version: "1", step: "build" }, chosen: "a" }, w.deps));
+    const today = await day();
+    const titles = today.decisions.map((d) => today.planTitles[planKeyOf(d.decision.plan!.url, d.decision.plan!.version, d.decision.plan!.planId, d.decision.plan!.step)]);
+    expect(titles.sort()).toEqual(["Export build plan", "Export plan"]);
+    vi.unstubAllEnvs();
   });
 
   it("keeps the day rail ending on today while a past day is shown", async () => {

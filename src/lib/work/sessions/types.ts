@@ -22,8 +22,11 @@ export { WORK_SESSION_ID };
  */
 
 export const WORK_SESSION_NOTE_ID = /^wn_[a-z2-7]{20}$/;
-/** Claude Code's own session id (a UUID on a computer); never shown as anything but the resume line. */
-export const AGENT_SESSION_ID = /^[A-Za-z0-9_-]{8,128}$/;
+/**
+ * Claude Code's own session id (a UUID on a computer); never shown as anything but the resume line.
+ * It starts with a letter or a digit, so the resume line can never carry one of Claude Code's flags.
+ */
+export const AGENT_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 /** A cloud session's id on claude.ai, `session_` and its letters. */
 export const CLOUD_SESSION_ID = /^session_[A-Za-z0-9]{1,120}$/;
 /** A commit's id, short or long. */
@@ -76,9 +79,10 @@ export const WORK_SESSION_LIMITS = {
   previewChars: 600,
   /** The lines the model reads first, at most this long (plain facts). */
   contextChars: 1_500,
-  /** Today's "Not linked to a task yet": the newest this many, from at most `unlinkedRead` read. */
+  /** Today's "Not linked to a task yet": the newest this many, of those last active in the last `unlinkedDays`, read a day at a time, at most `unlinkedDayRead` a day. */
   unlinkedShown: 10,
-  unlinkedRead: 100,
+  unlinkedDays: 7,
+  unlinkedDayRead: 300,
   /** get_task's sessions, newest first. */
   taskSessions: 10,
 } as const;
@@ -153,8 +157,10 @@ export const SessionTranscriptSchema = z.object({
   deleteAfter: Canonical.nullable(),
   /** How far into Claude Code's own file the kept parts reach, in bytes: where the next part starts. */
   offset: z.number().int().min(0).default(0),
-  /** The month its first part was kept (YYYY-MM): an organisation's month of transcripts counts it. */
+  /** The month its newest part was kept (YYYY-MM, UTC): an organisation's month of transcripts counts its `monthBytes`. */
   month: z.string().regex(/^\d{4}-\d{2}$/).nullable().default(null),
+  /** Bytes kept in `month`, gzipped: a part kept in a new month starts it again. */
+  monthBytes: z.number().int().min(0).default(0),
   firstAt: Canonical.nullable().default(null),
   lastAt: Canonical.nullable().default(null),
   /** Tool calls that read a secret file, waiting for their results in the next part (ids and file names). */

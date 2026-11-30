@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { aNote, aSession } from "../testing/sessions";
-import type { WorkSession } from "./types";
+import { HookEventSchema, type WorkSession } from "./types";
 import {
   inFlightSessionLine,
   lastActiveWords,
@@ -54,6 +54,15 @@ describe("a session's name on rows", () => {
     const s = hearth({ keyId: TOM_KEY });
     expect(resumeLineOf(s)).toBe(`claude --resume ${s.agentSessionId}`);
     expect(resumeLineOf({ ...s, where: "cloud", cloudId: "session_01AbC" })).toBe("claude --teleport session_01AbC");
+  });
+
+  it("never puts one of Claude Code's flags in the resume line: an id must start with a letter or a digit", () => {
+    const flag = ["--dangerously", "skip", "permissions"].join("-");
+    expect(HookEventSchema.safeParse({ v: 1, event: "start", source: "startup", agentSessionId: flag }).success).toBe(false);
+    expect(HookEventSchema.safeParse({ v: 1, event: "start", source: "startup", agentSessionId: "_abcdefgh" }).success).toBe(false);
+    expect(HookEventSchema.safeParse({ v: 1, event: "start", source: "startup", agentSessionId: "0b6f2c1e-6a0f-4c3e-9d2b-7e1f00aa5c11" }).success).toBe(true);
+    // A record that holds one anyway (written before this check) gives the plain line.
+    expect(resumeLineOf({ where: "local", agentSessionId: flag, cloudId: null })).toBe("claude --resume");
   });
 
   it("says who opens a transcript, with you for its own person and no owners for a brand on its own", () => {

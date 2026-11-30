@@ -3,7 +3,7 @@ import { parseManifest } from "../manifest";
 import type { Transport } from "../safeFetch";
 import { MCP_TEST_URL, testMcpManifest } from "../testing/mcpServer";
 import { MCP_PROTOCOL_VERSIONS, openMcpSession, withMcpSession } from "./client";
-import { JSONRPC_ERRORS, MCP_SESSION_ID, serveMcp, type McpServerSetup } from "./server";
+import { JSONRPC_ERRORS, MCP_SERVER_VERSIONS, MCP_SESSION_ID, serveMcp, type McpServerSetup } from "./server";
 
 /**
  * The MCP engine's server side (ADR-0019), against made up tools: the protocol, and the engine's
@@ -39,7 +39,7 @@ const rpc = (method: string, params?: unknown, id: unknown = 1) => ({ jsonrpc: "
 describe("the MCP server", () => {
   it("answers initialize with the client's version when it speaks it, else the first, with its name, instructions and a session id", async () => {
     const s = setup();
-    for (const v of MCP_PROTOCOL_VERSIONS) {
+    for (const v of MCP_SERVER_VERSIONS) {
       const a = await serveMcp(post(rpc("initialize", { protocolVersion: v, capabilities: {}, clientInfo: { name: "c", version: "1" } })), s);
       expect(a.status).toBe(200);
       expect(a.body).toMatchObject({ jsonrpc: "2.0", id: 1, result: { protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "Made up" }, instructions: "Call echo." } });
@@ -87,10 +87,27 @@ describe("the MCP server", () => {
     expect(await serveMcp(post(rpc("tools/call", { name: "delete_task" })), s)).toMatchObject({ status: 200, body: { error: { code: JSONRPC_ERRORS.invalidParams, message: "Unknown tool: delete_task" } } });
   });
 
-  it("refuses a batch, as the 2025-06-18 version dropped batching", async () => {
+  it("refuses a batch, as the 2025-06-18 version dropped batching, so it never agrees to 2025-03-26, whose clients may batch", async () => {
     const s = setup();
     expect(await serveMcp(post([rpc("ping"), rpc("ping", undefined, 2)]), s)).toMatchObject({ status: 400, body: { error: { code: JSONRPC_ERRORS.invalidRequest } } });
     expect(s.calls).toEqual([]);
+    expect(MCP_SERVER_VERSIONS).not.toContain("2025-03-26");
+    const a = await serveMcp(post(rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "c", version: "1" } })), s);
+    expect((a.body as { result: { protocolVersion: string } }).result.protocolVersion).toBe("2025-06-18");
+    expect(await serveMcp(post(rpc("ping"), { "mcp-protocol-version": "2025-03-26" }), s)).toMatchObject({ status: 400 });
+  });
+
+  it("answers its setup's own failure as a JSON-RPC error, never a thrown one", async () => {
+    const s = setup({
+      tools: () => {
+        throw new Error("UNAVAILABLE");
+      },
+      call: async () => {
+        throw new Error("UNAVAILABLE");
+      },
+    });
+    expect(await serveMcp(post(rpc("tools/list")), s)).toMatchObject({ status: 200, body: { id: 1, error: { code: JSONRPC_ERRORS.internal } } });
+    expect(await serveMcp(post(rpc("tools/call", { name: "echo" })), s)).toMatchObject({ status: 200, tool: "echo", body: { id: 1, error: { code: JSONRPC_ERRORS.internal } } });
   });
 
   it("answers GET and DELETE with 405, and a protocol version it doesn't speak with 400", async () => {

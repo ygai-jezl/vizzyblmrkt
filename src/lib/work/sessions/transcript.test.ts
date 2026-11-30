@@ -16,6 +16,7 @@ import { removeSession, saveSessionNote, sessionCan, sessionEvent } from "./serv
 import { __resetTranscriptCaches, emptyTranscript, keepTranscriptPart, readTranscript, uploadsNow, type PartInput } from "./transcript";
 import { setTranscriptsByOwner, transcriptsRowFor } from "./page";
 import type { HookEvent, WorkSession } from "./types";
+import { TRANSCRIPT_MESSAGES } from "./transcriptWords";
 
 // Coding session transcripts (K's Work slice, decisions S10 to S18), on a made up world: Lumen,
 // owned by Nina, with Lumen Notes in the United States and Lumen Europe; Sam a member of Lumen
@@ -226,7 +227,7 @@ describe("taking a part", () => {
     expect(await keepTranscriptPart(call, s.id, part(2, [userLine("y")]))).toMatchObject({ ok: false, status: 409, error: "session_full" });
     // The organisation's month at its cap.
     const other = (await started(call, 5)).session;
-    await changeWorkSession(ORG, other.id, "us", (cur) => cur && { ...cur, transcript: { ...emptyTranscript(), month: T0.slice(0, 7), storedBytes: 20_000_000_000 } }, db());
+    await changeWorkSession(ORG, other.id, "us", (cur) => cur && { ...cur, transcript: { ...emptyTranscript(), month: T0.slice(0, 7), storedBytes: 20_000_000_000, monthBytes: 20_000_000_000 } }, db());
     __resetTranscriptCaches();
     const third = (await started(call, 6)).session;
     expect(await keepTranscriptPart(call, third.id, part(1, [userLine("z", 6)]))).toMatchObject({ ok: false, status: 409, error: "organisation_month_full" });
@@ -234,6 +235,47 @@ describe("taking a part", () => {
     const full = await keyCall(w, PEOPLE.sam, { key: { transcripts: true, today: { day: "2026-11-20", logs: 0, suggestions: 0, drafts: 0, plans: 0, sessions: 0, notes: 0, transcriptBytes: 1_000_000_000 } } });
     const sams = (await started(full, 8)).session;
     expect(await keepTranscriptPart(full, sams.id, part(1, [userLine("z", 8)]))).toMatchObject({ ok: false, error: "key_day_full" });
+  });
+
+  it("counts a part in the month it is kept, so a chat resumed in a new month starts that month's count", async () => {
+    const nov = (await keepTranscriptPart(call, s.id, part(1, [userLine("November")]))) as Extract<Awaited<ReturnType<typeof keepTranscriptPart>>, { ok: true }>;
+    expect(nov.ok).toBe(true);
+    const novBytes = (await fresh(s)).transcript!.storedBytes;
+    // November was heavy: another session kept the organisation's 20 GB.
+    const other = (await started(call, 5)).session;
+    await changeWorkSession(ORG, other.id, "us", (cur) => cur && { ...cur, transcript: { ...emptyTranscript(), month: "2026-11", storedBytes: 20_000_000_000, monthBytes: 20_000_000_000 } }, db());
+    // December has kept nothing yet: the first chat, resumed, keeps its next part and counts it there.
+    w.at("2026-12-03T09:00:00.000Z");
+    __resetTranscriptCaches();
+    await sessionEvent(call, { v: 1, event: "start", agentSessionId: sid(1), source: "resume", where: "local" });
+    expect(await keepTranscriptPart(call, s.id, part(2, [userLine("December")]))).toMatchObject({ ok: true, status: 201 });
+    const t = (await fresh(s)).transcript!;
+    expect(t).toMatchObject({ month: "2026-12", monthBytes: t.storedBytes - novBytes });
+    expect(await sumWorkTranscriptBytes(ORG, "2026-12", db())).toEqual({ bytes: t.storedBytes - novBytes, unanswered: [] });
+  });
+
+  it("stops the hook sending once the key's day or the organisation's month is full, and starts it again the next day", async () => {
+    // The key's day: a part refused, then the next Stop's answer turns the transcript off.
+    const day = { day: "2026-11-20", logs: 0, suggestions: 0, drafts: 0, plans: 0, sessions: 0, notes: 0, transcriptBytes: 1_000_000_000 };
+    w.control.seed("work_keys", call.key.id, { ...w.control.raw("work_keys", call.key.id), today: day });
+    const busy: KeyToolCall = { ...call, key: { ...call.key, today: day } };
+    expect(await keepTranscriptPart(busy, s.id, part(1, [userLine("x")]))).toMatchObject({ ok: false, error: "key_day_full" });
+    const stop = await sessionEvent(busy, { v: 1, event: "stop", agentSessionId: sid(1), turns: 2 });
+    if (!stop.ok) throw new Error(stop.error);
+    expect(stop.value.transcript).toEqual({ on: false, why: "full", message: TRANSCRIPT_MESSAGES.key_day_full });
+    // The key the call holds may be a minute old: the session's own refusal today says so too.
+    const stale = await sessionEvent(call, { v: 1, event: "stop", agentSessionId: sid(1), turns: 3 });
+    expect(stale.ok && stale.value.transcript).toEqual({ on: false, why: "full", message: TRANSCRIPT_MESSAGES.key_day_full });
+    // The next day it is on again.
+    w.at("2026-11-21T09:00:00.000Z");
+    const next = await sessionEvent(call, { v: 1, event: "stop", agentSessionId: sid(1), turns: 4 });
+    expect(next.ok && next.value.transcript).toMatchObject({ on: true, nextPart: 1 });
+    // The organisation's month.
+    const other = (await started(call, 5)).session;
+    await changeWorkSession(ORG, other.id, "us", (cur) => cur && { ...cur, transcript: { ...emptyTranscript(), month: "2026-11", storedBytes: 20_000_000_000, monthBytes: 20_000_000_000 } }, db());
+    __resetTranscriptCaches();
+    const month = await sessionEvent(call, { v: 1, event: "stop", agentSessionId: sid(1), turns: 5 });
+    expect(month.ok && month.value.transcript).toEqual({ on: false, why: "full", message: TRANSCRIPT_MESSAGES.organisation_month_full });
   });
 
   it("refuses a session another key recorded", async () => {

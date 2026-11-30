@@ -24,11 +24,14 @@ import { WORK_KEY_ID, WORK_TASK_ID } from "@/lib/work/types";
  *   repointBrandWork and deleteWorkTask in src/lib/tenant/work.ts call the helpers at the end.
  *
  * Queries: by id; equality on organisationId with taskIds array-contains (a task's sessions),
- * which Firestore serves by merging single field indexes; equality on organisationId, state and
- * linkedAny (Today's "Not linked to a task yet"); equality on keyId, with state (the keys page and
- * a key's active sessions); equality on organisationId and startDay (a day's new sessions, a
- * count); equality on organisationId and sessionId for a session's notes. All sorted in memory, so
- * no composite index. Never holds the key, a full path on the computer, an IP or an address.
+ * which Firestore serves by merging single field indexes; equality on organisationId, linkedAny
+ * and lastDay, one read a day of the last 7 (Today's "Not linked to a task yet"); equality on
+ * keyId, with state (the keys page), and with lastDay for today and yesterday (a key's active
+ * sessions); equality on organisationId and startDay (a day's new sessions, a count); equality on
+ * organisationId and sessionId for a session's notes. All sorted in memory, so no composite index.
+ * A read capped in document id order (a hash) would keep arbitrary sessions, not the newest, so
+ * the reads that want the newest are cut by day first. Never holds the key, a full path on the
+ * computer, an IP or an address.
  */
 
 export const WORK_SESSIONS = "work_sessions";
@@ -164,15 +167,47 @@ export async function listWorkSessionsOfTask(organisationId: string, taskId: str
   });
 }
 
-/** A key's sessions, in its brand's region, of one state when given, newest first. */
-export async function listWorkSessionsOfKey(keyId: string, region: Region, opts: { state?: WorkSession["state"]; limit?: number } = {}, stores: WorkSessionStores = {}): Promise<WorkSession[]> {
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+
+/**
+ * The days a session's `lastDay` can name for a time between `from` and `to`, newest first. It is
+ * kept in its key's brand's zone, which runs from 12 hours behind UTC to 14 ahead, so the UTC days
+ * around them are read: equality on each, never a range, so no composite index.
+ */
+export function lastDaysBetween(from: Date, to: Date): string[] {
+  const first = Date.parse(new Date(from.getTime() - 12 * HOUR_MS).toISOString().slice(0, 10));
+  const last = Date.parse(new Date(to.getTime() + 14 * HOUR_MS).toISOString().slice(0, 10));
+  const out: string[] = [];
+  for (let t = last; t >= first; t -= DAY_MS) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
+/** The last instant any zone's `day` reaches: its end 12 hours behind UTC. */
+const dayEndsBy = (day: string) => Date.parse(`${day}T00:00:00.000Z`) + 36 * HOUR_MS;
+
+/**
+ * A key's sessions, in its brand's region, of one state when given, newest first. With `days`, only
+ * those last active on one of them (lastDaysBetween gives a window's): a day at a time, so a key's
+ * many older sessions never push out the one active now.
+ */
+export async function listWorkSessionsOfKey(
+  keyId: string,
+  region: Region,
+  opts: { state?: WorkSession["state"]; limit?: number; days?: readonly string[] } = {},
+  stores: WorkSessionStores = {},
+): Promise<WorkSession[]> {
   if (!WORK_KEY_ID.test(keyId)) return [];
-  const docs = await allPages(() => {
+  const query = (day: string | null) => () => {
     let q: QueryLike = regionStore(region, stores).collection(WORK_SESSIONS).where("keyId", "==", keyId);
     if (opts.state) q = q.where("state", "==", opts.state);
+    if (day) q = q.where("lastDay", "==", day);
     return q;
-  }, opts.limit ?? 500);
-  return sessionsOf(null, docs).rows.sort(newestFirst);
+  };
+  if (!opts.days) return sessionsOf(null, await allPages(query(null), opts.limit ?? 500)).rows.sort(newestFirst);
+  const byId = new Map<string, WorkSession>();
+  for (const day of opts.days) for (const s of sessionsOf(null, await allPages(query(day), opts.limit ?? 500)).rows) byId.set(s.id, s);
+  return [...byId.values()].sort(newestFirst);
 }
 
 /** How many sessions a key has recorded, in its brand's region. */
@@ -195,20 +230,29 @@ export async function countWorkSessionsStarted(organisationId: string, day: stri
 }
 
 /**
- * Sessions not linked to a task and not marked as not task work, active or paused, newest first:
- * at most `limit` (100) read in each state of each region, for Today's "Not linked to a task yet".
+ * Sessions not linked to a task and not marked as not task work, active or paused, last active in
+ * the 7 days to `now`, newest first, for Today's "Not linked to a task yet": the newest `limit`
+ * (10) that `keep` takes (the reader opens them). In each region it reads a day at a time, newest
+ * first (at most 300 a day, an organisation's new sessions in a day), and stops once a day can't
+ * hold anything newer than the newest it has.
  */
-export async function listUnlinkedWorkSessions(organisationId: string, opts: { limit?: number } = {}, stores: WorkSessionStores = {}): Promise<WorkSessionRead> {
-  const limit = opts.limit ?? WORK_SESSION_LIMITS.unlinkedRead;
+export async function listUnlinkedWorkSessions(
+  organisationId: string,
+  opts: { now: Date; limit?: number; keep?: (s: WorkSession) => boolean },
+  stores: WorkSessionStores = {},
+): Promise<WorkSessionRead> {
+  const limit = opts.limit ?? WORK_SESSION_LIMITS.unlinkedShown;
+  const days = lastDaysBetween(new Date(opts.now.getTime() - WORK_SESSION_LIMITS.unlinkedDays * DAY_MS), opts.now);
   const read = await acrossRegions(async (region) => {
     const out = { rows: [] as WorkSession[], unreadable: 0 };
-    for (const state of ["active", "paused"] as const) {
+    for (const day of days) {
+      if (out.rows.length >= limit && Date.parse(out.rows.sort(newestFirst)[limit - 1]!.lastAt) >= dayEndsBy(day)) break;
       const docs = await allPages(
-        () => regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("state", "==", state).where("linkedAny", "==", false),
-        limit,
+        () => regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("linkedAny", "==", false).where("lastDay", "==", day),
+        WORK_SESSION_LIMITS.unlinkedDayRead,
       );
       const r = sessionsOf(organisationId, docs);
-      out.rows.push(...r.rows);
+      out.rows.push(...r.rows.filter((s) => s.state !== "closed" && s.noTask === null && s.taskIds.length === 0 && (opts.keep?.(s) ?? true)));
       out.unreadable += r.unreadable;
     }
     return out;
@@ -424,7 +468,9 @@ export interface TaskSessionsUnlinked {
  *
  * `parts` deletes a session's transcript parts before its record goes, and says whether they went:
  * when they didn't, the session is kept and only loses the link, so no record is gone while its
- * parts stay (a resumed chat of the same id would find them).
+ * parts stay (a resumed chat of the same id would find them). When they went but the session was
+ * linked to another task meanwhile, so it stays, its record says its transcript starts again from
+ * the next part (why `task_deleted`), never that it keeps parts that are gone.
  */
 export async function unlinkTaskSessions(organisationId: string, taskId: string, stores: WorkSessionStores = {}, o: { parts?: (s: WorkSession) => Promise<boolean> } = {}): Promise<TaskSessionsUnlinked> {
   const out: TaskSessionsUnlinked = { removed: [], unlinked: [], failed: [] };
@@ -433,7 +479,8 @@ export async function unlinkTaskSessions(organisationId: string, taskId: string,
   const onlyThis = (x: WorkSession) => x.taskIds.length === 1 && x.taskIds[0] === taskId;
   for (const s of read.rows) {
     try {
-      if (onlyThis(s) && (!o.parts || (await o.parts(s)))) {
+      let partsGone = false;
+      if (onlyThis(s) && (!o.parts || (partsGone = await o.parts(s)))) {
         const r = await deleteWorkSession(organisationId, s.id, s.region, stores, onlyThis);
         if (r.ok) out.removed.push(r.session);
         if (r.ok || r.why === "not_found") continue;
@@ -446,7 +493,8 @@ export async function unlinkTaskSessions(organisationId: string, taskId: string,
         (cur) => {
           if (!cur || !cur.taskIds.includes(taskId)) return null;
           const taskIds = cur.taskIds.filter((x) => x !== taskId);
-          return { ...cur, taskIds, streams: cur.streams.filter((x) => x.taskId !== taskId), linkedAny: taskIds.length > 0 || cur.noTask !== null };
+          const next = { ...cur, taskIds, streams: cur.streams.filter((x) => x.taskId !== taskId), linkedAny: taskIds.length > 0 || cur.noTask !== null };
+          return partsGone ? { ...next, transcript: transcriptStartingAgain(cur.transcript) } : next;
         },
         stores,
       );
@@ -458,6 +506,16 @@ export async function unlinkTaskSessions(organisationId: string, taskId: string,
     }
   }
   return out;
+}
+
+/**
+ * A session's transcript once its parts were deleted with a task while the session stays: no part
+ * kept, so the hook's next part is part 1, sent from where it reached (the offset and the secret
+ * file calls waiting for their results stay, so nothing it sent before comes back).
+ */
+function transcriptStartingAgain(t: WorkSession["transcript"]): WorkSession["transcript"] {
+  if (!t) return t;
+  return { ...t, on: false, why: "task_deleted", parts: 0, storedBytes: 0, keptBytes: 0, lines: 0, removed: {}, serverCaught: 0, monthBytes: 0, firstAt: null, lastAt: null, deleteAfter: null };
 }
 
 /** Delete every document of one organisation in one collection, a page at a time. */
@@ -495,9 +553,10 @@ export async function eraseWorkSessionsIn(store: FirestoreLike, organisationId: 
 }
 
 /**
- * The transcript bytes an organisation's sessions keep, of those whose first part was kept in
- * `month` (YYYY-MM), in every region: equality on organisationId and transcript.month, summed in
- * memory from at most 5,000 sessions a region. Regions that don't answer are named.
+ * The transcript bytes an organisation's sessions kept in `month` (YYYY-MM, UTC), in every region:
+ * equality on organisationId and transcript.month (the month of a session's newest part), summing
+ * each one's monthBytes in memory, from at most 5,000 sessions a region. A session resumed in a new
+ * month counts there from its first part that month. Regions that don't answer are named.
  */
 export async function sumWorkTranscriptBytes(organisationId: string, month: string, stores: WorkSessionStores = {}): Promise<{ bytes: number; unanswered: Region[] }> {
   const regions = provisionedRegions();
@@ -505,11 +564,11 @@ export async function sumWorkTranscriptBytes(organisationId: string, month: stri
     regions.map(async (region) => {
       const docs = await allPages(() => {
         const q = regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("transcript.month", "==", month);
-        return q.select ? q.select("transcript.storedBytes") : q;
+        return q.select ? q.select("transcript.monthBytes") : q;
       }, 5000);
       return docs.reduce((n, d) => {
-        const t = d.data.transcript as { storedBytes?: unknown } | null | undefined;
-        return n + (typeof t?.storedBytes === "number" ? t.storedBytes : 0);
+        const t = d.data.transcript as { monthBytes?: unknown } | null | undefined;
+        return n + (typeof t?.monthBytes === "number" ? t.monthBytes : 0);
       }, 0);
     }),
   );

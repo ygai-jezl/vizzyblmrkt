@@ -1084,10 +1084,14 @@ export async function recordDecision(
       (l): l is Extract<TypedLink, { kind: "plan" }> =>
         l.kind === "plan" && (plan.planId ? l.planId === plan.planId && (plan.version === undefined || plan.version === l.version) : l.planId === undefined && l.url === plan.url && (l.version ?? null) === (plan.version ?? null)),
     );
-    // The same page and version under both steps: the changed mind's own step, else the one not decided yet.
+    // The same page and version under both steps: the step the approval names, else the changed
+    // mind's own step, else the one not decided yet.
     const link =
       links.length > 1
-        ? (links.find((l) => replaced?.decision.plan?.step !== undefined && l.step === replaced.decision.plan.step) ?? links.find((l) => !planLinkStates([l], decisions)[0]!.decided) ?? links[0])
+        ? (links.find((l) => plan.step !== undefined && l.step === plan.step) ??
+          links.find((l) => replaced?.decision.plan?.step !== undefined && l.step === replaced.decision.plan.step) ??
+          links.find((l) => !planLinkStates([l], decisions)[0]!.decided) ??
+          links[0])
         : links[0];
     if (!link) return refuse("plan_link_missing");
     const approves: NonNullable<WorkDecision["plan"]> = link.planId ? { planId: link.planId, version: link.version! } : { url: link.url!, ...(link.version ? { version: link.version } : {}), ...(link.step ? { step: link.step } : {}) };

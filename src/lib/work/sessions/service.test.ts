@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getWorkSession, listWorkSessionNotes, WORK_LOG, WORK_SESSIONS, type WorkSessionStores } from "@/lib/tenant";
+import { getWorkKey, getWorkSession, listWorkSessionNotes, WORK_LOG, WORK_SESSIONS, type WorkSessionStores } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { addTask, removeTask } from "../service";
 import { LUMEN_EU, LUMEN_US, ORG, SAM } from "../testing/fixtures";
 import { keyCall } from "../testing/keyCall";
-import { agentId } from "../testing/sessions";
+import { agentId, aSession } from "../testing/sessions";
 import { makeWorld, PEOPLE, T0, type World } from "../testing/world";
 import type { WorkLogRow, WorkTask } from "../types";
 import type { KeyToolCall } from "../keyTools";
 import { workSessionId } from "./ids";
 import {
+  callSession,
   closeSessionByPerson,
+  linkByTool,
   linkSessionByPerson,
   linkSessionByRef,
   markNoTask,
@@ -22,6 +24,7 @@ import {
   sessionsOfTask,
   unlinkedSessions,
   unlinkSessionByPerson,
+  withSession,
 } from "./service";
 import type { HookEvent, WorkSession } from "./types";
 
@@ -126,6 +129,29 @@ describe("the hook's start", () => {
 
   it("answers an event for a chat with no record yet that it has none", async () => {
     expect(await sessionEvent(nina, end(9))).toMatchObject({ ok: false, status: 404, error: "session_not_started" });
+  });
+
+  it("finds the chat active now however many old chats were left active, and counts only those for the 12 at once", async () => {
+    // 50 chats from earlier weeks whose end never reached Work, with ids that sort before the new one's.
+    for (let i = 0; i < 50; i++) {
+      const id = `ws_${"2".repeat(17)}${String.fromCharCode(97 + Math.floor(i / 26))}${String.fromCharCode(97 + (i % 26))}a`;
+      const { id: _id, ...doc } = aSession({ keyId: nina.key.id, id, agentSessionId: agentId(500 + i), lastAt: "2026-11-01T09:00:00.000Z", lastDay: "2026-11-01", updatedAt: "2026-11-01T09:00:00.000Z" });
+      w.us.seed(WORK_SESSIONS, id, doc as unknown as Record<string, unknown>);
+    }
+    const s = await startedSession(nina);
+    expect(await callSession(nina, null)).toEqual({ ok: true, session: expect.objectContaining({ id: s.id }), ambiguous: false });
+  });
+
+  it("removes from a start's title and a stop's commit subjects what the hook missed, and tells the key's person", async () => {
+    const mail = ["sam", "lumen.local"].join("@");
+    const token = ["ghp", "_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
+    const s = await startedSession(nina, { title: `Reply to ${mail} about the export` });
+    expect(s.title).not.toContain(mail);
+    expect(s.title).toContain("[removed:");
+    expect((await sessionEvent(nina, { v: 1, event: "stop", agentSessionId: agentId(1), turns: 1, commits: [{ sha: "abc1234", subject: `Use ${token} for the deploy` }] })).ok).toBe(true);
+    const after = await getWorkSession(ORG, s.id, "us", db(w));
+    expect(after!.commits.list[0]!.subject).not.toContain(token);
+    expect((await getWorkKey(nina.key.id, w.control))!.hook).toMatchObject({ alert: "caught" });
   });
 });
 
@@ -247,6 +273,20 @@ describe("what people do", () => {
     ]);
     expect(JSON.stringify(change)).not.toContain("words in it");
     expect(streamRows().at(-1)).toMatchObject({ state: "done", note: "Removed" });
+  });
+
+  it("a person's Unlink stays: neither the branch on the next Stop or start nor a write tool links the session again", async () => {
+    const s = await startedSession(nina, { branch: `feat/work-${notes.ref}-export` });
+    expect(s).toMatchObject({ taskIds: [notes.id], linked: { how: "branch" } });
+    value(await unlinkSessionByPerson(await w.scope(PEOPLE.nina), s.id, notes.ref, w.deps));
+    expect((await sessionEvent(nina, { v: 1, event: "stop", agentSessionId: agentId(1), turns: 2, branch: `feat/work-${notes.ref}-export` })).ok).toBe(true);
+    expect((await sessionEvent(nina, start({ source: "resume", branch: `feat/work-${notes.ref}-export` }))).ok).toBe(true);
+    const fresh = (await getWorkSession(ORG, s.id, "us", db(w)))!;
+    expect(fresh.taskIds).toEqual([]);
+    await linkByTool(withSession(nina.scope, s.id), fresh, notes.ref, "add_log_entry", w.deps);
+    expect((await getWorkSession(ORG, s.id, "us", db(w)))!.taskIds).toEqual([]);
+    // A person links it again when they choose.
+    expect(value(await linkSessionByPerson(await w.scope(PEOPLE.nina), s.id, notes.ref, w.deps))).toEqual({ outcome: "linked", ref: notes.ref });
   });
 
   it("a person links on Today, unlinks on the task and closes, each a change row or a Done row", async () => {

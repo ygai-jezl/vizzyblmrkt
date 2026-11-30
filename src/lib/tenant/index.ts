@@ -330,6 +330,7 @@ export {
   listWorkSessionsOfKey,
   countWorkSessionsOfKey,
   countWorkSessionsStarted,
+  lastDaysBetween,
   listUnlinkedWorkSessions,
   listWorkSessionNotes,
   getWorkSessionNote,

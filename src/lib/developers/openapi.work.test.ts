@@ -67,6 +67,18 @@ describe("Work's reads in the OpenAPI spec (WORK_KEYS_ENABLED)", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it("describe a session's id as the address needs it, and send include repeated, which the route reads", () => {
+    const s = spec(true);
+    const params = (path: string) => s.paths[path]!.get!.parameters as Array<{ name: string; in: string; description?: string; style?: string; explode?: boolean; schema: S }>;
+    for (const path of ["/api/v2/work/sessions/{id}", "/api/v2/work/sessions/{id}/transcript"]) {
+      const id = params(path).find((p) => p.name === "id")!;
+      expect(id.in).toBe("path");
+      expect(id.description, path).not.toMatch(/leave out/i);
+    }
+    const include = params("/api/v2/work/sessions/{id}/transcript").find((p) => p.name === "include")!;
+    expect(include).toMatchObject({ in: "query", style: "form", explode: true, schema: { type: "array" } });
+  });
+
   it("give every refusal as an Error example the API's own schema takes, in house style", () => {
     const s = spec(true);
     let n = 0;

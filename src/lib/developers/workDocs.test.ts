@@ -31,7 +31,7 @@ describe("the REST reads the docs list", () => {
       expect(src, file).toMatch(/export\s+async\s+function\s+GET\b/);
       expect(src, file).toContain(`handleWorkRead(req, "${r.tool}"`);
       // Every query name the route reads, from its queryArgs lists.
-      const named = [...src.matchAll(/(?:text|flags|numbers):\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1]!.matchAll(/"([a-z_]+)"/g)].map((x) => x[1]!));
+      const named = [...src.matchAll(/(?:text|flags|numbers|lists):\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1]!.matchAll(/"([a-z_]+)"/g)].map((x) => x[1]!));
       expect(named.sort(), file).toEqual([...r.query].sort());
       for (const p of r.pathParams) expect(src, `${file}: ${p}`).toMatch(new RegExp(`\\b${p}: string`));
     }

@@ -8,7 +8,7 @@ import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
-import { connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
   WORK_KEY_ACCESS_LABEL,
@@ -27,6 +27,12 @@ import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { REMOVED_WORDS, removedLabel } from "@/lib/work/sessions/scan";
 import { HOOK_CLOUD_ENTRIES_LINE, HOOK_UNINSTALL_LINE, hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
+
+/** A key's expiry as its row on Work keys says it, 6 days before: "expires in 6 days". */
+const EXPIRING_EXAMPLE = keyExpiryWords(
+  { state: "expiring", expiresAt: "2026-12-02T09:00:00.000Z", expiresDay: "2026-12-02", revokedAt: null, revokedBy: null, revokedWhyLabel: null, stopped: null },
+  new Date("2026-11-26T09:00:00.000Z"),
+).text;
 
 /**
  * /help/work-keys (WORK_KEYS_ENABLED, K's Work slice): make a Work key, connect Claude Code,
@@ -333,8 +339,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         </li>
         <li>
           When a key has 7 days or fewer left, every answer its agent gets says &quot;{keyExpiresNotice("2026-12-02")}&quot;,
-          Work keys shows the date in amber, and its person&apos;s Review shows it with{" "}
-          <strong>{WORK_REVIEW_COPY.openWorkKeys}</strong>.
+          Work keys says how many days it has left in amber, such as &quot;{EXPIRING_EXAMPLE}&quot;, and its person&apos;s
+          Review shows it with <strong>{WORK_REVIEW_COPY.openWorkKeys}</strong>.
         </li>
       </UL>
 

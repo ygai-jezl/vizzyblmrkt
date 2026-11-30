@@ -3,7 +3,7 @@ import { partWords, partsLeftWords } from "../parts";
 import { dayIn } from "../schedule";
 import { possessive, whenWords } from "../screenWords";
 import { dayOf, timeOf } from "../words";
-import { CLOUD_SESSION_ID, WORK_SESSION_LIMITS, type WorkSession, type WorkSessionNote, type WorkSessionNoteKind, type WorkSessionState } from "./types";
+import { AGENT_SESSION_ID, CLOUD_SESSION_ID, WORK_SESSION_LIMITS, type WorkSession, type WorkSessionNote, type WorkSessionNoteKind, type WorkSessionState } from "./types";
 
 /**
  * What coding sessions look like to people and to agents (K's Work slice, decisions S13, S16 and
@@ -79,9 +79,14 @@ export function cloudAddressOf(cloudId: string | null): string | null {
   return cloudId && CLOUD_SESSION_ID.test(cloudId) ? `https://claude.ai/code/${cloudId}` : null;
 }
 
-/** The line that resumes a session: from the same folder on the same computer, or a cloud session in any terminal. */
+/**
+ * The line that resumes a session: from the same folder on the same computer, or a cloud session in
+ * any terminal. An id that isn't Claude Code's own shape (one starting with a dash would read as a
+ * flag) gives the plain line, which lists the folder's chats to pick from.
+ */
 export function resumeLineOf(s: Pick<WorkSession, "where" | "agentSessionId" | "cloudId">): string {
-  return s.where === "cloud" && s.cloudId ? `claude --teleport ${s.cloudId}` : `claude --resume ${s.agentSessionId}`;
+  if (s.where === "cloud" && s.cloudId && CLOUD_SESSION_ID.test(s.cloudId)) return `claude --teleport ${s.cloudId}`;
+  return AGENT_SESSION_ID.test(s.agentSessionId) ? `claude --resume ${s.agentSessionId}` : "claude --resume";
 }
 
 /**

@@ -144,7 +144,7 @@ export interface WorkKeyView {
   revokedWhy: WorkKeyRevokeWhy | null;
   revokedWhyLabel: string | null;
   canRevoke: boolean;
-  /** It records coding sessions (a Claude Code key that writes back, with Record coding sessions on). */
+  /** It records coding sessions (a Claude Code key that writes back, with Record coding sessions on, in a brand whose plan lets it write back now). */
   records: boolean;
   /** How many coding sessions it has recorded; null for a key that never records them. */
   sessions: number | null;
@@ -227,6 +227,9 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
     5,
     async (k) => counts.set(k.id, await countWorkSessionsOfKey(k.id, brands.get(k.brandId)!.region, deps).catch(() => 0)),
   );
+  // Whether each brand's plan lets its keys write back now: a key records sessions only then (decision S15).
+  const writeBack = new Map<string, boolean>();
+  for (const b of new Set(keys.filter((k) => recordsSessions(k)).map((k) => k.brandId))) writeBack.set(b, await brandMayWriteBack(b, deps).catch(() => false));
   // Who is on each brand's team now, and their names: someone who left shows as Former team member.
   const team = new Map<string, { names: Record<string, string>; onTeam: Set<string> } | null>();
   for (const b of new Set(keys.map((k) => k.brandId))) {
@@ -267,7 +270,7 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
       revokedWhy: k.revokedWhy,
       revokedWhyLabel: k.revokedWhy ? WORK_KEY_REVOKE_LABEL[k.revokedWhy] : null,
       canRevoke: state !== "revoked" && mayRevoke(scope, k, orgBrands),
-      records: recordsSessions(k),
+      records: recordsSessions(k) && writeBack.get(k.brandId) === true,
       sessions: k.app === "claude_code" ? (counts.get(k.id) ?? 0) : null,
     };
   });

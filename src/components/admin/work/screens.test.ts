@@ -166,6 +166,11 @@ describe("decisions", () => {
     const v = decisionView(plan, { ...o, typedLinks: [{ kind: "plan", url: "https://docs.example.com/plan", title: "Shared notebooks plan", version: "2" }] });
     expect(v).toMatchObject({ verdict: "Approved", tone: "green", plan: "Shared notebooks plan, version 2", isPlan: true });
     expect(v.recommendation?.text).toBe("No one recommends approving a plan. People keep this gate.");
+    // One outside page saved as both steps: the build plan's approval takes the build plan's title.
+    const both = (step: "plan" | "build", title: string) => ({ kind: "plan" as const, url: "https://docs.example.com/plan", title, version: "2", step, by: { kind: "coding_agent" as const, id: "wk_ninalaptopaaaaaaaaaa" }, at: "2026-11-26T09:00:00.000Z" });
+    const pair = [both("plan", "Shared notebooks plan"), both("build", "Shared notebooks build plan")];
+    expect(decisionView({ ...plan, decision: { ...plan.decision, plan: { url: "https://docs.example.com/plan", version: "2", step: "build" } } }, { ...o, typedLinks: pair }).plan).toBe("Shared notebooks build plan, version 2");
+    expect(decisionView({ ...plan, decision: { ...plan.decision, plan: { url: "https://docs.example.com/plan", version: "2", step: "plan" } } }, { ...o, typedLinks: pair }).plan).toBe("Shared notebooks plan, version 2");
     // A version kept in Work is named by its id: the build plan's approval never takes the plan's title.
     const agent = { kind: "coding_agent" as const, id: "wk_ninalaptopaaaaaaaaaa" };
     const kept = (step: "plan" | "build", id: string, title: string) => ({ kind: "plan" as const, planId: id, title, version: "1", step, by: agent, at: "2026-11-26T09:00:00.000Z" });

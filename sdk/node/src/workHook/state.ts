@@ -61,8 +61,11 @@ export function pathsFor(home: string = os.homedir()): HookPaths {
   };
 }
 
-/** Claude Code's own session id, the only thing a state file is named by: never a path. */
-export const AGENT_SESSION_ID = /^[A-Za-z0-9_-]{8,128}$/;
+/**
+ * Claude Code's own session id, the only thing a state file is named by: never a path. It starts
+ * with a letter or a digit, as Work's own check does, so it never reads as a flag.
+ */
+export const AGENT_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 
 export type KeyStoreKind = "keychain" | "secret_service" | "file";
 
@@ -231,7 +234,7 @@ export function listStates(paths: HookPaths): SessionState[] {
   }
   const out: SessionState[] = [];
   for (const n of names) {
-    const m = /^([A-Za-z0-9_-]{8,128})\.json$/.exec(n);
+    const m = /^([A-Za-z0-9][A-Za-z0-9_-]{7,127})\.json$/.exec(n);
     if (!m) continue;
     const s = readState(paths, m[1]!);
     if (s) out.push(s);

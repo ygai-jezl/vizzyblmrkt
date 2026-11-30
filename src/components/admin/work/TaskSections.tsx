@@ -315,8 +315,8 @@ export function LinksSection({
   const [typedDirty, setTypedDirty] = useState(false);
   const [freeDirty, setFreeDirty] = useState(false);
   useRowEditor("links", linking ? { label: WORK_COPY.rowLinksLabel, dirty: typedDirty || freeDirty, close: () => setLinking(false) } : null);
-  // Each plan link's approval: a version kept in Work by its id, an outside page by its url and version.
-  const plans = new Map(page.planLinks.map((p) => [planKeyOf(p.url, p.version, p.planId), p]));
+  // Each plan link's approval: a version kept in Work by its id, an outside page by its url, version and step.
+  const plans = new Map(page.planLinks.map((p) => [planKeyOf(p.url, p.version, p.planId, p.step), p]));
   const { agents } = screen;
   return (
     <section aria-labelledby="wk-links-h" className="space-y-3" data-qe={mark("links")} tabIndex={mark("links") ? -1 : undefined}>
@@ -354,7 +354,7 @@ export function LinksSection({
               <p className={SIDE_LABEL}>Connected to</p>
               <ul className="space-y-1.5">
                 {task.typedLinks.map((l, i) => {
-                  const state = l.kind === "plan" ? plans.get(planKeyOf(l.url, l.version, l.planId)) : undefined;
+                  const state = l.kind === "plan" ? plans.get(planKeyOf(l.url, l.version, l.planId, l.step)) : undefined;
                   return (
                     <TypedLinkRow
                       key={`${l.kind}${i}`}

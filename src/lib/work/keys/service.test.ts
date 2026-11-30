@@ -101,6 +101,10 @@ describe("making a key", () => {
     const nina = await w.scope(PEOPLE.nina);
     vi.stubEnv("PLANS_ENABLED", "true");
     expect(value(await makeWorkKey(nina, body(), deps)).record.access).toBe("read");
+    // A Claude Code key made before the brand went to Free records no sessions now, and its row says so.
+    const before = await storedKey(w.control, NINA, LUMEN_US);
+    expect(before.key).toMatchObject({ app: "claude_code", access: "read_write", sessions: true });
+    expect(value(await listWorkKeys(nina, deps)).yours.find((k) => k.id === before.key.id)).toMatchObject({ records: false });
     const page = value(await listWorkKeys(nina, deps));
     expect(page).toMatchObject({ writeBack: false, readOnly: { page: WORK_KEY_LINES.readOnlyPage, dialog: WORK_KEY_LINES.readOnlyPlan }, intro: WORK_KEY_LINES.introReadOnly });
     vi.stubEnv("PLANS_ENABLED", "false");
@@ -227,7 +231,7 @@ describe("revoking a key", () => {
 
   it("stops the key here at once: the next call hears it was revoked", async () => {
     const k = await storedKey(w.control, NINA, LUMEN_US);
-    const auth = { controlDb: w.control, now: () => w.deps.now!() };
+    const auth = { controlDb: w.control, now: () => w.deps.now!(), account: async () => ({ disabled: false, tenantId: null, role: null }) };
     expect(await authenticateWorkKey(k.header, auth)).toMatchObject({ ok: true });
     value(await revokeWorkKey(await w.scope(PEOPLE.nina), k.key.id, "lost", deps));
     expect(await authenticateWorkKey(k.header, auth)).toMatchObject({ ok: false, status: 401, error: "key_revoked" });

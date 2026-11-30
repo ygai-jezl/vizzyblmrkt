@@ -146,11 +146,16 @@ export async function logDay(scope: WorkScope, day: string | null, deps: WorkDep
   }
   // Each approved plan by its title on the task, when the task was read; the Log falls back to its host.
   const planTitles: LogDayView["planTitles"] = {};
-  const approved = new Set(derived.decisions.flatMap((d) => (d.decision.plan ? [planKeyOf(d.decision.plan.url, d.decision.plan.version, d.decision.plan.planId)] : [])));
+  // An outside page's decision names its step, so one page saved as both steps gives each its own title.
+  const approved = new Set(derived.decisions.flatMap((d) => (d.decision.plan ? [planKeyOf(d.decision.plan.url, d.decision.plan.version, d.decision.plan.planId, d.decision.plan.step)] : [])));
   if (approved.size) {
     for (const t of loaded.tasks) {
       if (!seesTask(scope, t)) continue;
-      for (const l of t.typedLinks) if (l.kind === "plan" && approved.has(planKeyOf(l.url, l.version, l.planId))) planTitles[planKeyOf(l.url, l.version, l.planId)] = l.title;
+      for (const l of t.typedLinks) {
+        if (l.kind !== "plan") continue;
+        const key = planKeyOf(l.url, l.version, l.planId, l.step);
+        if (approved.has(key)) planTitles[key] = l.title;
+      }
     }
   }
   const down = new Set([...read.unanswered, ...loaded.unanswered, ...(railRead?.unanswered ?? [])]);

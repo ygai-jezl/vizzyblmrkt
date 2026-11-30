@@ -86,6 +86,14 @@ describe("the tools a key sees", () => {
     expect(await run(free, "suggest_task", { title: "Fix the flaky export test" })).toMatchObject({ ok: false, error: "plan_read_only" });
     expect(ok(await run(free, "whoami"))).toMatchObject({ writes: KEY_CALL_MESSAGES.plan_read_only });
   });
+
+  it("say a Claude Code key records no sessions and keeps no transcripts while its plan reads only, as the hook's events are refused", async () => {
+    const free = await keyCall(w, PEOPLE.nina, { access: "plan_read_only" });
+    expect(free.key).toMatchObject({ app: "claude_code", access: "read_write", sessions: true });
+    const b = ok(await run(free, "whoami"));
+    expect(b.sessions).toEqual({ records: `This key records no coding sessions. ${KEY_CALL_MESSAGES.plan_read_only}`, session: null });
+    expect(b.transcripts).toBe("This key keeps no transcripts: it records no coding sessions.");
+  });
 });
 
 describe("whoami", () => {
@@ -248,6 +256,18 @@ describe("plans", () => {
     expect(await run(call, "save_plan", { ref: t.ref, step: "plan", title: "Too long", text: "a".repeat(100_001) })).toMatchObject({ ok: false, error: "plan_too_long" });
     for (let i = 0; i < 20; i++) ok(await run(call, "save_plan", { ref: t.ref, step: "plan", title: `Plan ${i}`, text: `${PLAN}${i}` }));
     expect(await run(call, "save_plan", { ref: t.ref, step: "plan", title: "One more", text: PLAN })).toMatchObject({ ok: false, error: "plans_full" });
+  });
+
+  it("names who wrote every version, an earlier one saved through another person's key too", async () => {
+    const sams = await keyCall(w, PEOPLE.sam);
+    ok(await run(sams, "save_plan", { ref: t.ref, step: "plan", title: "Export plan", text: PLAN }));
+    const call = await keyCall(w, PEOPLE.nina);
+    ok(await run(call, "save_plan", { ref: t.ref, step: "plan", title: "Export plan", text: `${PLAN}- Leave out images.\n` }));
+    const p = ok(await run(call, "get_plan", { ref: t.ref, step: "plan" }));
+    expect(p.versions.map((v: { version: string; by: string }) => [v.version, v.by])).toEqual([
+      ["v1", "Claude Code, with sam's key"],
+      ["v2", "This key"],
+    ]);
   });
 
   it("keeps an outside page's version, and says it can change after an approval", async () => {

@@ -62,7 +62,7 @@ export type WorkReviewPayload =
       /** "v1", or an outside page's own version. */
       version: string;
       /** What the decisions route approves: a kept version by its id, an outside page by its url. */
-      approves: { planId: string; version: string } | { url: string; version?: string };
+      approves: { planId: string; version: string } | { url: string; version?: string; step?: PlanStep };
       /** The whole plan's Markdown when it fits on the card; null sends the person to its page first. */
       text: string | null;
       /** The plan page, at this version. */

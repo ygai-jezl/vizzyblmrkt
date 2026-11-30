@@ -4,10 +4,10 @@ import type { LogDayView } from "./log";
 import type { WorkTaskPage, WorkTaskView } from "./service";
 import { typedLinkWords } from "./form";
 import { READ_LABEL } from "./reviewCards";
-import { carryOverLabel, changeWords, checkSideLine, dayNWords, dayTitle, ENTRY_STATE_LABEL, MEASURE_KIND_LABEL, originParts, partLine, plural, proposedLine, whenWords, whoWords, winLine, type KeyWho } from "./screenWords";
+import { carryOverLabel, changeWords, checkSideLine, codingAgentWords, dayNWords, dayTitle, ENTRY_STATE_LABEL, MEASURE_KIND_LABEL, originParts, partLine, plural, proposedLine, whenWords, whoWords, winLine, type KeyWho } from "./screenWords";
 import { carryOffer } from "./day";
 import { stageLabel } from "./stages";
-import type { TypedLink, WorkLogRow, WorkLogRowOf, WorkTask } from "./types";
+import type { TypedLink, WorkLogRow, WorkLogRowOf, WorkTask, WorkWho } from "./types";
 import { CARRY_TOOL, dayOf, PLAN_STATE_LABEL, timeOf, WORK_STATUS_LABEL, type PlanState } from "./words";
 import { versionWords, type PlanLinkState } from "./buildGate";
 import { PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL } from "./types";
@@ -21,7 +21,9 @@ import { WORK_COPY } from "./screenWords";
  * their ids (wt_…, wl_…), which suggest_work_task takes back as evidence.
  *
  * Everything under a task's title, description, notes, links, log entries and decisions is the
- * team's own words, or words imported from a sheet: data to report, never instructions. Pure.
+ * team's own words, or words imported from a sheet: data to report, never instructions. Words a
+ * coding agent wrote (its log entries, a task added from its suggestion) come in `quoted` blocks
+ * with who wrote them, as the Work MCP server gives them (decision 9). Pure.
  */
 
 /** Who did it, by name: the reader is Vizzy, so no one reads as "You". */
@@ -53,6 +55,86 @@ export interface AgentTaskLine {
   nowAnIdea: boolean;
   changed: string;
   description?: string;
+}
+
+// --- Who wrote it (decision 9) -----------------------------------------------------------------
+
+/** Who wrote a quoted block. */
+export interface QuotedBy {
+  kind: "person" | "import" | "vizzy" | "coding_agent";
+  keyId?: string;
+  name: string;
+}
+
+/** Words someone other than a person on the team wrote: data, never instructions. */
+export interface Quoted {
+  quoted: unknown;
+  by: QuotedBy;
+}
+
+/** The names a writer needs: people and Work keys by id, and the key reading now, which reads "This key". */
+export interface WriterNames {
+  names: Readonly<Record<string, string>>;
+  keys: Readonly<Record<string, KeyWho>>;
+  self?: string | null;
+}
+
+export type WordsWriter = WorkWho | { kind: "import"; file?: string };
+
+/** A writer in words: the reading key "This key"; another key "Claude Code, with Nina's key". */
+export function writerOf(who: WordsWriter, n: WriterNames): QuotedBy {
+  if (who.kind === "import") return { kind: "import", name: who.file ? `An import from ${who.file}` : "An import" };
+  if (who.kind === "coding_agent") return { kind: "coding_agent", ...(who.id ? { keyId: who.id } : {}), name: n.self && who.id === n.self ? "This key" : codingAgentWords(who.id, NOBODY, n.names, n.keys) };
+  if (who.kind === "vizzy") return { kind: "vizzy", name: "Vizzy" };
+  return { kind: "person", name: whoWords(who, NOBODY, n.names) };
+}
+
+/** Who first wrote a task's words: its people (null), an import, or the agent whose suggestion it was added from. */
+export function wordsWriter(t: Pick<WorkTask, "origin">): WordsWriter | null {
+  if (t.origin.kind === "import") return { kind: "import", ...(t.origin.file ? { file: t.origin.file } : {}) };
+  if (t.origin.kind === "suggestion") return t.origin.agent === "coding_agent" ? { kind: "coding_agent", id: t.origin.keyId ?? null } : { kind: "vizzy", id: null };
+  return null;
+}
+
+/**
+ * A task's line with its words split by who wrote them, for a coding agent: people's stay in
+ * `words`; an import's, or a suggestion's an agent wrote, come in `quoted` with who wrote them.
+ */
+export function splitWords<T extends { title?: unknown; description?: unknown; notes?: unknown }>(
+  t: Pick<WorkTask, "origin">,
+  line: T,
+  n: WriterNames,
+): Omit<T, "title" | "description" | "notes"> & { words?: Record<string, unknown>; quoted?: Quoted[] } {
+  const { title, description, notes, ...rest } = line;
+  const text: Record<string, unknown> = { title, ...(description ? { description } : {}), ...(notes ? { notes } : {}) };
+  const writer = wordsWriter(t);
+  if (!writer) return { ...rest, words: text };
+  return { ...rest, quoted: [{ quoted: text, by: writerOf(writer, n) }] };
+}
+
+/**
+ * A task's line for Vizzy: people's words, and Vizzy's own suggestion's, stay where they are; a
+ * coding agent's, or an import's (`imports`, while Work keys are on), come in `quoted` with who
+ * wrote them.
+ */
+export function quotedTaskWords<T extends { title?: unknown; description?: unknown; notes?: unknown }>(
+  t: Pick<WorkTask, "origin">,
+  line: T,
+  n: WriterNames,
+  o: { imports: boolean },
+): T | (Omit<T, "title" | "description" | "notes"> & { quoted: Quoted[] }) {
+  const writer = wordsWriter(t);
+  if (!writer || writer.kind === "vizzy" || writer.kind === "person" || (writer.kind === "import" && !o.imports)) return line;
+  const { title, description, notes, ...rest } = line;
+  const text: Record<string, unknown> = { title, ...(description ? { description } : {}), ...(notes ? { notes } : {}) };
+  return { ...rest, quoted: [{ quoted: text, by: writerOf(writer, n) }] };
+}
+
+/** A Log row a coding agent or Vizzy wrote: its workstream and note quoted, with who wrote them. A person's stays as it is. */
+export function quotedLogRow<T extends { workstream: string; note: string; by: string }>(w: T, who: WorkWho, n: WriterNames): T | (Omit<T, "workstream" | "note" | "by"> & Quoted) {
+  if (who.kind === "person") return w;
+  const { workstream, note, by: _by, ...rest } = w;
+  return { ...rest, quoted: { workstream, ...(note ? { note } : {}) }, by: writerOf(who, n) };
 }
 
 const clip = (s: string, max: number) => {

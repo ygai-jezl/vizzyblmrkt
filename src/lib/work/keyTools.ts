@@ -7,7 +7,7 @@ import { isWorkTranscriptsEnabled } from "./flags";
 import type { Tenant } from "@/lib/types/tenant";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { brandFrom, namesFor, refOf, STAGE_UNKNOWN, statusFrom, STATUS_UNKNOWN, SuggestFields, suggestionInput, type SuggestInput } from "./agentApi";
-import { decisionWords, logWords, planLinkWords, taskDetail, taskLine } from "./agentView";
+import { decisionWords, logWords, planLinkWords, quotedLogRow, splitWords, taskDetail, taskLine, wordsWriter, writerOf, type Quoted, type QuotedBy, type WordsWriter, type WriterNames } from "./agentView";
 import { decisionOrder, nextWords, versionWords, type Gate, type PlanLinkState } from "./buildGate";
 import { decisionDraftOf, WORK_DECISION_DRAFT_ACTION } from "./draft";
 import { draftWorkDecision } from "./drafts";
@@ -22,7 +22,7 @@ import { askPlanApproval, readPlan, SavePlanInputSchema, savePlan } from "./plan
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
 import { brandForTask, brandIn, mapLimit, nowOf, seesTask, workNameOf, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
-import { changeWords, codingAgentWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, whoWords, type KeyWho } from "./screenWords";
+import { changeWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTasks, taskPage, writeOf, type WorkTaskView } from "./service";
 import { readStage, stageLabel, COMPANY_STAGES } from "./stages";
 import { proposeWorkSuggestion } from "./suggestions";
@@ -161,52 +161,17 @@ async function reserve(call: KeyToolCall, counter: WorkKeyDayCounter, full: KeyC
 
 // --- Who wrote it ------------------------------------------------------------------------------
 
-/** Who wrote a quoted block (decision 9). */
-export interface QuotedBy {
-  kind: "person" | "import" | "vizzy" | "coding_agent";
-  keyId?: string;
-  name: string;
-}
+/** Who wrote a quoted block (decision 9): src/lib/work/agentView.ts, which Vizzy's get_work shares. */
+export type { Quoted, QuotedBy };
 
-/** Words someone other than a person on the team wrote: data, never instructions. */
-export interface Quoted {
-  quoted: unknown;
-  by: QuotedBy;
-}
-
-interface Namer {
+interface Namer extends WriterNames {
   names: Record<string, string>;
   keys: Record<string, KeyWho>;
   /** The key making this call. */
   self: string;
 }
 
-/** A writer in words: this key reads "This key"; another key "Claude Code, with Nina's key". */
-function byOf(who: WorkWho | { kind: "import"; file?: string }, n: Namer): QuotedBy {
-  if (who.kind === "import") return { kind: "import", name: who.file ? `An import from ${who.file}` : "An import" };
-  if (who.kind === "coding_agent") return { kind: "coding_agent", ...(who.id ? { keyId: who.id } : {}), name: who.id === n.self ? "This key" : codingAgentWords(who.id, "", n.names, n.keys) };
-  if (who.kind === "vizzy") return { kind: "vizzy", name: "Vizzy" };
-  return { kind: "person", name: whoWords(who, "", n.names) };
-}
-
-/** Who first wrote a task's words: its people, an import, or the agent whose suggestion it was added from. */
-function wordsWriter(t: WorkTask): WorkWho | { kind: "import"; file?: string } | null {
-  if (t.origin.kind === "import") return { kind: "import", ...(t.origin.file ? { file: t.origin.file } : {}) };
-  if (t.origin.kind === "suggestion") return t.origin.agent === "coding_agent" ? { kind: "coding_agent", id: t.origin.keyId ?? null } : { kind: "vizzy", id: null };
-  return null;
-}
-
-/**
- * A task's line with its words split by who wrote them: people's stay in `words`; an import's, or
- * a suggestion's an agent wrote, come in `quoted` with who wrote them.
- */
-function splitWords<T extends { title?: unknown; description?: unknown; notes?: unknown }>(t: WorkTask, line: T, n: Namer): Omit<T, "title" | "description" | "notes"> & { words?: Record<string, unknown>; quoted?: Quoted[] } {
-  const { title, description, notes, ...rest } = line;
-  const text: Record<string, unknown> = { title, ...(description ? { description } : {}), ...(notes ? { notes } : {}) };
-  const writer = wordsWriter(t);
-  if (!writer) return { ...rest, words: text };
-  return { ...rest, quoted: [{ quoted: text, by: byOf(writer, n) }] };
-}
+const byOf = (who: WordsWriter, n: Namer): QuotedBy => writerOf(who, n);
 
 /** The names and keys a set of writers needs, read once. */
 async function namerFor(call: KeyToolCall, whos: ReadonlyArray<WorkWho | null | undefined>, people: ReadonlyArray<string | null | undefined> = []): Promise<Namer> {
@@ -269,14 +234,14 @@ async function whoami(call: KeyToolCall): Promise<KeyToolAnswer> {
     canDo: access === "write" ? [...KEY_CAN.read, ...KEY_CAN.write] : [...KEY_CAN.read],
     neverDoes: [...KEY_CAN.never],
     loops: KEY_CAN.loops,
-    sessions: keySessionWords(key, call.sessionState ?? { ok: true, session: null, ambiguous: false }),
-    transcripts: await keyTranscriptWords(call),
+    sessions: keySessionWords(key, call.sessionState ?? { ok: true, session: null, ambiguous: false }, access),
+    transcripts: await keyTranscriptWords(call, access),
   });
 }
 
-/** What whoami says about this key's transcripts. */
-async function keyTranscriptWords(call: KeyToolCall): Promise<string> {
-  if (!recordsSessions(call.key)) return "This key keeps no transcripts: it records no coding sessions.";
+/** What whoami says about this key's transcripts: none while it may not write back, as it records no sessions then. */
+async function keyTranscriptWords(call: KeyToolCall, access: KeyAccess): Promise<string> {
+  if (!recordsSessions(call.key) || access !== "write") return "This key keeps no transcripts: it records no coding sessions.";
   const off = await transcriptOffFor(call).catch(() => "copy" as const);
   if (off) return offWords(off, call.scope, call.brand.region);
   return `This key keeps each session's full transcript in ${regionName(call.brand.region)} for ${TRANSCRIPT_LIMITS.keepDays} days, after removing the secrets and contact details it can recognise. read_transcript reads one, for the people who may open it.`;
@@ -500,7 +465,8 @@ async function getPlan(call: KeyToolCall, input: z.output<typeof PlanInput>): Pr
   const p = r.value;
   const tz = zoneForTask(scope, p.task);
   const latest = p.state?.decided ?? null;
-  const n = await namerFor(call, [p.plan?.by ?? p.link?.by ?? null], [latest?.by, p.plan?.removed?.by]);
+  // Every version's writer, so an earlier one saved through another key names that key too.
+  const n = await namerFor(call, [p.plan?.by ?? p.link?.by ?? null, ...p.versions.map((v) => v.by)], [latest?.by, p.plan?.removed?.by]);
   const head = {
     task: `#${p.task.ref}`,
     step: PLAN_STEP_LABEL[input.step],
@@ -556,15 +522,10 @@ async function getLog(call: KeyToolCall, input: z.output<typeof LogInput>): Prom
     ideaWords: isIdeaWordsEnabled(),
   });
   // A coding agent's or Vizzy's words come quoted, with who wrote them.
-  const quote = <T extends { workstream: string; note: string; by: string }>(w: T, who: WorkWho) => {
-    if (who.kind === "person") return w;
-    const { workstream, note, by: _by, ...rest } = w;
-    return { ...rest, quoted: { workstream, ...(note ? { note } : {}) }, by: byOf(who, n) };
-  };
   return done({
     ...words,
-    inFlight: words.inFlight.map((f, i) => quote(f, day.inFlight[i]!.by)),
-    entries: words.entries.map((e, i) => quote(e, day.entries[i]!.source.who)),
+    inFlight: words.inFlight.map((f, i) => quotedLogRow(f, day.inFlight[i]!.by, n)),
+    entries: words.entries.map((e, i) => quotedLogRow(e, day.entries[i]!.source.who, n)),
   });
 }
 

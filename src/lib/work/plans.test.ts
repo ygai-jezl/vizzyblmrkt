@@ -346,6 +346,36 @@ describe("the build gate on the task", () => {
     expect((await page()).gate).toMatchObject({ state: "build", open: true });
   });
 
+  it("keeps one page saved as both steps through a person's edit of Connected to, and approves each by the step it names", async () => {
+    const url = "https://docs.example.com/export";
+    value(await save({ text: undefined, url, version: "1", title: "Export spec" }));
+    value(await ask());
+    w.at("2026-11-26T10:00:00.000Z");
+    value(await recordDecision(await w.scope(PEOPLE.nina), { ref: t.ref, plan: { url, version: "1", step: "plan" }, chosen: "a" }, w.deps));
+    w.at("2026-11-26T11:00:00.000Z");
+    value(await save({ text: undefined, url, version: "1", title: "Export build", step: "build" }));
+    value(await ask("build"));
+    const before = await page();
+    // The editor sends the links back as any request does: without what Work sets, such as the step.
+    const body = EditTaskBodySchema.parse({ typedLinks: before.task.typedLinks });
+    expect(body.typedLinks!.some((l) => "step" in l)).toBe(false);
+    value(await editTask(await w.scope(PEOPLE.nina), t.ref, body, w.deps));
+    const after = await page();
+    const plans = (p: typeof after) => p.task.typedLinks.flatMap((l) => (l.kind === "plan" ? [[l.step, l.title, Boolean(l.asked)]] : []));
+    expect(plans(after)).toEqual([
+      ["plan", "Export spec", true],
+      ["build", "Export build", true],
+    ]);
+    expect(after.gate).toEqual(before.gate);
+    // Each row's Approve names its step, so changing the Plan's choice never decides the Build plan.
+    w.at("2026-11-26T12:00:00.000Z");
+    value(await recordDecision(await w.scope(PEOPLE.nina), { ref: t.ref, plan: { url, version: "1", step: "plan" }, chosen: "b" }, w.deps));
+    expect((await page()).planLinks.map((p) => [p.step, p.state])).toEqual([
+      ["plan", "change_it"],
+      ["build", "not_approved_yet"],
+    ]);
+  });
+
   it("stays shut when the agent saves an old Build plan page and version again after a newer Plan is approved", async () => {
     const plan = "https://docs.example.com/plan";
     const build = "https://docs.example.com/build";

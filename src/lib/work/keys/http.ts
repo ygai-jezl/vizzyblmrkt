@@ -96,7 +96,13 @@ async function gate(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean;
   const limit = deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: deps.controlDb }));
   if (await limit(`key:${key.id}`, KEY_CALL_LIMIT)) return refusedAt(said("rate_limited", 429, { "retry-after": "60" }), key.id, organisationId);
   if (await limit(`org:${organisationId}`, KEY_CALL_ORG_LIMIT)) return refusedAt(said("organisation_limited", 429, { "retry-after": "600" }), key.id, organisationId);
-  const scoped = await workScopeFor(ctx, deps, { actor: { kind: "coding_agent", keyId: key.id, app: key.app, session: o.session } });
+  let scoped: Awaited<ReturnType<typeof workScopeFor>>;
+  try {
+    scoped = await workScopeFor(ctx, deps, { actor: { kind: "coding_agent", keyId: key.id, app: key.app, session: o.session } });
+  } catch (err) {
+    console.error(JSON.stringify({ severity: "ERROR", message: "[work_keys] scope unavailable", keyId: key.id, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
+    return refusedAt(said("unavailable", 503, { "retry-after": "5" }), key.id, organisationId);
+  }
   if (!scoped.ok) {
     if (scoped.why === "no_organisation") return refusedAt(said("no_organisation", 409), key.id, organisationId);
     return refusedAt(json(403, { error: "brand_unavailable", message: "The brand this Work key was made in isn't available now, so the key has stopped." }), key.id, organisationId);
@@ -164,7 +170,16 @@ export async function handleWorkMcp(req: Request, deps: WorkKeyHttpDeps = {}): P
     {
       serverInfo: SERVER_INFO,
       instructions: agentGuideText(),
-      tools: async () => (await keyToolsFor(call)).map(asMcpTool),
+      // A failure reading what the key may do (its plan, read live) is logged here and answered
+      // as a JSON-RPC error by the server, with the call's log line still written below.
+      tools: async () => {
+        try {
+          return (await keyToolsFor(call)).map(asMcpTool);
+        } catch (err) {
+          console.error(JSON.stringify({ severity: "ERROR", message: "[work_keys] tools/list failed", keyId: call.key.id, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
+          throw err;
+        }
+      },
       call: async (name, args) => {
         let r: Awaited<ReturnType<typeof runKeyTool>>;
         try {
@@ -220,10 +235,22 @@ export async function handleWorkRead(req: Request, tool: KeyReadTool, args: Reco
   return response;
 }
 
-/** A REST read's arguments from its query: text as given, `true` or `1` as a yes, numbers as numbers. */
-export function queryArgs(url: string, o: { text?: readonly string[]; flags?: readonly string[]; numbers?: readonly string[] }): Record<string, unknown> {
+/**
+ * A REST read's arguments from its query: text as given, `true` or `1` as a yes, numbers as
+ * numbers, and a list from every value it is sent with, each split on commas (`include=a&include=b`,
+ * as OpenAPI sends an array, or `include=a,b`).
+ */
+export function queryArgs(url: string, o: { text?: readonly string[]; flags?: readonly string[]; numbers?: readonly string[]; lists?: readonly string[] }): Record<string, unknown> {
   const params = new URL(url).searchParams;
   const out: Record<string, unknown> = {};
+  for (const k of o.lists ?? []) {
+    const v = [...params]
+      .filter(([name]) => name === k)
+      .flatMap(([, x]) => x.split(","))
+      .map((x) => x.trim())
+      .filter(Boolean);
+    if (v.length) out[k] = v;
+  }
   for (const k of o.text ?? []) {
     const v = params.get(k);
     if (v !== null && v !== "") out[k] = v;

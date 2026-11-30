@@ -47,8 +47,13 @@ export function decisionView(
   const recBy = dec.recommended ? (dec.recommended.by.kind === "vizzy" ? "Vizzy" : (dec.recommended.by.name ?? "A coding agent")) : null;
   const label = (id: string | undefined) => dec.options.find((x) => x.id === id)?.label ?? "";
   const chooser = dec.chosen ? whoWords({ kind: "person", id: dec.chosen.by }, o.me, o.names) : null;
-  // A version kept in Work by its id, an outside page by its url.
-  const plan = dec.plan ? o.typedLinks.find((l) => l.kind === "plan" && (dec.plan!.planId ? l.planId === dec.plan!.planId : !l.planId && l.url === dec.plan!.url)) : undefined;
+  // A version kept in Work by its id, an outside page by its url, and its step when it names one.
+  const outside = (l: TypedLink) => l.kind === "plan" && !l.planId && l.url === dec.plan!.url;
+  const plan = dec.plan
+    ? dec.plan.planId
+      ? o.typedLinks.find((l) => l.kind === "plan" && l.planId === dec.plan!.planId)
+      : (o.typedLinks.find((l) => outside(l) && l.kind === "plan" && dec.plan!.step !== undefined && l.step === dec.plan!.step) ?? o.typedLinks.find(outside))
+    : undefined;
   const version = dec.plan?.version ? `, version ${dec.plan.version}` : "";
   // A version kept in Work names itself and opens its page, an older one among them.
   const kept = dec.plan?.planId ? o.plans?.[dec.plan.planId] : undefined;

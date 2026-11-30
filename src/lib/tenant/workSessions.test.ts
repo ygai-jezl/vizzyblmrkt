@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Readable } from "node:stream";
+import { gzipSync } from "node:zlib";
 import { FakeFirestore } from "./testing/fakeFirestore";
+import { FakeTranscriptStore } from "./testing/fakeTranscriptStore";
 import { failingFirestore } from "./testing/failingFirestore";
 import { readsFirst } from "./testing/readsFirst";
 import { TenantValidationError } from "./errors";
@@ -12,6 +15,7 @@ import {
   deleteWorkSession,
   findWorkSession,
   getWorkSession,
+  lastDaysBetween,
   listUnlinkedWorkSessions,
   listWorkSessionNotes,
   listWorkSessionsOfKey,
@@ -25,6 +29,7 @@ import type { Region } from "@/lib/types/tenant";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
 import { agentId, aSession, T_SESSION } from "@/lib/work/testing/sessions";
 import type { WorkSession } from "@/lib/work/sessions/types";
+import { emptyTranscript } from "@/lib/work/sessions/transcript";
 import { STREAM_NOTES, streamRow } from "@/lib/work/sessions/link";
 import { inFlightOn } from "@/lib/work/day";
 import type { WorkTask } from "@/lib/work/types";
@@ -192,7 +197,35 @@ describe("reads", () => {
     await started({ agentSessionId: agentId(3), state: "closed", closed: { by: { kind: "person", id: NINA }, at: T_SESSION, why: "person" } });
     await started({ agentSessionId: agentId(4), noTask: { by: { kind: "coding_agent", id: NINA_KEY }, at: T_SESSION }, linkedAny: true });
     await save(linkedTo(await started({ agentSessionId: agentId(5) }), task));
-    expect((await listUnlinkedWorkSessions(ORG, {}, stores)).rows.map((x) => x.id).sort()).toEqual([open.id, paused.id].sort());
+    expect((await listUnlinkedWorkSessions(ORG, { now: new Date(T_SESSION) }, stores)).rows.map((x) => x.id).sort()).toEqual([open.id, paused.id].sort());
+  });
+
+  it("list Today's newest sessions with no task, never the first ones by id, and only those the reader keeps", async () => {
+    // 120 paused sessions with no task, each an hour after the one before in id order, so the
+    // newest have the highest ids: a read capped by id would miss them all.
+    const made = Array.from({ length: 120 }, (_, i) => aSession({ keyId: NINA_KEY, agentSessionId: agentId(i + 1) })).sort((a, b) => a.id.localeCompare(b.id));
+    for (const [i, base] of made.entries()) {
+      const at = new Date(Date.parse("2026-11-21T00:00:00.000Z") + i * 3_600_000).toISOString();
+      await started({ ...base, state: "paused", lastAt: at, lastDay: at.slice(0, 10), endedAt: at, updatedAt: at });
+    }
+    const now = new Date("2026-11-26T00:30:00.000Z");
+    const newest = [...made].reverse().slice(0, 10).map((x) => x.id);
+    expect((await listUnlinkedWorkSessions(ORG, { now }, stores)).rows.map((x) => x.id)).toEqual(newest);
+    // A reader who opens only some of them sees their own newest, however many others there are.
+    const theirs = new Set(made.filter((_, i) => i % 7 === 0).map((x) => x.id));
+    const kept = await listUnlinkedWorkSessions(ORG, { now, keep: (x) => theirs.has(x.id) }, stores);
+    expect(kept.rows.map((x) => x.id)).toEqual([...made].reverse().filter((x) => theirs.has(x.id)).slice(0, 10).map((x) => x.id));
+  });
+
+  it("read a key's active sessions a day at a time, so a chat active now is never crowded out by old ones", async () => {
+    // 61 sessions left active weeks ago (their end never came), then one active today with the highest id of all.
+    const old = Array.from({ length: 62 }, (_, i) => aSession({ keyId: NINA_KEY, agentSessionId: agentId(1000 + i) })).sort((a, b) => a.id.localeCompare(b.id));
+    const now = old.pop()!;
+    for (const s of old) await started({ ...s, lastAt: "2026-11-01T09:00:00.000Z", lastDay: "2026-11-01" });
+    await started(now);
+    const days = lastDaysBetween(new Date(Date.parse(T_SESSION) - 2 * 3_600_000), new Date(T_SESSION));
+    expect(days).toEqual(["2026-11-26", "2026-11-25"]);
+    expect((await listWorkSessionsOfKey(NINA_KEY, "us", { state: "active", days }, stores)).map((x) => x.id)).toEqual([now.id]);
   });
 });
 
@@ -256,6 +289,28 @@ describe("with its task", () => {
     expect(r.removed).toEqual([]);
     expect(r.unlinked.map((u) => u.session.id)).toEqual([s.id]);
     expect(await getWorkSession(ORG, s.id, "us", stores)).toMatchObject({ taskIds: [t2.id], linkedAny: true });
+  });
+
+  it("a session linked to a second task while its parts are deleted is kept, and its record says its transcript starts again", async () => {
+    const parts = new FakeTranscriptStore();
+    const withParts: WorkStores = { ...stores, transcripts: parts };
+    const { task: t1 } = await createWorkTask(aTask(), aWrite(), withParts);
+    const { task: t2 } = await createWorkTask(aTask({ ref: 2, title: "Gift cards" }), aWrite(), withParts);
+    const s = await save({ ...linkedTo(await started(), t1), transcript: { ...emptyTranscript(), on: true, parts: 2, storedBytes: 20, offset: 20, month: "2026-11", monthBytes: 20 } });
+    for (const n of [1, 2]) await parts.writePart("us", s.id, n, Readable.from([gzipSync("{}\n")]), { offset: n * 10, scan: 1 });
+    // A person links it to t2 while the bucket's delete runs: after the list, before the session's own transaction.
+    const realDelete = parts.deleteSession.bind(parts);
+    parts.deleteSession = async (region, id) => {
+      await save(linkedTo((await getWorkSession(ORG, s.id, "us", withParts))!, t1, t2), withParts);
+      return realDelete(region, id);
+    };
+    expect(await deleteWorkTask(ORG, t1.id, "us", aWrite(), withParts)).toMatchObject({ ok: true, sessions: { removed: 0, unlinked: 1 } });
+    expect(parts.count(s.id)).toBe(0);
+    // Kept on t2, with no part it doesn't have: the hook's next part is part 1, from where it reached.
+    expect(await getWorkSession(ORG, s.id, "us", withParts)).toMatchObject({
+      taskIds: [t2.id],
+      transcript: { on: false, why: "task_deleted", parts: 0, storedBytes: 0, monthBytes: 0, offset: 20 },
+    });
   });
 
   it("a session whose transcript parts can't be deleted is kept, unlinked, rather than removed without them", async () => {

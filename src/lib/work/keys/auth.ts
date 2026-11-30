@@ -1,6 +1,6 @@
 import { getTenantById, getTenantMembership, getWorkKey, touchWorkKey, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { liveAccountOf, type LiveAccountLookup } from "@/lib/auth/liveAccount";
+import { liveAccountOf, type LiveAccount, type LiveAccountLookup } from "@/lib/auth/liveAccount";
 import type { Tenant } from "@/lib/types/tenant";
 import type { TenantRole } from "@/lib/types/tenantUser";
 import { bearerOf, checkWorkKeySecret, parseWorkKey } from "./token";
@@ -17,9 +17,11 @@ import { WORK_KEY_MESSAGES, type WorkKeyRefusal } from "./words";
  * 3. Its hash, checked in constant time. An unknown id and a wrong secret get the same answer.
  * 4. Only then its state: revoked or expired, each with its own code.
  * 5. Its brand, read now: missing or suspended is brand_unavailable.
- * 6. The person's place on the brand's team, read now: a `tenant_users` row, or for the brand
- *    they first signed in with (which has no row) their account's claims through Firebase Auth,
- *    which also catches a turned off account. Never the session's claims, which last up to 5 days.
+ * 6. The person's account and their place on the brand's team. The account is read through
+ *    Firebase Auth and cached 60 seconds, as the key is: a turned off account is account_disabled
+ *    and one Auth no longer has is not_on_team, whatever brand rows it still has. Then the role: a
+ *    `tenant_users` row, or for the brand they first signed in with (which has no row) the
+ *    account's claims. Never the session's claims, which last up to 5 days.
  *
  * The answer is a TenantContext with `source: "work_key"`, the person's user id and role, and no
  * address: a key's context is never a loops operator's (isLoopsOperator needs a verified address).
@@ -32,6 +34,8 @@ const UNKNOWN_KEY_CACHE_MS = 10_000;
 const MAX_CACHE_ENTRIES = 5_000;
 
 const keyCache = new Map<string, { key: WorkKey | null; until: number }>();
+/** Each person's account as Auth gave it, by user id, cached as long as a key. */
+const accountCache = new Map<string, { account: LiveAccount | null; until: number }>();
 
 function remember(id: string, key: WorkKey | null, until: number): void {
   if (!keyCache.has(id) && keyCache.size >= MAX_CACHE_ENTRIES) {
@@ -49,6 +53,7 @@ export function forgetWorkKey(keyId: string): void {
 /** Test helper. */
 export function __resetWorkKeyCaches(): void {
   keyCache.clear();
+  accountCache.clear();
 }
 
 export interface WorkKeyAuthDeps {
@@ -85,13 +90,29 @@ async function keyById(id: string, nowMs: number, db?: FirestoreLike): Promise<W
   return key;
 }
 
-/** The person's role on the brand, read live, or why they have none. */
-async function roleOn(userId: string, brandId: string, deps: WorkKeyAuthDeps): Promise<{ ok: true; role: TenantRole } | { ok: false; why: "account_disabled" | "not_on_team" }> {
-  const row = await getTenantMembership(userId, brandId, deps.controlDb);
-  if (row) return { ok: true, role: row.role };
+/** The person's account as Auth holds it, read at most once a minute on each instance. */
+async function accountOf(userId: string, nowMs: number, deps: WorkKeyAuthDeps): Promise<LiveAccount | null> {
+  const hit = accountCache.get(userId);
+  if (hit && hit.until > nowMs) return hit.account;
   const account = await (deps.account ?? liveAccountOf)(userId);
+  if (!accountCache.has(userId) && accountCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = accountCache.keys().next().value;
+    if (oldest !== undefined) accountCache.delete(oldest);
+  }
+  accountCache.set(userId, { account, until: nowMs + KEY_CACHE_MS });
+  return account;
+}
+
+/**
+ * The person's role on the brand, read live, or why they have none. Their account comes first, for
+ * every brand: a turned off or deleted account stops the key even where a `tenant_users` row is
+ * left, as the keys page shows it stopped.
+ */
+async function roleOn(userId: string, brandId: string, nowMs: number, deps: WorkKeyAuthDeps): Promise<{ ok: true; role: TenantRole } | { ok: false; why: "account_disabled" | "not_on_team" }> {
+  const [row, account] = await Promise.all([getTenantMembership(userId, brandId, deps.controlDb), accountOf(userId, nowMs, deps)]);
   if (!account) return { ok: false, why: "not_on_team" };
   if (account.disabled) return { ok: false, why: "account_disabled" };
+  if (row) return { ok: true, role: row.role };
   if (account.tenantId !== brandId) return { ok: false, why: "not_on_team" };
   return { ok: true, role: account.role ?? "member" };
 }
@@ -110,7 +131,7 @@ export async function authenticateWorkKey(authorization: string | null, deps: Wo
 
   const brand = await getTenantById(key.brandId, deps.controlDb);
   if (!brand || brand.status === "suspended") return refused("brand_unavailable");
-  const place = await roleOn(key.userId, brand.id, deps);
+  const place = await roleOn(key.userId, brand.id, now.getTime(), deps);
   if (!place.ok) return refused(place.why);
   return { ok: true, key, brand, ctx: { tenantId: brand.id, region: brand.region, userId: key.userId, role: place.role, source: "work_key" } };
 }

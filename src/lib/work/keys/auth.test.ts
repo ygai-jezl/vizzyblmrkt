@@ -22,7 +22,8 @@ beforeEach(() => {
   __resetWorkKeyCaches();
   w = makeWorld();
   accounts = {};
-  deps = { controlDb: w.control, now: () => w.deps.now!(), account: vi.fn(async (uid: string) => accounts[uid] ?? null) };
+  // An account nobody set here is a live one with no claims; null is one Auth doesn't have.
+  deps = { controlDb: w.control, now: () => w.deps.now!(), account: vi.fn(async (uid: string) => (uid in accounts ? accounts[uid]! : { disabled: false, tenantId: null, role: null })) };
   // Sam is a member of Lumen Notes; Leo an admin of Lumen Europe (the world gives everyone admin rows).
   w.control.seed("tenant_users", `${SAM}_${LUMEN_US}`, { userId: SAM, tenantId: LUMEN_US, role: "member", joinedAt: T0 });
 });
@@ -79,7 +80,27 @@ describe("the person and the brand, read live", () => {
     expect(r.brand.id).toBe(LUMEN_US);
     // No address, so a key is never a loops operator in K.
     expect(isLoopsOperator(r.ctx)).toBe(false);
-    expect(deps.account).not.toHaveBeenCalled();
+    // The account is read too, for a turned off one.
+    expect(deps.account).toHaveBeenCalledWith(NINA);
+  });
+
+  it("stops a key whose person has a row on the brand but whose account is turned off, or gone from Auth", async () => {
+    const { header } = await aKey(SAM, LUMEN_US);
+    accounts[SAM] = { disabled: true, tenantId: "ten_other_home", role: "admin" };
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ ok: false, status: 401, error: "account_disabled" });
+    __resetWorkKeyCaches();
+    accounts[SAM] = null;
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ ok: false, status: 403, error: "not_on_team" });
+  });
+
+  it("reads the account at most once a minute, as the key", async () => {
+    const { header } = await aKey(SAM, LUMEN_US);
+    await authenticateWorkKey(header, deps);
+    await authenticateWorkKey(header, deps);
+    expect(deps.account).toHaveBeenCalledTimes(1);
+    w.at("2026-11-20T09:01:01.000Z");
+    await authenticateWorkKey(header, deps);
+    expect(deps.account).toHaveBeenCalledTimes(2);
   });
 
   it("checks the brand they first signed in with by their account's claims now", async () => {
@@ -88,6 +109,7 @@ describe("the person and the brand, read live", () => {
     const r = await authenticateWorkKey(header, deps);
     expect(r).toMatchObject({ ok: true, ctx: { userId: "uid_home", role: "admin" } });
     expect(deps.account).toHaveBeenCalledWith("uid_home");
+    __resetWorkKeyCaches();
     accounts.uid_home = { disabled: false, tenantId: LUMEN_US, role: null };
     expect(await authenticateWorkKey(header, deps)).toMatchObject({ ok: true, ctx: { role: "member" } });
   });
@@ -96,6 +118,7 @@ describe("the person and the brand, read live", () => {
     const { header } = await aKey("uid_gone", LUMEN_US);
     accounts.uid_gone = { disabled: false, tenantId: "ten_fernhill", role: "admin" };
     expect(await authenticateWorkKey(header, deps)).toEqual({ ok: false, status: 403, error: "not_on_team", message: expect.any(String) });
+    __resetWorkKeyCaches();
     accounts.uid_gone = null;
     expect(await authenticateWorkKey(header, deps)).toMatchObject({ status: 403, error: "not_on_team" });
   });

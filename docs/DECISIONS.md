@@ -346,15 +346,20 @@ later Alice adds her private repositories to that install for her own brand, and
 can read them too. The owner chose to keep the check after the link.
 
 Decision, behind the same `GITHUB_APP_LINK_ENABLED` (no new switch):
-- **A link keeps a list.** The link route's POST, and an install that comes back with our
-  state, store on `gitConnections.github.seenRepos` the repositories the install has: GitHub's
-  id (it survives a rename) and the lowercased path, with `takenAt` and `takenBy` (the uid of
-  the admin who passed the check). The list is taken only while the install still covers as
-  many repositories as the check counted: the count rides on the choose card (`n`), and a
-  count that moved, or a card from before counts were kept, answers `choice_expired`. So no
-  repository the check didn't count is ever stored, even one added in the ten minutes a card
-  lasts. `GitSeenReposSchema` is lenient on read (`.catch(undefined)`), replaced whole and
-  never merged, at most 500 entries.
+- **A link keeps a list, of exactly the set the check passed.** The link route's POST, and an
+  install that comes back with our state, store on `gitConnections.github.seenRepos` the
+  repositories the install has: GitHub's id (it survives a rename) and the lowercased path,
+  with `takenAt` and `takenBy` (the uid of the admin who passed the check). The whole-install
+  check compares sets as well as counts: after the counts, it lists the install's repositories
+  (names only) and then the ones the person's own token reaches in it, and passes only when
+  every repository on the install's list is on theirs. Past 500, where neither list is
+  complete, the counts decide as before. A card signs a digest of the sorted id set its check
+  passed (`d`, `repoSetDigest`), and the link stores the install's listing only when its
+  digest matches (`listingMatching`); otherwise `choice_expired`. A count would not do: one
+  repository removed and another added keeps it. So a card sent again within its ten minutes
+  can only ever store the set its own check passed. An install that comes back with our state
+  stores the very listing its check passed. `GitSeenReposSchema` is lenient on read
+  (`.catch(undefined)`), replaced whole and never merged, at most 500 entries.
 - **Every read through the install goes through it.** The installation route (Learn from
   repo's `GitHubRepoChooser`) lists only the repositories on the list, matched by id, so a
   renamed one keeps its place and one removed on GitHub drops out. The rest are counted as
@@ -363,33 +368,51 @@ Decision, behind the same `GITHUB_APP_LINK_ENABLED` (no new switch):
   check now mint a token that reads names only (`metadataOnly`): both must see the whole
   install, to count what is held back and to make the check, so neither gets a token that
   can read code. The app mints no token that reads code; code is read only by the scraper.
+  When a complete listing no longer has some kept repositories, they are dropped from the
+  list (`pruneTenantGitSeenRepos`, best effort, a compare-and-set keyed on the install id and
+  on the list read, so a newer list is never cut), so one removed and added back later needs a
+  fresh check. Never on a failed or partial listing; it only ever removes.
 - **The scraper limits by the data** (`workers/knowledge-scraper/src/gitToken.ts`). With no
   list stored it mints as before. With one, each clone gets a token for that one repository
   (`repository_ids: [id]`), only when it is on the list: matched by path, or, for a path the
   list doesn't hold (renamed since), looked up with a names-only token and passed only by id.
   Anything else gets no token and logs a code, never a token: `github_repo_held_back` or
-  `github_seen_repos_unreadable` (a stored list it can't read fails closed). It never falls
-  back to the Job's static secret. GitHub refuses a token for a repository removed from the
-  install, so a removed one simply drops out. `isRepoSelected` (`GIT_REPO_SELECTION_ENABLED`)
-  still applies first.
+  `github_seen_repos_unreadable` (a stored list it can't read fails closed). GitHub refuses a
+  token for a repository removed from the install, so a removed one simply drops out.
+  `isRepoSelected` (`GIT_REPO_SELECTION_ENABLED`) still applies first. On a Job with the
+  GitHub App set up (`GITHUB_APP_ID` and its key) the Job's static `GIT_TOKEN_GITHUB` is never
+  handed out: not when the tenant document can't be read, not when a mint fails or throws on
+  either path, and not for a brand with no connection, since it could reach repositories no
+  brand's admin checked (`github_connection_read_failed`, `github_token_failed`). A Job
+  without the app keeps the static fallback, as a self-hosted copy that clones with one token
+  does today.
 - **Past 500.** GitHub takes at most 500 `repository_ids` for one token, and the listing reads
   the first 500. The list keeps the first 500 GitHub lists and is marked `capped`; the rest are
   held back and the line adds "YouGrow reads at most 500 repositories from one GitHub
   account." The scraper's tokens name one repository, so the limit never binds them. A scope
   that is empty or past 500 mints nothing, so a scope can never fall open to the whole install.
-- **Added on GitHub and usable at once (story step 6).** Redirect on update to a brand that
+- **Added on GitHub, confirmed on a card (story step 6).** Redirect on update to a brand that
   holds the install sends an admin through the authorize page with a signed `refresh` state
   (`i` the install) and this browser's nonce, as every hop is bound (ADR-0006); GitHub's own
   code on that redirect is still never exchanged (decision 10). Back with that state, the code
-  is exchanged and, only when that person passes the whole-install check, the list is replaced
-  with what the install has now (`refreshSeenRepos`, written by `setTenantGitSeenRepos`, a
-  compare-and-set on the install id, so a relink or a Disconnect meanwhile wins and answers
-  `not_connected`). Someone who sees only part of the install, isn't on it, or meets a count
-  that moved, and every member, refresh nothing and read `held=1`: "Your GitHub repositories
-  were updated. Any you added are held back until an admin who can see every repository on
-  that GitHub account connects again." A refresh state never finishes a connection and is
-  `bad_state` with the switch off. It refreshes only the brand the admin has open; another
-  brand on the same install keeps its own list.
+  is exchanged and the whole-install check made, and nothing is written: a GET never writes the
+  list. An earlier draft wrote it there, which let a brand left open by mistake, or a crafted
+  update link, change it with no one choosing to. When the person passes and the install has
+  repositories the brand's list doesn't, the page opens "Add repositories to {brand}?"
+  (`confirm=github`), with the banner "Your GitHub repositories were updated. To let this
+  brand read the ones you added, confirm below." The card names the brand and lists those
+  repositories by name, from a signed token in the `git_refresh_card` cookie (this brand, this
+  admin, a nonce, ten minutes, the install and the digest of the set the check passed; never
+  OAuth state or a choose card). Only its POST (`[provider]/refresh`, admins only, the card's
+  own admin only, behind the origin check) writes, through `setTenantGitSeenRepos`, a
+  compare-and-set on the install id: exactly the card's set, only while the install still has
+  it (`choice_expired` otherwise) and the brand still holds it (`not_connected`). Not now
+  leaves them held back. Someone who sees only part of the install or isn't on it, and every
+  member, get no card and read `held=1`: "Your GitHub repositories were updated. Any you added
+  are held back until an admin who can see every repository on that GitHub account connects
+  again." A refresh state never finishes a connection and is `bad_state` with the switch off.
+  The card adds only to the brand it names ("Other brands connected to this GitHub account
+  keep their own list.").
 - **Connections linked before this change: ask for a relink, not a snapshot on first read.**
   With the switch on, an app connection with no list shows none of its repositories on Learn
   from repo and asks an admin to connect again, there and on Settings › Connections
@@ -399,21 +422,25 @@ Decision, behind the same `GITHUB_APP_LINK_ENABLED` (no new switch):
   read are the very leak this fixes, and the snapshot would store them as if checked, on a
   read that may be a member's or nobody's, with no whole-install check; after that nothing
   would ever prompt a relink. A relink makes an admin who sees the whole install take the
-  list (so does the update return above). The cost: until then the scraper reads such a
+  list (so does confirming the card above, which lists every repository for such a
+  connection). The cost: until then the scraper reads such a
   connection as before (it acts only on stored lists), so a GitHub repository typed by address
   on Learn from repo or in knowledge still clones with an install-wide token; and when the
   switch is turned on in production, every existing GitHub App connection asks for one relink.
 - **Settings › Connections** shows Connect again beside "Add or remove repositories on GitHub"
   for admins while the switch is on, since the update banner lands there.
 
-Switch off: nothing changes. No list is written; the listing, its token and the update return
-are as before; a refresh state is refused. The scraper acts only on stored lists, which are
-written only with the switch on.
+Switch off: nothing changes in the app. No list is written; the listing, its token and the
+update return are as before; a refresh state is refused and the refresh route 404s. The
+scraper limits only by stored lists, which are written only with the switch on; its rule on
+the static token follows whether the GitHub App is set up on the Job, not the switch.
 
 Data and cost: no new collection, index, rules change or personal data (repository ids and
 paths, and an admin uid the connection already holds as `connectedBy`). The tenant document
 grows by up to about 40 KB for a 500 repository install. One more GitHub call per clone only
-for a path the list doesn't hold.
+for a path the list doesn't hold. The whole-install check lists an install twice more (up to
+5 pages each) for each install whose counts pass, and the refresh card lists it again on its
+GET and POST.
 
 Rollback: turning the switch off leaves stored lists in place; the app ignores them, but the
 scraper keeps limiting those brands to them. To lift that for a brand, connect it again with
@@ -421,12 +448,15 @@ the switch off (the connection is rewritten without a list). Reverting the pull 
 app code drops `seenRepos` on read (`GitConnectionSchema` isn't strict), and the scraper image
 goes back too to stop limiting.
 
-Where: `GitSeenReposSchema` in `src/lib/types/tenant.ts`; `setTenantGitSeenRepos` in
-`src/lib/tenant/control.ts`; `src/lib/integrations/seenRepos.ts`, `githubApp.ts`
-(`installRepoCounts`, `metadataOnly`), `githubAppLink.ts` (`seenForLink`, `refreshSeenRepos`);
-`[provider]/{link,callback,installation}/route.ts` and `src/app/api/admin/integrations/route.ts`;
-`GitHubRepoChooser.tsx` and `ConnectionsPanel.tsx`; `workers/knowledge-scraper/src/gitToken.ts`;
-help `/help/connected-accounts` and `/developers/connect-your-code`.
+Where: `GitSeenReposSchema` in `src/lib/types/tenant.ts`; `setTenantGitSeenRepos` and
+`pruneTenantGitSeenRepos` in `src/lib/tenant/control.ts`; `src/lib/integrations/seenRepos.ts`
+(`repoSetDigest`), `githubApp.ts` (`installRepoCounts`, `listUserInstallationRepoIds`,
+`metadataOnly`), `githubAppLink.ts` (`seenForLink`, `listingMatching`, `refreshCardToken`,
+`checkRefresh`), `providers.ts` (`git_refresh_card`);
+`[provider]/{link,callback,installation,refresh}/route.ts` and
+`src/app/api/admin/integrations/route.ts`; `GitHubRepoChooser.tsx`, `GitHubRefreshCard.tsx` and
+`ConnectionsPanel.tsx`; `workers/knowledge-scraper/src/gitToken.ts`; help
+`/help/connected-accounts` and `/developers/connect-your-code`.
 
 ---
 

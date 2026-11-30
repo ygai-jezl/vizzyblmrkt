@@ -114,6 +114,8 @@ vi.hoisted(() => {
   process.env.SIGNALS_DATAFORSEO_ENABLED = "true";
   process.env.BRAND_MAP_NEXT_UP_ENABLED = "true";
   process.env.CREATE_ARTICLE_AUTOPILOT_ENABLED = "true";
+  // Next up keeps up: its lines in Next up, Autopilot and Review, so their links and style are checked too.
+  process.env.NEXT_UP_KEEP_UP_ENABLED = "true";
   process.env.CONTENT_APPROVED_EXAMPLES_ENABLED = "true";
   process.env.BRAND_MAP_ENABLED = "true";
   process.env.BRAND_MAP_PAGES_ENABLED = "true";
@@ -164,6 +166,11 @@ vi.hoisted(() => {
   process.env.RAISE_KIT_ENABLED = "true";
   // Connected accounts' GitHub link steps and messages (ADR-0030), so the messages it quotes are checked.
   process.env.GITHUB_APP_LINK_ENABLED = "true";
+  // Voice chat insights (ADR-0032): the launch's box, the summary on a person's page, themes and the search kind.
+  process.env.VOICE_INSIGHTS_ENABLED = "true";
+  process.env.VOICE_INSIGHTS_THEMES_ENABLED = "true";
+  process.env.SEARCH_INDEX_ENABLED = "true";
+  process.env.SEARCH_KIND_VOICE_CHAT_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -497,7 +504,7 @@ describe("ideas on Launch and waitlist", () => {
 
   it("say nothing about ideas while they are off", () => {
     vi.stubEnv("NEXT_PUBLIC_NAV_V2_ENABLED", "true");
-    expect(ids(false)).toEqual(["create", "welcome", "share", "own-form", "check", "messages"]);
+    expect(ids(false)).toEqual(["create", "welcome", "share", "own-form", "voice-insights", "check", "messages"]);
     const text = md(false);
     for (const word of ["Hypothesis", "Idea card", "Just a list", "Hand off", "Compare"]) expect(text).not.toContain(word);
   });
@@ -1416,6 +1423,26 @@ describe("Tell Vizzy about your business (ONBOARDING_ENABLED)", () => {
       expect(text).not.toContain("voice chat on your sign-up pages, from its start to its end");
       expect(text).not.toContain("voice chat on your waitlist pages");
     }
+  });
+
+  it("explains AI credits with every price and what is free, only while their switch is on", async () => {
+    const { CREDIT_ACTIONS, FREE_SUMMARY } = await import("@/lib/plans/credits");
+    const plan = () => docToMarkdown(HELP_BODIES["plan-and-usage"]!({}), "https://app.example.com");
+    expect(plan()).not.toContain("## AI credits");
+    expect(plan()).toContain("Emails and AI credits show as **Not counted yet**");
+    vi.stubEnv("NEXT_PUBLIC_AI_CREDITS_ENABLED", "true");
+    const text = plan();
+    expect(text).toContain("## AI credits");
+    for (const a of CREDIT_ACTIONS) expect(text).toContain(`| ${a.label} |`);
+    expect(text).toContain("| Vizzy builds something | 20, plus what it makes |");
+    expect(text).toContain(FREE_SUMMARY);
+    expect(text).toContain("Nothing is charged yet, and nothing stops when the allowance is used up.");
+    // What a brand without the voice chat sees: what the pages do (src/lib/waitlist/voiceOffered.ts).
+    expect(text).toContain("sign-up pages and their embeds offer no voice chat");
+    expect(text).not.toContain("Emails and AI credits show as");
+    expect(dashesIn(text)).toEqual([]);
+    expect(aiTellsIn(text)).toEqual([]);
+    vi.unstubAllEnvs();
   });
 
   it("counts search vectors on Plan and usage, and no longer lists them as not counted", () => {

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { headers, cookies } from "next/headers";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { resolveTenantForRequest, forTenant, getTenantById } from "@/lib/tenant";
+import { widgetVoiceNotice } from "@/lib/voiceInsights/notice";
 import { originFromHeaders } from "@/lib/http/origin";
 import { getLeaderboard } from "@/lib/waitlist/leaderboard";
 import { buildSharePayload } from "@/lib/waitlist/postSignup";
@@ -13,6 +14,7 @@ import { WaitlistClosed } from "@/components/waitlist/WaitlistClosed";
 import { LanguageSwitcher } from "@/components/waitlist/LanguageSwitcher";
 import { isClosed } from "@/lib/waitlist/closed";
 import { voiceChatDone } from "@/lib/waitlist/voiceChat";
+import { withVoiceChatAsOffered } from "@/lib/waitlist/voiceOffered";
 import { localeInfo, negotiateAcceptLanguage, normalizeLocale, resolveVisitorLocale, supportedLocalesFor } from "@/lib/i18n/locale";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { approvedLaunchLanguages, approvedLaunchWords, launchBaseOf, launchLanguages } from "@/lib/i18n/launchTranslations";
@@ -48,7 +50,8 @@ const loadHosted = cache(async (campaignId: string, tenantParam: string | undefi
   const languages = isPageLanguagesEnabled()
     ? { base: launchBaseOf(campaign, tenant), offered: launchLanguages(campaign, tenant), approved: await approvedLaunchLanguages(ctx, campaign, tenant) }
     : null;
-  return { ctx, campaign, tenant, languages };
+  // The voice chat only where the brand's plan includes it (AI credits on, decision 34).
+  return { ctx, campaign: await withVoiceChatAsOffered(ctx, campaign, tenant), tenant, languages };
 });
 
 /** A language's page path, keeping ?t= on the shared host. */
@@ -139,8 +142,10 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
 
   const style = campaign.configurationStyleJson;
   const buttonColor = style.widgetButtonColor ?? "#111827";
+  // The notice line shows while the launch reads its chats with AI (VOICE_INSIGHTS_ENABLED, ADR-0032).
+  const aiNotice = campaign.aiConversation?.enabled ? await widgetVoiceNotice(ctx, campaign, tenant, async () => tenant) : undefined;
   const aiConversation = campaign.aiConversation?.enabled
-    ? { enabled: true, introLine: words?.introLine ?? campaign.aiConversation.introLine }
+    ? { enabled: true, introLine: words?.introLine ?? campaign.aiConversation.introLine, ...(aiNotice ? { notice: aiNotice } : {}) }
     : undefined;
   const heading = words?.waitlistName ?? campaign.waitlistName;
   const statusDescription = words?.statusDescription ?? style.statusDescription;

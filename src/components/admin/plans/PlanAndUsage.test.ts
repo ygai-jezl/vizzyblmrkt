@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { AllowanceRow, FeatureRow, UsageSummary } from "@/lib/plans/usage";
-import { PLAN_AND_USAGE_COPY, PlanAndUsage, PlanAndUsageFailed, PlansOff, everyPlanIncludes, needsText } from "./PlanAndUsage";
+import { PLAN_AND_USAGE_COPY, PlanAndUsage, PlanAndUsageFailed, PlansOff, creditsResetText, everyPlanIncludes, needsText, setForOrganisationText } from "./PlanAndUsage";
+import type { CreditsSummary } from "@/lib/plans/usage";
 
 /** Text as a reader sees it: tags dropped, entities read back. */
 const textOf = (html: string) =>
@@ -307,8 +308,67 @@ describe("Plan and usage", () => {
     expect(textOf(renderToStaticMarkup(createElement(PlanAndUsageFailed)))).toBe(PLAN_AND_USAGE_COPY.failed);
   });
 
+  it("shows an owner the organisation's AI credits by brand and by action, and What things cost (AI credits)", () => {
+    const credits: CreditsSummary = {
+      month: "2026-11",
+      resetsOn: "2026-12-01",
+      used: 212,
+      limit: 1200,
+      setForOrganisation: false,
+      byBrand: [
+        { id: "ten_north", name: "Northwind", credits: 160, moved: false },
+        { id: "ten_north_labs", name: "Northwind Labs", credits: 52, moved: false },
+      ],
+      byAction: [
+        { action: "vizzy_message", label: "Ask Vizzy", count: 21, each: 4, credits: 84 },
+        { action: "blog_article", label: "Blog article", count: 2, each: 35, credits: 70 },
+      ],
+      thisBrand: 160,
+      provisional: true,
+    };
+    const counted = proOwner({ credits, allowances: proOwner().allowances!.map((r) => (r.key === "aiCreditsPerMonth" ? { ...r, counted: true, used: 212, limit: 1200 } : r)) });
+    const on = textOf(renderToStaticMarkup(createElement(PlanAndUsage, { summary: counted, creditsUi: true })));
+    expect(on).toContain("AI credits 212 of 1,200 used");
+    expect(on).toContain("They reset on 1 December. Not charged yet.");
+    expect(on).toContain("By brand: Northwind 160 · Northwind Labs 52");
+    expect(on).toContain("By action: Ask Vizzy, 21 for 84; Blog article, 2 for 70");
+    expect(on).toContain("What things cost");
+    expect(on).toContain(PLAN_AND_USAGE_COPY.creditsHeading);
+    expect(on).toContain("Ask Vizzy 4");
+    expect(on).toContain("Vizzy builds something 20, plus what it makes");
+    expect(on).toContain("Voice chat on a sign-up page 20");
+    expect(on).toContain(PLAN_AND_USAGE_COPY.creditsFree);
+    expect(on).toContain(PLAN_AND_USAGE_COPY.creditsProvisional);
+    // Still under This month, never under Now.
+    expect(on.indexOf("This month")).toBeLessThan(on.indexOf("AI credits 212"));
+    // With the page's own switch off, as before.
+    const off = textOf(renderToStaticMarkup(createElement(PlanAndUsage, { summary: counted, creditsUi: false })));
+    expect(off).toContain("AI credits Not counted yet");
+    expect(off).not.toContain("What things cost");
+    // Set for the organisation: says so.
+    const set = textOf(renderToStaticMarkup(createElement(PlanAndUsage, { summary: proOwner({ credits: { ...credits, limit: 2600, setForOrganisation: true } }), creditsUi: true })));
+    expect(set).toContain(setForOrganisationText(2600));
+    expect(setForOrganisationText(2600)).toBe("2,600 a month, set for your organisation.");
+    expect(creditsResetText("2027-01-01")).toBe("They reset on 1 January. Not charged yet.");
+  });
+
+  it("shows someone who isn't an owner only this brand's credits", () => {
+    const credits: CreditsSummary = { month: "2026-11", resetsOn: "2026-12-01", used: null, limit: null, setForOrganisation: false, byBrand: null, byAction: [{ action: "image", label: "Image", count: 4, each: 4, credits: 16 }], thisBrand: 16, provisional: true };
+    const text = textOf(
+      renderToStaticMarkup(
+        createElement(PlanAndUsage, {
+          summary: proOwner({ credits, organisation: { id: null, name: null, plan: "pro", planSince: "2026-11-03T09:00:00.000Z", owner: false, view: "brand" }, brands: null, allowances: null }),
+          creditsUi: true,
+        }),
+      ),
+    );
+    expect(text).toContain(`${PLAN_AND_USAGE_COPY.creditsThisBrand} 16`);
+    expect(text).toContain("By action: Image, 4 for 16. They reset on 1 December. Not charged yet.");
+    expect(text).not.toContain("By brand");
+  });
+
   it("keeps to the writing rules", () => {
-    for (const text of [...Object.values(PLAN_AND_USAGE_COPY), ...everyPlanIncludes(false), ...everyPlanIncludes(true)]) {
+    for (const text of [...Object.values(PLAN_AND_USAGE_COPY), ...everyPlanIncludes(false), ...everyPlanIncludes(true), creditsResetText("2026-12-01"), setForOrganisationText(2600)]) {
       expect(dashesIn(text), text).toEqual([]);
       expect(aiTellsIn(text), text).toEqual([]);
     }

@@ -90,6 +90,21 @@ describe("looking a question up", () => {
     expect(JSON.stringify(deps.db.dump("brand_signals"))).not.toContain('"purpose"');
   });
 
+  it("counts a lookup a person asked for as one Get from Google, in the same write (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { deps } = setup();
+    await lookUpQuestion(A, ASK, deps);
+    await lookUpQuestion(A, ASK, deps);
+    await lookUpQuestion(A, { ...ASK, query: "Another question", purpose: "autopilot" }, deps);
+    const { usageMeterId } = await import("@/lib/plans/meter");
+    const { forTenant } = await import("@/lib/tenant");
+    // The reused one and the autopilot's cost no Get from Google of their own.
+    expect((await forTenant(A, deps.db).usageMeters.getById(usageMeterId(A.tenantId, "2026-11")))?.actions).toEqual({ google_lookup: 1 });
+  });
+
   it("reports a refused lookup without storing anything", async () => {
     const { deps, fetch } = setup();
     fetch.mockResolvedValueOnce(answer(envelope({ id: "x", status_code: 40501 })));

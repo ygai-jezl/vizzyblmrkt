@@ -1,6 +1,6 @@
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import type { LoopKind } from "@/lib/loops/registry";
-import type { SearchKind } from "@/lib/search/types";
+import type { IndexKind } from "@/lib/search/types";
 import type { EventKind } from "./events";
 
 /**
@@ -83,8 +83,8 @@ export interface PathRef {
 /** Erase or export: the paths that do it (with any gaps), why there is none, or a gap with its reason. */
 export type PathDecision = { paths: readonly PathRef[]; gaps?: readonly string[] } | { none: string } | { gap: string };
 
-/** How a type is found: the search kinds it feeds, or why it has none. */
-export type SearchDecision = { kinds: readonly SearchKind[] } | { none: string };
+/** How a type is found: the search kinds it feeds (a people kind among them, PEOPLE_SEARCH_KINDS), or why it has none. */
+export type SearchDecision = { kinds: readonly IndexKind[] } | { none: string };
 
 /** How its numbers reach an agent: the meanings and the tool that returns them, why there are none, or a gap. */
 export type NumberDecision = { meanings: readonly MeaningKey[]; tool: string } | { none: string } | { gap: string };

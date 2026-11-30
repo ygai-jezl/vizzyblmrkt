@@ -310,6 +310,11 @@ may then use every feature its switch turns on, and `GRANTED_ONLY_FEATURES` with
   3. `GOOGLE_CLOUD_PROJECT=<your-project-id> npx tsx scripts/backfill-organisations.ts --check`
      (with no other flags), which should say every brand and organisation agree;
   4. set both switches to `"true"` and roll out.
+- AI credits (`AI_CREDITS_ENABLED` and `NEXT_PUBLIC_AI_CREDITS_ENABLED`) are the hosted service's
+  price table, counted on top of plans. `npm run selfhost` keeps both off, and turning plans on
+  leaves them off. With them on, Plan and usage shows the hosted prices, the four costly features
+  (company lookups, AI lines, learning an app again, the sign-up voice chat) follow each plan, and
+  scheduled trending runs only for brands someone opened in the last 14 days.
 - `scripts/set-plan.ts` shows or changes an organisation's plan, name and owners, and
   `scripts/move-brand.ts` puts a brand on another organisation's plan or back on its own. Both are dry
   runs until you add `--apply --by <label>`, and refuse a change that narrows or widens access unless

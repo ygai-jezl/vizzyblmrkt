@@ -10,6 +10,7 @@ import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ContentGraph, ContentNode } from "@/lib/types/contentPlan";
 import { authorContentPlanDraft, type ContentPlanDeps } from "./contentPlan";
+import { textMark } from "@/lib/content/blog/brief";
 
 /** The canvas route's stamp with LOOPS_ENABLED off (learning loops step 5). */
 const LOOPS_OFF = { unstamped: "loops_off" } as const;
@@ -242,6 +243,29 @@ describe("content_plan canvas kind", () => {
     expect(r.summary).toContain("the hub is written");
     // Flag off: nothing in what Vizzy relays speaks of research, sources or a fact check.
     expect(r.summary).not.toMatch(/research|fact-check|Check facts/i);
+  });
+
+  it("marks a blog brief Vizzy wrote as its words (CONTENT_THEIR_FIGURES_ENABLED)", async () => {
+    vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
+    const blogIntake = {
+      ...intake,
+      scope: { topics: [], spark: "Clinics lose 73% of new patients" },
+      strategy: { objective: "brand_visibility" },
+      topology: { hubChannel: "blog", spokeChannels: [] },
+      blog: { primaryQuestion: "Why do clinics lose new patients?", buyerQuestions: "Do 40% come back?" },
+    };
+    const research = vi.fn(async () => ({ ok: true as const, brief: {} as never, searched: true, found: { questions: 0, links: 0, facts: 0, sources: 0, verifiedSources: 0 } }));
+    const draft = async () => {
+      const db = world();
+      await authorContentPlanDraft({ ctx, input: { scope: { workspaceId: "ws1" }, intake: blogIntake }, made: LOOPS_OFF, brief: "" }, { ...deps(db), research: research as never });
+      return plans(db)[0]!.blog as Record<string, unknown>;
+    };
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    // Research adds the competitors' numbers it is shown; creating reads nothing more.
+    expect(await draft()).toMatchObject({ suggested: ["Clinics lose 73% of new patients", "Why do clinics lose new patients?", "Do 40% come back?"].map(textMark) });
+    // Off: the brief is as it always was.
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "false");
+    expect(await draft()).not.toHaveProperty("suggested");
   });
 
   it("is rate-limited per tenant", async () => {

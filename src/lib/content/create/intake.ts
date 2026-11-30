@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { BlogBriefSchema, ContentObjective, SequenceType, type ContentPlan } from "@/lib/types/contentPlan";
+import { BlogBriefSchema, ContentObjective, SequenceType, TheirFiguresSchema, type ContentPlan } from "@/lib/types/contentPlan";
+import { textMark } from "@/lib/content/blog/brief";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isChannel } from "@/lib/content/channels";
 import { isContentMatrixTopic } from "@/lib/content/contentMatrix";
 import { isBlogBrandMapEnabled } from "@/lib/content/blog/flags";
@@ -56,6 +58,16 @@ export const IntakeSchema = z.object({
       questionId: MapId("q").optional(),
       /** The buying situation it is for: absent = research picks one, null = none. */
       situationId: MapId("sit").nullable().optional(),
+      /** The numbers in competitors' words the article was started from (their questions in Write it, their angles behind a suggested Spark). */
+      theirFigures: TheirFiguresSchema,
+      /** Text it starts with that a model or a competitor wrote (a competitor's question kept as it was, a Spark suggested and not edited): kept as marks. */
+      suggested: z
+        .array(z.unknown())
+        .transform((xs) => xs.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((x) => x.slice(0, 4000)).slice(0, 40))
+        .optional()
+        .catch(undefined),
+      /** Write it from Next up's sort: the run, so the server reads the competitors' questions itself. */
+      runId: z.string().regex(/^run_[a-f0-9]{24}$/).optional().catch(undefined),
     })
     .optional(),
 });
@@ -80,6 +92,10 @@ export function planFromIntake(input: Intake): NewPlanFields {
   const primaryRef = mapOn ? input.blog?.questionId : undefined;
   // And its buying situation, while those are on.
   const situationId = mapOn && isBrandMapSituationsEnabled() ? input.blog?.situationId : undefined;
+  // The competitors' numbers and the marks of text a model or a competitor wrote (CONTENT_THEIR_FIGURES_ENABLED; off, none kept).
+  const marking = isTheirFiguresEnabled();
+  const theirFigures = marking ? (input.blog?.theirFigures ?? []) : [];
+  const suggested = marking ? [...new Set((input.blog?.suggested ?? []).map(textMark))] : [];
   const blogBrief =
     input.topology.hubChannel === "blog" &&
     input.strategy.objective !== "email_sequence" &&
@@ -90,6 +106,8 @@ export function planFromIntake(input: Intake): NewPlanFields {
           ...(subjectId !== undefined ? { subjectId } : {}),
           ...(primaryRef ? { primaryRef } : {}),
           ...(situationId !== undefined ? { situationId } : {}),
+          ...(theirFigures.length ? { theirFigures } : {}),
+          ...(suggested.length ? { suggested } : {}),
         })
       : null;
   return {

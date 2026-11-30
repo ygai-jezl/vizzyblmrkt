@@ -1,4 +1,4 @@
-import { anglesBlock, competitorContext } from "@/lib/competitors/planning";
+import { anglesBlock, competitorContext, theirFiguresOf } from "@/lib/competitors/planning";
 import { contextPack, packPromptBlock } from "@/lib/brandContext/pack";
 import { isBrandContextEnabled } from "@/lib/brandContext/flags";
 import { isResearchContextEnabled } from "@/lib/autopilot/flags";
@@ -39,8 +39,8 @@ import { approvedSourceId } from "@/lib/types/performanceExemplar";
 import { postPreferencesSection } from "@/lib/distribute/learnFromPostEdit";
 import { retrievePostPatterns } from "@/lib/distribute/feedback/patterns";
 import { buildTrendingBlock } from "@/lib/agents/trending";
-import { isBlogCitableEnabled } from "@/lib/content/blog/flags";
-import { briefOf } from "@/lib/content/blog/brief";
+import { isBlogCitableEnabled, isTheirFiguresEnabled } from "@/lib/content/blog/flags";
+import { briefOf, joinFigures } from "@/lib/content/blog/brief";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
@@ -303,6 +303,9 @@ export async function generateNode(
       map: input.brandMap ?? null,
       competitorAngles: anglesBlock(theirs),
       contextPack: packPromptBlock(pack, "writer"),
+      // The competitors' numbers the writer sees now (CONTENT_THEIR_FIGURES_ENABLED): kept on the article's meta,
+      // and both checks read them with the brief's.
+      ...(isTheirFiguresEnabled() ? { theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures) } : {}),
       usage,
     }).catch(() => null);
     if (!drafted) {

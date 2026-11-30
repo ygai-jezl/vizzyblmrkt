@@ -12,6 +12,7 @@ import { isClosed, WAITLIST_CLOSED } from "@/lib/waitlist/closed";
 import { computeRanks } from "@/lib/waitlist/rank";
 import { EMPTY_CONVERSATION, hasUserWords, VOICE_CHAT_MAX_SECONDS, voiceChatDone } from "@/lib/waitlist/voiceChat";
 import { usageMeter } from "@/lib/plans/meter";
+import { voiceNoticeFor } from "@/lib/voiceInsights/notice";
 import type { AiConversationData } from "@/lib/types/signup";
 
 export const runtime = "nodejs";
@@ -50,7 +51,13 @@ const CompleteRequestSchema = z
  * count once. The call's `seconds` (the browser's own measure; the server never
  * sees the call) go to the usage meter once per sign-up, under voice_seconds and
  * the purpose waitlist_voice, at most VOICE_CHAT_MAX_SECONDS. A body without
- * them counts the chat as lost: its length couldn't be counted.
+ * them counts the chat as lost: its length couldn't be counted. With AI credits
+ * on, the same write counts one sign-up voice chat (decision 32): once per
+ * sign-up, here and never when a token is minted.
+ *
+ * Voice chat insights (ADR-0032): a chat whose token kept the notice still in force is saved with
+ * `aiConversation.notice` and marked `voiceInsightDue`, for the tick to read. Any other chat is
+ * never read by AI.
  */
 export async function POST(
   req: Request,
@@ -138,6 +145,9 @@ export async function POST(
     capturedAt: new Date().toISOString(),
     bonusApplied: bonus > 0,
   };
+  // Voice chat insights (ADR-0032): the notice still in force on this launch (the switch, the
+  // brand's grant and the launch's box), or null. Read only when the token kept one.
+  const inForce = owner.voiceTokens?.notice ? await voiceNoticeFor(ctx, campaign) : null;
 
   // Saved in a transaction that reads the sign-up afresh: a completion that lands
   // after another one saved the chat changes nothing and counts nothing.
@@ -145,7 +155,13 @@ export async function POST(
   const saved = await forTenant(ctx).signups.claim(owner.id, (current) => {
     // Run again on each try of the transaction, so only the last one decides.
     already = voiceChatDone(current.aiConversation);
-    return already ? null : { aiConversation, engagementBonus: bonus };
+    if (already) return null;
+    // A chat is held under the notice only when its token kept the version still in force; only
+    // then does it wait for AI's reading. Without it, AI never reads the chat (decision 40).
+    const notice = inForce && current.voiceTokens?.notice === inForce ? inForce : null;
+    return notice
+      ? { aiConversation: { ...aiConversation, notice }, engagementBonus: bonus, voiceInsightDue: true }
+      : { aiConversation, engagementBonus: bonus };
   });
   if (already) return NextResponse.json({ ok: true, already: true });
   if (!saved) return NextResponse.json({ error: "no_signup" }, { status: 403 });
@@ -154,7 +170,7 @@ export async function POST(
   const seconds = parsed.data.seconds;
   await usageMeter(ctx, "voice_seconds", "waitlist_voice").record(
     seconds === undefined ? 0 : Math.min(seconds, VOICE_CHAT_MAX_SECONDS),
-    { lost: seconds === undefined },
+    { lost: seconds === undefined, actions: { waitlist_voice: 1 } },
   );
 
   // Best-effort new queue position to show the user ("Spot boosted!"). Only

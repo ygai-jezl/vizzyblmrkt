@@ -5,7 +5,7 @@ import { isAiAnswersPlanningEnabled, isConnectorSignalsEnabled } from "@/lib/con
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isCompetitorsUiEnabled } from "@/lib/competitors/flags";
-import { isAutopilotEnabled, isNextUpEnabled, isNextUpRepeatsEnabled } from "@/lib/autopilot/flags";
+import { isAutopilotEnabled, isNextUpEnabled, isNextUpKeepUpEnabled, isNextUpRepeatsEnabled } from "@/lib/autopilot/flags";
 import { isUsageMeterUiEnabled } from "@/lib/plans/flags";
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 import { isBrandStrategyUiEnabled } from "@/lib/brandStrategy/flags";
@@ -476,6 +476,26 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
               </P>
             </>
           ) : null}
+          {isNextUpKeepUpEnabled() ? (
+            <>
+              <P>
+                Next up keeps up with what you write. Once an article answers a pick&apos;s question, whether you wrote it from
+                the pick or some other way, the pick moves to <strong>Done lately</strong>: writing while the article is
+                planned, drafted or approved, with <strong>Open</strong>, then live with its address once it is up. A pick
+                the autopilot takes shows there once its article exists. A pick whose question is already being written
+                never comes back, and if you delete the article, it leaves Done lately and the question is open again.
+              </P>
+              <P>
+                The numbers on the chips are checked again when you open the card, at most once an hour: how many of the
+                subject&apos;s questions are answered, when its last article went live, and how many articles competitors
+                wrote on it in the last 90 days. The top of the card says when, as in &quot;Chosen 27 Nov · checked
+                10:42&quot;. <strong>Yours</strong> stays as it was on the day the pick was chosen, and says that day.
+                {isAutopilotEnabled()
+                  ? " When the last pick leaves, the card says New picks soon, and Next up chooses again within a day, whatever your autopilot setting. Press Choose again to have them now. If every question on your map is already answered or planned, it says there is nothing left to suggest instead: add questions to your map for more."
+                  : " When the last pick leaves, press Choose again for new ones."}
+              </P>
+            </>
+          ) : null}
           <P>
             <strong>Not now</strong> takes a pick off the list for 30 days; say why and it learns that too. When
             competitors write about something your map doesn&apos;t have, <strong>Add to my map</strong> adds it as a subject. <strong>What autopilot learned</strong> lists what your team skipped, moved and added back; admins
@@ -516,6 +536,14 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
               </>
             ) : null}
           </P>
+          {isNextUpKeepUpEnabled() ? (
+            <P>
+              Before a run takes a pick, it checks the question is still open: one that already has an article moves to{" "}
+              <strong>Done lately</strong> and the run takes the next. A question you wrote some other way closes its rows in
+              Review and its Ready to write too. When Next up runs out of picks, the autopilot chooses new ones once a day,
+              even with runs set to off (<Open href="/help/brand-map#next-up">Next up</Open>).
+            </P>
+          ) : null}
         </>
       ) : null}
 

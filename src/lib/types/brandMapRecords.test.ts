@@ -23,6 +23,14 @@ describe("the brand map's records", () => {
     });
   });
 
+  it("leaves when its last article went live out until it is worked out, and drops one it can't read", () => {
+    const base = { id: "sub_aaaaaaaa", tenantId: "ten_A", name: "Share of voice", nameKey: "share of voice" };
+    expect(BrandMapSubjectRecordSchema.parse(base)).not.toHaveProperty("lastLiveAt");
+    expect(BrandMapSubjectRecordSchema.parse({ ...base, lastLiveAt: null }).lastLiveAt).toBeNull();
+    expect(BrandMapSubjectRecordSchema.parse({ ...base, lastLiveAt: "2026-11-28T20:35:00.000Z" }).lastLiveAt).toBe("2026-11-28T20:35:00.000Z");
+    expect(BrandMapSubjectRecordSchema.safeParse({ ...base, lastLiveAt: 42 }).data?.lastLiveAt).toBeUndefined();
+  });
+
   it("keeps every name and question to one line, and every id to its kind", () => {
     expect(BrandMapSubjectRecordSchema.safeParse({ id: "sub_aaaaaaaa", tenantId: "t", name: "Two\nlines", nameKey: "x" }).success).toBe(false);
     expect(BrandMapSubjectRecordSchema.safeParse({ id: "q_aaaaaaaa", tenantId: "t", name: "x", nameKey: "x" }).success).toBe(false);

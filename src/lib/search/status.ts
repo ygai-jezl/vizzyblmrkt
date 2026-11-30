@@ -3,7 +3,7 @@ import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { TenantContext } from "@/lib/tenant/types";
 import { SEARCH_EMBEDDING_MODEL } from "@/lib/agents/embeddings";
 import { canRerank } from "./rerank";
-import { shownToPeople, type SearchKind, type SearchStore } from "./types";
+import { isPeopleSearchKind, shownToPeople, type IndexKind, type SearchStore } from "./types";
 
 /**
  * What the Search card in Settings shows: what is in the index, where it lives, and how fresh it
@@ -15,7 +15,7 @@ export interface IndexSummary {
   chunks: number;
   /** Records whose text is kept but not embedded yet (found by words only for now). */
   waitingForMeaning: number;
-  byKind: Partial<Record<SearchKind, number>>;
+  byKind: Partial<Record<IndexKind, number>>;
   lastIndexedAt: string | null;
   database: string;
   location: string;
@@ -23,9 +23,13 @@ export interface IndexSummary {
   reranked: boolean;
 }
 
-export async function indexSummary(ctx: Pick<TenantContext, "tenantId" | "region">, deps: { store?: SearchStore } = {}): Promise<IndexSummary> {
-  const manifests = (await (deps.store ?? searchStoreFor(ctx)).listManifests()).filter((m) => shownToPeople(m.status));
-  const byKind: Partial<Record<SearchKind, number>> = {};
+/**
+ * `people`: count the people kinds too (PEOPLE_SEARCH_KINDS): only for a viewer who may find them,
+ * an admin while SEARCH_KIND_VOICE_CHAT_ENABLED is on. Otherwise they aren't counted at all.
+ */
+export async function indexSummary(ctx: Pick<TenantContext, "tenantId" | "region">, deps: { store?: SearchStore; people?: boolean } = {}): Promise<IndexSummary> {
+  const manifests = (await (deps.store ?? searchStoreFor(ctx)).listManifests()).filter((m) => shownToPeople(m.status) && (deps.people === true || !isPeopleSearchKind(m.kind)));
+  const byKind: Partial<Record<IndexKind, number>> = {};
   let chunks = 0;
   let waitingForMeaning = 0;
   let last = "";

@@ -3,13 +3,14 @@ import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
 import { startReview } from "@/lib/content/blog/refreshReview";
 import { mayStartReview } from "@/lib/content/blog/refreshGate";
 import { autopilotHolds } from "./planLock";
-import { usageMeter } from "@/lib/plans/meter";
+import { countAction, usageMeter } from "@/lib/plans/meter";
 import { reconcileWithSavedMap } from "@/lib/content/blog/mapActions";
 import { checkPlanBlogFacts, matchPlanSeen, researchPlanBlog } from "@/lib/content/blog/hubActions";
 import { runArchitect } from "@/lib/content/create/architectRun";
 import { fillPlanNode } from "@/lib/content/create/fillPlan";
 import { IntakeSchema, planFromIntake } from "@/lib/content/create/intake";
 import { dropPick, pickNextUp, readNextUp } from "@/lib/nextUp/pick";
+import { retireWritten } from "@/lib/nextUp/chips";
 import { slotQuestionsFor } from "@/lib/contentStrategy/nextUp";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import { monthlyLimit } from "@/lib/plans/limits";
@@ -22,6 +23,8 @@ import type { Tenant } from "@/lib/types/tenant";
 import type { Workspace } from "@/lib/types/workspace";
 import type { AdvanceDeps, StepFn } from "./advance";
 import { draftsThisMonth, heldQuestionIds, notePlan, type StepPatch } from "./runs";
+import { asksText, theirsOnBrief, trayAskLines } from "./trays";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { recordPlanDraft } from "@/lib/agentRecord/drafts";
 import { isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
 
@@ -126,6 +129,9 @@ export const pickStep: StepFn = async (ctx, run, opts, deps: DraftDeps) => {
   // Every question a run took lately (going, sorted or written), so several runs a week never repeat one.
   const others = await heldQuestionIds(ctx, deps);
   let doc = await readNextUp(ctx, deps);
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): a pick whose question already has an article leaves
+  // for Done lately and is never taken; with none left, Next up is chosen again below.
+  if (doc) doc = await retireWritten(ctx, doc, { db: deps.db, now: deps.now });
   const now = (deps.now ?? (() => new Date()))().getTime();
   // A refresh pick (BLOG_FRESHNESS_ENABLED) is a Draft run's to take once reviews are on (BLOG_REFRESH_ENABLED);
   // otherwise it waits for a person, and the run writes something new.
@@ -194,14 +200,23 @@ export const createStep: StepFn = async (ctx, run, opts, deps: DraftDeps) => {
     const q = run.question;
     // Written for a slot of the approved content plan: the slot's other questions go in the brief too.
     const slotAsks = await slotQuestionsFor(ctx, q.questionId, { db: deps.db }).catch(() => [] as string[]);
-    const asks = [...slotAsks, ...(run.trays?.use ?? []).map((i) => (i.kind === "also" ? `Also searched: ${i.text}` : i.text))].join("\n");
+    const use = run.trays?.use ?? [];
+    // Cut at whole lines, so a competitor's line still reads as theirs.
+    const asks = asksText([...slotAsks, ...trayAskLines(use)]);
     const intake = IntakeSchema.parse({
       name: q.text.slice(0, 200),
       strategy: { objective: "brand_visibility", hubUrl: null },
       scope: { topics: [], spark: "" },
       knowledge: {},
       topology: { hubChannel: "blog", spokeChannels: settings.channels },
-      blog: { primaryQuestion: q.text.slice(0, 300), buyerQuestions: asks.slice(0, 6000), subjectId: q.subjectId, questionId: q.questionId },
+      blog: {
+        primaryQuestion: q.text.slice(0, 300),
+        buyerQuestions: asks,
+        subjectId: q.subjectId,
+        questionId: q.questionId,
+        // Competitors' questions go in as asked, with their figures and words noted (CONTENT_THEIR_FIGURES_ENABLED).
+        ...(isTheirFiguresEnabled() ? theirsOnBrief(use) : {}),
+      },
     });
     const fields = planFromIntake(intake);
     if (fields.blog) fields.blog = await reconcileWithSavedMap(ctx, fields.blog);
@@ -285,6 +300,8 @@ export const nodesStep: StepFn = async (ctx, run, opts, deps) => {
   const fresh = await getContentPlan(ctx, g.workspace.id, g.plan.id, deps.db);
   if (fresh?.autopilot?.runId === run.id) {
     await updateContentPlan(ctx, g.workspace.id, g.plan.id, { autopilot: { runId: run.id, state: "done", at: new Date().toISOString() } }, deps.db);
+    // AI credits: the plan, the article and its posts are one autopilot article, counted once as it finishes.
+    await countAction(ctx, "autopilot_article", 1, { db: deps.db });
     // The agent record: the autopilot's draft, as it finished it (soft, never fails the step).
     await recordPlanDraft(ctx, g.workspace.id, fresh, "autopilot", { db: deps.db });
   }

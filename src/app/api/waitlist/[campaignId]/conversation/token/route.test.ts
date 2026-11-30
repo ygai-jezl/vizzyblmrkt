@@ -1,14 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateAuthTokenParameters } from "@google/genai";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
-const { db, create, live, isRateLimited } = vi.hoisted(() => {
+const { db, create, live, isRateLimited, brand } = vi.hoisted(() => {
   const create = vi.fn(async (_params: unknown) => ({ name: "auth_tokens/abc" }));
   return {
     db: { current: null as unknown },
     create,
     live: { current: { authTokens: { create } } as unknown },
     isRateLimited: vi.fn(async (_subject: string, _config: unknown) => false),
+    // The brand's registry record, for the per brand check with AI credits (decision 34).
+    brand: { current: { id: "ten_A", orgPlan: "free", grantedFeatures: [] as string[] } as Record<string, unknown> },
   };
 });
 vi.mock("@/lib/tenant", async (orig) => {
@@ -17,6 +19,7 @@ vi.mock("@/lib/tenant", async (orig) => {
     ...actual,
     resolveTenantForRequest: async () => ({ tenantId: "ten_A", region: "us", source: "tenant_param" }),
     forTenant: (ctx: Parameters<typeof actual.forTenant>[0]) => actual.forTenant(ctx, db.current as never),
+    getTenantById: async () => brand.current,
     isRateLimited,
   };
 });
@@ -64,6 +67,41 @@ beforeEach(() => {
   vi.clearAllMocks();
   live.current = { authTokens: { create } };
   isRateLimited.mockResolvedValue(false);
+  brand.current = { id: "ten_A", orgPlan: "free", grantedFeatures: [] };
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("the sign-up voice chat per brand, with AI credits (decision 34)", () => {
+  const plansOn = () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+  };
+
+  it("keeps it for a Free or Pro brand while AI_CREDITS_ENABLED is off, whatever is held back", async () => {
+    plansOn();
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "waitlist_voice");
+    for (const plan of ["free", "pro"]) {
+      seed();
+      brand.current = { id: "ten_A", orgPlan: plan, grantedFeatures: [] };
+      expect((await token()).status, plan).toBe(200);
+    }
+  });
+
+  it("refuses a brand that may not use it with AI credits on, before minting or counting anything", async () => {
+    plansOn();
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "waitlist_voice");
+    seed();
+    const res = await token();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_included" });
+    expect(create).not.toHaveBeenCalled();
+    expect(minted()).toBe(0);
+    // Granted to the brand: a token, and still nothing counted as a voice chat at the mint.
+    brand.current = { id: "ten_A", orgPlan: "free", grantedFeatures: ["waitlist_voice"] };
+    expect((await token()).status).toBe(200);
+    expect(fake.dump("usage_meters")).toEqual([]);
+  });
 });
 
 describe("starting a waitlist voice chat (POST conversation/token)", () => {
@@ -203,5 +241,56 @@ describe("how many voice chat tokens a sign-up and a brand get (POST conversatio
     expect((await token()).status).toBe(503);
     expect(minted()).toBe(0);
     expect(isRateLimited).not.toHaveBeenCalled();
+  });
+});
+
+describe("the notice the widget showed (voice chat insights, ADR-0032)", () => {
+  const withNotice = (notice?: string) =>
+    POST(
+      new Request("https://yougrow.test/api/waitlist/beta/conversation/token?t=ten_A", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ referralToken: "REF1", ...(notice ? { notice } : {}) }),
+      }),
+      { params: Promise.resolve({ campaignId: "beta" }) },
+    );
+  const reading = () =>
+    fake.seed("campaigns", "beta", {
+      tenantId: "ten_A",
+      waitlistName: "Acme beta",
+      aiConversation: { enabled: true, leaderboardBonus: 5, readWithAi: true },
+      createdAt: "2026-10-01T00:00:00Z",
+    });
+  const kept = () => (fake.raw("signups", "su1")?.voiceTokens as { notice?: string } | undefined)?.notice;
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("keeps the version on the sign-up while it is the one in force", async () => {
+    vi.stubEnv("VOICE_INSIGHTS_ENABLED", "true");
+    seed();
+    reading();
+    expect((await withNotice("v1")).status).toBe(200);
+    expect(kept()).toBe("v1");
+    // A later token without it (the page no longer showed it) clears it.
+    expect((await withNotice()).status).toBe(200);
+    expect(kept()).toBeUndefined();
+  });
+
+  it("keeps nothing while the switch is off, the box is unticked, or the version isn't the one in force", async () => {
+    seed();
+    reading();
+    expect((await withNotice("v1")).status).toBe(200);
+    expect(kept()).toBeUndefined();
+    vi.stubEnv("VOICE_INSIGHTS_ENABLED", "true");
+    seed();
+    expect((await withNotice("v1")).status).toBe(200);
+    expect(kept()).toBeUndefined();
+    reading();
+    expect((await withNotice("v0")).status).toBe(200);
+    expect(kept()).toBeUndefined();
+  });
+
+  it("refuses a notice longer than a version", async () => {
+    seed();
+    expect((await withNotice("v1".repeat(10))).status).toBe(400);
   });
 });

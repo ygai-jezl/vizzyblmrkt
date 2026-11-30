@@ -121,6 +121,21 @@ describe("coverage one subject at a time", () => {
     expect(await store.get("sub", "sub_aaaaaaaa")).toMatchObject({ counts: { answered: 1 }, answeredIds: ["q_cccccccc"] });
   });
 
+  it("keeps when an article written for it last went live, only while Next up keeps up", async () => {
+    const db = await setup(rows());
+    await recountSubject(ctx, "sub_aaaaaaaa", { db });
+    const store = brandMapRecords(ctx, db);
+    expect(await store.get("sub", "sub_aaaaaaaa")).not.toHaveProperty("lastLiveAt");
+    for (const k of ["BRAND_MAP_NEXT_UP_ENABLED", "NEXT_UP_KEEP_UP_ENABLED"]) vi.stubEnv(k, "true");
+    const groups = db.writeCountFor("brand_maps", brandMapDocId("ten_A"));
+    // The counts are the same: only the time is kept, and the group's totals aren't added up again.
+    await recountSubject(ctx, "sub_aaaaaaaa", { db });
+    expect((await store.get("sub", "sub_aaaaaaaa"))?.lastLiveAt).toBe("2026-10-01T00:00:00.000Z");
+    expect(db.writeCountFor("brand_maps", brandMapDocId("ten_A"))).toBe(groups);
+    await recountSubject(ctx, "sub_bbbbbbbb", { db });
+    expect((await store.get("sub", "sub_bbbbbbbb"))?.lastLiveAt).toBeNull();
+  });
+
   it("recounts what a page row points at when it is written", async () => {
     const db = await setup([]);
     await recountSubject(ctx, "sub_bbbbbbbb", { db });

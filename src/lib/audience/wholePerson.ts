@@ -94,7 +94,8 @@ export async function loadWholePerson(
   ctx: TenantContext,
   personId: string,
   db?: FirestoreLike,
-  opts: { fields?: boolean; groups?: boolean; lookup?: UserLookup } = {},
+  /** `insights`: AI's reading of their voice chats, for an admin with VOICE_INSIGHTS_ENABLED (ADR-0032); off leaves it out. */
+  opts: { fields?: boolean; groups?: boolean; lookup?: UserLookup; insights?: boolean; nowMs?: number } = {},
 ): Promise<WholePerson | null> {
   const repo = forTenant(ctx, db);
   const contact = await repo.contacts.getById(personId);
@@ -139,6 +140,7 @@ export async function loadWholePerson(
       users: users.filter((u): u is NonNullable<typeof u> => !!u && u.status === "active"),
       connections: named,
       company,
+      insights: opts.insights ? { nowMs: opts.nowMs ?? Date.now() } : null,
     });
     fields = {
       values: Object.fromEntries(Object.entries(contact.fields ?? {}).filter(([id]) => live.has(id))),

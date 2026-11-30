@@ -44,11 +44,34 @@ export interface ResourceCount {
   byKind?: Partial<Record<TokenKind, number>>;
 }
 
+/**
+ * The part of a month's action counts that belongs to an organisation a brand left during the month
+ * (AI credits, src/lib/plans/credits.ts): its counts up to the move, written once the move commits.
+ */
+export interface OrganisationPart {
+  /** Raw action counts, by CreditActionId, as they stood at the move. */
+  actions: Record<string, number>;
+  /** When the move was counted (ISO). */
+  at: string;
+}
+
 export interface UsageMeterDoc {
   id: string;
   tenantId: string;
   /** "YYYY-MM", UTC. */
   month: string;
   meters: Record<string, ResourceCount>;
+  /**
+   * Paid actions that finished this month, by CreditActionId (AI_CREDITS_ENABLED): raw counts,
+   * priced only when read (credits.ts), so a price change never moves a month already counted.
+   * Absent on months counted before credits.
+   */
+  actions?: Record<string, number>;
+  /**
+   * For a brand moved to another organisation during the month: each organisation it left, by id,
+   * with its counts up to the move. The rest of the month's counts belong to the organisation the
+   * brand is in now.
+   */
+  orgParts?: Record<string, OrganisationPart>;
   updatedAt: string;
 }

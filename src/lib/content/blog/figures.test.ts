@@ -4,7 +4,9 @@ import {
   factFiguresOnPage,
   factWordedAs,
   figureSet,
+  knownFigures,
   normalizeFigure,
+  theirFiguresIn,
   unsupportedFigures,
   wordingShared,
   wordsOf,
@@ -51,6 +53,32 @@ describe("figures", () => {
     const reference = "Customer X grew from 550 to 2300 trials (a 4x lift) in 4 weeks.";
     const md = "Trials went from 550 to 2,300 — a 4x lift — and churn fell 38%.";
     expect(unsupportedFigures(md, reference)).toEqual(["38%"]);
+  });
+
+  it("reads competitors' figures as a reference reads numbers, once each, without years or bare digits", () => {
+    expect(
+      theirFiguresIn([
+        "Why do 73% of clinics lose patients?",
+        "From $1,200 a month in 2025, 73% say so",
+        null,
+        "How does GA4 track it?",
+        "7 ways to keep 5% more, 3x faster, from $9",
+        "A 10min wait, 24/7, at Tools like Studio 54",
+        "Since 1999, 2,000 clinics paid $2,000; 2030% growth",
+      ]),
+    ).toEqual(["73", "1200", "5", "3", "9", "10", "24", "54", "2000", "2030"]);
+  });
+
+  it("counts a number from what was written along the way only when it isn't a competitor's", () => {
+    const md = "Clinics lose 73% of new patients, and 38% come back.";
+    const ref = { trusted: "Our survey of 120 clinics.", derived: "Why do 73% of clinics lose patients? Do 38% come back?", theirs: ["73"] };
+    expect(unsupportedFigures(md, ref)).toEqual(["73%"]);
+    // The brand's own material says it too: supported, whoever else said it.
+    expect(unsupportedFigures(md, { ...ref, trusted: "Our survey: 73% of clinics lose new patients." })).toEqual([]);
+    // With none of theirs it reads exactly as one reference did.
+    const none = { ...ref, theirs: [] };
+    expect([...knownFigures(none)].sort()).toEqual([...figureSet(`${none.trusted}\n${none.derived}`)].sort());
+    expect(unsupportedFigures(md, none)).toEqual(unsupportedFigures(md, `${none.trusted}\n${none.derived}`));
   });
 
   it("confirms a fact only when every figure it states is on the page", () => {

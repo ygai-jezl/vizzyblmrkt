@@ -29,12 +29,15 @@ afterEach(() => {
   delete process.env.LIFECYCLE_AI_DRAFTS_ENABLED;
 });
 
-async function world(opts: { source?: "trigger" | "backfill" } = {}) {
+async function world(opts: { source?: "trigger" | "backfill"; users?: string[] } = {}) {
   const db = new FakeFirestore();
   seedWorld(db);
-  const user = seedUser(db, "alex");
-  const { journey, version } = await publishOnboarding(db, { mode: "test", testUserIds: ["alex"] });
-  await enrolUser(system, { journey, version, user, source: opts.source ?? "trigger", anchorAt: iso(T0) }, { db, nowMs: T0 });
+  // Alex, and anyone else asked for, all in the journey's test list.
+  const ids = opts.users ?? ["alex"];
+  const users = ids.map((id) => seedUser(db, id));
+  const user = users[0]!;
+  const { journey, version } = await publishOnboarding(db, { mode: "test", testUserIds: ids });
+  for (const u of users) await enrolUser(system, { journey, version, user: u, source: opts.source ?? "trigger", anchorAt: iso(T0) }, { db, nowMs: T0 });
   const enrolmentId = enrolmentDocId(journey.id, user.id);
 
   let now = T0;
@@ -73,6 +76,11 @@ async function world(opts: { source?: "trigger" | "backfill" } = {}) {
     run: (at: number) => {
       now = at;
       return processEnrolment(system, enrolmentId, deps);
+    },
+    /** Runs every person's enrolment at `at`. */
+    runAll: async (at: number) => {
+      now = at;
+      for (const u of users) await processEnrolment(system, enrolmentDocId(journey.id, u.id), deps);
     },
     prepare: (at: number, extra: { draftsPerDay?: number } = {}) => {
       now = at;
@@ -264,6 +272,60 @@ describe("AI lines: booking, preparing, approving, sending", () => {
     expect(d.validationIssues.length).toBeGreaterThan(0);
     await v.run(at);
     expect((await v.enrolment()).sentItems[1]).toMatchObject({ version: "fallback", reason: "validation_failed" });
+  });
+
+  it("counts each AI line that passes once, in one write for the brand's run, and none that fell back (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+      const actions = async (db: FakeFirestore) => (await forTenant(system, db).usageMeters.getById(usageMeterId(TENANT_ID, meterMonth(new Date()))))?.actions;
+      // Three people's AI-line emails booked for the same tick: three lines, one write.
+      const w = await world({ users: ["alex", "blake", "casey"] });
+      await w.runAll(T0);
+      await w.runAll(T0 + 15 * MIN);
+      const booked3 = await w.drafts();
+      expect(booked3).toHaveLength(3);
+      // Each person's send time differs a little: the tick comes once all three are due.
+      const tick = Math.max(...booked3.map((d) => Date.parse(d.prepareAt)));
+      const writes = vi.spyOn(w.db, "collection");
+      expect(await w.prepare(tick)).toMatchObject({ prepared: 3 });
+      expect(writes.mock.calls.filter(([name]) => name === "usage_meters")).toHaveLength(1);
+      expect(await actions(w.db)).toEqual({ ai_line: 3 });
+
+      const failed = await world();
+      const at = await booked(failed);
+      failed.setAnswer(null);
+      expect(await failed.prepare(at - 12 * HOUR)).toMatchObject({ fallback: 1 });
+      expect(await actions(failed.db)).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("uses the standard line for a brand whose plan leaves AI lines out, only with AI credits on (decision 34)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "lifecycle_ai_lines");
+    try {
+      // Off: every brand keeps its AI lines, whatever is held back.
+      const off = await world();
+      const at = await booked(off);
+      expect(await off.prepare(at - 12 * HOUR)).toMatchObject({ prepared: 1 });
+      vi.stubEnv("AI_CREDITS_ENABLED", "true");
+      vi.spyOn(console, "info").mockImplementation(() => undefined);
+      const w = await world();
+      const sendAt = await booked(w);
+      expect(await w.prepare(sendAt - 12 * HOUR)).toMatchObject({ fallback: 1 });
+      expect(await w.draft()).toMatchObject({ status: "use_fallback", fallbackReason: "ai_off" });
+      expect(w.prompts).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
   });
 
   it("re-predicts at prepare time: finishing onboarding overnight swaps the reminder for education", async () => {

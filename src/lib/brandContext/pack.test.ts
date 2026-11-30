@@ -14,6 +14,8 @@ import { contextPack, COVERED_SIM, dueArticleLines, FRESHNESS_SOURCE, packOwnUrl
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { situationKey } from "@/lib/brandMap/keys";
 import { StrategySchema } from "@/lib/types/brandStrategy";
+import { addLearned } from "@/lib/autopilot/learned";
+import { agentContextPack } from "./agentApi";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const NOW = Date.parse("2026-11-18T10:00:00.000Z");
@@ -109,6 +111,49 @@ describe("the context pack", () => {
       "No competitor article answers this question.",
       'Rival A: "Share of voice in 2026". Angle: a case study',
     ]);
+  });
+
+  it("keeps the numbers in competitors' words it shows, never a competitor's name, and leaves every line in", async () => {
+    vi.stubEnv("BRAND_MAP_NEXT_UP_ENABLED", "true");
+    vi.stubEnv("CREATE_AUTOPILOT_LEARNING_ENABLED", "true");
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    const deps = await setup(false);
+    deps.competitors = async () => ({
+      angles: [{ competitor: "37signals", title: "Keeping patients", angle: "Clinics lose 40% of patients", question: "How does GA4 attribute ChatGPT traffic?", format: null, publishedAt: "2026-11-10" }],
+      stats: [{ figure: "73%", about: "of clinics", url: "https://research.example.org/r", domain: "research.example.org" }],
+    });
+    deps.search = async () => ({ ok: true, result: { hits: [hit("competitor", "3M Health: 5 ways to keep patients", "Clinics keep 1,200 more a year")], reranked: false, meaning: true } });
+    // A competitor's question a person moved on the Learned list, and one of Google's.
+    await addLearned(A, { kind: "moved", text: "Why do 12% of patients never book again?", from: "person", theirs: true }, deps);
+    await addLearned(A, { kind: "moved", text: "Is a 30 minute visit enough for patients?", from: "person" }, deps);
+    const pack = await contextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    // The claims in their words, newest source first: no name ("37signals", "3M"), "GA4" or bare "5 ways".
+    expect(pack.theirFigures).toEqual(["40", "73", "1200", "12"]);
+    // Every line still shows, the 37signals angle and the numbered title included.
+    expect(pack.theirs.map((l) => l.text)).toEqual(expect.arrayContaining(['37signals: "Keeping patients". Angle: Clinics lose 40% of patients', '"3M Health: 5 ways to keep patients": Clinics keep 1,200 more a year']));
+    expect(pack.learned.map((l) => l.text)).toEqual(expect.arrayContaining(['Moved: "Why do 12% of patients never book again?"', 'Moved: "Is a 30 minute visit enough for patients?"']));
+    expect(packPromptBlock(pack, "research")).toContain("Clinics lose 40% of patients");
+    // Vizzy reads the lines, not the list.
+    const forVizzy = await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    expect(forVizzy.body).not.toHaveProperty("theirFigures");
+  });
+
+  it("has no competitors' numbers when nothing of theirs is in it, or with the switch off", async () => {
+    const deps = await setup(false);
+    deps.competitors = async () => null;
+    deps.search = async () => ({ ok: true, result: { hits: [hit("newsletter", "October newsletter: 12 ideas")], reranked: false, meaning: true } });
+    expect(await contextPack(A, { questionId: "q_aaaaaaaa" }, deps)).not.toHaveProperty("theirFigures");
+    // Their words with numbers, but the switch off: the pack is as it always was.
+    deps.competitors = async () => ({ angles: [{ competitor: "Rival", title: "Keeping patients", angle: "Clinics lose 40% of patients", question: "", format: null, publishedAt: "2026-11-10" }], stats: [] });
+    expect(await contextPack(A, { questionId: "q_aaaaaaaa" }, deps)).not.toHaveProperty("theirFigures");
+  });
+
+  it("never reads a competitor's name: a hit titled with the name alone gives only its snippet", async () => {
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    const deps = await setup(false);
+    deps.competitors = async () => null;
+    deps.search = async () => ({ ok: true, result: { hits: [hit("competitor", "Studio 54", "A clinic chain that keeps 80% of patients")], reranked: false, meaning: true } });
+    expect((await contextPack(A, { questionId: "q_aaaaaaaa" }, deps)).theirFigures).toEqual(["80"]);
   });
 
   it("checks coverage at the cut-off for the store the competitor readers use (ADR-0025)", async () => {

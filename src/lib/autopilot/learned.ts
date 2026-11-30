@@ -32,6 +32,8 @@ export interface LearnedInput {
   reason?: string;
   questionId?: string | null;
   from: LearnedEntry["from"];
+  /** The text is a question a competitor's article answers (a tray item of theirs). */
+  theirs?: boolean;
 }
 
 /** Keep one thing learned. The same kind and words again replaces the older entry. */
@@ -53,6 +55,7 @@ export async function addLearned(ctx: TenantContext, input: LearnedInput, deps: 
     from: input.from,
     at: nowOf(deps).toISOString(),
     by: input.from === "person" ? (ctx.userId ?? null) : null,
+    ...(input.theirs ? { theirs: true as const } : {}),
   };
   return repo.create(`lrn_${randomBytes(10).toString("hex")}`, entry);
 }
@@ -98,6 +101,11 @@ export function learnedLine(e: LearnedEntry): string {
  * question by shared words, then the newest, at most `limit`. Empty with the switch off.
  */
 export async function learnedLines(ctx: TenantContext, opts: { text?: string; limit?: number } = {}, deps: LearnedDeps = {}): Promise<string[]> {
+  return (await learnedPicked(ctx, opts, deps)).map(learnedLine);
+}
+
+/** The entries learnedLines tells, in its order (for a caller that needs to know where each came from). */
+export async function learnedPicked(ctx: TenantContext, opts: { text?: string; limit?: number } = {}, deps: LearnedDeps = {}): Promise<LearnedEntry[]> {
   if (!isAutopilotLearningEnabled()) return [];
   const limit = opts.limit ?? 8;
   const all = await listLearned(ctx, deps).catch(() => [] as LearnedEntry[]);
@@ -105,6 +113,5 @@ export async function learnedLines(ctx: TenantContext, opts: { text?: string; li
   const want = opts.text ? words(opts.text) : new Set<string>();
   const shared = (e: LearnedEntry) => [...words(e.text)].filter((w) => want.has(w)).length;
   const close = want.size ? all.filter((e) => shared(e) > 0).sort((a, b) => shared(b) - shared(a)) : [];
-  const picked = [...close, ...all.filter((e) => !close.includes(e))].slice(0, limit);
-  return picked.map(learnedLine);
+  return [...close, ...all.filter((e) => !close.includes(e))].slice(0, limit);
 }

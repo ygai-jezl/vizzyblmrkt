@@ -425,4 +425,28 @@ describe("the journey's own email style in the editor's draft save", () => {
     expect(stored(db, journey.id).pools[0]!.items[0]!.subject).toBe("Rebuilt {{user.first_name|there}}");
     expect(stored(db, journey.id).settings.emailStyle).toStrictEqual(NAVY);
   });
+
+  it("counts each email the model wrote in a journey drafted with AI, once it is saved (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const { forTenant } = await import("@/lib/tenant");
+    const actions = async (db: Parameters<typeof forTenant>[1]) => (await forTenant(ctx, db).usageMeters.getById(usageMeterId(ctx.tenantId, meterMonth(new Date()))))?.actions;
+    const { db, journey } = await setup();
+    // The model writes every email but the second, which keeps its template copy.
+    let calls = 0;
+    const generate = async () => (++calls === 2 ? null : JSON.stringify({ subject: "Rebuilt {{user.first_name|there}}", previewText: "Quick note", body: "<p>Hello {{user.first_name|there}}</p>" }));
+    const r = await generateJourneyDraft(ctx, journey.id, { brief: "Shorter" }, { db, generate });
+    expect(r.status).toBe(200);
+    const emails = stored(db, journey.id).pools.reduce((n, p) => n + p.items.length, 0);
+    expect(emails).toBeGreaterThan(1);
+    expect(await actions(db)).toEqual({ journey_email: emails - 1 });
+    // Nothing written by the model: nothing counted.
+    const none = await setup();
+    expect((await generateJourneyDraft(ctx, none.journey.id, { brief: "Shorter" }, { db: none.db, generate: async () => null })).status).toBe(200);
+    expect(await actions(none.db)).toBeUndefined();
+    vi.restoreAllMocks();
+  });
 });

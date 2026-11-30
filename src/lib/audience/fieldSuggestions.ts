@@ -13,6 +13,9 @@ import { setFieldValues, valueText } from "./fields";
 import { holdsScrubbedMark, identityScrubber } from "./identityScrubber";
 import { personHref } from "./paths";
 import { isVizzyTextFieldsEnabled } from "./peopleFlags";
+import type { EventActor } from "@/lib/ontology/events";
+import type { SignalRef } from "@/lib/types/agentAction";
+import { voiceChatSources } from "@/lib/voiceInsights/source";
 
 /**
  * Vizzy's field suggestions (AUDIENCE_VIZZY_FIELDS_ENABLED): one agent action per suggestion, of
@@ -130,8 +133,13 @@ function decidedByAPerson(a: AgentAction): boolean {
 export async function suggestFieldChanges(
   ctx: TenantContext,
   input: { personId: string; changes: Record<string, unknown>; why?: string | null },
-  /** `made`: the canvas route's stamp, kept on the suggestion (learning loops step 5). */
-  deps: { db?: FirestoreLike; nowMs?: number; made?: Made } = {},
+  /**
+   * `made`: the canvas route's stamp, kept on the suggestion (learning loops step 5). `requestedBy`:
+   * who asked, the team member in `ctx` unless given (voice chat insights: the system for the
+   * tick, the admin for Sum up this chat). `signals`: what it rests on (a `voice_chat` signal names
+   * the sign-up whose chat it came from, ADR-0032).
+   */
+  deps: { db?: FirestoreLike; nowMs?: number; made?: Made; requestedBy?: EventActor; signals?: SignalRef[] } = {},
 ): Promise<SuggestResult> {
   if (!isContactPersonId(input.personId)) return { ok: false, error: "person_not_found" };
   const personId = input.personId;
@@ -202,10 +210,10 @@ export async function suggestFieldChanges(
       proposal: { fields: proposed, why },
       basis: { fields: basis },
       fieldIds,
-      signals: [],
+      signals: deps.signals ?? [],
       review: { kind: "person_suggestion", href: `${personHref(personId)}#vizzy` },
-      // The team member who asked in the chat, by user id.
-      requestedBy: { type: "member", id: ctx.userId ?? null },
+      // The team member who asked in the chat, by user id, unless the caller says who asked.
+      requestedBy: deps.requestedBy ?? { type: "member", id: ctx.userId ?? null },
       expiresAt: new Date(nowMs + SUGGESTION_DAYS * 86_400_000).toISOString(),
       at,
     },
@@ -238,6 +246,8 @@ export interface SuggestionView {
   lines: SuggestionLine[];
   at: string;
   actedAt: string | null;
+  /** Where it came from, when not a chat with Vizzy: "From their voice chat on the {launch} sign-up page" (ADR-0032). */
+  from: string | null;
 }
 
 function lineValue(field: RecordField | undefined, v: unknown): string | null {
@@ -271,6 +281,7 @@ export async function suggestionsForPage(ctx: TenantContext, personId: ContactPe
     readFieldList(ctx, "person", deps.db),
   ]);
   const fields = new Map(list.items.map((f) => [f.key, f]));
+  const sources = await voiceChatSources(ctx, [...open, ...acted.actions.filter((a) => a.action === PERSON_FIELDS_ACTION)], deps.db).catch(() => new Map<string, string>());
   const view = (a: AgentAction, before: Record<string, unknown>, after: Record<string, unknown>): SuggestionView => ({
     id: a.id,
     rev: a.rev,
@@ -279,6 +290,7 @@ export async function suggestionsForPage(ctx: TenantContext, personId: ContactPe
     lines: linesOf(fields, before, after),
     at: a.createdAt,
     actedAt: a.actedAt,
+    from: sources.get(a.id) ?? null,
   });
   return {
     open: open.map((a) => view(a, fieldsUnder(a.basis), fieldsUnder(a.proposal))),

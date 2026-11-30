@@ -203,6 +203,34 @@ export const GitReconnectMarkSchema = z.object({
 });
 export type GitReconnectMark = z.infer<typeof GitReconnectMarkSchema>;
 
+/** At most this many repositories are kept on a GitHub App connection's list: the most the installation
+ *  listing reads (5 pages of 100), and GitHub's limit on `repository_ids` for one installation token. */
+export const MAX_SEEN_REPOS = 500;
+
+/** One repository a GitHub App install covered when its list was taken: GitHub's id, which survives a
+ *  rename, and its path then, lowercased as repoPathFromUrl gives it. */
+export const GitSeenRepoSchema = z.object({
+  id: z.number().int().positive(),
+  fullPath: z.string().min(3).max(512),
+});
+export type GitSeenRepo = z.infer<typeof GitSeenRepoSchema>;
+
+/**
+ * GitHub App only, written only with GITHUB_APP_LINK_ENABLED on (ADR-0030, addendum of 2026-11-30): the
+ * repositories the install had when an admin who sees all of it linked it, or came back from changing it
+ * on GitHub. Every read through the install is limited to these; one added since is held back until such
+ * an admin links it again. Replaced whole, never merged.
+ */
+export const GitSeenReposSchema = z.object({
+  repos: z.array(GitSeenRepoSchema).max(MAX_SEEN_REPOS),
+  /** The install had more repositories than the list holds: the first 500 GitHub listed were kept. */
+  capped: z.boolean().optional(),
+  takenAt: z.string(),
+  /** Firebase UID of the admin whose whole-install check the list follows. */
+  takenBy: z.string().optional(),
+});
+export type GitSeenRepos = z.infer<typeof GitSeenReposSchema>;
+
 /**
  * A per-tenant OAuth connection to a git host (GitHub/GitLab), used to clone
  * PRIVATE repos during knowledge ingestion. The access token is stored ENCRYPTED
@@ -245,6 +273,13 @@ export const GitConnectionSchema = z.object({
    * read, so a value this code doesn't know never breaks the tenant read.
    */
   accountType: z.enum(["User", "Organization"]).optional().catch(undefined),
+  /**
+   * GitHub App only: the repositories this brand may read through the install (GitSeenReposSchema).
+   * Lenient on read: a value this code can't read is dropped, and with GITHUB_APP_LINK_ENABLED on a
+   * connection without one lists nothing until an admin connects again, so a bad value fails closed.
+   * The knowledge scraper reads the raw value and refuses on one it can't read.
+   */
+  seenRepos: GitSeenReposSchema.optional().catch(undefined),
   scope: z.string().optional(),
   /** Firebase UID of the admin who connected. */
   connectedBy: z.string().optional(),
@@ -799,6 +834,8 @@ export const TenantSchema = z.object({
   translationsQueuedAt: z.string().nullable().optional(),
   /** Translation calls made on `day` (UTC date), for the daily cap (src/lib/i18n/translationsTick.ts). */
   translationCalls: z.object({ day: z.string(), count: z.number().int().nonnegative() }).optional(),
+  /** Voice chats AI read for the brand on `day` (UTC date), for the tick's daily cap (src/lib/voiceInsights/tick.ts, ADR-0032). */
+  voiceInsightCalls: z.object({ day: z.string(), count: z.number().int().nonnegative() }).optional(),
   /** AI-extracted brand kit (from an uploaded guidelines PDF); powers on-brand generation. */
   brandKit: BrandKitSchema.optional(),
   /** Authored, tenant-global brand voice (Summary/Do/Don't/guidelines); grounds all AI copy. */
@@ -818,6 +855,12 @@ export const TenantSchema = z.object({
   imageStyleSuggestion: ImageStyleSuggestionSchema.optional().catch(undefined),
   /** How often its notes go into articles by themselves (BRAND_NOTES_REST_ENABLED). Damaged reads as none: the defaults. */
   brandNotesRest: NotesRestSchema.optional().catch(undefined),
+  /**
+   * When a person last opened this brand's admin (ISO), written at most once a day by the admin
+   * layout while AI_CREDITS_ENABLED is on (decision 37). It holds no member id. Scheduled trending
+   * topics run only for brands opened in the last 14 days. Damaged reads as never.
+   */
+  lastAdminVisitAt: z.string().max(40).optional().catch(undefined),
   /** Features only some brands may use (GRANTED_ONLY_FEATURES) that this brand has; see
    *  src/lib/plans/brandAccess.ts. Set by scripts/grant-feature.ts until billing exists. */
   grantedFeatures: z.array(z.string().max(64)).max(50).optional().catch(undefined),

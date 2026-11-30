@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { BlogArticleMetaSchema, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
 import { applyCorrections, checkBlogFacts, parseCorrections, type FactCheckInput } from "./factCheck";
 import { NO_USAGE } from "@/lib/agents/gemini";
 import { SAMPLE_BRIEF } from "./testing/sampleArticle";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import { projectArticleMap } from "./articleMap";
+import { textMark } from "./brief";
 
 const BODY = [
   "# What is AI search visibility monitoring?",
@@ -170,6 +171,26 @@ describe("the blog fact check", () => {
 });
 
 describe("the fact check with a brand map", () => {
+  it("reads figures as the writer's check did, from the list it kept on the meta (CONTENT_THEIR_FIGURES_ENABLED)", async () => {
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const asked = "Does the Starter plan include 500 prompts?";
+    // The brief's own list never had 500: the writer's, on the meta, did.
+    const brief = { ...SAMPLE_BRIEF, buyerQuestions: asked, suggested: [textMark(asked)], theirFigures: ["73"] };
+    const run = async (meta: Record<string, unknown>) => {
+      const generate = vi.fn(async () => "OK");
+      const r = await checkBlogFacts(input({ brief, node: node(BODY, { blog: BlogArticleMetaSchema.parse(meta) }) }), { generate, now });
+      return { r, prompt: String((generate.mock.calls[0] as unknown[])[0]) };
+    };
+    const theirs = await run({ theirFigures: ["500"] });
+    expect(theirs.r.meta.unsupportedFigures).toEqual(["500"]);
+    expect(theirs.prompt).toContain("each sentence holding one must change: 500");
+    expect(theirs.r.meta.theirFigures).toEqual(["500"]);
+    const mine = await run({});
+    expect(mine.r.meta.unsupportedFigures).toEqual([]);
+    expect(mine.prompt).toContain("each sentence holding one must change: (none)");
+  });
+
   it("counts the map's statements as the brand's own material", async () => {
     const map = projectArticleMap({
       ...BrandMapDecidedSchema.parse({ identity: { name: "Acme", statement: "Acme measures how brands show up in AI answers.", isNot: ["A general SEO suite"] } }),

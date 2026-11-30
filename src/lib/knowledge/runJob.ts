@@ -112,6 +112,11 @@ export interface ProductMapJobVars {
   dateFacts?: boolean;
   /** The usage meter is on (USAGE_METER_ENABLED): the job records the model use it spends. */
   usageMeter?: boolean;
+  /**
+   * AI credits (AI_CREDITS_ENABLED): the paid action a run that finishes counts as, in the same
+   * write as its tokens. Absent for a product's first learn, which is free.
+   */
+  creditAction?: "repo_learn";
 }
 
 /** Build the runJob request for a repo analysis (pure — unit-tested). */
@@ -129,6 +134,8 @@ export function buildProductMapRunRequest(vars: ProductMapJobVars): ReturnType<t
             // Only sent when on, so a job image from before date facts sees nothing new.
             ...(vars.dateFacts ? [{ name: "DATE_FACTS", value: "true" }] : []),
             ...(vars.usageMeter ? [{ name: "USAGE_METER_ENABLED", value: "true" }] : []),
+            // Only sent with the meter on and for a charged run, so an image from before credits sees nothing new.
+            ...(vars.usageMeter && vars.creditAction ? [{ name: "CREDIT_ACTION", value: vars.creditAction }] : []),
           ],
         },
       ],

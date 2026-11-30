@@ -105,6 +105,15 @@ export function gitLinkChoiceCookieOptions(origin: string) {
   return { httpOnly: true, secure: origin.startsWith("https"), sameSite: "lax" as const, path: GIT_LINK_PATH, maxAge: 600 };
 }
 
+/** "Add repositories to this brand?" after a change on GitHub (ADR-0030, addendum of 2026-11-30). */
+export const GIT_REFRESH_CARD_COOKIE = "git_refresh_card";
+export const GIT_REFRESH_PATH = "/api/admin/integrations/github/refresh";
+
+/** The refresh card's cookie: ten minutes, scoped to the refresh route, Secure on https. */
+export function gitRefreshCardCookieOptions(origin: string) {
+  return { httpOnly: true, secure: origin.startsWith("https"), sameSite: "lax" as const, path: GIT_REFRESH_PATH, maxAge: 600 };
+}
+
 /**
  * Server-trusted origin for the OAuth `redirect_uri`. Pinned via GIT_OAUTH_ORIGIN
  * so a spoofed `Host`/`x-forwarded-host` header can't redirect the auth code to an

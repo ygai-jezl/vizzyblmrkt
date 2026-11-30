@@ -1,11 +1,12 @@
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { TOKEN_KINDS, type ModelTokens, type ResourceCount, type TokenKind } from "@/lib/types/usageMeter";
+import { TOKEN_KINDS, type ModelTokens, type ResourceCount, type TokenKind, type UsageMeterDoc } from "@/lib/types/usageMeter";
 import type { AiUsage } from "@/lib/agents/gemini";
 import { DEFAULT_LOCALE, normalizeLocale } from "@/lib/i18n/locale";
 import { isLoopsEnabled } from "@/lib/loops/flags";
-import { isUsageMeterEnabled } from "./flags";
+import { isAiCreditsEnabled, isUsageMeterEnabled } from "./flags";
+import { imageActionOf, organisationPartOf, type CreditActionId } from "./credits";
 import { isLimitedResource, monthlyLimitOf } from "./limits";
 import { newTally, openTallyFor, withTally, type EmbeddingTally } from "@/lib/agents/embeddingTally";
 import type { ResourceId, ResourcePurpose } from "./resources";
@@ -54,6 +55,12 @@ export interface RecordOptions {
   calls?: number;
   lostCalls?: number;
   byModel?: Record<string, number>;
+  /**
+   * Paid actions that finished with this use (AI_CREDITS_ENABLED): counted in the same write, so
+   * an action that ends as its units are recorded (a Vizzy turn, a sign-up voice chat's seconds)
+   * costs no second write. Ignored while AI credits are off.
+   */
+  actions?: Partial<Record<CreditActionId, number>>;
 }
 
 export interface MeterDeps {
@@ -75,6 +82,43 @@ export async function usageThisMonth(
   const month = deps.month ?? meterMonth(nowOf(deps));
   const doc = await forTenant(ctx as TenantContext, deps.db).usageMeters.getById(usageMeterId(ctx.tenantId, month));
   return (doc?.meters ?? {}) as Partial<Record<ResourceId, ResourceCount>>;
+}
+
+/** A brand's whole meter doc for this month (or another), with its action counts: null when none yet. */
+export async function meterDocThisMonth(
+  ctx: Pick<TenantContext, "tenantId" | "region">,
+  deps: MeterDeps & { month?: string } = {},
+): Promise<UsageMeterDoc | null> {
+  const month = deps.month ?? meterMonth(nowOf(deps));
+  return forTenant(ctx as TenantContext, deps.db).usageMeters.getById(usageMeterId(ctx.tenantId, month));
+}
+
+/**
+ * After a brand's move to another organisation commits (AI credits): its month's action counts so
+ * far are written onto its own meter doc as the part of the organisation it left (`orgParts`), so
+ * that organisation keeps them and the one it joined counts only what comes after. Best effort: a
+ * failure is logged and never fails the move. Nothing to write with AI credits off, or with no
+ * count this month.
+ */
+export async function splitMonthAtMove(
+  brand: Pick<TenantContext, "tenantId" | "region">,
+  fromOrganisationId: string,
+  deps: MeterDeps = {},
+): Promise<boolean> {
+  if (!isAiCreditsEnabled() || !fromOrganisationId) return false;
+  const now = nowOf(deps);
+  try {
+    const doc = await meterDocThisMonth(brand, { ...deps, now: () => now });
+    if (!doc?.actions || !Object.keys(doc.actions).length) return false;
+    const part = organisationPartOf(doc, fromOrganisationId, true);
+    const orgParts = { ...(doc.orgParts ?? {}), [fromOrganisationId]: { actions: part, at: now.toISOString() } };
+    await forTenant(brand as TenantContext, deps.db).usageMeters.update(doc.id, { orgParts });
+    console.info(`[usage] ${brand.tenantId} month split at a move from ${fromOrganisationId}: ${actionsText(part) || "none"}`);
+    return true;
+  } catch (err) {
+    console.warn(`[usage] ${brand.tenantId} month split at a move from ${fromOrganisationId} failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+    return false;
+  }
 }
 
 /**
@@ -189,6 +233,7 @@ export function usageMeter<R extends ResourceId>(
       const byModel = recordOpts.byModel ? modelsOf(recordOpts.byModel) : model ? { [model]: n } : null;
       const calls = recordOpts.calls !== undefined ? Math.max(0, Math.floor(recordOpts.calls)) : 1;
       const lostCalls = recordOpts.lostCalls !== undefined ? Math.max(0, Math.floor(recordOpts.lostCalls)) : lost ? 1 : 0;
+      const actions = recordOpts.actions && isAiCreditsEnabled() ? actionCounts(recordOpts.actions) : null;
       try {
         await forTenant(ctx as TenantContext, opts.db).usageMeters.increment(
           usageMeterId(ctx.tenantId, month),
@@ -207,10 +252,11 @@ export function usageMeter<R extends ResourceId>(
                 ...(kinds ? { byKind: kinds } : {}),
               },
             },
+            ...(actions ? { actions } : {}),
           },
           { month, updatedAt: now.toISOString() },
         );
-        console.info(`[usage] ${ctx.tenantId} ${resource} ${purpose} ${n}${model ? ` ${model}` : ""}${calls !== 1 ? ` ${calls} calls` : ""}${lost || lostCalls ? " lost" : ""}`);
+        console.info(`[usage] ${ctx.tenantId} ${resource} ${purpose} ${n}${model ? ` ${model}` : ""}${calls !== 1 ? ` ${calls} calls` : ""}${lost || lostCalls ? " lost" : ""}${actions ? ` ${actionsText(actions)}` : ""}`);
       } catch (err) {
         console.warn(`[usage] ${ctx.tenantId} ${resource} record failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
       }
@@ -240,7 +286,13 @@ export function aiUsage(ctx: Pick<TenantContext, "tenantId" | "region">, purpose
       return meter("model_tokens").record(total, { ...o, model, ...(kinds ? { kinds } : {}) });
     },
     recordSearches: (n, o) => meter("web_searches").record(n, o),
-    recordImages: (n) => meter("images").record(n),
+    // With AI credits on, each image counts as the action its purpose and model make it (a detailed
+    // image is drawn by the full model), by model too, in the same write. Off: as before.
+    recordImages: (n, model) => {
+      if (!isAiCreditsEnabled() || !model) return meter("images").record(n);
+      const action = imageActionOf(purpose, model);
+      return meter("images").record(n, { model, ...(action && n > 0 ? { actions: { [action]: n } } : {}) });
+    },
     brandLanguage: () =>
       (language ??= (opts.tenant !== undefined ? Promise.resolve(opts.tenant) : getTenantById(ctx.tenantId).catch(() => null)).then(
         (tenant) => normalizeLocale(tenant?.defaultLocale) ?? DEFAULT_LOCALE,
@@ -276,4 +328,71 @@ export async function embeddingBatch<T>(
 async function recordEmbeddingTally(ctx: Pick<TenantContext, "tenantId" | "region">, purpose: ResourcePurpose<"embedding_tokens">, tally: EmbeddingTally, deps: MeterDeps): Promise<void> {
   if (tally.calls === 0) return;
   await usageMeter(ctx, "embedding_tokens", purpose, deps).record(tally.tokens, { calls: tally.calls, lostCalls: tally.lostCalls, byModel: tally.byModel });
+}
+
+/** Counts as whole numbers above 0, by action. */
+function actionCounts(actions: Partial<Record<string, number>>): Record<string, number> | null {
+  const out: Record<string, number> = {};
+  for (const [a, n] of Object.entries(actions)) {
+    const v = typeof n === "number" && Number.isFinite(n) ? Math.floor(n) : 0;
+    if (v > 0) out[a] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+const actionsText = (actions: Record<string, number>) =>
+  Object.entries(actions)
+    .map(([a, n]) => `${a}x${n}`)
+    .join(" ");
+
+/**
+ * Count paid actions that finished for this brand (AI_CREDITS_ENABLED), in one merged write of
+ * increments on the brand's month doc: raw counts, priced when read (src/lib/plans/credits.ts).
+ * Called once where each action succeeds, so a failure is never counted. A failed write never
+ * fails the work it was counting. Off: nothing is written.
+ */
+export async function countActions(
+  ctx: Pick<TenantContext, "tenantId" | "region">,
+  actions: Partial<Record<CreditActionId, number>>,
+  deps: MeterDeps = {},
+): Promise<void> {
+  if (!isAiCreditsEnabled()) return;
+  const counts = actionCounts(actions);
+  if (!counts) return;
+  const now = nowOf(deps);
+  const month = meterMonth(now);
+  try {
+    await forTenant(ctx as TenantContext, deps.db).usageMeters.increment(usageMeterId(ctx.tenantId, month), { actions: counts }, { month, updatedAt: now.toISOString() });
+    console.info(`[usage] ${ctx.tenantId} actions ${actionsText(counts)}`);
+  } catch (err) {
+    console.warn(`[usage] ${ctx.tenantId} actions record failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+  }
+}
+
+/** One paid action that finished, `n` times (1 by default). */
+export function countAction(ctx: Pick<TenantContext, "tenantId" | "region">, action: CreditActionId, n = 1, deps: MeterDeps = {}): Promise<void> {
+  return countActions(ctx, { [action]: n }, deps);
+}
+
+/**
+ * A run's counts for one brand, kept in memory and written once as the run ends (`flush`): a
+ * lifecycle tick's AI lines, or a worker run's company lookups, are one write per brand per run.
+ */
+export class ActionTally {
+  private counts: Partial<Record<CreditActionId, number>> = {};
+
+  add(action: CreditActionId, n = 1): void {
+    this.counts[action] = (this.counts[action] ?? 0) + n;
+  }
+
+  get(action: CreditActionId): number {
+    return this.counts[action] ?? 0;
+  }
+
+  /** Write what was added, once, and start again. */
+  async flush(ctx: Pick<TenantContext, "tenantId" | "region">, deps: MeterDeps = {}): Promise<void> {
+    const counts = this.counts;
+    this.counts = {};
+    await countActions(ctx, counts, deps);
+  }
 }

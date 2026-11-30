@@ -141,3 +141,47 @@ describe("brand access with plans on", () => {
     expect(await brandCanUse(ctx, "competitors", down)).toBe(false);
   });
 });
+
+describe("the four costly paths checked with AI credits (decision 34)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const brandOn = (plan: string) => vi.fn(async () => ({ orgPlan: plan, grantedFeatures: [] }) as unknown as Tenant);
+  const plansOn = () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+  };
+
+  it("leaves all four to every Free and Pro brand while AI_CREDITS_ENABLED is off, plans on, with no read", async () => {
+    plansOn();
+    const { brandCanUseCostly, CREDIT_CHECKED_FEATURES, meteredFeaturesInForce } = await import("./brandAccess");
+    for (const plan of ["free", "pro"]) {
+      const load = brandOn(plan);
+      for (const f of CREDIT_CHECKED_FEATURES) expect(await brandCanUseCostly(ctx, f, load), `${plan} ${f}`).toBe(true);
+      expect(load).not.toHaveBeenCalled();
+    }
+    // Plan and usage and the dry runs don't list them either.
+    expect(meteredFeaturesInForce()).not.toContain("company_lookup");
+    // Even a copy that keeps one for granted brands: off, nobody loses it.
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "waitlist_voice");
+    expect(await brandCanUseCostly(ctx, "waitlist_voice", brandOn("free"))).toBe(true);
+  });
+
+  it("follows the plan with AI credits on: Free keeps the voice chat and AI lines, Pro and up keep all four", async () => {
+    plansOn();
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    const { brandCanUseCostly, meteredFeaturesInForce } = await import("./brandAccess");
+    expect(meteredFeaturesInForce()).toEqual(expect.arrayContaining(["company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"]));
+    const free = brandOn("free");
+    expect(await brandCanUseCostly(ctx, "waitlist_voice", free)).toBe(true);
+    expect(await brandCanUseCostly(ctx, "lifecycle_ai_lines", free)).toBe(true);
+    expect(await brandCanUseCostly(ctx, "company_lookup", free)).toBe(false);
+    expect(await brandCanUseCostly(ctx, "repo_rerun", free)).toBe(false);
+    for (const plan of ["pro", "ultra", "enterprise", "self_hosted"]) {
+      for (const f of ["company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"] as const) expect(await brandCanUseCostly(ctx, f, brandOn(plan)), `${plan} ${f}`).toBe(true);
+    }
+    // A grant adds one the plan leaves out, and GRANTED_ONLY_FEATURES holds one back.
+    expect(await brandCanUseCostly(ctx, "company_lookup", vi.fn(async () => ({ orgPlan: "free", grantedFeatures: ["company_lookup"] }) as unknown as Tenant))).toBe(true);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "waitlist_voice");
+    expect(await brandCanUseCostly(ctx, "waitlist_voice", brandOn("ultra"))).toBe(false);
+  });
+});

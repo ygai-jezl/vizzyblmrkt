@@ -8,8 +8,19 @@ vi.mock("@/lib/tenant", () => ({
   forTenant: () => ({ workspaces: { find: async () => [{ id: "ws1", name: "Blog", updatedAt: "2026-10-01" }] } }),
 }));
 vi.mock("@/lib/tenant/workspaceContent", () => ({ listContentPlans: vi.fn(async () => []) }));
+// AI credits: the actions each success counts (countAction), recorded here.
+const counted = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+vi.mock("@/lib/plans/meter", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/plans/meter")>()),
+  countAction: async (...args: unknown[]) => {
+    counted.calls.push(args.slice(1, 3));
+  },
+}));
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+  counted.calls = [];
+});
 
 const ANSWER = [
   "Here is the map:",
@@ -144,6 +155,8 @@ describe("research for the brand map", () => {
     expect(prompt).not.toContain("elsewhere.example");
     expect(prompt).toContain("UNTRUSTED DATA");
     expect(r.ok && r.items.some((i) => i.change.type === "add_profile" && i.change.url === "https://x.com/acme_example")).toBe(true);
+    // One Research with Google, counted once it answered.
+    expect(counted.calls).toEqual([["research_google", 1]]);
   });
 
   it("refuses without a model, and with nothing to read", async () => {
@@ -174,6 +187,7 @@ describe("research for the brand map", () => {
       },
     );
     expect(r).toEqual({ ok: false, status: 502, error: "research_failed" });
+    expect(counted.calls).toEqual([]);
   });
 
   it("files nothing at the month's web search cap, and says so", async () => {
@@ -190,6 +204,7 @@ describe("research for the brand map", () => {
       },
     );
     expect(r).toEqual({ ok: false, status: 429, error: "search_limit" });
+    expect(counted.calls).toEqual([]);
   });
 });
 
@@ -228,6 +243,8 @@ describe("research on a map at any size", () => {
       },
     );
     expect(r.ok).toBe(true);
+    // A larger run counts at its own price.
+    expect(counted.calls).toEqual([["brand_map_large", 1]]);
     const prompt = grounded.mock.calls[0]![0];
     expect(prompt).toContain("There is no set number");
     expect(prompt).not.toContain("3 to 5");

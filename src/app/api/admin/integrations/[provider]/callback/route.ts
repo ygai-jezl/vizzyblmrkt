@@ -4,10 +4,12 @@ import { randomUUID } from "node:crypto";
 import { integrationsHopAdmin, type HopGate } from "@/lib/integrations/admin";
 import {
   GIT_LINK_CHOICE_COOKIE,
+  GIT_REFRESH_CARD_COOKIE,
   GIT_STATE_COOKIE,
   PROVIDERS,
   gitCallbackPath,
   gitLinkChoiceCookieOptions,
+  gitRefreshCardCookieOptions,
   gitStateCookieOptions,
   isGitProvider,
   oauthOrigin,
@@ -24,11 +26,17 @@ import {
   chooseToken,
   connectState,
   isConnectStep,
+  type HopStep,
   linkableInstalls,
+  addedSince,
+  checkRefresh,
+  refreshCardToken,
   saveAppConnection,
   verifyLinkableInstall,
   type InstallChoice,
 } from "@/lib/integrations/githubAppLink";
+import type { GitSeenRepos } from "@/lib/types/tenant";
+import { seenFromListing } from "@/lib/integrations/seenRepos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,11 +67,12 @@ function hopWithNonce(url: string, nonce: string, origin: string): NextResponse 
   return res;
 }
 
-/** Through GitHub's authorize page with a fresh state and nonce, to "Which GitHub account?".
- *  `hint` is an install GitHub named, listed first when the person may link it. */
-function toAuthorize(app: GitHubAppConfig, origin: string, tenantId: string, hint: number | null): NextResponse {
+/** Through GitHub's authorize page with a fresh state and nonce: to "Which GitHub account?" (`link`,
+ *  where `hint` is an install GitHub named, listed first when the person may link it), or to refresh
+ *  the list of repositories a brand may read after a change on GitHub (`refresh`, naming the install). */
+function toAuthorize(app: GitHubAppConfig, origin: string, tenantId: string, hint: number | null, step: HopStep = "link"): NextResponse {
   const nonce = randomUUID();
-  const state = connectState(tenantId, "link", nonce, hint);
+  const state = connectState(tenantId, step, nonce, hint);
   return hopWithNonce(authorizeUrl(app, `${origin}${gitCallbackPath("github")}`, state), nonce, origin);
 }
 
@@ -99,6 +108,15 @@ async function holdsInstall(tenantId: string, installationId: number): Promise<b
  * install: the installs the person may link go into the git_link_choice cookie and the page
  * opens "Which GitHub account?" (`choose=github`), with how many were left out (even when that is
  * all of them), or GitHub's install page when the app is on none they can reach.
+ *
+ * The list of repositories a brand may read (ADR-0030, addendum of 2026-11-30): with linking on, a
+ * change made on GitHub to an install the brand holds sends an admin through the authorize page with
+ * a `refresh` state. Back with their code (bound to this browser like every hop), when they see the
+ * whole install and it has repositories the brand's list doesn't, the page opens "Add repositories to
+ * this brand?" (`confirm=github`), naming the brand and the repositories, from a signed card in the
+ * git_refresh_card cookie. Only that card's POST writes. This route never writes the list, so a
+ * crafted link, or a brand left open by mistake, can't change it. Anyone who sees only part of the
+ * install, and every member, gets no card: what was added stays held back (`held=1`).
  */
 export async function GET(
   req: Request,
@@ -138,7 +156,10 @@ export async function GET(
     if (!session) return back(origin, { status: "error", reason: "forbidden", provider });
     try {
       if (hasInstallation && (await holdsInstall(session.tenantId, installationId))) {
-        return back(origin, { status: "ok", provider, updated: "1" });
+        // With linking on, an admin's code may refresh the brand's list (only if they see the whole
+        // install); a member's change stands on GitHub and anything added waits.
+        if (linking && gate.ok) return toAuthorize(linking, origin, gate.ctx.tenantId, installationId, "refresh");
+        return back(origin, { status: "ok", provider, updated: "1", ...(linking ? { held: "1" } : {}) });
       }
     } catch {
       return back(origin, { status: "error", reason: "exception", provider });
@@ -165,8 +186,10 @@ export async function GET(
   if (!code || !stateRaw) return back(origin, { status: "error", reason: "missing_code", provider });
 
   const state = verifyState(stateRaw);
-  // A choose token only lists installs to pick from; it never stands in for OAuth state.
-  if (!state || state.t !== ctx.tenantId || state.p !== provider || !isConnectStep(state.m)) {
+  // A choose token only lists installs to pick from; it never stands in for OAuth state. A refresh
+  // state is accepted only with linking on, and never finishes a connection.
+  const refreshing = Boolean(linking) && state?.m === "refresh";
+  if (!state || state.t !== ctx.tenantId || state.p !== provider || !(isConnectStep(state.m) || refreshing)) {
     return back(origin, { status: "error", reason: "bad_state", provider });
   }
   if (typeof state.ts !== "number" || Date.now() - state.ts > STATE_MAX_AGE_MS) {
@@ -178,6 +201,31 @@ export async function GET(
   const cookieNonce = (await cookies()).get(GIT_STATE_COOKIE)?.value ?? "";
   if (!cookieNonce || typeof state.n !== "string" || cookieNonce !== state.n) {
     return back(origin, { status: "error", reason: "bad_state", provider });
+  }
+
+  // Back from the authorize page after a change on GitHub: when this person sees the whole install and
+  // it has repositories the brand's list doesn't, a card to confirm them. Nothing is written here.
+  if (linking && refreshing) {
+    const id = state.i;
+    if (typeof id !== "number" || !Number.isInteger(id) || id <= 0 || !ctx.userId) {
+      return back(origin, { status: "error", reason: "bad_state", provider });
+    }
+    try {
+      const r = await checkRefresh({ code, redirectUri, installationId: id }, linking);
+      if (!r.ok) {
+        if (r.reason === "held") return back(origin, { status: "ok", provider, updated: "1", held: "1" });
+        return back(origin, { status: "error", reason: r.reason, provider });
+      }
+      const conn = (await getTenantById(ctx.tenantId))?.gitConnections?.github;
+      if (conn?.kind !== "app" || conn.installationId !== id) return back(origin, { status: "error", reason: "not_connected", provider });
+      // Nothing new: a removal needs no confirming, and drops out of the list on its own.
+      if (!addedSince(r.listing, conn.seenRepos).length) return back(origin, { status: "ok", provider, updated: "1" });
+      const res = back(origin, { status: "ok", provider, updated: "1", confirm: provider });
+      res.cookies.set(GIT_REFRESH_CARD_COOKIE, refreshCardToken(ctx.tenantId, ctx.userId, randomUUID(), id, r.digest), gitRefreshCardCookieOptions(origin));
+      return res;
+    } catch {
+      return back(origin, { status: "error", reason: "exception", provider });
+    }
   }
 
   // Back from the authorize page: list the installs this person may link. Never linked
@@ -206,12 +254,15 @@ export async function GET(
   const revokeReplaced = isConnectorRevokeEnabled();
   if (app && hasInstallation) {
     try {
-      // With linking on, an install is linked only when the person sees all of it (decision 7).
+      // With linking on, an install is linked only when the person sees all of it (decision 7), and the
+      // very list that check passed is kept as the repositories the brand may read (ADR-0030, 2026-11-30).
       let install: Omit<InstallChoice, "repositorySelection">;
+      let seen: GitSeenRepos | undefined;
       if (linking) {
         const v = await verifyLinkableInstall({ code, redirectUri, installationId }, linking);
         if (!v.ok) return back(origin, { status: "error", reason: v.reason, provider });
         install = v.install;
+        seen = seenFromListing(v.listing, ctx.userId);
       } else {
         const v = await verifyUserInstallation({ code, installationId, redirectUri }, app);
         if (!v.ok) return back(origin, { status: "error", reason: v.reason, provider });
@@ -219,7 +270,7 @@ export async function GET(
       }
       // Switch now: an older GitHub connection's token is replaced by the installation,
       // and revoked after the save (CONNECTOR_REVOKE_ENABLED). An install is never uninstalled.
-      await saveAppConnection(ctx.tenantId, ctx.userId, install);
+      await saveAppConnection(ctx.tenantId, ctx.userId, install, seen);
       return back(origin, { status: "ok", provider });
     } catch {
       return back(origin, { status: "error", reason: "exception", provider });

@@ -239,6 +239,11 @@ export interface Competitor {
   leaseUntil: string | null;
   leaseId: string | null;
   addedBy: string | null;
+  /**
+   * When its setup first reached watching and was counted as one added competitor (AI credits,
+   * AI_CREDITS_ENABLED). Unset before then, and on competitors set up before credits.
+   */
+  setupCountedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

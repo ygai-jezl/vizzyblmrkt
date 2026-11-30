@@ -1,6 +1,7 @@
 import { headers, cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { resolveTenantForRequest, forTenant, getTenantById } from "@/lib/tenant";
+import { widgetVoiceNotice } from "@/lib/voiceInsights/notice";
 import { originFromHeaders } from "@/lib/http/origin";
 import { getLeaderboard } from "@/lib/waitlist/leaderboard";
 import { SignupForm } from "@/components/waitlist/SignupForm";
@@ -8,6 +9,7 @@ import { StatusCheck } from "@/components/waitlist/StatusCheck";
 import { WaitlistClosed } from "@/components/waitlist/WaitlistClosed";
 import { LanguageSwitcher } from "@/components/waitlist/LanguageSwitcher";
 import { isClosed } from "@/lib/waitlist/closed";
+import { withVoiceChatAsOffered } from "@/lib/waitlist/voiceOffered";
 import { localeInfo, resolveVisitorLocale, supportedLocalesFor } from "@/lib/i18n/locale";
 import { getMessage, getWidgetMessages, formatNumber, pluralText } from "@/lib/i18n/messages";
 import {
@@ -56,13 +58,15 @@ export default async function EmbedPage({
   if (!ctx) notFound();
 
   const repo = forTenant(ctx);
-  const campaign = await repo.campaigns.getById(campaignId);
-  if (!campaign) notFound();
+  const stored = await repo.campaigns.getById(campaignId);
+  if (!stored) notFound();
 
   // Per-visitor content language: ?lng= / cookie → Accept-Language → launch
   // default, clamped to the launch's supported set (campaign over tenant).
   // Resolved server-side so SSR and hydration agree.
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
+  // The voice chat only where the brand's plan includes it (AI credits on, decision 34).
+  const campaign = await withVoiceChatAsOffered(ctx, stored, tenant);
   const cookieLng = (await cookies()).get("lng")?.value;
   const locale = resolveVisitorLocale({
     explicit: (get("lng") || undefined) ?? cookieLng,
@@ -89,8 +93,10 @@ export default async function EmbedPage({
   // SignupSuccess card, and EmbedAutoResize grows the iframe to fit it (exactly
   // as it already does for the social-share section). Mic delegation for the
   // iframe is handled in next.config.ts + embed.js.
+  // The notice line shows while the launch reads its chats with AI (VOICE_INSIGHTS_ENABLED, ADR-0032).
+  const aiNotice = campaign.aiConversation?.enabled ? await widgetVoiceNotice(ctx, campaign, tenant, async () => tenant) : undefined;
   const aiConversation = campaign.aiConversation?.enabled
-    ? { enabled: true, introLine: campaign.aiConversation.introLine }
+    ? { enabled: true, introLine: campaign.aiConversation.introLine, ...(aiNotice ? { notice: aiNotice } : {}) }
     : undefined;
 
   const totalSignups = showCount

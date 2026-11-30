@@ -1,4 +1,5 @@
 import { forTenant } from "@/lib/tenant";
+import { ActionTally, countAction } from "@/lib/plans/meter";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { listAllTenants } from "@/lib/tenant/registry";
@@ -197,7 +198,14 @@ export async function translateOne(
   ctx: TenantContext,
   tenant: Tenant,
   id: string,
-  opts: { db?: FirestoreLike; nowMs: number; translate?: TranslationsDeps["translate"]; source?: JourneySource | null },
+  opts: {
+    db?: FirestoreLike;
+    nowMs: number;
+    translate?: TranslationsDeps["translate"];
+    source?: JourneySource | null;
+    /** AI credits: the lane run's translations, written once per brand as its turn ends. */
+    tally?: ActionTally;
+  },
 ): Promise<TranslateOutcome> {
   const repo = forTenant(ctx, opts.db);
   const now = iso(opts.nowMs);
@@ -239,6 +247,9 @@ export async function translateOne(
   // What made it (LOOPS_ENABLED, learning loops step 5): counted made once its draft is kept, with
   // no stamp on the record yet and no type, as a translation is part of its journey, not a new one.
   if (res.ok) await countMade(ctx, "translation", (await learnedFor(ctx, "translation", { promptId: "i18n.translate_email" })).stamp, { db: opts.db });
+  // AI credits: a translation kept as a draft counts once; one that failed costs nothing.
+  if (res.ok && opts.tally) opts.tally.add("translation");
+  else if (res.ok) await countAction(ctx, "translation", 1, { db: opts.db });
   return res.ok ? "made" : "failed";
 }
 
@@ -256,6 +267,8 @@ export async function runTranslations(opts: { deadlineMs: number }, deps: Transl
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     const repo = forTenant(ctx, deps.db);
     const seen = t.translationsQueuedAt!;
+    // AI credits: this brand's translations in this run, one write when its turn ends.
+    const tally = new ActionTally();
     try {
       result.brands += 1;
       const due = await repo.lifecycleJourneys.find({ where: [["translationsDue", "==", true]], limit: LANE.JOURNEYS_PER_RUN });
@@ -276,10 +289,10 @@ export async function runTranslations(opts: { deadlineMs: number }, deps: Transl
         if (q.kind === "article" && opts.deadlineMs - clock() < ARTICLE_TRANSLATE_TIMEOUT_MS + 5_000) continue;
         const outcome =
           q.kind === "article"
-            ? await translateArticleOne(ctx, t, q.id, { db: deps.db, nowMs: clock(), deadlineMs: opts.deadlineMs, dailyCap: LANE.DAILY_CAP, translate: deps.translateArticle })
+            ? await translateArticleOne(ctx, t, q.id, { db: deps.db, nowMs: clock(), deadlineMs: opts.deadlineMs, dailyCap: LANE.DAILY_CAP, translate: deps.translateArticle, tally })
             : q.kind === "journey_email"
-              ? await translateOne(ctx, t, q.id, { db: deps.db, nowMs: clock(), translate: deps.translate })
-              : await translateLaunchOne(ctx, t, q.id, { db: deps.db, nowMs: clock(), dailyCap: LANE.DAILY_CAP, translate: deps.translateLaunch });
+              ? await translateOne(ctx, t, q.id, { db: deps.db, nowMs: clock(), translate: deps.translate, tally })
+              : await translateLaunchOne(ctx, t, q.id, { db: deps.db, nowMs: clock(), dailyCap: LANE.DAILY_CAP, translate: deps.translateLaunch, tally });
         if (outcome === "made" || outcome === "failed") calls += 1;
         if (outcome === "made") result.made += 1;
         if (outcome === "failed") result.failed += 1;
@@ -296,6 +309,9 @@ export async function runTranslations(opts: { deadlineMs: number }, deps: Transl
       }
     } catch (err) {
       console.warn(`[translations] ${t.id}:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+    } finally {
+      // What was made before any failure still counts (a failed write never fails the lane).
+      await tally.flush(ctx, { db: deps.db });
     }
   }
   (deps.log ?? ((line: string) => console.info(line)))(

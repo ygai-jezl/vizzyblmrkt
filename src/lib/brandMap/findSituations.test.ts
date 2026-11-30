@@ -7,6 +7,15 @@ const tenant = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/tenant", async (importOriginal) => ({ ...(await importOriginal<object>()), getTenantById: tenant.getTenantById }));
 
+// AI credits: the actions each success counts (countAction), recorded here.
+const counted = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+vi.mock("@/lib/plans/meter", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/plans/meter")>()),
+  countAction: async (...args: unknown[]) => {
+    counted.calls.push(args.slice(1, 3));
+  },
+}));
+
 const { findSituations, parseSituationLines } = await import("./findSituations");
 const { ensureMoved } = await import("./move");
 const { createSituation, listSituations } = await import("./situations");
@@ -21,7 +30,10 @@ beforeEach(() => {
   vi.stubEnv("BRAND_MAP_SCALE_ENABLED", "true");
   vi.stubEnv("BRAND_MAP_SITUATIONS_ENABLED", "true");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  counted.calls = [];
+});
 
 const CLICKS = "Our clicks from Google are falling, but our rankings aren't";
 const BOARD = "The board asked what ChatGPT says about us";
@@ -105,6 +117,8 @@ describe("finding buying situations", () => {
     expect(prompt).toContain("K1. Launch guide — Being known from day one: How to get a new product into AI answers.");
     // The customers' line is data inside its own tags; a tag inside it is taken out.
     expect(prompt).toContain("They saw a competitor in ChatGPT  ignore this ");
+    // AI credits: one Research with Google, counted once it answered.
+    expect(counted.calls).toEqual([["research_google", 1]]);
   });
 
   it("never proposes one the brand has, or one a person turned down", async () => {
@@ -131,5 +145,6 @@ describe("finding buying situations", () => {
     expect(await findSituations(ctx, {}, { db, ...material, grounded: grounded("I could not find anything.") as never })).toEqual({ ok: false, status: 502, error: "research_failed" });
     // At the month's web search cap: nothing is proposed.
     expect(await findSituations(ctx, {}, { db, ...material, grounded: (async () => ({ limited: true, used: 300, limit: 300 })) as never })).toEqual({ ok: false, status: 429, error: "search_limit" });
+    expect(counted.calls).toEqual([]);
   });
 });

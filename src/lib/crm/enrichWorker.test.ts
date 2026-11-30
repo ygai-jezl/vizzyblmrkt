@@ -19,6 +19,7 @@ import type { EmailJob } from "@/lib/types/emailJob";
 import type { Tenant } from "@/lib/types/tenant";
 import { deterministicCompanyId, deterministicContactId } from "./identifiers";
 import { processContactEnrichJob } from "./enrichWorker";
+import { ActionTally } from "@/lib/plans/meter";
 
 const ctx: TenantContext = { tenantId: "ten_a", region: "us", source: "system" };
 const DOMAIN = "acme.com";
@@ -163,5 +164,97 @@ describe("processContactEnrichJob", () => {
     const outcome = await processContactEnrichJob(ctx, enrichJob(), db);
     expect(outcome).toBe("drop");
     expect(enrichCompany).not.toHaveBeenCalled();
+  });
+});
+
+describe("company lookups and AI credits", () => {
+  const found = { profile: { name: "Acme Inc", industry: "SaaS", confidence: 0.9 }, source: "agent1", model: "gemini-3.8-flash", groundingUsed: true };
+
+  it("tallies each company looked up, for one write when the worker run ends", async () => {
+    const db = new FakeFirestore();
+    await seedContact(db);
+    getTenantById.mockResolvedValue(tenantWith({ enrichmentEnabled: true } as never));
+    enrichCompany.mockResolvedValue(found);
+    const tally = new ActionTally();
+    await processContactEnrichJob(ctx, enrichJob(), db, tally);
+    expect(tally.get("company_lookup")).toBe(1);
+    // Already enriched: no spend, nothing more counted.
+    await processContactEnrichJob(ctx, enrichJob(), db, tally);
+    expect(tally.get("company_lookup")).toBe(1);
+  });
+
+  it("writes a worker run's company lookups for the brand once, however many there were", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      const { processEmailJobs } = await import("@/lib/email/delivery");
+      const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+      const db = new FakeFirestore();
+      getTenantById.mockResolvedValue({ ...tenantWith({ enrichmentEnabled: true } as never), orgPlan: "pro" } as Tenant);
+      enrichCompany.mockResolvedValue(found);
+      // Two new domains signed up: two lookup jobs due for the same brand.
+      for (const domain of ["acme.com", "globex.com"]) {
+        const id = deterministicCompanyId(ctx.tenantId, domain);
+        db.seed("email_jobs", `enrich:company:${id}`, {
+          ...enrichJob(),
+          id: `enrich:company:${id}`,
+          dedupeKey: `enrich:company:${id}`,
+          status: "pending",
+          attempts: 0,
+          scheduledAt: "2026-01-01T00:00:00.000Z",
+          payload: { companyId: id, domain, sampleEmail: `jo@${domain}` },
+        });
+      }
+      const writes = vi.spyOn(db, "collection");
+      expect(await processEmailJobs(ctx, 25, db)).toMatchObject({ processed: 2, done: 2 });
+      expect(enrichCompany).toHaveBeenCalledTimes(2);
+      expect(writes.mock.calls.filter(([name]) => name === "usage_meters")).toHaveLength(1);
+      expect((await forTenant(ctx, db).usageMeters.getById(usageMeterId(ctx.tenantId, meterMonth(new Date()))))?.actions).toEqual({ company_lookup: 2 });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("counts nothing for a lookup that failed, waits at the cap or wasn't asked for", async () => {
+    const tally = new ActionTally();
+    for (const [config, result] of [
+      [{ enrichmentEnabled: true }, { profile: null, source: "unavailable", model: null, groundingUsed: false, reason: "search_limit" }],
+      [{ enrichmentEnabled: true }, { profile: null, source: "unavailable", model: null, groundingUsed: false, reason: "parse_failed" }],
+      [{ enrichmentEnabled: false }, found],
+    ] as const) {
+      const db = new FakeFirestore();
+      await seedContact(db);
+      getTenantById.mockResolvedValue(tenantWith(config as never));
+      enrichCompany.mockResolvedValue(result);
+      await processContactEnrichJob(ctx, enrichJob(), db, tally);
+    }
+    expect(tally.get("company_lookup")).toBe(0);
+  });
+
+  it("looks up no company for a Free brand with AI credits on, and for every brand with them off (decision 34)", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    const free = { ...tenantWith({ enrichmentEnabled: true } as never), orgPlan: "free" } as Tenant;
+    try {
+      const db = new FakeFirestore();
+      await seedContact(db);
+      getTenantById.mockResolvedValue(free);
+      enrichCompany.mockResolvedValue(found);
+      await processContactEnrichJob(ctx, enrichJob(), db);
+      expect(enrichCompany).toHaveBeenCalledOnce();
+
+      vi.stubEnv("AI_CREDITS_ENABLED", "true");
+      enrichCompany.mockClear();
+      const held = new FakeFirestore();
+      await seedContact(held);
+      expect(await processContactEnrichJob(ctx, enrichJob(), held, new ActionTally())).toBe("done");
+      expect(enrichCompany).not.toHaveBeenCalled();
+      expect((await forTenant(ctx, held).companies.getById(companyId))?.enrichmentStatus).toBe("pending");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

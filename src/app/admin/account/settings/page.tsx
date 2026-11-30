@@ -24,6 +24,7 @@ import { LearningSettingCard } from "@/components/admin/settings/LearningSetting
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { readBrandPointers } from "@/lib/tenant/loops";
 import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isSearchKindVoiceChatEnabled } from "@/lib/voiceInsights/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -107,7 +108,9 @@ async function learningSetting(ctx: TenantContext): Promise<ReactElement | null>
  */
 export default async function AccountSettingsPage() {
   const ctx = await requireAdminContext();
-  const search = isSearchUiEnabled() ? <SearchSettingsCard isAdmin={ctx.role === "admin"} decks={isRaiseKitEnabled()} /> : null;
+  const search = isSearchUiEnabled() ? (
+    <SearchSettingsCard isAdmin={ctx.role === "admin"} decks={isRaiseKitEnabled()} voiceChats={ctx.role === "admin" && isSearchKindVoiceChatEnabled()} />
+  ) : null;
   const market = isBrandSignalsEnabled() ? <GoogleMarketCard isAdmin={ctx.role === "admin"} /> : null;
   const zone = isBlogDatesEnabled() ? <TimeZoneCard isAdmin={ctx.role === "admin"} /> : null;
   const security = isPasswordSigninEnabled() ? <SignInSecurityCard /> : null;

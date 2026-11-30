@@ -46,6 +46,14 @@ function newChapter(title: string, summary: string): EbookChapter {
 }
 
 /** Deterministic ToC when Gemini is off / errors / returns nothing usable. */
+/** Outlines made without the model (it failed or answered nothing usable): they cost no credits. */
+const FALLBACKS = new WeakSet<EbookDoc>();
+
+/** Whether this outline is the stand-in made when the model gave none (AI credits count only a written one). */
+export function isFallbackToc(doc: EbookDoc): boolean {
+  return FALLBACKS.has(doc);
+}
+
 function fallbackToc(input: EbookTocInput): EbookDoc {
   const base = input.topicLabels.length
     ? input.topicLabels
@@ -53,7 +61,7 @@ function fallbackToc(input: EbookTocInput): EbookDoc {
   const chapters = base
     .slice(0, PROMPT_MAX_CHAPTERS)
     .map((t) => newChapter(t, `What "${t}" means for ${input.industryLens || "your audience"}.`));
-  return {
+  const doc: EbookDoc = {
     title: (input.fallbackTitle || "Untitled eBook").slice(0, TITLE_MAX),
     subtitle: input.spark ? input.spark.slice(0, 300) : "",
     industryLens: input.industryLens.slice(0, 500),
@@ -61,6 +69,8 @@ function fallbackToc(input: EbookTocInput): EbookDoc {
     tocConfirmed: false,
     coverImage: null,
   };
+  FALLBACKS.add(doc);
+  return doc;
 }
 
 export async function generateEbookToc(input: EbookTocInput): Promise<EbookDoc> {

@@ -6,6 +6,7 @@ import {
   canSeeWholeInstall,
   getInstallationAccount,
   githubAppConfig,
+  installRepoCounts,
   installUrl,
   installationSettingsUrl,
   listInstallationRepos,
@@ -59,6 +60,12 @@ describe("GitHub App (read-only)", () => {
     expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({ permissions: { contents: "read", metadata: "read" } });
   });
 
+  it("mints a token that reads names only when asked, for listing and counting a whole install", async () => {
+    const { f, calls } = fakeFetch(() => ({ status: 201, body: { token: "ghs_meta" } }));
+    expect((await mintInstallationToken(77, cfg, f, { metadataOnly: true })).token).toBe("ghs_meta");
+    expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({ permissions: { metadata: "read" } });
+  });
+
   it("accepts an installation only if it's the user's and grants nothing beyond reading", async () => {
     const installs = (perms: Record<string, string>) =>
       fakeFetch((url) =>
@@ -85,9 +92,10 @@ describe("GitHub App (read-only)", () => {
             body: {
               total_count: 2,
               repositories: [
-                { full_name: "vizzybl-ai/vizzybl", html_url: "https://github.com/vizzybl-ai/vizzybl", default_branch: "main", private: true },
-                { full_name: "vizzybl-ai/docs", html_url: "https://github.com/vizzybl-ai/docs", default_branch: "main", private: false },
-                { full_name: "evil/x", html_url: "https://evil.example/x" },
+                { id: 101, full_name: "fernhill-web/shop", html_url: "https://github.com/fernhill-web/shop", default_branch: "main", private: true },
+                { id: 102, full_name: "fernhill-web/docs", html_url: "https://github.com/fernhill-web/docs", default_branch: "main", private: false },
+                { id: 103, full_name: "evil/x", html_url: "https://evil.example/x" },
+                { full_name: "fernhill-web/no-id", html_url: "https://github.com/fernhill-web/no-id" },
               ],
             },
           },
@@ -95,13 +103,40 @@ describe("GitHub App (read-only)", () => {
     const r = await listInstallationRepos(77, cfg, f);
     expect(r).toEqual({
       truncated: false,
+      total: 2,
       repos: [
-        { fullName: "vizzybl-ai/docs", url: "https://github.com/vizzybl-ai/docs", defaultBranch: "main", private: false },
-        { fullName: "vizzybl-ai/vizzybl", url: "https://github.com/vizzybl-ai/vizzybl", defaultBranch: "main", private: true },
+        { id: 102, fullName: "fernhill-web/docs", url: "https://github.com/fernhill-web/docs", defaultBranch: "main", private: false },
+        { id: 101, fullName: "fernhill-web/shop", url: "https://github.com/fernhill-web/shop", defaultBranch: "main", private: true },
       ],
     });
     expect(calls[1]!.url).toContain("/installation/repositories");
     expect(new Headers(calls[1]!.init?.headers).get("authorization")).toBe("Bearer ghs_x");
+    // As before, unless asked to list with a token that reads names only.
+    expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({ permissions: { contents: "read", metadata: "read" } });
+    const meta = fakeFetch((url) => (url.endsWith("/access_tokens") ? { status: 201, body: { token: "ghs_m" } } : { status: 200, body: { total_count: 0, repositories: [] } }));
+    await listInstallationRepos(77, cfg, meta.f, { metadataOnly: true });
+    expect(JSON.parse(String(meta.calls[0]!.init?.body))).toEqual({ permissions: { metadata: "read" } });
+  });
+
+  it("says how many repositories the install covers past the first 500 it lists", async () => {
+    let next = 1;
+    const { f } = fakeFetch((url) =>
+      url.endsWith("/access_tokens")
+        ? { status: 201, body: { token: "ghs_x" } }
+        : {
+            status: 200,
+            body: {
+              total_count: 640,
+              repositories: Array.from({ length: 100 }, () => {
+                const id = next++;
+                return { id, full_name: `fernhill-web/r${id}`, html_url: `https://github.com/fernhill-web/r${id}` };
+              }),
+            },
+          },
+    );
+    const r = await listInstallationRepos(77, cfg, f);
+    expect(r.repos).toHaveLength(500);
+    expect(r).toMatchObject({ truncated: true, total: 640 });
   });
 
   it("links to GitHub's own page for adding or removing repositories", () => {
@@ -180,6 +215,13 @@ describe("linking an install that already exists (GITHUB_APP_LINK_ENABLED)", () 
     // A member who can reach 2 of the organisation's 9.
     expect(await canSeeWholeInstall("ghu_user", 77, cfg, counts(2, 9).f)).toBe(false);
     expect(await canSeeWholeInstall("ghu_user", 77, cfg, counts(0, 0).f)).toBe(true);
+    // The app's token for the count reads names only: it sees the whole install.
+    expect(JSON.parse(String(equal.calls[1]!.init?.body))).toEqual({ permissions: { metadata: "read" } });
+  });
+
+  it("gives both counts, so a link can keep the one the check passed", async () => {
+    expect(await installRepoCounts("ghu_user", 77, cfg, counts(9, 9).f)).toEqual({ mine: 9, all: 9 });
+    expect(await installRepoCounts("ghu_user", 77, cfg, counts(2, 9).f)).toEqual({ mine: 2, all: 9 });
   });
 
   it("throws when GitHub doesn't give a count, so callers can tell it apart from a short one", async () => {

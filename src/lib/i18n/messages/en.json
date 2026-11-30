@@ -79,6 +79,7 @@
   "widget.voice.boostedTitle": "Spot boosted! 🚀",
   "widget.voice.intro": "Have a quick voice chat about why you joined. It bumps you up the queue.",
   "widget.voice.micNotice": "We'll ask for microphone access. Speak naturally; it only takes a minute.",
+  "widget.voice.aiNotice": "{brand} keeps what you say here, and AI reads it to sum up the chat.",
   "widget.voice.start": "Start talking",
   "widget.voice.connecting": "Connecting…",
   "widget.voice.speaking": "Speaking…",

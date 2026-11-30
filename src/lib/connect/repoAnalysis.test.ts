@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
@@ -91,6 +91,65 @@ describe("starting an analysis", () => {
     const metered = buildProductMapRunRequest({ analysisId: "ra_1", tenantId: "ten_A", region: "eu", usageMeter: true });
     expect(metered.overrides.containerOverrides[0]!.env.at(-1)).toEqual({ name: "USAGE_METER_ENABLED", value: "true" });
     expect(buildProductMapRunRequest({ analysisId: "ra_1", tenantId: "ten_A", region: "eu", usageMeter: false })).toEqual(req);
+    // AI credits: a charged run names its action, only with the meter on.
+    const charged = buildProductMapRunRequest({ analysisId: "ra_1", tenantId: "ten_A", region: "eu", usageMeter: true, creditAction: "repo_learn" });
+    expect(charged.overrides.containerOverrides[0]!.env.at(-1)).toEqual({ name: "CREDIT_ACTION", value: "repo_learn" });
+    expect(buildProductMapRunRequest({ analysisId: "ra_1", tenantId: "ten_A", region: "eu", creditAction: "repo_learn" })).toEqual(req);
+  });
+
+  it("refuses learning again for a brand whose plan leaves it out, only with AI credits on; the first learn always runs (decision 34)", async () => {
+    const { db, connection, trigger } = await world();
+    db.seed("tenants", "ten_A", { tenantName: "Acme", rootDomain: "acme.example.com", ownerId: "usr_owner", region: "eu", status: "active", orgPlan: "free", allowedOrigins: [], createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
+    const start = () => startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger });
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    try {
+      const first = await start();
+      expect(first.ok).toBe(true);
+      await forTenant(ctx, db).repoAnalyses.update(first.ok ? first.value.analysis.id : "", { status: "done" });
+      expect(await start()).toMatchObject({ ok: false, status: 403, error: "repo_learn_not_included" });
+      vi.stubEnv("AI_CREDITS_ENABLED", "false");
+      expect((await start()).ok).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("charges a learn only after a first one finished, with AI credits on (the first is setup, and free)", async () => {
+    const { db, connection, triggered, trigger } = await world();
+    const start = () => startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger });
+    const finish = async (id: string) => forTenant(ctx, db).repoAnalyses.update(id, { status: "done" });
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    try {
+      const first = await start();
+      expect(triggered.at(-1)).not.toHaveProperty("creditAction");
+      await finish(first.ok ? first.value.analysis.id : "");
+      const again = await start();
+      expect(again.ok).toBe(true);
+      expect(triggered.at(-1)).toMatchObject({ creditAction: "repo_learn" });
+      await finish(again.ok ? again.value.analysis.id : "");
+      // Another product's first learn is its own setup: free, and allowed on Free.
+      db.seed("tenants", "ten_A", { tenantName: "Acme", rootDomain: "acme.example.com", ownerId: "usr_owner", region: "eu", status: "active", orgPlan: "free", allowedOrigins: [], createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
+      const { connection: other } = await createConnection(ctx, { name: "Acme Mobile", kind: "custom", catalog: SANDBOX_CATALOG }, db);
+      // (Two hours on, past the brand's burst limit.)
+      const second = await startRepoAnalysis(ctx, other.id, { repos: [{ url: "github.com/acme/mobile" }] }, { db, nowMs: NOW + 2 * 3_600_000, trigger });
+      expect(second.ok).toBe(true);
+      expect(triggered.at(-1)).not.toHaveProperty("creditAction");
+      // Off: never charged, even after a learn that finished.
+      vi.stubEnv("AI_CREDITS_ENABLED", "false");
+      __resetRateLimitState();
+      const off = await world();
+      const once = await startRepoAnalysis(ctx, off.connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db: off.db, nowMs: NOW, trigger: off.trigger });
+      await forTenant(ctx, off.db).repoAnalyses.update(once.ok ? once.value.analysis.id : "", { status: "done" });
+      expect((await startRepoAnalysis(ctx, off.connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db: off.db, nowMs: NOW, trigger: off.trigger })).ok).toBe(true);
+      expect(off.triggered).toHaveLength(2);
+      expect(off.triggered.at(-1)).not.toHaveProperty("creditAction");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("refuses bad input, other accounts' connections, a second run and the daily cap", async () => {

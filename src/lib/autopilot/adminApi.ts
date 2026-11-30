@@ -8,13 +8,14 @@ import { startReview } from "@/lib/content/blog/refreshReview";
 import { refreshHref } from "@/lib/content/blog/freshnessHref";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { AUTOPILOT_RUNNING, autopilotHolds } from "./planLock";
-import { nextUpDocId, type NextUpPick } from "@/lib/types/autopilot";
+import { MAX_PER_WEEK, nextUpDocId, type NextUpPick } from "@/lib/types/autopilot";
 import { addLearned, clearLearned, learnedLine, listLearned, removeLearned, type LearnedDeps } from "./learned";
 import { isRateLimited } from "@/lib/tenant/rateLimit";
 import { dropPick, pickNextUp, readNextUp, usedPick, type PickDeps } from "@/lib/nextUp/pick";
+import { keepNextUpTrue } from "@/lib/nextUp/chips";
 import type { AutopilotRun } from "@/lib/types/autopilot";
 import { advanceRun, type AdvanceDeps } from "./advance";
-import { createRun, draftsThisMonth, freshRunId, getRun, heldQuestionIds, readyToWrite, recentRuns, updateTrays } from "./runs";
+import { createRun, draftsThisMonth, freshRunId, getRun, heldQuestionIds, readyToWrite, recentRuns, runsWrittenElsewhere, updateTrays } from "./runs";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import { setTenantAutopilot } from "@/lib/tenant/control";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
@@ -24,6 +25,7 @@ import { AutopilotSettingsSchema } from "@/lib/types/autopilot";
 import type { Tenant } from "@/lib/types/tenant";
 import { fileSuggestions } from "@/lib/brandMap/filing";
 import { isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 
 /**
  * Admin APIs for the next article autopilot on Brand › Brand map. Routes call these after the
@@ -79,8 +81,13 @@ export async function readNextUpApi(ctx: TenantContext, deps: NextUpAdminDeps = 
   const blocked = await nextUpGate(ctx, deps);
   if (blocked) return blocked;
   // Questions scheduled runs sorted and left ready to write (last 7 days), newest first. `ready` is the newest.
-  const readyAll = isAutopilotEnabled() ? readyToWrite(await recentRuns(ctx, 100, deps).catch(() => []), Date.now()).map(runView) : [];
-  return { status: 200, body: { nextUp: await readNextUp(ctx, deps), ready: readyAll[0] ?? null, readyAll } };
+  const runs = isAutopilotEnabled() ? await recentRuns(ctx, 100, deps).catch(() => []) : [];
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): a run whose question another article answers isn't ready to write.
+  const elsewhere = runs.length ? await runsWrittenElsewhere(ctx, runs, deps).catch(() => new Set<string>()) : new Set<string>();
+  const readyAll = readyToWrite(runs, Date.now(), MAX_PER_WEEK, elsewhere).map(runView);
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): the chips' numbers checked again, at most hourly. Off: as stored.
+  const nextUp = await keepNextUpTrue(ctx, await readNextUp(ctx, deps), { db: deps.db });
+  return { status: 200, body: { nextUp, ready: readyAll[0] ?? null, readyAll } };
 }
 
 /** Choose again now (members may: picking costs one model call, and it is rate limited). */
@@ -264,6 +271,8 @@ export async function moveItem(ctx: TenantContext, id: string, raw: unknown, dep
       reason: `from ${TRAY_WORD[from]} to ${TRAY_WORD[parsed.data.to]}${run.question ? `, for "${run.question.text}"` : ""}`,
       questionId: run.question?.questionId ?? null,
       from: "person",
+      // A competitor's question (CONTENT_THEIR_FIGURES_ENABLED): its numbers are theirs when the pack quotes it.
+      theirs: isTheirFiguresEnabled() && item.kind === "theirs",
     },
     deps,
   );

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countActions } from "@/lib/plans/meter";
+import type { CreditActionId } from "@/lib/plans/credits";
 import type { ModelTokens } from "@/lib/types/usageMeter";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -15,6 +16,8 @@ import {
   mapVertexEvent,
   parseUpstreamRecords,
   addChatUsage,
+  subAgentBuilt,
+  chatTurnActions,
 } from "@/lib/agents/agentRuntime";
 import { mintCanvasContextOrNull } from "@/lib/canvas/auth";
 import { getTenantById } from "@/lib/tenant/registry";
@@ -126,6 +129,10 @@ export async function POST(req: Request) {
       // The agent's stream had started: a turn that breaks after this may have used tokens it never reported.
       let streaming = false;
       let broke = false;
+      // AI credits: a turn that ran to its end counts one message by its mode, and a build when
+      // one of Vizzy's helpers finished building something in it. A turn that failed or broke counts none.
+      let finished = false;
+      let built = false;
       try {
         // A stable session id is needed for multi-turn continuity. Mint one if
         // the client didn't supply it; degrade to runtime auto-create on failure.
@@ -172,6 +179,7 @@ export async function POST(req: Request) {
           buffer = lines.pop() ?? "";
           for (const evt of parseUpstreamRecords(lines)) {
             addChatUsage(evt, tokens);
+            built ||= subAgentBuilt(evt);
             for (const normalized of mapVertexEvent(evt, dedup)) emit(normalized);
           }
         }
@@ -179,9 +187,11 @@ export async function POST(req: Request) {
         if (buffer.trim()) {
           for (const evt of parseUpstreamRecords([buffer])) {
             addChatUsage(evt, tokens);
+            built ||= subAgentBuilt(evt);
             for (const normalized of mapVertexEvent(evt, dedup)) emit(normalized);
           }
         }
+        finished = true;
 
         emit({ type: "done", sessionId: resolvedSession ?? undefined });
       } catch (err) {
@@ -191,7 +201,7 @@ export async function POST(req: Request) {
         emit({ type: "done", sessionId: resolvedSession ?? undefined });
       } finally {
         // What the turn used is counted even when its stream broke halfway.
-        await recordChatTokens(ctx, tokens, broke);
+        await recordChatTokens(ctx, tokens, broke, finished ? chatTurnActions(mode, built) : null);
         try {
           controller.close();
         } catch {
@@ -206,20 +216,28 @@ export async function POST(req: Request) {
 
 /**
  * A turn's tokens, by model, told to the brand's meter once the turn ends. A turn whose stream
- * broke also counts one lost call, since the model call in flight never reported its tokens.
+ * broke also counts one lost call, since the model call in flight never reported its tokens. A
+ * finished turn's paid actions (AI credits) ride the first of those writes, so a turn is one write.
  */
-async function recordChatTokens(ctx: Parameters<typeof aiUsage>[0], tokens: Map<string, ModelTokens>, broke: boolean): Promise<void> {
+async function recordChatTokens(
+  ctx: Parameters<typeof aiUsage>[0],
+  tokens: Map<string, ModelTokens>,
+  broke: boolean,
+  actions: Partial<Record<CreditActionId, number>> | null,
+): Promise<void> {
   const usage = aiUsage(ctx, "vizzy_chat");
   // One turn is one use of the chat, however many models answered in it (and a lost call with them).
   let first = true;
   const next = () => {
-    const opts = first ? {} : { sameCall: true };
+    const opts = first ? (actions ? { actions } : {}) : { sameCall: true };
     first = false;
     return opts;
   };
   try {
     for (const [model, n] of tokens) await usage.recordModel(n, model, next());
     if (broke) await usage.recordModel(0, [...tokens.keys()].pop() ?? "vizzy", { lost: true, ...next() });
+    // A finished turn that reported no tokens still counts its actions.
+    if (first && actions) await countActions(ctx, actions);
   } catch (err) {
     console.warn("[agent-chat] usage not recorded:", err instanceof Error ? err.message.slice(0, 200) : "error");
   }

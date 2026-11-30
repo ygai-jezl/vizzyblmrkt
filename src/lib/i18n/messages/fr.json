@@ -79,6 +79,7 @@
   "widget.voice.boostedTitle": "Place boostée ! 🚀",
   "widget.voice.intro": "Discutez rapidement de vive voix sur les raisons de votre inscription. Cela vous fera remonter dans la file.",
   "widget.voice.micNotice": "Nous allons vous demander l'accès au micro. Parlez naturellement, cela ne prend qu'une minute.",
+  "widget.voice.aiNotice": "{brand} conserve ce que vous dites ici, et une IA le lit pour résumer l'échange.",
   "widget.voice.start": "Commencer à parler",
   "widget.voice.connecting": "Connexion…",
   "widget.voice.speaking": "Vous parlez…",

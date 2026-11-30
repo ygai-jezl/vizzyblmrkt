@@ -45,6 +45,13 @@ const NO_SUBJECT = "none";
 /** "Not one situation" in the buying situations list. */
 const NO_SITUATION = "none";
 
+/** Write it from Next up's sort: the competitors' questions in What buyers ask (their figures and words), and the run. */
+export interface PrefillTheirs {
+  theirFigures: string[];
+  suggested: string[];
+  runId: string;
+}
+
 /**
  * Plan an article from a suggestion your numbers made (CONNECTOR_SIGNALS_ENABLED): a page losing
  * Google clicks (its path, and its address as the hub), or a search more people make.
@@ -73,6 +80,8 @@ export function CreateWizard({
   situations: situationsOn = false,
   prefillSituation = null,
   prefillAsks = null,
+  prefillTheirs = null,
+  theirFigures: marking = false,
   prefillNumbers = null,
   suggestAngle = false,
   pageLanguages = false,
@@ -90,6 +99,10 @@ export function CreateWizard({
   prefill?: WriteNext | null;
   /** What buyers ask, from Next up's sort. */
   prefillAsks?: string | null;
+  /** The competitors' questions among them: their figures, their words, and the run they came from. */
+  prefillTheirs?: PrefillTheirs | null;
+  /** CONTENT_THEIR_FIGURES_ENABLED: the competitors' numbers and the words a model wrote go with the new article. */
+  theirFigures?: boolean;
   /** Plan an article from a suggestion your numbers made. */
   prefillNumbers?: NumbersPrefill | null;
   /** Buying situations are on: a blog article can be for one. */
@@ -130,6 +143,10 @@ export function CreateWizard({
   const [industryLens, setIndustryLens] = useState("");
   const [blogQuestion, setBlogQuestion] = useState(prefill?.question ?? (prefillNumbers?.kind === "search" ? prefillNumbers.text : ""));
   const [blogBuyerQuestions, setBlogBuyerQuestions] = useState(prefillAsks ?? "");
+  // The figures in competitors' words this article was started from (their questions, the angles
+  // behind a suggested Spark): they go on the brief, so none counts as checked in the article
+  // unless the brand's own material or a person states it (CONTENT_THEIR_FIGURES_ENABLED).
+  const [theirFigures, setTheirFigures] = useState<string[]>(prefillTheirs?.theirFigures ?? []);
   // The brand map subject: "" = research picks one, NO_SUBJECT = none of them. And the map
   // question the article answers ("Write this next"), kept while it is on that subject.
   const [subject, setSubject] = useState(prefill?.subjectId ?? "");
@@ -195,7 +212,7 @@ export function CreateWizard({
         previous: sparkSuggested ? spark : "",
       }),
     }).catch(() => null);
-    const body = (await res?.json().catch(() => ({}))) as { spark?: string; basis?: string } | undefined;
+    const body = (await res?.json().catch(() => ({}))) as { spark?: string; basis?: string; theirFigures?: string[] } | undefined;
     setSuggesting(false);
     if (!res?.ok || !body?.spark) {
       if (!auto) setSuggestErr("Couldn't suggest one just now. Try again in a moment.");
@@ -205,6 +222,8 @@ export function CreateWizard({
     sparkTyped.current = false;
     setSpark(body.spark);
     setSparkSuggested(body.basis === "map" ? "map" : "brand");
+    const shown = Array.isArray(body.theirFigures) ? body.theirFigures : [];
+    if (shown.length) setTheirFigures((had) => [...new Set([...had, ...shown])]);
   }
 
   // From "Write this next": the angle is suggested as the wizard opens, ready by the Scope step.
@@ -290,6 +309,12 @@ export function CreateWizard({
                     ...(subject === NO_SUBJECT ? { subjectId: null } : subject ? { subjectId: subject } : {}),
                     ...(linkedQuestion ? { questionId: linkedQuestion.id } : {}),
                     ...(askSituation ? (situation === NO_SITUATION ? { situationId: null } : situation ? { situationId: situation } : {}) : {}),
+                    ...(marking && theirFigures.length ? { theirFigures } : {}),
+                    // Words a competitor or Suggest an angle wrote, as they were: an edited line or Spark is the person's.
+                    ...(marking && (prefillTheirs?.suggested.length || (sparkSuggested && spark.trim()))
+                      ? { suggested: [...(sparkSuggested && spark.trim() ? [spark.trim()] : []), ...(prefillTheirs?.suggested ?? [])] }
+                      : {}),
+                    ...(marking && prefillTheirs ? { runId: prefillTheirs.runId } : {}),
                   },
                 }
               : {}),

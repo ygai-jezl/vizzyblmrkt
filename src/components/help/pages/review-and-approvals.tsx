@@ -1,5 +1,5 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { isAutopilotEnabled } from "@/lib/autopilot/flags";
+import { isAutopilotEnabled, isNextUpKeepUpEnabled } from "@/lib/autopilot/flags";
 import { isBlogLiveWatchEnabled } from "@/lib/brandMap/flags";
 import { isVizzyAddPersonEnabled, isVizzyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
@@ -15,6 +15,7 @@ import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import { isWorkEnabled, isWorkKeysEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { hookAlertTitle } from "@/lib/work/sessions/transcriptWords";
+import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
@@ -36,6 +37,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * While the investor and funding board's follow-ups are on (RAISE_FOLLOWUPS_ENABLED), the team
  * sees Follow-ups from your board.
  * While Paste a list is on (RAISE_PASTE_ENABLED), admins also see pasted lists waiting to be added.
+ * While voice chat insights are on (VOICE_INSIGHTS_ENABLED), a suggestion about a person names the
+ * sign-up page whose voice chat it came from.
  */
 export default function ReviewAndApprovalsHelp({
   vizzyFields = isVizzyFieldsEnabled(),
@@ -56,6 +59,8 @@ export default function ReviewAndApprovalsHelp({
 }: HelpBodyProps = {}) {
   const numbers = connectorsCollect && connectorSignals;
   const agents = work && workKeys;
+  // Voice chat insights (VOICE_INSIGHTS_ENABLED, ADR-0032), a server switch.
+  const voiceInsights = isVoiceInsightsEnabled();
   return (
     <article>
       <H1>Review and approvals</H1>
@@ -164,6 +169,7 @@ export default function ReviewAndApprovalsHelp({
           <li>
             <strong>Suggestions about people</strong>: changes to someone&apos;s fields that Vizzy suggested. Each opens their page,
             where an admin confirms or dismisses it (<Open href="/help/your-audience#vizzy">Vizzy and their fields</Open>).
+            {voiceInsights ? " One that came from a sign-up voice chat names the sign-up page it came from, never what was said." : ""}
             {vizzyAddPerson ? " Admins also see New person forms Vizzy filled in, which open the form to check and add them." : ""}
           </li>
         ) : vizzyAddPerson ? (
@@ -216,6 +222,9 @@ export default function ReviewAndApprovalsHelp({
           <li>
             <strong>Your next article</strong>: a question autopilot sorted and left ready to write, questions a draft asks
             your team, and a run that couldn&apos;t finish (<Open href="/help/brand-map#autopilot">Autopilot</Open>).
+            {isNextUpKeepUpEnabled()
+              ? " A ready or questions row closes once another article answers its question, such as one you wrote yourself."
+              : ""}
           </li>
         ) : null}
         {numbers ? (

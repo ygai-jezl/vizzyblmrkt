@@ -329,6 +329,20 @@ env:
     availability:
       - BUILD
       - RUNTIME
+  # AI credits (ADR-0033): count each paid action as it finishes, work out credits from the price
+  # table (src/lib/plans/credits.ts), and read the per brand checks on company lookups, AI lines,
+  # learning an app again from its repo and sign-up voice chats. Needs USAGE_METER_ENABLED and
+  # PLANS_ENABLED. Nothing is charged and nothing stops at the allowance. Off: no brand loses a feature.
+  - variable: AI_CREDITS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # The AI credits row and What things cost on Plan and usage, and their help.
+  - variable: NEXT_PUBLIC_AI_CREDITS_ENABLED
+    value: "false"
+    availability:
+      - BUILD
+      - RUNTIME
 
   # == Settings history ==
   # Settings > History (ADR-0023): every change to the brand's fields, journeys, product catalogs and
@@ -623,6 +637,21 @@ env:
   # Vizzy fills in the New person form for an admin to confirm; consent is always recorded by a
   # person (needs AUDIENCE_ADD_PERSON_ENABLED). Drafts are kept 7 days at most. Off in production until the DPA.
   - variable: AUDIENCE_VIZZY_ADD_PERSON_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Voice chat insights (ADR-0032): AI sums up each sign-up voice chat saved under the widget's
+  # notice, for a launch that ticked Read voice chats with AI, and suggests fields from it while
+  # AUDIENCE_VIZZY_FIELDS_ENABLED is on. Shown on the person page (needs AUDIENCE_FIELDS_ENABLED or
+  # AUDIENCE_TIMELINE_ENABLED). Per brand: voice_insights (Pro and Ultra; list it in
+  # GRANTED_ONLY_FEATURES until AI credits are charged). Off in production until the DPA names the
+  # Gemini API for sign-up voice chats and the AI reading of what people say.
+  - variable: VOICE_INSIGHTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # What people said: themes across a launch's chat summaries (needs VOICE_INSIGHTS_ENABLED).
+  - variable: VOICE_INSIGHTS_THEMES_ENABLED
     value: "false"
     availability:
       - RUNTIME
@@ -1150,6 +1179,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Voice chats as a search kind: each chat's AI summary and topics, never what was said, found by
+  # admins only, never by members, Vizzy or the brand context, and never sent to rerank (needs
+  # VOICE_INSIGHTS_ENABLED and SEARCH_INDEX_ENABLED). Off, the scheduled check removes them.
+  - variable: SEARCH_KIND_VOICE_CHAT_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # The brand map family in brand search for every brand, with statuses: subjects, situations,
   # kept notes, questions asked of the team, competitor articles (ADR-0025; needs
   # SEARCH_INDEX_ENABLED). People's search still hides proposals. Once it is rolled out, run
@@ -1218,6 +1254,14 @@ env:
   # meaning is linked as answered, one close to a live article is offered as "Add to that article",
   # and Next up weighs a subject's size.
   - variable: NEXT_UP_REPEATS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Next up keeps up (needs BRAND_MAP_NEXT_UP_ENABLED and BRAND_MAP_PAGES_ENABLED): a pick leaves the list
+  # once its question has an article, its chips are checked again at most hourly, and Review's next
+  # article rows close when another article answers their question. An empty list refills once a day
+  # in the autopilot lane, so that part also needs CREATE_ARTICLE_AUTOPILOT_ENABLED.
+  - variable: NEXT_UP_KEEP_UP_ENABLED
     value: "false"
     availability:
       - RUNTIME
@@ -1296,6 +1340,12 @@ env:
     availability:
       - RUNTIME
   - variable: CREATE_SUGGEST_ANGLE_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # A number in competitors' words never counts as checked in an article unless the brand's own
+  # material, a checked source or a person states it (needs CREATE_BLOG_CITABLE_ENABLED).
+  - variable: CONTENT_THEIR_FIGURES_ENABLED
     value: "false"
     availability:
       - RUNTIME
@@ -1484,6 +1534,9 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Trending topics: a grounded refresh per brand every TRENDING_REFRESH_MS (48 hours by default;
+  # 604800000 makes it weekly, set in a deployment's own file). With AI_CREDITS_ENABLED it runs only
+  # for brands a person opened in the last 14 days.
   - variable: TRENDING_TOPICS_ENABLED
     value: "false"
     availability:

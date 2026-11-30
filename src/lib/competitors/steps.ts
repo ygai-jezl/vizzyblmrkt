@@ -189,8 +189,11 @@ export async function advanceCompetitor(ctx: TenantContext, id: string, deadline
       if (!patch) break;
       // AI credits: a competitor counts as added once, when its setup first reaches watching (its
       // analysis, sitemap and first read done). Setup that needs a person costs nothing until then.
-      const added = isAiCreditsEnabled() && patch.status === "watching" && c.status !== "watching" && !c.setupCountedAt;
-      const stamped = { ...patch, ...(added ? { setupCountedAt: isoOf(clock()) } : {}), updatedAt: isoOf(clock()) };
+      // One that was watched before (set up before credits, now read again after a sitemap change,
+      // a retry or a restart) is stamped without a count: it was added long ago.
+      const reached = isAiCreditsEnabled() && patch.status === "watching" && c.status !== "watching" && !c.setupCountedAt;
+      const added = reached && !watchedBefore(c);
+      const stamped = { ...patch, ...(reached ? { setupCountedAt: isoOf(clock()) } : {}), updatedAt: isoOf(clock()) };
       await repo.update(id, stamped);
       c = { ...c, ...stamped };
       if (used.size) await countStep(ctx, used, deps);
@@ -204,6 +207,15 @@ export async function advanceCompetitor(ctx: TenantContext, id: string, deadline
       .catch(() => undefined);
   }
   return { ...c, leaseUntil: null, leaseId: null };
+}
+
+/**
+ * Whether a competitor was watched before (AI credits): it has had a check of its site or posts,
+ * or a baseline of its news, all written only once it first reached watching. A new one reaching
+ * watching for the first time has none of these yet.
+ */
+function watchedBefore(c: Competitor): boolean {
+  return Boolean(c.lastSiteCheckAt || c.lastPostsCheckAt || c.news?.baselineAt);
 }
 
 async function runStep(step: Step, c: Competitor, ctx: TenantContext, deadlineMs: number, deps: StepDeps): Promise<Partial<Competitor> | null> {

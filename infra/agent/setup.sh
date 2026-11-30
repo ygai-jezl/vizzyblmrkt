@@ -9,8 +9,9 @@
 #       It needs nothing for app data: the agent reaches it only through the app's
 #       signed callback routes.
 #   firebase-app-hosting-compute@<project>    the App Hosting runtime (the chat proxy)
-#       reasoningEngineInvoker (aiplatform.reasoningEngines.query + .get), a custom role,
-#       instead of the broad roles/aiplatform.user
+#       reasoningEngineInvoker (aiplatform.reasoningEngines.query + .get, and
+#       aiplatform.sessions.update to set when a chat is deleted, VIZZY_CHAT_EXPIRY_ENABLED),
+#       a custom role, instead of the broad roles/aiplatform.user
 #   you (the deployer)                        roles/iam.serviceAccountUser on root-agent@,
 #       so the deploy can attach that identity to the engine
 #
@@ -45,7 +46,7 @@ PROJECT="${2:-}"
 
 case "${CMD}" in
   sa|roles|iam|verify|all|memory) ;;
-  *) sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 if [ -z "${PROJECT}" ]; then
   echo "Usage: $0 ${CMD} <project>" >&2
@@ -89,7 +90,8 @@ sa() {
 
 roles() {
   echo "==> Custom role ${INVOKER_ROLE} in ${PROJECT}"
-  local perms="aiplatform.reasoningEngines.query,aiplatform.reasoningEngines.get"
+  # sessions.update: the app sets each new chat's expiry (VIZZY_CHAT_EXPIRY_ENABLED, ADR-0035).
+  local perms="aiplatform.reasoningEngines.query,aiplatform.reasoningEngines.get,aiplatform.sessions.update"
   if gcloud iam roles describe "${INVOKER_ROLE}" --project="${PROJECT}" >/dev/null 2>&1; then
     # Keep permissions in sync; tolerate "no changes".
     gcloud iam roles update "${INVOKER_ROLE}" --project="${PROJECT}" --permissions="${perms}" >/dev/null 2>&1 || true

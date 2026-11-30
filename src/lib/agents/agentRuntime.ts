@@ -4,6 +4,8 @@ import type { Region } from "@/lib/types/tenant";
 import type { ChatMode } from "@/components/admin/chat/chatModes";
 import type { ModelTokens } from "@/lib/types/usageMeter";
 import type { CreditActionId } from "@/lib/plans/credits";
+import { chatExpireTime, chatTtl, DAY_MS, expiryMatches, isSessionName } from "./chatExpiry";
+import { vizzyChatExpiryDays } from "./flags";
 
 /**
  * Server-side client for the deployed root agent on the Gemini Enterprise Agent
@@ -180,7 +182,31 @@ function extractSessionId(payload: unknown): string | null {
   return typeof id === "string" ? id : null;
 }
 
+/** The expiry the engine's create answer shows, if any (ADK 2.2.0's answer has none). */
+function extractExpireTime(payload: unknown): unknown {
+  const obj = payload as Record<string, unknown> | null;
+  const output = (obj?.output ?? obj) as Record<string, unknown> | undefined;
+  return output?.expireTime ?? output?.expire_time;
+}
+
+/**
+ * An error's code for a log line: the part before any detail (callClassMethod puts the engine's
+ * answer after a colon), so a log line never carries an id or a word.
+ */
+export function agentErrorCode(err: unknown): string {
+  const code = (err instanceof Error ? err.message : "").split(":")[0]?.trim() ?? "";
+  return /^[A-Za-z0-9_]{1,80}$/.test(code) ? code : "error";
+}
+
+/**
+ * Start a chat with Vizzy, as an Agent Engine session, and return its id. With
+ * VIZZY_CHAT_EXPIRY_ENABLED on, the chat is made to be deleted VIZZY_CHAT_DAYS after it starts
+ * (ADR-0035) and this throws rather than return a chat without its expiry; off, it is made as
+ * before, with Google's default of 365 days.
+ */
 export async function createAgentSession(userId: string): Promise<string | null> {
+  const days = vizzyChatExpiryDays();
+  if (days !== null) return createExpiringSession(userId, days);
   const out = await callClassMethod("async_create_session", { user_id: userId });
   return extractSessionId(out);
 }
@@ -197,6 +223,94 @@ export async function getAgentSession(
     user_id: userId,
     session_id: sessionId,
   });
+}
+
+// ── Chat expiry (VIZZY_CHAT_EXPIRY_ENABLED, ADR-0035) ────────────────────────────
+
+/**
+ * Fetch and a token for the sessions REST API: the runtime account's in the app, and the
+ * operator's Application Default Credentials in scripts/vizzy-chat-expiry.ts.
+ */
+export interface SessionIo {
+  fetch: typeof fetch;
+  token: () => Promise<string>;
+}
+
+const runtimeIo = (): SessionIo => ({ fetch: globalThis.fetch, token: getAccessToken });
+
+/** The deployed engine's resource name: `projects/…/locations/…/reasoningEngines/…`. */
+export function agentEngineName(): string {
+  const project = process.env.GOOGLE_CLOUD_PROJECT;
+  const resourceId = process.env.ROOT_AGENT_RESOURCE_ID;
+  if (!project || !resourceId) throw new Error("agent_runtime_not_configured");
+  return `projects/${project}/locations/${agentLocation()}/reasoningEngines/${resourceId}`;
+}
+
+/** The v1beta1 REST root a session's own location serves it from. */
+function sessionsApi(name: string): string {
+  return `https://${name.split("/")[3]}-aiplatform.googleapis.com/v1beta1`;
+}
+
+/**
+ * Set one session's expiry (`PATCH …/sessions/{id}?updateMask=expireTime`), by its resource name.
+ * Needs aiplatform.sessions.update. Throws `chat_expiry_<status>` when Google refuses it, and
+ * `chat_expiry_bad_session` for a name that isn't one, before any call.
+ */
+export async function setAgentSessionExpiry(name: string, expireTime: string, io: SessionIo = runtimeIo()): Promise<void> {
+  if (!isSessionName(name)) throw new Error("chat_expiry_bad_session");
+  const res = await io.fetch(`${sessionsApi(name)}/${name}?updateMask=expireTime`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${await io.token()}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ expireTime }),
+  });
+  if (!res.ok) throw new Error(`chat_expiry_${res.status}`);
+}
+
+/**
+ * VIZZY_CHAT_EXPIRY_ENABLED. The create asks for a `ttl` of `days`: ADK's AdkApp passes it on to
+ * the session service. The engine's declared schema names only user_id, session_id and state, so
+ * when it refuses the ttl, the chat is made plainly instead. Either way, unless the create's answer
+ * shows the right expiry (ADK 2.2.0's never does), the expiry is set straight after, through the
+ * sessions REST API (needs aiplatform.sessions.update for the runtime account). It counts from a
+ * moment before the create, so the chat never outlives its days.
+ *
+ * - The ttl was taken but the PATCH failed: the chat is used, since the engine took its expiry,
+ *   and `agent_session_expiry_unconfirmed` is logged. scripts/vizzy-chat-expiry.ts finds any it
+ *   missed.
+ * - The chat was made plainly and the PATCH failed: it would keep Google's 365 days, so it is
+ *   deleted again (best effort) and this throws `agent_session_expiry_unset`.
+ * Codes only in the log, never an id or a word.
+ */
+async function createExpiringSession(userId: string, days: number): Promise<string> {
+  let startedAt = Date.now();
+  let withTtl = true;
+  let out: unknown;
+  try {
+    out = await callClassMethod("async_create_session", { user_id: userId, ttl: chatTtl(days) });
+  } catch (err) {
+    console.warn("[agent-session] create with ttl refused:", agentErrorCode(err));
+    withTtl = false;
+    startedAt = Date.now();
+    out = await callClassMethod("async_create_session", { user_id: userId });
+  }
+  const id = extractSessionId(out);
+  if (!id) throw new Error("agent_session_no_id");
+  const wantMs = startedAt + days * DAY_MS;
+  if (expiryMatches(extractExpireTime(out), wantMs)) return id;
+  try {
+    await setAgentSessionExpiry(`${agentEngineName()}/sessions/${id}`, chatExpireTime(startedAt, days));
+    return id;
+  } catch (err) {
+    if (withTtl) {
+      console.warn("[agent-session] agent_session_expiry_unconfirmed:", agentErrorCode(err));
+      return id;
+    }
+    console.error("[agent-session] agent_session_expiry_unset:", agentErrorCode(err));
+    await callClassMethod("async_delete_session", { user_id: userId, session_id: id }).catch((e: unknown) =>
+      console.warn("[agent-session] delete after expiry unset failed:", agentErrorCode(e)),
+    );
+    throw new Error("agent_session_expiry_unset");
+  }
 }
 
 // ── Vertex SSE re-framing ──────────────────────────────────────────────────────

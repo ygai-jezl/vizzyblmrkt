@@ -1,0 +1,220 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// VIZZY_CHAT_EXPIRY_ENABLED (ADR-0035): a new chat asks for its ttl, its expiry is set through the
+// sessions REST API when the create's answer doesn't show it, and a chat that can't get one is
+// never used. Fetch and the token are mocked: nothing reaches Google.
+
+vi.mock("google-auth-library", () => ({
+  GoogleAuth: class {
+    async getAccessToken() {
+      return "tok";
+    }
+  },
+}));
+
+const { createAgentSession, agentErrorCode, agentEngineName, setAgentSessionExpiry } = await import("./agentRuntime");
+
+const NOW = Date.parse("2026-12-01T10:00:00.000Z");
+const DAY = 86_400_000;
+const SESSION_URL = "https://us-central1-aiplatform.googleapis.com/v1beta1/projects/proj-test/locations/us-central1/reasoningEngines/4242/sessions/7001?updateMask=expireTime";
+const USER = "ten_A_usr_1";
+
+interface Call {
+  url: string;
+  method: string;
+  body: Record<string, unknown> | null;
+}
+
+/** A fake engine: each class method and the PATCH answer as the scenario says. */
+function engine(answers: {
+  createWithTtl?: () => Response;
+  createPlain?: () => Response;
+  patch?: () => Response;
+  remove?: () => Response;
+}) {
+  const calls: Call[] = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
+    calls.push({ url, method, body });
+    if (method === "PATCH") return (answers.patch ?? (() => Response.json({ name: "s", expireTime: "x" })))();
+    const input_ = (body?.input ?? {}) as Record<string, unknown>;
+    if (body?.class_method === "async_create_session") {
+      if ("ttl" in input_) return (answers.createWithTtl ?? (() => Response.json({ output: { id: "7001", user_id: USER, state: {}, events: [] } })))();
+      return (answers.createPlain ?? (() => Response.json({ output: { id: "7001", user_id: USER, state: {}, events: [] } })))();
+    }
+    if (body?.class_method === "async_delete_session") return (answers.remove ?? (() => Response.json({ output: null })))();
+    return new Response("unexpected", { status: 500 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return calls;
+}
+
+const creates = (calls: Call[]) => calls.filter((c) => c.body?.class_method === "async_create_session").map((c) => c.body!.input);
+const patches = (calls: Call[]) => calls.filter((c) => c.method === "PATCH");
+const logged = (spy: ReturnType<typeof vi.spyOn>) => JSON.stringify(spy.mock.calls);
+
+let warn: ReturnType<typeof vi.spyOn>;
+let error: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj-test");
+  vi.stubEnv("ROOT_AGENT_RESOURCE_ID", "4242");
+  vi.stubEnv("ROOT_AGENT_LOCATION", "us-central1");
+  vi.stubEnv("VIZZY_CHAT_DAYS", "");
+  warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("with the switch off", () => {
+  it("makes a chat as before: no ttl and no PATCH", async () => {
+    const calls = engine({});
+    expect(await createAgentSession(USER)).toBe("7001");
+    expect(creates(calls)).toEqual([{ user_id: USER }]);
+    expect(patches(calls)).toEqual([]);
+  });
+
+  it("still answers null when the engine names no session, as before", async () => {
+    engine({ createPlain: () => Response.json({ output: {} }) });
+    expect(await createAgentSession(USER)).toBeNull();
+  });
+});
+
+describe("with the switch on", () => {
+  beforeEach(() => vi.stubEnv("VIZZY_CHAT_EXPIRY_ENABLED", "true"));
+
+  it("asks for a ttl of 180 days, then sets the expiry the answer doesn't show", async () => {
+    const calls = engine({});
+    expect(await createAgentSession(USER)).toBe("7001");
+    expect(creates(calls)).toEqual([{ user_id: USER, ttl: "15552000s" }]);
+    expect(patches(calls)).toHaveLength(1);
+    expect(patches(calls)[0]!.url).toBe(SESSION_URL);
+    expect(patches(calls)[0]!.body).toEqual({ expireTime: new Date(NOW + 180 * DAY).toISOString() });
+  });
+
+  it("follows VIZZY_CHAT_DAYS", async () => {
+    vi.stubEnv("VIZZY_CHAT_DAYS", "30");
+    const calls = engine({});
+    await createAgentSession(USER);
+    expect(creates(calls)).toEqual([{ user_id: USER, ttl: "2592000s" }]);
+    expect(patches(calls)[0]!.body).toEqual({ expireTime: "2026-12-31T10:00:00.000Z" });
+  });
+
+  it("sends no PATCH when the answer already shows the right expiry", async () => {
+    const calls = engine({ createWithTtl: () => Response.json({ output: { id: "7001", expireTime: new Date(NOW + 180 * DAY + 2000).toISOString() } }) });
+    expect(await createAgentSession(USER)).toBe("7001");
+    expect(patches(calls)).toEqual([]);
+  });
+
+  it("sets the expiry when the answer shows a wrong one (Google's 365 day default)", async () => {
+    const calls = engine({ createWithTtl: () => Response.json({ output: { id: "7001", expire_time: new Date(NOW + 365 * DAY).toISOString() } }) });
+    await createAgentSession(USER);
+    expect(patches(calls)).toHaveLength(1);
+  });
+
+  it("makes the chat plainly when the engine refuses the ttl, then sets its expiry", async () => {
+    const calls = engine({ createWithTtl: () => new Response("unexpected keyword argument 'ttl' for user ten_A_usr_1", { status: 400 }) });
+    expect(await createAgentSession(USER)).toBe("7001");
+    expect(creates(calls)).toEqual([{ user_id: USER, ttl: "15552000s" }, { user_id: USER }]);
+    expect(patches(calls)).toHaveLength(1);
+    expect(patches(calls)[0]!.url).toBe(SESSION_URL);
+    expect(patches(calls)[0]!.body).toEqual({ expireTime: new Date(NOW + 180 * DAY).toISOString() });
+    // A code only: never the engine's words or the user.
+    expect(logged(warn)).toContain("agent_runtime_async_create_session_400");
+    expect(logged(warn)).not.toContain(USER);
+    expect(logged(warn)).not.toContain("keyword");
+  });
+
+  it("deletes a plain chat whose expiry couldn't be set, and fails, so it is never used", async () => {
+    const calls = engine({
+      createWithTtl: () => new Response("no", { status: 400 }),
+      patch: () => new Response("permission denied on sessions/7001", { status: 403 }),
+    });
+    await expect(createAgentSession(USER)).rejects.toThrow("agent_session_expiry_unset");
+    const removed = calls.filter((c) => c.body?.class_method === "async_delete_session");
+    expect(removed.map((c) => c.body!.input)).toEqual([{ user_id: USER, session_id: "7001" }]);
+    expect(logged(error)).toContain("chat_expiry_403");
+    expect(logged(error)).not.toContain("7001");
+  });
+
+  it("still fails when that delete fails too", async () => {
+    engine({
+      createWithTtl: () => new Response("no", { status: 400 }),
+      patch: () => new Response("no", { status: 403 }),
+      remove: () => new Response("no", { status: 500 }),
+    });
+    await expect(createAgentSession(USER)).rejects.toThrow("agent_session_expiry_unset");
+  });
+
+  it("uses a chat that took its ttl when only the PATCH failed, and logs that its expiry is unconfirmed", async () => {
+    const calls = engine({ patch: () => new Response("no", { status: 403 }) });
+    expect(await createAgentSession(USER)).toBe("7001");
+    expect(calls.some((c) => c.body?.class_method === "async_delete_session")).toBe(false);
+    expect(logged(warn)).toContain("agent_session_expiry_unconfirmed");
+    expect(logged(warn)).not.toContain("7001");
+  });
+
+  it("fails when neither create works, so the chat route never falls back", async () => {
+    engine({ createWithTtl: () => new Response("down", { status: 503 }), createPlain: () => new Response("down", { status: 503 }) });
+    await expect(createAgentSession(USER)).rejects.toThrow("agent_runtime_async_create_session_503");
+  });
+
+  it("fails when the engine names no session, rather than answer null", async () => {
+    engine({ createWithTtl: () => Response.json({ output: {} }) });
+    await expect(createAgentSession(USER)).rejects.toThrow("agent_session_no_id");
+  });
+});
+
+describe("setAgentSessionExpiry", () => {
+  const NAME = "projects/proj-test/locations/europe-west4/reasoningEngines/4242/sessions/7001";
+  const io = (status = 200) => {
+    const fetchMock = vi.fn(async () => new Response(status === 200 ? "{}" : "no", { status }));
+    return { fetchMock, io: { fetch: fetchMock as unknown as typeof fetch, token: async () => "op-tok" } };
+  };
+
+  it("PATCHes only the expiry, on the session's own URL in its own location, with the token given", async () => {
+    const { fetchMock, io: deps } = io();
+    await setAgentSessionExpiry(NAME, "2027-05-30T10:00:00.000Z", deps);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`https://europe-west4-aiplatform.googleapis.com/v1beta1/${NAME}?updateMask=expireTime`);
+    expect(init.method).toBe("PATCH");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer op-tok");
+    expect(JSON.parse(String(init.body))).toEqual({ expireTime: "2027-05-30T10:00:00.000Z" });
+  });
+
+  it("throws the status as a code when Google refuses", async () => {
+    await expect(setAgentSessionExpiry(NAME, "x", io(403).io)).rejects.toThrow(/^chat_expiry_403$/);
+  });
+
+  it("never calls Google with a name that isn't a session's", async () => {
+    const { fetchMock, io: deps } = io();
+    await expect(setAgentSessionExpiry(`${NAME}/../../other`, "x", deps)).rejects.toThrow("chat_expiry_bad_session");
+    await expect(setAgentSessionExpiry(NAME.replace("europe-west4", "evil.example.test/x"), "x", deps)).rejects.toThrow("chat_expiry_bad_session");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("names the deployed engine from its settings", () => {
+    expect(agentEngineName()).toBe("projects/proj-test/locations/us-central1/reasoningEngines/4242");
+    vi.stubEnv("ROOT_AGENT_RESOURCE_ID", "");
+    expect(() => agentEngineName()).toThrow("agent_runtime_not_configured");
+  });
+});
+
+describe("agentErrorCode", () => {
+  it("keeps the code before any detail, and nothing else", () => {
+    expect(agentErrorCode(new Error("agent_runtime_async_create_session_400: user ten_A_usr_1"))).toBe("agent_runtime_async_create_session_400");
+    expect(agentErrorCode(new Error("chat_expiry_403"))).toBe("chat_expiry_403");
+    expect(agentErrorCode(new Error("fetch failed"))).toBe("error");
+    expect(agentErrorCode("ten_A_usr_1")).toBe("error");
+  });
+});

@@ -1,5 +1,6 @@
 import type { WorkRow } from "../list";
 import type { FormOptions, TaskScreen } from "../screens";
+import type { OutsidePlanState } from "../service";
 import type { WorkLogRowOf, WorkTask } from "../types";
 
 /**
@@ -104,10 +105,13 @@ export const PLAIN: TaskScreen = {
     fromVizzy: false,
     decisions: [],
     plans: [],
+    planLinks: [],
+    gate: null,
+    next: null,
     checkLine: null,
     timeZone: "Asia/Singapore",
     names: {},
-    can: { delete: true, prAndSwitch: false, loopLine: false },
+    can: { delete: true, prAndSwitch: false, loopLine: false, agentCanBuild: false },
     regionsDown: [],
   },
   today: "2026-11-25",
@@ -153,6 +157,24 @@ const decision = (over: Partial<WorkLogRowOf<"decision">["decision"]>, at: strin
 });
 
 const PLAN_URL = "https://docs.example.com/templates";
+
+/**
+ * DUE's plan link as taskPage() reads it: an outside page a person linked (no step, so no asker),
+ * approved by Nina's decision "b". With Work keys off, the gate and Next for the agent are null.
+ */
+const DUE_PLAN: OutsidePlanState = {
+  title: "Templates plan",
+  url: PLAN_URL,
+  planId: null,
+  version: "2",
+  step: null,
+  by: null,
+  at: null,
+  asked: null,
+  state: "approved",
+  decisionId: `wl_${"b".repeat(24)}`,
+  decided: { option: "a", by: "uid_nina", at: "2026-11-13T09:30:00.000Z", why: null },
+};
 
 export const DUE: TaskScreen = {
   ...chrome,
@@ -243,11 +265,14 @@ export const DUE: TaskScreen = {
         "b",
       ),
     ],
-    plans: [{ url: PLAN_URL, version: "2", title: "Templates plan", state: "approved", decisionId: `wl_${"b".repeat(24)}` }],
+    plans: [DUE_PLAN],
+    planLinks: [DUE_PLAN],
+    gate: null,
+    next: null,
     checkLine: "Work counted 212 notes made from a template from Lumen Notes' product since 17 Nov.",
     timeZone: "America/New_York",
     names: { uid_sam: "Sam" },
-    can: { delete: true, prAndSwitch: true, loopLine: false },
+    can: { delete: true, prAndSwitch: true, loopLine: false, agentCanBuild: false },
     regionsDown: [{ region: "eu", name: "Europe" }],
   },
   today: "2026-11-25",
@@ -320,10 +345,13 @@ export const MEMBER: TaskScreen = {
     fromVizzy: false,
     decisions: [],
     plans: [],
+    planLinks: [],
+    gate: null,
+    next: null,
     checkLine: null,
     timeZone: "America/New_York",
     names: { uid_nina: "Nina" },
-    can: { delete: false, prAndSwitch: true, loopLine: false },
+    can: { delete: false, prAndSwitch: true, loopLine: false, agentCanBuild: false },
     regionsDown: [],
   },
   today: "2026-11-25",

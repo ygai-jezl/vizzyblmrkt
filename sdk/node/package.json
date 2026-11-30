@@ -1,7 +1,7 @@
 {
   "name": "@yougrowai/node",
   "version": "0.6.0",
-  "description": "Keep your users' state in YouGrow lifecycle journeys, verify the requests YouGrow sends you, and record your Claude Code chats in YouGrow Work.",
+  "description": "Keep your users' state in YouGrow lifecycle journeys, and verify the requests YouGrow sends you.",
   "license": "MIT",
   "author": "YouGrow.AI Limited",
   "homepage": "https://yougrow.ai/developers",
@@ -10,7 +10,7 @@
     "url": "git+https://github.com/ygai-jezl/vizzyblmrkt.git",
     "directory": "sdk/node"
   },
-  "keywords": ["yougrow", "lifecycle-email", "onboarding", "user-state", "events", "webhooks", "jwks", "claude-code", "hooks"],
+  "keywords": ["yougrow", "lifecycle-email", "onboarding", "user-state", "events", "webhooks", "jwks"],
   "type": "module",
   "main": "./dist/cjs/index.js",
   "types": "./dist/cjs/index.d.ts",

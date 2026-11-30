@@ -22,6 +22,7 @@ import { leaveDueList, markChecked } from "./refreshAdmin";
 import { reviewId } from "./refreshHold";
 import { readReview, type StepFn, type StepResult } from "./refreshReview";
 import { saveVersion } from "./versions";
+import { settledTheirPoints } from "./theirNewPoints";
 import { recordDecision } from "./refreshRecords";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 
@@ -405,6 +406,8 @@ function freshnessAfter(stored: BlogArticleFreshness, current: ContentNode, at: 
     ...stored,
     ...(real ? {} : { checkedAt: at }),
     openAtStart: null,
+    // Checked or updated: what a competitor published that it didn't cover is let go; what was compared stays seen.
+    ...(stored.theirPoints ? { theirPoints: settledTheirPoints(stored.theirPoints) } : {}),
     ...(state ? { state: state.state, reasons: state.reasons, dueAt: state.dueAt } : {}),
     events: nextEvents(stored.events, { at, kind: real ? "updated" : "checked", clockDays: stored.clockDays }),
   };

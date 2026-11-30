@@ -613,9 +613,60 @@ export const BlogArticleDatesSchema = z.object({
 });
 export type BlogArticleDates = z.infer<typeof BlogArticleDatesSchema>;
 
-/** Why a live article is due, or soon due, a refresh (BLOG_FRESHNESS_ENABLED). */
-export const FRESHNESS_REASONS = ["age", "losing_clicks", "within_reach", "old_figure", "old_source", "dead_link", "new_questions", "no_page_date", "page_behind"] as const;
+/**
+ * Why a live article is due, or soon due, a refresh (BLOG_FRESHNESS_ENABLED). `their_new_points`
+ * (REFRESH_THEIR_POINTS_ENABLED) is never stored in an article's `reasons`: it is worked out when
+ * read from the record's `theirPoints` (theirNewPoints.ts), as a build without it reads `reasons`
+ * with a strict list and would refuse the whole plan.
+ */
+export const FRESHNESS_REASONS = ["age", "losing_clicks", "within_reach", "old_figure", "old_source", "dead_link", "new_questions", "no_page_date", "page_behind", "their_new_points"] as const;
 export type FreshnessReasonKind = (typeof FRESHNESS_REASONS)[number];
+/** The reasons worked out when read, never stored on the article. */
+export const DERIVED_FRESHNESS_REASONS: ReadonlySet<FreshnessReasonKind> = new Set<FreshnessReasonKind>(["their_new_points"]);
+
+const FreshnessReasonSchema = z.object({ kind: z.enum(FRESHNESS_REASONS), detail: z.string().max(200), hard: z.boolean() });
+
+/**
+ * A freshness record's reasons, read leniently: one of a kind this build doesn't know, or one worked
+ * out when read, is dropped rather than failing the article (and so its whole plan), 12 at most.
+ */
+const FreshnessReasonsSchema = z
+  .array(z.unknown())
+  .catch([])
+  .default([])
+  .transform((xs) =>
+    xs
+      .flatMap((x) => {
+        const r = FreshnessReasonSchema.safeParse(x);
+        return r.success && !DERIVED_FRESHNESS_REASONS.has(r.data.kind) ? [r.data] : [];
+      })
+      .slice(0, 12),
+  );
+
+/**
+ * What a competitor published since that this live article doesn't cover (REFRESH_THEIR_POINTS_ENABLED),
+ * on its freshness record: the competitor articles already compared with it, never raised again,
+ * and the one that last raised it, with the points it covers that this article doesn't. `raised`
+ * is cleared when the article is checked or updated. A new field, so a build without it strips it
+ * and reads the rest of the record as it always did.
+ */
+export const FreshnessTheirPointsSchema = z.object({
+  seen: z.array(z.string().max(64)).max(50).default([]),
+  raised: z
+    .object({
+      articleId: z.string().max(64),
+      competitor: z.string().max(120).default(""),
+      title: z.string().max(300).default(""),
+      url: z.string().max(2000).default(""),
+      /** When it was published (else when we found it), as a day or a time; null for not known. */
+      publishedAt: z.string().max(40).nullable().default(null),
+      missing: z.array(z.string().max(160)).max(8).default([]),
+      at: z.string().max(40),
+    })
+    .nullable()
+    .default(null),
+});
+export type FreshnessTheirPoints = z.infer<typeof FreshnessTheirPointsSchema>;
 /** The clocks a live article can have, in days (the owner's test, 2026-11-24). */
 export const FRESHNESS_CLOCKS = [20, 30, 45] as const;
 export type FreshnessClock = (typeof FRESHNESS_CLOCKS)[number];
@@ -634,10 +685,7 @@ export const BlogArticleFreshnessSchema = z.object({
   /** A person (or, later, a review) checked it and found nothing worth changing: the clock starts again. */
   checkedAt: z.string().max(40).nullable().default(null),
   state: z.enum(["fresh", "soon", "due"]),
-  reasons: z
-    .array(z.object({ kind: z.enum(FRESHNESS_REASONS), detail: z.string().max(200), hard: z.boolean() }))
-    .max(12)
-    .default([]),
+  reasons: FreshnessReasonsSchema,
   dueAt: z.string().max(40),
   sweptAt: z.string().max(40),
   /** The article's outbound links that answered 404 or 410 at the last weekly check. */
@@ -652,9 +700,11 @@ export const BlogArticleFreshnessSchema = z.object({
     .array(z.object({ at: z.string().max(40), kind: z.enum(["due", "checked", "updated"]), clockDays: z.number().int().min(1).max(365) }))
     .max(20)
     .default([]),
+  /** What a competitor published since that it doesn't cover (REFRESH_THEIR_POINTS_ENABLED). Absent: none looked at. */
+  theirPoints: FreshnessTheirPointsSchema.optional().catch(undefined),
 });
 export type BlogArticleFreshness = z.infer<typeof BlogArticleFreshnessSchema>;
-export type FreshnessReason = BlogArticleFreshness["reasons"][number];
+export type FreshnessReason = z.infer<typeof FreshnessReasonSchema>;
 
 /** What the writer proposed for a blog hub, and what the checks found. On the hub node. */
 export const BlogArticleMetaSchema = z.object({

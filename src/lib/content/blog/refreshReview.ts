@@ -31,6 +31,7 @@ import { fetchSourcePage, researchBlogBrief, type FetchedPage } from "./research
 import { matchSeen } from "./seen";
 import { recordDecision, recordProposals, recordStart } from "./refreshRecords";
 import { reviewId } from "./refreshHold";
+import { freshnessReasons } from "./theirNewPoints";
 
 /**
  * A refresh review of a live blog article (BLOG_REFRESH_ENABLED): five short stored steps, moved
@@ -178,7 +179,7 @@ export async function startReview(
     state: f?.state ?? null,
     clockDays: f?.clockDays ?? null,
     arm: f?.arm ?? null,
-    reasons: (f?.reasons ?? []).map((r) => r.detail).slice(0, 8),
+    reasons: freshnessReasons(f).map((r) => r.detail).slice(0, 8),
     dueAt: f?.dueAt ?? null,
     waitedDays: f && f.state === "due" ? Math.max(0, Math.floor((now.getTime() - Date.parse(f.dueAt)) / 86_400_000)) : null,
     ...(args.question ? { question: { id: args.question.id, text: args.question.text.slice(0, 300) } } : {}),

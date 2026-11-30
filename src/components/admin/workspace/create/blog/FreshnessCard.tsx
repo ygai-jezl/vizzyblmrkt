@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { BlogArticleFreshness, BlogArticleLive } from "@/lib/types/contentPlan";
+import { freshnessReasons } from "@/lib/content/blog/theirNewPoints";
 
 /**
  * A live article's freshness (BLOG_FRESHNESS_ENABLED), in the hub panel beside Check it's live:
@@ -73,9 +74,9 @@ export function FreshnessCard({
             {freshness.state === "due" ? `due since ${day(freshness.dueAt)}` : `due ${day(freshness.dueAt)}`}
             {freshness.checkedAt ? ` · last checked ${day(freshness.checkedAt)}` : ""}
           </p>
-          {freshness.reasons.length ? (
+          {freshnessReasons(freshness).length ? (
             <ul className="list-disc space-y-0.5 pl-4 text-neutral-700 dark:text-neutral-300">
-              {freshness.reasons.map((r, i) => (
+              {freshnessReasons(freshness).map((r, i) => (
                 <li key={`${r.kind}-${i}`}>{r.detail}</li>
               ))}
             </ul>

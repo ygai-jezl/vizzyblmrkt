@@ -443,8 +443,9 @@ async function suggestedOf(scope: WorkScope, task: WorkTask, deps: WorkDeps): Pr
       return suggestedMeasureText(s) ?? WORK_COPY.noMeasure;
     };
     // The Log lists the suggestion on the day it was made while the record and Vizzy's Work tools are on, to those who see it.
+    // A coding agent's isn't on the Log's Drafts from Vizzy (logDrafts.ts), so it links no row there.
     const logDay = dayIn(new Date(a.createdAt), scope.session.timeZone);
-    const log = isAgentRecordEnabled() && isWorkVizzyEnabled() && seesSuggestion(scope, s) ? { day: logDay, href: logDraftHref(logDay, a.id) } : null;
+    const log = a.agent !== "coding_agent" && isAgentRecordEnabled() && isWorkVizzyEnabled() && seesSuggestion(scope, s) ? { day: logDay, href: logDraftHref(logDay, a.id) } : null;
     return { from: s.from, edited: edited.map((f) => ({ label: SUGGESTED_FIELD_LABEL[f]!, was: was(f) })), log };
   } catch {
     return null;

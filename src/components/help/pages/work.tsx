@@ -673,6 +673,12 @@ export default function WorkHelp({
               An agent&apos;s plan asks, drafted decisions and suggested tasks wait in Review under{" "}
               <strong>{WORK_REVIEW_COPY.fromYourAgents}</strong>, for the key&apos;s person and your organisation&apos;s owners (
               <Open href="/help/review-and-approvals#coding-agents">Answer your coding agents</Open>).
+              {agentRecord ? (
+                <>
+                  {" "}
+                  They aren&apos;t in <strong>{WORK_COPY.draftsTitle}</strong> on the Log, which lists only what Vizzy drafted.
+                </>
+              ) : null}
             </li>
           </UL>
         </>

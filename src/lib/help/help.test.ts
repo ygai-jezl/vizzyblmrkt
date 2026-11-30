@@ -2047,6 +2047,15 @@ describe("Work with coding agents on Work's help (WORK_KEYS_ENABLED)", () => {
     expect(section(md(false), "## The Log", "## Import your backlog")).not.toContain(SESSION_COPY.notLinked);
   });
 
+  it("says a coding agent's suggestions and drafts aren't in Drafts from Vizzy, only while the agent record is on", () => {
+    const page = (agentRecord: boolean) => section(docToMarkdown(HELP_BODIES.work!({ workKeys: true, agentRecord }), "https://app.example.com"), "## Work with coding agents", "## Check it worked");
+    const line = `They aren't in **${WORK_COPY.draftsTitle}** on the Log, which lists only what Vizzy drafted.`;
+    expect(page(true)).toContain(line);
+    expect(page(false)).not.toContain(WORK_COPY.draftsTitle);
+    expect(dashesIn(line)).toEqual([]);
+    expect(aiTellsIn(line)).toEqual([]);
+  });
+
   it("links to Work keys help, its Sessions and Full transcripts, Review's coding agents section and Work keys", () => {
     const hrefs = elements(HELP_BODIES.work!({ workKeys: true }))
       .map((e) => e.props.href)

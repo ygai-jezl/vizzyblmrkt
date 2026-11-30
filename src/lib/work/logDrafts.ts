@@ -154,8 +154,10 @@ async function brandDrafts(
     draftsMadeBetween(ctx, { from: q.from, to: q.to, admin: q.admin }, { db, nowMs }),
     q.workVizzy ? actionsMadeBetween(ctx, WORK_SUGGEST_ACTION, q, db) : Promise.resolve({ rows: [] as AgentAction[], atLeast: false }),
   ]);
+  // A coding agent's suggestion (K's Work slice, ADR-0032) isn't Vizzy's: it waits in Review's From
+  // your coding agents, for its key's person and the owners, so it is neither listed nor counted here.
   const suggestions = work.rows.flatMap((a) => {
-    const s = suggestionOf(a);
+    const s = a.agent === "coding_agent" ? null : suggestionOf(a);
     return s && seesSuggestion(scope, s) ? [{ a, title: s.title }] : [];
   });
   const added = suggestions.filter(({ a }) => wasAdded(a)).map(({ a }) => a.target.id);

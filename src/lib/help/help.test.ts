@@ -101,6 +101,8 @@ vi.hoisted(() => {
   process.env.SIGNALS_DATAFORSEO_ENABLED = "true";
   process.env.BRAND_MAP_NEXT_UP_ENABLED = "true";
   process.env.CREATE_ARTICLE_AUTOPILOT_ENABLED = "true";
+  // Next up keeps up: its lines in Next up, Autopilot and Review, so their links and style are checked too.
+  process.env.NEXT_UP_KEEP_UP_ENABLED = "true";
   process.env.CONTENT_APPROVED_EXAMPLES_ENABLED = "true";
   process.env.BRAND_MAP_ENABLED = "true";
   process.env.BRAND_MAP_PAGES_ENABLED = "true";

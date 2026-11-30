@@ -1,5 +1,5 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { isAutopilotEnabled } from "@/lib/autopilot/flags";
+import { isAutopilotEnabled, isNextUpKeepUpEnabled } from "@/lib/autopilot/flags";
 import { isBlogLiveWatchEnabled } from "@/lib/brandMap/flags";
 import { isVizzyAddPersonEnabled, isVizzyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
@@ -202,6 +202,9 @@ export default function ReviewAndApprovalsHelp({
           <li>
             <strong>Your next article</strong>: a question autopilot sorted and left ready to write, questions a draft asks
             your team, and a run that couldn&apos;t finish (<Open href="/help/brand-map#autopilot">Autopilot</Open>).
+            {isNextUpKeepUpEnabled()
+              ? " A ready or questions row closes once another article answers its question, such as one you wrote yourself."
+              : ""}
           </li>
         ) : null}
         {numbers ? (

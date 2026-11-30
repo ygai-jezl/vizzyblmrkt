@@ -14,7 +14,7 @@ import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distrib
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
-import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled } from "@/lib/brandMap/flags";
+import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -340,6 +340,18 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
             published, so it counts as an old source, not an old figure. For an article&apos;s first 14 days live, and for 14
             days after an update, old figures and old sources don&apos;t count yet.
           </P>
+          {isRefreshTheirPointsEnabled() ? (
+            <P>
+              When your brand reads its competitors&apos; articles (
+              <Open href="/help/your-brand#competitor-articles">Your brand</Open>), a competitor publishing on a question one of
+              your live articles answers is a strong reason too, when their article covers 2 or more points yours doesn&apos;t.
+              The reason says who published, when, and which points, such as &quot;Heel Clinic published on this on 26 Nov and
+              covers 2 points yours doesn&apos;t: warm up before deep squats; when a click comes with swelling&quot;. YouGrow
+              looks once a day at up to 5 of their new articles, compares their points with your article&apos;s own copy by
+              meaning, and raises each of their articles once. Their articles from before this was turned on never count.
+              Checking the article, or updating it, lets the reason go.
+            </P>
+          ) : null}
           <P>
             Due articles show in <Open href="/admin/approvals">Review</Open> under <strong>Articles due a refresh</strong>, and
             with a pill in the programme&apos;s list of articles. Next up can offer one as a pick, and a Search Console
@@ -375,6 +387,13 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
             change before you see it: the words it replaces are in the article exactly, every figure and link it adds comes from
             its evidence, and it keeps to your house style. Nothing changes until you apply.
           </P>
+          {isRefreshTheirPointsEnabled() ? (
+            <P>
+              It also weighs the points competitors&apos; articles on the question make that your article doesn&apos;t cover,
+              checked against the article as it is now, and names who makes each. A change standing on one covers it in your own
+              words: it never takes their wording, a figure from them, their name or a link to their page.
+            </P>
+          ) : null}
           <P>
             Tick the changes you want and press <strong>Apply</strong>. YouGrow keeps the copy as it was as a version, makes the
             changes, runs the fact check again, and sends the article back to you to approve. A change to the words is a real

@@ -108,6 +108,11 @@ export const KEPT_OFF = {
   NEXT_PUBLIC_GA_DEBUG_MODE: { addon: null, why: "sends Analytics hits to DebugView, for testing only" },
   PLANS_ENABLED: { addon: null, why: "the hosted service's plans; off, every brand may use every feature its switch turns on (docs/self-host.md, Plans)" },
   NEXT_PUBLIC_PLANS_ENABLED: { addon: null, why: "Settings, Plan and usage for the hosted service's plans; with PLANS_ENABLED off it only says plans are off" },
+  AI_CREDITS_ENABLED: {
+    addon: null,
+    why: "the hosted service's AI credits; needs PLANS_ENABLED, prices with the hosted price table, and runs scheduled trending only for brands opened in the last 14 days (docs/self-host.md, Plans)",
+  },
+  NEXT_PUBLIC_AI_CREDITS_ENABLED: { addon: null, why: "AI credits and What things cost on Plan and usage, with the hosted price table; needs AI_CREDITS_ENABLED" },
   ORGANISATION_JOIN_ENABLED: {
     addon: null,
     why: "Bring in and Move out on Settings › Organisation need plans on (PLANS_ENABLED, every organisation on Self-hosted) and owners added with scripts/set-plan.ts (docs/self-host.md, Brands in an organisation)",

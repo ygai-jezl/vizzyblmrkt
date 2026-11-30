@@ -1304,6 +1304,12 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # A number in competitors' words never counts as checked in an article unless the brand's own
+  # material, a checked source or a person states it (needs CREATE_BLOG_CITABLE_ENABLED).
+  - variable: CONTENT_THEIR_FIGURES_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A hero image and share card for every blog article (needs the image style and
   # CREATE_BLOG_CITABLE_ENABLED).
   - variable: BLOG_HERO_ENABLED

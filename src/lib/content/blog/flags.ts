@@ -5,6 +5,16 @@
  * schema markup. Off = a blog hub is written exactly as before. Pure + client-safe.
  */
 
+/**
+ * Server flag: a number in competitors' words an article was shown (their questions, angles,
+ * titles, cited numbers) never counts as checked when only a question, a suggested Spark or other
+ * text a model or a competitor wrote states it; the brand's own material, a checked source or what
+ * a person typed still does. Off: the figure check reads one reference, exactly as before.
+ */
+export function isTheirFiguresEnabled(): boolean {
+  return process.env.CONTENT_THEIR_FIGURES_ENABLED === "true";
+}
+
 /** Server flag — research and the CITABLE writer run only when this is on. */
 export function isBlogCitableEnabled(): boolean {
   return process.env.CREATE_BLOG_CITABLE_ENABLED === "true";

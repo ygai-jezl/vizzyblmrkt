@@ -38,6 +38,19 @@ describe("the plan route and the article's held notes", () => {
     expect(seen.syncSeenHolds).toHaveBeenCalledWith(admin, { article: { ref: "ws1/p1", title: "How often to check" }, before: BEFORE, after: AFTER });
   });
 
+  it("a save keeps the competitors' numbers and suggested words the stored brief has, whatever the page sends", async () => {
+    content.getContentPlan.mockReset();
+    content.getContentPlan.mockResolvedValue({ id: "p1", name: "Clinics", blog: { primaryQuestion: "Why?", theirFigures: ["40", "73"], suggested: ["Why do 40% leave?"] } });
+    expect((await PUT(req("PUT", { blog: { primaryQuestion: "Why now?", theirFigures: ["11"], suggested: ["Mine"] } }), params)).status).toBe(200);
+    expect(content.updateContentPlan.mock.calls[0]![3].blog).toMatchObject({ primaryQuestion: "Why now?", theirFigures: ["40", "73"], suggested: ["Why do 40% leave?"] });
+    // A brief stored without any gets none from a page either.
+    content.updateContentPlan.mockClear();
+    content.getContentPlan.mockResolvedValue({ id: "p1", name: "Clinics", blog: { primaryQuestion: "Why?" } });
+    await PUT(req("PUT", { blog: { primaryQuestion: "Why now?", theirFigures: ["11"], suggested: ["Mine"] } }), params);
+    expect(content.updateContentPlan.mock.calls[0]![3].blog).not.toHaveProperty("theirFigures");
+    expect(content.updateContentPlan.mock.calls[0]![3].blog).not.toHaveProperty("suggested");
+  });
+
   it("a save without the brief leaves the notes alone", async () => {
     expect((await PUT(req("PUT", { name: "Renamed" }), params)).status).toBe(200);
     expect(seen.syncSeenHolds).not.toHaveBeenCalled();

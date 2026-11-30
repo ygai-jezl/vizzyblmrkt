@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GroundedTextResult } from "@/lib/agents/gemini";
 import type { ContextRetrievalRequest, RetrievedChunk } from "@/lib/agents/knowledgeRetrieval";
 import { BlogBriefSchema, type BlogSource, type ContentPlan } from "@/lib/types/contentPlan";
@@ -18,6 +18,8 @@ import {
 } from "./research";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import { projectArticleMap } from "./articleMap";
+import { blogReference } from "./brief";
+import { unsupportedFigures } from "./figures";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -956,5 +958,50 @@ describe("research with the context pack (CREATE_RESEARCH_CONTEXT_ENABLED)", () 
     expect(prompt).toContain("Citation gaps, explained");
     expect(prompt).toContain("None of your pages is in Google's top 10");
     vi.unstubAllEnvs();
+  });
+});
+
+describe("competitors' numbers in research (CONTENT_THEIR_FIGURES_ENABLED)", () => {
+  beforeEach(() => vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true"));
+  const angle = (question: string, title = "A post") => ({ competitor: "37signals", title, angle: "Call every new patient back", question, format: null, publishedAt: "2026-10-01" });
+  const theirs = {
+    angles: [angle("How does GA4 attribute ChatGPT traffic?"), angle("Why do clinics lose patients?", "7 ways to keep patients")],
+    stats: [{ figure: "73%", about: "of clinics lose new patients", url: "https://research.example.org/clinics", domain: "research.example.org" }],
+  };
+  // A model that folds the competitor's stat into one of the questions it writes.
+  const folding = vi.fn(async (prompt: string) =>
+    prompt.includes("FACT: <the sentence>")
+      ? attributed
+      : { text: `${QUESTIONS}\nQ: Why do 73% of clinics lose new patients? | other`, model: "m", sources: [], supports: [] },
+  );
+  const draft = "Most clinics lose new patients: 73% of them after one visit.";
+
+  it("shows their questions as they are, and keeps their numbers on the brief so a draft can't state one as checked", async () => {
+    const d = deps({ grounded: folding as never, competitors: vi.fn(async () => theirs) as never });
+    const r = await researchBlogBrief({ ctx, workspace, plan: plan(), brandName: "Acme" }, d);
+    const prompt = String(folding.mock.calls.find(([p]) => !String(p).includes("FACT: <the sentence>"))?.[0]);
+    // Nothing they wrote is left out: a question with "GA4" in it is a question, not a figure.
+    expect(prompt).toContain("- How does GA4 attribute ChatGPT traffic?");
+    expect(r.brief.questions.map((q) => q.question)).toContain("Why do 73% of clinics lose new patients?");
+    // The figures their words claim (the number they cite); never a name, "GA4" or a bare "7 ways".
+    expect(r.brief.theirFigures).toEqual(["73"]);
+    expect(unsupportedFigures(draft, blogReference({ plan: plan(), brief: r.brief, knowledgeContext: "", proofBlock: "" }))).toEqual(["73%"]);
+    // The same number in the brand's own knowledge is the brand's: allowed.
+    expect(unsupportedFigures(draft, blogReference({ plan: plan(), brief: r.brief, knowledgeContext: "Our clinic survey: 73% lose new patients.", proofBlock: "" }))).toEqual([]);
+  });
+
+  it("keeps the numbers in the context pack's competitor lines too, beside the ones the brief had", async () => {
+    vi.stubEnv("CREATE_RESEARCH_CONTEXT_ENABLED", "true");
+    vi.stubEnv("BRAND_CONTEXT_ENABLED", "true");
+    const pack = { about: { query: "Q?", questionId: null, subjectId: null }, map: [], yours: [], theirs: [{ text: 'Rival: "Clinics lose 40% of patients"', source: "Competitor articles" }], research: [], numbers: [], learned: [], figures: {}, missing: [], theirFigures: ["40"] };
+    const d = deps({ pack: vi.fn(async () => pack) as never });
+    const r = await researchBlogBrief({ ctx, workspace, plan: plan({ blog: BlogBriefSchema.parse({ theirFigures: ["1200"] }) }), brandName: "Acme" }, d);
+    // Newest first: what this research was shown, then what the brief had.
+    expect(r.brief.theirFigures).toEqual(["40", "1200"]);
+  });
+
+  it("leaves a brief with no competitors exactly as before", async () => {
+    const r = await researchBlogBrief({ ctx, workspace, plan: plan(), brandName: "Acme" }, deps());
+    expect(r.brief).not.toHaveProperty("theirFigures");
   });
 });

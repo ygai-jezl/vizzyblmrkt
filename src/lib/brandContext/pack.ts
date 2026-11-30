@@ -8,7 +8,9 @@ import { readBrandMap } from "@/lib/brandMap/store";
 import { computeCoverage, type QuestionCoverage } from "@/lib/content/blog/coverage";
 import { questionsNobodyCovers } from "@/lib/competitors/articles";
 import { competitorSubjectFlags, type CoverageFlag } from "@/lib/competitors/coverage";
-import { competitorContext, type CompetitorContext } from "@/lib/competitors/planning";
+import { competitorContext, theirFiguresOf, type CompetitorContext } from "@/lib/competitors/planning";
+import { theirFiguresIn } from "@/lib/content/blog/figures";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBrandHit, searchBrand, type SearchHit, type SearchOutcome } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
 import { isBrandSignalsEnabled } from "@/lib/signals/flags";
@@ -20,7 +22,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import type { BrandSignal } from "@/lib/types/brandSignal";
 import type { Tenant } from "@/lib/types/tenant";
-import { learnedLines } from "@/lib/autopilot/learned";
+import { learnedLine, learnedPicked } from "@/lib/autopilot/learned";
 import { readSearchPlanning, searchConsoleLines, type SearchPlanning } from "@/lib/connectors/signals/planning";
 import { readDueArticles } from "@/lib/content/blog/freshnessPages";
 import type { FreshnessDueItem } from "@/lib/types/freshness";
@@ -79,6 +81,13 @@ export interface ContextPack {
   };
   /** What the pack couldn't see, in words. */
   missing: string[];
+  /**
+   * The numbers in competitors' words the pack shows (their titles, angles, questions, the numbers
+   * they cite, brand search's snippets of their articles, and Learned list lines that quote their
+   * questions), as the figure check reads them. Whatever is written from the pack keeps these, so
+   * none counts as checked without a source of the brand's. Absent when there are none.
+   */
+  theirFigures?: string[];
 }
 
 export interface PackAsk {
@@ -385,7 +394,21 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
   if (!flags && !theirs && !uncovered) missing.push("Competitor articles aren't on for this brand.");
 
   // Learned: what the brand's people skipped, moved or added back before (CREATE_AUTOPILOT_LEARNING_ENABLED).
-  pack.learned = (await learnedLines(ctx, { text: query, limit: PART_MAX }, { db: deps.db }).catch(() => [] as string[])).map((text) => ({ text, source: "Learned list" }));
+  const learned = await learnedPicked(ctx, { text: query, limit: PART_MAX }, { db: deps.db }).catch(() => []);
+  pack.learned = learned.map((e) => ({ text: learnedLine(e), source: "Learned list" }));
+
+  // Every figure in competitors' words above: their titles, angles, questions and cited numbers, brand
+  // search's snippets of their articles (and the title after the competitor's name, never the name),
+  // and their questions on the Learned list (marked since CONTENT_THEIR_FIGURES_ENABLED: older
+  // entries hold no run, so they are read as before).
+  const theirFigures = [
+    ...theirFiguresOf(theirs),
+    ...theirFiguresIn([
+      ...(found?.ok ? found.result.hits.filter((h) => h.kind === "competitor").flatMap((h) => [h.title.includes(": ") ? h.title.split(": ").slice(1).join(": ") : "", h.snippet]) : []),
+      ...learned.filter((e) => e.theirs).map((e) => e.text),
+    ]),
+  ].filter((f, i, all) => all.indexOf(f) === i);
+  if (theirFigures.length && isTheirFiguresEnabled()) pack.theirFigures = theirFigures;
 
   // Numbers: Search Console's collected demand first (at most two lines), then Google's results.
   const nums = numberLines(signal);

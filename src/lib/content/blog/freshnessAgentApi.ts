@@ -1,4 +1,4 @@
-import { isBlogFreshnessEnabled, isBlogRefreshEnabled } from "@/lib/brandMap/flags";
+import { isBlogFreshnessEnabled, isBlogRefreshEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
@@ -24,6 +24,10 @@ export const NOTE =
   "YouGrow looks at each live blog article once a day. An article is due a refresh when it passes its clock (20, 30 or 45 days since it went live, was updated or was last checked) " +
   "or has a strong reason, such as falling Google clicks, a dead link or an old figure; review soon means within 5 days of its clock, or a weaker reason. " +
   "Clocks are spread across 20, 30 and 45 days to learn which works for the brand, unless an admin chose one on Brand map. A person opens the article to refresh it, or marks it checked.";
+
+/** What the note adds while keeping up with them is on (REFRESH_THEIR_POINTS_ENABLED). */
+export const THEIR_POINTS_NOTE =
+  " A strong reason can also be a competitor's article published since that covers 2 or more points the article doesn't (the reason names them, in YouGrow's words): suggest covering what matters to the reader in the brand's own words, never copying the competitor.";
 
 export async function articlesDueAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
   if (!isBlogFreshnessEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
@@ -57,7 +61,7 @@ export async function agentArticlesDue(ctx: TenantContext, deps: { db?: Firestor
       reasons: d.reasons.map((r) => r.detail),
       link: refreshHref(d),
     })),
-    note: NOTE,
+    note: isRefreshTheirPointsEnabled() ? NOTE + THEIR_POINTS_NOTE : NOTE,
     ...(isBlogRefreshEnabled() ? { whichClockWorks: await whichClockWorks(ctx, deps) } : {}),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };

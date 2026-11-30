@@ -93,7 +93,7 @@ const ALL_METERED: readonly MeteredFeature[] = [
   "translations",
   "company_lookup",
   "lifecycle_ai_lines",
-  "repo_learn",
+  "repo_rerun",
   "waitlist_voice",
 ];
 
@@ -145,7 +145,7 @@ export const PLANS: readonly Plan[] = [
     summary: "Up to three brands, with Vizzy in Edit mode and brand search.",
     pricePerUserMonthUsd: 9,
     hosted: true,
-    features: ["edit_vizzy", "brand_search", "onboarding_voice", "company_lookup", "lifecycle_ai_lines", "repo_learn", "waitlist_voice"],
+    features: ["edit_vizzy", "brand_search", "onboarding_voice", "company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"],
     allowances: { brands: 3, users: null, liveIdeas: 5, people: 10_000, emailsPerMonth: 5_000, aiCreditsPerMonth: 250 },
     perUser: ["aiCreditsPerMonth"],
     monthlyCaps: { web_searches: 1_500 },
@@ -196,7 +196,7 @@ export const FEATURE_LABELS: Record<PlanFeature, string> = {
   translations: "Emails in your readers' languages",
   company_lookup: "Company lookups",
   lifecycle_ai_lines: "AI lines in emails",
-  repo_learn: "Learning your app again from its repo",
+  repo_rerun: "Learning your app again from its repo",
   waitlist_voice: "Voice chat on sign-up pages",
   ...(Object.fromEntries(ENTERPRISE_FEATURES.map((f) => [f.id, f.label])) as Record<EnterpriseFeature, string>),
 };

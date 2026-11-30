@@ -58,7 +58,7 @@ describe("plan catalog", () => {
     // Talk with Vizzy by voice is in every plan.
     // The sign-up voice chat and AI lines (read only with AI credits on, decision 34) are in Free too.
     expect(plan("free").features).toEqual(["onboarding_voice", "waitlist_voice", "lifecycle_ai_lines"]);
-    expect([...plan("pro").features].sort()).toEqual(["brand_search", "company_lookup", "edit_vizzy", "lifecycle_ai_lines", "onboarding_voice", "repo_learn", "waitlist_voice"]);
+    expect([...plan("pro").features].sort()).toEqual(["brand_search", "company_lookup", "edit_vizzy", "lifecycle_ai_lines", "onboarding_voice", "repo_rerun", "waitlist_voice"]);
     expect([...plan("ultra").features].sort()).toEqual([...METERED_FEATURES].sort());
     // Free and Pro cap web searches for research; Ultra sets no caps (decision 20), Enterprise by agreement.
     expect(plan("free").monthlyCaps).toEqual({ web_searches: 300 });

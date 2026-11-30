@@ -108,7 +108,7 @@ export async function startRepoAnalysis(
   // counted as repo_learn once it finishes (the Job counts it).
   const again = isAiCreditsEnabled() && (await repo.repoAnalyses.find({ where: [["status", "==", "done"]], limit: 1 })).length > 0;
   // Learning again, per brand (AI_CREDITS_ENABLED only, decision 34): the first learn always runs.
-  if (again && !(await brandCanUseCostly(ctx, "repo_learn", (id) => getTenantById(id, deps.db)))) return fail(403, "repo_learn_not_included");
+  if (again && !(await brandCanUseCostly(ctx, "repo_rerun", (id) => getTenantById(id, deps.db)))) return fail(403, "repo_learn_not_included");
 
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();

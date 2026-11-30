@@ -24,16 +24,16 @@ describe("plan change previews", () => {
     expect(lost).toEqual(expect.arrayContaining(["next_up", "competitors"]));
     // Every metered feature but Talk with Vizzy by voice, which every plan includes, and the four
     // checked with AI credits, which no plan takes while those are off.
-    const checked = ["company_lookup", "lifecycle_ai_lines", "repo_learn", "waitlist_voice"];
+    const checked = ["company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"];
     expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice" && !checked.includes(f)).sort());
     // With AI credits on, Free also leaves out company lookups and learning an app again.
     vi.stubEnv("USAGE_METER_ENABLED", "true");
     vi.stubEnv("PLANS_ENABLED", "true");
     vi.stubEnv("AI_CREDITS_ENABLED", "true");
     const withCredits = accessChanges(brand(), "free").features.filter((f) => f.before && !f.after).map((f) => f.feature);
-    expect(withCredits).toEqual(expect.arrayContaining(["company_lookup", "repo_learn"]));
+    expect(withCredits).toEqual(expect.arrayContaining(["company_lookup", "repo_rerun"]));
     expect(withCredits).not.toContain("waitlist_voice");
-    expect(accessChanges(brand(), "free").features.find((f) => f.feature === "repo_learn")?.hidden).toBe(EXCLUDED_EFFECT.repo_learn);
+    expect(accessChanges(brand(), "free").features.find((f) => f.feature === "repo_rerun")?.hidden).toBe(EXCLUDED_EFFECT.repo_rerun);
     vi.stubEnv("AI_CREDITS_ENABLED", "false");
     expect(c.features.find((f) => f.feature === "competitors")?.hidden).toBe(EXCLUDED_EFFECT.competitors);
     expect(c.features.find((f) => f.feature === "next_up")?.hidden).toBe(EXCLUDED_EFFECT.next_up);

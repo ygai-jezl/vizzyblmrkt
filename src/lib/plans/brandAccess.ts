@@ -39,7 +39,7 @@ export const METERED_FEATURES = [
   "translations",
   "company_lookup",
   "lifecycle_ai_lines",
-  "repo_learn",
+  "repo_rerun",
   "waitlist_voice",
 ] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
@@ -51,7 +51,7 @@ export type MeteredFeature = (typeof METERED_FEATURES)[number];
  * The check is read only while AI_CREDITS_ENABLED is on: off, every brand keeps all four whatever
  * its plan says, so turning plans on takes nothing from anyone. Ask with brandCanUseCostly.
  */
-export const CREDIT_CHECKED_FEATURES = ["company_lookup", "lifecycle_ai_lines", "repo_learn", "waitlist_voice"] as const satisfies readonly MeteredFeature[];
+export const CREDIT_CHECKED_FEATURES = ["company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"] as const satisfies readonly MeteredFeature[];
 export type CreditCheckedFeature = (typeof CREDIT_CHECKED_FEATURES)[number];
 
 const isCreditChecked = (f: MeteredFeature): f is CreditCheckedFeature => (CREDIT_CHECKED_FEATURES as readonly string[]).includes(f);

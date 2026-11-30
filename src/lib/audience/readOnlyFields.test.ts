@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { companyReadOnly, personReadOnly, readOnlyFieldDefs } from "./readOnlyFields";
+import type { Signup } from "@/lib/types/signup";
 
 const AT = "2026-11-14T10:00:00.000Z";
 const catalog = {
@@ -66,13 +67,15 @@ describe("fields from elsewhere", () => {
     expect(r.voiceChats).toEqual([]);
   });
 
-  it("gives a voice chat's summary and size, never what was said", () => {
+  it("gives a voice chat's day and size, never what was said or a summary the browser sent", () => {
+    // Stored by an older browser: a summary nobody could check, never read now.
+    const stored = { completed: true, transcript: [{ role: "user", text: "We export to sheets every Monday" }], summary: "Wants exports to Sheets.", capturedAt: AT, bonusApplied: true } as Signup["aiConversation"];
     const r = personReadOnly({
       signups: [
         {
           signup: {
             id: "s1",
-            aiConversation: { completed: true, transcript: [{ role: "user", text: "We export to sheets every Monday" }], summary: "Wants exports to Sheets.", capturedAt: AT, bonusApplied: true },
+            aiConversation: stored,
           },
           launchName: "Spring launch",
         },
@@ -85,8 +88,9 @@ describe("fields from elsewhere", () => {
       connections: new Map(),
       company: null,
     });
-    expect(r.voiceChats).toEqual([{ signupId: "s1", launchName: "Spring launch", summary: "Wants exports to Sheets.", at: AT, turns: 1 }]);
+    expect(r.voiceChats).toEqual([{ signupId: "s1", launchName: "Spring launch", at: AT, turns: 1 }]);
     expect(JSON.stringify(r)).not.toContain("every Monday");
+    expect(JSON.stringify(r)).not.toContain("Sheets");
   });
 
   it("reads a company's enrichment, only what it has", () => {

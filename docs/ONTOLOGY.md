@@ -73,7 +73,7 @@ One person joining one launch's waitlist: their address or phone, answers, refer
   - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on)
 - Search: none. People's words wait for the data processing agreement to cover a new store of personal data.
 - Numbers: gap. People counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`).
-- Made by: `waitlist_rank`, `waitlist_voice_chat` (see Learning)
+- Made by: `waitlist_rank`, `waitlist_voice` (see Learning)
 
 ### Invite (`invite`)
 
@@ -2453,6 +2453,8 @@ No line says this yet.
   - `src/lib/signals/collect.ts`
 - `onboarding_voice` (AI purpose, Talk with Vizzy). Vizzy talks with one founder in the moment to cover four questions, and learning from what they said would carry it into calls with other brands.
   - `src/lib/onboarding/voice/calls.ts`
+- `waitlist_voice` (AI purpose, Sign-up voice chat). The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people.
+  - `src/app/api/waitlist/[campaignId]/conversation/complete/route.ts`
 - `canvas.invite_wave` (canvas). A launch sends only a few invite waves, so neither their size nor their copy learns, and a person sets the size and presses Send.
   - `src/lib/canvas/kinds/inviteWave.ts`
 - `canvas.content_plan` (canvas). The plan only gathers pieces, and each piece, such as an article or a post, says how it learns under its own kind of writing.
@@ -2495,8 +2497,6 @@ No line says this yet.
   - `src/lib/work/service.ts`
 - `paste_columns` (rule, Pasted columns read as fields). Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row.
   - `src/lib/crm/paste/columns.ts`
-- `waitlist_voice_chat` (model call with no meter, Waitlist voice chat). The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people.
-  - `src/lib/hooks/useLiveConversation.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

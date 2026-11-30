@@ -9,8 +9,8 @@ import { voiceChatDone } from "@/lib/waitlist/voiceChat";
 /**
  * A voice chat on a sign-up page, in full (piece B): what the person and the brand's voice agent
  * said, for "Read the conversation". Admins only (its route uses oneViewAdmin with mutate, as
- * export does). It is exported and erased with the person, as their sign-up is. The summary is
- * what the person's browser sent when the chat ended: nobody has checked it.
+ * export does). It is exported and erased with the person, as their sign-up is. A summary the
+ * browser once could send is never read.
  */
 
 export interface VoiceChat {
@@ -19,7 +19,6 @@ export interface VoiceChat {
   brandName: string;
   personName: string | null;
   at: string;
-  summary: string | null;
   turns: ConversationTurn[];
 }
 
@@ -50,7 +49,6 @@ export async function loadVoiceChat(ctx: TenantContext, personId: string, signup
     brandName: tenant?.tenantName || "your brand",
     personName: [contact.firstName, contact.lastName].filter(Boolean).join(" ").trim() || null,
     at: chat.capturedAt,
-    summary: chat.summary?.trim() || null,
     turns: (chat.transcript ?? []).map((t) => ({ role: t.role, text: t.text })),
   };
 }

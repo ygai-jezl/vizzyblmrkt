@@ -1365,13 +1365,25 @@ describe("Tell Vizzy about your business (ONBOARDING_ENABLED)", () => {
     expect(md({ onboarding: false })).not.toContain(COMING_UP_WORDS.title);
   });
 
-  it("counts voice conversations on Plan and usage only with voice", () => {
+  it("counts voice conversations on Plan and usage: sign-up voice chats always, Talk with Vizzy with voice", () => {
     vi.stubEnv("NEXT_PUBLIC_USAGE_METER_ENABLED", "true");
     const plan = (onboardingVoice: boolean) => docToMarkdown(HELP_BODIES["plan-and-usage"]!({ onboardingVoice }), "https://app.example.com");
-    expect(plan(true)).toContain("**Voice conversations**: the seconds of each Talk with Vizzy call");
-    expect(plan(true)).toContain("the voice chat on your waitlist pages");
-    expect(plan(false)).not.toContain("Voice conversations");
-    expect(plan(false)).toContain("the voice chat in your browser");
+    expect(plan(true)).toContain(
+      "**Voice conversations**: the seconds of each Talk with Vizzy call, from its start to its end, counted once the call ends, and of each voice chat on your sign-up pages",
+    );
+    expect(plan(false)).toContain("**Voice conversations**: the seconds of each voice chat on your sign-up pages.");
+    expect(plan(false)).not.toContain("Talk with Vizzy");
+    for (const text of [plan(true), plan(false)]) {
+      // A sign-up voice chat counts only once it is saved: one closed early or with nothing said never reaches the meter.
+      expect(text).toContain(
+        "A sign-up voice chat is counted when it is saved, once for each sign-up: the length the person's browser reported, at most 5 minutes.",
+      );
+      expect(text).toContain(
+        "Not counted: the model Google runs for Vizzy's memory, a sign-up voice chat that is never saved (the person closed it early or said nothing), and turning your knowledge into search.",
+      );
+      expect(text).not.toContain("voice chat on your sign-up pages, from its start to its end");
+      expect(text).not.toContain("voice chat on your waitlist pages");
+    }
   });
 
   it("says how Your next action works only while Vizzy's card is on, in the card's own words", () => {

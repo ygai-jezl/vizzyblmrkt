@@ -22,7 +22,7 @@ function world() {
 }
 
 describe("loadVoiceChat", () => {
-  it("gives one of their chats in full, with its unchecked summary", async () => {
+  it("gives one of their chats in full, never a summary an older browser stored", async () => {
     const r = await loadVoiceChat(ctx, PRIYA, "s_linked", world());
     expect(r).toEqual({
       signupId: "s_linked",
@@ -30,7 +30,6 @@ describe("loadVoiceChat", () => {
       brandName: "your brand",
       personName: "Priya Shah",
       at: AT,
-      summary: "Wants exports to Sheets.",
       turns: [
         { role: "model", text: "What brings you here?" },
         { role: "user", text: "Mostly reporting." },

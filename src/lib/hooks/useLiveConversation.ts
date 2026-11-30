@@ -28,9 +28,10 @@ import {
  *    (Firefox refuses to feed a microphone into a 16 kHz context). The model's voice plays with no
  *    gaps, and stops at once when the person talks over it.
  * 4. Both sides' words are written down as they come. On End, the time limit or a dropped call, the
- *    transcript goes to our server, which keeps it and applies the leaderboard boost. A chat in
- *    which the person said nothing is never sent (src/lib/waitlist/voiceChat.ts): the screen says
- *    why, and they can try again.
+ *    transcript goes to our server with the call's length in seconds, from connected to ended. The
+ *    server keeps the transcript, applies the leaderboard boost and counts the seconds once for the
+ *    usage meter. A chat in which the person said nothing is never sent
+ *    (src/lib/waitlist/voiceChat.ts): the screen says why, and they can try again.
  *
  * Gemini closing the connection (a refused model or token, a network drop) is never silent: the
  * screen says the chat stopped, and the console names the close code and reason.
@@ -114,6 +115,8 @@ export interface LiveConversationDeps {
   connect(token: string, model: string, callbacks: LiveCallbacks): Promise<LiveSessionLike>;
   /** Run `fn` once after `ms`; returns the cancel. */
   after(fn: () => void, ms: number): () => void;
+  /** The clock in milliseconds, for the call's length. */
+  now(): number;
   warn(message: string): void;
 }
 
@@ -142,6 +145,9 @@ export class LiveConversationController {
   private session: LiveSessionLike | null = null;
   private stopTimer: (() => void) | null = null;
   private turns: ConversationTurn[] = [];
+  /** When the call went live, and its length in whole seconds once it ended. */
+  private liveAt: number | null = null;
+  private seconds = 0;
 
   constructor(
     private readonly deps: LiveConversationDeps,
@@ -169,6 +175,8 @@ export class LiveConversationController {
     this.ending = false;
     this.closedByUs = false;
     this.turns = [];
+    this.liveAt = null;
+    this.seconds = 0;
     this.media = media;
     this.set({ ...INITIAL_CONVERSATION_VIEW, status: "connecting" });
     void this.open(gen);
@@ -259,6 +267,7 @@ export class LiveConversationController {
       }
     });
     this.mic.start();
+    this.liveAt = this.deps.now();
     this.set({ status: "live" });
     // Safety budget: the chat ends itself after the max duration.
     this.stopTimer = this.deps.after(() => void this.finish(gen, "time"), maxDurationSeconds * 1000);
@@ -330,6 +339,8 @@ export class LiveConversationController {
     this.ending = true;
     if (why !== "dropped") this.closedByUs = true;
     this.closeMedia();
+    // The call's length, for the server's usage meter: a retry of the save sends the same.
+    this.seconds = this.liveAt === null ? 0 : Math.max(0, Math.round((this.deps.now() - this.liveAt) / 1000));
     // Nothing said: nothing is sent, so the sign-up keeps its one chat and can try again.
     if (!hasUserWords(this.turns)) {
       this.busy = false;
@@ -340,7 +351,7 @@ export class LiveConversationController {
     await this.save(gen);
   }
 
-  /** The transcript to our server, which keeps it and applies the boost once. */
+  /** The transcript and the call's seconds to our server, which keeps it and applies the boost once. */
   private async save(gen: number): Promise<void> {
     const { campaignId, referralToken } = this.options();
     this.busy = true;
@@ -351,7 +362,7 @@ export class LiveConversationController {
       const res = await this.deps.fetch(appendTenantParam(`/api/waitlist/${campaignId}/conversation/complete`), {
         method: "POST",
         headers: JSON_HEADERS,
-        body: JSON.stringify({ referralToken, transcript: this.turns, recaptchaToken }),
+        body: JSON.stringify({ referralToken, transcript: this.turns, seconds: this.seconds, recaptchaToken }),
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (res.ok) {
@@ -417,6 +428,7 @@ function browserDeps(): LiveConversationDeps {
       const id = setTimeout(fn, ms);
       return () => clearTimeout(id);
     },
+    now: () => Date.now(),
     warn: (message) => console.warn(message),
   };
 }

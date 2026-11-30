@@ -74,10 +74,14 @@ is Work's Log drafts.
    house style, at most 60 characters, with no AI tell, scrubber mark or anyone's name or address
    (dropped, never rewritten). Up to 8 themes, most people first, at most 500 sign-up ids each, a
    person once a theme. Three failed builds set the launch aside until 10 more summaries come in.
-   The launch's Overview shows What people said to everyone on the team (labels and counts); an
-   admin opens a theme to its people, newest first, through an admin only route. The person's erase
-   takes their sign-up out of each theme (a theme left with nobody goes), their export lists the
-   themes that hold it, and deleting the launch deletes the document, whatever the switches say.
+   The launch's Overview shows What people said to everyone on the team (labels and counts), and
+   before the first themes, how many more summaries they wait for; an admin opens a theme to its
+   people, newest first, through an admin only route. The person's erase takes their sign-up out of
+   each theme (a theme left with nobody goes), their export lists the themes that hold it, and
+   deleting the launch deletes the document, whatever the switches say. Each erase also counts on
+   the document (`erasures`, a count of no one), before and after it deletes the sign-up: a build
+   writes its themes only while that count is what it last saw, and otherwise checks who is still
+   on the launch by id first, so an erase while the model was asked never puts the sign-up back.
 9. **Chats in brand search, for admins only** (decision 21): a new kind, `voice_chat`, with the
    sign-up id as its ref, the summary and topics as its body, titled by its launch and opening the
    person's page, never the transcript or the name. It sits in `PEOPLE_SEARCH_KINDS`, outside
@@ -87,9 +91,14 @@ is Work's Log drafts.
    context, Next up, the autopilot, brand strategy) never get it, and the three that put hits in
    prompts also keep brand hits only (`isBrandHit`). It is never sent to the Ranking API: the rest is
    reranked around it in its place. `/api/agent/search` still reads `SEARCH_KINDS` only, so Vizzy's
-   `search_client.py` doesn't change and no Vizzy redeploy is needed. The feeder lists none while the
-   switch is off or the brand lacks `voice_insights`, so the scheduled check removes them; a summary
-   is written through when it is done; the person's erase and launch deletion remove them, forced.
+   `search_client.py` doesn't change and no Vizzy redeploy is needed. A summary is written through
+   when it is done, and the sign-up is read again after the write: one erased meanwhile comes
+   straight back out. The person's erase and launch deletion remove them, forced, before the
+   sign-ups go; a removal that fails stops the erase job (it is tried again while the sign-up still
+   names the chat) or refuses the launch's deletion ("Delete failed", nothing deleted). The
+   scheduled check reads voice chats only on the brand's own turn, about every 6 hours, each stub
+   reading its sign-up again when it loads and once more after it is written; the feeder lists none
+   while the switch is off or the brand lacks `voice_insights`, so that turn removes them.
 10. **Plans** (decision 24): `voice_insights` is in Pro and Ultra (and every metered feature on a
     self-hosted copy). The hosted copy lists it in `GRANTED_ONLY_FEATURES` until AI credits are
     charged, so only brands granted it get insights.
@@ -100,9 +109,13 @@ No new index: every query is equality only on the brand and one or two fields (`
 `due`, `campaignId` with `aiConversation.insight.state`), served by single field indexes, paged by
 id where it pages. Per chat: one model call (up to 3 on failures), one sign-up write, one brand
 counter transaction, and, with themes, one upsert on the launch's themes. Per 10 summaries on a
-launch: one read of up to 500 sign-ups (summaries and names only, by projection) and one call. Per
-brand per lane run: one due query, and one themes query while themes are on. Search: one embedding
-batch per changed summary, as any record.
+launch: one read of up to 500 sign-ups (summaries and names only, by projection) and one call,
+plus, only when an erase landed on the launch during the build, one read by id of each sign-up in
+its themes. Per brand per lane run: one due query, and one themes query while themes are on. Per
+erase: two writes on the launch's themes document. Search: one embedding batch per changed
+summary, as any record, and one read of the sign-up after each write. The scheduled check reads
+every summed up chat of a brand (one read a chat, by projection) on the brand's turn only, about
+every 6 hours rather than every 10 minutes, so 10,000 chats cost about 40,000 reads a day.
 
 ### Gaps we accept
 
@@ -110,7 +123,10 @@ batch per changed summary, as any record.
 - A launch with more than 500 summaries builds its themes from 500 of them, newest first by when AI
   read them among those the query returns.
 - Themes count only summaries made while their switch is on: turning it on later starts from the
-  next 10.
+  next 10, and the card says so.
+- A summary whose write-through failed is indexed on the brand's next turn, up to about 6 hours
+  later; turning the kind off removes it on that turn too (searches stop finding it at once, since
+  `findsPeopleKinds` reads the switch).
 - The search feeder reads at most 20,000 summed up chats a brand a check; past that the kind isn't
   read in full and nothing of it is removed until it is.
 - The length and content of a chat come from the browser (piece 3); grounding checks the summary
@@ -119,7 +135,7 @@ batch per changed summary, as any record.
 ### Rollback
 
 Each switch off, or a revert. Off, nothing reads, shows or indexes; the scheduled check removes the
-voice chat kind. Summaries stay on the sign-ups and themes in `voice_themes` until each person's
+voice chat kind on each brand's turn, within about 6 hours. Summaries stay on the sign-ups and themes in `voice_themes` until each person's
 erase or the launch's deletion, which work whatever the switches say.
 
 ---

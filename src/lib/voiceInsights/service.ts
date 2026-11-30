@@ -123,7 +123,7 @@ export async function summarizeChat(
   // Into brand search for admins now (group 4), rather than at the next check. Best effort.
   if (isSearchKindVoiceChatEnabled() && insight.summary) {
     const { indexVoiceChat } = await import("./searchKind");
-    await indexVoiceChat(ctx, { ...signup, aiConversation: { ...chat, insight } }, campaign?.waitlistName ?? null).catch(() => undefined);
+    await indexVoiceChat(ctx, { ...signup, aiConversation: { ...chat, insight } }, campaign?.waitlistName ?? null, { db: deps.db }).catch(() => undefined);
   }
   // One more summary toward the launch's next themes (group 3). Best effort.
   if (isVoiceInsightsThemesEnabled() && insight.summary) {

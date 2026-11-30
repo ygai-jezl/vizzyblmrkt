@@ -5,7 +5,8 @@ import type { Tenant } from "@/lib/types/tenant";
 import type { EmailJob } from "@/lib/types/emailJob";
 import { voiceThemesDocId, type VoiceThemesDoc } from "@/lib/types/voiceThemes";
 import { buildThemes, checkThemes, rebuildDueThemes, summaryRows, THEMES, themeIdOf, type SummaryRow } from "./themes";
-import { noteSummaryForThemes, stripSignupFromThemes, themePeople, themesForExport, themesForLaunch } from "./themeRecords";
+import { NO_THEMES_YET, noteSummaryForThemes, stripSignupFromThemes, themePeople, themesForExport, themesForLaunch } from "./themeRecords";
+import { forTenant } from "@/lib/tenant";
 import { summarizeChat } from "./service";
 import { runVoiceInsightsLane } from "./lane";
 import { LANE } from "./tick";
@@ -13,10 +14,11 @@ import { LANE } from "./tick";
 // The external audience is out of scope here (the erase reaches it last).
 vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
 // The erase takes a summed up chat out of brand search: an in-memory index stands in.
-const search = vi.hoisted(() => ({ removed: [] as string[] }));
+const search = vi.hoisted(() => ({ removed: [] as string[], fail: false }));
 vi.mock("@/lib/tenant/searchIndex", () => ({
   searchStoreFor: () => ({
     removeSource: async (key: string) => {
+      if (search.fail) throw new Error("search database unavailable");
       search.removed.push(key);
     },
   }),
@@ -186,6 +188,30 @@ describe("building a launch's themes", () => {
     expect(themesDoc()).toMatchObject({ tries: 0, due: false, newSince: 0, themes: [] });
   });
 
+  it("never puts back a sign-up erased while the model was asked", async () => {
+    seedLaunch(4, {});
+    // Noor (su3) is erased mid build: out of the themes, the sign-up deleted, out again (the erase worker's order).
+    const generate = vi.fn(async () => {
+      await stripSignupFromThemes(ctx, "spring", "su3", db as never);
+      await forTenant(ctx, db as never).signups.delete("su3");
+      await stripSignupFromThemes(ctx, "spring", "su3", db as never);
+      return ANSWER;
+    });
+    const out = await buildThemes(ctx, "spring", "Fernhill", { db: db as never, generate, nowMs: NOW });
+    expect(out).toEqual({ ok: true, themes: 1, chatsRead: 4 });
+    // Buying at markets rested on Noor and Alex: with Noor gone it rests on one person, so it goes.
+    expect(themesDoc().themes).toEqual([{ id: themeIdOf("Small spaces and balconies"), label: "Small spaces and balconies", count: 3, signupIds: ["su4", "su2", "su1"] }]);
+    expect(JSON.stringify(themesDoc())).not.toContain("su3");
+    expect(themesDoc().erasures).toBe(2);
+  });
+
+  it("writes without checking anyone again when no erase came in", async () => {
+    seedLaunch(4, { erasures: 5 });
+    const generate = vi.fn(async () => ANSWER);
+    expect(await buildThemes(ctx, "spring", "Fernhill", { db: db as never, generate, nowMs: NOW })).toEqual({ ok: true, themes: 2, chatsRead: 4 });
+    expect(themesDoc()).toMatchObject({ erasures: 5 });
+  });
+
   it("is read by equality on the launch and the summary's state, newest first", async () => {
     seedLaunch(4);
     db.seed("signups", "other", { tenantId: "ten_B", campaignId: "spring", aiConversation: { insight: { summary: "x", state: "done", at: "2026-11-28T00:00:00Z" } } });
@@ -241,6 +267,7 @@ describe("the lane with themes", () => {
 describe("erase, export and who is in a theme", () => {
   const stored = (): Partial<VoiceThemesDoc> => ({
     due: false,
+    newSince: 3,
     chatsRead: 4,
     at: "2026-11-27T12:00:00.000Z",
     themes: [
@@ -255,8 +282,27 @@ describe("erase, export and who is in a theme", () => {
     expect(themesDoc().themes.map((t) => [t.label, t.count])).toEqual([["Small spaces and balconies", 3]]);
     expect(await stripSignupFromThemes(ctx, "spring", "su2", db as never)).toBe(true);
     expect(themesDoc().themes[0]).toMatchObject({ count: 2, signupIds: ["su4", "su1"] });
-    // Again: nothing to do.
+    // Again: nothing to do, but each erase counts, so a build running now checks who is still here.
     expect(await stripSignupFromThemes(ctx, "spring", "su2", db as never)).toBe(false);
+    expect(themesDoc()).toMatchObject({ erasures: 3, chatsRead: 4 });
+  });
+
+  it("the erase worker stops before deleting the sign-up when its chat can't leave search, and finishes on the retry", async () => {
+    seedLaunch(4, stored());
+    db.seed("contacts", "ct_1", { tenantId: "ten_A", email: "noor@example.com", companyId: null, campaigns: [{ campaignId: "spring", signupId: "su3" }] });
+    const { processContactEraseJob } = await import("@/lib/crm/eraseWorker");
+    const job = { id: "erase_1", payload: { contactId: "ct_1" } } as unknown as EmailJob;
+    search.fail = true;
+    try {
+      await expect(processContactEraseJob(ctx, job, db as never)).rejects.toThrow("voice_chat_search_remove_failed");
+    } finally {
+      search.fail = false;
+    }
+    // Still there, so the retry knows which chat to take out.
+    expect(db.raw("signups", "su3")).toBeDefined();
+    expect(await processContactEraseJob(ctx, job, db as never)).toBe("done");
+    expect(db.raw("signups", "su3")).toBeUndefined();
+    expect(search.removed).toContain("voice_chat:su3");
   });
 
   it("the erase worker does it, whatever the switches say", async () => {
@@ -297,6 +343,7 @@ describe("erase, export and who is in a theme", () => {
       ],
       chatsRead: 4,
       at: "2026-11-27T12:00:00.000Z",
+      toNext: 7,
     });
     const people = await themePeople(ctx, "spring", "th_aaaaaaaaaaaa", 2, db as never);
     expect(people).toMatchObject({ count: 3, people: [{ signupId: "su4", name: "Sam Okafor" }, { signupId: "su2", name: "Priya Shah" }] });
@@ -304,5 +351,13 @@ describe("erase, export and who is in a theme", () => {
     expect(await themePeople(ctx, "spring", "th_cccccccccccc", 2, db as never)).toBeNull();
     // Another brand never reads this launch's themes.
     expect(await themesForLaunch({ ...ctx, tenantId: "ten_B" }, "spring", db as never)).toBeNull();
+  });
+
+  it("the card says how many more summaries the next themes wait for, counting only those made while themes are on", async () => {
+    expect(NO_THEMES_YET).toMatchObject({ at: null, toNext: THEMES.EVERY });
+    seedLaunch(4, { due: false, newSince: 9 });
+    expect(await themesForLaunch(ctx, "spring", db as never)).toMatchObject({ at: null, toNext: 1 });
+    seedLaunch(4, { due: true, newSince: 40 });
+    expect(await themesForLaunch(ctx, "spring", db as never)).toMatchObject({ toNext: 0 });
   });
 });

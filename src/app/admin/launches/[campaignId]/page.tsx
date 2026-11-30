@@ -21,7 +21,7 @@ import { teamMemberNames } from "@/lib/team/names";
 import { VoiceThemesCard } from "@/components/admin/VoiceThemesCard";
 import { isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
 import { launchReadsWithAi } from "@/lib/voiceInsights/notice";
-import { themesForLaunch } from "@/lib/voiceInsights/themeRecords";
+import { NO_THEMES_YET, themesForLaunch } from "@/lib/voiceInsights/themeRecords";
 
 export const dynamic = "force-dynamic";
 
@@ -78,7 +78,7 @@ export default async function LaunchOverviewPage({
       </div>
 
       {showThemes && campaign ? (
-        <VoiceThemesCard campaignId={campaign.id} view={themes ?? { themes: [], chatsRead: 0, at: null }} canOpen={ctx.role === "admin"} />
+        <VoiceThemesCard campaignId={campaign.id} view={themes ?? NO_THEMES_YET} canOpen={ctx.role === "admin"} />
       ) : null}
 
       <div className="flex flex-wrap gap-2 text-sm">

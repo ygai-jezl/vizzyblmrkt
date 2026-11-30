@@ -278,7 +278,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "voice_themes",
-        "one record per launch (`vt_<campaignId>`), written only through `src/lib/voiceInsights/themeRecords.ts` and `themes.ts`: labels, counts and up to 500 sign-up ids a theme",
+        "one record per launch (`vt_<campaignId>`), written only through `src/lib/voiceInsights/themeRecords.ts` and `themes.ts`: labels, counts and up to 500 sign-up ids a theme, and how many erases touched it (a count of no one, so a build never puts an erased sign-up back)",
       ),
     ],
     links: [

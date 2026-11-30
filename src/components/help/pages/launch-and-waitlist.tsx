@@ -334,6 +334,8 @@ export default function LaunchAndWaitlistHelp({ ideas = isIdeasEnabled(), ideaWo
                 Once AI has summed up 10 chats on {w.a}, its Overview shows <strong>{THEMES_WORDS.title}</strong>: up to 8 themes
                 several people raised, in AI&apos;s words, each with how many people. A person counts once a theme. AI builds
                 them from the summaries only, never from what people said, and builds them again after every 10 new summaries.
+                Only chats summed up since {THEMES_WORDS.title} was turned on count toward the first 10, and until then the card
+                says how many more it waits for.
                 Everyone on your team sees the themes and counts. An admin presses a theme to see who is in it, newest first,
                 each with a link to their page, and <strong>Show all</strong> for the rest.
               </P>

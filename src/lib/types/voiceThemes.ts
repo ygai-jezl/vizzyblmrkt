@@ -34,6 +34,12 @@ export interface VoiceThemesDoc {
   due: boolean;
   /** Builds that failed in a row; the lane sets a launch aside after THEMES_TRIES until more chats come in. */
   tries: number;
+  /**
+   * How many times a person's erase touched these themes, a count of no one: a build writes its
+   * themes only while it is the number the build last checked, so an erase while the model was
+   * asked can't put the erased sign-up back. Missing on a record from before it: 0.
+   */
+  erasures?: number;
   /** The last build, or null before the first. */
   at: string | null;
   model: string | null;

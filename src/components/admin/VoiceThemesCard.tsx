@@ -60,7 +60,7 @@ export function VoiceThemesCard({ campaignId, view, canOpen }: { campaignId: str
       </div>
       <p className="mt-1 text-xs text-neutral-500">{THEMES_WORDS.note}</p>
       {view.themes.length === 0 ? (
-        <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-300">{view.at ? THEMES_WORDS.none : THEMES_WORDS.empty}</p>
+        <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-300">{view.at ? THEMES_WORDS.none(view.toNext) : THEMES_WORDS.empty(view.toNext)}</p>
       ) : (
         <ul className="mt-3 divide-y divide-neutral-200 dark:divide-neutral-800">
           {view.themes.map((t) => {

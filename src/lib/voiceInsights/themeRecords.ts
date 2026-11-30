@@ -21,6 +21,7 @@ const blank = (campaignId: string, at: string): Omit<VoiceThemesDoc, "id" | "ten
   newSince: 0,
   due: false,
   tries: 0,
+  erasures: 0,
   at: null,
   model: null,
   promptVersion: null,
@@ -44,21 +45,28 @@ export async function noteSummaryForThemes(ctx: TenantContext, campaignId: strin
 
 /**
  * Take one sign-up out of its launch's themes (the person's erase): each theme loses its id and
- * its count goes down; a theme left with nobody goes. Whatever any switch says. Idempotent.
+ * its count goes down; a theme left with nobody goes. Whatever any switch says. Idempotent. Returns
+ * whether the sign-up was in a theme.
+ *
+ * Each call also counts one more erasure on the record, whether the sign-up was in a theme or not,
+ * so a build that read the sign-up before it went checks who is still here before it writes
+ * (./themes.ts). The erase worker calls it before the sign-up is deleted, so a retry still finds it,
+ * and again after, so a build that checked in between can't keep it.
  */
 export async function stripSignupFromThemes(ctx: TenantContext, campaignId: string, signupId: string, db?: FirestoreLike): Promise<boolean> {
-  const done = await forTenant(ctx, db).voiceThemes.claim(voiceThemesDocId(campaignId), (cur) => {
-    if (!(cur.themes ?? []).some((t) => t.signupIds.includes(signupId))) return null;
-    const themes = cur.themes
+  let held = false;
+  await forTenant(ctx, db).voiceThemes.claim(voiceThemesDocId(campaignId), (cur) => {
+    held = (cur.themes ?? []).some((t) => t.signupIds.includes(signupId));
+    const themes = (cur.themes ?? [])
       .map((t) => {
         const signupIds = t.signupIds.filter((id) => id !== signupId);
         return { ...t, signupIds, count: signupIds.length };
       })
       .filter((t) => t.count > 0);
     // chatsRead stays: it says how many summaries the build read, a count of no one.
-    return { themes };
+    return { ...(held ? { themes } : {}), erasures: (cur.erasures ?? 0) + 1 };
   });
-  return done !== null;
+  return held;
 }
 
 /** The themes that hold each of these sign-ups, by launch, for the person's export. Whatever any switch says. */
@@ -85,13 +93,26 @@ export interface ThemesView {
   themes: Array<{ id: string; label: string; count: number }>;
   chatsRead: number;
   at: string | null;
+  /**
+   * How many more summaries until the next build; 0 once it is due. Only summaries made while
+   * themes are on count, so a launch with older summaries still waits for this many.
+   */
+  toNext: number;
 }
+
+/** The card before any summary counted toward a launch's themes. */
+export const NO_THEMES_YET: ThemesView = { themes: [], chatsRead: 0, at: null, toNext: THEMES_EVERY };
 
 /** A launch's themes for its card, or null before any summary counted toward them. */
 export async function themesForLaunch(ctx: TenantContext, campaignId: string, db?: FirestoreLike): Promise<ThemesView | null> {
   const doc = await forTenant(ctx, db).voiceThemes.getById(voiceThemesDocId(campaignId)).catch(() => null);
   if (!doc) return null;
-  return { themes: (doc.themes ?? []).map(({ id, label, count }) => ({ id, label, count })), chatsRead: doc.chatsRead ?? 0, at: doc.at ?? null };
+  return {
+    themes: (doc.themes ?? []).map(({ id, label, count }) => ({ id, label, count })),
+    chatsRead: doc.chatsRead ?? 0,
+    at: doc.at ?? null,
+    toNext: doc.due ? 0 : Math.max(1, THEMES_EVERY - (doc.newSince ?? 0)),
+  };
 }
 
 /** One person in a theme, for an admin. */

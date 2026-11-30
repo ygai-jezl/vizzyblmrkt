@@ -185,13 +185,50 @@ describe("feeding and removing", () => {
   it("a summary is written through as soon as it is done, while the kind is on", async () => {
     const index = new MemorySearchIndex();
     const store = index.storeFor(ctx);
+    const db = new FakeFirestore();
+    db.seed("signups", "su1", { tenantId: ctx.tenantId, campaignId: "spring", ...signup });
     const vectors = vi.fn(async (inputs: unknown[]) => inputs.map(() => unit([1, 0, 0])));
     vi.stubEnv("SEARCH_KIND_VOICE_CHAT_ENABLED", "false");
-    await indexVoiceChat(ctx, signup, "Spring sale", { store, embed: vectors as never });
+    await indexVoiceChat(ctx, signup, "Spring sale", { store, embed: vectors as never, db: db as never });
     expect(await store.listManifests()).toEqual([]);
     vi.stubEnv("SEARCH_KIND_VOICE_CHAT_ENABLED", "true");
-    await indexVoiceChat(ctx, signup, "Spring sale", { store, embed: vectors as never });
+    await indexVoiceChat(ctx, signup, "Spring sale", { store, embed: vectors as never, db: db as never });
     expect((await store.listManifests()).map((m) => m.sourceKey)).toEqual(["voice_chat:su1"]);
+  });
+
+  it("a summary written through as its person is erased comes straight back out", async () => {
+    const index = new MemorySearchIndex();
+    const store = index.storeFor(ctx);
+    // The erase deleted the sign-up while the summary was being written.
+    const db = new FakeFirestore();
+    const vectors = vi.fn(async (inputs: unknown[]) => inputs.map(() => unit([1, 0, 0])));
+    await indexVoiceChat(ctx, signup, "Spring sale", { store, embed: vectors as never, db: db as never });
+    expect(vectors).toHaveBeenCalled();
+    expect(await store.listManifests()).toEqual([]);
+  });
+
+  it("each stub reads its sign-up again when it loads, so an erased one loads as nothing", async () => {
+    const db = new FakeFirestore();
+    db.seed("tenants", ctx.tenantId, { tenantName: "Fernhill", region: "us" });
+    db.seed("campaigns", "spring", { tenantId: ctx.tenantId, waitlistName: "Spring sale" });
+    db.seed("signups", "su1", { tenantId: ctx.tenantId, campaignId: "spring", ...signup });
+    const [stub] = await voiceChatStubs(ctx, { db: db as never });
+    const { forTenant } = await import("@/lib/tenant");
+    await forTenant(ctx, db as never).signups.delete("su1");
+    expect(await stub!.load()).toBeNull();
+  });
+
+  it("the scheduled check takes a chat back out when its person was erased while it was embedded", async () => {
+    const index = new MemorySearchIndex();
+    const store = index.storeFor(ctx);
+    const source = voiceChatSource(ctx.tenantId, signup, "Spring sale")!;
+    let loads = 0;
+    const stub = { kind: "voice_chat" as const, ref: "su1", version: "v1", load: async () => (++loads === 1 ? source : null) };
+    const read = vi.fn(async () => ({ stubs: [stub], complete: new Set(["voice_chat" as const]) }));
+    const counts = await sweepBrand(ctx, {}, { store, read, embed: (async (inputs: unknown[]) => inputs.map(() => unit([1, 0, 0]))) as never });
+    expect(loads).toBe(2);
+    expect(counts).toMatchObject({ removed: 1, indexed: 0 });
+    expect(await store.listManifests()).toEqual([]);
   });
 
   it("the scheduled check removes what was indexed once the kind is off", async () => {
@@ -218,5 +255,14 @@ describe("feeding and removing", () => {
     await store.putSource({ sourceKey: "voice_chat:su9", kind: "voice_chat", ref: "su9", hash: "h", chunks: 1, embedded: true, indexedAt: "" }, [chunk("su9", "voice_chat", "Voice chat", "Autumn.", [0, 1, 0])], 0);
     expect(await removeLaunchVoiceChats(ctx, "spring", { db: db as never, store })).toBe(1);
     expect((await store.listManifests()).map((m) => m.sourceKey).sort()).toEqual(["article:a1", "voice_chat:su9"]);
+  });
+
+  it("deleting a launch stops when a chat can't be taken out, so its sign-ups still name it", async () => {
+    const store = await seeded();
+    const db = new FakeFirestore();
+    db.seed("signups", "su1", { tenantId: ctx.tenantId, campaignId: "spring", ...signup });
+    const failing = { ...store, removeSource: async () => Promise.reject(new Error("search database unavailable")) };
+    await expect(removeLaunchVoiceChats(ctx, "spring", { db: db as never, store: failing as never })).rejects.toThrow("voice_chat_search_remove_failed");
+    expect(db.raw("signups", "su1")).toBeDefined();
   });
 });

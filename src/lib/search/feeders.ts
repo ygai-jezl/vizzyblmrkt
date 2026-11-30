@@ -409,7 +409,8 @@ const VOICE_CHAT_PAGES = 40;
 /**
  * Every summed up voice chat of the brand, as stubs: by equality on the brand and the summary's
  * state, paged by id, so no composite index. None while SEARCH_KIND_VOICE_CHAT_ENABLED is off or the
- * brand may not use voice_insights, so the check removes what was indexed.
+ * brand may not use voice_insights, so the check removes what was indexed. Read on the brand's turn
+ * only (`peopleNow`), and each stub reads its sign-up again when it loads.
  */
 export async function voiceChatStubs(ctx: TenantContext, deps: { db?: FirestoreLike; load?: (id: string) => Promise<Tenant | null> } = {}): Promise<SearchStub[]> {
   if (!isSearchKindVoiceChatEnabled() || !(await (deps.load ? brandCanUse(ctx, "voice_insights", deps.load) : brandCanUse(ctx, "voice_insights")))) return [];
@@ -427,7 +428,14 @@ export async function voiceChatStubs(ctx: TenantContext, deps: { db?: FirestoreL
     });
     for (const s of rows) {
       const src = voiceChatSource(ctx.tenantId, s, launches.get(s.campaignId) ?? null);
-      if (src) out.push(stubOf(src));
+      if (!src) continue;
+      // Read again when it is indexed: a sign-up erased since this read gives nothing, so the check
+      // never puts its summary back (and takes it out again, if one was written meanwhile).
+      const load = async () => {
+        const now = await repo.signups.getById(s.id);
+        return now ? voiceChatSource(ctx.tenantId, now, launches.get(now.campaignId) ?? null) : null;
+      };
+      out.push({ ...stubOf(src), load });
     }
     if (rows.length < VOICE_CHAT_PAGE) return out;
     after = rows[rows.length - 1]!.id;
@@ -460,6 +468,12 @@ export interface StubsOptions {
   familyNow?: boolean;
   /** Only these kinds (scripts/search-backfill.ts --kinds); the others are neither read nor removed. */
   kinds?: ReadonlySet<IndexKind>;
+  /**
+   * Read the people kinds (voice chats, ADR-0032) now. False leaves them for the brand's turn, about
+   * every 6 hours: they are neither read nor removed meanwhile, since a summary is written through
+   * when it is done and an erase or a launch's deletion takes it out at once. Default true.
+   */
+  peopleNow?: boolean;
 }
 
 /** The reads that feed the brand map family's kinds: read on the family turn. */
@@ -547,8 +561,10 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
   await read(["knowledge"], async () => (await repo.ingestionTickets.find({ limit: 500 })).filter(isReadTicket).map((t) => knowledgeStub(ctx, t)));
   // Decks through a projection (never their versions). Off, none are listed, so the sweep removes them.
   await read(["raise_doc"], async () => (isRaiseKitEnabled() ? (await listDecksForSearch(ctx)).map(raiseDocStub) : []));
-  // Sign-up voice chats' summaries (ADR-0032), a people kind. Off, none are listed, so the sweep removes them.
-  await read(["voice_chat"], async () => voiceChatStubs(ctx));
+  // Sign-up voice chats' summaries (ADR-0032), a people kind, on the brand's turn only: a read of
+  // every summed up chat each check would cost one read a chat every 10 minutes. Off, none are
+  // listed, so the check on that turn removes them.
+  if (opts.peopleNow !== false) await read(["voice_chat"], async () => voiceChatStubs(ctx));
   const complete = new Set([...readOk].filter((k) => !failed.has(k)));
   return { stubs, complete, failed: new Set([...failed].filter(wanted)) };
 }

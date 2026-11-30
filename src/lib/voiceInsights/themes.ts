@@ -43,6 +43,8 @@ export const THEMES = {
   TRIES: 3,
   /** Launches one brand gets rebuilt a run. */
   PER_RUN: 2,
+  /** Times a build checks who is still here when erases keep landing before its write; then it waits for the next run. */
+  WRITE_TRIES: 3,
   TIMEOUT_MS: 30_000,
 } as const;
 
@@ -141,7 +143,33 @@ export interface BuildDeps {
   nowMs?: number;
 }
 
-export type BuildResult = { ok: true; themes: number; chatsRead: number } | { ok: false; reason: "not_due" | "too_few" | "no_answer" };
+export type BuildResult = { ok: true; themes: number; chatsRead: number } | { ok: false; reason: "not_due" | "too_few" | "no_answer" | "busy" };
+
+/** Sign-ups read by id at once when a build checks who is still here. */
+const HERE_BATCH = 50;
+
+/**
+ * The themes with only the sign-ups still on the launch: one erased since the build read the
+ * summaries is taken out, and a theme left resting on fewer than THEMES.MIN_PEOPLE goes.
+ */
+export async function withoutErased(ctx: TenantContext, campaignId: string, themes: readonly VoiceTheme[], db?: FirestoreLike): Promise<VoiceTheme[]> {
+  const repo = forTenant(ctx, db);
+  const ids = [...new Set(themes.flatMap((t) => t.signupIds))];
+  const here = new Set<string>();
+  for (let i = 0; i < ids.length; i += HERE_BATCH) {
+    const batch = ids.slice(i, i + HERE_BATCH);
+    const got = await Promise.all(batch.map((sid) => repo.signups.getById(sid)));
+    got.forEach((s, j) => {
+      if (s && s.campaignId === campaignId) here.add(batch[j]!);
+    });
+  }
+  return themes
+    .map((t) => {
+      const signupIds = t.signupIds.filter((sid) => here.has(sid));
+      return { ...t, signupIds, count: signupIds.length };
+    })
+    .filter((t) => t.count >= THEMES.MIN_PEOPLE);
+}
 
 /**
  * Rebuild one launch's themes from its summaries. Fewer than THEMES.MIN_PEOPLE summaries: nothing
@@ -154,6 +182,8 @@ export async function buildThemes(ctx: TenantContext, campaignId: string, brandN
   const before = await repo.voiceThemes.getById(id);
   if (!before?.due) return { ok: false, reason: "not_due" };
   const startNew = before.newSince ?? 0;
+  // An erase from here on counts on the record: the write below checks this number.
+  let mark = before.erasures ?? 0;
   const at = new Date(deps.nowMs ?? Date.now()).toISOString();
   const rows = await summaryRows(ctx, campaignId, deps.db);
   // What came in while this build ran still counts toward the next one.
@@ -186,18 +216,25 @@ export async function buildThemes(ctx: TenantContext, campaignId: string, brandN
     return { ok: false, reason: "no_answer" };
   }
 
-  const themes = checkThemes(parseFirstJson(text), rows);
+  let themes = checkThemes(parseFirstJson(text), rows);
   const { version } = getPrompt(THEMES_PROMPT);
-  await repo.voiceThemes.claim(id, (cur) => ({
-    themes,
-    chatsRead: rows.length,
-    newSince: rest(cur),
-    due: rest(cur) >= THEMES.EVERY,
-    tries: 0,
-    at,
-    model: TEXT_MODEL,
-    promptVersion: version,
-  }));
+  // Written only while no erase touched the launch's themes since the build last looked. One did
+  // (the person's erase counts on the record before and after it deletes the sign-up): check who is
+  // still here, by id, and try again, so an erased sign-up never goes back into a theme.
+  for (let round = 0; ; round += 1) {
+    const seen = mark;
+    const saved = await repo.voiceThemes.claim(id, (cur) =>
+      (cur.erasures ?? 0) !== seen
+        ? null
+        : { themes, chatsRead: rows.length, newSince: rest(cur), due: rest(cur) >= THEMES.EVERY, tries: 0, at, model: TEXT_MODEL, promptVersion: version },
+    );
+    if (saved) break;
+    const now = await repo.voiceThemes.getById(id);
+    // The launch went meanwhile, or erases keep landing: the next run builds it again.
+    if (!now || round + 1 >= THEMES.WRITE_TRIES) return { ok: false, reason: "busy" };
+    mark = now.erasures ?? 0;
+    themes = await withoutErased(ctx, campaignId, themes, deps.db);
+  }
   if (themes.length) {
     const { stamp } = await learnedFor(ctx, "voice_insights", { promptId: THEMES_PROMPT });
     await countMade(ctx, "voice_insights", stamp, { type: "voice_theme", db: deps.db });

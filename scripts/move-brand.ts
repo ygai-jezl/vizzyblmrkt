@@ -112,15 +112,19 @@ async function main() {
     }
   };
   const afterMove = async (toOrganisationId: string) => {
-    // Work first: nothing after it may clear the organisation it left before its tasks move.
+    // AI credits first, as the in-app move does: the organisation it left keeps the month's counts
+    // so far (best effort, logged, never throws). A re-run finds the brand moved and never comes
+    // back here, so nothing that may throw (moving Work) goes before it. It clears nothing.
+    if (from) {
+      const { splitMonthAtMove } = await import("@/lib/plans/meter");
+      if (await splitMonthAtMove(brandRef, from.id)) say(`This month's AI credit counts so far stay with ${from.id}.`);
+    }
+    // Then Work: nothing after it may clear the organisation it left before its tasks move.
     if (workFrom && workFrom !== toOrganisationId) {
       const work = await tenantLib.repointBrandWork(brandRef, workFrom, toOrganisationId, actor!);
       if (work.tasks) say(`${count(work.tasks, "Work task")} moved to ${toOrganisationId}.`);
     }
     if (!from) return;
-    // AI credits: the organisation it left keeps the month's counts so far (best effort, logged).
-    const { splitMonthAtMove } = await import("@/lib/plans/meter");
-    if (await splitMonthAtMove(brandRef, from.id)) say(`This month's AI credit counts so far stay with ${from.id}.`);
     const ended = await orgConnections.endBrandParts(brandRef, { fromOrganisationId: from.id, by: actor! });
     const off = await orgConnections.disconnectEmptiedOrganisation(from.id, actor!);
     say(`${count(ended, "part")} from ${from.id} ended${off ? `; ${count(off, "connection")} of ${from.id}, left with no brands, disconnected` : ""}.`);

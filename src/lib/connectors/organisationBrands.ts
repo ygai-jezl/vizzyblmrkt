@@ -14,6 +14,7 @@ import {
 } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { allowanceLimit, planById } from "@/lib/plans/catalog";
+import { splitMonthAtMove } from "@/lib/plans/meter";
 import { accessChanges } from "@/lib/plans/preview";
 import { MAX_ORGANISATION_BRANDS, type Organisation, type PlanId } from "@/lib/types/organisation";
 import type { OrganisationConnection } from "@/lib/types/organisationConnection";
@@ -257,6 +258,9 @@ const WORK_MOVE_TRIES = 3;
  */
 async function afterLeaving(brand: Tenant, fromOrganisationId: string, toOrganisationId: string, by: string, deps: OrganisationBrandsDeps): Promise<{ ended: number; disconnected: number }> {
   const out = { ended: 0, disconnected: 0 };
+  // AI credits: the organisation it left keeps the month's counts so far (best effort, logged inside).
+  const regionDb = storesOf(deps).regionDb;
+  await splitMonthAtMove({ tenantId: brand.id, region: brand.region }, fromOrganisationId, regionDb ? { db: regionDb(brand.region) } : {});
   for (let attempt = 1; attempt <= WORK_MOVE_TRIES; attempt++) {
     try {
       await repointBrandWork({ tenantId: brand.id, region: brand.region }, fromOrganisationId, toOrganisationId, by, workStoresOf(deps));

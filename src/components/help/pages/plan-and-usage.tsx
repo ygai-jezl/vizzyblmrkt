@@ -2,7 +2,8 @@ import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open } from "@/components/help/blocks";
 import { allowanceLabels, PLANS, planSummary } from "@/lib/plans/catalog";
 import { isEditModeLearningFollowsVizzyEnabled } from "@/lib/content/editor/flags";
-import { isOrganisationJoinEnabled, isUsageMeterUiEnabled } from "@/lib/plans/flags";
+import { isAiCreditsUiEnabled, isOrganisationJoinEnabled, isUsageMeterUiEnabled } from "@/lib/plans/flags";
+import { CREDIT_ACTIONS, FREE_SUMMARY, PROVISIONAL_NOTE, PRICES_PROVISIONAL } from "@/lib/plans/credits";
 import { IMAGE_LIMIT_MESSAGE, PURPOSE_LABELS, WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
@@ -26,6 +27,8 @@ export default function PlanAndUsageHelp({
   onboardingVoice = isOnboardingVoiceEnabled(),
 }: HelpBodyProps = {}) {
   const meter = isUsageMeterUiEnabled();
+  // AI credits (NEXT_PUBLIC_AI_CREDITS_ENABLED): counted and shown, with every price.
+  const credits = isAiCreditsUiEnabled();
   // Image style versions (learning loops step 4): learning's own line under Images made and AI model use.
   const learning = isImageStyleVersionsOn();
   const w = ideaWord(ideaWords);
@@ -186,11 +189,49 @@ export default function PlanAndUsageHelp({
             </li>
           </>
         ) : null}
-        <li>
-          Emails and AI credits show as <strong>Not counted yet</strong>, with the allowance your plan gives. AI credits are
-          given per user on some plans.
-        </li>
+        {credits ? (
+          <li>
+            Emails show as <strong>Not counted yet</strong>, with the allowance your plan gives. AI credits are counted, as{" "}
+            <Open href="/help/plan-and-usage#credits">AI credits</Open> explains.
+          </li>
+        ) : (
+          <li>
+            Emails and AI credits show as <strong>Not counted yet</strong>, with the allowance your plan gives. AI credits are
+            given per user on some plans.
+          </li>
+        )}
       </UL>
+
+      {credits ? (
+        <>
+          <H2 id="credits">AI credits</H2>
+          <P>
+            Each piece of AI work you ask for, or switch on, costs a set number of AI credits when it finishes. One that fails
+            costs nothing. Your plan gives your organisation an allowance each month, per user on some plans, and it starts
+            again on the 1st (UTC). Nothing is charged yet, and nothing stops when the allowance is used up.
+          </P>
+          <UL>
+            <li>
+              Owners see <strong>AI credits</strong> under This month in the Your organisation box: how many are used of the
+              allowance, by brand and by action. Everyone else sees what their own brand used.
+            </li>
+            <li>
+              A brand that moves to another organisation during the month takes nothing with it: what it used before the move
+              stays with the organisation it left.
+            </li>
+            <li>An allowance agreed for your organisation shows as set for your organisation.</li>
+            <li>
+              The tokens, searches, images and seconds under each action are still counted in the rows above, so you can see
+              what each one used.
+            </li>
+            <li>Ask Vizzy how many credits are left this month, and what used them.</li>
+          </UL>
+          <P>What each action costs, in AI credits:</P>
+          <Pairs head={["Action", "AI credits"]} rows={CREDIT_ACTIONS.map((a) => [a.label, a.note ? `${a.credits}, ${a.note}` : String(a.credits)])} />
+          <P>{FREE_SUMMARY}</P>
+          {PRICES_PROVISIONAL ? <P>{PROVISIONAL_NOTE}</P> : null}
+        </>
+      ) : null}
 
       <H2 id="limits">At a limit</H2>
       <P>Nobody and nothing is removed, and new sign-ups, {w.many} and teammates still come in for now.</P>

@@ -417,3 +417,98 @@ describe("allowances", () => {
     expect(mayAddUser({ plan: "free" }, planById("ultra"), "usr_3", two)).toBe(true);
   });
 });
+
+describe("AI credits on Plan and usage (AI_CREDITS_ENABLED)", () => {
+  const meterDoc = (tenantId: string, actions: Record<string, number>, extra: Record<string, unknown> = {}) => ({ tenantId, month: "2026-11", meters: {}, actions, updatedAt: T0, ...extra });
+  const credits = () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+  };
+
+  beforeEach(() => {
+    // Acme (us) and Beta (eu): each brand's counts in its own region.
+    us.seed("usage_meters", "um_ten_A_2026-11", meterDoc("ten_A", { blog_article: 2, vizzy_message: 10 }));
+    eu.seed("usage_meters", "um_ten_B_2026-11", meterDoc("ten_B", { image: 3 }));
+  });
+
+  it("adds the brands up across regions, by brand and by action, against the plan's per user allowance", async () => {
+    credits();
+    const s = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect(s.credits).toMatchObject({ month: "2026-11", resetsOn: "2026-12-01", used: 70 + 40 + 12, limit: 500, setForOrganisation: false, thisBrand: 110, provisional: true });
+    expect(s.credits!.byBrand).toEqual([
+      { id: "ten_A", name: "Acme", credits: 110, moved: false },
+      { id: "ten_B", name: "Beta", credits: 12, moved: false },
+    ]);
+    expect(s.credits!.byAction.map((a) => [a.label, a.count, a.credits])).toEqual([
+      ["Blog article", 2, 70],
+      ["Ask Vizzy", 10, 40],
+      ["Image", 3, 12],
+    ]);
+    const a = Object.fromEntries(s.allowances!.map((r) => [r.key, r]));
+    expect(a.aiCreditsPerMonth).toMatchObject({ used: 122, counted: true, limit: 500, perUser: true, over: false });
+    expect(a.emailsPerMonth).toMatchObject({ counted: false });
+  });
+
+  it("shows anyone else only this brand's own credits", async () => {
+    credits();
+    const s = await organisationUsage(ctxOf("ten_A", "us", "usr_member"), deps);
+    expect(s.organisation?.view).toBe("brand");
+    expect(s.credits).toMatchObject({ used: null, limit: null, byBrand: null, thisBrand: 110 });
+    expect(s.credits!.byAction.map((a) => a.label)).toEqual(["Blog article", "Ask Vizzy"]);
+  });
+
+  it("says couldn't count when a brand's meter can't be read, never a low total", async () => {
+    credits();
+    const s = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), { ...deps, dataDb: (r) => (r === "eu" ? failingFirestore(eu, { collections: ["usage_meters"] }) : us) });
+    expect(s.credits?.used).toBeNull();
+    expect(s.credits?.byBrand?.find((b) => b.id === "ten_B")?.credits).toBeNull();
+  });
+
+  it("uses the organisation's own allowance when one is set for it", async () => {
+    credits();
+    const org = control.raw("organisations", "org_ten_A")!;
+    control.seed("organisations", "org_ten_A", { ...org, aiCreditsOverride: 2600 });
+    const s = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect(s.credits).toMatchObject({ limit: 2600, setForOrganisation: true });
+    expect(Object.fromEntries(s.allowances!.map((r) => [r.key, r])).aiCreditsPerMonth).toMatchObject({ limit: 2600 });
+  });
+
+  it("counts nothing with the switch off: as before", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    const s = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect(s.credits).toBeUndefined();
+    expect(Object.fromEntries(s.allowances!.map((r) => [r.key, r])).aiCreditsPerMonth).toMatchObject({ used: null, counted: false });
+  });
+
+  it("splits a brand moved on the 15th between the two organisations, by id, so the move shifts no past count", async () => {
+    credits();
+    const { splitMonthAtMove } = await import("./meter");
+    const { organisationCreditsThisMonth } = await import("./usage");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const mid = { db: eu, now: () => new Date("2026-11-15T12:00:00.000Z") };
+    // Beta leaves Acme group on the 15th with 3 images counted, then makes 2 more in its new organisation.
+    expect(await splitMonthAtMove({ tenantId: "ten_B", region: "eu" }, "org_ten_A", mid)).toBe(true);
+    const doc = eu.raw("usage_meters", "um_ten_B_2026-11")!;
+    eu.seed("usage_meters", "um_ten_B_2026-11", { ...doc, actions: { image: 5 } });
+    const acme = { id: "org_ten_A", formerBrands: [{ brandId: "ten_B", region: "eu" as const, month: "2026-11" }] };
+    const old = await organisationCreditsThisMonth(acme, [{ id: "ten_A", name: "Acme", region: "us" }], deps, NOW);
+    expect(old.used).toBe(110 + 12);
+    expect(old.byBrand).toEqual([
+      { id: "ten_A", name: "Acme", credits: 110, moved: false },
+      { id: "ten_B", name: "Beta", credits: 12, moved: true },
+    ]);
+    const joined = await organisationCreditsThisMonth({ id: "org_ten_B" }, [{ id: "ten_B", name: "Beta", region: "eu" }], deps, NOW);
+    expect(joined.used).toBe(8);
+    // A former brand from last month is not this month's.
+    const stale = await organisationCreditsThisMonth({ id: "org_ten_A", formerBrands: [{ brandId: "ten_B", region: "eu", month: "2026-10" }] }, [], deps, NOW);
+    expect(stale.used).toBe(0);
+  });
+
+  it("writes no split while AI credits are off, or when the brand has counted nothing this month", async () => {
+    const { splitMonthAtMove } = await import("./meter");
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    expect(await splitMonthAtMove({ tenantId: "ten_B", region: "eu" }, "org_ten_A", { db: eu, now: () => NOW })).toBe(false);
+    credits();
+    expect(await splitMonthAtMove({ tenantId: "ten_C", region: "eu" }, "org_ten_A", { db: eu, now: () => NOW })).toBe(false);
+  });
+});

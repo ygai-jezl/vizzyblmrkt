@@ -1,12 +1,12 @@
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { TOKEN_KINDS, type ModelTokens, type ResourceCount, type TokenKind } from "@/lib/types/usageMeter";
+import { TOKEN_KINDS, type ModelTokens, type ResourceCount, type TokenKind, type UsageMeterDoc } from "@/lib/types/usageMeter";
 import type { AiUsage } from "@/lib/agents/gemini";
 import { DEFAULT_LOCALE, normalizeLocale } from "@/lib/i18n/locale";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { isAiCreditsEnabled, isUsageMeterEnabled } from "./flags";
-import { imageActionOf, type CreditActionId } from "./credits";
+import { imageActionOf, organisationPartOf, type CreditActionId } from "./credits";
 import { isLimitedResource, monthlyLimitOf } from "./limits";
 import { newTally, openTallyFor, withTally, type EmbeddingTally } from "@/lib/agents/embeddingTally";
 import type { ResourceId, ResourcePurpose } from "./resources";
@@ -82,6 +82,43 @@ export async function usageThisMonth(
   const month = deps.month ?? meterMonth(nowOf(deps));
   const doc = await forTenant(ctx as TenantContext, deps.db).usageMeters.getById(usageMeterId(ctx.tenantId, month));
   return (doc?.meters ?? {}) as Partial<Record<ResourceId, ResourceCount>>;
+}
+
+/** A brand's whole meter doc for this month (or another), with its action counts: null when none yet. */
+export async function meterDocThisMonth(
+  ctx: Pick<TenantContext, "tenantId" | "region">,
+  deps: MeterDeps & { month?: string } = {},
+): Promise<UsageMeterDoc | null> {
+  const month = deps.month ?? meterMonth(nowOf(deps));
+  return forTenant(ctx as TenantContext, deps.db).usageMeters.getById(usageMeterId(ctx.tenantId, month));
+}
+
+/**
+ * After a brand's move to another organisation commits (AI credits): its month's action counts so
+ * far are written onto its own meter doc as the part of the organisation it left (`orgParts`), so
+ * that organisation keeps them and the one it joined counts only what comes after. Best effort: a
+ * failure is logged and never fails the move. Nothing to write with AI credits off, or with no
+ * count this month.
+ */
+export async function splitMonthAtMove(
+  brand: Pick<TenantContext, "tenantId" | "region">,
+  fromOrganisationId: string,
+  deps: MeterDeps = {},
+): Promise<boolean> {
+  if (!isAiCreditsEnabled() || !fromOrganisationId) return false;
+  const now = nowOf(deps);
+  try {
+    const doc = await meterDocThisMonth(brand, { ...deps, now: () => now });
+    if (!doc?.actions || !Object.keys(doc.actions).length) return false;
+    const part = organisationPartOf(doc, fromOrganisationId, true);
+    const orgParts = { ...(doc.orgParts ?? {}), [fromOrganisationId]: { actions: part, at: now.toISOString() } };
+    await forTenant(brand as TenantContext, deps.db).usageMeters.update(doc.id, { orgParts });
+    console.info(`[usage] ${brand.tenantId} month split at a move from ${fromOrganisationId}: ${actionsText(part) || "none"}`);
+    return true;
+  } catch (err) {
+    console.warn(`[usage] ${brand.tenantId} month split at a move from ${fromOrganisationId} failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+    return false;
+  }
 }
 
 /**

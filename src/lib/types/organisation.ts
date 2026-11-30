@@ -55,6 +55,20 @@ export const MAX_ORGANISATION_NAME = 120;
 const Id = z.string().min(1).max(128);
 
 /**
+ * A brand that left the organisation this month (AI credits, AI_CREDITS_ENABLED): its id, the
+ * region its usage meter is in, and the month ("YYYY-MM", UTC). The organisation's credits for the
+ * month add up that brand's counts up to the move, read from the brand's own meter by id (its
+ * `orgParts`), so a move never shifts what was used before it. Only this month's are kept: each
+ * move drops the earlier months'. No counts are held here.
+ */
+export const FormerBrandSchema = z.object({
+  brandId: Id,
+  region: z.enum(["us", "eu", "asia"]),
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+});
+export type FormerBrand = z.infer<typeof FormerBrandSchema>;
+
+/**
  * organisations/{orgId}. orgId is `org_<first brandId>`, or `org_<tenantId>_<6 characters>` when
  * a brand split back out finds that id taken. It holds plan data and brand links only, never
  * people data.
@@ -73,6 +87,15 @@ export const OrganisationSchema = z.object({
    * brand made in the app lists its creator, and operators add owners with scripts/set-plan.ts.
    */
   ownerIds: z.array(Id).max(MAX_ORGANISATION_OWNERS).default([]),
+  /**
+   * AI credits a month set for this organisation by agreement (scripts/set-plan.ts --credits),
+   * used instead of its plan's allowance: a backfilled organisation keeps what it uses until it
+   * chooses a plan (decision 33). Plan data only; each change is logged in organisation_changes.
+   * Unset: the plan's allowance. A damaged value reads as unset.
+   */
+  aiCreditsOverride: z.number().int().min(0).max(10_000_000).optional().catch(undefined),
+  /** Brands that left this month, for the month's AI credits (FormerBrandSchema). A damaged list reads as none. */
+  formerBrands: z.array(FormerBrandSchema).max(MAX_ORGANISATION_BRANDS).optional().catch(undefined),
   /**
    * "backfill", "selfhost", "seed", a script's actor (script:<label>), or the Firebase UID of the
    * person who made it. An empty organisation taken up again records who took it up, since they

@@ -118,6 +118,9 @@ async function main() {
       if (work.tasks) say(`${count(work.tasks, "Work task")} moved to ${toOrganisationId}.`);
     }
     if (!from) return;
+    // AI credits: the organisation it left keeps the month's counts so far (best effort, logged).
+    const { splitMonthAtMove } = await import("@/lib/plans/meter");
+    if (await splitMonthAtMove(brandRef, from.id)) say(`This month's AI credit counts so far stay with ${from.id}.`);
     const ended = await orgConnections.endBrandParts(brandRef, { fromOrganisationId: from.id, by: actor! });
     const off = await orgConnections.disconnectEmptiedOrganisation(from.id, actor!);
     say(`${count(ended, "part")} from ${from.id} ended${off ? `; ${count(off, "connection")} of ${from.id}, left with no brands, disconnected` : ""}.`);

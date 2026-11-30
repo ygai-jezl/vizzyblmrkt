@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import {
@@ -22,7 +23,8 @@ import { ActionTally, aiUsage, countAction, countActions, usageMeter, usageMeter
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
 const NOV = () => new Date("2026-11-23T10:00:00.000Z");
 
-const docOf = async (db: FakeFirestore, month = "2026-11") => (await db.collection("usage_meters").doc(usageMeterId("ten_A", month)).get()).data() as Record<string, unknown> | undefined;
+const docOf = async (db: FakeFirestore, month = "2026-11") =>
+  ((await forTenant(A, db).usageMeters.getById(usageMeterId("ten_A", month))) ?? undefined) as Record<string, unknown> | undefined;
 
 function on() {
   vi.stubEnv("USAGE_METER_ENABLED", "true");

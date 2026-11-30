@@ -149,4 +149,49 @@ describe("get_usage", () => {
     expect(withVoice.note).toContain("is not counted.");
     expect(withVoice.thisBrand.find((x) => x.key === "voice_seconds")).toMatchObject({ usedThisMonth: 252, byFeature: [{ feature: "Talk with Vizzy", usedThisMonth: 252 }] });
   });
+
+  it("answers how many AI credits are left, by brand and by action, every number with a meaning (AI credits)", async () => {
+    const r = await agentUsage(ctx, {
+      summary: async () =>
+        summary({
+          credits: {
+            month: "2026-11",
+            resetsOn: "2026-12-01",
+            used: 215,
+            limit: 1200,
+            setForOrganisation: false,
+            byBrand: [{ id: "ten_A", name: "Fernhill Plants", credits: 215, moved: false }],
+            byAction: [
+              { action: "blog_article", label: "Blog article", count: 3, each: 35, credits: 105 },
+              { action: "vizzy_message", label: "Ask Vizzy", count: 21, each: 4, credits: 84 },
+            ],
+            thisBrand: 215,
+            provisional: true,
+          },
+        }),
+    });
+    const body = r.body as { note: string; credits: Record<string, unknown>; meanings: Record<string, unknown> };
+    expect(body.credits).toMatchObject({
+      resetsOn: "2026-12-01",
+      charged: false,
+      creditsUsedThisMonth: 215,
+      creditAllowance: 1200,
+      creditsLeft: 985,
+      byBrand: [{ brand: "Fernhill Plants", movedOut: false, creditsUsedThisMonth: 215 }],
+      byAction: [
+        { action: "Blog article", actionsThisMonth: 3, creditsEach: 35, creditsUsedThisMonth: 105 },
+        { action: "Ask Vizzy", actionsThisMonth: 21, creditsEach: 4, creditsUsedThisMonth: 84 },
+      ],
+    });
+    for (const key of numberKeys(r.body)) expect(MEANINGS, key).toHaveProperty(key);
+    for (const key of ["creditsUsedThisMonth", "creditAllowance", "creditsLeft", "actionsThisMonth", "creditsEach"]) expect(body.meanings, key).toHaveProperty(key);
+    expect(body.note).toContain("Nothing is charged yet and nothing stops at the allowance.");
+    expect(body.note).toContain("Free: setting up, Talk with Vizzy");
+    expect(dashesIn(body.note)).toEqual([]);
+    expect(aiTellsIn(body.note)).toEqual([]);
+    // Without credits: no block and no sentence.
+    const plain = (await agentUsage(ctx, { summary: async () => summary() })).body as Record<string, unknown>;
+    expect(plain).not.toHaveProperty("credits");
+    expect(String(plain.note)).not.toContain("AI credits");
+  });
 });

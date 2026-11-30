@@ -315,6 +315,41 @@ describe("organisations", () => {
     });
   });
 
+  describe("a brand that leaves this month (AI credits)", () => {
+    const credits = () => {
+      vi.stubEnv("USAGE_METER_ENABLED", "true");
+      vi.stubEnv("PLANS_ENABLED", "true");
+      vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    };
+    const world = () => {
+      const db = new FakeFirestore();
+      db.seed(ORGANISATIONS, "org_ten_A", org("org_ten_A", { plan: "ultra", brandIds: ["ten_A", "ten_B"], formerBrands: [{ brandId: "ten_Z", region: "us", month: "2020-01" }] }));
+      db.seed(ORGANISATIONS, "org_ten_C", org("org_ten_C", { plan: "ultra", brandIds: ["ten_C"] }));
+      db.seed("tenants", "ten_A", brand({ organisationId: "org_ten_A", orgPlan: "ultra" }));
+      db.seed("tenants", "ten_B", brand({ tenantName: "Beta", region: "eu", organisationId: "org_ten_A", orgPlan: "ultra" }));
+      db.seed("tenants", "ten_C", brand({ organisationId: "org_ten_C", orgPlan: "ultra" }));
+      return db;
+    };
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("is kept on the organisation it leaves, in the same transaction, with only this month's", async () => {
+      credits();
+      const month = new Date().toISOString().slice(0, 7);
+      const db = world();
+      expect(await attachBrandToOrganisation("ten_B", "org_ten_C", { actor: "script:ops" }, db)).toBe("moved");
+      expect((await getOrganisation("org_ten_A", db))?.formerBrands).toEqual([{ brandId: "ten_B", region: "eu", month }]);
+      const out = world();
+      expect((await moveBrandToNewOrganisation("ten_B", { plan: "pro", actor: "script:ops" }, out))?.moved).toBe(true);
+      expect((await getOrganisation("org_ten_A", out))?.formerBrands).toEqual([{ brandId: "ten_B", region: "eu", month }]);
+    });
+
+    it("writes nothing new while AI credits are off", async () => {
+      const db = world();
+      expect(await attachBrandToOrganisation("ten_B", "org_ten_C", { actor: "script:ops" }, db)).toBe("moved");
+      expect(db.raw(ORGANISATIONS, "org_ten_A")?.formerBrands).toEqual([{ brandId: "ten_Z", region: "us", month: "2020-01" }]);
+    });
+  });
+
   describe("moveBrandToNewOrganisation", () => {
     it("splits a brand out into its own empty org_<id>, keeping the one it leaves", async () => {
       const db = new FakeFirestore();

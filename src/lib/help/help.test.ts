@@ -1393,6 +1393,24 @@ describe("Tell Vizzy about your business (ONBOARDING_ENABLED)", () => {
     }
   });
 
+  it("explains AI credits with every price and what is free, only while their switch is on", async () => {
+    const { CREDIT_ACTIONS, FREE_SUMMARY } = await import("@/lib/plans/credits");
+    const plan = () => docToMarkdown(HELP_BODIES["plan-and-usage"]!({}), "https://app.example.com");
+    expect(plan()).not.toContain("## AI credits");
+    expect(plan()).toContain("Emails and AI credits show as **Not counted yet**");
+    vi.stubEnv("NEXT_PUBLIC_AI_CREDITS_ENABLED", "true");
+    const text = plan();
+    expect(text).toContain("## AI credits");
+    for (const a of CREDIT_ACTIONS) expect(text).toContain(`| ${a.label} |`);
+    expect(text).toContain("| Vizzy builds something | 20, plus what it makes |");
+    expect(text).toContain(FREE_SUMMARY);
+    expect(text).toContain("Nothing is charged yet, and nothing stops when the allowance is used up.");
+    expect(text).not.toContain("Emails and AI credits show as");
+    expect(dashesIn(text)).toEqual([]);
+    expect(aiTellsIn(text)).toEqual([]);
+    vi.unstubAllEnvs();
+  });
+
   it("counts search vectors on Plan and usage, and no longer lists them as not counted", () => {
     vi.stubEnv("NEXT_PUBLIC_USAGE_METER_ENABLED", "true");
     const plan = (onboardingVoice: boolean) => docToMarkdown(HELP_BODIES["plan-and-usage"]!({ onboardingVoice }), "https://app.example.com");

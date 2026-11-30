@@ -1,7 +1,7 @@
 import type { MeteredFeature } from "./brandAccess";
 import type { CapKey } from "./limits";
 import { ENTERPRISE_FEATURES, ENTERPRISE_FEATURE_IDS, type EnterpriseFeature } from "@/lib/enterprise/features";
-import { PLAN_IDS, type PlanId } from "@/lib/types/organisation";
+import { PLAN_IDS, type Organisation, type PlanId } from "@/lib/types/organisation";
 import type { Tenant } from "@/lib/types/tenant";
 import { isPlansEnabled } from "./flags";
 
@@ -42,6 +42,14 @@ export type Allowance = (typeof ALLOWANCES)[number];
 
 /** The allowances counted today. Emails and AI credits wait for their meters ("Not counted yet"). */
 export const COUNTED_ALLOWANCES: readonly Allowance[] = ["brands", "users", "liveIdeas", "people"];
+
+/** The allowances counted, with AI credits counted while AI_CREDITS_ENABLED is on (`creditsOn`). */
+export function countedAllowances(creditsOn: boolean): readonly Allowance[] {
+  return creditsOn ? [...COUNTED_ALLOWANCES, "aiCreditsPerMonth"] : COUNTED_ALLOWANCES;
+}
+
+/** Allowances counted over a calendar month (UTC), shown under This month; the rest are what you have now. */
+export const MONTHLY_ALLOWANCES: readonly Allowance[] = ["emailsPerMonth", "aiCreditsPerMonth"];
 
 /** Allowances that apply to each brand on its own ("Live ideas per brand"); the rest are shared. */
 export const PER_BRAND_ALLOWANCES: readonly Allowance[] = ["liveIdeas"];
@@ -232,9 +240,16 @@ export function activePlanOf(tenant: Pick<Tenant, "orgPlan"> | null | undefined,
 
 /**
  * An organisation's limit for an allowance: the plan's number, times its users for a per user
- * allowance (at least one user). null means no limit.
+ * allowance (at least one user). null means no limit. AI credits set for the organisation
+ * (`aiCreditsOverride`) come first, as they are, whatever the plan or its users.
  */
-export function allowanceLimit(plan: Plan, allowance: Allowance, users: number | null = null): number | null {
+export function allowanceLimit(
+  plan: Plan,
+  allowance: Allowance,
+  users: number | null = null,
+  org?: Pick<Organisation, "aiCreditsOverride"> | null,
+): number | null {
+  if (allowance === "aiCreditsPerMonth" && typeof org?.aiCreditsOverride === "number") return org.aiCreditsOverride;
   const amount = plan.allowances[allowance];
   if (amount === null) return null;
   if (!plan.perUser.includes(allowance)) return amount;

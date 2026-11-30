@@ -6,14 +6,17 @@ import {
   MAX_ORGANISATION_BRANDS,
   MAX_ORGANISATION_NAME,
   MAX_ORGANISATION_OWNERS,
+  FormerBrandSchema,
   OrganisationChangeSchema,
   OrganisationSchema,
   PlanIdSchema,
+  type FormerBrand,
   type Organisation,
   type OrganisationChange,
   type PlanId,
 } from "@/lib/types/organisation";
 import { TenantSchema, type Tenant } from "@/lib/types/tenant";
+import { isAiCreditsEnabled } from "@/lib/plans/flags";
 
 /**
  * Organisations in the control database ((default)), above brands (PLANS_ENABLED; the plans are
@@ -80,6 +83,20 @@ function cleanOwners(ids: readonly string[] | undefined): string[] {
   if (out.length > MAX_ORGANISATION_OWNERS) throw new TenantValidationError(`at most ${MAX_ORGANISATION_OWNERS} owners`);
   if (out.some((s) => s.length > 128)) throw new TenantValidationError("an owner id is too long");
   return out;
+}
+
+/**
+ * The organisation's former brands with one more that leaves now (AI credits): this month's only,
+ * one entry a brand. Null while AI credits are off, so a move writes exactly what it did before.
+ */
+function withFormerBrand(raw: unknown, brandId: string, region: unknown, now: string): FormerBrand[] | null {
+  if (!isAiCreditsEnabled()) return null;
+  const month = now.slice(0, 7);
+  const kept = (Array.isArray(raw) ? raw : [])
+    .map((x) => FormerBrandSchema.safeParse(x))
+    .flatMap((r) => (r.success && r.data.month === month && r.data.brandId !== brandId ? [r.data] : []));
+  const parsed = FormerBrandSchema.safeParse({ brandId, region, month });
+  return parsed.success ? [...kept, parsed.data].slice(-MAX_ORGANISATION_BRANDS) : kept;
 }
 
 function nameFor(raw: unknown, fallback: string): string {
@@ -271,7 +288,9 @@ export async function attachBrandToOrganisation(
     if (fromRef && fromSnap?.exists) {
       const left = idsOf(fromSnap.data()?.brandIds);
       if (left.includes(tenantId)) {
-        tx.update(fromRef, { brandIds: left.filter((id) => id !== tenantId), updatedAt: now });
+        // AI credits: the organisation it leaves keeps the month's counts up to now (formerBrands).
+        const former = withFormerBrand(fromSnap.data()?.formerBrands, tenantId, brandSnap.data()?.region, now);
+        tx.update(fromRef, { brandIds: left.filter((id) => id !== tenantId), ...(former ? { formerBrands: former } : {}), updatedAt: now });
       }
       logChange(tx, db, { organisationId: fromId!, kind: "brand.left", tenantId, to: organisationId, actor: opts.actor, at: now });
     }
@@ -353,13 +372,17 @@ export async function moveBrandToNewOrganisation(
       planSince: current?.plan === plan ? current.planSince : now,
       brandIds: [tenantId],
       ownerIds: opts.ownerIds ? ownerIds : (current?.ownerIds ?? []),
+      // An id taken up again keeps this month's former brands, so what they used here still counts.
+      ...(current?.formerBrands?.length ? { formerBrands: current.formerBrands.filter((f) => f.month === now.slice(0, 7) && f.brandId !== tenantId) } : {}),
       // A reused one too: the operator chose its plan, so --replan (the backfill's only) leaves it.
       createdBy: opts.actor,
       createdAt: current?.createdAt ?? now,
       updatedAt: now,
     };
     if (fromRef && fromSnap?.exists && fromBrands.includes(tenantId)) {
-      tx.update(fromRef, { brandIds: fromBrands.filter((id) => id !== tenantId), updatedAt: now });
+      // AI credits: the organisation it leaves keeps the month's counts up to now (formerBrands).
+      const former = withFormerBrand(fromSnap.data()?.formerBrands, tenantId, brandSnap.data()?.region, now);
+      tx.update(fromRef, { brandIds: fromBrands.filter((id) => id !== tenantId), ...(former ? { formerBrands: former } : {}), updatedAt: now });
     }
     if (fromId) logChange(tx, db, { organisationId: fromId, kind: "brand.left", tenantId, to: targetRef.id, actor: opts.actor, at: now });
     if (targetSnap.exists) {

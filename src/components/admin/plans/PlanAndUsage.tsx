@@ -1,7 +1,9 @@
-import { FEATURE_LABELS, allowanceText, planById, planSummary, type Allowance, type Plan } from "@/lib/plans/catalog";
+import { FEATURE_LABELS, MONTHLY_ALLOWANCES, allowanceText, planById, planSummary, type Allowance, type Plan } from "@/lib/plans/catalog";
+import { CREDIT_ACTIONS, CREDITS_HEADING_NOTE, FREE_SUMMARY, PROVISIONAL_NOTE, type ActionCredits } from "@/lib/plans/credits";
+import { isAiCreditsUiEnabled } from "@/lib/plans/flags";
 import type { CapKey } from "@/lib/plans/limits";
 import { purposeLabel } from "@/lib/plans/resources";
-import type { AllowanceRow, FeatureRow, MonthlyRow, UsageBrandRow, UsageSummary } from "@/lib/plans/usage";
+import type { AllowanceRow, CreditsSummary, FeatureRow, MonthlyRow, UsageBrandRow, UsageSummary } from "@/lib/plans/usage";
 import type { Region } from "@/lib/types/tenant";
 import { ideaWord, peopleArea } from "@/lib/nav/terms";
 
@@ -32,7 +34,31 @@ export const PLAN_AND_USAGE_COPY = {
   users: "Counted once, however many of your brands they are in.",
   month: "Counted from the 1st of each month (UTC).",
   failed: "Plan and usage didn't load. Try again in a moment.",
+  notCharged: "Not charged yet.",
+  setForOrganisation: "set for your organisation",
+  creditsTitle: "What things cost",
+  creditsHeading: CREDITS_HEADING_NOTE,
+  creditsFree: FREE_SUMMARY,
+  creditsProvisional: PROVISIONAL_NOTE,
+  creditsEveryPrice: "Every price, and what each covers, is on the help page.",
+  creditsThisBrand: "AI credits used by this brand",
 } as const;
+
+/** "They reset on 1 December. Not charged yet." from the 1st of next month (YYYY-MM-DD). */
+export function creditsResetText(resetsOn: string): string {
+  const d = new Date(`${resetsOn}T00:00:00.000Z`);
+  const day = Number.isNaN(d.getTime()) ? "the 1st" : d.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+  return `They reset on ${day}. ${PLAN_AND_USAGE_COPY.notCharged}`;
+}
+
+/** "Ask Vizzy 84 · Blog article 70": credits by what used them. */
+export function creditsByActionText(byAction: readonly ActionCredits[]): string | null {
+  const parts = byAction.filter((a) => a.credits > 0).map((a) => `${a.label} ${fmt(a.credits)}`);
+  return parts.length ? `By action: ${parts.join(" · ")}` : null;
+}
+
+/** "2,600 a month, set for your organisation." */
+export const setForOrganisationText = (limit: number) => `${fmt(limit)} a month, ${PLAN_AND_USAGE_COPY.setForOrganisation}.`;
 
 /**
  * What every plan includes, shown before the plan's own features, so Free (which adds none) never
@@ -87,7 +113,9 @@ const MONTH_ALLOWANCE_LABELS: Partial<Record<Allowance, string>> = {
   aiCreditsPerMonth: "AI credits",
 };
 
-const fmt = (n: number) => n.toLocaleString("en-US");
+function fmt(n: number): string {
+  return n.toLocaleString("en-US");
+}
 
 /** A feature that works only with another this brand can't use: "Needs Next up". */
 export const needsText = (feature: keyof typeof FEATURE_LABELS) => `Needs ${FEATURE_LABELS[feature]}`;
@@ -158,6 +186,76 @@ function MonthlyMeter({ row }: { row: MonthlyRow }) {
   );
 }
 
+/** "212 of 1,200 used", "212 used, no limit". */
+function creditsUsedText(used: number, limit: number | null): string {
+  return limit === null ? `${fmt(used)} used, no limit` : `${fmt(used)} of ${fmt(limit)} used`;
+}
+
+/** The organisation's AI credits this month (AI_CREDITS_ENABLED, with its UI switch): what each brand and action used. */
+function CreditsMeter({ credits, label }: { credits: CreditsSummary; label: string }) {
+  if (credits.used === null) return <Meter label={label} value={PLAN_AND_USAGE_COPY.couldNotCount} note={creditsResetText(credits.resetsOn)} />;
+  const pct = credits.limit !== null && credits.limit > 0 ? Math.min(100, Math.round((credits.used / credits.limit) * 100)) : null;
+  const byBrand = (credits.byBrand ?? []).filter((b) => b.credits !== null && (b.credits > 0 || !b.moved));
+  return (
+    <div className="space-y-1">
+      <div className="flex justify-between gap-3 text-sm tabular-nums">
+        <span>{label}</span>
+        <span className="shrink-0 text-right text-neutral-500 dark:text-neutral-400">{creditsUsedText(credits.used, credits.limit)}</span>
+      </div>
+      {pct !== null ? (
+        <div aria-hidden className="h-1.5 overflow-hidden rounded-full border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900">
+          <div className={`h-full rounded-full ${pct >= 90 ? "bg-amber-500" : "bg-blue-600 dark:bg-blue-500"}`} style={{ width: `${pct}%` }} />
+        </div>
+      ) : null}
+      <p className={HINT}>{creditsResetText(credits.resetsOn)}</p>
+      {credits.setForOrganisation && credits.limit !== null ? <p className={HINT}>{setForOrganisationText(credits.limit)}</p> : null}
+      {byBrand.length > 1 ? (
+        <p className={HINT}>
+          By brand:{" "}
+          {byBrand.map((b, i) => (
+            <span key={b.id}>
+              {i ? " · " : ""}
+              <span className="font-medium text-neutral-700 dark:text-neutral-200">{b.name}</span> {fmt(b.credits ?? 0)}
+              {b.moved ? " (moved out)" : ""}
+            </span>
+          ))}
+        </p>
+      ) : null}
+      {creditsByActionText(credits.byAction) ? <p className={HINT}>{creditsByActionText(credits.byAction)}</p> : null}
+    </div>
+  );
+}
+
+/** What each action costs, and what is free (AI_CREDITS_ENABLED, with its UI switch). Everyone in the brand sees it. */
+function WhatThingsCost({ provisional }: { provisional: boolean }) {
+  const shown = CREDIT_ACTIONS.filter((a) => a.headline);
+  return (
+    <section aria-labelledby="what-things-cost" className={`${CARD} space-y-3`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="what-things-cost" className="text-sm font-semibold">
+          {PLAN_AND_USAGE_COPY.creditsTitle}
+        </h2>
+        <p className={HINT}>{PLAN_AND_USAGE_COPY.creditsHeading}</p>
+      </div>
+      <dl className="grid gap-x-8 sm:grid-cols-2">
+        {shown.map((a) => (
+          <div key={a.id} className="flex justify-between gap-3 border-b border-neutral-100 py-1.5 text-sm tabular-nums dark:border-neutral-800">
+            <dt>{a.label}</dt>
+            <dd className="shrink-0 text-right">{a.note ? `${fmt(a.credits)}, ${a.note}` : fmt(a.credits)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className={HINT}>{PLAN_AND_USAGE_COPY.creditsFree}</p>
+      <p className={HINT}>
+        {provisional ? `${PLAN_AND_USAGE_COPY.creditsProvisional} ` : ""}
+        <a href="/help/plan-and-usage#credits" className="underline underline-offset-2">
+          {PLAN_AND_USAGE_COPY.creditsEveryPrice}
+        </a>
+      </p>
+    </section>
+  );
+}
+
 function BrandPill({ brand }: { brand: UsageBrandRow }) {
   return (
     <li className={PILL}>
@@ -191,7 +289,18 @@ export function PlanAndUsageFailed() {
   return <p className="max-w-2xl text-sm text-neutral-600 dark:text-neutral-300">{PLAN_AND_USAGE_COPY.failed}</p>;
 }
 
-export function PlanAndUsage({ summary, people = false, ideas = false }: { summary: UsageSummary; people?: boolean; ideas?: boolean }) {
+export function PlanAndUsage({
+  summary,
+  people = false,
+  ideas = false,
+  creditsUi = isAiCreditsUiEnabled(),
+}: {
+  summary: UsageSummary;
+  people?: boolean;
+  ideas?: boolean;
+  /** NEXT_PUBLIC_AI_CREDITS_ENABLED: the AI credits row and What things cost, when the summary has credits. */
+  creditsUi?: boolean;
+}) {
   const plan = planById(summary.plan);
   const org = summary.organisation;
   const orgView = org?.view === "organisation";
@@ -204,8 +313,10 @@ export function PlanAndUsage({ summary, people = false, ideas = false }: { summa
 
   const brand = summary.thisBrand;
   const liveOver = brand.liveLaunches !== null && brand.liveLaunchesLimit !== null && brand.liveLaunches > brand.liveLaunchesLimit;
-  const orgNow = orgView ? (summary.allowances ?? []).filter((a) => a.counted && a.scope === "organisation") : [];
-  const orgMonth = orgView ? (summary.allowances ?? []).filter((a) => !a.counted) : [];
+  // AI credits show only with the server's counts and the page's own switch; otherwise as before.
+  const credits = creditsUi ? (summary.credits ?? null) : null;
+  const orgNow = orgView ? (summary.allowances ?? []).filter((a) => a.counted && a.scope === "organisation" && !MONTHLY_ALLOWANCES.includes(a.key)) : [];
+  const orgMonth = orgView ? (summary.allowances ?? []).filter((a) => MONTHLY_ALLOWANCES.includes(a.key) || !a.counted) : [];
   const orgOver = orgView && (summary.allowances ?? []).some((a) => a.over && a.scope === "organisation");
 
   return (
@@ -280,9 +391,18 @@ export function PlanAndUsage({ summary, people = false, ideas = false }: { summa
               {orgMonth.length || summary.organisationResources?.length ? (
                 <div className="space-y-3">
                   <h3 className={LABEL}>This month</h3>
-                  {orgMonth.map((row) => (
-                    <AllowanceMeter key={row.key} row={row} plan={plan} label={MONTH_ALLOWANCE_LABELS[row.key] ?? row.label} />
-                  ))}
+                  {orgMonth.map((row) =>
+                    row.key === "aiCreditsPerMonth" && credits ? (
+                      <CreditsMeter key={row.key} credits={credits} label={MONTH_ALLOWANCE_LABELS[row.key] ?? row.label} />
+                    ) : (
+                      <AllowanceMeter
+                        key={row.key}
+                        row={row.key === "aiCreditsPerMonth" ? { ...row, counted: false, used: null } : row}
+                        plan={plan}
+                        label={MONTH_ALLOWANCE_LABELS[row.key] ?? row.label}
+                      />
+                    ),
+                  )}
                   {(summary.organisationResources ?? []).map((row) => (
                     <Meter
                       key={row.resource}
@@ -319,9 +439,17 @@ export function PlanAndUsage({ summary, people = false, ideas = false }: { summa
               />
               {liveOver ? <p className="text-sm text-amber-800 dark:text-amber-300">{PLAN_AND_USAGE_COPY.over}</p> : null}
             </div>
-            {summary.monthly.length ? (
+            {summary.monthly.length || (credits && !orgView) ? (
               <div className="space-y-3">
                 <h3 className={LABEL}>This month</h3>
+                {/* Outside organisation view: this brand's own credits (the organisation's totals are its owners'). */}
+                {credits && !orgView ? (
+                  <Meter
+                    label={PLAN_AND_USAGE_COPY.creditsThisBrand}
+                    value={credits.thisBrand === null ? PLAN_AND_USAGE_COPY.couldNotCount : fmt(credits.thisBrand)}
+                    note={[creditsByActionText(credits.byAction), creditsResetText(credits.resetsOn)].filter(Boolean).join(" ")}
+                  />
+                ) : null}
                 {summary.monthly.map((row) => (
                   <MonthlyMeter key={row.feature} row={row} />
                 ))}
@@ -331,6 +459,8 @@ export function PlanAndUsage({ summary, people = false, ideas = false }: { summa
           </section>
         </div>
       </div>
+
+      {credits ? <WhatThingsCost provisional={credits.provisional} /> : null}
 
       <section aria-labelledby="how-to-change" className="max-w-2xl space-y-1">
         <h2 id="how-to-change" className="text-sm font-semibold">

@@ -207,14 +207,14 @@ describe("counting a waitlist voice chat's seconds (POST conversation/complete)"
     vi.stubEnv("PLANS_ENABLED", "true");
     vi.stubEnv("AI_CREDITS_ENABLED", "true");
     const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
-    const doc = () => fake.raw("usage_meters", usageMeterId("ten_A", meterMonth(new Date()))) as { actions?: Record<string, number> } | undefined;
+    const meterDoc = () => fake.raw("usage_meters", usageMeterId("ten_A", meterMonth(new Date()))) as { actions?: Record<string, number> } | undefined;
     seed();
     expect((await post({ referralToken: "REF1", transcript: CHAT, seconds: 95 })).status).toBe(200);
-    expect(doc()?.actions).toEqual({ waitlist_voice: 1 });
+    expect(meterDoc()?.actions).toEqual({ waitlist_voice: 1 });
     expect(fake.writeCountFor("usage_meters", usageMeterId("ten_A", meterMonth(new Date())))).toBe(1);
     // Saved already: a retry counts nothing more.
     await post({ referralToken: "REF1", transcript: CHAT, seconds: 95 });
-    expect(doc()?.actions).toEqual({ waitlist_voice: 1 });
+    expect(meterDoc()?.actions).toEqual({ waitlist_voice: 1 });
   });
 
   it("counts no voice chat for one that was never saved (AI credits)", async () => {

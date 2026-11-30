@@ -3,7 +3,8 @@ import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import { isUsageMeterEnabled } from "./flags";
 import { purposeLabel } from "./resources";
-import { organisationUsage, type MonthlyRow, type UsageDeps, type UsageSummary } from "./usage";
+import { organisationUsage, type CreditsSummary, type MonthlyRow, type UsageDeps, type UsageSummary } from "./usage";
+import { FREE_SUMMARY } from "./credits";
 
 /**
  * For Vizzy's get_usage (/api/agent/usage, USAGE_METER_ENABLED): what this brand used this month
@@ -36,6 +37,12 @@ export const TOKEN_KINDS_NOTE =
 /** Said where Search vectors is listed. */
 export const SEARCH_VECTORS_NOTE =
   "Search vectors counts the tokens the embedding models read to turn the brand's records, its knowledge and the questions looked up into vectors, for search by meaning.";
+
+/** Said where AI credits are counted (AI_CREDITS_ENABLED). */
+export const CREDITS_NOTE =
+  "AI credits price each paid action that finished this month (a Vizzy message, a blog article, an image, a sign-up voice chat) with the price table in force on the 1st, so a price change never moves a month already counted. " +
+  "An action that failed costs nothing, and the tokens, searches and seconds under every action are still counted above. Nothing is charged yet and nothing stops at the allowance. " +
+  `${FREE_SUMMARY} The prices are a first version and may change before anything is charged.`;
 
 /** The note for a usage answer: each extra sentence only when its row is there. */
 export function usageNote(rows: ReadonlyArray<{ feature?: string; key?: string; byKind?: unknown }>): string {
@@ -81,6 +88,24 @@ function rowForAgent(row: MonthlyRow) {
   };
 }
 
+/** AI credits for an agent: every number under its own name with its meaning, and no map of numbers by key. */
+function creditsForAgent(c: CreditsSummary) {
+  const left = c.used !== null && c.limit !== null ? Math.max(0, c.limit - c.used) : null;
+  return {
+    month: c.month,
+    resetsOn: c.resetsOn,
+    charged: false,
+    provisionalPrices: c.provisional,
+    creditsUsedThisMonth: c.used,
+    creditAllowance: c.limit,
+    creditsLeft: left,
+    setForOrganisation: c.setForOrganisation,
+    thisBrand: { creditsUsedThisMonth: c.thisBrand },
+    ...(c.byBrand ? { byBrand: c.byBrand.map((b) => ({ brand: b.name, movedOut: b.moved, creditsUsedThisMonth: b.credits })) } : {}),
+    byAction: c.byAction.map((a) => ({ action: a.label, actionsThisMonth: a.count, creditsEach: a.each, creditsUsedThisMonth: a.credits })),
+  };
+}
+
 /** AI model use's tokens by kind, under their own number names (each has its meaning). */
 function kindsForAgent(byKind: MonthlyRow["byKind"]) {
   return byKind
@@ -110,7 +135,8 @@ export async function agentUsage(ctx: TenantContext, deps: UsageDeps & { summary
           },
         }
       : {}),
-    note: usageNote([...summary.monthly, ...(summary.organisationResources ?? []).map((r) => ({ key: r.resource, byKind: r.byKind }))]),
+    ...(summary.credits ? { credits: creditsForAgent(summary.credits) } : {}),
+    note: usageNote([...summary.monthly, ...(summary.organisationResources ?? []).map((r) => ({ key: r.resource, byKind: r.byKind }))]) + (summary.credits ? ` ${CREDITS_NOTE}` : ""),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
 }

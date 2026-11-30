@@ -2,8 +2,8 @@ import { forTenant, getTenantById, organisationContextFor } from "@/lib/tenant";
 import { readDueArticles } from "@/lib/content/blog/freshnessPages";
 import { refreshHref } from "@/lib/content/blog/freshnessHref";
 import type { FreshnessDueItem } from "@/lib/types/freshness";
-import { isAutopilotEnabled } from "@/lib/autopilot/flags";
-import { readyToWrite, recentRuns } from "@/lib/autopilot/runs";
+import { isAutopilotEnabled, isNextUpKeepUpEnabled } from "@/lib/autopilot/flags";
+import { readyToWrite, recentRuns, runsWrittenElsewhere } from "@/lib/autopilot/runs";
 import { MAX_PER_WEEK, type AutopilotRun } from "@/lib/types/autopilot";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { listContentPlans } from "@/lib/tenant/workspaceContent";
@@ -915,11 +915,15 @@ async function readyReviews(ctx: TenantContext, due: FreshnessDueItem[], db?: Fi
     .map((r) => ({ planId: r.planId, workspaceId: r.workspaceId, title: titles.get(r.planId) ?? "A live article", changes: r.proposals.length, by: r.by }));
 }
 
-export function nextArticleItems(runs: AutopilotRun[], nowMs = Date.now()): ReviewItem[] {
+/**
+ * The autopilot's rows. `elsewhere` (NEXT_UP_KEEP_UP_ENABLED): runs whose question another article
+ * answers (runsWrittenElsewhere), whose ready and questions rows close.
+ */
+export function nextArticleItems(runs: AutopilotRun[], nowMs = Date.now(), elsewhere: ReadonlySet<string> = new Set()): ReviewItem[] {
   const recent = runs.filter((r) => nowMs - Date.parse(r.updatedAt) < 14 * 86_400_000).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const out: ReviewItem[] = [];
   // Every question sorted and waiting to be written (several a week), Draft runs past their cap too.
-  for (const ready of readyToWrite(runs, nowMs)) {
+  for (const ready of readyToWrite(runs, nowMs, MAX_PER_WEEK, elsewhere)) {
     out.push({
       id: `next_article:${ready.id}`,
       kind: "next_article",
@@ -934,7 +938,7 @@ export function nextArticleItems(runs: AutopilotRun[], nowMs = Date.now()): Revi
       action: "Review",
     });
   }
-  for (const r of recent.filter((x) => x.mode === "draft" && x.step === "done" && x.askedIds.length && x.planId && x.workspaceId).slice(0, MAX_PER_WEEK)) {
+  for (const r of recent.filter((x) => x.mode === "draft" && x.step === "done" && x.askedIds.length && x.planId && x.workspaceId && !elsewhere.has(x.id)).slice(0, MAX_PER_WEEK)) {
     out.push({
       id: `next_article_asks:${r.id}`,
       kind: "next_article",
@@ -1032,6 +1036,8 @@ export async function loadReview(
   ]);
 
   const autopilotRuns = isAutopilotEnabled() ? await soft("autopilot runs", recentRuns(ctx, 60, { db }), [] as AutopilotRun[]) : [];
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): runs whose question another article answers close their rows.
+  const writtenElsewhere = autopilotRuns.length && isNextUpKeepUpEnabled() ? await soft("runs written elsewhere", runsWrittenElsewhere(ctx, autopilotRuns, { db }), new Set<string>()) : new Set<string>();
   // The weekly strategy check's open row (STRATEGY_CHECK_ENABLED) and the month's suggestion
   // (STRATEGY_SUGGEST_ENABLED): one read of the strategy record for both. The check needs their
   // articles too, as the tick does, so a row left from before a change of plan doesn't stay.
@@ -1122,7 +1128,7 @@ export async function loadReview(
     ...competitorItems(competitors, competitorNews),
     strategyCheckItem(strategyCheck),
     strategySuggestItem(strategySuggestion),
-    ...nextArticleItems(autopilotRuns),
+    ...nextArticleItems(autopilotRuns, Date.now(), writtenElsewhere),
     ...numberSuggestions,
     ...refreshItems(dueArticles, readyArticles),
     ...(opts.includeContent ? await loadContentHubItems(ctx, activeWorkspaces) : []),

@@ -2,6 +2,10 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { FINISHED_STEPS, MAX_PER_WEEK, type AutopilotRun, type RunMode, type RunStep } from "@/lib/types/autopilot";
+import { planPageId } from "@/lib/types/brandMapPage";
+import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
+import { MAX_PAGE_ROWS } from "@/lib/brandMap/pages";
+import { isNextUpKeepUpEnabled } from "./flags";
 import { joinFigures, joinMarks, textMark } from "@/lib/content/blog/brief";
 import type { BlogBrief } from "@/lib/types/contentPlan";
 import { theirsOnBrief } from "./trays";
@@ -133,12 +137,67 @@ export async function heldQuestionIds(ctx: TenantContext, deps: RunDeps = {}): P
   return [...new Set(held.flatMap((r) => (r.question ? [r.question.questionId] : [])))];
 }
 
-/** Scheduled runs sorted and waiting for a person to write them (Suggest, or Draft past its cap), newest first. */
-export function readyToWrite(runs: AutopilotRun[], nowMs: number, limit = MAX_PER_WEEK): AutopilotRun[] {
+/**
+ * Scheduled runs sorted and waiting for a person to write them (Suggest, or Draft past its cap),
+ * newest first. `elsewhere` (NEXT_UP_KEEP_UP_ENABLED): runs whose question another article
+ * answers, left out (runsWrittenElsewhere).
+ */
+export function readyToWrite(runs: AutopilotRun[], nowMs: number, limit = MAX_PER_WEEK, elsewhere: ReadonlySet<string> = new Set()): AutopilotRun[] {
   return runs
-    .filter((r) => r.trigger === "schedule" && r.step === "sorted" && r.question && nowMs - Date.parse(r.updatedAt) < READY_DAYS * 86_400_000)
+    .filter((r) => r.trigger === "schedule" && r.step === "sorted" && r.question && nowMs - Date.parse(r.updatedAt) < READY_DAYS * 86_400_000 && !elsewhere.has(r.id))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, limit);
+}
+
+/** Runs looked at for another article, at most. */
+const ELSEWHERE_RUNS = 20;
+/** Question ids per `in` or `array-contains-any` query. */
+const IN_CHUNK = 30;
+
+/** A run that can show as a next article row: sorted and waiting, or a finished draft with questions for the team. */
+const mayShow = (r: AutopilotRun) => Boolean(r.question) && (r.step === "sorted" || (r.mode === "draft" && r.step === "done" && r.askedIds.length > 0));
+
+/**
+ * Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): of the 20 newest runs that can show in Review or as
+ * Ready to write, the ids of those whose question another article answers, so the rows close once
+ * a person wrote it some other way, as its main question or a section's, as Next up counts them.
+ * With the map at any size (BRAND_MAP_SCALE_ENABLED) the page rows naming those questions are asked
+ * for by `primaryRef in` and `refs array-contains-any` (whose index exists); on a small map, whose
+ * rows carry no `refs`, the brand's rows are read within the small map's own limit (MAX_PAGE_ROWS,
+ * as its coverage reads them). Equality on the brand beside each, so no new index. A run's own
+ * draft (planPageId of its plan) never counts. Off: none.
+ */
+export async function runsWrittenElsewhere(ctx: TenantContext, runs: AutopilotRun[], deps: RunDeps = {}): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!isNextUpKeepUpEnabled()) return out;
+  const showing = runs
+    .filter(mayShow)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, ELSEWHERE_RUNS);
+  const ids = [...new Set(showing.map((r) => r.question!.questionId))];
+  if (!ids.length) return out;
+  const pages = forTenant(ctx, deps.db).brandMapPages;
+  const fields = ["primaryRef", "questions", "refs"] as const;
+  const chunks = Array.from({ length: Math.ceil(ids.length / IN_CHUNK) }, (_, i) => ids.slice(i * IN_CHUNK, (i + 1) * IN_CHUNK));
+  const reads = isBrandMapScaleEnabled()
+    ? [
+        ...chunks.map((c) => pages.findFields(fields, { where: [["primaryRef", "in", c]], limit: 200 })),
+        ...chunks.map((c) => pages.findFields(fields, { where: [["refs", "array-contains-any", c]], limit: 200 })),
+      ]
+    : [pages.findFields(fields, { limit: MAX_PAGE_ROWS })];
+  const want = new Set(ids);
+  const answering = new Map<string, Set<string>>();
+  for (const row of (await Promise.all(reads)).flat()) {
+    for (const q of [row.primaryRef, ...(row.refs ?? []), ...(row.questions ?? []).map((x) => x.ref)]) {
+      if (!q || !want.has(q)) continue;
+      answering.set(q, (answering.get(q) ?? new Set()).add(row.id));
+    }
+  }
+  for (const r of showing) {
+    const own = r.planId ? planPageId(r.planId) : null;
+    if ([...(answering.get(r.question!.questionId) ?? [])].some((id) => id !== own)) out.add(r.id);
+  }
+  return out;
 }
 
 /** Drafts written this month (counted when the plan is made), against the article_autopilot cap. */

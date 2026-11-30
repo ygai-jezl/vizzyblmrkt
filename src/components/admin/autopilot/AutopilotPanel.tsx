@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { refreshHref } from "@/lib/content/blog/freshnessHref";
 import { WriteNext } from "@/components/admin/brand-kit/BrandMapCoverage";
 import { addedNote, type AddTopicsResult } from "@/lib/competitors/addTopics";
-import type { NextUpChip, NextUpDoc, NextUpPick } from "@/lib/types/autopilot";
+import type { NextUpChip, NextUpDoc, NextUpDone, NextUpPick } from "@/lib/types/autopilot";
 import { FoundTrays, type RunView } from "./FoundTrays";
 import { AutopilotSettingsCard } from "./AutopilotSettingsCard";
 
@@ -26,14 +26,77 @@ const CHIP: Record<NextUpChip["kind"], string> = {
   num: "border-neutral-300 bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900",
 };
 
-function Chips({ chips }: { chips: NextUpChip[] }) {
+/** "27 Nov": a day as the card says it, or "" when there is none. */
+const shortDay = (iso: string | null | undefined) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "";
+};
+const clockTime = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** "checked 10:42" today, "checked 28 Nov 10:42" on another day. */
+export function checkedLabel(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  return d.toDateString() === now.toDateString() ? `checked ${clockTime(iso)}` : `checked ${shortDay(iso)} ${clockTime(iso)}`;
+}
+
+/** `asOf` (Next up keeping up): the day the Yours chip was true on, since it isn't checked again. */
+function Chips({ chips, asOf }: { chips: NextUpChip[]; asOf?: string }) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {chips.map((c, i) => (
         <span key={`${c.kind}-${i}`} className={`rounded-full border px-2 py-0.5 text-[11px] text-neutral-700 dark:text-neutral-300 ${CHIP[c.kind]}`}>
           <b className="font-medium">{c.label}:</b> {c.text}
+          {asOf && c.kind === "you" && c.label === "Yours" ? ` (${asOf})` : null}
         </span>
       ))}
+    </div>
+  );
+}
+
+/** Next up keeping up: what the card says while an emptied list waits for new picks. */
+export const NEW_PICKS_SOON = "New picks soon. Next up chooses again within a day, or press Choose again now.";
+
+/**
+ * Next up keeping up: picks whose question got an article, writing and then live, newest first.
+ * The article's own written day when it is known; otherwise the day the pick was found done.
+ */
+export function DoneLately({ done }: { done: NextUpDone[] }) {
+  if (!done.length) return null;
+  return (
+    <div>
+      <h3 className="text-xs font-semibold">Done lately</h3>
+      <ul className="mt-1 space-y-1">
+        {done.map((d) => (
+          <li key={d.questionId} className="text-xs text-neutral-700 dark:text-neutral-300">
+            {d.state === "live" ? (
+              <>
+                <span aria-hidden="true">✓</span> &ldquo;{d.question}&rdquo; · {d.writtenAt ? `written ${shortDay(d.writtenAt)}` : `done ${shortDay(d.at)}`} · live
+                {d.liveAt ? ` ${shortDay(d.liveAt)}` : ""}
+                {d.url ? (
+                  <>
+                    {" "}
+                    <a href={d.url} target="_blank" rel="noopener noreferrer" className="underline" aria-label="Open the live article">
+                      ↗
+                    </a>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true">…</span> &ldquo;{d.question}&rdquo; · {d.writtenAt ? `writing since ${shortDay(d.writtenAt)}` : `done ${shortDay(d.at)}`}
+                {d.planId && d.workspaceId ? (
+                  <>
+                    {" · "}
+                    <a href={`/admin/workspace/${encodeURIComponent(d.workspaceId)}/create/${encodeURIComponent(d.planId)}`} className="underline">
+                      Open
+                    </a>
+                  </>
+                ) : null}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -61,6 +124,7 @@ function Pick({
   top,
   programmes,
   reviewsOpen = false,
+  asOf,
   onSkip,
   onClose,
   children,
@@ -68,6 +132,8 @@ function Pick({
   pick: NextUpPick;
   top: boolean;
   programmes: Array<{ id: string; name: string }> | null;
+  /** The day it was chosen, shown on its Yours chip (Next up keeping up). */
+  asOf?: string;
   /** A close pick can start a refresh review now (Add to that article). */
   reviewsOpen?: boolean;
   onSkip: (reason: string) => Promise<void>;
@@ -103,7 +169,7 @@ function Pick({
       <p className="rounded bg-neutral-50 px-2 py-1.5 text-xs text-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
         <b className="font-medium">Why now:</b> {pick.because}
       </p>
-      <Chips chips={pick.chips} />
+      <Chips chips={pick.chips} asOf={asOf} />
       {close ? (
         <p className="rounded border border-blue-300 px-2 py-1.5 text-xs text-neutral-800 dark:border-blue-700 dark:text-neutral-200">
           <b className="font-medium">Close to your live article:</b> &ldquo;{close.title}&rdquo;{liveSince(close.liveAt)}. Adding to it may serve buyers better than a new article.
@@ -311,7 +377,11 @@ function NextUpCard({
           Next up
         </h2>
         <span className="flex items-center gap-2">
-          {current ? <span className={HINT}>Chosen {new Date(current.at).toLocaleDateString()}</span> : null}
+          {current ? (
+            <span className={HINT}>
+              {current.checkedAt ? `Chosen ${shortDay(current.at)} · ${checkedLabel(current.checkedAt)}` : `Chosen ${new Date(current.at).toLocaleDateString()}`}
+            </span>
+          ) : null}
           <button type="button" className={current ? BUTTON : PRIMARY} disabled={busy} onClick={() => void choose()}>
             {busy ? "Choosing…" : current ? "Choose again" : "Choose now"}
           </button>
@@ -349,14 +419,26 @@ function NextUpCard({
           {current.picks.length ? (
             <ol className="space-y-2">
               {current.picks.map((p, i) => (
-                <Pick key={p.questionId} pick={p} top={i === 0} programmes={programmes} reviewsOpen={current.reviewsOpen === true} onSkip={(r) => skip(p, r)} onClose={(a) => closeAct(p, a)}>
+                <Pick
+                  key={p.questionId}
+                  pick={p}
+                  top={i === 0}
+                  programmes={programmes}
+                  reviewsOpen={current.reviewsOpen === true}
+                  asOf={current.checkedAt ? shortDay(current.at) : undefined}
+                  onSkip={(r) => skip(p, r)}
+                  onClose={(a) => closeAct(p, a)}
+                >
                   <FoundTrays pick={p} isAdmin={isAdmin} programmes={programmes} />
                 </Pick>
               ))}
             </ol>
+          ) : current.refillAt ? (
+            <p className={HINT}>{NEW_PICKS_SOON}</p>
           ) : (
             <p className={HINT}>Nothing left to suggest. Choose again for a fresh look.</p>
           )}
+          <DoneLately done={current.done ?? []} />
           {current.repeatsLive?.length ? (
             <ul className="space-y-1.5">
               {current.repeatsLive.map((r) => (

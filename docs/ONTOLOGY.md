@@ -1270,18 +1270,18 @@ What the brand's team kept, skipped and moved while planning, so the autopilot p
 
 ### Next up (`next_up`)
 
-The brand's three best next articles, one record per brand, worked out again as things change.
+The brand's three best next articles, one record per brand, worked out again as things change. With NEXT_UP_KEEP_UP_ENABLED, a pick whose question gets an article moves to its Done lately list (the 10 newest, writing then live), each pick keeps the numbers its chips say, checked again at most hourly, and an emptied list is refilled once a day.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
   - `next_up`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-- Links: `brand_question` through the questions it picked (many)
+- Links: `brand_question` through the questions it picked (many); `content_plan` through Done lately: the article written for each pick that left (many)
 - Erase: none. Worked out again each time.
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. A short list read by Vizzy through get_next_up.
-- Numbers: `repeatSimilarity`, `questionsLeftOut`, `questionsLinkedByMeaning`, through `get_next_up`
+- Numbers: `repeatSimilarity`, `questionsLeftOut`, `questionsLinkedByMeaning`, `subjectQuestionsAnswered`, `subjectQuestions`, `subjectTheirArticles`, through `get_next_up`
 - Made by: `next_up`, `next_up_order`, `refresh_share`, `competitor_topics`, `competitor_coverage`, `search_rerank`, `repeat_match`, `ai_answer_match` (see Learning)
 
 ### Autopilot run (`autopilot_run`)

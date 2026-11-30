@@ -10,6 +10,7 @@ import { runArchitect } from "@/lib/content/create/architectRun";
 import { fillPlanNode } from "@/lib/content/create/fillPlan";
 import { IntakeSchema, planFromIntake } from "@/lib/content/create/intake";
 import { dropPick, pickNextUp, readNextUp } from "@/lib/nextUp/pick";
+import { retireWritten } from "@/lib/nextUp/chips";
 import { slotQuestionsFor } from "@/lib/contentStrategy/nextUp";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import { monthlyLimit } from "@/lib/plans/limits";
@@ -128,6 +129,9 @@ export const pickStep: StepFn = async (ctx, run, opts, deps: DraftDeps) => {
   // Every question a run took lately (going, sorted or written), so several runs a week never repeat one.
   const others = await heldQuestionIds(ctx, deps);
   let doc = await readNextUp(ctx, deps);
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): a pick whose question already has an article leaves
+  // for Done lately and is never taken; with none left, Next up is chosen again below.
+  if (doc) doc = await retireWritten(ctx, doc, { db: deps.db, now: deps.now });
   const now = (deps.now ?? (() => new Date()))().getTime();
   // A refresh pick (BLOG_FRESHNESS_ENABLED) is a Draft run's to take once reviews are on (BLOG_REFRESH_ENABLED);
   // otherwise it waits for a person, and the run writes something new.

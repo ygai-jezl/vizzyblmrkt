@@ -9,7 +9,7 @@ import { aiUsage, embeddingBatch } from "@/lib/plans/meter";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { fence, oneLine } from "@/lib/brandMap/lineChecks";
 import { readBrandMap } from "@/lib/brandMap/store";
-import { competitorCoverage, competitorSubjectFlags, stillToAdd, type CoverageFlag } from "@/lib/competitors/coverage";
+import { competitorCoverage, competitorSubjectFlags, stillToAdd, windowStart, type CoverageFlag } from "@/lib/competitors/coverage";
 import { listCompetitors } from "@/lib/competitors/store";
 import { learnedLines, listLearned } from "@/lib/autopilot/learned";
 import { isBrandHit, searchBrand, type SearchOutcome } from "@/lib/search/query";
@@ -25,10 +25,12 @@ import type { Tenant } from "@/lib/types/tenant";
 import { NOT_SHARED_NEXT_UP, readSearchPlanning, SEARCH_CONSOLE_CHIP, searchConsoleLines, type SearchConsoleLine, type SearchPlanning } from "@/lib/connectors/signals/planning";
 import { AI_ANSWERS_CHIP, aiAnswersLine, readAiAnswers, type AiAnswers, type AiAnswersLine } from "@/lib/connectors/signals/aiAnswers";
 import { nextUpCandidates, type Candidate } from "./candidates";
+import { dropPick, isQuestionPick } from "./done";
+import { daysSince, mapChipText, theirChipText } from "./chipText";
 import { isBlogFreshnessEnabled } from "@/lib/brandMap/flags";
 import { freshnessWatchId } from "@/lib/content/blog/freshnessPages";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
-import { isNextUpRepeatsEnabled } from "@/lib/autopilot/flags";
+import { isNextUpKeepUpEnabled, isNextUpRepeatsEnabled } from "@/lib/autopilot/flags";
 import { mayStartReview } from "@/lib/content/blog/refreshGate";
 import { MAX_CANDIDATES } from "./candidates";
 import { findRepeats, linkAnswered, NO_REPEATS, type Repeats } from "./repeats";
@@ -194,7 +196,6 @@ export interface Weighed {
   lines: CandidateLine[];
 }
 
-const daysSince = (iso: string | null, now: Date) => (iso ? Math.floor((now.getTime() - Date.parse(iso)) / 86_400_000) : null);
 
 /** What is known about one candidate, as numbered lines. Pure, given what was read. */
 export function linesFor(
@@ -216,7 +217,7 @@ export function linesFor(
   add(
     `Brand map: ${c.answered} of ${c.total} questions on this subject answered; ${days === null ? "no live article on it yet" : `last article went live ${days} days ago`}.${c.focus ? " It is on a buying situation the brand focuses on." : ""}`,
     { kind: "map", label: "Brand map" },
-    `${c.answered} of ${c.total} answered, ${days === null ? "no article yet" : `last article ${days} days ago`}`,
+    mapChipText(c.answered, c.total, c.lastArticleAt, read.now),
   );
   if (read.search?.ok) {
     // What the brand wrote only: a search with no viewer never finds people's words (ADR-0032).
@@ -227,7 +228,7 @@ export function linesFor(
     else add("Yours: nothing the brand made is close to this question.", { kind: "you", label: "Yours" }, "nothing close yet");
     for (const h of theirs) add(`Theirs (competitor article): "${cut(h.title, 100)}"`, { kind: "them", label: "Competitors" }, h.title);
   }
-  if (read.flag) add(`Competitors on this subject: ${FLAG_WORD[read.flag.flag]} (${read.flag.they} competitor article${read.flag.they === 1 ? "" : "s"} in 90 days).`, { kind: "them", label: "Competitors" }, `${read.flag.they} articles in 90 days`);
+  if (read.flag) add(`Competitors on this subject: ${FLAG_WORD[read.flag.flag]} (${read.flag.they} competitor article${read.flag.they === 1 ? "" : "s"} in 90 days).`, { kind: "them", label: "Competitors" }, theirChipText(read.flag.they));
   const sig = read.signal;
   if (sig?.status === "ready" && sig.numbers) {
     const nums = sig.numbers;
@@ -325,6 +326,27 @@ export function withBasedOn(pick: NextUpPick, weighed: Weighed[], listed: Candid
   return { ...pick, focus: Boolean(c?.focus || situationId), ...(basedOn ? { basedOn } : {}) };
 }
 
+/**
+ * A question pick with the numbers its chips were made from (NEXT_UP_KEEP_UP_ENABLED), so they can
+ * be worked out again: its subject's progress and, when competitor articles were read, their count
+ * on the subject in the 90 days before. A refresh or combine pick is left as it is. Pure.
+ */
+export function withNumbers(pick: NextUpPick, weighed: Weighed[], flags: Record<string, { they: number }> | null, now: Date): NextUpPick {
+  if (!isQuestionPick(pick)) return pick;
+  const c = weighed.find((w) => w.candidate.questionId === pick.questionId)?.candidate;
+  if (!c) return pick;
+  return {
+    ...pick,
+    numbers: {
+      answered: c.answered,
+      total: c.total,
+      lastArticleAt: c.lastArticleAt,
+      theirArticles: flags ? (flags[c.subjectId]?.they ?? 0) : null,
+      since: flags ? windowStart(now.getTime()) : null,
+    },
+  };
+}
+
 async function eachLimited<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let i = 0;
@@ -345,20 +367,8 @@ export async function readNextUp(ctx: TenantContext, deps: Pick<PickDeps, "db"> 
   return forTenant(ctx, deps.db).nextUp.getById(nextUpDocId(ctx.tenantId));
 }
 
-/**
- * Take one pick off the stored list, saying why: `declined` for Not now, `kept` when it is used (a
- * run takes it, or it is added to an article). Once it is off, the pick counts that against its
- * stamp (learning loops step 5), so each pick counts once.
- */
-export async function dropPick(ctx: TenantContext, questionId: string, as: "kept" | "declined", deps: Pick<PickDeps, "db"> = {}): Promise<NextUpDoc | null> {
-  let dropped: NextUpPick | undefined;
-  const doc = await forTenant(ctx, deps.db).nextUp.claim(nextUpDocId(ctx.tenantId), (cur) => {
-    dropped = cur.picks.find((p) => p.questionId === questionId);
-    return dropped ? { picks: cur.picks.filter((p) => p.questionId !== questionId) } : null;
-  });
-  if (doc && dropped) await countStamped(ctx, dropped.made, { [as]: 1 }, { db: deps.db });
-  return doc;
-}
+/** Take one pick off the stored list (done.ts, kept light for the article paths). */
+export { dropPick };
 
 /**
  * A person used one of Next up's picks by hand: Write it saved an article from it, or Find what
@@ -561,6 +571,9 @@ export async function pickNextUp(
 
   // How it went (STRATEGY_RESULTS_ENABLED): each pick says the strategy and plan it came from, and keeps its focus.
   if (isStrategyResultsEnabled()) picks = picks.map((p) => withBasedOn(p, weighed, listed, strategy, plan));
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): each question pick keeps the numbers its chips were made from.
+  const keepUp = isNextUpKeepUpEnabled();
+  if (keepUp) picks = picks.map((p) => withNumbers(p, weighed, flags, now));
   // What made each pick (LOOPS_ENABLED, learning loops step 5): Next up, through the model or, for
   // a pick filled in by code, without a prompt. Kept on the pick and counted made once saved.
   const [byModel, byCode] = await Promise.all([
@@ -589,6 +602,9 @@ export async function pickNextUp(
     ...(repeatsOn
       ? { leftOut: repeats.inProgress.length, linkedByMeaning: repeats.linked.length, repeatsLive: repeats.repeatsLive, reviewsOpen }
       : {}),
+    // Next up keeps up: chosen again, so no new picks are due and the numbers are today's. The save
+    // writes only these fields, so Done lately stays.
+    ...(keepUp ? { refillAt: null, checkedAt: now.toISOString() } : {}),
   };
   const { doc: saved } = await forTenant(ctx, deps.db).nextUp.upsert(nextUpDocId(ctx.tenantId), () => doc, () => doc);
   const counts = new CountBuffer({ db: deps.db });

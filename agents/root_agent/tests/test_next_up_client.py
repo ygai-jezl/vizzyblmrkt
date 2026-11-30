@@ -31,6 +31,21 @@ def test_reads_next_up_with_the_session_token(monkeypatch):
     assert "tenant" not in calls[0]["url"]
 
 
+def test_passes_on_when_it_was_checked_and_what_was_done_lately(monkeypatch):
+    body = {
+        "picks": [{"question": "Why does my knee click?", "numbers": {"subjectQuestionsAnswered": 14, "subjectQuestions": 87}}],
+        "checkedAt": "2026-11-30T10:42:00.000Z",
+        "done": [{"question": "Why does my knee hurt on stairs?", "state": "live", "url": "https://physio.example/blog/stairs"}],
+        "newPicksSoon": False,
+    }
+    _capture(monkeypatch, 200, body)
+    out = nu.get_next_up(STATE)
+    assert out["checkedAt"] == "2026-11-30T10:42:00.000Z"
+    assert out["done"][0]["state"] == "live"
+    assert out["picks"][0]["numbers"]["subjectQuestionsAnswered"] == 14
+    assert out["newPicksSoon"] is False
+
+
 def test_passes_errors_on_in_plain_words(monkeypatch):
     _capture(monkeypatch, 403, {"error": "not_included"})
     assert nu.get_next_up(STATE) == {"status": "error", "code": "not_included", "message": nu._ERRORS["not_included"]}

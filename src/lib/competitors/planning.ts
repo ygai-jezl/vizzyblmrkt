@@ -4,8 +4,10 @@ import { isSearchCompetitorReadsEnabled } from "@/lib/search/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ArticleFormat, CompetitorArticle } from "@/lib/types/competitor";
+import type { BlogTheirCoverage } from "@/lib/types/contentPlan";
 import { articlesOnSubject, nearestCompetitorArticles, type ArticleStoreDeps } from "./articles";
-import { isCompetitorArticlesPlanningEnabled } from "./flags";
+import { isCompetitorArticlesPlanningEnabled, isCompetitorCoverageEnabled } from "./flags";
+import { groupByMeaning, type PointDeps } from "./points";
 import { listCompetitors } from "./store";
 import { FORMAT_LABEL } from "./view";
 
@@ -22,6 +24,21 @@ import { FORMAT_LABEL } from "./view";
 export interface PlanningDeps extends ArticleStoreDeps {
   /** Whether this brand has the feature (tests). */
   canUse?: (ctx: TenantContext) => Promise<boolean>;
+}
+
+/**
+ * A competitor article that answers the question (COMPETITOR_COVERAGE_ENABLED): one competitorContext
+ * found near it in meaning, at MIN_SIM, from a competitor still watched. Its points are in our words
+ * with no figures; its headings are theirs, for the screen only.
+ */
+export interface FoundArticle {
+  id: string;
+  competitor: string;
+  title: string;
+  url: string;
+  publishedAt: string | null;
+  points: string[];
+  headings: string[];
 }
 
 export interface TakenAngle {
@@ -43,11 +60,15 @@ export interface OutsideStat {
 export interface CompetitorContext {
   angles: TakenAngle[];
   stats: OutsideStat[];
+  /** The articles near the question, nearest first (COMPETITOR_COVERAGE_ENABLED; absent while off), for theirCoverage. */
+  found?: FoundArticle[];
 }
 
 /** Articles offered to one planning step, at most. */
 const MAX_ANGLES = 6;
 const MAX_STATS = 6;
+/** Their articles on one question read for what they cover, at most. */
+export const MAX_COVERAGE_ARTICLES = 5;
 /**
  * How close in meaning an article must be to count as on the same question: on brand_map_vectors
  * (`old`), or on brand search with SEARCH_COMPETITOR_READS_ENABLED (`new`, measured with
@@ -90,7 +111,44 @@ export async function competitorContext(
       return statKeys.has(key) ? false : (statKeys.add(key), true);
     })
     .slice(0, MAX_STATS);
-  return { angles, stats };
+  // What they cover (COMPETITOR_COVERAGE_ENABLED): the articles near the question that the angles came
+  // from, kept for theirCoverage, so it needs no second search. Off: as before.
+  if (!isCompetitorCoverageEnabled()) return { angles, stats };
+  const found = near
+    .map((n) => n.article)
+    .filter((a) => names.has(a.competitorId))
+    .slice(0, MAX_COVERAGE_ARTICLES)
+    .map((a) => ({ id: a.id, competitor: names.get(a.competitorId)!, title: a.title, url: a.url, publishedAt: a.publishedAt, points: a.points ?? [], headings: a.headings ?? [] }));
+  return { angles, stats, found };
+}
+
+/** A heading kept for the screen, at most this long. */
+const HEADING_CHARS = 200;
+
+/**
+ * What competitors' articles on one question cover (COMPETITOR_COVERAGE_ENABLED), from the articles
+ * competitorContext found near it (5 at most, from competitors still watched): their points grouped
+ * by meaning in one embedding batch (points.ts), most made first, none with a figure, and their
+ * pages to beat. An article with no points yet (read before reader version 4) lends its headings,
+ * for the screen only. Null while off, or when no article answers the question. What nobody answers
+ * is worked out by research, which knows the brief's questions.
+ */
+export async function theirCoverage(ctx: TenantContext, c: CompetitorContext | null, deps: PointDeps & { now?: () => Date } = {}): Promise<BlogTheirCoverage | null> {
+  if (!isCompetitorCoverageEnabled() || !c?.found?.length) return null;
+  const articles = c.found.slice(0, MAX_COVERAGE_ARTICLES);
+  const made = articles.flatMap((a) => a.points.map((text) => ({ text, by: a.competitor })));
+  const points = made.length ? await groupByMeaning(ctx, made, deps) : [];
+  return {
+    points: points.map((p) => ({ text: p.text, by: p.by.slice(0, 5) })),
+    pages: articles.map((a) => ({
+      title: one(a.title).slice(0, 300),
+      competitor: a.competitor.slice(0, 120),
+      publishedAt: a.publishedAt,
+      url: a.url.slice(0, 2000),
+      ...(!a.points.length && a.headings.length ? { headings: a.headings.slice(0, 8).map((h) => one(h).slice(0, HEADING_CHARS)) } : {}),
+    })),
+    at: (deps.now ?? (() => new Date()))().toISOString(),
+  };
 }
 
 const one = (s: string) => s.replace(/\s+/g, " ").trim();

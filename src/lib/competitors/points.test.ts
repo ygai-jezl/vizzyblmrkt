@@ -1,0 +1,71 @@
+import { describe, expect, it, vi } from "vitest";
+import type { TenantContext } from "@/lib/tenant/types";
+import { articleParts, COVERED, coveredIn, groupByMeaning, PART_TITLE, POINT_TITLE } from "./points";
+
+/** Made up: a bakery's article, and points its competitors' articles on the same question make. */
+const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
+
+const ARTICLE = [
+  "# Can I freeze a decorated cake?",
+  "",
+  "Yes, most decorated cakes freeze well for a few weeks if you wrap them well.",
+  "",
+  "## How to wrap it",
+  "",
+  "Chill the cake until the icing is firm, then wrap it twice in cling film.",
+  "",
+  "## Which icings freeze",
+  "",
+  "Buttercream freezes well. Whipped cream and fresh fruit do not.",
+  "",
+  "## FAQ",
+  "",
+  "**Can I refreeze it?** No, eat it once it has thawed.",
+].join("\n");
+
+describe("the parts of our article a point may be covered in", () => {
+  it("are its opening, each section with its heading, and each question with its answer", () => {
+    expect(articleParts(ARTICLE)).toEqual([
+      "Yes, most decorated cakes freeze well for a few weeks if you wrap them well.",
+      "How to wrap it\nChill the cake until the icing is firm, then wrap it twice in cling film.",
+      "Which icings freeze\nButtercream freezes well. Whipped cream and fresh fruit do not.",
+      "Can I refreeze it?\nNo, eat it once it has thawed.",
+    ]);
+  });
+});
+
+describe("which of their points our article covers", () => {
+  /** Each text points one way: a covered point the same way as the part that makes it. */
+  const WAY: Record<string, number[]> = {
+    "Chill the icing before you wrap the cake": [1, 0, 0],
+    "How to wrap it\nChill the cake until the icing is firm, then wrap it twice in cling film.": [0.9, Math.sqrt(1 - 0.81), 0],
+    "Thaw it in the fridge overnight": [0, 0, 1],
+  };
+  const embed = vi.fn(async (items: Array<{ content: string; title?: string }>) => items.map((i) => WAY[i.content] ?? [0, 1, 0]));
+
+  it("matches each point against every part in one batch, at the COVERED cut-off", async () => {
+    embed.mockClear();
+    expect(COVERED).toBeLessThan(0.9);
+    const got = await coveredIn(ctx, ["Chill the icing before you wrap the cake", "Thaw it in the fridge overnight"], ARTICLE, { embed });
+    expect(got).toEqual({ covered: ["Chill the icing before you wrap the cake"], missing: ["Thaw it in the fridge overnight"] });
+    expect(embed).toHaveBeenCalledTimes(1);
+    const [items, , task] = embed.mock.calls[0] as unknown as [Array<{ title: string }>, string, string];
+    expect(task).toBe("RETRIEVAL_DOCUMENT");
+    expect(items.map((i) => i.title)).toEqual([POINT_TITLE, POINT_TITLE, PART_TITLE, PART_TITLE, PART_TITLE, PART_TITLE]);
+  });
+
+  it("says nothing when meaning can't be read, or there is nothing to match", async () => {
+    expect(await coveredIn(ctx, ["Thaw it in the fridge overnight"], ARTICLE, { embed: async (items) => items.map(() => null) })).toBeNull();
+    expect(await coveredIn(ctx, ["Thaw it in the fridge overnight"], ARTICLE, { embed: async () => Promise.reject(new Error("down")) })).toBeNull();
+    expect(await coveredIn(ctx, [], ARTICLE, { embed })).toBeNull();
+    expect(await coveredIn(ctx, ["Thaw it in the fridge overnight"], "", { embed })).toBeNull();
+  });
+});
+
+describe("grouping their points", () => {
+  it("never embeds or keeps a point holding a number", async () => {
+    const embed = vi.fn(async (items: Array<{ content: string }>) => items.map(() => [1, 0]));
+    expect(await groupByMeaning(ctx, [{ text: "Freeze it for up to 3 months", by: "Crumb Co" }], { embed })).toEqual([]);
+    expect(embed).not.toHaveBeenCalled();
+  });
+});

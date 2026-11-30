@@ -1,4 +1,6 @@
-import { isBlogFreshnessEnabled, isBlogRefreshEnabled, isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
+import { isBlogFreshnessEnabled, isBlogRefreshEnabled, isBrandMapScaleEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
+import type { embedForSearch } from "@/lib/agents/embeddings";
+import { tenantMayUse } from "@/lib/plans/brandAccess";
 import { listBrandMapPages } from "@/lib/brandMap/pages";
 import { subjectCoverage } from "@/lib/brandMap/recount";
 import { readBrandMap } from "@/lib/brandMap/store";
@@ -26,6 +28,8 @@ import { nextDates } from "./dates";
 import { fetchSourcePage } from "./research";
 import { inlineLinks } from "./markdown";
 import { outlineArticle } from "./outline";
+import { lookAtTheirs } from "./keepUp";
+import { storedReasons, theirNewPointsReason, theirPointsNow, withLook } from "./theirNewPoints";
 
 /**
  * The freshness watch (BLOG_FRESHNESS_ENABLED): once a day per brand it looks at every live blog
@@ -78,6 +82,13 @@ export interface FreshnessDeps {
   checkLink?: (url: string) => Promise<LinkState>;
   /** The dates a live page gives itself (null when it can't be read). */
   pageDates?: (url: string) => Promise<{ published: string | null; modified: string | null } | null>;
+  /**
+   * Keep up with them for this brand (REFRESH_THEIR_POINTS_ENABLED and its article_refresh and
+   * competitor_articles grants; runFreshness works it out). Off or missing: the look is as before.
+   */
+  theirPointsOn?: boolean;
+  /** Test seam: brand search's embedder, for keeping up with them. */
+  embed?: typeof embedForSearch;
 }
 
 async function defaultPageDates(url: string): Promise<{ published: string | null; modified: string | null } | null> {
@@ -204,6 +215,31 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
 
   const articles = await liveArticles(ctx, db);
   const subjects = [...new Set(articles.map((a) => a.plan.blog?.subjectId).filter((s): s is string => Boolean(s)))];
+
+  // Keep up with them (REFRESH_THEIR_POINTS_ENABLED): once at the start of a look, what competitors
+  // published since the last one is compared with the live articles it is about, and what each found
+  // is kept on its record (and on the copy this look reads), so the state below weighs it.
+  const theirOn = Boolean(deps.theirPointsOn);
+  const startedLook = prior?.lookStartedAt ?? null;
+  const goingOn = Boolean(startedLook && now.getTime() - Date.parse(startedLook) < DAY_MS);
+  let look = prior?.theirPoints;
+  if (theirOn && !goingOn) {
+    const day = await lookAtTheirs(ctx, articles, prior?.theirPoints, now, { deadlineMs: deps.deadlineMs }, { db, embed: deps.embed }).catch((err: unknown) => {
+      console.warn(`[freshness] ${ctx.tenantId} keeping up with them failed: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`);
+      return null;
+    });
+    if (day) {
+      look = day.look;
+      for (const [planId, found] of day.found) {
+        const a = articles.find((x) => x.plan.id === planId);
+        if (!a?.hub.blog?.freshness) continue;
+        await updateContentPlanNode(ctx, a.plan.workspaceId, a.plan.id, a.hub.id, { made: { unstamped: "dates_only" } }, db, {
+          setFreshness: (current) => (current ? { ...current, theirPoints: withLook(current.theirPoints, found) } : current),
+        }).catch((err: unknown) => console.warn(`[freshness] ${ctx.tenantId}/${a.plan.id} keeping up: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`));
+        a.hub.blog.freshness = { ...a.hub.blog.freshness, theirPoints: withLook(a.hub.blog.freshness.theirPoints, found) };
+      }
+    }
+  }
   const [losing, reach, open] = await Promise.all([
     (deps.losingPages ?? ((c) => defaultLosing(c, db)))(ctx).catch(() => new Map<string, string>()),
     (deps.reachPages ?? ((c) => defaultReach(c, db)))(ctx).catch(() => new Map<string, string>()),
@@ -305,6 +341,11 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     if (newOnes >= FRESHNESS_WATCH.OPEN_QUESTIONS) signals.push({ kind: "new_questions", detail: `${newOnes} new questions on its subject that no live page answers`, hard: false });
     const pageDates = a.hub.blog?.dates?.page;
     if (pageDates && !pageDates.published && !pageDates.modified) signals.push({ kind: "no_page_date", detail: "Your page shows no date", hard: false });
+    // A competitor article covers points this one doesn't (REFRESH_THEIR_POINTS_ENABLED): worked out from
+    // its record, let go once the article is updated after it was raised, and never stored in its reasons.
+    const theirPoints = theirOn ? theirPointsNow(stored?.theirPoints, a.hub.blog?.dates?.updated?.at ?? null) : undefined;
+    const theirs = theirOn ? theirNewPointsReason(theirPoints) : null;
+    if (theirs) signals.push(theirs);
 
     let dates = a.hub.blog!.dates!;
     // A refresh moved Updated (BLOG_REFRESH_ENABLED): read the page again until it shows that day.
@@ -331,13 +372,15 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
       assignedAt: stored?.assignedAt ?? now.toISOString(),
       checkedAt: stored?.checkedAt ?? null,
       state: state.state,
-      reasons: state.reasons,
+      // A reason worked out when read stays off the article (a build without it would refuse the plan).
+      reasons: storedReasons(state.reasons),
       dueAt: state.dueAt,
       sweptAt: now.toISOString(),
       deadLinks,
       linksCheckedAt,
       openAtStart,
       events: becameDue ? nextEvents(stored?.events ?? [], { at: now.toISOString(), kind: "due", clockDays: clock.clockDays }) : (stored?.events ?? []),
+      ...(theirPoints ? { theirPoints } : {}),
     };
     await updateContentPlanNode(ctx, a.plan.workspaceId, a.plan.id, a.hub.id, { made: { unstamped: "dates_only" } }, db, {
       // A check made meanwhile wins over this pass's copy of the article.
@@ -349,6 +392,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
           // A check restarts the clock, so the next look counts open questions afresh.
           openAtStart: checkedMeanwhile ? (current?.openAtStart ?? null) : next.openAtStart,
           events: current && current.events.length > (stored?.events.length ?? 0) ? current.events : next.events,
+          // A check meanwhile let go of what was raised; its record wins.
+          ...(theirOn && checkedMeanwhile ? (current?.theirPoints ? { theirPoints: current.theirPoints } : {}) : {}),
         };
       },
     }).catch((err: unknown) => console.warn(`[freshness] ${ctx.tenantId}/${a.plan.id}: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`));
@@ -372,6 +417,7 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     linksDay: today,
     linksToday,
     updatedAt: now.toISOString(),
+    ...(theirOn && look ? { theirPoints: look } : {}),
   };
   let written = doc;
   await repo.upsert(
@@ -431,7 +477,9 @@ export async function runFreshness(opts: { deadlineMs: number }, deps: Freshness
     if (result.brands >= FRESHNESS_WATCH.BRANDS_PER_TICK || opts.deadlineMs - Date.now() < FRESHNESS_WATCH.MIN_LEFT_MS) break;
     try {
       result.brands += 1;
-      const doc = await sweepBrand(ctx, t, { ...deps, deadlineMs: opts.deadlineMs });
+      // Keep up with them, for a brand granted both refreshes and competitor articles.
+      const theirPointsOn = isRefreshTheirPointsEnabled() && tenantMayUse(t, "article_refresh") && tenantMayUse(t, "competitor_articles");
+      const doc = await sweepBrand(ctx, t, { ...deps, deadlineMs: opts.deadlineMs, theirPointsOn });
       // Refreshes whose 28 days after are final get their Search Console results (BLOG_REFRESH_ENABLED),
       // once a look has finished, not at each tick of one going on.
       if (isBlogRefreshEnabled() && !doc.lookStartedAt) {

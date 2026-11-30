@@ -1,9 +1,14 @@
+import type { embedForSearch } from "@/lib/agents/embeddings";
 import { monthOf } from "@/lib/competitors/articles";
+import { articleParts, closeness, COVERED, embedTexts, inTime } from "@/lib/competitors/points";
 import { listCompetitors } from "@/lib/competitors/store";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { CompetitorArticle } from "@/lib/types/competitor";
+import type { FreshnessTheirPoints } from "@/lib/types/contentPlan";
 import type { FreshnessWatchDoc } from "@/lib/types/freshness";
+import { figureSet } from "./figures";
+import { THEIR_NEW_POINTS_MIN } from "./theirNewPoints";
 import { textKey } from "./brief";
 import { isDayOnly } from "./dates";
 import type { LiveArticle } from "./freshnessPages";
@@ -31,6 +36,14 @@ export const KEEP_UP = {
   LAG_DAYS: 8,
   /** Months read back, at most (this one, and those back to the window's start). */
   MAX_MONTHS: 3,
+  /** Live articles of the brand's compared in one look, at most. */
+  MAX_OURS: 6,
+  /**
+   * The compare's embedding batch waits this long at most, and leaves this much of the watch's tick
+   * (the freshness lane has 20 seconds a tick; a look cut short goes on at the next one).
+   */
+  COMPARE_MS: 12_000,
+  SPARE_MS: 5_000,
 } as const;
 
 const DAY_MS = 86_400_000;
@@ -152,4 +165,84 @@ export function matchOurs(theirs: Pick<TheirNewArticle, "subjectIds" | "title" |
     .sort((x, y) => y.score - x.score || x.i - y.i)
     .slice(0, KEEP_UP.OURS_PER_THEIRS)
     .map((x) => x.a);
+}
+
+export interface KeepUpDeps {
+  db?: FirestoreLike;
+  /** Test seam: brand search's embedder. */
+  embed?: typeof embedForSearch;
+}
+
+/** What a look found for one live article: the competitor articles compared with it, and one that raised it. */
+export interface LookFound {
+  seen: string[];
+  raised: FreshnessTheirPoints["raised"];
+}
+
+/**
+ * The day's look (REFRESH_THEIR_POINTS_ENABLED): the competitor articles published since the last
+ * look (PER_DAY of them, each with a live article that hasn't seen it), compared with the live
+ * articles they are about. Their points (as questions) against our article's parts (as titled
+ * documents), from the stored copy, never a page fetch: the measured setup and COVERED, in one
+ * embedding batch for every distinct text, bounded by the watch's time. A competitor article that
+ * covers THEIR_NEW_POINTS_MIN or more points ours doesn't raises it. When meaning can't be read for
+ * a pair, or the batch runs out of time, nothing is said about it: it isn't seen, and a later look
+ * tries again. Returns the look record to keep and what each live article found.
+ */
+export async function lookAtTheirs(
+  ctx: TenantContext,
+  articles: readonly LiveArticle[],
+  prior: LookRecord | undefined,
+  now: Date,
+  opts: { deadlineMs?: number },
+  deps: KeepUpDeps = {},
+): Promise<{ look: LookRecord; found: Map<string, LookFound> }> {
+  const at = now.toISOString();
+  const found = new Map<string, LookFound>();
+  const since = lookSince(prior, now);
+  if (!prior || !since) return { look: { from: at, lookedAt: at }, found };
+  const looked = { from: prior.from, lookedAt: at };
+
+  const fresh = await newCompetitorArticles(ctx, since, now, deps);
+  const ours = new Map<string, LiveArticle>();
+  const pairs: Array<{ theirs: TheirNewArticle; ours: LiveArticle }> = [];
+  let taken = 0;
+  for (const t of fresh) {
+    if (taken >= KEEP_UP.PER_DAY) break;
+    const fits = matchOurs(t, articles).filter((a) => !(a.hub.blog?.freshness?.theirPoints?.seen ?? []).includes(t.id) && (ours.has(a.plan.id) || ours.size < KEEP_UP.MAX_OURS));
+    if (!fits.length) continue;
+    taken += 1;
+    for (const a of fits) {
+      ours.set(a.plan.id, a);
+      pairs.push({ theirs: t, ours: a });
+    }
+  }
+  if (!pairs.length) return { look: looked, found };
+
+  // Every distinct point and part once. A point holding a number never counts.
+  const pointsOf = (t: TheirNewArticle) => [...new Set(t.points.map((p) => p.trim()).filter((p) => p && !figureSet(p).size))];
+  const partsByPlan = new Map([...ours.values()].map((a) => [a.plan.id, articleParts(a.hub.body)] as const));
+  const points = [...new Set(pairs.flatMap((p) => pointsOf(p.theirs)))];
+  const parts = [...new Set([...partsByPlan.values()].flat())];
+  const ms = Math.min(KEEP_UP.COMPARE_MS, (opts.deadlineMs ?? Date.now() + KEEP_UP.COMPARE_MS + KEEP_UP.SPARE_MS) - Date.now() - KEEP_UP.SPARE_MS);
+  const vectors = await inTime(embedTexts(ctx, { points, parts }, deps), ms);
+  // Not known in time: nothing is said, and the next look counts from the last one that worked.
+  if (!vectors) return { look: prior, found };
+  const pointVector = new Map(points.map((p, i) => [p, vectors.points[i] ?? null] as const));
+  const partVector = new Map(parts.map((p, i) => [p, vectors.parts[i] ?? null] as const));
+
+  for (const { theirs: t, ours: a } of pairs) {
+    const theirPoints = pointsOf(t);
+    const ourParts = partsByPlan.get(a.plan.id) ?? [];
+    // Can't tell for this pair: any point or part without meaning, or an article with no parts.
+    if (!theirPoints.length || !ourParts.length || theirPoints.some((p) => !pointVector.get(p)) || ourParts.some((x) => !partVector.get(x))) continue;
+    const missing = theirPoints.filter((p) => !ourParts.some((x) => closeness(pointVector.get(p)!, partVector.get(x)!) >= COVERED));
+    const f = found.get(a.plan.id) ?? { seen: [], raised: null };
+    f.seen.push(t.id);
+    if (missing.length >= THEIR_NEW_POINTS_MIN && (!f.raised || missing.length >= f.raised.missing.length)) {
+      f.raised = { articleId: t.id, competitor: t.competitor.slice(0, 120), title: t.title.slice(0, 300), url: t.url.slice(0, 2000), publishedAt: t.publishedAt ?? t.day, missing: missing.slice(0, 8), at };
+    }
+    found.set(a.plan.id, f);
+  }
+  return { look: looked, found };
 }

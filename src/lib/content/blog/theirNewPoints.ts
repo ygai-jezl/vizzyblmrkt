@@ -60,3 +60,24 @@ export function storedReasons(reasons: readonly FreshnessReason[]): FreshnessRea
 export function settledTheirPoints(tp: FreshnessTheirPoints | undefined): FreshnessTheirPoints | undefined {
   return tp && tp.raised ? { ...tp, raised: null } : tp;
 }
+
+const msOf = (at: string | null | undefined) => {
+  if (!at) return null;
+  const ms = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(at) ? `${at}T00:00:00Z` : at);
+  return Number.isNaN(ms) ? null : ms;
+};
+
+/** `theirPoints` as it stands with the article updated at `updatedAt`: an update after it was raised lets it go. Pure. */
+export function theirPointsNow(tp: FreshnessTheirPoints | undefined, updatedAt: string | null | undefined): FreshnessTheirPoints | undefined {
+  const raisedAt = msOf(tp?.raised?.at);
+  const updated = msOf(updatedAt);
+  return raisedAt !== null && updated !== null && updated > raisedAt ? settledTheirPoints(tp) : tp;
+}
+
+/** What a look found for one article, added to what its record holds: seen once each, newest first; a new raise replaces the last. Pure. */
+export function withLook(tp: FreshnessTheirPoints | undefined, found: { seen: string[]; raised: FreshnessTheirPoints["raised"] }): FreshnessTheirPoints {
+  return {
+    seen: [...new Set([...found.seen, ...(tp?.seen ?? [])])].slice(0, 50),
+    raised: found.raised ?? tp?.raised ?? null,
+  };
+}

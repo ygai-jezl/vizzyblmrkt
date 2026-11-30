@@ -1,6 +1,6 @@
 import { pipeline, Readable } from "node:stream";
 import { createGunzip, createGzip } from "node:zlib";
-import { addWorkKeyTranscriptBytes, changeWorkSession, getOrganisation, getWorkSession, noteWorkKeyHook, REGION_CONFIGS, sumWorkTranscriptBytes, transcriptStoreOf, type TranscriptStore } from "@/lib/tenant";
+import { addWorkKeyTranscriptBytes, changeWorkSession, getOrganisation, getWorkSession, noteWorkKeyHook, sumWorkTranscriptBytes, transcriptStoreOf, type TranscriptStore } from "@/lib/tenant";
 import type { Region } from "@/lib/types/tenant";
 import { isWorkTranscriptsEnabled } from "../flags";
 import { keepsTranscripts, type WorkKey } from "../keys/types";
@@ -8,6 +8,7 @@ import { KEY_CALL_MESSAGES } from "../keys/words";
 import { dayIn } from "../schedule";
 import { nowOf, type WorkScope } from "../scope";
 import { cutTranscriptLine, itemsOfLine, readTranscriptLine, TRANSCRIPT_LINE_MAX, type LineRefusal, type LineScanState, type TranscriptItem, type TranscriptItemKind } from "./lines";
+import { regionName } from "./link";
 import { addRemoved, removedTotal, SCAN_VERSION_MIN, type RemovedCounts } from "./scan";
 import type { SessionCall } from "./service";
 import { hookOldLine, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptOffLine, type TranscriptOffWhy, type TranscriptRefusal } from "./transcriptWords";
@@ -30,8 +31,8 @@ import { opensSession } from "./who";
 
 // --- Whether a transcript is kept --------------------------------------------------------------
 
-/** A region in words: "the United States", "Europe", "Asia". */
-export const regionName = (region: Region): string => (region === "us" ? "the United States" : (REGION_CONFIGS[region]?.displayName ?? region));
+/** A region in words: "the United States", "Europe", "Asia" (src/lib/work/sessions/link.ts). */
+export { regionName };
 
 /** Why a key's sessions keep no transcript now, or null when they do: this copy, the region, the organisation, then the key. */
 export async function transcriptOffFor(call: Pick<SessionCall, "scope" | "key" | "brand" | "deps">, store: TranscriptStore = transcriptStoreOf(call.deps)): Promise<TranscriptOffWhy | null> {
@@ -347,6 +348,14 @@ export async function keepTranscriptPart(call: SessionCall, sessionId: string, i
 
   // Kept at the same moment by a retry, or before a crash: count it from what the store holds.
   const info = written.created ? null : await store.partInfo(region, s.id, input.n);
+  // Kept before this record was made, so never its own: a session of the same id was removed (its
+  // parts' delete failed, or a part landed after), and this chat was resumed. That part goes, and
+  // the hook sends this one again, so removed words never come back as a new session's.
+  if (info && Date.parse(info.createdAt) < Date.parse(s.createdAt)) {
+    await store.deletePart(region, s.id, input.n);
+    console.warn(JSON.stringify({ severity: "WARNING", message: "[work_transcripts] a removed session's part was found and deleted", sessionId: s.id, part: input.n }));
+    return refuse("part_order", { nextPart: next, offset: t.offset });
+  }
   const bytes = written.created ? written.bytes : (info?.bytes ?? 0);
   const serverCaught = removedTotal(tally.server);
   const changed = await changeWorkSession(
@@ -454,8 +463,11 @@ const clip = (text: string, max: number) => (text.length <= max ? text : `${text
  * One page of a session's transcript (decision S16): 200 items or 40,000 characters of one part,
  * messages unless `include` adds tool calls and results, or the items that hold `find`. Only for
  * the people decision S13 allows; the caller has checked the reader sees the session at all.
+ * With WORK_TRANSCRIPTS_ENABLED off nobody reads one, through any door: parts still kept answer as
+ * none.
  */
 export async function readTranscript(scope: WorkScope, s: WorkSession, input: TranscriptPageInput, deps: SessionCall["deps"]): Promise<TranscriptRead> {
+  if (!isWorkTranscriptsEnabled()) return { ok: false, status: 404, error: "transcript_none" };
   if (!opensSession(scope, s)) return { ok: false, status: 403, error: "transcript_forbidden" };
   const t = s.transcript;
   if (!t || t.parts === 0) return { ok: false, status: 404, error: "transcript_none" };

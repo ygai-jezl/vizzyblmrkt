@@ -49,6 +49,7 @@ function decided(link: PlanLink, option: "a" | "b" | "c", at: string, why: strin
         : {
             url: link.url!,
             ...(link.version ? { version: link.version } : {}),
+            ...(link.step ? { step: link.step } : {}),
           },
     },
   };
@@ -253,6 +254,33 @@ describe("the build gate", () => {
         decisions: [decided(outside, "a", "2026-11-26T10:00:00.000Z")],
       }).state,
     ).toBe("ask_plan");
+  });
+
+  it("never opens on the approved Plan's page saved again as the Build plan: its approval came before that save", () => {
+    const url = "https://docs.lumen.example/export";
+    const plan: PlanLink = { kind: "plan", url, title: "Export spec", version: "1", step: "plan", by: AGENT, at: "2026-11-26T09:00:00.000Z", asked: { at: "2026-11-26T09:01:00.000Z", by: AGENT } };
+    const approved = decided(plan, "a", "2026-11-26T10:30:00.000Z");
+    const { asked: _asked, ...unasked } = plan;
+    const build: PlanLink = { ...unasked, step: "build", at: "2026-11-26T11:00:00.000Z" };
+    const g = gate({ agentCanBuild: true, links: [plan, build], decisions: [approved] });
+    expect(g).toMatchObject({ state: "ask_build_plan", open: false, buildPlan: { state: "not_approved_yet", decided: null } });
+    // A person's OK on the Build plan after the save counts for it, and never for the Plan.
+    const g2 = gate({ agentCanBuild: true, links: [plan, build], decisions: [approved, decided(build, "a", "2026-11-26T11:30:00.000Z")] });
+    expect(g2).toMatchObject({ state: "build", open: true, plan: { decided: { at: "2026-11-26T10:30:00.000Z" } } });
+    // An approval that names no step (made before steps were kept on it) still waits for the save.
+    const { step: _step, ...unnamed } = approved.decision.plan!;
+    expect(gate({ agentCanBuild: true, links: [plan, build], decisions: [{ ...approved, decision: { ...approved.decision, plan: unnamed } }] }).state).toBe("ask_build_plan");
+  });
+
+  it("never reuses an old Build plan approval when the same page and version is saved again after a newer Plan", () => {
+    const plan = (version: string, at: string): PlanLink => ({ kind: "plan", url: "https://docs.lumen.example/plan", title: "Plan", version, step: "plan", by: AGENT, at });
+    const build = (at: string): PlanLink => ({ kind: "plan", url: "https://docs.lumen.example/build", title: "Build", version: "1", step: "build", by: AGENT, at });
+    const v1 = plan("1", "2026-11-26T09:00:00.000Z");
+    const v2 = plan("2", "2026-11-27T09:00:00.000Z");
+    const decisions = [decided(v1, "a", "2026-11-26T10:00:00.000Z"), decided(build("2026-11-26T11:00:00.000Z"), "a", "2026-11-26T11:30:00.000Z"), decided(v2, "a", "2026-11-27T10:00:00.000Z")];
+    expect(gate({ agentCanBuild: true, links: [v2, build("2026-11-26T11:00:00.000Z")], decisions })).toMatchObject({ state: "build_plan", stale: true, open: false });
+    // Saved again, unchanged, after the new Plan's approval: it waits for a new OK.
+    expect(gate({ agentCanBuild: true, links: [v2, build("2026-11-27T11:00:00.000Z")], decisions })).toMatchObject({ state: "ask_build_plan", open: false });
   });
 
   it("names someone who left as a former team member, and leaves out a why that wasn't given", () => {

@@ -67,6 +67,11 @@ export class FakeTranscriptStore implements TranscriptStore {
     return n;
   }
 
+  async deletePart(region: Region, sessionId: string, n: number): Promise<boolean> {
+    this.fail(region);
+    return this.parts.delete(this.key(region, sessionId, n));
+  }
+
   /** A part's kept lines, unzipped, for a test to read. */
   linesOf(region: Region, sessionId: string, n: number): Array<Record<string, unknown>> {
     const p = this.parts.get(this.key(region, sessionId, n));

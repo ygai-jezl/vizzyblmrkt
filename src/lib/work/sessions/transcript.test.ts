@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { changeWorkSession, eraseOrganisationWork, getWorkKey, getWorkSession, listWorkSessionNotes, setOrganisationWorkTranscripts, sumWorkTranscriptBytes, type WorkSessionStores } from "@/lib/tenant";
+import { changeWorkSession, deleteWorkSession, eraseOrganisationWork, getWorkKey, getWorkSession, listWorkSessionNotes, setOrganisationWorkTranscripts, sumWorkTranscriptBytes, type WorkSessionStores } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { FakeTranscriptStore } from "@/lib/tenant/testing/fakeTranscriptStore";
 import { LINE_VECTORS, MADE_UP } from "../../../../sdk/node/test/scan-vectors";
@@ -12,7 +12,7 @@ import { keyCall } from "../testing/keyCall";
 import { agentId } from "../testing/sessions";
 import { makeWorld, PEOPLE, T0, type World } from "../testing/world";
 import type { WorkTask } from "../types";
-import { removeSession, saveSessionNote, sessionEvent } from "./service";
+import { removeSession, saveSessionNote, sessionCan, sessionEvent } from "./service";
 import { __resetTranscriptCaches, emptyTranscript, keepTranscriptPart, readTranscript, uploadsNow, type PartInput } from "./transcript";
 import { setTranscriptsByOwner, transcriptsRowFor } from "./page";
 import type { HookEvent, WorkSession } from "./types";
@@ -289,6 +289,14 @@ describe("reading a transcript", () => {
     expect(lines[2]).toMatchObject({ from: "Tool call: Read", quoted: "src/app/checkout/route.ts" });
   });
 
+  it("reads nothing while transcripts are off on this copy, for its person or anyone, and Open transcript goes", async () => {
+    vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "false");
+    for (const who of [PEOPLE.sam, PEOPLE.nina]) expect(await readTranscript(await w.scope(who), s, {}, w.deps)).toEqual({ ok: false, status: 404, error: "transcript_none" });
+    expect(sessionCan(await w.scope(PEOPLE.sam), s, { seesTask: true }).openTranscript).toBe(false);
+    vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "true");
+    expect(sessionCan(await w.scope(PEOPLE.sam), s, { seesTask: true }).openTranscript).toBe(true);
+  });
+
   it("reads a part past its 180 days as gone", async () => {
     w.at("2027-06-01T09:00:00.000Z");
     const r = await readTranscript(await w.scope(PEOPLE.sam), s, {}, w.deps);
@@ -317,6 +325,46 @@ describe("removing and erasing", () => {
     await keepTranscriptPart(call, s.id, part(1, [userLine("x")]));
     expect(await removeTask(await w.scope(PEOPLE.nina), task.ref, w.deps)).toMatchObject({ ok: true });
     expect(store.count(s.id)).toBe(0);
+  });
+
+  it("deleting a task keeps a session whose parts can't be deleted now, unlinked, so no record goes while its parts stay", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const call = await keyCall(w, PEOPLE.nina, { key: { transcripts: true } });
+    const s = (await started(call, 1, { branch: `feat/work-${task.ref}-export` })).session;
+    await keepTranscriptPart(call, s.id, part(1, [userLine("Kept words.")]));
+    const deleteSession = store.deleteSession.bind(store);
+    store.deleteSession = async () => {
+      throw new Error("bucket unreachable");
+    };
+    expect(await removeTask(await w.scope(PEOPLE.nina), task.ref, w.deps)).toMatchObject({ ok: true });
+    store.deleteSession = deleteSession;
+    expect(await fresh(s)).toMatchObject({ taskIds: [], linkedAny: false, transcript: { parts: 1 } });
+    expect(store.count(s.id)).toBe(1);
+  });
+
+  it("never gives a resumed chat the parts a removed session of the same id left: the old part goes and the new one is kept", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const call = await keyCall(w, PEOPLE.nina, { key: { transcripts: true } });
+    const s = (await started(call)).session;
+    await keepTranscriptPart(call, s.id, part(1, [userLine("OLD words the person later removed")]));
+    // The record goes, and a part stays behind (its delete failed, or it landed after Remove).
+    expect(await deleteWorkSession(ORG, s.id, "us", db())).toMatchObject({ ok: true });
+    expect(store.count(s.id)).toBe(1);
+    // The person resumes the same Claude Code chat later: the same id, a new record.
+    w.at("2026-11-26T12:00:00.000Z");
+    const again = (await started(call, 1, { source: "resume" })).session;
+    expect(again.id).toBe(s.id);
+    expect(again.createdAt > s.createdAt).toBe(true);
+    const first = await keepTranscriptPart(call, s.id, part(1, [userLine("NEW words after the resume")], { offset: 500 }));
+    expect(first).toMatchObject({ ok: false, status: 409, error: "part_order", nextPart: 1, offset: 0 });
+    expect(store.count(s.id)).toBe(0);
+    // The hook sends it again, as it does after any part_order.
+    expect(await keepTranscriptPart(call, s.id, part(1, [userLine("NEW words after the resume")], { offset: 500 }))).toMatchObject({ ok: true, status: 201, value: { kept: true, offset: 500 } });
+    const read = await readTranscript(await w.scope(PEOPLE.nina), await fresh(again), {}, w.deps);
+    expect(JSON.stringify(read)).toContain("NEW words after the resume");
+    expect(JSON.stringify(read)).not.toContain("OLD words");
+    // A retry of its own part still counts as kept, as before.
+    expect(await keepTranscriptPart(call, s.id, part(1, [userLine("NEW words after the resume")], { offset: 500 }))).toMatchObject({ ok: true, status: 200 });
   });
 
   it("an organisation's erase removes every part in every region, and throws when a region fails", async () => {

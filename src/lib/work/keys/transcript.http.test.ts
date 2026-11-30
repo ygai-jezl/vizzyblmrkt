@@ -8,7 +8,7 @@ import { storedKey } from "../testing/keys";
 import { agentId } from "../testing/sessions";
 import { makeWorld, T0, type World } from "../testing/world";
 import { __resetWorkKeyCaches } from "./auth";
-import { handleWorkRead, handleWorkSessionEvent, handleWorkTranscriptPart, type WorkKeyHttpDeps } from "./http";
+import { handleWorkMcp, handleWorkRead, handleWorkSessionEvent, handleWorkTranscriptPart, type WorkKeyHttpDeps } from "./http";
 
 // The hook's transcript door (PUT /api/v2/work/sessions/{id}/transcript/{part}, K's Work slice,
 // decision S10) and read_transcript over REST, through the key's gate, on a made up world. The
@@ -140,5 +140,29 @@ describe("the transcript door", () => {
     expect(res.status).toBe(200);
     expect(await json(res)).toMatchObject({ session, part: "Part 1 of 1 · page 1 of 1", shown: 1, lines: [{ line: 2, from: "Your person", quoted: "Then the tests." }] });
     expect(T0).toBeTruthy();
+  });
+
+  it("reads no transcript through a key once transcripts are off, though its parts are still kept", async () => {
+    await handleWorkTranscriptPart(put(gzipSync([line("Add the cut-off."), line("Then the tests.")].join("\n"))).req, session, "1", deps);
+    expect(store.count(session)).toBe(1);
+    vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "false");
+    const rest = await handleWorkRead(new Request(`https://${HOST}/api/v2/work/sessions/${session}/transcript`, { headers: { host: HOST, authorization: header } }), "read_transcript", { id: session }, deps);
+    expect(rest.status).toBe(404);
+    const refused = await json(rest);
+    expect(refused).toMatchObject({ error: "transcript_none", message: "Transcripts aren't kept on this copy." });
+    expect(JSON.stringify(refused)).not.toContain("cut-off");
+    const mcp = (body: Body) => handleWorkMcp(new Request(`https://${HOST}/api/mcp/work`, { method: "POST", headers: { host: HOST, authorization: header, "content-type": "application/json" }, body: JSON.stringify(body) }), deps);
+    const called = await json(await mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_transcript", arguments: { id: session } } }));
+    expect(called.result).toMatchObject({ isError: true, content: [{ type: "text", text: "Transcripts aren't kept on this copy." }] });
+    expect(JSON.stringify(called)).not.toContain("cut-off");
+    // Nor is it offered: tools/list leaves read_transcript out, and get_session says why.
+    const listed = await json(await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
+    expect((listed.result.tools as Body[]).map((t) => t.name)).not.toContain("read_transcript");
+    const got = await json(await handleWorkRead(new Request(`https://${HOST}/api/v2/work/sessions/${session}`, { headers: { host: HOST, authorization: header } }), "get_session", { id: session }, deps));
+    expect(got.transcript).toBe("Transcripts aren't kept on this copy.");
+    // Back on, the same part reads again.
+    vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "true");
+    const back = await handleWorkRead(new Request(`https://${HOST}/api/v2/work/sessions/${session}/transcript`, { headers: { host: HOST, authorization: header } }), "read_transcript", { id: session }, deps);
+    expect(await json(back)).toMatchObject({ lines: [{ quoted: "Add the cut-off." }, { quoted: "Then the tests." }] });
   });
 });

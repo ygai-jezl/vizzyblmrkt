@@ -104,7 +104,11 @@ export async function gitFacts(cwd: string, run: Runner, timeoutMs = 1_500): Pro
   return out;
 }
 
-/** The commits after `from` up to `to`, newest first, at most 50; null when git can't tell. */
+/**
+ * The commits after `from` up to `to`, oldest first, the newest 50 at most; null when git can't
+ * tell. `git log` prints newest first, so its list is turned round: Work keeps a session's commits
+ * in the order they were made, newest last.
+ */
 export async function commitsBetween(cwd: string, from: string, to: string, run: Runner, timeoutMs = 2_000): Promise<Commit[] | null> {
   if (!SHA.test(from) || !SHA.test(to)) return null;
   if (from === to) return [];
@@ -116,5 +120,5 @@ export async function commitsBetween(cwd: string, from: string, to: string, run:
     if (!sha || !SHA.test(sha)) continue;
     commits.push({ sha, subject: subjectOf(subject ?? "") });
   }
-  return commits;
+  return commits.reverse();
 }

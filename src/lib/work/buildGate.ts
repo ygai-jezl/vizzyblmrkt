@@ -8,7 +8,9 @@ import { dayOf, type PlanState } from "./words";
  * - Only plans saved with a step count (save_plan): the Plan, then the Build plan. A plan link a
  *   person adds is a page for reference.
  * - An approval covers only the version it names: a kept version by its id, an outside page by its
- *   url and version. A new version moves the gate back.
+ *   url and version, and for a page saved with a step only a decision made after that save. A new
+ *   version moves the gate back, and so does saving a page and version again, under either step:
+ *   an approval given before never counts for it.
  * - The gate is open only when Agent can build is ticked, the newest Plan's latest decision is
  *   Approve, the newest Build plan's latest decision is Approve, and that Build plan was saved
  *   after the Plan's approval.
@@ -49,12 +51,20 @@ export interface PlanLinkState {
 
 type PlanLinkOf = Extract<TypedLink, { kind: "plan" }>;
 
-/** Whether a decision row answers this plan link: a kept version by its id, an outside page by its url and version. */
-export function answersPlanLink(d: WorkLogRowOf<"decision">, l: Pick<PlanLinkOf, "url" | "planId" | "version">): boolean {
+/**
+ * Whether a decision row answers this plan link: a kept version by its id, an outside page by its
+ * url and version. For an outside page saved with a step (save_plan), the approval must name the
+ * same step when it names one, and be made at or after that save, so an agent can't reuse an
+ * approval by saving the same page and version again, as the other step or after a newer version.
+ */
+export function answersPlanLink(d: WorkLogRowOf<"decision">, l: Pick<PlanLinkOf, "url" | "planId" | "version" | "step" | "at">): boolean {
   const p = d.decision.plan;
   if (!p) return false;
   if (l.planId) return p.planId === l.planId;
-  return p.planId === undefined && p.url === l.url && (p.version ?? null) === (l.version ?? null);
+  if (p.planId !== undefined || p.url !== l.url || (p.version ?? null) !== (l.version ?? null)) return false;
+  if (l.step === undefined) return true;
+  if (p.step !== undefined && p.step !== l.step) return false;
+  return !l.at || d.at >= l.at;
 }
 
 const STATE_OF: Record<string, PlanState> = {

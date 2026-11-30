@@ -88,7 +88,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         }
       />
       <P>
-        Hearth Bakery has no repo: someone there connects an MCP app to read the list and add notes to the Log, and no agent
+        Fernhill Plants has no repo: someone there connects an MCP app to read the list and add notes to the Log, and no agent
         builds anything. Lumen Notes, a software team, lets Claude Code plan a task, and build it once a person has approved
         both its plans.
       </P>
@@ -253,7 +253,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         </li>
         <li>
           After {WORK_REVIEW_COPY.changeIt}, the agent saves a new version and asks again. An approval covers only the version
-          you approved, so its words can&apos;t change after.
+          you approved, so its words can&apos;t change after. An outside page the agent saves again, as the other plan or after a
+          newer one, needs your OK again.
         </li>
         <li>
           Then the same again for the <strong>{PLAN_STEP_LABEL.build}</strong>: the steps, the files and the tests. The agent
@@ -405,7 +406,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           A session in flight is a workstream on Today, carried day to day like one you type: Doing while it runs, Waiting (&quot;
           {STREAM_NOTES.paused}&quot;) when it ends, Doing again when you resume it, and Done when its closing note comes or you
           close it. Two sessions open on one task at once read &quot;session 2&quot;, so closing one never ends the other. Its
-          rows hold fixed words only, never a summary.
+          rows hold fixed words only, never a summary. A session on a task kept in another region names the task by its number
+          and region only, such as #88, in Europe, so none of the task&apos;s words leave its region.
         </li>
         <li>
           When you say the work is done, the agent writes a <strong>{SESSION_COPY.closingNote}</strong>: what got done,
@@ -416,8 +418,10 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
       <P>
         Its person, the admins of the brand its key was made in and your organisation&apos;s owners can press{" "}
         <strong>{SESSION_COPY.remove}</strong>: &quot;{SESSION_COPY.removeAbout}&quot; When a note holds a key, a password or
-        someone&apos;s personal details, an admin or an owner can remove its text instead. Deleting a task removes a session
-        linked only to it.
+        someone&apos;s personal details, an admin or an owner can press <strong>{SESSION_COPY.removeNoteText}</strong> instead,
+        on the task or on the session&apos;s own page, which lists every note. Deleting a task removes a session linked only to
+        it, its transcript first; if the transcript can&apos;t be deleted just then, the session stays, with no task, for you to
+        remove later.
       </P>
       <P>
         Never put keys, passwords or anyone&apos;s personal details in a session note. When Work isn&apos;t recording a chat, the
@@ -446,7 +450,10 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
       <P>
         Your copy of YouGrow needs <C>WORK_TRANSCRIPTS_ENABLED</C> and a private bucket in each region it keeps them
         (self-hosting: <C>npm run selfhost -- --project &lt;id&gt; --apply addon:work-transcripts</C>). A region with no bucket
-        keeps none and says so: &quot;{transcriptOffLine("region", { region: "Europe", organisation: null })}&quot;
+        keeps none and says so: &quot;{transcriptOffLine("region", { region: "Europe", organisation: null })}&quot; With the switch
+        off, nobody opens a transcript, in the app or through a key, and <C>read_transcript</C> isn&apos;t offered: &quot;
+        {transcriptOffLine("copy", { region: "Europe", organisation: null })}&quot; Parts already kept stay until they are
+        deleted.
       </P>
       <H3>Two scans</H3>
       <P>

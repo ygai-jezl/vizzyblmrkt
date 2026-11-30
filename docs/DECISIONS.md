@@ -95,7 +95,13 @@ No new service, scheduler job, secret, dependency or rules change.
 12. **Where it shows** (decision 23). `/admin/work/keys` to make, see once and revoke keys; the
     plan page `/admin/work/76/plans/plan` and `/plans/build`, with `?v=2`, which keeps https links
     only and shows each link's host; the crumbs; and Connect an AI app to Work in ⌘K for everyone.
-    No sidebar item and no Settings page.
+    Where the organisation builds software (a brand with a connected repo, or a live key), Connect
+    an AI app in Work's header and the list's foot line, "Use Work from Claude Code, Cursor or a
+    script: Work keys". The task page and its open row on the list show For coding agents (Agent
+    can build with who ticked it, Next for the agent, Copy for your coding agent) and a row for
+    each plan link with its approval; the list shows the chips Plan waiting and Agent can build;
+    History, Last moved by and the Log name an agent by its key. No sidebar item and no Settings
+    page.
 13. **Vizzy reads it, and never makes a key** (decision 22). `get_work` gains plan text by step,
     version and part, agents named by their keys, each task's `next` and the person's own keys. A
     key must never pass through a chat, so Vizzy only says where to make one.
@@ -120,11 +126,9 @@ Server side, `"false"` in the Work group of `apphosting.yaml` and empty in `.env
 
 Coding sessions (`work_sessions` and `work_session_notes`, the hook's two routes, `link_session`,
 `save_session_note`, `get_session`), transcripts behind `WORK_TRANSCRIPTS_ENABLED` with a bucket a
-region, and the `work-hook` command in `@yougrowai/node` 0.6.0: plan decisions S1 to S19, which
-join this record when they are built. Also the task page's Agent can build, plan rows, Next for the
-agent and Copy for your coding agent, the list's chips, Connect an AI app and its foot line,
-agents named on Log rows and Work help's section on coding agents, which wait for Carry over and
-Work quick edit to be on this branch.
+region, and the `work-hook` command in `@yougrowai/node` 0.6.0: plan decisions S1 to S19, built on
+this branch, which join this record before the pull request is ready. Decision 5's REST line then
+names the hook's two routes, the only REST writes.
 
 ### Not in this piece
 

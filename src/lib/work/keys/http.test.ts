@@ -170,6 +170,7 @@ describe("the MCP server", () => {
   });
 
   it("lists 16 tools for a key that writes back, and the 8 reads for a Read only key, a script or a Free brand", async () => {
+    vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "true");
     const names = async (header: string) => ((await json(await handleWorkMcp(mcp(header, rpc("tools/list")), deps))).result.tools as Body[]).map((x) => x.name);
     expect(await names((await storedKey(w.control, NINA, LUMEN_US)).header)).toHaveLength(16);
     expect(await names((await storedKey(w.control, NINA, LUMEN_US, { access: "read" })).header)).toHaveLength(8);

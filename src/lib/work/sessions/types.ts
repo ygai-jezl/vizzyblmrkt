@@ -291,6 +291,7 @@ export const StopEventSchema = z.object({
   turns: z.number().int().min(0).max(1_000_000).optional(),
   head: ShaSchema.optional(),
   branch: BranchSchema.optional(),
+  /** The commits since the session's start, oldest first (the hook turns git log's order round). */
   commits: z.array(CommitSchema).max(WORK_SESSION_LIMITS.commits).optional(),
 });
 

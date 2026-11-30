@@ -1,3 +1,5 @@
+import { REGION_CONFIGS } from "@/lib/tenant/region";
+import type { Region } from "@/lib/types/tenant";
 import type { EntryState, WorkLogRowOf, WorkSource, WorkWho } from "../types";
 import { WORK_SESSION_LIMITS, type WorkSession, type WorkSessionCommit, type WorkSessionLinkHow, type WorkSessionStream } from "./types";
 
@@ -9,9 +11,11 @@ import { WORK_SESSION_LIMITS, type WorkSession, type WorkSessionCommit, type Wor
  *   names task 76. Nothing else in a branch name links, so `fix/issue-12` never lands on task 12,
  *   and `homework-12` names nothing.
  * - A session works on up to 10 tasks. Each has a workstream on the Log, named by the task's ref
- *   and title when it was linked ("#42 Order cut-off time on the website"). A second session open
- *   on the same task at the same time gets ", session 2", so closing one never ends the other: the
- *   Log groups a workstream by its brand and name.
+ *   and title when it was linked ("#42 Order cut-off time on the website"). A task kept in another
+ *   region than the session is named by its ref and region only ("#88, in Europe"), so the
+ *   session's record, in its own region, holds none of the task's words (decision S2). A second
+ *   session open on the same task at the same time gets ", session 2", so closing one never ends
+ *   the other: the Log groups a workstream by its brand and name.
  * - A workstream's rows hold fixed words only, never a summary's.
  */
 
@@ -39,14 +43,19 @@ const STREAM_MAX = 80;
 
 const keyOf = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
 
+/** A region in words: "the United States", "Europe", "Asia". */
+export const regionName = (region: Region): string => (region === "us" ? "the United States" : (REGION_CONFIGS[region]?.displayName ?? region));
+
 /**
  * The workstream's name for a session on a task: "#42 Order cut-off time on the website", or with
  * ", session 2" (3, ...) when an open session on the task already has that name. `taken` are the
- * names the task's other open sessions use for it.
+ * names the task's other open sessions use for it. `home` is the session's region: a task kept in
+ * another is named "#88, in Europe", with none of its words.
  */
-export function streamName(task: { ref: number; title: string }, taken: readonly string[]): string {
+export function streamName(task: { ref: number; title: string; region?: Region }, taken: readonly string[], home?: Region): string {
   const used = new Set(taken.map(keyOf));
-  const base = `#${task.ref} ${task.title.replace(/\s+/g, " ").trim()}`;
+  const away = home !== undefined && task.region !== undefined && task.region !== home;
+  const base = away ? `#${task.ref}, in ${regionName(task.region!)}` : `#${task.ref} ${task.title.replace(/\s+/g, " ").trim()}`;
   for (let n = 1; ; n++) {
     const suffix = n === 1 ? "" : `, session ${n}`;
     const room = STREAM_MAX - suffix.length;
@@ -71,13 +80,14 @@ export type LinkPlan =
 
 /**
  * Link a session to a task: its id and workstream join the session's, and the first link says
- * how. Linking clears "not task work". A task already linked is answered as it is.
+ * how. Linking clears "not task work". A task already linked is answered as it is. A task in
+ * another region than the session's is named by its ref and region only.
  */
-export function linkPlan(s: Pick<WorkSession, "taskIds" | "streams" | "linked" | "noTask">, task: LinkTarget, o: { how: WorkSessionLinkHow; by: WorkWho; at: string; taken: readonly string[] }): LinkPlan {
+export function linkPlan(s: Pick<WorkSession, "taskIds" | "streams" | "linked" | "noTask" | "region">, task: LinkTarget, o: { how: WorkSessionLinkHow; by: WorkWho; at: string; taken: readonly string[] }): LinkPlan {
   const had = s.streams.find((x) => x.taskId === task.id);
   if (had) return { ok: true, already: true, stream: had };
   if (s.taskIds.length >= WORK_SESSION_LIMITS.tasks) return { ok: false, why: "tasks_full" };
-  const stream: WorkSessionStream = { taskId: task.id, brandId: task.brandId, region: task.region, workstream: streamName(task, o.taken) };
+  const stream: WorkSessionStream = { taskId: task.id, brandId: task.brandId, region: task.region, workstream: streamName(task, o.taken, s.region) };
   return {
     ok: true,
     already: false,

@@ -52,10 +52,19 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("the tools a key sees", () => {
   it("are 16 for a key that writes back, and the 8 reads otherwise", async () => {
+    vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "true");
     expect(KEY_TOOLS.map((x) => x.name)).toEqual([...KEY_READ_TOOLS, ...KEY_WRITE_TOOLS]);
     expect((await keyToolsFor({ access: async () => "write" })).map((x) => x.name)).toHaveLength(16);
     expect(KEY_READ_TOOLS).toHaveLength(8);
     for (const access of ["read_only", "plan_read_only"] as const) expect((await keyToolsFor({ access: async () => access })).map((x) => x.name)).toEqual([...KEY_READ_TOOLS]);
+  });
+
+  it("leave read_transcript out while this copy keeps no transcripts", async () => {
+    vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "false");
+    const names = (await keyToolsFor({ access: async () => "write" })).map((x) => x.name);
+    expect(names).toHaveLength(15);
+    expect(names).not.toContain("read_transcript");
+    expect((await keyToolsFor({ access: async () => "read_only" })).map((x) => x.name)).toEqual(KEY_READ_TOOLS.filter((x) => x !== "read_transcript"));
   });
 
   it("each say when to use it in the house style, and the writes what they never do", () => {
@@ -117,6 +126,20 @@ describe("reading tasks", () => {
     }
     expect(b.tasks[0]).toMatchObject({ ref: `#${t.ref}`, next: "Write a plan, save it with save_plan (step plan), then ask_plan_approval." });
     expect(b.note).toBe(KEY_NOTE);
+  });
+
+  it("list_tasks says a person's approved plan page is Approved, as get_task and Vizzy do", async () => {
+    const url = "https://docs.example.com/spec";
+    const linked = value(await addTask(await w.scope(PEOPLE.nina), { title: "Export spec review", brandId: LUMEN_US, typedLinks: [{ kind: "plan", url, title: "Export spec", version: "v3" }] }, w.deps)).task.task;
+    value(await recordDecision(await w.scope(PEOPLE.nina), { ref: linked.ref, plan: { url, version: "v3" }, chosen: "a" }, w.deps));
+    const call = await keyCall(w, PEOPLE.nina);
+    const listed = (ok(await run(call, "list_tasks")).tasks as Body[]).find((x) => x.ref === `#${linked.ref}`)!;
+    const got = ok(await run(call, "get_task", { ref: linked.ref })).task as Body;
+    const viz = ((await agentGetWork(vizzy(PEOPLE.nina), {}, w.deps)).body as Body).tasks.find((x: Body) => x.ref === `#${linked.ref}`);
+    const line = "Plan, version v3 · docs.example.com: Export spec (Approved)";
+    expect(listed.links).toEqual([line]);
+    expect(got.links).toEqual([line]);
+    expect(viz.links).toEqual([line]);
   });
 
   it("gives a member's key their brand's tasks only, as they see them", async () => {

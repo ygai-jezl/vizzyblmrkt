@@ -1080,14 +1080,19 @@ export async function recordDecision(
     if (!body.chosen || !["a", "b", "c"].includes(body.chosen)) return refuse("plan_choice");
     const plan = body.plan;
     // A kept version by its id (the version it names must be its own, when given); an outside page by url and version.
-    const link = task.typedLinks.find(
+    const links = task.typedLinks.filter(
       (l): l is Extract<TypedLink, { kind: "plan" }> =>
         l.kind === "plan" && (plan.planId ? l.planId === plan.planId && (plan.version === undefined || plan.version === l.version) : l.planId === undefined && l.url === plan.url && (l.version ?? null) === (plan.version ?? null)),
     );
+    // The same page and version under both steps: the changed mind's own step, else the one not decided yet.
+    const link =
+      links.length > 1
+        ? (links.find((l) => replaced?.decision.plan?.step !== undefined && l.step === replaced.decision.plan.step) ?? links.find((l) => !planLinkStates([l], decisions)[0]!.decided) ?? links[0])
+        : links[0];
     if (!link) return refuse("plan_link_missing");
-    const approves: NonNullable<WorkDecision["plan"]> = link.planId ? { planId: link.planId, version: link.version! } : { url: link.url!, ...(link.version ? { version: link.version } : {}) };
+    const approves: NonNullable<WorkDecision["plan"]> = link.planId ? { planId: link.planId, version: link.version! } : { url: link.url!, ...(link.version ? { version: link.version } : {}), ...(link.step ? { step: link.step } : {}) };
     const was = replaced?.decision.plan;
-    if (was && ((was.planId ?? null) !== (approves.planId ?? null) || (was.url ?? null) !== (approves.url ?? null) || (was.version ?? null) !== (approves.version ?? null))) return refuse("replaces_other");
+    if (was && ((was.planId ?? null) !== (approves.planId ?? null) || (was.url ?? null) !== (approves.url ?? null) || (was.version ?? null) !== (approves.version ?? null) || (was.step !== undefined && was.step !== approves.step))) return refuse("replaces_other");
     decision = {
       question: PLAN_APPROVAL_QUESTION,
       options: PLAN_APPROVAL_OPTIONS.map((o) => ({ id: o.id, label: o.label })),

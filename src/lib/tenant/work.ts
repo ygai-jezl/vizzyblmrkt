@@ -7,7 +7,7 @@ import { organisationIdFor, organisationMembership } from "./organisations";
 import { countAgentDecision } from "@/lib/loops/decisions";
 import { planAgentTransition, readAgentActionTx, stageAgentTransition, type AgentTransitionOk, type TransitionError } from "./agentActions";
 import { retryOnceOnExists } from "./ontologyEvents";
-import { eraseWorkSessionsIn, repointBrandSessions, unlinkTaskSessions } from "./workSessions";
+import { changeWorkSession, eraseWorkSessionsIn, listWorkSessionsOfTask, repointBrandSessions, unlinkTaskSessions, type DroppedStream } from "./workSessions";
 import { deleteSessionTranscript, transcriptStoreOf, type TranscriptStores } from "./workTranscripts";
 import type { CollectionLike, DocRefLike, FirestoreLike, QueryLike, TenantContext, TransactionLike } from "./types";
 import type { EventActor } from "@/lib/ontology/events";
@@ -406,10 +406,12 @@ export async function changeWorkTask(
  * organisation's task.
  *
  * Then its coding sessions (K's Work slice, decision S14), after its own transaction, because a
- * session lives in its key's brand's region: a session linked only to it is removed, notes and
- * all, and one linked to other tasks loses its link. Each open workstream it had on the Log gets
- * a Done row ("The task was deleted"), so nothing is left in flight. A region that fails leaves its
- * sessions' links, which name a task that is gone and read as no task.
+ * session lives in its key's brand's region: a session linked only to it is removed, transcript
+ * parts first, then notes and record, and one linked to other tasks loses its link. A session
+ * whose parts can't be deleted now is kept, unlinked, so its record never goes while its parts
+ * stay. Each open workstream it had on the Log gets a Done row ("The task was deleted"), so
+ * nothing is left in flight. A region that fails leaves its sessions' links, which name a task
+ * that is gone and read as no task.
  */
 export async function deleteWorkTask(
   organisationId: string,
@@ -436,10 +438,11 @@ export async function deleteWorkTask(
   if (!r.ok) return r;
   const sessions = { removed: 0, unlinked: 0 };
   try {
-    const done = await unlinkTaskSessions(organisationId, id, stores);
+    // A removed session's transcript parts go first (a failure is logged, and keeps the session).
+    const done = await unlinkTaskSessions(organisationId, id, stores, { parts: (s) => deleteSessionTranscript(s.region, s.id, stores) });
     sessions.removed = done.removed.length;
     sessions.unlinked = done.unlinked.length;
-    // A removed session's transcript parts go with it (a failure is logged; the bucket's rule takes them at 180 days).
+    // Once more after, as Remove does, for a part that landed in between.
     for (const s of done.removed) await deleteSessionTranscript(s.region, s.id, stores);
     const ended = [
       ...done.removed.flatMap((s) => (s.state === "closed" ? [] : s.streams.filter((x) => x.taskId === id).map((stream) => ({ session: s, stream })))),
@@ -1173,6 +1176,11 @@ const ROW_READS_AT_ONCE = 8;
  * reads what is still under the organisation it left. Tasks moved by an earlier run are found in
  * the organisation it joined, by brand, and any of their rows still under the one it left move
  * then. A second run with nothing left to move moves nothing.
+ *
+ * Coding sessions never keep a workstream in flight that no one can reach: a session that stays
+ * (made with another brand's key) loses its links to the tasks that moved, and a session that
+ * moves loses its links to the tasks that stayed. Each such open workstream gets a Done row
+ * ("Unlinked from this task") under the organisation its open row is in, before anything moves.
  */
 export async function repointBrandWork(
   brand: { tenantId: string; region: Region },
@@ -1222,6 +1230,9 @@ export async function repointBrandWork(
     ...tasks.map((t) => t.id).filter((id) => !staying.has(id)),
     ...(await allPages(() => store.collection(WORK_TASKS).where(ORG_FIELD, "==", toOrganisationId).where("brandId", "==", brand.tenantId))).map((d) => d.id),
   ]);
+  // Sessions that stay with the organisation (another brand's key) lose their links to the tasks
+  // that moved. Their open rows end here, before the task's rows are read, so they move with it.
+  await unlinkStayingSessions(brand.tenantId, fromOrganisationId, arrived, write, stores);
   // Their rows: the brand's own, and every row of a task that moved (rows written before it named the brand).
   const rowIds = new Set<string>();
   for (const d of await allPages(() => store.collection(WORK_LOG).where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brand.tenantId), 50_000)) {
@@ -1254,9 +1265,53 @@ export async function repointBrandWork(
       for (const id of page) txn.update(store.collection(WORK_PLANS).doc(id), { [ORG_FIELD]: toOrganisationId });
     });
   }
-  // The coding sessions made with a key in the brand, and their notes, keeping links only to the tasks that moved.
-  const sessions = await repointBrandSessions(store, brand.tenantId, fromOrganisationId, toOrganisationId, arrived);
+  // The coding sessions made with a key in the brand, and their notes, keeping links only to the
+  // tasks that moved. Their open workstreams on tasks that stayed end in the organisation they leave.
+  const sessions = await repointBrandSessions(store, brand.tenantId, fromOrganisationId, toOrganisationId, arrived, (dropped) => endStreams(fromOrganisationId, dropped, write, stores));
   return { tasks: moved, rows: rows.length, plans: plans.length, sessions: sessions.sessions };
+}
+
+/** A Done row ("Unlinked from this task") for each open workstream a brand move took off a session. */
+async function endStreams(organisationId: string, dropped: readonly DroppedStream[], write: WorkWrite, stores: WorkStores): Promise<void> {
+  if (!dropped.length) return;
+  await appendWorkLog(
+    dropped.map(({ sessionId, stream }) => streamRow({ organisationId, sessionId, stream, state: "done", note: STREAM_NOTES.unlinked, day: write.day, at: write.at, source: write.source })),
+    stores,
+  );
+}
+
+/**
+ * The sessions a brand move leaves in the organisation (made with another brand's key) that are
+ * linked to tasks that moved: each loses those links, and its open workstream on each ends. A
+ * region that can't be read keeps its links, which name tasks the organisation no longer has and
+ * read as no task.
+ */
+async function unlinkStayingSessions(brandId: string, organisationId: string, arrived: ReadonlySet<string>, write: WorkWrite, stores: WorkStores): Promise<void> {
+  const ids = [...arrived];
+  const linked: Array<{ taskId: string; rows: Awaited<ReturnType<typeof listWorkSessionsOfTask>>["rows"] }> = [];
+  for (let i = 0; i < ids.length; i += ROW_READS_AT_ONCE) {
+    const reads = await Promise.all(ids.slice(i, i + ROW_READS_AT_ONCE).map(async (taskId) => ({ taskId, rows: (await listWorkSessionsOfTask(organisationId, taskId, stores)).rows })));
+    linked.push(...reads.filter((r) => r.rows.length));
+  }
+  for (const { taskId, rows } of linked) {
+    for (const s of rows) {
+      // The brand's own sessions move with it and keep the link (repointBrandSessions).
+      if (s.brandId === brandId) continue;
+      const stream = s.streams.find((x) => x.taskId === taskId);
+      const r = await changeWorkSession(
+        organisationId,
+        s.id,
+        s.region,
+        (cur) => {
+          if (!cur || !cur.taskIds.includes(taskId)) return null;
+          const taskIds = cur.taskIds.filter((x) => x !== taskId);
+          return { ...cur, taskIds, streams: cur.streams.filter((x) => x.taskId !== taskId), linkedAny: taskIds.length > 0 || cur.noTask !== null, updatedAt: write.at };
+        },
+        stores,
+      );
+      if (r.ok && stream && r.session.state !== "closed") await endStreams(organisationId, [{ sessionId: s.id, stream }], write, stores);
+    }
+  }
 }
 
 /**

@@ -4,6 +4,7 @@ import { linkPlan, refFromBranch, STREAM_NOTES, streamName, streamRow, unlinkPla
 import { WORK_SESSION_ID, WORK_SESSION_NOTE_ID, WorkSessionSchema, type WorkSession } from "./types";
 import { WorkLogRowSchema } from "../types";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { commitsBetween } from "../../../../sdk/node/src/workHook/git";
 
 // How a coding session learns its task and keeps its workstream (K's Work slice, decisions S1,
 // S4 and S17), on made up Hearth Bakery tasks.
@@ -64,7 +65,7 @@ describe("a workstream's name", () => {
 });
 
 describe("linking", () => {
-  const empty: Pick<WorkSession, "taskIds" | "streams" | "linked" | "noTask"> = { taskIds: [], streams: [], linked: null, noTask: null };
+  const empty: Pick<WorkSession, "taskIds" | "streams" | "linked" | "noTask" | "region"> = { taskIds: [], streams: [], linked: null, noTask: null, region: "asia" };
 
   it("adds the task and its workstream, says how it was first linked, and clears not task work", () => {
     const r = linkPlan({ ...empty, noTask: { by: who, at: T0 } }, task(1), { how: "branch", by: who, at: T0, taken: [] });
@@ -72,8 +73,17 @@ describe("linking", () => {
     if (!r.ok || r.already) throw new Error("not linked");
     expect(r.stream).toEqual({ taskId: task(1).id, brandId: "ten_hearth", region: "asia", workstream: "#41 Order cut-off time on the website" });
     // A second link keeps how the first was made.
-    const again = linkPlan(r.next, task(2), { how: "link_session", by: who, at: T0, taken: [] });
+    const again = linkPlan({ ...r.next, region: "asia" }, task(2), { how: "link_session", by: who, at: T0, taken: [] });
     expect(again).toMatchObject({ ok: true, already: false, next: { linked: { how: "branch" } } });
+  });
+
+  it("names a task kept in another region by its ref and region only, so the session's region holds none of its words", () => {
+    const r = linkPlan({ ...empty, region: "us" }, task(1, { region: "eu", title: "Berlin pricing page" }), { how: "link_session", by: who, at: T0, taken: [] });
+    if (!r.ok || r.already) throw new Error("not linked");
+    expect(r.stream).toEqual({ taskId: task(1).id, brandId: "ten_hearth", region: "eu", workstream: "#41, in Europe" });
+    expect(JSON.stringify(r.next)).not.toContain("Berlin");
+    expect(streamName({ ref: 88, title: "Sydney stall", region: "asia" }, ["#88, in Asia"], "us")).toBe("#88, in Asia, session 2");
+    expect(streamName({ ref: 7, title: "Order van", region: "us" }, [], "eu")).toBe("#7, in the United States");
   });
 
   it("answers a task linked already as it is, and refuses an 11th", () => {
@@ -98,6 +108,18 @@ describe("linking", () => {
 });
 
 describe("commits and pull requests", () => {
+  it("keeps the hook's commits in the order they were made, so the newest is last across Stops", async () => {
+    const sha = (n: number) => n.toString(16).padStart(40, "0");
+    // git log from..to prints newest first, as a fake git answers here.
+    const gitLog = (...ns: number[]) => async () => ({ code: 0, stdout: ns.map((n) => `${sha(n)}\x1fCommit ${n}`).join("\n") + "\n" });
+    let had = withCommits({ n: 0, list: [] }, (await commitsBetween("/x", sha(9), sha(3), gitLog(3, 2, 1)))!);
+    expect(had.list.at(-1)!.subject).toBe("Commit 3");
+    // The next Stop sends every commit since the start again, with one more.
+    had = withCommits(had, (await commitsBetween("/x", sha(9), sha(4), gitLog(4, 3, 2, 1)))!);
+    expect(had.list.map((c) => c.subject)).toEqual(["Commit 1", "Commit 2", "Commit 3", "Commit 4"]);
+    expect(had.n).toBe(4);
+  });
+
   it("keeps the newest 50 commits, each once", () => {
     const c = (i: number) => ({ sha: i.toString(16).padStart(7, "0"), subject: `Step ${i}` });
     let had = { n: 0, list: [] as Array<{ sha: string; subject: string }> };

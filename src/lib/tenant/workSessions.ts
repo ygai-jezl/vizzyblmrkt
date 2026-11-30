@@ -381,14 +381,23 @@ export async function removeWorkSessionNoteText(organisationId: string, sessionI
 /**
  * Delete a session and every note it has, by id, in ONE transaction in its region: a note added at
  * the same moment either lands before (and goes) or finds no session. Answers the record as it was.
+ * `only` checks the record read in that transaction: when it says no (the session was linked to
+ * another task meanwhile), nothing is deleted and the answer is `changed`, with the record.
  */
-export async function deleteWorkSession(organisationId: string, id: string, region: Region, stores: WorkSessionStores = {}): Promise<{ ok: true; session: WorkSession } | { ok: false; why: "not_found" }> {
+export async function deleteWorkSession(
+  organisationId: string,
+  id: string,
+  region: Region,
+  stores: WorkSessionStores = {},
+  only?: (current: WorkSession) => boolean,
+): Promise<{ ok: true; session: WorkSession } | { ok: false; why: "not_found" } | { ok: false; why: "changed"; session: WorkSession }> {
   if (!organisationId || !WORK_SESSION_ID.test(id)) return { ok: false, why: "not_found" };
   const store = regionStore(region, stores);
   return store.runTransaction(async (txn) => {
     const snap = await txn.get(sessionRef(store, id));
     const session = snap.exists ? parseSession(organisationId, id, snap.data()) : null;
     if (!session) return { ok: false as const, why: "not_found" as const };
+    if (only && !only(session)) return { ok: false as const, why: "changed" as const, session };
     for (let n = 1; n <= session.notes.n; n++) txn.delete(noteRef(store, workSessionNoteId(id, n)));
     txn.delete(sessionRef(store, id));
     return { ok: true as const, session };
@@ -409,18 +418,26 @@ export interface TaskSessionsUnlinked {
 /**
  * After a task is deleted (decision S14): a session linked only to it is removed with it, and one
  * linked to other tasks loses that link. Every region is read, because a session lives in its
- * key's brand's region, whichever region the task is in. Each session in its own transaction.
+ * key's brand's region, whichever region the task is in. Each session in its own transaction,
+ * which decides on the record it reads: a session linked to another task since the list was read
+ * only loses this link.
+ *
+ * `parts` deletes a session's transcript parts before its record goes, and says whether they went:
+ * when they didn't, the session is kept and only loses the link, so no record is gone while its
+ * parts stay (a resumed chat of the same id would find them).
  */
-export async function unlinkTaskSessions(organisationId: string, taskId: string, stores: WorkSessionStores = {}): Promise<TaskSessionsUnlinked> {
+export async function unlinkTaskSessions(organisationId: string, taskId: string, stores: WorkSessionStores = {}, o: { parts?: (s: WorkSession) => Promise<boolean> } = {}): Promise<TaskSessionsUnlinked> {
   const out: TaskSessionsUnlinked = { removed: [], unlinked: [], failed: [] };
   const read = await listWorkSessionsOfTask(organisationId, taskId, stores);
   out.failed.push(...read.unanswered);
+  const onlyThis = (x: WorkSession) => x.taskIds.length === 1 && x.taskIds[0] === taskId;
   for (const s of read.rows) {
     try {
-      if (s.taskIds.length === 1 && s.taskIds[0] === taskId) {
-        const r = await deleteWorkSession(organisationId, s.id, s.region, stores);
+      if (onlyThis(s) && (!o.parts || (await o.parts(s)))) {
+        const r = await deleteWorkSession(organisationId, s.id, s.region, stores, onlyThis);
         if (r.ok) out.removed.push(r.session);
-        continue;
+        if (r.ok || r.why === "not_found") continue;
+        // Linked to another task since the read: it stays, and loses only this task's link.
       }
       const r = await changeWorkSession(
         organisationId,
@@ -502,16 +519,37 @@ export async function sumWorkTranscriptBytes(organisationId: string, month: stri
   return { bytes, unanswered };
 }
 
+/** A session's workstream on a task it no longer works on, whose open row on the Log needs a Done row. */
+export interface DroppedStream {
+  sessionId: string;
+  stream: WorkSessionStream;
+}
+
 /**
  * After a brand moved organisation (repointBrandWork, in the brand's own region): the sessions made
  * with a key in the brand, and their notes, move with it. A moving session keeps its links only to
- * the tasks that moved with the brand (`arrived`); links to tasks that stayed behind go. Transcript
- * parts stay where they are: their names hold no organisation. Safe to run again.
+ * the tasks that moved with the brand (`arrived`); links to tasks that stayed behind go. Before each
+ * page moves, `dropped` gets the open sessions' workstreams on the tasks that stayed, so the old
+ * organisation's Log ends them: once moved, no one there can reach the session to close it.
+ * Transcript parts stay where they are: their names hold no organisation. Safe to run again.
  */
-export async function repointBrandSessions(store: FirestoreLike, brandId: string, fromOrganisationId: string, toOrganisationId: string, arrived: ReadonlySet<string>): Promise<{ sessions: number; notes: number }> {
+export async function repointBrandSessions(
+  store: FirestoreLike,
+  brandId: string,
+  fromOrganisationId: string,
+  toOrganisationId: string,
+  arrived: ReadonlySet<string>,
+  dropped: (streams: DroppedStream[]) => Promise<void> = async () => {},
+): Promise<{ sessions: number; notes: number }> {
   const sessions = await allPages(() => store.collection(WORK_SESSIONS).where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brandId), 50_000);
   for (let i = 0; i < sessions.length; i += PAGE) {
     const page = sessions.slice(i, i + PAGE);
+    await dropped(
+      page.flatMap((d) => {
+        if (d.data.state === "closed" || !Array.isArray(d.data.streams)) return [];
+        return (d.data.streams as WorkSessionStream[]).filter((x) => !arrived.has(x.taskId)).map((stream) => ({ sessionId: d.id, stream }));
+      }),
+    );
     await store.runTransaction(async (txn) => {
       for (const d of page) {
         const taskIds = Array.isArray(d.data.taskIds) ? (d.data.taskIds as string[]) : [];

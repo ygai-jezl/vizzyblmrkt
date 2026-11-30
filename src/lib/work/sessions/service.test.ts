@@ -152,6 +152,19 @@ describe("Today", () => {
     expect(two.streams[0]!.workstream).toBe(`#${notes.ref} Export notes as Markdown, session 2`);
   });
 
+  it("a United States session linked to a Europe task keeps none of its words: the workstream is its ref and region", async () => {
+    const s = await startedSession(nina);
+    expect(s.region).toBe("us");
+    value(await linkSessionByRef(nina.scope, s, europe.ref, "link_session", w.deps, "link_session"));
+    const stored = w.us.dump(WORK_SESSIONS) as unknown as WorkSession[];
+    expect(stored[0]!.streams).toEqual([{ taskId: europe.id, brandId: LUMEN_EU, region: "eu", workstream: `#${europe.ref}, in Europe` }]);
+    expect(JSON.stringify(w.us.dump(WORK_SESSIONS))).not.toContain("Berlin");
+    // Its Doing row is kept beside the task, in Europe, under the same name.
+    const ofSession = (list: WorkLogRow[]) => list.filter((r) => r.kind === "entry" && r.sessionId === s.id);
+    expect(ofSession(streamRows())).toEqual([expect.objectContaining({ region: "eu", workstream: `#${europe.ref}, in Europe`, state: "doing" })]);
+    expect(ofSession(w.us.dump(WORK_LOG) as unknown as WorkLogRow[])).toEqual([]);
+  });
+
   it("an unlinked session writes no row, shows under Not linked to a task yet, and no row holds a summary's words", async () => {
     const s = await startedSession(nina);
     await sessionEvent(nina, { v: 1, event: "compact", agentSessionId: agentId(1), trigger: "auto", summary: "SECRET-LOOKING SUMMARY WORDS about the export." });

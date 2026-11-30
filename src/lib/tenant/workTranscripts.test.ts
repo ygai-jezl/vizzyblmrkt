@@ -63,6 +63,18 @@ describe("the local folder store", () => {
     expect(await store.readPart("eu", SESSION, 1)).toBeNull();
   });
 
+  it("deletes one part, so a new one of that number can be written", async () => {
+    const store = localTranscriptStore(root);
+    await store.writePart("us", SESSION, 1, zipped("left\n"), { offset: 10, scan: 1 });
+    await store.writePart("us", SESSION, 2, zipped("two\n"), { offset: 20, scan: 1 });
+    expect(await store.deletePart("us", SESSION, 1)).toBe(true);
+    expect(await store.deletePart("us", SESSION, 1)).toBe(false);
+    expect(await store.partInfo("us", SESSION, 1)).toBeNull();
+    expect(await store.partInfo("us", SESSION, 2)).toMatchObject({ n: 2 });
+    expect(await store.writePart("us", SESSION, 1, zipped("new\n"), { offset: 30, scan: 1 })).toMatchObject({ created: true });
+    expect(await read((await store.readPart("us", SESSION, 1))!.body)).toBe("new\n");
+  });
+
   it("keeps nothing when the stream fails part way", async () => {
     const store = localTranscriptStore(root);
     const failing = new Readable({

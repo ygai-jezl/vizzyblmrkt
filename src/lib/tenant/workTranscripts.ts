@@ -62,6 +62,8 @@ export interface TranscriptStore {
   partInfo(region: Region, sessionId: string, n: number): Promise<TranscriptPartInfo | null>;
   /** Delete every part of a session; how many went. */
   deleteSession(region: Region, sessionId: string): Promise<number>;
+  /** Delete one part, a removed session's left behind; whether it was there. */
+  deletePart(region: Region, sessionId: string, n: number): Promise<boolean>;
 }
 
 export interface TranscriptStores {
@@ -170,6 +172,17 @@ export function gcsTranscriptStore(): TranscriptStore {
       await Promise.all(files.map((f) => f.delete({ ignoreNotFound: true })));
       return files.length;
     },
+    async deletePart(region, sessionId, n) {
+      const b = bucket(region);
+      if (!b) return false;
+      try {
+        await b.file(transcriptPartName(sessionId, n)).delete();
+        return true;
+      } catch (err) {
+        if (NOT_FOUND(err)) return false;
+        throw err;
+      }
+    },
   };
 }
 
@@ -220,6 +233,16 @@ export function localTranscriptStore(root: string): TranscriptStore {
       const names = await fsp.readdir(dir).catch(() => [] as string[]);
       await fsp.rm(dir, { recursive: true, force: true });
       return names.filter((x) => x.endsWith(".jsonl.gz")).length;
+    },
+    async deletePart(region, sessionId, n) {
+      const final = pathOf(region, sessionId, n);
+      const was = await fsp.access(final).then(
+        () => true,
+        () => false,
+      );
+      await fsp.rm(`${final}.json`, { force: true });
+      await fsp.rm(final, { force: true });
+      return was;
     },
   };
 }

@@ -54,8 +54,12 @@ describe("/api/mcp/work", () => {
     const init = await route.POST(post(header, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "curl", version: "1" } } }));
     expect(init.status).toBe(200);
     expect((await json(init)).result.serverInfo.name).toBe("YouGrow Work");
+    // read_transcript is listed only where this copy keeps transcripts.
+    vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "true");
     const list = await json(await route.POST(post(header, { jsonrpc: "2.0", id: 2, method: "tools/list" })));
     expect(list.result.tools).toHaveLength(16);
+    vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "false");
+    expect((await json(await route.POST(post(header, { jsonrpc: "2.0", id: 4, method: "tools/list" })))).result.tools).toHaveLength(15);
     const who = await json(await route.POST(post(header, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "whoami", arguments: {} } })));
     expect(who.result.structuredContent).toMatchObject({ organisation: "Lumen", brand: "Lumen Notes" });
     // The shared limiter counted the calls in the control plane.

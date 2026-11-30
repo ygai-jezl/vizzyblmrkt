@@ -686,8 +686,11 @@ export const DecisionSchema = z
     /**
      * On a plan approval: the plan it approves, an outside page by its url and version, or a
      * version kept in Work by its id (with its version), so the approved words can't change after.
+     * An outside page saved with a step names it, so its approval never counts for the other step.
      */
-    plan: z.object({ url: PlanUrlSchema.optional(), planId: WorkPlanIdSchema.optional(), version: oneLine(WORK_LIMITS.planVersion).min(1).optional() }).nullable(),
+    plan: z
+      .object({ url: PlanUrlSchema.optional(), planId: WorkPlanIdSchema.optional(), version: oneLine(WORK_LIMITS.planVersion).min(1).optional(), step: z.enum(PLAN_STEPS).optional() })
+      .nullable(),
   })
   .superRefine((d, c) => {
     const issue = (path: string, message: string) => c.addIssue({ code: "custom", path: [path], message });

@@ -3,6 +3,7 @@ import { changeWorkTask, findWorkTaskByRef, getWorkTask, isRateLimited, listTask
 import { countOpenAgentActions, listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { forgetReviewCount } from "@/lib/review/summary";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isWorkTranscriptsEnabled } from "./flags";
 import type { Tenant } from "@/lib/types/tenant";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { brandFrom, namesFor, refOf, STAGE_UNKNOWN, statusFrom, STATUS_UNKNOWN, SuggestFields, suggestionInput, type SuggestInput } from "./agentApi";
@@ -299,9 +300,15 @@ const ListInput = z
 const hasStepPlan = (t: WorkTask) => t.typedLinks.some((l) => l.kind === "plan" && l.step !== undefined);
 
 /** Each task's decisions, for the tasks with a plan saved with a step (at most `max`, five at a time); the rest need none. */
+/**
+ * The decisions of the tasks with a plan link, for their approvals and the gate: tasks with a plan
+ * saved with a step first, then those with only a person's plan link, at most `max`. A task not
+ * read has no entry, and its plan links then say no approval at all rather than a wrong one.
+ */
 async function decisionsFor(call: KeyToolCall, tasks: readonly WorkTask[], max: number): Promise<Map<string, Array<WorkLogRowOf<"decision">>>> {
   const out = new Map<string, Array<WorkLogRowOf<"decision">>>();
-  const want = tasks.filter(hasStepPlan).slice(0, max);
+  const hasPlan = (t: WorkTask) => t.typedLinks.some((l) => l.kind === "plan");
+  const want = [...tasks.filter(hasStepPlan), ...tasks.filter((t) => hasPlan(t) && !hasStepPlan(t))].slice(0, max);
   await mapLimit(want, 5, async (t) => {
     out.set(t.id, [...(await listTaskDecisions(call.scope.organisationId, t.region, t.id, call.deps))].sort(decisionOrder));
   });
@@ -363,7 +370,7 @@ async function listTasksTool(call: KeyToolCall, input: z.output<typeof ListInput
     organisation: workNameOf(scope),
     view: scope.view === "organisation" ? "every task in the organisation" : `${scope.session.name}'s tasks only`,
     tasks: gated.map(({ v, gate }) => ({
-      ...splitWords(v.task, taskLine(v, { multiBrand: multiBrand(scope), timeZone: tz, today, description: 200, names: n.names, plans: [...(decisions.get(v.task.id) ? planStatesOf(v.task, decisions.get(v.task.id)!) : [])], ideaWords: isIdeaWordsEnabled() }), n),
+      ...splitWords(v.task, taskLine(v, { multiBrand: multiBrand(scope), timeZone: tz, today, description: 200, names: n.names, plans: decisions.has(v.task.id) ? planStatesOf(v.task, decisions.get(v.task.id)!) : null, ideaWords: isIdeaWordsEnabled() }), n),
       next: nextWords(gate, { name: nameOf(n), timeZone: zoneForTask(scope, v.task) }),
     })),
     ...(candidates.length > head.length ? { more: "More tasks match than one answer gives. Narrow the filters to see the rest." } : {}),
@@ -893,6 +900,8 @@ function openersOf(scope: WorkScope, s: WorkSession, person: string, me: string)
 function transcriptStateWords(call: KeyToolCall, s: WorkSession, person: string): string | Record<string, unknown> {
   const t = s.transcript;
   if (!t?.on) return SESSION_COPY.noTranscript;
+  // With transcripts off on this copy, no transcript is read, so none is offered.
+  if (!isWorkTranscriptsEnabled()) return offWords("copy", call.scope, s.region);
   const tz = call.scope.session.timeZone;
   return {
     size: transcriptSizeLine(t),
@@ -928,6 +937,8 @@ function itemFrom(i: TranscriptItem, person: string): string {
 
 async function readTranscriptTool(call: KeyToolCall, input: z.output<typeof TranscriptInput>): Promise<KeyToolAnswer> {
   const { scope, deps } = call;
+  // Off on this copy: no transcript is read, whatever parts are still kept (WORK_TRANSCRIPTS_ENABLED).
+  if (!isWorkTranscriptsEnabled()) return { ok: false, status: 404, error: "transcript_none", message: offWords("copy", scope, call.brand.region) };
   const id = input.id ?? call.sessionState?.session?.id;
   if (!id) return refuse("no_session", 409);
   if (await limited(call, `key:${call.key.id}`, KEY_TRANSCRIPT_LIMIT)) return refuse("transcript_reads_limited", 429, { retryAfter: 600 });
@@ -1167,10 +1178,11 @@ export const KEY_TOOLS: readonly KeyTool[] = [
   }),
 ];
 
-/** The tools a key sees: the reads, and the writes when it may write back now. */
+/** The tools a key sees: the reads, and the writes when it may write back now. read_transcript only while this copy keeps transcripts. */
 export async function keyToolsFor(call: Pick<KeyToolCall, "access">): Promise<readonly KeyTool[]> {
   const writes = (await call.access()) === "write";
-  return KEY_TOOLS.filter((t) => t.kind === "read" || writes);
+  const transcripts = isWorkTranscriptsEnabled();
+  return KEY_TOOLS.filter((t) => (t.kind === "read" || writes) && (t.name !== "read_transcript" || transcripts));
 }
 
 /** A tool's input as the JSON Schema MCP's tools/list gives. */

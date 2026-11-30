@@ -8,7 +8,7 @@ import { REMOVED_KINDS, removedLabel } from "@/lib/work/sessions/scan";
 import { HOOK_CLOUD_ENTRIES_LINE, TRANSCRIPT_LIMITS } from "@/lib/work/sessions/transcriptWords";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
-import { AGENT_STEPS } from "@/lib/work/agentGuide";
+import { AGENT_STEPS, SESSION_STEPS, SESSION_STEPS_INTRO } from "@/lib/work/agentGuide";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
 import { KEY_TOOLS } from "@/lib/work/keyTools";
 import { connectLines, KEY_VARIABLE, workKeyUrls } from "@/lib/work/keys/screenWords";
@@ -101,11 +101,20 @@ export default function WorkDocs() {
           </li>
         ))}
       </OL>
+      <P>{SESSION_STEPS_INTRO}</P>
+      <OL>
+        {SESSION_STEPS.map((s) => (
+          <li key={s.name}>
+            <strong>{s.name}.</strong> {s.text}
+          </li>
+        ))}
+      </OL>
 
       <H2 id="tools">The tools</H2>
       <P>
         {reads.length} tools read and {writes.length} write. Every write only suggests or records. A Read only key, a script,
-        and a key whose brand is on a plan that reads only are offered the {reads.length} reads in <C>tools/list</C>.
+        and a key whose brand is on a plan that reads only are offered the {reads.length} reads in <C>tools/list</C>.{" "}
+        <C>read_transcript</C> is offered only where your copy keeps transcripts (<C>WORK_TRANSCRIPTS_ENABLED</C>).
       </P>
       <Fields
         head={["Tool", "Kind", "What it does"]}
@@ -129,7 +138,9 @@ export default function WorkDocs() {
       <H2 id="next">Next for the agent</H2>
       <P>
         Every answer about a task carries <C>next</C>: what the agent should do now, from what people ticked and approved. An
-        approval covers only the version it names, so a new version moves the task back. Here is each state, for a made up
+        approval covers only the version it names, so a new version moves the task back. An outside page&apos;s approval also
+        names its step and counts only after the page was saved, so saving the same page and version again, as the other step
+        or after a newer plan, needs a new approval. Here is each state, for a made up
         task, #76 Export notes as Markdown:
       </P>
       <Pairs head={["State", "next says"]} rows={nextExamples().map((e) => [<C key={e.state}>{e.state}</C>, e.words])} />
@@ -167,8 +178,9 @@ export default function WorkDocs() {
       <H2 id="rest">Reads for scripts</H2>
       <P>
         The {reads.length} reads are also <C>GET</C> routes, for a person&apos;s own scripts, through the same gate and the
-        same code. There is no REST write: writes go through the MCP tools, which carry each tool&apos;s description and the
-        note. No CORS. Send <C>X-Work-Session</C> with an id of your own to group a run&apos;s calls. The{" "}
+        same code. No REST route writes a task, plan or decision: those writes go through the MCP tools, which carry each
+        tool&apos;s description and the note, and only the hook&apos;s two routes under{" "}
+        <Link href="#sessions">Record coding sessions</Link> take writes. No CORS. Send <C>X-Work-Session</C> with an id of your own to group a run&apos;s calls. The{" "}
         <Link href="/developers/api">API reference</Link> lists each one under Work.
       </P>
       <Fields

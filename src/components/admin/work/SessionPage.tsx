@@ -17,7 +17,8 @@ import { WorkDialog } from "./WorkDialog";
  * A coding session's own page (K's Work slice, plan screen 9): its line, who may open its
  * transcript, what the scans removed and how long it is kept, the transcript itself for the people
  * decision S13 allows, its summaries and notes, what it worked on, the line to resume it, and
- * Remove for its person, its key brand's admins and the organisation's owners.
+ * Remove for its person, its key brand's admins and the organisation's owners. Admins and owners
+ * can remove any note's text here (decision S9), the older summaries and progress notes included.
  */
 
 const STATE_TONE = { active: "green", paused: "amber", closed: "neutral" } as const;
@@ -42,7 +43,7 @@ function CopyLine({ line, label }: { line: string; label: string }) {
 
 export function SessionPage({ view }: { view: SessionPageView }) {
   const router = useRouter();
-  const [removing, setRemoving] = useState(false);
+  const [asking, setAsking] = useState<{ kind: "remove" } | { kind: "note"; noteId: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const row = view.row;
@@ -53,6 +54,15 @@ export function SessionPage({ view }: { view: SessionPageView }) {
     setBusy(false);
     if (r.ok) return router.push(view.tasks[0]?.href ?? "/admin/work");
     setError(workErrorText(r.data));
+  };
+  const removeNoteText = async (noteId: string) => {
+    setBusy(true);
+    setError(null);
+    const r = await workCall(`/sessions/${view.id}/notes/${noteId}/text`, "DELETE");
+    setBusy(false);
+    if (!r.ok) return setError(workErrorText(r.data));
+    setAsking(null);
+    router.refresh();
   };
   return (
     <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -107,7 +117,20 @@ export function SessionPage({ view }: { view: SessionPageView }) {
                     <summary className="cursor-pointer text-sm">
                       <span className="font-medium">{n.label}</span> <span className="text-xs text-neutral-500">{n.when}</span>
                     </summary>
-                    {n.text !== null ? <p className="mt-2 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{markedText(n.text)}</p> : <p className="mt-2 text-sm text-neutral-500">{n.removed}</p>}
+                    {n.text !== null ? (
+                      <>
+                        <p className="mt-2 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{markedText(n.text)}</p>
+                        {row.can.removeNoteText && n.canRemoveText ? (
+                          <p className="mt-1.5 text-xs text-neutral-500">
+                            <button type="button" onClick={() => setAsking({ kind: "note", noteId: n.id })} className="underline underline-offset-2">
+                              {SESSION_COPY.removeNoteText}
+                            </button>
+                          </p>
+                        ) : null}
+                      </>
+                    ) : (
+                      <p className="mt-2 text-sm text-neutral-500">{n.removed}</p>
+                    )}
                   </details>
                 </li>
               ))}
@@ -137,7 +160,7 @@ export function SessionPage({ view }: { view: SessionPageView }) {
         </section>
         {row.can.remove ? (
           <div className="space-y-1.5">
-            <Button tone="danger" onClick={() => setRemoving(true)}>
+            <Button tone="danger" onClick={() => setAsking({ kind: "remove" })}>
               {TRANSCRIPT_COPY.removeSession}
             </Button>
             <p className="text-xs text-neutral-500">{TRANSCRIPT_COPY.removeSessionHint}</p>
@@ -145,14 +168,14 @@ export function SessionPage({ view }: { view: SessionPageView }) {
         ) : null}
       </aside>
       <WorkDialog
-        open={removing}
-        onClose={() => setRemoving(false)}
-        title={SESSION_COPY.removeTitle}
-        about={SESSION_COPY.removeAbout}
+        open={asking !== null}
+        onClose={() => setAsking(null)}
+        title={asking?.kind === "note" ? SESSION_COPY.removeNoteText : SESSION_COPY.removeTitle}
+        about={asking?.kind === "note" ? SESSION_COPY.removeNoteTextAbout : SESSION_COPY.removeAbout}
         footer={
           <>
-            <Button onClick={() => setRemoving(false)}>Cancel</Button>
-            <Button tone="danger" disabled={busy} onClick={() => void remove()}>
+            <Button onClick={() => setAsking(null)}>Cancel</Button>
+            <Button tone="danger" disabled={busy} onClick={() => void (asking?.kind === "note" ? removeNoteText(asking.noteId) : remove())}>
               {SESSION_COPY.remove}
             </Button>
           </>

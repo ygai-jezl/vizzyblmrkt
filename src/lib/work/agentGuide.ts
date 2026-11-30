@@ -86,10 +86,12 @@ export const SESSION_STEPS: readonly AgentStep[] = [
   },
 ];
 
+/** The line before the session steps, in the server's instructions and on /developers/work. */
+export const SESSION_STEPS_INTRO = "When Work records this chat as a coding session:";
+
 /** The steps as one text, numbered, for the MCP server's instructions. */
 export function agentGuideText(): string {
   const intro =
     "Work is your team's list of tasks and its daily log. You work as your person, through their Work key, and see what they see. You only suggest and record: people add tasks, approve plans, choose decisions and close tasks.";
-  const sessions = "When Work records this chat as a coding session:";
-  return [intro, ...AGENT_STEPS.map((s, i) => `${i + 1}. ${s.name}. ${s.text}`), sessions, ...SESSION_STEPS.map((s, i) => `${i + 1}. ${s.name}. ${s.text}`)].join("\n");
+  return [intro, ...AGENT_STEPS.map((s, i) => `${i + 1}. ${s.name}. ${s.text}`), SESSION_STEPS_INTRO, ...SESSION_STEPS.map((s, i) => `${i + 1}. ${s.name}. ${s.text}`)].join("\n");
 }

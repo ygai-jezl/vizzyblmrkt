@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 // Every route a Work key opens (K's Work slice) goes through the key's one gate
 // (src/lib/work/keys/http.ts) and nothing else: no session, no tenant, and no tenant, brand,
 // region or role from the request. The MCP route is handleWorkMcp; each REST read is
-// handleWorkRead with a read tool, and there is no REST write route.
+// handleWorkRead with a read tool, and the only REST writes are the hook's session events and
+// transcript parts.
 const ROOTS = [join(process.cwd(), "src", "app", "api", "mcp"), join(process.cwd(), "src", "app", "api", "v2", "work")];
 
 function routeFiles(dir: string, out: string[] = []): string[] {

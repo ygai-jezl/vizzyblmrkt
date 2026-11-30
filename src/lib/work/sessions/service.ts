@@ -22,6 +22,7 @@ import {
   type WorkWrite,
 } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
+import { isWorkTranscriptsEnabled } from "../flags";
 import { reserveKeyDay } from "../keys/service";
 import { recordsSessions, WORK_KEY_LIMITS, type WorkKey } from "../keys/types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "../keys/words";
@@ -51,7 +52,9 @@ import { opensSession } from "./who";
  *   with no task, and are the only ones who open its transcript or remove it.
  *
  * Where it is kept: the region of the brand its key was made in, whatever region its tasks are in.
- * Its workstream's rows on the Log are kept beside each task, named by the task's ref and title.
+ * Its workstream's rows on the Log are kept beside each task, named by the task's ref and title,
+ * or by its ref and region alone ("#88, in Europe") for a task in another region, so the session's
+ * record copies none of that task's words (decision S2).
  */
 
 // --- Who sees what -----------------------------------------------------------------------------
@@ -76,7 +79,8 @@ export function sessionCan(scope: WorkScope, s: WorkSession, o: { seesTask: bool
     close: person && sees && s.state !== "closed",
     link: person && sees && s.taskIds.length < WORK_SESSION_LIMITS.tasks,
     unlink: person && sees && !!o.onTask && s.taskIds.includes(o.onTask),
-    openTranscript: opens,
+    // Only while this copy keeps transcripts: off, none is read (WORK_TRANSCRIPTS_ENABLED).
+    openTranscript: opens && isWorkTranscriptsEnabled(),
     removeNoteText: person && sees && scope.canDelete,
   };
 }

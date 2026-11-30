@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { GATE_STATES } from "@/lib/work/buildGate";
-import { AGENT_STEPS } from "@/lib/work/agentGuide";
+import { AGENT_STEPS, SESSION_STEPS, SESSION_STEPS_INTRO } from "@/lib/work/agentGuide";
 import { inputSchemaOf, KEY_READ_TOOLS, KEY_TOOLS } from "@/lib/work/keyTools";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { invalidInput, refuse } from "@/lib/work/result";
@@ -144,6 +144,11 @@ describe("/developers/work (WORK_KEYS_ENABLED)", () => {
     for (const r of WORK_REST_READS) expect(md, r.path).toContain(`| \`GET ${r.path}\` | \`${r.tool}\` |`);
     for (const e of [...WORK_GATE_ERRORS, ...WORK_TOOL_ERRORS]) expect(md, e.code).toContain(`| \`${e.code}\` | \`${e.status}\` | ${e.message}`);
     AGENT_STEPS.forEach((s, i) => expect(md, s.name).toContain(`${i + 1}. **${s.name}.** ${s.text}`));
+    // The session steps the server's instructions add, after their own line.
+    expect(md).toContain(SESSION_STEPS_INTRO);
+    SESSION_STEPS.forEach((s, i) => expect(md, s.name).toContain(`${i + 1}. **${s.name}.** ${s.text}`));
+    expect(md.indexOf(SESSION_STEPS_INTRO)).toBeGreaterThan(md.indexOf(AGENT_STEPS[AGENT_STEPS.length - 1]!.text));
+    expect(md).not.toContain("There is no REST write");
     for (const e of nextExamples()) expect(md, e.state).toContain(`| \`${e.state}\` | ${e.words} |`);
     expect(md).toContain(`/blob/main/${WORK_SKILL_PATH})`);
     expect(existsSync(join(ROOT, WORK_SKILL_PATH))).toBe(true);

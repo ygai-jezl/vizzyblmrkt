@@ -328,6 +328,50 @@ describe("the build gate on the task", () => {
     ]);
   });
 
+  it("stays shut when the agent saves the approved Plan's page again as its Build plan, and asks nobody", async () => {
+    const url = "https://docs.example.com/export";
+    value(await save({ text: undefined, url, version: "1", title: "Export spec" }));
+    w.at("2026-11-26T10:00:00.000Z");
+    value(await ask());
+    w.at("2026-11-26T10:30:00.000Z");
+    value(await recordDecision(await w.scope(PEOPLE.nina), { ref: t.ref, plan: { url, version: "1" }, chosen: "a" }, w.deps));
+    value(await editTask(await w.scope(PEOPLE.nina), t.ref, { agentCanBuild: true }, w.deps));
+    w.at("2026-11-26T11:00:00.000Z");
+    value(await save({ text: undefined, url, version: "1", title: "Export spec", step: "build" }));
+    expect((await page()).gate).toMatchObject({ state: "ask_build_plan", open: false, buildPlan: { state: "not_approved_yet", asked: null } });
+    // Asked and approved after the save, it opens.
+    value(await ask("build"));
+    w.at("2026-11-26T11:30:00.000Z");
+    value(await recordDecision(await w.scope(PEOPLE.nina), { ref: t.ref, plan: { url, version: "1" }, chosen: "a" }, w.deps));
+    expect((await page()).gate).toMatchObject({ state: "build", open: true });
+  });
+
+  it("stays shut when the agent saves an old Build plan page and version again after a newer Plan is approved", async () => {
+    const plan = "https://docs.example.com/plan";
+    const build = "https://docs.example.com/build";
+    const nina = () => w.scope(PEOPLE.nina);
+    value(await save({ text: undefined, url: plan, version: "1", title: "Plan" }));
+    value(await ask());
+    w.at("2026-11-26T10:00:00.000Z");
+    value(await recordDecision(await nina(), { ref: t.ref, plan: { url: plan, version: "1" }, chosen: "a" }, w.deps));
+    w.at("2026-11-26T11:00:00.000Z");
+    value(await save({ text: undefined, url: build, version: "1", title: "Build", step: "build" }));
+    value(await ask("build"));
+    w.at("2026-11-26T11:30:00.000Z");
+    value(await recordDecision(await nina(), { ref: t.ref, plan: { url: build, version: "1" }, chosen: "a" }, w.deps));
+    value(await editTask(await nina(), t.ref, { agentCanBuild: true }, w.deps));
+    expect((await page()).gate).toMatchObject({ state: "build", open: true });
+    w.at("2026-11-27T09:00:00.000Z");
+    value(await save({ text: undefined, url: plan, version: "2", title: "Plan" }));
+    value(await ask());
+    w.at("2026-11-27T10:00:00.000Z");
+    value(await recordDecision(await nina(), { ref: t.ref, plan: { url: plan, version: "2" }, chosen: "a" }, w.deps));
+    expect((await page()).gate).toMatchObject({ state: "build_plan", stale: true });
+    w.at("2026-11-27T11:00:00.000Z");
+    value(await save({ text: undefined, url: build, version: "1", title: "Build", step: "build" }));
+    expect((await page()).gate).toMatchObject({ state: "ask_build_plan", open: false });
+  });
+
   it("is left out of the task page while Work keys are off", async () => {
     vi.stubEnv("WORK_KEYS_ENABLED", "false");
     expect(await page()).toMatchObject({

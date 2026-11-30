@@ -4,7 +4,7 @@ import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { namesFor } from "./agentApi";
 import { decisionOrder } from "./buildGate";
 import { decisionDraftOf, WORK_DECISION_DRAFT_ACTION } from "./draft";
-import { isWorkKeysEnabled } from "./flags";
+import { isWorkKeysEnabled, isWorkTranscriptsEnabled } from "./flags";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { buildsSoftware } from "./keys/software";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
@@ -14,6 +14,7 @@ import { brandIn, mapLimit, nowOf, type WorkDeps, type WorkScope } from "./scope
 import { planKeyOf, whoInline } from "./screenWords";
 import { gateFor, type WorkTaskPage } from "./service";
 import { sessionCan, sessionsInFlight, sessionsOfTask, unlinkedSessions } from "./sessions/service";
+import { transcriptOffLine } from "./sessions/transcriptWords";
 import { inFlightSessionLine, notLinkedView, sessionRow, transcriptOpenersLine } from "./sessions/view";
 import { agentChipOf, mayShowAgentChip, NO_AGENTS, NO_LOG_AGENTS, type AgentChip, type AgentDraft, type KeptPlanFacts, type LogAgents, type TaskAgents } from "./taskAgents";
 import { WORK_KEY_APPS, type WorkKeyApp, type WorkTask, type WorkWho } from "./types";
@@ -108,7 +109,10 @@ async function taskSessions(scope: WorkScope, page: WorkTaskPage, names: Record<
   const rows = read.sessions.map((f) => {
     const s = f.session;
     const mine = s.userId === scope.userId;
-    const transcriptLine = transcriptOpenersLine({ person: mine ? "you" : (names[s.userId] ?? FORMER_TEAM_MEMBER), mine, brandName: brandIn(scope, s.brandId)?.name ?? "its brand", organisationName });
+    // With transcripts off on this copy, the row says so rather than who may open one.
+    const transcriptLine = isWorkTranscriptsEnabled()
+      ? transcriptOpenersLine({ person: mine ? "you" : (names[s.userId] ?? FORMER_TEAM_MEMBER), mine, brandName: brandIn(scope, s.brandId)?.name ?? "its brand", organisationName })
+      : transcriptOffLine("copy", { region: s.region, organisation: null });
     const notes = [f.summary, f.closing].filter((n): n is NonNullable<typeof n> => n !== null);
     return sessionRow(
       { session: s, keyName: f.keyName, notes, tasks: [{ id: task.id, ref: task.ref }], can: sessionCan(scope, s, { seesTask: true, onTask: task.id }), transcriptLine },

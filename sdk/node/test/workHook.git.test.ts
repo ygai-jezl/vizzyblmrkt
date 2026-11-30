@@ -44,9 +44,10 @@ describe("the repo and the folder", () => {
     const sha = (n: number) => n.toString(16).padStart(40, "0");
     const r = fakeRunner(() => ({ code: 0, stdout: `${sha(3)}\x1fFix checkout for jo@hearth.local\n${sha(2)}\x1f${"Long ".repeat(40)}\nnot a commit\n` }));
     const commits = await commitsBetween("/x", sha(1), sha(3), r.run);
+    // git prints newest first; the hook sends them oldest first, so Work's newest is the last.
     expect(commits).toEqual([
-      { sha: sha(3), subject: "Fix checkout for [removed: email address]" },
       { sha: sha(2), subject: `${"Long ".repeat(24).trim().slice(0, 119)}…` },
+      { sha: sha(3), subject: "Fix checkout for [removed: email address]" },
     ]);
     expect(r.calls[0]!.args).toContain(`${sha(1)}..${sha(3)}`);
     expect(await commitsBetween("/x", sha(3), sha(3), r.run)).toEqual([]);

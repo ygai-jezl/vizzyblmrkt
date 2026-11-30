@@ -1,0 +1,54 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { SessionPageView } from "@/lib/work/sessions/page";
+import { SESSION_COPY, sessionRow, type SessionCan } from "@/lib/work/sessions/view";
+import { aNote, aSession } from "@/lib/work/testing/sessions";
+
+// A coding session's own page (K's Work slice, plan screen 9) as it draws, on made up Hearth Bakery:
+// Priya, an owner, reads a session of Tom's with three compaction summaries and a progress note.
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/admin/work/sessions" }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
+}));
+const { SessionPage } = await import("./SessionPage");
+
+const TOM_KEY = `wk_${"tomstudiomac".padEnd(20, "a")}`;
+const CAN: SessionCan = { remove: true, close: true, link: true, unlink: true, openTranscript: false, removeNoteText: true };
+const session = aSession({ keyId: TOM_KEY, organisationId: "org_ten_hearth", brandId: "ten_hearth", region: "asia", userId: "uid_tom" });
+const notes = [
+  aNote(session, { n: 1, kind: "compaction", trigger: "auto", text: "Oldest summary: read the checkout route." }),
+  aNote(session, { n: 2, kind: "compaction", trigger: "auto", text: "Second summary: added the cut-off." }),
+  aNote(session, { n: 3, kind: "progress", text: "Tests pass for the cut-off." }),
+  aNote(session, { n: 4, kind: "compaction", trigger: "manual", text: "Newest summary: the shop's time zone." }),
+];
+
+function view(can: SessionCan): SessionPageView {
+  const row = sessionRow(
+    { session, keyName: "Studio Mac", notes, tasks: [], can, transcriptLine: "Only Tom, Hearth Bakery's admins and its owners can open this transcript." },
+    { me: "uid_priya", names: { uid_tom: "Tom" }, now: new Date("2026-11-26T10:00:00.000Z"), timeZone: "Asia/Singapore" },
+  );
+  return { id: session.id, row, tasks: [], facts: [], openers: row.transcriptLine, transcript: { kind: "none", line: SESSION_COPY.noTranscript } };
+}
+
+const count = (html: string, text: string) => html.split(text.replace(/'/g, "&#x27;")).length - 1;
+
+describe("the session page's notes", () => {
+  it("offers Remove this note's text on every note to an admin or owner, the oldest summary included", () => {
+    const html = renderToStaticMarkup(createElement(SessionPage, { view: view(CAN) }));
+    expect(count(html, SESSION_COPY.removeNoteText)).toBe(4);
+    const oldest = html.indexOf("Oldest summary: read the checkout route.");
+    expect(oldest).toBeGreaterThan(-1);
+    expect(html.indexOf(SESSION_COPY.removeNoteText.replace(/'/g, "&#x27;"), oldest)).toBeGreaterThan(oldest);
+  });
+
+  it("offers it to nobody else, and not on a note whose text is gone", () => {
+    expect(count(renderToStaticMarkup(createElement(SessionPage, { view: view({ ...CAN, removeNoteText: false }) })), SESSION_COPY.removeNoteText)).toBe(0);
+    const removed = view(CAN);
+    removed.row.notes = removed.row.notes.map((n, i) => (i === 0 ? { ...n, text: null, removed: "Text removed by Priya on 26 Nov.", canRemoveText: false } : n));
+    const html = renderToStaticMarkup(createElement(SessionPage, { view: removed }));
+    expect(count(html, SESSION_COPY.removeNoteText)).toBe(3);
+    expect(html).toContain("Text removed by Priya on 26 Nov.");
+  });
+});

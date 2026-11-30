@@ -10,7 +10,8 @@ import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 
 // Work's REST reads for a person's Work key (WORK_KEYS_ENABLED, K's Work slice): the 6 read tools
 // as GET routes for a person's own scripts, with the same gate and tool code as the MCP server.
-// There is no REST write route. Made up people and brands only.
+// No REST route writes a task, plan or decision; the hook's two routes are tested on their own.
+// Made up people and brands only.
 vi.mock("@/lib/auth/session", () => ({ getAdminContext: vi.fn(async () => null), sessionSignedInAt: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/adminAuth", () => ({ adminAuth: () => ({ getUsers: async () => ({ users: [] }), getUser: async () => null }) }));
 const dbs = vi.hoisted(() => ({ map: {} as Record<string, unknown> }));

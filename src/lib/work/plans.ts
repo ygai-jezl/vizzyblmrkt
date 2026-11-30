@@ -327,7 +327,9 @@ export async function readPlan(scope: WorkScope, input: PlanQuery, deps: WorkDep
     (d) =>
       readLink &&
       d.decision.plan &&
-      (readLink.planId ? d.decision.plan.planId === readLink.planId : d.decision.plan.url === readLink.url && (d.decision.plan.version ?? null) === (readLink.version ?? null)),
+      (readLink.planId
+        ? d.decision.plan.planId === readLink.planId
+        : d.decision.plan.url === readLink.url && (d.decision.plan.version ?? null) === (readLink.version ?? null) && (d.decision.plan.step === undefined || d.decision.plan.step === readLink.step)),
   );
   return ok({
     task,

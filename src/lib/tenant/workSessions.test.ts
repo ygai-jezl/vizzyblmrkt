@@ -3,7 +3,7 @@ import { FakeFirestore } from "./testing/fakeFirestore";
 import { failingFirestore } from "./testing/failingFirestore";
 import { readsFirst } from "./testing/readsFirst";
 import { TenantValidationError } from "./errors";
-import { createWorkTask, deleteWorkTask, eraseOrganisationWork, noteWorkTaskSessions, repointBrandWork, WORK_LOG, WORK_TASKS, type WorkStores } from "./work";
+import { appendWorkLog, createWorkTask, deleteWorkTask, eraseOrganisationWork, listWorkLog, noteWorkTaskSessions, repointBrandWork, WORK_LOG, WORK_TASKS, type WorkStores } from "./work";
 import {
   addWorkSessionNote,
   changeWorkSession,
@@ -25,6 +25,8 @@ import type { Region } from "@/lib/types/tenant";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
 import { agentId, aSession, T_SESSION } from "@/lib/work/testing/sessions";
 import type { WorkSession } from "@/lib/work/sessions/types";
+import { STREAM_NOTES, streamRow } from "@/lib/work/sessions/link";
+import { inFlightOn } from "@/lib/work/day";
 import type { WorkTask } from "@/lib/work/types";
 
 // Coding sessions' only store (K's Work slice, decisions S2 and S14), one fake database per region.
@@ -65,11 +67,29 @@ const linkedTo = (s: WorkSession, ...tasks: WorkTask[]): WorkSession => ({
   linkedAny: tasks.length > 0,
 });
 
-async function save(s: WorkSession): Promise<WorkSession> {
-  const r = await changeWorkSession(ORG, s.id, s.region, () => s, stores);
+async function save(s: WorkSession, st: WorkStores = stores): Promise<WorkSession> {
+  const r = await changeWorkSession(ORG, s.id, s.region, () => s, st);
   if (!r.ok) throw new Error(r.why);
   return r.session;
 }
+
+/** The session's workstreams Doing on the Log, as the hook writes them on its start. */
+async function doing(s: WorkSession): Promise<void> {
+  const source = { who: { kind: "coding_agent" as const, id: s.keyId }, tool: "work_hook", session: s.id };
+  await appendWorkLog(
+    s.streams.map((stream) => streamRow({ organisationId: s.organisationId, sessionId: s.id, stream, state: "doing", note: STREAM_NOTES.started, day: "2026-11-26", at: T_SESSION, source })),
+    stores,
+    { viaKey: s.keyId },
+  );
+}
+
+/** What an organisation's Log has in flight a month on, as Today reads it. */
+async function inFlight(organisationId: string) {
+  const log = await listWorkLog(organisationId, { from: "2026-11-01", to: "2026-12-31" }, stores);
+  return inFlightOn(log.rows, "2026-12-30", "UTC", "2026-01-01").map((f) => ({ taskId: f.taskId, state: f.state, sessionId: f.sessionId }));
+}
+
+const MOVED_AT = new Date("2026-11-27T09:00:00.000Z");
 
 describe("a session's record", () => {
   it("is made once, found again by id in its region, and checked whole before it is written", async () => {
@@ -211,6 +231,56 @@ describe("with its task", () => {
     expect((await noteWorkTaskSessions(ORG, task.id, "us", { sessionId: s.id, what: "linked" }, aWrite({ source: { who: { kind: "coding_agent", id: NINA_KEY }, tool: "link_session", session: s.id }, viaKey: NINA_KEY }), stores)).ok).toBe(true);
   });
 
+  it("a session linked to a second task while the delete runs is kept, and loses only the deleted task", async () => {
+    const { task: t1 } = await createWorkTask(aTask(), aWrite(), stores);
+    const { task: t2 } = await createWorkTask(aTask({ ref: 2, title: "Gift cards" }), aWrite(), stores);
+    const s = await save(linkedTo(await started(), t1));
+    // A link to t2 lands after the sessions were listed, before the delete's own transaction.
+    let raced = false;
+    const racingUs = new Proxy(us, {
+      get(target, prop) {
+        if (prop === "runTransaction") {
+          return async (fn: Parameters<FakeFirestore["runTransaction"]>[0]) => {
+            if (!raced) {
+              raced = true;
+              await save(linkedTo(s, t1, t2));
+            }
+            return target.runTransaction(fn);
+          };
+        }
+        const v = Reflect.get(target, prop);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    const r = await unlinkTaskSessions(ORG, t1.id, { regionDb: by(eu, racingUs, asia) });
+    expect(r.removed).toEqual([]);
+    expect(r.unlinked.map((u) => u.session.id)).toEqual([s.id]);
+    expect(await getWorkSession(ORG, s.id, "us", stores)).toMatchObject({ taskIds: [t2.id], linkedAny: true });
+  });
+
+  it("a session whose transcript parts can't be deleted is kept, unlinked, rather than removed without them", async () => {
+    const { task } = await createWorkTask(aTask(), aWrite(), stores);
+    const s = await save(linkedTo(await started(), task));
+    const parts = vi.fn(async () => false);
+    const r = await unlinkTaskSessions(ORG, task.id, stores, { parts });
+    expect(parts).toHaveBeenCalledTimes(1);
+    expect(r.removed).toEqual([]);
+    expect(r.unlinked.map((u) => u.session.id)).toEqual([s.id]);
+    expect(await getWorkSession(ORG, s.id, "us", stores)).toMatchObject({ taskIds: [], linkedAny: false });
+    // Deleted, they go first, then the record.
+    const again = await save(linkedTo((await getWorkSession(ORG, s.id, "us", stores))!, task));
+    const order: string[] = [];
+    const gone = await unlinkTaskSessions(ORG, task.id, stores, {
+      parts: async (x) => {
+        order.push(us.raw(WORK_SESSIONS, x.id) ? "parts, record there" : "parts, record gone");
+        return true;
+      },
+    });
+    expect(order).toEqual(["parts, record there"]);
+    expect(gone.removed.map((x) => x.id)).toEqual([again.id]);
+    expect(us.raw(WORK_SESSIONS, s.id)).toBeUndefined();
+  });
+
   it("a task's delete keeps going when a region's sessions can't be read", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { task } = await createWorkTask(aTask(), aWrite(), stores);
@@ -257,5 +327,41 @@ describe("with its organisation", () => {
     expect(await getWorkSession(ORG, stays.id, "eu", stores)).not.toBeNull();
     // Run again: nothing left to move.
     expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, stores)).toMatchObject({ sessions: 0 });
+  });
+
+  it("a brand move ends a moving session's workstream on a task that stays, so the organisation it leaves has nothing in flight it can't reach", async () => {
+    const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
+    const { task: whole } = await createWorkTask(aTask({ ref: 2, brandId: null, title: "Whole business" }), aWrite(), stores);
+    const s = await save(linkedTo(await started(), mine, whole));
+    await doing(s);
+    expect(await inFlight(ORG)).toHaveLength(2);
+    await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, stores, MOVED_AT);
+    expect((await findWorkSession(ORG, s.id, stores)).session).toBeNull();
+    expect(await inFlight(ORG)).toEqual([]);
+    const ended = us.dump(WORK_LOG).filter((x) => x.kind === "entry" && x.sessionId === s.id && x.taskId === whole.id);
+    expect(ended.map((x) => [x.organisationId, x.state, x.note])).toEqual([
+      [ORG, "doing", "Started in Claude Code"],
+      [ORG, "done", "Unlinked from this task"],
+    ]);
+    // The moved task's workstream went with it and is still the session's, in the organisation it joined.
+    expect(await inFlight(OTHER_ORG)).toEqual([{ taskId: mine.id, state: "doing", sessionId: s.id }]);
+  });
+
+  it("a brand move unlinks a session that stays from a task that moved, and its workstream ends before the task's rows move", async () => {
+    const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
+    const sam = await save(linkedTo(await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam", agentSessionId: agentId(2) }), mine));
+    await doing(sam);
+    await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, stores, MOVED_AT);
+    expect(await getWorkSession(ORG, sam.id, "eu", stores)).toMatchObject({ organisationId: ORG, taskIds: [], streams: [], linkedAny: false });
+    expect(await inFlight(OTHER_ORG)).toEqual([]);
+    expect(await inFlight(ORG)).toEqual([]);
+    const rows = us.dump(WORK_LOG).filter((x) => x.kind === "entry" && x.sessionId === sam.id);
+    expect(rows.map((x) => [x.organisationId, x.state, x.note])).toEqual([
+      [OTHER_ORG, "doing", "Started in Claude Code"],
+      [OTHER_ORG, "done", "Unlinked from this task"],
+    ]);
+    // Run again: the session is no longer linked, so no second row.
+    await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, stores, MOVED_AT);
+    expect(us.dump(WORK_LOG).filter((x) => x.kind === "entry" && x.sessionId === sam.id)).toHaveLength(2);
   });
 });

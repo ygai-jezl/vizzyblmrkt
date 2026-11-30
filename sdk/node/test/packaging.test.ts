@@ -141,6 +141,7 @@ const TYPE_CHECKS: Array<[project: "cjs" | "esm", module: string, moduleResoluti
 
 let work = "";
 let builtDist = false;
+let packed = "";
 const projects = { cjs: "", esm: "" };
 
 /** A consumer project with the packed SDK extracted into node_modules/@yougrowai/node. */
@@ -171,6 +172,7 @@ beforeAll(async () => {
   const name = readdirSync(work).find((f) => f.endsWith(".tgz"));
   if (!name) throw new Error("npm pack made no tarball");
   const tarball = join(work, name);
+  packed = tarball;
   projects.cjs = await project("cjs", tarball, {}, { "check.js": CJS_CHECK, "index.ts": CONSUMER_TS });
   projects.esm = await project("esm", tarball, { type: "module" }, { "check.js": ESM_CHECK, "index.ts": CONSUMER_TS });
 }, 120_000);
@@ -227,8 +229,13 @@ describe("the packed SDK", { timeout: 60_000 }, () => {
 
 /** Runs node with a file and its arguments, `input` on its standard input; resolves with its exit code and what it printed. */
 function node(cwd: string, args: string[], env: Record<string, string | undefined>, input = ""): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return command(process.execPath, cwd, args, env, input);
+}
+
+/** Runs a program with its arguments, `input` on its standard input; resolves with its exit code and what it printed. */
+function command(file: string, cwd: string, args: string[], env: Record<string, string | undefined>, input = ""): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, { cwd, env: env as NodeJS.ProcessEnv });
+    const child = spawn(file, args, { cwd, env: env as NodeJS.ProcessEnv });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
@@ -286,6 +293,49 @@ describe("the packed work-hook command", { timeout: 60_000 }, () => {
         ["POST", "/api/v2/work/sessions/events", true],
       ]);
       expect(JSON.parse(got[1]!.body)).toMatchObject({ v: 1, event: "start", agentSessionId: SESSION, source: "startup", where: "local", folder: "home" });
+    } finally {
+      server.close();
+    }
+  });
+
+  it("runs every documented line as npx runs it: the package's one bin, with work-hook as its first word", async () => {
+    // npx swaps the package for its bin and passes the rest, so the bin sees `work-hook install ...`.
+    // Run from the tarball, offline, with a throwaway cache and home: nothing leaves this computer.
+    const key = madeUpWorkKey();
+    const got: Array<{ url?: string; bearer: boolean }> = [];
+    const server = createServer((req: IncomingMessage, res) => {
+      req.resume();
+      req.on("end", () => {
+        got.push({ url: req.url, bearer: req.headers.authorization === `Bearer ${key}` });
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/api/v2/work/me") return res.end(JSON.stringify({ key: { name: "Laptop", app: "Claude Code", access: "Read and write back" } }));
+        res.statusCode = 201;
+        res.end(JSON.stringify({ session: WORK_SESSION, context: `This chat is recorded in Work as session ${WORK_SESSION}, not linked to a task yet.`, facts: "", transcript: { on: false, why: "copy", message: "" } }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const copy = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const npx = (home: string, args: string[], more: Record<string, string> = {}, input = "") =>
+      command("npx", home, ["-y", "--offline", `file:${packed}`, "work-hook", ...args], { PATH: process.env.PATH, HOME: home, USERPROFILE: home, npm_config_cache: join(work, "npx-cache"), npm_config_update_notifier: "false", ...more }, input);
+    try {
+      const home = join(work, "npx-home");
+      mkdirSync(join(home, ".claude"), { recursive: true });
+      expect(await npx(home, ["--version"])).toMatchObject({ code: 0, stdout: "0.6.0\n" });
+      const installed = await npx(home, ["install", copy, "--yes", "--key-store", "file"], { YOUGROW_WORK_KEY: key });
+      expect(installed.code).toBe(0);
+      const settings = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as { hooks: Record<string, unknown[]> };
+      expect(Object.keys(settings.hooks).sort()).toEqual(["PostCompact", "PreCompact", "SessionEnd", "SessionStart", "Stop"]);
+      expect((await npx(home, ["entries", "--cloud"])).stdout).toContain("work-hook run start");
+      expect((await npx(home, ["uninstall", "--yes"])).code).toBe(0);
+
+      // A repo's committed hooks in a cloud session: `work-hook run <event>`, the copy and key from the environment.
+      const cloud = join(work, "npx-cloud");
+      mkdirSync(cloud, { recursive: true });
+      const start = await npx(cloud, ["run", "start"], { YOUGROW_WORK_URL: copy, YOUGROW_WORK_KEY: key }, JSON.stringify({ session_id: SESSION, cwd: cloud, source: "startup" }));
+      expect(start).toMatchObject({ code: 0, stdout: `This chat is recorded in Work as session ${WORK_SESSION}, not linked to a task yet.\n` });
+      // An event it doesn't know ends quietly, as Claude Code needs.
+      expect(await npx(cloud, ["run", "nonsense"], { YOUGROW_WORK_URL: copy, YOUGROW_WORK_KEY: key }, "{}")).toMatchObject({ code: 0, stdout: "" });
+      expect(got.filter((g) => g.url === "/api/v2/work/sessions/events").map((g) => g.bearer)).toEqual([true]);
     } finally {
       server.close();
     }

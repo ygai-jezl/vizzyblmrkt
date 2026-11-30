@@ -74,6 +74,8 @@ export interface ReadCandidates {
   ownNames: string[];
   /** Other competitors on the brand map: found in the text by code. */
   otherNames: string[];
+  /** This competitor's own names (its name, and its spellings on the brand map): a point that names one is theirs to say, never ours. */
+  theirNames?: string[];
 }
 
 export type ArticleFindings = Pick<
@@ -121,6 +123,7 @@ export function candidatesFrom(map: ArticleMap | null, opts: { brandName: string
     audiences: names.filter((n) => n.kind === "audience").slice(0, MAX.AUDIENCES).map((n) => ({ id: n.id, name: n.name })),
     ownNames: [...new Set([own, ...spellings("product")].filter(Boolean))],
     otherNames: [...new Set(spellings("alternative", (n) => n.id !== opts.competitorNameId && n.name.trim().toLowerCase() !== theirs))],
+    theirNames: [...new Set([opts.competitorName.trim(), ...spellings("alternative", (n) => n.id === opts.competitorNameId || n.name.trim().toLowerCase() === theirs)].filter(Boolean))],
   };
 }
 
@@ -236,18 +239,28 @@ function pick<T extends string>(raw: string | undefined, allowed: readonly T[]):
 
 /**
  * The article's main points as kept (COMPETITOR_COVERAGE_ENABLED): plain text, each once, at most
- * POINT_CHARS long (a longer one is dropped), 8 at most. A point holding any number at all, as the
- * figure check reads a reference (figureSet), is dropped: stricter than their figures are read
- * (theirFiguresIn leaves "6 weeks" and a year), so none of their numbers travels with their points.
+ * POINT_CHARS long (a longer one is dropped), 8 at most. Dropped too, so that only their points
+ * travel, never their numbers, names or words:
+ * - a point holding any number at all, as the figure check reads a reference (figureSet): stricter
+ *   than their figures are read (theirFiguresIn leaves "6 weeks" and a year);
+ * - a point naming one of `names` (their own names and products, other competitors, the brand's
+ *   own names), found as namesIn finds names in the article;
+ * - a point found word for word in the article (`text`, compared as quotes are: plain()).
  */
-export function pointsFrom(raw: readonly unknown[] | undefined): string[] {
+export function pointsFrom(raw: readonly unknown[] | undefined, opts: { names?: readonly string[]; text?: string } = {}): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
+  const page = opts.text ? plain(opts.text) : "";
+  const copied = (point: string) => {
+    const words = plain(point).replace(/[.!?;:,\s]+$/, "");
+    return Boolean(page && words && page.includes(words));
+  };
   for (const item of raw ?? []) {
     if (typeof item !== "string") continue;
     const point = tidy(item, 1_000);
     const key = point.toLowerCase();
     if (!point || point.length > POINT_CHARS || seen.has(key) || figureSet(point).size) continue;
+    if (namesIn(point, [...(opts.names ?? [])]).length || copied(point)) continue;
     seen.add(key);
     out.push(point);
     if (out.length >= MAX.POINTS) break;
@@ -368,7 +381,9 @@ export function checkFindings(raw: unknown, page: ArticlePage | null, cand: Read
     asks,
     mentions: { ...base.mentions, you: namesIn(page.text, cand.ownNames), others: namesIn(page.text, cand.otherNames) },
     // Only a page we read ourselves has points, and only with the switch on: off, a read records what it did.
-    ...(isCompetitorCoverageEnabled() ? { points: pointsFrom(r.points) } : {}),
+    ...(isCompetitorCoverageEnabled()
+      ? { points: pointsFrom(r.points, { names: [...(cand.theirNames ?? []), ...base.mentions.products, ...cand.otherNames, ...cand.ownNames], text: page.text }) }
+      : {}),
   };
 }
 

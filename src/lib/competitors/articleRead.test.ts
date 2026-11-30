@@ -219,6 +219,7 @@ describe("candidatesFrom", () => {
       audiences: [{ id: "n_1", name: "Owners" }],
       ownNames: ["Acme Mail", "Acme Send", "Send"],
       otherNames: ["Shopkeep"],
+      theirNames: ["Rival"],
     });
     expect(candidatesFrom(null, { brandName: "Acme", competitorNameId: null, competitorName: "Rival" })).toMatchObject({ subjects: [], ownNames: ["Acme"] });
   });
@@ -324,6 +325,36 @@ describe("reader version 4: the article's main points (COMPETITOR_COVERAGE_ENABL
       "Squat to a box at first",
       "Pain on stairs is a different problem",
     ]);
+  });
+
+  it("drops a point naming them, their products, another competitor or the brand, and one copied word for word", () => {
+    const text = "## Why\nMost knee clicks are harmless gas bubbles in the joint. Book with Heel Clinic today.";
+    expect(
+      pointsFrom(
+        [
+          "Heel Clinic says clicks are normal",
+          "KneeFlex sleeves stop the click",
+          "Knee Co gets it wrong",
+          "Acme Physio is slower to book",
+          "Most knee clicks are harmless gas bubbles in the joint.",
+          "most knee clicks are harmless gas bubbles in the joint",
+          "A click with swelling needs a check",
+        ],
+        { names: ["Heel Clinic", "KneeFlex", "Knee Co", "Acme Physio"], text },
+      ),
+    ).toEqual(["A click with swelling needs a check"]);
+    // A name inside another word isn't that name.
+    expect(pointsFrom(["Knee comfort matters"], { names: ["Knee Co"] })).toEqual(["Knee comfort matters"]);
+  });
+
+  it("knows this competitor's own names from the brand map, and checks points against them on a page read", () => {
+    on();
+    const map = { identity: { name: "Acme Physio" }, subjects: [], names: [{ id: "n_heel", kind: "alternative", name: "Heel Clinic", aliases: ["HeelCo"] }, { id: "n_knee", kind: "alternative", name: "Knee Co", aliases: [] }] } as unknown as ArticleMap;
+    const cand = candidatesFrom(map, { brandName: "Acme Physio", competitorNameId: "n_heel", competitorName: "Heel Clinic" });
+    expect(cand.theirNames).toEqual(["Heel Clinic", "HeelCo"]);
+    expect(cand.otherNames).toEqual(["Knee Co"]);
+    const answer = { ...ANSWER, productsPushed: ["Rival Forms"], points: ["HeelCo knows knees", "Rival Forms beat plain forms", "Ask for one thing at a time", "Unlike Acme Mail or Shopkeep, it took an afternoon to set up"] };
+    expect(checkFindings(answer, PAGE, { ...CAND, theirNames: cand.theirNames })?.points).toEqual(["Ask for one thing at a time"]);
   });
 
   it("keeps points from a page we read ourselves only with the switch on, and never from a read through Google", async () => {

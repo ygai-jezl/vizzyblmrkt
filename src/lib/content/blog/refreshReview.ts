@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { retrieveSemanticKnowledgeContext } from "@/lib/agents/knowledgeRetrieval";
 import type { AiUsage, generateTextWithDeadline } from "@/lib/agents/gemini";
-import { isBlogRefreshEnabled, isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
+import { isBlogRefreshEnabled, isBrandMapScaleEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
+import { coveredIn, inTime } from "@/lib/competitors/points";
+import { brandCanUse } from "@/lib/plans/brandAccess";
 import { listBrandMapPages } from "@/lib/brandMap/pages";
 import { subjectCoverage } from "@/lib/brandMap/recount";
 import { readBrandMap } from "@/lib/brandMap/store";
@@ -66,6 +68,10 @@ export const REVIEW = {
   MAX_NEW_FACTS: 6,
   MAX_QUESTIONS: 5,
   MAX_SEARCHES: 5,
+  /** Points competitors cover that the article doesn't, at most (REFRESH_THEIR_POINTS_ENABLED). */
+  MAX_THEIR_POINTS: 4,
+  /** Their points' meaning check waits this long at most, within the brand step's time. */
+  THEIR_POINTS_MS: 15_000,
   /** A search that lands on the page counts with at least this many impressions in 28 days. */
   MIN_IMPRESSIONS: 20,
   /** Reviews moved per tick, across brands. */
@@ -95,6 +101,10 @@ export interface ReviewDeps {
   seen?: typeof matchSeen;
   openQuestions?: (ctx: TenantContext, subjectId: string) => Promise<string[]>;
   pageSearches?: (ctx: TenantContext, liveUrl: string) => Promise<PageSearches>;
+  /** Which of their points the article covers (REFRESH_THEIR_POINTS_ENABLED; tests). */
+  coveredIn?: typeof coveredIn;
+  /** Whether the brand has competitor articles (tests). */
+  canUseTheirs?: (ctx: TenantContext) => Promise<boolean>;
   /** The propose step's model call (tests). */
   generate?: typeof generateTextWithDeadline;
   /** Steps in place of the built-in ones (tests). */
@@ -480,7 +490,39 @@ export async function defaultPageSearches(ctx: TenantContext, liveUrl: string, d
   return { rows, note: null };
 }
 
-async function brandStep(ctx: TenantContext, { review, plan, usage }: StepInput, deps: ReviewDeps): Promise<StepResult> {
+/**
+ * The points competitors' articles on the article's question make that it doesn't cover
+ * (REFRESH_THEIR_POINTS_ENABLED and the competitor_articles grant): the points of the competitor
+ * article that made it due, read afresh, and those its brief keeps (what they cover), matched by
+ * meaning against the copy this review read (coveredIn: a part lost or a late answer means none).
+ * No model call. A point holding a number is left out, as their numbers never back a change.
+ */
+async function theirPointsEvidence(ctx: TenantContext, plan: ContentPlan, node: ContentNode, deadlineMs: number, deps: ReviewDeps): Promise<Omit<ReviewEvidence, "id">[]> {
+  if (!isRefreshTheirPointsEnabled()) return [];
+  if (!(await (deps.canUseTheirs ?? ((c) => brandCanUse(c, "competitor_articles", deps.loadTenant)))(ctx).catch(() => false))) return [];
+  const by = new Map<string, Set<string>>();
+  const add = (text: string, who: string[]) => {
+    const t = text.replace(/\s+/g, " ").trim();
+    if (!t || figureSet(t).size) return;
+    const names = by.get(t) ?? new Set<string>();
+    for (const w of who) if (w.trim()) names.add(w.trim());
+    by.set(t, names);
+  };
+  const raised = node.blog?.freshness?.theirPoints?.raised ?? null;
+  if (raised) {
+    const theirs = await forTenant(ctx, deps.db).competitorArticles.getById(raised.articleId).catch(() => null);
+    for (const p of theirs?.points ?? raised.missing) add(p, [raised.competitor]);
+  }
+  for (const p of plan.blog?.theirCoverage?.points ?? []) add(p.text, p.by);
+  const points = [...by.keys()].slice(0, 12);
+  if (!points.length) return [];
+  const ms = Math.min(REVIEW.THEIR_POINTS_MS, deadlineMs - Date.now() - 3_000);
+  const checked = await inTime((deps.coveredIn ?? coveredIn)(ctx, points, node.body, { db: deps.db }), ms);
+  if (!checked) return [];
+  return checked.missing.slice(0, REVIEW.MAX_THEIR_POINTS).map((text) => ({ kind: "their_point" as const, text, url: null, year: null, detail: [...(by.get(text) ?? [])].slice(0, 3).join(", ") }));
+}
+
+async function brandStep(ctx: TenantContext, { review, plan, node, usage, deadlineMs }: StepInput, deps: ReviewDeps): Promise<StepResult> {
   const brief = plan.blog;
   const headings = review.reading?.headings ?? [];
   const question = (brief?.primaryQuestion ?? "").trim() || plan.name;
@@ -488,13 +530,14 @@ async function brandStep(ctx: TenantContext, { review, plan, usage }: StepInput,
   const notes: string[] = [];
   const subjectId = brief?.subjectId ?? null;
 
-  const [open, knowledge, searches, seen] = await Promise.all([
+  const [open, knowledge, searches, seen, theirs] = await Promise.all([
     subjectId ? (deps.openQuestions ?? ((c, id) => defaultOpenQuestions(c, id, deps.db)))(ctx, subjectId).catch(() => [] as string[]) : Promise.resolve([] as string[]),
     (deps.retrieve ?? retrieveSemanticKnowledgeContext)({ ctx, ownerKind: "workspace", ownerId: plan.workspaceId, queryText: question, limit: 6, bypassEnabledFlag: true }).catch(() => null),
     review.reading?.liveUrl ? (deps.pageSearches ?? ((c, u) => defaultPageSearches(c, u, deps.db)))(ctx, review.reading.liveUrl).catch(() => ({ rows: [], note: REVIEW_NOTES.searchConsoleFailed })) : Promise.resolve(null),
     isSeenOn() && brief
       ? (deps.seen ?? matchSeen)(ctx, { plan, brief, brandName: brief.publisherName.trim() || plan.name }, { db: deps.db, usage }).catch(() => null)
       : Promise.resolve(null),
+    theirPointsEvidence(ctx, plan, node, deadlineMs, deps).catch(() => [] as Omit<ReviewEvidence, "id">[]),
   ]);
 
   // The question it was started for comes first, whatever the headings say: a person chose to add it here.
@@ -523,6 +566,8 @@ async function brandStep(ctx: TenantContext, { review, plan, usage }: StepInput,
   for (const n of (seen?.notes ?? []).filter((x) => !used.has(x.id)).slice(0, 2)) {
     evidence.push({ kind: "note", text: n.text.slice(0, 600), url: null, year: null, detail: n.why || "From What we've seen" });
   }
+  // What competitors cover that the article doesn't (REFRESH_THEIR_POINTS_ENABLED): last, as leads to cover in our words.
+  evidence.push(...theirs);
   return { evidence, notes };
 }
 

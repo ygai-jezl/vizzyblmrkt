@@ -58,7 +58,13 @@ export type EvidenceKind =
   | "open_question"
   | "page_search"
   | "product_fact"
-  | "note";
+  | "note"
+  /**
+   * A point competitors' articles on its question make that the article doesn't cover
+   * (REFRESH_THEIR_POINTS_ENABLED), in our words, with no figures; `detail` names who makes it, for the
+   * person only. Never support for a figure or a link, and its address is always null.
+   */
+  | "their_point";
 
 /** One thing a review found, that a proposal can point to. */
 export interface ReviewEvidence {

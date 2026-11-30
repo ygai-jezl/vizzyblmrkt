@@ -824,7 +824,7 @@ Return ONLY the OLD / NEW / WHY lines (or OK). No commentary.`,
 
 Kinds of change:
 - newer_figure: replace one sentence that states an older or weaker figure with one that states the newer figure from a new_fact item. Cite it the way the article cites sources, as [Publisher, year](URL), with that item's URL.
-- answer_search: add a short section that answers a search landing on the page (a page_search item), or a question people ask now (a new_question or open_question item).
+- answer_search: add a short section that answers a search landing on the page (a page_search item), or a question people ask now (a new_question or open_question item).[[their_points]]
 - product_fact: correct one sentence about [[brand_name]] or its product that a product_fact item contradicts.
 - note: add one sentence or a short paragraph from a note item: the team's own experience, in their words.
 

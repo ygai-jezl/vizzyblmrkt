@@ -4,7 +4,7 @@ import { useState } from "react";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CreateWizard, type NumbersPrefill, type MapSubjectChoice } from "./CreateWizard";
+import { CreateWizard, type NumbersPrefill, type MapSubjectChoice, type PrefillTheirs } from "./CreateWizard";
 import { isEbookUiEnabled } from "@/lib/content/create/ebook";
 import type { WriteNext } from "@/lib/content/blog/articleMap";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
@@ -37,6 +37,8 @@ export function CreatePanel({
   pageLanguages = false,
   prefillSituation = null,
   prefillAsks = null,
+  prefillTheirs = null,
+  theirFigures = false,
   prefillNumbers = null,
   suggestAngle = false,
 }: {
@@ -58,6 +60,10 @@ export function CreatePanel({
   prefill?: WriteNext | null;
   /** What buyers ask, from Next up's sort. */
   prefillAsks?: string | null;
+  /** The competitors' questions among them: their figures, their words, and the run they came from. */
+  prefillTheirs?: PrefillTheirs | null;
+  /** CONTENT_THEIR_FIGURES_ENABLED: the wizard notes the competitors' numbers and the words a model wrote. */
+  theirFigures?: boolean;
   /** Plan an article from a suggestion your numbers made: a page losing clicks, or a search. */
   prefillNumbers?: NumbersPrefill | null;
   /** "Suggest an angle" is on: the Spark can be suggested (and is, from "Write this next"). */
@@ -113,6 +119,8 @@ export function CreatePanel({
           subjectSearch={subjectSearch}
           prefill={prefill}
           prefillAsks={prefillAsks}
+          prefillTheirs={prefillTheirs}
+          theirFigures={theirFigures}
           prefillNumbers={prefillNumbers}
           situations={situations}
           pageLanguages={pageLanguages}

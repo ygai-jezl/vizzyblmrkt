@@ -1,6 +1,7 @@
 import { GoogleGenAI, Modality } from "@google/genai";
 import type { ModelTokens } from "@/lib/types/usageMeter";
 import { TEXT_MODEL, IMAGE_MODEL, CAROUSEL_IMAGE_MODEL, EBOOK_IMAGE_MODEL } from "./modelConfig";
+import type { Region } from "@/lib/types/tenant";
 
 export type { ModelTokens };
 
@@ -39,6 +40,51 @@ function getClient(): GoogleGenAI | null {
 
 export function isGeminiConfigured(): boolean {
   return getClient() !== null;
+}
+
+/**
+ * The Vertex location a brand's region reads people's words in (voice chat insights, ADR-0032,
+ * decision 23), as embeddings.ts keeps one per region. Overridable per region; "global" there
+ * keeps that region's calls on the global endpoint.
+ */
+export function textLocation(region: Region): string {
+  switch (region) {
+    case "us":
+      return process.env.GEMINI_TEXT_LOCATION_US?.trim() || "us-central1";
+    case "eu":
+      return process.env.GEMINI_TEXT_LOCATION_EU?.trim() || "europe-west4";
+    case "asia":
+      return process.env.GEMINI_TEXT_LOCATION_ASIA?.trim() || "asia-southeast1";
+    default:
+      throw new Error(`No text model location configured for region '${String(region)}'`);
+  }
+}
+
+const regionalClients = new Map<string, GoogleGenAI>();
+
+/**
+ * A Vertex client in the brand's region, or null to use the one client: only on Vertex with the
+ * runtime service account (an express key and the Developer API keep the one client, which has no
+ * location), and only for a location other than global.
+ */
+function regionalClient(region: Region | undefined): { ai: GoogleGenAI; location: string } | null {
+  if (!region || process.env.GOOGLE_GENAI_USE_VERTEXAI !== "true" || process.env.GEMINI_API_KEY) return null;
+  const location = textLocation(region);
+  if (location === "global") return null;
+  let ai = regionalClients.get(location);
+  if (!ai) {
+    ai = new GoogleGenAI({ vertexai: true, project: process.env.GOOGLE_CLOUD_PROJECT, location });
+    regionalClients.set(location, ai);
+  }
+  return { ai, location };
+}
+
+/** Vertex refused the model in this location (it isn't served there): nothing ran and nothing was billed. */
+function notServedHere(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  if (status === 404) return true;
+  const message = err instanceof Error ? err.message : "";
+  return /NOT_FOUND|"code":\s*404|\b404\b|not supported in (this|the) (location|region)|is not available in/i.test(message);
 }
 
 let liveCached: GoogleGenAI | null | undefined;
@@ -170,13 +216,20 @@ export async function generateTextWithDeadline(
  * so callers fall back. When the API refuses the schema as written (a 400: nothing ran and nothing
  * was billed), it asks once more in plain JSON mode within the same deadline, so callers check the
  * answer themselves either way.
+ *
+ * `region` (voice chat insights only, ADR-0032): on Vertex with the runtime service account, the
+ * call goes to the brand's region (textLocation). Where Vertex says the model isn't served there
+ * (a 404: nothing ran), it is asked once more on the global endpoint. Without `region`, nothing
+ * changes.
  */
 export async function generateJsonWithSchema(
   prompt: string,
-  opts: { schema: Record<string, unknown>; timeoutMs: number; temperature?: number; usage: AiUsage } & ThinkingOptions,
+  opts: { schema: Record<string, unknown>; timeoutMs: number; temperature?: number; usage: AiUsage; region?: Region } & ThinkingOptions,
 ): Promise<string | null> {
-  const ai = getClient();
-  if (!ai) return null;
+  const global = getClient();
+  if (!global) return null;
+  const regional = regionalClient(opts.region);
+  let ai = regional?.ai ?? global;
   const signal = AbortSignal.timeout(opts.timeoutMs);
   const ask = (withSchema: boolean) =>
     Promise.race([
@@ -195,14 +248,25 @@ export async function generateJsonWithSchema(
         signal.addEventListener("abort", () => reject(new Error("deadline")), { once: true });
       }),
     ]);
-  try {
-    let res: Awaited<ReturnType<typeof ask>>;
+  /** The schema first; plain JSON mode when the schema is refused. */
+  const askWithFallback = async () => {
     try {
-      res = await ask(true);
+      return await ask(true);
     } catch (err) {
       if (signal.aborted || !wasRejected(err)) throw err;
       console.warn(`[gemini] the response schema was refused; asking in plain JSON mode: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
-      res = await ask(false);
+      return await ask(false);
+    }
+  };
+  try {
+    let res: Awaited<ReturnType<typeof ask>>;
+    try {
+      res = await askWithFallback();
+    } catch (err) {
+      if (!regional || signal.aborted || !notServedHere(err)) throw err;
+      console.warn(`[gemini] the text model isn't served in ${regional.location}; asking on the global endpoint`);
+      ai = global;
+      res = await askWithFallback();
     }
     await recordModel(opts.usage, res, TEXT_MODEL);
     return res.text ?? null;

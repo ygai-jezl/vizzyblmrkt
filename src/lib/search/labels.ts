@@ -1,7 +1,7 @@
-import type { SearchKind } from "./types";
+import type { IndexKind } from "./types";
 
 /** What the Search panel and the Search card call each kind. Client-safe. */
-export const KIND_LABEL: Record<SearchKind, string> = {
+export const KIND_LABEL: Record<IndexKind, string> = {
   article: "Article",
   newsletter: "Newsletter",
   ebook: "Ebook",
@@ -22,10 +22,12 @@ export const KIND_LABEL: Record<SearchKind, string> = {
   image: "Image",
   learned: "Learned",
   raise_doc: "Deck",
+  // People's words (ADR-0032): admins only, while SEARCH_KIND_VOICE_CHAT_ENABLED is on.
+  voice_chat: "Voice chat",
 };
 
 /** The groups the panel's filters and the card's counts use, in order. */
-export const KIND_GROUPS: Array<{ key: string; label: string; kinds: SearchKind[] }> = [
+export const KIND_GROUPS: Array<{ key: string; label: string; kinds: IndexKind[] }> = [
   { key: "articles", label: "Articles and ebooks", kinds: ["article", "newsletter", "ebook"] },
   { key: "posts", label: "Posts", kinds: ["post"] },
   { key: "emails", label: "Emails", kinds: ["journey_email", "broadcast", "template"] },
@@ -34,17 +36,19 @@ export const KIND_GROUPS: Array<{ key: string; label: string; kinds: SearchKind[
   { key: "competitors", label: "Competitors", kinds: ["competitor"] },
   { key: "ideas", label: "Scrapbook and images", kinds: ["idea_board", "image"] },
   { key: "decks", label: "Decks", kinds: ["raise_doc"] },
+  { key: "voice_chats", label: "Voice chats", kinds: ["voice_chat"] },
 ];
 
 /**
  * The groups the Search card lists: a group whose feature has its own switch shows only while that
- * switch is on, so the card looks as before with it off. The server passes what is on.
+ * switch is on, so the card looks as before with it off. The server passes what is on, and Voice
+ * chats only for an admin (`voiceChats`).
  */
-export function shownGroups(on: { decks: boolean }): typeof KIND_GROUPS {
-  return KIND_GROUPS.filter((g) => g.key !== "decks" || on.decks);
+export function shownGroups(on: { decks: boolean; voiceChats?: boolean }): typeof KIND_GROUPS {
+  return KIND_GROUPS.filter((g) => (g.key !== "decks" || on.decks) && (g.key !== "voice_chats" || on.voiceChats === true));
 }
 
-export function groupOf(kind: SearchKind): string {
+export function groupOf(kind: IndexKind): string {
   return KIND_GROUPS.find((g) => g.kinds.includes(kind))?.key ?? "other";
 }
 

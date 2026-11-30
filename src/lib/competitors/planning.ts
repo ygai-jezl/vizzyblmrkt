@@ -1,3 +1,4 @@
+import { theirFiguresIn } from "@/lib/content/blog/figures";
 import { cutOff, type CutOff } from "@/lib/search/family";
 import { isSearchCompetitorReadsEnabled } from "@/lib/search/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
@@ -105,6 +106,15 @@ export function anglesBlock(c: CompetitorContext | null): string {
 /** The questions their articles answer, one line each. */
 export function questionsBlock(c: CompetitorContext | null): string {
   return [...new Set((c?.angles ?? []).map((a) => one(a.question)).filter(Boolean))].map((q) => `- ${q}`).join("\n");
+}
+
+/**
+ * The figures in what competitors wrote, read as an article's claims are (theirFiguresIn): their
+ * titles, angles and questions, and the numbers they cite with what each is about. Never their
+ * names. A writer shown any of these may only state one a source of the brand's backs.
+ */
+export function theirFiguresOf(c: CompetitorContext | null): string[] {
+  return theirFiguresIn([...(c?.angles ?? []).flatMap((a) => [a.title, a.angle, a.question]), ...(c?.stats ?? []).flatMap((s) => [s.figure, s.about])]);
 }
 
 /** Outside numbers they cite, with the page each came from, one line each. */

@@ -79,6 +79,7 @@
   "widget.voice.boostedTitle": "Platz verbessert! 🚀",
   "widget.voice.intro": "Unterhalte dich kurz per Sprachnachricht darüber, warum du beigetreten bist. Das bringt dich in der Warteschlange nach vorne.",
   "widget.voice.micNotice": "Wir werden nach dem Mikrofonzugriff fragen. Sprich ganz natürlich; es dauert nur eine Minute.",
+  "widget.voice.aiNotice": "{brand} speichert, was du hier sagst, und eine KI liest es, um das Gespräch zusammenzufassen.",
   "widget.voice.start": "Jetzt sprechen",
   "widget.voice.connecting": "Verbindung wird hergestellt…",
   "widget.voice.speaking": "Sprechen…",

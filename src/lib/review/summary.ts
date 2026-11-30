@@ -49,6 +49,7 @@ import { pasteBatchItems } from "@/lib/crm/paste/review";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { isConnectorsCollectEnabled, isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { signalReviewItems } from "@/lib/connectors/signals/review";
+import { voiceChatSources } from "@/lib/voiceInsights/source";
 import { dayWords } from "@/lib/connectors/period";
 import { getConnector, knownConnector } from "@/lib/connectors/registry";
 import { COLLECT_FAILED_DAYS } from "@/lib/connectors/health";
@@ -785,7 +786,7 @@ export async function dataSourceItems(ctx: TenantContext, deps: DataSourceDeps =
  * title and detail never hold the person's name, address or any value: only the brand's own field
  * names, by the field list as it is now.
  */
-export function personSuggestionItem(a: AgentAction, labels: ReadonlyMap<string, string>): ReviewItem | null {
+export function personSuggestionItem(a: AgentAction, labels: ReadonlyMap<string, string>, sources: ReadonlyMap<string, string> = new Map()): ReviewItem | null {
   // A New person form Vizzy filled in (AUDIENCE_VIZZY_ADD_PERSON_ENABLED): who it is stays in the form.
   if (a.action === NEW_PERSON_ACTION) {
     return agentActionReviewItem(a, {
@@ -798,9 +799,11 @@ export function personSuggestionItem(a: AgentAction, labels: ReadonlyMap<string,
   const names = a.fieldIds.map((id) => labels.get(id)).filter((l): l is string => !!l);
   const title =
     a.fieldIds.length === 1 && names.length === 1 ? `Vizzy suggests a change to ${names[0]}` : `Vizzy suggests changes to ${a.fieldIds.length} fields`;
+  // A suggestion from a sign-up voice chat says so (ADR-0032): the launch, never what was said.
+  const from = sources.get(a.id);
   return agentActionReviewItem(a, {
     title,
-    detail: `${names.length > 1 ? `${names.join(", ")} · ` : ""}On one person's page. Nothing changes until someone confirms.`,
+    detail: `${names.length > 1 ? `${names.join(", ")} · ` : ""}${from ? `${from}. ` : ""}On one person's page. Nothing changes until someone confirms.`,
     action: "Review",
   });
 }
@@ -815,7 +818,8 @@ async function personSuggestionItems(ctx: TenantContext, opts: { fields: boolean
     opts.fields ? listOpenAgentActions(ctx, { action: PERSON_FIELDS_ACTION, limit: 50, db }) : ([] as AgentAction[]),
   ]);
   const labels = open.length ? new Map((await readFieldList(ctx, "person", db)).items.map((f) => [f.key, f.label])) : new Map<string, string>();
-  return [...drafts, ...open].map((a) => personSuggestionItem(a, labels)).filter((i): i is ReviewItem => !!i);
+  const sources = await voiceChatSources(ctx, open, db).catch(() => new Map<string, string>());
+  return [...drafts, ...open].map((a) => personSuggestionItem(a, labels, sources)).filter((i): i is ReviewItem => !!i);
 }
 
 /**

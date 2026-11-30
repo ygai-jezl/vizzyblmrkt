@@ -79,6 +79,7 @@
   "widget.voice.boostedTitle": "تم تعزيز مكانك! 🚀",
   "widget.voice.intro": "أجرِ محادثة صوتية سريعة حول سبب انضمامك. سيؤدي ذلك إلى تقديمك في الطابور.",
   "widget.voice.micNotice": "سنطلب الإذن بالوصول إلى الميكروفون. تحدث بشكل طبيعي؛ لن يستغرق الأمر سوى دقيقة واحدة.",
+  "widget.voice.aiNotice": "تحتفظ {brand} بما تقوله هنا، ويقرؤه الذكاء الاصطناعي لتلخيص المحادثة.",
   "widget.voice.start": "ابدأ التحدث",
   "widget.voice.connecting": "جاري الاتصال…",
   "widget.voice.speaking": "جاري التحدث…",

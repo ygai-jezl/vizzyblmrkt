@@ -4,6 +4,7 @@ import { forTenant, getTenantById } from "@/lib/tenant";
 import { toCampaignSettings } from "@/lib/admin/campaignSettings";
 import { getSenderConfig } from "@/lib/admin/senderConfig";
 import { CampaignSettingsForm } from "@/components/admin/CampaignSettingsForm";
+import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { isLanguageReadersEnabled } from "@/lib/i18n/flags";
 import { brandLanguages } from "@/lib/i18n/languageReaders";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
@@ -63,6 +64,7 @@ export default async function LaunchSettingsPage({
         senderConfig={senderConfig}
         brandLanguages={isLanguageReadersEnabled() ? brandLanguages(await getTenantById(ctx.tenantId)) : undefined}
         pageLanguages={isPageLanguagesEnabled() ? { canAct: ctx.role === "admin" } : undefined}
+        voiceInsights={isVoiceInsightsEnabled()}
       />
       {ctx.role === "admin" ? (
         <>

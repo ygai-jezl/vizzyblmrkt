@@ -8,6 +8,8 @@ import {
   type BlogQuestion,
   type BlogSource,
 } from "@/lib/types/contentPlan";
+import { isTheirFiguresEnabled } from "./flags";
+import type { FigureReference } from "./figures";
 
 /**
  * The blog hub's brief, and the small rules everything else leans on: which sources the
@@ -127,6 +129,8 @@ export interface BlogResearchFindings {
   primaryRef?: string;
   /** The buying situation research picked (only kept when the brief has none yet). */
   situationId?: string;
+  /** The numbers in competitors' words research was shown (added to the brief's, never in place of them). */
+  theirFigures?: string[];
 }
 
 /**
@@ -138,6 +142,11 @@ export function mergeResearch(current: BlogBrief, found: BlogResearchFindings, r
   const mine = <T extends { by: "research" | "operator" }>(rows: T[]) => rows.filter((r) => r.by === "operator");
   // A source a person added or confirmed is theirs, however it first arrived.
   const keptSources = current.sources.filter((s) => s.status === "operator");
+  // Research's words (its questions, a main question it chose) are not a person's until someone edits them
+  // (CONTENT_THEIR_FIGURES_ENABLED; off, nothing new is kept).
+  const marking = isTheirFiguresEnabled();
+  const filledPrimary = marking && !current.primaryQuestion.trim() && !current.primaryRef && !found.primaryRef ? found.primaryQuestion.trim().slice(0, 300) : "";
+  const researchWords = marking ? [...(filledPrimary ? [filledPrimary] : []), ...found.questions.map((q) => q.question)] : [];
   return BlogBriefSchema.parse({
     ...current,
     primaryQuestion: current.primaryQuestion.trim() || found.primaryQuestion.trim().slice(0, 300),
@@ -166,13 +175,109 @@ export function mergeResearch(current: BlogBrief, found: BlogResearchFindings, r
     ...(found.subjectId && current.subjectId === undefined ? { subjectId: found.subjectId } : {}),
     ...(found.primaryRef && !current.primaryRef ? { primaryRef: found.primaryRef } : {}),
     ...(found.situationId && current.situationId === undefined ? { situationId: found.situationId } : {}),
+    // Competitors' numbers only ever add up, newest first: what an earlier step was shown still counts.
+    ...(marking && found.theirFigures?.length ? { theirFigures: joinFigures(found.theirFigures, current.theirFigures) } : {}),
+    ...(researchWords.length ? { researchQuestions: joinMarks(researchWords.map(textMark), current.researchQuestions) } : {}),
   });
+}
+
+/**
+ * Lists of competitors' numbers as one, to store: newest first (pass the newest list first), once
+ * each, the newest kept when there are more than a list holds. Checks read lists whole (blogReference).
+ */
+export function joinFigures(...lists: Array<readonly string[] | null | undefined>): string[] {
+  return [...new Set(lists.flatMap((l) => l ?? []))].slice(0, CONTENT_PLAN_LIMITS.MAX_BLOG_THEIR_FIGURES);
+}
+
+/**
+ * A short mark of a text's words (textKey, hashed to 16 hex characters): what a brief keeps of text
+ * a model or a competitor wrote, so a long Spark or line still matches without being stored.
+ * Pure and client-safe (no crypto): telling texts apart, not keeping secrets.
+ */
+export function textMark(text: string): string {
+  const key = textKey(text);
+  let a = 0x811c9dc5;
+  let b = 0x9747b28c ^ key.length;
+  for (let i = 0; i < key.length; i++) {
+    const c = key.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
+  }
+  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
+}
+
+/** Lists of text marks as one, newest first (pass the newest list first), once each. */
+export function joinMarks(...lists: Array<readonly string[] | null | undefined>): string[] {
+  return [...new Set(lists.flatMap((l) => l ?? []))].slice(0, CONTENT_PLAN_LIMITS.MAX_BLOG_SUGGESTED);
+}
+
+/**
+ * A brief Vizzy wrote from the chat (CONTENT_THEIR_FIGURES_ENABLED): its Spark, its main question
+ * (unless it is the brand map's) and each line of What buyers ask are Vizzy's words, not a person's,
+ * until someone edits them. Research adds the competitors' numbers it is shown. Pure.
+ */
+export function agentWritten(brief: BlogBrief, spark: string): BlogBrief {
+  const texts = [spark, ...(brief.primaryRef ? [] : [brief.primaryQuestion]), ...brief.buyerQuestions.split("\n")].filter((t) => textKey(t));
+  const suggested = joinMarks(texts.map(textMark), brief.suggested);
+  return suggested.length ? { ...brief, suggested } : brief;
+}
+
+type ServerWords = { theirFigures?: string[]; suggested?: string[]; researchQuestions?: string[] };
+
+/**
+ * A brief a page saves, with the stored brief's competitor numbers and its marks of suggested text
+ * and research's questions, never the ones the page sent (all three are the server's). Pure.
+ */
+export function keptTheirFigures<B extends ServerWords>(sent: B, stored: ServerWords | null | undefined): B {
+  const { theirFigures: _figures, suggested: _suggested, researchQuestions: _research, ...rest } = sent;
+  void _figures;
+  void _suggested;
+  void _research;
+  return {
+    ...rest,
+    ...(stored?.theirFigures !== undefined ? { theirFigures: stored.theirFigures } : {}),
+    ...(stored?.suggested !== undefined ? { suggested: stored.suggested } : {}),
+    ...(stored?.researchQuestions !== undefined ? { researchQuestions: stored.researchQuestions } : {}),
+  } as B;
+}
+
+/**
+ * The brief's own text, by who wrote it (CONTENT_THEIR_FIGURES_ENABLED). `suggested` is what a
+ * model or a competitor wrote and nobody has edited since: research's questions, a competitor's
+ * question in What buyers ask, a Spark Suggest an angle wrote, a main question research chose,
+ * what Vizzy wrote from the chat. `ours` is what a person typed or edited, the brand map's
+ * questions (a person filed them) and Google's questions. A research question that reads the same
+ * as one of ours is ours. Research's words are marked apart (`researchQuestions`), so a Google line
+ * that research repeated stays Google's. Text is matched by its mark (textMark).
+ */
+export function briefTexts(plan: { scope: { spark: string } }, brief: BlogBrief): { ours: string[]; suggested: string[] } {
+  const marked = new Set(brief.suggested ?? []);
+  const isSuggested = (t: string) => Boolean(textKey(t)) && marked.has(textMark(t));
+  const researched = new Set(brief.researchQuestions ?? []);
+  const isResearch = (t: string) => Boolean(textKey(t)) && researched.has(textMark(t));
+  const ours: string[] = [];
+  const suggested: string[] = [];
+  const put = (t: string, theirs: boolean) => (theirs ? suggested : ours).push(t);
+  put(plan.scope.spark, isSuggested(plan.scope.spark));
+  put(brief.primaryQuestion, !brief.primaryRef && (isSuggested(brief.primaryQuestion) || isResearch(brief.primaryQuestion)));
+  for (const line of brief.buyerQuestions.split("\n")) put(line, isSuggested(line));
+  const oursKeys = new Set(ours.flatMap((t) => [textKey(t), textKey(t.replace(/^\s*also searched:\s*/i, ""))]).filter(Boolean));
+  // Research's question stays research's when a person only changed its intent: its words are what count.
+  for (const q of brief.questions) put(q.question, (q.by === "research" || isResearch(q.question)) && !q.ref && !oursKeys.has(textKey(q.question)));
+  return { ours: ours.filter((t) => t.trim()), suggested: suggested.filter((t) => t.trim()) };
 }
 
 /**
  * Everything a blog hub's writer is given, as one text — the only places a figure in the
  * copy may come from. The writer's check and the fact check both read figures against
  * this, so they can never disagree about what counts as traceable.
+ *
+ * With CONTENT_THEIR_FIGURES_ENABLED, it is read by who wrote each part. Trusted: the brand's own
+ * material (knowledge, proof, its subscriber count, its brand map's statements and first-hand
+ * notes), the sources checked at their page, and the brief's text a person typed (briefTexts).
+ * Derived: the brief's text a model or a competitor wrote, and the node's brief. No competitor's
+ * number (the writer's list kept on the article's meta, and the brief's, both read whole) is
+ * support in a derived part. Off, or with none of theirs: exactly as before.
  */
 export function blogReference(args: {
   plan: { scope: { spark: string }; strategy: { subscriberCount?: number | null } };
@@ -180,23 +285,26 @@ export function blogReference(args: {
   brief: BlogBrief;
   knowledgeContext: string;
   proofBlock: string;
-  /** The brand map's own statements (what the brand is and is not); "" without one. */
+  /** The brand map's own statements (what the brand is and is not), and the brand's notes; "" without. */
   extra?: string;
-}): string {
+  /** The competitors' numbers the writer was shown at draft time (kept on the article's meta), read with the brief's. */
+  theirFigures?: readonly string[];
+}): FigureReference {
   const { plan, brief } = args;
-  return [
+  const own = [
     args.knowledgeContext,
     args.proofBlock,
-    plan.scope.spark,
-    args.nodeBrief ?? "",
-    brief.primaryQuestion,
-    brief.buyerQuestions,
-    ...brief.questions.map((q) => q.question),
     ...usableSources(brief).map((s) => `${s.fact} ${s.year ?? ""} ${s.title}`),
     plan.strategy.subscriberCount != null ? String(plan.strategy.subscriberCount) : "",
-    // Added only when there is something: without a map the reference is exactly as before.
-    ...(args.extra ? [args.extra] : []),
-  ].join("\n");
+    args.extra ?? "",
+  ];
+  // The writer's list and the brief's as it is now, whole: both checks read the same, and a later research pass counts too.
+  const theirs = isTheirFiguresEnabled() ? new Set([...(args.theirFigures ?? []), ...(brief.theirFigures ?? [])]) : new Set<string>();
+  if (!theirs.size) {
+    return { trusted: [...own, plan.scope.spark, args.nodeBrief ?? "", brief.primaryQuestion, brief.buyerQuestions, ...brief.questions.map((q) => q.question)].join("\n"), derived: "", theirs: [] };
+  }
+  const texts = briefTexts(plan, brief);
+  return { trusted: [...own, ...texts.ours].join("\n"), derived: [...texts.suggested, args.nodeBrief ?? ""].join("\n"), theirs: [...theirs] };
 }
 
 // ── The brief, laid out for a prompt ────────────────────────────────────────

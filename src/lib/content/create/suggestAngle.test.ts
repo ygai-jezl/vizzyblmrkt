@@ -4,6 +4,10 @@ import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { usageThisMonth } from "@/lib/plans/meter";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { MAX_ANGLE, parseAngle, suggestAngle, SuggestAngleBody } from "./suggestAngle";
+import { blogReference } from "@/lib/content/blog/brief";
+import { textMark } from "@/lib/content/blog/brief";
+import { unsupportedFigures } from "@/lib/content/blog/figures";
+import { BlogBriefSchema } from "@/lib/types/contentPlan";
 
 const ctx = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" } as const;
 const ws = { id: "ws1", name: "Blog" };
@@ -134,6 +138,35 @@ describe("suggesting a new workflow's angle", () => {
     const plain = angle("ANGLE: A take.");
     await suggestAngle(ctx, ws, body({ questionId: "q_aaaaaaaa" }), { ...deps, generate: plain as never, competitors: vi.fn(async () => null) });
     expect(plain.mock.calls[0]![0]).not.toContain("Angles competitors already took");
+  });
+
+  it("shows every angle, a competitor with a digit in its name included, and hands back the numbers in them for the brief", async () => {
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    onTestFinished(() => void vi.unstubAllEnvs());
+    // A model that copies the first competitor angle it is shown into the Spark.
+    const copying = vi.fn(async (prompt: string) => `ANGLE: ${/<competitors>\n- [^:]+: ([^\n]+)/.exec(prompt)?.[1] ?? "none"}`);
+    const competitors = vi.fn(async () => ({
+      angles: [
+        { competitor: "37signals", title: "7 ways to keep patients", angle: "Clinics lose 40% of patients", question: "Q", format: null, publishedAt: "2026-11-02" },
+        { competitor: "3M Health", title: "T", angle: "Call every new patient back", question: "Q", format: null, publishedAt: "2026-11-01" },
+      ],
+      stats: [],
+    }));
+    const r = await suggestAngle(ctx, ws, body({ questionId: "q_aaaaaaaa" }), { modelReady: () => true, now, generate: copying as never, loadMap: (async () => MAP) as never, retrieve: (async () => null) as never, competitors });
+    const prompt = copying.mock.calls[0]![0];
+    expect(prompt).toContain("- 37signals (2026-11-02): Clinics lose 40% of patients");
+    expect(prompt).toContain("- 3M Health (2026-11-01): Call every new patient back");
+    // The numbers in the angles it was shown, not in names or titles it wasn't.
+    expect(r).toEqual({ ok: true, spark: "Clinics lose 40% of patients", basis: "map", theirFigures: ["40"] });
+
+    // The Spark carries their number. Kept as suggested, with their numbers, it never counts as checked
+    // (CONTENT_THEIR_FIGURES_ENABLED); the brand's own study still does, and so does a Spark the person edited.
+    const spark = r.ok ? r.spark : "";
+    const brief = BlogBriefSchema.parse({ primaryQuestion: "Why do clinics lose patients?", theirFigures: r.ok ? r.theirFigures : [], suggested: [textMark(spark)] });
+    const reference = (knowledgeContext: string, sparkNow = spark) => blogReference({ plan: { scope: { spark: sparkNow }, strategy: { subscriberCount: null } }, brief, knowledgeContext, proofBlock: "" });
+    expect(unsupportedFigures("Clinics lose 40% of patients after one visit.", reference(""))).toEqual(["40%"]);
+    expect(unsupportedFigures("Clinics lose 40% of patients after one visit.", reference("Our own study: 40% of patients leave after one visit."))).toEqual([]);
+    expect(unsupportedFigures("Clinics lose 40% of patients after one visit.", reference("", "In our clinics, 40% of patients leave"))).toEqual([]);
   });
 
   it("with no map question, works from the name and the brand's knowledge", async () => {

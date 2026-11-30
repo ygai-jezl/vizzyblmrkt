@@ -1,19 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BlogBriefSchema } from "@/lib/types/contentPlan";
 import {
+  agentWritten,
+  textMark,
   allowedUrls,
+  blogReference,
   briefOf,
   citationName,
   formatLinks,
   formatQuestions,
   formatSources,
   isCodeHostUrl,
+  joinFigures,
+  keptTheirFigures,
   mergeResearch,
   normalizeUrl,
   ownHosts,
   usableSources,
 } from "./brief";
 import { SAMPLE_BRIEF } from "./testing/sampleArticle";
+import { theirFiguresIn, unsupportedFigures } from "./figures";
 
 describe("blog brief", () => {
   it("gives one spelling per URL", () => {
@@ -132,5 +138,200 @@ describe("research's buying situation in the brief", () => {
     expect(mergeResearch(BlogBriefSchema.parse({}), found, "2026-10-15T10:00:00.000Z").situationId).toBe("sit_aaaaaaaa");
     expect(mergeResearch(BlogBriefSchema.parse({ situationId: null }), found, "2026-10-15T10:00:00.000Z").situationId).toBeNull();
     expect(mergeResearch(BlogBriefSchema.parse({ situationId: "sit_bbbbbbbb" }), found, "2026-10-15T10:00:00.000Z").situationId).toBe("sit_bbbbbbbb");
+  });
+});
+
+describe("competitors' numbers in the figure check's reference (CONTENT_THEIR_FIGURES_ENABLED)", () => {
+  beforeEach(() => vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true"));
+  afterEach(() => vi.unstubAllEnvs());
+  const plan = (spark = "") => ({ scope: { spark }, strategy: { subscriberCount: null } });
+  const ref = (over: Partial<Parameters<typeof blogReference>[0]> = {}) =>
+    blogReference({ plan: plan(), brief: BlogBriefSchema.parse({}), knowledgeContext: "", proofBlock: "", ...over });
+  const draft = "Clinics lose 73% of new patients after one visit.";
+  const theirQuestion = "Why do 73% of clinics lose patients?";
+
+  it("never counts their number as checked from text a model or a competitor wrote", () => {
+    const theirs = { theirFigures: ["73"] };
+    // A question research wrote.
+    const researched = BlogBriefSchema.parse({ ...theirs, questions: [{ question: theirQuestion, intent: "other", by: "research" }] });
+    expect(unsupportedFigures(draft, ref({ brief: researched }))).toEqual(["73%"]);
+    // A competitor's question kept as it was put in What buyers ask, beside a line a person typed.
+    const asked = BlogBriefSchema.parse({ ...theirs, buyerQuestions: `${theirQuestion}\nHow long should a first visit take?`, suggested: [textMark(theirQuestion)] });
+    expect(unsupportedFigures(draft, ref({ brief: asked }))).toEqual(["73%"]);
+    // A Spark Suggest an angle wrote, not edited, and the node's brief written from it.
+    const sparked = BlogBriefSchema.parse({ ...theirs, suggested: [textMark("Clinics lose 73% of patients")] });
+    expect(unsupportedFigures(draft, ref({ plan: plan("Clinics lose 73% of patients"), brief: sparked, nodeBrief: "Open on the 73% figure." }))).toEqual(["73%"]);
+    // A main question research chose.
+    const chosen = BlogBriefSchema.parse({ ...theirs, primaryQuestion: theirQuestion, suggested: [textMark(theirQuestion)] });
+    expect(unsupportedFigures(draft, ref({ brief: chosen }))).toEqual(["73%"]);
+  });
+
+  it("counts what a person typed or edited, the brand map's question and Google's as the brand's own", () => {
+    const theirs = { theirFigures: ["30", "73"] };
+    // A Spark the person typed, with a competitor's "30 ways" title somewhere: theirs too, still not flagged.
+    expect(unsupportedFigures("We cut onboarding to 30 days.", ref({ plan: plan("How we cut onboarding to 30 days"), brief: BlogBriefSchema.parse(theirs) }))).toEqual([]);
+    expect(unsupportedFigures("We cut onboarding to 30 days.", ref({ plan: plan("How we cut onboarding to 30 days"), brief: BlogBriefSchema.parse({ ...theirs, questions: [{ question: "Is 30 days too slow?", intent: "other", by: "research" }] }) }))).toEqual([]);
+    // Their question edited by a person, a question a person added, and the brand map's own.
+    for (const brief of [
+      BlogBriefSchema.parse({ ...theirs, buyerQuestions: "Why do 73% of clinics lose new patients?", suggested: [textMark(theirQuestion)] }),
+      BlogBriefSchema.parse({ ...theirs, questions: [{ question: theirQuestion, intent: "other", by: "operator" }] }),
+      BlogBriefSchema.parse({ ...theirs, primaryQuestion: theirQuestion, primaryRef: "q_aaaaaaaa", suggested: [textMark(theirQuestion)] }),
+    ]) {
+      expect(unsupportedFigures(draft, ref({ brief }))).toEqual([]);
+    }
+    // A research question that reads as a Google question in What buyers ask is Google's.
+    const google = BlogBriefSchema.parse({ theirFigures: ["10"], buyerQuestions: "Also searched: is 10 minutes enough for a first visit", questions: [{ question: "Is 10 minutes enough for a first visit?", intent: "other", by: "research" }] });
+    expect(unsupportedFigures("A first visit takes 10 minutes.", ref({ brief: google }))).toEqual([]);
+  });
+
+  it("allows their number when the brand's own material or a checked source states it", () => {
+    const brief = BlogBriefSchema.parse({ theirFigures: ["73"], questions: [{ question: theirQuestion, intent: "other", by: "research" }] });
+    expect(unsupportedFigures(draft, ref({ brief, knowledgeContext: "Our survey: 73% of clinics lose new patients." }))).toEqual([]);
+    expect(unsupportedFigures(draft, ref({ brief, proofBlock: "Case study: 73% of new patients came back." }))).toEqual([]);
+    const sourced = BlogBriefSchema.parse({
+      ...brief,
+      sources: [{ url: "https://research.example.org/clinics", title: "Clinic study", publisher: "Example Research", year: 2026, fact: "73% of clinics lose new patients after one visit.", status: "verified", by: "research" }],
+    });
+    expect(unsupportedFigures(draft, ref({ brief: sourced }))).toEqual([]);
+  });
+
+  it("reads exactly as before with the switch off, or with none of theirs", () => {
+    const brief = BlogBriefSchema.parse({ theirFigures: ["73"], questions: [{ question: theirQuestion, intent: "other", by: "research" }] });
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "false");
+    expect(unsupportedFigures(draft, ref({ brief }))).toEqual([]);
+    expect(ref({ brief }).theirs).toEqual([]);
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    expect(unsupportedFigures(draft, ref({ brief: { ...brief, theirFigures: undefined } }))).toEqual([]);
+  });
+
+  it("reads the list the writer's check kept, so the writer and the fact check agree", () => {
+    const brief = BlogBriefSchema.parse({ theirFigures: ["73"], questions: [{ question: "Why do 95% of clinics lose patients?", intent: "other", by: "research" }] });
+    const writers = joinFigures(["95"], brief.theirFigures);
+    expect(unsupportedFigures("95% lose them.", ref({ brief, theirFigures: writers }))).toEqual(["95%"]);
+    expect(unsupportedFigures("95% lose them.", ref({ brief }))).toEqual([]);
+  });
+
+  it("keeps their numbers newest first when research merges, and keeps the stored ones on a save", () => {
+    const found = { primaryQuestion: "Why do 40% of clinics lose patients?", questions: [], links: [], sources: [], entities: [], publisherName: "", publisherUrl: "", theirFigures: ["40", "73"] };
+    const merged = mergeResearch(BlogBriefSchema.parse({ theirFigures: ["1200", "73"] }), found, "2026-11-30T10:00:00.000Z");
+    expect(merged.theirFigures).toEqual(["40", "73", "1200"]);
+    // The main question research chose is its own words.
+    expect(merged.researchQuestions).toEqual([textMark("Why do 40% of clinics lose patients?")]);
+    expect(mergeResearch(BlogBriefSchema.parse({ primaryQuestion: "Mine?" }), { ...found, theirFigures: [] }, "2026-11-30T10:00:00.000Z")).not.toHaveProperty("theirFigures");
+    // A page's save never changes them: what was stored stays, and nothing is added where there was none.
+    expect(keptTheirFigures({ buyerQuestions: "x", theirFigures: [] as string[], suggested: ["y"], researchQuestions: ["z"] }, { ...merged, suggested: ["Mine?"] })).toEqual({
+      buyerQuestions: "x",
+      theirFigures: ["40", "73", "1200"],
+      suggested: ["Mine?"],
+      researchQuestions: [textMark("Why do 40% of clinics lose patients?")],
+    });
+    expect(keptTheirFigures({ buyerQuestions: "x", theirFigures: ["99"], suggested: ["y"], researchQuestions: ["z"] }, BlogBriefSchema.parse({}))).toEqual({ buyerQuestions: "x" });
+  });
+
+  it("stores the newest when there are too many, and checks read every list whole", () => {
+    // Lists hold what theirFiguresIn read (a single digit only with its unit, no bare year): joining drops nothing more.
+    expect(joinFigures(["5", "2000", "10", "73"], ["5.5", "73", "3"])).toEqual(["5", "2000", "10", "73", "5.5", "3"]);
+    const newest = Array.from({ length: 300 }, (_, i) => String(1000 + i));
+    const older = Array.from({ length: 300 }, (_, i) => String(5000 + i));
+    const kept = joinFigures(newest, older);
+    expect(kept).toHaveLength(400);
+    expect(kept.slice(0, 300)).toEqual(newest);
+    expect(kept).not.toContain("5299");
+  });
+
+  it("reads their numbers and words leniently, and a brief saved before without them", () => {
+    expect(BlogBriefSchema.parse({})).not.toHaveProperty("theirFigures");
+    expect(BlogBriefSchema.parse({ theirFigures: ["73", 73, "a lot", "2300", "73", "14.2", null] }).theirFigures).toEqual(["73", "2300", "14.2"]);
+    expect(BlogBriefSchema.parse({ theirFigures: "73" }).theirFigures).toBeUndefined();
+    expect(BlogBriefSchema.parse({ suggested: ["0123456789abcdef", "Why?", 4, "0123456789abcdef"] }).suggested).toEqual(["0123456789abcdef"]);
+    expect(BlogBriefSchema.parse({ theirFigures: Array.from({ length: 500 }, (_, i) => String(i + 10)) }).theirFigures).toHaveLength(400);
+  });
+});
+
+describe("competitors' numbers: the edges (CONTENT_THEIR_FIGURES_ENABLED)", () => {
+  beforeEach(() => vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true"));
+  afterEach(() => vi.unstubAllEnvs());
+  const plan = { scope: { spark: "" }, strategy: { subscriberCount: null } };
+  const ref = (brief: ReturnType<typeof BlogBriefSchema.parse>, theirFigures?: string[]) => blogReference({ plan, brief, knowledgeContext: "", proofBlock: "", theirFigures });
+  const researched = (question: string) => ({ question, intent: "other" as const, by: "research" as const });
+
+  it("refuses a competitor's single digit with its unit, as the article check reads it", () => {
+    for (const [said, draft, flagged] of [
+      ["Only 5% of clinics call back", "Only 5% of clinics call back.", "5%"],
+      ["Clinics grow 3x faster", "Clinics grow 3x faster.", "3x"],
+      ["Plans from $9 a month", "Plans start at $9 a month.", "$9"],
+    ] as const) {
+      const brief = BlogBriefSchema.parse({ theirFigures: theirFiguresIn([said]), questions: [researched(`Is it true that ${said.toLowerCase()}?`)] });
+      expect(unsupportedFigures(draft, ref(brief)), said).toEqual([flagged]);
+    }
+  });
+
+  it("matches their numbers the way the reference reads them, a number with letters on it included", () => {
+    const brief = BlogBriefSchema.parse({ theirFigures: theirFiguresIn(["A 10min wait loses patients"]), questions: [researched("Is a 10min wait too long?")] });
+    expect(unsupportedFigures("A 10 minute wait loses patients.", ref(brief))).toEqual(["10"]);
+  });
+
+  it("reads the writer's list with the brief's as it is now, so a later research pass counts in the fact check", () => {
+    const brief = BlogBriefSchema.parse({ theirFigures: ["73"], questions: [researched("Why do 73% of clinics lose patients?"), researched("Do 95% leave in a year?")] });
+    // The writer's list (kept on the meta) lacks 73, which research added after: both still count.
+    expect(unsupportedFigures("73% leave, and 95% within a year.", ref(brief, ["95"]))).toEqual(["73%", "95%"]);
+  });
+
+  it("keeps research's question as research's words when a person only re-labelled it", () => {
+    const found = { primaryQuestion: "", questions: [researched("Why do 73% of clinics lose patients?")], links: [], sources: [], entities: [], publisherName: "", publisherUrl: "", theirFigures: ["73"] };
+    const merged = mergeResearch(BlogBriefSchema.parse({ primaryQuestion: "Why do clinics lose patients?" }), found, "2026-11-30T10:00:00.000Z");
+    expect(merged.researchQuestions).toEqual([textMark("Why do 73% of clinics lose patients?")]);
+    const relabelled = { ...merged, questions: merged.questions.map((q) => ({ ...q, intent: "benchmarks" as const, by: "operator" as const })) };
+    expect(unsupportedFigures("73% of clinics lose them.", ref(relabelled))).toEqual(["73%"]);
+    // Its words changed: the person's.
+    const edited = { ...relabelled, questions: [{ question: "Why do 73% of our clinics lose patients?", intent: "benchmarks" as const, by: "operator" as const }] };
+    expect(unsupportedFigures("73% of clinics lose them.", ref(edited))).toEqual([]);
+  });
+
+  it("marks what Vizzy wrote from the chat as its words, the brand map's question aside", () => {
+    const brief = BlogBriefSchema.parse({ primaryQuestion: "Why do 73% of clinics lose patients?", buyerQuestions: "Do 40% come back?\nIs a 30 day plan enough?" });
+    const written = agentWritten(brief, "Clinics lose 73% of patients");
+    expect(written.suggested).toEqual(["Clinics lose 73% of patients", "Why do 73% of clinics lose patients?", "Do 40% come back?", "Is a 30 day plan enough?"].map(textMark));
+    expect(written).not.toHaveProperty("theirFigures");
+    // Research adds the competitors' numbers it is shown; then none of Vizzy's words backs them.
+    const researched = { ...written, theirFigures: ["40", "73"] };
+    expect(unsupportedFigures("73% lose them and 40% come back.", blogReference({ plan: { ...plan, scope: { spark: "Clinics lose 73% of patients" } }, brief: researched, knowledgeContext: "", proofBlock: "" }))).toEqual(["73%", "40%"]);
+    expect(agentWritten({ ...brief, primaryRef: "q_aaaaaaaa", buyerQuestions: "" }, "").suggested).toBeUndefined();
+  });
+});
+
+describe("competitors' numbers: the final rules (CONTENT_THEIR_FIGURES_ENABLED)", () => {
+  beforeEach(() => vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true"));
+  afterEach(() => vi.unstubAllEnvs());
+  const plan = (spark = "") => ({ scope: { spark }, strategy: { subscriberCount: null } });
+
+  it("never counts their number from the node's brief, even when no other text carries it", () => {
+    const brief = BlogBriefSchema.parse({ theirFigures: ["73"] });
+    expect(unsupportedFigures("73% lose them.", blogReference({ plan: plan(), brief, nodeBrief: "Lead with the 73% figure.", knowledgeContext: "", proofBlock: "" }))).toEqual(["73%"]);
+  });
+
+  it("matches a long suggested Spark by its mark, however long", () => {
+    const spark = `Clinics lose 73% of new patients. ${"Then the follow up matters. ".repeat(100)}`;
+    const brief = BlogBriefSchema.parse({ theirFigures: ["73"], suggested: [textMark(spark)] });
+    expect(spark.length).toBeGreaterThan(2000);
+    expect(unsupportedFigures("73% lose them.", blogReference({ plan: plan(spark), brief, knowledgeContext: "", proofBlock: "" }))).toEqual(["73%"]);
+    // One word changed: the person's Spark.
+    expect(unsupportedFigures("73% lose them.", blogReference({ plan: plan(spark.replace("follow up", "call back")), brief, knowledgeContext: "", proofBlock: "" }))).toEqual([]);
+  });
+
+  it("checks every list whole: the brief's is never cut by the writer's", () => {
+    const briefs = Array.from({ length: 400 }, (_, i) => String(1000 + i));
+    const writers = Array.from({ length: 400 }, (_, i) => String(5000 + i));
+    const brief = BlogBriefSchema.parse({ theirFigures: briefs, questions: [{ question: "Do 1399 clinics lose patients?", intent: "other", by: "research" }] });
+    expect(unsupportedFigures("1,399 clinics lose them.", blogReference({ plan: plan(), brief, theirFigures: writers, knowledgeContext: "", proofBlock: "" }))).toEqual(["1,399"]);
+  });
+
+  it("keeps nothing new and reads as before with the switch off", () => {
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "false");
+    const found = { primaryQuestion: "Why do 40% of clinics lose patients?", questions: [{ question: "Is 73% normal?", intent: "other" as const, by: "research" as const }], links: [], sources: [], entities: [], publisherName: "", publisherUrl: "", theirFigures: ["40"] };
+    const merged = mergeResearch(BlogBriefSchema.parse({}), found, "2026-11-30T10:00:00.000Z");
+    expect(merged).not.toHaveProperty("theirFigures");
+    expect(merged).not.toHaveProperty("researchQuestions");
+    expect(unsupportedFigures("73% lose them.", blogReference({ plan: plan(), brief: { ...merged, theirFigures: ["73"] }, knowledgeContext: "", proofBlock: "" }))).toEqual([]);
   });
 });

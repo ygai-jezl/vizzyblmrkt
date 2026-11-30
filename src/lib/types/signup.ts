@@ -47,11 +47,42 @@ export type ConversationTurn = z.infer<typeof ConversationTurnSchema>;
  * `summary` the browser once could send is no longer taken, and one stored
  * before is never read.
  */
+/**
+ * Where AI's reading of a chat stands: tried and to be tried again (`pending`), done, or given up
+ * after its tries (`failed`, VOICE_INSIGHT_TRIES in src/lib/voiceInsights/read.ts).
+ */
+export const VoiceInsightStateSchema = z.enum(["pending", "done", "failed"]);
+export type VoiceInsightState = z.infer<typeof VoiceInsightStateSchema>;
+
+/**
+ * AI's reading of a voice chat (VOICE_INSIGHTS_ENABLED, ADR-0032): a summary of at most 280
+ * characters and the launch's probe topics that came up, each resting on the person's own words,
+ * scrubbed of their name and address. Kept on the sign-up, so it is erased and exported with it.
+ * Shown to admins only, as the transcript is.
+ */
+export const VoiceInsightSchema = z.object({
+  summary: z.string().max(280),
+  topics: z.array(z.string().max(200)).max(5),
+  model: z.string().max(80),
+  promptVersion: z.number().int().min(0),
+  at: z.string(), // ISO 8601
+  state: VoiceInsightStateSchema,
+  tries: z.number().int().min(0),
+});
+export type VoiceInsight = z.infer<typeof VoiceInsightSchema>;
+
 export const AiConversationDataSchema = z.object({
   completed: z.boolean(),
   transcript: z.array(ConversationTurnSchema).max(200),
   capturedAt: z.string(), // ISO 8601
   bonusApplied: z.boolean(),
+  /**
+   * The notice the widget showed before the chat ("v1"), kept only while the launch read chats
+   * with AI. A chat without it is never read by AI (decision 40).
+   */
+  notice: z.string().max(10).optional(),
+  /** AI's reading of the chat, once there is one (or its tries, while it fails). */
+  insight: VoiceInsightSchema.optional(),
 });
 export type AiConversationData = z.infer<typeof AiConversationDataSchema>;
 
@@ -139,8 +170,16 @@ export const SignupSchema = z.object({
     .object({
       minted: z.number().int().min(0),
       lastAt: z.string(), // ISO 8601
+      /** The notice the widget showed with the latest token, while the launch read chats with AI (ADR-0032). */
+      notice: z.string().max(10).optional(),
     })
     .optional(),
+  /**
+   * A saved voice chat waits for AI's reading (VOICE_INSIGHTS_ENABLED): set by the complete route
+   * only when the switch, the brand's grant, the launch's opt in and the notice are all there, and
+   * taken off once the reading is done or given up. The tick finds these by equality.
+   */
+  voiceInsightDue: z.boolean().optional(),
 
   /**
    * Admin "Move up" boost — a manual, additive queue-position bump set from the

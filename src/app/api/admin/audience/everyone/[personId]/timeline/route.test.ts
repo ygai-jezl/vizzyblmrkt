@@ -62,3 +62,34 @@ describe("GET a person's timeline", () => {
     expect((await get("ct_..%2F")).status).toBe(404);
   });
 });
+
+describe("AI's summary of a voice chat on the timeline (ADR-0032)", () => {
+  const chatEntry = async () => ((await (await get(SAM)).json()) as { entries: Array<{ kind: string; detail: string | null }> }).entries.find((e) => e.kind === "voice_chat");
+  beforeEach(() => {
+    db.seed("signups", "sig_1", {
+      tenantId: "ten_A",
+      campaignId: "spring",
+      email: "sam@example.com",
+      status: "verified_active",
+      createdAt: "2026-11-01T10:00:00.000Z",
+      aiConversation: {
+        completed: true,
+        transcript: [{ role: "user", text: "We send invoices from a spreadsheet" }],
+        capturedAt: "2026-11-01T10:05:00.000Z",
+        bonusApplied: false,
+        notice: "v1",
+        insight: { summary: "Sends invoices from a spreadsheet.", topics: [], model: "m", promptVersion: 1, at: "2026-11-01T10:10:00.000Z", state: "done", tries: 1 },
+      },
+    });
+  });
+
+  it("reaches an admin with the switch on, never a member, and nobody with it off", async () => {
+    expect((await chatEntry())?.detail).toBeNull();
+    vi.stubEnv("VOICE_INSIGHTS_ENABLED", "true");
+    expect((await chatEntry())?.detail).toBe("Sends invoices from a spreadsheet.");
+    session.getAdminContext.mockResolvedValue(member);
+    const res = await get(SAM);
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(await res.json())).not.toContain("spreadsheet");
+  });
+});

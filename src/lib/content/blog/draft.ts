@@ -25,7 +25,7 @@ import {
   usableSources,
 } from "./brief";
 import { answeredQuestions, citableGaps, evaluateCitable, seenNotes, type CitableReport } from "./citable";
-import { unsupportedFigures } from "./figures";
+import { unsupportedFigures, type FigureReference } from "./figures";
 import { blogWriterThinkingBudget, isBlogEditorialEnabled } from "./flags";
 import { articleLabel, articleLabelDirective, OTHER_DATE_LINE, withOtherLanguages } from "./labels";
 import { slugify } from "./markdown";
@@ -77,6 +77,12 @@ export interface BlogDraftInput {
   competitorAngles?: string;
   /** The context pack, as a prompt block (CREATE_RESEARCH_CONTEXT_ENABLED). */
   contextPack?: string;
+  /**
+   * The competitors' numbers the writer is shown now (their angles, the pack's lines;
+   * CONTENT_THEIR_FIGURES_ENABLED). Its check reads them with the brief's, and they are kept on the
+   * article's meta when there are any, so the fact check reads the same.
+   */
+  theirFigures?: string[];
   /** The brand's usage: every pass's tokens are counted. */
   usage: AiUsage;
 }
@@ -367,7 +373,7 @@ interface Checked {
 }
 
 /** Everything code decides about a draft: the date, the links, the figures, the check. */
-function checkDraft(raw: string, input: BlogDraftInput, reference: string, today: string, editorial = false, language = "en"): Checked | null {
+function checkDraft(raw: string, input: BlogDraftInput, reference: FigureReference, today: string, editorial = false, language = "en"): Checked | null {
   const parsed = parseDraft(raw);
   if (parsed.body.length < 200) return null;
   // A draft that forgot its title still has the question it was asked to answer.
@@ -398,6 +404,7 @@ function checkDraft(raw: string, input: BlogDraftInput, reference: string, today
       .slice(0, 20)
       .map((f) => f.slice(0, 60)),
     removedLinks: linked.removed,
+    ...(input.theirFigures?.length ? { theirFigures: input.theirFigures } : {}),
     ...(editorial ? { style: "editorial" } : {}),
     ...(isNotEnglish(language) ? { language } : {}),
   });
@@ -455,6 +462,7 @@ export async function draftBlogArticle(input: BlogDraftInput, deps: BlogDraftDep
     proofBlock: input.proofBlock,
     // An editorial article may also draw on the brand's notes; otherwise the reference is as before.
     extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : ""].filter(Boolean).join("\n"),
+    theirFigures: input.theirFigures,
   });
 
   const thinking = { thinkingBudget: blogWriterThinkingBudget(), usage: input.usage };

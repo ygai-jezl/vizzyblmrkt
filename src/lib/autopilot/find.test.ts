@@ -17,7 +17,7 @@ import { readNextUp } from "@/lib/nextUp/pick";
 import { countEmbedding } from "@/lib/agents/embeddingTally";
 import { embeddingBatch, usageThisMonth } from "@/lib/plans/meter";
 import { TenantCollection } from "@/lib/tenant/repository";
-import { sortStep } from "./find";
+import { foundItems, sortStep } from "./find";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const B: TenantContext = { ...A, tenantId: "ten_B" };
@@ -93,6 +93,26 @@ describe("finding and sorting", () => {
     expect(trays.trays.use).toEqual([expect.objectContaining({ text: "How does ChatGPT choose which sources to cite?", you: "Our LinkedIn post" })]);
     expect(trays.trays.other[0]!.subject).toBe("Measuring AI visibility");
     expect(trays.trays.drop.length).toBeGreaterThan(0);
+  });
+
+  it("takes every competitor question as asked, numbers and names in them included", async () => {
+    const { deps, clock } = setup();
+    deps.db.seed("competitors", "cmp_rival001", { tenantId: "ten_A", name: "37signals", website: "https://rival.test", site: "rival.test", createdAt: "2026-11-01T00:00:00.000Z" } as never);
+    const theirs = (id: string, question: string, publishedAt: string) =>
+      ({ tenantId: "ten_A", competitorId: "cmp_rival001", url: `https://rival.test/blog/${id}`, title: id, publishedAt, queuedAt: `${publishedAt}T00:00:00.000Z`, status: "read", question, angle: "", subjectIds: [Q.subjectId], stats: [] }) as never;
+    deps.db.seed("competitor_articles", "art_1", theirs("art_1", "How does GA4 attribute ChatGPT traffic?", "2026-11-12"));
+    deps.db.seed("competitor_articles", "art_2", theirs("art_2", "Why do 73% of pages never get cited?", "2026-11-11"));
+    const started = await startFind(A, Q, deps);
+    const id = (started.body as { run: { id: string } }).run.id;
+    clock.t += 20_000;
+    await readRunApi(A, id, deps);
+    await readRunApi(A, id, deps);
+    const items = await foundItems(A, (await getRun(A, id, deps))!, deps);
+    expect(items.filter((i) => i.kind === "theirs")).toEqual([
+      { text: "How does GA4 attribute ChatGPT traffic?", kind: "theirs", them: "37signals" },
+      { text: "Why do 73% of pages never get cited?", kind: "theirs", them: "37signals" },
+    ]);
+    expect(items.some((i) => i.kind === "paa")).toBe(true);
   });
 
   it("sorts without Google when the brand can't look it up, and says why", async () => {
@@ -173,6 +193,15 @@ describe("moving and filing", () => {
     expect((r.body as { run: { trays: { drop: Array<{ text: string }> } } }).run.trays.drop.map((i) => i.text)).toContain("Which pages do AI answers cite?");
     expect((await listLearned(A, deps))[0]).toMatchObject({ kind: "moved", text: "Which pages do AI answers cite?" });
     expect(await moveItem(B, id, { text: "x", to: "use" }, deps)).toEqual({ status: 404, body: { error: "not_found" } });
+  });
+
+  it("marks a moved competitor question as theirs on the Learned list, only with CONTENT_THEIR_FIGURES_ENABLED", async () => {
+    const { deps, id } = await sortedRun();
+    await moveItem(A, id, { text: "Which pages do AI answers cite?", to: "drop" }, deps);
+    expect((await listLearned(A, deps))[0]).not.toHaveProperty("theirs");
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    await moveItem(A, id, { text: "How is AI visibility measured?", to: "use" }, deps);
+    expect((await listLearned(A, deps)).find((e) => e.text === "How is AI visibility measured?")).toMatchObject({ theirs: true });
   });
 
   it("lets admins file only this run's Another subject items for the brand map", async () => {

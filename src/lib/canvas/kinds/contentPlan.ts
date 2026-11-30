@@ -24,6 +24,8 @@ import type { generateNode } from "@/lib/content/create/generateNode";
 import { checkPlanBlogFacts, isCitableBlogPlan, researchPlanBlog } from "@/lib/content/blog/hubActions";
 import { removePlanPageSoftly } from "@/lib/content/blog/pageActions";
 import { reconcileWithSavedMap } from "@/lib/content/blog/mapActions";
+import { agentWritten } from "@/lib/content/blog/brief";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { recordPlanDraft } from "@/lib/agentRecord/drafts";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
 
@@ -191,6 +193,9 @@ export async function authorContentPlanDraft(
   const fields = planFromIntake(intake.data);
   // A subject and question Vizzy named by id are checked against the saved map before they're kept.
   if (fields.blog) fields.blog = await reconcileWithSavedMap(ctx, fields.blog, { db: deps.db });
+  // Vizzy's Spark, main question and What buyers ask are its words, not a person's
+  // (CONTENT_THEIR_FIGURES_ENABLED). Research adds the competitors' numbers it is shown.
+  if (fields.blog && isTheirFiguresEnabled()) fields.blog = agentWritten(fields.blog, fields.scope.spark);
   // The plan keeps no stamp of its own and counts no made: it only gathers pieces, and each piece
   // is stamped and counted under its own writer's kind, as the autopilot's are (learning loops
   // step 5). Nothing could answer a made plan, so it would only ever read as unused.

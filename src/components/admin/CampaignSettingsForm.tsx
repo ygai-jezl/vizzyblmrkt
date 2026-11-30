@@ -11,6 +11,7 @@ import { place } from "@/lib/nav/places";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { useWords } from "./nav/WordsProvider";
+import { READ_WITH_AI } from "@/lib/voiceInsights/words";
 
 const CONTACT_OPTIONS: { value: CampaignSettings["requiredContactDetail"]; label: string }[] = [
   { value: "EMAIL", label: "Email only" },
@@ -75,6 +76,7 @@ export function CampaignSettingsForm({
   senderConfig,
   brandLanguages,
   pageLanguages,
+  voiceInsights = false,
 }: {
   campaignId: string;
   initial: CampaignSettings;
@@ -86,6 +88,8 @@ export function CampaignSettingsForm({
   brandLanguages?: string[];
   /** The launch page's own words in other languages (PAGE_LANGUAGES_ENABLED); absent: off. */
   pageLanguages?: { canAct: boolean };
+  /** Read voice chats with AI shows (VOICE_INSIGHTS_ENABLED). Hidden, the saved value is kept as it is. */
+  voiceInsights?: boolean;
 }) {
   const router = useRouter();
   // A launch is called an idea while the words are on.
@@ -469,6 +473,17 @@ export function CampaignSettingsForm({
             <p className="text-xs text-neutral-500">
               Referral-equivalent boost to the user&apos;s queue position when they finish the chat. 0 = no boost.
             </p>
+            {voiceInsights ? (
+              <div className="space-y-1 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
+                <Toggle
+                  label={READ_WITH_AI.label}
+                  checked={form.aiConversation.readWithAi}
+                  onChange={(v) => setAiConversation("readWithAi", v)}
+                />
+                <p className="pl-6 text-xs text-neutral-500">{READ_WITH_AI.hint}</p>
+                <p className="pl-6 text-xs text-neutral-500">{READ_WITH_AI.plan}</p>
+              </div>
+            ) : null}
           </>
         ) : null}
       </Section>

@@ -93,6 +93,28 @@ describe("fields from elsewhere", () => {
     expect(JSON.stringify(r)).not.toContain("Sheets");
   });
 
+  it("gives AI's summary and topics, and whether Sum up this chat is offered, only when asked for an admin (ADR-0032)", () => {
+    const insight = { summary: "Grows herbs on a balcony.", topics: ["What they grow"], model: "m", promptVersion: 1, at: AT, state: "done" as const, tries: 1 };
+    const chat = { completed: true, transcript: [{ role: "user" as const, text: "I grow herbs" }], capturedAt: AT, bonusApplied: false, notice: "v1", insight };
+    const input = {
+      signups: [
+        { signup: { id: "s1", aiConversation: chat }, launchName: "Spring sale" },
+        { signup: { id: "s2", aiConversation: { ...chat, insight: undefined }, voiceInsightDue: false }, launchName: "Autumn sale" },
+      ],
+      products: [],
+      users: [],
+      connections: new Map(),
+      company: null,
+    };
+    // A member, or the switch off: the row as before, and the words never reach the page.
+    const member = personReadOnly(input);
+    expect(member.voiceChats.map((c) => Object.keys(c).sort())).toEqual([["at", "launchName", "signupId", "turns"], ["at", "launchName", "signupId", "turns"]]);
+    expect(JSON.stringify(member)).not.toContain("balcony");
+    const admin = personReadOnly({ ...input, insights: { nowMs: Date.parse(AT) } });
+    expect(admin.voiceChats.find((c) => c.signupId === "s1")).toMatchObject({ insight: { summary: "Grows herbs on a balcony.", topics: ["What they grow"] }, canSumUp: false });
+    expect(admin.voiceChats.find((c) => c.signupId === "s2")).toMatchObject({ insight: null, canSumUp: true });
+  });
+
   it("reads a company's enrichment, only what it has", () => {
     expect(companyReadOnly({ domain: "example.com", profile: { industry: "Software", employeeRange: "11-50", foundedYear: 2019 } }).map((v) => [v.label, v.value])).toEqual([
       ["Industry", "Software"],

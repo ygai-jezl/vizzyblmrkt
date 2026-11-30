@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { headers, cookies } from "next/headers";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { resolveTenantForRequest, forTenant, getTenantById } from "@/lib/tenant";
+import { widgetVoiceNotice } from "@/lib/voiceInsights/notice";
 import { originFromHeaders } from "@/lib/http/origin";
 import { getLeaderboard } from "@/lib/waitlist/leaderboard";
 import { buildSharePayload } from "@/lib/waitlist/postSignup";
@@ -139,8 +140,10 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
 
   const style = campaign.configurationStyleJson;
   const buttonColor = style.widgetButtonColor ?? "#111827";
+  // The notice line shows while the launch reads its chats with AI (VOICE_INSIGHTS_ENABLED, ADR-0032).
+  const aiNotice = campaign.aiConversation?.enabled ? await widgetVoiceNotice(ctx, campaign, tenant, async () => tenant) : undefined;
   const aiConversation = campaign.aiConversation?.enabled
-    ? { enabled: true, introLine: words?.introLine ?? campaign.aiConversation.introLine }
+    ? { enabled: true, introLine: words?.introLine ?? campaign.aiConversation.introLine, ...(aiNotice ? { notice: aiNotice } : {}) }
     : undefined;
   const heading = words?.waitlistName ?? campaign.waitlistName;
   const statusDescription = words?.statusDescription ?? style.statusDescription;

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IntakeSchema, planFromIntake } from "./intake";
+import { textMark } from "@/lib/content/blog/brief";
 
 const intake = (over: Record<string, unknown> = {}) =>
   IntakeSchema.parse({
@@ -75,6 +76,25 @@ describe("content plan intake", () => {
       expect(plan.blog).not.toHaveProperty("primaryRef");
       expect(planFromIntake(blogHub({ subjectId: null }))).not.toHaveProperty("blog");
     });
+  });
+
+  it("puts the numbers and words of the competitors' it started from on the brief, read leniently", () => {
+    const blog = (theirFigures: unknown) => ({ primaryQuestion: "Why do clinics lose patients?", buyerQuestions: "Why do 73% of clinics lose patients?", theirFigures, suggested: ["Why do 73% of clinics lose patients?", 7], runId: "not a run" });
+    const topology = { hubChannel: "blog", spokeChannels: [] };
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    const brief = planFromIntake(intake({ topology, blog: blog(["73", "a lot", 40]) })).blog!;
+    expect(brief.theirFigures).toEqual(["73"]);
+    // Kept as marks of the words, never the words.
+    expect(brief.suggested).toEqual([textMark("Why do 73% of clinics lose patients?")]);
+    // The run id is the route's to read, never the brief's.
+    expect(brief).not.toHaveProperty("runId");
+    expect(planFromIntake(intake({ topology, blog: blog("73") })).blog).not.toHaveProperty("theirFigures");
+    expect(planFromIntake(intake({ topology, blog: blog([]) })).blog).not.toHaveProperty("theirFigures");
+    // Off: nothing new is kept.
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "false");
+    const off = planFromIntake(intake({ topology, blog: blog(["73"]) })).blog!;
+    expect(off).not.toHaveProperty("theirFigures");
+    expect(off).not.toHaveProperty("suggested");
   });
 
   it("rejects hub URLs that aren't http(s)", () => {

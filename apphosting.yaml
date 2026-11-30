@@ -609,6 +609,21 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Voice chat insights (ADR-0032): AI sums up each sign-up voice chat saved under the widget's
+  # notice, for a launch that ticked Read voice chats with AI, and suggests fields from it while
+  # AUDIENCE_VIZZY_FIELDS_ENABLED is on. Shown on the person page (needs AUDIENCE_FIELDS_ENABLED or
+  # AUDIENCE_TIMELINE_ENABLED). Per brand: voice_insights (Pro and Ultra; list it in
+  # GRANTED_ONLY_FEATURES until AI credits are charged). Off in production until the DPA names the
+  # Gemini API for sign-up voice chats and the AI reading of what people say.
+  - variable: VOICE_INSIGHTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # What people said: themes across a launch's chat summaries (needs VOICE_INSIGHTS_ENABLED).
+  - variable: VOICE_INSIGHTS_THEMES_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Views on People: filters, columns, sort and saved views (team views kept in the settings log),
   # read in memory up to 5,000 people a view, and Vizzy reading saved views' counts (needs
   # AUDIENCE_FIELDS_ENABLED; the screen also needs nav phase 3).
@@ -1133,6 +1148,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Voice chats as a search kind: each chat's AI summary and topics, never what was said, found by
+  # admins only, never by members, Vizzy or the brand context, and never sent to rerank (needs
+  # VOICE_INSIGHTS_ENABLED and SEARCH_INDEX_ENABLED). Off, the scheduled check removes them.
+  - variable: SEARCH_KIND_VOICE_CHAT_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # The brand map family in brand search for every brand, with statuses: subjects, situations,
   # kept notes, questions asked of the team, competitor articles (ADR-0025; needs
   # SEARCH_INDEX_ENABLED). People's search still hides proposals. Once it is rolled out, run
@@ -1287,6 +1309,12 @@ env:
     availability:
       - RUNTIME
   - variable: CREATE_SUGGEST_ANGLE_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # A number in competitors' words never counts as checked in an article unless the brand's own
+  # material, a checked source or a person states it (needs CREATE_BLOG_CITABLE_ENABLED).
+  - variable: CONTENT_THEIR_FIGURES_ENABLED
     value: "false"
     availability:
       - RUNTIME

@@ -228,23 +228,73 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "signup",
     name: "Sign-up",
-    description: "One person joining one launch's waitlist: their address or phone, answers, referral and consent. An identity of a person.",
+    description:
+      "One person joining one launch's waitlist: their address or phone, answers, referral and consent, and their voice chat with AI's summary of it where the launch reads chats with AI. An identity of a person.",
     place: "idea",
     status: "built",
-    madeBy: ["waitlist_rank", "waitlist_voice"],
+    madeBy: ["waitlist_rank", "waitlist_voice", "voice_insights"],
     home: "brand",
     personal: "people",
-    stores: [regional("signups"), ...mirrors("signups")],
+    stores: [
+      regional("signups"),
+      ...mirrors("signups"),
+      {
+        collection: "search_docs",
+        db: "search",
+        definedIn: "src/lib/tenant/searchIndex.ts",
+        path: "brands/{tenantId}/search_docs",
+        note: "a voice chat's AI summary and topics, never what was said, as the people kind voice_chat, found by admins only (SEARCH_KIND_VOICE_CHAT_ENABLED, ADR-0032)",
+      },
+    ],
     links: [
       { to: "idea", via: "campaignId", many: false },
       { to: "person", via: "contacts.campaigns[].signupId", many: false },
     ],
     events: ["signup.joined", "signup.confirmed", "signup.referred", "signup.left"],
     states: ["unverified", "verified_active", "offboarded", "deleted"],
-    erase: { paths: [CONTACT_ERASE, LAUNCH_DELETE], gaps: [BQ_GAP] },
+    erase: {
+      paths: [
+        { ...CONTACT_ERASE, when: "and their chat's summary leaves brand search, forced, whatever any switch says" },
+        { fn: "removeLaunchVoiceChats", file: "src/lib/voiceInsights/searchKind.ts", trigger: "launch", when: "the launch's chat summaries leave brand search before its sign-ups go, forced" },
+        LAUNCH_DELETE,
+        brandPath("removeFromIndex", "src/lib/search/indexer.ts", "the scheduled check removes a chat's summary once it is gone, or while SEARCH_KIND_VOICE_CHAT_ENABLED is off or the brand lacks voice_insights"),
+      ],
+      gaps: [BQ_GAP],
+    },
     export: { paths: [EXPORT_PERSON] },
-    search: { none: PEOPLE_WORDS },
+    search: { kinds: ["voice_chat"] },
     numbers: { gap: COUNTS_GAP },
+  },
+  {
+    id: "voice_theme",
+    name: "What people said",
+    description:
+      "Themes across one launch's sign-up voice chats (VOICE_INSIGHTS_THEMES_ENABLED, ADR-0032): up to 8 labels in AI's words, each with how many people and which sign-ups, rebuilt from the chats' AI summaries every 10 new ones, never from what people said, with no quotes and no names. One record per launch. Everyone on the team sees the labels and counts on the launch; admins open a theme to its people.",
+    place: "idea",
+    status: "built",
+    madeBy: ["voice_insights"],
+    home: "brand",
+    personal: "people",
+    stores: [
+      regional(
+        "voice_themes",
+        "one record per launch (`vt_<campaignId>`), written only through `src/lib/voiceInsights/themeRecords.ts` and `themes.ts`: labels, counts and up to 500 sign-up ids a theme, and how many erases touched it (a count of no one, so a build never puts an erased sign-up back)",
+      ),
+    ],
+    links: [
+      { to: "idea", via: "campaignId", many: false },
+      { to: "signup", via: "each theme's signupIds", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [
+        { fn: "stripSignupFromThemes", file: "src/lib/voiceInsights/themeRecords.ts", trigger: "person", when: "the person's erase takes each of their sign-ups out of its launch's themes, and a theme left with nobody goes" },
+        LAUNCH_DELETE,
+      ],
+    },
+    export: { paths: [{ ...EXPORT_PERSON, fn: "exportWholePerson", when: `${ONE_VIEW}: the themes that hold one of their sign-ups, by label` }] },
+    search: { none: "labels in AI's words across many people, read on the launch's card; a person's own summary is the voice_chat search kind" },
+    numbers: { none: "counts of people per theme show on the launch's card; no agent reads them" },
   },
   {
     id: "invite",
@@ -2882,7 +2932,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "agent_action",
     name: "Agent action",
     description:
-      "One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired). Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts; a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.",
+      "One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired). Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts; a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). With voice chat insights on (VOICE_INSIGHTS_ENABLED, ADR-0032), a value someone stated in a sign-up voice chat AI read becomes a field suggestion here, asked by the system for the tick or by the admin who pressed Sum up this chat, with a voice_chat signal naming the sign-up; the person's page and Review name the launch it came from, never what was said. Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.",
     place: "partner_agent",
     status: "built",
     madeBy: [
@@ -2906,6 +2956,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "investor_quiet",
       "paste_columns",
       "loop_learn",
+      "voice_insights",
     ],
     home: "brand",
     personal: "people",
@@ -2930,6 +2981,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "brand_map", via: "draft, one research run or chat call with hashes of the keys it filed (agent record)", many: false },
       { to: "brand_note", via: "draft, a note Vizzy suggested in a chat (agent record)", many: false },
       { to: "repo_map", via: "draft, learning a product's map from its repo, by product (agent record)", many: false },
+      { to: "signup", via: "a voice_chat signal's ref, on a field suggestion from a sign-up voice chat", many: false },
       { to: "ontology_event", via: "agentActionId, its agent kinds of event", many: true },
     ],
     events: ["agent.proposed", "agent.approved", "agent.acted", "agent.undone", "agent.declined"],

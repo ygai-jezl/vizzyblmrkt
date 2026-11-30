@@ -5,6 +5,7 @@ import { isSearchNoteReadsEnabled } from "@/lib/search/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
 import { isCompetitorsUiEnabled } from "@/lib/competitors/flags";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
 
 /**
@@ -16,6 +17,7 @@ import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnable
 export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), searchNoteReads = isSearchNoteReadsEnabled() }: HelpBodyProps = {}) {
   const imageStyle = isBrandImageStyleUiEnabled();
   const competitors = isCompetitorsUiEnabled();
+  const theirFigures = isTheirFiguresEnabled();
   return (
     <article>
       <H1>Your brand</H1>
@@ -358,6 +360,9 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             Suggest an angle, blog research and the writer also read what competitors wrote on a subject, so a new article takes a
             different angle. A competitor&apos;s own numbers are never used as facts in your articles: only an outside source&apos;s
             number, checked again at its source.
+            {theirFigures
+              ? " The writer may still see their questions, angles and titles, but a number in them never counts as checked in your article unless your own material, a checked source or something you typed states it."
+              : null}
           </P>
         </>
       ) : null}

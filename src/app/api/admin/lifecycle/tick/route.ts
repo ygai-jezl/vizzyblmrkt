@@ -20,6 +20,7 @@ import { isAssetTranslationsEnabled } from "@/lib/i18n/flags";
 import { logTickMemory, timedTickJob } from "@/lib/lifecycle/tickLog";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,6 +73,10 @@ export const dynamic = "force-dynamic";
  *
  * Journey emails in other languages (ASSET_TRANSLATIONS_ENABLED) are planned and translated on every
  * tick, a few calls a run, for the brands a publish marked; the rest cost nothing.
+ *
+ * Voice chat insights (VOICE_INSIGHTS_ENABLED, ADR-0032) run every 5th tick at offset 3, within their
+ * own budget: a page of each granted brand's chats marked due, under its daily cap
+ * (src/lib/voiceInsights/tick.ts).
  */
 const SCHEDULER_LIMIT_MS = 105_000;
 const COMPETITORS_BUDGET_MS = 25_000;
@@ -110,6 +115,8 @@ const AGENT_RECORD_BUDGET_MS = 15_000;
 const RAISE_FOLLOWUPS_BUDGET_MS = 15_000;
 /** Translations (ASSET_TRANSLATIONS_ENABLED): a few calls of up to 45s each, for marked brands only. */
 const TRANSLATIONS_BUDGET_MS = 95_000;
+/** Voice chat insights (VOICE_INSIGHTS_ENABLED): a few reads of up to 30s each, every 5th tick. */
+const VOICE_INSIGHTS_BUDGET_MS = 70_000;
 
 export async function POST(req: Request) {
   const started = Date.now();
@@ -132,8 +139,9 @@ export async function POST(req: Request) {
   const raiseFollowups = isRaiseFollowupsEnabled();
   const translations = isAssetTranslationsEnabled();
   const strategyMonth = isStrategyResultsEnabled();
+  const voiceInsights = isVoiceInsightsEnabled();
   const journeys = product || waitlist || people;
-  if (!journeys && !(machine && (competitors || search || signals || autopilot || liveWatch || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth))) {
+  if (!journeys && !(machine && (competitors || search || signals || autopilot || liveWatch || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights))) {
     return machine
       ? NextResponse.json({ ok: true, skipped: "lifecycle_disabled" })
       : NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -296,6 +304,16 @@ export async function POST(req: Request) {
             return null;
           })
         : Promise.resolve(null);
+      const voiceInsightsRun = voiceInsights
+        ? timedTickJob("voice-insights", async () => {
+            const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + VOICE_INSIGHTS_BUDGET_MS);
+            const { runVoiceInsightsLane } = await import("@/lib/voiceInsights/lane");
+            return runVoiceInsightsLane({ deadlineMs });
+          }).catch((err: unknown) => {
+            console.warn(`[voice-insights] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+            return null;
+          })
+        : Promise.resolve(null);
       if (competitors) {
         // The checks, the article reads and the strategy check run side by side, each within its own budget.
         const [checks, reads, strategy] = await Promise.all([
@@ -346,6 +364,7 @@ export async function POST(req: Request) {
       const raiseFollowupsResult = await raiseFollowupsRun;
       const translationsResult = await translationsRun;
       const strategyMonthResult = await strategyMonthRun;
+      const voiceInsightsResult = await voiceInsightsRun;
       return NextResponse.json({
         ok: true,
         mode: "all_tenants",
@@ -369,6 +388,7 @@ export async function POST(req: Request) {
         ...(raiseFollowupsResult?.brands ? { raiseFollowups: raiseFollowupsResult } : {}),
         ...(translationsResult?.brands ? { translations: translationsResult } : {}),
         ...(strategyMonthResult?.brands ? { strategyMonth: strategyMonthResult } : {}),
+        ...(voiceInsightsResult?.brands ? { voiceInsights: voiceInsightsResult } : {}),
       });
     } finally {
       logTickMemory();

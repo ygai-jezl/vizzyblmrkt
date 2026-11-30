@@ -184,6 +184,8 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
     knowledgeContext: input.knowledgeContext,
     proofBlock: input.proofBlock,
     extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : ""].filter(Boolean).join("\n"),
+    // The competitors' numbers the writer was shown beyond the brief's, as its check read them.
+    theirFigures: current.theirFigures,
   });
   const figuresBefore = unsupportedFigures(copy, reference, { ignoreYears: [year] });
 

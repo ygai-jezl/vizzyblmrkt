@@ -36,6 +36,12 @@ describe("POST …/content-plans/suggest-angle", () => {
     expect(suggest.suggestAngle).toHaveBeenCalledWith(admin, { id: "ws1", name: "Blog" }, { name: "", question: "", questionId: "q_aaaaaaaa", situationId: "sit_aaaaaaaa", previous: "" });
   });
 
+  it("hands the wizard the numbers in the competitors' angles it showed, for the brief", async () => {
+    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: "Call every new patient back.", basis: "map", theirFigures: ["40"] });
+    const res = await POST(req({ questionId: "q_aaaaaaaa" }), params);
+    expect(await res.json()).toEqual({ spark: "Call every new patient back.", basis: "map", theirFigures: ["40"] });
+  });
+
   it("is off until switched on, before anything else is read", async () => {
     vi.stubEnv("CREATE_SUGGEST_ANGLE_ENABLED", "false");
     const res = await POST(req({ name: "x" }), params);

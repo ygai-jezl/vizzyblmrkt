@@ -8,6 +8,8 @@ import { isBlogBrandMapEnabled } from "@/lib/content/blog/flags";
 import { loadArticleMap } from "@/lib/content/blog/mapActions";
 import { isNextUpEnabled } from "@/lib/autopilot/flags";
 import { getRun } from "@/lib/autopilot/runs";
+import { asksText, theirsOnBrief, trayAskLines } from "@/lib/autopilot/trays";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { writeNextFrom } from "@/lib/content/blog/articleMap";
 import { isBrandMapPagesEnabled, isBrandMapSituationsEnabled } from "@/lib/brandMap/flags";
 import { isSuggestAngleEnabled } from "@/lib/content/create/flags";
@@ -59,10 +61,11 @@ export default async function CreatePage({
   const prefill = map && isBrandMapPagesEnabled() && typeof question === "string" ? writeNextFrom(map, question) : null;
   // From Next up's sort: what goes in the article, as What buyers ask (only the run's own question).
   const sorted = prefill && typeof run === "string" && /^run_[a-f0-9]{24}$/.test(run) && isNextUpEnabled() ? await getRun(ctx, run).catch(() => null) : null;
-  const prefillAsks =
-    sorted?.trays && sorted.question?.questionId === prefill?.questionId
-      ? sorted.trays.use.map((i) => (i.kind === "also" ? `Also searched: ${i.text}` : i.text)).join("\n")
-      : null;
+  const ownRun = Boolean(sorted?.trays && sorted.question?.questionId === prefill?.questionId);
+  const prefillAsks = ownRun ? asksText(trayAskLines(sorted!.trays!.use)) : null;
+  // Competitors' questions among them go in as asked, with their figures and words noted (CONTENT_THEIR_FIGURES_ENABLED).
+  const marking = isTheirFiguresEnabled();
+  const prefillTheirs = ownRun && marking ? { ...theirsOnBrief(sorted!.trays!.use), runId: sorted!.id } : null;
 
   return (
     <CreatePanel
@@ -74,6 +77,8 @@ export default async function CreatePage({
       subjectSearch={Boolean(map?.atScale)}
       prefill={prefill}
       prefillAsks={prefillAsks}
+      prefillTheirs={prefillTheirs}
+      theirFigures={marking}
       situations={situations && Boolean(map?.atScale)}
       pageLanguages={isPageLanguagesEnabled()}
       prefillSituation={prefill && map?.situation ? { id: map.situation.id, text: map.situation.text } : null}

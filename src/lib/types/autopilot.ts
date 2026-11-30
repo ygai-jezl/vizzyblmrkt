@@ -30,6 +30,8 @@ export interface LearnedEntry {
   from: "person" | "autopilot";
   at: string;
   by: string | null;
+  /** The text is a question a competitor's article answers: its numbers are theirs. Absent on entries kept before. */
+  theirs?: true;
 }
 
 export const LEARNED_LIMITS = { TEXT: 300, REASON: 200, LIST: 200 } as const;

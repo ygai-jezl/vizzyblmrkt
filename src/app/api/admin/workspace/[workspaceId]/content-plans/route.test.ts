@@ -5,12 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 const BASED = { strategyAt: "2026-11-02T09:00:00.000Z", planAt: null, situationId: "sit_aaaaaa01", slotId: null };
-const store = vi.hoisted(() => ({ picks: [] as Array<Record<string, unknown>> }));
+const store = vi.hoisted(() => ({ picks: [] as Array<Record<string, unknown>>, runs: {} as Record<string, unknown> }));
 vi.mock("@/lib/tenant", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant")>()),
   forTenant: () => ({
     workspaces: { getById: async () => ({ id: "ws1", tenantId: "ten_A", name: "Blog" }) },
     nextUp: { getById: async () => ({ picks: store.picks }) },
+    autopilotRuns: { getById: async (id: string) => store.runs[id] ?? null },
   }),
 }));
 const content = vi.hoisted(() => ({ createContentPlan: vi.fn(async (_ctx: unknown, _ws: string, fields: Record<string, unknown>) => ({ id: "plan_1", strategy: { hubUrl: null }, ...fields })), listContentPlans: vi.fn() }));
@@ -20,6 +21,7 @@ vi.mock("@/lib/content/blog/liveWatchWake", () => ({ wakeLiveWatch: async () => 
 vi.mock("@/lib/content/blog/pageActions", () => ({ syncPlanPageSoftly: async () => undefined }));
 
 const { POST } = await import("./route");
+const { textMark } = await import("@/lib/content/blog/brief");
 
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
 const intake = (blog: Record<string, unknown>) => ({
@@ -54,5 +56,34 @@ describe("POST content-plans from a Next up pick", () => {
     vi.stubEnv("STRATEGY_RESULTS_ENABLED", "false");
     await post(intake({ questionId: "q_aaaaaaa1" }));
     expect(savedBrief()).not.toHaveProperty("basedOn");
+  });
+});
+
+describe("POST content-plans from Write it (CONTENT_THEIR_FIGURES_ENABLED)", () => {
+  const RUN = "run_aaaaaaaaaaaaaaaaaaaaaaaa";
+  const item = (text: string, kind: string) => ({ text, kind, reason: "fits", subject: null, you: null, them: kind === "theirs" ? "Rival" : null });
+  beforeEach(() => {
+    store.runs = {
+      [RUN]: {
+        id: RUN,
+        question: { questionId: "q_aaaaaaa1", text: "How do I stop back pain at my desk?" },
+        trays: { use: [item("Why do 40% of desk workers get back pain?", "theirs"), item("Is 30 minutes of sitting too long?", "paa")], other: [], drop: [] },
+      },
+    };
+  });
+
+  it("adds the competitors' questions the stored run holds to what the page sent", async () => {
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    await post(intake({ questionId: "q_aaaaaaa1", runId: RUN, theirFigures: ["73"], suggested: ["A Spark the wizard suggested"] }));
+    expect(savedBrief()).toMatchObject({ theirFigures: ["73", "40"], suggested: ["A Spark the wizard suggested", "Why do 40% of desk workers get back pain?"].map(textMark) });
+  });
+
+  it("reads no run for another question, or with the switch off, and keeps what the page sent", async () => {
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    await post(intake({ questionId: "q_bbbbbbb2", runId: RUN, theirFigures: ["73"] }));
+    expect(savedBrief()).toMatchObject({ theirFigures: ["73"] });
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "false");
+    await post(intake({ questionId: "q_aaaaaaa1", runId: RUN }));
+    expect(savedBrief()).not.toHaveProperty("theirFigures");
   });
 });

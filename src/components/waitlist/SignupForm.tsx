@@ -36,7 +36,7 @@ interface Props {
   /** When embedded in an iframe, emit a `vizzybl:signup` DOM event on success. */
   embedded?: boolean;
   /** Post-signup AI voice conversation config (the CTA shown on success). */
-  aiConversation?: { enabled: boolean; introLine?: string };
+  aiConversation?: { enabled: boolean; introLine?: string; /** The notice line, while the launch reads chats with AI (ADR-0032). */ notice?: { brand: string } };
   /**
    * The questions as this page shows them, in its language (PAGE_LANGUAGES_ENABLED), by position. The
    * answer sent is still the launch's own option, so answers stay comparable across languages.

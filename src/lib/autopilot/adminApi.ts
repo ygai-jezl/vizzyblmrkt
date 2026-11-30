@@ -25,6 +25,7 @@ import { AutopilotSettingsSchema } from "@/lib/types/autopilot";
 import type { Tenant } from "@/lib/types/tenant";
 import { fileSuggestions } from "@/lib/brandMap/filing";
 import { isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
+import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 
 /**
  * Admin APIs for the next article autopilot on Brand › Brand map. Routes call these after the
@@ -270,6 +271,8 @@ export async function moveItem(ctx: TenantContext, id: string, raw: unknown, dep
       reason: `from ${TRAY_WORD[from]} to ${TRAY_WORD[parsed.data.to]}${run.question ? `, for "${run.question.text}"` : ""}`,
       questionId: run.question?.questionId ?? null,
       from: "person",
+      // A competitor's question (CONTENT_THEIR_FIGURES_ENABLED): its numbers are theirs when the pack quotes it.
+      theirs: isTheirFiguresEnabled() && item.kind === "theirs",
     },
     deps,
   );

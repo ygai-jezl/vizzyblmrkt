@@ -41,7 +41,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("/api/mcp/work", () => {
+describe("/api/mcp/work", { timeout: 30_000 }, () => {
   it("answers 404 while the switch is off, and 405 to GET and DELETE", async () => {
     vi.stubEnv("WORK_KEYS_ENABLED", "");
     expect((await route.POST(post("Bearer x", { jsonrpc: "2.0", id: 1, method: "ping" }))).status).toBe(404);

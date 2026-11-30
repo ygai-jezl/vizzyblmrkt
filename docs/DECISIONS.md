@@ -286,6 +286,18 @@ sending once a day or month is full; a month of transcripts counts each part in 
 outside page saved as both steps keeps both links; `get_work` reads no plans while Work keys are
 off; Work keys help and Review's help match the screens.
 
+Round 3 (15 of 19 confirmed, fixed in `58b44b48`): the installed hook reads only the key its
+install saved, never `YOUGROW_WORK_KEY`, and Cursor's key lives in the global `~/.cursor/mcp.json`;
+Vizzy's `get_work` and Drafts from Vizzy page past coding agents' suggestions, and `get_work` lists
+the waiting ones a person can see, quoted, in `codingAgentsWaiting`; the dedupe never points someone
+at a suggestion their Review doesn't show; a coding agent's suggestion never says it came from a
+chat with Vizzy; a brand move keeps a link or an Unlink made while it runs; `get_session` reads
+every part of a session's notes; plan paging keeps the version; the update line reuses the key an
+earlier install saved for the same copy; a start's folder and branch are scanned; the month's
+transcript cap counts every session; `/developers/work` lists only the protocol versions the server
+agrees to; Work keys help says a task shows its newest summary; the session page shows its lock
+line only when a transcript exists.
+
 ### Switches
 
 | Switch | Needs | Off |

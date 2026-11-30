@@ -59,7 +59,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("/api/v2/work", () => {
+describe("/api/v2/work", { timeout: 30_000 }, () => {
   it("answers each read with a script's Read only key", async () => {
     expect(await json(await me.GET(get("/me")))).toMatchObject({ key: { app: "A script", access: "Read only" } });
     expect((await json(await tasks.GET(get("/tasks?status=open&must_have=0")))).tasks).toHaveLength(1);

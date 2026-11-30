@@ -21,6 +21,15 @@ export function isWorkVizzyEnabled(): boolean {
 }
 
 /**
+ * Quick edit on Work's list: click a task's row and it opens in place, under itself, with
+ * everything its page has (`?open=<ref>`), and changes save one after another. Needs WORK_ENABLED.
+ * Off, the list is today's: the title links to the task's page and `?open` is ignored. Server only.
+ */
+export function isWorkQuickEditEnabled(): boolean {
+  return isWorkEnabled() && process.env.WORK_QUICK_EDIT_ENABLED === "true";
+}
+
+/**
  * Work keys (K's Work slice): a person's key for their coding agent or a script, the keys page, and
  * later the Work MCP server and REST reads that take one. Needs WORK_ENABLED. Server only. Off, the
  * keys routes answer 404 and no key is accepted; keys already made are kept and work again when it

@@ -299,6 +299,7 @@ export {
   deleteWorkTask,
   noteWorkTaskSessions,
   appendWorkLog,
+  appendWorkLogOnce,
   getWorkTask,
   findWorkTask,
   findWorkTaskByRef,

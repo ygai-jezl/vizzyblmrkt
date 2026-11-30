@@ -29,7 +29,7 @@ import { isPlansEnabled } from "./flags";
  * Free: on Free a Work key reads only. It runs no model, so it is held back by tier, not by cost,
  * and it is checked live on every write.
  */
-export const METERED_FEATURES = ["edit_vizzy", "edit_vizzy_learning", "competitors", "competitor_articles", "competitor_finder", "brand_search", "next_up", "article_autopilot", "article_refresh", "onboarding_voice", "translations", "work_keys_write"] as const;
+export const METERED_FEATURES = ["edit_vizzy", "edit_vizzy_learning", "competitors", "competitor_articles", "competitor_finder", "brand_search", "next_up", "article_autopilot", "article_refresh", "onboarding_voice", "raise_kit", "translations", "work_keys_write"] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
 
 /** The features this deployment keeps for granted brands. */

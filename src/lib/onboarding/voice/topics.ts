@@ -4,8 +4,8 @@ import { QUESTIONS, answerLabel } from "../choices";
 
 /**
  * The four topics during and after a call: which Vizzy noted (its silent note_answer calls) and
- * which it heard. The notes only tick the topics on screen; what the server learns after the call
- * is the truth. Pure and client safe.
+ * which it heard. The notes tick the topics on screen and say which Vizzy is still to ask
+ * (./flow.ts); what the server learns after the call is the truth. Pure and client safe.
  */
 
 export type TopicState = "done" | "now" | "next";
@@ -63,6 +63,16 @@ export function topicStates(notes: readonly NoteLike[]): TopicView[] {
     const answer = choice && choice !== "unclear" ? answerLabel(q.key, choice) : "";
     return { key: q.key, label: q.short, state: answer ? "done" : q.key === now ? "now" : "next", answer };
   });
+}
+
+/**
+ * The topics Vizzy is still to ask about, in question order: those with no note at all. A topic
+ * noted "unclear" was asked, with its one follow up (the instruction then says move on), so it
+ * is left out here and left to Vizzy's wrap up after [Time]. It still shows as to come on screen.
+ */
+export function topicsToAsk(notes: readonly NoteLike[]): ProfileKey[] {
+  const noted = latest(notes);
+  return QUESTIONS.filter((q) => !noted.has(q.key)).map((q) => q.key);
 }
 
 /**

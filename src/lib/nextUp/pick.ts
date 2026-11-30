@@ -12,7 +12,7 @@ import { readBrandMap } from "@/lib/brandMap/store";
 import { competitorCoverage, competitorSubjectFlags, stillToAdd, type CoverageFlag } from "@/lib/competitors/coverage";
 import { listCompetitors } from "@/lib/competitors/store";
 import { learnedLines, listLearned } from "@/lib/autopilot/learned";
-import { searchBrand, type SearchOutcome } from "@/lib/search/query";
+import { isBrandHit, searchBrand, type SearchOutcome } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
 import { isBrandSignalsEnabled } from "@/lib/signals/flags";
 import { marketLabel } from "@/lib/signals/markets";
@@ -219,7 +219,8 @@ export function linesFor(
     `${c.answered} of ${c.total} answered, ${days === null ? "no article yet" : `last article ${days} days ago`}`,
   );
   if (read.search?.ok) {
-    const hits = read.search.result.hits;
+    // What the brand wrote only: a search with no viewer never finds people's words (ADR-0032).
+    const hits = read.search.result.hits.filter(isBrandHit);
     const own = hits.filter((h) => OWN_KINDS.has(h.kind)).slice(0, 2);
     const theirs = hits.filter((h) => h.kind === "competitor").slice(0, 2);
     if (own.length) for (const h of own) add(`Yours (${KIND_WORD[h.kind] ?? h.kind}): "${cut(h.title, 90)}"${h.snippet ? `: ${cut(h.snippet, 120)}` : ""}`, { kind: "you", label: "Yours" }, `${KIND_WORD[h.kind] ?? h.kind}: ${h.title}`);

@@ -56,6 +56,26 @@ describe("exportWholePerson", () => {
     expect(JSON.stringify((again as { document: Record<string, unknown> }).document.products)).toContain(other.id);
     expect((await exportWholePerson({ ...ctx, tenantId: "ten_other" }, personIdOf(TENANT_ID, "ada@customer.test"), { db })).found).toBe(false);
   });
+
+  it("lists the voice chat themes that hold one of their sign-ups, whatever any switch says (ADR-0032)", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    db.seed("signups", "s_ada", { tenantId: TENANT_ID, campaignId: "camp1", email: "ada@customer.test", status: "verified_active", createdAt: new Date(T0).toISOString() });
+    await syncPerson(ctx, "ada@customer.test", { db, nowMs: T0 });
+    const person = personIdOf(TENANT_ID, "ada@customer.test");
+    const none = ((await exportWholePerson(ctx, person, { db, nowMs: T0 })) as { document: Record<string, unknown> }).document;
+    expect(none.voiceThemes).toBeUndefined();
+    db.seed("voice_themes", "vt_camp1", {
+      tenantId: TENANT_ID,
+      campaignId: "camp1",
+      themes: [
+        { id: "th_aaaaaaaaaaaa", label: "Moving off spreadsheets", count: 2, signupIds: ["s_ada", "s_bob"] },
+        { id: "th_bbbbbbbbbbbb", label: "Chasing late payments", count: 1, signupIds: ["s_bob"] },
+      ],
+    });
+    const doc = ((await exportWholePerson(ctx, person, { db, nowMs: T0 })) as { document: Record<string, unknown> }).document;
+    expect(doc.voiceThemes).toEqual([{ campaignId: "camp1", signupId: "s_ada", themes: ["Moving off spreadsheets"] }]);
+  });
 });
 
 describe("person moves in an export", () => {

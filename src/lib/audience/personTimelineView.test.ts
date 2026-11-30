@@ -89,6 +89,19 @@ describe("loadPersonTimeline", () => {
     expect(page.entries.filter((e) => e.text.includes("Spring launch") && e.kind === "launch")).toEqual([]);
   });
 
+  it("puts AI's summary on the voice chat entry for an admin only (ADR-0032)", async () => {
+    const { db, id } = await world();
+    const saved = db.raw("signups", "sig_priya") as { aiConversation: Record<string, unknown> };
+    db.seed("signups", "sig_priya", {
+      ...saved,
+      aiConversation: { ...saved.aiConversation, notice: "v1", insight: { summary: "Wants exports to sheets.", topics: [], model: "m", promptVersion: 1, at: iso(T0 + MIN), state: "done", tries: 1 } },
+    });
+    const entry = async (insights?: boolean) => (await loadPersonTimeline(ctx, id, { db, lookup, ...(insights === undefined ? {} : { insights }) }))!.entries.find((e) => e.kind === "voice_chat");
+    expect((await entry(true))?.detail).toBe("Wants exports to sheets.");
+    expect((await entry(false))?.detail).toBeNull();
+    expect((await entry())?.detail).toBeNull();
+  });
+
   it("leaves out a saved voice chat in which the person said nothing (a call that dropped)", async () => {
     const { db, id } = await world();
     const signup = db.raw("signups", "sig_priya")!;

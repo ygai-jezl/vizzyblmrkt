@@ -106,6 +106,16 @@ describe("the voice chat's messages", () => {
     }
   });
 
+  it("tells people the brand keeps the chat and AI reads it, in all six, naming the brand (ADR-0032)", () => {
+    for (const locale of locales) {
+      const text = getMessages(locale)["widget.voice.aiNotice"] ?? "";
+      expect(text, locale).toContain("{brand}");
+      expect(text, locale).toMatch(/AI|KI|IA|الذكاء الاصطناعي/);
+      expect(dashesIn(text), locale).toEqual([]);
+      expect(aiTellsIn(text), locale).toEqual([]);
+    }
+  });
+
   it("writes them in the house style: no dashes as punctuation, no AI tells", () => {
     const keys = [...Object.values(VOICE_CHAT_PROBLEM_KEYS), "widget.voice.endedEarly"];
     for (const locale of locales) {

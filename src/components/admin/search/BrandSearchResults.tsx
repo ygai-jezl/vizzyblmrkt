@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Command, defaultFilter } from "cmdk";
 import { FileText } from "lucide-react";
 import { KIND_GROUPS, KIND_LABEL, MATCH_LABEL, groupOf } from "@/lib/search/labels";
-import type { SearchKind } from "@/lib/search/types";
+import type { IndexKind } from "@/lib/search/types";
 
 interface Hit {
   sourceKey: string;
-  kind: SearchKind;
+  kind: IndexKind;
   title: string;
   url: string;
   snippet: string;

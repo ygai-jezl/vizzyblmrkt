@@ -79,6 +79,7 @@
   "widget.voice.boostedTitle": "¡Puesto mejorado! 🚀",
   "widget.voice.intro": "Ten una breve charla de voz sobre por qué te uniste; esto te hará subir en la fila.",
   "widget.voice.micNotice": "Te pediremos acceso al micrófono. Habla con naturalidad; solo te llevará un minuto.",
+  "widget.voice.aiNotice": "{brand} guarda lo que dices aquí, y una IA lo lee para resumir la conversación.",
   "widget.voice.start": "Empezar a hablar",
   "widget.voice.connecting": "Conectando…",
   "widget.voice.speaking": "Hablando…",

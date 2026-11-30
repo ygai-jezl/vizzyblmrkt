@@ -138,6 +138,12 @@ export const AiConversationSchema = z.object({
   probeTopics: z.array(z.string().max(200)).max(10).optional(),
   // Referral-equivalent boost applied to the signup's queue rank on completion.
   leaderboardBonus: z.number().int().min(0).max(1000),
+  /**
+   * Read voice chats with AI (VOICE_INSIGHTS_ENABLED, ADR-0032): off unless an admin ticks it.
+   * While on, the widget tells people that the brand keeps the chat and AI reads it, and AI sums
+   * up only the chats saved under that notice.
+   */
+  readWithAi: z.boolean().optional(),
 });
 export type AiConversation = z.infer<typeof AiConversationSchema>;
 

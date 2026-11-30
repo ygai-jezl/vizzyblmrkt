@@ -5,6 +5,7 @@ import { isPersonId } from "./paths";
 import { personIdOf, personKeyOf, PRODUCT_USER_KEY_PREFIX } from "./personSync";
 import { readFieldList } from "./fieldList";
 import { labelledValues } from "./fields";
+import { themesForExport } from "@/lib/voiceInsights/themeRecords";
 
 /**
  * Everything YouGrow holds about one product user, as the stored documents — for
@@ -145,7 +146,8 @@ const SIGNUP_SECRET = new Set(["verificationToken"]);
  * waitlist journey progress, their opt-outs, and each product user's own export (the
  * ones the record links and any with their address), and their event history and agent actions
  * (each row once: one already in a product's section is not repeated), and their field values
- * with each field's label, archived ones marked. What "Erase everywhere"
+ * with each field's label, archived ones marked, and the voice chat themes that hold one of their
+ * sign-ups (ADR-0032). What "Erase everywhere"
  * deletes (src/lib/crm/eraseWorker.ts): a store added to one belongs in the other.
  */
 export async function exportWholePerson(
@@ -205,6 +207,8 @@ export async function exportWholePerson(
   ];
   const complete = productDocs.every((d) => d.complete === true) && full.length === 0;
   const { searchTokens: _tokens, ...person } = plain(contact);
+  // The launches' voice chat themes that hold one of their sign-ups (ADR-0032), whatever any switch says.
+  const voiceThemes = await themesForExport(ctx, [...signups.values()], deps.db);
   return {
     found: true,
     document: {
@@ -219,6 +223,7 @@ export async function exportWholePerson(
       launchEmailSends: launchEmailSends.map(plain),
       invites: invites.map(plain),
       waitlistJourneys: waitlistJourneys.map(plain),
+      ...(voiceThemes.length ? { voiceThemes } : {}),
       optOuts: optOuts.map(plain),
       moves: [...moves.values()].map(plain),
       events: events.map(plain),

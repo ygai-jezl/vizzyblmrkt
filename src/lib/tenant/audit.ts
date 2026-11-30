@@ -50,6 +50,8 @@ export interface LaunchDeletionCounts {
   /** The idea's event history and the agent actions about it; only when present. */
   events?: number;
   agentActions?: number;
+  /** The launch's voice chat themes (VOICE_INSIGHTS_THEMES_ENABLED, ADR-0032); only when present. */
+  voiceThemes?: number;
 }
 
 /**

@@ -1,7 +1,7 @@
 import type { BrandNote } from "@/lib/types/brandNote";
 import type { Competitor, CompetitorArticle } from "@/lib/types/competitor";
 import { CHUNK_CHARS } from "./text";
-import type { SearchKind, SearchSource, SearchStatus } from "./types";
+import type { IndexKind, SearchKind, SearchSource, SearchStatus } from "./types";
 
 /**
  * The brand map family (ADR-0025): what brand_map_vectors holds, kept in brand search for every
@@ -38,7 +38,7 @@ export function articleIdOfRef(ref: string): string | null {
 }
 
 /** Whether a record is one of the family every brand keeps (not a brand map question or a competitor's summary). */
-export function isFamilyRecord(kind: SearchKind, ref: string): boolean {
+export function isFamilyRecord(kind: IndexKind, ref: string): boolean {
   if (kind === "subject" || kind === "situation" || kind === "note") return true;
   if (kind === "question") return noteIdOfQuestionRef(ref) !== null;
   if (kind === "competitor") return articleIdOfRef(ref) !== null;

@@ -7,6 +7,7 @@ import {
   type BlogLink,
   type BlogQuestion,
   type BlogSource,
+  type BlogTheirCoverage,
 } from "@/lib/types/contentPlan";
 import { isTheirFiguresEnabled } from "./flags";
 import type { FigureReference } from "./figures";
@@ -222,22 +223,25 @@ export function agentWritten(brief: BlogBrief, spark: string): BlogBrief {
   return suggested.length ? { ...brief, suggested } : brief;
 }
 
-type ServerWords = { theirFigures?: string[]; suggested?: string[]; researchQuestions?: string[] };
+type ServerWords = { theirFigures?: string[]; suggested?: string[]; researchQuestions?: string[]; theirCoverage?: BlogTheirCoverage };
 
 /**
- * A brief a page saves, with the stored brief's competitor numbers and its marks of suggested text
- * and research's questions, never the ones the page sent (all three are the server's). Pure.
+ * A brief a page saves, with the stored brief's competitor numbers, its marks of suggested text and
+ * research's questions, and what competitors' articles on its question cover, never the ones the
+ * page sent (all four are the server's). Pure.
  */
 export function keptTheirFigures<B extends ServerWords>(sent: B, stored: ServerWords | null | undefined): B {
-  const { theirFigures: _figures, suggested: _suggested, researchQuestions: _research, ...rest } = sent;
+  const { theirFigures: _figures, suggested: _suggested, researchQuestions: _research, theirCoverage: _coverage, ...rest } = sent;
   void _figures;
   void _suggested;
   void _research;
+  void _coverage;
   return {
     ...rest,
     ...(stored?.theirFigures !== undefined ? { theirFigures: stored.theirFigures } : {}),
     ...(stored?.suggested !== undefined ? { suggested: stored.suggested } : {}),
     ...(stored?.researchQuestions !== undefined ? { researchQuestions: stored.researchQuestions } : {}),
+    ...(stored?.theirCoverage !== undefined ? { theirCoverage: stored.theirCoverage } : {}),
   } as B;
 }
 

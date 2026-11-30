@@ -20,6 +20,14 @@ vi.mock("@/lib/plans/meter", async (importOriginal) => {
   return { ...real, aiUsage: vi.fn(real.aiUsage) };
 });
 
+// What they cover (COMPETITOR_COVERAGE_ENABLED): the meaning check and the brand's grant, watched.
+const coverage = vi.hoisted(() => ({ coveredIn: vi.fn(), granted: { on: true } }));
+vi.mock("@/lib/competitors/points", async (importOriginal) => ({ ...(await importOriginal<object>()), coveredIn: coverage.coveredIn }));
+vi.mock("@/lib/plans/brandAccess", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/plans/brandAccess")>();
+  return { ...real, brandCanUse: vi.fn(async (ctx: never, feature: never) => (feature === "competitor_articles" ? coverage.granted.on : real.brandCanUse(ctx, feature))) };
+});
+
 import { generateNode, writingPurposeOf, type GenerateNodeInput } from "./generateNode";
 import { generateText } from "@/lib/agents/gemini";
 import { aiUsage } from "@/lib/plans/meter";
@@ -632,5 +640,57 @@ describe("generateNode: the numbers in competitors' words", () => {
     vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "false");
     await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true }, noRag, undefined, draftBlog as never, competitors as never);
     expect((draftBlog.mock.calls[0] as unknown[])[0]).not.toHaveProperty("theirFigures");
+  });
+});
+
+describe("generateNode: which of their points the article covers (COMPETITOR_COVERAGE_ENABLED)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    coverage.granted.on = true;
+  });
+  const on = () => {
+    for (const k of ["CREATE_BLOG_CITABLE_ENABLED", "COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"]) vi.stubEnv(k, "true");
+  };
+  const hub = node({ type: "hub", channel: "blog", brief: "Explain it." });
+  const theirCoverage = {
+    points: [
+      { text: "Strengthen the quads and glutes first", by: ["Knee Co"] },
+      { text: "Warm up before deep squats", by: ["Heel Clinic"] },
+    ],
+    pages: [],
+    at: "2026-11-29T10:00:00.000Z",
+  };
+  const blogPlan: ContentPlan = {
+    ...plan([hub], { objective: "brand_visibility", hubUrl: "https://acmephysio.example/blog/knees" }),
+    topology: { hubChannel: "blog", spokeChannels: [] },
+    blog: BlogBriefSchema.parse({ primaryQuestion: "Why does my knee click when I squat?", publisherName: "Acme Physio", theirCoverage }),
+  };
+  const write = async () => {
+    const draftBlog = vi.fn(async () => ({ body: "# Why does my knee click?\n\n## Build strength\n\nStrengthen the quads first.", meta: BlogArticleMetaSchema.parse({ slug: "knees" }), warnings: [], report: {} }));
+    return generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true }, noRag, undefined, draftBlog as never, (async () => null) as never);
+  };
+
+  it("checks each write against the brief's points and keeps the answer on the meta, worked out again each time", async () => {
+    on();
+    coverage.coveredIn.mockReset();
+    coverage.coveredIn.mockResolvedValueOnce({ covered: ["Strengthen the quads and glutes first"], missing: ["Warm up before deep squats"] });
+    const first = await write();
+    expect(coverage.coveredIn).toHaveBeenCalledWith(ctx, ["Strengthen the quads and glutes first", "Warm up before deep squats"], expect.stringContaining("## Build strength"));
+    expect(first.blog?.theirPoints).toMatchObject({ covered: ["Strengthen the quads and glutes first"], missing: ["Warm up before deep squats"] });
+    coverage.coveredIn.mockResolvedValueOnce({ covered: ["Strengthen the quads and glutes first", "Warm up before deep squats"], missing: [] });
+    expect((await write()).blog?.theirPoints).toMatchObject({ covered: ["Strengthen the quads and glutes first", "Warm up before deep squats"], missing: [] });
+    // Meaning couldn't be read: none is kept, never an old answer.
+    coverage.coveredIn.mockResolvedValueOnce(null);
+    expect((await write()).blog).not.toHaveProperty("theirPoints");
+  });
+
+  it("checks nothing with the switch off, or for a brand without competitor articles", async () => {
+    coverage.coveredIn.mockReset();
+    vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
+    expect((await write()).blog).not.toHaveProperty("theirPoints");
+    on();
+    coverage.granted.on = false;
+    expect((await write()).blog).not.toHaveProperty("theirPoints");
+    expect(coverage.coveredIn).not.toHaveBeenCalled();
   });
 });

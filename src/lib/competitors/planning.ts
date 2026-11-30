@@ -122,6 +122,20 @@ export async function competitorContext(
   return { angles, stats, found };
 }
 
+/**
+ * What a brief says competitors cover, for writing and checking it: only with the switch on and for
+ * a brand that has competitor articles. Null otherwise, so nothing stored earlier is used while off.
+ */
+export async function briefCoverage(
+  ctx: TenantContext,
+  brief: { theirCoverage?: BlogTheirCoverage },
+  deps: Pick<PlanningDeps, "canUse"> = {},
+): Promise<BlogTheirCoverage | null> {
+  if (!isCompetitorCoverageEnabled() || !brief.theirCoverage) return null;
+  const granted = await (deps.canUse ?? ((c) => brandCanUse(c, "competitor_articles")))(ctx).catch(() => false);
+  return granted ? brief.theirCoverage : null;
+}
+
 /** A heading kept for the screen, at most this long. */
 const HEADING_CHARS = 200;
 

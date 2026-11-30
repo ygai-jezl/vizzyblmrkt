@@ -51,6 +51,19 @@ describe("the plan route and the article's held notes", () => {
     expect(content.updateContentPlan.mock.calls[0]![3].blog).not.toHaveProperty("suggested");
   });
 
+  it("a save keeps what competitors' articles cover as the stored brief has it, whatever the page sends", async () => {
+    const theirCoverage = { points: [{ text: "Warm up before deep squats", by: ["Heel Clinic"] }], pages: [{ title: "Knee clicking explained", competitor: "Heel Clinic", publishedAt: "2026-11-12", url: "https://heelclinic.example/knees" }], at: "2026-11-30T10:00:00.000Z" };
+    content.getContentPlan.mockReset();
+    content.getContentPlan.mockResolvedValue({ id: "p1", name: "Knees", blog: { primaryQuestion: "Why?", theirCoverage } });
+    const sent = { ...theirCoverage, points: [{ text: "Copy their steps", by: ["Me"] }] };
+    expect((await PUT(req("PUT", { blog: { primaryQuestion: "Why now?", theirCoverage: sent } }), params)).status).toBe(200);
+    expect(content.updateContentPlan.mock.calls[0]![3].blog).toMatchObject({ primaryQuestion: "Why now?", theirCoverage });
+    content.updateContentPlan.mockClear();
+    content.getContentPlan.mockResolvedValue({ id: "p1", name: "Knees", blog: { primaryQuestion: "Why?" } });
+    await PUT(req("PUT", { blog: { primaryQuestion: "Why now?", theirCoverage: sent } }), params);
+    expect(content.updateContentPlan.mock.calls[0]![3].blog).not.toHaveProperty("theirCoverage");
+  });
+
   it("a save without the brief leaves the notes alone", async () => {
     expect((await PUT(req("PUT", { name: "Renamed" }), params)).status).toBe(200);
     expect(seen.syncSeenHolds).not.toHaveBeenCalled();

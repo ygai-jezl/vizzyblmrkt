@@ -505,6 +505,9 @@ export const BlogBriefSchema = z.object({
   /** Marks of research's questions and the main question it chose (TextMarksSchema): a question a person only
    *  re-labelled is still research's words. The server's, kept on every save. Absent = none. */
   researchQuestions: TextMarksSchema,
+  /** What competitors' articles on its question cover (COMPETITOR_COVERAGE_ENABLED), as research last worked it
+   *  out. The server's, kept on every save; read leniently (one that doesn't parse reads as none). Absent = none. */
+  theirCoverage: BlogTheirCoverageSchema.optional().catch(undefined),
   /** The author's role, for the byline and the author box (CREATE_BLOG_EDITORIAL_ENABLED).
    *  Optional with no default, so briefs saved before parse exactly as they did. */
   authorRole: z.string().max(120).optional(),
@@ -666,6 +669,8 @@ export const BlogArticleMetaSchema = z.object({
   removedLinks: z.array(z.string().max(300)).max(20).default([]),
   /** The competitors' numbers the writer was shown at draft time (TheirFiguresSchema): both checks read them with the brief's. Absent = none. */
   theirFigures: TheirFiguresSchema,
+  /** Which of their points the copy covers, as last written (COMPETITOR_COVERAGE_ENABLED). The writer's: a canvas save keeps it. Absent = not checked. */
+  theirPoints: BlogTheirPointsSchema.optional().catch(undefined),
   /** When the fact check last ran on this copy (ISO); null = not yet. */
   checkedAt: z.string().nullable().default(null),
   /** What the fact check changed, for the operator to see. */

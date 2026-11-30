@@ -1,4 +1,5 @@
-import { anglesBlock, competitorContext, theirFiguresOf } from "@/lib/competitors/planning";
+import { anglesBlock, briefCoverage, competitorContext, theirFiguresOf } from "@/lib/competitors/planning";
+import { coveredIn } from "@/lib/competitors/points";
 import { contextPack, packPromptBlock } from "@/lib/brandContext/pack";
 import { isBrandContextEnabled } from "@/lib/brandContext/flags";
 import { isResearchContextEnabled } from "@/lib/autopilot/flags";
@@ -272,7 +273,7 @@ export async function generateNode(
     bypassEnabledFlag: true,
     ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
   };
-  const [rag, theirs, pack] = await Promise.all([
+  const [rag, theirs, pack, coverage] = await Promise.all([
     retrieve(req).catch(() => null),
     // An article's angles already taken by competitors (COMPETITOR_ARTICLES_PLANNING_ENABLED): blog hubs only.
     citableBlog
@@ -282,6 +283,8 @@ export async function generateNode(
     citableBlog && isResearchContextEnabled() && isBrandContextEnabled()
       ? contextPack(ctx, { questionId: brief.primaryRef ?? null, subjectId: brief.subjectId ?? null, text: brief.primaryQuestion.trim() || plan.scope.spark || plan.name }).catch(() => null)
       : Promise.resolve(null),
+    // What competitors' articles on its question cover, as research found it (COMPETITOR_COVERAGE_ENABLED): blog hubs only.
+    citableBlog ? briefCoverage(ctx, brief).catch(() => null) : Promise.resolve(null),
   ]);
   const knowledgeContext = rag?.formatted ?? "";
   const proofBlock = fenceProof(plan.knowledge.proofAssets ?? []);
@@ -311,6 +314,10 @@ export async function generateNode(
     if (!drafted) {
       return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };
     }
+    // Which of their points the copy covers, matched by meaning (COMPETITOR_COVERAGE_ENABLED): worked
+    // out again on every write, so the meta always speaks for this copy. Not known, none is kept.
+    const checked = coverage?.points.length ? await coveredIn(ctx, coverage.points.map((p) => p.text), drafted.body).catch(() => null) : null;
+    const meta = checked ? { ...drafted.meta, theirPoints: { ...checked, at: new Date().toISOString() } } : drafted.meta;
     const baked = bakeDynamic(drafted.body, dynamic);
     const writerPack = packPromptBlock(pack, "writer");
     return {
@@ -319,7 +326,7 @@ export async function generateNode(
       status: "generated",
       warnings: drafted.warnings,
       format,
-      blog: drafted.meta,
+      blog: meta,
       madeBy: {
         purpose: writingPurposeOf(node.type, citableBlog),
         promptId: drafted.promptId ?? "content.blog_draft",

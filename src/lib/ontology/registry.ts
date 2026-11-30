@@ -525,7 +525,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "competitor",
     name: "Competitor",
     description:
-      "A competitor the brand watches: their sitemap's pages, their news posts, monthly changes, the findings from articles read in full, and the strategy group a person put it in. What they write is worked out from those findings when asked, never stored.",
+      "A competitor the brand watches: their sitemap's pages, their news posts, monthly changes, the findings from articles read in full (with COMPETITOR_COVERAGE_ENABLED, up to 8 main points of each in our words, with no figures), and the strategy group a person put it in. What they write is worked out from those findings when asked, never stored.",
     place: "signals",
     status: "built",
     madeBy: ["competitor_site", "competitor_analysis", "competitor_articles", "competitor_profile"],
@@ -984,10 +984,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "content_plan",
     name: "Content",
-    description: "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text.",
+    description:
+      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers.",
     place: "content",
     status: "built",
-    madeBy: ["blog_research", "autopilot_research", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation"],
+    madeBy: ["blog_research", "autopilot_research", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation", "competitor_points"],
     home: "brand",
     personal: "none",
     stores: [

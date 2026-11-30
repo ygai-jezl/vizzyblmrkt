@@ -120,7 +120,7 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
       olderVersions: Math.max(0, doc.changes.length - VERSIONS_SHOWN),
     },
     // Which numbers YouGrow can put on a slide (never their values), and the launches by name.
-    numbers: { signups: options.waitlist.hasData, growth: options.growth.hasData, launches: options.launches },
+    numbers: { signups: options.waitlist.hasData, growth: options.growth.hasData, launches: options.launches?.map((l) => ({ id: l.id, name: l.name })) ?? null },
     meanings: meaningsOf([...new Set(slides.flatMap((s) => s.blocks.map((b) => b.meaning))), "talkSeconds"]),
     note: ONE_NOTE,
   };

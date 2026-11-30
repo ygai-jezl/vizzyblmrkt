@@ -1,4 +1,4 @@
-import type { LayoutKey, OutlineId, SectionKey, SourceLabel } from "./types";
+import type { LayoutKey, OutlineId, SectionKey, ServerMeaning, SourceLabel } from "./types";
 
 /**
  * Every string people see in the Raise kit, in one place, so the help page can quote them and a
@@ -206,6 +206,31 @@ export const CHECK_WORDS = {
   chart_no_source: "This chart has no source line. Say where the numbers came from.",
   too_many_in_section: (n: number, section: string) => `${n} slides on ${section}. Keep it to 3 at most.`,
   house_style: (found: string) => `Dashes or stock phrases: "${found}". Say it plainly.`,
+  /** Words that say more than the number behind them (claims.ts), one message a rule. */
+  claim_beyond_number: {
+    noun: (said: string, counts: string, noun: string) => `This slide says ${said}, but the number counts ${counts}. Say ${noun}.`,
+    grain: (said: string, is: string) => `This slide says ${said}, but its number is ${is}.`,
+    scope: (said: string, is: string) => `This slide says ${said}, but the number is ${is}.`,
+    strength: (said: string) => `This slide says ${said}. Give the number plainly instead.`,
+    growth: (said: string) => `This slide says ${said}, but no number on it shows growth.`,
+    scale: (said: string) => `This slide says ${said}, but no number on it shows that. Insert a number instead.`,
+  },
+} as const;
+
+/** The parts of a claim_beyond_number message that say what a number is. */
+export const CLAIM_WORDS = {
+  counts: {
+    waitlistSignups: "sign-ups to all your launches",
+    launchSignups: "people on one launch",
+    signupGrowth: "the change in sign-ups",
+  } satisfies Record<ServerMeaning, string>,
+  is: {
+    level: "a count as of now",
+    total: (weeks: number) => `a total over ${weeks} weeks`,
+    change: "a change between two halves of the weeks",
+    typed: "one figure, not one a week or a month",
+  },
+  scope: { launch: "one launch's people", product: "one product's people" },
 } as const;
 
 export const CHECKS_TAB = {

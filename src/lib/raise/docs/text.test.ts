@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { block, NOW } from "./testing/fixtures";
 import {
+  asOfWords,
   clock,
   countWords,
   dayWords,
@@ -68,13 +69,15 @@ describe("words and talk time", () => {
 });
 
 describe("formatting", () => {
-  it("formats counts, money, percents and 'a month'", () => {
+  it("formats counts, money, percents, shares and 'a month'", () => {
     expect(formatValue({ value: 4310, unit: "count" })).toBe("4,310");
     expect(formatValue({ value: 14200, unit: "money", currency: "GBP", per: "month" })).toBe("£14,200 a month");
     expect(formatValue({ value: 6200, unit: "money", currency: "USD", per: null })).toBe("$6,200");
     expect(formatValue({ value: 2.5, unit: "money", currency: "EUR", per: "year" })).toBe("€2.5 a year");
     expect(formatValue({ value: 18.4, unit: "percent" })).toBe("+18%");
     expect(formatValue({ value: -5, unit: "percent" })).toBe("-5%");
+    // A share is a part of a whole, never a rise: no sign.
+    expect(formatValue({ value: 41.2, unit: "share" })).toBe("41%");
     expect(formatValue({ value: null, unit: "count" })).toBe("");
   });
 
@@ -84,5 +87,6 @@ describe("formatting", () => {
     expect(labelWords(block({ source: { kind: "typed", from: "your till" }, asOf: "2025-03-02T00:00:00.000Z" }), NOW)).toBe("Typed by you, from your till, 2 Mar 2025");
     expect(dayWords("2026-01-09T00:00:00.000Z", NOW)).toBe("9 Jan");
     expect(periodWordsFor(12, NOW.toISOString(), NOW)).toBe("12 weeks to 26 Nov");
+    expect(asOfWords(NOW.toISOString(), NOW)).toBe("as of 26 Nov");
   });
 });

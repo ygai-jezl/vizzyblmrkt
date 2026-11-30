@@ -30,6 +30,7 @@ export const RAISE_DOC_LIMITS = {
   personLine: 120,
   typedName: 60,
   typedFrom: 60,
+  wanted: 60,
   quote: 200,
   note: 200,
   series: 12,
@@ -87,7 +88,8 @@ export type OutlineId = (typeof OUTLINE_IDS)[number];
 export const SOURCE_LABELS = ["website", "repo", "brand_map", "brand_strategy", "competitors", "team", "about"] as const;
 export type SourceLabel = (typeof SOURCE_LABELS)[number];
 
-export const BLOCK_UNITS = ["count", "money", "percent"] as const;
+/** percent is a change and shows its sign ("+18%"); share is a part of a whole and shows none ("41%"). */
+export const BLOCK_UNITS = ["count", "money", "percent", "share"] as const;
 export const CURRENCIES = ["GBP", "USD", "EUR"] as const;
 export const BLOCK_GRAINS = ["total", "week", "month"] as const;
 export const WEEK_WINDOWS = [4, 8, 12] as const;
@@ -177,7 +179,14 @@ export const SlidePersonSchema = z.object({
 });
 export type SlidePerson = z.infer<typeof SlidePersonSchema>;
 
-export const SlideNeedSchema = z.object({ id: z.string().regex(NEED_ID), text: Text(L.need) });
+export const SlideNeedSchema = z.object({
+  id: z.string().regex(NEED_ID),
+  text: Text(L.need),
+  /** The evidence item the Need asks for ("recurring_revenue"). Server set: a save keeps it from the stored Need, never from the client. */
+  evidence: z.string().regex(/^[a-z][a-z_]{0,39}$/).optional(),
+  /** The tool the person said the number lives in, in their words. Kept by a save the same way. */
+  wanted: Text(L.wanted).optional(),
+});
 export type SlideNeed = z.infer<typeof SlideNeedSchema>;
 
 /** Vizzy's last draft of a slide (the AI original): never changed by a person's edit. */

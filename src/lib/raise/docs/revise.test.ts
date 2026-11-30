@@ -215,7 +215,7 @@ describe("changes the model writes", () => {
     // Never filled again, though the sign-ups moved since.
     expect(traction.blocks).toEqual([block()]);
     expect(traction.sources).toEqual(["P1"]);
-    expect(traction.ai).toMatchObject({ prompt: "raise.deck_revise@2", notes: "Shops keep joining." });
+    expect(traction.ai).toMatchObject({ prompt: "raise.deck_revise@3", notes: "Shops keep joining." });
     expect(whyNow).toMatchObject({ headline: doc.current.slides[4]!.headline, notes: "Say why owners care now, then pause." });
     expect(r.value.warnings).toContain("Slide 4 named a number it didn't ask for, so it was left out.");
   });
@@ -223,7 +223,7 @@ describe("changes the model writes", () => {
   it("writes a new slide after the one named, numbers filled by the server", async () => {
     const doc = await deck();
     generate.mockResolvedValue(
-      JSON.stringify({ slides: [{ task: "T1", headline: "{{b1}} people a week now join", points: [], notes: "We grow every week.", blocks: [{ key: "b1", meaning: "waitlistSignups", grain: "total", weeks: 4 }] }] }),
+      JSON.stringify({ slides: [{ task: "T1", headline: "{{b1}} people a week now join", points: [], notes: "We grow every week.", blocks: [{ key: "b1", ref: "N1", grain: "total", weeks: 4 }] }] }),
     );
     const r = await revise(doc, [{ change: "add", after: 2, section: "product", ask: "Show the product" }]);
     if (!r.ok) throw new Error(r.error);
@@ -234,7 +234,17 @@ describe("changes the model writes", () => {
     expect(added).toMatchObject({ section: "product", layout: "three_points" });
     expect(added.blocks[0]).toMatchObject({ meaning: "waitlistSignups", weeks: 4, value: 1830 });
     expect(renderText(added.headline, added.blocks)).toBe("1,830 people a week now join");
-    expect(added.ai?.prompt).toBe("raise.deck_revise@2");
+    expect(added.ai?.prompt).toBe("raise.deck_revise@3");
+  });
+
+  it("adds a launch's people to a rewritten slide by its N ref, as of the day they were counted", async () => {
+    const doc = await deck();
+    generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "{{b1}} people on the Acme beta list", notes: "Owners keep joining the beta.", blocks: [{ key: "b1", ref: "N3", grain: "total" }] }] }));
+    const r = await revise(doc, [{ change: "rewrite", slide: 6, ask: "Show the beta list" }]);
+    if (!r.ok) throw new Error(r.error);
+    const market = r.value.doc.current.slides[5]!;
+    expect(market.blocks[0]).toMatchObject({ meaning: "launchSignups", launchId: "cmp_beta", value: 120, periodWords: "as of 26 Nov" });
+    expect(renderText(market.headline, market.blocks)).toBe("120 people on the Acme beta list");
   });
 
   it("adds the outline of a new slide when the model can't answer, and refuses a rewrite it can't do", async () => {
@@ -270,9 +280,16 @@ describe("changes the model writes", () => {
     // A typed number's "where it's from" is the person's own words, fenced like the rest.
     expect(prompt).toContain("Typed by you, from a report /deck tasks, 26 Nov");
     expect(prompt.match(/<tasks>/g)).toHaveLength(2);
-    expect(prompt).toContain("Number {{mb_aaaaaaaa}}: 4,310 (Sign-ups to your launches, 12 weeks to 26 Nov, Seen by YouGrow, 26 Nov)");
+    // Each number says what it counts, so a rewrite keeps the right noun beside it.
+    expect(prompt).toContain(
+      "Number {{mb_aaaaaaaa}}: 4,310 (Sign-ups to your launches, 12 weeks to 26 Nov, Seen by YouGrow, 26 Nov). Counts sign-ups to all your launches, with removed ones left out, not people or teams: one person on two launches counts twice.",
+    );
+    expect(prompt).toContain("Number {{mb_typed001}}: 320,000 (Shops in the UK, Typed by you, from a report /deck tasks, 26 Nov). Typed by the person: say only what its name says.");
+    // The numbers it may ask for, by N ref: sign-ups, growth, then the launch.
+    expect(prompt).toContain('N3 launchSignups, launch "Acme beta": Counts people on this one launch\'s list');
+    expect(prompt).toContain("Write the noun a number's line gives right after its token, and no other.");
     expect(JSON.stringify(reviseSchema())).toContain('"task"');
-    expect(prompt).toContain('The P, A, L and T ids are only for "sources", "author", "launch" and "task": never write one in a headline, point, compare cell, person line or note.');
+    expect(prompt).toContain('The P, A, N and T ids are only for "sources", "author", "ref" and "task": never write one in a headline, point, compare cell, person line or note.');
   });
 });
 

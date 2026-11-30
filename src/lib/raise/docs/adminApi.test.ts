@@ -4,9 +4,10 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 
-const { byLabel, deckView, raiseAdmin, raiseReader, slidesFromInput } = await import("./adminApi");
+const { byLabel, deckView, raiseAdmin, raiseReader, saveFromRequest, slidesFromInput } = await import("./adminApi");
+const { saveBody } = await import("./edit");
 const { metricReader } = await import("./metrics");
-const { createRaiseDoc, saveRaiseVersion } = await import("./store");
+const { createRaiseDoc, readRaiseDoc, saveRaiseVersion } = await import("./store");
 const { ACME, ACME_MEMBER, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
 type RaiseDoc = import("./types").RaiseDoc;
 
@@ -108,5 +109,34 @@ describe("a person's slides", () => {
     (changed[5]!.blocks[1] as unknown as { value: number }).value = 210000;
     const restamped = await slidesFromInput({ ...ACME, userId: "usr_other" }, stored, changed as never, reader);
     expect(restamped[5]!.blocks[1]).toMatchObject({ value: 210000, source: { typedBy: "usr_other" } });
+  });
+});
+
+describe("saving a deck's Needs", () => {
+  it("keeps a Need's evidence and the tool the person named through a save round trip, and never takes them from the client", async () => {
+    const doc = await deck();
+    // As the server sets them (evidence at draft, the tool from the pick card): stored on the Need.
+    const slides = doc.current.slides.map((s, i) => (i === 3 ? { ...s, needs: [{ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "recurring_revenue", wanted: "Paddle" }] } : s));
+    const stored = await saveRaiseVersion(ACME, doc.id, { baseVersion: 1, slides, by: "vizzy" }, { db });
+    if (!stored.ok) throw new Error(stored.error);
+    expect(stored.value.doc.current.slides[3]!.needs[0]).toEqual({ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "recurring_revenue", wanted: "Paddle" });
+
+    // The studio sends the slides back as they are, with a new Need the client dressed up as evidence.
+    const body = saveBody(2, doc.title, stored.value.doc.current.slides) as unknown as { slides: Array<{ needs: unknown[] }> };
+    body.slides[3]!.needs = [
+      { id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "retention", wanted: "Something else" },
+      { text: "burn and runway", evidence: "burn_runway", wanted: "Xero" },
+    ];
+    const res = await saveFromRequest(ACME, doc.id, { ...body, note: "Kept the Needs." }, { db, theme, metrics, granted: async () => true, limited: async () => false });
+    expect(res.status).toBe(200);
+    const after = (await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[3]!.needs;
+    expect(after[0]).toEqual({ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "recurring_revenue", wanted: "Paddle" });
+    expect(after[1]).toEqual({ id: expect.stringMatching(/^nd_[a-z0-9]{8}$/), text: "burn and runway" });
+  });
+
+  it("reads a stored S1 deck, whose Needs have only an id and its words, unchanged", async () => {
+    const doc = await deck();
+    expect(doc.current.slides[3]!.needs).toEqual([{ id: "nd_aaaaaaaa", text: "a number that shows demand" }]);
+    expect(await readRaiseDoc(ACME, doc.id, { db })).toEqual(doc);
   });
 });

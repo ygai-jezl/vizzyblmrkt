@@ -9,7 +9,8 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { pointsCap } from "./layouts";
-import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type MetricReader } from "./metrics";
+import type { Band, Trend } from "./claims";
+import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type MetricReader, type NumberOptions } from "./metrics";
 import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, kindLabel, outlineFor, outlineIdFor, type Outline } from "./outlines";
 import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
 import { createRaiseDoc, type RaiseResult, type StoreDeps } from "./store";
@@ -17,7 +18,6 @@ import {
   LAYOUT_KEYS,
   RAISE_DOC_LIMITS as L,
   SECTION_KEYS,
-  SERVER_MEANINGS,
   newId,
   stageFor,
   type DeckAudience,
@@ -26,6 +26,7 @@ import {
   type MetricBlock,
   type RaiseDoc,
   type SectionKey,
+  type ServerMeaning,
   type Slide,
   type SlideNeed,
 } from "./types";
@@ -40,7 +41,7 @@ import { MISSING_WORDS, NOTE_WORDS, OUTLINE_NEED, SECTION_LABEL, SOURCE_LABEL_WO
  * Saved as version 1, a draft: nothing is sent or shared.
  */
 
-export const DRAFT_PROMPT = { id: "raise.deck_draft", version: 2 } as const;
+export const DRAFT_PROMPT = { id: "raise.deck_draft", version: 3 } as const;
 export const DRAFT_PROMPT_TAG = `${DRAFT_PROMPT.id}@${DRAFT_PROMPT.version}`;
 export const DRAFT_TIMEOUT_MS = 75_000;
 const THINKING = 512;
@@ -107,12 +108,49 @@ export function packText(pack: RaisePack): string {
   return pack.lines.map((l) => `${l.id} [${SOURCE_LABEL_WORDS[l.label]}] ${fenced(l.text)}`).join("\n");
 }
 
+/** A number the prompt offers, by its N ref: what a block ask names. */
+export interface NumberRef {
+  /** "N1", "N2"... in the order the prompt lists them. */
+  ref: string;
+  meaning: ServerMeaning;
+  launchId?: string;
+  launchName?: string;
+  band?: Band | null;
+  trend?: Trend;
+}
+
+/** The numbers with data, as N refs: sign-ups, their growth, then one per launch (at most 9). */
+export function numberRefs(numbers: NumberOptions): NumberRef[] {
+  const out: Omit<NumberRef, "ref">[] = [];
+  if (numbers.waitlist.hasData) out.push({ meaning: "waitlistSignups", band: numbers.waitlist.band, trend: numbers.waitlist.trend });
+  if (numbers.growth.hasData) out.push({ meaning: "signupGrowth" });
+  for (const l of (numbers.launches ?? []).slice(0, 9)) out.push({ meaning: "launchSignups", launchId: l.id, launchName: l.name, band: l.band });
+  return out.map((r, i) => ({ ref: `N${i + 1}`, ...r }));
+}
+
+/** What a number counts, said to the model: the noun to write after its figure, and what it isn't. */
+export const NUMBER_TELL: Record<ServerMeaning, string> = {
+  waitlistSignups: "Counts sign-ups to all your launches, with removed ones left out, not people or teams: one person on two launches counts twice.",
+  signupGrowth: "The change in sign-ups between the first and second half of the weeks, as a percent: never a count of anything.",
+  launchSignups: "Counts people on this one launch's list, not sign-ups, teams or customers.",
+};
+
+/** A size for the model in words, never the figure. */
+const BAND_TELL: Record<Band, string> = { under_10: "under 10", tens: "tens", hundreds: "hundreds", thousands: "thousands or more" };
+const TREND_TELL: Record<Trend, string> = { rising: "rising", falling: "falling", flat: "flat", too_few: "too few to tell" };
+
+/** The numbers list for a prompt, one N ref a line, each with what it counts, its grains, its size and its trend. */
 export function numbersText(pack: RaisePack): string {
-  const out: string[] = [];
-  if (pack.numbers.waitlist.hasData) out.push('waitlistSignups: sign-ups to the brand\'s launches each week, for the last 12 weeks. Ask with grain "week" for the chart and grain "total" for the number.');
-  if (pack.numbers.growth.hasData) out.push("signupGrowth: the second half of the weeks against the first, as a percent.");
-  (pack.numbers.launches ?? []).slice(0, 9).forEach((l, i) => out.push(`launchSignups with launch L${i + 1}: the people on the launch "${fenced(l.name).replace(/"/g, "'")}".`));
-  return out.length ? out.join("\n") : "(none has data yet: leave a need instead)";
+  const out = numberRefs(pack.numbers).map((r) => {
+    const size = r.band ? ` Size: ${BAND_TELL[r.band]}.` : "";
+    if (r.meaning === "waitlistSignups") {
+      const trend = r.trend ? ` Trend: ${TREND_TELL[r.trend]}.` : "";
+      return `${r.ref} waitlistSignups: ${NUMBER_TELL.waitlistSignups} Grains: "total" for one number, "week" for a chart week by week; "weeks" 4, 8 or 12 (12 when left out).${size}${trend}`;
+    }
+    if (r.meaning === "signupGrowth") return `${r.ref} signupGrowth: ${NUMBER_TELL.signupGrowth} Grain: "total"; "weeks" 4, 8 or 12.`;
+    return `${r.ref} launchSignups, launch "${fenced(r.launchName).replace(/"/g, "'")}": ${NUMBER_TELL.launchSignups} Grain: "total" only: one count as of today, no weekly figure.${size}`;
+  });
+  return out.length ? out.join("\n") : "(none has data yet: YouGrow adds the Needs for numbers)";
 }
 
 export function draftPrompt(pack: RaisePack, outline: Outline, input: Pick<DraftInput, "brief">, today: Date): string {
@@ -129,7 +167,7 @@ export function draftPrompt(pack: RaisePack, outline: Outline, input: Pick<Draft
   });
 }
 
-/** The answer's shape: enums for section, layout and meaning, no item counts (counts are checked in code). */
+/** The answer's shape: enums for section, layout and grain, a number asked for by its N ref, no item counts (counts are checked in code). */
 export function responseSchema(): Record<string, unknown> {
   const text = { type: "string" };
   const list = { type: "array", items: text };
@@ -156,8 +194,8 @@ export function responseSchema(): Record<string, unknown> {
               type: "array",
               items: {
                 type: "object",
-                properties: { key: text, meaning: { type: "string", enum: [...SERVER_MEANINGS] }, grain: { type: "string", enum: ["total", "week"] }, weeks: { type: "integer" }, launch: text },
-                required: ["key", "meaning", "grain"],
+                properties: { key: text, ref: text, grain: { type: "string", enum: ["total", "week"] }, weeks: { type: "integer" } },
+                required: ["key", "ref", "grain"],
               },
             },
             needs: list,
@@ -186,7 +224,7 @@ export const ModelSlideSchema = z.object({
     .catch(null),
   people: z.array(z.object({ author: Str, line: Str })).catch([]),
   notes: Str,
-  blocks: z.array(z.object({ key: Str, meaning: Str, grain: Str, weeks: z.number().nullish().catch(null), launch: z.string().nullish().catch(null) })).catch([]),
+  blocks: z.array(z.object({ key: Str, ref: Str, grain: Str, weeks: z.number().nullish().catch(null) })).catch([]),
   needs: z.array(Str).catch([]),
   sources: z.array(Str).catch([]),
 });
@@ -226,31 +264,27 @@ export interface BuildCtx {
 const WEEKS = new Set([4, 8, 12]);
 
 /**
- * The model's block asks, as server requests: a launch by its L number, the default window 12
- * weeks. At most `room` of them (a slide holds 3 blocks).
+ * The model's block asks, as server requests: each number by its N ref in the prompt's list, the
+ * default window 12 weeks. An unknown ref is left out with a warning. At most `room` of them (a
+ * slide holds 3 blocks).
  */
 export function requestsOf(m: ModelSlide, pack: RaisePack, warnings: string[], n: number, room: number = L.blocks): Array<{ key: string; req: BlockRequest }> {
+  const refs = new Map(numberRefs(pack.numbers).map((r) => [r.ref, r]));
   const out: Array<{ key: string; req: BlockRequest }> = [];
   for (const b of m.blocks) {
     if (out.length >= room) break;
     if (!/^b[1-3]$/.test(b.key) || out.some((o) => o.key === b.key)) continue;
-    if (!(SERVER_MEANINGS as readonly string[]).includes(b.meaning)) {
+    const r = refs.get(b.ref.trim().toUpperCase());
+    if (!r) {
       warnings.push(`Slide ${n} asked for a number YouGrow doesn't hold, so it was left out.`);
       continue;
     }
-    const meaning = b.meaning as BlockRequest["meaning"];
     const weeks = (b.weeks && WEEKS.has(b.weeks) ? b.weeks : 12) as 4 | 8 | 12;
-    if (meaning === "launchSignups") {
-      const i = /^L(\d+)$/.exec(b.launch ?? "")?.[1];
-      const launch = i ? pack.numbers.launches?.[Number(i) - 1] : undefined;
-      if (!launch) {
-        warnings.push(`Slide ${n} asked for an unknown launch, so it was left out.`);
-        continue;
-      }
-      out.push({ key: b.key, req: { meaning, grain: "total", launchId: launch.id } });
+    if (r.meaning === "launchSignups") {
+      out.push({ key: b.key, req: { meaning: r.meaning, grain: "total", launchId: r.launchId } });
       continue;
     }
-    out.push({ key: b.key, req: { meaning, grain: meaning === "waitlistSignups" && b.grain === "week" ? "week" : "total", weeks } });
+    out.push({ key: b.key, req: { meaning: r.meaning, grain: r.meaning === "waitlistSignups" && b.grain === "week" ? "week" : "total", weeks } });
   }
   return out;
 }

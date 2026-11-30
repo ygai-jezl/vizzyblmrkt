@@ -932,15 +932,15 @@ export const MEANINGS = {
   // ----- The Raise kit's number blocks (src/lib/raise/docs/metrics.ts) -----
   waitlistSignups: {
     name: "Waitlist sign-ups",
-    definition: "Sign-ups to the brand's launches in the period, counted as Insights counts them.",
+    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts, with removed sign-ups left out.",
     grain: "one sign up",
     unit: "count",
     source: "the app's own sign-up records",
-    caveat: "Someone who joins two launches counts twice. At most the last 12 weeks.",
+    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. At most the last 12 weeks.",
   },
   launchSignups: {
     name: "People on a launch",
-    definition: "Different people on one launch's list now, one per email address.",
+    definition: "Different people on one launch's list as of the day it was read, one per email address.",
     grain: "one person",
     unit: "count",
     source: "the brand's People list",
@@ -952,7 +952,7 @@ export const MEANINGS = {
     grain: "a period of whole weeks",
     unit: "percent",
     source: "the app's own sign-up records",
-    caveat: "A small first half makes a big percent: read it beside the counts.",
+    caveat: "Shown only when the first half has at least 10 sign-ups, since a small first half makes a big percent.",
   },
   talkSeconds: {
     name: "Talk time",

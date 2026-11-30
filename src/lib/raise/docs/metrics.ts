@@ -3,18 +3,21 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isOneViewEnabled } from "@/lib/audience/flags";
 import { sourceNames } from "@/lib/audience/peopleList";
 import { loadWeeklySignups, type WeekPoint } from "@/lib/insights/overview";
-import { dayWords, formatValue, periodWordsFor } from "./text";
+import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
+import { asOfWords, dayWords, formatValue, periodWordsFor } from "./text";
 import { RAISE_DOC_LIMITS as L, newId, type MetricBlock, type ServerMeaning, type Slide } from "./types";
 import { BLOCK_NAME, BLOCK_SHORT, MISSING_WORDS } from "./words";
 
 /**
  * Metric blocks: the numbers on a slide. The server fills YouGrow's own numbers by meaning key
  * (src/lib/metrics/meanings.ts), each with where it came from and when, so a figure is never the
- * model's or a guess. Sign-ups come from loadWeeklySignups, the same reads Insights and Vizzy's
- * get_insights_summary use, so the numbers match for the same moment. People on a launch count one
- * launch's list (AUDIENCE_ONE_VIEW_ENABLED), never everyone in People, which can hold investors and
- * partners. No data gives a value of null and a Needs callout, never 0. A number a person types is
- * a typed block, stamped with who typed it and when.
+ * model's or a guess. Sign-ups come from loadWeeklySignups, the same windows Insights and Vizzy's
+ * get_insights_summary read, with removed sign-ups left out as the invite funnel leaves them out (so
+ * a deck can show fewer than Insights). Growth needs at least 10 sign-ups in the first half, since a
+ * tiny base makes a big percent. People on a launch count one launch's list as of now
+ * (AUDIENCE_ONE_VIEW_ENABLED), never everyone in People, which can hold investors and partners. No
+ * data gives a value of null and a Needs callout, never 0. A number a person types is a typed block,
+ * stamped with who typed it and when.
  */
 
 /** A server block a slide asks for. */
@@ -35,7 +38,7 @@ export interface LaunchCount {
 export interface MetricDeps {
   db?: FirestoreLike;
   now?: () => Date;
-  /** Twelve rolling 7 day windows of sign-ups, oldest first (loadWeeklySignups). */
+  /** Twelve rolling 7 day windows of sign-ups, removed ones left out, oldest first (loadWeeklySignups). */
   weekly?: (ctx: TenantContext, now: Date) => Promise<WeekPoint[]>;
   /** Each launch with how many different people are on it, or null while the one People list is off. */
   launches?: (ctx: TenantContext) => Promise<LaunchCount[] | null>;
@@ -62,7 +65,7 @@ export function metricReader(ctx: TenantContext, deps: MetricDeps = {}): MetricR
   let launches: Promise<LaunchCount[] | null> | null = null;
   return {
     now,
-    weekly: () => (weekly ??= (deps.weekly ?? ((c, n) => loadWeeklySignups(c, n, deps.db)))(ctx, now).catch(() => [])),
+    weekly: () => (weekly ??= (deps.weekly ?? ((c, n) => loadWeeklySignups(c, n, deps.db, { withoutRemoved: true })))(ctx, now).catch(() => [])),
     launches: () => (launches ??= (deps.launches ?? ((c) => launchCounts(c, deps.db)))(ctx).catch(() => null)),
   };
 }
@@ -110,7 +113,7 @@ export async function fillBlock(reader: MetricReader, req: BlockRequest): Promis
     const half = Math.floor(weeks / 2);
     const first = pts.length === weeks ? sum(pts.slice(0, half)) : null;
     const second = pts.length === weeks ? sum(pts.slice(half)) : null;
-    const value = first && second !== null ? Math.round(((second - first) / first) * 100) : null;
+    const value = first !== null && first >= SMALL_BASE && second !== null ? Math.round(((second - first) / first) * 100) : null;
     const block: MetricBlock = compact({
       ...base,
       grain: "total" as const,
@@ -137,6 +140,7 @@ export async function fillBlock(reader: MetricReader, req: BlockRequest): Promis
     value,
     unit: "count" as const,
     display: value === null ? "" : formatValue({ value, unit: "count" }),
+    periodWords: asOfWords(asOf, now),
     source: { kind: "audience" as const },
   });
   const warning = launches === null ? "People on a launch needs the one People list, which is off here." : !launch ? "That launch wasn't found." : undefined;
@@ -221,12 +225,15 @@ export function sameTyped(b: MetricBlock, input: TypedInput): boolean {
   );
 }
 
-/** What the Insert a number dialog and the prompt may offer: which meanings have data, never their values. */
+/**
+ * What the Insert a number dialog and the prompt may offer: which meanings have data, and for the
+ * prompt how big each is and which way sign-ups go (claims.ts), never their values.
+ */
 export interface NumberOptions {
-  waitlist: { weeks: number; hasData: boolean };
+  waitlist: { weeks: number; hasData: boolean; band?: Band | null; trend?: Trend };
   growth: { hasData: boolean };
   /** Launches with people on them; null while the one People list is off. */
-  launches: Array<{ id: string; name: string }> | null;
+  launches: Array<{ id: string; name: string; band?: Band | null }> | null;
 }
 
 export async function numberOptions(reader: MetricReader): Promise<NumberOptions> {
@@ -234,10 +241,11 @@ export async function numberOptions(reader: MetricReader): Promise<NumberOptions
   const total = pts.length === 12 ? sum(pts) : null;
   const first = pts.length === 12 ? sum(pts.slice(0, 6)) : null;
   const launches = await reader.launches();
+  const hasData = Boolean(total && total > 0);
   return {
-    waitlist: { weeks: 12, hasData: Boolean(total && total > 0) },
-    growth: { hasData: Boolean(first && first > 0) },
-    launches: launches ? launches.filter((l) => l.count > 0).map((l) => ({ id: l.id, name: l.name })) : null,
+    waitlist: { weeks: 12, hasData, ...(hasData ? { band: bandOf(total), trend: trendOf(pts.map((p) => p.signups ?? 0)) } : {}) },
+    growth: { hasData: first !== null && first >= SMALL_BASE },
+    launches: launches ? launches.filter((l) => l.count > 0).map((l) => ({ id: l.id, name: l.name, band: bandOf(l.count) })) : null,
   };
 }
 

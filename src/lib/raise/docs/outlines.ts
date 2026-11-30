@@ -76,7 +76,7 @@ export const SECTION_BRIEF: Record<SectionKey, string> = {
   problem: "the problem in the customer's own words, as one plain statement",
   solution: "how the business solves it, then up to three points on how",
   product: "what the product does today, in up to four short points",
-  traction: "proof people want it: the weekly sign-ups chart and its total",
+  traction: "proof people want it: the strongest numbers listed, said only as big as they are",
   why_now: "why this can work now, as one plain statement",
   market: "how many could buy, worked out from who buys today",
   competition: "what people use today against what this business does better, as two columns",
@@ -84,7 +84,7 @@ export const SECTION_BRIEF: Record<SectionKey, string> = {
   go_to_market: "how it reaches customers and what works so far",
   team: "the people running it, each with one line on why them",
   ask: "how much, what it buys and the milestone it reaches, with no valuation or terms",
-  sales: "the business's sales, steady and checkable, as big numbers",
+  sales: "the business's sales for each of the last 12 months, steady and checkable, as big numbers",
   use_of_funds: "how much to borrow and exactly what the money buys, with no equity words",
   repayment: "how repayments fit the sales through the year",
 };

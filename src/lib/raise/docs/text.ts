@@ -113,13 +113,18 @@ export function formatNumber(n: number): string {
   return new Intl.NumberFormat("en-GB", { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n);
 }
 
-/** A block's figure as a slide shows it: "4,310", "£14,200 a month", "+18%". */
+/**
+ * A block's figure as a slide shows it: "4,310", "£14,200 a month", "+18%" for a change and "41%"
+ * for a share, which has no sign because it is a part of a whole, never a rise.
+ */
 export function formatValue(b: Pick<MetricBlock, "value" | "unit" | "currency" | "per">): string {
   if (b.value === null) return "";
   let out: string;
   if (b.unit === "percent") {
     const v = Math.round(b.value);
     out = `${v > 0 ? "+" : ""}${formatNumber(v)}%`;
+  } else if (b.unit === "share") {
+    out = `${formatNumber(Math.round(b.value))}%`;
   } else if (b.unit === "money") {
     const sign = SIGN[b.currency ?? "GBP"];
     out = b.value < 0 ? `-${sign}${formatNumber(-b.value)}` : `${sign}${formatNumber(b.value)}`;
@@ -143,6 +148,11 @@ export function dayWords(iso: string, now: Date = new Date()): string {
 /** "12 weeks to 26 Nov". */
 export function periodWordsFor(weeks: number, endIso: string, now: Date = new Date()): string {
   return `${weeks} weeks to ${dayWords(endIso, now)}`;
+}
+
+/** "as of 26 Nov": a count of how things stand on one day, such as the people on a launch. */
+export function asOfWords(iso: string, now: Date = new Date()): string {
+  return `as of ${dayWords(iso, now)}`;
 }
 
 /** Where a number came from, with its date: "Seen by YouGrow, 26 Nov", "Typed by you, from your till, 26 Nov". */

@@ -16,6 +16,7 @@ import {
   clip,
   fenced,
   needsFor,
+  NUMBER_TELL,
   numbersText,
   outlineSlide,
   packText,
@@ -60,7 +61,7 @@ import { BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, NOTE_WORDS, OP_ISSUES, SEC
  * Vizzy read; a deck that has moved on since is refused as stale. Always a draft: nothing is sent.
  */
 
-export const REVISE_PROMPT = { id: "raise.deck_revise", version: 2 } as const;
+export const REVISE_PROMPT = { id: "raise.deck_revise", version: 3 } as const;
 export const REVISE_PROMPT_TAG = `${REVISE_PROMPT.id}@${REVISE_PROMPT.version}`;
 export const REVISE_TIMEOUT_MS = 75_000;
 const THINKING = 512;
@@ -507,7 +508,10 @@ function slideText(s: Slide, n: number, now: Date): string {
     for (const r of s.compare.rows) lines.push(`Row: ${fenced(r.left)} | ${fenced(r.right)}`);
   }
   for (const p of s.people ?? []) lines.push(`Person: ${fenced(p.name)}, ${fenced(p.role)}: ${fenced(p.line)}`);
-  for (const b of s.blocks) lines.push(`Number {{${b.id}}}: ${fenced(b.display) || "none yet"} (${fenced(b.name)}${b.periodWords ? `, ${fenced(b.periodWords)}` : ""}, ${fenced(labelWords(b, now))})`);
+  for (const b of s.blocks) {
+    const tell = b.meaning === "typed" ? " Typed by the person: say only what its name says." : ` ${NUMBER_TELL[b.meaning]}`;
+    lines.push(`Number {{${b.id}}}: ${fenced(b.display) || "none yet"} (${fenced(b.name)}${b.periodWords ? `, ${fenced(b.periodWords)}` : ""}, ${fenced(labelWords(b, now))}).${tell}`);
+  }
   if (s.notes) lines.push(`Notes: ${fenced(s.notes)}`);
   for (const need of s.needs) lines.push(`Needs: ${fenced(need.text)}`);
   return lines.join("\n");

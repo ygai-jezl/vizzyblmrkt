@@ -35,6 +35,7 @@ import {
   type PackLine,
   type RaiseDoc,
   type Slide,
+  type SlideNeed,
 } from "./types";
 import { NOTE_WORDS } from "./words";
 
@@ -233,10 +234,18 @@ const SaveBody = z.object({
 /**
  * A person's slides as stored slides. A server block they sent is kept frozen when it is the one
  * already stored, and filled now when it is new; a typed block keeps its stamps unless it changed,
- * then it is stamped with who typed it and when. Vizzy's originals are never taken from the client.
+ * then it is stamped with who typed it and when. A Need keeps what the server set on it (the
+ * evidence it asks for, the tool the person named) from the stored Need with its id. Vizzy's
+ * originals and a Need's server fields are never taken from the client.
  */
 export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: SlideInput[], reader: MetricReader): Promise<Slide[]> {
   const stored = new Map<string, MetricBlock>(doc.current.slides.flatMap((s) => s.blocks.map((b) => [b.id, b] as const)));
+  const storedNeeds = new Map<string, SlideNeed>();
+  for (const n of doc.current.slides.flatMap((s) => s.needs)) if (!storedNeeds.has(n.id)) storedNeeds.set(n.id, n);
+  const needOf = (n: SlideInput["needs"][number]): SlideNeed => {
+    const old = n.id ? storedNeeds.get(n.id) : undefined;
+    return { id: n.id ?? newId("nd"), text: n.text, ...(old?.evidence ? { evidence: old.evidence } : {}), ...(old?.wanted ? { wanted: old.wanted } : {}) };
+  };
   const sourceIds = new Set(doc.sources.map((s) => s.id));
   const slideIds = new Set<string>();
   const blockIds = new Set<string>();
@@ -280,7 +289,7 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
       ...(s.people ? { people: s.people } : {}),
       blocks,
       notes: t(s.notes),
-      needs: s.needs.map((n) => ({ id: n.id ?? newId("nd"), text: n.text })),
+      needs: s.needs.map(needOf),
       sources: s.sources.filter((id) => sourceIds.has(id)),
     });
   }

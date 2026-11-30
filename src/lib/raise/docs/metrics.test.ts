@@ -20,27 +20,49 @@ describe("sign-up blocks", () => {
     // 9 sign-ups over the last 12 weeks, 1 outside them, and another brand's.
     for (const [i, d] of [1, 2, 3, 10, 11, 20, 40, 60, 80, 100].entries()) db.seed("signups", `s${i}`, { tenantId: "ten_acme", campaignId: "camp_spring", status: "verified_active", createdAt: ago(d) });
     db.seed("signups", "other", { tenantId: "ten_other", campaignId: "x", status: "verified_active", createdAt: ago(1) });
+    // Removed sign-ups: one of this brand's, in the last week, and another brand's.
+    db.seed("signups", "gone", { tenantId: "ten_acme", campaignId: "camp_spring", status: "deleted", createdAt: ago(2) });
+    db.seed("signups", "other_gone", { tenantId: "ten_other", campaignId: "x", status: "deleted", createdAt: ago(2) });
   });
 
-  it("match Insights and get_insights_summary on the same data and clock", async () => {
+  it("read Insights' weeks and get_insights_summary's clock, with removed sign-ups left out", async () => {
     const reader = metricReader(ACME, { db, now: () => NOW });
     const total = await fillBlock(reader, { meaning: "waitlistSignups", grain: "total", weeks: 12 });
     const weekly = await fillBlock(reader, { meaning: "waitlistSignups", grain: "week", weeks: 12 });
     const summary = (await agentInsightsSummary(ACME, { lifecycle: false, invites: false, now: NOW }, db)).body as { signups: { weekly: Array<{ weekStart: string; signups: number }> } };
-    const sum = summary.signups.weekly.reduce((n, w) => n + w.signups, 0);
-    expect(sum).toBe(9);
+    // Insights still counts the removed one; the deck doesn't.
+    expect(summary.signups.weekly.reduce((n, w) => n + w.signups, 0)).toBe(10);
     expect(total.block).toMatchObject({ meaning: "waitlistSignups", value: 9, display: "9", periodWords: "12 weeks to 26 Nov", source: { kind: "insights" }, asOf: NOW.toISOString() });
-    expect(weekly.block.series!.map((p) => ({ weekStart: p.start, signups: p.value }))).toEqual(summary.signups.weekly);
+    const lessRemoved = summary.signups.weekly.map((w, i, all) => ({ ...w, signups: i === all.length - 1 ? w.signups - 1 : w.signups }));
+    expect(weekly.block.series!.map((p) => ({ weekStart: p.start, signups: p.value }))).toEqual(lessRemoved);
     expect(weekly.block.name).toBe("Sign-ups a week");
     expect(total.need).toBeNull();
   });
 
-  it("work growth out from the two halves of the weeks", async () => {
+  it("give a week whose removed count fails as no data, never a guess", async () => {
+    const counted = vi.spyOn(TenantCollection.prototype, "count");
+    counted.mockImplementation((async (where?: unknown) => {
+      if (JSON.stringify(where).includes("deleted")) throw new Error("index building");
+      return 3;
+    }) as never);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const reader = metricReader(ACME, { db, now: () => NOW });
+    const f = await fillBlock(reader, { meaning: "waitlistSignups", grain: "total" });
+    expect(f.block.value).toBeNull();
+    expect(f.need).toBe("a number that shows demand");
+  });
+
+  it("work growth out from the two halves of the weeks, only on a first half of at least 10", async () => {
     const reader = metricReader(ACME, { now: () => NOW, weekly: async () => weeksOf([1, 1, 1, 1, 1, 5, 2, 2, 2, 2, 2, 2]) });
     const g = await fillBlock(reader, { meaning: "signupGrowth", grain: "total" });
     expect(g.block).toMatchObject({ value: 20, unit: "percent", display: "+20%", name: "Sign-up growth" });
     const four = await fillBlock(reader, { meaning: "waitlistSignups", grain: "total", weeks: 4 });
     expect(four.block).toMatchObject({ value: 8, weeks: 4, periodWords: "4 weeks to 26 Nov" });
+    // 2 then 10 would show "+400%": too small a base, so no growth at all.
+    const tiny = metricReader(ACME, { now: () => NOW, weekly: async () => weeksOf([0, 0, 1, 0, 1, 0, 2, 2, 2, 2, 1, 1]) });
+    expect((await fillBlock(tiny, { meaning: "signupGrowth", grain: "total" })).block.value).toBeNull();
+    expect((await numberOptions(tiny)).growth.hasData).toBe(false);
+    expect((await numberOptions(reader)).growth.hasData).toBe(true);
   });
 
   it("give null and a need with no sign-ups or a failed read, never 0", async () => {
@@ -55,7 +77,7 @@ describe("sign-up blocks", () => {
     }
     const zeroFirst = metricReader(ACME, { now: () => NOW, weekly: async () => weeksOf([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]) });
     expect((await fillBlock(zeroFirst, { meaning: "signupGrowth", grain: "total" })).block.value).toBeNull();
-    expect(await numberOptions(zeroFirst)).toEqual({ waitlist: { weeks: 12, hasData: true }, growth: { hasData: false }, launches: null });
+    expect(await numberOptions(zeroFirst)).toEqual({ waitlist: { weeks: 12, hasData: true, band: "under_10", trend: "too_few" }, growth: { hasData: false }, launches: null });
   });
 });
 
@@ -84,8 +106,9 @@ describe("people on a launch", () => {
     const counted = vi.spyOn(TenantCollection.prototype, "count");
     const reader = metricReader(ACME, { db, now: () => NOW });
     const f = await fillBlock(reader, { meaning: "launchSignups", grain: "total", launchId: "camp_spring" });
-    expect(f.block).toMatchObject({ value: 2, name: "People on Spring launch", source: { kind: "audience" }, launchId: "camp_spring" });
-    expect((await numberOptions(reader)).launches).toEqual([{ id: "camp_spring", name: "Spring launch" }]);
+    // A count as of the day it was read, so the words never call it weekly or a total.
+    expect(f.block).toMatchObject({ value: 2, name: "People on Spring launch", source: { kind: "audience" }, launchId: "camp_spring", periodWords: "as of 26 Nov" });
+    expect((await numberOptions(reader)).launches).toEqual([{ id: "camp_spring", name: "Spring launch", band: "under_10" }]);
     for (const [where] of counted.mock.calls) expect(JSON.stringify(where)).not.toContain('"all"');
     expect((await fillBlock(reader, { meaning: "launchSignups", grain: "total", launchId: "camp_none" })).block.value).toBeNull();
   });

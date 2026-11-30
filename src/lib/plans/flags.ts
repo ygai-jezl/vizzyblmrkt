@@ -60,7 +60,7 @@ export function isUsageMeterUiEnabled(): boolean {
 }
 
 /**
- * AI credits (ADR-0032, src/lib/plans/credits.ts): each paid action is counted on the brand's
+ * AI credits (ADR-0033, src/lib/plans/credits.ts): each paid action is counted on the brand's
  * monthly meter as it finishes, credits are worked out from the price table when read, and the per
  * brand checks on company lookups, AI lines, learning an app again from its repo and sign-up voice
  * chats are read (CREDIT_CHECKED_FEATURES). Needs the usage meter and plans. Nothing is charged and

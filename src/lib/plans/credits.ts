@@ -3,7 +3,7 @@ import { MODEL_PRICES } from "./modelPrices";
 import { RESOURCE_IDS, RESOURCES, type ResourcePurpose } from "./resources";
 
 /**
- * AI credits (AI_CREDITS_ENABLED, ADR-0032): one price in credits for each paid action, kept in
+ * AI credits (AI_CREDITS_ENABLED, ADR-0033): one price in credits for each paid action, kept in
  * code and versioned by month (decision 36). The usage meter keeps raw counts of the actions that
  * finished (`actions` on each brand's `um_` doc, src/lib/plans/meter.ts); credits are worked out
  * only when read, with the table in force on the 1st of the month counted (decision 28), so a

@@ -328,7 +328,7 @@ env:
     availability:
       - BUILD
       - RUNTIME
-  # AI credits (ADR-0032): count each paid action as it finishes, work out credits from the price
+  # AI credits (ADR-0033): count each paid action as it finishes, work out credits from the price
   # table (src/lib/plans/credits.ts), and read the per brand checks on company lookups, AI lines,
   # learning an app again from its repo and sign-up voice chats. Needs USAGE_METER_ENABLED and
   # PLANS_ENABLED. Nothing is charged and nothing stops at the allowance. Off: no brand loses a feature.

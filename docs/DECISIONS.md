@@ -4,7 +4,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
-## ADR-0032 · AI credits, counted and shown: raw action counts on the monthly meter, priced when read, stopping nothing (2026-11-30)
+## ADR-0033 · AI credits, counted and shown: raw action counts on the monthly meter, priced when read, stopping nothing (2026-11-30)
 
 Context: the plans carry AI credit allowances (decision 17 of the CRM and tiers plan: Free 50 per
 organisation, Pro 250 and Ultra 1,200 per user), but nothing counted them: Plan and usage said

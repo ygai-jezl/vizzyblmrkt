@@ -14,6 +14,7 @@ import {
   isConnectStep,
   linkableInstalls,
   readChooseToken,
+  refreshSeenRepos,
   saveAppConnection,
   verifyLinkableInstall,
   type InstallChoice,
@@ -386,5 +387,67 @@ describe("keeping the install's account on the connection", () => {
     db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: { ...conn, installationId: 9, accountLogin: "sam-example", accountType: "User" } }));
     await freshInstallAccount("ten_fern", conn, app, { fetchImpl: answering({ login: "fernhill-studio", type: "Organization" }).f });
     expect(await read()).toMatchObject({ installationId: 9, accountLogin: "sam-example", accountType: "User" });
+  });
+});
+
+describe("refreshSeenRepos", () => {
+  // After a change on GitHub, an admin who sees the whole install replaces their brand's list; nobody
+  // else's (ADR-0030, addendum of 2026-11-30). Two made-up Fernhill brands share one install.
+  const KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+  const app = { appId: "12345", slug: "yougrow-test", clientId: "Iv1.test", clientSecret: "test-only-secret", privateKey: KEY };
+  const input = { code: "c", redirectUri: "https://yougrow.test/api/admin/integrations/github/callback", installationId: 48213075 };
+  const gh = (id: number) => ({ id, full_name: `fernhill-web/r${id}`, html_url: `https://github.com/fernhill-web/r${id}` });
+  const old = { repos: [{ id: 1, fullPath: "fernhill-web/r1" }], takenAt: "2026-11-01T00:00:00.000Z", takenBy: "usr_owner" };
+  const conn = { provider: "github", kind: "app", installationId: 48213075, accountLogin: "fernhill-web", connectedAt: "2026-11-01T00:00:00.000Z", seenRepos: old };
+  let db: FakeFirestore;
+  const read = async (id: string) => (await getTenantById(id, db))?.gitConnections?.github;
+  /** GitHub with the install's repositories now, and how many the person sees. */
+  const github = (repos: ReturnType<typeof gh>[], mine = repos.length) =>
+    (async (url: string) => {
+      const u = String(url);
+      if (u.includes("login/oauth/access_token")) return new Response(JSON.stringify({ access_token: "ghu_user" }), { status: 200 });
+      if (/\/user\/installations\/\d+\/repositories/.test(u)) return new Response(JSON.stringify({ total_count: mine }), { status: 200 });
+      if (u.endsWith("/user/installations?per_page=100")) {
+        return new Response(JSON.stringify({ installations: [{ id: 48213075, account: { login: "fernhill-web", type: "Organization" }, permissions: { contents: "read", metadata: "read" } }] }), { status: 200 });
+      }
+      if (u.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "ghs_app" }), { status: 201 });
+      if (u.includes("/installation/repositories")) return new Response(JSON.stringify({ total_count: repos.length, repositories: repos }), { status: 200 });
+      return new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+
+  beforeEach(() => {
+    db = new FakeFirestore();
+    store.db = db;
+    db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: conn }));
+    db.seed("tenants", "ten_trade", tenantDoc("Fernhill Trade", { github: conn }));
+  });
+
+  it("replaces this brand's list with what the install has now, and leaves the other brand's alone", async () => {
+    expect(await refreshSeenRepos("ten_fern", "usr_nina", input, app, github([gh(1), gh(2)]))).toBe("refreshed");
+    expect((await read("ten_fern"))?.seenRepos?.repos).toEqual([
+      { id: 1, fullPath: "fernhill-web/r1" },
+      { id: 2, fullPath: "fernhill-web/r2" },
+    ]);
+    expect((await read("ten_fern"))?.seenRepos?.takenBy).toBe("usr_nina");
+    expect((await read("ten_trade"))?.seenRepos).toEqual(old);
+  });
+
+  it("lets a repository removed on GitHub drop out of the list", async () => {
+    expect(await refreshSeenRepos("ten_fern", "usr_nina", input, app, github([gh(2)]))).toBe("refreshed");
+    expect((await read("ten_fern"))?.seenRepos?.repos).toEqual([{ id: 2, fullPath: "fernhill-web/r2" }]);
+  });
+
+  it("keeps the list for someone who sees only part of the install", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await refreshSeenRepos("ten_fern", "usr_sam", input, app, github([gh(1), gh(2)], 1))).toBe("held");
+    expect((await read("ten_fern"))?.seenRepos).toEqual(old);
+    warn.mockRestore();
+  });
+
+  it("writes nothing onto a brand that no longer holds the install", async () => {
+    db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: { ...conn, installationId: 9 } }));
+    expect(await refreshSeenRepos("ten_fern", "usr_nina", input, app, github([gh(1), gh(2)]))).toBe("not_connected");
+    expect((await read("ten_fern"))?.installationId).toBe(9);
+    expect((await read("ten_fern"))?.seenRepos).toEqual(old);
   });
 });

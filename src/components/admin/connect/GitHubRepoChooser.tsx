@@ -42,6 +42,9 @@ export const HELD_BACK_COPY = {
   relinkChooser: "Until then none are listed here.",
   again: "Connect again",
   askAdmin: "Ask an admin to connect it again.",
+  /** Back from changing the install on GitHub, when the list wasn't refreshed. */
+  updatedHeld:
+    "Your GitHub repositories were updated. Any you added are held back until an admin who can see every repository on that GitHub account connects again.",
 } as const;
 
 /** "3 repositories on this GitHub account are held back." */

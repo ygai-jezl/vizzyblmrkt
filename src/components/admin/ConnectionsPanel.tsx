@@ -157,7 +157,9 @@ export function ConnectionsPanel() {
       ? {
           tone: "ok",
           msg: sp.get("updated")
-            ? `Your ${bannerLabel ?? "GitHub"} repositories were updated.`
+            ? sp.get("held")
+              ? HELD_BACK_COPY.updatedHeld
+              : `Your ${bannerLabel ?? "GitHub"} repositories were updated.`
             : `Connected ${bannerLabel ?? "the service"}.`,
         }
       : status === "requested"

@@ -373,6 +373,14 @@ describe("the pack as a prompt block", () => {
     expect(packPromptBlock(null, "research")).toBe("");
   });
 
+  it("tells a writer covering competitors' points to go further than them, not to take a different angle (COMPETITOR_COVERAGE_ENABLED)", () => {
+    expect(packPromptBlock(pack, "writer")).toContain("take a different angle from competitors");
+    const covers = packPromptBlock(pack, "writer", { covers: true });
+    expect(covers).toContain("go further than competitors");
+    expect(covers).not.toContain("different angle");
+    expect(covers.replace("go further than competitors", "take a different angle from competitors")).toBe(packPromptBlock(pack, "writer"));
+  });
+
   it("offers only the brand's public pages as links", () => {
     expect(packOwnUrls(pack)).toEqual(["https://acme.example/a"]);
   });

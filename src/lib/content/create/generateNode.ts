@@ -42,6 +42,8 @@ import { retrievePostPatterns } from "@/lib/distribute/feedback/patterns";
 import { buildTrendingBlock } from "@/lib/agents/trending";
 import { isBlogCitableEnabled, isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { briefOf, joinFigures } from "@/lib/content/blog/brief";
+import { coveredPoints } from "@/lib/content/blog/draft";
+import { theirFiguresIn } from "@/lib/content/blog/figures";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
@@ -290,6 +292,9 @@ export async function generateNode(
   const proofBlock = fenceProof(plan.knowledge.proofAssets ?? []);
 
   if (citableBlog) {
+    // Told to cover their points (COMPETITOR_COVERAGE_ENABLED), the writer goes further than them rather than taking another angle.
+    const covers = coveredPoints(coverage).length > 0;
+    const writerPack = packPromptBlock(pack, "writer", covers ? { covers } : {});
     const drafted = await draftBlog({
       plan,
       node,
@@ -305,10 +310,12 @@ export async function generateNode(
       deadlineMs: input.deadlineMs,
       map: input.brandMap ?? null,
       competitorAngles: anglesBlock(theirs),
-      contextPack: packPromptBlock(pack, "writer"),
+      contextPack: writerPack,
+      // What their articles on the question cover, from the brief (COMPETITOR_COVERAGE_ENABLED, the brand granted).
+      ...(coverage ? { theirCoverage: coverage } : {}),
       // The competitors' numbers the writer sees now (CONTENT_THEIR_FIGURES_ENABLED): kept on the article's meta,
-      // and both checks read them with the brief's.
-      ...(isTheirFiguresEnabled() ? { theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures) } : {}),
+      // and both checks read them with the brief's. Their points carry none by design; read the same way all the same.
+      ...(isTheirFiguresEnabled() ? { theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures, theirFiguresIn(coveredPoints(coverage))) } : {}),
       usage,
     }).catch(() => null);
     if (!drafted) {
@@ -319,7 +326,6 @@ export async function generateNode(
     const checked = coverage?.points.length ? await coveredIn(ctx, coverage.points.map((p) => p.text), drafted.body).catch(() => null) : null;
     const meta = checked ? { ...drafted.meta, theirPoints: { ...checked, at: new Date().toISOString() } } : drafted.meta;
     const baked = bakeDynamic(drafted.body, dynamic);
-    const writerPack = packPromptBlock(pack, "writer");
     return {
       body: baked.body,
       placeholderValues: baked.applied,

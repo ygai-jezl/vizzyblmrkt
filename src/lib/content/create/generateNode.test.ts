@@ -684,6 +684,19 @@ describe("generateNode: which of their points the article covers (COMPETITOR_COV
     expect((await write()).blog).not.toHaveProperty("theirPoints");
   });
 
+  it("hands the writer what they cover only with the switch on and the brand granted", async () => {
+    on();
+    coverage.coveredIn.mockReset();
+    coverage.coveredIn.mockResolvedValue(null);
+    const draftBlog = vi.fn(async () => ({ body: "# Why?\n\nBecause.", meta: BlogArticleMetaSchema.parse({}), warnings: [], report: {} }));
+    await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true }, noRag, undefined, draftBlog as never, (async () => null) as never);
+    expect(draftBlog).toHaveBeenCalledWith(expect.objectContaining({ theirCoverage }));
+    draftBlog.mockClear();
+    coverage.granted.on = false;
+    await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true }, noRag, undefined, draftBlog as never, (async () => null) as never);
+    expect((draftBlog.mock.calls[0] as unknown[])[0]).not.toHaveProperty("theirCoverage");
+  });
+
   it("checks nothing with the switch off, or for a brand without competitor articles", async () => {
     coverage.coveredIn.mockReset();
     vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");

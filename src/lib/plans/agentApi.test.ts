@@ -154,6 +154,7 @@ describe("get_usage", () => {
     const r = await agentUsage(ctx, {
       summary: async () =>
         summary({
+          organisation: { id: "org_ten_A", name: "Fernhill", plan: "ultra", planSince: "2026-11-01T00:00:00.000Z", owner: true, view: "organisation" },
           credits: {
             month: "2026-11",
             resetsOn: "2026-12-01",
@@ -172,6 +173,7 @@ describe("get_usage", () => {
     });
     const body = r.body as { note: string; credits: Record<string, unknown>; meanings: Record<string, unknown> };
     expect(body.credits).toMatchObject({
+      view: "organisation",
       resetsOn: "2026-12-01",
       charged: false,
       creditsUsedThisMonth: 215,
@@ -189,9 +191,37 @@ describe("get_usage", () => {
     expect(body.note).toContain("Free: setting up, Talk with Vizzy");
     expect(dashesIn(body.note)).toEqual([]);
     expect(aiTellsIn(body.note)).toEqual([]);
+    expect(body.note).not.toContain("credits.view is brand");
     // Without credits: no block and no sentence.
     const plain = (await agentUsage(ctx, { summary: async () => summary() })).body as Record<string, unknown>;
     expect(plain).not.toHaveProperty("credits");
     expect(String(plain.note)).not.toContain("AI credits");
+  });
+
+  it("gives a member who isn't an owner only this brand's credits, with no total or allowance to misread as none (AI credits)", async () => {
+    const r = await agentUsage(ctx, {
+      summary: async () =>
+        summary({
+          organisation: { id: null, name: null, plan: "pro", planSince: "2026-11-01T00:00:00.000Z", owner: false, view: "brand" },
+          credits: {
+            month: "2026-11",
+            resetsOn: "2026-12-01",
+            used: null,
+            limit: null,
+            setForOrganisation: false,
+            byBrand: null,
+            byAction: [{ action: "waitlist_voice", label: "Voice chat on a sign-up page", count: 18, each: 20, credits: 360 }],
+            thisBrand: 360,
+            provisional: true,
+          },
+        }),
+    });
+    const body = r.body as { note: string; credits: Record<string, unknown> };
+    expect(body.credits).toMatchObject({ view: "brand", thisBrand: { creditsUsedThisMonth: 360 }, byAction: [{ action: "Voice chat on a sign-up page", actionsThisMonth: 18, creditsUsedThisMonth: 360 }] });
+    for (const key of ["creditsUsedThisMonth", "creditAllowance", "creditsLeft", "setForOrganisation", "byBrand"]) expect(body.credits, key).not.toHaveProperty(key);
+    expect(body.note).toContain("shown only to its owners");
+    expect(dashesIn(body.note)).toEqual([]);
+    expect(aiTellsIn(body.note)).toEqual([]);
+    for (const key of numberKeys(r.body)) expect(MEANINGS, key).toHaveProperty(key);
   });
 });

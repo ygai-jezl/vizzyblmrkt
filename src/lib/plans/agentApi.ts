@@ -44,6 +44,11 @@ export const CREDITS_NOTE =
   "An action that failed costs nothing, and the tokens, searches and seconds under every action are still counted above. Nothing is charged yet and nothing stops at the allowance. " +
   `${FREE_SUMMARY} The prices are a first version and may change before anything is charged.`;
 
+/** Said where credits are in brand view: a member who isn't an owner sees only this brand's own. */
+export const CREDITS_BRAND_VIEW_NOTE =
+  "Here credits.view is brand: the answer gives only this brand's own AI credits (thisBrand.creditsUsedThisMonth). " +
+  "The organisation's total, its allowance and what is left of it are shown only to its owners, so say that instead of calling the allowance unlimited or not counted.";
+
 /** The note for a usage answer: each extra sentence only when its row is there. */
 export function usageNote(rows: ReadonlyArray<{ feature?: string; key?: string; byKind?: unknown }>): string {
   const has = (key: string) => rows.some((r) => (r.feature ?? r.key) === key);
@@ -88,21 +93,26 @@ function rowForAgent(row: MonthlyRow) {
   };
 }
 
-/** AI credits for an agent: every number under its own name with its meaning, and no map of numbers by key. */
-function creditsForAgent(c: CreditsSummary) {
+/**
+ * AI credits for an agent: every number under its own name with its meaning, and no map of numbers
+ * by key. In brand view (a member who isn't an owner, or a brand with no organisation) only this
+ * brand's own: the organisation's total, allowance and what is left are left out, never sent as
+ * null, which would read as no limit or couldn't count.
+ */
+function creditsForAgent(c: CreditsSummary, view: "organisation" | "brand") {
+  const head = { view, month: c.month, resetsOn: c.resetsOn, charged: false, provisionalPrices: c.provisional };
+  const byAction = c.byAction.map((a) => ({ action: a.label, actionsThisMonth: a.count, creditsEach: a.each, creditsUsedThisMonth: a.credits }));
+  if (view === "brand") return { ...head, thisBrand: { creditsUsedThisMonth: c.thisBrand }, byAction };
   const left = c.used !== null && c.limit !== null ? Math.max(0, c.limit - c.used) : null;
   return {
-    month: c.month,
-    resetsOn: c.resetsOn,
-    charged: false,
-    provisionalPrices: c.provisional,
+    ...head,
     creditsUsedThisMonth: c.used,
     creditAllowance: c.limit,
     creditsLeft: left,
     setForOrganisation: c.setForOrganisation,
     thisBrand: { creditsUsedThisMonth: c.thisBrand },
     ...(c.byBrand ? { byBrand: c.byBrand.map((b) => ({ brand: b.name, movedOut: b.moved, creditsUsedThisMonth: b.credits })) } : {}),
-    byAction: c.byAction.map((a) => ({ action: a.label, actionsThisMonth: a.count, creditsEach: a.each, creditsUsedThisMonth: a.credits })),
+    byAction,
   };
 }
 
@@ -122,6 +132,8 @@ function kindsForAgent(byKind: MonthlyRow["byKind"]) {
 
 export async function agentUsage(ctx: TenantContext, deps: UsageDeps & { summary?: (ctx: TenantContext) => Promise<UsageSummary> } = {}): Promise<ApiResult> {
   const summary = await (deps.summary ?? ((c) => organisationUsage(c, deps)))(ctx);
+  // As Plan and usage shows them: the organisation's credits in its view, this brand's otherwise.
+  const creditsView = summary.organisation?.view === "organisation" ? "organisation" : "brand";
   const body = {
     month: summary.month,
     plan: summary.plan,
@@ -135,8 +147,10 @@ export async function agentUsage(ctx: TenantContext, deps: UsageDeps & { summary
           },
         }
       : {}),
-    ...(summary.credits ? { credits: creditsForAgent(summary.credits) } : {}),
-    note: usageNote([...summary.monthly, ...(summary.organisationResources ?? []).map((r) => ({ key: r.resource, byKind: r.byKind }))]) + (summary.credits ? ` ${CREDITS_NOTE}` : ""),
+    ...(summary.credits ? { credits: creditsForAgent(summary.credits, creditsView) } : {}),
+    note:
+      usageNote([...summary.monthly, ...(summary.organisationResources ?? []).map((r) => ({ key: r.resource, byKind: r.byKind }))]) +
+      (summary.credits ? ` ${CREDITS_NOTE}${creditsView === "brand" ? ` ${CREDITS_BRAND_VIEW_NOTE}` : ""}` : ""),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
 }

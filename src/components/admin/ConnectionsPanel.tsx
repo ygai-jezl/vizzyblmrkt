@@ -6,6 +6,7 @@ import { BRAND_STYLE, BrandMark, type FlatBrandId } from "@/components/site/Bran
 import { GitRepoPicker } from "./GitRepoPicker";
 import { connectErrorMessage } from "./connectErrors";
 import { GitHubAccountChooser, type ChooseResult } from "./connect/GitHubAccountChooser";
+import { HELD_BACK_COPY } from "./connect/GitHubRepoChooser";
 
 interface ProviderStatus {
   label: string;
@@ -27,6 +28,8 @@ interface ProviderStatus {
   selectedRepos?: { fullPath: string; webUrl: string }[] | null;
   /** The service no longer accepts this connection, or it is an older GitLab one. */
   needsReconnect?: boolean;
+  /** GitHub only: linked before YouGrow kept the list of repositories this brand may read. */
+  relink?: boolean;
 }
 
 const GIT_IDS = new Set(["github", "gitlab"]);
@@ -240,6 +243,18 @@ export function ConnectionsPanel() {
                             </button>
                           ) : (
                             "Ask an admin to reconnect it."
+                          )}
+                        </span>
+                      ) : null}
+                      {s.relink ? (
+                        <span className="mt-1 block text-amber-700 dark:text-amber-400">
+                          {HELD_BACK_COPY.relink}{" "}
+                          {canEdit ? (
+                            <button type="button" className="underline" onClick={() => connect(p)}>
+                              {HELD_BACK_COPY.again}
+                            </button>
+                          ) : (
+                            HELD_BACK_COPY.askAdmin
                           )}
                         </span>
                       ) : null}

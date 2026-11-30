@@ -4,6 +4,7 @@ import { getTenantById } from "@/lib/tenant";
 import { githubAppConfig, listInstallationRepos, manageInstallationUrl, manageUrlFor } from "@/lib/integrations/githubApp";
 import { isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
 import { freshInstallAccount } from "@/lib/integrations/githubAppLink";
+import { limitToSeen } from "@/lib/integrations/seenRepos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +18,12 @@ export const dynamic = "force-dynamic";
  * install's account is asked of GitHub beside its repositories (no extra wait) and kept
  * on the connection when it changed, so an organisation renamed on GitHub doesn't leave
  * a manage link that 404s.
+ *
+ * With linking on, the repositories are only those the brand may read: the ones the install had
+ * when it was linked (ADR-0030, addendum of 2026-11-30), with how many on the install are held
+ * back. The list is read with a token that reads names only, and held back repositories are
+ * counted, never named. A connection linked before lists were kept shows none and asks for a
+ * relink (`relink`), so nobody picks a repository nobody checked.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ provider: string }> }) {
   // Members can read this too: it shows what's connected, never a token.
@@ -34,18 +41,34 @@ export async function GET(req: Request, { params }: { params: Promise<{ provider
     // A classic (read/write) connection from before the app — offer the switch.
     return NextResponse.json({ mode: "app", connected: true, legacy: true, accountLogin: conn.accountLogin ?? null, manageUrl });
   }
-  try {
-    const [{ repos, truncated }, fresh] = await Promise.all([
-      listInstallationRepos(conn.installationId, app),
-      isGitHubAppLinkEnabled() ? freshInstallAccount(ctx.tenantId, conn, app) : null,
-    ]);
+  const linking = isGitHubAppLinkEnabled();
+  const seen = linking ? conn.seenRepos : undefined;
+  if (linking && !seen) {
+    const fresh = await freshInstallAccount(ctx.tenantId, conn, app);
     return NextResponse.json({
       mode: "app",
       connected: true,
       accountLogin: fresh?.accountLogin ?? conn.accountLogin ?? null,
       manageUrl: manageUrlFor(conn, app, fresh),
-      repos,
-      truncated,
+      repos: [],
+      relink: true,
+    });
+  }
+  try {
+    const [list, fresh] = await Promise.all([
+      listInstallationRepos(conn.installationId, app, fetch, { metadataOnly: linking }),
+      linking ? freshInstallAccount(ctx.tenantId, conn, app) : null,
+    ]);
+    const shown = seen ? limitToSeen(list, seen) : { repos: list.repos, heldBack: 0 };
+    return NextResponse.json({
+      mode: "app",
+      connected: true,
+      accountLogin: fresh?.accountLogin ?? conn.accountLogin ?? null,
+      manageUrl: manageUrlFor(conn, app, fresh),
+      // GitHub's ids stay on the server: the page needs names and addresses.
+      repos: shown.repos.map(({ id: _id, ...r }) => r),
+      truncated: list.truncated,
+      ...(seen ? { heldBack: shown.heldBack, ...(seen.capped ? { capped: true } : {}) } : {}),
     });
   } catch {
     // Most often the customer uninstalled the app on GitHub.

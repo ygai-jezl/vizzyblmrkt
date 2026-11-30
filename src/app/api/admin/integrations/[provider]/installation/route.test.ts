@@ -30,11 +30,14 @@ const get = async () => (await GET(new Request("http://localhost/api/admin/integ
 let reposStatus = 200;
 /** The account GitHub says the install is on now. */
 let account: Record<string, unknown> = { login: "fernhill-web", type: "Organization" };
+const gh = (id: number, name: string) => ({ id, full_name: `fernhill-web/${name}`, html_url: `https://github.com/fernhill-web/${name}`, default_branch: "main", private: true });
+/** The repositories on the install now. */
+let onGitHub = [gh(101, "shop")];
 const fetchMock = vi.fn(async (url: string) => {
   const u = String(url);
   if (u.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "ghs_x" }), { status: 201 });
   if (u.includes("/installation/repositories")) {
-    return new Response(JSON.stringify({ total_count: 1, repositories: [{ id: 101, full_name: "fernhill-web/shop", html_url: "https://github.com/fernhill-web/shop", default_branch: "main", private: true }] }), { status: reposStatus });
+    return new Response(JSON.stringify({ total_count: onGitHub.length, repositories: onGitHub }), { status: reposStatus });
   }
   if (u.endsWith("/app/installations/48213075")) return new Response(JSON.stringify({ account }), { status: 200 });
   return new Response("{}", { status: 404 });
@@ -44,6 +47,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   reposStatus = 200;
   account = { login: "fernhill-web", type: "Organization" };
+  onGitHub = [gh(101, "shop")];
   for (const [k, v] of Object.entries(APP_ENV)) vi.stubEnv(k, v);
   vi.stubEnv("GITHUB_APP_LINK_ENABLED", "");
   session.getAdminContext.mockResolvedValue(member);
@@ -71,7 +75,9 @@ describe("GET /api/admin/integrations/github/installation: the manage link", () 
   it("with the switch on, follows an organisation renamed on GitHub and keeps the new name", async () => {
     vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
     account = { login: "fernhill-studio", type: "Organization" };
-    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization" }));
+    tenant.getTenantById.mockResolvedValue(
+      app({ accountType: "Organization", seenRepos: { repos: [{ id: 101, fullPath: "fernhill-web/shop" }], takenAt: "2026-11-30T09:00:00.000Z" } }),
+    );
     expect(await get()).toMatchObject({
       accountLogin: "fernhill-studio",
       manageUrl: "https://github.com/organizations/fernhill-studio/settings/installations/48213075",
@@ -104,5 +110,94 @@ describe("GET /api/admin/integrations/github/installation: the manage link", () 
     reposStatus = 404;
     tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization" }));
     expect(await get()).toMatchObject({ manageUrl: PICKER, repos: [], error: "installation_unavailable" });
+  });
+});
+
+describe("GET /api/admin/integrations/github/installation: only the repositories the brand may read", () => {
+  // ADR-0030, addendum of 2026-11-30: a link keeps the repositories the install had; any added since are
+  // held back, counted and never named. Made-up Fernhill: shop and site were linked, private came later.
+  const kept = (over: Record<string, unknown> = {}) => ({
+    repos: [
+      { id: 101, fullPath: "fernhill-web/shop" },
+      { id: 102, fullPath: "fernhill-web/site" },
+    ],
+    takenAt: "2026-11-30T09:00:00.000Z",
+    takenBy: "usr_nina",
+    ...over,
+  });
+  const mintBody = () => {
+    const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/access_tokens")) as unknown as [string, RequestInit] | undefined;
+    return JSON.parse(String(call?.[1].body));
+  };
+
+  beforeEach(() => {
+    onGitHub = [gh(101, "shop"), gh(102, "site"), gh(103, "private")];
+  });
+
+  it("switch off: lists the whole install as before, with no count and the usual token", async () => {
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization", seenRepos: kept() }));
+    const body = await get();
+    expect(body.repos.map((r: { fullName: string }) => r.fullName)).toEqual(["fernhill-web/private", "fernhill-web/shop", "fernhill-web/site"]);
+    expect(body).not.toHaveProperty("heldBack");
+    expect(body).not.toHaveProperty("relink");
+    expect(mintBody()).toEqual({ permissions: { contents: "read", metadata: "read" } });
+  });
+
+  it("switch on: lists only the kept repositories, counts the rest as held back, and never names them", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization", seenRepos: kept() }));
+    const res = await GET(new Request("http://localhost/api/admin/integrations/github/installation"), { params: Promise.resolve({ provider: "github" }) });
+    const text = await res.text();
+    const body = JSON.parse(text);
+    expect(body.repos).toEqual([
+      { fullName: "fernhill-web/shop", url: "https://github.com/fernhill-web/shop", defaultBranch: "main", private: true },
+      { fullName: "fernhill-web/site", url: "https://github.com/fernhill-web/site", defaultBranch: "main", private: true },
+    ]);
+    expect(body.heldBack).toBe(1);
+    expect(body).not.toHaveProperty("capped");
+    expect(text).not.toContain("fernhill-web/private");
+    // The listing token reads names only, since it sees the whole install.
+    expect(mintBody()).toEqual({ permissions: { metadata: "read" } });
+  });
+
+  it("switch on: a repository removed on GitHub simply drops out, and a renamed one keeps its place", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    onGitHub = [gh(101, "storefront")];
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization", seenRepos: kept() }));
+    const body = await get();
+    expect(body.repos.map((r: { fullName: string }) => r.fullName)).toEqual(["fernhill-web/storefront"]);
+    expect(body.heldBack).toBe(0);
+  });
+
+  it("switch on: says when the list was capped at 500", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization", seenRepos: kept({ capped: true }) }));
+    expect(await get()).toMatchObject({ heldBack: 1, capped: true });
+  });
+
+  it("switch on: a connection linked before lists were kept shows none and asks for a relink, without listing", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization" }));
+    const body = await get();
+    expect(body).toMatchObject({ connected: true, relink: true, repos: [], manageUrl: ORG_PAGE });
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/installation/repositories"))).toBe(false);
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/access_tokens"))).toBe(false);
+  });
+
+  it("switch on: a list the brand can't read is treated as none, so nothing is listed", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    // What the tenant read gives for a stored value it couldn't parse: no list at all.
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization", seenRepos: undefined }));
+    expect(await get()).toMatchObject({ relink: true, repos: [] });
+  });
+
+  it("reads the brand in the session, never one named by the request", async () => {
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    tenant.getTenantById.mockResolvedValue(app({ accountType: "Organization", seenRepos: kept() }));
+    await GET(new Request("http://localhost/api/admin/integrations/github/installation?tenantId=ten_trade", { headers: { "x-tenant-id": "ten_trade" } }), {
+      params: Promise.resolve({ provider: "github" }),
+    });
+    expect(tenant.getTenantById).toHaveBeenCalledWith("ten_fern");
+    expect(tenant.getTenantById).not.toHaveBeenCalledWith("ten_trade");
   });
 });

@@ -93,7 +93,57 @@ export interface NextUpPick {
   basedOn?: BasedOn;
   /** What made the pick (LOOPS_ENABLED, learning loops step 5): the `next_up` stamp, written only by pickNextUp, and taken off once a person uses the pick (usedPick), so it counts once. */
   made?: Made;
+  /** The numbers its chips were made from (NEXT_UP_KEEP_UP_ENABLED), so they can be worked out again: absent while off. */
+  numbers?: NextUpPickNumbers;
 }
+
+/** A pick's numbers, as of `checkedAt` (or the pick, until it is checked). */
+export interface NextUpPickNumbers {
+  /** Its subject's questions answered, and all of them. */
+  answered: number;
+  total: number;
+  /** When an article on its subject last went live; null for none. */
+  lastArticleAt: string | null;
+  /** Watched competitors' articles on its subject in the window; null when competitor articles weren't read for the pick. */
+  theirArticles: number | null;
+  /** The window's first day (YYYY-MM-DD): the 90 days before. */
+  since: string | null;
+}
+
+/**
+ * A pick whose question got an article (NEXT_UP_KEEP_UP_ENABLED): shown under Done lately, writing
+ * and then live. Only an article that exists puts one here: its page row, or the question found
+ * planned, drafted or answered on read (then `planId` is null, as the row isn't known).
+ */
+export interface NextUpDone {
+  questionId: string;
+  question: string;
+  planId: string | null;
+  workspaceId: string | null;
+  state: "writing" | "live";
+  url: string | null;
+  /** When it went to Done lately. */
+  at: string;
+  /** When its article was written, when known (its page row first named the question); absent for one found answered on read. */
+  writtenAt?: string;
+  /** When its article was first seen live. */
+  liveAt?: string | null;
+}
+
+/**
+ * A pick a run took, or one added to a live article's refresh (NEXT_UP_KEEP_UP_ENABLED), before
+ * any article answers it: never shown, never told to Vizzy. Its article's page row moves it to Done
+ * lately; one never written just ages out.
+ */
+export interface NextUpTaken {
+  questionId: string;
+  question: string;
+  /** When it left the list. */
+  at: string;
+}
+
+/** Done lately keeps this many, newest first, and so does the list of taken picks. */
+export const NEXT_UP_DONE_KEPT = 10;
 
 /** A live article a question is close to in meaning: better added to it than written again. */
 export interface CloseTo {
@@ -136,6 +186,17 @@ export interface NextUpDoc {
   repeatsLive?: RepeatPair[];
   /** Stop repeats: a close pick can start a refresh review now (the brand has reviews left). */
   reviewsOpen?: boolean;
+  /**
+   * Next up keeps up (NEXT_UP_KEEP_UP_ENABLED; absent while off): picks whose question got an
+   * article, newest first; picks taken with no article yet; when the picks' numbers were last
+   * worked out again; when the emptied list is due new picks (null once picked again); and the day
+   * (YYYY-MM-DD) the autopilot lane last refilled it, so it refills at most once a day.
+   */
+  done?: NextUpDone[];
+  taken?: NextUpTaken[];
+  checkedAt?: string;
+  refillAt?: string | null;
+  refilledOn?: string;
 }
 
 // ---- Runs (autopilot_runs) -------------------------------------------------------------------------

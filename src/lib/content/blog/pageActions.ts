@@ -6,6 +6,7 @@ import { forTenant } from "@/lib/tenant";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { isBrandMapPagesEnabled, isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { recountForRows } from "@/lib/brandMap/recount";
+import { pickWritten } from "@/lib/nextUp/done";
 import { buildPlanPage, pageFingerprint } from "./pageRow";
 import { softly } from "./mapActions";
 
@@ -74,6 +75,9 @@ export async function writePageRow(ctx: TenantContext, id: string, facts: BrandM
       return wrote ? row : null;
     },
   );
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): a pick whose question this article answers moves to
+  // Done lately. Not in a bulk backfill, and never failing the write.
+  if (wrote && deps.recount !== false && facts.kind === "article") await pickWritten(ctx, facts, { db: deps.db, now: deps.now });
   if (wrote) await recountAfter(ctx, [before, facts], deps);
   return wrote;
 }

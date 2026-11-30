@@ -25,10 +25,11 @@ import type { Tenant } from "@/lib/types/tenant";
 import { NOT_SHARED_NEXT_UP, readSearchPlanning, SEARCH_CONSOLE_CHIP, searchConsoleLines, type SearchConsoleLine, type SearchPlanning } from "@/lib/connectors/signals/planning";
 import { AI_ANSWERS_CHIP, aiAnswersLine, readAiAnswers, type AiAnswers, type AiAnswersLine } from "@/lib/connectors/signals/aiAnswers";
 import { nextUpCandidates, type Candidate } from "./candidates";
+import { dropPick } from "./done";
 import { isBlogFreshnessEnabled } from "@/lib/brandMap/flags";
 import { freshnessWatchId } from "@/lib/content/blog/freshnessPages";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
-import { isNextUpRepeatsEnabled } from "@/lib/autopilot/flags";
+import { isNextUpKeepUpEnabled, isNextUpRepeatsEnabled } from "@/lib/autopilot/flags";
 import { mayStartReview } from "@/lib/content/blog/refreshGate";
 import { MAX_CANDIDATES } from "./candidates";
 import { findRepeats, linkAnswered, NO_REPEATS, type Repeats } from "./repeats";
@@ -344,20 +345,8 @@ export async function readNextUp(ctx: TenantContext, deps: Pick<PickDeps, "db"> 
   return forTenant(ctx, deps.db).nextUp.getById(nextUpDocId(ctx.tenantId));
 }
 
-/**
- * Take one pick off the stored list, saying why: `declined` for Not now, `kept` when it is used (a
- * run takes it, or it is added to an article). Once it is off, the pick counts that against its
- * stamp (learning loops step 5), so each pick counts once.
- */
-export async function dropPick(ctx: TenantContext, questionId: string, as: "kept" | "declined", deps: Pick<PickDeps, "db"> = {}): Promise<NextUpDoc | null> {
-  let dropped: NextUpPick | undefined;
-  const doc = await forTenant(ctx, deps.db).nextUp.claim(nextUpDocId(ctx.tenantId), (cur) => {
-    dropped = cur.picks.find((p) => p.questionId === questionId);
-    return dropped ? { picks: cur.picks.filter((p) => p.questionId !== questionId) } : null;
-  });
-  if (doc && dropped) await countStamped(ctx, dropped.made, { [as]: 1 }, { db: deps.db });
-  return doc;
-}
+/** Take one pick off the stored list (done.ts, kept light for the article paths). */
+export { dropPick };
 
 /**
  * A person used one of Next up's picks by hand: Write it saved an article from it, or Find what
@@ -588,6 +577,8 @@ export async function pickNextUp(
     ...(repeatsOn
       ? { leftOut: repeats.inProgress.length, linkedByMeaning: repeats.linked.length, repeatsLive: repeats.repeatsLive, reviewsOpen }
       : {}),
+    // Next up keeps up: chosen again, so no new picks are due. The save writes only these fields, so Done lately stays.
+    ...(isNextUpKeepUpEnabled() ? { refillAt: null } : {}),
   };
   const { doc: saved } = await forTenant(ctx, deps.db).nextUp.upsert(nextUpDocId(ctx.tenantId), () => doc, () => doc);
   const counts = new CountBuffer({ db: deps.db });

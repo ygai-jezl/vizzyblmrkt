@@ -67,8 +67,12 @@ export async function processContactEraseJob(
     await repo.waitlistEnrolments.deleteWhere([["signupId", "==", sid]]);
     const signup = await repo.signups.getById(sid);
     // Their place in the launch's voice chat themes (ADR-0032), whatever any switch says: a theme
-    // left with nobody goes.
+    // left with nobody goes. Their chat's summary leaves brand search too, forced.
     if (signup) await stripSignupFromThemes(ctx, signup.campaignId, sid, db);
+    if (signup?.aiConversation?.insight) {
+      const { removeFromIndex } = await import("@/lib/search/indexer");
+      await removeFromIndex(ctx, "voice_chat", sid, { force: true });
+    }
     // Last, so a retry after a partial failure still finds the ids above.
     if (signup) {
       await repo.signups.delete(sid);

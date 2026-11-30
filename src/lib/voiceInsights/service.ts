@@ -6,7 +6,7 @@ import type { Signup, VoiceInsight } from "@/lib/types/signup";
 import type { Tenant } from "@/lib/types/tenant";
 import { voiceChatDone } from "@/lib/waitlist/voiceChat";
 export { canSumUp, doneInsight, PASSED_OVER_MS } from "./view";
-import { isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "./flags";
+import { isSearchKindVoiceChatEnabled, isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "./flags";
 import { launchReadsWithAi, voiceNoticeFor } from "./notice";
 import { readVoiceChat, VOICE_INSIGHT_TRIES, type ReadDeps, type ReadOutcome } from "./read";
 import { insightFieldsFor, suggestFromChat } from "./fields";
@@ -120,6 +120,11 @@ export async function summarizeChat(
     .catch(() => null);
   if (!saved) return { ok: false, error: "failed" };
   if (!read.ok) return { ok: false, error: read.reason === "nothing_grounded" ? "nothing_found" : "failed" };
+  // Into brand search for admins now (group 4), rather than at the next check. Best effort.
+  if (isSearchKindVoiceChatEnabled() && insight.summary) {
+    const { indexVoiceChat } = await import("./searchKind");
+    await indexVoiceChat(ctx, { ...signup, aiConversation: { ...chat, insight } }, campaign?.waitlistName ?? null).catch(() => undefined);
+  }
   // One more summary toward the launch's next themes (group 3). Best effort.
   if (isVoiceInsightsThemesEnabled() && insight.summary) {
     await noteSummaryForThemes(ctx, signup.campaignId, { db: deps.db, nowMs }).catch((err: unknown) => {

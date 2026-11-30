@@ -9,7 +9,7 @@ import type { embedForSearch } from "@/lib/agents/embeddings";
 import { readBrandStubs, type BrandStubs, type StubsOptions } from "./feeders";
 import { isSearchFamilyIndexEnabled, isSearchIndexEnabled } from "./flags";
 import { estimateIndex, indexSource, storedSourceKey } from "./indexer";
-import type { SearchKind, SearchManifest, SearchStore } from "./types";
+import type { IndexKind, SearchManifest, SearchStore } from "./types";
 
 /**
  * The scheduled check: compares what a brand has with what its index holds, indexes what is new
@@ -36,8 +36,8 @@ export interface SweepCounts {
   /** True when time ran out before every changed record was indexed (the next check carries on). */
   partial: boolean;
   /** The kinds whose read failed: nothing of them was indexed or removed (scripts/search-backfill.ts counts them as failures). */
-  unread: SearchKind[];
-  byKind: Partial<Record<SearchKind, number>>;
+  unread: IndexKind[];
+  byKind: Partial<Record<IndexKind, number>>;
   /**
    * With `estimate` on a dry run: what --apply would embed (chunks, and the characters sent, about
    * 4 to a token) and how many records would only have their status rewritten.

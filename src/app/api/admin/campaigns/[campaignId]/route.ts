@@ -118,6 +118,12 @@ export async function DELETE(
       : undefined;
 
   try {
+    // Its sign-ups' voice chat summaries leave brand search first, while the sign-ups still say
+    // which they are (ADR-0032), whatever any switch says. Another brand's id finds nothing.
+    const { removeLaunchVoiceChats } = await import("@/lib/voiceInsights/searchKind");
+    await removeLaunchVoiceChats(ctx, campaignId).catch((err: unknown) => {
+      console.warn(`[launch-delete] removing voice chats from search failed tenant=${ctx.tenantId}:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+    });
     const { deleted, auditComplete } = await deleteLaunch(ctx, campaignId, { reason });
     if (!auditComplete) {
       // The launch was purged but the authoritative WORM outcome record could not

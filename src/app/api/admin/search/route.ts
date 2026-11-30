@@ -4,7 +4,7 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isSearchEnabled } from "@/lib/search/flags";
 import { MAX_QUERY_CHARS, searchBrand } from "@/lib/search/query";
-import { dedupeKinds, SEARCH_KIND_ALIAS_COUNT, SEARCH_KINDS, SearchKindInput } from "@/lib/search/types";
+import { dedupeKinds, IndexKindInput, PEOPLE_SEARCH_KINDS, SEARCH_KIND_ALIAS_COUNT, SEARCH_KINDS } from "@/lib/search/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,14 +15,16 @@ const QuerySchema = z.object({
     .string()
     .optional()
     .transform((v) => (v ? v.split(",").map((k) => k.trim()).filter(Boolean) : []))
-    // Today's kinds, or an alias read as one (SEARCH_KIND_ALIASES), each once.
-    .pipe(z.array(SearchKindInput).max(SEARCH_KINDS.length + SEARCH_KIND_ALIAS_COUNT).transform(dedupeKinds)),
+    // Today's kinds, or an alias read as one (SEARCH_KIND_ALIASES), each once. A people kind may be
+    // named; searchBrand keeps it only for an admin (ADR-0032).
+    .pipe(z.array(IndexKindInput).max(SEARCH_KINDS.length + PEOPLE_SEARCH_KINDS.length + SEARCH_KIND_ALIAS_COUNT).transform(dedupeKinds)),
   limit: z.coerce.number().int().min(1).max(50).optional(),
 });
 
 /**
  * Search what the signed-in brand wrote, by words and meaning (SEARCH_ENABLED). Any member may
- * search; a connection's searches (ADR-0013) show only when this person may read the connection.
+ * search; a connection's searches (ADR-0013) show only when this person may read the connection,
+ * and sign-up voice chats (SEARCH_KIND_VOICE_CHAT_ENABLED, ADR-0032) only when they are an admin.
  */
 export async function GET(req: Request) {
   const blocked = sameOriginGuard(req);

@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Firestore } from "@google-cloud/firestore";
-import type * as Pipelines from "@google-cloud/firestore/pipelines";
 import type { PipelineResult, PipelineSource } from "@google-cloud/firestore/pipelines";
 import type { Region } from "@/lib/types/tenant";
 import { localWordsScore } from "@/lib/search/text";
-import type { NearestHit, RankedChunk, SearchKind, SearchManifest, SearchStatus, SearchStore } from "@/lib/search/types";
-import { isSearchStatus, PEOPLE_STATUSES, readSearchKind, shownToPeople, storedKindsFor } from "@/lib/search/types";
+import type { IndexKind, NearestHit, RankedChunk, SearchKind, SearchManifest, SearchStatus, SearchStore } from "@/lib/search/types";
+import { isSearchStatus, PEOPLE_STATUSES, readIndexKind, readSearchKind, SEARCH_KINDS, shownToPeople, storedKindsFor } from "@/lib/search/types";
 import { searchDatabaseIdForRegion } from "./region";
 import type { TenantContext } from "./types";
 
@@ -26,6 +25,10 @@ import type { TenantContext } from "./types";
  * mode breaks the app's own paging), which refuses pipelines. So on the emulator text search
  * runs in code over the brand's own docs (localWordsScore), and search by meaning uses the
  * classic findNearest query. Both go through the same brand path.
+ *
+ * People kinds (PEOPLE_SEARCH_KINDS, ADR-0032): words and meaning filter by kind before the search
+ * every time, and with no kinds asked the filter is SEARCH_KINDS, so a voice chat's chunk comes
+ * back only when its kind is named. The query names it only for an admin (src/lib/search/query.ts).
  *
  * Statuses (ADR-0025): the brand map family's chunks carry a status. People's search (words and
  * meaning) keeps chunks with no status or a status people may see (PEOPLE_STATUSES), and the
@@ -127,9 +130,10 @@ function rankedFromResult(r: PipelineResult, tenantId: string): RankedChunk | nu
 /**
  * A stored chunk as a result, or null when it isn't this brand's or its kind is unknown. A kind
  * stored under an alias (SEARCH_KIND_ALIASES) reads as today's kind; the stored sourceKey stays.
+ * A people kind reads as itself: the kind filter decides whether one is asked for.
  */
 export function rankedFrom(id: string, data: Record<string, unknown> | undefined, tenantId: string): RankedChunk | null {
-  const kind = data ? readSearchKind(data.kind) : null;
+  const kind = data ? readIndexKind(data.kind) : null;
   if (!data || data.tenantId !== tenantId || !kind) return null;
   return {
     id,
@@ -176,7 +180,8 @@ function vectorFrom(value: unknown): number[] | null {
  * stored sourceKey, so the scheduled check sees a record that is gone and removes its chunks.
  */
 export function manifestFrom(data: Record<string, unknown> | undefined): SearchManifest | null {
-  const kind = data ? readSearchKind(data.kind) : null;
+  // A people kind too, so the scheduled check sees it and removes it once it is gone or turned off.
+  const kind = data ? readIndexKind(data.kind) : null;
   if (!data || !kind || typeof data.sourceKey !== "string") return null;
   return {
     sourceKey: data.sourceKey,
@@ -206,15 +211,14 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
   const docs = async () => (await db()).collection(`${root}/${SEARCH_DOCS}`);
   const sources = async () => (await db()).collection(`${root}/${SEARCH_SOURCES}`);
 
-  // Stored kinds include aliases (SEARCH_KIND_ALIASES), so a filter asks for both names.
-  const kindFilter = (field: typeof Pipelines.field, kinds?: SearchKind[]) =>
-    kinds && kinds.length ? field("kind").equalAny(storedKindsFor(kinds)) : null;
-  // People's search: a chunk with no status, or one people may see.
-  const peopleFilter = async (kinds?: SearchKind[]) => {
+  // Stored kinds include aliases (SEARCH_KIND_ALIASES), so a filter asks for both names. No kinds
+  // asked: SEARCH_KINDS, so a people kind never comes back unless it is named.
+  const askedKinds = (kinds?: IndexKind[]) => storedKindsFor(kinds && kinds.length ? kinds : SEARCH_KINDS);
+  // People's search: a chunk with no status, or one people may see, of the kinds asked.
+  const peopleFilter = async (kinds?: IndexKind[]) => {
     const { and, field, or } = await import("@google-cloud/firestore/pipelines");
     const people = or(field("status").isAbsent(), field("status").equalAny([...PEOPLE_STATUSES]));
-    const byKind = kindFilter(field, kinds);
-    return byKind ? and(byKind, people) : people;
+    return and(field("kind").equalAny(askedKinds(kinds)), people);
   };
 
 
@@ -314,9 +318,10 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
       if (onEmulator()) {
         const snap = await (await docs()).select(...RESULT_FIELDS).limit(LOCAL_SCAN_LIMIT).get();
         const scored: Array<{ hit: RankedChunk; s: number }> = [];
+        const asked = new Set<string>(askedKinds(opts.kinds));
         for (const d of snap.docs) {
           const hit = rankedFrom(d.id, d.data(), tenantId);
-          if (!hit || !shownToPeople(hit.status) || (opts.kinds?.length && !opts.kinds.includes(hit.kind))) continue;
+          if (!hit || !shownToPeople(hit.status) || !asked.has(String(d.data().kind))) continue;
           const s = localWordsScore(query, hit);
           if (s > 0) scored.push({ hit, s });
         }
@@ -343,7 +348,7 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
         // An "in" filter takes up to 30 values: today's kinds and their aliases are fewer.
         // Statuses are filtered in code, so more are read than wanted.
         const col = await docs();
-        const base = opts.kinds?.length ? col.where("kind", "in", storedKindsFor(opts.kinds).slice(0, 30)) : col;
+        const base = col.where("kind", "in", askedKinds(opts.kinds).slice(0, 30));
         const snap = await base
           .findNearest({ vectorField: "embedding", queryVector: vector, limit: LOCAL_NEAREST_LIMIT, distanceMeasure: "DOT_PRODUCT" })
           .get();

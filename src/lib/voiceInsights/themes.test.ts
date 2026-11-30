@@ -12,6 +12,15 @@ import { LANE } from "./tick";
 
 // The external audience is out of scope here (the erase reaches it last).
 vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
+// The erase takes a summed up chat out of brand search: an in-memory index stands in.
+const search = vi.hoisted(() => ({ removed: [] as string[] }));
+vi.mock("@/lib/tenant/searchIndex", () => ({
+  searchStoreFor: () => ({
+    removeSource: async (key: string) => {
+      search.removed.push(key);
+    },
+  }),
+}));
 
 /** Made-up people only. */
 const ctx: TenantContext = { tenantId: "ten_A", region: "eu", source: "system" };
@@ -258,6 +267,8 @@ describe("erase, export and who is in a theme", () => {
     expect(await processContactEraseJob(ctx, { id: "erase_1", payload: { contactId: "ct_1" } } as unknown as EmailJob, db as never)).toBe("done");
     expect(db.raw("signups", "su3")).toBeUndefined();
     expect(themesDoc().themes.map((t) => t.label)).toEqual(["Small spaces and balconies"]);
+    // Their chat's summary left brand search, forced, with every switch off.
+    expect(search.removed).toContain("voice_chat:su3");
   });
 
   it("deleting the launch deletes its themes", async () => {

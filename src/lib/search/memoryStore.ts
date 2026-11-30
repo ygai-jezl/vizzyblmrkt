@@ -1,6 +1,6 @@
 import { localWordsScore } from "./text";
-import type { NearestHit, RankedChunk, SearchChunkDoc, SearchKind, SearchManifest, SearchStore, StoredSearchManifest } from "./types";
-import { readSearchKind, shownToPeople, storedKindsFor } from "./types";
+import type { IndexKind, NearestHit, RankedChunk, SearchChunkDoc, SearchKind, SearchManifest, SearchStore, StoredSearchManifest } from "./types";
+import { readIndexKind, readSearchKind, SEARCH_KINDS, shownToPeople, storedKindsFor } from "./types";
 
 /**
  * An in-memory search index for tests (the fake Firestore has no pipelines). One shared map of
@@ -33,15 +33,16 @@ export class MemorySearchIndex {
     // As the real store does: a kind stored under an alias reads as today's kind, and the stored
     // sourceKey stays; a filter matches the kinds and their aliases.
     const manifestOut = (m: StoredSearchManifest): SearchManifest | null => {
-      const kind = readSearchKind(m.kind);
+      const kind = readIndexKind(m.kind);
       return kind ? { ...m, kind } : null;
     };
-    const kindMatches = (c: SearchChunkDoc, kinds?: SearchKind[]) => (!kinds?.length || storedKindsFor(kinds).includes(c.kind)) && readSearchKind(c.kind) !== null;
+    // No kinds: every one of SEARCH_KINDS, never a people kind, which comes only when named.
+    const kindMatches = (c: SearchChunkDoc, kinds?: IndexKind[]) => storedKindsFor(kinds?.length ? kinds : SEARCH_KINDS).includes(c.kind) && readIndexKind(c.kind) !== null;
     // Only called on chunks kindMatches kept, whose kind reads as one of today's.
     const ranked = (id: string, c: SearchChunkDoc): RankedChunk => ({
       id,
       sourceKey: c.sourceKey,
-      kind: readSearchKind(c.kind) as SearchKind,
+      kind: readIndexKind(c.kind) as IndexKind,
       ref: c.ref,
       chunk: c.chunk,
       title: c.title,

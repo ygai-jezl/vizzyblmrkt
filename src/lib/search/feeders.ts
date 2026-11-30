@@ -49,13 +49,19 @@ import { BRAND_LOOK_SCOPE, lookName } from "@/lib/loops/learnedWords";
 import { competitorArticleSource, isFamilyRecord, noteSearchSources, situationBody, situationSearchSource, subjectSearchSource } from "./family";
 import { isSearchFamilyIndexEnabled } from "./flags";
 import { contentHash } from "./text";
-import type { SearchKind, SearchSource, SearchStub } from "./types";
+import type { IndexKind, SearchKind, SearchSource, SearchStub } from "./types";
+import type { Signup } from "@/lib/types/signup";
+import { personHref } from "@/lib/audience/paths";
+import { personIdForSignup } from "@/lib/ontology/personRef";
+import { brandCanUse } from "@/lib/plans/brandAccess";
+import { isSearchKindVoiceChatEnabled } from "@/lib/voiceInsights/flags";
 
 /**
  * What a brand wrote, read through the tenant layer, as search sources. Each kind has a pure
  * mapper (tested without a database) and is read by readBrandStubs. People's words (sign-up
  * answers, AI conversations, social comments, person plans) are not read: they wait for the data
- * processing agreement. Notes that may name a real customer (canName) are left out for the same
+ * processing agreement. The one exception is a sign-up voice chat's AI summary, a people kind
+ * found by admins only (voiceChatSource, ADR-0032). Notes that may name a real customer (canName) are left out for the same
  * reason, and so are competitor quotes and authors. Search Console's searches are Google's counts
  * over everyone who searched, not one person's words (decision 37, ADR-0013), so they are read.
  */
@@ -376,6 +382,60 @@ export function imageSource(img: ImageAsset): SearchSource | null {
   return body || img.title ? { kind: "image", ref: img.id, title: img.title || (img.prompt ?? "").slice(0, 80), body, url: "/admin/brand-kit/images" } : null;
 }
 
+/**
+ * A sign-up voice chat as a people kind (`voice_chat`, SEARCH_KIND_VOICE_CHAT_ENABLED, ADR-0032):
+ * AI's summary and the launch's topics that came up, scrubbed of the person's name and address
+ * when it was made, never what was said. Only a chat held under the notice with its summary done.
+ * Titled by its launch, never by the person; it opens the person's page.
+ */
+export function voiceChatSource(tenantId: string, signup: Pick<Signup, "id" | "email" | "phone" | "aiConversation">, launchName: string | null): SearchSource | null {
+  const chat = signup.aiConversation;
+  const insight = chat?.insight;
+  if (!chat?.notice || insight?.state !== "done" || !insight.summary.trim()) return null;
+  const personId = personIdForSignup(tenantId, signup);
+  return {
+    kind: "voice_chat",
+    ref: signup.id,
+    title: launchName?.trim() ? `Voice chat on the ${launchName.trim()} sign-up page` : "Voice chat on a sign-up page",
+    body: lines(insight.summary, insight.topics.length ? `Topics: ${insight.topics.join(", ")}` : null),
+    url: personId ? personHref(personId) : "",
+  };
+}
+
+/** The most sign-ups one check reads for their voice chats, a page at a time. */
+const VOICE_CHAT_PAGE = 500;
+const VOICE_CHAT_PAGES = 40;
+
+/**
+ * Every summed up voice chat of the brand, as stubs: by equality on the brand and the summary's
+ * state, paged by id, so no composite index. None while SEARCH_KIND_VOICE_CHAT_ENABLED is off or the
+ * brand may not use voice_insights, so the check removes what was indexed.
+ */
+export async function voiceChatStubs(ctx: TenantContext, deps: { db?: FirestoreLike; load?: (id: string) => Promise<Tenant | null> } = {}): Promise<SearchStub[]> {
+  if (!isSearchKindVoiceChatEnabled() || !(await (deps.load ? brandCanUse(ctx, "voice_insights", deps.load) : brandCanUse(ctx, "voice_insights")))) return [];
+  const repo = forTenant(ctx, deps.db);
+  const launches = new Map((await repo.campaigns.find({ limit: 1000 })).map((c) => [c.id, c.waitlistName ?? null] as const));
+  const out: SearchStub[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < VOICE_CHAT_PAGES; page += 1) {
+    const rows: Array<Pick<Signup, "id" | "campaignId" | "email" | "phone" | "aiConversation">> = await repo.signups.find({
+      where: [["aiConversation.insight.state", "==", "done"]],
+      orderBy: [["__name__", "asc"]],
+      ...(after ? { startAfter: [after] } : {}),
+      limit: VOICE_CHAT_PAGE,
+      select: ["tenantId", "campaignId", "email", "phone", "aiConversation.notice", "aiConversation.insight"],
+    });
+    for (const s of rows) {
+      const src = voiceChatSource(ctx.tenantId, s, launches.get(s.campaignId) ?? null);
+      if (src) out.push(stubOf(src));
+    }
+    if (rows.length < VOICE_CHAT_PAGE) return out;
+    after = rows[rows.length - 1]!.id;
+  }
+  // More than the check reads: the kind isn't read in full, so nothing of it is removed.
+  throw new Error("voice_chat_too_many");
+}
+
 // ── Reading a brand ─────────────────────────────────────────────────────────────────────────
 
 /** Most knowledge chunks read from one source. */
@@ -384,9 +444,9 @@ const KNOWLEDGE_MAX_PER_SOURCE = 3000;
 export interface BrandStubs {
   stubs: SearchStub[];
   /** The kinds read in full: only these may have records removed from the index. */
-  complete: Set<SearchKind>;
+  complete: Set<IndexKind>;
   /** The kinds whose read failed (logged): nothing of them was indexed or removed. */
-  failed?: Set<SearchKind>;
+  failed?: Set<IndexKind>;
 }
 
 /** Which records readBrandStubs reads (SEARCH_FAMILY_INDEX_ENABLED, ADR-0025). */
@@ -399,12 +459,12 @@ export interface StubsOptions {
    */
   familyNow?: boolean;
   /** Only these kinds (scripts/search-backfill.ts --kinds); the others are neither read nor removed. */
-  kinds?: ReadonlySet<SearchKind>;
+  kinds?: ReadonlySet<IndexKind>;
 }
 
 /** The reads that feed the brand map family's kinds: read on the family turn. */
-const FAMILY_READS: ReadonlyArray<readonly SearchKind[]> = [["subject", "question", "situation", "note"], ["competitor"]];
-const isFamilyRead = (kinds: readonly SearchKind[]) => FAMILY_READS.some((f) => f.length === kinds.length && f.every((k) => kinds.includes(k)));
+const FAMILY_READS: ReadonlyArray<readonly IndexKind[]> = [["subject", "question", "situation", "note"], ["competitor"]];
+const isFamilyRead = (kinds: readonly IndexKind[]) => FAMILY_READS.some((f) => f.length === kinds.length && f.every((k) => kinds.includes(k)));
 
 /**
  * Every record the brand has, as stubs. A kind whose read fails is left out of `complete`, so
@@ -414,15 +474,15 @@ const isFamilyRead = (kinds: readonly SearchKind[]) => FAMILY_READS.some((f) => 
  */
 export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}): Promise<BrandStubs> {
   const stubs: SearchStub[] = [];
-  const readOk = new Set<SearchKind>();
-  const failed = new Set<SearchKind>();
+  const readOk = new Set<IndexKind>();
+  const failed = new Set<IndexKind>();
   const repo = forTenant(ctx);
   const family = isSearchFamilyIndexEnabled();
   const familyOnly = family && Boolean(opts.familyOnly);
   const familyNow = !family || opts.familyNow !== false;
-  const wanted = (k: SearchKind) => !opts.kinds || opts.kinds.has(k);
+  const wanted = (k: IndexKind) => !opts.kinds || opts.kinds.has(k);
   // A kind fed by two reads is complete only when both worked.
-  const read = async (kinds: SearchKind[], fn: () => Promise<SearchStub[]>) => {
+  const read = async (kinds: IndexKind[], fn: () => Promise<SearchStub[]>) => {
     const familyKinds = isFamilyRead(kinds);
     if ((familyOnly && !familyKinds) || (familyKinds && !familyNow) || !kinds.some(wanted)) return;
     try {
@@ -487,6 +547,8 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
   await read(["knowledge"], async () => (await repo.ingestionTickets.find({ limit: 500 })).filter(isReadTicket).map((t) => knowledgeStub(ctx, t)));
   // Decks through a projection (never their versions). Off, none are listed, so the sweep removes them.
   await read(["raise_doc"], async () => (isRaiseKitEnabled() ? (await listDecksForSearch(ctx)).map(raiseDocStub) : []));
+  // Sign-up voice chats' summaries (ADR-0032), a people kind. Off, none are listed, so the sweep removes them.
+  await read(["voice_chat"], async () => voiceChatStubs(ctx));
   const complete = new Set([...readOk].filter((k) => !failed.has(k)));
   return { stubs, complete, failed: new Set([...failed].filter(wanted)) };
 }

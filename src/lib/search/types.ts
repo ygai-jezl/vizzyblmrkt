@@ -4,8 +4,10 @@ import { z } from "zod";
  * Brand search: the shapes shared by the indexer, the store (src/lib/tenant/searchIndex.ts, the
  * only code that touches the search databases), the query and the screens.
  *
- * People's words (sign-up answers, AI conversations, comments, contacts) are NOT a kind: they
- * wait for the data processing agreement to cover a new store of personal data.
+ * People's words (sign-up answers, AI conversations, comments, contacts) are NOT one of
+ * SEARCH_KINDS: they wait for the data processing agreement to cover a new store of personal data.
+ * The one exception is PEOPLE_SEARCH_KINDS, kept apart from SEARCH_KINDS so nothing that reads
+ * SEARCH_KINDS (Vizzy's search, the readers by meaning) ever sees it.
  */
 
 /** What a brand wrote, by kind. The order is the order the Search panel lists them in. */
@@ -38,6 +40,22 @@ export function isSearchKind(value: unknown): value is SearchKind {
 }
 
 /**
+ * People's words, as a kind of their own (ADR-0032): a sign-up voice chat's AI summary and topics
+ * (`voice_chat`, SEARCH_KIND_VOICE_CHAT_ENABLED), never what was said. Kept out of SEARCH_KINDS:
+ * the store leaves them out unless asked by name, and the query asks only for a person in the app
+ * whose role is admin. Never Vizzy, a member or a search with no viewer, and never reranked.
+ */
+export const PEOPLE_SEARCH_KINDS = ["voice_chat"] as const;
+export type PeopleSearchKind = (typeof PEOPLE_SEARCH_KINDS)[number];
+
+export function isPeopleSearchKind(value: unknown): value is PeopleSearchKind {
+  return typeof value === "string" && (PEOPLE_SEARCH_KINDS as readonly string[]).includes(value);
+}
+
+/** Any kind the index holds: what a brand wrote (SEARCH_KINDS) or people's words (PEOPLE_SEARCH_KINDS). */
+export type IndexKind = SearchKind | PeopleSearchKind;
+
+/**
  * Older kind names that may be stored or asked for, read as one of today's kinds. An Idea Board
  * item was `idea` until it became `idea_board`, which frees "idea" for a business idea. It is
  * still written as `idea` while SEARCH_KIND_IDEA_BOARD_ENABLED is off (storedKindOf in
@@ -49,8 +67,8 @@ export const SEARCH_KIND_ALIASES = { idea: "idea_board" } as const satisfies Rea
 /** An older kind name (SEARCH_KIND_ALIASES). */
 export type SearchKindAlias = keyof typeof SEARCH_KIND_ALIASES;
 
-/** A kind name as the index stores it: one of today's kinds, or an older name read as one. */
-export type StoredSearchKind = SearchKind | SearchKindAlias;
+/** A kind name as the index stores it: one of today's kinds, an older name read as one, or a people kind. */
+export type StoredSearchKind = SearchKind | SearchKindAlias | PeopleSearchKind;
 
 /** How many alias names there are, for limits on lists of kinds. */
 export const SEARCH_KIND_ALIAS_COUNT = Object.keys(SEARCH_KIND_ALIASES).length;
@@ -62,8 +80,13 @@ export function readSearchKind(value: unknown): SearchKind | null {
   return null;
 }
 
+/** A stored or requested kind of either list: a brand kind (aliases read as today's), a people kind, or null. */
+export function readIndexKind(value: unknown): IndexKind | null {
+  return readSearchKind(value) ?? (isPeopleSearchKind(value) ? value : null);
+}
+
 /** The kind values to look for in the index: the kinds, plus every alias stored for one of them. */
-export function storedKindsFor(kinds: readonly SearchKind[]): StoredSearchKind[] {
+export function storedKindsFor(kinds: readonly IndexKind[]): StoredSearchKind[] {
   const out = new Set<StoredSearchKind>(kinds);
   for (const [alias, kind] of Object.entries(SEARCH_KIND_ALIASES) as Array<[SearchKindAlias, SearchKind]>) if (kinds.includes(kind)) out.add(alias);
   return [...out];
@@ -76,6 +99,9 @@ export function dedupeKinds<T extends string>(kinds: readonly T[]): T[] {
 
 /** A kind as a request names it: a current kind or an alias, read as the current kind. */
 export const SearchKindInput = z.string().transform(readSearchKind).pipe(z.enum(SEARCH_KINDS));
+
+/** A kind as a person's search names it: SearchKindInput, or a people kind (the query decides who may have it). */
+export const IndexKindInput = z.string().transform(readIndexKind).pipe(z.enum([...SEARCH_KINDS, ...PEOPLE_SEARCH_KINDS]));
 
 /**
  * Where a record stands, kept on its chunks (SEARCH_FAMILY_INDEX_ENABLED, ADR-0025): the brand map's
@@ -103,7 +129,7 @@ export function shownToPeople(status: unknown): boolean {
 
 /** One record to index, as a feeder reads it through the tenant layer. */
 export interface SearchSource {
-  kind: SearchKind;
+  kind: IndexKind;
   /** The record's id within its kind. */
   ref: string;
   title: string;
@@ -128,7 +154,7 @@ export interface SearchSource {
  * when the record does. Unchanged version, nothing read or embedded.
  */
 export interface SearchStub {
-  kind: SearchKind;
+  kind: IndexKind;
   ref: string;
   version: string;
   /** The record's status, when it has one (it is part of `version`). */
@@ -159,7 +185,7 @@ export interface SearchChunkDoc {
 /** What is indexed for one record (brands/{tenantId}/search_sources/{id}): the scheduled check reads only these. */
 export interface SearchManifest {
   sourceKey: string;
-  kind: SearchKind;
+  kind: IndexKind;
   ref: string;
   /** Hash of the model, title, link, language and chunks: unchanged means nothing to do. */
   hash: string;
@@ -180,7 +206,7 @@ export type StoredSearchManifest = Omit<SearchManifest, "kind"> & { kind: Stored
 export interface RankedChunk {
   id: string;
   sourceKey: string;
-  kind: SearchKind;
+  kind: IndexKind;
   ref: string;
   chunk: number;
   title: string;
@@ -217,11 +243,12 @@ export interface SearchStore {
   vectorOf(sourceKey: string): Promise<number[] | null>;
   /**
    * People's text search: only chunks people may find (shownToPeople), filtered before the
-   * search. `query` is already in the words query syntax (see wordsQueries).
+   * search. `query` is already in the words query syntax (see wordsQueries). No `kinds`: every one
+   * of SEARCH_KINDS, never a people kind (PEOPLE_SEARCH_KINDS), which comes only when named.
    */
-  words(query: string, opts: { limit: number; kinds?: SearchKind[]; lang?: string }): Promise<RankedChunk[]>;
-  /** People's search by meaning: only chunks people may find, filtered before the nearest are taken. */
-  meaning(vector: number[], opts: { limit: number; kinds?: SearchKind[] }): Promise<RankedChunk[]>;
+  words(query: string, opts: { limit: number; kinds?: IndexKind[]; lang?: string }): Promise<RankedChunk[]>;
+  /** People's search by meaning: only chunks people may find, filtered before the nearest are taken. Kinds as in words. */
+  meaning(vector: number[], opts: { limit: number; kinds?: IndexKind[] }): Promise<RankedChunk[]>;
   /**
    * For the readers that match by meaning (ADR-0025): the records of these kinds and statuses
    * nearest a vector, filtered before the nearest are taken, each record once (its best chunk),

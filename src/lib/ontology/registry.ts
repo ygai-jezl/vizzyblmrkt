@@ -235,16 +235,34 @@ export const ONTOLOGY: readonly OntologyType[] = [
     madeBy: ["waitlist_rank", "waitlist_voice", "voice_insights"],
     home: "brand",
     personal: "people",
-    stores: [regional("signups"), ...mirrors("signups")],
+    stores: [
+      regional("signups"),
+      ...mirrors("signups"),
+      {
+        collection: "search_docs",
+        db: "search",
+        definedIn: "src/lib/tenant/searchIndex.ts",
+        path: "brands/{tenantId}/search_docs",
+        note: "a voice chat's AI summary and topics, never what was said, as the people kind voice_chat, found by admins only (SEARCH_KIND_VOICE_CHAT_ENABLED, ADR-0032)",
+      },
+    ],
     links: [
       { to: "idea", via: "campaignId", many: false },
       { to: "person", via: "contacts.campaigns[].signupId", many: false },
     ],
     events: ["signup.joined", "signup.confirmed", "signup.referred", "signup.left"],
     states: ["unverified", "verified_active", "offboarded", "deleted"],
-    erase: { paths: [CONTACT_ERASE, LAUNCH_DELETE], gaps: [BQ_GAP] },
+    erase: {
+      paths: [
+        { ...CONTACT_ERASE, when: "and their chat's summary leaves brand search, forced, whatever any switch says" },
+        { fn: "removeLaunchVoiceChats", file: "src/lib/voiceInsights/searchKind.ts", trigger: "launch", when: "the launch's chat summaries leave brand search before its sign-ups go, forced" },
+        LAUNCH_DELETE,
+        brandPath("removeFromIndex", "src/lib/search/indexer.ts", "the scheduled check removes a chat's summary once it is gone, or while SEARCH_KIND_VOICE_CHAT_ENABLED is off or the brand lacks voice_insights"),
+      ],
+      gaps: [BQ_GAP],
+    },
     export: { paths: [EXPORT_PERSON] },
-    search: { none: PEOPLE_WORDS },
+    search: { kinds: ["voice_chat"] },
     numbers: { gap: COUNTS_GAP },
   },
   {

@@ -818,6 +818,12 @@ export const TenantSchema = z.object({
   imageStyleSuggestion: ImageStyleSuggestionSchema.optional().catch(undefined),
   /** How often its notes go into articles by themselves (BRAND_NOTES_REST_ENABLED). Damaged reads as none: the defaults. */
   brandNotesRest: NotesRestSchema.optional().catch(undefined),
+  /**
+   * When a person last opened this brand's admin (ISO), written at most once a day by the admin
+   * layout while AI_CREDITS_ENABLED is on (decision 37). It holds no member id. Scheduled trending
+   * topics run only for brands opened in the last 14 days. Damaged reads as never.
+   */
+  lastAdminVisitAt: z.string().max(40).optional().catch(undefined),
   /** Features only some brands may use (GRANTED_ONLY_FEATURES) that this brand has; see
    *  src/lib/plans/brandAccess.ts. Set by scripts/grant-feature.ts until billing exists. */
   grantedFeatures: z.array(z.string().max(64)).max(50).optional().catch(undefined),

@@ -1481,6 +1481,9 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Trending topics: a grounded refresh per brand every TRENDING_REFRESH_MS (48 hours by default;
+  # 604800000 makes it weekly, set in a deployment's own file). With AI_CREDITS_ENABLED it runs only
+  # for brands a person opened in the last 14 days.
   - variable: TRENDING_TOPICS_ENABLED
     value: "false"
     availability:

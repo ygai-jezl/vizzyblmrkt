@@ -198,3 +198,31 @@ describe("counting actions", () => {
     await expect(countAction(A, "image", 1, { db, now: NOV })).resolves.toBeUndefined();
   });
 });
+
+describe("a brand's last visit (decision 37)", () => {
+  const DAY = 86_400_000;
+  const NOW_MS = Date.parse("2026-11-23T10:00:00.000Z");
+  const seedBrand = (db: FakeFirestore, lastAdminVisitAt?: string) =>
+    db.seed("tenants", "ten_A", { tenantName: "Acme", status: "active", region: "us", updatedAt: "2026-10-01T00:00:00.000Z", ...(lastAdminVisitAt ? { lastAdminVisitAt } : {}) });
+
+  it("is noted at most once a day, only with AI credits on, with no member and no change to updatedAt", async () => {
+    const { noteAdminVisit } = await import("@/lib/tenant");
+    const db = new FakeFirestore();
+    seedBrand(db);
+    expect(await noteAdminVisit({ id: "ten_A" }, NOW_MS, db)).toBe(false);
+    on();
+    expect(await noteAdminVisit({ id: "ten_A" }, NOW_MS, db)).toBe(true);
+    expect(db.raw("tenants", "ten_A")).toMatchObject({ lastAdminVisitAt: "2026-11-23T10:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z" });
+    expect(await noteAdminVisit({ id: "ten_A", lastAdminVisitAt: "2026-11-23T10:00:00.000Z" }, NOW_MS + DAY / 2, db)).toBe(false);
+    expect(await noteAdminVisit({ id: "ten_A", lastAdminVisitAt: "2026-11-23T10:00:00.000Z" }, NOW_MS + DAY, db)).toBe(true);
+    expect(await noteAdminVisit(null, NOW_MS, db)).toBe(false);
+  });
+
+  it("makes a brand active for 14 days", async () => {
+    const { isActiveBrand } = await import("@/lib/tenant");
+    expect(isActiveBrand({ lastAdminVisitAt: new Date(NOW_MS - 13 * DAY).toISOString() }, NOW_MS)).toBe(true);
+    expect(isActiveBrand({ lastAdminVisitAt: new Date(NOW_MS - 15 * DAY).toISOString() }, NOW_MS)).toBe(false);
+    expect(isActiveBrand({}, NOW_MS)).toBe(false);
+    expect(isActiveBrand({ lastAdminVisitAt: "not a date" }, NOW_MS)).toBe(false);
+  });
+});

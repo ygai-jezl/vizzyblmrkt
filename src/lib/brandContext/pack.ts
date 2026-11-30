@@ -8,8 +8,8 @@ import { readBrandMap } from "@/lib/brandMap/store";
 import { computeCoverage, type QuestionCoverage } from "@/lib/content/blog/coverage";
 import { questionsNobodyCovers } from "@/lib/competitors/articles";
 import { competitorSubjectFlags, type CoverageFlag } from "@/lib/competitors/coverage";
-import { competitorContext, theirCoverage, theirFiguresOf, type CompetitorContext } from "@/lib/competitors/planning";
-import type { BlogTheirCoverage } from "@/lib/types/contentPlan";
+import { competitorContext, isCoverage, theirCoverage, theirFiguresOf, type CompetitorContext, type TheirCoverageOutcome } from "@/lib/competitors/planning";
+import { inTime } from "@/lib/competitors/points";
 import { theirFiguresIn } from "@/lib/content/blog/figures";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBrandHit, searchBrand, type SearchHit, type SearchOutcome } from "@/lib/search/query";
@@ -122,9 +122,12 @@ export interface PackDeps {
   /** The approved brand strategy (BRAND_STRATEGY_ENABLED); null while off or none is approved. */
   strategy?: (ctx: TenantContext) => Promise<Strategy | null>;
   /** What their articles on the question cover, from what competitors found (COMPETITOR_COVERAGE_ENABLED). */
-  coverage?: (ctx: TenantContext, c: CompetitorContext | null) => Promise<BlogTheirCoverage | null>;
+  coverage?: (ctx: TenantContext, c: CompetitorContext | null) => Promise<TheirCoverageOutcome>;
 }
 
+
+/** What competitors' articles cover is waited on this long at most for Vizzy's read. */
+const COVERAGE_MS = 8_000;
 
 /** Lines per part, at most: the pack stays a few hundred words. */
 export const PART_MAX = 5;
@@ -408,8 +411,8 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
 
   // What their articles on the question cover (COMPETITOR_COVERAGE_ENABLED), when asked: grouped from the
   // articles just found, no second search. Their headings are left out: they are their words.
-  const covers = ask.withCoverage ? await (deps.coverage ?? ((c, t) => theirCoverage(c, t, { db: deps.db })))(ctx, theirs).catch(() => null) : null;
-  if (covers) {
+  const covers = ask.withCoverage ? await inTime((deps.coverage ?? ((c, t) => theirCoverage(c, t, { db: deps.db })))(ctx, theirs), COVERAGE_MS) : null;
+  if (isCoverage(covers)) {
     pack.theirCoverage = {
       points: covers.points.map((p) => ({ text: p.text, by: p.by })),
       pages: covers.pages.map((p) => ({ title: p.title, competitor: p.competitor, publishedAt: p.publishedAt, url: p.url })),

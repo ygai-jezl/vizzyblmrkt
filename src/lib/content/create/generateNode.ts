@@ -1,5 +1,5 @@
 import { anglesBlock, briefCoverage, competitorContext, theirFiguresOf } from "@/lib/competitors/planning";
-import { coveredIn } from "@/lib/competitors/points";
+import { coveredIn, inTime } from "@/lib/competitors/points";
 import { contextPack, packPromptBlock } from "@/lib/brandContext/pack";
 import { isBrandContextEnabled } from "@/lib/brandContext/flags";
 import { isResearchContextEnabled } from "@/lib/autopilot/flags";
@@ -215,6 +215,11 @@ export function writingPurposeOf(
   return "content_write";
 }
 
+/** The longest the covered check after a write may take (COMPETITOR_COVERAGE_ENABLED). */
+export const COVER_CHECK_MS = 10_000;
+/** Kept back from a write's deadline for saving it. */
+const COVER_CHECK_SPARE_MS = 1_000;
+
 export async function generateNode(
   input: GenerateNodeInput,
   retrieve: RetrieveFn = retrieveSemanticKnowledgeContext,
@@ -322,8 +327,10 @@ export async function generateNode(
       return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };
     }
     // Which of their points the copy covers, matched by meaning (COMPETITOR_COVERAGE_ENABLED): worked
-    // out again on every write, so the meta always speaks for this copy. Not known, none is kept.
-    const checked = coverage?.points.length ? await coveredIn(ctx, coverage.points.map((p) => p.text), drafted.body).catch(() => null) : null;
+    // out again on every write, so the meta always speaks for this copy. Bounded by the write's own
+    // deadline (and COVER_CHECK_MS): not known in time, none is kept, and the article is saved as written.
+    const checkMs = Math.min(COVER_CHECK_MS, input.deadlineMs ? input.deadlineMs - Date.now() - COVER_CHECK_SPARE_MS : COVER_CHECK_MS);
+    const checked = coverage?.points.length && checkMs > 0 ? await inTime(coveredIn(ctx, coverage.points.map((p) => p.text), drafted.body), checkMs) : null;
     const meta = checked ? { ...drafted.meta, theirPoints: { ...checked, at: new Date().toISOString() } } : drafted.meta;
     const baked = bakeDynamic(drafted.body, dynamic);
     return {

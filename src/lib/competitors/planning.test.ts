@@ -6,7 +6,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
 import type { CompetitorArticle } from "@/lib/types/competitor";
 import { questionKey as questionKeyOf } from "@/lib/brandMap/keys";
-import { anglesBlock, competitorContext, MIN_SIM, questionsBlock, statsBlock, theirCoverage } from "./planning";
+import { anglesBlock, competitorContext, isCoverage, MIN_SIM, NONE_COVER, questionsBlock, statsBlock, theirCoverage } from "./planning";
 import { groupPoints, SAME_POINT } from "./points";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
@@ -166,8 +166,26 @@ describe("what they cover (COMPETITOR_COVERAGE_ENABLED)", () => {
     for (let i = 1; i <= 6; i++) await repo.create(`m${i}`, article(`m${i}`, rival, { points: [`Point ${i} of 6`, "Strengthen the quads and glutes first"] }));
     const d = deps(["m1", "m2", "m3", "m4", "m5", "m6"]);
     const cov = await theirCoverage(A, await competitorContext(A, { text: "knees" }, d), d);
-    expect(cov?.pages.map((p) => p.title)).toEqual(["Post m1", "Post m2", "Post m3", "Post m4", "Post m5"]);
-    expect(cov?.points).toEqual([{ text: "Strengthen the quads and glutes first", by: ["Rival"] }]);
+    if (!isCoverage(cov)) throw new Error("no coverage");
+    expect(cov.pages.map((p) => p.title)).toEqual(["Post m1", "Post m2", "Post m3", "Post m4", "Post m5"]);
+    expect(cov.points).toEqual([{ text: "Strengthen the quads and glutes first", by: ["Rival"] }]);
+  });
+
+  it("tells a failed look from none: unknown keeps what a brief had, none lets it go", async () => {
+    on();
+    // Meaning couldn't be read for the question: unknown, with the angles found by subject as before.
+    const failed = { ...deps(["a2"]), query: vi.fn(async () => null) };
+    const c = await competitorContext(A, { subjectId: "sub_forms", text: "why does my knee click" }, failed as never);
+    expect(c?.found).toBeNull();
+    expect(c?.angles.map((a) => a.angle)).toEqual(["Angle a1", "Angle k1", "Angle k2"]);
+    expect(await theirCoverage(A, c, failed)).toBeNull();
+    // The same with nothing on the subject either: still unknown, never null for "none".
+    const bare = await competitorContext(A, { text: "why does my knee click" }, failed as never);
+    expect(bare).toEqual({ angles: [], stats: [], found: null });
+    // The look worked and found nothing near: none.
+    const empty = deps([]);
+    expect(await competitorContext(A, { text: "how do I pick a running shoe" }, empty)).toBeNull();
+    expect(await theirCoverage(A, null, empty)).toBe(NONE_COVER);
   });
 
   it("groups points only in the same words when meaning can't be read", () => {

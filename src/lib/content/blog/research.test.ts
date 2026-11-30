@@ -1063,8 +1063,30 @@ describe("what they cover, in research (COMPETITOR_COVERAGE_ENABLED)", () => {
     expect(questionsPrompt(off.grounded)).not.toContain("competitor_points");
     expect(r.brief.theirCoverage).toEqual(COVERAGE);
     on();
-    const gone = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme" }, deps({ competitors: none, coverage: vi.fn(async () => null) }));
+    const gone = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme" }, deps({ competitors: none, coverage: vi.fn(async () => "none" as const) }));
     expect(gone.brief).not.toHaveProperty("theirCoverage");
     expect(coverage).not.toHaveBeenCalled();
+  });
+
+  it("keeps the stored one when the look fails or can't be told, and never waits past its time", async () => {
+    on();
+    const stored = plan({ blog: BlogBriefSchema.parse({ theirCoverage: COVERAGE }) });
+    // Competitor articles couldn't be read: nothing is said to cover none of it.
+    const down = vi.fn(async () => "none" as const);
+    const failed = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme" }, deps({ competitors: vi.fn(async () => Promise.reject(new Error("down"))) as never, coverage: down }));
+    expect(down).not.toHaveBeenCalled();
+    expect(failed.brief.theirCoverage).toEqual(COVERAGE);
+    // The look answered "not known" (a failed meaning search).
+    const unknown = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme" }, deps({ competitors: none, coverage: vi.fn(async () => null) }));
+    expect(unknown.brief.theirCoverage).toEqual(COVERAGE);
+    // Too slow for the time research has: the prompt goes without their points, and the brief keeps its own.
+    const fresh = { ...COVERAGE, points: [{ text: "Rest is not always the answer", by: ["Knee Co"] }] };
+    const slow = vi.fn(() => new Promise<typeof fresh>((resolve) => setTimeout(() => resolve(fresh), 1_000)));
+    const d = deps({ competitors: none, coverage: slow });
+    const started = Date.now();
+    const late = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme", timeoutMs: 200 }, d);
+    expect(Date.now() - started).toBeLessThan(900);
+    expect(questionsPrompt(d.grounded)).not.toContain("competitor_points");
+    expect(late.brief.theirCoverage).toEqual(COVERAGE);
   });
 });

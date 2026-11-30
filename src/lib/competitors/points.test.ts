@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TenantContext } from "@/lib/tenant/types";
-import { articleParts, COVERED, coveredIn, groupByMeaning, PART_TASK, PART_TITLE, POINT_TASK, SAME_POINT } from "./points";
+import { articleParts, COVERED, coveredIn, groupByMeaning, inTime, PART_TASK, PART_TITLE, POINT_TASK, SAME_POINT } from "./points";
 
 /** Made up: a bakery's article, and points its competitors' articles on the same question make. */
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
@@ -65,6 +65,12 @@ describe("which of their points our article covers", () => {
     expect(await coveredIn(ctx, ["Thaw it in the fridge overnight"], ARTICLE, { embed: at(COVERED - 0.001) as never })).toEqual({ covered: [], missing: ["Thaw it in the fridge overnight"] });
   });
 
+  it("says nothing when one part couldn't be read, as that part may hold the only match", async () => {
+    const lostOne = async (items: Array<{ content: string }>, _r: string, task: string) =>
+      items.map((i, n) => (task === POINT_TASK ? [1, 0, 0] : n === 1 ? null : (WAY[i.content] ?? [0, 1, 0])));
+    expect(await coveredIn(ctx, ["Thaw it in the fridge overnight"], ARTICLE, { embed: lostOne as never })).toBeNull();
+  });
+
   it("says nothing when meaning can't be read, or there is nothing to match", async () => {
     expect(await coveredIn(ctx, ["Thaw it in the fridge overnight"], ARTICLE, { embed: async (items) => items.map(() => null) })).toBeNull();
     expect(await coveredIn(ctx, ["Thaw it in the fridge overnight"], ARTICLE, { embed: async () => Promise.reject(new Error("down")) })).toBeNull();
@@ -95,5 +101,14 @@ describe("grouping their points", () => {
     const embed = vi.fn(async (items: Array<{ content: string }>) => items.map(() => [1, 0]));
     expect(await groupByMeaning(ctx, [{ text: "Freeze it for up to 3 months", by: "Crumb Co" }], { embed })).toEqual([]);
     expect(embed).not.toHaveBeenCalled();
+  });
+});
+
+describe("inTime", () => {
+  it("gives the answer in time, null when late or failed, and starts nothing when there is no time", async () => {
+    expect(await inTime(Promise.resolve(3), 100)).toBe(3);
+    expect(await inTime(new Promise((r) => setTimeout(() => r(3), 200)), 20)).toBeNull();
+    expect(await inTime(Promise.reject(new Error("down")), 100)).toBeNull();
+    expect(await inTime(Promise.reject(new Error("down")), 0)).toBeNull();
   });
 });

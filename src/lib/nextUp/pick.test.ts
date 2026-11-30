@@ -593,6 +593,19 @@ describe("the Them chip at pick time (COMPETITOR_COVERAGE_ENABLED)", () => {
     expect(theirOnQuestions).not.toHaveBeenCalled();
   });
 
+  it("leaves the chips as chosen when the look is too slow for the time left", { timeout: 10_000 }, async () => {
+    for (const s of SWITCHES) vi.stubEnv(s, "true");
+    const slow = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve([{ articles: 4, newestAt: "2026-11-12" }]), 4_000)));
+    const d = await setup(slow as never);
+    const started = Date.now();
+    await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 5_600 }, d);
+    expect(slow).toHaveBeenCalledTimes(1);
+    expect(Date.now() - started).toBeLessThan(3_900);
+    const saved = (await readNextUp(A, d))!;
+    expect(saved.picks.flatMap((p) => p.chips.map((c) => c.label))).not.toContain("Them");
+    expect(saved.picks[0]).not.toHaveProperty("theirOnQuestion");
+  });
+
   it("leaves a refresh or combine pick, and one that couldn't be looked up, as it is", () => {
     const p = { questionId: "refresh:plan_1", question: "Knees", subjectId: "", subjectName: "a live article", because: "Due.", chips: [], from: "gemini" as const, kind: "refresh" as const };
     expect(withQuestionChip(p, { articles: 2, newestAt: null })).toBe(p);

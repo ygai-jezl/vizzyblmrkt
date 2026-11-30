@@ -1,4 +1,5 @@
-import { competitorContext, MIN_SIM, questionsBlock, statsBlock, theirCoverage, theirFiguresOf } from "@/lib/competitors/planning";
+import { competitorContext, isCoverage, MIN_SIM, NONE_COVER, questionsBlock, statsBlock, theirCoverage, theirFiguresOf, type TheirCoverageOutcome } from "@/lib/competitors/planning";
+import { inTime } from "@/lib/competitors/points";
 import { questionsNobodyCovers } from "@/lib/competitors/articles";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import { cutOff } from "@/lib/search/family";
@@ -37,7 +38,6 @@ import {
   type BlogEntity,
   type BlogQuestion,
   type BlogSource,
-  type BlogTheirCoverage,
   type ContentPlan,
 } from "@/lib/types/contentPlan";
 import { briefOf, hostOf, isCodeHostUrl, joinFigures, mergeResearch, normalizeUrl, textKey } from "./brief";
@@ -177,8 +177,8 @@ export interface BlogResearchDeps {
   robots?: (origin: string) => Promise<RobotsFile | null>;
   /** What competitors already wrote on it (COMPETITOR_ARTICLES_PLANNING_ENABLED). */
   competitors?: typeof competitorContext;
-  /** What their articles on the question cover, from what competitors found (COMPETITOR_COVERAGE_ENABLED). */
-  coverage?: (ctx: TenantContext, c: Awaited<ReturnType<typeof competitorContext>>) => Promise<BlogTheirCoverage | null>;
+  /** What their articles on the question cover, from what competitors found (COMPETITOR_COVERAGE_ENABLED): "none" when none answers it, null when it couldn't be told. */
+  coverage?: (ctx: TenantContext, c: Awaited<ReturnType<typeof competitorContext>>) => Promise<TheirCoverageOutcome>;
   /** Which of the brief's questions no competitor article answers (ids), or null when it can't be told. */
   uncovered?: (ctx: TenantContext, questions: Array<{ id: string; text: string }>, minSim: number) => Promise<string[] | null>;
   /** The context pack (CREATE_RESEARCH_CONTEXT_ENABLED). */
@@ -853,6 +853,8 @@ async function searchFacts(
   return null;
 }
 
+/** What competitors' articles cover is waited on this long at most, before the research prompt is written. */
+export const COVERAGE_MS = 8_000;
 /** Working out what nobody answers starts only with this much of research's time left. */
 export const NOBODY_MIN_MS = 5_000;
 /** Kept back from what is left, so research still returns in time. */
@@ -861,10 +863,13 @@ const NOBODY_SPARE_MS = 500;
 /**
  * The brief with what competitors' articles on its question cover, and which of its own questions
  * none of their articles anywhere answers, when at least NOBODY_MIN_MS of research's time is left
- * (questionsNobodyCovers, at MIN_SIM). Not worked out, or not in time: that part is left out.
+ * (questionsNobodyCovers, at MIN_SIM). Not worked out, or not in time: that part is left out. When
+ * the look succeeded and none answers the question now, a stored one goes; when it couldn't be
+ * told (a failed or slow look), the brief keeps what it had.
  */
-async function withCoverage(ctx: TenantContext, brief: BlogBrief, coverage: BlogTheirCoverage | null, leftMs: number, deps: BlogResearchDeps): Promise<BlogBrief> {
-  if (!coverage) {
+async function withCoverage(ctx: TenantContext, brief: BlogBrief, coverage: TheirCoverageOutcome, leftMs: number, deps: BlogResearchDeps): Promise<BlogBrief> {
+  if (coverage === null) return brief;
+  if (coverage === NONE_COVER) {
     const { theirCoverage: _gone, ...rest } = brief;
     void _gone;
     return rest;
@@ -873,10 +878,7 @@ async function withCoverage(ctx: TenantContext, brief: BlogBrief, coverage: Blog
   let nobody: string[] | null = null;
   if (questions.length && leftMs >= NOBODY_MIN_MS) {
     const uncovered = deps.uncovered ?? ((c, qs, m) => questionsNobodyCovers(c, qs, m));
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), leftMs - NOBODY_SPARE_MS)));
-    const ids = await Promise.race([uncovered(ctx, questions, cutOff(MIN_SIM, isSearchCompetitorReadsEnabled())).catch(() => null), late]);
-    clearTimeout(timer);
+    const ids = await inTime(uncovered(ctx, questions, cutOff(MIN_SIM, isSearchCompetitorReadsEnabled())), leftMs - NOBODY_SPARE_MS);
     if (ids) nobody = questions.filter((q) => ids.includes(q.id)).map((q) => q.text.slice(0, 300)).slice(0, 10);
   }
   return { ...brief, theirCoverage: { ...coverage, ...(nobody ? { nobody } : {}) } };
@@ -913,11 +915,16 @@ export async function researchBlogBrief(
   const retrieve = deps.retrieve ?? retrieveSemanticKnowledgeContext;
   const citeOn = isCiteSourcesEnabled();
   // What competitors wrote on it: the questions their articles answer, and outside numbers they cite, as leads.
-  const theirsP = (deps.competitors ?? competitorContext)(ctx, { subjectId: current.subjectId ?? null, text: subject }).catch(() => null);
+  const theirsLook = (deps.competitors ?? competitorContext)(ctx, { subjectId: current.subjectId ?? null, text: subject });
+  const theirsP = theirsLook.catch(() => null);
   // And what their articles on the question cover (COMPETITOR_COVERAGE_ENABLED): grouped from the articles
-  // just found, no second search, while the brand's own material is read. Off: none.
-  const coverageP = isCompetitorCoverageEnabled()
-    ? theirsP.then((t) => (deps.coverage ?? ((c, x) => theirCoverage(c, x, { now: deps.now })))(ctx, t)).catch(() => null)
+  // just found, no second search, while the brand's own material is read, and waited on for COVERAGE_MS at
+  // most. A failed or slow look is null ("not known"), never "none answers it". Off: null.
+  const coverageP: Promise<TheirCoverageOutcome> = isCompetitorCoverageEnabled()
+    ? inTime(
+        theirsLook.then((t) => (deps.coverage ?? ((c, x) => theirCoverage(c, x, { now: deps.now })))(ctx, t)),
+        Math.min(COVERAGE_MS, deadline - now.getTime()),
+      )
     : Promise.resolve(null);
   // The brand's cite sources are asked for by name: every other reader of the knowledge
   // base (this first search included) is not handed the ones on someone else's site.
@@ -948,7 +955,7 @@ export async function researchBlogBrief(
   const theirQuestions = unfence(questionsBlock(theirs));
   const theirStats = unfence(statsBlock(theirs));
   // Their points, in our words with no figures: research asks the questions a reader needs answered to cover them.
-  const theirPoints = unfence((coverage?.points ?? []).map((p) => `- ${p.text.replace(/\s+/g, " ").trim()}`).join("\n"));
+  const theirPoints = unfence((isCoverage(coverage) ? coverage.points : []).map((p) => `- ${p.text.replace(/\s+/g, " ").trim()}`).join("\n"));
 
   const today = now.toISOString().slice(0, 10);
   const audience = workspace.audience?.trim().slice(0, 500) || "(not given)";
@@ -1161,7 +1168,7 @@ export async function researchBlogBrief(
       ...(situated ? { situationId: situated.id } : {}),
       // The numbers in competitors' words research was shown: its questions can carry them, but never as checked.
       // Their points carry none by design; read the same way all the same.
-      theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures, theirFiguresIn((coverage?.points ?? []).map((p) => p.text))),
+      theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures, theirFiguresIn((isCoverage(coverage) ? coverage.points : []).map((p) => p.text))),
     },
     now.toISOString(),
   );

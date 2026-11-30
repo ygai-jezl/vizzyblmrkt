@@ -7,6 +7,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { ArticleFormat, CompetitorArticle } from "@/lib/types/competitor";
 import type { BlogTheirCoverage } from "@/lib/types/contentPlan";
 import { articlesOnSubject, competitorArticlesNear, nearestCompetitorArticles, type ArticleStoreDeps } from "./articles";
+import type { Competitor } from "@/lib/types/competitor";
 import { isCompetitorArticlesPlanningEnabled, isCompetitorCoverageEnabled } from "./flags";
 import { groupByMeaning, type PointDeps } from "./points";
 import { listCompetitors } from "./store";
@@ -61,8 +62,12 @@ export interface OutsideStat {
 export interface CompetitorContext {
   angles: TakenAngle[];
   stats: OutsideStat[];
-  /** The articles near the question, nearest first (COMPETITOR_COVERAGE_ENABLED; absent while off), for theirCoverage. */
-  found?: FoundArticle[];
+  /**
+   * The articles near the question, nearest first (COMPETITOR_COVERAGE_ENABLED; absent while off), for
+   * theirCoverage. Null when they couldn't be looked for (meaning, the index or the competitors
+   * couldn't be read), so a failed look is never taken for "none answer it".
+   */
+  found?: FoundArticle[] | null;
 }
 
 /** Articles offered to one planning step, at most. */
@@ -89,16 +94,26 @@ export async function competitorContext(
   if (!isCompetitorArticlesPlanningEnabled()) return null;
   if (!(await (deps.canUse ?? ((c) => brandCanUse(c, "competitor_articles")))(ctx).catch(() => false))) return null;
   const text = (ask.text ?? "").trim();
-  const [onSubject, near, competitors] = await Promise.all([
+  // What they cover needs to know a failed look from an empty one; off, both read as none, as before.
+  const covering = isCompetitorCoverageEnabled();
+  const nearBy = { limit: MAX_ANGLES, minSim: cutOff(MIN_SIM, isSearchCompetitorReadsEnabled()) };
+  const [onSubject, nearOrNull, listed] = await Promise.all([
     ask.subjectId ? articlesOnSubject(ctx, ask.subjectId, deps).catch(() => []) : Promise.resolve([] as CompetitorArticle[]),
-    text ? nearestCompetitorArticles(ctx, text, { limit: MAX_ANGLES, minSim: cutOff(MIN_SIM, isSearchCompetitorReadsEnabled()) }, deps).catch(() => []) : Promise.resolve([]),
-    listCompetitors(ctx, deps).catch(() => []),
+    text
+      ? covering
+        ? competitorArticlesNear(ctx, text, nearBy, deps).catch(() => null)
+        : nearestCompetitorArticles(ctx, text, nearBy, deps).catch(() => [])
+      : Promise.resolve([]),
+    listCompetitors(ctx, deps).catch((): Competitor[] | null => (covering ? null : [])),
   ]);
+  const near = nearOrNull ?? [];
+  const competitors = listed ?? [];
+  const lookFailed = covering && (nearOrNull === null || listed === null);
   const names = new Map(competitors.map((c) => [c.id, c.name]));
   // Nearest the question first, then the subject's newest; each article once, and only from competitors still watched.
   const seen = new Set<string>();
   const articles = [...near.map((n) => n.article), ...onSubject].filter((a) => names.has(a.competitorId) && (seen.has(a.id) ? false : (seen.add(a.id), true)));
-  if (!articles.length) return null;
+  if (!articles.length) return lookFailed ? { angles: [], stats: [], found: null } : null;
 
   const angles = articles
     .filter((a) => a.angle || a.question)
@@ -114,7 +129,8 @@ export async function competitorContext(
     .slice(0, MAX_STATS);
   // What they cover (COMPETITOR_COVERAGE_ENABLED): the articles near the question that the angles came
   // from, kept for theirCoverage, so it needs no second search. Off: as before.
-  if (!isCompetitorCoverageEnabled()) return { angles, stats };
+  if (!covering) return { angles, stats };
+  if (lookFailed) return { angles, stats, found: null };
   const found = near
     .map((n) => n.article)
     .filter((a) => names.has(a.competitorId))
@@ -174,16 +190,28 @@ export async function briefCoverage(
 /** A heading kept for the screen, at most this long. */
 const HEADING_CHARS = 200;
 
+/** What theirCoverage says when the look succeeded and no article answers the question. */
+export const NONE_COVER = "none" as const;
+export type TheirCoverageOutcome = BlogTheirCoverage | typeof NONE_COVER | null;
+
+/** Whether theirCoverage found what they cover (not "none", not unknown). */
+export const isCoverage = (c: TheirCoverageOutcome | undefined): c is BlogTheirCoverage => typeof c === "object" && c !== null;
+
 /**
  * What competitors' articles on one question cover (COMPETITOR_COVERAGE_ENABLED), from the articles
  * competitorContext found near it (5 at most, from competitors still watched): their points grouped
  * by meaning in one embedding batch (points.ts), most made first, none with a figure, and their
  * pages to beat. An article with no points yet (read before reader version 4) lends its headings,
- * for the screen only. Null while off, or when no article answers the question. What nobody answers
- * is worked out by research, which knows the brief's questions.
+ * for the screen only. NONE_COVER when the look succeeded and no article answers the question
+ * (competitorContext found nothing: pass its null); null while off, or when the look failed, so a
+ * caller keeps what it had rather than guess. What nobody answers is worked out by research, which
+ * knows the brief's questions.
  */
-export async function theirCoverage(ctx: TenantContext, c: CompetitorContext | null, deps: PointDeps & { now?: () => Date } = {}): Promise<BlogTheirCoverage | null> {
-  if (!isCompetitorCoverageEnabled() || !c?.found?.length) return null;
+export async function theirCoverage(ctx: TenantContext, c: CompetitorContext | null, deps: PointDeps & { now?: () => Date } = {}): Promise<TheirCoverageOutcome> {
+  if (!isCompetitorCoverageEnabled()) return null;
+  if (!c) return NONE_COVER;
+  if (c.found === null) return null;
+  if (!c.found?.length) return NONE_COVER;
   const articles = c.found.slice(0, MAX_COVERAGE_ARTICLES);
   const made = articles.flatMap((a) => a.points.map((text) => ({ text, by: a.competitor })));
   const points = made.length ? await groupByMeaning(ctx, made, deps) : [];

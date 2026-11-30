@@ -697,6 +697,22 @@ describe("generateNode: which of their points the article covers (COMPETITOR_COV
     expect((draftBlog.mock.calls[0] as unknown[])[0]).not.toHaveProperty("theirCoverage");
   });
 
+  it("never waits on a slow check past the write's deadline: the article is kept, with no answer", async () => {
+    on();
+    coverage.coveredIn.mockReset();
+    coverage.coveredIn.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ covered: [], missing: [] }), 3_000)));
+    const draftBlog = vi.fn(async () => ({ body: "# Why does my knee click?\n\nBecause.", meta: BlogArticleMetaSchema.parse({ slug: "knees" }), warnings: [], report: {} }));
+    const started = Date.now();
+    const patch = await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true, deadlineMs: Date.now() + 1_400 }, noRag, undefined, draftBlog as never, (async () => null) as never);
+    expect(Date.now() - started).toBeLessThan(1_500);
+    expect(patch.status).toBe("generated");
+    expect(patch.blog).not.toHaveProperty("theirPoints");
+    // No time left at all: not even started.
+    coverage.coveredIn.mockClear();
+    await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true, deadlineMs: Date.now() + 500 }, noRag, undefined, draftBlog as never, (async () => null) as never);
+    expect(coverage.coveredIn).not.toHaveBeenCalled();
+  });
+
   it("checks nothing with the switch off, or for a brand without competitor articles", async () => {
     coverage.coveredIn.mockReset();
     vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");

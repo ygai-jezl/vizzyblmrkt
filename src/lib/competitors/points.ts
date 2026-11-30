@@ -50,6 +50,25 @@ export const PART_TASK: EmbeddingTaskType = "RETRIEVAL_DOCUMENT";
 /** The fixed title each part of our article is embedded with. */
 export const PART_TITLE = "A part of an article";
 
+/**
+ * A promise's answer if it comes within `ms`, else null; null too when it fails. For the meaning
+ * checks on the way to an article, research or a pick: a slow one is never waited on past its time,
+ * and its answer, when late, is never a failure, only "not known". The work itself isn't stopped.
+ */
+export async function inTime<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  if (!(ms > 0)) {
+    work.catch(() => undefined);
+    return null;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)));
+  try {
+    return await Promise.race([work.catch(() => null), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Points kept for one question, at most, after grouping. */
 export const MAX_POINTS = 12;
 /** Parts of our article read, at most, and the characters of each. */
@@ -174,15 +193,15 @@ export function articleParts(markdown: string): string[] {
 /**
  * Which of their points our article covers: each point (as a question) against every part of the
  * article (as a titled document), in one embedding batch, covered at COVERED or closer. Null when
- * meaning can't be read for every point, or the article has no parts, so nothing is called missing
- * by mistake.
+ * meaning can't be read for any point or any part (one part lost could hold the only match), or the
+ * article has no parts, so nothing is called missing by mistake.
  */
 export async function coveredIn(ctx: TenantContext, points: readonly string[], markdown: string, deps: PointDeps = {}): Promise<{ covered: string[]; missing: string[] } | null> {
   const parts = articleParts(markdown);
   if (!points.length || !parts.length) return null;
   const vectors = await embedTexts(ctx, { points, parts }, deps);
-  const partVectors = vectors.parts.filter((v): v is number[] => Array.isArray(v));
-  if (!partVectors.length || points.some((_, i) => !vectors.points[i])) return null;
+  if (points.some((_, i) => !vectors.points[i]) || parts.some((_, i) => !vectors.parts[i])) return null;
+  const partVectors = vectors.parts as number[][];
   const covered: string[] = [];
   const missing: string[] = [];
   points.forEach((point, i) => {

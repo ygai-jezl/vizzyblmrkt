@@ -13,6 +13,7 @@ import { competitorCoverage, competitorSubjectFlags, stillToAdd, windowStart, ty
 import { listCompetitors } from "@/lib/competitors/store";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import { theirArticlesOnQuestions } from "@/lib/competitors/planning";
+import { inTime } from "@/lib/competitors/points";
 import { learnedLines, listLearned } from "@/lib/autopilot/learned";
 import { isBrandHit, searchBrand, type SearchOutcome } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
@@ -353,6 +354,9 @@ export function withNumbers(pick: NextUpPick, weighed: Weighed[], flags: Record<
 
 /** The per question Them chip is looked up only with this much of the deadline left. */
 export const QUESTION_CHIP_MIN_MS = 5_000;
+/** The longest that look may take, and what it leaves of the deadline for saving the picks. */
+export const QUESTION_CHIP_MAX_MS = 5_000;
+const QUESTION_CHIP_SPARE_MS = 3_000;
 
 /**
  * A question pick with its Them chip (COMPETITOR_COVERAGE_ENABLED): how many watched competitors'
@@ -593,9 +597,11 @@ export async function pickNextUp(
 
   // What they cover (COMPETITOR_COVERAGE_ENABLED): the chosen picks' competitor chip counts their articles
   // that answer each pick's own question, looked up now with time to spare, after the model call.
+  // Not answered in time, the chips stay as the model chose them.
   const asked = picks.filter(isQuestionPick);
-  if (isCompetitorCoverageEnabled() && asked.length && opts.deadlineMs - Date.now() >= QUESTION_CHIP_MIN_MS) {
-    const found = await (deps.theirOnQuestions ?? theirArticlesOnQuestions)(ctx, asked.map((p) => p.question), { db: deps.db }).catch(() => null);
+  const chipLeft = opts.deadlineMs - Date.now();
+  if (isCompetitorCoverageEnabled() && asked.length && chipLeft >= QUESTION_CHIP_MIN_MS) {
+    const found = await inTime((deps.theirOnQuestions ?? theirArticlesOnQuestions)(ctx, asked.map((p) => p.question), { db: deps.db }), Math.min(QUESTION_CHIP_MAX_MS, chipLeft - QUESTION_CHIP_SPARE_MS));
     if (found) picks = picks.map((p) => withQuestionChip(p, found[asked.indexOf(p)]));
   }
   // How it went (STRATEGY_RESULTS_ENABLED): each pick says the strategy and plan it came from, and keeps its focus.

@@ -105,8 +105,10 @@ verify() {
       echo "    (not there)"
       continue
     fi
+    # The runtime account's roles on the bucket (get-iam-policy takes no --filter, so grep the rows).
     gcloud storage buckets get-iam-policy "${gsuri}" --project="${PROJECT}" \
-      --flatten="bindings[].members" --filter="bindings.members:${RUNTIME_SA}" --format="value(bindings.role)" || true
+      --flatten="bindings[].members" --format="csv[no-heading](bindings.role,bindings.members)" \
+      | grep ",serviceAccount:${RUNTIME_SA}\$" | cut -d, -f1 || true
   done
 }
 

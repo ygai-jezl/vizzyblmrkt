@@ -91,16 +91,22 @@ export function appJwt(cfg: Pick<GitHubAppConfig, "appId" | "privateKey">, nowSe
 
 type Fetch = typeof fetch;
 
-/** A one-hour token for ONE installation, down-scoped to reading contents. */
+/**
+ * A one-hour token for ONE installation, down-scoped to reading contents. `metadataOnly` narrows it to
+ * names and counts, for the whole-install check and the listing (ADR-0030, addendum of 2026-11-30):
+ * those see every repository on the install, so they never get a token that can read code.
+ */
 export async function mintInstallationToken(
   installationId: number,
   cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
   fetchImpl: Fetch = fetch,
+  opts: { metadataOnly?: boolean } = {},
 ): Promise<{ token: string; expiresAt: string }> {
+  const permissions = opts.metadataOnly ? { metadata: "read" } : { contents: "read", metadata: "read" };
   const res = await fetchImpl(`${API}/app/installations/${installationId}/access_tokens`, {
     method: "POST",
     headers: { ...API_HEADERS, Authorization: `Bearer ${appJwt(cfg)}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ permissions: { contents: "read", metadata: "read" } }),
+    body: JSON.stringify({ permissions }),
     signal: AbortSignal.timeout(10_000),
   });
   const data = (await res.json().catch(() => ({}))) as { token?: string; expires_at?: string };
@@ -229,10 +235,26 @@ export async function canSeeWholeInstall(
   cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
   fetchImpl: Fetch = fetch,
 ): Promise<boolean> {
-  const mine = await repoCount(`${API}/user/installations/${installationId}/repositories?per_page=1`, userToken, fetchImpl);
-  const { token } = await mintInstallationToken(installationId, cfg, fetchImpl);
-  const all = await repoCount(`${API}/installation/repositories?per_page=1`, token, fetchImpl);
+  const { mine, all } = await installRepoCounts(userToken, installationId, cfg, fetchImpl);
   return mine >= all;
+}
+
+/**
+ * The counts canSeeWholeInstall compares: the repositories the person's token sees in the install, and
+ * the ones the install covers. The link keeps `all`, so the list it stores later is the install the check
+ * passed, not one that grew meanwhile. The app's token here reads names and counts only. Throws as
+ * canSeeWholeInstall does.
+ */
+export async function installRepoCounts(
+  userToken: string,
+  installationId: number,
+  cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
+  fetchImpl: Fetch = fetch,
+): Promise<{ mine: number; all: number }> {
+  const mine = await repoCount(`${API}/user/installations/${installationId}/repositories?per_page=1`, userToken, fetchImpl);
+  const { token } = await mintInstallationToken(installationId, cfg, fetchImpl, { metadataOnly: true });
+  const all = await repoCount(`${API}/installation/repositories?per_page=1`, token, fetchImpl);
+  return { mine, all };
 }
 
 /** Where a customer adds or removes repositories (GitHub lists their installs with "Configure"). */
@@ -301,6 +323,8 @@ export function manageUrlFor(
 }
 
 export interface InstallationRepo {
+  /** GitHub's id for the repository: it survives a rename. */
+  id: number;
   /** owner/name */
   fullName: string;
   url: string;
@@ -310,15 +334,21 @@ export interface InstallationRepo {
 
 const MAX_REPO_PAGES = 5;
 
-/** The repositories this installation can read — exactly what the customer chose on GitHub. */
+/**
+ * The repositories this installation can read, exactly what the customer chose on GitHub: the first 500
+ * GitHub lists, with `total`, how many the install covers. `metadataOnly` lists with a token that reads
+ * names only (GITHUB_APP_LINK_ENABLED, where the list is limited to the repositories a link kept).
+ */
 export async function listInstallationRepos(
   installationId: number,
   cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
   fetchImpl: Fetch = fetch,
-): Promise<{ repos: InstallationRepo[]; truncated: boolean }> {
-  const { token } = await mintInstallationToken(installationId, cfg, fetchImpl);
+  opts: { metadataOnly?: boolean } = {},
+): Promise<{ repos: InstallationRepo[]; truncated: boolean; total: number }> {
+  const { token } = await mintInstallationToken(installationId, cfg, fetchImpl, opts);
   const repos: InstallationRepo[] = [];
   let truncated = false;
+  let total = 0;
   for (let page = 1; page <= MAX_REPO_PAGES; page += 1) {
     const res = await fetchImpl(`${API}/installation/repositories?per_page=100&page=${page}`, {
       headers: { ...API_HEADERS, Authorization: `Bearer ${token}` },
@@ -327,16 +357,25 @@ export async function listInstallationRepos(
     if (!res.ok) throw new Error(`github_app_repos_failed:${res.status}`);
     const data = (await res.json().catch(() => ({}))) as {
       total_count?: number;
-      repositories?: Array<{ full_name?: string; html_url?: string; default_branch?: string; private?: boolean }>;
+      repositories?: Array<{ id?: unknown; full_name?: string; html_url?: string; default_branch?: string; private?: boolean }>;
     };
+    if (typeof data.total_count === "number") total = data.total_count;
     for (const r of data.repositories ?? []) {
-      if (typeof r.full_name === "string" && typeof r.html_url === "string" && r.html_url.startsWith("https://github.com/")) {
-        repos.push({ fullName: r.full_name, url: r.html_url, defaultBranch: r.default_branch ?? null, private: Boolean(r.private) });
+      const id = r.id;
+      if (
+        typeof id === "number" &&
+        Number.isInteger(id) &&
+        id > 0 &&
+        typeof r.full_name === "string" &&
+        typeof r.html_url === "string" &&
+        r.html_url.startsWith("https://github.com/")
+      ) {
+        repos.push({ id, fullName: r.full_name, url: r.html_url, defaultBranch: r.default_branch ?? null, private: Boolean(r.private) });
       }
     }
     if ((data.repositories ?? []).length < 100) break;
     if (page === MAX_REPO_PAGES) truncated = (data.total_count ?? 0) > repos.length;
   }
   repos.sort((a, b) => a.fullName.localeCompare(b.fullName));
-  return { repos, truncated };
+  return { repos, truncated, total: Math.max(total, repos.length) };
 }

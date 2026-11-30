@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { getTenantById } from "@/lib/tenant/registry";
 import { encryptToken } from "@/lib/integrations/crypto";
@@ -7,7 +8,9 @@ import { chooseToken, type InstallChoice } from "@/lib/integrations/githubAppLin
 // "Which GitHub account?": 404 unless linking is on for GitHub with the app set up; admins only.
 // GET lists the installs in the signed choice cookie with the brand's name. POST saves only an
 // install from that cookie, from the card the person was shown, clears the cookie whatever the
-// answer, and with the revoke switch on revokes a classic token it replaces. Made-up Fernhill.
+// answer, keeps the repositories the install has as the ones the brand may read (only while it still
+// covers as many as the check counted), and with the revoke switch on revokes a classic token it
+// replaces. Made-up Fernhill.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 const jar = vi.hoisted(() => new Map<string, string>());
@@ -32,10 +35,11 @@ const APP_ENV = {
   GITHUB_APP_SLUG: "yougrow-test",
   GITHUB_APP_CLIENT_ID: "Iv1.test",
   GITHUB_APP_CLIENT_SECRET: "test-only-secret",
-  GITHUB_APP_PRIVATE_KEY: "test-only-key",
+  // A real key, made for this file, so the save can list the install as the app.
+  GITHUB_APP_PRIVATE_KEY: generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
 };
-const fernhillWeb: InstallChoice = { installationId: 48213075, accountLogin: "fernhill-web", accountType: "Organization", repositorySelection: "all" };
-const sam: InstallChoice = { installationId: 9, accountLogin: "sam-example", accountType: "User", repositorySelection: "selected" };
+const fernhillWeb: InstallChoice = { installationId: 48213075, accountLogin: "fernhill-web", accountType: "Organization", repositorySelection: "all", repoCount: 2 };
+const sam: InstallChoice = { installationId: 9, accountLogin: "sam-example", accountType: "User", repositorySelection: "selected", repoCount: 1 };
 
 const tenantDoc = (name: string, gitConnections: Record<string, unknown> = {}) => ({
   tenantName: name,
@@ -72,7 +76,20 @@ const clears = (res: Response) => {
 
 let db: FakeFirestore;
 const read = async (id: string) => (await getTenantById(id, db))?.gitConnections?.github;
-const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+const gh = (id: number, fullName: string) => ({ id, full_name: fullName, html_url: `https://github.com/${fullName}`, private: true });
+/** The repositories each install covers on GitHub now. */
+let onGitHub: Record<number, ReturnType<typeof gh>[]> = {};
+const fetchMock = vi.fn(async (url: string) => {
+  const u = String(url);
+  const mint = u.match(/\/app\/installations\/(\d+)\/access_tokens$/);
+  if (mint) return new Response(JSON.stringify({ token: `ghs_${mint[1]}` }), { status: 201 });
+  if (u.includes("/installation/repositories")) {
+    // The token names its install, as GitHub's does.
+    return new Response(JSON.stringify({ total_count: Object.values(onGitHub).flat().length, repositories: Object.values(onGitHub).flat() }), { status: 200 });
+  }
+  return new Response(null, { status: 204 });
+});
+const githubCalls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => !u.startsWith("https://api.github.com/applications/"));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -89,6 +106,7 @@ beforeEach(() => {
   db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants"));
   db.seed("tenants", "ten_trade", tenantDoc("Fernhill Trade", { github: trade }));
   jar.set("git_link_choice", chooseToken("ten_fern", "card-1", [fernhillWeb, sam]));
+  onGitHub = { 48213075: [gh(701, "fernhill-web/Shop"), gh(702, "fernhill-web/site")] };
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
@@ -182,7 +200,60 @@ describe("POST", () => {
       connectedBy: "usr_nina",
     });
     expect(await read("ten_trade")).toEqual(trade);
-    expect(fetchMock).not.toHaveBeenCalled();
+    // Only GitHub's list of the install, as the app, with a token that reads names only.
+    expect(githubCalls()).toEqual([
+      "https://api.github.com/app/installations/48213075/access_tokens",
+      "https://api.github.com/installation/repositories?per_page=100&page=1",
+    ]);
+    const mintCall = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(mintCall[1].body))).toEqual({ permissions: { metadata: "read" } });
+  });
+
+  it("keeps the install's repositories as the ones the brand may read, by id, with who linked it and when", async () => {
+    await post({ installationId: 48213075, nonce: "card-1" });
+    const seen = (await read("ten_fern"))?.seenRepos;
+    expect(seen?.repos).toEqual([
+      { id: 701, fullPath: "fernhill-web/shop" },
+      { id: 702, fullPath: "fernhill-web/site" },
+    ]);
+    expect(seen?.takenBy).toBe("usr_nina");
+    expect(Date.parse(seen?.takenAt ?? "")).toBeGreaterThan(Date.parse("2026-11-01T00:00:00.000Z"));
+    expect(seen).not.toHaveProperty("capped");
+    // The other brand on the install keeps its own connection, with no list written onto it.
+    expect(await read("ten_trade")).toEqual(trade);
+  });
+
+  it("links nothing when the install's repositories changed since the check, and says start again", async () => {
+    onGitHub = { 48213075: [gh(701, "fernhill-web/shop"), gh(702, "fernhill-web/site"), gh(703, "fernhill-web/private")] };
+    const res = await post({ installationId: 48213075, nonce: "card-1" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "choice_expired" });
+    clears(res);
+    expect(await read("ten_fern")).toBeUndefined();
+  });
+
+  it("links nothing from a card made before counts were kept", async () => {
+    const { repoCount: _count, ...uncounted } = fernhillWeb;
+    jar.set("git_link_choice", chooseToken("ten_fern", "card-9", [uncounted]));
+    const res = await post({ installationId: 48213075, nonce: "card-9" });
+    expect(await res.json()).toEqual({ error: "choice_expired" });
+    expect(githubCalls()).toEqual([]);
+    expect(await read("ten_fern")).toBeUndefined();
+  });
+
+  it("is an exception, with nothing saved, when GitHub won't list the install", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string) => (String(url).endsWith("/access_tokens") ? new Response("{}", { status: 502 }) : usual(url)));
+    try {
+      const res = await post({ installationId: 48213075, nonce: "card-1" });
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "exception" });
+      expect(await read("ten_fern")).toBeUndefined();
+    } finally {
+      fetchMock.mockImplementation(usual);
+      warn.mockRestore();
+    }
   });
 
   it("refuses an install it didn't offer, and clears the cookie", async () => {
@@ -216,16 +287,18 @@ describe("POST", () => {
   it("revokes a classic token it replaces only with the revoke switch on", async () => {
     const classic = { provider: "github", kind: "oauth", enc: encryptToken("gho_old_classic"), connectedAt: "2026-11-01T00:00:00.000Z" };
     db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: classic }));
+    onGitHub = { 9: [gh(801, "sam-example/notes")] };
     await post({ installationId: 9, nonce: "card-1" });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith("https://api.github.com/applications/"))).toHaveLength(0);
 
     vi.stubEnv("CONNECTOR_REVOKE_ENABLED", "true");
     db.seed("tenants", "ten_fern", tenantDoc("Fernhill Plants", { github: classic }));
     jar.set("git_link_choice", chooseToken("ten_fern", "card-2", [sam]));
     const res = await post({ installationId: 9, nonce: "card-2" });
     expect(res.status).toBe(200);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe("https://api.github.com/applications/github-test-client/token");
+    const revokes = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("https://api.github.com/applications/"));
+    expect(revokes).toHaveLength(1);
+    expect((revokes[0] as unknown as [string])[0]).toBe("https://api.github.com/applications/github-test-client/token");
     expect(await read("ten_fern")).toMatchObject({ kind: "app", installationId: 9, accountType: "User" });
   });
 });

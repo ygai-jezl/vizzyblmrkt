@@ -87,6 +87,13 @@ describe("the choose token", () => {
     expect(readChooseToken(odd, "ten_fern")?.partial).toBe(0);
   });
 
+  it("carries how many repositories each install covered when the check passed", () => {
+    const counted = { ...fernhillWeb, repoCount: 12 };
+    expect(readChooseToken(chooseToken("ten_fern", "card-1", [counted, sam]), "ten_fern")?.choices).toEqual([counted, sam]);
+    const odd = signState({ t: "ten_fern", p: "github", n: "card-1", ts: Date.now(), m: "choose", c: [{ i: 9, n: "12" }, { i: 10, n: -1 }] });
+    expect(readChooseToken(odd, "ten_fern")?.choices.map((c) => c.repoCount)).toEqual([undefined, undefined]);
+  });
+
   it("is refused when tampered with", () => {
     const token = chooseToken("ten_fern", "card-1", [sam]);
     const [body, sig] = token.split(".") as [string, string];
@@ -148,6 +155,16 @@ describe("saveAppConnection", () => {
     expect(conn).not.toHaveProperty("enc");
     // The other brand on the same install is untouched.
     expect(await read("ten_trade")).toEqual({ provider: "github", kind: "app", installationId: 48213075, accountLogin: "fernhill-web", connectedAt: "2026-11-01T00:00:00.000Z" });
+  });
+
+  it("stores the repositories the brand may read when a link gives them, and none otherwise", async () => {
+    const seen = { repos: [{ id: 701, fullPath: "fernhill-web/shop" }], takenAt: "2026-11-30T09:00:00.000Z", takenBy: "usr_nina" };
+    await saveAppConnection("ten_fern", "usr_nina", fernhillWeb, seen);
+    expect((await read("ten_fern"))?.seenRepos).toEqual(seen);
+    await saveAppConnection("ten_fern", "usr_nina", fernhillWeb);
+    expect(await read("ten_fern")).not.toHaveProperty("seenRepos");
+    // The other brand on the same install keeps its own connection.
+    expect(await read("ten_trade")).not.toHaveProperty("seenRepos");
   });
 
   it("writes no account type when it isn't known", async () => {

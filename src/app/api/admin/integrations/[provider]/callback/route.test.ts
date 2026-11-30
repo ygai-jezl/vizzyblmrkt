@@ -50,6 +50,12 @@ let installs: Install[] = [];
 /** How many repositories the person sees in an install; unset means all of them. */
 let mine: Record<number, number> = {};
 const ALL = 9;
+type Repo = { id: number; full_name: string; html_url: string; private: boolean };
+const repo = (id: number): Repo => ({ id, full_name: `acme-org/r${id}`, html_url: `https://github.com/acme-org/r${id}`, private: true });
+/** The repositories every install covers (its count is ALL unless a test changes them). */
+let onInstall: Repo[] = [];
+/** Repositories added on GitHub after the count was taken and before the list was read. */
+let addedMeanwhile: Repo[] = [];
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const u = String(url);
   if (u.includes("login/oauth/access_token")) return new Response(JSON.stringify({ access_token: "ghu_user" }), { status: 200 });
@@ -60,7 +66,10 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   if (mint) return new Response(JSON.stringify({ token: `ghs_${mint[1]}` }), { status: 201 });
   if (u.includes("/installation/repositories")) {
     expect(new Headers(init?.headers).get("authorization")).toMatch(/^Bearer ghs_\d+$/);
-    return new Response(JSON.stringify({ total_count: ALL, repositories: [] }), { status: 200 });
+    // The count (per_page=1) is what the check sees; the full list comes later.
+    if (u.includes("per_page=1&") || u.endsWith("per_page=1")) return new Response(JSON.stringify({ total_count: onInstall.length, repositories: [] }), { status: 200 });
+    const all = [...onInstall, ...addedMeanwhile];
+    return new Response(JSON.stringify({ total_count: all.length, repositories: all }), { status: 200 });
   }
   if (u.includes("gitlab.com/oauth/token")) {
     return new Response(
@@ -101,6 +110,8 @@ beforeEach(() => {
   tenant.getTenantById.mockResolvedValue({ gitConnections: {} });
   installs = [org(222)];
   mine = {};
+  onInstall = Array.from({ length: ALL }, (_, k) => repo(501 + k));
+  addedMeanwhile = [];
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
@@ -388,9 +399,10 @@ describe("GitHub App callback with linking on: back from the authorize page", ()
     expect(cookie).toContain("Max-Age=600");
     const token = decodeURIComponent(cookie.split(";")[0]!.slice("git_link_choice=".length));
     expect(res.headers.get("location")).not.toContain(token);
+    // Each with how many repositories it covered when the check passed, for the link to compare.
     expect(readChooseToken(token, "ten_A")?.choices).toEqual([
-      { installationId: 222, accountLogin: "acme-org", accountType: "Organization", repositorySelection: "selected" },
-      { installationId: 333, accountLogin: "sam-example", accountType: "User", repositorySelection: "all" },
+      { installationId: 222, accountLogin: "acme-org", accountType: "Organization", repositorySelection: "selected", repoCount: ALL },
+      { installationId: 333, accountLogin: "sam-example", accountType: "User", repositorySelection: "all", repoCount: ALL },
     ]);
     expect(readChooseToken(token, "ten_A")?.partial).toBe(0);
     // Nothing linked without a click, and the hop's own cookie is cleared.
@@ -507,6 +519,21 @@ describe("GitHub App callback with linking on: an install with our state", () =>
     );
   });
 
+  it("keeps the repositories the install has as the ones the brand may read, by id, and who checked", async () => {
+    await call("github", { code: "c", installation_id: "222", setup_action: "install", state: installState() });
+    const conn = tenant.setTenantGitConnection.mock.calls[0]?.[2] as { seenRepos?: { repos: unknown[]; takenBy?: string; capped?: boolean } };
+    expect(conn.seenRepos?.repos).toEqual(onInstall.map((r) => ({ id: r.id, fullPath: r.full_name })));
+    expect(conn.seenRepos?.takenBy).toBe("u1");
+    expect(conn.seenRepos).not.toHaveProperty("capped");
+  });
+
+  it("links nothing when a repository was added between the check and the list", async () => {
+    addedMeanwhile = [repo(999)];
+    const res = await call("github", { code: "c", installation_id: "222", setup_action: "install", state: installState() });
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "choice_expired", provider: "github" });
+    expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+  });
+
   it("is refused when the person sees only part of it", async () => {
     mine = { 222: 2 };
     const res = await call("github", { code: "c", installation_id: "222", setup_action: "install", state: installState() });
@@ -544,6 +571,8 @@ describe("GitHub App callback with linking off: an install with our state", () =
     const conn = tenant.setTenantGitConnection.mock.calls[0]?.[2] as Record<string, unknown>;
     expect(conn).toMatchObject({ kind: "app", installationId: 222, accountLogin: "acme-org" });
     expect(conn).not.toHaveProperty("accountType");
+    // Nor any list of repositories: with the switch off a connection reads as before.
+    expect(conn).not.toHaveProperty("seenRepos");
     // No whole-install check with linking off.
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/repositories"))).toBe(false);
   });

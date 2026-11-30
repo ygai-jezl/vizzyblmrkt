@@ -34,7 +34,7 @@ const fetchMock = vi.fn(async (url: string) => {
   const u = String(url);
   if (u.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "ghs_x" }), { status: 201 });
   if (u.includes("/installation/repositories")) {
-    return new Response(JSON.stringify({ total_count: 1, repositories: [{ full_name: "fernhill-web/shop", html_url: "https://github.com/fernhill-web/shop", default_branch: "main", private: true }] }), { status: reposStatus });
+    return new Response(JSON.stringify({ total_count: 1, repositories: [{ id: 101, full_name: "fernhill-web/shop", html_url: "https://github.com/fernhill-web/shop", default_branch: "main", private: true }] }), { status: reposStatus });
   }
   if (u.endsWith("/app/installations/48213075")) return new Response(JSON.stringify({ account }), { status: 200 });
   return new Response("{}", { status: 404 });

@@ -26,9 +26,11 @@ import {
   isConnectStep,
   linkableInstalls,
   saveAppConnection,
+  seenForLink,
   verifyLinkableInstall,
   type InstallChoice,
 } from "@/lib/integrations/githubAppLink";
+import type { GitSeenRepos } from "@/lib/types/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -206,12 +208,17 @@ export async function GET(
   const revokeReplaced = isConnectorRevokeEnabled();
   if (app && hasInstallation) {
     try {
-      // With linking on, an install is linked only when the person sees all of it (decision 7).
+      // With linking on, an install is linked only when the person sees all of it (decision 7), and the
+      // repositories it has now are kept as the ones the brand may read (ADR-0030, 2026-11-30).
       let install: Omit<InstallChoice, "repositorySelection">;
+      let seen: GitSeenRepos | undefined;
       if (linking) {
         const v = await verifyLinkableInstall({ code, redirectUri, installationId }, linking);
         if (!v.ok) return back(origin, { status: "error", reason: v.reason, provider });
+        const kept = await seenForLink(v.install, linking, ctx.userId);
+        if (!kept.ok) return back(origin, { status: "error", reason: kept.reason, provider });
         install = v.install;
+        seen = kept.seen;
       } else {
         const v = await verifyUserInstallation({ code, installationId, redirectUri }, app);
         if (!v.ok) return back(origin, { status: "error", reason: v.reason, provider });
@@ -219,7 +226,7 @@ export async function GET(
       }
       // Switch now: an older GitHub connection's token is replaced by the installation,
       // and revoked after the save (CONNECTOR_REVOKE_ENABLED). An install is never uninstalled.
-      await saveAppConnection(ctx.tenantId, ctx.userId, install);
+      await saveAppConnection(ctx.tenantId, ctx.userId, install, seen);
       return back(origin, { status: "ok", provider });
     } catch {
       return back(origin, { status: "error", reason: "exception", provider });

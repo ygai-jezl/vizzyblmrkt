@@ -13,6 +13,7 @@ import { WaitlistClosed } from "@/components/waitlist/WaitlistClosed";
 import { LanguageSwitcher } from "@/components/waitlist/LanguageSwitcher";
 import { isClosed } from "@/lib/waitlist/closed";
 import { voiceChatDone } from "@/lib/waitlist/voiceChat";
+import { withVoiceChatAsOffered } from "@/lib/waitlist/voiceOffered";
 import { localeInfo, negotiateAcceptLanguage, normalizeLocale, resolveVisitorLocale, supportedLocalesFor } from "@/lib/i18n/locale";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { approvedLaunchLanguages, approvedLaunchWords, launchBaseOf, launchLanguages } from "@/lib/i18n/launchTranslations";
@@ -48,7 +49,8 @@ const loadHosted = cache(async (campaignId: string, tenantParam: string | undefi
   const languages = isPageLanguagesEnabled()
     ? { base: launchBaseOf(campaign, tenant), offered: launchLanguages(campaign, tenant), approved: await approvedLaunchLanguages(ctx, campaign, tenant) }
     : null;
-  return { ctx, campaign, tenant, languages };
+  // The voice chat only where the brand's plan includes it (AI credits on, decision 34).
+  return { ctx, campaign: await withVoiceChatAsOffered(ctx, campaign, tenant), tenant, languages };
 });
 
 /** A language's page path, keeping ?t= on the shared host. */

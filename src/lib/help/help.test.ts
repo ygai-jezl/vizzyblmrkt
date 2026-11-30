@@ -1405,6 +1405,8 @@ describe("Tell Vizzy about your business (ONBOARDING_ENABLED)", () => {
     expect(text).toContain("| Vizzy builds something | 20, plus what it makes |");
     expect(text).toContain(FREE_SUMMARY);
     expect(text).toContain("Nothing is charged yet, and nothing stops when the allowance is used up.");
+    // What a brand without the voice chat sees: what the pages do (src/lib/waitlist/voiceOffered.ts).
+    expect(text).toContain("sign-up pages and their embeds offer no voice chat");
     expect(text).not.toContain("Emails and AI credits show as");
     expect(dashesIn(text)).toEqual([]);
     expect(aiTellsIn(text)).toEqual([]);

@@ -76,10 +76,11 @@ export const VOICE_CHAT_PROBLEM_KEYS: Record<VoiceChatProblem, string> = {
 
 /**
  * The token route's answer as a problem: 503 when voice is off, 429 when this sign-up has had its
- * tokens or the brand its chats for now, 409 when this sign-up already chatted.
+ * tokens or the brand its chats for now, 403 not_included when the brand's plan leaves the chat out
+ * (a page opened before that changed: pages no longer offer it), 409 when this sign-up already chatted.
  */
 export function tokenProblem(status: number, error: unknown): VoiceChatProblem {
-  if (status === 503 || status === 429) return "unavailable";
+  if (status === 503 || status === 429 || error === "not_included") return "unavailable";
   if (error === "already_completed") return "already_done";
   return "start_failed";
 }

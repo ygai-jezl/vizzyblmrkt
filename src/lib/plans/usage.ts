@@ -12,7 +12,7 @@ import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
 import { reviewsThisMonth } from "@/lib/content/blog/refreshRecords";
 import { isCompetitorFinderEnabled } from "@/lib/brandStrategy/flags";
 import { finderRunsThisMonth } from "@/lib/brandStrategy/store";
-import { FEATURE_NEEDS, METERED_FEATURES, mayReachWith, mayUseWith, type MeteredFeature } from "./brandAccess";
+import { FEATURE_NEEDS, METERED_FEATURES, mayReachWith, mayUseWith, meteredFeaturesInForce, type MeteredFeature } from "./brandAccess";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import {
   ALLOWANCES,
@@ -413,7 +413,8 @@ async function organisationResources(brands: Array<{ id: string; region: Region 
 
 function featureRows(tenant: Tenant | null, plan: Plan | null, plansOn: boolean): FeatureRow[] {
   const ee = EE_FEATURES.filter((f) => plan?.features.includes(f));
-  const metered = METERED_FEATURES.filter((f) => f !== "onboarding_voice" || voiceShown(0));
+  // The four checked with AI credits are listed only while those are on: off, every brand has them.
+  const metered = meteredFeaturesInForce().filter((f) => f !== "onboarding_voice" || voiceShown(0));
   return [...metered, ...ee].map((feature) => {
     const included = plan ? plan.features.includes(feature) : true;
     const metered = (METERED_FEATURES as readonly string[]).includes(feature) ? (feature as MeteredFeature) : null;

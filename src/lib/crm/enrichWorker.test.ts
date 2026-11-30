@@ -198,4 +198,28 @@ describe("company lookups and AI credits", () => {
     }
     expect(tally.get("company_lookup")).toBe(0);
   });
+
+  it("looks up no company for a Free brand with AI credits on, and for every brand with them off (decision 34)", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    const free = { ...tenantWith({ enrichmentEnabled: true } as never), orgPlan: "free" } as Tenant;
+    try {
+      const db = new FakeFirestore();
+      await seedContact(db);
+      getTenantById.mockResolvedValue(free);
+      enrichCompany.mockResolvedValue(found);
+      await processContactEnrichJob(ctx, enrichJob(), db);
+      expect(enrichCompany).toHaveBeenCalledOnce();
+
+      vi.stubEnv("AI_CREDITS_ENABLED", "true");
+      enrichCompany.mockClear();
+      const held = new FakeFirestore();
+      await seedContact(held);
+      expect(await processContactEnrichJob(ctx, enrichJob(), held, new ActionTally())).toBe("done");
+      expect(enrichCompany).not.toHaveBeenCalled();
+      expect((await forTenant(ctx, held).companies.getById(companyId))?.enrichmentStatus).toBe("pending");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

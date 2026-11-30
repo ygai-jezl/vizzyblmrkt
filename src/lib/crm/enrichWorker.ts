@@ -2,6 +2,7 @@ import { forTenant, getTenantById } from "@/lib/tenant";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage, countAction, type ActionTally } from "@/lib/plans/meter";
+import { brandCanUseCostly } from "@/lib/plans/brandAccess";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { EmailJob } from "@/lib/types/emailJob";
 import type { Company } from "@/lib/types/company";
@@ -106,7 +107,9 @@ export async function processContactEnrichJob(
   const crm = tenant?.crmConfig;
   const enrichmentEnabled = crm?.enrichmentEnabled === true;
   const regionOk = ctx.region === "us" || crm?.gdprDpaVerified === true;
-  if (!enrichmentEnabled || !regionOk) {
+  // Company lookups, per brand (AI_CREDITS_ENABLED only, decision 34): a brand whose plan leaves them
+  // out keeps the company pending and linked, as when it hasn't opted in.
+  if (!enrichmentEnabled || !regionOk || !(await brandCanUseCostly(ctx, "company_lookup", async () => tenant))) {
     await associateContacts(repo, company);
     return "done";
   }

@@ -97,6 +97,25 @@ describe("starting an analysis", () => {
     expect(buildProductMapRunRequest({ analysisId: "ra_1", tenantId: "ten_A", region: "eu", creditAction: "repo_learn" })).toEqual(req);
   });
 
+  it("refuses learning again for a brand whose plan leaves it out, only with AI credits on; the first learn always runs (decision 34)", async () => {
+    const { db, connection, trigger } = await world();
+    db.seed("tenants", "ten_A", { tenantName: "Acme", rootDomain: "acme.example.com", ownerId: "usr_owner", region: "eu", status: "active", orgPlan: "free", allowedOrigins: [], createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
+    const start = () => startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger });
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    try {
+      const first = await start();
+      expect(first.ok).toBe(true);
+      await forTenant(ctx, db).repoAnalyses.update(first.ok ? first.value.analysis.id : "", { status: "done" });
+      expect(await start()).toMatchObject({ ok: false, status: 403, error: "repo_learn_not_included" });
+      vi.stubEnv("AI_CREDITS_ENABLED", "false");
+      expect((await start()).ok).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("charges a learn only after a first one finished, with AI credits on (the first is setup, and free)", async () => {
     const { db, connection, triggered, trigger } = await world();
     const start = () => startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger });

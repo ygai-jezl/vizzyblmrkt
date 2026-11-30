@@ -4,6 +4,7 @@ import { allowanceLabels, PLANS, planSummary } from "@/lib/plans/catalog";
 import { isEditModeLearningFollowsVizzyEnabled } from "@/lib/content/editor/flags";
 import { isAiCreditsUiEnabled, isOrganisationJoinEnabled, isUsageMeterUiEnabled } from "@/lib/plans/flags";
 import { CREDIT_ACTIONS, FREE_SUMMARY, PROVISIONAL_NOTE, PRICES_PROVISIONAL } from "@/lib/plans/credits";
+import { REPO_LEARN_NOT_INCLUDED } from "@/components/admin/connect/api";
 import { IMAGE_LIMIT_MESSAGE, PURPOSE_LABELS, WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
@@ -230,6 +231,12 @@ export default function PlanAndUsageHelp({
           <Pairs head={["Action", "AI credits"]} rows={CREDIT_ACTIONS.map((a) => [a.label, a.note ? `${a.credits}, ${a.note}` : String(a.credits)])} />
           <P>{FREE_SUMMARY}</P>
           {PRICES_PROVISIONAL ? <P>{PROVISIONAL_NOTE}</P> : null}
+          <P>
+            With AI credits, four costly features are part of a plan: company lookups, AI lines in emails, learning your app
+            again from its repo, and the voice chat on sign-up pages. Plan and usage lists each as included or not. Free leaves
+            out company lookups and learning your app again; your first learn from a repo is part of setting up on every plan.
+            Without one, lookups wait, emails use their standard line, and a sign-up page offers no voice chat.
+          </P>
         </>
       ) : null}
 
@@ -345,6 +352,9 @@ export default function PlanAndUsageHelp({
             "Search isn't available for this brand yet.",
             "Brand search isn't in your plan, or isn't turned on for your brand yet. Ask whoever runs your copy of YouGrow.",
           ],
+          ...(credits
+            ? ([[REPO_LEARN_NOT_INCLUDED, "Ask whoever runs your copy of YouGrow about another plan, or to grant it to your brand."]] as Array<[string, string]>)
+            : []),
         ]}
       />
 

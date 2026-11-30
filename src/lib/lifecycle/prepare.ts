@@ -8,6 +8,7 @@ import type { ProductContext } from "@/lib/connect/protocol";
 import { fetchProductContext } from "@/lib/connect/contextClient";
 import { generateTextWithDeadline, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { ActionTally, aiUsage, countAction } from "@/lib/plans/meter";
+import { brandCanUseCostly } from "@/lib/plans/brandAccess";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { brandVoiceSection, fencedContext } from "@/lib/agents/prompts/compose";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
@@ -209,6 +210,10 @@ export async function prepareDraft(ctx: TenantContext, draftId: string, deps: Pr
   const next = nextStepOf(context, steps, connection.linkDomains);
   const insight = pickInsight(context, enrolment.usedInsightIds, next?.id ?? null);
   if (!insight) return fallBack("no_insight");
+
+  // AI lines in emails, per brand (AI_CREDITS_ENABLED only, decision 34): a brand whose plan leaves
+  // them out gets the standard line, as with AI off, before any cap or model call.
+  if (!(await brandCanUseCostly(ctx, "lifecycle_ai_lines", async () => tenant))) return fallBack("ai_off");
 
   // Per-tenant daily cap on model calls. (Counter ids are unique across every
   // tenant in a region, so the tenant id is part of it.)

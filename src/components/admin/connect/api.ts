@@ -68,6 +68,9 @@ export async function api<T = Record<string, unknown>>(path: string, init: Reque
   }
 }
 
+/** With AI credits on, a plan that leaves out learning an app again from its repo (decision 34). */
+export const REPO_LEARN_NOT_INCLUDED = "Learning your app again from its repo isn't in your plan. What it learned is kept.";
+
 const MESSAGES: Record<string, string> = {
   lifecycle_disabled: "Lifecycle journeys are switched off in this environment.",
   forbidden: "Only admins can do that.",
@@ -85,6 +88,7 @@ const MESSAGES: Record<string, string> = {
   invalid_repo_url: "That isn't a GitHub or GitLab repository address (e.g. github.com/your-org/your-app).",
   analysis_in_progress: "An analysis of this product is already running.",
   analysis_daily_cap: "You've reached today's limit for repo analyses. Try again tomorrow.",
+  repo_learn_not_included: REPO_LEARN_NOT_INCLUDED,
   rate_limited: "Too many requests — try again in a minute.",
   job_not_configured: "Repo analysis isn't set up in this environment yet.",
   job_dispatch_failed: "Couldn't start the analysis — try again shortly.",

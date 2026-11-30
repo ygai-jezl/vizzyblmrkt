@@ -91,6 +91,10 @@ const ALL_METERED: readonly MeteredFeature[] = [
   "onboarding_voice",
   "raise_kit",
   "translations",
+  "company_lookup",
+  "lifecycle_ai_lines",
+  "repo_learn",
+  "waitlist_voice",
 ];
 
 const NO_LIMITS: Record<Allowance, null> = {
@@ -124,8 +128,10 @@ export const PLANS: readonly Plan[] = [
     summaryAsIdeas: "One brand and one live idea, to try YouGrow with a small team.",
     pricePerUserMonthUsd: 0,
     hosted: true,
-    // Talk with Vizzy is in every plan (src/lib/plans/brandAccess.ts).
-    features: ["onboarding_voice"],
+    // Talk with Vizzy is in every plan (src/lib/plans/brandAccess.ts). With AI credits on, Free keeps
+    // the sign-up voice chat and AI lines, and leaves out company lookups and learning an app again
+    // from its repo, each more than Free's month of credits (decision 34, a provisional pick).
+    features: ["onboarding_voice", "waitlist_voice", "lifecycle_ai_lines"],
     allowances: { brands: 1, users: 2, liveIdeas: 1, people: 1_000, emailsPerMonth: 1_000, aiCreditsPerMonth: 50 },
     perUser: [],
     monthlyCaps: { web_searches: 300 },
@@ -139,7 +145,7 @@ export const PLANS: readonly Plan[] = [
     summary: "Up to three brands, with Vizzy in Edit mode and brand search.",
     pricePerUserMonthUsd: 9,
     hosted: true,
-    features: ["edit_vizzy", "brand_search", "onboarding_voice"],
+    features: ["edit_vizzy", "brand_search", "onboarding_voice", "company_lookup", "lifecycle_ai_lines", "repo_learn", "waitlist_voice"],
     allowances: { brands: 3, users: null, liveIdeas: 5, people: 10_000, emailsPerMonth: 5_000, aiCreditsPerMonth: 250 },
     perUser: ["aiCreditsPerMonth"],
     monthlyCaps: { web_searches: 1_500 },
@@ -188,6 +194,10 @@ export const FEATURE_LABELS: Record<PlanFeature, string> = {
   onboarding_voice: "Talk with Vizzy by voice",
   raise_kit: "Raise kit",
   translations: "Emails in your readers' languages",
+  company_lookup: "Company lookups",
+  lifecycle_ai_lines: "AI lines in emails",
+  repo_learn: "Learning your app again from its repo",
+  waitlist_voice: "Voice chat on sign-up pages",
   ...(Object.fromEntries(ENTERPRISE_FEATURES.map((f) => [f.id, f.label])) as Record<EnterpriseFeature, string>),
 };
 

@@ -1,14 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateAuthTokenParameters } from "@google/genai";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
-const { db, create, live, isRateLimited } = vi.hoisted(() => {
+const { db, create, live, isRateLimited, brand } = vi.hoisted(() => {
   const create = vi.fn(async (_params: unknown) => ({ name: "auth_tokens/abc" }));
   return {
     db: { current: null as unknown },
     create,
     live: { current: { authTokens: { create } } as unknown },
     isRateLimited: vi.fn(async (_subject: string, _config: unknown) => false),
+    // The brand's registry record, for the per brand check with AI credits (decision 34).
+    brand: { current: { id: "ten_A", orgPlan: "free", grantedFeatures: [] as string[] } as Record<string, unknown> },
   };
 });
 vi.mock("@/lib/tenant", async (orig) => {
@@ -17,6 +19,7 @@ vi.mock("@/lib/tenant", async (orig) => {
     ...actual,
     resolveTenantForRequest: async () => ({ tenantId: "ten_A", region: "us", source: "tenant_param" }),
     forTenant: (ctx: Parameters<typeof actual.forTenant>[0]) => actual.forTenant(ctx, db.current as never),
+    getTenantById: async () => brand.current,
     isRateLimited,
   };
 });
@@ -64,6 +67,41 @@ beforeEach(() => {
   vi.clearAllMocks();
   live.current = { authTokens: { create } };
   isRateLimited.mockResolvedValue(false);
+  brand.current = { id: "ten_A", orgPlan: "free", grantedFeatures: [] };
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("the sign-up voice chat per brand, with AI credits (decision 34)", () => {
+  const plansOn = () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+  };
+
+  it("keeps it for a Free or Pro brand while AI_CREDITS_ENABLED is off, whatever is held back", async () => {
+    plansOn();
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "waitlist_voice");
+    for (const plan of ["free", "pro"]) {
+      seed();
+      brand.current = { id: "ten_A", orgPlan: plan, grantedFeatures: [] };
+      expect((await token()).status, plan).toBe(200);
+    }
+  });
+
+  it("refuses a brand that may not use it with AI credits on, before minting or counting anything", async () => {
+    plansOn();
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "waitlist_voice");
+    seed();
+    const res = await token();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_included" });
+    expect(create).not.toHaveBeenCalled();
+    expect(minted()).toBe(0);
+    // Granted to the brand: a token, and still nothing counted as a voice chat at the mint.
+    brand.current = { id: "ten_A", orgPlan: "free", grantedFeatures: ["waitlist_voice"] };
+    expect((await token()).status).toBe(200);
+    expect(fake.dump("usage_meters")).toEqual([]);
+  });
 });
 
 describe("starting a waitlist voice chat (POST conversation/token)", () => {

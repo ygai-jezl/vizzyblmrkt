@@ -292,6 +292,28 @@ describe("AI lines: booking, preparing, approving, sending", () => {
     }
   });
 
+  it("uses the standard line for a brand whose plan leaves AI lines out, only with AI credits on (decision 34)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "lifecycle_ai_lines");
+    try {
+      // Off: every brand keeps its AI lines, whatever is held back.
+      const off = await world();
+      const at = await booked(off);
+      expect(await off.prepare(at - 12 * HOUR)).toMatchObject({ prepared: 1 });
+      vi.stubEnv("AI_CREDITS_ENABLED", "true");
+      vi.spyOn(console, "info").mockImplementation(() => undefined);
+      const w = await world();
+      const sendAt = await booked(w);
+      expect(await w.prepare(sendAt - 12 * HOUR)).toMatchObject({ fallback: 1 });
+      expect(await w.draft()).toMatchObject({ status: "use_fallback", fallbackReason: "ai_off" });
+      expect(w.prompts).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("re-predicts at prepare time: finishing onboarding overnight swaps the reminder for education", async () => {
     const w = await world();
     const sendAt = await booked(w);

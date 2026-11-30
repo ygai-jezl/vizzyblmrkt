@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { forTenant, type TenantContext } from "@/lib/tenant";
+import { forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRateLimited } from "@/lib/tenant/rateLimit";
 import { validateIngestUrl } from "@/lib/knowledge/url";
@@ -12,6 +12,7 @@ import { recordCatalogRevision } from "./catalogHistory";
 import { invalidateConnectionCaches } from "./connectionAuth";
 import { isDateFactsEnabled } from "./v2/flags";
 import { isAiCreditsEnabled, isUsageMeterEnabled } from "@/lib/plans/flags";
+import { brandCanUseCostly } from "@/lib/plans/brandAccess";
 import { prepareGitTokenForWorker } from "@/lib/integrations/tokenRefresh";
 import { closeDraft, memberOf, recordDraft } from "@/lib/agentRecord/record";
 
@@ -102,6 +103,13 @@ export async function startRepoAnalysis(
     repos.push({ provider: p.provider, url: p.url, ref: r.ref ?? null, label });
   }
 
+  // AI credits: a brand's first learn from its repo is setup, and free. A run after one finished
+  // learns the app again: refused before any limit is used when the plan leaves it out, and
+  // counted as repo_learn once it finishes (the Job counts it).
+  const again = isAiCreditsEnabled() && (await repo.repoAnalyses.find({ where: [["status", "==", "done"]], limit: 1 })).length > 0;
+  // Learning again, per brand (AI_CREDITS_ENABLED only, decision 34): the first learn always runs.
+  if (again && !(await brandCanUseCostly(ctx, "repo_learn", (id) => getTenantById(id, deps.db)))) return fail(403, "repo_learn_not_included");
+
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
   const dayStart = new Date(Math.floor(nowMs / 86_400_000) * 86_400_000).toISOString();
@@ -113,10 +121,6 @@ export async function startRepoAnalysis(
   if (await isRateLimited(`${ctx.tenantId}`, { prefix: "repo_analysis", burstLimit: 2, hourlyLimit: 6 }, { db: deps.db, now: nowMs })) {
     return fail(429, "rate_limited");
   }
-
-  // AI credits: a brand's first learn from its repo is setup, and free. A run after one finished
-  // learns the app again, and counts as repo_learn once it finishes (the Job counts it).
-  const again = isAiCreditsEnabled() && (await repo.repoAnalyses.find({ where: [["status", "==", "done"]], limit: 1 })).length > 0;
 
   const id = newAnalysisId();
   const analysis = await repo.repoAnalyses.create(id, {

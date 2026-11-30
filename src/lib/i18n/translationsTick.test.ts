@@ -261,4 +261,16 @@ describe("the translations lane and AI credits", () => {
     expect(await actions(failed.db)).toBeUndefined();
     vi.restoreAllMocks();
   });
+
+  it("writes a run's translations for a brand once, however many it made", async () => {
+    on();
+    credits();
+    const w = await world();
+    const writes = vi.spyOn(w.db, "collection");
+    const r = await w.run();
+    expect(r.made).toBeGreaterThan(1);
+    expect(writes.mock.calls.filter(([name]) => name === "usage_meters")).toHaveLength(1);
+    expect(await actions(w.db)).toEqual({ translation: r.made });
+    vi.restoreAllMocks();
+  });
 });

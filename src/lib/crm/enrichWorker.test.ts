@@ -183,6 +183,41 @@ describe("company lookups and AI credits", () => {
     expect(tally.get("company_lookup")).toBe(1);
   });
 
+  it("writes a worker run's company lookups for the brand once, however many there were", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      const { processEmailJobs } = await import("@/lib/email/delivery");
+      const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+      const db = new FakeFirestore();
+      getTenantById.mockResolvedValue({ ...tenantWith({ enrichmentEnabled: true } as never), orgPlan: "pro" } as Tenant);
+      enrichCompany.mockResolvedValue(found);
+      // Two new domains signed up: two lookup jobs due for the same brand.
+      for (const domain of ["acme.com", "globex.com"]) {
+        const id = deterministicCompanyId(ctx.tenantId, domain);
+        db.seed("email_jobs", `enrich:company:${id}`, {
+          ...enrichJob(),
+          id: `enrich:company:${id}`,
+          dedupeKey: `enrich:company:${id}`,
+          status: "pending",
+          attempts: 0,
+          scheduledAt: "2026-01-01T00:00:00.000Z",
+          payload: { companyId: id, domain, sampleEmail: `jo@${domain}` },
+        });
+      }
+      const writes = vi.spyOn(db, "collection");
+      expect(await processEmailJobs(ctx, 25, db)).toMatchObject({ processed: 2, done: 2 });
+      expect(enrichCompany).toHaveBeenCalledTimes(2);
+      expect(writes.mock.calls.filter(([name]) => name === "usage_meters")).toHaveLength(1);
+      expect((await forTenant(ctx, db).usageMeters.getById(usageMeterId(ctx.tenantId, meterMonth(new Date()))))?.actions).toEqual({ company_lookup: 2 });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("counts nothing for a lookup that failed, waits at the cap or wasn't asked for", async () => {
     const tally = new ActionTally();
     for (const [config, result] of [

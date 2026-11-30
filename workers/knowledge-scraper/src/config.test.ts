@@ -44,6 +44,12 @@ describe("readEnv", () => {
     expect(env.maxPages).toBe(20);
   });
 
+  it("reads the usage meter switch from the run's settings, on only at exactly true", () => {
+    expect(readEnv({ ...base, USAGE_METER_ENABLED: "true" }).usageMeter).toBe(true);
+    expect(readEnv(base).usageMeter).toBe(false);
+    expect(readEnv({ ...base, USAGE_METER_ENABLED: "1" }).usageMeter).toBe(false);
+  });
+
   it("defaults tags to [] and tolerates malformed TAGS", () => {
     expect(readEnv(base).tags).toEqual([]);
     expect(readEnv({ ...base, TAGS: "not json" }).tags).toEqual([]);

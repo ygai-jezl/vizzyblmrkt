@@ -82,6 +82,18 @@ export const RESOURCES = {
       "other",
     ],
   },
+  /**
+   * Tokens the embedding models read to turn text into search vectors (search by meaning): records
+   * as they are saved or checked, questions as they are looked up, and the knowledge a brand adds.
+   * Counted once per batch of requests (src/lib/plans/meter.ts, embeddingBatch), split by model.
+   */
+  embedding_tokens: {
+    label: "Search vectors",
+    unit: "tokens",
+    capped: false,
+    shownAs: null,
+    purposes: ["search_index", "search_lookup", "knowledge"],
+  },
   /** Images a model draws (blog heroes, post art, email images, ebook images, carousels). */
   images: {
     label: "Images made",
@@ -198,6 +210,9 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   get_from_google: "Get from Google",
   autopilot: "Autopilot",
   onboarding_voice: "Talk with Vizzy",
+  search_index: "Keeping search up to date",
+  search_lookup: "Finding by meaning",
+  knowledge: "Reading your knowledge",
   waitlist_voice: "Sign-up voice chat",
 };
 

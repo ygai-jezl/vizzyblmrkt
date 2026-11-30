@@ -144,6 +144,11 @@ export default function PlanAndUsageHelp({
               angles. A month counted before those lines were split shows all five as Writing posts.
             </li>
             <li>
+              <strong>Search vectors</strong>: the tokens the embedding models read so search can find things by meaning,
+              with a line each for keeping search up to date as your records change, finding by meaning when something is
+              looked up, and reading your knowledge as you add it. It has no limit.
+            </li>
+            <li>
               <strong>Images made</strong>: every image the AI makes for your brand, with a line for each feature (blog
               heroes, post images, email images, ebook images, customised images and carousels). Your copy of YouGrow sets how
               many a brand may make in a month.
@@ -172,10 +177,13 @@ export default function PlanAndUsageHelp({
               reported, at most 5 minutes.
             </li>
             <li>
-              Not counted: the model Google runs for Vizzy&apos;s memory, a sign-up voice chat that is never saved (the person
-              closed it early or said nothing), and turning your knowledge into search.
+              Not counted: the model Google runs for Vizzy&apos;s memory, and a sign-up voice chat that is never saved (the
+              person closed it early or said nothing).
             </li>
-            <li>Ask Vizzy how much your brand has used this month, and what is left.</li>
+            <li>
+              Ask Vizzy how much your brand has used this month, what is left, and how much of its AI model use was read,
+              written or spent thinking.
+            </li>
           </>
         ) : null}
         <li>

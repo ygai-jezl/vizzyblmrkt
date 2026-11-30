@@ -893,6 +893,7 @@ Sites, files and repos the brand chose to read, in chunks with embeddings, plus 
 - Export: none. Pages the brand chose to read, not anyone's personal data.
 - Search: `knowledge`
 - Numbers: none. No numbers an agent reads.
+- Made by: `knowledge` (see Learning)
 
 ### Support conversation (`support_conversation`)
 
@@ -1688,7 +1689,7 @@ A rail beside the spine: the brand record, members, organisations and their plan
 
 ### Usage meter (`usage_meter`)
 
-What a brand used of each paid resource this month, such as web searches for research, by the feature that used it.
+What a brand used of each paid resource this month, such as web searches for research, by the feature that used it, with AI model use by model and by token kind.
 
 - Status: built
 - Home: the brand's region
@@ -1698,7 +1699,7 @@ What a brand used of each paid resource this month, such as web searches for res
 - Erase: none. Counts only, kept as the record of what the brand used.
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Counts, read on Plan and usage.
-- Numbers: `usedThisMonth`, `monthlyLimit`, `leftThisMonth`, through `get_usage`
+- Numbers: `usedThisMonth`, `monthlyLimit`, `leftThisMonth`, `inputTokens`, `outputTokens`, `thinkingTokens`, `cachedTokens`, through `get_usage`
 
 ### Learning counts (`loop_day`)
 
@@ -1926,6 +1927,7 @@ The brand's own index of what it wrote, by words and meaning, in its region's se
 - Export: none. Copies of the brand's own writing.
 - Search: none. It is the index.
 - Numbers: none. No numbers an agent reads.
+- Made by: `search_index` (see Learning)
 
 ### Mailchimp audience (`mailchimp_audience`)
 
@@ -2218,11 +2220,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-110 kinds: 5 learn, 0 fleet only, 23 own, 37 gap and 45 none.
+113 kinds: 5 learn, 0 fleet only, 23 own, 37 gap and 48 none.
 
-136 call sites: 8 learn, 0 fleet only, 33 own, 44 gap and 51 none.
+157 call sites: 8 learn, 0 fleet only, 33 own, 44 gap and 72 none.
 
-Not learning: 95 of 136 call sites, under gap and none lines.
+Not learning: 116 of 157 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2453,6 +2455,30 @@ No line says this yet.
   - `src/lib/signals/collect.ts`
 - `onboarding_voice` (AI purpose, Talk with Vizzy). Vizzy talks with one founder in the moment to cover four questions, and learning from what they said would carry it into calls with other brands.
   - `src/lib/onboarding/voice/calls.ts`
+- `search_index` (AI purpose, Keeping search up to date). It turns a record's own saved words into numbers so search can find it by meaning, and it picks nothing for the brand.
+  - `src/lib/brandMap/embed.ts`
+  - `src/lib/brandNotes/store.ts`
+  - `src/lib/competitors/articles.ts`
+  - `src/lib/distribute/feedback/reconcile.ts`
+  - `src/lib/distribute/feedback/recordExemplar.ts`
+  - `src/lib/search/indexer.ts`
+  - `src/lib/search/sweep.ts`
+- `search_lookup` (AI purpose, Finding by meaning). It turns a question into numbers to find the records nearest it, and whatever uses that answer makes its own choice under its own line.
+  - `src/lib/agents/knowledgeRetrieval.ts`
+  - `src/lib/agents/trending.ts`
+  - `src/lib/autopilot/find.ts`
+  - `src/lib/brandMap/embed.ts`
+  - `src/lib/brandNotes/store.ts`
+  - `src/lib/competitors/articles.ts`
+  - `src/lib/connectors/signals/detect.ts`
+  - `src/lib/contentStrategy/make.ts`
+  - `src/lib/distribute/feedback/retrieveExemplars.ts`
+  - `src/lib/nextUp/pick.ts`
+  - `src/lib/nextUp/repeats.ts`
+  - `src/lib/search/familyIndex.ts`
+  - `src/lib/search/query.ts`
+- `knowledge` (AI purpose, Reading your knowledge). It turns the pages and files a person chose to add into numbers for search, the same text in and nothing chosen.
+  - `workers/knowledge-scraper/src/embedUsage.ts`
 - `waitlist_voice` (AI purpose, Sign-up voice chat). The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people.
   - `src/app/api/waitlist/[campaignId]/conversation/complete/route.ts`
 - `canvas.invite_wave` (canvas). A launch sends only a few invite waves, so neither their size nor their copy learns, and a person sets the size and presses Send.

@@ -39,6 +39,7 @@ import {
   WELCOME_WORDS,
 } from "@/lib/onboarding/words";
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
+import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
 import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
@@ -1379,11 +1380,22 @@ describe("Tell Vizzy about your business (ONBOARDING_ENABLED)", () => {
         "A sign-up voice chat is counted when it is saved, once for each sign-up: the length the person's browser reported, at most 5 minutes.",
       );
       expect(text).toContain(
-        "Not counted: the model Google runs for Vizzy's memory, a sign-up voice chat that is never saved (the person closed it early or said nothing), and turning your knowledge into search.",
+        "Not counted: the model Google runs for Vizzy's memory, and a sign-up voice chat that is never saved (the person closed it early or said nothing).",
       );
       expect(text).not.toContain("voice chat on your sign-up pages, from its start to its end");
       expect(text).not.toContain("voice chat on your waitlist pages");
     }
+  });
+
+  it("counts search vectors on Plan and usage, and no longer lists them as not counted", () => {
+    vi.stubEnv("NEXT_PUBLIC_USAGE_METER_ENABLED", "true");
+    const plan = (onboardingVoice: boolean) => docToMarkdown(HELP_BODIES["plan-and-usage"]!({ onboardingVoice }), "https://app.example.com");
+    for (const voice of [true, false]) {
+      expect(plan(voice)).toContain(`**${RESOURCES.embedding_tokens.label}**: the tokens the embedding models read`);
+      expect(plan(voice)).not.toContain("turning your knowledge into search");
+      for (const p of RESOURCES.embedding_tokens.purposes) expect(plan(voice).toLowerCase()).toContain(purposeLabel(p).toLowerCase());
+    }
+    expect(plan(true)).toContain("how much of its AI model use was read, written or spent thinking");
   });
 
   it("says how Your next action works only while Vizzy's card is on, in the card's own words", () => {

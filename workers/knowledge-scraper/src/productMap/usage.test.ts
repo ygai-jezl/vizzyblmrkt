@@ -3,8 +3,9 @@ import { FieldValue } from "firebase-admin/firestore";
 import { GENERAL_PASS, type ModelClient } from "./analyst";
 import { readProductMapEnv, runProductMap } from "./run";
 import { countingModel } from "./usage";
+import { turnUsage } from "./vertex";
 
-/** A model that submits at once. Each call reports 1,000 tokens in, 100 out and 1,300 billed. */
+/** A model that submits at once. Each call reports 1,000 tokens in, 100 out (40 of them thinking), 300 cached and 1,300 billed. */
 function submitting(opts: { name?: string; failAfter?: number } = {}): ModelClient & { calls: number } {
   const m = {
     calls: 0,
@@ -14,7 +15,7 @@ function submitting(opts: { name?: string; failAfter?: number } = {}): ModelClie
       if (opts.failAfter !== undefined && m.calls > opts.failAfter) throw new Error("model_call_failed:500");
       return {
         parts: [{ functionCall: { name: "submit_product_map", args: { summary: "Acme." } } }],
-        usage: { input: 1000, output: 100, total: 1300 },
+        usage: { input: 1000, output: 100, total: 1300, thinking: 40, cached: 300 },
       };
     },
   };
@@ -67,12 +68,23 @@ describe("product map model use on the usage meter", () => {
     const plain: ModelClient = { async generate() { return { parts: [], usage: { input: 10, output: 5 } }; } };
     const { model, spend } = countingModel(plain);
     await model.generate({ system: "", contents: [], tools: [] });
-    expect(spend).toEqual({ tokens: 15, calls: 1, lostCalls: 0 });
+    expect(spend).toEqual({ tokens: 15, calls: 1, lostCalls: 0, kinds: { input: 10, output: 5, thinking: 0, cached: 0 } });
 
     const failing = countingModel(submitting({ failAfter: 1 }));
     await failing.model.generate({ system: "", contents: [], tools: [] });
     await expect(failing.model.generate({ system: "", contents: [], tools: [] })).rejects.toThrow();
-    expect(failing.spend).toEqual({ tokens: 1300, calls: 2, lostCalls: 1 });
+    expect(failing.spend).toEqual({ tokens: 1300, calls: 2, lostCalls: 1, kinds: { input: 1000, output: 60, thinking: 40, cached: 300 } });
+  });
+
+  it("reads each kind from Vertex's usage, thinking inside output as billed", () => {
+    expect(turnUsage({ promptTokenCount: 1000, candidatesTokenCount: 60, thoughtsTokenCount: 40, cachedContentTokenCount: 300, totalTokenCount: 1100 })).toEqual({
+      input: 1000,
+      output: 100,
+      total: 1100,
+      thinking: 40,
+      cached: 300,
+    });
+    expect(turnUsage(undefined)).toEqual({ input: 0, output: 0 });
   });
 
   it("adds the run's tokens to this month's meter in one merged write, the model id as a map key", async () => {
@@ -96,6 +108,13 @@ describe("product map model use on the usage meter", () => {
           lostCalls: FieldValue.increment(0),
           byPurpose: { product_map: FieldValue.increment(tokens) },
           byModel: { "gemini-3.8-flash": FieldValue.increment(tokens) },
+          // Input and output apart, thinking taken out of the model's output, as the app counts them.
+          byKind: {
+            input: FieldValue.increment(1000 * model.calls),
+            output: FieldValue.increment(60 * model.calls),
+            thinking: FieldValue.increment(40 * model.calls),
+            cached: FieldValue.increment(300 * model.calls),
+          },
         },
       },
     });

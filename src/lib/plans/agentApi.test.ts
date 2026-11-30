@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { MEANINGS, numberKeys } from "@/lib/metrics/meanings";
 import type { TenantContext } from "@/lib/tenant/types";
 import { agentUsage } from "./agentApi";
@@ -75,6 +76,66 @@ describe("get_usage", () => {
         }),
     });
     expect(owner.body).toMatchObject({ organisation: { name: "Acme", brandNames: ["Acme"], thisMonth: [{ key: "web_searches", usedThisMonth: 400 }] } });
+  });
+
+  it("splits AI model use into tokens read, written, thinking and cached, each with its meaning", async () => {
+    const plain = (await agentUsage(ctx, { summary: async () => summary() })).body as { note: string; thisBrand: Array<Record<string, unknown>> };
+    // A month with no kinds yet: no split, and no sentence about it.
+    expect(plain.thisBrand.find((x) => x.key === "model_tokens")).not.toHaveProperty("byKind");
+    expect(plain.note).not.toContain("byKind");
+
+    const split = summary();
+    split.monthly[2] = { ...split.monthly[2]!, used: 1_200_000, byPurpose: { blog_write: 900_000, vizzy_chat: 300_000 }, byKind: { input: 900_000, output: 200_000, thinking: 100_000, cached: 50_000 } };
+    split.monthly.push({ feature: "embedding_tokens", label: "Search vectors", unit: "tokens", used: 42_000, limit: null, from: null, included: true, needs: null, byPurpose: { search_index: 40_000, search_lookup: 2000 }, byModel: { "gemini-embedding-001": 42_000 } });
+    const r = await agentUsage(ctx, { summary: async () => split });
+    const body = r.body as { note: string; thisBrand: Array<Record<string, unknown>>; meanings: Record<string, { name: string }> };
+    expect(body.thisBrand.find((x) => x.key === "model_tokens")).toMatchObject({
+      usedThisMonth: 1_200_000,
+      byKind: { inputTokens: 900_000, outputTokens: 200_000, thinkingTokens: 100_000, cachedTokens: 50_000 },
+    });
+    expect(body.thisBrand.find((x) => x.key === "embedding_tokens")).toMatchObject({
+      label: "Search vectors",
+      usedThisMonth: 42_000,
+      monthlyLimit: null,
+      byFeature: [
+        { feature: "Keeping search up to date", usedThisMonth: 40_000 },
+        { feature: "Finding by meaning", usedThisMonth: 2000 },
+      ],
+    });
+    for (const key of numberKeys(r.body)) expect(MEANINGS, key).toHaveProperty(key);
+    expect(Object.keys(body.meanings).sort()).toEqual(["cachedTokens", "inputTokens", "leftThisMonth", "monthlyLimit", "outputTokens", "thinkingTokens", "usedThisMonth"]);
+    expect(body.meanings.inputTokens!.name).toBe("Tokens read");
+    expect(body.note).toContain("cachedTokens the part of inputTokens read from a cache");
+    expect(body.note).toContain("Search vectors counts the tokens the embedding models read");
+    expect(dashesIn(body.note)).toEqual([]);
+    expect(aiTellsIn(body.note)).toEqual([]);
+  });
+
+  it("gives an organisation's owners its brands' token kinds added up", async () => {
+    const r = await agentUsage(ctx, {
+      summary: async () =>
+        summary({
+          organisation: { id: "org_1", name: "Acme", plan: "pro", planSince: "", owner: true, view: "organisation" },
+          brands: [{ id: "ten_A", name: "Acme", region: "us", status: "active", isThis: true } as never],
+          organisationResources: [
+            { resource: "model_tokens", label: "AI model use", unit: "tokens", used: 3000, byKind: { input: 2000, output: 600, thinking: 400, cached: 100 } },
+            { resource: "web_searches", label: "Web searches for research", unit: "searches", used: 400 },
+          ],
+        }),
+    });
+    const body = r.body as { note: string; organisation: { thisMonth: Array<Record<string, unknown>> }; meanings: Record<string, { grain: string; definition: string }> };
+    // The same keys hold the organisation's sum: their meanings say so, so it is never read as one brand's.
+    for (const key of ["inputTokens", "outputTokens", "thinkingTokens", "cachedTokens"]) {
+      expect(body.meanings[key]?.grain, key).toContain("under organisation, all its brands");
+      expect(body.meanings[key]?.definition, key).toContain("under organisation, all its brands");
+    }
+    expect(body.organisation.thisMonth).toEqual([
+      { key: "model_tokens", label: "AI model use", unit: "tokens", usedThisMonth: 3000, byKind: { inputTokens: 2000, outputTokens: 600, thinkingTokens: 400, cachedTokens: 100 } },
+      { key: "web_searches", label: "Web searches for research", unit: "searches", usedThisMonth: 400 },
+    ]);
+    // The brand's own row has no kinds here, so the sentence comes from the organisation's.
+    expect(body.note).toContain("cachedTokens the part of inputTokens read from a cache");
+    for (const key of numberKeys(r.body)) expect(MEANINGS, key).toHaveProperty(key);
   });
 
   it("explains the voice seconds only when their row is there", async () => {

@@ -1,7 +1,8 @@
 import type { CollectionReference, Firestore } from "firebase-admin/firestore";
 import { readEnv, databaseIdForRegion, ownerCollection, type JobEnv } from "./config";
 import { getDb, FieldValue } from "./firestore";
-import { embedDocuments, EMBEDDING_DIM, EMBEDDING_MODEL } from "./embed";
+import { embedDocuments, EMBEDDING_DIM, EMBEDDING_MODEL, newEmbedSpend } from "./embed";
+import { recordEmbeddingSpend } from "./embedUsage";
 import { chunkSource, type Chunk } from "./chunk";
 import { cloneAndCollect } from "./sources/git";
 import { crawlAndCollect, type CrawledPage } from "./sources/web";
@@ -117,6 +118,8 @@ export async function run(env: JobEnv = readEnv()): Promise<void> {
   const patch = (p: Record<string, unknown>) => updateTicket(db, env.tenantId, env.ticketId, p);
   // Hoisted so the catch can tell a total failure (0 written) from a partial one.
   let written = 0;
+  // What every embedding request of this job spent: written to the meter once, however it ends.
+  const spend = newEmbedSpend();
 
   try {
     await patch({
@@ -159,6 +162,7 @@ export async function run(env: JobEnv = readEnv()): Promise<void> {
         slice.map((c) => ({ title: c.title, content: c.content })),
         env.project,
         env.region,
+        spend,
       );
       const wb = db.batch();
       slice.forEach((c, j) => {
@@ -211,5 +215,7 @@ export async function run(env: JobEnv = readEnv()): Promise<void> {
       finishedAt: nowIso(),
     }).catch(() => {});
     throw err;
+  } finally {
+    if (env.usageMeter) await recordEmbeddingSpend(db, { tenantId: env.tenantId, spend, now: new Date() });
   }
 }

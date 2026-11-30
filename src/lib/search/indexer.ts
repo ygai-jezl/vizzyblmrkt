@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { embedForSearch, SEARCH_EMBEDDING_TAG } from "@/lib/agents/embeddings";
 import { brandCanUse } from "@/lib/plans/brandAccess";
+import { embeddingBatch } from "@/lib/plans/meter";
 import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { TenantContext } from "@/lib/tenant/types";
 import { isFamilyRecord } from "./family";
@@ -165,7 +166,8 @@ async function indexMany(ctx: Ctx, items: IndexItem[], deps: IndexDeps, wantVect
   const inputs = todo.flatMap((t) => t.text.pieces.map((p) => ({ content: p.text, title: p.title || undefined })));
   let vectors: Array<number[] | null>;
   try {
-    vectors = await (deps.embed ?? embedForSearch)(inputs, ctx.region, "RETRIEVAL_DOCUMENT");
+    // One batch on the meter, or part of the check's batch when a sweep indexes it.
+    vectors = await embeddingBatch(ctx, "search_index", () => (deps.embed ?? embedForSearch)(inputs, ctx.region, "RETRIEVAL_DOCUMENT"));
   } catch (err) {
     console.warn("[search] embedding failed:", err instanceof Error ? err.message.slice(0, 200) : "error");
     return out;

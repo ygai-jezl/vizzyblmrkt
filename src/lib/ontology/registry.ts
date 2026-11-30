@@ -879,7 +879,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     description: "Sites, files and repos the brand chose to read, in chunks with embeddings, plus a record of each page and each run.",
     place: "support",
     status: "built",
-    madeBy: [],
+    madeBy: ["knowledge"],
     home: "brand",
     personal: "none",
     stores: [
@@ -1435,7 +1435,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "usage_meter",
     name: "Usage meter",
-    description: "What a brand used of each paid resource this month, such as web searches for research, by the feature that used it.",
+    description: "What a brand used of each paid resource this month, such as web searches for research, by the feature that used it, with AI model use by model and by token kind.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -1447,7 +1447,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { none: "counts only, kept as the record of what the brand used" },
     export: { none: NOT_PERSONAL },
     search: { none: "counts, read on Plan and usage" },
-    numbers: { meanings: ["usedThisMonth", "monthlyLimit", "leftThisMonth"], tool: "get_usage" },
+    numbers: { meanings: ["usedThisMonth", "monthlyLimit", "leftThisMonth", "inputTokens", "outputTokens", "thinkingTokens", "cachedTokens"], tool: "get_usage" },
   },
   {
     id: "loop_day",
@@ -2114,7 +2114,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "The brand's own index of what it wrote, by words and meaning, in its region's search database. With SEARCH_FAMILY_INDEX_ENABLED it also keeps the brand map family for every brand, each with its status (subjects and situations decided or proposed, kept notes, questions asked or answered, competitor articles), for the readers that match by meaning; people's search shows no proposal or answered question (ADR-0025).",
     place: "platform",
     status: "built",
-    madeBy: [],
+    madeBy: ["search_index"],
     home: "brand",
     personal: "none",
     stores: [

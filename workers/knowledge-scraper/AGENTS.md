@@ -15,6 +15,8 @@ Firestore database. `README.md` in this folder has the detail. The root `AGENTS.
     `src/lib/agents/embeddings.ts` in the app.
   - The chunk shape matches `src/lib/types/knowledgeBase.ts`; page records match what
     `listKnowledgePages` reads in `src/lib/tenant/knowledge.ts`.
+  - The usage meter writes (`src/embedUsage.ts`, `src/productMap/usage.ts`) match
+    `UsageMeterDoc` in `src/lib/types/usageMeter.ts`.
 - Every fetch goes through the SSRF guard in `src/ssrf.ts`. Don't bypass it, and re-check each
   redirect.
 - The root `npm run lint` and `npm test` skip this folder. Test it here.

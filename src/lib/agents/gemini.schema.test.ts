@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiUsage } from "./gemini";
+import type { AiUsage, ModelTokens } from "./gemini";
 
 /**
  * Structured output (generateJsonWithSchema, for Your next action): the schema goes to the API as
@@ -25,9 +25,9 @@ function counting(): AiUsage & { tokens: number[]; lost: number } {
     tokens: [] as number[],
     lost: 0,
     check: async () => null,
-    recordModel: async (n: number, _m: string, o?: { lost?: boolean }) => {
+    recordModel: async (n: ModelTokens | number, _m: string, o?: { lost?: boolean }) => {
       if (o?.lost) u.lost += 1;
-      else u.tokens.push(n);
+      else u.tokens.push(typeof n === "number" ? n : n.total);
     },
     recordSearches: async () => undefined,
     recordImages: async () => undefined,

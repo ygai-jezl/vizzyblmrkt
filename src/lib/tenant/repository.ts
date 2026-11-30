@@ -325,11 +325,15 @@ export class TenantCollection<T extends TenantScoped> {
     if (!id || !(id.includes(`_${t}_`) || id.startsWith(`${t}_`) || id.includes(`:${t}:`))) {
       throw new TenantValidationError("increment() requires an id that carries the tenant's id");
     }
+    // Zeros are left out, and so is a map left empty by them: a merged set writes an empty map as
+    // {} over what is stored (Firestore puts it in the update mask), which would wipe the month's
+    // counts under it, such as a meter's byPurpose when a lost call records 0.
     const toIncrements = (obj: Record<string, unknown>): Record<string, unknown> =>
       Object.fromEntries(
         Object.entries(obj)
           .filter(([, v]) => v !== undefined && v !== 0)
-          .map(([k, v]) => [k, typeof v === "number" ? FieldValue.increment(v) : toIncrements(v as Record<string, unknown>)]),
+          .map(([k, v]) => [k, typeof v === "number" ? FieldValue.increment(v) : toIncrements(v as Record<string, unknown>)] as const)
+          .filter(([, v]) => !(v && typeof v === "object" && !(v instanceof FieldValue) && Object.keys(v).length === 0)),
       );
     const { tenantId: _t, id: _i, ...rest } = fields;
     await this.db.collection(this.name).doc(id).set({ ...rest, ...toIncrements(deltas), [TENANT_FIELD]: this.tenantId }, { merge: true });

@@ -42,6 +42,21 @@ export function endpointUrl(project: string, location: string, model: string): s
   return `https://${host}/v1/projects/${project}/locations/${location}/publishers/google/models/${model}:generateContent`;
 }
 
+/** Vertex's usageMetadata as a turn's usage. */
+export function turnUsage(
+  u: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; cachedContentTokenCount?: number; totalTokenCount?: number } | undefined,
+): ModelTurn["usage"] {
+  return {
+    input: u?.promptTokenCount ?? 0,
+    // Thinking tokens are billed as output.
+    output: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0),
+    ...(u?.totalTokenCount !== undefined ? { total: u.totalTokenCount } : {}),
+    // The kinds the app's usage meter keeps apart (src/lib/types/usageMeter.ts).
+    ...(u?.thoughtsTokenCount !== undefined ? { thinking: u.thoughtsTokenCount } : {}),
+    ...(u?.cachedContentTokenCount !== undefined ? { cached: u.cachedContentTokenCount } : {}),
+  };
+}
+
 export function vertexModel(opts: { project: string; region: Region; model?: string; timeoutMs?: number }): ModelClient {
   const model = opts.model ?? modelFor(opts.region);
   const url = endpointUrl(opts.project, modelLocation(opts.region), model);
@@ -71,18 +86,9 @@ export function vertexModel(opts: { project: string; region: Region; model?: str
         try {
           const res = await client.request<{
             candidates?: { content?: { parts?: Part[] } }[];
-            usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; totalTokenCount?: number };
+            usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; cachedContentTokenCount?: number; totalTokenCount?: number };
           }>({ url, method: "POST", data: body, timeout: opts.timeoutMs ?? 120_000 });
-          const u = res.data.usageMetadata;
-          return {
-            parts: res.data.candidates?.[0]?.content?.parts ?? [],
-            // Thinking tokens are billed as output.
-            usage: {
-              input: u?.promptTokenCount ?? 0,
-              output: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0),
-              ...(u?.totalTokenCount !== undefined ? { total: u.totalTokenCount } : {}),
-            },
-          };
+          return { parts: res.data.candidates?.[0]?.content?.parts ?? [], usage: turnUsage(res.data.usageMetadata) };
         } catch (err) {
           lastErr = err;
           const status = (err as { response?: { status?: number } }).response?.status;

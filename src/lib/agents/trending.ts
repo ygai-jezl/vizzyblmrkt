@@ -1,7 +1,7 @@
 import { generateGroundedJson, isSearchLimited } from "./gemini";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, embeddingBatch } from "@/lib/plans/meter";
 import { renderPrompt } from "./prompts/registry";
 import { embedQuery } from "./embeddings";
 import {
@@ -161,16 +161,19 @@ export async function resolveTopicality(
   if (!isTrendingTopicsEnabled() || !text?.trim()) return null;
   const doc = await readTrendingTopics(ctx, db).catch(() => null);
   if (!doc || doc.topics.length === 0) return null;
-  const copyVec = await embedQuery(text.slice(0, 2000), ctx.region);
-  if (!copyVec) return null;
-  let best: TopicalityStamp | null = null;
-  for (const t of doc.topics) {
-    const topicVec = await embedQuery(t.label, ctx.region);
-    if (!topicVec) continue;
-    const score = cosine(copyVec, topicVec);
-    if (!best || score > best.score) {
-      best = { score, matchedLabel: t.label, momentum: t.momentum ?? null, snapshotId: trendingTopicsDocId(ctx.tenantId) };
+  // The copy and every label in one lookup batch on the meter.
+  return embeddingBatch(ctx, "search_lookup", async () => {
+    const copyVec = await embedQuery(text.slice(0, 2000), ctx.region);
+    if (!copyVec) return null;
+    let best: TopicalityStamp | null = null;
+    for (const t of doc.topics) {
+      const topicVec = await embedQuery(t.label, ctx.region);
+      if (!topicVec) continue;
+      const score = cosine(copyVec, topicVec);
+      if (!best || score > best.score) {
+        best = { score, matchedLabel: t.label, momentum: t.momentum ?? null, snapshotId: trendingTopicsDocId(ctx.tenantId) };
+      }
     }
-  }
-  return best;
+    return best;
+  });
 }

@@ -17,7 +17,7 @@ import { monthlyLimit } from "@/lib/plans/limits";
 import { COMPETITOR_LIMITS as LIMITS, type ArticleProblem, type Competitor, type CompetitorArticle } from "@/lib/types/competitor";
 import type { Tenant } from "@/lib/types/tenant";
 import { MIN_ARTICLE_WORDS, readArticlePage } from "./article";
-import { candidatesFrom, readArticle, readArticleWithGoogle, READER_VERSION, type ReadCandidates, type ReadDeps } from "./articleRead";
+import { candidatesFrom, readArticle, readArticleWithGoogle, readerVersion, type ReadCandidates, type ReadDeps } from "./articleRead";
 import {
   articlesToRead,
   articlesToRefresh,
@@ -47,8 +47,9 @@ import { cleanTitle } from "./titles";
  * finish, so a busy tick reads nothing rather than leaving a read half done.
  *
  * When nothing is waiting for a brand, a spare slot reads again an article an older reader read
- * (READER_VERSION), while the brand keeps REFRESH_RESERVE of its month's reads for new posts. A
- * read again that finds nothing keeps what the older reader found.
+ * (readerVersion), newest first, while the brand keeps REFRESH_RESERVE of its month's reads for new
+ * posts. A read again keeps the day it was first read, so an old article without a date never looks
+ * new, and one that finds nothing keeps what the older reader found.
  */
 
 export interface ArticleTickDeps extends ReadDeps, ArticleStoreDeps, FetchDeps {
@@ -159,7 +160,7 @@ async function unread(
   deps: ArticleTickDeps,
 ): Promise<Outcome> {
   if (refresh) {
-    await finishArticle(ctx, a.id, leaseId, { status: "read", version: READER_VERSION[a.readBy ?? "direct"] }, deps);
+    await finishArticle(ctx, a.id, leaseId, { status: "read", version: readerVersion(a.readBy ?? "direct") }, deps);
     return "kept";
   }
   await finishArticle(ctx, a.id, leaseId, patch, deps);
@@ -196,8 +197,11 @@ export async function readOneArticle(
   const now = new Date(clock());
   const refresh = Boolean(opts.refresh);
   const timeLeft = () => deadlineMs - clock() - SAVE_MS;
+  // A read again keeps the day the article was first read: where it has no date of its own, that
+  // day is the one it counts on (coverage.ts articleDay), so it must not look new.
+  const readAt = refresh && a.readAt ? a.readAt : now.toISOString();
   const saved = (patch: Partial<CompetitorArticle> & { readBy: "direct" | "google" }) =>
-    finishArticle(ctx, a.id, leaseId, { status: "read", problem: null, readAt: now.toISOString(), readMonth: monthOf(now), version: READER_VERSION[patch.readBy], ...patch }, deps);
+    finishArticle(ctx, a.id, leaseId, { status: "read", problem: null, readAt, readMonth: monthOf(now), version: readerVersion(patch.readBy), ...patch }, deps);
   const stop = (patch: Partial<CompetitorArticle>, outcome: Outcome) => unread(ctx, a, leaseId, patch, outcome, refresh, deps);
   // A read saved: its meaning joins the brand map, and it is counted made (LOOPS_ENABLED, learning loops step 5).
   const keptRead = async (done: CompetitorArticle) => {
@@ -207,7 +211,7 @@ export async function readOneArticle(
   // A page that only lists other posts (a category or tag page) is no article: skipped, also on a
   // read again, and its meaning leaves the brand map's vectors.
   const listing = async (readBy: "direct" | "google") => {
-    await finishArticle(ctx, a.id, leaseId, { status: "skipped", problem: "listing", readMonth: monthOf(now), version: READER_VERSION[readBy] }, deps);
+    await finishArticle(ctx, a.id, leaseId, { status: "skipped", problem: "listing", readMonth: monthOf(now), version: readerVersion(readBy) }, deps);
     if (refresh) {
       await removeBrandMapVector(ctx, "competitor_article", a.id, deps.db).catch(() => undefined);
       // And from brand search, at once and forced (ADR-0025).
@@ -297,7 +301,7 @@ export async function runArticleReads(opts: { deadlineMs: number }, deps: Articl
       const waiting = (await articlesToRead(ctx, READS_PER_TICK * 3, deps)).filter(watched);
       // Nothing new waiting: a spare slot reads again what an older reader read, short of the cap.
       const refresh = !waiting.length && month < cap - REFRESH_RESERVE;
-      const next = refresh ? await articlesToRefresh(ctx, READS_PER_TICK * 3, watched, deps) : waiting;
+      const next = refresh ? await articlesToRefresh(ctx, READS_PER_TICK * 3, watched, deps, { cap }) : waiting;
       for (const a of next) {
         if (reads.length >= READS_PER_TICK || opts.deadlineMs - clock() < MIN_LEFT_MS) break;
         const leaseId = randomUUID();

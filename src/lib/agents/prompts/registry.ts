@@ -2220,7 +2220,7 @@ Return ONLY minified JSON with these keys:
 - otherNumbers: every other number in the article, each {"figure","kind"} with no quote. kind is one of setup (how a test or study was run, such as its sample size or how long it ran), setting (a product limit, setting or spec), price (a price, plan or offer), date (a date or timeframe), example (a made up or hypothetical example). Only a result is evidence.
 - links: each link's role, {"n","role"}: in_text (part of the argument), ask (asks the reader to act), related (other posts offered beside it), author, source (backs a claim with data, research or reporting), mention (names a company, partner, investor, customer, person or product without backing a claim), other.
 - ctas: the links that ask the reader to act, {"n","kind","placement"}. kind is one of demo, trial, sign_up, contact_sales, download, newsletter, webinar, pricing. A link to one of their pages that asks for none of these is in_text, not a cta. placement is top, inline or end.
-- productsPushed: the competitor's own products or features the article promotes.
+- productsPushed: the competitor's own products or features the article promotes.[[points]]
 
 Rules:
 - Only what the article says. Never guess at results, prices or plans it doesn't state.

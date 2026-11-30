@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NO_USAGE } from "@/lib/agents/gemini";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import type { ArticlePage } from "./article";
-import { candidatesFrom, checkFindings, isDateFigure, readArticle, readArticleWithGoogle, readByOlderReader, type ReadCandidates } from "./articleRead";
+import { candidatesFrom, checkFindings, isDateFigure, pointsFrom, POINT_CHARS, readArticle, readArticleWithGoogle, readByOlderReader, readerVersion, type ReadCandidates } from "./articleRead";
 
 const PAGE: ArticlePage = {
   title: "How a team tripled sign ups",
@@ -258,5 +259,81 @@ describe("readArticleWithGoogle", () => {
     expect(f).toMatchObject({ format: "case_study", stats: [], links: [], asks: [] });
     expect(await readArticleWithGoogle(url, CAND, { name: "Rival", timeoutMs: 20_000, usage: NO_USAGE }, { readWithGoogle: read(JSON.stringify(ANSWER), "URL_RETRIEVAL_STATUS_ERROR") })).toBeNull();
     expect(await readArticleWithGoogle(url, CAND, { name: "Rival", timeoutMs: 20_000, usage: NO_USAGE }, { readWithGoogle: read('{"unread":true}') })).toBeNull();
+  });
+});
+
+describe("reader version 4: the article's main points (COMPETITOR_COVERAGE_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const on = () => {
+    for (const k of ["COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"]) vi.stubEnv(k, "true");
+  };
+  /** A physio clinic's competitor, made up: the page and the brand map near it. */
+  const KNEE: ArticlePage = { ...PAGE, title: "Why knees click", text: "## Why\nKnees click when gas moves in the joint.", headings: ["Why"], links: [] };
+  const KNEE_CAND: ReadCandidates = { subjects: [{ id: "sub_knees", name: "Knee pain" }], situations: [], audiences: [], ownNames: ["Acme Physio"], otherNames: [] };
+  const promptOf = async () => {
+    const generate = vi.fn(async () => null);
+    await readArticle(KNEE, KNEE_CAND, { name: "Heel Clinic", timeoutMs: 20_000, usage: NO_USAGE }, { generate, clock: () => 0 });
+    return String((generate.mock.calls[0] as unknown[])[0]);
+  };
+  const digest = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
+
+  it("off, asks exactly what it asked before and stays at version 3; on, asks for points at version 4", async () => {
+    // The prompt as sent before the switch existed (measured on dev's code at 21bf0921).
+    expect(digest(await promptOf())).toBe("a20dbdfe56de7bf6");
+    expect(readerVersion("direct")).toBe(3);
+    expect(readByOlderReader({ status: "read", readBy: "direct", version: 3 })).toBe(false);
+    on();
+    const prompt = await promptOf();
+    expect(prompt).toContain("- points: up to 8 of the main points");
+    expect(prompt.replace(/\n- points: [^\n]*/, "")).toHaveLength(4208);
+    expect(readerVersion("direct")).toBe(4);
+    expect(readByOlderReader({ status: "read", readBy: "direct", version: 3 })).toBe(true);
+    // A read through Google has no text of ours to check, so it never has points and stays at 1.
+    expect(readerVersion("google")).toBe(1);
+    expect(readByOlderReader({ status: "read", readBy: "google", version: 1 })).toBe(false);
+  });
+
+  it("keeps 8 at most, each once and 140 characters at most, and drops any point holding a number", () => {
+    const long = `Warm up ${"slowly ".repeat(30)}before deep squats`;
+    expect(long.length).toBeGreaterThan(POINT_CHARS);
+    expect(
+      pointsFrom([
+        "Clicking without pain is usually harmless",
+        "clicking without pain is usually harmless",
+        "Most clicks settle within 6 weeks",
+        "Strengthen the quads and glutes first",
+        "A 2025 study backs it",
+        long,
+        42,
+        "Costs \u00a340 a session",
+        "When a click comes with swelling, get it checked",
+        "Rest is not always the answer",
+        "Keep the knee moving",
+        "Ice helps with swelling",
+        "Squat to a box at first",
+        "Pain on stairs is a different problem",
+        "Good shoes help",
+      ]),
+    ).toEqual([
+      "Clicking without pain is usually harmless",
+      "Strengthen the quads and glutes first",
+      "When a click comes with swelling, get it checked",
+      "Rest is not always the answer",
+      "Keep the knee moving",
+      "Ice helps with swelling",
+      "Squat to a box at first",
+      "Pain on stairs is a different problem",
+    ]);
+  });
+
+  it("keeps points from a page we read ourselves only with the switch on, and never from a read through Google", async () => {
+    const answer = { ...ANSWER, points: ["Better forms beat more traffic", "Ask for one thing at a time", "Forms convert 3x better"] };
+    expect(checkFindings(answer, PAGE, CAND)).not.toHaveProperty("points");
+    on();
+    expect(checkFindings(answer, PAGE, CAND)?.points).toEqual(["Better forms beat more traffic", "Ask for one thing at a time"]);
+    const read = vi.fn(async () => ({ text: JSON.stringify(answer), retrieved: [{ url: "https://rival.test/blog/tripled", status: "URL_RETRIEVAL_STATUS_SUCCESS" }], model: "m" }));
+    const viaGoogle = await readArticleWithGoogle("https://rival.test/blog/tripled", CAND, { name: "Rival", timeoutMs: 20_000, usage: NO_USAGE }, { readWithGoogle: read });
+    expect(viaGoogle).not.toHaveProperty("points");
+    expect(String((read.mock.calls[0] as unknown[])[0])).not.toContain("points");
   });
 });

@@ -324,6 +324,52 @@ describe("reading again what an older reader read", () => {
   });
 });
 
+describe("reading again for their points (COMPETITOR_COVERAGE_ENABLED)", () => {
+  const one = async (id: string) => (await forTenant(A, db).competitorArticles.getById(id))!;
+  const coverageOn = () => {
+    vi.stubEnv("COMPETITOR_ARTICLES_PLANNING_ENABLED", "true");
+    vi.stubEnv("COMPETITOR_COVERAGE_ENABLED", "true");
+  };
+
+  it("off, reads nothing again; on, reads each article again for its points, keeping the day it was first read", async () => {
+    const id = await competitor(2);
+    await tick();
+    const [p1, p2] = (await listArticles(A, id, deps)).sort((a, b) => a.title.localeCompare(b.title));
+    // An undated article first read in October: the day it counts on is that read.
+    await forTenant(A, db).competitorArticles.update(p1!.id, { readAt: "2026-10-03T09:00:00.000Z", readMonth: "2026-10", publishedAt: null });
+    expect((await one(p1!.id)).version).toBe(3);
+    expect(await tick()).toMatchObject({ read: 0, refreshed: 0 });
+    coverageOn();
+    deps.generate.mockResolvedValue(JSON.stringify({ ...ANSWER, points: ["Better forms beat more traffic", "Sign ups rose 3x"] }));
+    expect(await tick()).toMatchObject({ read: 0, refreshed: 2 });
+    expect(await one(p1!.id)).toMatchObject({ version: 4, readAt: "2026-10-03T09:00:00.000Z", readMonth: "2026-11", publishedAt: null, points: ["Better forms beat more traffic"] });
+    expect(await one(p2!.id)).toMatchObject({ version: 4, readAt: p2!.readAt, points: ["Better forms beat more traffic"] });
+    expect(await tick()).toMatchObject({ refreshed: 0 });
+  });
+
+  it("goes newest first, by the month each was read in", async () => {
+    coverageOn();
+    const repo = forTenant(A, db).competitorArticles;
+    const id = await competitor(0);
+    const older = (n: number, month: string) =>
+      repo.create(`r${n}`, { competitorId: id, url: `${W}/blog/r-${n}`, title: `R ${n}`, readMonth: month, readAt: `${month}-02T00:00:00.000Z`, publishedAt: `${month}-01`, status: "read", readBy: "direct", version: 3, queuedAt: `${month}-01T00:00:00.000Z` } as never);
+    await older(1, "2026-08");
+    await older(2, "2026-11");
+    await older(3, "2026-09");
+    // Read by today's reader: never asked for.
+    await repo.create("r4", { competitorId: id, url: `${W}/blog/r-4`, title: "R 4", readMonth: "2026-11", readAt: "2026-11-03T00:00:00.000Z", publishedAt: "2026-11-02", status: "read", readBy: "direct", version: 4, queuedAt: "2026-11-01T00:00:00.000Z" } as never);
+    const find = vi.spyOn(forTenant(A, db).competitorArticles.constructor.prototype, "find");
+    const { articlesToRefresh } = await import("./articles");
+    const ids = async (limit: number) => (await articlesToRefresh(A, limit, () => true, deps, { cap: 200 })).map((a) => a.id);
+    expect(await ids(9)).toEqual(["r2", "r3", "r1"]);
+    // Each month asks only for the older readers' versions.
+    expect(find.mock.calls.length).toBeGreaterThan(0);
+    expect(find.mock.calls.every(([q]) => (q as { where: unknown[][] }).where.some((w) => w[0] === "version" && (w[2] as number) < 4))).toBe(true);
+    find.mockRestore();
+    expect(await ids(1)).toEqual(["r2"]);
+  });
+});
+
 describe("dating posts stored without dates", () => {
   /** A competitor whose stored posts have no dates (a sitemap without them), its first pick already made. */
   async function undated(posts: number): Promise<string> {

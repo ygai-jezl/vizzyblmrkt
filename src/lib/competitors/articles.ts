@@ -9,7 +9,7 @@ import type { FirestoreLike, KnowledgeCollectionLike, TenantContext } from "@/li
 import { brandMonthlyLimit } from "@/lib/plans/limits";
 import type { Competitor, CompetitorArticle, CompetitorPost } from "@/lib/types/competitor";
 import type { Tenant } from "@/lib/types/tenant";
-import { readByOlderReader } from "./articleRead";
+import { readByOlderReader, readerVersion } from "./articleRead";
 
 /**
  * Their articles, stored (COMPETITOR_ARTICLES_ENABLED). One record per post we read, with the
@@ -39,6 +39,12 @@ export interface ArticleStoreDeps extends FamilyDeps {
 
 /** How long one read may hold an article before another run may take it. */
 export const ARTICLE_LEASE_MS = 90_000;
+/** Months read back for the last 90 days: this month and the 3 before always hold them. */
+export const RECENT_MONTHS = 4;
+/** Records looked at per month, at most, whatever a brand's cap: the most one page asks for. */
+export const MONTH_CEILING = 1_000;
+/** Above the brand's cap: a month also holds failed and skipped reads, and two runs can pass the cap together. */
+const MONTH_MARGIN = 50;
 /** Records read for a brand's totals or a competitor's list, at most. */
 const LIST_MAX = 1_500;
 
@@ -117,15 +123,38 @@ export async function articlesToRead(ctx: TenantContext, limit: number, deps: Ar
   return [...waiting, ...stuck].sort(newest).slice(0, limit);
 }
 
-/** Articles an older reader read, newest first, of the competitors `keep` allows: read again when nothing new is waiting. */
+/** Months looked back through for articles to read again, at most. */
+export const REFRESH_MONTHS = 12;
+
+/**
+ * Articles an older reader read, of the competitors `keep` allows: read again when nothing new is
+ * waiting. Newest first: a month at a time by the month each was read in, this month first,
+ * stopping once `limit` are found; within a month, the newest published first. Each month asks
+ * only for the older readers' versions (equality on the brand, the month and the version, so no
+ * index is needed), so once every article is current each look costs an empty query a month and
+ * version, however many articles the brand holds.
+ */
 export async function articlesToRefresh(
   ctx: TenantContext,
   limit: number,
   keep: (a: CompetitorArticle) => boolean,
   deps: ArticleStoreDeps = {},
+  /** The brand's monthly cap, when the caller has read it already. */
+  opts: { cap?: number } = {},
 ): Promise<CompetitorArticle[]> {
-  const read = await repoOf(ctx, deps).find({ where: [["status", "==", "read"]], limit: 300 });
-  return read.filter((a) => keep(a) && readByOlderReader(a)).sort(newest).slice(0, limit);
+  const now = nowOf(deps);
+  const cap = opts.cap ?? (await brandMonthlyLimit(ctx, "competitor_articles", deps.loadTenant).catch(() => MONTH_CEILING));
+  const perMonth = Math.min(MONTH_CEILING, Math.max(1, cap) + MONTH_MARGIN);
+  const repo = repoOf(ctx, deps);
+  // Every version a page read may be older than today's (a read through Google never is).
+  const older = Array.from({ length: Math.max(0, readerVersion("direct") - 1) }, (_, i) => i + 1);
+  const out: CompetitorArticle[] = [];
+  for (let i = 0; i < REFRESH_MONTHS && out.length < limit; i++) {
+    const month = monthOf(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)));
+    const rows = (await Promise.all(older.map((version) => repo.find({ where: [["readMonth", "==", month], ["version", "==", version]], limit: perMonth })))).flat();
+    out.push(...rows.filter((a) => keep(a) && readByOlderReader(a)).sort(newest));
+  }
+  return out.slice(0, limit);
 }
 
 /**
@@ -164,12 +193,6 @@ export async function readsThisMonth(ctx: TenantContext, deps: ArticleStoreDeps 
   return repoOf(ctx, deps).count([["readMonth", "==", monthOf(nowOf(deps))]]);
 }
 
-/** Months read back for the last 90 days: this month and the 3 before always hold them. */
-export const RECENT_MONTHS = 4;
-/** Records looked at per month, at most, whatever a brand's cap: the most one page asks for. */
-export const MONTH_CEILING = 1_000;
-/** Above the brand's cap: a month also holds failed and skipped reads, and two runs can pass the cap together. */
-const MONTH_MARGIN = 50;
 
 /**
  * The articles read this month and the 3 before, newest first: one equality query per month on the

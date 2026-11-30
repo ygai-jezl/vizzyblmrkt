@@ -100,10 +100,19 @@ describe("the lines that connect an app", () => {
   it("read the key into a shell variable, keep Claude Code at user scope and Cursor in the global file, and never write the key", () => {
     const claude = connectLines("claude_code", urls);
     expect(claude.lines).toEqual([
+      "read -rs YOUGROW_WORK_KEY && export YOUGROW_WORK_KEY",
+      'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
+      "npx -y @yougrowai/node@0.6.0 work-hook install https://app.lumen.example",
+      "unset YOUGROW_WORK_KEY",
+    ]);
+    expect(claude.note).toContain("Never use --scope project");
+    expect(claude.note).toContain("The third line installs the hook");
+    // A key that records no sessions keeps v2's two lines, which never export the key.
+    expect(connectLines("claude_code", urls, { records: false }).lines).toEqual([
       "read -rs YOUGROW_WORK_KEY",
       'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
     ]);
-    expect(claude.note).toContain("Never use --scope project");
+    expect(connectLines("claude_code", urls, { records: false }).note).not.toContain("hook");
     const cursor = connectLines("cursor", urls);
     expect(cursor.file).toBe("~/.cursor/mcp.json");
     expect(JSON.parse(cursor.lines.join("\n"))).toEqual({

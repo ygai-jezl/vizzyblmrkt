@@ -35,9 +35,9 @@ function CopyButton({ value, label, copiedLabel = KEYS_PAGE_COPY.copied }: { val
   );
 }
 
-/** The lines that connect one app, with Copy. */
-export function ConnectSteps({ app, urls }: { app: WorkKeyApp; urls: { mcp: string; rest: string } }) {
-  const c = connectLines(app, urls);
+/** The lines that connect one app, with Copy; for a Claude Code key that records sessions, with the hook's line. */
+export function ConnectSteps({ app, urls, records = false }: { app: WorkKeyApp; urls: { mcp: string; rest: string }; records?: boolean }) {
+  const c = connectLines(app, urls, { records });
   const body = c.lines.join("\n");
   return (
     <div className="space-y-2">
@@ -60,7 +60,7 @@ export function ConnectSteps({ app, urls }: { app: WorkKeyApp; urls: { mcp: stri
   );
 }
 
-export function KeyShownOnce({ token, app, urls }: { token: string; app: WorkKeyApp; urls: { mcp: string; rest: string } }) {
+export function KeyShownOnce({ token, app, urls, records = false }: { token: string; app: WorkKeyApp; urls: { mcp: string; rest: string }; records?: boolean }) {
   const [tab, setTab] = useState<WorkKeyApp>(app);
   const [shown, setShown] = useState(false);
   return (
@@ -78,7 +78,7 @@ export function KeyShownOnce({ token, app, urls }: { token: string; app: WorkKey
       </ul>
       <Tabs tabs={WORK_KEY_APPS.map((a) => ({ id: a, label: connectLines(a, urls).label }))} value={tab} onChange={setTab} />
       <div role="tabpanel">
-        <ConnectSteps app={tab} urls={urls} />
+        <ConnectSteps app={tab} urls={urls} records={records && tab === app} />
       </div>
     </div>
   );

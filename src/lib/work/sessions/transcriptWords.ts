@@ -103,6 +103,12 @@ export function hookUpdateLine(origin: string | null): string {
   return `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook install${origin ? ` ${origin}` : ""}`;
 }
 
+/** The line that takes the hook, its key and its files off a computer. */
+export const HOOK_UNINSTALL_LINE = `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook uninstall`;
+
+/** The line that prints the hooks a repo commits, so its cloud sessions are recorded. */
+export const HOOK_CLOUD_ENTRIES_LINE = `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook entries --cloud`;
+
 /** What a part refused for its scan version says. */
 export function hookOldLine(origin: string | null): string {
   return `Update the hook: run ${hookUpdateLine(origin)}`;

@@ -25,7 +25,7 @@ import { STREAM_NOTES } from "@/lib/work/sessions/link";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { REMOVED_WORDS, removedLabel } from "@/lib/work/sessions/scan";
-import { hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
+import { HOOK_CLOUD_ENTRIES_LINE, HOOK_UNINSTALL_LINE, hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 
 /**
  * /help/work-keys (WORK_KEYS_ENABLED, K's Work slice): make a Work key, connect Claude Code,
@@ -334,6 +334,38 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         it, Claude Code&apos;s summaries when it compacts, and its closing note. Tom builds Hearth Bakery&apos;s order site two
         days a week, so every chat he has about #42 Order cut-off time on the website stays on #42. A session records; it
         approves, closes and builds nothing. Keys for Cursor, other MCP apps and scripts record none for now.
+      </P>
+      <H3>Record the chats on your computer</H3>
+      <P>
+        The third of the Claude Code lines under <Open href="/help/work-keys#connect">Connect your app</Open> installs the hook
+        that records them:{" "}
+        <C>{claude.lines[2]}</C>. It checks your key with Work, shows what it adds to your own <C>~/.claude/settings.json</C>{" "}
+        and asks first, keeps a dated copy of that file, and keeps the key in your system keychain. It never changes a
+        project&apos;s settings. Claude Code picks the hooks up by itself, in every folder you trust.
+      </P>
+      <UL>
+        <li>When a chat starts or resumes, the hook tells Work, and the first lines the agent reads name its session and task.</li>
+        <li>
+          When the agent finishes a turn, at most once a minute, it sends the number of turns and the new commits; then, where
+          your organisation keeps transcripts, the conversation&apos;s new lines.
+        </li>
+        <li>
+          Before Claude Code compacts, it reminds the summary of the session, the task, the branch and the pull request; after,
+          it sends the summary, scanned.
+        </li>
+        <li>When the chat ends, it tells Work, so Today shows the workstream as Waiting.</li>
+      </UL>
+      <P>
+        Whatever goes wrong, the hook ends quietly and the chat carries on. To take it off your computer, with its key:{" "}
+        <C>{HOOK_UNINSTALL_LINE}</C>. To update it, run the install line again.
+      </P>
+      <H3>Claude Code on the web</H3>
+      <P>
+        Your own settings don&apos;t reach a cloud session. To record those, commit the hooks that{" "}
+        <C>{HOOK_CLOUD_ENTRIES_LINE}</C> prints to your repo&apos;s <C>.claude/settings.json</C>, set <C>YOUGROW_WORK_URL</C>{" "}
+        to your copy&apos;s address on the cloud environment, and give the environment your key as a network secret for that
+        address, so the session never holds it. The committed hooks hold no key and do nothing where <C>YOUGROW_WORK_URL</C>{" "}
+        isn&apos;t set, or where the hook is installed already.
       </P>
       <H3>How a session finds its task</H3>
       <UL>

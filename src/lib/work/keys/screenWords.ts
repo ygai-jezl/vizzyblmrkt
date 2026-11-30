@@ -1,6 +1,7 @@
 import { dayWords } from "@/lib/connectors/period";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { possessive } from "../screenWords";
+import { hookUpdateLine } from "../sessions/transcriptWords";
 import { WORK_KEY_APP_LABEL, WORK_KEY_LIMITS, type WorkKeyApp } from "./types";
 
 /**
@@ -194,23 +195,38 @@ export interface ConnectLines {
 
 const PASTE = "Paste the key when the first line waits, then press Enter: nothing shows as you paste.";
 
+/** What the Claude Code lines' third and last lines do. */
+export const HOOK_LINE_NOTE =
+  "The third line installs the hook that records each Claude Code chat on this computer as a coding session: it shows what it adds to your own ~/.claude/settings.json and asks first, and keeps the key in your system keychain. The last line takes the key out of this terminal.";
+
 /**
  * The lines that connect each app (plan decision 7). The key is read into a shell variable, so
  * history keeps only its name; Claude Code keeps it in your own user settings, Cursor in your
  * global file, and never a project's file, which is often committed.
+ *
+ * A Claude Code key that records coding sessions (decision S6, v3) also installs the hook, which
+ * reads the key from the variable once, so the first line exports it and the last takes it out of
+ * the terminal again: a Claude Code started from that terminal never holds it (decision S7).
+ * `records` is on unless the key records none.
  */
-export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string }): ConnectLines {
+export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string }, o: { records?: boolean } = {}): ConnectLines {
   const label = WORK_KEY_APP_LABEL[app];
   switch (app) {
-    case "claude_code":
+    case "claude_code": {
+      const mcpAdd = `claude mcp add --transport http --scope user yougrow-work ${urls.mcp} --header "Authorization: Bearer $${KEY_VARIABLE}"`;
+      const userScope = "User scope keeps the key in your own Claude Code settings. Never use --scope project: a project's .mcp.json is often committed.";
+      const intro = `Run these in your own terminal. ${PASTE}`;
+      if (o.records === false) return { app, label, intro, lines: [`read -rs ${KEY_VARIABLE}`, mcpAdd], file: null, note: userScope };
+      const origin = urls.mcp.replace(/\/api\/mcp\/work$/, "");
       return {
         app,
         label,
-        intro: `Run these in your own terminal. ${PASTE}`,
-        lines: [`read -rs ${KEY_VARIABLE}`, `claude mcp add --transport http --scope user yougrow-work ${urls.mcp} --header "Authorization: Bearer $${KEY_VARIABLE}"`],
+        intro,
+        lines: [`read -rs ${KEY_VARIABLE} && export ${KEY_VARIABLE}`, mcpAdd, hookUpdateLine(origin), `unset ${KEY_VARIABLE}`],
         file: null,
-        note: "User scope keeps the key in your own Claude Code settings. Never use --scope project: a project's .mcp.json is often committed.",
+        note: `${userScope} ${HOOK_LINE_NOTE}`,
       };
+    }
     case "cursor":
       return {
         app,

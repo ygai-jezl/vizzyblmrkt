@@ -132,7 +132,7 @@ export function MakeKeyFields({ facts, form, onChange }: { facts: Facts; form: M
   );
 }
 
-type Step = { kind: "form" } | { kind: "sign_in" } | { kind: "shown"; token: string; app: WorkKeyApp };
+type Step = { kind: "form" } | { kind: "sign_in" } | { kind: "shown"; token: string; app: WorkKeyApp; records: boolean };
 
 export function MakeKeyDialog({ open, onClose, facts, freshUntil, urls }: { open: boolean; onClose: (made: boolean) => void; facts: Facts; freshUntil: string | null; urls: KeysScreen["urls"] }) {
   const signOut = useSignOut();
@@ -155,7 +155,7 @@ export function MakeKeyDialog({ open, onClose, facts, freshUntil, urls }: { open
       transcripts: transcriptsFor(form, facts) === true,
     });
     setBusy(false);
-    if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app });
+    if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app, records: recordsFor(form, facts.writeBack) === true });
     if (r.data?.error === "sign_in_again") return setStep({ kind: "sign_in" });
     setError(workErrorText(r.data));
   };
@@ -201,7 +201,7 @@ export function MakeKeyDialog({ open, onClose, facts, freshUntil, urls }: { open
           </Button>
         }
       >
-        <KeyShownOnce token={step.token} app={step.app} urls={urls} />
+        <KeyShownOnce token={step.token} app={step.app} urls={urls} records={step.records} />
       </WorkDialog>
     );
   }

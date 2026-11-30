@@ -194,6 +194,18 @@ describe("a key shown once", () => {
     for (const tab of ["Claude Code", "Cursor", "Another MCP app", "A script"]) expect(out).toContain(`>${tab}</button>`);
   });
 
+  it("adds the hook's install line for a Claude Code key that records coding sessions, and only then", () => {
+    const { token } = newWorkKey();
+    const records = html(createElement(KeyShownOnce, { token, app: "claude_code", urls, records: true }));
+    expect(records).toContain("$ read -rs YOUGROW_WORK_KEY &amp;&amp; export YOUGROW_WORK_KEY");
+    expect(records).toContain("$ npx -y @yougrowai/node@0.6.0 work-hook install https://app.lumen.example");
+    expect(records).toContain("$ unset YOUGROW_WORK_KEY");
+    expect(records).not.toContain(token);
+    const none = html(createElement(KeyShownOnce, { token, app: "claude_code", urls }));
+    expect(none).not.toContain("work-hook install");
+    expect(none).not.toContain("export YOUGROW_WORK_KEY");
+  });
+
   it("opens on the tab for the key's app", () => {
     const { token } = newWorkKey();
     const out = html(createElement(KeyShownOnce, { token, app: "cursor", urls }));

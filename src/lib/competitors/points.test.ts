@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TenantContext } from "@/lib/tenant/types";
-import { articleParts, COVERED, coveredIn, groupByMeaning, PART_TITLE, POINT_TITLE } from "./points";
+import { articleParts, COVERED, coveredIn, groupByMeaning, PART_TASK, PART_TITLE, POINT_TASK, SAME_POINT } from "./points";
 
 /** Made up: a bakery's article, and points its competitors' articles on the same question make. */
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
@@ -43,15 +43,26 @@ describe("which of their points our article covers", () => {
   };
   const embed = vi.fn(async (items: Array<{ content: string; title?: string }>) => items.map((i) => WAY[i.content] ?? [0, 1, 0]));
 
-  it("matches each point against every part in one batch, at the COVERED cut-off", async () => {
+  it("matches each point, as a question, against every part, as a titled document, at the COVERED cut-off", async () => {
     embed.mockClear();
     expect(COVERED).toBeLessThan(0.9);
     const got = await coveredIn(ctx, ["Chill the icing before you wrap the cake", "Thaw it in the fridge overnight"], ARTICLE, { embed });
     expect(got).toEqual({ covered: ["Chill the icing before you wrap the cake"], missing: ["Thaw it in the fridge overnight"] });
-    expect(embed).toHaveBeenCalledTimes(1);
-    const [items, , task] = embed.mock.calls[0] as unknown as [Array<{ title: string }>, string, string];
-    expect(task).toBe("RETRIEVAL_DOCUMENT");
-    expect(items.map((i) => i.title)).toEqual([POINT_TITLE, POINT_TITLE, PART_TITLE, PART_TITLE, PART_TITLE, PART_TITLE]);
+    // The points as questions with no title, the parts as documents titled PART_TITLE.
+    expect(POINT_TASK).toBe("RETRIEVAL_QUERY");
+    expect(PART_TASK).toBe("RETRIEVAL_DOCUMENT");
+    const calls = embed.mock.calls as unknown as Array<[Array<{ content: string; title?: string }>, string, string]>;
+    expect(calls.map(([items, region, task]) => [task, region, items.map((i) => ("title" in i ? i.title : "(none)"))])).toEqual([
+      ["RETRIEVAL_QUERY", "us", ["(none)", "(none)"]],
+      ["RETRIEVAL_DOCUMENT", "us", [PART_TITLE, PART_TITLE, PART_TITLE, PART_TITLE]],
+    ]);
+  });
+
+  it("counts a part at exactly COVERED as covering the point, and one just under as not", async () => {
+    const at = (sim: number) => async (items: Array<{ content: string }>, _r: string, task: string) =>
+      items.map(() => (task === POINT_TASK ? [1, 0] : [sim, Math.sqrt(1 - sim * sim)]));
+    expect(await coveredIn(ctx, ["Thaw it in the fridge overnight"], ARTICLE, { embed: at(COVERED + 0.001) as never })).toEqual({ covered: ["Thaw it in the fridge overnight"], missing: [] });
+    expect(await coveredIn(ctx, ["Thaw it in the fridge overnight"], ARTICLE, { embed: at(COVERED - 0.001) as never })).toEqual({ covered: [], missing: ["Thaw it in the fridge overnight"] });
   });
 
   it("says nothing when meaning can't be read, or there is nothing to match", async () => {
@@ -63,6 +74,23 @@ describe("which of their points our article covers", () => {
 });
 
 describe("grouping their points", () => {
+  it("embeds each point as a question with no title, in one batch, and groups at SAME_POINT", async () => {
+    const embed = vi.fn(async (items: Array<{ content: string }>) => items.map((i) => (i.content.startsWith("Chill") ? [1, 0] : [SAME_POINT + 0.001, Math.sqrt(1 - (SAME_POINT + 0.001) ** 2)])));
+    const got = await groupByMeaning(
+      ctx,
+      [
+        { text: "Chill the icing before you wrap the cake", by: "Crumb Co" },
+        { text: "Let the frosting firm up in the fridge before wrapping", by: "Rise Bakery" },
+      ],
+      { embed },
+    );
+    expect(got).toEqual([{ text: "Chill the icing before you wrap the cake", by: ["Crumb Co", "Rise Bakery"] }]);
+    expect(embed).toHaveBeenCalledTimes(1);
+    const [items, , task] = embed.mock.calls[0] as unknown as [Array<Record<string, unknown>>, string, string];
+    expect(task).toBe("RETRIEVAL_QUERY");
+    expect(items.every((i) => !("title" in i))).toBe(true);
+  });
+
   it("never embeds or keeps a point holding a number", async () => {
     const embed = vi.fn(async (items: Array<{ content: string }>) => items.map(() => [1, 0]));
     expect(await groupByMeaning(ctx, [{ text: "Freeze it for up to 3 months", by: "Crumb Co" }], { embed })).toEqual([]);

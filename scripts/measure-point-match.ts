@@ -1,15 +1,19 @@
 /**
- * measure-point-match.ts: how close in meaning (cosine, brand search's model gemini-embedding-001,
- * every text embedded as a document with the fixed titles points.ts uses) competitors' points come
- * to each other, and to the parts of an article, for what they cover (src/lib/competitors/points.ts):
+ * measure-point-match.ts: how close in meaning (cosine, brand search's model gemini-embedding-001)
+ * competitors' points come to each other, and to the parts of an article, for what they cover
+ * (src/lib/competitors/points.ts). It embeds exactly as the code does, through the same helper
+ * (embedPointsAndParts): a point as a question (POINT_TASK, RETRIEVAL_QUERY, no title) and a part
+ * of an article as a document titled PART_TITLE (PART_TASK, RETRIEVAL_DOCUMENT). It measures:
  *   - SAME_POINT: the same point in other words (grouped as one) against different points on the
  *     same subject (kept apart);
  *   - COVERED: a point against a part of an article that makes it (covered) and against a part on
  *     the same subject that doesn't (missing).
  * Made-up texts from four kinds of business: a physio clinic, a bakery, a software tool and an
  * accountant. Prints each group's range, how today's cut-offs sort each pair, and a cut-off halfway
- * between the highest pair that must stay apart and the lowest that must match. Re-run it before
- * changing SAME_POINT or COVERED.
+ * between the highest pair that must stay apart and the lowest that must match. The cut-offs are
+ * set above the highest pair that must stay apart, so a point is never wrongly merged or marked
+ * covered. Re-run it before changing SAME_POINT or COVERED, and once dev has reader v4 points from
+ * real articles.
  *
  * Read only: it sends the made-up texts below to the embedding model and writes nothing.
  *
@@ -18,8 +22,7 @@
  * Auth = Application Default Credentials (`gcloud auth application-default login`).
  */
 
-import { embedForSearch } from "@/lib/agents/embeddings";
-import { closeness, COVERED, PART_TITLE, POINT_TITLE, SAME_POINT } from "@/lib/competitors/points";
+import { closeness, COVERED, embedPointsAndParts, SAME_POINT } from "@/lib/competitors/points";
 
 /** [a point, the same point in other words] */
 const SAME: Array<[string, string]> = [
@@ -93,14 +96,21 @@ const MISSING_PAIRS: Array<[string, string]> = [
   ["Set money aside for tax each month", TAX_PARTS.vat],
 ];
 
-async function sims(pairs: Array<[string, string]>, secondTitle: string): Promise<number[]> {
-  const items = pairs.flatMap(([a, b]) => [
-    { content: a, title: POINT_TITLE },
-    { content: b, title: secondTitle },
-  ]);
-  const v = await embedForSearch(items, "us", "RETRIEVAL_DOCUMENT");
-  if (v.some((x) => !x)) throw new Error("The embedding model gave no answer: check GOOGLE_CLOUD_PROJECT and your credentials.");
-  return pairs.map((_, i) => Math.round(closeness(v[2 * i]!, v[2 * i + 1]!) * 1000) / 1000);
+const NO_ANSWER = "The embedding model gave no answer: check GOOGLE_CLOUD_PROJECT and your credentials.";
+const round = (x: number) => Math.round(x * 1000) / 1000;
+
+/** Two points each: both embedded as points, as grouping embeds them. */
+async function pointSims(pairs: Array<[string, string]>): Promise<number[]> {
+  const { points: v } = await embedPointsAndParts("us", pairs.flat());
+  if (v.some((x) => !x)) throw new Error(NO_ANSWER);
+  return pairs.map((_, i) => round(closeness(v[2 * i]!, v[2 * i + 1]!)));
+}
+
+/** A point and a part each: embedded as the covered check embeds them. */
+async function partSims(pairs: Array<[string, string]>): Promise<number[]> {
+  const v = await embedPointsAndParts("us", pairs.map(([point]) => point), pairs.map(([, part]) => part));
+  if ([...v.points, ...v.parts].some((x) => !x)) throw new Error(NO_ANSWER);
+  return pairs.map((_, i) => round(closeness(v.points[i]!, v.parts[i]!)));
 }
 
 const short = (s: string) => s.split("\n")[0]!.slice(0, 60);
@@ -121,7 +131,7 @@ function report(name: string, cut: number, yes: Array<[string, string]>, ys: num
 }
 
 async function main() {
-  const [same, different, covered, missing] = await Promise.all([sims(SAME, POINT_TITLE), sims(DIFFERENT, POINT_TITLE), sims(COVERED_PAIRS, PART_TITLE), sims(MISSING_PAIRS, PART_TITLE)]);
+  const [same, different, covered, missing] = await Promise.all([pointSims(SAME), pointSims(DIFFERENT), partSims(COVERED_PAIRS), partSims(MISSING_PAIRS)]);
   report("SAME_POINT: the same point reworded against a different point", SAME_POINT, SAME, same, DIFFERENT, different);
   report("COVERED: a point against a part that makes it, and one that doesn't", COVERED, COVERED_PAIRS, covered, MISSING_PAIRS, missing);
 }

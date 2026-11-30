@@ -1,4 +1,5 @@
-import { embedForSearch } from "@/lib/agents/embeddings";
+import { embedForSearch, type EmbeddingTaskType } from "@/lib/agents/embeddings";
+import type { Region } from "@/lib/types/tenant";
 import { figureSet } from "@/lib/content/blog/figures";
 import { blockPlain, plainInline } from "@/lib/content/blog/markdown";
 import { outlineArticle } from "@/lib/content/blog/outline";
@@ -11,28 +12,41 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
  * that answer it are grouped when two say the same thing, so each becomes one point with who makes
  * it. Once an article is written, each point is matched against its parts to say which it covers.
  *
- * Both checks embed every text at once, in one batch on the meter, with brand search's model and
- * one task type (documents, each with a fixed title), so the cut offs below always compare like
- * with like. No model call: a point is the same as another, or covered by a part, by a cut off.
- * When meaning can't be read, points are grouped only when their words are the same, and the
- * covered check says nothing rather than guess.
+ * Both checks embed in one batch on the meter, with brand search's model, as embedPointsAndParts
+ * does for the code and for scripts/measure-point-match.ts alike, so the cut offs below were
+ * measured the way they are used: a point is embedded as a question (RETRIEVAL_QUERY, no title),
+ * and a part of our article as a document titled PART_TITLE (RETRIEVAL_DOCUMENT). No model call:
+ * a point is the same as another, or covered by a part, by a cut off. When meaning can't be read,
+ * points are grouped only when their words are the same, and the covered check says nothing
+ * rather than guess.
  */
 
 /**
- * Two points are the same point at this closeness or more. PROVISIONAL: to be measured with
- * scripts/measure-point-match.ts (the same point reworded against different points on the same
- * subject, across kinds of business) and set from what it prints before this ships.
+ * Two points are the same point at this closeness or more. Measured with
+ * scripts/measure-point-match.ts on 30 Nov 2026 (gemini-embedding-001, both points as questions,
+ * made up points from a physio clinic, a bakery, a software tool and an accountant): the same point
+ * reworded scored 0.735 to 0.895, a different point on the same subject 0.565 to 0.767 (the highest
+ * "Strengthen the quads and glutes" against "Warm up before deep squats"). Set above the highest
+ * pair that must stay apart, so a point is never wrongly merged or marked covered: 0.78 keeps 7 of
+ * 11 rewordings together (the lowest kept 0.782) and merges no different points. Measure again once
+ * dev has reader v4 points from real articles.
  */
-export const SAME_POINT = 0.87;
+export const SAME_POINT = 0.78;
 /**
- * A part of an article covers a point at this closeness or more. PROVISIONAL: to be measured with
- * scripts/measure-point-match.ts (a point against a part that makes it and a part on the same
- * subject that doesn't) and set from what it prints before this ships.
+ * A part of an article covers a point at this closeness or more. Measured with
+ * scripts/measure-point-match.ts on 30 Nov 2026 (gemini-embedding-001, the point as a question,
+ * the part as a document titled PART_TITLE): a part that makes the point scored 0.675 to 0.781, a
+ * part on the same subject that doesn't 0.581 to 0.709. Set above the highest pair that must stay
+ * apart, so a point is never wrongly merged or marked covered: 0.72 marks 7 of 8 covered (the one
+ * missed, "Whipped cream does not freeze well" against "Which icings freeze", 0.675) and none
+ * wrongly. Measure again once dev has reader v4 points from real articles.
  */
-export const COVERED = 0.74;
+export const COVERED = 0.72;
 
-/** The fixed title each point is embedded with. */
-export const POINT_TITLE = "A point an article makes";
+/** How a point is embedded: as a question, with no title. */
+export const POINT_TASK: EmbeddingTaskType = "RETRIEVAL_QUERY";
+/** How a part of our article is embedded: as a document, with PART_TITLE. */
+export const PART_TASK: EmbeddingTaskType = "RETRIEVAL_DOCUMENT";
 /** The fixed title each part of our article is embedded with. */
 export const PART_TITLE = "A part of an article";
 
@@ -76,11 +90,31 @@ export function closeness(x: readonly number[], y: readonly number[]): number {
 
 const wordsKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-/** Every text embedded in one batch on the meter; a slot is null when that text couldn't be. */
-export async function embedTexts(ctx: TenantContext, items: Array<{ content: string; title: string }>, deps: PointDeps = {}): Promise<Array<number[] | null>> {
-  if (!items.length) return [];
-  const embed = deps.embed ?? embedForSearch;
-  return embeddingBatch(ctx, "search_lookup", () => embed(items, ctx.region, "RETRIEVAL_DOCUMENT"), { db: deps.db }).catch(() => items.map(() => null));
+/** Vectors for points and parts, in order; a slot is null when that text couldn't be embedded. */
+export interface PointVectors {
+  points: Array<number[] | null>;
+  parts: Array<number[] | null>;
+}
+
+/**
+ * Points embedded as questions (POINT_TASK, no title) and parts of an article as documents
+ * (PART_TASK, PART_TITLE): the one setup the code and scripts/measure-point-match.ts share, so the
+ * cut offs above always compare what they were measured on. No meter: callers open the batch.
+ */
+export async function embedPointsAndParts(region: Region, points: readonly string[], parts: readonly string[] = [], embed: typeof embedForSearch = embedForSearch): Promise<PointVectors> {
+  const [p, q] = await Promise.all([
+    points.length ? embed(points.map((content) => ({ content })), region, POINT_TASK) : Promise.resolve([]),
+    parts.length ? embed(parts.map((content) => ({ content, title: PART_TITLE })), region, PART_TASK) : Promise.resolve([]),
+  ]);
+  return { points: p, parts: q };
+}
+
+/** Points and parts embedded in one batch on the meter (one write); every slot null when that fails. */
+export async function embedTexts(ctx: TenantContext, texts: { points: readonly string[]; parts?: readonly string[] }, deps: PointDeps = {}): Promise<PointVectors> {
+  const parts = texts.parts ?? [];
+  const none = (): PointVectors => ({ points: texts.points.map(() => null), parts: parts.map(() => null) });
+  if (!texts.points.length && !parts.length) return none();
+  return embeddingBatch(ctx, "search_lookup", () => embedPointsAndParts(ctx.region, texts.points, parts, deps.embed), { db: deps.db }).catch(none);
 }
 
 /**
@@ -114,7 +148,7 @@ export function groupPoints(made: readonly MadePoint[], vectors: ReadonlyArray<n
 export async function groupByMeaning(ctx: TenantContext, made: readonly MadePoint[], deps: PointDeps = {}): Promise<GroupedPoint[]> {
   const kept = made.filter((p) => p.text.trim() && !figureSet(p.text).size);
   if (!kept.length) return [];
-  const vectors = await embedTexts(ctx, kept.map((p) => ({ content: p.text, title: POINT_TITLE })), deps);
+  const { points: vectors } = await embedTexts(ctx, { points: kept.map((p) => p.text) }, deps);
   return groupPoints(kept, vectors);
 }
 
@@ -138,20 +172,21 @@ export function articleParts(markdown: string): string[] {
 }
 
 /**
- * Which of their points our article covers: each point against every part of the article, in one
- * embedding batch, covered at COVERED or closer. Null when meaning can't be read for every point,
- * or the article has no parts, so nothing is called missing by mistake.
+ * Which of their points our article covers: each point (as a question) against every part of the
+ * article (as a titled document), in one embedding batch, covered at COVERED or closer. Null when
+ * meaning can't be read for every point, or the article has no parts, so nothing is called missing
+ * by mistake.
  */
 export async function coveredIn(ctx: TenantContext, points: readonly string[], markdown: string, deps: PointDeps = {}): Promise<{ covered: string[]; missing: string[] } | null> {
   const parts = articleParts(markdown);
   if (!points.length || !parts.length) return null;
-  const vectors = await embedTexts(ctx, [...points.map((content) => ({ content, title: POINT_TITLE })), ...parts.map((content) => ({ content, title: PART_TITLE }))], deps);
-  const partVectors = vectors.slice(points.length).filter((v): v is number[] => Array.isArray(v));
-  if (!partVectors.length || vectors.slice(0, points.length).some((v) => !v)) return null;
+  const vectors = await embedTexts(ctx, { points, parts }, deps);
+  const partVectors = vectors.parts.filter((v): v is number[] => Array.isArray(v));
+  if (!partVectors.length || points.some((_, i) => !vectors.points[i])) return null;
   const covered: string[] = [];
   const missing: string[] = [];
   points.forEach((point, i) => {
-    const v = vectors[i]!;
+    const v = vectors.points[i]!;
     (partVectors.some((p) => closeness(v, p) >= COVERED) ? covered : missing).push(point);
   });
   return { covered, missing };

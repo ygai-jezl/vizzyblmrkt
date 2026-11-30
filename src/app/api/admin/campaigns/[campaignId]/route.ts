@@ -117,6 +117,19 @@ export async function DELETE(
       ? body.reason.trim().slice(0, 2000)
       : undefined;
 
+  // Its sign-ups' voice chat summaries leave brand search first, while the sign-ups still say
+  // which they are (ADR-0032), whatever any switch says. Another brand's id finds nothing. If one
+  // can't be taken out, nothing is deleted: the admin tries again, and the sign-ups still name them.
+  const { removeLaunchVoiceChats } = await import("@/lib/voiceInsights/searchKind");
+  const searchLeft = await removeLaunchVoiceChats(ctx, campaignId).then(
+    () => false,
+    (err: unknown) => {
+      console.warn(`[launch-delete] removing voice chats from search failed tenant=${ctx.tenantId}:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+      return true;
+    },
+  );
+  if (searchLeft) return NextResponse.json({ error: "search_cleanup_failed" }, { status: 503 });
+
   try {
     const { deleted, auditComplete } = await deleteLaunch(ctx, campaignId, { reason });
     if (!auditComplete) {

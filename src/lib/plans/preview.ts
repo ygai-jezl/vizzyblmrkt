@@ -53,6 +53,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   repo_rerun: "Learning your app again from its repo is refused. The first learn, and what was learned, are kept.",
   // src/app/api/waitlist/[campaignId]/conversation/token/route.ts
   waitlist_voice: "The voice chat on sign-up pages stops starting new chats. Saved chats are kept.",
+  // src/lib/voiceInsights/tick.ts (granted brands only), src/lib/voiceInsights/notice.ts (no notice, so no chat is read)
+  voice_insights: "AI stops reading voice chats and the notice no longer shows on sign-up pages. Summaries already made are kept.",
 };
 
 export interface FeatureChange {

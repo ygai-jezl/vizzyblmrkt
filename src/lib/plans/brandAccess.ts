@@ -41,6 +41,7 @@ export const METERED_FEATURES = [
   "lifecycle_ai_lines",
   "repo_rerun",
   "waitlist_voice",
+  "voice_insights",
 ] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
 

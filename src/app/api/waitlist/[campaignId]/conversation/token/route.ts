@@ -17,6 +17,7 @@ import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
 import { isLiveSupportedLocale, resolveCampaignLocale } from "@/lib/i18n/locale";
 import { VOICE_TOKEN_WINDOW_MS, VOICE_TOKENS_PER_SIGNUP, voiceChatDone } from "@/lib/waitlist/voiceChat";
 import { brandCanUseCostly } from "@/lib/plans/brandAccess";
+import { voiceNoticeFor } from "@/lib/voiceInsights/notice";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,8 @@ const TokenRequestSchema = z
   .object({
     referralToken: z.string().min(1).max(64),
     recaptchaToken: z.string().optional(),
+    /** The notice version the widget showed (ADR-0032): kept only when it is the one in force. */
+    notice: z.string().max(10).optional(),
   })
   .strict();
 
@@ -40,6 +43,9 @@ const TokenRequestSchema = z
  * system instruction are LOCKED into the token server-side (never sent to the
  * browser). The token is `uses: 1`, can start a session for 1 minute and send
  * for 5, and is scoped to this campaign's context.
+ *
+ * With voice chat insights (ADR-0032), the notice version the widget showed is kept on the sign-up's
+ * `voiceTokens.notice` only while it is the one in force; a mint without it clears it.
  *
  * Bounded before any call to Google: a sign-up gets at most
  * VOICE_TOKENS_PER_SIGNUP tokens, counted on the sign-up in a transaction (a
@@ -137,6 +143,10 @@ export async function POST(
   if (await isRateLimited(`tenant:${ctx.tenantId}`, VOICE_TOKEN_LIMIT)) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
   }
+  // The notice the widget showed, kept only while it is the one in force on this launch (the
+  // switch, the brand's grant and the launch's box): the chat this token starts was held under it.
+  const inForce = parsed.data.notice ? await voiceNoticeFor(ctx, campaign) : null;
+  const notice = inForce && parsed.data.notice === inForce ? inForce : null;
   // Counted in a transaction that reads the sign-up afresh, so two mints at once
   // count two and never pass the cap together.
   const signups = forTenant(ctx).signups;
@@ -144,7 +154,7 @@ export async function POST(
   const counted = await signups.claim(owner.id, (current) => {
     const minted = current.voiceTokens?.minted ?? 0;
     capped = minted >= VOICE_TOKENS_PER_SIGNUP;
-    return capped ? null : { voiceTokens: { minted: minted + 1, lastAt: new Date().toISOString() } };
+    return capped ? null : { voiceTokens: { minted: minted + 1, lastAt: new Date().toISOString(), ...(notice ? { notice } : {}) } };
   });
   if (!counted) {
     return capped
@@ -156,7 +166,8 @@ export async function POST(
     try {
       await signups.claim(owner.id, (current) => {
         const minted = current.voiceTokens?.minted ?? 0;
-        return minted > 0 ? { voiceTokens: { minted: minted - 1, lastAt: current.voiceTokens?.lastAt ?? new Date().toISOString() } } : null;
+        const kept = current.voiceTokens?.notice;
+        return minted > 0 ? { voiceTokens: { minted: minted - 1, lastAt: current.voiceTokens?.lastAt ?? new Date().toISOString(), ...(kept ? { notice: kept } : {}) } } : null;
       });
     } catch (err) {
       console.warn(`[live] couldn't give a voice token back for ${campaignId}:`, err instanceof Error ? err.message.slice(0, 200) : "error");

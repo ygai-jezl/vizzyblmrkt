@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { LOOPS } from "@/lib/loops/registry";
-import { readSearchKind, SEARCH_KIND_ALIASES, SEARCH_KINDS } from "@/lib/search/types";
+import { PEOPLE_SEARCH_KINDS, readSearchKind, SEARCH_KIND_ALIASES, SEARCH_KINDS } from "@/lib/search/types";
 import { EVENT_KINDS } from "./events";
 import { ONTOLOGY, storesOf, typeById } from "./registry";
 import { PATH_TRIGGERS, PERSONALS, PLACES, PLANNED_IN, SPINE_STEPS, STORE_DBS, type OntologyType, type PathDecision, type PathRef } from "./types";
@@ -36,6 +36,8 @@ const HELD_NOWHERE: Record<string, string> = {
  */
 const PEOPLE_IN_SEARCH: Record<string, string> = {
   brand_note: "the team's own notes; a note marked as naming a customer is left out of search (noteSource in src/lib/search/feeders.ts, noteSearchSources in src/lib/search/family.ts)",
+  signup:
+    "a voice chat's AI summary and topics only, never what was said, scrubbed of the person's name and address, in a people kind found by admins only and never by Vizzy or sent to rerank (voice_chat, ADR-0032)",
 };
 
 function pathsOf(d: PathDecision): readonly PathRef[] {
@@ -148,7 +150,7 @@ describe("the ontology registry", () => {
 
   it("claims every search kind, and every alias through the kind it reads as", () => {
     const claimed = new Set<string>(ONTOLOGY.flatMap((t) => ("kinds" in t.search ? t.search.kinds : [])));
-    for (const k of SEARCH_KINDS) expect(claimed.has(k), `no type claims the search kind ${k}`).toBe(true);
+    for (const k of [...SEARCH_KINDS, ...PEOPLE_SEARCH_KINDS]) expect(claimed.has(k), `no type claims the search kind ${k}`).toBe(true);
     for (const alias of Object.keys(SEARCH_KIND_ALIASES)) {
       const kind = readSearchKind(alias);
       expect(kind !== null && (claimed.has(alias) || claimed.has(kind)), `no type claims the alias ${alias}`).toBe(true);

@@ -49,6 +49,7 @@ import type { PersonPlan } from "@/lib/types/personPlan";
 import type { PersonMove } from "@/lib/types/personMove";
 import type { BrandMapRecord } from "@/lib/types/brandMap";
 import type { BrandStrategyRecord } from "@/lib/types/brandStrategy";
+import type { VoiceThemesDoc } from "@/lib/types/voiceThemes";
 import type { ContentStrategyRecord } from "@/lib/types/contentStrategy";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import type { BrandMapStoredRecord } from "@/lib/types/brandMapRecords";
@@ -626,6 +627,8 @@ export interface TenantRepositories {
   brandMapImports: TenantCollection<BrandMapStoredRecord>;
   /** The brand strategy: one document per brand (`bst_<tenantId>`), parsed by src/lib/brandStrategy/store.ts. */
   brandStrategy: TenantCollection<BrandStrategyRecord>;
+  /** What people said: one launch's voice chat themes (`vt_<campaignId>`, VOICE_INSIGHTS_THEMES_ENABLED, src/lib/voiceInsights/themes.ts). */
+  voiceThemes: TenantCollection<VoiceThemesDoc>;
   /** The content strategy: one document per brand (`cst_<tenantId>`), parsed by src/lib/contentStrategy/store.ts. */
   contentStrategy: TenantCollection<ContentStrategyRecord>;
   /** Decks for investors and packs for lenders (RAISE_KIT_ENABLED): one document per deck with its kept versions (src/lib/raise/docs/store.ts). */
@@ -842,6 +845,8 @@ export function forTenant(
     brandMapImports: new TenantCollection<BrandMapStoredRecord>(regionalDb, "brand_map_imports", t),
     // The brand strategy steers the same content as the brand map, and sits beside it → regional DB.
     brandStrategy: new TenantCollection<BrandStrategyRecord>(regionalDb, "brand_strategy", t),
+    // A launch's voice chat themes name its sign-ups (ids only) → regional DB, with the sign-ups.
+    voiceThemes: new TenantCollection<VoiceThemesDoc>(regionalDb, "voice_themes", t),
     // The content strategy plans the same articles, from the brand map and the strategy → regional DB.
     contentStrategy: new TenantCollection<ContentStrategyRecord>(regionalDb, "content_strategy", t),
     // A deck is the brand's own work about the business, drafted from the brand map and strategy beside it → regional DB.

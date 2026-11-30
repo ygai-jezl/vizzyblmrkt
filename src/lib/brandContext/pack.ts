@@ -9,7 +9,7 @@ import { computeCoverage, type QuestionCoverage } from "@/lib/content/blog/cover
 import { questionsNobodyCovers } from "@/lib/competitors/articles";
 import { competitorSubjectFlags, type CoverageFlag } from "@/lib/competitors/coverage";
 import { competitorContext, type CompetitorContext } from "@/lib/competitors/planning";
-import { searchBrand, type SearchHit, type SearchOutcome } from "@/lib/search/query";
+import { isBrandHit, searchBrand, type SearchHit, type SearchOutcome } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
 import { isBrandSignalsEnabled } from "@/lib/signals/flags";
 import { brandMarket, marketLabel } from "@/lib/signals/markets";
@@ -348,7 +348,8 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
 
   // Yours and research: one brand search answers both (and adds competitor articles to theirs).
   if (found?.ok) {
-    for (const h of found.result.hits) {
+    // What the brand wrote only: a search with no viewer never finds people's words (ADR-0032).
+    for (const h of found.result.hits.filter(isBrandHit)) {
       if (OWN_KINDS.has(h.kind)) {
         const line = hitLine(h, `Brand search: ${KIND_WORD[h.kind] ?? h.kind}`);
         // The due article itself, found again by brand search, is listed once.

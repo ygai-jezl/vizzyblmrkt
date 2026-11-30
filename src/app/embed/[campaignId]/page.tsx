@@ -1,6 +1,7 @@
 import { headers, cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { resolveTenantForRequest, forTenant, getTenantById } from "@/lib/tenant";
+import { widgetVoiceNotice } from "@/lib/voiceInsights/notice";
 import { originFromHeaders } from "@/lib/http/origin";
 import { getLeaderboard } from "@/lib/waitlist/leaderboard";
 import { SignupForm } from "@/components/waitlist/SignupForm";
@@ -92,8 +93,10 @@ export default async function EmbedPage({
   // SignupSuccess card, and EmbedAutoResize grows the iframe to fit it (exactly
   // as it already does for the social-share section). Mic delegation for the
   // iframe is handled in next.config.ts + embed.js.
+  // The notice line shows while the launch reads its chats with AI (VOICE_INSIGHTS_ENABLED, ADR-0032).
+  const aiNotice = campaign.aiConversation?.enabled ? await widgetVoiceNotice(ctx, campaign, tenant, async () => tenant) : undefined;
   const aiConversation = campaign.aiConversation?.enabled
-    ? { enabled: true, introLine: campaign.aiConversation.introLine }
+    ? { enabled: true, introLine: campaign.aiConversation.introLine, ...(aiNotice ? { notice: aiNotice } : {}) }
     : undefined;
 
   const totalSignups = showCount

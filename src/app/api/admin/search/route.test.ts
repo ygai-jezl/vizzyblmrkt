@@ -62,6 +62,11 @@ describe("GET /api/admin/search", () => {
     expect((await GET(get("?q=repot&kinds=idea,people"))).status).toBe(400);
   });
 
+  it("passes a named voice chat kind on as it is: searchBrand keeps it for an admin only (ADR-0032)", async () => {
+    expect((await GET(get("?q=balcony&kinds=voice_chat,article"))).status).toBe(200);
+    expect(query.searchBrand).toHaveBeenLastCalledWith(member, "balcony", { kinds: ["voice_chat", "article"], limit: undefined, viewer: { role: "member", uid: "usr_member" } });
+  });
+
   it("searches as the signed-in person, so a connection's searches follow their access", async () => {
     session.getAdminContext.mockResolvedValue(admin);
     await GET(get("?q=repot&role=admin"));
@@ -88,7 +93,19 @@ describe("/api/admin/search/index", () => {
   it("shows any member what the index holds", async () => {
     const res = await indexRoute.GET(new Request("http://localhost/api/admin/search/index"));
     expect(res.status).toBe(200);
-    expect(status.indexSummary).toHaveBeenCalledWith(member);
+    expect(status.indexSummary).toHaveBeenCalledWith(member, { people: false });
+  });
+
+  it("counts voice chats only for an admin while their kind is on (ADR-0032)", async () => {
+    session.getAdminContext.mockResolvedValue(admin);
+    await indexRoute.GET(new Request("http://localhost/api/admin/search/index"));
+    expect(status.indexSummary).toHaveBeenLastCalledWith(admin, { people: false });
+    for (const k of ["VOICE_INSIGHTS_ENABLED", "SEARCH_KIND_VOICE_CHAT_ENABLED"]) vi.stubEnv(k, "true");
+    await indexRoute.GET(new Request("http://localhost/api/admin/search/index"));
+    expect(status.indexSummary).toHaveBeenLastCalledWith(admin, { people: true });
+    session.getAdminContext.mockResolvedValue(member);
+    await indexRoute.GET(new Request("http://localhost/api/admin/search/index"));
+    expect(status.indexSummary).toHaveBeenLastCalledWith(member, { people: false });
   });
 
   it("lets only an admin rebuild", async () => {

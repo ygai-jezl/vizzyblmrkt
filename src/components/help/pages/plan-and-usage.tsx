@@ -11,6 +11,7 @@ import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isAddPersonEnabled } from "@/lib/audience/peopleFlags";
 import { isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
+import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
@@ -32,6 +33,8 @@ export default function PlanAndUsageHelp({
   const credits = isAiCreditsUiEnabled();
   // Image style versions (learning loops step 4): learning's own line under Images made and AI model use.
   const learning = isImageStyleVersionsOn();
+  // Voice chat insights (VOICE_INSIGHTS_ENABLED, ADR-0032): its own line under AI model use.
+  const voiceInsights = isVoiceInsightsEnabled();
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -146,6 +149,13 @@ export default function PlanAndUsageHelp({
               feature and each model, Vizzy&apos;s chat and Learn from your repo included. It has no limit yet. It shows what
               each feature uses. Writing in a workflow has a line each for posts, workflow emails, hub content, briefs and
               angles. A month counted before those lines were split shows all five as Writing posts.
+              {voiceInsights ? (
+                <>
+                  {" "}
+                  <strong>{PURPOSE_LABELS.voice_insights}</strong> is AI summing up the voice chats on sign-up pages that read
+                  them with AI, and finding what people said across them.
+                </>
+              ) : null}
             </li>
             <li>
               <strong>Search vectors</strong>: the tokens the embedding models read so search can find things by meaning,

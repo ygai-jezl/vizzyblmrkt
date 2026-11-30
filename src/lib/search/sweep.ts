@@ -9,7 +9,7 @@ import type { embedForSearch } from "@/lib/agents/embeddings";
 import { readBrandStubs, type BrandStubs, type StubsOptions } from "./feeders";
 import { isSearchFamilyIndexEnabled, isSearchIndexEnabled } from "./flags";
 import { estimateIndex, indexSource, storedSourceKey } from "./indexer";
-import type { SearchKind, SearchManifest, SearchStore } from "./types";
+import { isPeopleSearchKind, type IndexKind, type SearchManifest, type SearchStore } from "./types";
 
 /**
  * The scheduled check: compares what a brand has with what its index holds, indexes what is new
@@ -36,8 +36,8 @@ export interface SweepCounts {
   /** True when time ran out before every changed record was indexed (the next check carries on). */
   partial: boolean;
   /** The kinds whose read failed: nothing of them was indexed or removed (scripts/search-backfill.ts counts them as failures). */
-  unread: SearchKind[];
-  byKind: Partial<Record<SearchKind, number>>;
+  unread: IndexKind[];
+  byKind: Partial<Record<IndexKind, number>>;
   /**
    * With `estimate` on a dry run: what --apply would embed (chunks, and the characters sent, about
    * 4 to a token) and how many records would only have their status rewritten.
@@ -73,7 +73,7 @@ async function sweepOnce(ctx: TenantContext, opts: SweepOptions, deps: SweepDeps
   // back from the older read for 6 hours. One more listing a turn, not a check.
   const familyRead = isSearchFamilyIndexEnabled() && opts.familyNow !== false && !opts.dryRun;
   const before = familyRead ? new Set((await store.listManifests()).map((m) => m.sourceKey)) : null;
-  const { stubs, complete, failed: unread } = await (deps.read ?? readBrandStubs)(ctx, { familyOnly: opts.familyOnly, familyNow: opts.familyNow, kinds: opts.kinds });
+  const { stubs, complete, failed: unread } = await (deps.read ?? readBrandStubs)(ctx, { familyOnly: opts.familyOnly, familyNow: opts.familyNow, kinds: opts.kinds, peopleNow: opts.peopleNow });
   const manifests = new Map((await store.listManifests()).map((m) => [m.sourceKey, m]));
   const counts: SweepCounts = { records: stubs.length, changed: 0, indexed: 0, unchanged: 0, removed: 0, failed: 0, partial: false, unread: [...(unread ?? [])].sort(), byKind: {} };
   for (const st of stubs) counts.byKind[st.kind] = (counts.byKind[st.kind] ?? 0) + 1;
@@ -144,6 +144,13 @@ async function sweepOnce(ctx: TenantContext, opts: SweepOptions, deps: SweepDeps
     }
     // A brand checked for the family only isn't granted the rest (the indexer lets the family through).
     const outcome = await indexSource(ctx, source, { store, granted: !opts.familyOnly, prev, version: st.version, embed: deps.embed });
+    // A people kind (a voice chat, ADR-0032) is read once more after it is written: one whose
+    // person was erased while it was embedded comes straight back out.
+    if (isPeopleSearchKind(st.kind) && (outcome === "indexed" || outcome === "indexed_without_vectors") && (await st.load().catch(() => source)) === null) {
+      await store.removeSource(key).catch(() => undefined);
+      counts.removed += 1;
+      continue;
+    }
     if (outcome === "indexed" || outcome === "indexed_without_vectors" || outcome === "removed") counts.indexed += 1;
     else if (outcome === "unchanged") counts.unchanged += 1;
     else counts.failed += 1;
@@ -199,18 +206,20 @@ export async function runSearchSweeps(
   const now = clock();
   const plans = (await (deps.listTenants ?? listAllTenants)()).flatMap((t) => {
     const granted = tenantMayUse(t, "brand_search");
-    const turn = family && isFamilyTurn(t.id, now);
+    const ownTurn = isFamilyTurn(t.id, now);
+    const turn = family && ownTurn;
     // Without brand_search, only the family, only on its turn.
     if (!granted && !turn) return [];
-    return [{ t, turn, familyOnly: !granted }];
+    // People kinds (voice chats) on the brand's own turn, whatever the family switch says.
+    return [{ t, turn, familyOnly: !granted, peopleNow: ownTurn }];
   });
   const offset = plans.length ? Math.floor(now / (TICK_MS * SWEEP_EVERY)) % plans.length : 0;
   const rotated = [...plans.slice(offset), ...plans.slice(0, offset)];
-  for (const { t, turn, familyOnly } of [...rotated.filter((p) => p.turn), ...rotated.filter((p) => !p.turn)]) {
+  for (const { t, turn, familyOnly, peopleNow } of [...rotated.filter((p) => p.turn), ...rotated.filter((p) => !p.turn)]) {
     if (opts.deadlineMs - clock() < MIN_LEFT_MS) break;
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     try {
-      const c = await sweepBrand(ctx, { deadlineMs: opts.deadlineMs - MIN_LEFT_MS / 2, familyOnly, familyNow: turn }, deps);
+      const c = await sweepBrand(ctx, { deadlineMs: opts.deadlineMs - MIN_LEFT_MS / 2, familyOnly, familyNow: turn, peopleNow }, deps);
       result.swept += 1;
       result.indexed += c.indexed;
       result.removed += c.removed;

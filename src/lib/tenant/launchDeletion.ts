@@ -13,6 +13,7 @@ import { deleteLaunchKey } from "./launchKeys";
 import { eraseHistory } from "./ontologyEvents";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
+import { voiceThemesDocId } from "@/lib/types/voiceThemes";
 import type { FirestoreLike, TenantContext } from "./types";
 
 export interface DeleteLaunchResult {
@@ -129,6 +130,11 @@ export async function deleteLaunch(
       await deleteLaunchKey(siteKey.keyId, ctx.tenantId, db);
       await repo.siteKeys.delete(campaignId);
       deleted.siteKeys = 1;
+    }
+    // What people said on its voice chats (ADR-0032): one document per launch, whatever any switch says.
+    if (await repo.voiceThemes.getById(voiceThemesDocId(campaignId))) {
+      await repo.voiceThemes.delete(voiceThemesDocId(campaignId));
+      deleted.voiceThemes = 1;
     }
     // The launch's waitlist journey on the lifecycle engine (engine move): its
     // enrolments, versions, counters and translations, then the journey itself.

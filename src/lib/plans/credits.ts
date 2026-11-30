@@ -51,6 +51,7 @@ export const CREDIT_ACTION_IDS = [
   "company_lookup",
   "ai_line",
   "waitlist_voice",
+  "voice_insight",
   "repo_learn",
 ] as const;
 export type CreditActionId = (typeof CREDIT_ACTION_IDS)[number];
@@ -113,6 +114,8 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "google_lookup", label: "Get from Google", purposes: ["get_from_google"], headline: false },
   { id: "company_lookup", label: "Company lookup", purposes: ["enrichment"], headline: false },
   { id: "ai_line", label: "AI line in an email", purposes: ["lifecycle_lines"], headline: false },
+  // A sign-up voice chat summed up by AI (voice chat insights, ADR-0032); a launch's themes are part of its price.
+  { id: "voice_insight", label: "Voice chat summed up by AI", purposes: ["voice_insights"], headline: false },
   // Each product's first learn is free (setup), with its reruns charged.
   { id: "repo_learn", label: "Learn your app again from its repo", note: "the first time is free", purposes: ["product_map"], headline: false },
 ];
@@ -160,6 +163,7 @@ const TABLE_2026_11: CreditTable = {
   company_lookup: 4,
   ai_line: 1,
   waitlist_voice: 20,
+  voice_insight: 1,
   repo_learn: 200,
 };
 

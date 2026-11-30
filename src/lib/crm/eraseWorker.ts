@@ -7,6 +7,7 @@ import { eraseProductUser, scrubSuppressionEmails } from "@/lib/connect/erase";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { isOneViewEnabled } from "@/lib/audience/flags";
 import { productUserPersonId } from "@/lib/ontology/erase";
+import { stripSignupFromThemes } from "@/lib/voiceInsights/themeRecords";
 
 /**
  * Process a `contact_erase` job — the GDPR Art.17 cascade (§H2). Idempotent and
@@ -64,10 +65,23 @@ export async function processContactEraseJob(
     // progress through waitlist journeys on the lifecycle engine (engine move).
     await repo.invites.deleteWhere([["signupId", "==", sid]]);
     await repo.waitlistEnrolments.deleteWhere([["signupId", "==", sid]]);
+    const signup = await repo.signups.getById(sid);
+    // Their place in the launch's voice chat themes (ADR-0032), whatever any switch says: a theme
+    // left with nobody goes. Their chat's summary leaves brand search too, forced. A removal that
+    // fails stops the job here, while the sign-up still says which chat it was, so it is tried again.
+    if (signup) await stripSignupFromThemes(ctx, signup.campaignId, sid, db);
+    if (signup?.aiConversation?.insight) {
+      const { removeFromIndex } = await import("@/lib/search/indexer");
+      if ((await removeFromIndex(ctx, "voice_chat", sid, { force: true })) === "failed") throw new Error("voice_chat_search_remove_failed");
+    }
     // Last, so a retry after a partial failure still finds the ids above.
-    if (await repo.signups.getById(sid)) {
+    if (signup) {
       await repo.signups.delete(sid);
       signupsDeleted += 1;
+      // Once more now it is gone: a themes build that read it before can't keep it (themeRecords.ts).
+      await stripSignupFromThemes(ctx, signup.campaignId, sid, db).catch((err: unknown) => {
+        console.warn(`[crm] erase themes recheck failed tenant=${ctx.tenantId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+      });
     }
   }
 

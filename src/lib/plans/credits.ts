@@ -1,4 +1,5 @@
 import type { OrganisationPart } from "@/lib/types/usageMeter";
+import { MODEL_PRICES } from "./modelPrices";
 import { RESOURCE_IDS, RESOURCES, type ResourcePurpose } from "./resources";
 
 /**
@@ -70,6 +71,9 @@ export interface CreditAction {
 
 type ActionInfo = Omit<CreditAction, "credits">;
 
+/** The purposes that draw an image priced as an image, standard or detailed by its model. */
+const IMAGE_PURPOSES: readonly ResourcePurpose[] = ["post_image", "email_block_image", "email_hero", "ebook_image", "customize_image"];
+
 /** What each action is, in the order What things cost lists them. */
 const ACTION_INFO: readonly ActionInfo[] = [
   { id: "vizzy_message", label: "Ask Vizzy", purposes: ["vizzy_chat"], headline: true },
@@ -79,9 +83,10 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "vizzy_build", label: "Vizzy builds something", note: "plus what it makes", purposes: ["vizzy_chat"], headline: true },
   // A plan's layout (architect) is priced inside the pieces written from it.
   { id: "post_or_email", label: "Post or email", purposes: ["content_write", "content_email", "email_copy", "email_layout", "architect"], headline: true },
-  { id: "image", label: "Image", purposes: ["post_image", "email_block_image", "email_hero"], headline: true },
+  // Standard or detailed by the model that drew it (imageActionOf), so both cover every purpose that draws images.
+  { id: "image", label: "Image", purposes: IMAGE_PURPOSES, headline: true },
   // The full image model: eBook images, customised images and post images drawn from brand references.
-  { id: "image_detailed", label: "Detailed image", purposes: ["post_image", "ebook_image", "customize_image", "email_block_image"], headline: true },
+  { id: "image_detailed", label: "Detailed image", purposes: IMAGE_PURPOSES, headline: true },
   { id: "blog_hero", label: "Blog hero", purposes: ["blog_hero"], headline: true },
   { id: "blog_article", label: "Blog article", purposes: ["blog_research", "blog_write", "fact_check", "seen_notes", "architect"], headline: true },
   // The plan, the article and its posts, with no hero.
@@ -244,18 +249,32 @@ export function actionsCovering(purpose: ResourcePurpose): CreditActionId[] {
   return ACTION_INFO.filter((a) => a.purposes.includes(purpose)).map((a) => a.id);
 }
 
+/** Google's price an image at or above which a model draws a detailed image (the full image model, about $0.067). */
+export const DETAILED_IMAGE_FROM = 0.05;
+
+/**
+ * Whether a model draws detailed images: by its price an image in MODEL_PRICES (the latest kept),
+ * so a cheap model is standard whatever its name; a model with no price kept goes by its name
+ * (a lite model is standard).
+ */
+export function drawsDetailedImages(model: string): boolean {
+  const versions = MODEL_PRICES[model];
+  const perImage = versions?.[versions.length - 1]?.perImage;
+  return typeof perImage === "number" ? perImage >= DETAILED_IMAGE_FROM : !/lite/i.test(model);
+}
+
 /**
  * The action an image counts as, from what drew it and the model that drew it (decision: images
  * are priced by purpose and model). A blog hero and a carousel slide have their own prices; an
- * image drawn under a free purpose (one the learning loops remade) is free; any other is detailed
- * unless a lite model drew it.
+ * image drawn under a free purpose (one the learning loops remade) is free; any other is standard
+ * or detailed by its model's price (drawsDetailedImages): the default email hero model is standard.
  */
 export function imageActionOf(purpose: string, model: string | undefined): CreditActionId | null {
   // Drawn for work the system chose (a remake the learning loops made, learning an image style): free.
   if (purpose === "loop_learn" || FREE_PURPOSES[purpose as ResourcePurpose]) return null;
   if (purpose === "blog_hero") return "blog_hero";
   if (purpose === "carousel") return "carousel_slide";
-  return model && !/lite/i.test(model) ? "image_detailed" : "image";
+  return model && drawsDetailedImages(model) ? "image_detailed" : "image";
 }
 
 /** Counts by action, as stored. */

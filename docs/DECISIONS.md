@@ -45,9 +45,9 @@ same time; this number is taken at merge.
    watching (`setupCountedAt`); a learn from the repo after the first, in the Job's own meter write
    when it finishes (`CREDIT_ACTION` with the run); and the sign-up voice chat once per sign-up when
    `/complete` saves it, in the same write as its seconds (decision 32), never at a token mint.
-   Images count as the action their purpose and model make them (a lite model draws a standard
-   image, the full model a detailed one), in the same write as the image, so `recordImages` takes
-   the model. AI lines are tallied and written once per brand per lifecycle tick, and company
+   Images count as the action their purpose and model make them (standard or detailed by the
+   model's list price an image, so the default email hero model draws a standard image), in the
+   same write as the image, so `recordImages` takes the model. AI lines are tallied and written once per brand per lifecycle tick, and company
    lookups once per brand per email worker run.
 4. **Shown, and agent readable**: Plan and usage counts AI credits under This month, with when they
    reset, "Not charged yet", by brand and by action for owners, this brand's own for everyone else,

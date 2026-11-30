@@ -19,6 +19,9 @@ import {
   PROVISIONAL_NOTE,
 } from "./credits";
 import { ActionTally, aiUsage, countAction, countActions, usageMeter, usageMeterId } from "./meter";
+import { isImageModel, MODEL_PRICES } from "./modelPrices";
+import { RESOURCES } from "./resources";
+import { DEFAULT_IMAGE_MODEL } from "@/lib/agents/modelConfig";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
 const NOV = () => new Date("2026-11-23T10:00:00.000Z");
@@ -116,6 +119,21 @@ describe("pricing a month", () => {
     expect(imageActionOf("ebook_image", "gemini-3.1-flash-image")).toBe("image_detailed");
     expect(imageActionOf("loop_learn", "gemini-3.1-flash-image")).toBeNull();
     expect(imageActionOf("images", "gemini-3.1-flash-image")).toBeNull();
+    // By the model's price, not its name: the default email hero model draws a standard image.
+    expect(imageActionOf("email_hero", DEFAULT_IMAGE_MODEL)).toBe("image");
+    expect(imageActionOf("customize_image", "gemini-3.1-flash-lite-image")).toBe("image");
+    expect(imageActionOf("post_image", "some-new-image-model")).toBe("image_detailed");
+    expect(imageActionOf("post_image", "some-new-lite-image-model")).toBe("image");
+  });
+
+  it("covers every purpose an image is counted under with the action it counts as, for every image model", () => {
+    const models = [...Object.keys(MODEL_PRICES).filter(isImageModel), "unknown-model", "unknown-lite-model"];
+    for (const purpose of RESOURCES.images.purposes) {
+      for (const model of models) {
+        const action = imageActionOf(purpose, model);
+        if (action) expect(CREDIT_ACTIONS.find((a) => a.id === action)?.purposes, `${purpose} ${model}`).toContain(purpose);
+      }
+    }
   });
 });
 

@@ -1,8 +1,9 @@
 /**
  * Google list prices for the models YouGrow calls, in US dollars, for AI credit calibration only
  * (scripts/credit-calibration.ts): what a brand's month of tokens, searches, images and seconds
- * cost Google, so each action's price in credits can be checked against its cost. Nothing is
- * charged from these and no screen shows them.
+ * cost Google, so each action's price in credits can be checked against its cost; and, by an image
+ * model's price an image, whether it draws a standard or a detailed image (credits.ts,
+ * drawsDetailedImages). Nothing is charged from these and no screen shows them.
  *
  * Checked on PRICES_CHECKED_ON from Google's pricing pages (the Gemini API page and the Vertex AI
  * page, at the global endpoint). Prices change: check them again before a price table is signed

@@ -239,7 +239,7 @@ interface Open {
 /**
  * An open Work suggestion this person sees, or why not. One added already, in Review, on the add
  * page or by someone else, is refused with the task it became, so the row that asked names and
- * links it (the one list, ADR-0030).
+ * links it (the one list, ADR-0031).
  */
 async function openSuggestion(scope: WorkScope, id: AgentActionId, deps: WorkDeps): Promise<{ ok: true; open: Open } | WorkRefused> {
   const action = await getAgentAction(scope.ctx, id, { db: regionDbOf(scope, deps) });

@@ -1543,7 +1543,7 @@ describe("Drafts from Vizzy and the agent record (AGENT_RECORD_ENABLED)", () => 
     }
   });
 
-  it("says what Drafts from Vizzy on Work's Log shows only while the record is on, in the Log's own words (ADR-0030)", () => {
+  it("says what Drafts from Vizzy on Work's Log shows only while the record is on, in the Log's own words (ADR-0031)", () => {
     const work = (p: { agentRecord: boolean; workVizzy: boolean }) => docToMarkdown(HELP_BODIES.work!(p), "https://app.example.com");
     const logOf = (md: string) => md.slice(md.indexOf("## The Log"), md.indexOf("## Import your backlog"));
     const on = logOf(work({ agentRecord: true, workVizzy: true }));

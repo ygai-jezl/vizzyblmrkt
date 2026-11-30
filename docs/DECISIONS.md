@@ -4,7 +4,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
-## ADR-0030 · Work's Log shows Vizzy's drafts, as a view over the one list of drafts (2026-11-28)
+## ADR-0031 · Work's Log shows Vizzy's drafts, as a view over the one list of drafts (2026-11-28)
 
 Context: ADR-0026 decision 10 left Work's Log showing the agent record to a small PR after Work
 (ADR-0020) and the agent record merged. Until now the Log built a day from `work_log` rows only, so
@@ -14,7 +14,7 @@ every decision as picked (1, 2, 4 and 38 among them), and the owner added a rule
 "if drafts become Work items then they need to be joined to any draft in the Review page. We can't
 maintain two separate lists of the same drafts." Branch `feat/work-log-drafts`. No new switch,
 store, field, write, index, rules change, dependency, backfill or service. ADR-0027 to ADR-0029 are
-the learning loops' steps 3 to 5.
+the learning loops' steps 3 to 5; ADR-0030 is held by another pull request open at the same time.
 
 ### Decided
 
@@ -28,6 +28,19 @@ the learning loops' steps 3 to 5.
    on the day it is on now. Deciding a draft in Review, on its own page or from the Log's link
    shows the same outcome everywhere on the next read. A brand's email or image style has one
    Review row a brand (`email_style`, `image_style`), as the record keys it.
+   Review lists a journey, a launch's welcome emails or a content plan only while the draft
+   allows (a journey never published, a plan with nothing approved, or its hub while that waits),
+   so those rules live in `ids.ts` too (`journeyListed`, `launchJourneyListed`, `planReviewId`),
+   Review builds its rows by them, and the Log reads each such waiting draft by id and links its
+   Review row only when Review lists it. Otherwise, as for Vizzy's changes to a live journey or a
+   refill of a plan whose hub was approved, the row opens the draft's own page, where a person
+   decides it.
+   A brand map run closes from the map's lists in the daily catch-up, not when a person decides on
+   the map, so while its record waits the Log works it out from the map's lists now by the
+   catch-up's own rule (`runState`, `runVerdict`), with no write. Review's brand map row and the
+   Log's row go together: once every suggestion of a run is accepted or dismissed, its row reads
+   Accepted ("1 of 3 accepted"), Dismissed ("Dismissed on the brand map"), Replaced or Gone at
+   once, and Vizzy reads the same.
 2. **The join on the task.** A task added from Vizzy's suggestion keeps the suggestion's id on the
    task (`origin.agentActionId`) and the suggestion targets the task's id, as ADR-0020 stored them.
    The Log reads the task live by that id in the region it was added in, so a renamed task shows
@@ -53,12 +66,15 @@ the learning loops' steps 3 to 5.
    pages open only from that brand.
 5. **What became of each** (decision 4): Waiting; kept, with the line's own word (Turned on,
    Published, Sent, Approved, Applied, Accepted, Kept, or Added for a task); Dismissed by a person,
-   with the reason tapped on a Work suggestion; Saved again later; Replaced, for a research run a
-   newer run replaced; Gone (stale); Nobody decided (expired, or past its expiry and not yet
-   swept). A row saved again later reads that draft's newest record by equality on `draft.kind`
-   and `draft.ref` (any state, no composite index), at most 20 a brand per read, "at least" past
-   that, and takes its label and outcome and names its day. Rows closed as declined kept no label
-   (`clearDetailsOnClose`), so they show the kind word only.
+   with the reason tapped on a Work suggestion; Saved again later; Replaced, for a brand map run a
+   newer research run replaced (on the run's own day and on the day it was saved again, alike);
+   Gone (stale); Nobody decided (expired, or past its expiry and not yet swept). A row saved again
+   later reads that draft's newest record by equality on `draft.kind` and `draft.ref` (any state,
+   no composite index), at most 20 a brand per read, "at least" past that, and takes its label and
+   outcome and names its day. Any other draft saved again with no newer record found (saved again
+   while the record was off, or past the equality read) reads Saved again later with no day, never
+   Replaced. Rows closed as declined kept no label (`clearDetailsOnClose`), so they show the kind
+   word only.
 6. **Work's own task suggestions are rows too** (decision 1), while `WORK_VIZZY_ENABLED` is on:
    `work_task.suggest` in the same three states, parsed with `suggestionOf` and filtered with
    `seesSuggestion`, so a member sees on the Log what their Review shows. `work_log.draft` and
@@ -81,8 +97,10 @@ the learning loops' steps 3 to 5.
 
 No new index. Per Log open or `get_work` call, per brand shown: up to 13 lines (10 for a member)
 times 3 states, each a query of up to 20 rows bounded to one day, plus at most 20 equality reads for
-rows saved again later and at most 20 task reads by id for added suggestions the Log didn't already
-read. Nothing is written.
+rows saved again later, at most 20 task reads by id for added suggestions the Log didn't already
+read, at most 20 journey or plan reads by id for waiting drafts whose Review row depends on them,
+and, when a brand map run waits, one read of the map and of up to 20 runs' proposals by id (none
+for a run with a suggestion still waiting). Nothing is written.
 
 ### Gaps we accept
 
@@ -90,6 +108,9 @@ read. Nothing is written.
   a new index).
 - A draft saved again more than 50 times in its life may show an older record as its newest.
 - Rows dismissed, gone or nobody decided show no label: the record cleared it on close.
+- A brand map run worked out from the map shows no decider and no decision day until the catch-up
+  closes it; past 20 waiting runs in one read, the rest read as recorded.
+- Past 20 waiting journeys and plans in one read, the rest open their own page, not Review.
 - The record starts when it was turned on, so earlier days read "Nothing drafted that day."
 
 ### Rollback
@@ -1114,7 +1135,7 @@ change, dependency, backfill, secret or service.
    "at least" when a page is full (`listRecentAgentActions`, the same function as Work's branch).
    A member's token gets no styles or notes; AI lines only as a count waiting.
 10. **Work's Log shows Vizzy's records in a small PR after Work and this piece merge** (decision 8),
-    not here. Built: ADR-0030, as a view over the same records by the same ids Review uses.
+    not here. Built: ADR-0031, as a view over the same records by the same ids Review uses.
 
 ### Indexes and cost
 

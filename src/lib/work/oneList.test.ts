@@ -15,7 +15,7 @@ import type { SuggestedTask } from "./suggestion";
 import { LUMEN_US, NINA } from "./testing/fixtures";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
 
-// The owner's rule (ADR-0030): one list of drafts. Work's Log is a view over the records Review
+// The owner's rule (ADR-0031): one list of drafts. Work's Log is a view over the records Review
 // reads, by the same ids and state; a draft that became a task keeps the join on the task, the Log
 // and Review name the task, and the task links back to the draft. Made-up Lumen Notes, in New York.
 const NOW = "2026-11-20T15:00:00.000Z";

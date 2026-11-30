@@ -10,7 +10,7 @@ import { readMapLists, runState, runVerdict, type MapLists } from "./mapRuns";
 import { lineFor, SOURCES, type SourceLine } from "./sources";
 
 /**
- * One day of the agent record (ADR-0026 decision 10, ADR-0030), for Work's Log: what Vizzy, research
+ * One day of the agent record (ADR-0026 decision 10, ADR-0031), for Work's Log: what Vizzy, research
  * and the autopilot drafted for one brand in a range (the shown day's wall clock bounds), and what
  * became of each as it stands now. Read only, and nothing is kept: the rows are worked out from the
  * records on each read, so the Log is a view over the same records Review and get_drafts read.

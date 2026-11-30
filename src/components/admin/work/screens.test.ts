@@ -503,7 +503,7 @@ describe("the Log's Today before anyone has logged", () => {
   });
 });
 
-describe("the Log's Drafts from Vizzy (ADR-0030)", () => {
+describe("the Log's Drafts from Vizzy (ADR-0031)", () => {
   // Fernhill Plants [made up]: Priya an admin, Sam a member, one brand.
   const BLANK = { keptAs: null, decidedBy: null, decidedAt: null, edited: null, kept: null, dismissed: null, why: null, reviewId: null, task: null, open: null, later: null };
   const row = (over: Partial<LogDraft> & Pick<LogDraft, "id" | "kind" | "outcome" | "made">): LogDraft => ({

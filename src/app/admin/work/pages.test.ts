@@ -366,7 +366,7 @@ describe("Edit then add", WHOLE_PAGE, () => {
     const r = await addSuggestion(await w.scope(PEOPLE.nina), { actionId: a.id, rev: 1 }, deps);
     if (!r.ok) throw new Error(r.error);
     // Read again, the suggestion's own address refuses: it is decided now, and it names and links
-    // the task it became, not Review (the one list, ADR-0030).
+    // the task it became, not Review (the one list, ADR-0031).
     const again = await newPage({ suggestion: a.id });
     expect(again).toContain("Already added to Work as #1 Answer “Does Lumen work offline?” on your site.");
     expect(again).toContain('href="/admin/work/1"');

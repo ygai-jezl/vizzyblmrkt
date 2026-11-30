@@ -24,7 +24,7 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * With quick edit on (WORK_QUICK_EDIT_ENABLED, a server switch passed the same way), Your tasks
  * says how a task opens in place on the list and how each field saves there. While the agent record
  * is on (AGENT_RECORD_ENABLED, passed as `agentRecord`), The Log says what Drafts from Vizzy lists
- * (ADR-0030), in the Log's own words.
+ * (ADR-0031), in the Log's own words.
  */
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);

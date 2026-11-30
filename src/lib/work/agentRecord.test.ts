@@ -136,7 +136,7 @@ describe("Work beside the agent record", () => {
     expect(stored(d.action.id)).toMatchObject({ state: "proposed", rev: 1 });
   });
 
-  it("on Work's Log, Work's own drafts never show as record rows, and one decision moves one row (ADR-0030)", async () => {
+  it("on Work's Log, Work's own drafts never show as record rows, and one decision moves one row (ADR-0031)", async () => {
     vi.stubEnv("WORK_ENABLED", "true");
     vi.stubEnv("WORK_VIZZY_ENABLED", "true");
     const nina = await w.scope(PEOPLE.nina);

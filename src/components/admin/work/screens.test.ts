@@ -591,6 +591,17 @@ describe("the Log's Drafts from Vizzy (ADR-0030)", () => {
     expect(html).toContain('id="draft-aa_task"');
   });
 
+  it("opens a waiting draft Review doesn't list on its own page, and draws the muted chips dark enough to read", () => {
+    const live = row({ id: "aa_live", kind: "lifecycle_journey", outcome: "waiting", made: "2026-11-25T11:00:00.000Z", label: "Welcome", open: { to: "page", href: "/admin/lifecycle/lcj_live" } });
+    const gone = row({ id: "aa_gone", kind: "brand_note", outcome: "stale", made: "2026-11-25T07:00:00.000Z" });
+    const html = renderToStaticMarkup(createElement(WorkLog, { screen: screenOf({ drafts: [live, gone] }) }));
+    const liveRow = html.slice(html.indexOf('id="draft-aa_live"'), html.indexOf('id="draft-aa_gone"'));
+    expect(liveRow).toContain(`<a href="/admin/lifecycle/lcj_live" class="underline underline-offset-4 hover:text-neutral-800 dark:hover:text-neutral-200">${WORK_COPY.openDraft}</a>`);
+    expect(liveRow).not.toContain(WORK_COPY.openInReview);
+    // Gone, saved again later and nobody decided: 11px text needs 4.5:1, so neutral 600 on 100, and 400 on 900 in dark mode.
+    expect(html).toContain('bg-neutral-100 text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">Gone<');
+  });
+
   it("says nothing was drafted, on Today and on a past day, and that a past day reads as it stands now", () => {
     expect(renderToStaticMarkup(createElement(WorkLog, { screen: screenOf({ drafts: [] }) }))).toContain(WORK_COPY.noDraftsToday);
     const past = renderToStaticMarkup(createElement(WorkLog, { screen: screenOf({ day: "2026-11-24", today: false, drafts: [], draftsAtLeast: true }) }));

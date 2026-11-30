@@ -10,7 +10,7 @@ const TONES: Record<ChipTone, string> = {
   red: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
   violet: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300",
   // Something nobody decided, or that moved on: quieter than neutral.
-  muted: "bg-neutral-100 text-neutral-500 dark:bg-neutral-900 dark:text-neutral-500",
+  muted: "bg-neutral-100 text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400",
 };
 
 /** A tone's colours, for something that isn't a Chip but should match one (an idea's status picker). */

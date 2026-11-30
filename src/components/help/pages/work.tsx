@@ -3,7 +3,10 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { planLinkStates } from "@/lib/work/buildGate";
+import { SESSION_COPY } from "@/lib/work/sessions/view";
+import { copyForAgentLine, planRowWords } from "@/lib/work/taskAgents";
 import { DRAFT_COPY } from "@/lib/work/draft";
 import { carriedLine, carryOverLabel, IMPORT_COLUMNS, MEASURE_KIND_HINT, WORK_COPY } from "@/lib/work/screenWords";
 import { COMPANY_STAGES } from "@/lib/work/stages";
@@ -21,7 +24,10 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * as `loops`), it says an operator's counts come from the loops' weekly counts across brands. Every
  * business named is made up, and the words it quotes are the app's own.
  * With quick edit on (WORK_QUICK_EDIT_ENABLED, a server switch passed the same way), Your tasks
- * says how a task opens in place on the list and how each field saves there.
+ * says how a task opens in place on the list and how each field saves there. With Work keys on
+ * (WORK_KEYS_ENABLED, passed the same way as `workKeys`), #agents says what Work shows a team whose
+ * coding agents work its tasks, the Log says sessions in flight show by themselves, and the
+ * messages add the ones a coding agent's plans and the tick can bring.
  */
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -41,6 +47,13 @@ const COUNTED = countedLine({
   eventLabel: "Notes made from a template",
 });
 
+/** A plan row as the task page draws it, for Lumen's made-up plan that Claude Code kept in Work on Nina's key. */
+const KEY = "wk_ninalaptopaaaaaaaaaa";
+const PLAN_ROW = planRowWords(
+  planLinkStates([{ kind: "plan", planId: `wp_${"d".repeat(20)}`, title: "Export notes plan", version: "1", step: "plan", by: { kind: "coding_agent", id: KEY }, at: "2026-11-26T09:58:00.000Z" }], [])[0]!,
+  { me: "uid_nina", names: {}, keys: { [KEY]: { app: "claude_code", userId: "uid_nina" } }, timeZone: "Europe/London", kept: { lines: 38, prior: null, title: null, href: null }, buildsSoftware: true },
+).line;
+
 /** What it says when Work can't count the number, for a made-up plant shop. */
 const CANT_COUNT = countedLine({
   part: { kind: "moves", meaning: "conversions", direction: "up", word: "Orders", look: { days: 30 } },
@@ -49,7 +62,13 @@ const CANT_COUNT = countedLine({
   timeZone: "Europe/London",
 });
 
-export default function WorkHelp({ workVizzy = isWorkVizzyEnabled(), ideaWords = isIdeaWordsEnabled(), loops = isLoopsEnabled(), workQuickEdit = isWorkQuickEditEnabled() }: HelpBodyProps = {}) {
+export default function WorkHelp({
+  workVizzy = isWorkVizzyEnabled(),
+  ideaWords = isIdeaWordsEnabled(),
+  loops = isLoopsEnabled(),
+  workQuickEdit = isWorkQuickEditEnabled(),
+  workKeys = isWorkKeysEnabled(),
+}: HelpBodyProps = {}) {
   const word = ideaWord(ideaWords);
   const reasons = DECLINE_WHY_CHOICES.map((r) => r.label);
   return (
@@ -466,6 +485,16 @@ export default function WorkHelp({ workVizzy = isWorkVizzyEnabled(), ideaWords =
         <li>
           <strong>Days</strong>, on the left, opens a past day. It is read only, and nothing is carried over into it.
         </li>
+        {workKeys ? (
+          <li>
+            A coding session shows in In flight by itself, as its task&apos;s workstream, such as #42 Order cut-off time on the
+            website, with who ran it, its branch, its pull request and when it was last active. It comes back each day until
+            the session closes, so nobody types it. Carry over leaves it out, and its rows never count as someone logging
+            today. A session not linked to a task waits under <strong>{SESSION_COPY.notLinked}</strong>, for the people who
+            can open it: pick the task and press <strong>{SESSION_COPY.linkIt}</strong>, or press{" "}
+            <strong>{SESSION_COPY.close}</strong> (<Open href="/help/work-keys#sessions">Coding sessions</Open>).
+          </li>
+        ) : null}
         <li>
           A day is the brand&apos;s own day, in its time zone. The team logs up to 500 entries a day, and the Log is kept for as
           long as your organisation is, with no time limit.
@@ -567,6 +596,60 @@ export default function WorkHelp({ workVizzy = isWorkVizzyEnabled(), ideaWords =
         </>
       ) : null}
 
+      {workKeys ? (
+        <>
+          <H2 id="agents">Work with coding agents</H2>
+          <P>
+            A team that builds software can connect Claude Code, Cursor or another app to Work with a Work key. Its coding agent
+            reads a task, writes a plan, asks you to approve it, and records what it did. It only suggests and records: people
+            still add, approve and close. To make a key and connect your app, see{" "}
+            <Open href="/help/work-keys">Use Work from Claude Code, Cursor or a script</Open>.
+          </P>
+          <UL>
+            <li>
+              What follows shows once your organisation builds software: one of your brands has a connected repo, or someone in
+              it has a live Work key. A bakery or a plant shop with neither sees Work as the rest of this page describes it.
+            </li>
+            <li>
+              <strong>{WORK_COPY.connectApp}</strong>, in Work&apos;s header, and the line under the list, &quot;{WORK_COPY.keysFoot}{" "}
+              {WORK_COPY.keysFootLink}&quot;, both open <Open href="/admin/work/keys">Work keys</Open>.
+            </li>
+            <li>
+              A task&apos;s page has <strong>{WORK_COPY.forCodingAgents}</strong>. On a task with a connected repo, it has{" "}
+              <strong>{WORK_COPY.agentCanBuild}</strong>: &quot;{WORK_COPY.agentCanBuildHint}&quot; Anyone who can change the task
+              can tick it; an agent never does. <strong>{WORK_COPY.nextForAgent}</strong> says what the agent is told to do now.{" "}
+              <strong>{WORK_COPY.copyForAgent}</strong> gives the line to paste into your app: &quot;{copyForAgentLine(76)}&quot;
+            </li>
+            <li>
+              Under Connected to, a plan the agent keeps in Work reads &quot;{PLAN_ROW}&quot;, and says &quot;
+              {WORK_COPY.planWaitingForYou}&quot; once it asks you, or &quot;{WORK_COPY.planWaitingForPerson}&quot; to everyone
+              else. Open it to read it, then press <strong>Approve the plan</strong>. An outside plan page says &quot;
+              {WORK_COPY.planOutside}&quot;
+            </li>
+            <li>
+              On the list, a task shows <strong>{WORK_COPY.planWaiting}</strong> while a plan waits for a person, and{" "}
+              <strong>{WORK_COPY.agentCanBuild}</strong> once both its plans are approved and someone ticked it.
+            </li>
+            <li>
+              A decision an agent drafted on the task sits under Decisions, with its pick and why. Choose an option and press{" "}
+              <strong>{DRAFT_COPY.decisionSave}</strong>.
+            </li>
+            <li>
+              <strong>{SESSION_COPY.title}</strong> lists the Claude Code chats that worked on the task: who ran it, its branch and
+              pull request, its newest summary and closing note, and <strong>{SESSION_COPY.copyResume}</strong> (
+              <Open href="/help/work-keys#sessions">Coding sessions</Open>). Who can open a transcript is in{" "}
+              <Open href="/help/work-keys#transcripts">Full transcripts</Open>.
+            </li>
+            <li>History and the Log name the agent and whose key, such as Claude Code, with Nina&apos;s key.</li>
+            <li>
+              An agent&apos;s plan asks, drafted decisions and suggested tasks wait in Review under{" "}
+              <strong>{WORK_REVIEW_COPY.fromYourAgents}</strong>, for the key&apos;s person and your organisation&apos;s owners (
+              <Open href="/help/review-and-approvals#coding-agents">Answer your coding agents</Open>).
+            </li>
+          </UL>
+        </>
+      ) : null}
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>The task is on the list with its number, and its page&apos;s History says who added it.</li>
@@ -625,6 +708,23 @@ export default function WorkHelp({ workVizzy = isWorkVizzyEnabled(), ideaWords =
             ? ([
                 [WORK_COPY.rowChanged, "Read their change in the row, then save your text again, or press Esc to put it back."],
                 [WORK_COPY.rowChangedPick, "Read their change in the row, then pick again if yours still holds."],
+              ] as Array<[string, string]>)
+            : []),
+          ...(workKeys
+            ? ([
+                [WORK_MESSAGES.agent_not_allowed, "Your coding agent asked Work for something only people do. Do it yourself on the task, or ask the agent to suggest it."],
+                [WORK_MESSAGES.agent_entries_full, "Your agents can log again tomorrow. What people log still saves."],
+                [WORK_MESSAGES.agent_build_no_repo, "Connect a repo for the task's brand, or leave Agent can build off: an agent can still plan the task."],
+                [WORK_MESSAGES.plan_kept_only, "Ask the agent to save the plan with save_plan, or link an outside page yourself."],
+                [WORK_MESSAGES.plan_closed, "Move the task back to In progress first, if the work isn't done."],
+                [WORK_MESSAGES.plans_full, "Approve, change or drop what is there, or start a new task for the next round."],
+                [WORK_MESSAGES.plan_too_long, "Ask the agent to shorten it, or link the long one as an outside page."],
+                [WORK_MESSAGES.plan_empty, "Ask the agent to save the plan again with its text."],
+                [WORK_MESSAGES.plan_build_first, "Approve the plan first, or ask the agent to change it."],
+                [WORK_MESSAGES.plan_missing, "Refresh the task: the plan may have a newer version."],
+                [WORK_MESSAGES.plan_decided, "Ask the agent to save a new version if the plan should change."],
+                [WORK_MESSAGES.plan_text_admins, "Ask an admin or an owner to remove it."],
+                [WORK_MESSAGES.plan_text_removed, "Nothing more to do: its text is gone."],
               ] as Array<[string, string]>)
             : []),
         ]}

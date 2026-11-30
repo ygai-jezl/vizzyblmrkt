@@ -61,6 +61,7 @@ import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
+import { copyForAgentLine } from "@/lib/work/taskAgents";
 
 
 /**
@@ -1930,6 +1931,92 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }
+  });
+});
+
+describe("Work with coding agents on Work's help (WORK_KEYS_ENABLED)", () => {
+  const md = (workKeys: boolean) => docToMarkdown(HELP_BODIES.work!({ workKeys }), "https://app.example.com");
+  const section = (text: string, from: string, to: string) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
+
+  it("has #agents only while Work keys are on, after Work in Review", () => {
+    const ids = (workKeys: boolean) =>
+      elements(HELP_BODIES.work!({ workKeys }))
+        .filter((e) => e.type === H2)
+        .map((e) => String(e.props.id));
+    expect(ids(true)).toContain("agents");
+    expect(ids(true).indexOf("agents")).toBe(ids(true).indexOf("vizzy") + 1);
+    expect(ids(false)).not.toContain("agents");
+    expect(md(false)).not.toContain(WORK_COPY.copyForAgent);
+  });
+
+  it("quotes what the list, the task page and the Log say about coding agents, in the app's own words", () => {
+    const part = section(md(true), "## Work with coding agents", "## Check it worked");
+    for (const words of [
+      `**${WORK_COPY.connectApp}**`,
+      `${WORK_COPY.keysFoot} ${WORK_COPY.keysFootLink}`,
+      `**${WORK_COPY.forCodingAgents}**`,
+      `"${WORK_COPY.agentCanBuildHint}"`,
+      `**${WORK_COPY.nextForAgent}**`,
+      `**${WORK_COPY.copyForAgent}**`,
+      `"${copyForAgentLine(76)}"`,
+      '"Plan · v1 · Kept in Work · 38 lines · Claude Code, with your key"',
+      `"${WORK_COPY.planWaitingForYou}"`,
+      `"${WORK_COPY.planWaitingForPerson}"`,
+      `"${WORK_COPY.planOutside}"`,
+      `**${WORK_COPY.planWaiting}**`,
+      `**${SESSION_COPY.title}**`,
+      "Claude Code, with Nina's key",
+      "From your coding agents",
+    ]) {
+      expect(part, words).toContain(words);
+    }
+    expect(copyForAgentLine(76)).toBe("Work on Work task 76: call get_task and follow next.");
+    const log = section(md(true), "## The Log", "## Import your backlog");
+    for (const words of [`**${SESSION_COPY.notLinked}**`, `**${SESSION_COPY.linkIt}**`, "Carry over leaves it out"]) expect(log, words).toContain(words);
+    expect(section(md(false), "## The Log", "## Import your backlog")).not.toContain(SESSION_COPY.notLinked);
+  });
+
+  it("links to Work keys help, its Sessions and Full transcripts, Review's coding agents section and Work keys", () => {
+    const hrefs = elements(HELP_BODIES.work!({ workKeys: true }))
+      .map((e) => e.props.href)
+      .filter((h): h is string => typeof h === "string");
+    expect(hrefs).toEqual(expect.arrayContaining(["/help/work-keys", "/help/work-keys#sessions", "/help/work-keys#transcripts", "/help/review-and-approvals#coding-agents", "/admin/work/keys"]));
+  });
+
+  it("lists the messages a coding agent's plans and the tick can bring, each with what to do", () => {
+    const messages = section(md(true), "## If you see this", "Next: ");
+    for (const m of [
+      WORK_MESSAGES.agent_not_allowed,
+      WORK_MESSAGES.agent_entries_full,
+      WORK_MESSAGES.agent_build_no_repo,
+      WORK_MESSAGES.plan_kept_only,
+      WORK_MESSAGES.plan_closed,
+      WORK_MESSAGES.plans_full,
+      WORK_MESSAGES.plan_too_long,
+      WORK_MESSAGES.plan_empty,
+      WORK_MESSAGES.plan_build_first,
+      WORK_MESSAGES.plan_missing,
+      WORK_MESSAGES.plan_decided,
+      WORK_MESSAGES.plan_text_admins,
+      WORK_MESSAGES.plan_text_removed,
+    ]) {
+      expect(messages, m).toContain(`"${m}"`);
+    }
+    expect(section(md(false), "## If you see this", "Next: ")).not.toContain(WORK_MESSAGES.plan_kept_only);
+  });
+
+  it("keeps to house style, and Work keys help names the list's lines and the line to copy", () => {
+    for (const line of md(true).split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+    const keys = docToMarkdown(HELP_BODIES["work-keys"]!(), "https://app.example.com");
+    const make = section(keys, "## Make a key", "## Connect your app");
+    expect(make).toContain(`**${WORK_COPY.connectApp}**`);
+    expect(make).toContain(`"${WORK_COPY.keysFoot} ${WORK_COPY.keysFootLink}"`);
+    const build = section(keys, "## Agent can build", "## In Review");
+    expect(build).toContain(`"${copyForAgentLine(76)}"`);
+    expect(build).toContain(`**${WORK_COPY.planWaiting}**`);
   });
 });
 

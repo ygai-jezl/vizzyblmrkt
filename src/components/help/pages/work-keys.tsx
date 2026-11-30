@@ -5,6 +5,7 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { PLAN_PAGE_COPY } from "@/lib/work/planView";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
+import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
 import { connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
@@ -96,7 +97,9 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
       <Steps>
         <li>
           Open <Open href="/admin/work/keys">{KEYS_PAGE_COPY.title}</Open>. It is also in ⌘K: type{" "}
-          <strong>Connect an AI app to Work</strong>.
+          <strong>Connect an AI app to Work</strong>. Once your organisation builds software (a brand with a connected repo, or a
+          live key), Work&apos;s list has <strong>{WORK_COPY.connectApp}</strong> in its header and the line &quot;
+          {WORK_COPY.keysFoot} {WORK_COPY.keysFootLink}&quot; under it.
         </li>
         <li>
           Press <strong>{KEYS_PAGE_COPY.make}</strong>. Give it a <strong>{KEYS_PAGE_COPY.name}</strong>, such as Laptop, and
@@ -285,6 +288,13 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           a person ticked <strong>Agent can build</strong> on the task.
         </li>
       </UL>
+      <P>
+        Agent can build is under <strong>{WORK_COPY.forCodingAgents}</strong> on the task&apos;s page, beside{" "}
+        <strong>{WORK_COPY.nextForAgent}</strong>, which says what the agent is told to do now, and{" "}
+        <strong>{WORK_COPY.copyForAgent}</strong>, which gives the line to paste into your app: &quot;{copyForAgentLine(76)}&quot;
+        On Work&apos;s list, the task then shows <strong>{WORK_COPY.agentCanBuild}</strong>, and one whose plan waits for a
+        person shows <strong>{WORK_COPY.planWaiting}</strong>.
+      </P>
       <P>
         Agent can build shows only on a task whose brand has a connected repo (for a whole business task, any of your
         brands). Anyone who can edit the task can tick it, and it says &quot;{WORK_COPY.agentCanBuildHint}&quot; An agent never

@@ -732,6 +732,14 @@ export const MEANINGS = {
     source: "competitor articles YouGrow read, each put on a subject when read",
     caveat: "Counted as Next up counts them when it picks: an article put on the subject when it was read, or one that fitted no subject then whose topic is now the subject's name. Left out when competitor articles weren't read for the pick.",
   },
+  questionTheirArticles: {
+    name: "Their articles answering the question",
+    definition: "Articles of the brand's watched competitors that answer a Next up pick's own question: near it in meaning, at the same cut off research uses.",
+    grain: "one Next up pick",
+    unit: "count",
+    source: "competitor articles YouGrow read, matched to the question by meaning when the pick was chosen",
+    caveat: "As of chosenAt: never checked again, since it needs a meaning search. At most 20 are looked at.",
+  },
   questionsLinkedByMeaning: {
     name: "Questions linked by meaning",
     definition: "Brand map questions Next up found a live article already answers, linked so they count as answered.",

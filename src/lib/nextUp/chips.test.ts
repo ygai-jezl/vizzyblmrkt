@@ -81,6 +81,21 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
+describe("the Them chip: their articles on the pick's own question (COMPETITOR_COVERAGE_ENABLED)", () => {
+  it("stays as chosen when the numbers are checked again, beside the subject's count", async () => {
+    const db = await smallMap();
+    const them = { kind: "them" as const, label: "Them", text: "4 articles answer this, newest 12 Nov" };
+    const picked = pick("q_cccccccc", "Why does my knee click when I squat?", { chips: [chips[0]!, chips[1]!, them], theirOnQuestion: { articles: 4, newestAt: "2026-11-12" } });
+    await forTenant(A, db).nextUp.update(nextUpDocId("ten_A"), { picks: [picked] } as never);
+    const doc = await keepNextUpTrue(A, await stored(db), { db, now: () => NOW, theirs: async () => new Map([["sub_aaaaaaaa", 9]]) });
+    expect(doc!.picks[0]!.chips).toEqual([{ kind: "map", label: "Brand map", text: "1 of 4 answered, last article 1 days ago" }, chips[1], them]);
+    expect(doc!.picks[0]!.theirOnQuestion).toEqual({ articles: 4, newestAt: "2026-11-12" });
+    // The subject's count is still worked out for the numbers, never written over the Them chip.
+    expect(doc!.picks[0]!.numbers?.theirArticles).toBe(9);
+    expect(chipNow(them, doc!.picks[0]!.numbers!, NOW)).toEqual(them);
+  });
+});
+
 describe("the chips, checked again when read", () => {
   it("says today's numbers, retires a pick whose question now has an article, and keeps Yours as chosen", async () => {
     const db = await smallMap();

@@ -2,10 +2,11 @@ import { theirFiguresIn } from "@/lib/content/blog/figures";
 import { cutOff, type CutOff } from "@/lib/search/family";
 import { isSearchCompetitorReadsEnabled } from "@/lib/search/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
+import { embeddingBatch } from "@/lib/plans/meter";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ArticleFormat, CompetitorArticle } from "@/lib/types/competitor";
 import type { BlogTheirCoverage } from "@/lib/types/contentPlan";
-import { articlesOnSubject, nearestCompetitorArticles, type ArticleStoreDeps } from "./articles";
+import { articlesOnSubject, competitorArticlesNear, nearestCompetitorArticles, type ArticleStoreDeps } from "./articles";
 import { isCompetitorArticlesPlanningEnabled, isCompetitorCoverageEnabled } from "./flags";
 import { groupByMeaning, type PointDeps } from "./points";
 import { listCompetitors } from "./store";
@@ -120,6 +121,40 @@ export async function competitorContext(
     .slice(0, MAX_COVERAGE_ARTICLES)
     .map((a) => ({ id: a.id, competitor: names.get(a.competitorId)!, title: a.title, url: a.url, publishedAt: a.publishedAt, points: a.points ?? [], headings: a.headings ?? [] }));
   return { angles, stats, found };
+}
+
+/** Their articles looked at per question for Next up's Them chip, at most. */
+const ON_QUESTION_LIMIT = 20;
+
+/**
+ * For each question, how many articles of competitors still watched answer it (near it in meaning, at
+ * MIN_SIM) and the day the newest counts on (published, else read), in one lookup batch on the meter
+ * (COMPETITOR_COVERAGE_ENABLED). A slot is null when that question couldn't be looked up; null for
+ * all while off or for a brand without competitor articles.
+ */
+export async function theirArticlesOnQuestions(
+  ctx: TenantContext,
+  questions: string[],
+  deps: PlanningDeps = {},
+): Promise<Array<{ articles: number; newestAt: string | null } | null> | null> {
+  if (!isCompetitorCoverageEnabled() || !questions.length) return null;
+  if (!(await (deps.canUse ?? ((c) => brandCanUse(c, "competitor_articles")))(ctx).catch(() => false))) return null;
+  const names = new Set((await listCompetitors(ctx, deps).catch(() => [])).map((c) => c.id));
+  const minSim = cutOff(MIN_SIM, isSearchCompetitorReadsEnabled());
+  return embeddingBatch(
+    ctx,
+    "search_lookup",
+    () =>
+      Promise.all(
+        questions.map(async (q) => {
+          const near = await competitorArticlesNear(ctx, q, { limit: ON_QUESTION_LIMIT, minSim }, deps).catch(() => null);
+          if (!near) return null;
+          const days = near.filter((n) => names.has(n.article.competitorId)).map((n) => n.article.publishedAt ?? n.article.readAt?.slice(0, 10) ?? "");
+          return { articles: days.length, newestAt: days.filter(Boolean).sort().at(-1) ?? null };
+        }),
+      ),
+    { db: deps.db },
+  ).catch(() => null);
 }
 
 /**

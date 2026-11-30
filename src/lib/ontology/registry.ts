@@ -1467,7 +1467,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { none: "worked out again each time" },
     export: { none: NOT_PERSONAL },
     search: { none: "a short list read by Vizzy through get_next_up" },
-    numbers: { meanings: ["repeatSimilarity", "questionsLeftOut", "questionsLinkedByMeaning", "subjectQuestionsAnswered", "subjectQuestions", "subjectTheirArticles"], tool: "get_next_up" },
+    numbers: { meanings: ["repeatSimilarity", "questionsLeftOut", "questionsLinkedByMeaning", "subjectQuestionsAnswered", "subjectQuestions", "subjectTheirArticles", "questionTheirArticles"], tool: "get_next_up" },
   },
   {
     id: "autopilot_run",

@@ -389,14 +389,27 @@ export async function nearestCompetitorArticles(
   opts: { limit: number; minSim?: number },
   deps: ArticleStoreDeps = {},
 ): Promise<Array<{ article: CompetitorArticle; sim: number }>> {
+  return (await competitorArticlesNear(ctx, text, opts, deps)) ?? [];
+}
+
+/** As nearestCompetitorArticles, but null when meaning or the index can't be read, so "none near" is never a guess. */
+export async function competitorArticlesNear(
+  ctx: TenantContext,
+  text: string,
+  opts: { limit: number; minSim?: number },
+  deps: ArticleStoreDeps = {},
+): Promise<Array<{ article: CompetitorArticle; sim: number }> | null> {
   const onIndex = isSearchCompetitorReadsEnabled();
   const [vector] = onIndex
     ? await embedForFamily(ctx, [text], { query: true }, deps)
     : [await embeddingBatch(ctx, "search_lookup", () => (deps.query ?? embedQuery)(text.slice(0, 2000), ctx.region)).catch(() => null)];
-  if (!vector) return [];
+  if (!vector) return null;
   const near = onIndex
-    ? articleHits(await nearestFamily(ctx, ["competitor"], vector, { statuses: ["kept"], limit: opts.limit, minScore: opts.minSim, keep: (h) => articleIdOfRef(h.ref) !== null }, deps).catch(() => []))
-    : await nearestBrandMapRecords(ctx, { kind: "competitor_article", vector, limit: opts.limit, statuses: ["kept"], minSim: opts.minSim }, deps.vectors).catch(() => []);
+    ? await nearestFamily(ctx, ["competitor"], vector, { statuses: ["kept"], limit: opts.limit, minScore: opts.minSim, keep: (h) => articleIdOfRef(h.ref) !== null }, deps)
+        .then(articleHits)
+        .catch(() => null)
+    : await nearestBrandMapRecords(ctx, { kind: "competitor_article", vector, limit: opts.limit, statuses: ["kept"], minSim: opts.minSim }, deps.vectors).catch(() => null);
+  if (!near) return null;
   const repo = repoOf(ctx, deps);
   const found = await Promise.all(near.map(async (n) => ({ article: await repo.getById(n.ref), sim: n.sim })));
   return found.filter((f): f is { article: CompetitorArticle; sim: number } => f.article?.status === "read");

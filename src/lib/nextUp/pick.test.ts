@@ -10,7 +10,8 @@ import { MAX_CANDIDATES, type Candidate } from "./candidates";
 import { countEmbedding } from "@/lib/agents/embeddingTally";
 import { embeddingBatch, usageThisMonth } from "@/lib/plans/meter";
 import { TenantCollection } from "@/lib/tenant/repository";
-import { dropPick, goalLine, linesFor, pickNextUp, readNextUp, readPicks, reasonHolds, usedPick, type PickDeps } from "./pick";
+import { dropPick, goalLine, linesFor, pickNextUp, readNextUp, readPicks, reasonHolds, usedPick, withQuestionChip, type PickDeps } from "./pick";
+import { questionChipText } from "./chipText";
 import { loopWeekOf } from "@/lib/loops/count";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import { StrategySchema, type Strategy } from "@/lib/types/brandStrategy";
@@ -533,5 +534,71 @@ describe("AI answers in Next up (CONNECTOR_AI_ANSWERS_ENABLED, ADR-0019)", () =>
     expect(live).not.toHaveBeenCalled();
     expect(prompt()).not.toContain("AI answers");
     expect(got.ok && got.doc.picks.flatMap((p) => p.chips).some((c) => c.label === "AI answers")).toBe(false);
+  });
+});
+
+describe("the Them chip at pick time (COMPETITOR_COVERAGE_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const SWITCHES = ["BRAND_MAP_ENABLED", "BRAND_MAP_NEXT_UP_ENABLED", "COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"];
+
+  async function setup(theirOnQuestions: PickDeps["theirOnQuestions"]): Promise<PickDeps & { db: FakeFirestore }> {
+    const db = new FakeFirestore();
+    await saveBrandMap(A, { baseRev: 0, decided: BrandMapDecidedSchema.parse({ identity: { name: "Acme Physio" }, subjects: [] }) }, { db, nowMs: NOW.getTime() });
+    return {
+      db,
+      now: () => NOW,
+      loadTenant: async () => ({ id: "ten_A" }) as never,
+      candidates: async () => [cand(1), cand(2), cand(3), cand(4)],
+      search: async () => searchWith([["newsletter", "October newsletter"]]),
+      flags: async () => ({ sub_aaaaaaaa: { they: 31, flag: "crowded" } }),
+      notOnMap: async () => [],
+      competitorNames: async () => ["Heel Clinic"],
+      configured: () => true,
+      // Each pick's reason uses its map line and the subject's competitor count.
+      generate: vi.fn(async () => JSON.stringify({ picks: [1, 2, 3].map((n) => ({ n, because: "2 of 7 answered.", uses: [`${n}.1`, `${n}.3`] })) })),
+      theirOnQuestions,
+    };
+  }
+
+  it("says how many of their articles answer each chosen pick's own question, in place of the subject's count", async () => {
+    for (const s of SWITCHES) vi.stubEnv(s, "true");
+    const theirOnQuestions = vi.fn(async (_c: unknown, qs: string[]) => qs.map((_q, i) => [{ articles: 4, newestAt: "2026-11-12" }, null, { articles: 0, newestAt: null }][i]!));
+    const d = await setup(theirOnQuestions as never);
+    await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 60_000 }, d);
+    expect(theirOnQuestions).toHaveBeenCalledTimes(1);
+    expect(theirOnQuestions.mock.calls[0]![1]).toEqual(["Question 1?", "Question 2?", "Question 3?"]);
+    const saved = (await readNextUp(A, d))!;
+    expect(saved.picks.map((p) => p.chips.map((c) => `${c.label}: ${c.text}`))).toEqual([
+      ["Brand map: 2 of 7 answered, last article 41 days ago", "Them: 4 articles answer this, newest 12 Nov"],
+      // Not looked up: the subject's count stays.
+      ["Brand map: 2 of 7 answered, last article 41 days ago", "Competitors: 31 articles in 90 days"],
+      ["Brand map: 2 of 7 answered, last article 41 days ago", "Them: no article answers this yet"],
+    ]);
+    expect(saved.picks.map((p) => p.theirOnQuestion)).toEqual([{ articles: 4, newestAt: "2026-11-12" }, undefined, { articles: 0, newestAt: null }]);
+  });
+
+  it("looks nothing up with the switch off, or with under 5 seconds left after the model", async () => {
+    for (const s of SWITCHES.slice(0, 2)) vi.stubEnv(s, "true");
+    const theirOnQuestions = vi.fn(async () => [{ articles: 4, newestAt: "2026-11-12" }]);
+    const d = await setup(theirOnQuestions as never);
+    await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 60_000 }, d);
+    expect(theirOnQuestions).not.toHaveBeenCalled();
+    expect((await readNextUp(A, d))!.picks[0]!.chips[1]!.text).toBe("31 articles in 90 days");
+    for (const s of SWITCHES) vi.stubEnv(s, "true");
+    d.generate = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      return JSON.stringify({ picks: [{ n: 1, because: "2 of 7 answered.", uses: ["1.1", "1.3"] }] });
+    });
+    await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 5_020 }, d);
+    expect(theirOnQuestions).not.toHaveBeenCalled();
+  });
+
+  it("leaves a refresh or combine pick, and one that couldn't be looked up, as it is", () => {
+    const p = { questionId: "refresh:plan_1", question: "Knees", subjectId: "", subjectName: "a live article", because: "Due.", chips: [], from: "gemini" as const, kind: "refresh" as const };
+    expect(withQuestionChip(p, { articles: 2, newestAt: null })).toBe(p);
+    const q = { ...p, questionId: "q_aaaaaaa1", kind: undefined };
+    expect(withQuestionChip(q, null)).toBe(q);
+    expect(withQuestionChip(q, { articles: 1, newestAt: "2026-10-03T08:00:00.000Z" }).chips).toEqual([{ kind: "them", label: "Them", text: "1 article answers this, 3 Oct" }]);
+    expect(questionChipText(2, null)).toBe("2 articles answer this");
   });
 });

@@ -114,7 +114,7 @@ export interface ProductMapJobVars {
   usageMeter?: boolean;
   /**
    * AI credits (AI_CREDITS_ENABLED): the paid action a run that finishes counts as, in the same
-   * write as its tokens. Absent for a brand's first learn, which is free.
+   * write as its tokens. Absent for a product's first learn, which is free.
    */
   creditAction?: "repo_learn";
 }

@@ -234,7 +234,7 @@ export default function PlanAndUsageHelp({
           <P>
             With AI credits, four costly features are part of a plan: company lookups, AI lines in emails, learning your app
             again from its repo, and the voice chat on sign-up pages. Plan and usage lists each as included or not. Free leaves
-            out company lookups and learning your app again; your first learn from a repo is part of setting up on every plan.
+            out company lookups and learning your app again; the first learn of each app from its repo is part of setting up on every plan.
             Without one, lookups wait, emails use their standard line, and a sign-up page offers no voice chat.
           </P>
         </>

@@ -47,7 +47,7 @@ export type MeteredFeature = (typeof METERED_FEATURES)[number];
 /**
  * Four costly paths with no switch of their own that get a per brand check with AI credits
  * (decision 34): company lookups for new sign-up domains, AI lines in lifecycle emails, learning an
- * app again from its repo (a brand's first learn is setup), and the voice chat on sign-up pages.
+ * app again from its repo (each product's first learn is setup), and the voice chat on sign-up pages.
  * The check is read only while AI_CREDITS_ENABLED is on: off, every brand keeps all four whatever
  * its plan says, so turning plans on takes nothing from anyone. Ask with brandCanUseCostly.
  */

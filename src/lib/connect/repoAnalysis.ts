@@ -103,11 +103,14 @@ export async function startRepoAnalysis(
     repos.push({ provider: p.provider, url: p.url, ref: r.ref ?? null, label });
   }
 
-  // AI credits: a brand's first learn from its repo is setup, and free. A run after one finished
-  // learns the app again: refused before any limit is used when the plan leaves it out, and
-  // counted as repo_learn once it finishes (the Job counts it).
-  const again = isAiCreditsEnabled() && (await repo.repoAnalyses.find({ where: [["status", "==", "done"]], limit: 1 })).length > 0;
-  // Learning again, per brand (AI_CREDITS_ENABLED only, decision 34): the first learn always runs.
+  // AI credits: each product's first learn from its repo is setup, and free. A run after one of
+  // that product's finished learns the app again: refused before any limit is used when the plan
+  // leaves it out, and counted as repo_learn once it finishes (the Job counts it). Equality filters
+  // only, so no composite index.
+  const again =
+    isAiCreditsEnabled() &&
+    (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["status", "==", "done"]], limit: 1 })).length > 0;
+  // Learning again, per brand (AI_CREDITS_ENABLED only, decision 34): a product's first learn always runs.
   if (again && !(await brandCanUseCostly(ctx, "repo_rerun", (id) => getTenantById(id, deps.db)))) return fail(403, "repo_learn_not_included");
 
   const nowMs = deps.nowMs ?? Date.now();

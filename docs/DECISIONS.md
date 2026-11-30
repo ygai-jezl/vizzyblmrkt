@@ -72,8 +72,8 @@ same time; this number is taken at merge.
    `AI_CREDITS_ENABLED` is off, so the promotion takes nothing from anyone. Ultra, Enterprise,
    self-hosted and Pro include all four; Free keeps the voice chat and AI lines and leaves out
    company lookups and learning an app again (a provisional pick for the owner, made because each
-   costs more than Free's month of credits). A brand's first learn from its repo is setup and always
-   runs.
+   costs more than Free's month of credits). Each product's first learn from its repo is setup and
+   always runs; learning it again is counted and checked.
 10. **Trending topics for active brands only** (decision 37): with credits on, the admin layout
     notes `lastAdminVisitAt` on the brand record at most once a day (no member id), and the
     scheduled trending refresh runs only for a brand opened in the last 14 days.

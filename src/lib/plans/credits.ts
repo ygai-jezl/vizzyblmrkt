@@ -107,7 +107,7 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "google_lookup", label: "Get from Google", purposes: ["get_from_google"], headline: false },
   { id: "company_lookup", label: "Company lookup", purposes: ["enrichment"], headline: false },
   { id: "ai_line", label: "AI line in an email", purposes: ["lifecycle_lines"], headline: false },
-  // Each brand's first learn is free (setup), with its reruns charged.
+  // Each product's first learn is free (setup), with its reruns charged.
   { id: "repo_learn", label: "Learn your app again from its repo", note: "the first time is free", purposes: ["product_map"], headline: false },
 ];
 
@@ -219,7 +219,7 @@ export const FREE_PURPOSES: Partial<Record<ResourcePurpose, string>> = {
 
 /** The free line under What things cost. */
 export const FREE_SUMMARY =
-  "Free: setting up, Talk with Vizzy, trending topics, sorting what buyers ask, learning from your posts, your next action, brand voice and brand kit, angles and briefs, search, and your first repo learn.";
+  "Free: setting up, Talk with Vizzy, trending topics, sorting what buyers ask, learning from your posts, your next action, brand voice and brand kit, angles and briefs, search, and the first learn of each app from its repo.";
 
 /** What What things cost says over its prices. */
 export const CREDITS_HEADING_NOTE = "In AI credits, for each action that finishes. One that fails costs nothing.";

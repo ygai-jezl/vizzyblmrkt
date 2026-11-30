@@ -131,6 +131,13 @@ describe("starting an analysis", () => {
       expect(again.ok).toBe(true);
       expect(triggered.at(-1)).toMatchObject({ creditAction: "repo_learn" });
       await finish(again.ok ? again.value.analysis.id : "");
+      // Another product's first learn is its own setup: free, and allowed on Free.
+      db.seed("tenants", "ten_A", { tenantName: "Acme", rootDomain: "acme.example.com", ownerId: "usr_owner", region: "eu", status: "active", orgPlan: "free", allowedOrigins: [], createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
+      const { connection: other } = await createConnection(ctx, { name: "Acme Mobile", kind: "custom", catalog: SANDBOX_CATALOG }, db);
+      // (Two hours on, past the brand's burst limit.)
+      const second = await startRepoAnalysis(ctx, other.id, { repos: [{ url: "github.com/acme/mobile" }] }, { db, nowMs: NOW + 2 * 3_600_000, trigger });
+      expect(second.ok).toBe(true);
+      expect(triggered.at(-1)).not.toHaveProperty("creditAction");
       // Off: never charged, even after a learn that finished.
       vi.stubEnv("AI_CREDITS_ENABLED", "false");
       __resetRateLimitState();

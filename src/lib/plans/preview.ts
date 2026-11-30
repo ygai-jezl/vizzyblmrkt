@@ -49,7 +49,7 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   company_lookup: "New sign-up domains are no longer looked up. Companies already looked up are kept.",
   // src/lib/lifecycle/prepare.ts (the standard line is used)
   lifecycle_ai_lines: "Lifecycle emails go out with their standard line, with no AI line. Lines already approved are kept.",
-  // src/lib/connect/repoAnalysis.ts (a brand's first learn is setup and still runs)
+  // src/lib/connect/repoAnalysis.ts (each product's first learn is setup and still runs)
   repo_rerun: "Learning your app again from its repo is refused. The first learn, and what was learned, are kept.",
   // src/app/api/waitlist/[campaignId]/conversation/token/route.ts
   waitlist_voice: "The voice chat on sign-up pages stops starting new chats. Saved chats are kept.",

@@ -7,6 +7,7 @@ import { eraseProductUser, scrubSuppressionEmails } from "@/lib/connect/erase";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { isOneViewEnabled } from "@/lib/audience/flags";
 import { productUserPersonId } from "@/lib/ontology/erase";
+import { stripSignupFromThemes } from "@/lib/voiceInsights/themeRecords";
 
 /**
  * Process a `contact_erase` job — the GDPR Art.17 cascade (§H2). Idempotent and
@@ -64,8 +65,12 @@ export async function processContactEraseJob(
     // progress through waitlist journeys on the lifecycle engine (engine move).
     await repo.invites.deleteWhere([["signupId", "==", sid]]);
     await repo.waitlistEnrolments.deleteWhere([["signupId", "==", sid]]);
+    const signup = await repo.signups.getById(sid);
+    // Their place in the launch's voice chat themes (ADR-0032), whatever any switch says: a theme
+    // left with nobody goes.
+    if (signup) await stripSignupFromThemes(ctx, signup.campaignId, sid, db);
     // Last, so a retry after a partial failure still finds the ids above.
-    if (await repo.signups.getById(sid)) {
+    if (signup) {
       await repo.signups.delete(sid);
       signupsDeleted += 1;
     }

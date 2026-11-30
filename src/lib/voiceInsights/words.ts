@@ -42,6 +42,10 @@ export const THEMES_WORDS = {
   title: "What people said",
   note: "Themes in AI's words, from each chat's summary. A person counts once a theme. Admins can open a theme to see who said it.",
   empty: "No themes yet. They appear once AI has summed up 10 voice chats on this launch.",
+  none: "AI found nothing several people said alike yet. It looks again after 10 more chats.",
+  from: (chats: number) => `From ${chats} voice ${chats === 1 ? "chat" : "chats"}`,
+  showAll: (count: number) => `Show all ${count}`,
+  openFailed: "Couldn't load who is in this theme. Try again in a minute.",
 } as const;
 
 /** The search kind's name, for admins. */

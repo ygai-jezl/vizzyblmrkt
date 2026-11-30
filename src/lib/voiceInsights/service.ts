@@ -6,10 +6,11 @@ import type { Signup, VoiceInsight } from "@/lib/types/signup";
 import type { Tenant } from "@/lib/types/tenant";
 import { voiceChatDone } from "@/lib/waitlist/voiceChat";
 export { canSumUp, doneInsight, PASSED_OVER_MS } from "./view";
-import { isVoiceInsightsEnabled } from "./flags";
+import { isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "./flags";
 import { launchReadsWithAi, voiceNoticeFor } from "./notice";
 import { readVoiceChat, VOICE_INSIGHT_TRIES, type ReadDeps, type ReadOutcome } from "./read";
 import { insightFieldsFor, suggestFromChat } from "./fields";
+import { noteSummaryForThemes } from "./themeRecords";
 
 /**
  * Sum up one sign-up voice chat (VOICE_INSIGHTS_ENABLED, ADR-0032): the tick's lane does it for
@@ -119,6 +120,12 @@ export async function summarizeChat(
     .catch(() => null);
   if (!saved) return { ok: false, error: "failed" };
   if (!read.ok) return { ok: false, error: read.reason === "nothing_grounded" ? "nothing_found" : "failed" };
+  // One more summary toward the launch's next themes (group 3). Best effort.
+  if (isVoiceInsightsThemesEnabled() && insight.summary) {
+    await noteSummaryForThemes(ctx, signup.campaignId, { db: deps.db, nowMs }).catch((err: unknown) => {
+      console.warn(`[voice-insights] counting toward themes failed for ${ctx.tenantId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+    });
+  }
   // Each value the person stated, as Vizzy's suggestion that someone confirms: the system asked
   // for the tick, the admin for Sum up this chat. Best effort: the summary is kept either way.
   let suggested = 0;

@@ -18,6 +18,10 @@ import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { loadHandoff } from "@/lib/ideas/handoff";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { teamMemberNames } from "@/lib/team/names";
+import { VoiceThemesCard } from "@/components/admin/VoiceThemesCard";
+import { isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
+import { launchReadsWithAi } from "@/lib/voiceInsights/notice";
+import { themesForLaunch } from "@/lib/voiceInsights/themeRecords";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +29,9 @@ export const dynamic = "force-dynamic";
  * Compact launch overview: a few headline KPIs (the full breakdown lives in the
  * Analytics tab) plus quick links into the launch's tools. The campaign is
  * guaranteed to exist by the parent layout. With LAUNCH_IDEAS_ENABLED its idea
- * card comes first: admins change it, members read it.
+ * card comes first: admins change it, members read it. With VOICE_INSIGHTS_THEMES_ENABLED, a
+ * launch that reads its voice chats with AI (or has themes from when it did) shows What people
+ * said under the numbers: everyone sees the themes, admins open one to its people.
  */
 export default async function LaunchOverviewPage({
   params,
@@ -45,6 +51,8 @@ export default async function LaunchOverviewPage({
         idea.justAList ? null : loadHandoff(ctx, campaignId).catch(() => null),
       ])
     : [{}, null];
+  const themes = isVoiceInsightsThemesEnabled() && campaign ? await themesForLaunch(ctx, campaign.id).catch(() => null) : null;
+  const showThemes = !!campaign && (themes !== null || (isVoiceInsightsThemesEnabled() && launchReadsWithAi(campaign)));
 
   return (
     <div className="space-y-6">
@@ -68,6 +76,10 @@ export default async function LaunchOverviewPage({
         <Tile label="Total referrals" value={a.totalReferrals} />
         <Tile label="Last signup" value={relative(a.lastSignupAt)} small />
       </div>
+
+      {showThemes && campaign ? (
+        <VoiceThemesCard campaignId={campaign.id} view={themes ?? { themes: [], chatsRead: 0, at: null }} canOpen={ctx.role === "admin"} />
+      ) : null}
 
       <div className="flex flex-wrap gap-2 text-sm">
         <Quick href={`${base}/signups`}>View signups</Quick>

@@ -9,8 +9,8 @@ import { ideaMessages } from "@/lib/ideas/words";
 import { isWaitlistAbWinnerEnabled } from "@/lib/lifecycle/waitlist/flags";
 import { isResultsChatEnabled } from "@/lib/metrics/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
-import { READ_WITH_AI, SUM_UP_LABEL, VOICE_INSIGHTS_LABEL } from "@/lib/voiceInsights/words";
+import { isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
+import { READ_WITH_AI, SUM_UP_LABEL, THEMES_WORDS, VOICE_INSIGHTS_LABEL } from "@/lib/voiceInsights/words";
 
 /**
  * With ideas on (LAUNCH_IDEAS_ENABLED) the page explains a launch's idea, and handing it off; comparing
@@ -26,6 +26,7 @@ export default function LaunchAndWaitlistHelp({ ideas = isIdeasEnabled(), ideaWo
   const abWinner = isWaitlistAbWinnerEnabled();
   // Voice chat insights (VOICE_INSIGHTS_ENABLED, ADR-0032), a server switch like abWinner.
   const voiceInsights = isVoiceInsightsEnabled();
+  const voiceThemes = isVoiceInsightsThemesEnabled();
   return (
     <article>
       <H1>{w.One} and waitlist</H1>
@@ -327,6 +328,21 @@ export default function LaunchAndWaitlistHelp({ ideas = isIdeasEnabled(), ideaWo
             tries, has <strong>{SUM_UP_LABEL}</strong> on the person&apos;s page for an admin. It needs{" "}
             <strong>{VOICE_INSIGHTS_LABEL}</strong> in your plan: see <Open href="/help/plan-and-usage">Plan and usage</Open>.
           </P>
+          {voiceThemes ? (
+            <>
+              <P>
+                Once AI has summed up 10 chats on {w.a}, its Overview shows <strong>{THEMES_WORDS.title}</strong>: up to 8 themes
+                several people raised, in AI&apos;s words, each with how many people. A person counts once a theme. AI builds
+                them from the summaries only, never from what people said, and builds them again after every 10 new summaries.
+                Everyone on your team sees the themes and counts. An admin presses a theme to see who is in it, newest first,
+                each with a link to their page, and <strong>Show all</strong> for the rest.
+              </P>
+              <P>
+                When someone is erased they leave every theme, and a theme left with nobody goes. Their export lists the themes
+                they are in. Deleting the {w.one} deletes its themes.
+              </P>
+            </>
+          ) : null}
         </>
       ) : null}
 
@@ -368,6 +384,9 @@ export default function LaunchAndWaitlistHelp({ ideas = isIdeasEnabled(), ideaWo
           ],
           ["Add at least one email.", "The welcome journey has no email yet. Add one on the Canvas tab, or ask Vizzy to draft it."],
           ["Fix the issues listed before publishing.", "Open the list above the tabs, fix each item, then press Publish again."],
+          ...(voiceInsights && voiceThemes
+            ? ([[THEMES_WORDS.openFailed, "Press the theme again in a minute. Only admins can open a theme."]] as Array<[string, string]>)
+            : []),
           ...(abWinner
             ? ([
                 [

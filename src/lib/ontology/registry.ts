@@ -248,6 +248,37 @@ export const ONTOLOGY: readonly OntologyType[] = [
     numbers: { gap: COUNTS_GAP },
   },
   {
+    id: "voice_theme",
+    name: "What people said",
+    description:
+      "Themes across one launch's sign-up voice chats (VOICE_INSIGHTS_THEMES_ENABLED, ADR-0032): up to 8 labels in AI's words, each with how many people and which sign-ups, rebuilt from the chats' AI summaries every 10 new ones, never from what people said, with no quotes and no names. One record per launch. Everyone on the team sees the labels and counts on the launch; admins open a theme to its people.",
+    place: "idea",
+    status: "built",
+    madeBy: ["voice_insights"],
+    home: "brand",
+    personal: "people",
+    stores: [
+      regional(
+        "voice_themes",
+        "one record per launch (`vt_<campaignId>`), written only through `src/lib/voiceInsights/themeRecords.ts` and `themes.ts`: labels, counts and up to 500 sign-up ids a theme",
+      ),
+    ],
+    links: [
+      { to: "idea", via: "campaignId", many: false },
+      { to: "signup", via: "each theme's signupIds", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [
+        { fn: "stripSignupFromThemes", file: "src/lib/voiceInsights/themeRecords.ts", trigger: "person", when: "the person's erase takes each of their sign-ups out of its launch's themes, and a theme left with nobody goes" },
+        LAUNCH_DELETE,
+      ],
+    },
+    export: { paths: [{ ...EXPORT_PERSON, fn: "exportWholePerson", when: `${ONE_VIEW}: the themes that hold one of their sign-ups, by label` }] },
+    search: { none: "labels in AI's words across many people, read on the launch's card; a person's own summary is the voice_chat search kind" },
+    numbers: { none: "counts of people per theme show on the launch's card; no agent reads them" },
+  },
+  {
     id: "invite",
     name: "Invite",
     description: "An invite from a launch's waitlist into the product: one per person per launch, holding a hash of the address, never the address.",

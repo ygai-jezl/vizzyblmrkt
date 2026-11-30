@@ -4,7 +4,7 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isOneViewEnabled, isPersonViewEnabled } from "./flags";
 import { isAddPersonEnabled, isFieldsEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyFieldsEnabled } from "./peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
-import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
+import { isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
 
 /**
  * Gate for the person view's admin APIs: its flag (off = these routes don't exist),
@@ -89,6 +89,15 @@ export async function voiceChatAdmin(req: Request): Promise<AdminGate> {
  */
 export async function voiceSummaryAdmin(req: Request): Promise<AdminGate> {
   return switchedAdmin(isVoiceInsightsEnabled() && (isFieldsEnabled() || isTimelineEnabled()), req, { mutate: true });
+}
+
+/**
+ * Gate for who is in a launch's voice chat theme (VOICE_INSIGHTS_THEMES_ENABLED, ADR-0032): the
+ * switch (off = it doesn't exist), same origin, a session and the admin role. Everyone on the team
+ * sees the themes and their counts on the launch; only admins open one to its people.
+ */
+export async function voiceThemesAdmin(req: Request): Promise<AdminGate> {
+  return switchedAdmin(isVoiceInsightsThemesEnabled(), req, { mutate: true });
 }
 
 /** Gate for a person's timeline (AUDIENCE_TIMELINE_ENABLED): anyone on the team can read it. */

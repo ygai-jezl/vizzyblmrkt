@@ -36,8 +36,11 @@ export interface VoiceInsightsDeps extends ReadDeps {
   clock?: () => number;
   /** The control database, for the brand's daily count (tests pass the fake). */
   controlDb?: FirestoreLike;
-  /** After a brand's summaries, before the next brand (themes, group 3). */
-  afterBrand?: (ctx: TenantContext, summed: number) => Promise<void>;
+  /**
+   * After a brand's summaries, before the next brand, while time allows (themes, group 3): how
+   * many launches it rebuilt.
+   */
+  afterBrand?: (ctx: TenantContext, tenant: Tenant, summed: number) => Promise<number>;
 }
 
 export interface VoiceInsightsResult {
@@ -46,6 +49,8 @@ export interface VoiceInsightsResult {
   summed: number;
   failed: number;
   capped: number;
+  /** Launches whose themes were rebuilt (VOICE_INSIGHTS_THEMES_ENABLED). */
+  themes?: number;
   skipped?: "off" | "tick";
 }
 
@@ -65,8 +70,7 @@ export async function runVoiceInsights(opts: { deadlineMs: number }, deps: Voice
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     try {
       const due = await forTenant(ctx, deps.db).signups.find({ where: [["voiceInsightDue", "==", true]], limit: LANE.PER_BRAND });
-      if (!due.length) continue;
-      result.brands += 1;
+      if (due.length) result.brands += 1;
       let summed = 0;
       for (const s of due) {
         if (opts.deadlineMs - clock() < LANE.MIN_START_MS) break;
@@ -84,7 +88,14 @@ export async function runVoiceInsights(opts: { deadlineMs: number }, deps: Voice
         } else if (r.error === "failed" || r.error === "nothing_found") result.failed += 1;
       }
       result.summed += summed;
-      if (deps.afterBrand && summed) await deps.afterBrand(ctx, summed).catch(() => undefined);
+      // Themes are looked at for every granted brand: Sum up this chat can make a launch due too.
+      if (deps.afterBrand && opts.deadlineMs - clock() >= LANE.MIN_START_MS) {
+        const built = await deps.afterBrand(ctx, t, summed).catch(() => 0);
+        if (built) {
+          result.themes = (result.themes ?? 0) + built;
+          if (!due.length) result.brands += 1;
+        }
+      }
     } catch (err) {
       result.failed += 1;
       console.warn(`[voice-insights] ${t.id} (${t.region}) failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);

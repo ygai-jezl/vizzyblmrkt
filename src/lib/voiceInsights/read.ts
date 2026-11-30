@@ -72,9 +72,10 @@ export type ReadOutcome =
   | { ok: true; insight: Pick<VoiceInsight, "summary" | "topics" | "model" | "promptVersion">; fields: FieldCandidate[] }
   | { ok: false; reason: "no_words" | "no_answer" | "nothing_grounded" | "ai_tell" };
 
-const FENCE_TAGS = /<\/?\s*(chat|topics|fields)\b[^>]*>/gi;
+const FENCE_TAGS = /<\/?\s*(chat|topics|fields|summaries)\b[^>]*>/gi;
 const oneLine = (s: string) => s.replace(/[\s\u0085]+/g, " ").trim();
-const fenced = (s: string) => oneLine(s.replace(FENCE_TAGS, " "));
+/** Text for a prompt: one line, with no tag that could close a fence. Pure. */
+export const fenced = (s: string) => oneLine(s.replace(FENCE_TAGS, " "));
 
 /** The chat for the prompt, one line a turn, newest kept when it is long. */
 export function chatForPrompt(turns: readonly ConversationTurn[], maxChars: number = INSIGHT_LIMITS.chatChars): string {
@@ -97,8 +98,8 @@ function fieldsForPrompt(fields: readonly InsightField[]): string {
     .join("\n");
 }
 
-/** House style: a dash used as punctuation becomes a comma, quote marks go, one line. */
-function tidy(text: string): string {
+/** House style: a dash used as punctuation becomes a comma, quote marks go, one line. Pure. */
+export function tidy(text: string): string {
   return oneLine(text)
     .replace(/\s*[\u2014\u2013]\s*/g, ", ")
     .replace(/(?<=\S) - (?=\S)/g, ", ")

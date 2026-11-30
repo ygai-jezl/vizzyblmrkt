@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { forgetKey, isWorkKey, KEY_SERVICE, saveKey, STORE_WORDS, storesFor, type Runner } from "./keychain.js";
+import { forgetKey, isWorkKey, KEY_SERVICE, readSavedKey, saveKey, STORE_WORDS, storesFor, type Runner } from "./keychain.js";
 import { copyOrigin, type Requester } from "./run.js";
 import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, readConfig, writeConfig, writeFileAtomic, type HookEnv, type HookPaths, type KeyStoreKind } from "./state.js";
 
@@ -9,7 +9,9 @@ import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, readConfig, writeConfig, writeFi
  * `work-hook install <copy>` and `work-hook uninstall` (K's Work slice, decisions S6 and S7, plan
  * section 6b), run by a person in their own terminal:
  *
- * 1. checks the key in `YOUGROW_WORK_KEY` with this copy of YouGrow (`GET /api/v2/work/me`);
+ * 1. checks the key in `YOUGROW_WORK_KEY` with this copy of YouGrow (`GET /api/v2/work/me`), or,
+ *    when it isn't set, the key an earlier install saved for the same copy, so the line that
+ *    updates the hook needs no new key;
  * 2. shows the five entries it adds to their own `~/.claude/settings.json`, and asks;
  * 3. copies the hook's modules to `~/.yougrow/hook/<version>/` and writes `~/.yougrow/work-hook.mjs`,
  *    the file Claude Code runs, so no event waits on npx or the network to start;
@@ -229,6 +231,13 @@ function whoamiLines(body: Record<string, unknown> | null): string[] {
   return out;
 }
 
+/** The key an earlier install saved on this computer, when it was for this same copy; else null. */
+async function savedKeyFor(url: string, d: InstallDeps): Promise<string | null> {
+  const before = readConfig(d.paths);
+  if (!before || copyOrigin(before.url) !== url) return null;
+  return readSavedKey({ store: before.store, account: before.account }, { paths: d.paths, run: d.run });
+}
+
 /** `work-hook install`: answers the exit code. Nothing on this computer changes until the person says yes. */
 export async function install(o: InstallOptions, d: InstallDeps): Promise<number> {
   const url = copyOrigin(o.url);
@@ -237,17 +246,26 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
     d.out(USAGE);
     return 2;
   }
-  const key = d.env.YOUGROW_WORK_KEY?.trim();
+  const given = d.env.YOUGROW_WORK_KEY?.trim();
+  // Updating the hook: with no key in this terminal, the one an earlier install saved for the same
+  // copy, so the line Review and the hook give works as written. A key given always wins.
+  const saved = given ? null : await savedKeyFor(url, d);
+  const key = given || saved;
   if (!isWorkKey(key)) {
-    d.out(key ? "YOUGROW_WORK_KEY isn't a whole Work key. Copy it again from Work keys." : "Set YOUGROW_WORK_KEY in this terminal first:");
+    d.out(given ? "YOUGROW_WORK_KEY isn't a whole Work key. Copy it again from Work keys." : "Set YOUGROW_WORK_KEY in this terminal first:");
     for (const l of KEY_LINES) d.out(`  ${l}`);
     return 2;
   }
+  if (saved) d.out("Using the key the earlier install saved on this computer.");
 
   const me = await d.request({ method: "GET", url: `${url}/api/v2/work/me`, headers: { authorization: `Bearer ${key}` }, timeoutMs: 15_000 });
   if (me.status !== 200) {
     const message = me.body && typeof me.body.message === "string" ? me.body.message : null;
     d.out(me.status === 0 ? `${url} didn't answer, so nothing was installed. Check the address and try again.` : `Work at ${url} didn't take this key, so nothing was installed.${message ? ` ${message}` : ""}`);
+    if (saved && me.status !== 0) {
+      d.out("Make a new key on Work keys, then set it in this terminal and run install again:");
+      for (const l of KEY_LINES) d.out(`  ${l}`);
+    }
     return 1;
   }
   for (const l of whoamiLines(me.body)) d.out(l);

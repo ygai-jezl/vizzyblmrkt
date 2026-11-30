@@ -136,6 +136,8 @@ async function tasksOf(scope: WorkScope, b: WorkBrand, ids: readonly string[], k
   return out;
 }
 
+const notCodingAgent = (a: AgentAction) => a.agent !== "coding_agent";
+
 /**
  * One brand's drafts made in [from, to): the record's lines and, with `workVizzy`, Work's task
  * suggestions this person sees. Throws when the brand can't be read.
@@ -152,12 +154,13 @@ async function brandDrafts(
   const nowMs = nowOf(deps).getTime();
   const [record, work] = await Promise.all([
     draftsMadeBetween(ctx, { from: q.from, to: q.to, admin: q.admin }, { db, nowMs }),
-    q.workVizzy ? actionsMadeBetween(ctx, WORK_SUGGEST_ACTION, q, db) : Promise.resolve({ rows: [] as AgentAction[], atLeast: false }),
+    // A coding agent's suggestion (K's Work slice, ADR-0032) isn't Vizzy's: it waits in Review's
+    // From your coding agents, for its key's person and the owners, so it is neither listed nor
+    // counted here. The read pages past them, so they never push Vizzy's out or turn on "at least".
+    q.workVizzy ? actionsMadeBetween(ctx, WORK_SUGGEST_ACTION, q, db, notCodingAgent) : Promise.resolve({ rows: [] as AgentAction[], atLeast: false }),
   ]);
-  // A coding agent's suggestion (K's Work slice, ADR-0032) isn't Vizzy's: it waits in Review's From
-  // your coding agents, for its key's person and the owners, so it is neither listed nor counted here.
   const suggestions = work.rows.flatMap((a) => {
-    const s = a.agent === "coding_agent" ? null : suggestionOf(a);
+    const s = suggestionOf(a);
     return s && seesSuggestion(scope, s) ? [{ a, title: s.title }] : [];
   });
   const added = suggestions.filter(({ a }) => wasAdded(a)).map(({ a }) => a.target.id);

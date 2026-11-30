@@ -6,7 +6,8 @@ import { scanText } from "./scan.js";
  * What the hook reads from the chat's folder with git (K's Work slice, plan section 6b): the repo
  * as `owner/name` from `origin` (never its address, so never a user or password in it), the
  * branch, the head commit, the folder's own name (never its path), and the commits since the chat
- * started, each its id and first line. git runs with no shell, a short timeout, no prompt and no
+ * started, each its id and first line. The branch, the folder's name and each first line go
+ * through the scan (decision S11). git runs with no shell, a short timeout, no prompt and no
  * fsmonitor, and without the key in its environment.
  */
 
@@ -69,10 +70,20 @@ export function repoOf(remote: string): SessionRepo | null {
   return { provider, name };
 }
 
-/** The folder's own name, never its path. */
+/**
+ * A folder's name or a branch through the scan, as Work keeps it: an address or a key in it is
+ * replaced, and a name the scan changed so that it no longer fits its shape is left out.
+ */
+function scannedName(name: string, shape: RegExp): string | undefined {
+  if (!shape.test(name)) return undefined;
+  const kept = scanText(name).text;
+  return shape.test(kept) ? kept : undefined;
+}
+
+/** The folder's own name, never its path, scanned: a synced drive's folder can hold an email address. */
 export function folderOf(cwd: string): string | undefined {
   const name = path.basename(cwd);
-  return name && FOLDER.test(name) ? name : undefined;
+  return name ? scannedName(name, FOLDER) : undefined;
 }
 
 /** One line, scanned, at most 120 characters: a commit's first line as Work keeps it. */
@@ -98,7 +109,8 @@ export async function gitFacts(cwd: string, run: Runner, timeoutMs = 1_500): Pro
   const repo = remote ? repoOf(remote) : null;
   if (repo) out.repo = repo;
   const b = branch?.trim();
-  if (b && b !== "HEAD" && BRANCH.test(b)) out.branch = b;
+  const scanned = b && b !== "HEAD" ? scannedName(b, BRANCH) : undefined;
+  if (scanned) out.branch = scanned;
   const h = head?.trim();
   if (h && SHA.test(h)) out.head = h;
   return out;

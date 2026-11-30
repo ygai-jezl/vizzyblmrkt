@@ -554,22 +554,30 @@ export async function eraseWorkSessionsIn(store: FirestoreLike, organisationId: 
 
 /**
  * The transcript bytes an organisation's sessions kept in `month` (YYYY-MM, UTC), in every region:
- * equality on organisationId and transcript.month (the month of a session's newest part), summing
- * each one's monthBytes in memory, from at most 5,000 sessions a region. A session resumed in a new
- * month counts there from its first part that month. Regions that don't answer are named.
+ * equality on organisationId and transcript.month (the month of a session's newest part), reading
+ * only each one's monthBytes (a projection), every page, summed as it goes. A cap here would keep
+ * an arbitrary set in document id order and undercount past it, so the organisation's 20 GB would
+ * not hold. A session resumed in a new month counts there from its first part that month. Regions
+ * that don't answer are named.
  */
 export async function sumWorkTranscriptBytes(organisationId: string, month: string, stores: WorkSessionStores = {}): Promise<{ bytes: number; unanswered: Region[] }> {
   const regions = provisionedRegions();
   const settled = await Promise.allSettled(
     regions.map(async (region) => {
-      const docs = await allPages(() => {
-        const q = regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("transcript.month", "==", month);
-        return q.select ? q.select("transcript.monthBytes") : q;
-      }, 5000);
-      return docs.reduce((n, d) => {
-        const t = d.data.transcript as { monthBytes?: unknown } | null | undefined;
-        return n + (typeof t?.monthBytes === "number" ? t.monthBytes : 0);
-      }, 0);
+      let bytes = 0;
+      let after: string | null = null;
+      for (;;) {
+        const base = regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("transcript.month", "==", month);
+        let q = (base.select ? base.select("transcript.monthBytes") : base).orderBy("__name__", "asc");
+        if (after) q = q.startAfter(after);
+        const snap = await q.limit(PAGE).get();
+        for (const d of snap.docs) {
+          const t = d.data().transcript as { monthBytes?: unknown } | null | undefined;
+          if (typeof t?.monthBytes === "number") bytes += t.monthBytes;
+        }
+        if (snap.docs.length < PAGE) return bytes;
+        after = snap.docs[snap.docs.length - 1]!.id;
+      }
     }),
   );
   let bytes = 0;
@@ -584,13 +592,68 @@ export interface DroppedStream {
   stream: WorkSessionStream;
 }
 
+/** Rounds a session's move reads again for a link made since its rows were written, before it moves anyway. */
+const MOVE_ROUNDS = 3;
+/** Sessions moved at once, each in its own transaction. */
+const MOVES_AT_ONCE = 10;
+
+/** A session's open workstreams on tasks that stay behind: each needs a Done row in the organisation it leaves. */
+function streamsLeaving(sessionId: string, data: Record<string, unknown>, arrived: ReadonlySet<string>): DroppedStream[] {
+  if (data.state === "closed" || !Array.isArray(data.streams)) return [];
+  return (data.streams as WorkSessionStream[]).filter((x) => !arrived.has(x.taskId)).map((stream) => ({ sessionId, stream }));
+}
+
+const streamKey = (d: DroppedStream) => `${d.sessionId}\n${d.stream.taskId}`;
+
+/**
+ * Move one session in its own transaction, from what that transaction reads, so a link or an Unlink
+ * the old organisation made since the page was read is kept, never written over. A workstream that
+ * leaves and has no Done row yet (a link made meanwhile) stops the move: its row is written, then
+ * the session is read again. After MOVE_ROUNDS it moves anyway, and the row follows. Answers
+ * whether it moved.
+ */
+async function moveSession(
+  store: FirestoreLike,
+  id: string,
+  o: { brandId: string; from: string; to: string; arrived: ReadonlySet<string>; ended: Set<string>; dropped: (streams: DroppedStream[]) => Promise<void> },
+): Promise<boolean> {
+  const ref = store.collection(WORK_SESSIONS).doc(id);
+  for (let round = 1; ; round++) {
+    const r = await store.runTransaction(async (txn): Promise<{ moved: boolean; late: DroppedStream[]; again: boolean }> => {
+      const snap = await txn.get(ref);
+      const data = snap.exists ? snap.data() : undefined;
+      // Gone, moved already (a run before this one), or not the brand's: nothing to move.
+      if (!data || data[ORG_FIELD] !== o.from || data.brandId !== o.brandId) return { moved: false, late: [], again: false };
+      const late = streamsLeaving(id, data, o.arrived).filter((d) => !o.ended.has(streamKey(d)));
+      if (late.length && round < MOVE_ROUNDS) return { moved: false, late, again: true };
+      const taskIds = Array.isArray(data.taskIds) ? (data.taskIds as string[]) : [];
+      const streams = Array.isArray(data.streams) ? (data.streams as Array<{ taskId: string }>) : [];
+      const kept = taskIds.filter((t) => o.arrived.has(t));
+      txn.update(ref, {
+        [ORG_FIELD]: o.to,
+        taskIds: kept,
+        streams: streams.filter((x) => o.arrived.has(x.taskId)),
+        linkedAny: kept.length > 0 || (data.noTask ?? null) !== null,
+      });
+      return { moved: true, late, again: false };
+    });
+    if (r.late.length) {
+      await o.dropped(r.late);
+      for (const d of r.late) o.ended.add(streamKey(d));
+    }
+    if (!r.again) return r.moved;
+  }
+}
+
 /**
  * After a brand moved organisation (repointBrandWork, in the brand's own region): the sessions made
  * with a key in the brand, and their notes, move with it. A moving session keeps its links only to
  * the tasks that moved with the brand (`arrived`); links to tasks that stayed behind go. Before each
  * page moves, `dropped` gets the open sessions' workstreams on the tasks that stayed, so the old
- * organisation's Log ends them: once moved, no one there can reach the session to close it.
- * Transcript parts stay where they are: their names hold no organisation. Safe to run again.
+ * organisation's Log ends them: once moved, no one there can reach the session to close it. Each
+ * session then moves in its own transaction, from a fresh read (moveSession), so a link made in the
+ * old organisation while the rows were written is kept, or ended too. Transcript parts stay where
+ * they are: their names hold no organisation. Safe to run again.
  */
 export async function repointBrandSessions(
   store: FirestoreLike,
@@ -601,27 +664,16 @@ export async function repointBrandSessions(
   dropped: (streams: DroppedStream[]) => Promise<void> = async () => {},
 ): Promise<{ sessions: number; notes: number }> {
   const sessions = await allPages(() => store.collection(WORK_SESSIONS).where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brandId), 50_000);
+  let moved = 0;
   for (let i = 0; i < sessions.length; i += PAGE) {
     const page = sessions.slice(i, i + PAGE);
-    await dropped(
-      page.flatMap((d) => {
-        if (d.data.state === "closed" || !Array.isArray(d.data.streams)) return [];
-        return (d.data.streams as WorkSessionStream[]).filter((x) => !arrived.has(x.taskId)).map((stream) => ({ sessionId: d.id, stream }));
-      }),
-    );
-    await store.runTransaction(async (txn) => {
-      for (const d of page) {
-        const taskIds = Array.isArray(d.data.taskIds) ? (d.data.taskIds as string[]) : [];
-        const streams = Array.isArray(d.data.streams) ? (d.data.streams as Array<{ taskId: string }>) : [];
-        const kept = taskIds.filter((t) => arrived.has(t));
-        txn.update(store.collection(WORK_SESSIONS).doc(d.id), {
-          [ORG_FIELD]: toOrganisationId,
-          taskIds: kept,
-          streams: streams.filter((x) => arrived.has(x.taskId)),
-          linkedAny: kept.length > 0 || (d.data.noTask ?? null) !== null,
-        });
-      }
-    });
+    const leaving = page.flatMap((d) => streamsLeaving(d.id, d.data, arrived));
+    await dropped(leaving);
+    const o = { brandId, from: fromOrganisationId, to: toOrganisationId, arrived, ended: new Set(leaving.map(streamKey)), dropped };
+    for (let j = 0; j < page.length; j += MOVES_AT_ONCE) {
+      const done = await Promise.all(page.slice(j, j + MOVES_AT_ONCE).map((d) => moveSession(store, d.id, o)));
+      moved += done.filter(Boolean).length;
+    }
   }
   const notes = await allPages(() => store.collection(WORK_SESSION_NOTES).where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brandId), 500_000);
   for (let i = 0; i < notes.length; i += PAGE) {
@@ -630,5 +682,5 @@ export async function repointBrandSessions(
       for (const d of page) txn.update(store.collection(WORK_SESSION_NOTES).doc(d.id), { [ORG_FIELD]: toOrganisationId });
     });
   }
-  return { sessions: sessions.length, notes: notes.length };
+  return { sessions: moved, notes: notes.length };
 }

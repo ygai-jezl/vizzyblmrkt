@@ -218,7 +218,7 @@ describe("never in the way", () => {
     expect(s.sent).toHaveLength(0);
   });
 
-  it("reads the key from YOUGROW_WORK_KEY first, else from the keychain, and never hands it to git", async () => {
+  it("reads the key only from the keychain install saved it in, never from the environment, and never hands it to git", async () => {
     const { h, deps } = installed();
     const key = madeUpWorkKey();
     writeConfig(h.paths, { v: 1, url: COPY, store: "keychain", account: "app.hearth.example", installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.0" });
@@ -227,11 +227,23 @@ describe("never in the way", () => {
     await runHookEvent("start", "installed", r.d);
     expect(r.sent[0]!.headers.authorization).toBe(`Bearer ${key}`);
     expect(runner.calls.find((c) => c.file === "/usr/bin/security")!.args).toEqual(["find-generic-password", "-s", "yougrow-work", "-a", "app.hearth.example", "-w"]);
-    const fromEnv = madeUpWorkKey();
-    const e = deps({ input: { source: "startup" }, run: runner.run, env: { YOUGROW_WORK_KEY: fromEnv } });
+    // A Claude Code started from a terminal that holds another whole Work key (a Cursor one, say)
+    // still sends the key install saved: the other app's key never reaches Work's session routes.
+    const other = madeUpWorkKey();
+    const e = deps({ input: { source: "startup" }, run: runner.run, env: { YOUGROW_WORK_KEY: other } });
     await runHookEvent("start", "installed", e.d);
-    expect(e.sent[0]!.headers.authorization).toBe(`Bearer ${fromEnv}`);
-    for (const c of runner.calls.filter((x) => x.file === "git")) expect(JSON.stringify(c.env ?? {})).not.toContain(fromEnv);
+    expect(e.sent[0]!.headers.authorization).toBe(`Bearer ${key}`);
+    expect(JSON.stringify(e.sent)).not.toContain(other);
+    for (const c of runner.calls.filter((x) => x.file === "git")) expect(JSON.stringify(c.env ?? {})).not.toContain(key);
+  });
+
+  it("sends nothing when the saved key is gone, even with a whole key in the environment", async () => {
+    const { h, deps } = installed();
+    writeConfig(h.paths, { v: 1, url: COPY, store: "keychain", account: "app.hearth.example", installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.0" });
+    const runner = fakeRunner((c) => (c.file === "/usr/bin/security" ? { code: 44, stdout: "" } : { code: 128, stdout: "" }));
+    const r = deps({ input: { source: "startup" }, run: runner.run, env: { YOUGROW_WORK_KEY: madeUpWorkKey() } });
+    await runHookEvent("start", "installed", r.d);
+    expect(r.sent).toHaveLength(0);
   });
 });
 

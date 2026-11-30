@@ -430,7 +430,9 @@ secret of a new shape or a person's name can still get through.
 one line at start when Work isn't recording, such as "Work isn't recording this
 chat: the Work key on this computer was revoked. Make a new one on Work keys."
 
-To update the hook, run `install` again. To take it out, with its key and its
+To update the hook, run the `install` line again: without `YOUGROW_WORK_KEY` in
+the terminal, it uses the key it saved for that copy, so no new key is needed.
+To take it out, with its key and its
 files: `npx -y @yougrowai/node@0.6.0 work-hook uninstall`. Sessions already in
 Work stay there.
 

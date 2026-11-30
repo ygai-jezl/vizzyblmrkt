@@ -178,10 +178,14 @@ ADR-0032. No new service, scheduler job, secret, dependency, Google API or rules
   exits 0 and prints nothing, except one line at start when the key has stopped working. Every
   documented `npx` line works. `sdk/node/package.json` gains only `bin` and the version, and
   nothing is published here (decision 19, as v3 changed it).
-- **S7. The key** comes from `YOUGROW_WORK_KEY`, else the macOS Keychain or the Secret Service,
-  else `~/.yougrow/work-key`, readable only by its person; never Claude Code's `env`, a repo file
-  or a chat. A Claude Code key that records sessions shows four lines: read and export the key, add
-  the MCP server, install the hook, and unset the key.
+- **S7. The key:** `install` takes it from `YOUGROW_WORK_KEY`, or the one an earlier install
+  saved for the same copy, and saves it in the macOS Keychain or the Secret Service, else
+  `~/.yougrow/work-key`, readable only by its person. The installed hook reads only that saved
+  key, never the environment, so another app's key in a terminal never reaches the session routes;
+  `work-hook run` (cloud sessions and scripts) reads `YOUGROW_WORK_KEY`. Never Claude Code's
+  `env`, a shell profile, a repo file or a chat: Cursor's key sits in the global
+  `~/.cursor/mcp.json` (plan decision 7's fallback). A Claude Code key that records sessions shows
+  four lines: read and export the key, add the MCP server, install the hook, and unset the key.
 - **S8. Five events, each short.** SessionStart (up to 10 seconds) prints Work's lines; Stop (in
   the background) sends turns and commits at most once a minute a session, then new transcript
   lines; PreCompact (5 seconds) prints the session's facts for the summary; PostCompact (in the

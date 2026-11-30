@@ -3,7 +3,11 @@ import { appendWorkLog, getWorkKey, getWorkTask, isRateLimited, listTaskLog, typ
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { agentGetWork } from "./agentApi";
+import { agentGetWork, agentSuggestWorkTask, FROM_CODING_AGENT } from "./agentApi";
+import { listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
+import { workReviewItems } from "./review";
+import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor } from "./screenWords";
+import { suggestionOf, WORK_SUGGEST_ACTION } from "./suggestion";
 import { KEY_LIST_LIMIT, KEY_LIST_ORG_LIMIT, KEY_READ_TOOLS, KEY_TOOLS, KEY_WRITE_LIMIT, KEY_WRITE_TOOLS, keyToolsFor, runKeyTool, type KeyToolAnswer, type KeyToolCall } from "./keyTools";
 import { KEY_CALL_LIMIT, KEY_CALL_ORG_LIMIT } from "./keys/http";
 import { KEY_CALL_MESSAGES, KEY_NOTE } from "./keys/words";
@@ -347,6 +351,46 @@ describe("writing back", () => {
     const made = ok(await run(call, "suggest_task", { title: "Fix the flaky export test", stage: "Build", measure_kind: "runs_better", measure_reason: "The export test failed 3 times this week.", evidence: [{ kind: "work_task", ref: t.id }] }));
     expect(made).toMatchObject({ outcome: "suggested" });
     expect(ok(await run(call, "suggest_task", { title: "Fix the flaky export test" }))).toMatchObject({ outcome: "waiting" });
+  });
+
+  it("says where a coding agent's suggestion came from without naming Vizzy or a chat", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    expect(ok(await run(call, "suggest_task", { title: "Fix the flaky export test", why: "It failed three times." }))).toMatchObject({ outcome: "suggested" });
+    const nina = await w.scope(PEOPLE.nina);
+    const [a] = await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", db: w.us as never });
+    expect(suggestionOf(a!)!.from).toBe(FROM_CODING_AGENT);
+    expect(FROM_CODING_AGENT).not.toMatch(/vizzy|chat/i);
+    const card = (await workReviewItems(PEOPLE.nina, w.deps)).find((i) => i.kind === "work_agent")!;
+    expect(card.detail).not.toMatch(/Vizzy|chat/);
+    // Vizzy's own suggestion with no evidence still came from the chat.
+    const r = await agentSuggestWorkTask(vizzy(PEOPLE.nina), { tool: "suggest_work_task", title: "Write the release note" }, w.deps);
+    expect(r.status).toBe(200);
+    const [v] = (await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "vizzy", db: w.us as never })).filter((x) => suggestionOf(x)!.title === "Write the release note");
+    expect(suggestionOf(v!)!.from).toBe("from your chat with Vizzy");
+  });
+
+  it("tells someone who can't see a coding agent's waiting suggestion who it waits for, and links Vizzy to From your coding agents for those who can", async () => {
+    const ninaKey = await keyCall(w, PEOPLE.nina);
+    ok(await run(ninaKey, "suggest_task", { title: "Fix the flaky export test" }));
+    // Sam, a member, isn't the key's person nor an owner: his Review never shows it.
+    expect((await workReviewItems(PEOPLE.sam, w.deps)).filter((i) => i.kind === "work_agent")).toEqual([]);
+    const said = agentSuggestionWaitsFor("nina");
+    expect(said).toBe("A coding agent already suggested this. It waits in Review for nina and the organisation's owners, under From your coding agents.");
+    const samVizzy = await agentSuggestWorkTask(vizzy(PEOPLE.sam), { tool: "suggest_work_task", title: "Fix the flaky export test" }, w.deps);
+    expect(samVizzy.body).toEqual({ outcome: "waiting", message: said });
+    const samKey = await keyCall(w, PEOPLE.sam);
+    expect(ok(await run(samKey, "suggest_task", { title: "Fix the flaky export test" }))).toMatchObject({ outcome: "waiting", message: said });
+    // Nina, the key's person and an owner, finds it in From your coding agents.
+    const ninaVizzy = await agentSuggestWorkTask(vizzy(PEOPLE.nina), { tool: "suggest_work_task", title: "Fix the flaky export test" }, w.deps);
+    expect(ninaVizzy.body).toEqual({ outcome: "waiting", message: AGENT_SUGGESTION_WAITING, link: "/admin/approvals#work_agent" });
+    expect(ok(await run(ninaKey, "suggest_task", { title: "Fix the flaky export test" }))).toMatchObject({ outcome: "waiting", message: AGENT_SUGGESTION_WAITING });
+    // A suggestion of Vizzy's waits for everyone who sees the brand, as before.
+    await agentSuggestWorkTask(vizzy(PEOPLE.nina), { tool: "suggest_work_task", title: "Write the release note" }, w.deps);
+    expect(ok(await run(samKey, "suggest_task", { title: "Write the release note" }))).toMatchObject({ outcome: "waiting", message: "That suggestion is already waiting in Review." });
+    for (const line of [said, AGENT_SUGGESTION_WAITING, FROM_CODING_AGENT]) {
+      expect(dashesIn(line)).toEqual([]);
+      expect(aiTellsIn(line)).toEqual([]);
+    }
   });
 
   it("refuses a suggestion for a brand in another region with what to do", async () => {

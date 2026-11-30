@@ -25,6 +25,21 @@ describe("the repo and the folder", () => {
     expect(folderOf("/")).toBeUndefined();
   });
 
+  it("scans the folder's name and the branch, so neither sends an email address", async () => {
+    // A synced drive's folder holds its account's address; example addresses stay.
+    expect(folderOf("/Users/tom/Library/CloudStorage/GoogleDrive-tom@hearth.local")).toBe("[removed: email address]");
+    expect(folderOf("/Users/tom/repos/priya@example.com")).toBe("priya@example.com");
+    const branch = (name: string) =>
+      fakeRunner((c) => {
+        const a = c.args.slice(2).join(" ");
+        if (a === "rev-parse --abbrev-ref HEAD") return { code: 0, stdout: `${name}\n` };
+        return { code: 2, stdout: "" };
+      }).run;
+    // A branch the scan changed no longer fits a branch's shape, so the hook sends none.
+    expect(await gitFacts("/home/tom/repos/orders-site", branch("tom@hearth.local/work-42-cutoff"))).toEqual({});
+    expect(await gitFacts("/home/tom/repos/orders-site", branch("feat/work-42-order-cutoff"))).toEqual({ branch: "feat/work-42-order-cutoff" });
+  });
+
   it("reads git with no prompt, and leaves out a detached head's name", async () => {
     const r = fakeRunner((c) => {
       const a = c.args.slice(2).join(" ");

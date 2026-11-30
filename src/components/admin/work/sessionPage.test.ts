@@ -52,3 +52,21 @@ describe("the session page's notes", () => {
     expect(html).toContain("Text removed by Priya on 26 Nov.");
   });
 });
+
+describe("the session page's lock line", () => {
+  const OPENERS = "Only Tom, Hearth Bakery's admins and its owners can open this transcript.";
+
+  it("names who may open a transcript only when there is one, so with none kept it says only that", () => {
+    const none: SessionPageView = { ...view(CAN), openers: OPENERS, transcript: { kind: "none", line: SESSION_COPY.noTranscript } };
+    const html = renderToStaticMarkup(createElement(SessionPage, { view: none }));
+    expect(count(html, OPENERS)).toBe(0);
+    expect(count(html, SESSION_COPY.noTranscript)).toBe(1);
+  });
+
+  it("names them once on a transcript this reader can't open", () => {
+    const closed: SessionPageView = { ...view(CAN), openers: OPENERS, transcript: { kind: "closed", line: OPENERS } };
+    const html = renderToStaticMarkup(createElement(SessionPage, { view: closed }));
+    expect(count(html, OPENERS)).toBe(1);
+    expect(count(html, SESSION_COPY.noTranscript)).toBe(0);
+  });
+});

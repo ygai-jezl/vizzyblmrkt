@@ -3,7 +3,7 @@ import * as http from "node:http";
 import * as https from "node:https";
 import { compactEvent, endEvent, parseHookInput, scannedSummary, startEvent, stopEvent, type HookEventName, type HookInput } from "./events.js";
 import { commitsBetween, gitFacts, type GitFacts } from "./git.js";
-import { readKey, runProgram, type Runner } from "./keychain.js";
+import { readKey, readSavedKey, runProgram, type Runner } from "./keychain.js";
 import { SCAN_VERSION } from "./scan.js";
 import { cleanUp, HOOK_VERSION, type HookEnv, listStates, pathsFor, readConfig, readState, takeLock, takeNotice, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
 import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender } from "./transcript.js";
@@ -136,8 +136,9 @@ export interface Connection {
 }
 
 /**
- * The installed hook reads its copy from `~/.yougrow/work-hook.json` and its key from the
- * environment or the keychain. `work-hook run`, for a repo's committed hooks in cloud sessions,
+ * The installed hook reads its copy from `~/.yougrow/work-hook.json` and its key from where
+ * `install` saved it, never from the environment: a `YOUGROW_WORK_KEY` a Claude Code inherits from
+ * its terminal may be another app's key. `work-hook run`, for a repo's committed hooks in cloud sessions,
  * reads both from the environment, and does nothing unless `YOUGROW_WORK_URL` is set, or when
  * this computer has the hook installed (which records its chats already).
  */
@@ -146,7 +147,7 @@ export async function connectionFor(mode: "installed" | "run", d: Pick<RunDeps, 
   if (mode === "installed") {
     if (!config) return null;
     const url = copyOrigin(config.url);
-    const key = url ? await readKey({ store: config.store, account: config.account, env: d.env }, { paths: d.paths, run: d.run }) : null;
+    const key = url ? await readSavedKey({ store: config.store, account: config.account }, { paths: d.paths, run: d.run }) : null;
     return url && key ? { url, key } : null;
   }
   if (config) return null;

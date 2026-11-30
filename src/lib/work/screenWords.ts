@@ -305,6 +305,17 @@ export function agentSuggestionOtherRegion(taskBrand: string, keyBrand: string):
   return `This task would live in ${taskBrand}, and this key's suggestions wait in ${possessive(keyBrand)} Review. Make a key in ${taskBrand} to suggest its tasks.`;
 }
 
+/**
+ * The same suggestion again, when the round waiting is a coding agent's the caller can't see in
+ * Review (plan decision 13): it waits for its key's person and the owners only.
+ */
+export function agentSuggestionWaitsFor(person: string | null): string {
+  return `A coding agent already suggested this. It waits in Review for ${person ? `${person} and ` : ""}the organisation's owners, under From your coding agents.`;
+}
+
+/** The same suggestion again, when the round waiting is a coding agent's the caller sees. */
+export const AGENT_SUGGESTION_WAITING = "A coding agent already suggested this. It waits in Review, under From your coding agents.";
+
 /** On a task added from a coding agent's suggestion: "What Claude Code suggested", or the coding agent's when its key can't be read. */
 export function agentSuggestedTitle(app: string | null): string {
   return `What ${app ?? "the coding agent"} suggested`;

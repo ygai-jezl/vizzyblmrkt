@@ -5,10 +5,13 @@ import { writeFileAtomic, type HookEnv, type HookPaths, type KeyStoreKind } from
 /**
  * Where the hook keeps a person's Work key (K's Work slice, decision S7):
  *
- * - `YOUGROW_WORK_KEY` in the environment, when it is set, as in a script or a cloud environment;
- * - else the system keychain: macOS Keychain through the `security` tool, or the Secret Service on
- *   Linux through `secret-tool`;
- * - else `~/.yougrow/work-key`, readable only by its person.
+ * - `install` saves it in the system keychain: macOS Keychain through the `security` tool, or the
+ *   Secret Service on Linux through `secret-tool`; else in `~/.yougrow/work-key`, readable only by
+ *   its person. The installed hook reads it only from there (readSavedKey), never from the
+ *   environment: a terminal's `YOUGROW_WORK_KEY` may be another app's key, and every chat started
+ *   from that terminal would send it.
+ * - `YOUGROW_WORK_KEY` in the environment is for `install` itself, and for `work-hook run` in a
+ *   cloud environment or a script (readKey).
  *
  * Never Claude Code's own `env` settings (every command an agent runs would hold it), a repo file
  * or a chat. The key never goes on a command line, where other programs could read it: `security`
@@ -157,10 +160,15 @@ export async function saveKey(o: { account: string; key: string; platform: NodeJ
   return null;
 }
 
-/** The key the hook uses: the environment's when it is a Work key, else the saved one. */
+/** The key `install` saved, from its store only: what the installed hook sends. */
+export async function readSavedKey(o: { store: KeyStoreKind; account: string }, d: KeyStoreDeps): Promise<string | null> {
+  return readFrom(o.store, o.account, d).catch(() => null);
+}
+
+/** The key `work-hook run` uses: the environment's when it is a Work key, else the saved one. */
 export async function readKey(o: { store: KeyStoreKind; account: string; env: HookEnv }, d: KeyStoreDeps): Promise<string | null> {
   if (isWorkKey(o.env.YOUGROW_WORK_KEY)) return o.env.YOUGROW_WORK_KEY;
-  return readFrom(o.store, o.account, d).catch(() => null);
+  return readSavedKey(o, d);
 }
 
 function forgetFile(paths: HookPaths): void {

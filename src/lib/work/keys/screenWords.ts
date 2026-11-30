@@ -180,6 +180,8 @@ export function workKeyUrls(origin: string): { mcp: string; rest: string } {
 
 /** The environment variable every app's lines read the key from, so it never sits in shell history. */
 export const KEY_VARIABLE = "YOUGROW_WORK_KEY";
+/** Where a person pastes their key in a file the lines show: never the key itself. */
+export const KEY_PLACEHOLDER = "<your key>";
 
 /** The one way to connect an app with a key: a line to read, what to run or paste, and a note. */
 export interface ConnectLines {
@@ -227,30 +229,33 @@ export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string 
         note: `${userScope} ${HOOK_LINE_NOTE}`,
       };
     }
+    // The key goes in Cursor's own file in your home folder, outside every repo (plan decision 7's
+    // fallback), never in a shell profile: every command an agent runs would then hold it, and a
+    // Claude Code started from that shell would inherit another app's key.
     case "cursor":
       return {
         app,
         label,
-        intro: "Add this to the Cursor file in your home folder, never to a project's .cursor/mcp.json.",
+        intro: `Add this to the Cursor file in your home folder, never to a project's .cursor/mcp.json, and paste the key in place of ${KEY_PLACEHOLDER}.`,
         lines: [
           "{",
           '  "mcpServers": {',
           '    "yougrow-work": {',
           `      "url": "${urls.mcp}",`,
-          `      "headers": { "Authorization": "Bearer \${env:${KEY_VARIABLE}}" }`,
+          `      "headers": { "Authorization": "Bearer ${KEY_PLACEHOLDER}" }`,
           "    }",
           "  }",
           "}",
         ],
         file: "~/.cursor/mcp.json",
-        note: `Cursor reads ${KEY_VARIABLE} from your environment: set it in your shell profile, then open Cursor again.`,
+        note: "The key stays in that one file, outside every repo. Never put it in your shell profile: every command an agent runs would then hold it.",
       };
     case "mcp_other":
       return {
         app,
         label,
         intro: "In the app's own settings for you, add a server that it reaches over HTTP:",
-        lines: [`Address: ${urls.mcp}`, "Header: Authorization: Bearer <your key>"],
+        lines: [`Address: ${urls.mcp}`, `Header: Authorization: Bearer ${KEY_PLACEHOLDER}`],
         file: null,
         note: "Keep the key in the app's settings for you, never in a file inside a repo.",
       };

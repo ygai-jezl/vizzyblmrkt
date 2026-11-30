@@ -37,7 +37,7 @@ import { workSessionId } from "./ids";
 import { scanNoteText } from "./lines";
 import { linkPlan, refFromBranch, STREAM_NOTES, streamRow, unlinkPlan, withCommits, withPullRequest, type LinkTarget } from "./link";
 import { transcriptAnswer, type TranscriptAnswer } from "./transcript";
-import { WORK_SESSION_LIMITS, type HookEvent, type StartEvent, type WorkSession, type WorkSessionLinkHow, type WorkSessionNote, type WorkSessionStream } from "./types";
+import { BranchSchema, FolderSchema, WORK_SESSION_LIMITS, type HookEvent, type StartEvent, type WorkSession, type WorkSessionLinkHow, type WorkSessionNote, type WorkSessionStream } from "./types";
 import { SESSION_AGENT_LINES, type SessionCan } from "./view";
 import { opensSession } from "./who";
 
@@ -397,9 +397,11 @@ async function linkByBranch(scope: WorkScope, s: WorkSession, deps: WorkDeps): P
 }
 
 /**
- * A start's title and a stop's commit subjects through the server's scan (decision S11), as notes
- * are: the hook scanned them already, and what it missed (an older hook's table, or any other
- * client of the key) is removed here, so a session never keeps an address or a key.
+ * A start's title, folder and branch, and a stop's branch and commit subjects, through the server's
+ * scan (decision S11), as notes are: the hook scanned them already, and what it missed (an older
+ * hook's table, or any other client of the key) is removed here, so a session never keeps an
+ * address or a key (S3). A folder or branch the scan changed so that it no longer fits its shape
+ * is left out.
  */
 function scannedEvent(e: HookEvent): { event: HookEvent; caught: number } {
   let caught = 0;
@@ -408,10 +410,23 @@ function scannedEvent(e: HookEvent): { event: HookEvent; caught: number } {
     caught += r.serverCaught;
     return r.text;
   };
-  if (e.event === "start" && e.title !== undefined) return { event: { ...e, title: line(e.title, WORK_SESSION_LIMITS.title) }, caught };
-  if (e.event === "stop" && e.commits?.length) {
-    const commits = e.commits.map((c) => ({ ...c, subject: line(c.subject, WORK_SESSION_LIMITS.commitSubject) }));
-    return { event: { ...e, commits }, caught };
+  const named = (text: string | undefined, schema: typeof FolderSchema, max: number): string | undefined => {
+    if (text === undefined) return undefined;
+    const kept = line(text, max);
+    return schema.safeParse(kept).success ? kept : undefined;
+  };
+  if (e.event === "start") {
+    const { folder, branch, ...rest } = e;
+    const f = named(folder, FolderSchema, WORK_SESSION_LIMITS.folder);
+    const b = named(branch, BranchSchema, WORK_SESSION_LIMITS.branch);
+    const title = e.title !== undefined ? line(e.title, WORK_SESSION_LIMITS.title) : undefined;
+    return { event: { ...rest, ...(title !== undefined ? { title } : {}), ...(f !== undefined ? { folder: f } : {}), ...(b !== undefined ? { branch: b } : {}) }, caught };
+  }
+  if (e.event === "stop") {
+    const { branch, ...rest } = e;
+    const b = named(branch, BranchSchema, WORK_SESSION_LIMITS.branch);
+    const commits = e.commits?.length ? e.commits.map((c) => ({ ...c, subject: line(c.subject, WORK_SESSION_LIMITS.commitSubject) })) : e.commits;
+    return { event: { ...rest, ...(commits !== undefined ? { commits } : {}), ...(b !== undefined ? { branch: b } : {}) }, caught };
   }
   return { event: e, caught };
 }

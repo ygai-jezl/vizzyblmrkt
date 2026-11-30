@@ -86,12 +86,15 @@ export function SessionPage({ view }: { view: SessionPageView }) {
             <Chip tone={STATE_TONE[row.state]}>{row.stateLabel}</Chip>
           </p>
         </div>
-        <p className="flex items-start gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
-          <Lock size={14} className="mt-0.5 shrink-0" aria-hidden />
-          <span>
-            {view.openers} {TRANSCRIPT_COPY.asData}
-          </span>
-        </p>
+        {/* Who may open the transcript, only when there is one: with none kept (transcripts off, or none sent), the line under it says why. */}
+        {view.transcript.kind !== "none" ? (
+          <p className="flex items-start gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+            <Lock size={14} className="mt-0.5 shrink-0" aria-hidden />
+            <span>
+              {view.openers} {TRANSCRIPT_COPY.asData}
+            </span>
+          </p>
+        ) : null}
         {view.transcript.kind === "open" ? (
           <>
             <p className="flex items-start gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
@@ -102,9 +105,9 @@ export function SessionPage({ view }: { view: SessionPageView }) {
             </p>
             <TranscriptView sessionId={view.id} first={view.transcript.page} />
           </>
-        ) : (
+        ) : view.transcript.kind === "none" ? (
           <p className="text-sm text-neutral-500">{view.transcript.line}</p>
-        )}
+        ) : null}
         {row.notes.length ? (
           <section aria-labelledby="session-notes" className="space-y-2">
             <h2 id="session-notes" className="text-base font-semibold">

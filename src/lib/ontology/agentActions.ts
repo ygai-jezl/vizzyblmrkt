@@ -121,6 +121,49 @@ export async function listRecentAgentActions(
   return parsed(ctx, rows);
 }
 
+/** The most pages listRecentAgentActionsKept reads past rows it leaves out. */
+const KEPT_PAGES = 5;
+
+/**
+ * One action's newest rows in one state that `keep` takes, newest first, through the same index as
+ * listRecentAgentActions (action and state, createdAt desc; Firestore orders ties by document id
+ * the same way, which the cursor names). It reads a page of `limit` at a time until `limit` are
+ * kept, a page comes back short, or 5 pages are read. For a reader of one agent's rows that
+ * another agent's may crowd: an equality on the agent beside the order would need a composite
+ * index. `more` is true when `limit` were kept or rows were left unread, as a full page says it.
+ */
+export async function listRecentAgentActionsKept(
+  ctx: TenantContext,
+  opts: { action: string; state: AgentActionState; limit?: number; keep: (a: AgentAction) => boolean; createdFrom?: string; createdBefore?: string; db?: FirestoreLike },
+): Promise<{ rows: AgentAction[]; more: boolean }> {
+  const limit = clamp(opts.limit, OPEN_PAGE);
+  const where: WhereClause[] = [
+    ["action", "==", opts.action],
+    ["state", "==", opts.state],
+  ];
+  if (opts.createdFrom) where.push(["createdAt", ">=", opts.createdFrom]);
+  if (opts.createdBefore) where.push(["createdAt", "<", opts.createdBefore]);
+  const rows: AgentAction[] = [];
+  let after: unknown[] | null = null;
+  for (let page = 0; page < KEPT_PAGES; page++) {
+    const read = await forTenant(ctx, opts.db).agentActions.find({
+      where,
+      orderBy: [
+        ["createdAt", "desc"],
+        ["__name__", "desc"],
+      ],
+      ...(after ? { startAfter: after } : {}),
+      limit,
+    });
+    for (const a of parsed(ctx, read)) if (opts.keep(a)) rows.push(a);
+    if (rows.length >= limit) return { rows: rows.slice(0, limit), more: true };
+    if (read.length < limit) return { rows, more: false };
+    const last = read[read.length - 1]!;
+    after = [last.createdAt, last.id];
+  }
+  return { rows, more: true };
+}
+
 export interface ActionPage {
   actions: AgentAction[];
   /** The page's last id: the next page's `after`. */

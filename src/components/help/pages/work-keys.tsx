@@ -404,9 +404,9 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
       <H3>On the task and on Today</H3>
       <UL>
         <li>
-          Each task shows its <strong>{SESSION_COPY.title}</strong>: a line a session, its summaries and notes,{" "}
-          <strong>{SESSION_COPY.copyResume}</strong> and <strong>{SESSION_COPY.remove}</strong>. Everyone who sees the task sees
-          them.
+          Each task shows its <strong>{SESSION_COPY.title}</strong>: a line a session, its newest summary and closing note,{" "}
+          <strong>{SESSION_COPY.copyResume}</strong> and <strong>{SESSION_COPY.remove}</strong>. Every summary and note is on the
+          session&apos;s own page. Everyone who sees the task sees them.
         </li>
         <li>
           A session in flight is a workstream on Today, carried day to day like one you type: Doing while it runs, Waiting (&quot;
@@ -516,7 +516,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         Work refuses parts from a hook whose scan is older than it takes, and the key&apos;s person sees in Review: &quot;
         {hookAlertTitle("old_scan", "Laptop", "2 Dec")}&quot; and the hook hears &quot;{hookOldLine("https://app.hearth.example")}&quot; Run
         that line in your own terminal, with your copy&apos;s address in place of <C>https://app.hearth.example</C>: <C>{hookUpdateLine(null)}</C> and the
-        address.
+        address. It uses the key the hook saved for that copy, so you don&apos;t need a new one. If that key was revoked or
+        has expired, make a new one and run the key&apos;s lines again.
       </P>
 
       <H2 id="revoke">Revoke a key</H2>

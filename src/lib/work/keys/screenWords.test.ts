@@ -116,9 +116,14 @@ describe("the lines that connect an app", () => {
     const cursor = connectLines("cursor", urls);
     expect(cursor.file).toBe("~/.cursor/mcp.json");
     expect(JSON.parse(cursor.lines.join("\n"))).toEqual({
-      mcpServers: { "yougrow-work": { url: "https://app.lumen.example/api/mcp/work", headers: { Authorization: "Bearer ${env:YOUGROW_WORK_KEY}" } } },
+      mcpServers: { "yougrow-work": { url: "https://app.lumen.example/api/mcp/work", headers: { Authorization: "Bearer <your key>" } } },
     });
     expect(cursor.intro).toContain("never to a project's .cursor/mcp.json");
+    // The key sits in Cursor's global file, never in a shell profile: every command an agent runs
+    // would hold it there, and the Claude Code hook would inherit another app's key.
+    expect(cursor.intro).toContain("paste the key in place of <your key>");
+    expect(cursor.note).not.toMatch(/set it in your shell profile|env:/);
+    expect(JSON.stringify(cursor)).not.toContain("${env:");
     expect(connectLines("script", urls).lines[1]).toBe('curl -s -H "Authorization: Bearer $YOUGROW_WORK_KEY" https://app.lumen.example/api/v2/work/tasks');
     expect(connectLines("mcp_other", urls).lines).toEqual(["Address: https://app.lumen.example/api/mcp/work", "Header: Authorization: Bearer <your key>"]);
     for (const app of WORK_KEY_APPS) {

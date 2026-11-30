@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { C, Code, Fields, H1, H2, H3, Lead, Note, OL, P, Pairs, UL } from "@/components/developers/Doc";
-import { MCP_PROTOCOL_VERSIONS } from "@/lib/connectors/mcp/client";
+import { MCP_SERVER_VERSIONS } from "@/lib/connectors/mcp/server";
 import { docsOrigin, sourceRepoUrl } from "@/lib/developers/flags";
 import { HOOK_EVENT_ROWS, HOOK_ROUTES, nextExamples, SCAN_ROWS, WORK_GATE_ERRORS, WORK_REST_READS, WORK_SKILL_PATH, WORK_TOOL_ERRORS } from "@/lib/developers/workDocs";
 import { REMOVED_KINDS, removedLabel } from "@/lib/work/sessions/scan";
@@ -154,7 +154,7 @@ export default function WorkDocs() {
       <UL>
         <li>
           <C>POST {urls.mcp}</C>: Streamable HTTP, stateless, JSON answers only. Protocol versions:{" "}
-          {MCP_PROTOCOL_VERSIONS.join(", ")}.
+          {MCP_SERVER_VERSIONS.join(", ")}.
         </li>
         <li>
           <C>initialize</C> answers an <C>Mcp-Session-Id</C>, which groups a session&apos;s rows; Work keeps no session to end.

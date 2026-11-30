@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { MCP_SERVER_VERSIONS } from "@/lib/connectors/mcp/server";
 import { GATE_STATES } from "@/lib/work/buildGate";
 import { AGENT_STEPS, SESSION_STEPS, SESSION_STEPS_INTRO } from "@/lib/work/agentGuide";
 import { inputSchemaOf, KEY_READ_TOOLS, KEY_TOOLS } from "@/lib/work/keyTools";
@@ -163,6 +164,9 @@ describe("/developers/work (WORK_KEYS_ENABLED)", () => {
     for (const kind of REMOVED_KINDS) expect(md, kind).toContain(`| \`${removedLabel(kind, ".env.local")}\` | \`${kind}\` |`);
     expect(md).toContain("`npx -y @yougrowai/node@0.6.0 work-hook entries --cloud`");
     expect(md).toContain("`YOUGROW_WORK_URL`");
+    // The protocol versions the server agrees to, never the client's list (2025-03-26 is refused).
+    expect(md).toContain(`Protocol versions: ${MCP_SERVER_VERSIONS.join(", ")}.`);
+    expect(md).not.toContain("2025-03-26");
     for (const line of md.split("\n")) {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);

@@ -153,6 +153,22 @@ describe("the hook's start", () => {
     expect(after!.commits.list[0]!.subject).not.toContain(token);
     expect((await getWorkKey(nina.key.id, w.control))!.hook).toMatchObject({ alert: "caught" });
   });
+
+  it("never keeps an email address in a start's folder or branch, or a stop's branch", async () => {
+    const mail = ["tom.baker", "hearth.local"].join("@");
+    // A synced drive's folder, as the hook sees it, and a branch named for a person.
+    const s = await startedSession(nina, { title: "Order cut-off", folder: `GoogleDrive-${mail}`, branch: `${mail}/work-${notes.ref}-cutoff` });
+    expect(JSON.stringify(s)).not.toContain(mail);
+    expect(s.folder).toBe("[removed: email address]");
+    // A branch the scan changed no longer fits a branch's shape, so the session keeps none.
+    expect(s.branch).toBeNull();
+    expect((await sessionEvent(nina, { v: 1, event: "stop", agentSessionId: agentId(1), turns: 1, branch: `fix/${mail}` })).ok).toBe(true);
+    const after = await getWorkSession(ORG, s.id, "us", db(w));
+    expect(JSON.stringify(after)).not.toContain(mail);
+    // Plain names are kept as sent.
+    const plain = await startedSession(nina, { agentSessionId: agentId(2), folder: "orders-site", branch: `feat/work-${notes.ref}-export` });
+    expect(plain).toMatchObject({ folder: "orders-site", branch: `feat/work-${notes.ref}-export` });
+  });
 });
 
 describe("Today", () => {

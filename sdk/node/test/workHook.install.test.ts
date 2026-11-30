@@ -170,6 +170,36 @@ describe("work-hook install", () => {
     expect(existsSync(revoked.h.paths.dir)).toBe(false);
   });
 
+  it("updates with the key an earlier install saved for the same copy, as the line Review gives says", async () => {
+    const s = setup();
+    expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(0);
+    // A later terminal, with no key in it: the hook's update line works as written.
+    s.d.env = {};
+    s.d.hookSource = hookSource(s.h, "2");
+    s.out.length = 0;
+    expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(0);
+    expect(s.out).toContain("Using the key the earlier install saved on this computer.");
+    expect(s.sent.map((r) => r.headers.authorization)).toEqual([`Bearer ${s.key}`, `Bearer ${s.key}`]);
+    expect(readFileSync(s.h.paths.keyFile, "utf8").trim()).toBe(s.key);
+    expect(s.out.join("\n")).not.toContain(s.key);
+    // Another copy's saved key is never sent here: it asks for one.
+    s.out.length = 0;
+    expect(await install({ url: "https://app.lumen.example", yes: true, keyStore: null }, s.d)).toBe(2);
+    expect(s.out[0]).toBe("Set YOUGROW_WORK_KEY in this terminal first:");
+    expect(s.sent).toHaveLength(2);
+  });
+
+  it("says to make a new key when the saved one no longer works", async () => {
+    const s = setup();
+    expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(0);
+    s.d.env = {};
+    s.d.request = fakeWork(() => answer(401, { error: "key_revoked", message: "This Work key was revoked." })).request;
+    s.out.length = 0;
+    expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(1);
+    expect(s.out).toContain("Make a new key on Work keys, then set it in this terminal and run install again:");
+    expect(s.out).toContain("  read -rs YOUGROW_WORK_KEY && export YOUGROW_WORK_KEY");
+  });
+
   it("leaves settings it can't read as they are, and says what to add", async () => {
     const s = setup();
     mkdirSync(join(s.h.home, ".claude"), { recursive: true });

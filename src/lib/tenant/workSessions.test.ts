@@ -21,6 +21,8 @@ import {
   listWorkSessionsOfKey,
   listWorkSessionsOfTask,
   removeWorkSessionNoteText,
+  repointBrandSessions,
+  sumWorkTranscriptBytes,
   unlinkTaskSessions,
   WORK_SESSION_NOTES,
   WORK_SESSIONS,
@@ -229,6 +231,20 @@ describe("reads", () => {
   });
 });
 
+describe("the month's transcript bytes", () => {
+  it("counts every session an organisation kept parts for that month, past any page or cap", async () => {
+    for (let i = 0; i < 6000; i++) {
+      us.seed(WORK_SESSIONS, `ws_${String(i).padStart(20, "a")}`, { organisationId: ORG, transcript: { month: "2026-11", monthBytes: 3_500_000 } });
+    }
+    us.seed(WORK_SESSIONS, `ws_${"other".padEnd(20, "a")}`, { organisationId: OTHER_ORG, transcript: { month: "2026-11", monthBytes: 9 } });
+    us.seed(WORK_SESSIONS, `ws_${"october".padEnd(20, "a")}`, { organisationId: ORG, transcript: { month: "2026-10", monthBytes: 9 } });
+    const r = await sumWorkTranscriptBytes(ORG, "2026-11", stores);
+    expect(r).toEqual({ bytes: 6000 * 3_500_000, unanswered: [] });
+    // Past the organisation's 20 GB, so the next part is refused.
+    expect(r.bytes).toBeGreaterThan(20_000_000_000);
+  }, 60_000);
+});
+
 describe("with its task", () => {
   it("a deleted task removes a session linked only to it, unlinks one linked to others, and ends their workstreams", async () => {
     const { task: one } = await createWorkTask(aTask(), aWrite(), stores);
@@ -400,6 +416,40 @@ describe("with its organisation", () => {
     ]);
     // The moved task's workstream went with it and is still the session's, in the organisation it joined.
     expect(await inFlight(OTHER_ORG)).toEqual([{ taskId: mine.id, state: "doing", sessionId: s.id }]);
+  });
+
+  it("a brand move keeps a link the old organisation made while the Done rows were written, and ends one to a task that stays", async () => {
+    const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
+    const { task: second } = await createWorkTask(aTask({ ref: 2, title: "Second" }), aWrite(), stores);
+    const { task: whole } = await createWorkTask(aTask({ ref: 3, brandId: null, title: "Whole business" }), aWrite(), stores);
+    const { task: later } = await createWorkTask(aTask({ ref: 4, brandId: null, title: "Later" }), aWrite(), stores);
+    const s = await save(linkedTo(await started(), mine, whole));
+    await doing(s);
+    const arrived = new Set([mine.id, second.id]);
+    const ended: string[] = [];
+    let calls = 0;
+    await repointBrandSessions(us, LUMEN_US, ORG, OTHER_ORG, arrived, async (dropped) => {
+      ended.push(...dropped.map((d) => d.stream.taskId));
+      if (calls++ > 0) return;
+      // Meanwhile an owner of the organisation it leaves links it to a task that moved and to one that stays.
+      const r = await changeWorkSession(ORG, s.id, "us", (cur) => cur && linkedTo(cur, mine, whole, second, later), stores);
+      expect(r.ok).toBe(true);
+    });
+    const after = await getWorkSession(OTHER_ORG, s.id, "us", stores);
+    expect(after).toMatchObject({ organisationId: OTHER_ORG, taskIds: [mine.id, second.id], linkedAny: true });
+    expect(after!.streams.map((x) => x.taskId)).toEqual([mine.id, second.id]);
+    // The workstream on the task that stays ends too, though it was linked after the page was read.
+    expect(ended).toEqual([whole.id, later.id]);
+  });
+
+  it("a brand move takes an Unlink made meanwhile as it is", async () => {
+    const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
+    const { task: second } = await createWorkTask(aTask({ ref: 2, title: "Second" }), aWrite(), stores);
+    const s = await save(linkedTo(await started(), mine, second));
+    await repointBrandSessions(us, LUMEN_US, ORG, OTHER_ORG, new Set([mine.id, second.id]), async () => {
+      await changeWorkSession(ORG, s.id, "us", (cur) => cur && linkedTo(cur, mine), stores);
+    });
+    expect(await getWorkSession(OTHER_ORG, s.id, "us", stores)).toMatchObject({ taskIds: [mine.id] });
   });
 
   it("a brand move unlinks a session that stays from a task that moved, and its workstream ends before the task's rows move", async () => {

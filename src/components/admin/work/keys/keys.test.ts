@@ -210,7 +210,10 @@ describe("a key shown once", () => {
     const { token } = newWorkKey();
     const out = html(createElement(KeyShownOnce, { token, app: "cursor", urls }));
     expect(out).toContain("~/.cursor/mcp.json");
-    expect(out).toContain("Bearer ${env:YOUGROW_WORK_KEY}");
+    expect(out).toContain("Bearer &lt;your key&gt;");
+    // Never the shell profile: a variable there reaches every command an agent runs.
+    expect(out).not.toContain("env:");
+    expect(out).not.toContain("set it in your shell profile");
     expect(out).not.toContain(token);
   });
 });

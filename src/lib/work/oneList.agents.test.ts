@@ -7,7 +7,9 @@ import type { WorkResult } from "./result";
 import { workReviewItems } from "./review";
 import { taskScreen } from "./screens";
 import type { SuggestedTask } from "./suggestion";
-import { addSuggestion, proposeWorkSuggestion } from "./suggestions";
+import { addSuggestion, dismissSuggestion, proposeWorkSuggestion } from "./suggestions";
+import { WORK_SUGGEST_ACTION } from "./suggestion";
+import { listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { LUMEN_US, NINA } from "./testing/fixtures";
 import { keyCall } from "./testing/keyCall";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
@@ -90,6 +92,29 @@ describe("one list of drafts, with coding agents beside Vizzy", () => {
     // Drafts from Vizzy still holds Vizzy's alone, and the task names where it came from with no Log link.
     expect((await day()).drafts!.map((d) => d.id)).toEqual([vizzy.id]);
     expect((await taskScreen(nina, added.ref, w.deps))!.suggested).toMatchObject({ from: "from the task's log", log: null });
+  });
+
+  it("keeps Vizzy's suggestions on the Log however many a coding agent made that day, and says at least only for Vizzy's", async () => {
+    w.at("2026-11-26T14:00:00.000Z");
+    const vizzy = value(await proposeWorkSuggestion(await w.scope(PEOPLE.sam), { task: task("Check the test accounts", "from today's log") }, w.deps)).action!;
+    const nina = await w.scope(PEOPLE.nina);
+    value(await dismissSuggestion(nina, { actionId: vizzy.id, rev: vizzy.rev }, w.deps));
+    // Twenty from Nina's coding agent later that day, dismissed in two batches (within its caps).
+    const call = await keyCall(w, PEOPLE.nina);
+    for (const hour of ["15", "16"]) {
+      for (let i = 0; i < 10; i++) {
+        w.at(`2026-11-26T${hour}:0${i}:00.000Z`);
+        const r = await runKeyTool(call, "suggest_task", { title: `Agent idea ${hour}-${i}` });
+        expect(r).toMatchObject({ ok: true });
+      }
+      for (const a of await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", db: w.us as never })) {
+        value(await dismissSuggestion(nina, { actionId: a.id, rev: a.rev }, w.deps));
+      }
+    }
+    w.at("2026-11-26T20:00:00.000Z");
+    const d = await day();
+    expect(d.drafts!.map((x) => [x.id, x.outcome])).toEqual([[vizzy.id, "dismissed"]]);
+    expect(d.draftsAtLeast).toBe(false);
   });
 
   it("gives a coding agent's get_log no Drafts from Vizzy, and reads none for it", async () => {

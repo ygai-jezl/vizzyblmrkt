@@ -20,6 +20,7 @@ import {
   editedFields,
   editThenAddHref,
   NOT_NOW_DAYS,
+  seesAgentItem,
   seesSuggestion,
   SUGGESTION_DAYS,
   SuggestedTaskSchema,
@@ -121,6 +122,18 @@ export function proposerOf(scope: WorkScope): { agent: "vizzy" | "coding_agent";
     return { agent: "coding_agent", requestedBy: { type: "agent", id: scope.actor.keyId }, key: { id: scope.actor.keyId, userId: scope.userId, app: scope.actor.app } };
   }
   return { agent: "vizzy", requestedBy: { type: "member", id: scope.userId }, key: null };
+}
+
+/**
+ * Where the open round of a suggestion waits, for the person whose agent asked for the same again:
+ * Vizzy's in Tasks Vizzy suggests, for everyone who sees its brand; a coding agent's in From your
+ * coding agents, for its key's person and the owners only (plan decision 13), so `sees` says
+ * whether this person finds it there.
+ */
+export function openRoundOf(scope: Pick<WorkScope, "owner" | "userId">, a: AgentAction): { by: "vizzy" } | { by: "coding_agent"; sees: boolean; keyUserId: string | null } {
+  if (a.agent !== "coding_agent") return { by: "vizzy" };
+  const keyUserId = actionKeyOf(a)?.userId ?? null;
+  return { by: "coding_agent", sees: seesAgentItem(scope, keyUserId), keyUserId };
 }
 
 /**

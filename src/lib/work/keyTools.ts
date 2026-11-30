@@ -22,10 +22,10 @@ import { askPlanApproval, readPlan, SavePlanInputSchema, savePlan } from "./plan
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
 import { brandForTask, brandIn, mapLimit, nowOf, seesTask, workNameOf, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
-import { changeWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
+import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, changeWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTasks, taskPage, writeOf, type WorkTaskView } from "./service";
 import { readStage, stageLabel, COMPANY_STAGES } from "./stages";
-import { proposeWorkSuggestion } from "./suggestions";
+import { openRoundOf, proposeWorkSuggestion } from "./suggestions";
 import { WORK_SUGGEST_ACTION } from "./suggestion";
 import {
   ENTRY_STATES,
@@ -656,7 +656,14 @@ async function suggestTask(call: KeyToolCall, input: z.output<typeof SuggestInpu
   const d = r.value;
   const tz = scope.session.timeZone;
   if (d.outcome === "created") return done({ outcome: "suggested", message: `Suggested “${input.title}”. It waits in Review until a person adds it, edits then adds it, or dismisses it.` });
-  if (d.outcome === "open") return done({ outcome: "waiting", message: "That suggestion is already waiting in Review." });
+  if (d.outcome === "open") {
+    // A coding agent's round waits only for its key's person and the owners (plan decision 13).
+    const round = openRoundOf(scope, d.action);
+    if (round.by === "vizzy") return done({ outcome: "waiting", message: "That suggestion is already waiting in Review." });
+    if (round.sees) return done({ outcome: "waiting", message: AGENT_SUGGESTION_WAITING });
+    const n = await namerFor(call, [], [round.keyUserId]);
+    return done({ outcome: "waiting", message: agentSuggestionWaitsFor(round.keyUserId && Object.hasOwn(n.names, round.keyUserId) ? n.names[round.keyUserId]! : null) });
+  }
   if (d.outcome === "later") return done({ outcome: "not_now", message: `Someone dismissed that suggestion with Not now. It can be suggested again from ${dayOf(d.again, tz)}.` });
   const added = d.action?.state === "acted" || d.action?.state === "undone";
   return done(
@@ -816,7 +823,9 @@ const SessionId = z.string().regex(WORK_SESSION_ID);
 const GetSessionInput = z
   .object({
     id: SessionId.optional().describe("A session's id, ws_ and 20 letters, as get_task lists it. Leave out for this chat's own session."),
-    part: z.number().int().min(1).max(200).optional().describe("Which part of its notes, from 1. Leave out for the first."),
+    // No upper bound here: 200 notes of a 40,000 character summary each run to 400 parts and more,
+    // and a part past the end answers part_missing.
+    part: z.number().int().min(1).optional().describe("Which part of its notes, from 1. Leave out for the first."),
   })
   .strict();
 

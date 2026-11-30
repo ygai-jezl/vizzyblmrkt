@@ -86,6 +86,14 @@ export function actionKeyOf(a: Pick<AgentAction, "agent" | "proposal">): { id: s
   return { id: key.id, userId: key.userId, app: key.app as WorkKeyApp };
 }
 
+/**
+ * Whether the person sees a coding agent's item in Review (plan decision 13): its key's person, or
+ * an owner of the organisation.
+ */
+export function seesAgentItem(scope: { owner: boolean; userId: string }, keyUserId: string | null): boolean {
+  return scope.owner || (keyUserId !== null && keyUserId === scope.userId);
+}
+
 /** Whether the person sees a suggestion: everything in the organisation view, their own brand's in the brand view (decision 7). */
 export function seesSuggestion(scope: { view: "organisation" | "brand"; session: { id: string } }, s: Pick<SuggestedTask, "brandId">): boolean {
   return scope.view === "organisation" || s.brandId === scope.session.id;

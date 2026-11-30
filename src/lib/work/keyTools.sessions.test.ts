@@ -6,6 +6,7 @@ import { KEY_CALL_MESSAGES } from "./keys/words";
 import type { WorkResult } from "./result";
 import { addTask } from "./service";
 import { sessionEvent } from "./sessions/service";
+import { WORK_SESSION_LIMITS } from "./sessions/types";
 import { SESSION_AGENT_LINES } from "./sessions/view";
 import { LUMEN_US, ORG, SAM } from "./testing/fixtures";
 import { keyCall } from "./testing/keyCall";
@@ -167,6 +168,17 @@ describe("get_session", () => {
     expect(two.notes.map((x: Body) => x.n)).toEqual([1, 2]);
     expect(two.notes[1]).toMatchObject({ kind: "Closing note", quoted: "Done: the export." });
     expect(await run(call, "get_session", { id: s, part: 3 })).toMatchObject({ ok: false, error: "part_missing" });
+  });
+
+  it("takes any part its notes can run to: 200 summaries of 40,000 characters are 400 parts", async () => {
+    const parts = Math.ceil((WORK_SESSION_LIMITS.notes * WORK_SESSION_LIMITS.compactionChars) / WORK_SESSION_LIMITS.notePartChars);
+    expect(parts).toBe(400);
+    const input = KEY_TOOLS.find((x) => x.name === "get_session")!.input;
+    for (const part of [201, parts, parts + 1]) expect(input.safeParse({ part }).success, String(part)).toBe(true);
+    expect(input.safeParse({ part: 0 }).success).toBe(false);
+    // Past the end is part_missing, as it was before.
+    const s = await begin(call, 1, `feat/work-${t.ref}-x`);
+    expect(await run(call, "get_session", { id: s, part: 201 })).toMatchObject({ ok: false, error: "part_missing" });
   });
 
   it("answers not found for a session the person doesn't see, and asks for an id with no session", async () => {

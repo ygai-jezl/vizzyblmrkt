@@ -29,7 +29,7 @@ import { countsProductEvent, eventLabelsFor, type EventLabel } from "./counted";
 import { codingAgentWords, partLine, WORK_COPY, type KeyWho } from "./screenWords";
 import { checkLineOf, countDueCheck, dueChecks, readyTasks, type WorkTaskView } from "./service";
 import { stageLabel } from "./stages";
-import { actionKeyOf, editThenAddHref, fromWords, ideaKeysOf, seesSuggestion, stageTag, suggestedMeasureText, suggestionOf, suggestsKindOnly, WORK_SUGGEST_ACTION, type SuggestedTask } from "./suggestion";
+import { actionKeyOf, editThenAddHref, fromWords, ideaKeysOf, seesAgentItem, seesSuggestion, stageTag, suggestedMeasureText, suggestionOf, suggestsKindOnly, WORK_SUGGEST_ACTION, type SuggestedTask } from "./suggestion";
 import { SET_BY_MEASURE, type PlanStep, type WorkPlan, type WorkTask } from "./types";
 import { dayOf } from "./words";
 
@@ -160,10 +160,7 @@ export function workSuggestionItem(
 
 // --- From your coding agents (WORK_KEYS_ENABLED) -----------------------------------------------
 
-/** Whether the person sees a coding agent's item: its key's person, or an owner of the organisation. */
-export function seesAgentItem(scope: Pick<WorkScope, "owner" | "userId">, keyUserId: string | null): boolean {
-  return scope.owner || (keyUserId !== null && keyUserId === scope.userId);
-}
+export { seesAgentItem };
 
 /**
  * A plan a coding agent asked a person to approve, as its card: what it approves, and the whole

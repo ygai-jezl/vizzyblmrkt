@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { limitToSeen, seenFromListing } from "./seenRepos";
+import { limitToSeen, repoSetDigest, seenFromListing } from "./seenRepos";
 import type { InstallationRepo } from "./githubApp";
 
 // The list a link keeps, and what a listing shows through it (ADR-0030, addendum of 2026-11-30). Made-up
@@ -56,5 +56,19 @@ describe("limitToSeen", () => {
   it("holds back everything with an empty list", () => {
     const list = { repos: [repo(1, "fernhill-web/shop")], truncated: false, total: 1 };
     expect(limitToSeen(list, { repos: [], takenAt: NOW.toISOString() })).toEqual({ repos: [], heldBack: 1 });
+  });
+});
+
+describe("repoSetDigest", () => {
+  const list = (ids: number[], total = ids.length) => ({ repos: ids.map((id) => repo(id, `fernhill-web/r${id}`)), total });
+
+  it("is the same for the same set in any order, and short enough for a card", () => {
+    expect(repoSetDigest(list([3, 1, 2]))).toBe(repoSetDigest(list([1, 2, 3])));
+    expect(repoSetDigest(list([1, 2, 3]))).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+
+  it("changes when one repository is swapped for another at the same count, or the install's count moves", () => {
+    expect(repoSetDigest(list([1, 2, 3]))).not.toBe(repoSetDigest(list([1, 2, 4])));
+    expect(repoSetDigest(list([1, 2, 3], 3))).not.toBe(repoSetDigest(list([1, 2, 3], 640)));
   });
 });

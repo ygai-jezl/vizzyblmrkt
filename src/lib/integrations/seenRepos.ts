@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { MAX_SEEN_REPOS, type GitSeenRepos } from "@/lib/types/tenant";
 import type { InstallationRepo } from "./githubApp";
 
@@ -14,7 +15,17 @@ import type { InstallationRepo } from "./githubApp";
  * the tenant document.
  */
 
-type Listing = { repos: InstallationRepo[]; truncated: boolean; total: number };
+export type Listing = { repos: InstallationRepo[]; truncated: boolean; total: number };
+
+/**
+ * A short digest of exactly which repositories a listing holds (their sorted ids, and how many the install
+ * covers). A card signs it when the whole-install check passes, and a save compares it with the listing it
+ * is about to store: one repository removed and another added keeps the count but changes the digest.
+ */
+export function repoSetDigest(list: Pick<Listing, "repos" | "total">): string {
+  const ids = list.repos.map((r) => r.id).sort((a, b) => a - b);
+  return createHash("sha256").update(`${list.total}|${ids.join(",")}`).digest("base64url").slice(0, 22);
+}
 
 /** The list a link keeps from the install's repositories now. Past 500 it keeps the first 500 GitHub listed. */
 export function seenFromListing(list: Listing, takenBy: string | undefined, now = new Date()): GitSeenRepos {

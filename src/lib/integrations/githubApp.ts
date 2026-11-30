@@ -257,6 +257,35 @@ export async function installRepoCounts(
   return { mine, all };
 }
 
+/**
+ * The ids of the repositories in the install that the person's own token can reach, the first 500
+ * GitHub lists. The link compares them with the install's own list, so a repository is only ever
+ * kept when the person could see it (ADR-0030, addendum of 2026-11-30). Throws when GitHub doesn't
+ * answer.
+ */
+export async function listUserInstallationRepoIds(
+  userToken: string,
+  installationId: number,
+  fetchImpl: Fetch = fetch,
+): Promise<{ ids: Set<number>; truncated: boolean }> {
+  const ids = new Set<number>();
+  let truncated = false;
+  for (let page = 1; page <= MAX_REPO_PAGES; page += 1) {
+    const res = await fetchImpl(`${API}/user/installations/${installationId}/repositories?per_page=100&page=${page}`, {
+      headers: { ...API_HEADERS, Authorization: `Bearer ${userToken}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`github_user_repos_failed:${res.status}`);
+    const data = (await res.json().catch(() => ({}))) as { total_count?: number; repositories?: Array<{ id?: unknown }> };
+    for (const r of data.repositories ?? []) {
+      if (typeof r.id === "number" && Number.isInteger(r.id) && r.id > 0) ids.add(r.id);
+    }
+    if ((data.repositories ?? []).length < 100) break;
+    if (page === MAX_REPO_PAGES) truncated = (data.total_count ?? 0) > ids.size;
+  }
+  return { ids, truncated };
+}
+
 /** Where a customer adds or removes repositories (GitHub lists their installs with "Configure"). */
 export function manageInstallationUrl(cfg: Pick<GitHubAppConfig, "slug">): string {
   return `https://github.com/apps/${cfg.slug}/installations/new`;

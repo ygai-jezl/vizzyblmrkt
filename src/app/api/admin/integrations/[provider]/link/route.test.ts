@@ -4,6 +4,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { getTenantById } from "@/lib/tenant/registry";
 import { encryptToken } from "@/lib/integrations/crypto";
 import { chooseToken, type InstallChoice } from "@/lib/integrations/githubAppLink";
+import { repoSetDigest } from "@/lib/integrations/seenRepos";
 
 // "Which GitHub account?": 404 unless linking is on for GitHub with the app set up; admins only.
 // GET lists the installs in the signed choice cookie with the brand's name. POST saves only an
@@ -38,8 +39,11 @@ const APP_ENV = {
   // A real key, made for this file, so the save can list the install as the app.
   GITHUB_APP_PRIVATE_KEY: generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
 };
-const fernhillWeb: InstallChoice = { installationId: 48213075, accountLogin: "fernhill-web", accountType: "Organization", repositorySelection: "all", repoCount: 2 };
-const sam: InstallChoice = { installationId: 9, accountLogin: "sam-example", accountType: "User", repositorySelection: "selected", repoCount: 1 };
+/** The digest a card signs for these repository ids, as the whole-install check makes it. */
+const digestOf = (...ids: number[]) => repoSetDigest({ repos: ids.map((id) => ({ id })) as never, total: ids.length });
+// Each card was made when the check passed: fernhill-web had repositories 701 and 702, sam-example had 801.
+const fernhillWeb: InstallChoice = { installationId: 48213075, accountLogin: "fernhill-web", accountType: "Organization", repositorySelection: "all", repoDigest: digestOf(701, 702) };
+const sam: InstallChoice = { installationId: 9, accountLogin: "sam-example", accountType: "User", repositorySelection: "selected", repoDigest: digestOf(801) };
 
 const tenantDoc = (name: string, gitConnections: Record<string, unknown> = {}) => ({
   tenantName: name,
@@ -232,8 +236,33 @@ describe("POST", () => {
     expect(await read("ten_fern")).toBeUndefined();
   });
 
-  it("links nothing from a card made before counts were kept", async () => {
-    const { repoCount: _count, ...uncounted } = fernhillWeb;
+  it("links nothing when one repository was removed and another added since the check, at the same count", async () => {
+    // The check passed on shop and site; site is gone and a private one the admin never saw is in its place.
+    onGitHub = { 48213075: [gh(701, "fernhill-web/shop"), gh(703, "fernhill-web/private")] };
+    const res = await post({ installationId: 48213075, nonce: "card-1" });
+    expect(await res.json()).toEqual({ error: "choice_expired" });
+    expect(await read("ten_fern")).toBeUndefined();
+  });
+
+  it("a card sent again can only ever store the set its own check passed", async () => {
+    const card = chooseToken("ten_fern", "card-1", [fernhillWeb, sam]);
+    expect((await post({ installationId: 48213075, nonce: "card-1" })).status).toBe(200);
+    const first = (await read("ten_fern"))?.seenRepos;
+    // Sent again with the same cookie after the install's set changed at the same count: refused.
+    jar.set("git_link_choice", card);
+    onGitHub = { 48213075: [gh(701, "fernhill-web/shop"), gh(703, "fernhill-web/private")] };
+    const again = await post({ installationId: 48213075, nonce: "card-1" });
+    expect(await again.json()).toEqual({ error: "choice_expired" });
+    expect((await read("ten_fern"))?.seenRepos).toEqual(first);
+    // Sent again with the set unchanged: the same two repositories, nothing more.
+    jar.set("git_link_choice", card);
+    onGitHub = { 48213075: [gh(701, "fernhill-web/shop"), gh(702, "fernhill-web/site")] };
+    expect((await post({ installationId: 48213075, nonce: "card-1" })).status).toBe(200);
+    expect((await read("ten_fern"))?.seenRepos?.repos.map((r) => r.id)).toEqual([701, 702]);
+  });
+
+  it("links nothing from a card made without a digest", async () => {
+    const { repoDigest: _digest, ...uncounted } = fernhillWeb;
     jar.set("git_link_choice", chooseToken("ten_fern", "card-9", [uncounted]));
     const res = await post({ installationId: 48213075, nonce: "card-9" });
     expect(await res.json()).toEqual({ error: "choice_expired" });

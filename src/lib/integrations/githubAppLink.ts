@@ -3,11 +3,12 @@ import type { GitSeenRepos } from "@/lib/types/tenant";
 import { signState, verifyState } from "./crypto";
 import { isConnectorRevokeEnabled } from "./flags";
 import { revokeReplacedGitConnection } from "./revoke";
-import { seenFromListing } from "./seenRepos";
+import { repoSetDigest, seenFromListing, type Listing } from "./seenRepos";
 import {
   getInstallationAccount,
   installRepoCounts,
   listInstallationRepos,
+  listUserInstallationRepoIds,
   listUserInstallations,
   userTokenFromCode,
   type GitHubAccountType,
@@ -57,8 +58,8 @@ export interface InstallChoice {
   accountLogin: string | null;
   accountType: GitHubAccountType | null;
   repositorySelection: string | null;
-  /** How many repositories the install covered when the person passed the whole-install check. */
-  repoCount?: number;
+  /** Which repositories the install covered when the person passed the whole-install check (repoSetDigest). */
+  repoDigest?: string;
 }
 
 /** A cookie holds about 4 KB, so the card lists at most this many installs. */
@@ -84,7 +85,7 @@ export function chooseToken(tenantId: string, nonce: string, installs: InstallCh
       l: i.accountLogin,
       y: i.accountType,
       s: i.repositorySelection,
-      ...(isCount(i.repoCount) ? { n: i.repoCount } : {}),
+      ...(isDigest(i.repoDigest) ? { d: i.repoDigest } : {}),
     })),
     ...(Number.isInteger(partial) && partial > 0 ? { x: Math.min(partial, MAX_INSTALLS) } : {}),
   });
@@ -115,14 +116,14 @@ export function readChooseToken(
       accountLogin: typeof raw.l === "string" ? raw.l : null,
       accountType: raw.y === "User" || raw.y === "Organization" ? raw.y : null,
       repositorySelection: typeof raw.s === "string" ? raw.s : null,
-      ...(isCount(raw.n) ? { repoCount: raw.n } : {}),
+      ...(isDigest(raw.d) ? { repoDigest: raw.d } : {}),
     });
   }
   const partial = typeof s.x === "number" && Number.isInteger(s.x) && s.x > 0 ? Math.min(s.x, MAX_INSTALLS) : 0;
   return { nonce: s.n, choices, partial };
 }
 
-const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
+const isDigest = (d: unknown): d is string => typeof d === "string" && /^[A-Za-z0-9_-]{22}$/.test(d);
 
 /**
  * Save an install as the brand's GitHub connection: its id, never a token. As the callback did
@@ -153,12 +154,12 @@ export async function saveAppConnection(
   if (revoke) await revokeReplacedGitConnection(tenantId, prior, { accessToken: null, refreshToken: null });
 }
 
-const toChoice = (i: UserInstallation, repoCount?: number | null): InstallChoice => ({
+const toChoice = (i: UserInstallation, repoDigest?: string | null): InstallChoice => ({
   installationId: i.installationId,
   accountLogin: i.accountLogin,
   accountType: i.accountType,
   repositorySelection: i.repositorySelection,
-  ...(isCount(repoCount) ? { repoCount } : {}),
+  ...(isDigest(repoDigest) ? { repoDigest } : {}),
 });
 
 type Fetch = typeof fetch;
@@ -184,19 +185,26 @@ export async function checkWholeInstall(
   return (await checkInstall(userToken, installationId, app, fetchImpl)).seen;
 }
 
-/** checkWholeInstall, with how many repositories the install covered when it passed (null otherwise). */
-async function checkInstall(
-  userToken: string,
-  installationId: number,
-  app: GitHubAppConfig,
-  fetchImpl: Fetch,
-): Promise<{ seen: WholeCheck; count: number | null }> {
+type InstallCheck = { seen: "whole"; listing: Listing; digest: string } | { seen: "partial" | "unknown" };
+
+/**
+ * checkWholeInstall, by set as well as by count (ADR-0030, addendum of 2026-11-30). The counts come first,
+ * so an install the person sees only part of costs two calls. Then the install's repositories are listed
+ * (names only) and so are the ones the person's own token reaches in it: whole only when every repository
+ * on the install's list is on theirs, listed in that order so one added in between is never let in. Past
+ * 500, where neither list is complete, the counts decide. A pass returns that listing and its digest.
+ */
+async function checkInstall(userToken: string, installationId: number, app: GitHubAppConfig, fetchImpl: Fetch): Promise<InstallCheck> {
   try {
     const { mine, all } = await installRepoCounts(userToken, installationId, app, fetchImpl);
-    return mine >= all ? { seen: "whole", count: all } : { seen: "partial", count: null };
+    if (mine < all) return { seen: "partial" };
+    const listing = await listInstallationRepos(installationId, app, fetchImpl, { metadataOnly: true });
+    const theirs = await listUserInstallationRepoIds(userToken, installationId, fetchImpl);
+    if (!listing.truncated && !theirs.truncated && listing.repos.some((r) => !theirs.ids.has(r.id))) return { seen: "partial" };
+    return { seen: "whole", listing, digest: repoSetDigest(listing) };
   } catch (e) {
     console.warn(`[github-link] whole-install check failed for installation ${installationId}: ${failureOf(e)}`);
-    return { seen: "unknown", count: null };
+    return { seen: "unknown" };
   }
 }
 
@@ -231,7 +239,7 @@ export async function linkableInstalls(
     const seen = await Promise.all(batch.map((i) => checkInstall(tok.token, i.installationId, app, fetchImpl)));
     batch.forEach((i, n) => {
       const r = seen[n]!;
-      if (r.seen === "whole") whole.push(toChoice(i, r.count));
+      if (r.seen === "whole") whole.push(toChoice(i, r.digest));
       else if (r.seen === "partial") partial += 1;
       else unknown += 1;
     });
@@ -249,7 +257,7 @@ export async function verifyLinkableInstall(
   input: { code: string; redirectUri: string; installationId: number },
   app: GitHubAppConfig,
   fetchImpl: Fetch = fetch,
-): Promise<{ ok: true; install: InstallChoice } | { ok: false; reason: string }> {
+): Promise<{ ok: true; install: InstallChoice; listing: Listing } | { ok: false; reason: string }> {
   const tok = await userTokenFromCode(input, app, fetchImpl);
   if (!tok.ok) return tok;
   const list = await listUserInstallations(tok.token, fetchImpl);
@@ -258,34 +266,42 @@ export async function verifyLinkableInstall(
   if (!inst) return { ok: false, reason: "installation_not_yours" };
   if (!inst.readOnly) return { ok: false, reason: "app_not_read_only" };
   const r = await checkInstall(tok.token, inst.installationId, app, fetchImpl);
-  if (r.seen === "unknown") return { ok: false, reason: "exception" };
-  if (r.seen === "partial") return { ok: false, reason: "installation_partial" };
-  return { ok: true, install: toChoice(inst, r.count) };
+  if (r.seen !== "whole") return { ok: false, reason: r.seen === "unknown" ? "exception" : "installation_partial" };
+  return { ok: true, install: toChoice(inst, r.digest), listing: r.listing };
 }
 
 /**
- * The repositories a link stores for the install picked (ADR-0030, addendum of 2026-11-30): what the
- * install has now, only while it still covers as many as when the person passed the whole-install check.
- * A count that moved means repositories were added or removed meanwhile, so nothing is linked and the
- * person starts again (`choice_expired`): no repository the check didn't count is ever stored. A card
- * from before counts were kept is expired too. GitHub not answering is `exception`.
+ * The install's repositories now, only while they are exactly the set a card's check passed (its digest):
+ * one removed and another added keeps the count but not the set, so the card is expired and the person
+ * starts again (`choice_expired`). A card without a digest is expired too. GitHub not answering is
+ * `exception`. A card sent again later can only ever store the set its own check passed.
  */
+export async function listingMatching(
+  installationId: number,
+  digest: string | undefined,
+  app: GitHubAppConfig,
+  fetchImpl: Fetch = fetch,
+): Promise<{ ok: true; listing: Listing } | { ok: false; reason: "choice_expired" | "exception" }> {
+  if (!isDigest(digest)) return { ok: false, reason: "choice_expired" };
+  let listing: Listing;
+  try {
+    listing = await listInstallationRepos(installationId, app, fetchImpl, { metadataOnly: true });
+  } catch (e) {
+    console.warn(`[github-link] listing installation ${installationId} failed: ${failureOf(e)}`);
+    return { ok: false, reason: "exception" };
+  }
+  return repoSetDigest(listing) === digest ? { ok: true, listing } : { ok: false, reason: "choice_expired" };
+}
+
+/** The repositories a link from "Which GitHub account?" stores for the install picked: the set its check passed. */
 export async function seenForLink(
   install: InstallChoice,
   app: GitHubAppConfig,
   takenBy: string | undefined,
   fetchImpl: Fetch = fetch,
 ): Promise<{ ok: true; seen: GitSeenRepos } | { ok: false; reason: "choice_expired" | "exception" }> {
-  if (!isCount(install.repoCount)) return { ok: false, reason: "choice_expired" };
-  let list;
-  try {
-    list = await listInstallationRepos(install.installationId, app, fetchImpl, { metadataOnly: true });
-  } catch (e) {
-    console.warn(`[github-link] listing installation ${install.installationId} for its kept list failed: ${failureOf(e)}`);
-    return { ok: false, reason: "exception" };
-  }
-  if (list.total !== install.repoCount) return { ok: false, reason: "choice_expired" };
-  return { ok: true, seen: seenFromListing(list, takenBy) };
+  const r = await listingMatching(install.installationId, install.repoDigest, app, fetchImpl);
+  return r.ok ? { ok: true, seen: seenFromListing(r.listing, takenBy) } : r;
 }
 
 /** What a refresh after a change on GitHub did. `held` refreshed nothing: what was added stays held back. */
@@ -319,9 +335,7 @@ export async function refreshSeenRepos(
     if (v.reason === "token_exchange_failed" || v.reason === "installations_lookup_failed" || v.reason === "app_not_read_only") return v.reason;
     return "exception";
   }
-  const kept = await seenForLink(v.install, app, takenBy, fetchImpl);
-  if (!kept.ok) return kept.reason === "choice_expired" ? "held" : "exception";
-  return (await setTenantGitSeenRepos(tenantId, input.installationId, kept.seen)) ? "refreshed" : "not_connected";
+  return (await setTenantGitSeenRepos(tenantId, input.installationId, seenFromListing(v.listing, takenBy))) ? "refreshed" : "not_connected";
 }
 
 /** How long the Connections list waits on GitHub for an install's account, the one time it asks. */

@@ -88,11 +88,11 @@ describe("the choose token", () => {
     expect(readChooseToken(odd, "ten_fern")?.partial).toBe(0);
   });
 
-  it("carries how many repositories each install covered when the check passed", () => {
-    const counted = { ...fernhillWeb, repoCount: 12 };
+  it("carries a digest of the repositories each install covered when the check passed", () => {
+    const counted = { ...fernhillWeb, repoDigest: "AbCdEfGhIjKlMnOpQrSt_-" };
     expect(readChooseToken(chooseToken("ten_fern", "card-1", [counted, sam]), "ten_fern")?.choices).toEqual([counted, sam]);
-    const odd = signState({ t: "ten_fern", p: "github", n: "card-1", ts: Date.now(), m: "choose", c: [{ i: 9, n: "12" }, { i: 10, n: -1 }] });
-    expect(readChooseToken(odd, "ten_fern")?.choices.map((c) => c.repoCount)).toEqual([undefined, undefined]);
+    const odd = signState({ t: "ten_fern", p: "github", n: "card-1", ts: Date.now(), m: "choose", c: [{ i: 9, d: 12 }, { i: 10, d: "short" }] });
+    expect(readChooseToken(odd, "ten_fern")?.choices.map((c) => c.repoDigest)).toEqual([undefined, undefined]);
   });
 
   it("is refused when tampered with", () => {
@@ -316,12 +316,34 @@ describe("which installs a person may link", () => {
     const gh = github(many);
     const r = await linkableInstalls(input, app, null, gh.f);
     expect(r.ok && r.whole).toHaveLength(MAX_CHOICES);
-    expect(gh.calls.filter((u) => u.endsWith("/access_tokens")).length).toBeLessThan(40);
+    // Each install checked asks GitHub for the person's count once.
+    const checked = new Set(gh.calls.filter((u) => /\/user\/installations\/\d+\/repositories\?per_page=1$/.test(u)));
+    expect(checked.size).toBeLessThan(40);
   });
 
   it("lists the install GitHub named first", async () => {
     const r = await linkableInstalls(input, app, 3, github([install(1), install(2), install(3)]).f);
     expect(r.ok && r.whole.map((c) => c.installationId)).toEqual([3, 1, 2]);
+  });
+
+  it("an install returned with our state is partial when the person can't reach one of its repositories, even at the same count", async () => {
+    // Nine on the install and nine the person reaches, but not the same nine.
+    const onInstall = Array.from({ length: 9 }, (_, k) => k + 1);
+    const theirs = [...onInstall.slice(0, 8), 99];
+    const f = (async (url: string) => {
+      const u = String(url);
+      if (u.includes("login/oauth/access_token")) return new Response(JSON.stringify({ access_token: "ghu_user" }), { status: 200 });
+      if (u.endsWith("/user/installations?per_page=100")) return new Response(JSON.stringify({ installations: [install(77)] }), { status: 200 });
+      if (/\/user\/installations\/77\/repositories\?per_page=1$/.test(u)) return new Response(JSON.stringify({ total_count: 9 }), { status: 200 });
+      if (u.includes("/user/installations/77/repositories")) return new Response(JSON.stringify({ total_count: 9, repositories: theirs.map((id) => ({ id })) }), { status: 200 });
+      if (u.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "ghs_app" }), { status: 201 });
+      if (u.includes("/installation/repositories?per_page=1")) {
+        const all = onInstall.map((id) => ({ id, full_name: `fernhill-77/r${id}`, html_url: `https://github.com/fernhill-77/r${id}` }));
+        return new Response(JSON.stringify({ total_count: 9, repositories: u.endsWith("per_page=1") ? [] : all }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+    expect(await verifyLinkableInstall({ ...input, installationId: 77 }, app, f)).toEqual({ ok: false, reason: "installation_partial" });
   });
 
   it("an install returned with our state: partial is installation_partial, a failed check is exception", async () => {
@@ -406,7 +428,8 @@ describe("refreshSeenRepos", () => {
     (async (url: string) => {
       const u = String(url);
       if (u.includes("login/oauth/access_token")) return new Response(JSON.stringify({ access_token: "ghu_user" }), { status: 200 });
-      if (/\/user\/installations\/\d+\/repositories/.test(u)) return new Response(JSON.stringify({ total_count: mine }), { status: 200 });
+      if (/\/user\/installations\/\d+\/repositories\?per_page=1$/.test(u)) return new Response(JSON.stringify({ total_count: mine }), { status: 200 });
+      if (/\/user\/installations\/\d+\/repositories/.test(u)) return new Response(JSON.stringify({ total_count: mine, repositories: repos.slice(0, mine) }), { status: 200 });
       if (u.endsWith("/user/installations?per_page=100")) {
         return new Response(JSON.stringify({ installations: [{ id: 48213075, account: { login: "fernhill-web", type: "Organization" }, permissions: { contents: "read", metadata: "read" } }] }), { status: 200 });
       }

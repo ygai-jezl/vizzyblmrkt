@@ -18,6 +18,7 @@ vi.mock("next/headers", () => ({
 const { GET } = await import("./route");
 const { signState, verifyState, decryptToken, encryptToken, gitRefreshAad } = await import("@/lib/integrations/crypto");
 const { chooseToken, connectState, readChooseToken } = await import("@/lib/integrations/githubAppLink");
+const { repoSetDigest } = await import("@/lib/integrations/seenRepos");
 
 const ORIGIN = "https://yougrow.test";
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
@@ -56,11 +57,18 @@ const repo = (id: number): Repo => ({ id, full_name: `acme-org/r${id}`, html_url
 let onInstall: Repo[] = [];
 /** Repositories added on GitHub after the count was taken and before the list was read. */
 let addedMeanwhile: Repo[] = [];
+/** The repositories the person's own token reaches in an install; unset means every one on it. */
+let theirs: Repo[] | null = null;
+const digestOf = (repos: Repo[]) => repoSetDigest({ repos: repos.map((r) => ({ id: r.id })) as never, total: repos.length });
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const u = String(url);
   if (u.includes("login/oauth/access_token")) return new Response(JSON.stringify({ access_token: "ghu_user" }), { status: 200 });
   const userRepos = u.match(/\/user\/installations\/(\d+)\/repositories/);
-  if (userRepos) return new Response(JSON.stringify({ total_count: mine[Number(userRepos[1])] ?? onInstall.length, repositories: [] }), { status: 200 });
+  if (userRepos) {
+    const reached = theirs ?? onInstall;
+    if (u.endsWith("per_page=1")) return new Response(JSON.stringify({ total_count: mine[Number(userRepos[1])] ?? reached.length, repositories: [] }), { status: 200 });
+    return new Response(JSON.stringify({ total_count: reached.length, repositories: reached }), { status: 200 });
+  }
   if (u.includes("/user/installations")) return new Response(JSON.stringify({ installations: installs }), { status: 200 });
   const mint = u.match(/\/app\/installations\/(\d+)\/access_tokens$/);
   if (mint) return new Response(JSON.stringify({ token: `ghs_${mint[1]}` }), { status: 201 });
@@ -112,6 +120,7 @@ beforeEach(() => {
   mine = {};
   onInstall = Array.from({ length: ALL }, (_, k) => repo(501 + k));
   addedMeanwhile = [];
+  theirs = null;
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
@@ -408,10 +417,10 @@ describe("GitHub App callback with linking on: back from the authorize page", ()
     expect(cookie).toContain("Max-Age=600");
     const token = decodeURIComponent(cookie.split(";")[0]!.slice("git_link_choice=".length));
     expect(res.headers.get("location")).not.toContain(token);
-    // Each with how many repositories it covered when the check passed, for the link to compare.
+    // Each with a digest of the repositories it covered when the check passed, for the link to compare.
     expect(readChooseToken(token, "ten_A")?.choices).toEqual([
-      { installationId: 222, accountLogin: "acme-org", accountType: "Organization", repositorySelection: "selected", repoCount: ALL },
-      { installationId: 333, accountLogin: "sam-example", accountType: "User", repositorySelection: "all", repoCount: ALL },
+      { installationId: 222, accountLogin: "acme-org", accountType: "Organization", repositorySelection: "selected", repoDigest: digestOf(onInstall) },
+      { installationId: 333, accountLogin: "sam-example", accountType: "User", repositorySelection: "all", repoDigest: digestOf(onInstall) },
     ]);
     expect(readChooseToken(token, "ten_A")?.partial).toBe(0);
     // Nothing linked without a click, and the hop's own cookie is cleared.
@@ -536,10 +545,17 @@ describe("GitHub App callback with linking on: an install with our state", () =>
     expect(conn.seenRepos).not.toHaveProperty("capped");
   });
 
-  it("links nothing when a repository was added between the check and the list", async () => {
+  it("links nothing when a repository the person can't reach was added between the count and the list", async () => {
     addedMeanwhile = [repo(999)];
     const res = await call("github", { code: "c", installation_id: "222", setup_action: "install", state: installState() });
-    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "choice_expired", provider: "github" });
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "installation_partial", provider: "github" });
+    expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
+  });
+
+  it("links nothing when the person reaches as many repositories as the install has, but not the same ones", async () => {
+    theirs = [...onInstall.slice(0, ALL - 1), repo(998)];
+    const res = await call("github", { code: "c", installation_id: "222", setup_action: "install", state: installState() });
+    expect(Object.fromEntries(location(res).searchParams)).toEqual({ status: "error", reason: "installation_partial", provider: "github" });
     expect(tenant.setTenantGitConnection).not.toHaveBeenCalled();
   });
 

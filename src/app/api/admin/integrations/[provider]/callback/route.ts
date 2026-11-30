@@ -28,11 +28,11 @@ import {
   linkableInstalls,
   refreshSeenRepos,
   saveAppConnection,
-  seenForLink,
   verifyLinkableInstall,
   type InstallChoice,
 } from "@/lib/integrations/githubAppLink";
 import type { GitSeenRepos } from "@/lib/types/tenant";
+import { seenFromListing } from "@/lib/integrations/seenRepos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -238,16 +238,14 @@ export async function GET(
   if (app && hasInstallation) {
     try {
       // With linking on, an install is linked only when the person sees all of it (decision 7), and the
-      // repositories it has now are kept as the ones the brand may read (ADR-0030, 2026-11-30).
+      // very list that check passed is kept as the repositories the brand may read (ADR-0030, 2026-11-30).
       let install: Omit<InstallChoice, "repositorySelection">;
       let seen: GitSeenRepos | undefined;
       if (linking) {
         const v = await verifyLinkableInstall({ code, redirectUri, installationId }, linking);
         if (!v.ok) return back(origin, { status: "error", reason: v.reason, provider });
-        const kept = await seenForLink(v.install, linking, ctx.userId);
-        if (!kept.ok) return back(origin, { status: "error", reason: kept.reason, provider });
         install = v.install;
-        seen = kept.seen;
+        seen = seenFromListing(v.listing, ctx.userId);
       } else {
         const v = await verifyUserInstallation({ code, installationId, redirectUri }, app);
         if (!v.ok) return back(origin, { status: "error", reason: v.reason, provider });

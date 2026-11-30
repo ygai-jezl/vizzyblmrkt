@@ -2308,7 +2308,7 @@ What the brand wanted to learn: [[goal]]
 
 1. "points": up to 4 short points about what the person said, most useful first: who they are, what they use or do today, what they want, what would make them use the brand. Each point is one plain sentence of at most 20 words in the language the person spoke, with no name, email address or phone number, and its "quote": the person's own words it rests on, copied character for character from ONE PERSON line.
 2. "topics": which of the brand's topics below the person spoke about. Copy each topic exactly as written in the list, with its "quote" from ONE PERSON line. Leave out a topic they did not speak about.
-3. "fields": values for the brand's fields below that the person stated plainly, each with its "quote" from ONE PERSON line. Use the field's key. A choice field takes one of its options exactly as written; a number field takes a number. Leave out a field the person did not speak about. Never guess.
+3. "fields": values for the brand's fields below that the person stated plainly, each with its "quote" from ONE PERSON line. Use the field's key. A choice field takes one of its options exactly as written; a number field takes a number in digits, with a "." before any decimals and no other marks, such as 3.5 or 1200. Leave out a field the person did not speak about. Never guess.
 
 Never use these words or phrases in a point, which readers now take as signs of AI writing: ${AI_TELLS.map((t) => `"${t}"`).join(", ")}.
 ${NO_DASHES}

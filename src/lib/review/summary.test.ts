@@ -544,7 +544,8 @@ describe("Vizzy's suggestions about people", () => {
     const system: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
     const one = await suggestFieldChanges(
       system,
-      { personId: person, changes: { [SEATS]: 7 }, why: 'They said: "we have seven people now"' },
+      // As suggestFromChat makes it: no reason of its own, so no quote.
+      { personId: person, changes: { [SEATS]: 7 }, why: null },
       { db, requestedBy: { type: "system", id: null }, signals: [{ kind: "voice_chat", ref: "su1" }] },
     );
     if (!one.ok) throw new Error(one.error);

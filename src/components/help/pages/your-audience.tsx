@@ -525,10 +525,10 @@ export default function YourAudienceHelp({
             <P>
               Where {w.a} reads its voice chats with AI (
               <Open href="/help/launch-and-waitlist#voice-insights">Read voice chats with AI</Open>), a value someone states for one of
-              the fields Vizzy reads, such as &quot;I grow herbs on my balcony&quot;, becomes a suggestion the same way, with their own
-              words as the reason. It is marked &quot;{fromVoiceChat("Spring sale")}&quot;, with your {w.own} name. Only their own
-              words count: nothing the voice agent said becomes a value, and currency fields are left out. Nothing from the chat goes
-              into Vizzy&apos;s chat.
+              the fields Vizzy reads, such as &quot;I grow herbs on my balcony&quot;, becomes a suggestion the same way. It is marked
+              &quot;{fromVoiceChat("Spring sale")}&quot;, with your {w.own} name, and never quotes what they said, since everyone on
+              your team can read suggestions. Only their own words count: nothing the voice agent said becomes a value, a number they
+              said with a comma is left out, and so are currency fields. Nothing from the chat goes into Vizzy&apos;s chat.
             </P>
           ) : null}
         </>

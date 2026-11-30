@@ -40,6 +40,14 @@ describe("a spoken value as a field stores it", () => {
     expect(spokenValue(SELECT, "A rooftop")).toBeUndefined();
   });
 
+  it("never reads a comma in a number, since '3,5' is three and a half in some languages and 35 is wrong", () => {
+    const n = field({ type: "number" });
+    expect(spokenValue(n, "3,5")).toBeUndefined();
+    expect(spokenValue(n, "1,200")).toBeUndefined();
+    expect(spokenValue(n, "1 200")).toBeUndefined();
+    expect(spokenValue(n, "3.")).toBeUndefined();
+  });
+
   it("splits a multi select on commas and 'and'", () => {
     const multi = { ...SELECT, type: "multi_select" } as RecordField;
     expect(spokenValue(multi, "Balcony and back garden")).toEqual(["opt_balcony", "opt_garden"]);
@@ -51,8 +59,11 @@ describe("a spoken value as a field stores it", () => {
     expect(spokenValue(field({ type: "checkbox" }), "Yes")).toBe(true);
     expect(spokenValue(field({ type: "checkbox" }), "no")).toBe(false);
     expect(spokenValue(field({ type: "checkbox" }), "maybe")).toBeUndefined();
-    expect(spokenValue(field({ type: "number" }), "1,200")).toBe(1200);
+    expect(spokenValue(field({ type: "number" }), "1200")).toBe(1200);
+    expect(spokenValue(field({ type: "number" }), "3.5")).toBe(3.5);
+    expect(spokenValue(field({ type: "number" }), "-2")).toBe(-2);
     expect(spokenValue(field({ type: "number" }), "a dozen")).toBeUndefined();
+    expect(spokenValue(field({ type: "number" }), "12 plots")).toBeUndefined();
     expect(spokenValue(field({ type: "date" }), "2026-12-01")).toBe("2026-12-01");
     expect(spokenValue(field({ type: "date" }), "next spring")).toBeUndefined();
     expect(spokenValue(field({ type: "text" }), " Spreadsheets ")).toBe("Spreadsheets");
@@ -126,12 +137,42 @@ describe("suggesting from a chat", () => {
       personId: person,
       requestedBy: { type: "system", id: null },
       signals: [{ kind: "voice_chat", ref: "su1" }],
-      proposal: { fields: { [SPACE]: "opt_vvvvvv01" }, why: 'They said: "grow herbs on my balcony"' },
+      proposal: { fields: { [SPACE]: "opt_vvvvvv01" }, why: "" },
       state: "proposed",
     });
+    // Never what they said: everyone on the team reads suggestions (decision 41).
+    expect(JSON.stringify(out.action)).not.toMatch(/herbs|on my roof|something else/);
     expect(voiceChatSignupOf(out.action)).toBe("su1");
     // Where it came from, by the launch's name as it is now.
     expect(await voiceChatSources(ctx, [out.action], db as never)).toEqual(new Map([[out.action.id, "From their voice chat on the Spring sale sign-up page"]]));
+  });
+
+  it("drops only the value the save refuses, and still suggests the others", async () => {
+    for (const k of [...FLAGS, "AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED"]) vi.stubEnv(k, "true");
+    const { db, person } = await world();
+    const { saveFieldListChange } = await import("@/lib/audience/fieldList");
+    const admin: TenantContext = { ...ctx, source: "idtoken", userId: "u_admin", role: "admin" };
+    await saveFieldListChange(admin, "person", { baseRev: 2, change: { op: "add", label: "Notes", type: "text", vizzyReads: true }, by, newFieldId: () => NOTE }, db);
+    // Vizzy read their notes cut, so it may never write over them.
+    db.seed("contacts", person, { tenantId: "ten_A", email: "alex.moss@example.com", firstName: "Alex", lastName: "Moss", fields: { [NOTE]: "n".repeat(600) } });
+    const { items } = await insightFieldsFor(ctx, db as never);
+    expect(items.map((f) => f.key)).toContain(NOTE);
+    const out = await suggestFromChat(
+      ctx,
+      {
+        signup: { id: "su1", email: "alex.moss@example.com" },
+        candidates: [
+          { fieldId: NOTE, value: "Wants care tips by email", quote: "send me care tips" },
+          { fieldId: SPACE, value: "Balcony", quote: "grow herbs on my balcony" },
+        ],
+        items,
+        by: { type: "system", id: null },
+      },
+      { db: db as never },
+    );
+    expect(out).toMatchObject({ ok: true, outcome: "created", fields: 1 });
+    if (!out?.ok) throw new Error("not saved");
+    expect(out.action.proposal).toEqual({ fields: { [SPACE]: "opt_vvvvvv01" }, why: "" });
   });
 
   it("makes nothing without a value that fits, or without a person", async () => {

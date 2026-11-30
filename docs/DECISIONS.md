@@ -57,11 +57,15 @@ is Work's Log drafts.
    the read is offered the person fields Vizzy may read whose value can be spoken (select, status,
    multi select, checkbox, number, date, and text fields Vizzy may read; never currency, since minor
    units can't be heard safely). Each grounded value becomes one Vizzy suggestion through
-   `suggestFieldChanges`, with the person's words as the reason, a new `voice_chat` signal naming
-   the sign-up, and who asked: the system for the tick, the admin for Sum up this chat
-   (`requestedBy`). Vizzy suggests on the person's page and Review's Suggestions about people say
-   "From their voice chat on the {launch} sign-up page", read when shown ("a sign-up page" once the
-   sign-up or the launch's name is gone). No words enter Vizzy's chat.
+   `suggestFieldChanges`, with a new `voice_chat` signal naming the sign-up and who asked: the
+   system for the tick, the admin for Sum up this chat (`requestedBy`). It has no reason of its own
+   and never quotes the person: everyone on the team reads suggestions, while only admins read the
+   chat and its summary (decision 41). Vizzy suggests on the person's page and Review's Suggestions
+   about people say "From their voice chat on the {launch} sign-up page", read when shown ("a
+   sign-up page" once the sign-up or the launch's name is gone). Values are checked before the
+   suggestion is made, and one the save refuses on its own (a text value Vizzy read cut) is dropped
+   without losing the others. A number is read only in digits with a "." decimal: "3,5" is skipped,
+   never read as 35. No words enter Vizzy's chat.
 8. **Themes per launch** (decision 22): a new regional collection, `voice_themes` (`vt_<campaignId>`),
    through `forTenant`. Each summary done counts toward its launch (`newSince`); at 10 the launch is
    due (`due`, found by equality) and the lane rebuilds it with one call on `voice_chat.themes`, in

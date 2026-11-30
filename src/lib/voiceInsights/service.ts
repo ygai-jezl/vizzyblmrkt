@@ -140,6 +140,8 @@ export async function summarizeChat(
       return null;
     });
     if (made?.ok) suggested = made.fields;
+    // Why nothing was suggested, by its code only: never a value or a field's name.
+    else if (made && made.error !== "no_change" && made.error !== "already_decided") console.warn(`[voice-insights] no field suggestion for ${ctx.tenantId}: ${made.error}`);
   }
   return { ok: true, insight, fields: read.fields, suggested };
 }

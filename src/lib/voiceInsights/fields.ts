@@ -1,12 +1,12 @@
 import { quoteKey } from "@/lib/agents/grounding";
 import { readFieldList } from "@/lib/audience/fieldList";
-import { suggestFieldChanges, type SuggestResult } from "@/lib/audience/fieldSuggestions";
+import { suggestFieldChanges, vizzyValueFits, type SuggestError, type SuggestResult } from "@/lib/audience/fieldSuggestions";
 import { isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import type { EventActor } from "@/lib/ontology/events";
 import { personIdForSignup } from "@/lib/ontology/personRef";
 import type { TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { isCalendarDay, liveOptions, vizzyReadsField, type FieldValue, type RecordField } from "@/lib/types/recordField";
+import { checkFieldValue, isCalendarDay, liveOptions, vizzyReadsField, type FieldValue, type RecordField } from "@/lib/types/recordField";
 import type { Signup } from "@/lib/types/signup";
 import type { FieldCandidate, InsightField } from "./read";
 
@@ -16,6 +16,10 @@ import type { FieldCandidate, InsightField } from "./read";
  * may read; each value it found, resting on the person's own words, becomes Vizzy's suggestion
  * through suggestFieldChanges on the server, with a `voice_chat` signal naming the sign-up. Someone
  * on the team confirms it on the person's page or in Review. No words enter Vizzy's chat.
+ *
+ * The suggestion never quotes the person: everyone on the team reads suggestions, and only admins
+ * read the chat and its summary (decision 41). The quotes ground each value in ./read.ts and stop
+ * there; the page and Review name the launch it came from instead (./source.ts).
  */
 
 /** The types a spoken value can be read into. An amount's minor units can't be heard safely, so currency is left out. */
@@ -43,6 +47,11 @@ function optionId(field: RecordField, said: string): string | null {
 }
 
 const YES = new Set(["yes", "true", "y", "1"]);
+/**
+ * A number as the prompt asks for it: digits, with "." before any decimals. A comma is never read,
+ * since "3,5" and "3,500" mean different numbers in different languages; such a value is skipped.
+ */
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
 const NO = new Set(["no", "false", "n", "0"]);
 
 /** A spoken value as the field stores it, or undefined when it can't be one. Pure. */
@@ -62,7 +71,8 @@ export function spokenValue(field: RecordField, said: string): FieldValue | unde
       return YES.has(k) ? true : NO.has(k) ? false : undefined;
     }
     case "number": {
-      const n = Number(v.replace(/[,\s]/g, ""));
+      if (!PLAIN_NUMBER.test(v)) return undefined;
+      const n = Number(v);
       return Number.isFinite(n) ? n : undefined;
     }
     case "date":
@@ -74,9 +84,15 @@ export function spokenValue(field: RecordField, said: string): FieldValue | unde
   }
 }
 
+/** A refusal naming one field, which the suggestion can go on without. */
+const ONE_FIELD: ReadonlySet<SuggestError> = new Set(["invalid_value", "field_not_allowed", "archived_field", "unknown_field"]);
+
 /**
- * Suggest the values the chat gave for this sign-up's person, as one suggestion. Null when there
- * is nothing to suggest or no person to suggest it for.
+ * Suggest the values the chat gave for this sign-up's person, as one suggestion, with no reason of
+ * its own: the `voice_chat` signal says where it came from. Null when there is nothing to suggest
+ * or no person to suggest it for. A value the field can't take is left out before the suggestion is
+ * made, and one refused for a reason only the save sees (such as a text value Vizzy read cut) is
+ * dropped on its own, so the other values still go.
  */
 export async function suggestFromChat(
   ctx: TenantContext,
@@ -87,19 +103,23 @@ export async function suggestFromChat(
   if (!personId || !input.candidates.length) return null;
   const byKey = new Map(input.items.map((f) => [f.key, f]));
   const changes: Record<string, FieldValue> = {};
-  const quotes: string[] = [];
   for (const c of input.candidates) {
     const field = byKey.get(c.fieldId);
     const value = field ? spokenValue(field, c.value) : undefined;
-    if (value === undefined) continue;
-    changes[c.fieldId] = value;
-    quotes.push(c.quote);
+    if (!field || value === undefined) continue;
+    const check = checkFieldValue(field, value);
+    if (!check.ok || check.value === null || !vizzyValueFits(field, check.value)) continue;
+    changes[c.fieldId] = check.value;
   }
-  if (!Object.keys(changes).length) return null;
-  const why = `They said: ${[...new Set(quotes)].map((q) => `"${q}"`).join(" ")}`;
-  return suggestFieldChanges(
-    ctx,
-    { personId, changes, why },
-    { db: deps.db, nowMs: deps.nowMs, requestedBy: input.by, signals: [{ kind: "voice_chat", ref: input.signup.id }] },
-  );
+  // Each round drops the one field the save refused, so this ends within one round a field.
+  for (;;) {
+    if (!Object.keys(changes).length) return null;
+    const r = await suggestFieldChanges(
+      ctx,
+      { personId, changes, why: null },
+      { db: deps.db, nowMs: deps.nowMs, requestedBy: input.by, signals: [{ kind: "voice_chat", ref: input.signup.id }] },
+    );
+    if (r.ok || !r.fieldId || !ONE_FIELD.has(r.error) || !(r.fieldId in changes)) return r;
+    delete changes[r.fieldId];
+  }
 }

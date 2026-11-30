@@ -1,4 +1,4 @@
-import { isNextUpKeepUpEnabled } from "@/lib/autopilot/flags";
+import { isAutopilotEnabled, isNextUpKeepUpEnabled } from "@/lib/autopilot/flags";
 import { countStamped } from "@/lib/loops/decisions";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -16,7 +16,8 @@ import { NEXT_UP_DONE_KEPT, nextUpDocId, type NextUpDoc, type NextUpDone, type N
  * nothing unwritten is ever said to be done. Its stamp counts
  * kept once, as when a person uses it: usedPick takes the stamp off, so a pick used by hand and
  * then written counts nothing more. When the last pick leaves, the record says when it is due new
- * picks (`refillAt`); the autopilot lane refills it. Off: picks leave only as before.
+ * picks (`refillAt`); the autopilot lane refills it, so this needs CREATE_ARTICLE_AUTOPILOT_ENABLED.
+ * Off: picks leave only as before.
  */
 
 export interface DoneDeps {
@@ -44,8 +45,11 @@ export function rowQuestionIds(row: Pick<BrandMapPageFacts, "primaryRef" | "ques
   return [...new Set([row.primaryRef, ...(row.questions ?? []).map((q) => q.ref)].filter((id): id is string => Boolean(id)))];
 }
 
-/** The patch that empties the list says when new picks are due. */
-const refillWhenEmpty = (picks: NextUpPick[], at: string): { refillAt?: string } => (picks.length ? {} : { refillAt: at });
+/**
+ * The patch that empties the list says when new picks are due, only where the autopilot lane
+ * (CREATE_ARTICLE_AUTOPILOT_ENABLED) will give them, so the card never promises new picks that won't come.
+ */
+const refillWhenEmpty = (picks: NextUpPick[], at: string): { refillAt?: string } => (picks.length || !isAutopilotEnabled() ? {} : { refillAt: at });
 
 /** The record's patch for a change worked out by withDone. Pure. */
 export const donePatch = (next: NonNullable<ReturnType<typeof withDone>>): Partial<NextUpDoc> => ({

@@ -18,7 +18,7 @@ const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", u
 const B: TenantContext = { tenantId: "ten_B", region: "us", source: "idtoken", userId: "u2", role: "admin" };
 const NOW = new Date("2026-11-28T20:24:00.000Z");
 const now = () => NOW;
-const SWITCHES = ["BRAND_MAP_ENABLED", "BRAND_MAP_PAGES_ENABLED", "BRAND_MAP_NEXT_UP_ENABLED", "NEXT_UP_KEEP_UP_ENABLED"];
+const SWITCHES = ["BRAND_MAP_ENABLED", "BRAND_MAP_PAGES_ENABLED", "BRAND_MAP_NEXT_UP_ENABLED", "NEXT_UP_KEEP_UP_ENABLED", "CREATE_ARTICLE_AUTOPILOT_ENABLED"];
 
 const pick = (n: number, over: Partial<NextUpPick> = {}): NextUpPick => ({
   questionId: `q_knee000${n}`,
@@ -186,13 +186,19 @@ describe("a pick the autopilot takes (dropPick kept)", () => {
     expect(taken.map((t) => t.questionId)).not.toContain("refresh:plan_1");
   });
 
-  it("Not now keeps no done entry; the last pick leaving says new picks are due", async () => {
+  it("Not now keeps no done entry; the last pick leaving says new picks are due, only where the autopilot lane gives them", async () => {
     const db = new FakeFirestore();
     await seedNextUp(db, [pick(1)]);
     await dropPick(A, "q_knee0001", "declined", { db, now });
     const doc = await stored(db);
     expect(doc!.done).toBeUndefined();
     expect(doc!.refillAt).toBe(NOW.toISOString());
+    vi.stubEnv("CREATE_ARTICLE_AUTOPILOT_ENABLED", "false");
+    const without = new FakeFirestore();
+    await seedNextUp(without, [pick(1)]);
+    await writePageRow(A, "p_plan_1", row(), { db: without, now });
+    expect(await stored(without)).toMatchObject({ picks: [], done: [{ questionId: "q_knee0001" }] });
+    expect(await stored(without)).not.toHaveProperty("refillAt");
   });
 
   it("with the switch off, only takes the pick off, as before", async () => {

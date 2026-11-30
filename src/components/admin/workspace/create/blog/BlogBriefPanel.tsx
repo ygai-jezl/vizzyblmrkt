@@ -1210,19 +1210,23 @@ const isWebLink = (url: string) => /^https?:\/\//i.test(url);
  * make, in our words, with who makes each and, once written, whether this article covers it (✓) or
  * not (○); the brief's questions none of them answer; their pages to beat. An article of theirs read
  * before it had points shows its headings instead, here only: they are their words, so the writer
- * never sees them.
+ * never sees them. The count is over the points shown now, and is left out while the last check is
+ * older than them (research ran again since the article was written).
  */
 export function TheirCoverageBox({ coverage, checked }: { coverage: BlogTheirCoverage; checked: BlogTheirPoints | null }) {
   const covered = new Set(checked?.covered ?? []);
   const missing = new Set(checked?.missing ?? []);
-  const total = covered.size + missing.size;
+  const total = coverage.points.length;
+  const coveredNow = coverage.points.filter((p) => covered.has(p.text)).length;
+  const older = Boolean(checked && coverage.at && checked.at < coverage.at);
+  const badge = !total ? "No points read yet" : !checked ? "Checked once the article is written" : older ? "Checked again when the article is next written" : `You cover ${coveredNow} of ${total} of their points`;
   const standIns = coverage.pages.filter((p) => p.headings?.length);
   return (
     <section aria-label="What they cover" className="space-y-2.5 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100">What they cover</span>
         <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
-          {total ? `You cover ${covered.size} of ${total} of their points` : coverage.points.length ? "Checked once the article is written" : "No points read yet"}
+          {badge}
         </span>
       </div>
       {coverage.points.length ? (

@@ -57,13 +57,21 @@ describe("What they cover in the article's brief (COMPETITOR_COVERAGE_ENABLED)",
     expect(out).toContain(THEIR_WORDS_LINE);
   });
 
-  it("once written: how many of their points the article covers, and which are missing", () => {
-    const checked = { covered: ["Clicking without pain is usually harmless", "Strengthen the quads and glutes first"], missing: ["Warm up before deep squats"], at: "2026-11-30T11:00:00.000Z" };
+  it("once written: how many of the points shown the article covers, and which are missing", () => {
+    // A point checked before research ran again, and no longer on the list, doesn't count.
+    const checked = { covered: ["Clicking without pain is usually harmless", "Strengthen the quads and glutes first", "Ice it twice a day"], missing: ["Warm up before deep squats"], at: "2026-11-30T11:00:00.000Z" };
     const out = html(controls({ theirCoverage: { checked } }));
     expect(out).toContain("You cover 2 of 3 of their points");
     expect(out.match(/✓/g)).toHaveLength(2);
     expect(out.match(/○/g)).toHaveLength(1);
     expect(out).toContain("Warm up before deep squats<span class=\"ml-1 text-[11px] text-amber-700 dark:text-amber-400\">(missing)</span>");
+  });
+
+  it("leaves the count out while the last check is older than the points shown", () => {
+    const checked = { covered: ["Clicking without pain is usually harmless"], missing: ["Warm up before deep squats"], at: "2026-11-29T09:00:00.000Z" };
+    const out = html(controls({ theirCoverage: { checked } }));
+    expect(out).not.toContain("You cover");
+    expect(out).toContain("Checked again when the article is next written");
   });
 
   it("keeps to house style", () => {

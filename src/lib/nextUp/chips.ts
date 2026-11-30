@@ -154,3 +154,25 @@ export async function keepNextUpTrue(ctx: TenantContext, doc: NextUpDoc | null, 
     return doc;
   }
 }
+
+/**
+ * Before the autopilot takes a pick (NEXT_UP_KEEP_UP_ENABLED): every question pick whose question
+ * already has an article, planned, written or live, leaves for Done lately, so a run never writes
+ * it again. The record as it is now. Best effort: on a failure, the record as given. Off: as given.
+ */
+export async function retireWritten(ctx: TenantContext, doc: NextUpDoc, deps: ChipDeps = {}): Promise<NextUpDoc> {
+  if (!isNextUpKeepUpEnabled()) return doc;
+  const picks = doc.picks.filter(isQuestionPick);
+  if (!picks.length) return doc;
+  try {
+    const qs = await questionsOf(ctx, picks, deps);
+    const retire = picks.flatMap((p): Retire[] => {
+      const q = qs.get(p.questionId);
+      return q && q.state !== "open" ? [retiredBy(q)] : [];
+    });
+    return (retire.length ? await retirePicks(ctx, retire, deps) : null) ?? doc;
+  } catch (err) {
+    console.warn("[next up] checking picks before a run took one failed", err instanceof Error ? err.message.slice(0, 200) : "error");
+    return doc;
+  }
+}

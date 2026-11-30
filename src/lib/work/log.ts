@@ -146,7 +146,7 @@ export async function logDay(scope: WorkScope, day: string | null, deps: WorkDep
     loading,
     shown === today ? dueChecks(scope, deps) : Promise.resolve({ tasks: [], regionsDown: [] }),
     shown === today ? Promise.resolve(null) : listWorkLog(scope.organisationId, { from: railFrom, to: railTo, limit: LOG_ROWS }, deps),
-    // A person's view of Vizzy's drafts: a coding agent's key (get_log, and its REST read) reads none (ADR-0032).
+    // A person's view of Vizzy's drafts: a coding agent's key (get_log, and its REST read) reads none (ADR-0034).
     isAgentRecordEnabled() && scope.actor.kind !== "coding_agent"
       ? logDrafts(scope, { from: dayFrom, to, workVizzy: isWorkVizzyEnabled() }, loading.then((l) => new Map(l.tasks.map((t) => [t.id, t]))), deps)
       : Promise.resolve(null),

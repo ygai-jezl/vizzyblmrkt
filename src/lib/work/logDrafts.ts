@@ -154,7 +154,7 @@ async function brandDrafts(
   const nowMs = nowOf(deps).getTime();
   const [record, work] = await Promise.all([
     draftsMadeBetween(ctx, { from: q.from, to: q.to, admin: q.admin }, { db, nowMs }),
-    // A coding agent's suggestion (K's Work slice, ADR-0032) isn't Vizzy's: it waits in Review's
+    // A coding agent's suggestion (K's Work slice, ADR-0034) isn't Vizzy's: it waits in Review's
     // From your coding agents, for its key's person and the owners, so it is neither listed nor
     // counted here. The read pages past them, so they never push Vizzy's out or turn on "at least".
     q.workVizzy ? actionsMadeBetween(ctx, WORK_SUGGEST_ACTION, q, db, notCodingAgent) : Promise.resolve({ rows: [] as AgentAction[], atLeast: false }),

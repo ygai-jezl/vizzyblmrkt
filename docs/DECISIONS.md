@@ -4,7 +4,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
-## ADR-0032 · Work keys: a person's coding agent works from Work through an MCP server in the app, and its Claude Code chats are kept as coding sessions (K's Work slice) (2026-11-28)
+## ADR-0034 · Work keys: a person's coding agent works from Work through an MCP server in the app, and its Claude Code chats are kept as coding sessions (K's Work slice) (2026-11-28)
 
 Context: Work (ADR-0020) holds a team's tasks and its daily log, but a coding agent such as
 Claude Code or Cursor could reach it only through a person typing. The company loop needs the
@@ -15,9 +15,10 @@ is saved for the next session and for people. The CRM plan's piece K (wave 4: th
 webhooks and the brand MCP server) is bigger than that, so this is K's Work slice alone. The owner
 approved plan-work-k v3 on 28 Nov 2026 with every pick: its five departures from the Work plan and
 questions 1 to 16 as recommended. Branch `feat/work-k` from dev `7ac962ae`, merged with dev up to
-#289. ADR-0027 to ADR-0029 are learning loops steps 3 to 5, and dev took ADR-0030 (linking a GitHub
-App install) and ADR-0031 (Drafts from Vizzy on Work's Log) while this was open, so this is
-ADR-0032. No new service, scheduler job, secret, dependency, Google API or rules change.
+#295. ADR-0027 to ADR-0029 are learning loops steps 3 to 5, and dev took ADR-0030 (linking a GitHub
+App install), ADR-0031 (Drafts from Vizzy on Work's Log), ADR-0032 (voice chat insights) and
+ADR-0033 (AI credits) while this was open, so this is ADR-0034. No new service, scheduler job,
+secret, dependency, Google API or rules change.
 
 ### Decided
 

@@ -14,7 +14,7 @@ import { LUMEN_US, NINA } from "./testing/fixtures";
 import { keyCall } from "./testing/keyCall";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
 
-// One list of drafts (ADR-0031) with coding agents beside Vizzy (K's Work slice, ADR-0032). A task
+// One list of drafts (ADR-0031) with coding agents beside Vizzy (K's Work slice, ADR-0034). A task
 // a coding agent suggests through its person's Work key waits once, in Review's From your coding
 // agents; Drafts from Vizzy on the Log stays Vizzy's, so it neither lists nor counts the agent's.
 // Made up Lumen Notes, in New York: Nina owns it, Sam is a member.

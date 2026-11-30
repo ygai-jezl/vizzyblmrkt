@@ -12,6 +12,7 @@ import { nextUpDocId, type NextUpPick } from "@/lib/types/autopilot";
 import { addLearned, clearLearned, learnedLine, listLearned, removeLearned, type LearnedDeps } from "./learned";
 import { isRateLimited } from "@/lib/tenant/rateLimit";
 import { dropPick, pickNextUp, readNextUp, usedPick, type PickDeps } from "@/lib/nextUp/pick";
+import { keepNextUpTrue } from "@/lib/nextUp/chips";
 import type { AutopilotRun } from "@/lib/types/autopilot";
 import { advanceRun, type AdvanceDeps } from "./advance";
 import { createRun, draftsThisMonth, freshRunId, getRun, heldQuestionIds, readyToWrite, recentRuns, updateTrays } from "./runs";
@@ -80,7 +81,9 @@ export async function readNextUpApi(ctx: TenantContext, deps: NextUpAdminDeps = 
   if (blocked) return blocked;
   // Questions scheduled runs sorted and left ready to write (last 7 days), newest first. `ready` is the newest.
   const readyAll = isAutopilotEnabled() ? readyToWrite(await recentRuns(ctx, 100, deps).catch(() => []), Date.now()).map(runView) : [];
-  return { status: 200, body: { nextUp: await readNextUp(ctx, deps), ready: readyAll[0] ?? null, readyAll } };
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): the chips' numbers checked again, at most hourly. Off: as stored.
+  const nextUp = await keepNextUpTrue(ctx, await readNextUp(ctx, deps), { db: deps.db });
+  return { status: 200, body: { nextUp, ready: readyAll[0] ?? null, readyAll } };
 }
 
 /** Choose again now (members may: picking costs one model call, and it is rate limited). */

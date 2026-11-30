@@ -8,7 +8,7 @@ import { computeCoverage } from "@/lib/content/blog/coverage";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Competitor, CompetitorArticle } from "@/lib/types/competitor";
-import { listArticles, listReadArticles } from "./articles";
+import { listArticles, listReadArticleFacts, listReadArticles } from "./articles";
 import { isCompetitorArticlesEnabled } from "./flags";
 import { listCompetitors } from "./store";
 
@@ -282,6 +282,35 @@ export function subjectFlagsFrom(
 ): Record<string, { they: number; flag: CoverageFlag }> {
   const view = coverageFrom(articles, competitors, subjects, { nowMs, allSubjects: false, maxRows: Number.MAX_SAFE_INTEGER });
   return Object.fromEntries(view.rows.filter((r) => r.they > 0).map((r) => [r.subjectId, { they: r.they, flag: r.flag }]));
+}
+
+/**
+ * The brand's decided subjects by id with their names, as ourSubjects keys them, without reading
+ * pages: what counting their articles needs (their own count, `you`, plays no part in it).
+ */
+async function subjectNames(ctx: TenantContext, deps: CoverageDeps): Promise<Map<string, OurSubject>> {
+  const map = await decidedBrandMap(ctx, deps.db).catch(() => null);
+  if (!map) return new Map();
+  if (isBrandMapScaleEnabled() && map.moved) {
+    const rows = await listSubjects(ctx, { status: "decided" }, { db: deps.db }).catch(() => []);
+    return new Map(rows.filter((r) => !r.mergedInto).map((r) => [r.id, { name: r.name, you: 0 }]));
+  }
+  return new Map(map.subjects.map((s) => [s.id, { name: s.name, you: 0 }]));
+}
+
+/**
+ * How many articles the watched competitors published on each subject in the 90 days before
+ * `nowMs`, for Next up's chips (NEXT_UP_KEEP_UP_ENABLED): counted exactly as Next up counts them
+ * when it picks (competitorSubjectFlags, through subjectFlagsFrom), so an article put on the
+ * subject counts, and so does one that fitted none whose topic is now the subject's name. The
+ * same query, reading only the fields the count uses. Null when this brand doesn't have
+ * competitor articles.
+ */
+export async function theirArticlesOn(ctx: TenantContext, subjectIds: string[], nowMs: number, deps: CoverageDeps = {}): Promise<Map<string, number> | null> {
+  if (!(await mayRead(ctx, deps).catch(() => false))) return null;
+  const [articles, competitors, subjects] = await Promise.all([listReadArticleFacts(ctx, deps), listCompetitors(ctx, deps), subjectNames(ctx, deps)]);
+  const flags = subjectFlagsFrom(articles as CompetitorArticle[], competitors, subjects, nowMs);
+  return new Map([...new Set(subjectIds)].map((id) => [id, flags[id]?.they ?? 0] as const));
 }
 
 /** For the brand map's subject list. Null when this brand doesn't have it. */

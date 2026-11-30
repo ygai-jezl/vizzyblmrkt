@@ -288,12 +288,33 @@ describe("choosing Next up", () => {
     expect(week.c.next_up!.next_up).toEqual({ v0: { none: { made: 3, kept: 1 } } });
   });
 
+  it("with Next up keeping up, keeps each pick's numbers and when, says no new picks are due, and keeps Done lately", async () => {
+    for (const k of ["BRAND_MAP_PAGES_ENABLED", "NEXT_UP_KEEP_UP_ENABLED"]) vi.stubEnv(k, "true");
+    const d = await setup();
+    d.generate = async () => null;
+    await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 60_000 }, d);
+    const done = [{ questionId: "q_aaaaaaa9", question: "Question 9?", planId: "plan_9", workspaceId: "ws1", state: "live", url: "https://acme.example/blog/9", at: "2026-11-17T09:00:00.000Z" }];
+    await new TenantCollection(d.db, "next_up", "ten_A").update("nu_ten_A", { done, refillAt: "2026-11-18T11:00:00.000Z" } as never);
+    const got = await pickNextUp(A, { by: "schedule", deadlineMs: Date.now() + 60_000 }, d);
+    expect(got.ok && got.doc.picks[0]!.numbers).toEqual({ answered: 2, total: 7, lastArticleAt: "2026-10-08T00:00:00.000Z", theirArticles: 3, since: "2026-08-20" });
+    const saved = await readNextUp(A, d);
+    expect(saved).toMatchObject({ checkedAt: NOW.toISOString(), refillAt: null, done });
+    // Without competitor articles, their count isn't known.
+    d.flags = async () => null;
+    const without = await pickNextUp(A, { by: "schedule", deadlineMs: Date.now() + 60_000 }, d);
+    expect(without.ok && without.doc.picks[0]!.numbers).toMatchObject({ theirArticles: null, since: null });
+  });
+
   it("with LOOPS_ENABLED off keeps picks as before, with no made, and never opens loop_days (decision 22)", async () => {
     const d = await setup();
     d.generate = async () => null;
     const got = await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 60_000 }, d);
     expect(got.ok && got.doc.picks).toHaveLength(3);
     for (const p of (await readNextUp(A, d))!.picks) expect(p).not.toHaveProperty("made");
+    // Next up keeping up is off too: no numbers, and nothing more on the record.
+    for (const p of (await readNextUp(A, d))!.picks) expect(p).not.toHaveProperty("numbers");
+    expect(await readNextUp(A, d)).not.toHaveProperty("checkedAt");
+    expect(await readNextUp(A, d)).not.toHaveProperty("refillAt");
     expect(await dropPick(A, "q_aaaaaaa2", "kept", d)).not.toBeNull();
     expect(await usedPick(A, "q_aaaaaaa1", d)).toBe(false);
     expect(d.db.collectionCalls("loop_days")).toBe(0);

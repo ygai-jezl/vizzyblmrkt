@@ -120,25 +120,32 @@ export function withDone(
 }
 
 /**
- * Move picks to Done lately, or bring their done entries up to date (NEXT_UP_KEEP_UP_ENABLED), in
- * one transaction, then count each pick that left kept against its stamp. True when the record
- * changed. Off: nothing is read or written.
+ * More to write in the same transaction, from the picks still on the list and the record as it is
+ * (chips.ts: their numbers, and when they were checked), or null for nothing more.
  */
-export async function retirePicks(ctx: TenantContext, retire: Retire[], deps: DoneDeps = {}): Promise<boolean> {
-  if (!isNextUpKeepUpEnabled() || !retire.length) return false;
+export type AlsoPatch = (picks: NextUpPick[], cur: NextUpDoc) => Partial<Pick<NextUpDoc, "picks" | "checkedAt">> | null;
+
+/**
+ * Move picks to Done lately, or bring their done entries up to date (NEXT_UP_KEEP_UP_ENABLED), in
+ * one transaction with whatever `also` adds, then count each pick that left kept against its
+ * stamp. The record as saved, or null when nothing changed. Off: nothing is read or written.
+ */
+export async function retirePicks(ctx: TenantContext, retire: Retire[], deps: DoneDeps = {}, also?: AlsoPatch): Promise<NextUpDoc | null> {
+  if (!isNextUpKeepUpEnabled() || (!retire.length && !also)) return null;
   const at = nowOf(deps).toISOString();
   let left: NextUpPick[] = [];
   const doc = await forTenant(ctx, deps.db).nextUp.claim(nextUpDocId(ctx.tenantId), (cur) => {
     // Each attempt of the transaction decides afresh; the last one is what was written.
     left = [];
-    const next = withDone(cur, retire, at);
-    if (!next) return null;
-    left = next.left;
-    return donePatch(next);
+    const next = retire.length ? withDone(cur, retire, at) : null;
+    const extra = also?.(next?.picks ?? cur.picks, cur) ?? null;
+    if (!next && !extra) return null;
+    left = next?.left ?? [];
+    return { ...(next ? donePatch(next) : {}), ...extra };
   });
-  if (!doc) return false;
+  if (!doc) return null;
   for (const p of left) await countStamped(ctx, p.made, { kept: 1 }, { db: deps.db });
-  return true;
+  return doc;
 }
 
 /**
@@ -158,11 +165,12 @@ export async function pickWritten(ctx: TenantContext, row: Pick<BrandMapPageFact
     const ours = ids.filter((id) => doc.picks.some((p) => p.questionId === id && isQuestionPick(p)) || (doc.done ?? []).some((d) => d.questionId === id));
     if (!ours.length) return false;
     const state: NextUpDone["state"] = row.state === "live" ? "live" : "writing";
-    return await retirePicks(
+    const saved = await retirePicks(
       ctx,
       ours.map((questionId) => ({ questionId, state, planId: row.planId, workspaceId: row.workspaceId, url: row.url, liveAt: row.liveAt })),
       deps,
     );
+    return Boolean(saved);
   } catch (err) {
     console.warn("[next up] moving a written pick to Done lately failed", err instanceof Error ? err.message.slice(0, 200) : "error");
     return false;

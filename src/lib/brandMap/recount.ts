@@ -1,3 +1,4 @@
+import { isNextUpKeepUpEnabled } from "@/lib/autopilot/flags";
 import { forTenant } from "@/lib/tenant";
 import { brandMapRecords, MAX_IN } from "@/lib/tenant/brandMapRecords";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -133,6 +134,17 @@ export function countsOf(coverage: SubjectCoverage): { counts: SubjectCounts; an
 
 const sameCounts = (a: unknown, b: SubjectCounts) => JSON.stringify(a) === JSON.stringify(b);
 
+/** When an article written for the subject last went live, from its rows; null for none. Pure. */
+export function lastLiveOf(rows: Array<Pick<BrandMapPage, "kind" | "subjectId" | "liveAt">>, subjectId: string): string | null {
+  return (
+    rows
+      .filter((r) => r.kind === "article" && r.subjectId === subjectId && r.liveAt)
+      .map((r) => r.liveAt!)
+      .sort()
+      .at(-1) ?? null
+  );
+}
+
 /**
  * Work a subject's counts out again; store them, and its group's totals, when they changed
  * (`group: false` leaves the group to the caller, which adds up each group once).
@@ -145,15 +157,18 @@ export async function recountSubject(ctx: TenantContext, subjectId: string, deps
   // The lists too: one question answered in place of another leaves the counts the same.
   const sameIds = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
   const s = read.subject;
-  if (
+  // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): when its last article went live, for Next up's chips on a moved map.
+  const keepUp = isNextUpKeepUpEnabled();
+  const lastLiveAt = keepUp ? lastLiveOf(read.rows, s.id) : undefined;
+  const countsChanged =
     !sameCounts(s.counts, counts) ||
     s.answeredShare !== share ||
     !sameIds(s.answeredIds, answeredIds) ||
     !sameIds(s.draftedIds, draftedIds) ||
-    !sameIds(s.plannedIds, plannedIds)
-  ) {
-    await brandMapRecords(ctx, deps.db).claim("sub", read.subject.id, () => ({ counts, answeredShare: share, answeredIds, draftedIds, plannedIds }));
-    if (opts.group !== false) await recountGroup(ctx, read.subject.groupId, deps);
+    !sameIds(s.plannedIds, plannedIds);
+  if (countsChanged || (keepUp && s.lastLiveAt !== lastLiveAt)) {
+    await brandMapRecords(ctx, deps.db).claim("sub", read.subject.id, () => ({ counts, answeredShare: share, answeredIds, draftedIds, plannedIds, ...(keepUp ? { lastLiveAt } : {}) }));
+    if (countsChanged && opts.group !== false) await recountGroup(ctx, read.subject.groupId, deps);
   }
   return read;
 }

@@ -1,11 +1,13 @@
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { listBrandMapPages } from "@/lib/brandMap/pages";
 import { parseQuestion, parseSubject } from "@/lib/brandMap/records";
+import { lastLiveOf } from "@/lib/brandMap/recount";
 import { readBrandMap } from "@/lib/brandMap/store";
 import { computeCoverage } from "@/lib/content/blog/coverage";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import type { BrandMapPage } from "@/lib/types/brandMapPage";
+import type { BrandMapPage, BrandMapPageState } from "@/lib/types/brandMapPage";
+import { forTenant } from "@/lib/tenant";
 import type { BlogIntent } from "@/lib/types/contentPlan";
 
 /**
@@ -29,7 +31,36 @@ export interface QuestionNow {
   /** Its subject's questions, and how many are answered. */
   answered: number;
   total: number;
+  /**
+   * When an article written for its subject last went live, null for none: from the rows read on a
+   * small map, from the subject record on a moved map (absent there until it is kept, with
+   * NEXT_UP_KEEP_UP_ENABLED).
+   */
+  lastLiveAt?: string | null;
+  /**
+   * With `pages` asked for: the article that answers it, plans it or drafts it, furthest along
+   * first, or null when no article row names it (a page of the site, or a match by meaning).
+   */
+  page?: AnsweringArticle | null;
 }
+
+/** An article row that answers a question, as Next up's Done lately keeps it. */
+export interface AnsweringArticle {
+  planId: string | null;
+  workspaceId: string | null;
+  url: string | null;
+  state: BrandMapPageState;
+}
+
+export interface QuestionOpts {
+  /** On a small map, work coverage out for these subjects only (a question on another is left out). */
+  subjectIds?: string[];
+  /** Name the article answering each question that isn't open (`page`): from coverage on a small map, by the rows' question ids on a moved map. */
+  pages?: boolean;
+}
+
+const ALONG: Record<BrandMapPageState, number> = { planned: 0, draft: 1, approved: 2, live: 3 };
+const IN_CHUNK = 30;
 
 export interface QuestionDeps {
   db?: FirestoreLike;
@@ -38,7 +69,7 @@ export interface QuestionDeps {
 }
 
 /** The decided questions named, with their state now; a question no longer on the map is left out. */
-export async function questionsNow(ctx: TenantContext, ids: string[], deps: QuestionDeps = {}): Promise<Map<string, QuestionNow>> {
+export async function questionsNow(ctx: TenantContext, ids: string[], deps: QuestionDeps = {}, opts: QuestionOpts = {}): Promise<Map<string, QuestionNow>> {
   const out = new Map<string, QuestionNow>();
   const want = [...new Set(ids)];
   if (!want.length) return out;
@@ -72,16 +103,50 @@ export async function questionsNow(ctx: TenantContext, ids: string[], deps: Ques
         state,
         answered: s.counts.answered,
         total: s.counts.questions,
+        ...(s.lastLiveAt !== undefined ? { lastLiveAt: s.lastLiveAt } : {}),
       });
+    }
+    if (opts.pages) {
+      // The article rows naming each question that isn't open (`refs`, kept on every row at this size; its index exists).
+      const closed = [...out.values()].filter((q) => q.state !== "open").map((q) => q.id);
+      const pages = forTenant(ctx, deps.db).brandMapPages;
+      const chunks = Array.from({ length: Math.ceil(closed.length / IN_CHUNK) }, (_, i) => closed.slice(i * IN_CHUNK, (i + 1) * IN_CHUNK));
+      const rows = (
+        await Promise.all(chunks.map((c) => pages.findFields(["kind", "planId", "workspaceId", "url", "state", "refs"], { where: [["refs", "array-contains-any", c]], limit: 200 }).catch(() => [])))
+      ).flat();
+      for (const id of closed) {
+        const best = rows
+          .filter((r) => r.kind === "article" && (r.refs ?? []).includes(id))
+          .sort((a, b) => (ALONG[b.state] ?? 0) - (ALONG[a.state] ?? 0))[0];
+        out.set(id, { ...out.get(id)!, page: best ? { planId: best.planId ?? null, workspaceId: best.workspaceId ?? null, url: best.url ?? null, state: best.state } : null });
+      }
     }
     return out;
   }
   const rows = await (deps.pages ?? ((c) => listBrandMapPages(c, deps.db)))(ctx).catch(() => [] as BrandMapPage[]);
-  const cov = computeCoverage(read.map, rows);
+  // Coverage one subject at a time is the same as the whole map's (recount.test.ts), so only the subjects asked for are worked out.
+  const only = opts.subjectIds ? new Set(opts.subjectIds) : null;
+  const cov = computeCoverage(only ? { ...read.map, subjects: read.map.subjects.filter((s) => only.has(s.id)) } : read.map, rows);
   for (const s of cov.subjects) {
+    const lastLiveAt = lastLiveOf(rows, s.id);
     for (const q of s.questions) {
       if (!want.includes(q.id)) continue;
-      out.set(q.id, { id: q.id, text: q.text, intent: q.intent, situationIds: [], answeredBy: null, notAnsweredBy: [], subjectId: s.id, subjectName: s.name, state: q.state, answered: s.answered, total: s.questions.length });
+      const article = opts.pages && q.state !== "open" ? (q.pages.find((p) => p.kind === "article") ?? null) : undefined;
+      out.set(q.id, {
+        id: q.id,
+        text: q.text,
+        intent: q.intent,
+        situationIds: [],
+        answeredBy: null,
+        notAnsweredBy: [],
+        subjectId: s.id,
+        subjectName: s.name,
+        state: q.state,
+        answered: s.answered,
+        total: s.questions.length,
+        lastLiveAt,
+        ...(article !== undefined ? { page: article && { planId: article.planId, workspaceId: article.workspaceId, url: article.url, state: article.state } } : {}),
+      });
     }
   }
   return out;

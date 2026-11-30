@@ -639,6 +639,8 @@ describe("the Log's Drafts from Vizzy (ADR-0031)", () => {
     logBrands: [{ id: "ten_fernhill", name: "Fernhill Plants" }],
     wholeBusiness: false,
     draft: null,
+    // What K's Work slice adds to the Log, as it reads with no coding agents: Fernhill Plants builds no software.
+    agents: NO_LOG_AGENTS,
   });
 
   it("draws nothing of drafts while the agent record is off", () => {

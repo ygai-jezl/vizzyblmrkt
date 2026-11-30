@@ -1401,19 +1401,23 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "next_up",
     name: "Next up",
-    description: "The brand's three best next articles, one record per brand, worked out again as things change.",
+    description:
+      "The brand's three best next articles, one record per brand, worked out again as things change. With NEXT_UP_KEEP_UP_ENABLED, a pick whose question gets an article moves to its Done lately list (the 10 newest, writing then live), each pick keeps the numbers its chips say, checked again at most hourly, and an emptied list is refilled once a day.",
     place: "content",
     status: "built",
     madeBy: ["next_up", "next_up_order", "refresh_share", "competitor_topics", "competitor_coverage", "search_rerank", "repeat_match", "ai_answer_match"],
     home: "brand",
     personal: "none",
     stores: [regional("next_up")],
-    links: [{ to: "brand_question", via: "the questions it picked", many: true }],
+    links: [
+      { to: "brand_question", via: "the questions it picked", many: true },
+      { to: "content_plan", via: "Done lately: the article written for each pick that left", many: true },
+    ],
     events: [],
     erase: { none: "worked out again each time" },
     export: { none: NOT_PERSONAL },
     search: { none: "a short list read by Vizzy through get_next_up" },
-    numbers: { meanings: ["repeatSimilarity", "questionsLeftOut", "questionsLinkedByMeaning"], tool: "get_next_up" },
+    numbers: { meanings: ["repeatSimilarity", "questionsLeftOut", "questionsLinkedByMeaning", "subjectQuestionsAnswered", "subjectQuestions", "subjectTheirArticles"], tool: "get_next_up" },
   },
   {
     id: "autopilot_run",

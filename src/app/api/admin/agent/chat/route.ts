@@ -18,7 +18,9 @@ import {
   addChatUsage,
   subAgentBuilt,
   chatTurnActions,
+  agentErrorCode,
 } from "@/lib/agents/agentRuntime";
+import { isVizzyChatExpiryEnabled } from "@/lib/agents/flags";
 import { mintCanvasContextOrNull } from "@/lib/canvas/auth";
 import { getTenantById } from "@/lib/tenant/registry";
 import { normalizeLocale } from "@/lib/i18n/locale";
@@ -124,6 +126,7 @@ export async function POST(req: Request) {
       };
 
       let resolvedSession = sessionId ?? null;
+      const chatExpiry = isVizzyChatExpiryEnabled();
       // Vizzy's own model calls this turn, by model: counted for the brand however the turn ends.
       const tokens = new Map<string, ModelTokens>();
       // The agent's stream had started: a turn that breaks after this may have used tokens it never reported.
@@ -140,7 +143,16 @@ export async function POST(req: Request) {
           try {
             resolvedSession = await createAgentSession(userId);
           } catch (err) {
-            console.warn("[agent-chat] session create failed, auto-creating:", err);
+            if (chatExpiry) console.warn("[agent-chat] session create failed:", agentErrorCode(err));
+            else console.warn("[agent-chat] session create failed, auto-creating:", err);
+          }
+          // VIZZY_CHAT_EXPIRY_ENABLED (ADR-0035): never a turn without a chat of our own, since one
+          // the engine made by itself would keep Google's 365 day default. The browser shows its
+          // own retry message for an error with no words, and nothing is counted.
+          if (!resolvedSession && chatExpiry) {
+            emit({ type: "error" });
+            emit({ type: "done" });
+            return;
           }
         }
 

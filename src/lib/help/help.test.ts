@@ -103,6 +103,10 @@ vi.hoisted(() => {
   process.env.CREATE_ARTICLE_AUTOPILOT_ENABLED = "true";
   // Next up keeps up: its lines in Next up, Autopilot and Review, so their links and style are checked too.
   process.env.NEXT_UP_KEEP_UP_ENABLED = "true";
+  process.env.COMPETITORS_ENABLED = "true";
+  process.env.COMPETITOR_ARTICLES_ENABLED = "true";
+  process.env.COMPETITOR_ARTICLES_PLANNING_ENABLED = "true";
+  process.env.COMPETITOR_COVERAGE_ENABLED = "true";
   process.env.CONTENT_APPROVED_EXAMPLES_ENABLED = "true";
   process.env.BRAND_MAP_ENABLED = "true";
   process.env.BRAND_MAP_PAGES_ENABLED = "true";

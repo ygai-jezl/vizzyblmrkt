@@ -29,6 +29,8 @@ import { suggestionForForm } from "./suggestions";
 import type { SuggestedTask } from "./suggestion";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import { DRAFT_COPY, logDraftLine, type DecisionDraft } from "./draft";
+import { agentChipsFor, taskAgentsFor } from "./agentScreens";
+import type { TaskAgents } from "./taskAgents";
 import { readDecisionDraft, readLogDraft } from "./drafts";
 import type { EntryState, WorkLink } from "./types";
 
@@ -127,6 +129,8 @@ export interface ListScreen extends WorkChrome {
   unreadable: number;
   /** No task at all yet: the first visit. */
   empty: boolean;
+  /** The organisation builds software (K's Work slice, decision 23): Connect an AI app and the foot line about Work keys show. */
+  buildsSoftware: boolean;
 }
 
 /** The list's filters from the address, as the list uses them: a brand the person can't use is dropped, and the brand view has none. */
@@ -152,18 +156,30 @@ export async function listScreen(scope: WorkScope, params: URLSearchParams, deps
     const all = await listTasks(scope, { ...filters, status: "all" }, deps);
     empty = all.ok && all.value.tasks.length === 0 && all.value.regionsDown.length === 0;
   }
-  const names = await ideaNames(scope, list.tasks.flatMap((v) => ideasOf(v.task)), deps);
+  const [names, agents] = await Promise.all([
+    ideaNames(scope, list.tasks.flatMap((v) => ideasOf(v.task)), deps),
+    agentChipsFor(
+      scope,
+      list.tasks.map((v) => v.task),
+      deps,
+    ),
+  ]);
   const now = nowOf(deps);
   return {
     ...chromeOf(scope),
     filters,
     brands: list.brands.map((b) => ({ id: b.id, name: b.name })),
-    rows: list.tasks.map((v) => rowOf(v, { timeZone: zoneForTask(scope, v.task), now, ideaName: (b, i) => names[`${b}:${i}`], ideaWords: isIdeaWordsEnabled() })),
+    rows: list.tasks.map((v) => {
+      const row = rowOf(v, { timeZone: zoneForTask(scope, v.task), now, ideaName: (b, i) => names[`${b}:${i}`], ideaWords: isIdeaWordsEnabled() });
+      const chip = agents.chips[v.task.id];
+      return chip ? { ...row, agent: chip } : row;
+    }),
     counts: list.counts,
     regionsDown: list.regionsDown.map((d) => d.name),
     regionsFull: list.regionsFull.map((d) => d.name),
     unreadable: list.unreadable,
     empty,
+    buildsSoftware: agents.buildsSoftware,
   };
 }
 
@@ -377,17 +393,21 @@ export interface TaskScreen extends WorkChrome {
   afterRef: number | null;
   /** On a task added from a Vizzy suggestion: where Vizzy wrote it from, and what it suggested for each field the person changed. */
   suggested: { from: string; edited: Array<{ label: string; was: string }> } | null;
-  /** Opened from a decision Vizzy drafted in chat (`?decision=aa_…`): the draft to choose on, or why it can't be. */
+  /** Opened from a decision Vizzy or a coding agent drafted (`?decision=aa_…`): the draft to choose on, or why it can't be. */
   draftedDecision: DraftedDecision | { gone: string } | null;
+  /** Coding agents on the task (K's Work slice, WORK_KEYS_ENABLED; NO_AGENTS while off). */
+  agents: TaskAgents;
 }
 
-/** A decision Vizzy drafted, as the task page offers it: the person chooses, and it saves. */
+/** A decision Vizzy or a coding agent drafted, as the task page offers it: the person chooses, and it saves. */
 export interface DraftedDecision {
   id: AgentActionId;
   rev: number;
   question: string;
   options: DecisionDraft["options"];
   recommended: DecisionDraft["recommended"];
+  /** Who drafted it: "Vizzy", or a coding agent's app ("Claude Code"). */
+  by?: string;
 }
 
 /**
@@ -425,28 +445,33 @@ async function draftedDecisionOf(scope: WorkScope, task: WorkTask, id: string | 
   if (!r.ok) return { gone: r.error === "draft_decided" ? DRAFT_COPY.decisionDraftGone : r.message };
   const d = r.value.draft;
   if (d.taskId !== task.id) return { gone: WORK_MESSAGES.draft_missing };
-  return { id: r.value.actionId, rev: r.value.rev, question: d.question, options: d.options, recommended: d.recommended };
+  const by = r.value.by.kind === "coding_agent" ? WORK_KEY_APP_LABEL[r.value.by.app] : "Vizzy";
+  return { id: r.value.actionId, rev: r.value.rev, question: d.question, options: d.options, recommended: d.recommended, by };
 }
 
 /** One task the person sees, with what its forms offer, or null (not found, never forbidden). */
 export async function taskScreen(scope: WorkScope, ref: number, deps: WorkDeps = {}, opts: { decisionDraft?: string | null } = {}): Promise<TaskScreen | null> {
-  const r = await readTaskScreen(scope, ref, deps, opts);
+  const r = await readTaskScreen(scope, ref, deps, { ...opts, agentDrafts: true });
   return r && "unread" in r ? null : r;
 }
 
-/** The same, or the names of the regions that didn't answer when none that did holds the task. */
-async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opts: { decisionDraft?: string | null }): Promise<TaskScreen | { unread: string[] } | null> {
+/**
+ * The same, or the names of the regions that didn't answer when none that did holds the task.
+ * `agentDrafts`: the decisions coding agents drafted on it, which the task page lists.
+ */
+async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opts: { decisionDraft?: string | null; agentDrafts?: boolean }): Promise<TaskScreen | { unread: string[] } | null> {
   const r = await readTaskPage(scope, ref, deps);
   if ("unread" in r) return { unread: r.unread.map((d) => d.name) };
   if (!r.ok) return null;
   const page = r.value;
   const task = page.task;
   const current = [task.measure, task.measure && task.measure.kind !== "done" ? task.measure.then : null].find((p) => p && p.kind === "moves");
-  const [names, options, suggested, draftedDecision] = await Promise.all([
+  const [names, options, suggested, draftedDecision, agents] = await Promise.all([
     ideaNames(scope, ideasOf(task), deps),
     formOptions(scope, deps, { self: task, current: current && current.kind === "moves" ? current.meaning : null }),
     suggestedOf(scope, task, deps),
     draftedDecisionOf(scope, task, opts.decisionDraft, deps),
+    taskAgentsFor(scope, page, deps, { drafts: opts.agentDrafts === true, skipDraft: opts.decisionDraft ?? null }),
   ]);
   const brand = brandForTask(scope, task);
   const choices = brandChoices(scope);
@@ -457,8 +482,8 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
   const canIdea = task.brandId === null || task.brandId === scope.session.id;
   return {
     ...chromeOf(scope),
-    // The check's line names an event as the picker does.
-    page: { ...page, checkLine: checkLineOf(scope, task, event) },
+    // The check's line names an event as the picker does; the names add the people behind coding agents' keys and sessions.
+    page: { ...page, checkLine: checkLineOf(scope, task, event), names: { ...page.names, ...agents.names } },
     today: dayIn(nowOf(deps), page.timeZone),
     ideaNames: names,
     options,
@@ -469,6 +494,7 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
     afterRef: page.checkTask && "ref" in page.checkTask ? page.checkTask.ref : null,
     suggested,
     draftedDecision,
+    agents: agents.agents,
   };
 }
 

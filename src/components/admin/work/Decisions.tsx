@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Check, Sparkles } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
@@ -8,8 +9,9 @@ import { Chip } from "@/components/admin/people/Chip";
 import { initialsOf, planApprovalWords, whenWords, whoWords, WORK_COPY } from "@/lib/work/screenWords";
 import { isPlanApprovalQuestion, PLAN_APPROVAL_OPTIONS, WORK_LIMITS, type DecisionOptionId, type TypedLink, type WorkLogRowOf } from "@/lib/work/types";
 import { PLAN_STATE_LABEL } from "@/lib/work/words";
-import { DRAFT_COPY } from "@/lib/work/draft";
+import { DRAFT_COPY, draftedByLine, draftPickLabel, draftRecommendedLine } from "@/lib/work/draft";
 import type { DraftedDecision } from "@/lib/work/screens";
+import type { AgentDraft, KeptPlanFacts, PlanApproves } from "@/lib/work/taskAgents";
 import { workCall, workErrorText } from "./api";
 import { useRowEditor } from "./rowEditors";
 import { useFocusSwap } from "./useFocusSwap";
@@ -23,6 +25,8 @@ export interface DecisionView {
   tone: "green" | "amber" | "neutral";
   when: string;
   plan: string | null;
+  /** A version kept in Work: its plan page (K's Work slice). */
+  planHref: string | null;
   options: Array<{ id: DecisionOptionId; label: string; chosen: boolean; recommended: boolean }>;
   /** "Vizzy recommended “By link”." and why, or for a plan approval that no one does. */
   recommendation: { text: string; why: string; vizzy: boolean } | null;
@@ -35,7 +39,10 @@ export interface DecisionView {
 }
 
 /** A decision row as the task page draws it. Pure. */
-export function decisionView(d: DecisionRow, o: { me: string; names: Readonly<Record<string, string>>; timeZone: string; today: string; typedLinks: readonly TypedLink[]; replacedIds: ReadonlySet<string> }): DecisionView {
+export function decisionView(
+  d: DecisionRow,
+  o: { me: string; names: Readonly<Record<string, string>>; timeZone: string; today: string; typedLinks: readonly TypedLink[]; replacedIds: ReadonlySet<string>; plans?: Readonly<Record<string, KeptPlanFacts>> },
+): DecisionView {
   const dec = d.decision;
   const recBy = dec.recommended ? (dec.recommended.by.kind === "vizzy" ? "Vizzy" : (dec.recommended.by.name ?? "A coding agent")) : null;
   const label = (id: string | undefined) => dec.options.find((x) => x.id === id)?.label ?? "";
@@ -43,7 +50,9 @@ export function decisionView(d: DecisionRow, o: { me: string; names: Readonly<Re
   // A version kept in Work by its id, an outside page by its url.
   const plan = dec.plan ? o.typedLinks.find((l) => l.kind === "plan" && (dec.plan!.planId ? l.planId === dec.plan!.planId : !l.planId && l.url === dec.plan!.url)) : undefined;
   const version = dec.plan?.version ? `, version ${dec.plan.version}` : "";
-  const planTitle = dec.plan ? (plan && plan.kind === "plan" ? `${plan.title}${version}` : dec.plan.url ? `${dec.plan.url}${version}` : planApprovalWords(dec.plan, undefined)) : null;
+  // A version kept in Work names itself and opens its page, an older one among them.
+  const kept = dec.plan?.planId ? o.plans?.[dec.plan.planId] : undefined;
+  const planTitle = dec.plan ? (kept?.title ?? (plan && plan.kind === "plan" ? `${plan.title}${version}` : dec.plan.url ? `${dec.plan.url}${version}` : planApprovalWords(dec.plan, undefined))) : null;
   let verdict: string;
   let tone: DecisionView["tone"] = "neutral";
   if (dec.plan) {
@@ -60,6 +69,7 @@ export function decisionView(d: DecisionRow, o: { me: string; names: Readonly<Re
     tone,
     when: whenWords(d.at, o.timeZone, o.today),
     plan: planTitle,
+    planHref: kept?.href ?? null,
     options: dec.options.map((x) => ({ id: x.id, label: x.label, chosen: dec.chosen?.option === x.id, recommended: dec.recommended?.option === x.id })),
     recommendation: dec.plan
       ? { text: WORK_COPY.planNoRecommendation, why: "", vizzy: false }
@@ -83,6 +93,8 @@ export function Decisions({
   timeZone,
   today,
   drafted = null,
+  agentDrafts = [],
+  plans,
 }: {
   taskRef: number;
   decisions: DecisionRow[];
@@ -91,15 +103,19 @@ export function Decisions({
   names: Record<string, string>;
   timeZone: string;
   today: string;
-  /** A decision Vizzy drafted in chat, opened from its card. */
+  /** A decision Vizzy or a coding agent drafted, opened from its card. */
   drafted?: DraftedDecision | { gone: string } | null;
+  /** Decisions coding agents drafted on the task that wait for a person (K's Work slice): the task page lists them. */
+  agentDrafts?: AgentDraft[];
+  /** The task's plan versions kept in Work, by id, so a decision on one names it and opens its page. */
+  plans?: Readonly<Record<string, KeptPlanFacts>>;
 }) {
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState<string | null>(null);
   // Record a decision opens its form in place of the button: focus moves to the question, and back on Cancel.
   const focus = useFocusSwap(adding);
   const replacedIds = new Set(decisions.flatMap((d) => (d.decision.replaces ? [d.decision.replaces] : [])));
-  const views = [...decisions].reverse().map((d) => decisionView(d, { me, names, timeZone, today, typedLinks, replacedIds }));
+  const views = [...decisions].reverse().map((d) => decisionView(d, { me, names, timeZone, today, typedLinks, replacedIds, plans }));
   return (
     <section id="decisions" aria-labelledby="wk-dec-h" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -119,6 +135,9 @@ export function Decisions({
       ) : drafted ? (
         <DraftedDecisionBox taskRef={taskRef} draft={drafted} />
       ) : null}
+      {agentDrafts.map((d) => (
+        <DraftedDecisionBox key={d.id} taskRef={taskRef} draft={d} listed />
+      ))}
       {adding ? (
         <div ref={focus.form}>
           <DecisionForm taskRef={taskRef} onClose={() => setAdding(false)} />
@@ -134,7 +153,18 @@ export function Decisions({
                 {v.replaced ? <Chip>Changed later</Chip> : null}
                 <span className="ml-auto text-xs text-neutral-500">{v.when}</span>
               </div>
-              {v.plan ? <p className="text-xs text-neutral-500">Plan: {v.plan}</p> : null}
+              {v.plan ? (
+                <p className="text-xs text-neutral-500">
+                  Plan:{" "}
+                  {v.planHref ? (
+                    <Link href={v.planHref} className="underline underline-offset-2">
+                      {v.plan}
+                    </Link>
+                  ) : (
+                    v.plan
+                  )}
+                </p>
+              ) : null}
               <ul aria-label="Options" className="flex flex-wrap gap-1.5">
                 {v.options.map((o) => (
                   <li key={o.id} className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${o.chosen ? "border-neutral-900 font-medium dark:border-white" : "border-neutral-200 text-neutral-600 dark:border-neutral-800 dark:text-neutral-400"}`}>
@@ -294,11 +324,15 @@ function ChangePick({ taskRef, view, onClose }: { taskRef: number; view: Decisio
   );
 }
 
-/** Approve the plan: Approve, Change it or Not now, with why. No one recommends it; it is kept as a decision. */
-export function ApprovePlan({ taskRef, url, version, onClose }: { taskRef: number; url: string; version: string | null; onClose: () => void }) {
+/**
+ * Approve the plan: Approve, Change it or Not now, with why. No one recommends it; it is kept as a
+ * decision. `approves` names the plan: an outside page by its url and version, or a version kept
+ * in Work by its id and version (K's Work slice).
+ */
+export function ApprovePlan({ taskRef, approves, onClose }: { taskRef: number; approves: PlanApproves; onClose: () => void }) {
   const [why, setWhy] = useState("");
   const { post, busy, error } = usePost(onClose);
-  useRowEditor(`approve:${url}`, { label: WORK_COPY.rowApproveLabel, dirty: !!why.trim(), close: onClose });
+  useRowEditor(`approve:${"planId" in approves ? approves.planId : approves.url}`, { label: WORK_COPY.rowApproveLabel, dirty: !!why.trim(), close: onClose });
   return (
     <div id="wk-approve" role="group" aria-labelledby="wk-approve-h" className="mt-2 space-y-2 rounded-md border border-neutral-200 p-2.5 dark:border-neutral-800">
       <p id="wk-approve-h" className="text-sm font-medium">
@@ -306,7 +340,7 @@ export function ApprovePlan({ taskRef, url, version, onClose }: { taskRef: numbe
       </p>
       <div className="flex flex-wrap gap-1.5">
         {PLAN_APPROVAL_OPTIONS.map((o) => (
-          <Button key={o.id} tone={o.id === "a" ? "primary" : "secondary"} disabled={busy} onClick={() => void post({ ref: taskRef, plan: { url, ...(version ? { version } : {}) }, chosen: o.id, ...(why.trim() ? { why: why.trim() } : {}) })}>
+          <Button key={o.id} tone={o.id === "a" ? "primary" : "secondary"} disabled={busy} onClick={() => void post({ ref: taskRef, plan: approves, chosen: o.id, ...(why.trim() ? { why: why.trim() } : {}) })}>
             {o.label}
           </Button>
         ))}
@@ -324,11 +358,13 @@ export function ApprovePlan({ taskRef, url, version, onClose }: { taskRef: numbe
 }
 
 /**
- * A decision Vizzy drafted in chat: its question, options and pick with why, as Vizzy wrote them.
- * The person chooses (and may say why); saving records the decision with Vizzy's pick as its
- * recommendation. Leave it drops the draft from the page; it is set aside after 7 days.
+ * A decision Vizzy drafted in chat, or a coding agent through its Work key: its question, options
+ * and pick with why, as they wrote them, naming who drafted it. The person chooses (and may say
+ * why); saving records the decision with that pick as its recommendation. Opened from its card,
+ * Leave it drops the draft from the page; one the task page `listed` stays until someone chooses
+ * or Review dismisses it. A draft is set aside after 7 days.
  */
-export function DraftedDecisionBox({ taskRef, draft }: { taskRef: number; draft: DraftedDecision }) {
+export function DraftedDecisionBox({ taskRef, draft, listed = false }: { taskRef: number; draft: DraftedDecision | AgentDraft; listed?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const [chosen, setChosen] = useState<DecisionOptionId | null>(null);
@@ -336,6 +372,8 @@ export function DraftedDecisionBox({ taskRef, draft }: { taskRef: number; draft:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pick = draft.recommended ? draft.options.find((o) => o.id === draft.recommended!.option) : undefined;
+  const by = draft.by ?? "Vizzy";
+  const head = `wk-drafted-${draft.id}`;
   const leave = () => router.replace(pathname ?? `/admin/work/${taskRef}`);
   const save = async () => {
     if (!chosen) return;
@@ -344,16 +382,16 @@ export function DraftedDecisionBox({ taskRef, draft }: { taskRef: number; draft:
     const r = await workCall("/decisions", "POST", { ref: taskRef, draft: { id: draft.id, rev: draft.rev }, chosen, ...(why.trim() ? { why: why.trim() } : {}) });
     setBusy(false);
     if (!r.ok) return setError(workErrorText(r.data));
-    leave();
+    if (!listed) leave();
     router.refresh();
   };
   return (
-    <div role="group" aria-labelledby="wk-drafted-h" className="space-y-2 rounded-lg border border-sky-200 bg-sky-50/50 p-3 text-sm dark:border-sky-900 dark:bg-sky-950/20">
+    <div role="group" aria-labelledby={head} className="space-y-2 rounded-lg border border-sky-200 bg-sky-50/50 p-3 text-sm dark:border-sky-900 dark:bg-sky-950/20">
       <p className="flex items-center gap-1.5 text-xs text-sky-800 dark:text-sky-200">
         <Sparkles size={12} aria-hidden />
-        {DRAFT_COPY.decisionDrafted}
+        {draftedByLine(by)}
       </p>
-      <p id="wk-drafted-h" className="font-medium">
+      <p id={head} className="font-medium">
         {draft.question}
       </p>
       <div role="radiogroup" aria-label="Options" className="flex flex-wrap gap-1.5">
@@ -370,13 +408,13 @@ export function DraftedDecisionBox({ taskRef, draft }: { taskRef: number; draft:
             {pick?.id === o.id ? (
               <span className="inline-flex items-center gap-0.5 text-sky-700 dark:text-sky-300">
                 <Sparkles size={10} aria-hidden />
-                {DRAFT_COPY.vizzyPick}
+                {draftPickLabel(by)}
               </span>
             ) : null}
           </button>
         ))}
       </div>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">{pick && draft.recommended ? <><strong>{`Vizzy recommended “${pick.label}”.`}</strong> {draft.recommended.reason}</> : DRAFT_COPY.noPick}</p>
+      <p className="text-xs text-neutral-600 dark:text-neutral-400">{pick && draft.recommended ? <><strong>{draftRecommendedLine(by, pick.label)}</strong> {draft.recommended.reason}</> : by === "Vizzy" ? DRAFT_COPY.noPick : `${by} didn't pick one.`}</p>
       <input type="text" aria-label="Why (optional)" placeholder="Why (optional)" maxLength={WORK_LIMITS.why} value={why} onChange={(e) => setWhy(e.target.value)} className={inputClass} />
       {error ? (
         <p role="alert" className="text-xs text-red-700 dark:text-red-400">
@@ -387,7 +425,7 @@ export function DraftedDecisionBox({ taskRef, draft }: { taskRef: number; draft:
         <Button tone="primary" disabled={!chosen || busy} onClick={() => void save()}>
           {busy ? "Saving…" : DRAFT_COPY.decisionSave}
         </Button>
-        <Button onClick={leave}>{DRAFT_COPY.decisionLeave}</Button>
+        {listed ? null : <Button onClick={leave}>{DRAFT_COPY.decisionLeave}</Button>}
       </div>
     </div>
   );

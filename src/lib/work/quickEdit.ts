@@ -20,7 +20,7 @@ import type { TypedLink, WorkLink, WorkRead, WorkTask } from "./types";
  */
 
 /** What the row changes: a task field, or a tap on its check. */
-export type RowField = "title" | "description" | "notes" | "status" | "stage" | "brandId" | "mustHave" | "typedLinks" | "links" | "blockedBy" | "check" | "measure" | "checkAction";
+export type RowField = "title" | "description" | "notes" | "status" | "stage" | "brandId" | "mustHave" | "agentCanBuild" | "typedLinks" | "links" | "blockedBy" | "check" | "measure" | "checkAction";
 
 export type RowPatch = Omit<EditTaskBody, "via" | "baseUpdatedAt">;
 
@@ -156,6 +156,8 @@ export function withPatch(t: WorkTask, body: RowPatch | null): WorkTask {
   if (body.stage !== undefined) out.stage = body.stage;
   if (body.brandId !== undefined) out.brandId = body.brandId;
   if (body.mustHave !== undefined) out.mustHave = body.mustHave;
+  // Ticked shows at once; who ticked it and when come back with the answer.
+  if (body.agentCanBuild !== undefined) out.agentCanBuild = body.agentCanBuild ? (t.agentCanBuild ?? { by: "", at: "" }) : null;
   if (body.typedLinks !== undefined) out.typedLinks = body.typedLinks;
   if (body.links !== undefined) out.links = body.links;
   return out;
@@ -176,6 +178,14 @@ export function setChange<F extends SetField>(id: number, field: F, value: WorkT
     ...(text !== undefined ? { text } : {}),
     build: (t) => (t[field] === value ? null : ({ [field]: value } as RowPatch)),
   };
+}
+
+/**
+ * Agent can build ticked or not (K's Work slice): sent only when it differs from the newest task's,
+ * as true or false, since who ticked it and when are the server's. Replaces an unsent one.
+ */
+export function agentCanBuildChange(id: number, value: boolean): RowChange {
+  return { id, kind: "patch", field: "agentCanBuild", replace: true, opened: null, build: (t) => (Boolean(t.agentCanBuild) === value ? null : { agentCanBuild: value }) };
 }
 
 /** A Save editor's body, sent as it is: the blocked by search, the check or the measure. */
@@ -289,7 +299,7 @@ export function focusAfterClose(before: readonly number[], after: readonly numbe
 }
 
 /** The cells of a row a click can land on, as WorkRowCells marks them. */
-export const ROW_CELLS = ["ref", "title", "must", "vizzy", "pr", "status", "stage", "brand", "idea", "block", "wait", "check"] as const;
+export const ROW_CELLS = ["ref", "title", "must", "vizzy", "pr", "agent", "status", "stage", "brand", "idea", "block", "wait", "check"] as const;
 export type RowCell = (typeof ROW_CELLS)[number];
 
 export function rowCellOf(v: string | undefined): RowCell {
@@ -309,6 +319,8 @@ export function cellFocus(cell: RowCell, o: { multiBrand: boolean; due: boolean 
       return { mark: "vizzy" };
     case "pr":
       return { mark: "links" };
+    case "agent":
+      return { mark: "agent" };
     case "status":
       return { mark: "status" };
     case "stage":

@@ -2,16 +2,35 @@
 
 import { Fragment, useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
-import { CalendarClock, Clock, FileText, Lightbulb, Link2, Sparkles, Upload } from "lucide-react";
+import { Bot, CalendarClock, Clock, FileText, Lightbulb, Link2, Sparkles, Upload } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import { Chip, chipToneClass } from "@/components/admin/people/Chip";
 import { ideaWord } from "@/lib/nav/terms";
 import { blankCheck, checkInputOf, freeLinkWords, typedLinkHref, typedLinkWords, type CheckDraft } from "@/lib/work/form";
 import type { CheckInput, MeasureInput } from "@/lib/work/inputs";
-import { afterTaskDueLine, changeWords, checkSideLine, historyNewest, initialsOf, noLinksText, originParts, whenWords, whoInline, whoWords, WORK_COPY, WORK_STATUS_TONE } from "@/lib/work/screenWords";
+import {
+  afterTaskDueLine,
+  agentSuggestedHint,
+  agentSuggestedTitle,
+  changeWords,
+  checkSideLine,
+  historyNewest,
+  initialsOf,
+  noLinksText,
+  originParts,
+  planKeyOf,
+  whenWords,
+  whoInline,
+  whoWords,
+  WORK_COPY,
+  WORK_STATUS_TONE,
+  type KeyWho,
+} from "@/lib/work/screenWords";
+import { WORK_KEY_APP_LABEL } from "@/lib/work/keys/types";
+import { agentTickLine, copyForAgentLine, planRowWords, type PlanRowWords } from "@/lib/work/taskAgents";
 import { COMPANY_STAGES, type CompanyStage } from "@/lib/work/stages";
 import { SET_BY_MEASURE, WORK_STATUSES, type TypedLink, type WorkLink, type WorkRecent, type WorkStatus, type WorkTask } from "@/lib/work/types";
-import { dayOf, PLAN_STATE_LABEL, WORK_STATUS_LABEL } from "@/lib/work/words";
+import { dayOf, WORK_STATUS_LABEL, type PlanState } from "@/lib/work/words";
 import type { TaskScreen } from "@/lib/work/screens";
 import type { WorkTaskPage } from "@/lib/work/service";
 import { CheckActions, MoveCheck, type CheckAnswer, type CheckSend } from "./CheckActions";
@@ -20,6 +39,9 @@ import { MeasureSection } from "./MeasureSection";
 import { useFocusMark, useRowEditor } from "./rowEditors";
 import { BlockedByPicker, CheckPicker, FreeLinksEditor, TypedLinksEditor } from "./TaskFields";
 import { useFocusSwap } from "./useFocusSwap";
+import { SessionsSection } from "./SessionsSection";
+
+export { SessionsSection };
 
 /**
  * A task's sections (ADR-0020), each drawing a given task and calling a given save: the task page
@@ -97,13 +119,23 @@ function CopyButton({ value }: { value: string }) {
 /** One line of History: who, what, when. The newest "added" says where the task came from. */
 export function historyLine(
   r: WorkRecent,
-  o: { me: string; names: Readonly<Record<string, string>>; origin: WorkTask["origin"]; brandName: (id: string) => string | undefined; timeZone: string; today: string; ideaWords?: boolean },
-): { who: string; what: string; when: string; vizzy: boolean } {
-  const who = whoWords(r.who, o.me, o.names);
+  o: {
+    me: string;
+    names: Readonly<Record<string, string>>;
+    origin: WorkTask["origin"];
+    brandName: (id: string) => string | undefined;
+    timeZone: string;
+    today: string;
+    ideaWords?: boolean;
+    /** Work keys by id (K's Work slice), so a coding agent's change reads "Claude Code, with Nina's key". */
+    keys?: Readonly<Record<string, KeyWho>>;
+  },
+): { who: string; what: string; when: string; vizzy: boolean; agent: boolean } {
+  const who = whoWords(r.who, o.me, o.names, o.keys);
   let what = changeWords(r.field, r.before, r.after, { brandName: o.brandName, ideaWords: o.ideaWords });
   if (r.field === "added" && o.origin.kind === "import") what = `imported it from ${o.origin.file ?? "a sheet"}`;
-  if (r.field === "added" && o.origin.kind === "suggestion") what = "added it from Vizzy's suggestion";
-  return { who, what, when: whenWords(r.at, o.timeZone, o.today), vizzy: r.who.kind === "vizzy" };
+  if (r.field === "added" && o.origin.kind === "suggestion") what = o.origin.agent === "coding_agent" ? "added it from a coding agent's suggestion" : "added it from Vizzy's suggestion";
+  return { who, what, when: whenWords(r.at, o.timeZone, o.today), vizzy: r.who.kind === "vizzy", agent: r.who.kind === "coding_agent" };
 }
 
 /** The chips beside the title: what it waits for, the idea it became, Must have. */
@@ -137,12 +169,16 @@ export function OriginLine({ screen, task, page }: { screen: TaskScreen; task: W
 export function VizzySuggested({ screen }: { screen: TaskScreen }) {
   const mark = useFocusMark();
   if (!screen.suggested?.edited.length) return null;
+  // A coding agent's suggestion (K's Work slice) names its app, from the key it came through.
+  const origin = screen.page.task.origin;
+  const key = origin.kind === "suggestion" && origin.agent === "coding_agent" && origin.keyId ? screen.agents.keys[origin.keyId] : undefined;
+  const app = origin.kind === "suggestion" && origin.agent === "coding_agent" ? (key ? WORK_KEY_APP_LABEL[key.app] : null) : undefined;
   return (
     <details className="text-sm text-neutral-600 dark:text-neutral-300" data-qe={mark("vizzy-box")}>
       <summary className="cursor-pointer font-medium" data-qe={mark("vizzy")}>
-        {WORK_COPY.vizzySuggested}
+        {app === undefined ? WORK_COPY.vizzySuggested : agentSuggestedTitle(app)}
       </summary>
-      <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{WORK_COPY.vizzySuggestedHint}</p>
+      <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{app === undefined ? WORK_COPY.vizzySuggestedHint : agentSuggestedHint(app)}</p>
       <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
         {screen.suggested.edited.map((e) => (
           <div key={e.label} className="contents">
@@ -249,7 +285,7 @@ export function StatusField({ screen, page, status, lastMove, disabled, onPick }
       </div>
       {lastMove ? (
         <p className="text-xs text-neutral-500 dark:text-neutral-400">
-          Last moved by {whoInline(lastMove.who, screen.me, page.names)} on {dayOf(lastMove.at, page.timeZone)}.
+          Last moved by {whoInline(lastMove.who, screen.me, page.names, screen.agents.keys)} on {dayOf(lastMove.at, page.timeZone)}.
         </p>
       ) : null}
     </div>
@@ -279,8 +315,9 @@ export function LinksSection({
   const [typedDirty, setTypedDirty] = useState(false);
   const [freeDirty, setFreeDirty] = useState(false);
   useRowEditor("links", linking ? { label: WORK_COPY.rowLinksLabel, dirty: typedDirty || freeDirty, close: () => setLinking(false) } : null);
-  const plans = new Map(page.plans.map((p) => [`${p.url}@${p.version ?? ""}`, p]));
-  const decisionBy = (id: string | null) => page.decisions.find((d) => d.id === id);
+  // Each plan link's approval: a version kept in Work by its id, an outside page by its url and version.
+  const plans = new Map(page.planLinks.map((p) => [planKeyOf(p.url, p.version, p.planId), p]));
+  const { agents } = screen;
   return (
     <section aria-labelledby="wk-links-h" className="space-y-3" data-qe={mark("links")} tabIndex={mark("links") ? -1 : undefined}>
       <div className="flex items-center justify-between gap-2">
@@ -316,23 +353,29 @@ export function LinksSection({
             <div className="space-y-1.5">
               <p className={SIDE_LABEL}>Connected to</p>
               <ul className="space-y-1.5">
-                {task.typedLinks.map((l, i) => (
-                  <TypedLinkRow
-                    key={`${l.kind}${i}`}
-                    link={l}
-                    words={typedLinkWords(l, { ideaName, ideaWords: screen.ideaWords })}
-                    href={typedLinkHref(l, screen.sessionBrand.id)}
-                    plan={l.kind === "plan" ? plans.get(`${l.url}@${l.version ?? ""}`) : undefined}
-                    planBy={(id) => {
-                      const d = decisionBy(id);
-                      return d?.decision.chosen ? `${whoInline({ kind: "person", id: d.decision.chosen.by }, me, page.names)} on ${dayOf(d.at, tz)}` : null;
-                    }}
-                    approving={approving === `${i}`}
-                    onApprove={() => setApproving(`${i}`)}
-                    onCloseApprove={() => setApproving(null)}
-                    taskRef={task.ref}
-                  />
-                ))}
+                {task.typedLinks.map((l, i) => {
+                  const state = l.kind === "plan" ? plans.get(planKeyOf(l.url, l.version, l.planId)) : undefined;
+                  return (
+                    <TypedLinkRow
+                      key={`${l.kind}${i}`}
+                      link={l}
+                      words={typedLinkWords(l, { ideaName, ideaWords: screen.ideaWords })}
+                      href={typedLinkHref(l, screen.sessionBrand.id, task.ref)}
+                      plan={
+                        state
+                          ? {
+                              state: state.state,
+                              row: planRowWords(state, { me, names: page.names, keys: agents.keys, timeZone: tz, kept: state.planId ? (agents.plans[state.planId] ?? null) : null, buildsSoftware: agents.buildsSoftware }),
+                            }
+                          : undefined
+                      }
+                      approving={approving === `${i}`}
+                      onApprove={() => setApproving(`${i}`)}
+                      onCloseApprove={() => setApproving(null)}
+                      taskRef={task.ref}
+                    />
+                  );
+                })}
               </ul>
             </div>
           ) : null}
@@ -365,13 +408,16 @@ export function LinksSection({
   );
 }
 
-/** A Connected to row: a link that opens, or a plan with its approval and Approve the plan. */
+/**
+ * A Connected to row: a link that opens, or a plan with its approval and Approve the plan. A plan
+ * a coding agent saved (K's Work slice) reads its step, version, where it is kept, its length and
+ * who wrote it, and a version kept in Work opens its plan page.
+ */
 function TypedLinkRow({
   link,
   words,
   href,
   plan,
-  planBy,
   approving,
   onApprove,
   onCloseApprove,
@@ -380,8 +426,7 @@ function TypedLinkRow({
   link: TypedLink;
   words: { label: string; where: string };
   href: string | null;
-  plan?: { url: string; version: string | null; state: keyof typeof PLAN_STATE_LABEL; decisionId: string | null };
-  planBy: (decisionId: string | null) => string | null;
+  plan?: { state: PlanState; row: PlanRowWords };
   approving: boolean;
   onApprove: () => void;
   onCloseApprove: () => void;
@@ -392,12 +437,11 @@ function TypedLinkRow({
       {link.kind === "plan" ? <FileText size={14} aria-hidden className="shrink-0 text-neutral-500" /> : <Link2 size={14} aria-hidden className="shrink-0 text-neutral-500" />}
       <span className="min-w-0 flex-1">
         <span className={`block truncate ${link.kind === "switch" || link.kind === "loop_line" ? "font-mono text-xs" : "font-medium"}`}>{words.label}</span>
-        <span className="block text-xs text-neutral-500">{words.where}</span>
+        <span className="block text-xs text-neutral-500">{plan?.row.line ?? words.where}</span>
       </span>
     </span>
   );
   const external = href !== null && href.startsWith("https://");
-  const by = plan?.state === "approved" ? planBy(plan.decisionId) : null;
   // Approve the plan opens its choices in its place: focus moves into them, and back on Cancel.
   const focus = useFocusSwap(approving);
   return (
@@ -410,8 +454,8 @@ function TypedLinkRow({
         ) : (
           body
         )}
-        {plan ? <Chip tone={plan.state === "approved" ? "green" : plan.state === "change_it" ? "amber" : "neutral"}>{by ? `Approved by ${by}` : PLAN_STATE_LABEL[plan.state]}</Chip> : null}
-        {plan && plan.state !== "approved" && !approving ? (
+        {plan ? <Chip tone={plan.row.chip.tone}>{plan.row.chip.label}</Chip> : null}
+        {plan && plan.row.approves && plan.state !== "approved" && !approving ? (
           <span ref={focus.opener}>
             <Button aria-expanded={false} aria-controls="wk-approve" onClick={onApprove}>
               Approve the plan
@@ -419,9 +463,11 @@ function TypedLinkRow({
           </span>
         ) : null}
       </div>
-      {plan && approving ? (
+      {plan?.row.prior ? <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">{plan.row.prior}</p> : null}
+      {plan?.row.outside ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{plan.row.outside}</p> : null}
+      {plan?.row.approves && approving ? (
         <div ref={focus.form}>
-          <ApprovePlan taskRef={taskRef} url={plan.url} version={plan.version} onClose={onCloseApprove} />
+          <ApprovePlan taskRef={taskRef} approves={plan.row.approves} onClose={onCloseApprove} />
         </div>
       ) : null}
     </li>
@@ -446,11 +492,11 @@ export function HistorySection({ screen, task, page, limit }: { screen: TaskScre
       {task.recent.length ? (
         <ol className="space-y-2">
           {shown.map((r, i) => {
-            const h = historyLine(r, { me: screen.me, names: page.names, origin: task.origin, brandName, timeZone: page.timeZone, today: screen.today, ideaWords: screen.ideaWords });
+            const h = historyLine(r, { me: screen.me, names: page.names, origin: task.origin, brandName, timeZone: page.timeZone, today: screen.today, ideaWords: screen.ideaWords, keys: screen.agents.keys });
             return (
               <li key={`${r.at}${i}`} className="flex items-start gap-2 text-sm">
                 <span aria-hidden className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-neutral-100 text-[10px] font-semibold dark:bg-neutral-800">
-                  {h.vizzy ? <Sparkles size={12} /> : initialsOf(h.who)}
+                  {h.vizzy ? <Sparkles size={12} /> : h.agent ? <Bot size={12} /> : initialsOf(h.who)}
                 </span>
                 <div>
                   <p>
@@ -741,6 +787,53 @@ export function MustHaveField({ value, disabled, onChange }: { value: boolean; d
         <span className="block text-xs text-neutral-500">{WORK_COPY.mustHaveHint}</span>
       </span>
     </label>
+  );
+}
+
+/**
+ * For coding agents (K's Work slice, decision 23), only where the organisation builds software:
+ * Agent can build where a pull request link can be (anyone who can edit the task may tick it,
+ * never an agent), Next for the agent (what get_task tells an agent to do now) and Copy for your
+ * coding agent. The page sends the tick as its one change; the row through its line of changes.
+ */
+export function AgentSection({ screen, task, page, disabled, onTick }: { screen: TaskScreen; task: WorkTask; page: WorkTaskPage; disabled: boolean; onTick: (value: boolean) => void }) {
+  const mark = useFocusMark();
+  if (!screen.agents.buildsSoftware) return null;
+  const ticked = agentTickLine(task.agentCanBuild, { me: screen.me, names: page.names, timeZone: page.timeZone });
+  const line = copyForAgentLine(task.ref);
+  return (
+    <div
+      role="group"
+      aria-label={WORK_COPY.forCodingAgents}
+      className="space-y-3 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800"
+      data-qe={mark("agent")}
+      tabIndex={mark("agent") ? -1 : undefined}
+    >
+      {page.can.agentCanBuild ? (
+        <label className="flex items-start gap-2">
+          <input type="checkbox" disabled={disabled} checked={Boolean(task.agentCanBuild)} onChange={(e) => onTick(e.target.checked)} className="mt-1" />
+          <span>
+            <span className="block font-medium">{WORK_COPY.agentCanBuild}</span>
+            <span className="block text-xs text-neutral-500">{WORK_COPY.agentCanBuildHint}</span>
+            {ticked ? <span className="block text-xs text-neutral-500">{ticked}</span> : null}
+          </span>
+        </label>
+      ) : null}
+      {page.next ? (
+        <div className="space-y-1">
+          <p className={SIDE_LABEL}>{WORK_COPY.nextForAgent}</p>
+          <p className="text-neutral-800 dark:text-neutral-200">{page.next}</p>
+        </div>
+      ) : null}
+      <div className="space-y-1">
+        <p className={SIDE_LABEL}>{WORK_COPY.copyForAgent}</p>
+        <p className="flex items-start gap-2 rounded border border-neutral-200 bg-neutral-50 px-2 py-1.5 dark:border-neutral-800 dark:bg-neutral-900">
+          <code className="min-w-0 flex-1 break-words font-mono text-xs">{line}</code>
+          <CopyButton value={line} />
+        </p>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">{WORK_COPY.copyForAgentHint}</p>
+      </div>
+    </div>
   );
 }
 

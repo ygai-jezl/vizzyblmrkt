@@ -144,6 +144,19 @@ export const WORK_COPY = {
   planKept: "Kept in Work",
   planOutside: "This plan is outside Work: the page can change after you approve it.",
   agentCanBuildHint: "A coding agent may build this once you approve its plan and its build plan.",
+  // K's Work slice: what the task page, the list and the Log say about coding agents, where the
+  // organisation builds software (a connected repo, or a live Work key).
+  agentCanBuild: "Agent can build",
+  forCodingAgents: "For coding agents",
+  nextForAgent: "Next for the agent",
+  copyForAgent: "Copy for your coding agent",
+  copyForAgentHint: "Paste it into Claude Code, Cursor or another app you connected with a Work key.",
+  planWaitingForYou: "Waiting for you",
+  planWaitingForPerson: "Waiting for a person",
+  planWaiting: "Plan waiting",
+  connectApp: "Connect an AI app",
+  keysFoot: "Use Work from Claude Code, Cursor or a script:",
+  keysFootLink: "Work keys",
   noDecisions: "No decisions yet. When there's a choice to make, record the options, the pick and why.",
   planQuestionHere: "Approve the plan is asked from its plan link, under Connected to.",
   historyHint: "People and Vizzy, newest first",
@@ -279,6 +292,15 @@ export function initialsOf(name: string): string {
  */
 export function agentSuggestionOtherRegion(taskBrand: string, keyBrand: string): string {
   return `This task would live in ${taskBrand}, and this key's suggestions wait in ${possessive(keyBrand)} Review. Make a key in ${taskBrand} to suggest its tasks.`;
+}
+
+/** On a task added from a coding agent's suggestion: "What Claude Code suggested", or the coding agent's when its key can't be read. */
+export function agentSuggestedTitle(app: string | null): string {
+  return `What ${app ?? "the coding agent"} suggested`;
+}
+
+export function agentSuggestedHint(app: string | null): string {
+  return `Each field you changed before adding, as ${app ?? "the coding agent"} wrote it. Both versions are kept.`;
 }
 
 /** "Lumen Notes'" or "Fernhill's". */

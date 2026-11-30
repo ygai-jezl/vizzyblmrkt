@@ -1,10 +1,11 @@
 import Link from "next/link";
 import type { Ref } from "react";
-import { CalendarClock, ChevronRight, GitPullRequest, Lightbulb, Sparkles } from "lucide-react";
+import { Bot, CalendarClock, ChevronRight, GitPullRequest, Lightbulb, Sparkles } from "lucide-react";
 import { Chip } from "@/components/admin/people/Chip";
 import type { WorkRow } from "@/lib/work/list";
 import { ideaWord } from "@/lib/nav/terms";
 import { WORK_COPY } from "@/lib/work/screenWords";
+import { AGENT_CHIP_LABEL, AGENT_CHIP_TONE } from "@/lib/work/taskAgents";
 
 /**
  * A row of Work's list as its cells: the ref, title, status, stage, brand (when the person sees
@@ -12,6 +13,8 @@ import { WORK_COPY } from "@/lib/work/screenWords";
  * with quick edit (WorkQuickTable.tsx, WORK_QUICK_EDIT_ENABLED) draw the same cells; with `quick`
  * the ref is a button that opens and closes the row, and each cell says which field it is, so a
  * click on it opens the row there. Without `quick` they are the list's cells as they always were.
+ * Where the organisation builds software (K's Work slice), a row may carry a chip from coding
+ * agents: Plan waiting, or Agent can build.
  */
 
 /** The columns: the Task column may shrink to 10rem with quick edit, so Check fits beside it. */
@@ -97,6 +100,15 @@ export function WorkRowCells({ row: r, multiBrand, ideaWords, quick }: { row: Wo
               </Chip>
             ),
           )}
+          {r.agent
+            ? chip(
+                "agent",
+                <Chip tone={AGENT_CHIP_TONE[r.agent]}>
+                  <Bot size={10} aria-hidden className="mr-0.5 inline" />
+                  {AGENT_CHIP_LABEL[r.agent]}
+                </Chip>,
+              )
+            : null}
         </span>
       </span>
       <span role="cell" data-cell={cell("status")}>

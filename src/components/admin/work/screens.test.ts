@@ -171,6 +171,13 @@ describe("decisions", () => {
     const links = [kept("plan", "wp_aaaaaaaaaaaaaaaaaaaa", "Export notes plan"), kept("build", "wp_bbbbbbbbbbbbbbbbbbbb", "Export notes build plan")];
     expect(decisionView({ ...plan, decision: { ...plan.decision, plan: { planId: "wp_bbbbbbbbbbbbbbbbbbbb", version: "1" } } }, { ...o, typedLinks: links }).plan).toBe("Export notes build plan, version 1");
     expect(decisionView({ ...plan, decision: { ...plan.decision, plan: { planId: "wp_cccccccccccccccccccc", version: "3" } } }, { ...o, typedLinks: links }).plan).toBe("A plan kept in Work, version 3");
+    // An older version, read by id (K's Work slice): named by its own title, and it opens its plan page.
+    const plans = { wp_cccccccccccccccccccc: { lines: 31, prior: null, title: "Export notes plan, version 1", href: "/admin/work/76/plans/plan?v=1" } };
+    expect(decisionView({ ...plan, decision: { ...plan.decision, plan: { planId: "wp_cccccccccccccccccccc", version: "1" } } }, { ...o, typedLinks: links, plans })).toMatchObject({
+      plan: "Export notes plan, version 1",
+      planHref: "/admin/work/76/plans/plan?v=1",
+    });
+    expect(v.planHref).toBeNull();
   });
 
   it("mark a pick a later row changed, and the Log says each decision in a line", () => {
@@ -185,7 +192,7 @@ describe("history and the Log's moves", () => {
   it("say who changed what, and where an imported task came from", () => {
     const origin = { kind: "import" as const, by: "uid_nina", importId: "wi_0123456789abcdef", row: 4, file: "Backlog.csv" };
     const o = { me: "uid_nina", names: {}, origin, brandName: () => undefined, timeZone: "Europe/London", today: "2026-11-25" };
-    expect(historyLine({ at: "2026-11-02T17:31:00.000Z", field: "added", who: { kind: "person", id: "uid_nina" } }, o)).toEqual({ who: "You", what: "imported it from Backlog.csv", when: "2 Nov, 17:31", vizzy: false });
+    expect(historyLine({ at: "2026-11-02T17:31:00.000Z", field: "added", who: { kind: "person", id: "uid_nina" } }, o)).toEqual({ who: "You", what: "imported it from Backlog.csv", when: "2 Nov, 17:31", vizzy: false, agent: false });
     expect(historyLine({ at: "2026-11-25T09:50:00.000Z", field: "status", who: { kind: "person", id: "uid_sam" }, before: "todo", after: "in_progress" }, { ...o, names: { uid_sam: "Sam" } })).toMatchObject({ who: "Sam", what: "moved it from To do to In progress", when: "Today, 09:50" });
     // A measure, clipping or check set keeps no value on the recent list (too big), which isn't a clear (null).
     const at = "2026-11-25T10:00:00.000Z";
@@ -205,6 +212,15 @@ describe("history and the Log's moves", () => {
       ],
     };
     expect(movedWords(moved, { me: "uid_nina", names: { uid_sam: "Sam" }, brandName: () => undefined })).toBe("You moved it from To do to Done; Sam read the check: Better.");
+    // A coding agent's change names its app and whose key (K's Work slice), once its key is read.
+    const KEY = "wk_ninalaptopaaaaaaaaaa";
+    const agentWho = { kind: "coding_agent" as const, id: KEY };
+    const keys = { [KEY]: { app: "claude_code" as const, userId: "uid_nina" } };
+    expect(historyLine({ at, field: "typedLinks", who: agentWho }, { ...o, me: "uid_sam", names: { uid_nina: "Nina" }, keys })).toMatchObject({ who: "Claude Code, with Nina's key", agent: true, vizzy: false });
+    expect(historyLine({ at, field: "typedLinks", who: agentWho }, o).who).toBe("A coding agent");
+    // A task added from a coding agent's suggestion says so, not Vizzy's.
+    const fromAgent = { kind: "suggestion" as const, agent: "coding_agent" as const, keyId: KEY, agentActionId: `aa_${"2".repeat(40)}` as const, evidence: [], by: "uid_nina" };
+    expect(historyLine({ at, field: "added", who }, { ...o, origin: fromAgent }).what).toBe("added it from a coding agent's suggestion");
   });
 
   it("leave out the idea's brand, which changes with the idea, as History does, and say you in lower case after the first line", () => {

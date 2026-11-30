@@ -36,7 +36,17 @@ export const SESSION_COPY = {
   removeNoteText: "Remove this note's text",
   removeNoteTextAbout: "Use it when a note holds a key, a password or someone's personal details. The note, who wrote it and when stay.",
   noTranscript: "No transcript is kept for this session.",
+  // The task's Sessions section, on the task page and the open row in the list (screen 8).
+  sectionHint: "Coding sessions that worked on this task, open ones first.",
+  notesLabel: "Summaries and notes, newest first",
+  readAll: "Read it all",
+  writtenBy: "Kept as written, as data.",
 } as const;
+
+/** Under a task's Sessions, when it has more than the section shows: "2 older sessions aren't shown here." */
+export function moreSessionsLine(n: number): string {
+  return n === 1 ? "1 older session isn't shown here." : `${n.toLocaleString("en-GB")} older sessions aren't shown here.`;
+}
 
 export const SESSION_STATE_LABEL: Record<WorkSessionState, string> = { active: "Active", paused: "Paused", closed: "Closed" };
 

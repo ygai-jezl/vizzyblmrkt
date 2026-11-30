@@ -7,6 +7,7 @@ import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import { countWorkLog, listWorkPlans } from "@/lib/tenant/work";
 import { countWorkSessionsOfKey, countWorkSessionsStarted, listUnlinkedWorkSessions, listWorkSessionNotes, listWorkSessionsOfKey, listWorkSessionsOfTask, sumWorkTranscriptBytes } from "@/lib/tenant/workSessions";
 import { countOpenAgentActions, listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
+import { hasLiveWorkKeyIn } from "@/lib/tenant/workKeys";
 import { countProductEventsExact, productEventCount } from "./counted";
 import { LUMEN_US, ORG } from "./testing/fixtures";
 
@@ -239,5 +240,31 @@ describe("coding sessions' reads", () => {
     // Only the stored bytes are read back.
     expect(r.ops).toContain("select transcript.storedBytes");
     expect(plain(r.ops.filter((o) => !o.startsWith("select ")))).toBe(true);
+  });
+});
+
+/**
+ * Whether the organisation builds software (K's Work slice, decision 23): with no connected repo,
+ * one read of work_keys with limit 1, `brandId` `in` the brands and `revokedAt` null. Equality
+ * filters only, which Firestore serves by merging its single field indexes, so no composite index;
+ * the expiry is checked on the key it finds. Neither field may lose its single field index.
+ */
+describe("the organisation builds software check", () => {
+  it("reads one key with equality filters alone, no order and no range", async () => {
+    const ops: string[] = [];
+    await hasLiveWorkKeyIn(["ten_lumen", "ten_lumen-eu"], new Date("2026-11-26T09:00:00.000Z"), shapeRecordingFirestore(new FakeFirestore(), ops));
+    expect(ops).toEqual(["where brandId in", "where revokedAt =="]);
+    expect(ops.some((o) => o.startsWith("orderBy") || /(<|>)=?$/.test(o))).toBe(false);
+  });
+
+  it("needs no composite index, and keeps both fields' single field indexes", () => {
+    expect(FILE.indexes.filter((i) => i.collectionGroup === "work_keys")).toEqual([]);
+    expect(FILE.fieldOverrides.filter((o) => o.collectionGroup === "work_keys" && (o.fieldPath === "brandId" || o.fieldPath === "revokedAt"))).toEqual([]);
+  });
+
+  it("reads nothing with no brand", async () => {
+    const ops: string[] = [];
+    expect(await hasLiveWorkKeyIn([], new Date("2026-11-26T09:00:00.000Z"), shapeRecordingFirestore(new FakeFirestore(), ops))).toBe(false);
+    expect(ops).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  agentCanBuildChange,
   answerLine,
   answered,
   checkChange,
@@ -176,6 +177,9 @@ export function useRowQueue(taskRef: number, serverView: WorkTaskView) {
   /** Status or Must have: sent at once. */
   const pick = useCallback(<F extends "status" | "mustHave">(field: F, value: WorkTask[F]) => void push(setChange(id(), field, value)), [push]);
 
+  /** Agent can build (K's Work slice): ticked or not, sent at once, as Must have is. */
+  const tick = useCallback((value: boolean) => void push(agentCanBuildChange(id(), value)), [push]);
+
   /** Stage or Brand: shown at once, sent half a second after the last pick, so arrowing through a list sends one change. */
   const later = useCallback(
     <F extends "stage" | "brandId">(field: F, value: WorkTask[F]) => {
@@ -260,6 +264,7 @@ export function useRowQueue(taskRef: number, serverView: WorkTaskView) {
     /** The check as it is now, for Move its date opening. */
     tapped: () => tappedNow(q.current),
     pick,
+    tick,
     later,
     text,
     links,

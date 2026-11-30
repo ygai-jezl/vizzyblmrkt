@@ -25,7 +25,9 @@ const { YouGrow } = require("@yougrowai/node");
 const { createVerifier, contextResponse } = require("@yougrowai/node/server");
 ```
 
-Server-side only: your secret must never reach a browser or app bundle.
+Server-side only: your secret must never reach a browser or app bundle. The one
+exception is the `work-hook` command, for a person's own computer: see
+[Record Claude Code chats in Work](#record-claude-code-chats-in-work-work-hook).
 
 > Status: 0.x. The HTTP API is versioned (`/api/v2`); the SDK's own API may
 > still change before 1.0.
@@ -365,6 +367,88 @@ at https://yougrow.ai/developers.
 
 `test/vectors.json` (included in this package) holds reference tokens for
 checking your own verifier.
+
+## Record Claude Code chats in Work (`work-hook`)
+
+The one part of this package for a person's own computer rather than a server.
+`work-hook` records each Claude Code chat as a coding session in YouGrow Work,
+through that person's Work key: the task it worked on, the repo and branch, its
+commits, its compaction summaries and, where the organisation keeps them, its
+transcript. The next chat on the task starts with the last one's closing note.
+
+Make a key on **Work keys** in YouGrow (Claude Code, Read and write back, with
+Record coding sessions ticked), then run these in your own terminal, with your
+copy's address in place of `https://app.hearth.example`:
+
+```sh
+read -rs YOUGROW_WORK_KEY && export YOUGROW_WORK_KEY
+npx -y @yougrowai/node@0.6.0 work-hook install https://app.hearth.example
+```
+
+Paste the key when the first line waits, then press Enter: nothing shows as you
+paste, and your shell history keeps only the variable's name. `install`:
+
+- checks the key with your copy of YouGrow, shows what it will change and asks
+  first (`--yes` skips the question);
+- copies the hook to `~/.yougrow/`, so no chat waits on npx or the network to
+  start;
+- saves the key in macOS Keychain, in the Secret Service on Linux (through
+  `secret-tool`), or else in `~/.yougrow/work-key`, readable only by you
+  (`--key-store file` picks the file);
+- adds five hooks to your own `~/.claude/settings.json`, beside the hooks you
+  have, after a dated backup of the file. It never writes a project's
+  `.claude/settings.json`, which is often committed, and never Claude Code's
+  `env` settings, where every command an agent runs would hold the key.
+
+Claude Code picks the hooks up by itself, in every folder you trust.
+
+| Claude Code event | What the hook does |
+|---|---|
+| `SessionStart` (waits up to 10 seconds) | Starts or finds the session. Prints the lines Work answers, which Claude Code adds to the chat before the first prompt |
+| `Stop` (in the background) | At most once a minute: the turns and the new commits. Then the transcript's new lines, in parts |
+| `PreCompact` (waits up to 5 seconds) | Prints the session's facts, so the summary keeps the task, branch and pull request. Sends nothing |
+| `PostCompact` (in the background) | Claude Code's summary, after the scan |
+| `SessionEnd` (waits up to 5 seconds) | The end and its reason. Anything left to send goes in the background, or with the next start |
+
+**What leaves your computer:** Claude Code's session id, the model, the chat's
+title, the repo as `owner/name` (never its address), the branch, commit ids and
+their first lines, the folder's own name (never its path), the summaries and,
+when transcripts are on, the conversation: messages, tool calls and tool
+results. Claude Code's own bookkeeping lines, thinking signatures, images and
+subagents' own files stay on your computer.
+
+**The scan:** before anything is sent, the hook replaces what it recognises with
+a label such as `[removed: API key]`: private keys, Work keys and tokens of known
+shapes, `Authorization` headers and passwords in addresses, random values given
+to names ending in `KEY`, `SECRET`, `TOKEN` or `PASSWORD`, the contents of secret
+files an agent read (`.env.local`, key files), email addresses outside example
+domains, phone numbers, card and bank numbers, and images. Work scans
+everything again before it keeps it. A scan finds only the shapes it knows, so a
+secret of a new shape or a person's name can still get through.
+
+**It never stops a chat:** whatever fails, it exits 0 and prints nothing, except
+one line at start when Work isn't recording, such as "Work isn't recording this
+chat: the Work key on this computer was revoked. Make a new one on Work keys."
+
+To update the hook, run `install` again. To take it out, with its key and its
+files: `npx -y @yougrowai/node@0.6.0 work-hook uninstall`. Sessions already in
+Work stay there.
+
+### Cloud sessions
+
+Your own settings don't reach Claude Code on the web, so a team that wants its
+cloud sessions recorded commits the hooks to its repo's `.claude/settings.json`.
+`npx -y @yougrowai/node@0.6.0 work-hook entries --cloud` prints them. They hold
+no key and run `work-hook run <event>`, which does nothing unless
+`YOUGROW_WORK_URL` is set on the cloud environment. Give the environment the
+key as a network secret for your copy's host, so the session never holds it.
+On a computer where the hook is installed, `work-hook run` does nothing, so no
+chat is recorded twice.
+
+## Upgrading from 0.5
+
+- New: the `work-hook` command, for a person's own computer. The client and
+  `@yougrowai/node/server` are unchanged.
 
 ## Upgrading from 0.4
 

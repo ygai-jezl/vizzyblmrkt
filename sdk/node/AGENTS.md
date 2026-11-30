@@ -1,9 +1,10 @@
 # Node SDK
 
 `@yougrowai/node`: the client a product's server uses to send its users' state to YouGrow
-lifecycle journeys (API v2), and to verify the requests YouGrow sends back. Node 18 or later,
-no dependencies, ESM and CommonJS. Licensed MIT (see `LICENSE` here), unlike the AGPL app.
-The root `AGENTS.md` rules apply.
+lifecycle journeys (API v2), and to verify the requests YouGrow sends back, plus one command
+for a person's own computer, `work-hook`, which records their Claude Code chats in YouGrow Work
+through their Work key. Node 18 or later, no dependencies, ESM and CommonJS (the hook is ESM
+only). Licensed MIT (see `LICENSE` here), unlike the AGPL app. The root `AGENTS.md` rules apply.
 
 ## Working here
 
@@ -14,6 +15,11 @@ The root `AGENTS.md` rules apply.
   `src/lib/connect/outboundToken.test.ts` signs to it and `/developers/test-vectors.json` serves
   it. Change it only together with the signing and verifying code on both sides.
 - Keep it dependency free and server side only: a secret must never reach a browser bundle.
+  The exception is `src/workHook/` (the `work-hook` bin): Node built ins only, run on a person's
+  own computer, never on a server or in CI. Its `scan.ts` and the line reader in
+  `transcript.ts` are copies of the app's `src/lib/work/sessions/scan.ts` and `lines.ts`:
+  change both sides together (`test/workHook.scan.test.ts` and `workHook.transcript.test.ts`
+  fail when they differ). Its tests never touch a real keychain or your own `~/.claude`.
 - The HTTP API is the contract. A change here that needs an API change needs the app side too
   (`src/app/api/v2/`), behind a switch.
 - Build the package locally with `npm run build` inside this folder (writes `dist/`, git ignored).

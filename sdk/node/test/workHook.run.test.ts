@@ -1,0 +1,285 @@
+import { describe, it, expect, afterEach } from "vitest";
+import { join } from "node:path";
+import { writeFileSync } from "node:fs";
+import { cloudAddress, whereOf } from "../src/workHook/events.js";
+import { copyOrigin, runHookEvent, type RunDeps } from "../src/workHook/run.js";
+import { keepNotice, readState, updateState, writeConfig, writeFileAtomic } from "../src/workHook/state.js";
+import { MADE_UP, SESSION_ID } from "./scan-vectors";
+import { answer, COPY, fakeRunner, fakeWork, madeUpWorkKey, noGit, started, tempHome, WORK_SESSION, type RunCall, type Sent, type TempHome } from "./workHook.helpers";
+
+/**
+ * The hook's events (plan section 6b): what each sends, what it prints, and that it never gets in
+ * the way: whatever fails, nothing is printed and nothing throws.
+ */
+
+const HEAD = "0123456789abcdef0123456789abcdef01234567";
+const NEW_HEAD = "89abcdef0123456789abcdef0123456789abcdef";
+
+let home: TempHome | null = null;
+afterEach(() => {
+  home?.done();
+  home = null;
+});
+
+/** git in a made up repo: an origin with a user and password in it, a branch named for task 42, and one new commit. */
+const git = (head = HEAD) =>
+  fakeRunner((c: RunCall) => {
+    const a = c.args.slice(2).join(" ");
+    if (a === "remote get-url origin") return { code: 0, stdout: "https://tom:hunter22@github.com/hearth-example/orders-site.git\n" };
+    if (a === "rev-parse --abbrev-ref HEAD") return { code: 0, stdout: "feat/work-42-order-cutoff\n" };
+    if (a === "rev-parse HEAD") return { code: 0, stdout: `${head}\n` };
+    if (a.startsWith("log ")) return { code: 0, stdout: `${NEW_HEAD}\x1fAdd the cut-off time to checkout, mail jo@hearth.local\n` };
+    return { code: 1, stdout: "" };
+  });
+
+interface Setup {
+  h: TempHome;
+  deps: (o: { input?: Record<string, unknown> | string; answer?: (r: Sent) => ReturnType<typeof started>; now?: number; env?: Record<string, string | undefined>; run?: RunDeps["run"] }) => { d: RunDeps; sent: Sent[]; printed: string[]; flushes: number[] };
+}
+
+/** An installed hook in a throwaway home, with its key in the private file. */
+function installed(o: { config?: boolean } = {}): Setup {
+  const h = tempHome();
+  home = h;
+  const key = madeUpWorkKey();
+  if (o.config !== false) {
+    writeConfig(h.paths, { v: 1, url: COPY, store: "file", account: "app.hearth.example", installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.0" });
+    writeFileAtomic(h.paths.keyFile, `${key}\n`);
+  }
+  return {
+    h,
+    deps: ({ input, answer: a, now = 1_000_000, env = {}, run = noGit }) => {
+      const work = fakeWork(a ?? (() => started()));
+      const printed: string[] = [];
+      const flushes: number[] = [];
+      const d: RunDeps = {
+        paths: h.paths,
+        env,
+        now: () => now,
+        readInput: async () => (typeof input === "string" ? input : JSON.stringify({ session_id: SESSION_ID, transcript_path: join(h.home, "t.jsonl"), cwd: join(h.home, "orders-site"), hook_event_name: "x", ...input })),
+        print: (t) => printed.push(t),
+        request: work.request,
+        run,
+        spawnFlush: () => flushes.push(1),
+      };
+      return { d, sent: work.sent, printed, flushes };
+    },
+  };
+}
+
+describe("SessionStart", () => {
+  it("sends the ids, the repo as owner and name, the branch, the head and the folder's name, and prints Work's lines", async () => {
+    const { h, deps } = installed();
+    const r = deps({ input: { source: "startup", model: "claude-opus-5-5", session_title: "Order cut-off time" }, run: git().run });
+    await runHookEvent("start", "installed", r.d);
+    expect(r.sent).toHaveLength(1);
+    expect(r.sent[0]!.url).toBe(`${COPY}/api/v2/work/sessions/events`);
+    expect(r.sent[0]!.headers.authorization).toMatch(/^Bearer ygw_/);
+    expect(r.sent[0]!.json).toEqual({
+      v: 1,
+      event: "start",
+      agentSessionId: SESSION_ID,
+      source: "startup",
+      model: "claude-opus-5-5",
+      title: "Order cut-off time",
+      where: "local",
+      repo: { provider: "github", name: "hearth-example/orders-site" },
+      branch: "feat/work-42-order-cutoff",
+      head: HEAD,
+      folder: "orders-site",
+    });
+    const body = r.sent[0]!.body!.toString("utf8");
+    expect(body).not.toContain("hunter22");
+    expect(body).not.toContain(h.home);
+    expect(r.printed).toEqual([`This chat is recorded in Work as session ${WORK_SESSION} for Work task 42, Order cut-off time on the website.`]);
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ session: WORK_SESSION, startHead: HEAD, transcript: { on: true, nextPart: 1 } });
+  });
+
+  it("prints the one line Work gives when it isn't recording, and a kept notice once", async () => {
+    const { h, deps } = installed();
+    const stopped = "Work isn't recording this chat: the Work key on this computer was revoked. Make a new one on Work keys.";
+    keepNotice(h.paths, "Work isn't keeping this chat's transcript: the hook on this computer is out of date.");
+    const r = deps({ input: { source: "startup" }, answer: () => answer(401, { error: "key_revoked", message: "This Work key was revoked.", context: stopped }) });
+    await runHookEvent("start", "installed", r.d);
+    expect(r.printed).toEqual([`${stopped}\nWork isn't keeping this chat's transcript: the hook on this computer is out of date.`]);
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ session: null, refused: "key_revoked", retryStart: null });
+    const again = deps({ input: { source: "resume" }, answer: () => answer(401, { error: "key_revoked", context: stopped }) });
+    await runHookEvent("start", "installed", again.d);
+    expect(again.printed).toEqual([stopped]);
+  });
+
+  it("names a cloud session by its claude.ai id", async () => {
+    expect(whereOf({ CLAUDE_CODE_REMOTE: "true", CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AbCd" })).toEqual({ where: "cloud", cloudId: "session_01AbCd" });
+    expect(cloudAddress("session_01AbCd")).toBe("https://claude.ai/code/session_01AbCd");
+    expect(whereOf({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AbCd" })).toEqual({ where: "local" });
+    expect(whereOf({ CLAUDE_CODE_REMOTE: "true", CLAUDE_CODE_REMOTE_SESSION_ID: "cse_../x" })).toEqual({ where: "local" });
+    const { deps } = installed();
+    const r = deps({ input: { source: "startup" }, env: { CLAUDE_CODE_REMOTE: "true", CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AbCd" } });
+    await runHookEvent("start", "installed", r.d);
+    expect(r.sent[0]!.json).toMatchObject({ where: "cloud", cloudId: "session_01AbCd" });
+  });
+
+  it("starts sending what a chat left unsent, in its own process", async () => {
+    const { h, deps } = installed();
+    writeFileSync(join(h.home, "t.jsonl"), `${JSON.stringify({ type: "user", sessionId: SESSION_ID, message: { role: "user", content: "hi" } })}\n`);
+    const r = deps({ input: { source: "startup" } });
+    await runHookEvent("start", "installed", r.d);
+    expect(r.flushes).toEqual([1]);
+  });
+});
+
+describe("Stop, PreCompact, PostCompact and SessionEnd", () => {
+  it("sends a stop at most once a minute, with the turns and the new commits since the start", async () => {
+    const { h, deps } = installed();
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" }, run: git().run }).d);
+    const first = deps({ now: 1_010_000, run: git(NEW_HEAD).run });
+    await runHookEvent("stop", "installed", first.d);
+    expect(first.sent.map((s) => s.json?.event)).toEqual(["stop"]);
+    expect(first.sent[0]!.json).toMatchObject({ turns: 1, head: NEW_HEAD, branch: "feat/work-42-order-cutoff", commits: [{ sha: NEW_HEAD, subject: "Add the cut-off time to checkout, mail [removed: email address]" }] });
+    const soon = deps({ now: 1_040_000, run: git(NEW_HEAD).run });
+    await runHookEvent("stop", "installed", soon.d);
+    expect(soon.sent).toHaveLength(0);
+    const later = deps({ now: 1_080_000, run: git(NEW_HEAD).run });
+    await runHookEvent("stop", "installed", later.d);
+    expect(later.sent[0]!.json).toMatchObject({ event: "stop", turns: 3 });
+    expect(later.sent[0]!.json).not.toHaveProperty("commits");
+    expect(readState(h.paths, SESSION_ID)!.turns).toBe(3);
+  });
+
+  it("prints the session's facts before a compaction, and sends nothing", async () => {
+    const { deps } = installed();
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" } }).d);
+    const r = deps({ input: { trigger: "manual" } });
+    await runHookEvent("precompact", "installed", r.d);
+    expect(r.printed).toEqual([`This chat is Work session ${WORK_SESSION}, on Work task 42 Order cut-off time on the website.`]);
+    expect(r.sent).toHaveLength(0);
+    const none = installed().deps({ input: { session_id: "7f3c2a10-5b9d-4e1f-8c6a-000000000009" } });
+    await runHookEvent("precompact", "installed", none.d);
+    expect(none.printed).toEqual([]);
+  });
+
+  it("sends the compaction summary after the scan, and keeps it to send again when Work doesn't answer", async () => {
+    const { h, deps } = installed();
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" } }).d);
+    const summary = `Set the cut-off. The key was ${MADE_UP.stripe} and Jo is at jo@hearth.local.`;
+    const down = deps({ input: { trigger: "auto", compact_summary: summary }, answer: () => answer(0, null) });
+    await runHookEvent("compact", "installed", down.d);
+    expect(readState(h.paths, SESSION_ID)!.pending).toHaveLength(1);
+    const back = deps({ input: { trigger: "auto", compact_summary: "Second summary." } });
+    await runHookEvent("compact", "installed", back.d);
+    const sentSummaries = back.sent.map((s) => s.json?.summary);
+    expect(sentSummaries).toEqual(["Set the cut-off. The key was [removed: API key] and Jo is at [removed: email address].", "Second summary."]);
+    expect(back.sent.every((s) => !s.body!.toString().includes(MADE_UP.stripe))).toBe(true);
+    expect(readState(h.paths, SESSION_ID)!.pending).toEqual([]);
+  });
+
+  it("sends the end and its reason, and nothing for a chat Work never started", async () => {
+    const { deps } = installed();
+    const none = deps({ input: { reason: "prompt_input_exit" } });
+    await runHookEvent("end", "installed", none.d);
+    expect(none.sent).toHaveLength(0);
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" } }).d);
+    const r = deps({ input: { reason: "prompt_input_exit" } });
+    await runHookEvent("end", "installed", r.d);
+    expect(r.sent.map((s) => s.json)).toEqual([{ v: 1, event: "end", agentSessionId: SESSION_ID, reason: "prompt_input_exit" }]);
+    expect(r.printed).toEqual([]);
+  });
+});
+
+describe("never in the way", () => {
+  it("prints nothing and throws nothing when anything fails", async () => {
+    const { deps } = installed();
+    for (const event of ["start", "stop", "precompact", "compact", "end", "flush"] as const) {
+      const broken = deps({ input: { source: "startup", compact_summary: "s" }, answer: () => Promise.reject(new Error("socket hang up")) as never });
+      await expect(runHookEvent(event, "installed", broken.d)).resolves.toBeUndefined();
+      expect(broken.printed).toEqual([]);
+    }
+    for (const input of ["", "not json", "[]", JSON.stringify({ session_id: "../../etc" })]) {
+      const bad = deps({ input });
+      await runHookEvent("start", "installed", bad.d);
+      expect(bad.sent).toHaveLength(0);
+      expect(bad.printed).toEqual([]);
+    }
+    const throwing = deps({ input: { source: "startup" } });
+    throwing.d.readInput = () => Promise.reject(new Error("closed"));
+    await expect(runHookEvent("start", "installed", throwing.d)).resolves.toBeUndefined();
+  });
+
+  it("does nothing without an install, or with a key that isn't whole", async () => {
+    const bare = installed({ config: false });
+    const r = bare.deps({ input: { source: "startup" } });
+    await runHookEvent("start", "installed", r.d);
+    expect(r.sent).toHaveLength(0);
+    const { h, deps } = installed();
+    writeFileAtomic(h.paths.keyFile, "ygw_not_a_key\n");
+    const s = deps({ input: { source: "startup" } });
+    await runHookEvent("start", "installed", s.d);
+    expect(s.sent).toHaveLength(0);
+  });
+
+  it("reads the key from YOUGROW_WORK_KEY first, else from the keychain, and never hands it to git", async () => {
+    const { h, deps } = installed();
+    const key = madeUpWorkKey();
+    writeConfig(h.paths, { v: 1, url: COPY, store: "keychain", account: "app.hearth.example", installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.0" });
+    const runner = fakeRunner((c) => (c.file === "/usr/bin/security" ? { code: 0, stdout: `${key}\n` } : { code: 128, stdout: "" }));
+    const r = deps({ input: { source: "startup" }, run: runner.run, env: {} });
+    await runHookEvent("start", "installed", r.d);
+    expect(r.sent[0]!.headers.authorization).toBe(`Bearer ${key}`);
+    expect(runner.calls.find((c) => c.file === "/usr/bin/security")!.args).toEqual(["find-generic-password", "-s", "yougrow-work", "-a", "app.hearth.example", "-w"]);
+    const fromEnv = madeUpWorkKey();
+    const e = deps({ input: { source: "startup" }, run: runner.run, env: { YOUGROW_WORK_KEY: fromEnv } });
+    await runHookEvent("start", "installed", e.d);
+    expect(e.sent[0]!.headers.authorization).toBe(`Bearer ${fromEnv}`);
+    for (const c of runner.calls.filter((x) => x.file === "git")) expect(JSON.stringify(c.env ?? {})).not.toContain(fromEnv);
+  });
+});
+
+describe("work-hook run, for a repo's committed hooks", () => {
+  it("does nothing unless YOUGROW_WORK_URL is set, or when the hook is installed here", async () => {
+    const bare = installed({ config: false });
+    const none = bare.deps({ input: { source: "startup" }, env: { YOUGROW_WORK_KEY: madeUpWorkKey() } });
+    await runHookEvent("start", "run", none.d);
+    expect(none.sent).toHaveLength(0);
+    const { deps } = installed();
+    const both = deps({ input: { source: "startup" }, env: { YOUGROW_WORK_URL: COPY, YOUGROW_WORK_KEY: madeUpWorkKey() } });
+    await runHookEvent("start", "run", both.d);
+    expect(both.sent).toHaveLength(0);
+  });
+
+  it("sends with the key from the environment, or in the cloud with none, for the proxy to add", async () => {
+    const { deps } = installed({ config: false });
+    const key = madeUpWorkKey();
+    const r = deps({ input: { source: "startup" }, env: { YOUGROW_WORK_URL: `${COPY}/admin/work`, YOUGROW_WORK_KEY: key } });
+    await runHookEvent("start", "run", r.d);
+    expect(r.sent[0]!.url).toBe(`${COPY}/api/v2/work/sessions/events`);
+    expect(r.sent[0]!.headers.authorization).toBe(`Bearer ${key}`);
+    const cloud = deps({ input: { source: "startup" }, env: { YOUGROW_WORK_URL: COPY, CLAUDE_CODE_REMOTE: "true", CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AbCd" } });
+    await runHookEvent("start", "run", cloud.d);
+    expect(cloud.sent[0]!.headers).not.toHaveProperty("authorization");
+    expect(cloud.sent[0]!.json).toMatchObject({ where: "cloud", cloudId: "session_01AbCd" });
+    const local = deps({ input: { source: "startup" }, env: { YOUGROW_WORK_URL: COPY } });
+    await runHookEvent("start", "run", local.d);
+    expect(local.sent).toHaveLength(0);
+  });
+
+  it("sends only to https, or http on this computer, never to an address with a user in it", () => {
+    expect(copyOrigin("https://app.hearth.example/admin")).toBe(COPY);
+    expect(copyOrigin("http://localhost:3002")).toBe("http://localhost:3002");
+    expect(copyOrigin("http://app.hearth.example")).toBeNull();
+    expect(copyOrigin("https://tom:pw@app.hearth.example")).toBeNull();
+    expect(copyOrigin("ftp://app.hearth.example")).toBeNull();
+  });
+});
+
+describe("the chat's state", () => {
+  it("keeps what each chat sent apart, so six at once never mix", async () => {
+    const { h, deps } = installed();
+    const ids = Array.from({ length: 6 }, (_, i) => `7f3c2a10-5b9d-4e1f-8c6a-00000000001${i}`);
+    for (const [i, id] of ids.entries()) {
+      await runHookEvent("start", "installed", deps({ input: { session_id: id, source: "startup" }, answer: () => started({ session: `ws_abcdefghijklmnopqrs${"abcdef"[i]}` }) }).d);
+    }
+    expect(ids.map((id) => readState(h.paths, id)!.session)).toEqual(["a", "b", "c", "d", "e", "f"].map((c) => `ws_abcdefghijklmnopqrs${c}`));
+    updateState(h.paths, ids[0]!, 1, (s) => ({ ...s, turns: 9 }));
+    expect(readState(h.paths, ids[1]!)!.turns).toBe(0);
+  });
+});

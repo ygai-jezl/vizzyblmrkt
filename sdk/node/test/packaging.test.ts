@@ -1,12 +1,15 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import vectorsFile from "./vectors.json";
+import { madeUpWorkKey, SESSION, WORK_SESSION } from "./workHook.helpers";
 
 /**
  * Packs the SDK the way npm publishes it (prepack builds dist/), installs the
@@ -180,7 +183,7 @@ afterAll(() => {
 
 // Each case spawns node or tsc; under a full test run that can take more than the default 5 s.
 describe("the packed SDK", { timeout: 60_000 }, () => {
-  it("holds both builds, the vectors, README and LICENSE, and nothing else", () => {
+  it("holds both builds, the hook, the vectors, README and LICENSE, and nothing else", () => {
     const root = join(projects.cjs, "node_modules", "@yougrowai", "node");
     const files = (readdirSync(root, { recursive: true }) as string[])
       .map((f) => f.split("\\").join("/"))
@@ -190,10 +193,10 @@ describe("the packed SDK", { timeout: 60_000 }, () => {
       expect(files).toEqual(expect.arrayContaining([`dist/${entry}.js`, `dist/${entry}.d.ts`, `dist/cjs/${entry}.js`, `dist/cjs/${entry}.d.ts`]));
     }
     expect(files).toEqual(expect.arrayContaining(["LICENSE", "README.md", "package.json", "test/vectors.json", "dist/cjs/package.json"]));
-    const expected = /^(dist\/(cjs\/)?[a-z]+\.(js|d\.ts)|dist\/cjs\/package\.json|test\/vectors\.json|README\.md|LICENSE|package\.json)$/;
+    const expected = /^(dist\/(cjs\/)?[a-z]+\.(js|d\.ts)|dist\/workHook\/[a-z]+\.(js|d\.ts)|dist\/cjs\/package\.json|test\/vectors\.json|README\.md|LICENSE|package\.json)$/;
     expect(files.filter((f) => !expected.test(f))).toEqual([]);
     expect(JSON.parse(readFileSync(join(root, "dist", "cjs", "package.json"), "utf8"))).toEqual({ type: "commonjs" });
-    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).toMatchObject({ name: "@yougrowai/node", version: "0.5.0" });
+    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).toMatchObject({ name: "@yougrowai/node", version: "0.6.0" });
   });
 
   it.each([
@@ -210,7 +213,7 @@ describe("the packed SDK", { timeout: 60_000 }, () => {
     expect(r.resolved[0]).toMatch(index);
     expect(r.resolved[1]).toMatch(server);
     expect(r.tokens).toEqual(vectorsFile.outbound.tokens.map(() => [true, true]));
-    expect(r.version).toBe("0.5.0");
+    expect(r.version).toBe("0.6.0");
     expect(r.client).toEqual(Array(6).fill("function"));
     expect(r.errors).toEqual(["YouGrowError", "YouGrowBatchError"]);
   });
@@ -219,5 +222,72 @@ describe("the packed SDK", { timeout: 60_000 }, () => {
     const args = [tscBin, "--noEmit", "--strict", "--target", "es2022", "--module", module, "--moduleResolution", resolution];
     args.push("--types", "node", "--typeRoots", typeRoots, "index.ts");
     await expect(inDir(projects[which], process.execPath, args)).resolves.toBe("");
+  });
+});
+
+/** Runs node with a file and its arguments, `input` on its standard input; resolves with its exit code and what it printed. */
+function node(cwd: string, args: string[], env: Record<string, string | undefined>, input = ""): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, { cwd, env: env as NodeJS.ProcessEnv });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+    child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+    child.on("close", (code) => resolve({ code, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+
+describe("the packed work-hook command", { timeout: 60_000 }, () => {
+  it("installs from the package into a throwaway home, and the hook it leaves runs Claude Code's events", async () => {
+    const root = join(projects.esm, "node_modules", "@yougrowai", "node");
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { bin: Record<string, string> };
+    expect(pkg.bin).toEqual({ "work-hook": "./dist/workHook/cli.js" });
+    expect(readFileSync(join(root, "dist", "workHook", "cli.js"), "utf8").startsWith("#!/usr/bin/env node\n")).toBe(true);
+
+    // A made up copy of YouGrow on this computer, and a made up key: nothing leaves it.
+    const key = madeUpWorkKey();
+    const got: Array<{ method?: string; url?: string; bearer: boolean; body: string }> = [];
+    const server = createServer((req: IncomingMessage, res) => {
+      let body = "";
+      req.on("data", (c: Buffer) => (body += c.toString()));
+      req.on("end", () => {
+        got.push({ method: req.method, url: req.url, bearer: req.headers.authorization === `Bearer ${key}`, body });
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/api/v2/work/me") return res.end(JSON.stringify({ key: { name: "Laptop", app: "Claude Code", access: "Read and write back" } }));
+        res.statusCode = 201;
+        res.end(JSON.stringify({ session: WORK_SESSION, context: `This chat is recorded in Work as session ${WORK_SESSION}, not linked to a task yet.`, facts: `This chat is Work session ${WORK_SESSION}.`, transcript: { on: false, why: "copy", message: "" } }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const copy = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const home = join(work, "home");
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] } }));
+    const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home };
+    try {
+      const installed = await node(projects.esm, [join(root, "dist", "workHook", "cli.js"), "install", copy, "--yes", "--key-store", "file"], { ...env, YOUGROW_WORK_KEY: key });
+      expect(installed.stderr).toBe("");
+      expect(installed.code).toBe(0);
+      const settings = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as { hooks: Record<string, unknown[]> };
+      expect(Object.keys(settings.hooks).sort()).toEqual(["PostCompact", "PreCompact", "SessionEnd", "SessionStart", "Stop"]);
+      expect(settings.hooks.Stop).toHaveLength(2);
+      expect(readFileSync(join(home, ".claude", "settings.json"), "utf8")).not.toContain(key);
+
+      const hook = join(home, ".yougrow", "work-hook.mjs");
+      const event = (name: string, input: Record<string, unknown> | string) => node(home, [hook, name], env, typeof input === "string" ? input : JSON.stringify({ session_id: SESSION, cwd: home, ...input }));
+      const start = await event("start", { source: "startup" });
+      expect(start).toEqual({ code: 0, stdout: `This chat is recorded in Work as session ${WORK_SESSION}, not linked to a task yet.\n`, stderr: "" });
+      expect(await event("precompact", { trigger: "manual" })).toEqual({ code: 0, stdout: `This chat is Work session ${WORK_SESSION}.\n`, stderr: "" });
+      expect(await event("start", "not json")).toEqual({ code: 0, stdout: "", stderr: "" });
+      expect(await event("nonsense", { source: "startup" })).toEqual({ code: 0, stdout: "", stderr: "" });
+      expect(got.map((g) => [g.method, g.url, g.bearer])).toEqual([
+        ["GET", "/api/v2/work/me", true],
+        ["POST", "/api/v2/work/sessions/events", true],
+      ]);
+      expect(JSON.parse(got[1]!.body)).toMatchObject({ v: 1, event: "start", agentSessionId: SESSION, source: "startup", where: "local", folder: "home" });
+    } finally {
+      server.close();
+    }
   });
 });

@@ -15,6 +15,18 @@ export default function ConnectedAccountsHelp() {
           "You can see only some of the repositories on that install",
           "Ask whoever manages the app on GitHub for access to all its repositories, or install it on another account.",
         ],
+        [
+          "Your GitHub repositories were updated. Any you added are held back",
+          "Someone changed the YouGrow app's repositories on GitHub, and YouGrow couldn't confirm they can see every repository on that install, or they're a member. An admin who can see them all presses Connect again next to GitHub.",
+        ],
+        [
+          "Repositories added after it was connected wait until an admin who can see all of its repositories connects again.",
+          "Learn from repo lists only the repositories the install had when it was connected, and says how many it holds back. An admin who can see every repository on the install presses Connect again and picks the account on the Which GitHub account? card.",
+        ],
+        [
+          "Connect GitHub again so YouGrow keeps a list of the repositories this brand may read.",
+          "GitHub was connected before YouGrow kept that list. Until an admin presses Connect again, Learn from repo lists none of its repositories.",
+        ],
       ]
     : [];
   return (
@@ -118,9 +130,8 @@ export default function ConnectedAccountsHelp() {
           In an organisation you don&apos;t own, GitHub shows <strong>Request</strong> instead of Install, and YouGrow says
           Request sent. Once an owner approves it, press <strong>Install on GitHub (read-only)</strong> again and pick the
           organisation under <strong>Which GitHub account?</strong>. To change which repos YouGrow can read, use{" "}
-          <strong>Add or remove repositories on GitHub</strong>, which opens that install&apos;s own settings page. Every brand
-          connected to that install can read the repos you add. More detail is in{" "}
-          <Open href="/developers/connect-your-code">Connecting your code</Open>.
+          <strong>Add or remove repositories on GitHub</strong>, which opens that install&apos;s own settings page. More
+          detail is in <Open href="/developers/connect-your-code">Connecting your code</Open>.
         </P>
       ) : (
         <P>
@@ -130,6 +141,15 @@ export default function ConnectedAccountsHelp() {
           <Open href="/developers/connect-your-code">Connecting your code</Open>.
         </P>
       )}
+      {linking ? (
+        <P>
+          YouGrow reads only the repos an install had when you connected it. A repo added to it later is held back, in
+          every brand connected to that install, until an admin of the brand who can see every repo on it presses{" "}
+          <strong>Connect again</strong> next to GitHub. If that admin adds the repo on GitHub themselves, with the brand
+          open in YouGrow, it&apos;s ready for that brand as soon as GitHub sends them back. A repo removed on GitHub is gone
+          from YouGrow at once.
+        </P>
+      ) : null}
 
       <H2 id="check">Check it worked</H2>
       <Checks>

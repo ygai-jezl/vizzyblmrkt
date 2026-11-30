@@ -222,16 +222,20 @@ describe("GET /api/admin/integrations: GitHub's manage link", () => {
   }, 10_000);
 
   it("asks for a relink only with the switch on, for an app connection linked before its list was kept", async () => {
-    const relinkOf = async () => ((await (await GET(req())).json()) as { providers: Record<string, { relink?: boolean }> }).providers.github!.relink;
+    const row = async () => ((await (await GET(req())).json()) as { providers: Record<string, { relink?: boolean; linkAgain?: boolean }> }).providers.github!;
     const kept = { repos: [{ id: 701, fullPath: "sam-example/notes" }], takenAt: "2026-11-30T09:00:00.000Z" };
-    tenant.getTenantById.mockResolvedValue(appConn({ accountType: "User" }));
-    expect(await relinkOf()).toBeUndefined();
-    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
-    expect(await relinkOf()).toBe(true);
     tenant.getTenantById.mockResolvedValue(appConn({ accountType: "User", seenRepos: kept }));
-    expect(await relinkOf()).toBeUndefined();
+    expect(await row()).not.toHaveProperty("relink");
+    expect(await row()).not.toHaveProperty("linkAgain");
+    vi.stubEnv("GITHUB_APP_LINK_ENABLED", "true");
+    expect(await row()).toMatchObject({ linkAgain: true });
+    expect(await row()).not.toHaveProperty("relink");
+    tenant.getTenantById.mockResolvedValue(appConn({ accountType: "User" }));
+    expect(await row()).toMatchObject({ relink: true });
+    expect(await row()).not.toHaveProperty("linkAgain");
     tenant.getTenantById.mockResolvedValue({ id: "ten_A", gitConnections: { github: { provider: "github", kind: "oauth", connectedAt: "2026-11-01T00:00:00.000Z" } } });
-    expect(await relinkOf()).toBeUndefined();
+    expect(await row()).not.toHaveProperty("relink");
+    expect(await row()).not.toHaveProperty("linkAgain");
     // Asked of stored data only: nothing goes to GitHub for it.
     expect(githubCalls).toEqual([]);
   });

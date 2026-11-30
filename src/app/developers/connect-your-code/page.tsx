@@ -66,8 +66,9 @@ export default function ConnectYourCodeDocs() {
             If the YouGrow app is already on your account or organisation, YouGrow lists it under{" "}
             <strong>Which GitHub account?</strong> right after you authorise. Press <strong>Use this</strong>. Only installs
             where you can see every repository the app reads are listed, so nobody connects code they can&apos;t see, and the
-            card says how many it left out. That check is made when you connect: repositories added to the install later can
-            be read by every brand connected to it. You always choose: YouGrow never picks one for you.
+            card says how many it left out. That check is made when you connect, and YouGrow keeps the list of repositories
+            the install had then. Repositories added to the install later are held back until an admin who can see every
+            repository on it connects again. You always choose: YouGrow never picks one for you.
           </P>
         </>
       ) : null}
@@ -101,7 +102,9 @@ Details: ${origin}/developers/connect-your-code`}</Code>
         <P>
           In YouGrow, use <strong>Add or remove repositories on GitHub</strong> (on Learn from repo, or Account →
           Connections). That opens the install&apos;s own settings page on GitHub. Change <strong>Repository access</strong>{" "}
-          and save. The change applies immediately; YouGrow&apos;s list refreshes when you come back.
+          and save. A repository you remove is gone from YouGrow at once. One you add is ready when GitHub sends you back,
+          if you&apos;re an admin of the brand and can see every repository on the install. Otherwise YouGrow holds it back,
+          and Learn from repo says how many it holds back, until such an admin presses <strong>Connect again</strong>.
         </P>
       ) : (
         <P>
@@ -185,7 +188,15 @@ Details: ${origin}/developers/connect-your-code`}</Code>
         limited that way.
       </P>
       <H3>Something isn&apos;t in the list</H3>
-      <P>The list shows exactly the repositories the app was granted. Add the missing one with <strong>Add or remove repositories on GitHub</strong>.</P>
+      {linking ? (
+        <P>
+          The list shows the repositories the app was granted when your brand connected it. One added later is held back,
+          and the list says how many: an admin who can see every repository on the install presses{" "}
+          <strong>Connect again</strong>. Add a missing one with <strong>Add or remove repositories on GitHub</strong>.
+        </P>
+      ) : (
+        <P>The list shows exactly the repositories the app was granted. Add the missing one with <strong>Add or remove repositories on GitHub</strong>.</P>
+      )}
       <Note>
         Learning from your code is always a proposal: you review each finding, with the code it came from, and choose
         what YouGrow keeps. Nothing changes until you do.

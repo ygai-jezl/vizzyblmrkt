@@ -30,6 +30,8 @@ interface ProviderStatus {
   needsReconnect?: boolean;
   /** GitHub only: linked before YouGrow kept the list of repositories this brand may read. */
   relink?: boolean;
+  /** GitHub only: an admin may connect again, to make a fresh list of the repositories this brand reads. */
+  linkAgain?: boolean;
 }
 
 const GIT_IDS = new Set(["github", "gitlab"]);
@@ -235,6 +237,11 @@ export function ConnectionsPanel() {
                       <a className="ml-2 text-neutral-500 underline" href={s.manageUrl} target="_blank" rel="noreferrer">
                         Add or remove repositories on GitHub
                       </a>
+                    ) : null}
+                    {canEdit && s.linkAgain ? (
+                      <button type="button" className="ml-2 text-neutral-500 underline" onClick={() => connect(p)}>
+                        {HELD_BACK_COPY.again}
+                      </button>
                     ) : null}
                       {s.needsReconnect ? (
                         <span className="mt-1 block text-amber-700 dark:text-amber-400">

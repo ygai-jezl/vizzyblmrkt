@@ -75,8 +75,9 @@ export default function GetSetUpHelp({
               <P>
                 Your browser asks to use your microphone the first time. Vizzy listens only on the welcome page. During the
                 call, Vizzy makes sure it hears who you are, what you run, where it is today and what you want first, and
-                ticks each one off as you talk. Talk about anything else too. <strong>{VOICE_WORDS.mute}</strong> stops sending
-                your voice, and <strong>{VOICE_WORDS.end}</strong> finishes the call. It ends by itself after 5 minutes.
+                ticks each one off as you talk. It moves on to the next one by itself. Talk about anything else too.{" "}
+                <strong>{VOICE_WORDS.mute}</strong> stops sending your voice, and <strong>{VOICE_WORDS.end}</strong> finishes
+                the call. It ends by itself after 5 minutes.
               </P>
               <P>
                 Vizzy keeps the words, never the audio. Your voice goes to Google&apos;s Gemini API for the call and isn&apos;t

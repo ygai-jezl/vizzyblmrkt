@@ -4,17 +4,18 @@ import { questionsNow, type QuestionNow } from "@/lib/contentStrategy/questions"
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { NextUpChip, NextUpDoc, NextUpPick, NextUpPickNumbers } from "@/lib/types/autopilot";
 import { mapChipText, THEIR_COUNT_CHIP, theirChipText } from "./chipText";
-import { isQuestionPick, retirePicks, type Retire } from "./done";
+import { isQuestionPick, retirePicks, withDone, type Retire } from "./done";
 
 /**
  * Next up's chips stay true (NEXT_UP_KEEP_UP_ENABLED). A pick's chips are words saved when it was
- * chosen; its numbers are kept beside them. When the card or Vizzy reads Next up, at most once an
- * hour per brand and with no AI, the numbers are worked out again and the chips said again from
- * them: the subject's questions answered (questionsNow, only the picks' subjects on a small map),
- * when its last article went live (from those rows, or the subject record on a moved map), and the
- * watched competitors' articles on it in the 90 days before. "Yours" stays as chosen: it came from
- * brand search. A pick whose question now has an article leaves for Done lately. A question no
- * longer on the map, and refresh and combine picks, are left as chosen.
+ * chosen; its numbers are kept beside them. When the card reads Next up, at most once an hour per
+ * brand and with no AI (Vizzy too, in memory only), the numbers are worked out again and the chips
+ * said again from them: the subject's questions answered (questionsNow, the picks' subjects first
+ * on a small map), when its last article went live (from those rows, or the subject record on a
+ * moved map), and the watched competitors' articles on it in the 90 days before, counted as at pick
+ * time. "Yours" stays as chosen: it came from brand search. A pick whose question now has an article
+ * leaves for Done lately. A question no longer on the map, and refresh and combine picks, are left
+ * as chosen.
  */
 
 /** How often the numbers are worked out again, at most. */
@@ -151,6 +152,30 @@ export async function keepNextUpTrue(ctx: TenantContext, doc: NextUpDoc | null, 
     return saved ?? doc;
   } catch (err) {
     console.warn("[next up] checking the chips again failed", err instanceof Error ? err.message.slice(0, 200) : "error");
+    return doc;
+  }
+}
+
+/**
+ * Next up as Vizzy reads it (get_next_up stays read only): the card's check worked out in memory and
+ * never written, so a chat retires nothing and counts nothing. The card's next read saves it. Best
+ * effort: on any failure, the record as stored. Off: as stored.
+ */
+export async function nextUpView(ctx: TenantContext, doc: NextUpDoc | null, deps: ChipDeps = {}): Promise<NextUpDoc | null> {
+  if (!doc || !isNextUpKeepUpEnabled()) return doc;
+  try {
+    const check = await checkNextUp(ctx, doc, deps);
+    if (!check) return doc;
+    const at = check.now.toISOString();
+    const next = withDone(doc, check.retire, at);
+    return {
+      ...doc,
+      picks: withFresh(next?.picks ?? doc.picks, check),
+      ...(next ? { done: next.done } : {}),
+      checkedAt: at,
+    };
+  } catch (err) {
+    console.warn("[next up] checking the chips for Vizzy failed", err instanceof Error ? err.message.slice(0, 200) : "error");
     return doc;
   }
 }

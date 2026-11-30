@@ -6,7 +6,8 @@ can monkeypatch it. Auth reuses the signed canvas capability token (`ctxToken` i
 the app takes the brand from that token, never from here.
 
 The answer is the brand's Next up: its three best next articles, each with why and the facts it
-rests on, topics competitors cover that the brand map lacks, and the Learned list.
+rests on, topics competitors cover that the brand map lacks, and the Learned list; and, while Next
+up keeps up, when its numbers were checked, the picks done lately and whether new picks are due.
 """
 
 from __future__ import annotations

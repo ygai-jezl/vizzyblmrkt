@@ -15,6 +15,16 @@ import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import type { AgentName } from "@/lib/types/agentAction";
 import type { Made } from "@/lib/types/loopStamp";
+import { countAction } from "@/lib/plans/meter";
+import type { CreditActionId } from "@/lib/plans/credits";
+
+/** The paid action a written piece counts as (AI credits), by the purpose it was written under. */
+const WRITTEN_ACTION: Partial<Record<string, CreditActionId>> = {
+  blog_write: "blog_article",
+  content_hub: "hub_piece",
+  content_email: "post_or_email",
+  content_write: "post_or_email",
+};
 
 /**
  * Fill plan nodes with copy. Shared by the Create canvas's per-node route and
@@ -128,6 +138,10 @@ export async function fillPlanNode(
   }
   if (!updated) return { ok: false, status: 404, error: "node_not_found" };
   if (patch.madeBy) await countMade(ctx, patch.madeBy.purpose, made, { type: "content_plan", db: deps.db });
+  // AI credits: a piece counts once, where it is saved written; one that failed counts nothing. The
+  // autopilot counts its whole article once, as its run finishes (src/lib/autopilot/draftSteps.ts).
+  const written = patch.madeBy && updated.status === "generated" && deps.by !== "autopilot" ? WRITTEN_ACTION[patch.madeBy.purpose] : undefined;
+  if (written) await countAction(ctx, written, 1, { db: deps.db });
   // The copy as the writer made it, kept beside the copy a person will edit (CONTENT_AI_ORIGINALS_ENABLED).
   if (patch.madeBy && updated.status === "generated") {
     await pinOriginal(

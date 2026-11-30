@@ -6,7 +6,7 @@ import { applyEbookOps, extractEbookOps } from "@/lib/content/create/ebookOps";
 import { generateTextStream } from "@/lib/agents/gemini";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countAction } from "@/lib/plans/meter";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import type { EbookDoc } from "@/lib/types/contentPlan";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
@@ -120,6 +120,8 @@ export async function POST(req: Request, { params }: RouteParams) {
           if (saved) emit({ type: "ebook", ebook: saved });
           // Counted made where it is saved (LOOPS_ENABLED, learning loops step 5).
           if (saved) await countMade(ctx, "ebook", (await learnedFor(ctx, "ebook")).stamp, { type: "content_plan" });
+          // AI credits: a change Vizzy made and that was saved counts once; a reply with no change costs nothing.
+          if (saved) await countAction(ctx, "ebook_change");
           else emit({ type: "error", message: "I couldn't save that change — try again." });
         }
         emit({ type: "done" });

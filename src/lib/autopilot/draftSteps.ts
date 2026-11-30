@@ -3,7 +3,7 @@ import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
 import { startReview } from "@/lib/content/blog/refreshReview";
 import { mayStartReview } from "@/lib/content/blog/refreshGate";
 import { autopilotHolds } from "./planLock";
-import { usageMeter } from "@/lib/plans/meter";
+import { countAction, usageMeter } from "@/lib/plans/meter";
 import { reconcileWithSavedMap } from "@/lib/content/blog/mapActions";
 import { checkPlanBlogFacts, matchPlanSeen, researchPlanBlog } from "@/lib/content/blog/hubActions";
 import { runArchitect } from "@/lib/content/create/architectRun";
@@ -285,6 +285,8 @@ export const nodesStep: StepFn = async (ctx, run, opts, deps) => {
   const fresh = await getContentPlan(ctx, g.workspace.id, g.plan.id, deps.db);
   if (fresh?.autopilot?.runId === run.id) {
     await updateContentPlan(ctx, g.workspace.id, g.plan.id, { autopilot: { runId: run.id, state: "done", at: new Date().toISOString() } }, deps.db);
+    // AI credits: the plan, the article and its posts are one autopilot article, counted once as it finishes.
+    await countAction(ctx, "autopilot_article", 1, { db: deps.db });
     // The agent record: the autopilot's draft, as it finished it (soft, never fails the step).
     await recordPlanDraft(ctx, g.workspace.id, fresh, "autopilot", { db: deps.db });
   }

@@ -425,4 +425,18 @@ describe("the journey's own email style in the editor's draft save", () => {
     expect(stored(db, journey.id).pools[0]!.items[0]!.subject).toBe("Rebuilt {{user.first_name|there}}");
     expect(stored(db, journey.id).settings.emailStyle).toStrictEqual(NAVY);
   });
+
+  it("counts a journey drafted with AI once it is saved (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { db, journey } = await setup();
+    const generate = async () => JSON.stringify({ subject: "Rebuilt {{user.first_name|there}}", previewText: "Quick note", body: "<p>Hello {{user.first_name|there}}</p>" });
+    expect((await generateJourneyDraft(ctx, journey.id, { brief: "Shorter" }, { db, generate })).status).toBe(200);
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const { forTenant } = await import("@/lib/tenant");
+    expect((await forTenant(ctx, db).usageMeters.getById(usageMeterId(ctx.tenantId, meterMonth(new Date()))))?.actions).toEqual({ journey_draft: 1 });
+    vi.restoreAllMocks();
+  });
 });

@@ -8,7 +8,7 @@ import { getTemplate, createTemplate } from "@/lib/tenant/workspaceContent";
 import { deconstructTemplate } from "@/lib/content/deconstruct";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countAction } from "@/lib/plans/meter";
 import { isChannel } from "@/lib/content/channels";
 import type { ModuleSizeId, Template } from "@/lib/types/template";
 
@@ -85,6 +85,8 @@ export async function POST(
   }
   // Each spoke saved is counted made, in one write (LOOPS_ENABLED, learning loops step 5).
   if (created.length) await countMade(ctx, "templates", (await learnedFor(ctx, "templates")).stamp, { type: "template", n: created.length });
+  // AI credits: one run that saved posts counts once, however many channels it wrote for.
+  if (created.length) await countAction(ctx, "template_posts");
 
   return NextResponse.json({ spokes: created });
 }

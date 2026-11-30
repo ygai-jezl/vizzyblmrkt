@@ -1,4 +1,5 @@
 import { forTenant } from "@/lib/tenant";
+import { countAction } from "@/lib/plans/meter";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { listAllTenants } from "@/lib/tenant/registry";
@@ -239,6 +240,8 @@ export async function translateOne(
   // What made it (LOOPS_ENABLED, learning loops step 5): counted made once its draft is kept, with
   // no stamp on the record yet and no type, as a translation is part of its journey, not a new one.
   if (res.ok) await countMade(ctx, "translation", (await learnedFor(ctx, "translation", { promptId: "i18n.translate_email" })).stamp, { db: opts.db });
+  // AI credits: a translation kept as a draft counts once; one that failed costs nothing.
+  if (res.ok) await countAction(ctx, "translation", 1, { db: opts.db });
   return res.ok ? "made" : "failed";
 }
 

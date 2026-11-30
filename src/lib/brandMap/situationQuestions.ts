@@ -2,7 +2,7 @@ import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { generateGroundedText, isGeminiConfigured, isSearchLimited, type AiUsage } from "@/lib/agents/gemini";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countAction } from "@/lib/plans/meter";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { blogResearchThinkingBudget } from "@/lib/content/blog/flags";
@@ -200,5 +200,7 @@ export async function askSituationQuestions(ctx: TenantContext, situationId: str
   // Each question proposed is counted made, in one write (LOOPS_ENABLED, learning loops step 5).
   const proposedCount = placed.filter((q) => !q.linked).length;
   if (proposedCount) await countMade(ctx, "situation_questions", (await learnedFor(ctx, "situation_questions", { promptId: "brand.map_situation_questions" })).stamp, { type: "brand_question", n: proposedCount, db: deps.db });
+  // AI credits: a research run that answered is one Research with Google, counted once here.
+  await countAction(ctx, "research_google", 1, { db: deps.db });
   return { ok: true, questions: placed };
 }

@@ -33,6 +33,12 @@ export interface ProductMapEnv {
   dateFacts?: boolean;
   /** The app's usage meter is on (USAGE_METER_ENABLED=true with the run): record the model use. */
   usageMeter?: boolean;
+  /**
+   * The paid action (AI credits) a run that finishes counts as, from CREDIT_ACTION with the run:
+   * the app sends it only for a learn after the first. Counted in the same write as the run's
+   * tokens, and only when the run finished.
+   */
+  creditAction?: string;
 }
 
 interface AnalysisRepo {
@@ -50,7 +56,17 @@ export function readProductMapEnv(env: NodeJS.ProcessEnv = process.env): Product
   };
   const region = need("REGION") as Region;
   if (!["us", "eu", "asia"].includes(region)) throw new Error(`invalid REGION '${region}'`);
-  return { analysisId: need("ANALYSIS_ID"), tenantId: need("TENANT_ID"), region, project: need("GOOGLE_CLOUD_PROJECT"), dateFacts: env.DATE_FACTS === "true", usageMeter: env.USAGE_METER_ENABLED === "true" };
+  // A plain action id, or none: anything else is ignored rather than written.
+  const creditAction = /^[a-z_]{1,40}$/.test(env.CREDIT_ACTION ?? "") ? env.CREDIT_ACTION : undefined;
+  return {
+    analysisId: need("ANALYSIS_ID"),
+    tenantId: need("TENANT_ID"),
+    region,
+    project: need("GOOGLE_CLOUD_PROJECT"),
+    dateFacts: env.DATE_FACTS === "true",
+    usageMeter: env.USAGE_METER_ENABLED === "true",
+    ...(creditAction ? { creditAction } : {}),
+  };
 }
 
 export interface ProductMapDeps {
@@ -77,6 +93,7 @@ export async function runProductMap(env: ProductMapEnv = readProductMapEnv(), de
   await ref.update({ status: "running", startedAt: now(), error: null });
 
   let metered: { name: string; spend: ModelSpend } | null = null;
+  let finished = false;
   try {
     const repos = (doc.repos ?? []).slice(0, MAX_REPOS);
     if (repos.length === 0) throw new Error("no_repos");
@@ -108,6 +125,7 @@ export async function runProductMap(env: ProductMapEnv = readProductMapEnv(), de
     // An app that didn't ask for date facts can't read one: whatever the model called it, it's text there.
     if (!env.dateFacts) result.map.facts = result.map.facts.map((f) => (f.type === "date" ? { ...f, type: "string" as const } : f));
     const verified = verifyProductMap(result.map, reader);
+    finished = Boolean(result.stats.submitted);
     await ref.update({
       status: result.stats.submitted ? "done" : "incomplete",
       map: verified.map,
@@ -120,6 +138,14 @@ export async function runProductMap(env: ProductMapEnv = readProductMapEnv(), de
     throw new Error(msg);
   } finally {
     // A run that failed part way still spent what it spent.
-    if (metered) await recordModelSpend(db, { tenantId: env.tenantId, model: metered.name, spend: metered.spend, now: new Date(now()) });
+    if (metered) {
+      await recordModelSpend(db, {
+        tenantId: env.tenantId,
+        model: metered.name,
+        spend: metered.spend,
+        now: new Date(now()),
+        ...(finished && env.creditAction ? { action: env.creditAction } : {}),
+      });
+    }
   }
 }

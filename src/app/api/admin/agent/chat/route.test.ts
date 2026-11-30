@@ -14,12 +14,21 @@ vi.mock("@/lib/agents/agentRuntime", async (importOriginal) => ({
   reasoningEngineUrl: () => "https://agent.example.test/streamQuery",
   createAgentSession: async () => "sess_1",
 }));
-const recorded = vi.hoisted(() => ({ calls: [] as Array<{ purpose: string; tokens: ModelTokens | number; model: string; lost: boolean; sameCall: boolean }> }));
+const recorded = vi.hoisted(() => ({
+  calls: [] as Array<{ purpose: string; tokens: ModelTokens | number; model: string; lost: boolean; sameCall: boolean }>,
+  // AI credits: the actions each write carried, and any written on their own.
+  actions: [] as Array<Record<string, number>>,
+  alone: [] as Array<Record<string, number>>,
+}));
 vi.mock("@/lib/plans/meter", () => ({
+  countActions: async (_ctx: unknown, actions: Record<string, number>) => {
+    recorded.alone.push(actions);
+  },
   aiUsage: (_ctx: unknown, purpose: string) => ({
     check: async () => null,
-    recordModel: async (tokens: ModelTokens | number, model: string, o?: { lost?: boolean; sameCall?: boolean }) => {
+    recordModel: async (tokens: ModelTokens | number, model: string, o?: { lost?: boolean; sameCall?: boolean; actions?: Record<string, number> }) => {
       recorded.calls.push({ purpose, tokens, model, lost: o?.lost === true, sameCall: o?.sameCall === true });
+      if (o?.actions) recorded.actions.push(o.actions);
     },
     recordSearches: async () => undefined,
     recordImages: async () => undefined,
@@ -29,14 +38,14 @@ vi.mock("@/lib/plans/meter", () => ({
 const { POST } = await import("./route");
 
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
-const req = () =>
+const req = (mode?: "thinking" | "fast") =>
   new Request("http://localhost/api/admin/agent/chat", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ message: "why did we use so many tokens?" }),
+    body: JSON.stringify({ message: "why did we use so many tokens?", ...(mode ? { mode } : {}) }),
   });
-const event = (usage: Record<string, number>, text = "Hi", model = "gemini-3.8-flash") =>
-  `data: ${JSON.stringify({ content: { role: "model", parts: [{ text }] }, usage_metadata: usage, model_version: model })}\n\n`;
+const event = (usage: Record<string, number>, text = "Hi", model = "gemini-3.8-flash", author?: string) =>
+  `data: ${JSON.stringify({ content: { role: "model", parts: [{ text }] }, usage_metadata: usage, model_version: model, ...(author ? { author } : {}) })}\n\n`;
 
 /** An agent stream that sends these records, then ends, or breaks when `breakAfter` is set. */
 function upstream(records: string[], breakAfter = false): Response {
@@ -58,6 +67,8 @@ async function readAll(res: Response): Promise<string> {
 
 beforeEach(() => {
   recorded.calls = [];
+  recorded.actions = [];
+  recorded.alone = [];
   session.getAdminContext.mockResolvedValue(admin);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -109,6 +120,39 @@ describe("Vizzy chat tokens on the meter", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })));
     await readAll(await POST(req()));
     expect(recorded.calls).toEqual([]);
+  });
+
+  it("counts a finished turn's message by its mode in the same write as its tokens (AI credits)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => upstream([event(first), event(second, "Done.", "gemini-3.8-pro")])));
+    await readAll(await POST(req()));
+    // Thinking is the default mode; the count rides the first model's write only.
+    expect(recorded.actions).toEqual([{ vizzy_thinking: 1 }]);
+    expect(recorded.alone).toEqual([]);
+    recorded.actions = [];
+    vi.stubGlobal("fetch", vi.fn(async () => upstream([event(first)])));
+    await readAll(await POST(req("fast")));
+    expect(recorded.actions).toEqual([{ vizzy_message: 1 }]);
+  });
+
+  it("counts a build when one of Vizzy's helpers answered in the turn", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => upstream([event(first, "On it", "gemini-3.8-flash", "vizzy_root"), event(second, "Drafted.", "gemini-3.8-flash", "content_ops_agent")])));
+    await readAll(await POST(req("fast")));
+    expect(recorded.actions).toEqual([{ vizzy_message: 1, vizzy_build: 1 }]);
+  });
+
+  it("counts no action for a turn that broke or never answered", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => upstream([event(first, "On it", "gemini-3.8-flash", "content_ops_agent")], true)));
+    await readAll(await POST(req()));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })));
+    await readAll(await POST(req()));
+    expect(recorded.actions).toEqual([]);
+    expect(recorded.alone).toEqual([]);
+  });
+
+  it("counts a finished turn that reported no tokens on its own", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => upstream([`data: ${JSON.stringify({ content: { role: "model", parts: [{ text: "Hi" }] } })}\n\n`])));
+    await readAll(await POST(req()));
+    expect(recorded.alone).toEqual([{ vizzy_thinking: 1 }]);
   });
 
   it("needs a signed-in person", async () => {

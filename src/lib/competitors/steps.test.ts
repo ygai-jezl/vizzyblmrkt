@@ -128,6 +128,27 @@ describe("setting up a competitor", () => {
     expect(deps.grounded).toHaveBeenCalled();
   });
 
+  it("counts one added competitor when its setup first reaches watching, and none when it needs a person (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const actions = async (context: TenantContext) => (await forTenant(context, db).usageMeters.getById(usageMeterId(context.tenantId, meterMonth(new Date()))))?.actions;
+    const c = await watched();
+    expect(c.setupCountedAt).toBeTruthy();
+    expect(await actions(ctx)).toEqual({ add_competitor: 1 });
+    // Watching on: a later check never counts it again.
+    await forTenant(ctx, db).competitors.update(c.id, { nextPostsCheckAt: new Date(Date.now() - 1000).toISOString() });
+    await advanceCompetitor(ctx, c.id, far(), deps);
+    expect(await actions(ctx)).toEqual({ add_competitor: 1 });
+    web = new Map();
+    const lost = await watched(other);
+    expect(lost.status).toBe("needs_you");
+    expect(await actions(other)).toBeUndefined();
+    vi.restoreAllMocks();
+  });
+
   it("counts what the model made in each saved step, with LOOPS_ENABLED on (learning loops step 5)", async () => {
     // A model that answers records its tokens, as gemini.ts does.
     const answered: NonNullable<StepDeps["generate"]> = async (prompt, opts) => {

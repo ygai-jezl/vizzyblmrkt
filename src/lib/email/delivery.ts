@@ -1,6 +1,7 @@
 import { forTenant, getTenantById, listAllTenants } from "@/lib/tenant";
 import { CountBuffer } from "@/lib/loops/count";
 import { RunCache as LoopsRunCache } from "@/lib/loops/runCache";
+import { ActionTally } from "@/lib/plans/meter";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { Region, Tenant } from "@/lib/types/tenant";
 import type { EmailJob } from "@/lib/types/emailJob";
@@ -140,6 +141,8 @@ export async function processEmailJobs(
   const rankCache = new Map<string, Map<string, number>>();
   // Learning loops step 5 (4.1): the run's stamps, read once per kind, and its counts, written once at the end.
   const loops: JobLoops = { stamps: new LoopsRunCache({}), counts: new CountBuffer({ db }) };
+  // AI credits: the run's company lookups, written once for the brand at the end.
+  const credits = new ActionTally();
   let processed = 0;
   let done = 0;
   let failed = 0;
@@ -187,7 +190,7 @@ export async function processEmailJobs(
           outcome = await processLifecycleJob(ctx, job, db);
           break;
         case "contact_enrich":
-          outcome = await processContactEnrichJob(ctx, job, db);
+          outcome = await processContactEnrichJob(ctx, job, db, credits);
           break;
         case "contact_erase":
           outcome = await processContactEraseJob(ctx, job, db);
@@ -291,6 +294,7 @@ export async function processEmailJobs(
     }
   }
   await loops.counts.flush();
+  await credits.flush(ctx, { db });
   return { processed, done, failed };
 }
 

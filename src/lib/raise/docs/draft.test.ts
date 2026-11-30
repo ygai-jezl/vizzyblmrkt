@@ -82,6 +82,23 @@ describe("drafting a deck", () => {
     expect(meter.purposes).toEqual(["raise_write"]);
   });
 
+  it("counts a deck saved with the model's words once, and an outline alone never (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const { forTenant } = await import("@/lib/tenant");
+    const actions = async () => (await forTenant(ACME, db).usageMeters.getById(usageMeterId(ACME.tenantId, meterMonth(NOW))))?.actions;
+    generate.mockResolvedValueOnce(null as never);
+    expect((await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps())).ok).toBe(true);
+    expect(await actions()).toBeUndefined();
+    await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps());
+    expect(await actions()).toEqual({ deck_draft: 1 });
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
   it("fills the numbers the model asks for on the server, renaming its tokens", async () => {
     generate.mockResolvedValue(
       JSON.stringify(

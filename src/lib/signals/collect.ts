@@ -99,7 +99,9 @@ export async function lookUpQuestion(ctx: TenantContext, ask: LookupAsk, deps: C
   if (!posted.ok) return { ok: false, status: 502, error: "lookup_failed", detail: posted.error };
   // A posted task is billed: it goes on the usage meter (a reused lookup above isn't).
   const { purpose = "get_from_google", ...lookup } = ask;
-  await usageMeter(ctx, "google_lookups", purpose, { db: deps.db, now: deps.now, tenant }).record(1);
+  // AI credits: a lookup a person asked for (Get from Google) counts in the same write; the
+  // autopilot's and the content plan's are inside their own prices.
+  await usageMeter(ctx, "google_lookups", purpose, { db: deps.db, now: deps.now, tenant }).record(1, purpose === "get_from_google" ? { actions: { google_lookup: 1 } } : {});
   const signal = await recordPosted(ctx, { ...lookup, market, askedBy: "person", taskId: posted.taskId, cost: posted.cost }, deps);
   return { ok: true, signal, reused: false };
 }

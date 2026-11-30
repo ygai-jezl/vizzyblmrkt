@@ -128,6 +128,29 @@ describe("product map model use on the usage meter", () => {
     expect((meterWrites[0]!.data.meters as Record<string, Record<string, unknown>>).model_tokens!.lostCalls).toEqual(FieldValue.increment(1));
   });
 
+  it("counts a learn after the first as one paid action in the same write, only when it finishes (AI credits)", async () => {
+    const base = { ANALYSIS_ID: "ra_1", TENANT_ID: "ten_A", REGION: "eu", GOOGLE_CLOUD_PROJECT: "p" };
+    expect(readProductMapEnv({ ...base, CREDIT_ACTION: "repo_learn" }).creditAction).toBe("repo_learn");
+    expect(readProductMapEnv({ ...base, CREDIT_ACTION: "repo learn; drop" }).creditAction).toBeUndefined();
+    expect(readProductMapEnv(base).creditAction).toBeUndefined();
+
+    const done = fakeDb();
+    await runProductMap({ ...env, usageMeter: true, creditAction: "repo_learn" }, { ...deps, db: done.db, model: submitting({ name: "m" }) });
+    expect(done.meterWrites).toHaveLength(1);
+    expect(done.meterWrites[0]!.data.actions).toEqual({ repo_learn: FieldValue.increment(1) });
+
+    // A run that failed spent tokens, but the action costs nothing.
+    const failed = fakeDb();
+    await expect(runProductMap({ ...env, usageMeter: true, creditAction: "repo_learn" }, { ...deps, db: failed.db, model: submitting({ name: "m", failAfter: 0 }) })).rejects.toThrow();
+    expect(failed.meterWrites).toHaveLength(1);
+    expect(failed.meterWrites[0]!.data).not.toHaveProperty("actions");
+
+    // A first learn (no action sent) counts its tokens only.
+    const first = fakeDb();
+    await runProductMap({ ...env, usageMeter: true }, { ...deps, db: first.db, model: submitting({ name: "m" }) });
+    expect(first.meterWrites[0]!.data).not.toHaveProperty("actions");
+  });
+
   it("writes nothing when the app didn't turn the meter on", async () => {
     const { db, analysis, meterWrites } = fakeDb();
     await runProductMap(env, { ...deps, db, model: submitting() });

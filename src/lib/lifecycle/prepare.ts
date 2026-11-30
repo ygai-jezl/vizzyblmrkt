@@ -7,7 +7,7 @@ import type { AiDraft, FallbackReason } from "@/lib/types/lifecycle";
 import type { ProductContext } from "@/lib/connect/protocol";
 import { fetchProductContext } from "@/lib/connect/contextClient";
 import { generateTextWithDeadline, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
-import { aiUsage } from "@/lib/plans/meter";
+import { ActionTally, aiUsage, countAction } from "@/lib/plans/meter";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { brandVoiceSection, fencedContext } from "@/lib/agents/prompts/compose";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
@@ -54,6 +54,11 @@ export interface PrepareDeps {
   deadlineAt?: number;
   limit?: number;
   draftsPerDay?: number;
+  /**
+   * AI credits: the run's AI lines, written once per brand as prepareDueDrafts ends. Without it, a
+   * single prepare counts its own line.
+   */
+  tally?: ActionTally;
 }
 
 export type PrepareOutcome = "prepared" | "fallback" | "superseded" | "busy";
@@ -75,9 +80,11 @@ export async function prepareDueDrafts(ctx: TenantContext, deps: PrepareDeps = {
     limit: deps.limit ?? 10,
   });
   const out: PrepareResult = { prepared: 0, fallback: 0, superseded: 0 };
+  // Each AI line that passes its checks, written once for the brand when this run ends.
+  const tally = deps.tally ?? new ActionTally();
   for (const d of due) {
     if (deps.deadlineAt !== undefined && clock() >= deps.deadlineAt) break;
-    const o = await prepareDraft(ctx, d.id, deps).catch((err) => {
+    const o = await prepareDraft(ctx, d.id, { ...deps, tally }).catch((err) => {
       console.error(`[lifecycle] prepare ${ctx.tenantId}/${d.id}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
       return "busy" as const;
     });
@@ -85,6 +92,7 @@ export async function prepareDueDrafts(ctx: TenantContext, deps: PrepareDeps = {
     else if (o === "fallback") out.fallback += 1;
     else if (o === "superseded") out.superseded += 1;
   }
+  if (!deps.tally) await tally.flush(ctx, { db: deps.db });
   return out;
 }
 
@@ -321,5 +329,8 @@ export async function prepareDraft(ctx: TenantContext, draftId: string, deps: Pr
   const made = keptMade(stamp);
   const saved = await finish({ ...base, status: "awaiting_approval", subjectVariant, validationIssues: [], previewHtml, ...(made ? { made } : {}) });
   if (saved) await countMade(ctx, "lifecycle_lines", stamp, { type: "ai_line", db: deps.db });
+  // AI credits: a line that passed its checks and was saved. One that failed, fell back or moved on costs nothing.
+  if (saved && deps.tally) deps.tally.add("ai_line");
+  else if (saved) await countAction(ctx, "ai_line", 1, { db: deps.db });
   return "prepared";
 }

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countAction } from "@/lib/plans/meter";
+import { isAiCreditsEnabled } from "@/lib/plans/flags";
 import { isGeminiConfigured, type AiUsage } from "@/lib/agents/gemini";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -186,10 +187,14 @@ export async function advanceCompetitor(ctx: TenantContext, id: string, deadline
       const used = new Set<StepPurpose>();
       const patch = await runStep(step, c, ctx, deadlineMs, { ...deps, used });
       if (!patch) break;
-      const stamped = { ...patch, updatedAt: isoOf(clock()) };
+      // AI credits: a competitor counts as added once, when its setup first reaches watching (its
+      // analysis, sitemap and first read done). Setup that needs a person costs nothing until then.
+      const added = isAiCreditsEnabled() && patch.status === "watching" && c.status !== "watching" && !c.setupCountedAt;
+      const stamped = { ...patch, ...(added ? { setupCountedAt: isoOf(clock()) } : {}), updatedAt: isoOf(clock()) };
       await repo.update(id, stamped);
       c = { ...c, ...stamped };
       if (used.size) await countStep(ctx, used, deps);
+      if (added) await countAction(ctx, "add_competitor", 1, { db: deps.db });
     }
   } catch (err) {
     console.warn(`[competitors] ${ctx.tenantId}/${id} step failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);

@@ -266,6 +266,32 @@ describe("AI lines: booking, preparing, approving, sending", () => {
     expect((await v.enrolment()).sentItems[1]).toMatchObject({ version: "fallback", reason: "validation_failed" });
   });
 
+  it("counts each AI line that passes once, in one write for the brand's run, and none that fell back (AI credits)", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+      const actions = async (db: FakeFirestore) => (await forTenant(system, db).usageMeters.getById(usageMeterId(TENANT_ID, meterMonth(new Date()))))?.actions;
+      const w = await world();
+      const sendAt = await booked(w);
+      const writes = vi.spyOn(w.db, "collection");
+      expect(await w.prepare(sendAt - 12 * HOUR)).toMatchObject({ prepared: 1 });
+      expect(writes.mock.calls.filter(([name]) => name === "usage_meters")).toHaveLength(1);
+      expect(await actions(w.db)).toEqual({ ai_line: 1 });
+
+      const failed = await world();
+      const at = await booked(failed);
+      failed.setAnswer(null);
+      expect(await failed.prepare(at - 12 * HOUR)).toMatchObject({ fallback: 1 });
+      expect(await actions(failed.db)).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("re-predicts at prepare time: finishing onboarding overnight swaps the reminder for education", async () => {
     const w = await world();
     const sendAt = await booked(w);

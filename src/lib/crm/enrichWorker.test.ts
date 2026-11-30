@@ -19,6 +19,7 @@ import type { EmailJob } from "@/lib/types/emailJob";
 import type { Tenant } from "@/lib/types/tenant";
 import { deterministicCompanyId, deterministicContactId } from "./identifiers";
 import { processContactEnrichJob } from "./enrichWorker";
+import { ActionTally } from "@/lib/plans/meter";
 
 const ctx: TenantContext = { tenantId: "ten_a", region: "us", source: "system" };
 const DOMAIN = "acme.com";
@@ -163,5 +164,38 @@ describe("processContactEnrichJob", () => {
     const outcome = await processContactEnrichJob(ctx, enrichJob(), db);
     expect(outcome).toBe("drop");
     expect(enrichCompany).not.toHaveBeenCalled();
+  });
+});
+
+describe("company lookups and AI credits", () => {
+  const found = { profile: { name: "Acme Inc", industry: "SaaS", confidence: 0.9 }, source: "agent1", model: "gemini-3.8-flash", groundingUsed: true };
+
+  it("tallies each company looked up, for one write when the worker run ends", async () => {
+    const db = new FakeFirestore();
+    await seedContact(db);
+    getTenantById.mockResolvedValue(tenantWith({ enrichmentEnabled: true } as never));
+    enrichCompany.mockResolvedValue(found);
+    const tally = new ActionTally();
+    await processContactEnrichJob(ctx, enrichJob(), db, tally);
+    expect(tally.get("company_lookup")).toBe(1);
+    // Already enriched: no spend, nothing more counted.
+    await processContactEnrichJob(ctx, enrichJob(), db, tally);
+    expect(tally.get("company_lookup")).toBe(1);
+  });
+
+  it("counts nothing for a lookup that failed, waits at the cap or wasn't asked for", async () => {
+    const tally = new ActionTally();
+    for (const [config, result] of [
+      [{ enrichmentEnabled: true }, { profile: null, source: "unavailable", model: null, groundingUsed: false, reason: "search_limit" }],
+      [{ enrichmentEnabled: true }, { profile: null, source: "unavailable", model: null, groundingUsed: false, reason: "parse_failed" }],
+      [{ enrichmentEnabled: false }, found],
+    ] as const) {
+      const db = new FakeFirestore();
+      await seedContact(db);
+      getTenantById.mockResolvedValue(tenantWith(config as never));
+      enrichCompany.mockResolvedValue(result);
+      await processContactEnrichJob(ctx, enrichJob(), db, tally);
+    }
+    expect(tally.get("company_lookup")).toBe(0);
   });
 });

@@ -237,3 +237,28 @@ describe("the translations lane under the learning loops (LOOPS_ENABLED, learnin
     expect(w.db.dump("loop_days")).toEqual([]);
   });
 });
+
+describe("the translations lane and AI credits", () => {
+  const credits = () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+  };
+  const actions = async (db: FakeFirestore) => {
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    return (await forTenant(system, db).usageMeters.getById(usageMeterId(TENANT_ID, meterMonth(new Date()))))?.actions;
+  };
+
+  it("counts each translation kept as a draft once, and none that failed", async () => {
+    on();
+    credits();
+    const w = await world();
+    await w.drain();
+    expect(await actions(w.db)).toEqual({ translation: w.emails });
+    const failed = await world();
+    await failed.run(vi.fn(async (): Promise<TranslateResult> => ({ ok: false, tries: 2, reason: "No answer came back in time." })));
+    expect(await actions(failed.db)).toBeUndefined();
+    vi.restoreAllMocks();
+  });
+});

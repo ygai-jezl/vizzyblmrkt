@@ -1,7 +1,7 @@
 import { forTenant, getTenantById } from "@/lib/tenant";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countAction, type ActionTally } from "@/lib/plans/meter";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { EmailJob } from "@/lib/types/emailJob";
 import type { Company } from "@/lib/types/company";
@@ -65,6 +65,8 @@ export async function processContactEnrichJob(
   ctx: TenantContext,
   job: EmailJob,
   db?: FirestoreLike,
+  /** AI credits: the worker run's company lookups, written once per brand as the run ends. */
+  tally?: ActionTally,
 ): Promise<JobOutcome> {
   const companyId = String(job.payload.companyId ?? "");
   const domain = canonicalDomain(String(job.payload.domain ?? ""));
@@ -155,6 +157,9 @@ export async function processContactEnrichJob(
     });
     // Counted made where it is saved (LOOPS_ENABLED, learning loops step 5).
     await countMade(ctx, "enrichment", (await learnedFor(ctx, "enrichment")).stamp, { type: "company", db });
+    // AI credits: a company looked up and saved. A lookup that failed or waits costs nothing.
+    if (tally) tally.add("company_lookup");
+    else await countAction(ctx, "company_lookup", 1, { db });
     const fresh = (await repo.companies.getById(companyId)) ?? company;
     await associateContacts(repo, fresh, profile.confidence ?? null);
     return "done";

@@ -50,7 +50,9 @@ const CompleteRequestSchema = z
  * count once. The call's `seconds` (the browser's own measure; the server never
  * sees the call) go to the usage meter once per sign-up, under voice_seconds and
  * the purpose waitlist_voice, at most VOICE_CHAT_MAX_SECONDS. A body without
- * them counts the chat as lost: its length couldn't be counted.
+ * them counts the chat as lost: its length couldn't be counted. With AI credits
+ * on, the same write counts one sign-up voice chat (decision 32): once per
+ * sign-up, here and never when a token is minted.
  */
 export async function POST(
   req: Request,
@@ -154,7 +156,7 @@ export async function POST(
   const seconds = parsed.data.seconds;
   await usageMeter(ctx, "voice_seconds", "waitlist_voice").record(
     seconds === undefined ? 0 : Math.min(seconds, VOICE_CHAT_MAX_SECONDS),
-    { lost: seconds === undefined },
+    { lost: seconds === undefined, actions: { waitlist_voice: 1 } },
   );
 
   // Best-effort new queue position to show the user ("Spot boosted!"). Only

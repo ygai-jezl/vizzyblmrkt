@@ -3,6 +3,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Region } from "@/lib/types/tenant";
 import type { ChatMode } from "@/components/admin/chat/chatModes";
 import type { ModelTokens } from "@/lib/types/usageMeter";
+import type { CreditActionId } from "@/lib/plans/credits";
 
 /**
  * Server-side client for the deployed root agent on the Gemini Enterprise Agent
@@ -226,6 +227,8 @@ type VertexEvent = {
   usageMetadata?: EventUsage;
   model_version?: string;
   modelVersion?: string;
+  /** The agent that wrote the event (ADK): the root agent, or one of its helpers. */
+  author?: string;
 };
 
 /** A stream event's token counts, under either spelling. */
@@ -269,6 +272,23 @@ export function addChatUsage(evt: VertexEvent, totals: Map<string, ModelTokens>)
     thinking: was.thinking + count(meta?.thoughts_token_count, meta?.thoughtsTokenCount),
     cached: was.cached + count(meta?.cached_content_token_count, meta?.cachedContentTokenCount),
   });
+}
+
+/**
+ * Whether one of Vizzy's helpers (its sub-agents, each named `<area>_ops_agent`, which build
+ * journeys, content plans and decks) wrote the event: the turn handed work on to build something
+ * (AI credits, "Vizzy builds something").
+ */
+export function bySubAgent(evt: VertexEvent): boolean {
+  return typeof evt.author === "string" && /_ops_agent$/.test(evt.author);
+}
+
+/**
+ * The paid actions a finished chat turn counts (AI credits): one message, by its mode, and a
+ * build when a helper answered in it.
+ */
+export function chatTurnActions(mode: "thinking" | "fast", built: boolean): Partial<Record<CreditActionId, number>> {
+  return { [mode === "thinking" ? "vizzy_thinking" : "vizzy_message"]: 1, ...(built ? { vizzy_build: 1 } : {}) };
 }
 
 /**

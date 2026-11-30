@@ -9,7 +9,7 @@ import { ConsentBasis } from "@/lib/types/productConnection";
 import { zodReason } from "@/lib/connect/protocol";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
-import { aiUsage } from "@/lib/plans/meter";
+import { aiUsage, countAction } from "@/lib/plans/meter";
 import { productUserDocId } from "@/lib/connect/profile";
 import { fireSandboxEvent } from "@/lib/connect/sandbox";
 import { environmentOf, productNameOf } from "@/lib/connect/environments";
@@ -810,6 +810,8 @@ export async function generateJourneyDraft(
   if (!saved.ok) return fail(saved.status, saved.error, saved.detail);
   // Counted made where it is saved (LOOPS_ENABLED, learning loops step 5).
   await countMade(ctx, "journeys", (await learnedFor(ctx, "journeys")).stamp, { type: "lifecycle_journey", db: deps.db });
+  // AI credits: a journey drafted with AI and saved counts once.
+  await countAction(ctx, "journey_draft", 1, { db: deps.db });
   return ok({ journey: saved.value.journey, issues: saved.value.issues, notes: built.notes });
 }
 

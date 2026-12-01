@@ -29,7 +29,7 @@ import { fetchSourcePage } from "./research";
 import { inlineLinks } from "./markdown";
 import { outlineArticle } from "./outline";
 import { lookAtTheirs, type KeepUpDeps } from "./keepUp";
-import { storedReasons, theirNewPointsReason, theirPointsNow, withLook } from "./theirNewPoints";
+import { settledTheirPoints, storedReasons, theirNewPointsReason, theirPointsNow, withLook } from "./theirNewPoints";
 
 /**
  * The freshness watch (BLOG_FRESHNESS_ENABLED): once a day per brand it looks at every live blog
@@ -345,7 +345,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     if (pageDates && !pageDates.published && !pageDates.modified) signals.push({ kind: "no_page_date", detail: "Your page shows no date", hard: false });
     // A competitor article covers points this one doesn't (REFRESH_THEIR_POINTS_ENABLED): worked out from
     // its record, let go once the article is updated after it was raised, and never stored in its reasons.
-    const theirPoints = theirOn ? theirPointsNow(stored?.theirPoints, a.hub.blog?.dates?.updated?.at ?? null) : undefined;
+    // Off (or without both grants), a record keeps its field, with nothing raised: nothing depends on a sweep wiping it.
+    const theirPoints = theirOn ? theirPointsNow(stored?.theirPoints, a.hub.blog?.dates?.updated?.at ?? null) : settledTheirPoints(stored?.theirPoints);
     const theirs = theirOn ? theirNewPointsReason(theirPoints) : null;
     if (theirs) signals.push(theirs);
 

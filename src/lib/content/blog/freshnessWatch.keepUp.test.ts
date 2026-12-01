@@ -127,6 +127,7 @@ const quiet = { losingPages: async () => new Map(), reachPages: async () => new 
 const sweep = (db: FakeFirestore, embed: ReturnType<typeof embedder>, over: Record<string, unknown> = {}) =>
   sweepBrand(A, tenant, { db, now: () => NOW, rand: () => 0, ...quiet, theirPointsOn: true, embed, ...over });
 const freshnessOf = async (db: FakeFirestore, planId = "plan_click", ctx = A, ws = "ws1") => (await getContentPlan(ctx, ws, planId, db))!.graph.nodes[0]!.blog!.freshness!;
+const watchOf = async (db: FakeFirestore, ctx = A) => (await forTenant(ctx, db).freshnessWatch.getById(freshnessWatchId(ctx.tenantId)))!;
 const DETAIL = "Heel Clinic published on this on 28 Nov and covers 2 points yours doesn't: warm up before deep squats; when a click comes with swelling, get it checked";
 
 beforeEach(() => {
@@ -144,14 +145,16 @@ describe("keeping up with them in the freshness watch", () => {
     expect(f.state).toBe("due");
     // The reason is never stored on the article: a build without it would refuse the plan.
     expect(f.reasons.map((r) => r.kind)).not.toContain("their_new_points");
-    expect(f.theirPoints).toEqual({ seen: ["p_heel"], raised: expect.objectContaining({ articleId: "p_heel", competitor: "Heel Clinic", missing: [WARM, SWELL] }) });
+    expect(f.theirPoints).toEqual({ raised: expect.objectContaining({ articleId: "p_heel", competitor: "Heel Clinic", missing: [WARM, SWELL] }) });
     expect(f.events.at(-1)).toMatchObject({ kind: "due", clockDays: 45 });
     // The due list carries it, so Review and Next up show its words.
     expect(doc.due[0]!.reasons).toEqual([{ kind: "their_new_points", detail: DETAIL, hard: true }]);
     expect(refreshItems(doc.due)[0]).toMatchObject({ title: "Due a refresh: Why does my knee click when I squat?", detail: DETAIL });
     const [pick] = await refreshCandidates(A, { db });
     expect(refreshLinesFor(1, pick!)[0]).toMatchObject({ text: `Freshness: ${DETAIL}`, chip: { kind: "you", label: "Your article" } });
-    expect(doc.theirPoints).toEqual({ from: "2026-11-20T09:00:00.000Z", lookedAt: NOW.toISOString() });
+    // What was compared is kept on the brand's watch doc, as stored.
+    expect((await watchOf(db)).theirPoints).toEqual({ from: "2026-11-20T09:00:00.000Z", lookedAt: NOW.toISOString(), compared: ["plan_click/p_heel"] });
+    expect(doc.theirPoints).toEqual((await watchOf(db)).theirPoints);
     // One batch: their points as questions, our parts as titled documents.
     expect(embed.mock.calls.map((c) => c[2]).sort()).toEqual(["RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY"]);
   });
@@ -186,16 +189,17 @@ describe("keeping up with them in the freshness watch", () => {
     expect(doc.theirPoints).toEqual({ from: "2026-11-20T09:00:00.000Z", lookedAt: "2026-11-29T09:00:00.000Z" });
   });
 
-  it("raises only at 2 or more points: one missing point is seen and left at that", async () => {
+  it("raises only at 2 or more points: one missing point is compared and left at that", async () => {
     const { db, heel } = await world();
     await forTenant(A, db).competitorArticles.create("p_heel", theirs(heel, { points: [WARM, STRONG] }));
     await sweep(db, embedder());
     const f = await freshnessOf(db);
     expect(f.state).toBe("fresh");
-    expect(f.theirPoints).toEqual({ seen: ["p_heel"], raised: null });
+    expect(f.theirPoints).toEqual({ raised: null });
+    expect((await watchOf(db)).theirPoints?.compared).toEqual(["plan_click/p_heel"]);
   });
 
-  it("raises once: a competitor article seen is never compared again, and a check lets the reason go", async () => {
+  it("raises once: a competitor article compared is never compared again, and a check lets the reason go", async () => {
     vi.stubEnv("BLOG_REFRESH_ENABLED", "true");
     const { db, heel } = await world();
     await forTenant(A, db).competitorArticles.create("p_heel", theirs(heel));
@@ -210,19 +214,19 @@ describe("keeping up with them in the freshness watch", () => {
     await sweepBrand(A, tenant, { db, now: () => afterCheck, rand: () => 0, ...quiet, theirPointsOn: true, embed: next });
     const f = await freshnessOf(db);
     expect(f.state).toBe("fresh");
-    expect(f.theirPoints).toEqual({ seen: ["p_heel"], raised: null });
+    expect(f.theirPoints).toEqual({ raised: null });
     expect(next).not.toHaveBeenCalled();
   });
 
   it("lets the reason go once the article is updated after it was raised", async () => {
     const { db } = await world();
     const raised: FreshnessTheirPoints["raised"] = { articleId: "p_old", competitor: "Heel Clinic", title: "", url: "", publishedAt: "2026-11-10", missing: [WARM, SWELL], at: "2026-11-12T09:00:00.000Z" };
-    seedLive(db, A, "plan_click", { theirPoints: { seen: ["p_old"], raised } });
+    seedLive(db, A, "plan_click", { theirPoints: { raised } });
     const plan = (await getContentPlan(A, "ws1", "plan_click", db))!;
     plan.graph.nodes[0]!.blog!.dates = { published: { at: "2026-11-01", source: "page" }, updated: { at: "2026-11-20", source: "change" } };
     db.seed("workspaces/ws1/content_plans", "plan_click", plan as never);
     await sweep(db, embedder());
-    expect((await freshnessOf(db)).theirPoints).toEqual({ seen: ["p_old"], raised: null });
+    expect((await freshnessOf(db)).theirPoints).toEqual({ raised: null });
   });
 
   it("counts only what was published since the last look, and the first look only notes the time", async () => {
@@ -231,7 +235,7 @@ describe("keeping up with them in the freshness watch", () => {
     const embed = embedder();
     const doc = await sweep(first.db, embed);
     expect(embed).not.toHaveBeenCalled();
-    expect(doc.theirPoints).toEqual({ from: NOW.toISOString(), lookedAt: NOW.toISOString() });
+    expect(doc.theirPoints).toEqual({ from: NOW.toISOString(), lookedAt: NOW.toISOString(), compared: [] });
     expect((await freshnessOf(first.db)).state).toBe("fresh");
     // Published before the window (the last look less 8 days, never before the first look).
     const old = await world();
@@ -266,10 +270,11 @@ describe("keeping up with them in the freshness watch", () => {
     // Published 22 to 28 Nov, all in the window (from 21 Nov, 8 days before the last look).
     for (let i = 2; i <= 8; i++) await forTenant(A, db).competitorArticles.create(`p_${i}`, theirs(heel, { publishedAt: `2026-11-2${i}`, points: [STRONG] }));
     await sweep(db, embedder());
-    expect((await freshnessOf(db)).theirPoints?.seen.sort()).toEqual(["p_2", "p_3", "p_4", "p_5", "p_6"]);
+    const pairs = async () => [...((await watchOf(db)).theirPoints?.compared ?? [])].sort();
+    expect(await pairs()).toEqual(["p_2", "p_3", "p_4", "p_5", "p_6"].map((id) => `plan_click/${id}`));
     expect(KEEP_UP.PER_DAY).toBe(5);
     await sweepBrand(A, tenant, { db, now: () => new Date(NOW.getTime() + 86_400_000), rand: () => 0, ...quiet, theirPointsOn: true, embed: embedder() });
-    expect((await freshnessOf(db)).theirPoints?.seen.sort()).toEqual(["p_2", "p_3", "p_4", "p_5", "p_6", "p_7", "p_8"]);
+    expect(await pairs()).toEqual(["p_2", "p_3", "p_4", "p_5", "p_6", "p_7", "p_8"].map((id) => `plan_click/${id}`));
   });
 
   it("changes nothing with the switch off, or for a brand without both grants", async () => {
@@ -304,5 +309,61 @@ describe("keeping up with them in the freshness watch", () => {
     expect(await freshnessOf(db, "plan_b", B, "ws_b")).not.toHaveProperty("theirPoints");
     expect(await forTenant(A, db).articleReviews.find({})).toEqual([]);
     expect(await reviewsThisMonth(A, { db, now: () => NOW })).toBe(0);
+  });
+});
+
+describe("what was compared stays compared, through switch-offs and rollbacks (stored docs)", () => {
+  const admin = { ...A, source: "idtoken", role: "admin" } as TenantContext;
+  const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000);
+  const at = (db: FakeFirestore, n: number, on: boolean, embed = embedder()) => sweepBrand(A, tenant, { db, now: () => day(n), rand: () => 0, ...quiet, theirPointsOn: on, embed });
+
+  beforeEach(() => vi.stubEnv("BLOG_REFRESH_ENABLED", "true"));
+
+  it("off for 3 days, then on again: nothing old is raised, and the look starts again", async () => {
+    const { db, heel } = await world();
+    await forTenant(A, db).competitorArticles.create("p_heel", theirs(heel));
+    await at(db, 0, true);
+    expect((await freshnessOf(db)).state).toBe("due");
+    // A person checks it.
+    expect((await markChecked(admin, { workspaceId: "ws1", planId: "plan_click", nodeId: "hub" }, { db, now: () => day(0) })).ok).toBe(true);
+    for (const n of [1, 2, 3]) await at(db, n, false);
+    // The article keeps its field, with nothing raised; the watch doc keeps what was compared.
+    expect((await freshnessOf(db)).theirPoints).toEqual({ raised: null });
+    expect((await watchOf(db)).theirPoints).toEqual({ from: "2026-11-20T09:00:00.000Z", lookedAt: NOW.toISOString(), compared: ["plan_click/p_heel"] });
+    // Published while it was off.
+    await forTenant(A, db).competitorArticles.create("p_new", theirs(heel, { publishedAt: "2026-12-01", readMonth: "2026-12" }));
+    const embed = embedder();
+    await at(db, 4, true, embed);
+    expect(embed).not.toHaveBeenCalled();
+    expect((await freshnessOf(db)).state).toBe("fresh");
+    expect((await watchOf(db)).theirPoints).toEqual({ from: day(4).toISOString(), lookedAt: day(4).toISOString(), compared: ["plan_click/p_heel"] });
+  });
+
+  it("a rollback that strips the article's field never raises again what was compared", async () => {
+    const { db, heel } = await world();
+    await forTenant(A, db).competitorArticles.create("p_heel", theirs(heel));
+    await at(db, 0, true);
+    // What a build without this leaves: the record without its field, and no reason of ours.
+    const plan = (await getContentPlan(A, "ws1", "plan_click", db))!;
+    const { theirPoints: _gone, ...older } = plan.graph.nodes[0]!.blog!.freshness!;
+    void _gone;
+    plan.graph.nodes[0]!.blog!.freshness = { ...older, state: "fresh", events: [] };
+    db.seed("workspaces/ws1/content_plans", "plan_click", plan as never);
+    const embed = embedder();
+    await at(db, 1, true, embed);
+    expect(embed).not.toHaveBeenCalled();
+    expect((await freshnessOf(db)).state).toBe("fresh");
+    expect((await freshnessOf(db))).not.toHaveProperty("theirPoints");
+  });
+
+  it("a long gap is a first look: it only notes the time, and keeps what was compared", async () => {
+    const { db, heel } = await world({ from: "2026-08-01T09:00:00.000Z", lookedAt: "2026-09-02T09:00:00.000Z" });
+    await forTenant(A, db).competitorArticles.create("p_sep", theirs(heel, { publishedAt: "2026-09-01", readMonth: "2026-11" }));
+    await forTenant(A, db).competitorArticles.create("p_heel", theirs(heel));
+    const embed = embedder();
+    await at(db, 0, true, embed);
+    expect(embed).not.toHaveBeenCalled();
+    expect((await freshnessOf(db)).state).toBe("fresh");
+    expect((await watchOf(db)).theirPoints).toEqual({ from: NOW.toISOString(), lookedAt: NOW.toISOString(), compared: [] });
   });
 });

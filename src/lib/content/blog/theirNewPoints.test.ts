@@ -65,7 +65,7 @@ const record = (over: Partial<BlogArticleFreshness> = {}): BlogArticleFreshness 
       { at: "2026-11-20T08:00:00.000Z", kind: "due", clockDays: 30 },
       { at: "2026-11-21T08:00:00.000Z", kind: "checked", clockDays: 30 },
     ],
-    theirPoints: { seen: ["cmp_heel_p7"], raised },
+    theirPoints: { raised },
     ...over,
   });
 
@@ -85,13 +85,13 @@ describe("the their_new_points reason, worked out when read", () => {
     const f = record();
     expect(freshnessReasons(f).map((r) => r.kind)).toEqual(["dead_link", "their_new_points"]);
     expect(theirNewPointsReason(f.theirPoints)).toMatchObject({ kind: "their_new_points", hard: true });
-    expect(theirNewPointsReason({ seen: [], raised: { ...raised, missing: ["Warm up before deep squats"] } })).toBeNull();
+    expect(theirNewPointsReason({ raised: { ...raised, missing: ["Warm up before deep squats"] } })).toBeNull();
     expect(freshnessReasons(record({ theirPoints: undefined })).map((r) => r.kind)).toEqual(["dead_link"]);
     expect(storedReasons(freshnessReasons(f)).map((r) => r.kind)).toEqual(["dead_link"]);
   });
 
-  it("is let go by a check or an update, while what was compared stays seen", () => {
-    expect(settledTheirPoints(record().theirPoints)).toEqual({ seen: ["cmp_heel_p7"], raised: null });
+  it("is let go by a check or an update", () => {
+    expect(settledTheirPoints(record().theirPoints)).toEqual({ raised: null });
     expect(settledTheirPoints(undefined)).toBeUndefined();
   });
 });
@@ -117,7 +117,7 @@ describe("rollback safety: a build without this reads what it writes", () => {
     const f = BlogArticleFreshnessSchema.parse({ ...record(), reasons: [{ kind: "from_the_future", detail: "x", hard: true }, { kind: "age", detail: "45 days", hard: true }, "nonsense"] });
     expect(f.reasons).toEqual([{ kind: "age", detail: "45 days", hard: true }]);
     expect(BlogArticleFreshnessSchema.parse({ ...record(), reasons: "nonsense" }).reasons).toEqual([]);
-    expect(BlogArticleFreshnessSchema.parse({ ...record(), theirPoints: { seen: "nonsense" } }).theirPoints).toBeUndefined();
+    expect(BlogArticleFreshnessSchema.parse({ ...record(), theirPoints: { raised: "nonsense" } }).theirPoints).toBeUndefined();
   });
 });
 
@@ -127,13 +127,13 @@ describe("cleared when the article is checked", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("lets go of what was raised and keeps what was seen", async () => {
+  it("lets go of what was raised", async () => {
     const db = new FakeFirestore();
     seedLiveArticle(ctx, db, { freshness: record() });
     const r = await markChecked(ctx, { workspaceId: FRESH.workspaceId, planId: FRESH.planId, nodeId: "hub" }, { db, now: () => NOW });
     expect(r.ok).toBe(true);
     const f = (await getContentPlan(ctx, FRESH.workspaceId, FRESH.planId, db))!.graph.nodes.find((n) => n.id === "hub")!.blog!.freshness!;
-    expect(f.theirPoints).toEqual({ seen: ["cmp_heel_p7"], raised: null });
+    expect(f.theirPoints).toEqual({ raised: null });
     expect(freshnessReasons(f).map((r) => r.kind)).not.toContain("their_new_points");
   });
 

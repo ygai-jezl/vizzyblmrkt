@@ -348,7 +348,8 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
               The reason says who published, when, and which points, such as &quot;Heel Clinic published on this on 26 Nov and
               covers 2 points yours doesn&apos;t: warm up before deep squats; when a click comes with swelling&quot;. YouGrow
               looks once a day at up to 5 of their new articles, compares their points with your article&apos;s own copy by
-              meaning, and raises each of their articles once. Their articles from before this was turned on never count.
+              meaning, and raises each of their articles once. Their articles published before this was turned on, or while it
+              was off, never count.
               Checking the article, or updating it, lets the reason go.
             </P>
           ) : null}

@@ -31,9 +31,13 @@ export const KEEP_UP = {
   /**
    * Their articles are often found days after they are published (a news page is checked weekly),
    * so the look also counts ones published this long before it, never before the first look; each
-   * is compared with a live article once (`seen` on the article).
+   * is compared with a live article once (`compared` on the brand's watch doc).
    */
   LAG_DAYS: 8,
+  /** A last look further back than this (the switch was off, a grant missing, a rollback) starts again: the look only notes the time. */
+  STALE_DAYS: 2,
+  /** Pairs compared kept on the watch doc, newest first. */
+  MAX_COMPARED: 300,
   /** Months read back, at most (this one, and those back to the window's start). */
   MAX_MONTHS: 3,
   /** Live articles of the brand's looked at in one look, at most: those on a subject one of their new articles is on. */
@@ -79,15 +83,20 @@ const msOf = (at: string | null | undefined): number | null => {
 
 /**
  * Where the look starts counting from: its last look less LAG_DAYS, never before its first. Null
- * on the first look after the switch goes on, which only notes the time. Pure.
+ * when it starts again and only notes the time: the first look after the switch goes on, and one
+ * whose last look is more than STALE_DAYS ago (the switch was off, a grant missing, or a rollback),
+ * so nothing published while it wasn't looking is ever raised. Pure.
  */
 export function lookSince(prior: LookRecord | undefined, now: Date): string | null {
   if (!prior) return null;
   const from = msOf(prior.from);
-  const last = msOf(prior.lookedAt) ?? from;
-  if (from === null || last === null) return null;
+  const last = msOf(prior.lookedAt);
+  if (from === null || last === null || now.getTime() - last > KEEP_UP.STALE_DAYS * DAY_MS) return null;
   return new Date(Math.min(now.getTime(), Math.max(from, last - KEEP_UP.LAG_DAYS * DAY_MS))).toISOString();
 }
+
+/** The key of a pair compared: our live article and their article. */
+export const pairKey = (planId: string, theirId: string) => `${planId}/${theirId}`;
 
 /** The months read for a look counting from `since`: back to its month, MAX_MONTHS at most. Pure. */
 export function monthsSince(since: string, now: Date): string[] {
@@ -170,9 +179,8 @@ async function defaultAnswering(ctx: TenantContext, questions: string[], deps: K
   return found ? found.map((list) => (list ? new Set(list.map((a) => a.id)) : null)) : null;
 }
 
-/** What a look found for one live article: the competitor articles compared with it, and one that raised it. */
+/** What a look found for one live article: the competitor article that raised it, if one did. */
 export interface LookFound {
-  seen: string[];
   raised: FreshnessTheirPoints["raised"];
 }
 
@@ -185,8 +193,9 @@ export interface LookFound {
  * documents), from the stored copy, never a page fetch: the measured setup and COVERED, in one
  * embedding batch for every distinct text, bounded by the watch's time. A competitor article that
  * covers THEIR_NEW_POINTS_MIN or more points ours doesn't raises it. When meaning can't be read for
- * a pair, or the batch runs out of time, nothing is said about it: it isn't seen, and a later look
- * tries again. Returns the look record to keep and what each live article found.
+ * a pair, or the batch runs out of time, nothing is said about it: it isn't marked compared, and a
+ * later look tries again. Returns the look record to keep (with the pairs compared, on the brand's
+ * watch doc) and what each live article found.
  */
 export async function lookAtTheirs(
   ctx: TenantContext,
@@ -198,14 +207,18 @@ export async function lookAtTheirs(
 ): Promise<{ look: LookRecord; found: Map<string, LookFound> }> {
   const at = now.toISOString();
   const found = new Map<string, LookFound>();
+  const compared = prior?.compared ?? [];
   const since = lookSince(prior, now);
-  if (!prior || !since) return { look: { from: at, lookedAt: at }, found };
-  const looked = { from: prior.from, lookedAt: at };
+  // Starting again: only the time is noted. What was compared before stays compared.
+  if (!prior || !since) return { look: { from: at, lookedAt: at, compared }, found };
+  const done = new Set(compared);
+  const comparedNow: string[] = [];
+  const looked = () => ({ from: prior.from, lookedAt: at, compared: [...new Set([...comparedNow, ...compared])].slice(0, KEEP_UP.MAX_COMPARED) });
 
-  const isSeen = (a: LiveArticle, t: TheirNewArticle) => (a.hub.blog?.freshness?.theirPoints?.seen ?? []).includes(t.id);
+  const isSeen = (a: LiveArticle, t: TheirNewArticle) => done.has(pairKey(a.plan.id, t.id));
   const fresh = await newCompetitorArticles(ctx, since, now, deps);
   const candidates = candidateArticles(fresh, articles).filter((a) => fresh.some((t) => t.subjectIds.includes(a.plan.blog!.subjectId!) && !isSeen(a, t)));
-  if (!candidates.length) return { look: looked, found };
+  if (!candidates.length) return { look: looked(), found };
   // Which of their articles answer each candidate's question: no answer, no compare.
   const questionMs = Math.min(KEEP_UP.QUESTION_MS, (opts.deadlineMs ?? Date.now() + KEEP_UP.QUESTION_MS + KEEP_UP.SPARE_MS) - Date.now() - KEEP_UP.SPARE_MS);
   const answering = await inTime(() => (deps.answering ?? ((c, qs) => defaultAnswering(c, qs, deps)))(ctx, candidates.map(questionOf)), questionMs, KEEP_UP.QUESTION_FLOOR_MS);
@@ -225,7 +238,7 @@ export async function lookAtTheirs(
       pairs.push({ theirs: t, ours: a });
     }
   }
-  if (!pairs.length) return { look: looked, found };
+  if (!pairs.length) return { look: looked(), found };
 
   // Every distinct point and part once. A point holding a number never counts.
   const pointsOf = (t: TheirNewArticle) => [...new Set(t.points.map((p) => p.trim()).filter((p) => p && !figureSet(p).size))];
@@ -245,12 +258,12 @@ export async function lookAtTheirs(
     // Can't tell for this pair: any point or part without meaning, or an article with no parts.
     if (!theirPoints.length || !ourParts.length || theirPoints.some((p) => !pointVector.get(p)) || ourParts.some((x) => !partVector.get(x))) continue;
     const missing = theirPoints.filter((p) => !ourParts.some((x) => closeness(pointVector.get(p)!, partVector.get(x)!) >= COVERED));
-    const f = found.get(a.plan.id) ?? { seen: [], raised: null };
-    f.seen.push(t.id);
+    const f = found.get(a.plan.id) ?? { raised: null };
+    comparedNow.push(pairKey(a.plan.id, t.id));
     if (missing.length >= THEIR_NEW_POINTS_MIN && (!f.raised || missing.length >= f.raised.missing.length)) {
       f.raised = { articleId: t.id, competitor: t.competitor.slice(0, 120), title: t.title.slice(0, 300), url: t.url.slice(0, 2000), publishedAt: t.publishedAt ?? t.day, missing: missing.slice(0, 8), at };
     }
     found.set(a.plan.id, f);
   }
-  return { look: looked, found };
+  return { look: looked(), found };
 }

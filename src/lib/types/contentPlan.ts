@@ -645,13 +645,13 @@ const FreshnessReasonsSchema = z
 
 /**
  * What a competitor published since that this live article doesn't cover (REFRESH_THEIR_POINTS_ENABLED),
- * on its freshness record: the competitor articles already compared with it, never raised again,
- * and the one that last raised it, with the points it covers that this article doesn't. `raised`
- * is cleared when the article is checked or updated. A new field, so a build without it strips it
- * and reads the rest of the record as it always did.
+ * on its freshness record: the competitor article that last raised it, with the points it covers
+ * that this article doesn't, cleared when the article is checked or updated. Which competitor
+ * articles were compared with it lives on the brand's freshness watch doc, which survives a sweep
+ * with the switch off and a rollback. A new field, so a build without it strips it and reads the
+ * rest of the record as it always did.
  */
 export const FreshnessTheirPointsSchema = z.object({
-  seen: z.array(z.string().max(64)).max(50).default([]),
   raised: z
     .object({
       articleId: z.string().max(64),

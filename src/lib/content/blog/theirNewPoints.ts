@@ -56,7 +56,7 @@ export function storedReasons(reasons: readonly FreshnessReason[]): FreshnessRea
   return reasons.filter((r) => !DERIVED_FRESHNESS_REASONS.has(r.kind));
 }
 
-/** `theirPoints` after a check or an update: what it saw is kept, what it raised goes. Pure. */
+/** `theirPoints` after a check or an update: what it raised goes. Pure. */
 export function settledTheirPoints(tp: FreshnessTheirPoints | undefined): FreshnessTheirPoints | undefined {
   return tp && tp.raised ? { ...tp, raised: null } : tp;
 }
@@ -74,10 +74,7 @@ export function theirPointsNow(tp: FreshnessTheirPoints | undefined, updatedAt: 
   return raisedAt !== null && updated !== null && updated > raisedAt ? settledTheirPoints(tp) : tp;
 }
 
-/** What a look found for one article, added to what its record holds: seen once each, newest first; a new raise replaces the last. Pure. */
-export function withLook(tp: FreshnessTheirPoints | undefined, found: { seen: string[]; raised: FreshnessTheirPoints["raised"] }): FreshnessTheirPoints {
-  return {
-    seen: [...new Set([...found.seen, ...(tp?.seen ?? [])])].slice(0, 50),
-    raised: found.raised ?? tp?.raised ?? null,
-  };
+/** What a look found for one article, on its record: a new raise replaces the last. Pure. */
+export function withLook(tp: FreshnessTheirPoints | undefined, found: { raised: FreshnessTheirPoints["raised"] }): FreshnessTheirPoints {
+  return { raised: found.raised ?? tp?.raised ?? null };
 }

@@ -4,6 +4,82 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0035 · Vizzy chats are deleted 180 days after they start (2026-12-01)
+
+Context: the data processing agreement says chats with Vizzy are kept 180 days. Vizzy's chats are
+Agent Engine sessions, and nothing set their expiry, so Google's default applied: a session is
+deleted 365 days after it is made. When making a session failed, the chat route also streamed with
+no session, and the engine then made one itself, with that default. The owner approved the plan on
+30 Nov 2026 (its PR 1). Switch `VIZZY_CHAT_EXPIRY_ENABLED` (server, off) and the setting
+`VIZZY_CHAT_DAYS`. No new service, store, index, rules change, dependency or Vizzy redeploy; one
+permission added to an existing custom role. ADR-0034 is the newest on dev; another pull request
+open at the same time may take this number first, so the number is taken at merge.
+
+### Decided
+
+1. **A chat is made with its expiry.** With the switch on, `createAgentSession`
+   (`src/lib/agents/agentRuntime.ts`) calls the engine's `async_create_session` with `user_id` and
+   `ttl`, the days in seconds (`15552000s` for 180). ADK 2.2.0's `AdkApp.async_create_session`
+   passes extra keyword arguments to `VertexAiSessionService.create_session`, which puts them in
+   the session's create config, and Google counts a create's ttl from the session's create time.
+2. **Its expiry is then set where it can't be seen.** The engine's declared class method schema
+   names only `user_id`, `session_id` and `state`, and ADK's answer is its own session (id, user,
+   state, events, last update) with no expiry, so the app can't tell whether the ttl was kept.
+   Unless the answer shows the right expiry (within an hour), the app sets `expireTime` to the
+   start plus the days with `PATCH .../sessions/{id}?updateMask=expireTime` on the v1beta1 REST
+   API. The start is a moment before the create, so a chat never outlives its days. With ADK 2.2.0
+   that is one PATCH per new chat, never per turn. The PATCH sends `expireTime`, not `ttl`, since
+   Google counts an update's ttl from the update. It needs `aiplatform.sessions.update`, added to
+   the runtime account's `reasoningEngineInvoker` custom role in `infra/agent/setup.sh`.
+3. **The fallback when the engine refuses the ttl.** The chat is made again with `user_id` only,
+   then the PATCH sets its expiry. If that PATCH fails too, the chat would keep 365 days, so it is
+   deleted again (`async_delete_session`, best effort) and the create fails. When the ttl was taken
+   and only the PATCH failed, the chat is used and `agent_session_expiry_unconfirmed` is logged:
+   the engine took its expiry, and failing every chat on a check's error would stop Vizzy.
+4. **No turn without a chat of our own.** With the switch on, the chat route no longer streams
+   without a session when the create fails. It answers an `error` event with no words, which the
+   browser shows as its own retry message, and counts nothing. The session route already answered
+   502.
+5. **Chats made before: a backfill.** `scripts/vizzy-chat-expiry.ts` lists every session on the
+   engine (REST, 100 a page, following `nextPageToken`) with the operator's Application Default
+   Credentials, since the runtime account can't list. Each session that would go later than its
+   start plus the days is set to the later of that and 24 hours from now. Google's documented
+   minimum is 24 hours after a session was made; the floor of 24 hours from now also keeps every
+   time set in the future, so a chat already older than its days goes the next day. A chat due
+   sooner is left alone, so a second run changes nothing. A dry run by default, `--apply` to
+   change, counts only.
+6. **Logs carry codes only.** `agentErrorCode` keeps the part of an error before its detail, so
+   no log line holds a session id, a user id or the engine's words. The script prints counts only.
+7. **Words.** While the switch is on, What YouGrow learned says each chat is deleted its days
+   after it starts, and Paste a list that a paste stays in the chat history until then; off, both
+   keep today's words. The How to drawer gets the days from the admin shell. The ontology's
+   `vizzy_chat` erase is a retention path while the switch is on.
+8. **The days.** `VIZZY_CHAT_DAYS`: whole days, 180 when unset, never below 1. A change reaches
+   new chats; running the script again moves older chats earlier, never later.
+
+### Order
+
+Dev, then prod: grant the permission (`bash infra/agent/setup.sh roles <project>`), turn the
+switch on, check that a new chat's `expireTime` is its start plus 180 days and whether the engine
+took the ttl (no `create with ttl refused` in the log), then run the script as a dry run and again
+with `--apply`.
+
+### Gaps we accept
+
+- A member's chats aren't deleted sooner when they leave the team or ask.
+- A chat whose ttl was taken but whose PATCH failed has an expiry nobody has checked until the
+  script runs again.
+- A chat already open in a browser before the switch keeps 365 days until the script runs.
+
+### Rollback
+
+Turn the switch off: new chats are made as before, with Google's 365 days, and the chat route
+falls back to the engine's own session again. Expiries already set stay; nothing moves them later.
+Or revert; `infra/agent/setup.sh roles` from before this change syncs the role back without
+`aiplatform.sessions.update`.
+
+---
+
 ## ADR-0034 · Work keys: a person's coding agent works from Work through an MCP server in the app, and its Claude Code chats are kept as coding sessions (K's Work slice) (2026-11-28)
 
 Context: Work (ADR-0020) holds a team's tasks and its daily log, but a coding agent such as

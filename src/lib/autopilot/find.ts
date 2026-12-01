@@ -119,6 +119,6 @@ export async function sortStep(ctx: TenantContext, run: AutopilotRun, deps: Find
       const own = found?.ok ? found.result.hits.filter(isBrandHit).find((h) => OWN_KINDS.has(h.kind)) : undefined;
       item.you = own ? own.title.slice(0, 120) : null;
     }
-  }, { db: deps.db });
+  }, { db: deps.db, now: deps.now });
   return { step: run.mode === "draft" ? "create" : "sorted", trays, error: null };
 }

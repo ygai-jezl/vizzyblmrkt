@@ -1,5 +1,5 @@
 import type { AvailableMeasure, MeasureGap } from "@/lib/metrics/measureReader";
-import { canType, connectedSource, measureOf, type Band, type MeasureKey, type MeasureMonths, type Trend } from "@/lib/metrics/measures";
+import { canType, connectedSource, measureOf, ownSource, type Band, type MeasureKey, type MeasureMonths, type Trend } from "@/lib/metrics/measures";
 import type { CoverageTable, OutcomeSource } from "@/lib/metrics/outcomes";
 import { OUTLINES } from "./outlines";
 import type { OutlineId, SectionKey } from "./types";
@@ -195,7 +195,7 @@ export interface EvidenceRow {
   ask: string;
   priority: "expected" | "helps";
   state: EvidenceState;
-  /** The numbers held that show it, best first, one per launch or product: what a slide can ask for. */
+  /** The numbers held that show it, best first, one per launch or product and one tool a kind: what a slide can ask for. */
   offered: AvailableMeasure[];
   /** The number the state is about: the first held, the one typed, or the one a tool would give. */
   measure: MeasureKey | null;
@@ -251,9 +251,27 @@ function reaches(key: MeasureKey, want: Want): boolean {
   return (e.windows?.months ?? []).some((m) => m >= want.months!);
 }
 
-function stateOf(item: EvidenceItem, want: Want, rows: readonly AvailableMeasure[], typed: ReadonlySet<MeasureKey>): Omit<EvidenceRow, "key" | "section" | "label" | "ask" | "priority"> {
+/** A number a connected tool gives, not YouGrow's own records. */
+const fromTool = (key: MeasureKey) => connectedSource(measureOf(key)) !== null && ownSource(measureOf(key)) === null;
+
+/**
+ * One tool a kind, so nothing counts twice: of the tool numbers held for an item, only the first in
+ * its measures' order (Google Analytics sessions before Cloudflare visits, as How it went picks).
+ * The ones left out go in `shadowed`, so they aren't offered as held elsewhere either.
+ */
+function oneToolEach(held: readonly AvailableMeasure[], shadowed: Set<string>): AvailableMeasure[] {
+  let tool = false;
+  return held.filter((a) => {
+    if (!fromTool(a.key)) return true;
+    if (!tool) return (tool = true);
+    shadowed.add(subjectKey(a));
+    return false;
+  });
+}
+
+function stateOf(item: EvidenceItem, want: Want, rows: readonly AvailableMeasure[], typed: ReadonlySet<MeasureKey>, shadowed: Set<string>): Omit<EvidenceRow, "key" | "section" | "label" | "ask" | "priority"> {
   const usable = rows.filter((r) => reaches(r.key, want));
-  const offered = usable.filter(isHeld);
+  const offered = oneToolEach(usable.filter(isHeld), shadowed);
   const showing = offered.filter((r) => !STAND_INS.has(r.key));
   if (showing.length) return { state: "held", offered, measure: showing[0]!.key };
   const typedKey = item.measures.find((k) => typed.has(k));
@@ -291,6 +309,7 @@ export function resolveEvidence(input: EvidenceInput): EvidenceResult {
   for (const a of input.measures) byKey.set(a.key, [...(byKey.get(a.key) ?? []), a]);
   const voice = voiceOf(input.outline, input.kind);
   const rows: EvidenceRow[] = [];
+  const shadowed = new Set<string>();
   for (const section of OUTLINES[input.outline].sections) {
     const wants = (EVIDENCE_WANTS[input.outline][section] ?? []).filter((w) => !w.for || w.for.includes(input.kind));
     const found: Array<{ want: Want; row: EvidenceRow }> = [];
@@ -298,7 +317,7 @@ export function resolveEvidence(input: EvidenceInput): EvidenceResult {
       const label = evidenceLabel(want.item, input.outline, input.kind);
       if (label === null) continue;
       const item = EVIDENCE_ITEMS[want.item];
-      const got = stateOf(item, want, item.measures.flatMap((k) => byKey.get(k) ?? []), typed);
+      const got = stateOf(item, want, item.measures.flatMap((k) => byKey.get(k) ?? []), typed, shadowed);
       found.push({ want, row: { key: want.item, section, label, ask: askOf(item, voice, label), priority: want.expected === true ? "expected" : "helps", ...got } });
     }
     // Demand on a pre-seed traction slide is expected only when nothing else there is held or typed.
@@ -314,7 +333,7 @@ export function resolveEvidence(input: EvidenceInput): EvidenceResult {
     kind: input.kind,
     rows,
     missing: rows.filter((r) => r.priority === "expected" && r.state !== "held" && r.state !== "typed"),
-    alsoHeld: input.measures.filter((a) => isHeld(a) && !STAND_INS.has(a.key) && !leads.has(a.key)),
+    alsoHeld: input.measures.filter((a) => isHeld(a) && !STAND_INS.has(a.key) && !leads.has(a.key) && !shadowed.has(subjectKey(a))),
   };
 }
 

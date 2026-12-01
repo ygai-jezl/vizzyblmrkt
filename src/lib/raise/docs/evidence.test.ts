@@ -280,6 +280,25 @@ describe("the worked examples", () => {
     // Never a figure.
     expect(JSON.stringify(menu)).not.toMatch(/2140|1180|188\b/);
   });
+
+  it("offers one tool a kind, so visits from two tools never count twice", () => {
+    const measured = (key: MeasureKey, connectionId: string, connector: string, value: number) =>
+      row(key, "held", { value, coverage: { kind: key, state: "measured", connectionId, connectorId: connector, connector, measure: key, siteOnly: false, alsoConnected: [] } });
+    // Google Analytics and Cloudflare both shared: sessions first, as How it went picks.
+    const both = [...ACME_SEED.filter((a) => a.key !== "ga4Sessions" && a.key !== "cfVisits"), measured("ga4Sessions", "dcn_ga", "Google Analytics", 1200), measured("cfVisits", "dcn_cf", "Cloudflare", 3400)];
+    const ev = resolveEvidence({ outline: "investor_seed", kind: "app", measures: both });
+    expect(ev.rows.find((r) => r.key === "visits")).toMatchObject({ state: "held", measure: "ga4Sessions" });
+    expect(ev.rows.find((r) => r.key === "visits")!.offered.map((a) => a.key)).toEqual(["ga4Sessions"]);
+    const visits = menuOf(ev).filter((l) => l.item === "visits");
+    expect(visits.map((l) => [l.key, l.connectionId])).toEqual([["ga4Sessions", "dcn_ga"]]);
+    expect(ev.alsoHeld.map((a) => a.key)).not.toContain("cfVisits");
+    // Only Cloudflare held: it stands in.
+    const cfOnly = resolveEvidence({ outline: "investor_seed", kind: "app", measures: [...ACME_SEED.filter((a) => a.key !== "cfVisits"), measured("cfVisits", "dcn_cf", "Cloudflare", 3400)] });
+    expect(cfOnly.rows.find((r) => r.key === "visits")!.offered.map((a) => a.key)).toEqual(["cfVisits"]);
+    // YouGrow's own numbers beside a tool's are all offered: invites and key actions both show conversion.
+    const conversion = resolveEvidence({ outline: "investor_seed", kind: "app", measures: [...both, measured("ga4KeyEvents", "dcn_ga", "Google Analytics", 90)] });
+    expect(conversion.rows.find((r) => r.key === "conversion")!.offered.map((a) => a.key)).toEqual(["inviteSignupRate", "ga4KeyEvents"]);
+  });
 });
 
 describe("a new connector", () => {

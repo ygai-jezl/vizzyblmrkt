@@ -30,10 +30,10 @@ export function addedToast(task: AddedTask, onOpen?: (e: ToastClick) => void): T
  * for Edit then add). False with the switch off, or outside the admin shell's toast: the page then
  * shows its Added panel, as before.
  */
-export function leaveAfterAdd(task: AddedTask, o: { addToast: boolean; toast: ToastApi | null; push: (href: string) => void; backTo: string }): boolean {
+export function leaveAfterAdd(task: AddedTask, o: { addToast: boolean; toast: ToastApi | null; go: (href: string) => void; backTo: string }): boolean {
   if (!o.addToast || !o.toast) return false;
   o.toast.show(addedToast(task));
-  o.push(o.backTo);
+  o.go(o.backTo);
   return true;
 }
 

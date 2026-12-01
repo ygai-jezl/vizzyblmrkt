@@ -149,8 +149,10 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
     const added = { ref: r.data.task.task.ref, title: r.data.task.task.title, notice: r.data.notice ?? null };
     // The switch on: a toast, and back to the list or Review. The form stays busy until the page
     // goes, so a second press can't add it twice. The list is server rendered and Next.js reads a
-    // dynamic page afresh on a push (its dynamic stale time is 0), so the new task is on it.
-    if (leaveAfterAdd(added, { addToast, toast, push: (href) => router.push(href), backTo: cancelHref })) return;
+    // dynamic page afresh on a navigation (its dynamic stale time is 0), so the new task is on it.
+    // A replace, not a push: Back from the list skips the used form (or, after Edit then add, the
+    // suggestion's page that now says it was added) and goes where the person was before it.
+    if (leaveAfterAdd(added, { addToast, toast, go: (href) => router.replace(href), backTo: cancelHref })) return;
     setBusy(false);
     setDone(added);
     const next = afterAddSteps(suggestion !== null);

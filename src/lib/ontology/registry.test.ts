@@ -15,30 +15,8 @@ const ROOT = process.cwd();
  * Meanings no tool returns yet, each with its reason. The list only shrinks: a meaning leaves it
  * once a type claims it with the tool that returns it.
  */
-/** The Raise kit's deck numbers (RAISE_NUMBERS_ENABLED): no deck fills them until the measure registry does, and raise_doc claims them then. */
-const DECK_NUMBERS_LATER = "A Raise kit deck fills it once decks read the measure registry; raise_doc claims it then.";
-
 const NOT_SERVED_YET: Record<string, string> = {
   conversions: "Nothing counts it yet; a Work measure shows it in the brand's own word.",
-  waitlistPeople: DECK_NUMBERS_LATER,
-  reachablePeople: DECK_NUMBERS_LATER,
-  siteSignups: DECK_NUMBERS_LATER,
-  activeProductUsers: DECK_NUMBERS_LATER,
-  productUsers: DECK_NUMBERS_LATER,
-  activationRate: DECK_NUMBERS_LATER,
-  inviteSignupRate: DECK_NUMBERS_LATER,
-  mrr: DECK_NUMBERS_LATER,
-  arr: DECK_NUMBERS_LATER,
-  monthlyRevenue: DECK_NUMBERS_LATER,
-  payingCustomers: DECK_NUMBERS_LATER,
-  retainedShare: DECK_NUMBERS_LATER,
-  grossMargin: DECK_NUMBERS_LATER,
-  netBurn: DECK_NUMBERS_LATER,
-  runwayMonths: DECK_NUMBERS_LATER,
-  netProfit12m: DECK_NUMBERS_LATER,
-  debtRepayments: DECK_NUMBERS_LATER,
-  cashFlowForecast: DECK_NUMBERS_LATER,
-  salesForecast: DECK_NUMBERS_LATER,
 };
 
 /**

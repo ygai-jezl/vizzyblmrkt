@@ -1,4 +1,5 @@
 import { AGENT_ACTION_STATES } from "@/lib/types/agentAction";
+import { MEASURE_KEYS } from "@/lib/metrics/measures";
 import { WORK_STATUSES } from "@/lib/work/types";
 import { STORED_EVENT_KINDS } from "./events";
 import type { OntologyType, PathDecision, PathRef, StoreRef } from "./types";
@@ -1792,7 +1793,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "raise_doc",
     name: "Raise document",
     description:
-      "A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date, what it still needs, every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.",
+      "A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date (YouGrow's own counts, a product's, a shared tool's with the connection it came from, or typed by the brand with what it is about and for when), what it still needs, every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.",
     place: "company",
     status: "built",
     home: "brand",
@@ -1802,6 +1803,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "brand_map", via: "the identity, audiences and situations a draft read", many: false },
       { to: "brand_strategy", via: "the claims and competitor groups a draft read", many: false },
       { to: "idea", via: "launchId on a People on a launch block (a launch is an idea's waitlist)", many: true },
+      { to: "product", via: "productId on a product's number block", many: true },
+      { to: "data_connection", via: "connectionId on a tool's number block, which a refresh reads again and no other", many: true },
     ],
     events: [],
     erase: {
@@ -1810,7 +1813,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
     export: { paths: [{ fn: "exportRaiseDoc", file: "src/lib/raise/docs/store.ts", trigger: "member", when: "an admin downloads the deck's data on its page" }] },
     search: { kinds: ["raise_doc"] },
-    numbers: { meanings: ["waitlistSignups", "launchSignups", "signupGrowth", "talkSeconds"], tool: "get_raise_doc" },
+    // Every number in the measure registry a deck can show (src/lib/metrics/measures.ts), and the talk track's length.
+    numbers: { meanings: [...MEASURE_KEYS, "talkSeconds"], tool: "get_raise_doc" },
     madeBy: ["raise_write", "deck_outline", "canvas.raise_deck"],
   },
   {

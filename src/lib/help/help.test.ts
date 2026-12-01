@@ -65,6 +65,9 @@ import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
+import { claimsIn } from "@/lib/raise/docs/claims";
+import { block, slide } from "@/lib/raise/docs/testing/fixtures";
+import { CHANGE_WARNINGS } from "@/lib/raise/docs/words";
 
 
 /**
@@ -170,8 +173,9 @@ vi.hoisted(() => {
   process.env.RAISE_PASTE_ENABLED = "true";
   // Password help shows only when a code can be delivered too (isPasswordSigninAvailable).
   process.env.MANDRILL_API_KEY = "test-key-not-real";
-  // Content › Raise kit, with its help page.
+  // Content › Raise kit, with its help page, and real numbers in its decks.
   process.env.RAISE_KIT_ENABLED = "true";
+  process.env.RAISE_NUMBERS_ENABLED = "true";
   // Connected accounts' GitHub link steps and messages (ADR-0030), so the messages it quotes are checked.
   process.env.GITHUB_APP_LINK_ENABLED = "true";
   // Voice chat insights (ADR-0032): the launch's box, the summary on a person's page, themes and the search kind.
@@ -231,6 +235,33 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * The claim check's messages on the made-up slide the Raise kit page quotes: 188 active people on
+ * Acme app, worded as weekly, strong, growing demand from thousands of teams. claimsIn builds them as
+ * it does for a real slide, one a rule.
+ */
+const RAISE_CLAIMS = claimsIn(
+  slide({
+    section: "traction",
+    layout: "big_number",
+    headline: "Weekly sign-ups show strong growing demand from thousands of teams",
+    points: ["Total sign-ups reached {{mb_active01}} teams"],
+    blocks: [
+      block({
+        id: "mb_active01",
+        meaning: "activeProductUsers",
+        weeks: undefined,
+        productId: "pc_acme",
+        name: "Active people on Acme app",
+        value: 188,
+        display: "188",
+        periodWords: "in the last 14 days",
+        source: { kind: "product" },
+      }),
+    ],
+  }),
+).map((c) => c.message);
+
 let appSource: string | null = null;
 /**
  * Whether the app really shows a message a help page quotes: it is in src outside the help, word for
@@ -247,6 +278,9 @@ function isAppMessage(message: string): boolean {
   if (appSource.includes(message)) return true;
   // Built from a made-up task, as the app builds it from the real one.
   if (message === alreadyAddedLine(12, "Check the test accounts")) return true;
+  // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
+  if (RAISE_CLAIMS.includes(message)) return true;
+  if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov")) return true;
   return allConnectors().some((m) =>
     [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message,
   );
@@ -1131,6 +1165,12 @@ describe("Search", () => {
     const md = (raiseKit: boolean) => docToMarkdown(HELP_BODIES["review-and-approvals"]!({ agentRecord: true, raiseKit }), "https://app.example.com");
     expect(md(true)).toContain("Decks and lender packs from the [Raise kit](https://app.example.com/help/raise-kit.md) aren't in it either: each deck keeps its own versions on its page.");
     expect(md(false)).not.toContain("Decks and lender packs");
+  });
+
+  it("quotes on the Raise kit page every message the claim check gives on its made-up slide, one a rule", () => {
+    expect(RAISE_CLAIMS).toHaveLength(6);
+    const text = helpPageMarkdown("raise-kit", "https://app.example.com")!;
+    for (const m of RAISE_CLAIMS) expect(text).toContain(m);
   });
 
   it("lists the Raise kit's decks in what search covers only while the Raise kit is on, as the drawer is told", () => {

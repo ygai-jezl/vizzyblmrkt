@@ -121,6 +121,11 @@ export interface HelpBodyProps {
   raiseFollowUps?: boolean;
   /** The Raise kit's decks are in brand search (isRaiseKitEnabled(), a server switch: the drawer gets it from the admin shell). */
   raiseKit?: boolean;
+  /**
+   * Real numbers in Raise kit decks: every number in the measure registry, what investors and lenders
+   * look for, and the fix pass (isRaiseNumbersEnabled(), a server switch: the drawer gets it from the admin shell).
+   */
+  raiseNumbers?: boolean;
   /** Admins paste a list on People (isPasteEnabled(), a server switch: the drawer gets it from the admin shell). */
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), a server switch: the drawer gets it from the admin shell). */

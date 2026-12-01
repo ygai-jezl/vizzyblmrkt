@@ -26,7 +26,7 @@ import { fillBlock } from "./metrics";
 import { AMOUNT_NEED, MISSING_SECTION, SECTION_BRIEF, guidanceFor, outlineFor } from "./outlines";
 import type { RaisePack } from "./pack";
 import { labelWords } from "./text";
-import { RAISE_DOC_LIMITS as L, type DeckAudience, type DeckStage, type LayoutKey, type MetricBlock, type SectionKey, type Slide, type SlideNeed } from "./types";
+import { RAISE_DOC_LIMITS as L, newId, type DeckAudience, type DeckStage, type LayoutKey, type MetricBlock, type SectionKey, type Slide, type SlideNeed } from "./types";
 import { MISSING_WORDS, SECTION_LABEL } from "./words";
 
 /**
@@ -163,6 +163,23 @@ export interface TextCtx extends BuildCtx {
   stage: DeckStage;
 }
 
+/**
+ * A rewritten slide's Needs. With the menu (RAISE_NUMBERS_ENABLED) the slide keeps its own, since
+ * YouGrow writes its Needs only at draft and at Add slide and one the person dismissed stays
+ * dismissed, then adds the model's and those of numbers that didn't fill, one of each text, at most
+ * 4. Off, as S1 built them.
+ */
+function rewrittenNeeds(s: Slide, c: TextCtx, extra: readonly string[]): SlideNeed[] {
+  if (!c.pack.menu) return needsFor(s.section, c.pack, [...extra]);
+  const out = [...s.needs];
+  for (const text of extra) {
+    const t = clip(text, L.need);
+    if (!t || out.length >= L.needs || out.some((n) => n.text === t)) continue;
+    out.push({ id: newId("nd"), text: t });
+  }
+  return out;
+}
+
 /** A slide rewritten as the model answered: its own blocks kept frozen, new ones filled by the server. */
 export async function rewritten(s: Slide, m: ModelSlide, n: number, c: TextCtx, warnings: string[]): Promise<Slide> {
   const keep = new Set(s.blocks.map((b) => b.id));
@@ -208,7 +225,7 @@ export async function rewritten(s: Slide, m: ModelSlide, n: number, c: TextCtx, 
     ...(people ? { people } : {}),
     blocks,
     notes,
-    needs: settledNeeds(s.section, blocks, needsFor(s.section, c.pack, [...m.needs, ...needTexts])),
+    needs: settledNeeds(s.section, blocks, rewrittenNeeds(s, c, [...m.needs, ...needTexts])),
     sources: sources.length ? sources : s.sources,
     ai: { headline, points, notes, at: c.now.toISOString(), prompt: REVISE_PROMPT_TAG },
   };

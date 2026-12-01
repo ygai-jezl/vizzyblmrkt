@@ -732,6 +732,24 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(r.value.doc.current.slides[3]!.needs.map((n) => n.evidence)).toEqual(["retention"]);
   });
 
+  it("keeps a Need the person dismissed dismissed when Vizzy rewrites the slide", async () => {
+    const { slide } = await import("./testing/fixtures");
+    const sections = ["cover", "problem", "solution", "product", "traction", "why_now", "market", "competition", "business_model", "go_to_market", "team", "ask"] as const;
+    // A seed deck whose every Need was dismissed, but one the person kept on the ask slide.
+    const kept = { id: "nd_keepme01", text: "what the money buys" };
+    const slides = sections.map((section) => slide({ section, headline: `Acme ${section.replace(/_/g, " ")} plainly`, needs: section === "ask" ? [kept] : [] }));
+    const made = await createRaiseDoc(ACME, { audience: "investor", stage: "seed", title: "Acme", slides, sources: [], outline: "investor_seed", by: "vizzy", note: "First draft by Vizzy." }, { db, now: () => NOW });
+    if (!made.ok) throw new Error(made.error);
+    generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "Acme asks for a seed round to hire", points: [], notes: "We are raising to hire two engineers.", needs: ["hiring plan"] }] }));
+    const r = await revise(made.value, [{ change: "rewrite", slide: 12, ask: "Tighten the ask" }], {}, on());
+    if (!r.ok) throw new Error(r.error);
+    // Burn and runway, and the amount, stay dismissed; the model's new Need is added after the kept one.
+    expect(r.value.doc.current.slides[11]!.needs.map((n) => [n.text, n.evidence ?? null])).toEqual([
+      ["what the money buys", null],
+      ["hiring plan", null],
+    ]);
+  });
+
   it("fills S1's numbers only as S1 did with the switch off: no months, days or product", async () => {
     vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
     const r = await revise(await deck(), [{ change: "number", slide: 6, meaning: "waitlistSignups", months: 6, product: "Acme app" }], {}, on());

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { backfillChatExpiry, chatExpireTime, chatTtl, DAY_MS, expiryMatches, expiryPlan, isSessionName, timeMs, type SessionTimes } from "./chatExpiry";
+import { backfillChatExpiry, chatExpireMs, chatTtl, DAY_MS, expiryMatches, expiryPlan, isSessionName, MIN_EXPIRY_MARGIN_MS, timeMs, type SessionTimes } from "./chatExpiry";
 
 // The chat expiry maths, and the backfill for chats made before the switch (ADR-0035).
 
@@ -12,8 +12,15 @@ describe("the maths", () => {
   });
 
   it("puts the expiry the days after the start", () => {
-    expect(chatExpireTime(Date.parse("2026-12-01T10:00:00.000Z"), 180)).toBe("2027-05-30T10:00:00.000Z");
-    expect(chatExpireTime(0, 1)).toBe(new Date(DAY_MS).toISOString());
+    const start = Date.parse("2026-12-01T10:00:00.000Z");
+    expect(new Date(chatExpireMs(start, 180, start + 3000)).toISOString()).toBe("2027-05-30T10:00:00.000Z");
+    expect(chatExpireMs(0, 2, 60_000)).toBe(2 * DAY_MS);
+  });
+
+  it("keeps a one day chat past Google's 24 hour minimum, counted from when the create came back", () => {
+    expect(MIN_EXPIRY_MARGIN_MS).toBe(5 * 60 * 1000);
+    expect(chatExpireMs(0, 1, 3000)).toBe(3000 + DAY_MS + MIN_EXPIRY_MARGIN_MS);
+    expect(chatExpireMs(0, 1, 0)).toBeGreaterThan(DAY_MS);
   });
 
   it("reads Google's timestamps, with up to 9 fractional digits and an offset", () => {

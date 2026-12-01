@@ -109,6 +109,31 @@ describe("with the switch on", () => {
     expect(patches(calls)[0]!.body).toEqual({ expireTime: "2026-12-31T10:00:00.000Z" });
   });
 
+  it("keeps a one day chat past Google's 24 hour minimum while the clock moves during the create", async () => {
+    vi.stubEnv("VIZZY_CHAT_DAYS", "1");
+    const created = () => {
+      // The create takes 3 seconds: Google's 24 hours count from when it made the session.
+      vi.setSystemTime(NOW + 3000);
+      return Response.json({ output: { id: "7001" } });
+    };
+    const calls = engine({ createWithTtl: created });
+    expect(await createAgentSession(USER)).toBe("7001");
+    expect(creates(calls)).toEqual([{ user_id: USER, ttl: "86400s" }]);
+    expect(patches(calls)[0]!.body).toEqual({ expireTime: new Date(NOW + 3000 + DAY + 5 * 60 * 1000).toISOString() });
+    expect(logged(warn)).not.toContain("unconfirmed");
+  });
+
+  it("still counts a longer chat from before the create, however long the create takes", async () => {
+    const calls = engine({
+      createWithTtl: () => {
+        vi.setSystemTime(NOW + 3000);
+        return Response.json({ output: { id: "7001" } });
+      },
+    });
+    await createAgentSession(USER);
+    expect(patches(calls)[0]!.body).toEqual({ expireTime: new Date(NOW + 180 * DAY).toISOString() });
+  });
+
   it("sends no PATCH when the answer already shows the right expiry", async () => {
     const calls = engine({ createWithTtl: () => Response.json({ output: { id: "7001", expireTime: new Date(NOW + 180 * DAY + 2000).toISOString() } }) });
     expect(await createAgentSession(USER)).toBe("7001");

@@ -20,9 +20,16 @@ export function chatTtl(days: number): string {
   return `${days * 86_400}s`;
 }
 
-/** When a chat that started at `startMs` is deleted. */
-export function chatExpireTime(startMs: number, days: number): string {
-  return new Date(startMs + days * DAY_MS).toISOString();
+/** How far past Google's 24 hour minimum a one day chat's expiry is set, for the clocks between us and Google. */
+export const MIN_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
+
+/**
+ * When a chat that started at `startMs` is deleted: its days after the start, but never sooner
+ * than 24 hours and 5 minutes after `createdByMs` (when the create came back), since Google refuses
+ * an expiry less than 24 hours after the session was made. Only a one day chat reaches that floor.
+ */
+export function chatExpireMs(startMs: number, days: number, createdByMs: number): number {
+  return Math.max(startMs + days * DAY_MS, createdByMs + DAY_MS + MIN_EXPIRY_MARGIN_MS);
 }
 
 /** A Google timestamp (RFC 3339, up to 9 fractional digits) in ms, or null. */

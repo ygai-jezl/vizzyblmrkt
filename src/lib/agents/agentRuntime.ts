@@ -4,7 +4,7 @@ import type { Region } from "@/lib/types/tenant";
 import type { ChatMode } from "@/components/admin/chat/chatModes";
 import type { ModelTokens } from "@/lib/types/usageMeter";
 import type { CreditActionId } from "@/lib/plans/credits";
-import { chatExpireTime, chatTtl, DAY_MS, expiryMatches, isSessionName, type SessionTimes } from "./chatExpiry";
+import { chatExpireMs, chatTtl, expiryMatches, isSessionName, type SessionTimes } from "./chatExpiry";
 import { vizzyChatExpiryDays } from "./flags";
 
 /**
@@ -300,7 +300,9 @@ export async function listAgentSessionTimes(engine: string, io: SessionIo = runt
  * when it refuses the ttl, the chat is made plainly instead. Either way, unless the create's answer
  * shows the right expiry (ADK 2.2.0's never does), the expiry is set straight after, through the
  * sessions REST API (needs aiplatform.sessions.update for the runtime account). It counts from a
- * moment before the create, so the chat never outlives its days.
+ * moment before the create, so the chat never outlives its days, except a one day chat: Google
+ * wants an expiry at least 24 hours after the session was made, so that one goes 24 hours and 5
+ * minutes after the create came back.
  *
  * - The ttl was taken but the PATCH failed: the chat is used, since the engine took its expiry,
  *   and `agent_session_expiry_unconfirmed` is logged. scripts/vizzy-chat-expiry.ts finds any it
@@ -323,10 +325,11 @@ async function createExpiringSession(userId: string, days: number): Promise<stri
   }
   const id = extractSessionId(out);
   if (!id) throw new Error("agent_session_no_id");
-  const wantMs = startedAt + days * DAY_MS;
+  // Counted from a moment before the create, with Google's 24 hour minimum counted from after it.
+  const wantMs = chatExpireMs(startedAt, days, Date.now());
   if (expiryMatches(extractExpireTime(out), wantMs)) return id;
   try {
-    await setAgentSessionExpiry(`${agentEngineName()}/sessions/${id}`, chatExpireTime(startedAt, days));
+    await setAgentSessionExpiry(`${agentEngineName()}/sessions/${id}`, new Date(wantMs).toISOString());
     return id;
   } catch (err) {
     if (withTtl) {

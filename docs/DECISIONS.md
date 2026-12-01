@@ -27,7 +27,9 @@ open at the same time may take this number first, so the number is taken at merg
    state, events, last update) with no expiry, so the app can't tell whether the ttl was kept.
    Unless the answer shows the right expiry (within an hour), the app sets `expireTime` to the
    start plus the days with `PATCH .../sessions/{id}?updateMask=expireTime` on the v1beta1 REST
-   API. The start is a moment before the create, so a chat never outlives its days. With ADK 2.2.0
+   API. The start is a moment before the create, so a chat never outlives its days. The one
+   exception is a one day chat: Google refuses an expiry less than 24 hours after the session was
+   made, so that one is set to 24 hours and 5 minutes after the create came back. With ADK 2.2.0
    that is one PATCH per new chat, never per turn. The PATCH sends `expireTime`, not `ttl`, since
    Google counts an update's ttl from the update. It needs `aiplatform.sessions.update`, added to
    the runtime account's `reasoningEngineInvoker` custom role in `infra/agent/setup.sh`.

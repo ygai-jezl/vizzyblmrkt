@@ -79,9 +79,11 @@ export const dynamic = "force-dynamic";
  * own budget: a page of each granted brand's chats marked due, under its daily cap
  * (src/lib/voiceInsights/tick.ts).
  *
- * Anonymising deleted rows in the BigQuery mirror (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036) runs
- * once a day per region and table, in its own 2 minute slot from 03:00 UTC, within its own budget.
- * It reads no brand and touches no Firestore (src/lib/analytics/anonymise.ts).
+ * Anonymising deleted rows in the BigQuery mirror (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036) runs in
+ * two windows a day, 03:00 to 05:00 and 15:00 to 17:00 UTC, judged by when the tick started. It
+ * starts with the tick, beside the journeys, because it only submits BigQuery jobs and waits for
+ * them (no brand read, no Firestore, little memory), so it gets most of the request's time. A job
+ * still running when its wait ends finishes in BigQuery (src/lib/analytics/anonymise.ts).
  */
 const SCHEDULER_LIMIT_MS = 105_000;
 const COMPETITORS_BUDGET_MS = 25_000;
@@ -122,8 +124,8 @@ const RAISE_FOLLOWUPS_BUDGET_MS = 15_000;
 const TRANSLATIONS_BUDGET_MS = 95_000;
 /** Voice chat insights (VOICE_INSIGHTS_ENABLED): a few reads of up to 30s each, every 5th tick. */
 const VOICE_INSIGHTS_BUDGET_MS = 70_000;
-/** The BigQuery mirror's deleted rows (BQ_ANONYMISE_DELETED_ENABLED): one table's SELECT and MERGEs, once a day. */
-const BQ_ANONYMISE_BUDGET_MS = 90_000;
+/** The BigQuery mirror's deleted rows (BQ_ANONYMISE_DELETED_ENABLED): waits for its jobs up to 100 s from the tick's start. */
+const BQ_ANONYMISE_BUDGET_MS = 100_000;
 
 export async function POST(req: Request) {
   const started = Date.now();
@@ -158,6 +160,17 @@ export async function POST(req: Request) {
     // Each job logs "[tick] <job> <ms>ms" as it ends, and the instance's memory is logged once
     // the tick is done (tickLog.ts).
     try {
+      // Started first, beside the journeys: it only waits on BigQuery jobs it submits.
+      const bqAnonymiseRun = bqAnonymise
+        ? timedTickJob("bq-anonymise", async () => {
+            const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + BQ_ANONYMISE_BUDGET_MS);
+            const { runBqAnonymiseLane } = await import("@/lib/analytics/anonymise");
+            return runBqAnonymiseLane({ startedMs: started, deadlineMs });
+          }).catch((err: unknown) => {
+            console.warn(`[bq-anonymise] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+            return null;
+          })
+        : Promise.resolve(null);
       const result = journeys
         ? await timedTickJob("journeys", async () => {
             const { runLifecycleTick } = await import("@/lib/lifecycle/runner");
@@ -322,16 +335,6 @@ export async function POST(req: Request) {
             return null;
           })
         : Promise.resolve(null);
-      const bqAnonymiseRun = bqAnonymise
-        ? timedTickJob("bq-anonymise", async () => {
-            const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + BQ_ANONYMISE_BUDGET_MS);
-            const { runBqAnonymiseLane } = await import("@/lib/analytics/anonymise");
-            return runBqAnonymiseLane({ deadlineMs });
-          }).catch((err: unknown) => {
-            console.warn(`[bq-anonymise] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
-            return null;
-          })
-        : Promise.resolve(null);
       if (competitors) {
         // The checks, the article reads and the strategy check run side by side, each within its own budget.
         const [checks, reads, strategy] = await Promise.all([
@@ -408,7 +411,7 @@ export async function POST(req: Request) {
         ...(translationsResult?.brands ? { translations: translationsResult } : {}),
         ...(strategyMonthResult?.brands ? { strategyMonth: strategyMonthResult } : {}),
         ...(voiceInsightsResult?.brands ? { voiceInsights: voiceInsightsResult } : {}),
-        ...(bqAnonymiseResult ? { bqAnonymise: { region: bqAnonymiseResult.region, docs: bqAnonymiseResult.docs, rows: bqAnonymiseResult.rows, left: bqAnonymiseResult.left } } : {}),
+        ...(bqAnonymiseResult ? { bqAnonymise: { window: bqAnonymiseResult.window, docs: bqAnonymiseResult.docs, rows: bqAnonymiseResult.rows, left: bqAnonymiseResult.left } } : {}),
       });
     } finally {
       logTickMemory();

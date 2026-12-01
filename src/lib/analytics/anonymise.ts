@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
 import type { Region } from "@/lib/types/tenant";
-import { mirrorTable, mirrorTarget, queryMirror, type MirrorTarget } from "./bigquery";
+import { mirrorTable, mirrorTarget, runMirrorScript, type MirrorScriptResult, type MirrorTarget } from "./bigquery";
 import { isBqAnonymiseDeletedEnabled } from "./flags";
 
 /**
@@ -9,413 +8,201 @@ import { isBqAnonymiseDeletedEnabled } from "./flags";
  *
  * The firestore-bigquery-export extension keeps every version of a `signups` and `email_events`
  * document in `<collection>_raw_changelog`: `data` holds the document after each change and
- * `old_data` the one before, so a DELETE row still holds the whole record. This daily sweep covers
- * every way a record leaves Firestore (a person's erase, a launch or brand deletion, an email
- * event's time to live), and people erased before it existed, with no ids kept anywhere.
+ * `old_data` the one before, so a DELETE row still holds the whole record. This sweep covers every
+ * way a record leaves Firestore (a person's erase, a product user's erase, a launch or brand
+ * deletion) and people erased before it existed, with no ids kept anywhere.
  *
- * For each region's dataset and each changelog table, once a day in the table's own 2 minute slot:
- * 1. find the documents with a DELETE row older than 3 hours (safely past the streaming buffer);
- * 2. read every row of each such document, with `data` and `old_data` cut down in SQL to the fields
- *    the keep-lists below read, so a voice chat transcript never reaches the app;
- * 3. rewrite each row at or before the document's latest such DELETE that isn't anonymised yet:
- *    `data` and `old_data` become the keep-list's fields plus `"_anon":true`, and `document_id`,
- *    `document_name` (and an event's `signupId` and `personId`) one random token per document;
- * 4. write them back with one MERGE per batch of whole documents, keyed on the row's document
- *    name, event id, operation and time (imported rows share an empty event id).
- * Rows after that DELETE (a person who joined again with the same address) stay as they are.
+ * The rewrite happens entirely in BigQuery. Each try is one multi-statement query per table, built
+ * from constants only, with no query parameters, so no id, token or value ever appears in a job's
+ * text, its parameters or a result the app reads (BigQuery keeps job history for about 180 days):
+ * 1. a temp table of the documents to anonymise: each document (by its Firestore id) with a DELETE
+ *    older than SWEEP.WAIT_MINUTES, its cut (the latest such DELETE), the collection path of that
+ *    DELETE's name, and a token from GENERATE_UUID(), at most SWEEP.MAX_DOCS documents;
+ * 2. one UPDATE that rewrites every row of those documents at or before the cut that isn't marked
+ *    yet: `data` and `old_data` rebuilt from the keep-lists below plus `"_anon":true`,
+ *    `document_id` and `document_name` built from the token, an event's `signupId` and `personId`
+ *    set to it, `event_id` cleared. One statement, so a document is never half done;
+ * 3. the counts into variables, the temp table dropped (also when a statement fails), then a
+ *    SELECT of three counts, the job's only result.
+ * Rows after the cut (a person who joined again with the same address) stay as they are. The dry
+ * run (the operator script) builds the same temp table and counts what would change.
  *
- * A document is identified by its Firestore id, not its full name, because the backfill script
- * names every imported row in the `(default)` database. All of a document's rewritten rows take one
- * name, built from its DELETE row's, so the extension's latest view sees one deleted document.
- *
- * Bounded per run: at most SWEEP.MAX_DOCS documents a table, and no MERGE starts with less than
- * SWEEP.MIN_LEFT_MS left; the rest waits for the next day, and the count left is logged. A missing
- * dataset or table (a copy without the BigQuery add-on or a region) is nothing to do; a streaming
- * buffer clash waits for the next day. Logs carry counts only, never a value or an id. The mirror
- * is shared by every brand and holds no tenant context, so this runs per region, not per brand, and
- * touches no Firestore.
+ * It runs on the lifecycle tick in two windows a day, 03:00 to 05:00 and 15:00 to 17:00 UTC, every
+ * region and table on every tick until each has nothing left, then once more on the window's last
+ * tick to confirm. The wait (25 hours) outlasts the export's late deliveries: its trigger's events
+ * are kept 24 hours, and its retry queue tries 5 times from 60 seconds. Logs carry counts and
+ * stable codes only.
  */
 
 export const SWEEP = {
   TICK_MS: 120_000,
-  /** 2 minute slots in a day. */
-  SLOTS: 720,
-  /** Each region's first slot (UTC): 03:00, 03:10 and 03:20. Its tables follow, one slot each. */
-  REGION_SLOT: { us: 90, eu: 95, asia: 100 } as Readonly<Record<Region, number>>,
-  /** A DELETE younger than this waits: BigQuery's streaming buffer holds rows for up to 90 minutes. */
-  BUFFER_MS: 3 * 60 * 60 * 1000,
-  /** Documents rewritten in one table a run, at most. */
+  /** The sweep's windows each day, in UTC hours: [start, end). */
+  WINDOWS_UTC: [
+    [3, 5],
+    [15, 17],
+  ] as ReadonlyArray<readonly [number, number]>,
+  /** A DELETE younger than this waits, so the export's late deliveries have all landed (ADR-0036). */
+  WAIT_MINUTES: 25 * 60,
+  /** Documents rewritten in one table a try, at most. */
   MAX_DOCS: 5_000,
-  /** Rows in one MERGE, about 1 MB of parameters; a bigger document goes in a MERGE of its own. */
-  BATCH_ROWS: 1_000,
-  /** No MERGE starts with less time left than this. */
-  MIN_LEFT_MS: 15_000,
+  /** No job is submitted with less time left than this. */
+  MIN_SUBMIT_MS: 3_000,
 } as const;
 
-/** The collections the export extensions mirror, in the order a region's slots take them. */
+/** The collections the export extensions mirror. */
 export const MIRRORED = ["signups", "email_events"] as const;
 export type MirroredCollection = (typeof MIRRORED)[number];
+export const REGIONS: readonly Region[] = ["us", "eu", "asia"];
 
 /** The mark an anonymised row carries in `data` (and in `old_data` when it has one). */
 export const ANON_MARK = "_anon";
 /** What `referredBySignupToken` becomes, so the typed view's `referred_by_token IS NOT NULL` holds. */
 export const REFERRED_MARK = "referred";
+/** The UTM tags kept, each cut to UTM_MAX characters; content and term are dropped. */
+export const UTM_KEEP = ["source", "medium", "campaign"] as const;
+export const UTM_MAX = 100;
+/** The label on the sweep's BigQuery jobs. */
+export const JOB_LABEL = "bq_anonymise";
 
-// --- The keep-lists: pure, and allowlists, so a new field is dropped by default ---------------
+// --- The keep-lists, as SQL: allowlists, so a new field is dropped by default ------------------
 
-type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
-type Rule = (value: unknown) => Json | undefined;
+/** A kept field's SQL: `col` is the JSON STRING column, `key` the field, `token` the document's token. */
+type Rule = (col: string, key: string, token: string) => string;
 
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
+const scalar: Rule = (c, k) => `JSON_VALUE(${c}, '$.${k}')`;
+/** Times are ISO strings in YouGrow; anything else (an object) is dropped. */
+const time: Rule = scalar;
+const count: Rule = (c, k) => `SAFE_CAST(JSON_VALUE(${c}, '$.${k}') AS INT64)`;
+const utm: Rule = (c, k) => `STRUCT(${UTM_KEEP.map((t) => `LEFT(JSON_VALUE(${c}, '$.${k}.${t}'), ${UTM_MAX}) AS ${t}`).join(", ")})`;
+/** The referrer's registered domain only: no host, path, query or user, and no IP address. */
+const regDomain: Rule = (c, k) => `NET.REG_DOMAIN(JSON_VALUE(${c}, '$.${k}'))`;
+const referred: Rule = (c, k) => `IF(IFNULL(JSON_VALUE(${c}, '$.${k}'), '') = '', NULL, '${REFERRED_MARK}')`;
+const token: Rule = (c, k, t) => `IF(JSON_VALUE(${c}, '$.${k}') IS NULL, NULL, ${t})`;
 
-const text: Rule = (v) => (typeof v === "string" ? v : undefined);
-const count: Rule = (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-
-/** A time as the mirror holds it: an ISO string, a number, or a serialised Firestore timestamp. */
-const time: Rule = (v) => {
-  if (typeof v === "string") return v;
-  if (typeof v === "number" && Number.isFinite(v)) return v;
-  if (isPlainObject(v)) {
-    const keys = Object.keys(v);
-    if (keys.length > 0 && keys.every((k) => /^_?(seconds|nanoseconds)$/.test(k) && typeof v[k] === "number")) {
-      return Object.fromEntries(keys.map((k) => [k, v[k] as number]));
-    }
-  }
-  return undefined;
-};
-
-/** The five UTM tags, as strings only. */
-export const UTM_KEEP = ["source", "medium", "campaign", "content", "term"] as const;
-const utm: Rule = (v) => {
-  if (!isPlainObject(v)) return undefined;
-  const out: Record<string, Json> = {};
-  for (const k of UTM_KEEP) if (typeof v[k] === "string") out[k] = v[k] as string;
-  return Object.keys(out).length > 0 ? out : undefined;
-};
-
-/**
- * The host of a referrer address, lower case, and nothing else: no path, query, fragment, port or
- * user. An http(s) address, or a bare host; anything else (a mailto: link, text) is dropped.
- */
-export function referrerHost(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const raw = value.trim();
-  if (!raw || raw.length > 2048) return undefined;
-  const hasScheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.test(raw);
-  let url: URL;
-  try {
-    url = new URL(hasScheme ? raw : `https://${raw}`);
-  } catch {
-    return undefined;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-  if (!hasScheme && (url.username || url.password)) return undefined;
-  const host = url.hostname.toLowerCase();
-  return host || undefined;
-}
-
-const SIGNUP_RULES = {
-  tenantId: text,
-  campaignId: text,
-  status: text,
+const SIGNUP_RULES: Readonly<Record<string, Rule>> = {
+  tenantId: scalar,
+  campaignId: scalar,
+  status: scalar,
   createdAt: time,
   updatedAt: time,
   verifiedAt: time,
   amountReferred: count,
   utm,
-  referrerUrl: (v) => referrerHost(v),
-  referredBySignupToken: (v) => (typeof v === "string" && v !== "" ? REFERRED_MARK : undefined),
-} satisfies Record<string, Rule>;
-
-const EMAIL_EVENT_RULES = {
-  tenantId: text,
-  campaignId: text,
-  journeyId: text,
-  nodeId: text,
-  variantId: text,
-  type: text,
-  ts: time,
-} satisfies Record<string, Rule>;
-
-/** An email event's person fields: replaced with the document's random token when present. */
-export const EMAIL_EVENT_TOKEN_FIELDS = ["signupId", "personId"] as const;
-
-/** What an anonymised sign-up keeps. */
-export const SIGNUP_KEEP = Object.keys(SIGNUP_RULES) as ReadonlyArray<keyof typeof SIGNUP_RULES>;
-/** What an anonymised email event keeps, besides its token fields. */
-export const EMAIL_EVENT_KEEP = Object.keys(EMAIL_EVENT_RULES) as ReadonlyArray<keyof typeof EMAIL_EVENT_RULES>;
-
-function applyRules(doc: unknown, rules: Record<string, Rule>): Record<string, Json> {
-  const out: Record<string, Json> = {};
-  if (!isPlainObject(doc)) return out;
-  for (const [key, rule] of Object.entries(rules)) {
-    if (!Object.prototype.hasOwnProperty.call(doc, key)) continue;
-    const kept = rule(doc[key]);
-    if (kept !== undefined) out[key] = kept;
-  }
-  return out;
-}
-
-/** A sign-up cut down to its keep-list. Pure. */
-export function keepSignupFields(doc: unknown): Record<string, Json> {
-  return applyRules(doc, SIGNUP_RULES);
-}
-
-/** An email event cut down to its keep-list, its person fields replaced with `token`. Pure. */
-export function keepEmailEventFields(doc: unknown, token: string): Record<string, Json> {
-  const out = applyRules(doc, EMAIL_EVENT_RULES);
-  if (isPlainObject(doc)) {
-    for (const key of EMAIL_EVENT_TOKEN_FIELDS) if (doc[key] !== undefined && doc[key] !== null) out[key] = token;
-  }
-  return out;
-}
-
-/** A document version as it is written back: the keep-list's fields and the mark. Pure. */
-export function anonymisedJson(collection: MirroredCollection, doc: unknown, token: string): string {
-  const kept = collection === "signups" ? keepSignupFields(doc) : keepEmailEventFields(doc, token);
-  return JSON.stringify({ ...kept, [ANON_MARK]: true });
-}
-
-/** The fields the SELECT cuts `data` and `old_data` down to: what the keep-list reads. */
-export function projectedFields(collection: MirroredCollection): readonly string[] {
-  return collection === "signups" ? SIGNUP_KEEP : [...EMAIL_EVENT_KEEP, ...EMAIL_EVENT_TOKEN_FIELDS];
-}
-
-/** One random token per document: crypto random, never derived from the person or the id. */
-export function newToken(): string {
-  return `anon_${randomBytes(16).toString("hex")}`;
-}
-
-// --- Planning: which rows change, and to what (pure) ---------------------------------------------
-
-/** One changelog row as the SELECT returns it, `data` and `old_data` already cut down. */
-export interface ChangelogRow {
-  /** The Firestore document id (`document_id`, or the last part of `document_name`). */
-  docKey: string;
-  eventId: string;
-  documentName: string;
-  operation: string;
-  /** `timestamp` in microseconds since the epoch. */
-  tsMicros: bigint;
-  /** `"_anon":true` in `data` already. */
-  anon: boolean;
-  /** Null when the row's `data` (or `old_data`) is NULL. */
-  data: Record<string, unknown> | null;
-  oldData: Record<string, unknown> | null;
-}
-
-/** One row of a MERGE's source: the row's key, then what it becomes. Every field is a string. */
-export interface RewriteRow {
-  document_name: string;
-  event_id: string;
-  operation: string;
-  ts_micros: string;
-  new_document_name: string;
-  new_document_id: string;
-  new_data: string;
-  /** "" stands for NULL (the MERGE writes NULLIF(new_old_data, '')), so no parameter is null. */
-  new_old_data: string;
-}
-
-export interface PlannedDocument {
-  rows: RewriteRow[];
-}
-
-const ROW_TYPES: Record<keyof RewriteRow, "STRING"> = {
-  document_name: "STRING",
-  event_id: "STRING",
-  operation: "STRING",
-  ts_micros: "STRING",
-  new_document_name: "STRING",
-  new_document_id: "STRING",
-  new_data: "STRING",
-  new_old_data: "STRING",
+  referrerUrl: regDomain,
+  referredBySignupToken: referred,
 };
 
-/**
- * Which rows of each document change, and to what. A document's cut is its latest DELETE at or
- * before `cutoffMicros`; every row at or before the cut that isn't anonymised yet is rewritten,
- * all with one token. Rows after the cut stay. A document with no DELETE that old, or nothing left
- * to rewrite, is left out. Duplicate rows (the extension delivers at least once) are written once:
- * the MERGE then rewrites every copy. Pure, apart from `makeToken`.
- */
-export function planDocuments(
-  collection: MirroredCollection,
-  rows: readonly ChangelogRow[],
-  cutoffMicros: bigint,
-  makeToken: () => string = newToken,
-): PlannedDocument[] {
-  const byDoc = new Map<string, ChangelogRow[]>();
-  for (const r of rows) {
-    const list = byDoc.get(r.docKey) ?? [];
-    list.push(r);
-    byDoc.set(r.docKey, list);
-  }
-  const out: PlannedDocument[] = [];
-  for (const docRows of byDoc.values()) {
-    let cut: ChangelogRow | null = null;
-    for (const r of docRows) {
-      if (r.operation !== "DELETE" || r.tsMicros > cutoffMicros) continue;
-      if (!cut || r.tsMicros > cut.tsMicros) cut = r;
-    }
-    if (!cut) continue;
-    const cutMicros = cut.tsMicros;
-    const todo = docRows.filter((r) => r.tsMicros <= cutMicros && !r.anon);
-    if (todo.length === 0) continue;
-    const token = makeToken();
-    const newName = cut.documentName.replace(/[^/]*$/, token);
-    const seen = new Set<string>();
-    const rewrites: RewriteRow[] = [];
-    for (const r of todo) {
-      const key = `${r.documentName}\n${r.eventId}\n${r.operation}\n${r.tsMicros}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      rewrites.push({
-        document_name: r.documentName,
-        event_id: r.eventId,
-        operation: r.operation,
-        ts_micros: r.tsMicros.toString(),
-        new_document_name: newName,
-        new_document_id: token,
-        // A DELETE row's NULL data becomes the mark alone, so every rewritten row carries it.
-        new_data: anonymisedJson(collection, r.data, token),
-        new_old_data: r.oldData === null ? "" : anonymisedJson(collection, r.oldData, token),
-      });
-    }
-    out.push({ rows: rewrites });
-  }
-  return out;
-}
+const EMAIL_EVENT_RULES: Readonly<Record<string, Rule>> = {
+  tenantId: scalar,
+  campaignId: scalar,
+  journeyId: scalar,
+  nodeId: scalar,
+  variantId: scalar,
+  type: scalar,
+  ts: time,
+  signupId: token,
+  personId: token,
+};
 
-/** Whole documents per batch, up to `maxRows` rows; a bigger document is a batch of its own. */
-export function batchDocuments(docs: readonly PlannedDocument[], maxRows: number = SWEEP.BATCH_ROWS): PlannedDocument[][] {
-  const batches: PlannedDocument[][] = [];
-  let current: PlannedDocument[] = [];
-  let rows = 0;
-  for (const d of docs) {
-    if (current.length > 0 && rows + d.rows.length > maxRows) {
-      batches.push(current);
-      current = [];
-      rows = 0;
-    }
-    current.push(d);
-    rows += d.rows.length;
-  }
-  if (current.length > 0) batches.push(current);
-  return batches;
-}
+const RULES: Readonly<Record<MirroredCollection, Readonly<Record<string, Rule>>>> = { signups: SIGNUP_RULES, email_events: EMAIL_EVENT_RULES };
 
-// --- SQL ------------------------------------------------------------------------------------
+/** What an anonymised version of a document keeps, besides the mark. */
+export function keptFields(collection: MirroredCollection): string[] {
+  return Object.keys(RULES[collection]);
+}
 
 const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-/**
- * The documents to anonymise and all their rows. `@cutoff_micros` is now less SWEEP.BUFFER_MS and
- * `maxDocs` the cap, written in as a checked whole number; `pending_docs` counts every document
- * due, before the cap. `table` comes from mirrorTable (env-only identifiers); the field names are
- * the constant keep-lists.
- */
-export function selectSql(table: string, fields: readonly string[], maxDocs: number = SWEEP.MAX_DOCS): string {
-  for (const f of fields) if (!FIELD_NAME.test(f)) throw new Error("invalid_field_name");
-  if (!Number.isSafeInteger(maxDocs) || maxDocs < 1 || maxDocs > 100_000) throw new Error("invalid_max_docs");
-  const projected = [
-    ...fields.map((f, i) => `JSON_QUERY(keyed.data, '$.${f}') AS d_${i}`),
-    ...fields.map((f, i) => `JSON_QUERY(keyed.old_data, '$.${f}') AS o_${i}`),
-  ].join(",\n      ");
-  return `
-    WITH keyed AS (
-      SELECT
-        COALESCE(document_id, REGEXP_EXTRACT(document_name, r'[^/]+$')) AS doc_key,
-        event_id, document_name, operation, timestamp, data, old_data,
-        IFNULL(JSON_VALUE(data, '$.${ANON_MARK}') = 'true', FALSE) AS anon
-      FROM ${table}
-    ),
-    cut AS (
-      SELECT doc_key, MAX(timestamp) AS cut_ts
-      FROM keyed
-      WHERE operation = 'DELETE' AND timestamp <= TIMESTAMP_MICROS(CAST(@cutoff_micros AS INT64))
-      GROUP BY doc_key
-    ),
-    pending AS (
-      SELECT cut.doc_key, cut.cut_ts
-      FROM cut
-      JOIN keyed ON keyed.doc_key = cut.doc_key AND keyed.timestamp <= cut.cut_ts AND NOT keyed.anon
-      GROUP BY cut.doc_key, cut.cut_ts
-    ),
-    picked AS (
-      SELECT doc_key, COUNT(*) OVER () AS pending_docs
-      FROM pending
-      ORDER BY cut_ts, doc_key
-      LIMIT ${maxDocs}
-    )
-    SELECT
-      keyed.doc_key, keyed.event_id, keyed.document_name, keyed.operation,
-      CAST(UNIX_MICROS(keyed.timestamp) AS STRING) AS ts_micros,
-      keyed.anon, keyed.data IS NULL AS data_null, keyed.old_data IS NULL AS old_null,
-      picked.pending_docs,
-      ${projected}
-    FROM keyed
-    JOIN picked ON picked.doc_key = keyed.doc_key
-    ORDER BY keyed.doc_key, keyed.timestamp
-  `;
-}
-
-/** Rewrite a batch of rows, matched on name, event id, operation and time. */
-export function mergeSql(table: string): string {
-  return `
-    MERGE ${table} T
-    USING (SELECT * FROM UNNEST(@rows)) S
-    ON T.document_name = S.document_name
-      AND T.event_id = S.event_id
-      AND T.operation = S.operation
-      AND T.timestamp = TIMESTAMP_MICROS(CAST(S.ts_micros AS INT64))
-    WHEN MATCHED THEN UPDATE SET
-      document_name = S.new_document_name,
-      document_id = S.new_document_id,
-      data = S.new_data,
-      old_data = NULLIF(S.new_old_data, '')
-  `;
-}
-
-/** A SELECT row, raw. */
-type RawRow = Record<string, unknown>;
-
-function parseProjected(raw: RawRow, prefix: "d" | "o", fields: readonly string[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  fields.forEach((f, i) => {
-    const v = raw[`${prefix}_${i}`];
-    if (typeof v !== "string") return;
-    try {
-      out[f] = JSON.parse(v);
-    } catch {
-      // A value that isn't JSON is dropped, like any field the keep-list doesn't name.
-    }
+/** One version (`data` or `old_data` of row alias `T`) rebuilt from the keep-list, as a JSON STRING. */
+export function versionSql(collection: MirroredCollection, col: string, tokenCol: string): string {
+  const fields = Object.entries(RULES[collection]).map(([key, rule]) => {
+    if (!FIELD_NAME.test(key)) throw new Error("invalid_field_name");
+    return `${rule(col, key, tokenCol)} AS ${key}`;
   });
-  return out;
+  return `TO_JSON_STRING(STRUCT(${[...fields, `TRUE AS ${ANON_MARK}`].join(", ")}))`;
 }
 
-/** A SELECT row as a ChangelogRow, or null when it can't be read (it is then left alone). */
-export function parseRow(raw: RawRow, fields: readonly string[]): ChangelogRow | null {
-  const { doc_key, event_id, document_name, operation, ts_micros } = raw;
-  if (typeof doc_key !== "string" || typeof document_name !== "string" || typeof operation !== "string") return null;
-  if (typeof event_id !== "string" || typeof ts_micros !== "string" || !/^-?\d+$/.test(ts_micros)) return null;
-  return {
-    docKey: doc_key,
-    eventId: event_id,
-    documentName: document_name,
-    operation,
-    tsMicros: BigInt(ts_micros),
-    anon: raw.anon === true,
-    data: raw.data_null === true ? null : parseProjected(raw, "d", fields),
-    oldData: raw.old_null === true ? null : parseProjected(raw, "o", fields),
-  };
+/** A row's document: its Firestore id, from `document_id` or the last part of `document_name`. */
+const docKey = (p: string) => `COALESCE(${p}document_id, REGEXP_EXTRACT(${p}document_name, r'[^/]+$'))`;
+/** A row already anonymised. */
+const marked = (p: string) => `IFNULL(JSON_VALUE(${p}data, '$.${ANON_MARK}') = 'true', FALSE)`;
+
+function checkedInt(n: number, min: number, max: number, what: string): number {
+  if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error(`invalid_${what}`);
+  return n;
+}
+
+/**
+ * One try at a table, as a multi-statement query of constants only. `apply` rewrites; without it
+ * (the operator's dry run) it counts what would change. Its result is one row of three counts:
+ * `docs` (documents done, or due), `rows_changed` (rows rewritten, or due) and `docs_left` (due
+ * documents past the cap).
+ */
+export function sweepScript(
+  table: string,
+  collection: MirroredCollection,
+  opts: { apply: boolean; maxDocs?: number; waitMinutes?: number },
+): string {
+  const maxDocs = checkedInt(opts.maxDocs ?? SWEEP.MAX_DOCS, 1, 100_000, "max_docs");
+  const wait = checkedInt(opts.waitMinutes ?? SWEEP.WAIT_MINUTES, 1, 7 * 24 * 60, "wait");
+  if (!/^`[A-Za-z0-9:_.-]+`$/.test(table)) throw new Error("invalid_table_name");
+  const due = `${docKey("T.")} = C.doc_key AND T.timestamp <= C.cut_ts AND NOT ${marked("T.")}`;
+  const change = opts.apply
+    ? `
+  UPDATE ${table} T
+  SET document_name = CONCAT(C.name_prefix, C.token),
+    document_id = C.token,
+    event_id = '',
+    data = IF(T.data IS NULL, TO_JSON_STRING(STRUCT(TRUE AS ${ANON_MARK})), ${versionSql(collection, "T.data", "C.token")}),
+    old_data = IF(T.old_data IS NULL, NULL, ${versionSql(collection, "T.old_data", "C.token")})
+  FROM anon_docs C
+  WHERE ${due};
+  SET rows_changed = @@row_count;`
+    : `
+  SET rows_changed = (SELECT COUNT(*) FROM ${table} T JOIN anon_docs C ON ${due});`;
+  return `DECLARE docs_done INT64 DEFAULT 0;
+DECLARE docs_left INT64 DEFAULT 0;
+DECLARE rows_changed INT64 DEFAULT 0;
+BEGIN
+  CREATE TEMP TABLE anon_docs AS
+  WITH keyed AS (
+    SELECT ${docKey("")} AS doc_key, document_name, operation, timestamp, ${marked("")} AS anon
+    FROM ${table}
+  ),
+  cut AS (
+    SELECT doc_key, MAX(timestamp) AS cut_ts,
+      ARRAY_AGG(document_name ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] AS anchor_name
+    FROM keyed
+    WHERE operation = 'DELETE' AND timestamp <= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL ${wait} MINUTE)
+    GROUP BY doc_key
+  ),
+  pending AS (
+    SELECT cut.doc_key, cut.cut_ts, cut.anchor_name
+    FROM cut
+    JOIN keyed ON keyed.doc_key = cut.doc_key AND keyed.timestamp <= cut.cut_ts AND NOT keyed.anon
+    GROUP BY cut.doc_key, cut.cut_ts, cut.anchor_name
+  )
+  SELECT doc_key, cut_ts,
+    REGEXP_REPLACE(anchor_name, r'[^/]*$', '') AS name_prefix,
+    CONCAT('anon_', REPLACE(GENERATE_UUID(), '-', '')) AS token,
+    COUNT(*) OVER () AS pending_docs
+  FROM pending
+  ORDER BY cut_ts, doc_key
+  LIMIT ${maxDocs};${change}
+  SET (docs_done, docs_left) = (SELECT AS STRUCT COUNT(*), IFNULL(MAX(pending_docs), 0) - COUNT(*) FROM anon_docs);
+  DROP TABLE anon_docs;
+EXCEPTION WHEN ERROR THEN
+  DROP TABLE IF EXISTS anon_docs;
+  RAISE USING MESSAGE = @@error.message;
+END;
+SELECT docs_done AS docs, rows_changed AS rows_changed, docs_left AS docs_left;
+`;
 }
 
 // --- Errors ----------------------------------------------------------------------------------
 
-export type ErrorKind = "missing" | "streaming" | "failed";
+/** A clash with the streaming buffer, another job on the table, no permission, no table, or else. */
+export type ErrorKind = "deferred" | "busy" | "denied" | "missing" | "failed";
 
 interface BqErrorLike {
   code?: unknown;
@@ -423,13 +210,15 @@ interface BqErrorLike {
   errors?: Array<{ reason?: unknown; message?: unknown }>;
 }
 
-/** A missing dataset or table, a clash with the streaming buffer, or anything else. */
 export function errorKind(err: unknown): ErrorKind {
   const e = (err ?? {}) as BqErrorLike;
   const details = Array.isArray(e.errors) ? e.errors : [];
-  const messages = [e.message, ...details.map((d) => d?.message)].filter((m): m is string => typeof m === "string").join(" ");
-  if (/streaming buffer/i.test(messages)) return "streaming";
-  if (e.code === 404 || details.some((d) => d?.reason === "notFound") || /\bNot found: (Dataset|Table)\b/i.test(messages)) return "missing";
+  const text = [e.message, ...details.map((d) => d?.message)].filter((m): m is string => typeof m === "string").join(" ");
+  const reasons = details.map((d) => d?.reason);
+  if (/streaming buffer/i.test(text)) return "deferred";
+  if (/concurrent update|could not serialize access/i.test(text)) return "busy";
+  if (e.code === 403 || reasons.includes("accessDenied") || /\bAccess Denied\b|\bPermission [a-z.]+ denied\b/i.test(text)) return "denied";
+  if (e.code === 404 || reasons.includes("notFound") || /\bNot found: (Dataset|Table)\b/i.test(text)) return "missing";
   return "failed";
 }
 
@@ -442,52 +231,146 @@ export function errorCode(err: unknown): string {
   return "error";
 }
 
-// --- The sweep --------------------------------------------------------------------------------
+// --- One table ----------------------------------------------------------------------------------
 
-export type TableState = "done" | "capped" | "missing" | "deferred" | "failed";
+/**
+ * done: nothing left; capped: the cap stopped it; pending: the job outlived the wait (it finishes in
+ * BigQuery); unconfigured: no project or dataset set for the region; missing: the configured
+ * dataset or table isn't there; denied: no permission; deferred: a streaming buffer clash; busy:
+ * another job was changing the table; failed: anything else.
+ */
+export type TableState = "done" | "capped" | "pending" | "unconfigured" | "missing" | "denied" | "deferred" | "busy" | "failed";
 
-/** What a table's run did: counts only. */
+/** What a table's try did: counts only. */
 export interface TableResult {
+  region: Region;
   collection: MirroredCollection;
-  /** done: nothing left; capped: the cap or the time stopped it; missing: no dataset or table;
-   *  deferred: a streaming buffer clash; failed: any other error. */
   state: TableState;
-  /** Documents anonymised. */
+  /** Documents anonymised (or, in a dry run, due within the cap). */
   docs: number;
-  /** Changelog rows rewritten. */
+  /** Changelog rows rewritten (or, in a dry run, due). */
   rows: number;
-  /** Documents still due, for the next day. */
+  /** Documents due past the cap. */
   left: number;
   /** BigQuery's reason when it failed, never its message. */
   error?: string;
 }
 
-export interface SweepResult {
-  region: Region;
-  /** False when the project or the region's dataset isn't configured. */
-  configured: boolean;
+export type ScriptRunner = (target: MirrorTarget, script: string, opts: { waitUntilMs: number; label: string }) => Promise<MirrorScriptResult>;
+
+const num = (v: unknown) => {
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) ? n : 0;
+};
+
+/** One try at one table: submit the script, wait until `waitUntilMs`, read the three counts. */
+export async function sweepTable(
+  target: MirrorTarget,
+  collection: MirroredCollection,
+  opts: { apply: boolean; waitUntilMs: number; maxDocs?: number },
+  run: ScriptRunner = runMirrorScript,
+): Promise<TableResult> {
+  const result: TableResult = { region: target.region, collection, state: "done", docs: 0, rows: 0, left: 0 };
+  const script = sweepScript(mirrorTable(target, `${collection}_raw_changelog`), collection, { apply: opts.apply, maxDocs: opts.maxDocs });
+  let out: MirrorScriptResult;
+  try {
+    out = await run(target, script, { waitUntilMs: opts.waitUntilMs, label: JOB_LABEL });
+  } catch (err) {
+    const kind = errorKind(err);
+    result.state = kind;
+    if (kind === "failed" || kind === "denied") result.error = errorCode(err);
+    return result;
+  }
+  if (!out.finished) {
+    result.state = "pending";
+    return result;
+  }
+  const row = out.rows[0] ?? {};
+  result.docs = num(row.docs);
+  result.rows = num(row.rows_changed);
+  result.left = num(row.docs_left);
+  result.state = result.left > 0 ? "capped" : "done";
+  return result;
+}
+
+// --- The windows and the lane ------------------------------------------------------------------
+
+export interface SweepWindow {
+  /** The window's own id, such as 2026-12-01T03. */
+  id: string;
+  /** The window's last tick: every table is tried once more, to confirm the window cleared. */
+  closing: boolean;
+}
+
+/** The window `startedMs` (the tick's start) falls in, or null. */
+export function windowAt(startedMs: number): SweepWindow | null {
+  const d = new Date(startedMs);
+  const hour = d.getUTCHours();
+  for (const [start, end] of SWEEP.WINDOWS_UTC) {
+    if (hour < start || hour >= end) continue;
+    const endMs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), end);
+    return { id: `${d.toISOString().slice(0, 10)}T${String(start).padStart(2, "0")}`, closing: startedMs >= endMs - SWEEP.TICK_MS };
+  }
+  return null;
+}
+
+/**
+ * Tables this instance saw finish with nothing left (or with nothing it can do: no dataset, no
+ * table, no permission) in the current window. Best effort, per instance: another instance tries
+ * them again and finds nothing, which is cheap and safe.
+ */
+const settled = new Map<string, Set<string>>();
+
+function settledIn(windowId: string): Set<string> {
+  for (const id of settled.keys()) if (id !== windowId) settled.delete(id);
+  let set = settled.get(windowId);
+  if (!set) {
+    set = new Set();
+    settled.set(windowId, set);
+  }
+  return set;
+}
+
+/** For tests: forget what this instance settled. */
+export function __resetSweepState(): void {
+  settled.clear();
+}
+
+const SETTLED_STATES: ReadonlySet<TableState> = new Set(["done", "unconfigured", "missing", "denied"]);
+
+/** Stable codes for alerts (log-based metrics on jsonPayload.code). */
+export const ALERT = {
+  /** A configured dataset or changelog table isn't there, so the sweep can't run on it. */
+  MISSING: "BQ_ANONYMISE_MISSING",
+  /** The runtime account may not rewrite the table (setup.sh iam). */
+  DENIED: "BQ_ANONYMISE_DENIED",
+  /** The window's last try finished with documents still due. */
+  WINDOW_LEFT: "BQ_ANONYMISE_WINDOW_LEFT",
+  /** The window's last try didn't finish (failed, clashed or outlived its wait), so the window isn't confirmed. */
+  WINDOW_FAILED: "BQ_ANONYMISE_WINDOW_FAILED",
+} as const;
+
+export type SweepLogEntry = Record<string, unknown> & { severity: "INFO" | "WARNING"; message: string; event: string; code?: string };
+
+/** The event names on the lane's log lines. */
+export const SWEEP_EVENT = "bq_anonymise_sweep";
+export const ALERT_EVENT = "bq_anonymise_alert";
+
+export interface LaneDeps {
+  target?: (region: Region) => MirrorTarget | null;
+  run?: ScriptRunner;
+  log?: (entry: SweepLogEntry) => void;
+  now?: () => number;
+}
+
+export interface LaneResult {
+  window: string;
+  closing: boolean;
   tables: TableResult[];
   docs: number;
   rows: number;
   left: number;
 }
-
-export type SweepLogEntry = Record<string, unknown> & { severity: "INFO" | "WARNING"; message: string; event: string };
-
-export type MirrorQuery = <T = RawRow>(target: MirrorTarget, sql: string, params: Record<string, unknown>, types?: Record<string, unknown>) => Promise<T[]>;
-
-export interface SweepDeps {
-  now?: () => number;
-  target?: (region: Region) => MirrorTarget | null;
-  query?: MirrorQuery;
-  token?: () => string;
-  log?: (entry: SweepLogEntry) => void;
-  /** The per-run cap on documents a table, SWEEP.MAX_DOCS unless a test sets it. */
-  maxDocs?: number;
-}
-
-/** The event name on the run's log line. */
-export const SWEEP_EVENT = "bq_anonymise_sweep";
 
 /** Structured log line: Cloud Logging reads a JSON line as jsonPayload, with its severity. */
 function writeLog(entry: SweepLogEntry): void {
@@ -496,116 +379,82 @@ function writeLog(entry: SweepLogEntry): void {
   else console.info(line);
 }
 
-/** Anonymise one changelog table's deleted documents, within the cap and the time. */
-export async function sweepTable(
-  target: MirrorTarget,
-  collection: MirroredCollection,
-  opts: { cutoffMicros: bigint; deadlineMs: number },
-  deps: Required<Pick<SweepDeps, "now" | "query" | "token" | "maxDocs">>,
-): Promise<TableResult> {
-  const result: TableResult = { collection, state: "done", docs: 0, rows: 0, left: 0 };
-  const table = mirrorTable(target, `${collection}_raw_changelog`);
-  const fields = projectedFields(collection);
-  let raw: RawRow[];
-  try {
-    raw = await deps.query<RawRow>(
-      target,
-      selectSql(table, fields, deps.maxDocs),
-      { cutoff_micros: opts.cutoffMicros.toString() },
-      { cutoff_micros: "STRING" },
-    );
-  } catch (err) {
-    return failWith(result, err);
-  }
-  const pending = Number(raw[0]?.pending_docs ?? 0) || 0;
-  const rows = raw.map((r) => parseRow(r, fields)).filter((r): r is ChangelogRow => r !== null);
-  const docs = planDocuments(collection, rows, opts.cutoffMicros, deps.token);
-  for (const batch of batchDocuments(docs)) {
-    if (opts.deadlineMs - deps.now() < SWEEP.MIN_LEFT_MS) {
-      result.state = "capped";
-      break;
-    }
-    const source = batch.flatMap((d) => d.rows);
-    try {
-      await deps.query(target, mergeSql(table), { rows: source }, { rows: [ROW_TYPES] });
-    } catch (err) {
-      failWith(result, err);
-      break;
-    }
-    result.docs += batch.length;
-    result.rows += source.length;
-  }
-  result.left = Math.max(0, Math.max(pending, docs.length) - result.docs);
-  if (result.state === "done" && result.left > 0) result.state = "capped";
-  return result;
-}
-
-function failWith(result: TableResult, err: unknown): TableResult {
-  const kind = errorKind(err);
-  result.state = kind === "missing" ? "missing" : kind === "streaming" ? "deferred" : "failed";
-  if (kind === "failed") result.error = errorCode(err);
-  return result;
-}
-
-/** Sweep a region's tables (all of them, or the one named), one after the other. */
-export async function sweepRegion(
-  region: Region,
-  opts: { deadlineMs: number; collections?: readonly MirroredCollection[] },
-  deps: SweepDeps = {},
-): Promise<SweepResult> {
-  const now = deps.now ?? Date.now;
-  const result: SweepResult = { region, configured: false, tables: [], docs: 0, rows: 0, left: 0 };
-  const target = (deps.target ?? mirrorTarget)(region);
-  if (!target) return result;
-  result.configured = true;
-  const cutoffMicros = BigInt(Math.floor(now() - SWEEP.BUFFER_MS)) * BigInt(1000);
-  const run = { now, query: deps.query ?? (queryMirror as MirrorQuery), token: deps.token ?? newToken, maxDocs: deps.maxDocs ?? SWEEP.MAX_DOCS };
-  for (const collection of opts.collections ?? MIRRORED) {
-    const t = await sweepTable(target, collection, { cutoffMicros, deadlineMs: opts.deadlineMs }, run);
-    result.tables.push(t);
-    result.docs += t.docs;
-    result.rows += t.rows;
-    result.left += t.left;
-  }
-  return result;
-}
-
-/** The region and table whose 2 minute slot of the day `nowMs` falls in, or null. */
-export function sweepSlotAt(nowMs: number): { region: Region; collection: MirroredCollection } | null {
-  const slot = Math.floor(nowMs / SWEEP.TICK_MS) % SWEEP.SLOTS;
-  for (const region of Object.keys(SWEEP.REGION_SLOT) as Region[]) {
-    const collection = MIRRORED[slot - SWEEP.REGION_SLOT[region]];
-    if (collection) return { region, collection };
-  }
-  return null;
+/** The alerts one table's try raises, if any. */
+function alertsFor(t: TableResult, closing: boolean): string[] {
+  const out: string[] = [];
+  if (t.state === "missing") out.push(ALERT.MISSING);
+  if (t.state === "denied") out.push(ALERT.DENIED);
+  if (closing && t.state === "capped") out.push(ALERT.WINDOW_LEFT);
+  if (closing && !["done", "capped", "unconfigured"].includes(t.state)) out.push(ALERT.WINDOW_FAILED);
+  return out;
 }
 
 /**
- * The tick's entry: while BQ_ANONYMISE_DELETED_ENABLED is on, sweeps the table whose slot this is
- * and logs one line of counts. Null when the switch is off or no table's slot is now.
+ * The tick's entry. While BQ_ANONYMISE_DELETED_ENABLED is on and the tick started inside a window,
+ * it tries every region and table this instance hasn't settled in the window (all of them on the
+ * window's last tick), side by side, and waits for their jobs until `deadlineMs`. Null when the
+ * switch is off, the tick is outside the windows, or nothing is left to try.
  */
-export async function runBqAnonymiseLane(opts: { deadlineMs: number }, deps: SweepDeps = {}): Promise<SweepResult | null> {
+export async function runBqAnonymiseLane(opts: { startedMs: number; deadlineMs: number }, deps: LaneDeps = {}): Promise<LaneResult | null> {
   if (!isBqAnonymiseDeletedEnabled()) return null;
+  const win = windowAt(opts.startedMs);
+  if (!win) return null;
   const now = deps.now ?? Date.now;
-  const at = sweepSlotAt(now());
-  if (!at) return null;
+  const done = settledIn(win.id);
+  const todo = REGIONS.flatMap((region) => MIRRORED.map((collection) => ({ region, collection }))).filter(
+    (t) => win.closing || !done.has(`${t.region}:${t.collection}`),
+  );
+  if (todo.length === 0) return null;
+  if (opts.deadlineMs - now() < SWEEP.MIN_SUBMIT_MS) return null;
   const started = now();
-  const result = await sweepRegion(at.region, { deadlineMs: opts.deadlineMs, collections: [at.collection] }, deps);
-  const failed = result.tables.some((t) => t.state === "failed");
-  const states = result.tables.map((t) => `${t.collection} ${t.state}`).join(", ");
-  (deps.log ?? writeLog)({
-    severity: failed ? "WARNING" : "INFO",
-    message: result.configured
-      ? `[bq-anonymise] ${result.region}: ${result.docs} documents (${result.rows} rows) anonymised, ${result.left} left for tomorrow; ${states}`
-      : `[bq-anonymise] ${result.region}: no dataset configured, nothing to do`,
+  const resolve = deps.target ?? mirrorTarget;
+  const tables = await Promise.all(
+    todo.map(async ({ region, collection }): Promise<TableResult> => {
+      const target = resolve(region);
+      if (!target) return { region, collection, state: "unconfigured", docs: 0, rows: 0, left: 0 };
+      try {
+        return await sweepTable(target, collection, { apply: true, waitUntilMs: opts.deadlineMs }, deps.run);
+      } catch (err) {
+        return { region, collection, state: "failed", docs: 0, rows: 0, left: 0, error: errorCode(err) };
+      }
+    }),
+  );
+  for (const t of tables) if (SETTLED_STATES.has(t.state)) done.add(`${t.region}:${t.collection}`);
+  const result: LaneResult = {
+    window: win.id,
+    closing: win.closing,
+    tables,
+    docs: tables.reduce((n, t) => n + t.docs, 0),
+    rows: tables.reduce((n, t) => n + t.rows, 0),
+    left: tables.reduce((n, t) => n + t.left, 0),
+  };
+  const log = deps.log ?? writeLog;
+  const alerts = tables.flatMap((t) => alertsFor(t, win.closing).map((code) => ({ code, t })));
+  log({
+    severity: alerts.length > 0 || tables.some((t) => t.state === "failed") ? "WARNING" : "INFO",
+    message: `[bq-anonymise] window ${win.id}${win.closing ? " (last try)" : ""}: ${result.docs} documents (${result.rows} rows) anonymised, ${result.left} still due; ${tables.map((t) => `${t.region} ${t.collection} ${t.state}`).join(", ")}`,
     event: SWEEP_EVENT,
-    region: result.region,
-    configured: result.configured,
+    window: win.id,
+    closing: win.closing,
     docs: result.docs,
     rows: result.rows,
     left: result.left,
-    tables: result.tables,
+    tables,
     ms: now() - started,
   });
+  for (const { code, t } of alerts) {
+    log({
+      severity: "WARNING",
+      message: `[bq-anonymise] ${code}: ${t.region} ${t.collection} ${t.state}, ${t.left} documents still due`,
+      event: ALERT_EVENT,
+      code,
+      window: win.id,
+      region: t.region,
+      collection: t.collection,
+      state: t.state,
+      left: t.left,
+      ...(t.error ? { error: t.error } : {}),
+    });
+  }
   return result;
 }

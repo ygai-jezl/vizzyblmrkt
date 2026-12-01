@@ -9,8 +9,12 @@ export interface Meaning {
   name: string;
   definition: string;
   grain: string;
-  /** score: a number on a scale of its own, such as sentiment from -100 to +100; it never adds up. */
-  unit: "count" | "ratio" | "percent" | "date" | "rank" | "score";
+  /**
+   * score: a number on a scale of its own, such as sentiment from -100 to +100; it never adds up.
+   * money: an amount in one currency, which the block or answer names; amounts in different
+   * currencies never add up, and rolled totals leave money out (src/lib/connectors/rollups.ts).
+   */
+  unit: "count" | "ratio" | "percent" | "date" | "rank" | "score" | "money";
   source: string;
   caveat?: string;
   /**
@@ -961,6 +965,157 @@ export const MEANINGS = {
     unit: "count",
     source: "the words in the speaker notes",
     caveat: "YouGrow's estimate: people speak faster or slower.",
+  },
+  // The Raise kit's other numbers (src/lib/metrics/measures.ts): what YouGrow counts for a deck from
+  // its own records, and what a payments tool gives or the brand types. None names a family, so
+  // Work's measure picker and the learning loops don't offer them.
+  waitlistPeople: {
+    name: "People on your list",
+    definition: "Different people on at least one of the brand's launch lists as of the day it was read, one per email address.",
+    grain: "one person",
+    unit: "count",
+    source: "the brand's People list, everyone on a launch (launch:any)",
+    caveat: "Each person counts once however many launches they joined. Never everyone in People, which can include investors and partners.",
+  },
+  reachablePeople: {
+    name: "People on your list you may email",
+    definition: "Of the people on the brand's launch lists, those YouGrow may send any email to as of the day it was read.",
+    grain: "one person",
+    unit: "count",
+    source: "the brand's People list, everyone on a launch who can be emailed (launch:any, reach yes)",
+    caveat: "Leaves out anyone unconfirmed, unsubscribed, bounced or without a basis for marketing email.",
+  },
+  siteSignups: {
+    name: "People who joined on your site",
+    definition: "Different people who joined a launch through a form on the brand's own site, as of the day it was read.",
+    grain: "one person",
+    unit: "count",
+    source: "the brand's People list, everyone who joined on the brand's site (via:site)",
+  },
+  activeProductUsers: {
+    name: "Active people in a product",
+    definition:
+      "Different people who used one connected product recently: the last active date it sends for them is fewer days ago than the product's quiet clock, 14 days unless the product sets its own.",
+    grain: "one person in one product",
+    unit: "count",
+    source: "the brand's People list (active:<connectionId>), from the last_active_at date the product sends",
+    caveat: "Counts only people the product sends last_active_at for, and is worked out again once a day, so it can trail by a day. Counts people, not customers or teams.",
+  },
+  productUsers: {
+    name: "People signed up to a product",
+    definition: "Different people with a user record in one connected product, all time, active or not.",
+    grain: "one person in one product",
+    unit: "count",
+    source: "the brand's People list (product:<connectionId>)",
+    caveat: "All time, so it never shows use. A deck offers it only when active people can't be counted.",
+  },
+  activationRate: {
+    name: "Share who finished getting started",
+    definition: "Of the people in one connected product, the share who finished its onboarding steps, from 0 to 100.",
+    grain: "one product, as of the day it was read",
+    unit: "percent",
+    source: "the brand's People list (stage:<connectionId>:activated over product:<connectionId>)",
+    caveat: "Only for a product whose catalog has onboarding steps, and only with at least 10 people in it.",
+  },
+  inviteSignupRate: {
+    name: "Share of invited people who signed up",
+    definition: "Of the people the brand invited, the share who signed up, from 0 to 100.",
+    grain: "the brand's invites, as of the day they were read",
+    unit: "percent",
+    source: "the brand's invites and the sign-ups they led to",
+    caveat: "Only with at least 10 people invited.",
+  },
+  mrr: {
+    name: "Monthly recurring revenue",
+    definition: "What the brand's active subscriptions or retainers bring in each month, in one currency, as of one month.",
+    grain: "one brand in one month",
+    unit: "money",
+    source: "from your payments tool, or typed by the brand",
+    caveat: "A payments tool counts it before discounts and tax. A typed figure is the brand's own, with where it came from: YouGrow doesn't check it.",
+  },
+  arr: {
+    name: "Annual recurring revenue",
+    definition: "Recurring revenue the brand has contracted for a year, in one currency, as it states it.",
+    grain: "one brand, as of one month",
+    unit: "money",
+    source: "typed by the brand",
+    caveat: "Typed only. YouGrow never works it out as one month's recurring revenue times 12.",
+  },
+  monthlyRevenue: {
+    name: "Revenue by month",
+    definition: "Money taken in one calendar month (UTC), from sales and subscriptions alike, less refunds, in one currency.",
+    grain: "one brand in one calendar month (UTC)",
+    unit: "money",
+    source: "from your payments tool, or typed by the brand",
+    caveat: "A payments tool reads at most the last 3 months, so older months are typed. It is money in, before any costs.",
+  },
+  payingCustomers: {
+    name: "Paying customers",
+    definition: "Different customers paying the brand as of the day it was read: those with an active subscription when a payments tool reads it, or as the brand types it.",
+    grain: "one customer",
+    unit: "count",
+    source: "from your payments tool, or typed by the brand",
+    caveat: "Counts customers, not people or teams: one company counts once however many of its people use it.",
+  },
+  retainedShare: {
+    name: "Still using it after 3 months",
+    definition: "Of the people or customers who started in one period, the share still using or buying 3 months later, from 0 to 100.",
+    grain: "a group who started in the same period",
+    unit: "percent",
+    source: "typed by the brand",
+    caveat: "Typed only for now: YouGrow doesn't count groups by when they started yet.",
+  },
+  grossMargin: {
+    name: "Gross margin",
+    definition: "Revenue less the direct cost of what was sold, as a share of revenue, from 0 to 100.",
+    grain: "one brand over a period it names",
+    unit: "percent",
+    source: "typed by the brand, from its accounts",
+  },
+  netBurn: {
+    name: "Net burn",
+    definition: "Money out less money in over one month, in one currency: the cash the business uses each month.",
+    grain: "one brand in one month",
+    unit: "money",
+    source: "typed by the brand, from its accounts",
+    caveat: "Above 0 when more goes out than comes in.",
+  },
+  runwayMonths: {
+    name: "Months of runway",
+    definition: "How many months the cash in the bank lasts at the current net burn.",
+    grain: "one brand, as of one month",
+    unit: "count",
+    source: "typed by the brand",
+  },
+  netProfit12m: {
+    name: "Profit, last 12 months",
+    definition: "Money in less every cost over the 12 months to a month the brand names, in one currency.",
+    grain: "one brand over 12 months to a month",
+    unit: "money",
+    source: "typed by the brand, from its accounts",
+  },
+  debtRepayments: {
+    name: "Loan repayments each month",
+    definition: "What the business pays each month on the loans and finance it already has, in one currency. None when it has no loans.",
+    grain: "one brand in one month",
+    unit: "money",
+    source: "typed by the brand, from its accounts",
+  },
+  cashFlowForecast: {
+    name: "Cash flow forecast",
+    definition: "Cash the business expects to have left at the end of each of the next 12 months, after its costs and the repayment it asks for, in one currency.",
+    grain: "one brand in one month ahead",
+    unit: "money",
+    source: "typed by the brand",
+    caveat: "A forecast: what the brand expects, not what happened.",
+  },
+  salesForecast: {
+    name: "Sales forecast",
+    definition: "Sales the business expects in each of the next 12 months, in one currency.",
+    grain: "one brand in one month ahead",
+    unit: "money",
+    source: "typed by the brand",
+    caveat: "A forecast: what the brand expects, not what happened.",
   },
   // One suggestion a month (STRATEGY_SUGGEST_ENABLED): the numbers a suggestion was worked out from.
   roadmapBehind: {

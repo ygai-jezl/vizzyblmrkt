@@ -6,6 +6,7 @@ import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
 import type { LiveAnswer } from "./live";
 import { allConnectors } from "./catalog";
 import { healthyAt } from "./health";
+import { OUTCOME_KINDS, OUTCOMES } from "@/lib/metrics/outcomes";
 import { hostOfAccount, liveCoverage, pageJoiner, readOutcomes, type OutcomeDeps } from "./outcomes";
 import { PLANNING } from "./testing/signals";
 
@@ -227,5 +228,26 @@ describe("readOutcomes", () => {
     expect(r.coverage.find((c) => c.kind === "search")!.state).toBe("not_connected");
     expect(r.coverage.find((c) => c.kind === "key_actions")).toMatchObject({ state: "not_shared", connectionId: "dcn_ffffffffffffffffffff" });
     expect((await liveCoverage(B, { db, catalog: allConnectors })).find((c) => c.kind === "search")).toMatchObject({ state: "measured", connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa" });
+  });
+});
+
+describe("liveCoverage", () => {
+  it("covers How it went's kinds by default, or a feature's own table, reading no numbers", async () => {
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa", "search-console", { account: "sc-domain:acme.example" });
+    await seed(A, "dcn_ffffffffffffffffffff", "cloudflare", { account: "zone_1", grants: [{ to: "members", can: "read" }] });
+    const { live, d } = deps({});
+    expect((await liveCoverage(A, d)).map((c) => c.kind)).toEqual([...OUTCOME_KINDS]);
+    const table = { visits: OUTCOMES.visits, search: OUTCOMES.search };
+    const c = await liveCoverage(A, { db, catalog: allConnectors }, table);
+    expect(c.map((x) => [x.kind, x.state])).toEqual([
+      ["visits", "not_shared"],
+      ["search", "measured"],
+    ]);
+    expect(c[1]).toMatchObject({ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", measure: "searchClicks" });
+    expect(await liveCoverage(B, { db, catalog: allConnectors }, table)).toEqual([
+      { kind: "visits", state: "not_connected", could: expect.any(Array) },
+      { kind: "search", state: "not_connected", could: expect.any(Array) },
+    ]);
+    expect(live).not.toHaveBeenCalled();
   });
 });

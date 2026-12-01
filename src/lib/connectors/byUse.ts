@@ -30,6 +30,9 @@ import { readableOnly } from "./sources";
  *   brand's scheduled jobs, which may read only a connection that feeds planning.
  * - Connections are read at once, in parallel. A read that fails leaves that connection out, with
  *   its code, and never stops the others.
+ * - A feature that has already chosen its connection (coverage picks one a kind) names it in
+ *   `connectionIds`, so no other is read. With `keptOnly` nothing is read live: a connection with
+ *   no kept doc for the period gives no read and no failure, and no provider is called.
  *
  * Search Console's planning lines (src/lib/connectors/signals/planning.ts) still read its manifest
  * directly; they move onto this reader next.
@@ -43,6 +46,8 @@ export interface UseAsk {
   period: LivePeriod;
   /** Rows wanted from each connection, at most LIVE_LIMITS.maxRows. */
   limit?: number;
+  /** Only these connections, when set: the ones a feature's coverage chose. The other rules still apply. */
+  connectionIds?: readonly string[];
 }
 
 export interface UseRow {
@@ -82,6 +87,8 @@ export interface UseDeps extends ServiceDeps {
   manifestOf?: (connectorId: string) => ConnectorManifest | null;
   /** The live read: readLiveFor (tests pass their own). */
   live?: (ctx: TenantContext, actor: { kind: "job"; job: ConnectorJob }, id: string, query: unknown, deps: ServiceDeps) => Promise<ServiceResult<LiveAnswer>>;
+  /** Kept docs only, never a live read: for a screen that must not call a provider when it opens. */
+  keptOnly?: boolean;
 }
 
 /** The most connections a brand's read looks at. */
@@ -124,10 +131,11 @@ async function collectedRows(ctx: TenantContext, conn: DataConnection, stream: P
 export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseAsk, deps: UseDeps): Promise<UseResult> {
   const manifestOf = deps.manifestOf ?? getConnector;
   const all = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS });
-  const declared = all.filter((c) => c.account && feedsPlanning(c.grants) && (manifestOf(c.connectorId)?.uses ?? []).includes(use));
+  const only = ask.connectionIds ? new Set(ask.connectionIds) : null;
+  const declared = all.filter((c) => (!only || only.has(c.id)) && c.account && feedsPlanning(c.grants) && (manifestOf(c.connectorId)?.uses ?? []).includes(use));
   const conns = await readableOnly(ctx, declared, deps);
   const live = deps.live ?? readLiveFor;
-  /** One connection's read: its rows, its failure, or nothing when no stream gives what is asked. */
+  /** One connection's read: its rows, its failure, or nothing when no stream gives what is asked (or, kept only, nothing is kept). */
   const readOne = async (conn: DataConnection): Promise<{ read: UseRead } | { failed: { connectionId: string; code: string } } | null> => {
     const m = manifestOf(conn.connectorId)!;
     const stream = streamForUse(m, ask);
@@ -135,6 +143,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     const base = { connectionId: conn.id, connectorId: m.id, connector: m.name, stream: stream.stream, meanings: meaningsOf(stream.measures.filter((k) => ask.measures.includes(k as MeaningKey))) };
     const kept = await collectedRows(ctx, conn, stream, ask, deps).catch(() => null);
     if (kept) return { read: { ...base, ...kept } };
+    if (deps.keptOnly) return null;
     const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, { stream: stream.stream, period: ask.period, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, LIVE_LIMITS.maxRows) }, deps).catch(
       (): ServiceResult<LiveAnswer> => ({ ok: false, status: 502, error: "network" }),
     );

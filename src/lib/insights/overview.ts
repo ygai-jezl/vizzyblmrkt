@@ -3,7 +3,8 @@ import type { WhereClause } from "@/lib/tenant/repository";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { CountRow } from "@/lib/analytics/analytics";
 import { computeBqEmailStats, computeBqSignupSources } from "@/lib/analytics/bigquery";
-import { environmentOf } from "@/lib/connect/environments";
+import { environmentOf, type EnvironmentAware } from "@/lib/connect/environments";
+import type { ProductConnection } from "@/lib/types/productConnection";
 import { loadWeekCounts } from "@/lib/nav/growthSignals";
 import type { Tile } from "@/lib/nav/homeTiles";
 import { loadFunnel, type Funnel } from "@/lib/invites/funnel";
@@ -171,11 +172,19 @@ async function loadEmailWeek(ctx: TenantContext, now: Date, lifecycle: boolean, 
   };
 }
 
+/**
+ * The brand's live production products: connected through the product API, not revoked and not
+ * staging. Insights' activation tile and the Raise kit's product numbers both count these only.
+ */
+export function liveProductConnections<C extends Pick<ProductConnection, "kind" | "status"> & EnvironmentAware>(connections: readonly C[]): C[] {
+  return connections.filter((c) => c.kind === "custom" && c.status !== "revoked" && environmentOf(c) !== "staging");
+}
+
 /** Activated share of users on live production products, or null when there's no product yet. */
 async function loadActivation(ctx: TenantContext, db?: FirestoreLike) {
   const repos = forTenant(ctx, db);
   const connections = await soft("connections", repos.productConnections.find({ limit: 100 }), []);
-  const live = connections.filter((c) => c.kind === "custom" && c.status !== "revoked" && environmentOf(c) !== "staging");
+  const live = liveProductConnections(connections);
   if (live.length === 0) return null;
   const counts = await Promise.all(
     live.map(async (c) => ({

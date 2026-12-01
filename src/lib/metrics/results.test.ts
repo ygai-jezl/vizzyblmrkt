@@ -181,6 +181,25 @@ describe("the meanings", () => {
     expect(Object.keys(editShare!)).not.toContain("family");
   });
 
+  it("hold the Raise kit's numbers, none with a family, so Work and the learning loops never offer them", () => {
+    const own = ["waitlistPeople", "reachablePeople", "siteSignups", "activeProductUsers", "productUsers", "activationRate", "inviteSignupRate"];
+    const money = ["mrr", "arr", "monthlyRevenue", "netBurn", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"];
+    const typedOrConnected = [...money, "payingCustomers", "retainedShare", "grossMargin", "runwayMonths"];
+    expect(new Set([...own, ...typedOrConnected]).size).toBe(19);
+    const all = MEANINGS as Record<string, Meaning>;
+    for (const k of [...own, ...typedOrConnected]) {
+      expect(all[k], k).toBeDefined();
+      expect(all[k]!.family, k).toBeUndefined();
+      expect(all[k]!.better, k).toBeUndefined();
+    }
+    expect(money.filter((k) => all[k]!.unit !== "money")).toEqual([]);
+    expect(Object.keys(all).filter((k) => all[k]!.unit === "money").sort()).toEqual([...money].sort());
+    // Shares are 0 to 100, as a deck shows them.
+    for (const k of ["activationRate", "inviteSignupRate", "retainedShare", "grossMargin"]) expect([all[k]!.unit, all[k]!.definition.includes("from 0 to 100")], k).toEqual(["percent", true]);
+    // Revenue read from a tool says so, and never names one.
+    for (const k of ["mrr", "monthlyRevenue", "payingCustomers"]) expect(all[k]!.source, k).toBe("from your payments tool, or typed by the brand");
+  });
+
   it("are written in house style", () => {
     for (const [k, m] of Object.entries(MEANINGS)) {
       const text = Object.values(m).join(" ");

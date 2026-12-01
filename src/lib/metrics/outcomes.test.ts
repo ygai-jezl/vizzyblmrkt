@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { allConnectors } from "@/lib/connectors/catalog";
+import { parseManifest, type ConnectorManifestInput } from "@/lib/connectors/manifest";
+import { testMcpManifest } from "@/lib/connectors/testing/mcpServer";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { ConnectionGrant } from "@/lib/types/dataConnection";
 import { MEANINGS } from "./meanings";
-import { OUTCOME_KINDS, OUTCOME_WORDS, OUTCOMES, connectHref, givesSource, outcomeCoverage, type CoverageConnection, type KindCoverage } from "./outcomes";
+import { OUTCOME_KINDS, OUTCOME_WORDS, OUTCOMES, connectHref, coverageFor, givesSource, outcomeCoverage, type CoverageConnection, type CoverageTable, type KindCoverage } from "./outcomes";
 
 // The kinds of result and what measures each, from every connector this build knows. Connections
 // are made up; no provider is called.
@@ -129,5 +131,77 @@ describe("outcomeCoverage", () => {
   it("leaves out connections that aren't connected or have no account yet", () => {
     const c = outcomeCoverage([conn("search-console", { status: "disconnected" }), conn("search-console", { account: "" })], CATALOG);
     expect(of(c, "search").state).toBe("not_connected");
+  });
+});
+
+describe("coverageFor, the same coverage for any table of kinds", () => {
+  /** A made-up payments tool that declares revenue: no deck or coverage code names it. */
+  const payments = parseManifest({
+    ...(testMcpManifest as unknown as ConnectorManifestInput),
+    id: "acme-payments",
+    name: "Acme Payments",
+    switch: "CONNECTOR_ACME_PAYMENTS_ENABLED",
+    category: "shop",
+    produces: [
+      {
+        stream: "revenue",
+        description: "Made-up revenue a day.",
+        shape: "numbers",
+        keys: ["day"],
+        measures: ["mrr", "payingCustomers", "monthlyRevenue"],
+        joins: { day: "day" },
+        lagDays: 0,
+        timeZone: "UTC",
+        personal: false,
+        liveBy: ["day"],
+        mcp: { tool: "revenue", fill: { startDate: "from", endDate: "to" }, rows: "data", keys: { day: "date" }, measures: { mrr: "mrr", payingCustomers: "customers", monthlyRevenue: "revenue" } },
+      },
+    ],
+    uses: ["vizzy.read", "signals.revenue"],
+    hooks: { live: "mcp.live" },
+  });
+  const REVENUE = {
+    recurring_revenue: { sources: [{ use: "signals.revenue", measures: ["mrr", "payingCustomers"], by: "day", siteOnly: false }] },
+    visits: OUTCOMES.visits,
+  } as const satisfies CoverageTable<string>;
+
+  it("gives How it went's coverage for OUTCOMES, kind by kind in OUTCOME_KINDS order", () => {
+    expect(Object.keys(OUTCOMES)).toEqual([...OUTCOME_KINDS]);
+    const ga = conn("google-analytics", { grants: [{ to: "members", can: "read" }] });
+    const sc = conn("search-console");
+    const cf = conn("cloudflare");
+    const ga2 = conn("google-analytics", { health: { state: "broken" } });
+    for (const opts of [{}, { failed: [sc.id] }, { matched: { [sc.id]: 3 } }]) {
+      for (const list of [[], [sc], [ga, cf], [ga, sc, cf, ga2]]) {
+        const c = coverageFor(OUTCOMES, list, CATALOG, opts);
+        expect(c).toEqual(outcomeCoverage(list, CATALOG, opts));
+        expect(c.map((x) => x.kind)).toEqual([...OUTCOME_KINDS]);
+      }
+    }
+  });
+
+  it("reads a table's own kinds, in its key order", () => {
+    const c = coverageFor(REVENUE, [conn("cloudflare")], CATALOG);
+    expect(c.map((x) => [x.kind, x.state])).toEqual([
+      ["recurring_revenue", "not_connected"],
+      ["visits", "measured"],
+    ]);
+    // Nothing offered in this build reads revenue yet: there is nothing to connect.
+    expect(c[0]).toEqual({ kind: "recurring_revenue", state: "not_connected", could: [] });
+  });
+
+  it("lets a connector that declares a kind of data plug in, with no change to the table", () => {
+    const catalog = [...CATALOG, payments];
+    expect(coverageFor(REVENUE, [], catalog)[0]).toEqual({
+      kind: "recurring_revenue",
+      state: "not_connected",
+      could: [{ connectorId: "acme-payments", name: "Acme Payments", href: connectHref("acme-payments"), siteOnly: false }],
+    });
+    const closed = conn("acme-payments", { grants: [{ to: "agent:vizzy", can: "read" }] });
+    expect(coverageFor(REVENUE, [closed], catalog)[0]).toMatchObject({ state: "not_shared", connectionId: closed.id, connector: "Acme Payments" });
+    const open = conn("acme-payments");
+    expect(coverageFor(REVENUE, [open], catalog)[0]).toMatchObject({ state: "measured", connectionId: open.id, measure: "mrr", siteOnly: false });
+    // How it went's kinds never read revenue.
+    expect(outcomeCoverage([open], catalog).every((x) => x.state === "not_connected")).toBe(true);
   });
 });

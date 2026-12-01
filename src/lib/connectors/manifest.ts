@@ -82,9 +82,11 @@ export const LIVE_FILTERS = ["page"] as const;
 /**
  * The kinds of data a connector gives, which features read by kind and never by vendor
  * (src/lib/connectors/byUse.ts, ADR-0019): vizzy.read (Vizzy may read it), searches, traffic,
- * crawler visits and AI answers (how a brand shows up in the answers of AI engines).
+ * crawler visits, AI answers (how a brand shows up in the answers of AI engines) and revenue
+ * (money a payments tool took, by day: monthly recurring revenue, paying customers and revenue,
+ * which the Raise kit's decks read).
  */
-export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers"] as const;
+export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue"] as const;
 export type ConnectorUse = (typeof USES)[number];
 
 /** Hard caps on every live read, whatever a manifest says. */

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Bot } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
-import { isWorkEnabled, isWorkQuickEditEnabled } from "@/lib/work/flags";
+import { isWorkAddToastEnabled, isWorkEnabled, isWorkQuickEditEnabled } from "@/lib/work/flags";
 import { refParam } from "@/lib/work/http";
 import { listFiltersOf, listScreen, openRow, screenScope } from "@/lib/work/screens";
 import { sharedReads } from "@/lib/work/scope";
@@ -31,6 +31,9 @@ export const dynamic = "force-dynamic";
  * Where the organisation builds software (K's Work slice, WORK_KEYS_ENABLED, decision 23), the
  * header has Connect an AI app and the list ends with a line about Work keys, both to
  * /admin/work/keys. A business with no repo and no key sees neither.
+ *
+ * With WORK_ADD_TOAST_ENABLED, quick add says a task was added in a toast and keeps its box open
+ * with focus in it; off, it shows its Added line under the box.
  */
 export default async function WorkPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (!isWorkEnabled()) notFound();
@@ -61,7 +64,7 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
               </Link>
             ) : null}
             {s.canImport && !s.empty ? <ImportButton brands={s.brands} wholeBusiness={s.view === "organisation" && !s.oneBrand} /> : null}
-            <QuickAdd brandId={quickBrand} />
+            <QuickAdd brandId={quickBrand} addToast={isWorkAddToastEnabled()} />
           </>
         }
       />

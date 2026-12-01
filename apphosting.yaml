@@ -396,6 +396,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # A short note at the bottom of the screen once a task is added: the add page goes back to the list
+  # (or Review for Edit then add), and quick add keeps its box open for the next one. Needs
+  # WORK_ENABLED. Off: the add page's Added panel with Add another, and quick add's Added line.
+  - variable: WORK_ADD_TOAST_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Work keys: a person's key for their coding agent or a script, made on /admin/work/keys after a
   # fresh sign in, kept as a hash in work_keys (control plane). Needs WORK_ENABLED. Off: the keys
   # routes answer 404 and no key is accepted; keys already made are kept.

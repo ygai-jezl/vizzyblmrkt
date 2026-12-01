@@ -187,7 +187,8 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
               <Open href="/help/connect-your-product#active-people">Counting active people</Open>.
             </li>
             <li>
-              A share, such as the people who finished getting started, shows only when it is out of {SMALL_BASE} people or more.
+              A share, such as the people who finished getting started, shows only when it is out of {SMALL_BASE} people or more, and
+              says how many it is out of, such as &quot;{PERIOD_WORDS.ofBase(312, "people")}, as of 26 Nov&quot;.
             </li>
             <li>Cloudflare samples busy sites, so its visits say &quot;{PERIOD_WORDS.estimate}&quot;.</li>
             <li>

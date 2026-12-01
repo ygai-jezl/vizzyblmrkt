@@ -191,6 +191,17 @@ describe("real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(sameTyped(mrr, { name: "MRR", value: 6200, unit: "money", currency: "USD", about: "mrr", period: "2026-09", from: "Stripe" })).toBe(false);
   });
 
+  it("say what a share is out of, so a percent of a small base never reads as more", async () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    vi.stubEnv("INVITES_ENABLED", "true");
+    const db = new FakeFirestore();
+    for (let i = 0; i < 12; i++) db.seed("invites", `inv_${i}`, { tenantId: "ten_acme", invited: true, signedUp: i < 5 });
+    const reader = metricReader(ACME, { db, now: () => NOW, weekly: async () => weeksOf(Array(12).fill(5)), launches: async () => null });
+    const f = await fillBlock(reader, { meaning: "inviteSignupRate", grain: "total" });
+    expect(f.block).toMatchObject({ value: 42, unit: "share", display: "42%", periodWords: "of 12 people invited, as of 26 Nov" });
+  });
+
   it("take a deck's currency from its last amount", () => {
     expect(deckCurrency([slide({ blocks: [block()] })])).toBeNull();
     const usd = typedBlock({ name: "Raising", value: 250000, unit: "money", currency: "USD" }, { typedBy: "usr_admin" }, NOW);

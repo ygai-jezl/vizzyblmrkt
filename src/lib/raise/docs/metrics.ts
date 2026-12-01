@@ -16,9 +16,9 @@ import { measureOf, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/
 import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
 import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult, type MenuLine } from "./evidence";
 import { isRaiseNumbersEnabled } from "./flags";
-import { asOfWords, dayWords, daysWordsFor, formatValue, monthLabel, monthsWordsFor, periodWordsFor, typedPeriodWords } from "./text";
+import { asOfWords, dayWords, daysWordsFor, formatNumber, formatValue, monthLabel, monthsWordsFor, periodWordsFor, typedPeriodWords } from "./text";
 import { RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
-import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, PERIOD_WORDS } from "./words";
+import { BASE_WHO, BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, PERIOD_WORDS } from "./words";
 
 /**
  * Metric blocks: the numbers on a slide. The server fills YouGrow's own numbers by meaning key
@@ -172,8 +172,17 @@ function sourceOf(e: MeasureEntry, v: MeasureValue): MetricBlock["source"] {
   return { kind: own === "signups" || own === undefined ? "insights" : "audience" };
 }
 
-/** "12 weeks to 26 Nov", "3 months to Oct 2026", "28 days to 24 Nov, Cloudflare estimate", "in the last 14 days", "as of 26 Nov". */
+/**
+ * "12 weeks to 26 Nov", "3 months to Oct 2026", "28 days to 24 Nov, Cloudflare estimate", "in the
+ * last 14 days", "as of 26 Nov"; a share says what it is out of first: "of 312 people, as of 26 Nov".
+ */
 function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date): string {
+  const words = periodOnly(e, v, now);
+  const who = BASE_WHO[e.key];
+  return e.unit === "share" && v.value !== null && v.base !== undefined && who ? `${PERIOD_WORDS.ofBase(formatNumber(v.base), who)}, ${words}` : words;
+}
+
+function periodOnly(e: MeasureEntry, v: MeasureValue, now: Date): string {
   const to = v.period?.to;
   if (v.weeks !== undefined && to) return periodWordsFor(v.weeks, to, now);
   if (v.months !== undefined && to) return monthsWordsFor(v.months, to);

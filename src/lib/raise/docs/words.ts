@@ -209,7 +209,12 @@ export const PERIOD_WORDS = {
   estimate: "Cloudflare estimate",
   /** A typed loan repayment of none. */
   none: "None",
+  /** A share's base, before its date: "of 312 people, as of 28 Nov". */
+  ofBase: (n: number | string, who: number | string) => `of ${n} ${who}`,
 } as const;
+
+/** Who a share of YouGrow's own is out of, for its period words. */
+export const BASE_WHO: Partial<Record<MeasureKey, string>> = { activationRate: "people", inviteSignupRate: "people invited" };
 
 export const LABEL_WORDS = {
   seen: "Seen by YouGrow",

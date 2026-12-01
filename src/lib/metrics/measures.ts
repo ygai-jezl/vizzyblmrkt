@@ -108,7 +108,7 @@ export interface MeasureEntry {
 
 const SIGNUP_NOUNS = ["sign-up", "signups", "signup"] as const;
 const PEOPLE_NOUNS = ["person"] as const;
-/** People in a product use it, so "users" is honest there and nowhere else. */
+/** People who use a product, so "users" is honest there and nowhere else. */
 const USER_NOUNS = ["person", "users", "user"] as const;
 const own = (source: OwnSource): MeasureFrom => ({ own: source });
 const byDay = (use: OutcomeSource["use"], measure: MeaningKey, siteOnly = false): MeasureFrom => ({ connected: { use, measures: [measure], by: "day", siteOnly } });
@@ -167,7 +167,8 @@ export const MEASURES: readonly MeasureEntry[] = [
   },
   { key: "siteSignups", scope: "brand", kind: "level", ...NOW_ONLY, unit: "count", noun: "people", nouns: PEOPLE_NOUNS, from: [own({ kind: "tag", tag: "via:site" })], needs: ["oneView"] },
   { key: "activeProductUsers", scope: "product", kind: "level", ...NOW_ONLY, unit: "count", noun: "people", nouns: USER_NOUNS, from: [own({ kind: "product", tag: "active" })], needs: ["oneView"] },
-  { key: "productUsers", scope: "product", kind: "level", ...NOW_ONLY, unit: "count", noun: "people", nouns: USER_NOUNS, from: [own({ kind: "product", tag: "product" })], needs: ["oneView"] },
+  // Everyone ever signed up to a product, active or not: people, never users, which says they use it.
+  { key: "productUsers", scope: "product", kind: "level", ...NOW_ONLY, unit: "count", noun: "people", nouns: PEOPLE_NOUNS, from: [own({ kind: "product", tag: "product" })], needs: ["oneView"] },
   { key: "activationRate", scope: "product", kind: "level", ...NOW_ONLY, unit: "share", noun: "people", nouns: USER_NOUNS, from: [own({ kind: "product", tag: "activated" })], needs: ["oneView"] },
   { key: "inviteSignupRate", scope: "brand", kind: "level", ...NOW_ONLY, unit: "share", noun: "people", nouns: PEOPLE_NOUNS, from: [own({ kind: "invites" })], needs: ["invites"] },
   { key: "ga4Sessions", scope: "site", kind: "flow", ...TOOL_DAYS, unit: "count", noun: "visits", nouns: ["visit", "sessions", "session"], from: [byDay("signals.traffic", "ga4Sessions")], needs: ["connectors"] },

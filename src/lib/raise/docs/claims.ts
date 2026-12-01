@@ -53,22 +53,58 @@ const COUNT_NOUNS = new Set(
   ],
 );
 
-/** Words that can sit between a figure and its noun without changing what is counted. */
-const BETWEEN = new Set(["new", "more", "different", "unique", "active", "real", "paying", "happy", "early", "verified", "loyal", "regular", "returning", "engaged", "eager", "interested", "keen"]);
+/**
+ * Words between a figure and its noun that claim something about the people: honest only over the
+ * number that counts it (active over active people, paying over paying customers, returning or loyal
+ * over the share still using it). No number here counts the rest. Words like "new", "more" or
+ * "different" claim nothing, so they may sit there.
+ */
+const QUALIFIERS: Readonly<Record<string, readonly MeasureKey[]>> = {
+  active: ["activeProductUsers"],
+  paying: ["payingCustomers"],
+  returning: ["retainedShare"],
+  loyal: ["retainedShare"],
+  retained: ["retainedShare"],
+  engaged: [],
+  verified: [],
+  real: [],
+  happy: [],
+  regular: [],
+  eager: [],
+  keen: [],
+};
+const isQualifier = (w: string) => Object.prototype.hasOwnProperty.call(QUALIFIERS, w);
+
+/** Who the people are: said anywhere on a slide with a count, only when a number there counts that. */
+const WHO_RE = /\b(teams|companies|customers|clients|businesses)\b/gi;
+
+/** How many words past a figure its noun is looked for: "6 marketing teams", "6 active users". */
+const LOOK_AHEAD = 3;
 
 const normalNoun = (w: string) => w.toLowerCase().replace(/[\s-]+/g, "-");
-const WORD = "(sign[\\s-]?ups?|[a-z]+)";
-/** The first two words right after a figure: "sign ups" and "sign-ups" are one word. */
-const AFTER_RE = new RegExp(`^\\s+${WORD}(?:\\s+${WORD})?`, "i");
 
-/** The noun right after a figure, past one word like "new" or "paying"; null when none follows. */
-function nounAfter(rest: string): string | null {
-  const m = AFTER_RE.exec(stripTokens(rest));
-  if (!m) return null;
-  const first = normalNoun(m[1]!);
-  if (COUNT_NOUNS.has(first)) return first;
-  const second = m[2] ? normalNoun(m[2]) : "";
-  return BETWEEN.has(first) && COUNT_NOUNS.has(second) ? second : null;
+/**
+ * What the words right after a figure say it counts: the first count noun within three words ("sign
+ * ups" and "sign-ups" are one word), with a claiming word like "active" before it. Null when no count
+ * noun comes before a mark, a digit or another number.
+ */
+function nounAfter(rest: string): { noun: string; qualifier: string | null } | null {
+  const head = /^[^{}.,;:!?()\d\n]*/.exec(rest)![0];
+  const words = [...head.matchAll(/sign[\s-]?ups?|[a-z]+(?:-[a-z]+)*/gi)].slice(0, LOOK_AHEAD).map((m) => normalNoun(m[0]));
+  let qualifier: string | null = null;
+  for (const w of words) {
+    if (COUNT_NOUNS.has(w)) return { noun: w, qualifier };
+    if (isQualifier(w)) qualifier ??= w;
+  }
+  return null;
+}
+
+/** The words a block makes honest: its number's noun and other words, or, typed, what it says it is and its name's words. */
+function honestWords(b: MetricBlock): string[] {
+  const e = b.meaning === "typed" ? (b.about ? measureOf(b.about) : null) : measureOf(b.meaning);
+  const own = e ? [e.noun ?? "", ...(e.nouns ?? [])] : [];
+  const named = b.meaning === "typed" ? b.name.toLowerCase().split(/[^a-z-]+/) : [];
+  return [...own, ...named].filter(Boolean);
 }
 
 // ----- The rules --------------------------------------------------------------------------------
@@ -86,11 +122,15 @@ export interface Claim {
 /** The Checks tab shows at most this many claim messages a slide; the fix pass gets every one. */
 export const CLAIMS_SHOWN = 2;
 
-const WEEK_RE = /\b(weekly|a week|each week|per week)\b/i;
-const MONTH_RE = /\b(monthly|a month|each month|per month)\b/i;
+const WEEK_RE = /\b(weekly|a week|each week|per week|every week|week on week|week over week)\b/i;
+const MONTH_RE = /\b(monthly|a month|each month|per month|every month|month on month|month over month)\b/i;
 const SCOPE_RE = /\b(?:(total|all|every|overall)\s+(?:(?:of|the|our|your|its)\s+)*(sign[\s-]?ups?|signups?|people|persons?)|(sign[\s-]?ups?|signups?|people)\s+(in total|overall))\b/i;
-const STRENGTH_RE = /\b(strong|stronger|strongest|rapid|rapidly|fast|faster|fastest|huge|massive|explosive|impressive|significant|significantly)\b/i;
-const GROWTH_RE = /\b(grew|grown|growing|doubled|doubling|rising|rose|accelerating|climbing|climbed)\b/i;
+const STRENGTH_RE =
+  /\b(strong|stronger|strongest|rapid|rapidly|fast|faster|fastest|huge|massive|explosive|impressive|significant|significantly|solid|remarkable|exceptional|booming|incredible|phenomenal)\b/i;
+/** Words that say a number went up. The bare "grow" and "increase" are left out: "to grow" is a plan, not a claim. */
+const GROWTH_RE = /\b(grew|grown|grows|growing|doubled|doubling|rising|rose|accelerating|climbing|climbed|increased|increases|increasing|surged|surging|soared|soaring)\b/i;
+/** "Growth" as a noun claims growth only beside one of YouGrow's numbers: "raising for growth" over a typed amount is a plan. */
+const GROWTH_NOUN_RE = /\b(growth)\b/i;
 const SCALE_RE = /\b(dozens|hundreds|thousands|millions)\b/i;
 
 const BAND_RANK: Record<Band, number> = { under_10: 0, tens: 1, hundreds: 2, thousands: 3 };
@@ -157,16 +197,28 @@ export function claimsIn(slide: Pick<Slide, "headline" | "points" | "compare" | 
   const valued = blocks.filter((b) => b.value !== null);
 
   if (blocks.length) {
-    // Noun: the word right after a figure is what its block counts, never teams over people.
+    // Noun: the words right after a figure say what its block counts, never teams over people, and
+    // never active or paying over people who aren't counted as that.
     for (const text of parts) {
       for (const m of text.matchAll(tokenRe())) {
         if (m[2]) continue;
         const b = byId.get(m[1]!);
         const counts = b && b.meaning !== "typed" && b.unit === "count" ? countsOf(b.meaning) : undefined;
         if (!b || b.meaning === "typed" || !counts?.nouns.length) continue;
-        const said = nounAfter(text.slice((m.index ?? 0) + m[0].length));
-        if (said && !counts.nouns.includes(said)) add("noun", said, CHECK_WORDS.claim_beyond_number.noun(said, CLAIM_WORDS.counts[b.meaning], counts.nouns[0]!));
+        const after = nounAfter(text.slice((m.index ?? 0) + m[0].length));
+        if (!after) continue;
+        const qualified = after.qualifier === null || QUALIFIERS[after.qualifier]!.includes(b.meaning);
+        if (counts.nouns.includes(after.noun) && qualified) continue;
+        const said = qualified ? after.noun : `${after.qualifier} ${after.noun}`;
+        add("noun", said, CHECK_WORDS.claim_beyond_number.noun(said, CLAIM_WORDS.counts[b.meaning], counts.nouns[0]!));
       }
+    }
+    // Who the people are, anywhere on a slide with a count: "demand from marketing teams" over people.
+    const counted = blocks.find((b) => b.meaning !== "typed" && b.unit === "count" && countsOf(b.meaning).nouns.length);
+    if (counted && counted.meaning !== "typed") {
+      const honest = new Set(blocks.flatMap(honestWords));
+      const who = [...plain.matchAll(WHO_RE)].map((m) => m[1]!.toLowerCase()).find((w) => !honest.has(w));
+      if (who) add("noun", who, CHECK_WORDS.claim_beyond_number.noun(who, CLAIM_WORDS.counts[counted.meaning], countsOf(counted.meaning).nouns[0]!));
     }
 
     // Grain: weekly or monthly only over a block that shows it.
@@ -187,7 +239,9 @@ export function claimsIn(slide: Pick<Slide, "headline" | "points" | "compare" | 
     const strength = STRENGTH_RE.exec(plain);
     if (strength) add("strength", strength[1]!.toLowerCase(), CHECK_WORDS.claim_beyond_number.strength(strength[1]!.toLowerCase()));
 
-    const growth = GROWTH_RE.exec(plain);
+    // "Growth" as a noun only beside one of YouGrow's numbers, and never beside a change, whose name it is.
+    const isChange = (b: MetricBlock) => b.meaning !== "typed" && measureOf(b.meaning).unit === "change";
+    const growth = GROWTH_RE.exec(plain) ?? (blocks.some((b) => b.meaning !== "typed") && !blocks.some(isChange) ? GROWTH_NOUN_RE.exec(plain) : null);
     if (growth && !blocks.some(showsGrowth)) add("growth", growth[1]!.toLowerCase(), CHECK_WORDS.claim_beyond_number.growth(growth[1]!.toLowerCase()));
   }
 

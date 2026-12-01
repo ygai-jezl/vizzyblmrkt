@@ -96,7 +96,11 @@ describe("words that say more than the number", () => {
   });
 
   it("find a noun the block doesn't count, past a word like paying", () => {
-    expect(claimsIn(slide({ headline: "{{mb_launch01}} paying customers on the beta", blocks: [launch()] }))[0]).toMatchObject({ rule: "noun", said: "customers" });
+    expect(claimsIn(slide({ headline: "{{mb_launch01}} paying customers on the beta", blocks: [launch()] }))[0]).toMatchObject({
+      rule: "noun",
+      said: "paying customers",
+      message: "This slide says paying customers, but the number counts people on one launch. Say people.",
+    });
     expect(claimsIn(slide({ headline: "{{mb_launch01}} sign ups on the beta", blocks: [launch()] }))[0]).toMatchObject({
       rule: "noun",
       said: "sign-ups",
@@ -115,6 +119,9 @@ describe("words that say more than the number", () => {
   it("let a typed amount a month or a series by month satisfy monthly, and nothing else", () => {
     const perMonth = block({ id: "mb_typed001", meaning: "typed", name: "Monthly sales", value: 14200, unit: "money", currency: "GBP", per: "month", display: "£14,200 a month", periodWords: undefined, source: { kind: "typed", from: "your till" } });
     expect(rules({ headline: "Monthly sales of {{mb_typed001}} all year round", blocks: [perMonth] })).toEqual([]);
+    // A typed amount for one month (its period) is a month's too.
+    const forMonth = { ...perMonth, id: "mb_typed004", per: null, period: "2026-10", periodWords: "Oct 2026", display: "£14,200" };
+    expect(rules({ headline: "Monthly sales of {{mb_typed004}} in {{mb_typed004:period}}", blocks: [forMonth] })).toEqual([]);
     const series = { ...perMonth, id: "mb_typed002", per: null, grain: "month" as const, series: weekSeries([12, 14, 13, 15]) };
     expect(rules({ headline: "Sales each month, from {{mb_typed002}}", blocks: [series] })).toEqual([]);
     const once = { ...perMonth, id: "mb_typed003", per: null };
@@ -143,6 +150,66 @@ describe("words that say more than the number", () => {
     expect(rules({ headline: "Hundreds of sign-ups: {{mb_total001}} so far", blocks: [hundreds] })).toEqual([]);
     expect(rules({ headline: "Thousands of sign-ups: {{mb_total001}} so far", blocks: [{ ...hundreds, value: 1180, display: "1,180" }] })).toEqual([]);
     expect(rules({ section: "market", headline: "Millions of small shops count stock by hand", blocks: [] })).toEqual(["scale"]);
+  });
+
+  it("never let a word like active or paying pass over people who aren't counted as that", () => {
+    const product = (meaning: "productUsers" | "activeProductUsers") =>
+      block({ id: "mb_product1", meaning, grain: "total", weeks: undefined, productId: "pc_acme", name: "People on Acme app", value: 312, display: "312", noun: "people", periodWords: "all time", source: { kind: "product" } });
+    // Everyone ever signed up to a product: people, never users, active or paying.
+    for (const [headline, said] of [
+      ["{{mb_product1}} users on Acme app", "users"],
+      ["{{mb_product1}} active users on Acme app", "active users"],
+      ["{{mb_product1}} paying users on Acme app", "paying users"],
+      ["{{mb_product1}} active people on Acme app", "active people"],
+    ] as const) {
+      expect(claimsIn(slide({ headline, blocks: [product("productUsers")] }))[0], headline).toMatchObject({ rule: "noun", said });
+    }
+    expect(claimsIn(slide({ headline: "{{mb_product1}} users on Acme app", blocks: [product("productUsers")] }))[0]!.message).toBe(
+      "This slide says users, but the number counts people signed up to one product. Say people.",
+    );
+    // Over one launch, a word that claims more fires; one that claims nothing doesn't.
+    expect(rules({ headline: "{{mb_launch01}} engaged people on the beta", blocks: [launch()] })).toEqual(["noun"]);
+    expect(rules({ headline: "{{mb_launch01}} new people on the beta", blocks: [launch()] })).toEqual([]);
+    expect(rules({ headline: "{{mb_launch01}} different people on the beta", blocks: [launch()] })).toEqual([]);
+    // Active over active people is what it counts.
+    expect(rules({ headline: "{{mb_product1}} active users in {{mb_product1:period}}", blocks: [product("activeProductUsers")] })).toEqual([]);
+    expect(rules({ headline: "{{mb_product1}} active people in {{mb_product1:period}}", blocks: [product("activeProductUsers")] })).toEqual([]);
+  });
+
+  it("find who the people are anywhere on a slide with a count, and a few words past a figure", () => {
+    // The fix pass could keep the headline's teams with an honest point: the slide still fires.
+    const rewrite = claimsIn(slide({ headline: "Early demand from marketing teams", points: ["{{mb_launch01}} people have joined the Acme beta list"], blocks: [launch()] }));
+    expect(rewrite).toEqual([{ rule: "noun", said: "teams", message: "This slide says teams, but the number counts people on one launch. Say people." }]);
+    expect(claimsIn(slide({ headline: "{{mb_launch01}} marketing teams on the beta", blocks: [launch()] }))[0]).toMatchObject({ rule: "noun", said: "teams" });
+    for (const who of ["companies", "customers", "clients", "businesses"]) expect(rules({ headline: `Sign-ups from ${who}: {{mb_launch01}} people`, blocks: [launch()] })).toEqual(["noun"]);
+    // A number that counts them, typed or not, makes the word honest.
+    const paying = block({ id: "mb_paying01", meaning: "payingCustomers", grain: "total", weeks: undefined, name: "Paying customers", value: 41, display: "41", noun: "customers", source: { kind: "connected", connector: "Acme Pay" } });
+    expect(rules({ headline: "{{mb_paying01}} paying customers, and more customers each day", blocks: [paying] })).toEqual([]);
+    const typed = block({ id: "mb_typed005", meaning: "typed", name: "Companies on a trial", value: 12, unit: "count", display: "12", source: { kind: "typed" } });
+    expect(rules({ headline: "Companies trying Acme: {{mb_typed005}}, and {{mb_launch01}} people", blocks: [typed, launch()] })).toEqual([]);
+    // No count on the slide: nothing to check the word against.
+    expect(rules({ section: "problem", headline: "Small teams lose a day a week to stock counts", blocks: [] })).toEqual([]);
+  });
+
+  it("know the common ways to say growth, a week or a month, and strength", () => {
+    for (const headline of ["Demand grows on the beta", "Sign-ups to the beta keep increasing", "Sign-ups surging on the beta", "Early growth on the beta"]) {
+      expect(rules({ headline: `${headline}: {{mb_launch01}} people`, blocks: [launch()] }), headline).toEqual(["growth"]);
+    }
+    for (const headline of ["People join week on week", "People join every week", "People join week over week"]) {
+      expect(rules({ headline: `${headline}: {{mb_launch01}} people`, blocks: [launch()] }), headline).toEqual(["grain"]);
+    }
+    for (const headline of ["People join month on month", "People join every month"]) {
+      expect(rules({ headline: `${headline}: {{mb_launch01}} people`, blocks: [launch()] }), headline).toEqual(["grain"]);
+    }
+    for (const word of ["Solid", "Remarkable", "Exceptional", "Booming", "Incredible", "Phenomenal"]) {
+      expect(rules({ headline: `${word} demand: {{mb_launch01}} people`, blocks: [launch()] }), word).toEqual(["strength"]);
+    }
+    // A plan to grow is no claim, nor is growth beside an amount someone typed or a change, whose name it is.
+    expect(rules({ headline: "{{mb_launch01}} people, and raising to grow the list", blocks: [launch()] })).toEqual([]);
+    const raise = block({ id: "mb_raise001", meaning: "typed", name: "Raising", value: 500000, unit: "money", currency: "GBP", display: "£500,000", source: { kind: "typed" } });
+    expect(rules({ section: "ask", headline: "Raising {{mb_raise001}} for growth", blocks: [raise] })).toEqual([]);
+    const down = block({ id: "mb_growth01", meaning: "signupGrowth", value: -5, unit: "percent", display: "-5%" });
+    expect(rules({ headline: "Sign-up growth: {{mb_growth01}} on the weeks before", blocks: [down] })).toEqual([]);
   });
 
   it("keep at most one message a rule, in the rule order", () => {

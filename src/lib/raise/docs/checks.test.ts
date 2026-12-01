@@ -107,7 +107,7 @@ describe("deck checks", () => {
 
   it("never finds a running total in YouGrow's own weekly counts", () => {
     const weekly = block({ grain: "week", series: [1, 2, 3, 4, 5, 6].map((value, i) => ({ label: `W${i}`, value })) });
-    expect(codes(deckWith(3, { blocks: [weekly] }))).toEqual([]);
+    expect(codes(deckWith(3, { headline: "Sign-ups to our launches, week by week", blocks: [weekly] }))).toEqual([]);
   });
 
   it("find more than 3 slides on one section", () => {

@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { MEASURE_KEYS, canType, isMeasureKey, measureOf, type MeasureKey } from "@/lib/metrics/measures";
 
 /**
  * A deck for investors or a pack for lenders (`raise_docs`, regional): one document per deck,
  * holding its slides, every kept version with its change note and the context lines its first
  * draft read. Versions live inside the deck's own document, so a save is one transaction on one
- * document. Pure and client safe: zod only.
+ * document. Pure and client safe: zod and the measure registry only.
  */
 
 export const RAISE_DOC_LIMITS = {
@@ -75,11 +76,19 @@ export type SectionKey = (typeof SECTION_KEYS)[number];
 export const LAYOUT_KEYS = ["cover", "statement", "three_points", "big_number", "chart", "compare", "team", "ask"] as const;
 export type LayoutKey = (typeof LAYOUT_KEYS)[number];
 
-/** The numbers YouGrow fills itself, by meaning (src/lib/metrics/meanings.ts). */
+/** The numbers S1 filled itself, by meaning (src/lib/metrics/meanings.ts): all a deck fills while RAISE_NUMBERS_ENABLED is off. */
 export const SERVER_MEANINGS = ["waitlistSignups", "launchSignups", "signupGrowth"] as const;
 export type ServerMeaning = (typeof SERVER_MEANINGS)[number];
-export const BLOCK_MEANINGS = [...SERVER_MEANINGS, "typed"] as const;
+export const isServerMeaning = (m: unknown): m is ServerMeaning => typeof m === "string" && (SERVER_MEANINGS as readonly string[]).includes(m);
+/** Every number in the measure registry (src/lib/metrics/measures.ts), and a number a person typed. */
+export const BLOCK_MEANINGS = [...MEASURE_KEYS, "typed"] as const;
 export type BlockMeaning = (typeof BLOCK_MEANINGS)[number];
+
+/** What a typed number can say it is: the registry's numbers a person can type (MRR, sales by month, burn...). */
+export const TYPED_ABOUT: readonly MeasureKey[] = MEASURE_KEYS.filter((k) => canType(measureOf(k)));
+export const isTypedAbout = (k: unknown): k is MeasureKey => isMeasureKey(k) && TYPED_ABOUT.includes(k);
+/** A typed number's month: "2026-10". */
+export const PERIOD_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export const OUTLINE_IDS = ["investor_pre_seed", "investor_seed", "lender_loan"] as const;
 export type OutlineId = (typeof OUTLINE_IDS)[number];
@@ -93,6 +102,8 @@ export const BLOCK_UNITS = ["count", "money", "percent", "share"] as const;
 export const CURRENCIES = ["GBP", "USD", "EUR"] as const;
 export const BLOCK_GRAINS = ["total", "week", "month"] as const;
 export const WEEK_WINDOWS = [4, 8, 12] as const;
+export const MONTH_WINDOWS = [3, 6, 12] as const;
+export const DAY_WINDOWS = [28, 90] as const;
 
 // ----- Ids -------------------------------------------------------------------------------------
 
@@ -128,7 +139,10 @@ export const SeriesPointSchema = z.object({
 export type SeriesPoint = z.infer<typeof SeriesPointSchema>;
 
 export const BlockSourceSchema = z.object({
-  kind: z.enum(["insights", "audience", "typed"]),
+  /** insights: sign-ups; audience: People; product: a connected product's people; connected: a tool's; typed: a person's. */
+  kind: z.enum(["insights", "audience", "product", "connected", "typed"]),
+  /** Connected only: the tool's name, for the label ("from Search Console"). */
+  connector: Text(60).optional(),
   /** Typed only: where the person said it came from ("your till"). */
   from: Text(L.typedFrom).optional(),
   /** Typed only: the user id that typed it, or "vizzy" for a number the person said in chat. Server stamped. */
@@ -145,8 +159,24 @@ export const MetricBlockSchema = z.object({
   /** week or month with a series: drawn as a chart. */
   grain: z.enum(BLOCK_GRAINS),
   weeks: z.union([z.literal(4), z.literal(8), z.literal(12)]).optional(),
+  /** Whole calendar months in UTC, the latest before this one. */
+  months: z.union([z.literal(3), z.literal(6), z.literal(12)]).optional(),
+  /** Days a tool reads. */
+  days: z.union([z.literal(28), z.literal(90)]).optional(),
   launchId: Text(64).optional(),
+  /** A product's number: its product connection. */
+  productId: Text(64).optional(),
+  /** A tool's number: the connection it was filled from, which a refresh reads again and no other. */
+  connectionId: Text(64).optional(),
   name: Text(80),
+  /** The word that goes right after its figure ("people", "sign-ups"), from the registry. */
+  noun: Text(40).optional(),
+  /** Typed only: which registry number it is (MRR, sales by month), from a closed list. */
+  about: z.enum(MEASURE_KEYS).optional(),
+  /** Typed only: the month it is for ("2026-10"), or the last of 12 months for a yearly figure. */
+  period: z.string().regex(PERIOD_MONTH).optional(),
+  /** Typed only: "we have no loans", shown as None. Only for loan repayments. */
+  none: z.literal(true).optional(),
   /** null: no data, shown as a Needs callout, never as 0. */
   value: z.number().finite().nullable(),
   unit: z.enum(BLOCK_UNITS),

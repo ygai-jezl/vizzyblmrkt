@@ -4,9 +4,9 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 
-const { byLabel, deckView, raiseAdmin, raiseReader, saveFromRequest, slidesFromInput } = await import("./adminApi");
+const { byLabel, deckView, raiseAdmin, raiseReader, readFromRequest, saveFromRequest, slidesFromInput } = await import("./adminApi");
 const { saveBody } = await import("./edit");
-const { metricReader } = await import("./metrics");
+const { metricReader, typedBlock } = await import("./metrics");
 const { createRaiseDoc, readRaiseDoc, saveRaiseVersion } = await import("./store");
 const { ACME, ACME_MEMBER, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
 type RaiseDoc = import("./types").RaiseDoc;
@@ -138,5 +138,59 @@ describe("saving a deck's Needs", () => {
     const doc = await deck();
     expect(doc.current.slides[3]!.needs).toEqual([{ id: "nd_aaaaaaaa", text: "a number that shows demand" }]);
     expect(await readRaiseDoc(ACME, doc.id, { db })).toEqual(doc);
+  });
+});
+
+describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
+  const months = async () => ["2025-11", "2025-12", ...Array.from({ length: 10 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`)].map((m, i) => ({ start: `${m}-01`, signups: 10 * (i + 1) }));
+  const onMetrics = { ...metrics, monthly: months };
+  beforeEach(() => vi.stubEnv("RAISE_NUMBERS_ENABLED", "true"));
+
+  it("keeps a typed number's about and month, and a month by month block, through a save round trip", async () => {
+    const doc = await deck();
+    const reader = metricReader(ACME, { db, ...onMetrics });
+    const monthly = (await (await import("./metrics")).fillBlock(reader, { meaning: "waitlistSignups", grain: "month", months: 3 })).block;
+    const mrr = typedBlock({ name: "MRR", value: 6200, unit: "money", currency: "GBP", about: "mrr", period: "2026-10", from: "Stripe" }, { typedBy: "usr_admin" }, NOW);
+    const slides = doc.current.slides.map((s, i) => (i === 3 ? { ...s, blocks: [monthly, mrr] } : s));
+    const stored = await saveRaiseVersion(ACME, doc.id, { baseVersion: 1, slides, by: "usr_admin" }, { db });
+    if (!stored.ok) throw new Error(stored.error);
+    expect(stored.value.doc.current.slides[3]!.blocks[1]).toMatchObject({ about: "mrr", period: "2026-10", periodWords: "Oct 2026", display: "£6,200" });
+
+    const later = { ...onMetrics, now: () => new Date("2026-12-02T00:00:00.000Z") };
+    const res = await saveFromRequest({ ...ACME, userId: "usr_other" }, doc.id, { ...saveBody(2, doc.title, stored.value.doc.current.slides), note: "Kept." }, { db, theme, metrics: later, granted: async () => true, limited: async () => false });
+    expect(res.status).toBe(200);
+    const after = (await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[3]!.blocks;
+    // Both kept as stored: the month block frozen, the typed one with its stamps.
+    expect(after).toEqual(stored.value.doc.current.slides[3]!.blocks);
+    expect(after[0]).toMatchObject({ grain: "month", months: 3, value: 330 });
+  });
+
+  it("asks which currency for an amount on a deck with none, and takes the deck's when it has one", async () => {
+    const doc = await deck();
+    const body = saveBody(1, doc.title, doc.current.slides) as unknown as { slides: Array<{ blocks: unknown[] }> };
+    body.slides[9]!.blocks = [{ meaning: "typed", name: "Net burn", value: 18000, unit: "money", about: "netBurn", period: "2026-10" }];
+    const opts = { db, theme, metrics: onMetrics, granted: async () => true, limited: async () => false };
+    const res = await saveFromRequest(ACME, doc.id, body, opts);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "currency_needed" });
+    // A typed number of something that can't be typed is refused.
+    body.slides[9]!.blocks = [{ meaning: "typed", name: "Sign-ups", value: 3, unit: "count", about: "waitlistSignups" }];
+    expect((await saveFromRequest(ACME, doc.id, body, opts)).status).toBe(400);
+    // A number that can only be typed can't be asked of the server.
+    body.slides[9]!.blocks = [{ meaning: "netBurn", grain: "total" }];
+    expect((await saveFromRequest(ACME, doc.id, body, opts)).status).toBe(400);
+  });
+
+  it("lists the menu on opening a deck only, and never while the switch is off", async () => {
+    const doc = await deck();
+    const opened = (await (await readFromRequest(ACME, doc.id, { db, theme, metrics: onMetrics, granted: async () => true, loadTenant: async () => null })).json()) as { doc: { menu: Array<{ ref: string; key: string }> | null } };
+    expect(opened.doc.menu!.map((l) => [l.ref, l.key])).toEqual([
+      ["N1", "waitlistSignups"],
+      ["N2", "signupGrowth"],
+    ]);
+    expect((await deckView(ACME, doc, { db, theme, metrics: onMetrics, granted: async () => true })).menu).toBeNull();
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
+    const off = (await (await readFromRequest(ACME, doc.id, { db, theme, metrics: onMetrics, granted: async () => true })).json()) as { doc: { menu: unknown } };
+    expect(off.doc.menu).toBeNull();
   });
 });

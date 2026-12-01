@@ -1,6 +1,6 @@
-import { bandOf, trendOf, type Band } from "@/lib/metrics/measures";
+import { bandOf, measureOf, trendOf, type Band, type MeasureKey } from "@/lib/metrics/measures";
 import { stripTokens, tokenRe } from "./text";
-import type { MetricBlock, ServerMeaning, Slide } from "./types";
+import type { MetricBlock, Slide } from "./types";
 import { CHECK_WORDS, CLAIM_WORDS } from "./words";
 
 /**
@@ -18,7 +18,7 @@ export { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "@/lib/metric
 
 // ----- What each block counts ---------------------------------------------------------------------
 
-export type ClaimScope = "brand" | "launch" | "product" | "typed";
+export type ClaimScope = "brand" | "launch" | "product" | "site" | "typed";
 
 interface Counts {
   /** The word that goes right after its figure, and the other honest spellings of it. */
@@ -26,14 +26,20 @@ interface Counts {
   scope: ClaimScope;
 }
 
-/** Per meaning: what a block counts. A percent or money block has no noun after its figure. */
-const COUNTS: Partial<Record<MetricBlock["meaning"], Counts>> = {
-  waitlistSignups: { nouns: ["sign-ups", "sign-up", "signups", "signup"], scope: "brand" },
-  launchSignups: { nouns: ["people", "person"], scope: "launch" },
-  signupGrowth: { nouns: [], scope: "brand" },
-};
+/**
+ * What a block counts, from the measure registry: its noun and other honest words, and its scope.
+ * A share, a change or an amount of money has no noun after its figure.
+ */
+function countsOf(key: MeasureKey): Counts {
+  const e = measureOf(key);
+  const nouns = e.unit === "count" && e.noun ? [e.noun, ...(e.nouns ?? [])] : [];
+  return { nouns, scope: e.scope };
+}
 
-const scopeOf = (b: MetricBlock): ClaimScope => (b.meaning === "typed" ? "typed" : (COUNTS[b.meaning]?.scope ?? "brand"));
+const scopeOf = (b: MetricBlock): ClaimScope => (b.meaning === "typed" ? "typed" : countsOf(b.meaning).scope);
+
+/** Numbers that are a month's by what they are: "monthly recurring revenue" over one is honest. */
+const MONTHLY: ReadonlySet<MeasureKey> = new Set(["mrr", "monthlyRevenue", "netBurn", "debtRepayments", "cashFlowForecast", "salesForecast"]);
 
 /** Words that say what was counted. One of these after a figure must be the block's own noun. */
 const COUNT_NOUNS = new Set(
@@ -98,10 +104,15 @@ const SCALE_NEEDS: Record<string, (v: number) => boolean> = {
 
 const hasSeries = (b: MetricBlock) => (b.series?.length ?? 0) > 0;
 
-/** Whether a block shows this grain: a series week by week or month by month, or a typed amount a month. */
+/**
+ * Whether a block shows this grain: a series week by week or month by month; for a month, also a
+ * typed amount a month or for a month (`period`), or a number that is a month's by what it is (MRR).
+ */
 function showsGrain(b: MetricBlock, grain: "week" | "month"): boolean {
   if (b.grain === grain && hasSeries(b)) return true;
-  return grain === "month" && b.meaning === "typed" && b.per === "month";
+  if (grain !== "month") return false;
+  if (b.meaning === "typed") return b.per === "month" || Boolean(b.period) || (b.about !== undefined && MONTHLY.has(b.about));
+  return MONTHLY.has(b.meaning);
 }
 
 /** Only ever goes up, over 4 or more points (checks.ts reads a typed one as a running total). */
@@ -114,7 +125,7 @@ export function onlyRises(b: Pick<MetricBlock, "series">): boolean {
 
 /** Whether a block shows growth: a growth figure above 0, or a series that rises. */
 function showsGrowth(b: MetricBlock): boolean {
-  if (b.meaning === "signupGrowth") return b.value !== null && b.value > 0;
+  if (b.meaning !== "typed" && measureOf(b.meaning).unit === "change") return b.value !== null && b.value > 0;
   return hasSeries(b) && (trendOf(b.series!.map((p) => p.value)) === "rising" || onlyRises(b));
 }
 
@@ -122,7 +133,9 @@ function showsGrowth(b: MetricBlock): boolean {
 function isWords(b: MetricBlock): string {
   if (b.meaning === "typed") return CLAIM_WORDS.is.typed;
   if (b.meaning === "signupGrowth") return CLAIM_WORDS.is.change;
-  if (b.meaning === "waitlistSignups") return CLAIM_WORDS.is.total(b.weeks ?? 12);
+  if (b.months !== undefined) return CLAIM_WORDS.is.totalMonths(b.months);
+  if (b.days !== undefined) return CLAIM_WORDS.is.totalDays(b.days);
+  if (b.meaning === "waitlistSignups" || b.weeks !== undefined) return CLAIM_WORDS.is.total(b.weeks ?? 12);
   return CLAIM_WORDS.is.level;
 }
 
@@ -149,10 +162,10 @@ export function claimsIn(slide: Pick<Slide, "headline" | "points" | "compare" | 
       for (const m of text.matchAll(tokenRe())) {
         if (m[2]) continue;
         const b = byId.get(m[1]!);
-        const counts = b && b.meaning !== "typed" && b.unit === "count" ? COUNTS[b.meaning] : undefined;
-        if (!b || !counts?.nouns.length) continue;
+        const counts = b && b.meaning !== "typed" && b.unit === "count" ? countsOf(b.meaning) : undefined;
+        if (!b || b.meaning === "typed" || !counts?.nouns.length) continue;
         const said = nounAfter(text.slice((m.index ?? 0) + m[0].length));
-        if (said && !counts.nouns.includes(said)) add("noun", said, CHECK_WORDS.claim_beyond_number.noun(said, CLAIM_WORDS.counts[b.meaning as ServerMeaning], counts.nouns[0]!));
+        if (said && !counts.nouns.includes(said)) add("noun", said, CHECK_WORDS.claim_beyond_number.noun(said, CLAIM_WORDS.counts[b.meaning], counts.nouns[0]!));
       }
     }
 

@@ -8,8 +8,12 @@ import { aiUsage, countAction } from "@/lib/plans/meter";
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { pointsCap } from "./layouts";
+import { readMeasure } from "@/lib/metrics/measureReader";
+import { measureOf, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
+import { LAYOUTS, pointsCap } from "./layouts";
 import type { Band, Trend } from "./claims";
+import type { MenuLine } from "./evidence";
+import { isRaiseNumbersEnabled } from "./flags";
 import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type MetricReader, type NumberOptions } from "./metrics";
 import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, kindLabel, outlineFor, outlineIdFor, type Outline } from "./outlines";
 import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
@@ -26,11 +30,10 @@ import {
   type MetricBlock,
   type RaiseDoc,
   type SectionKey,
-  type ServerMeaning,
   type Slide,
   type SlideNeed,
 } from "./types";
-import { MISSING_WORDS, NOTE_WORDS, OUTLINE_NEED, SECTION_LABEL, SOURCE_LABEL_WORDS } from "./words";
+import { CHANGE_WARNINGS, MISSING_WORDS, NOTE_WORDS, OUTLINE_NEED, SECTION_IN_SENTENCE, SECTION_LABEL, SOURCE_LABEL_WORDS } from "./words";
 
 /**
  * Drafting a deck: the context pack, one call to the default text model (prompt raise.deck_draft,
@@ -39,12 +42,21 @@ import { MISSING_WORDS, NOTE_WORDS, OUTLINE_NEED, SECTION_LABEL, SOURCE_LABEL_WO
  * source and date. Team people come only from the brand's own author list. Without a model, or on
  * any failure, the same outline is saved with Needs and the server's numbers, and no model words.
  * Saved as version 1, a draft: nothing is sent or shared.
+ *
+ * With RAISE_NUMBERS_ENABLED the model's numbers are the menu (what this deck's readers look for and
+ * what the brand holds of it, evidence.ts), the expected items missing are each slide's first Needs,
+ * a tool's numbers are read once before the slides, and a slide whose words claim more than its
+ * numbers is rewritten once in one batched call (the fix pass, rewrite.ts) while there is time.
  */
 
 export const DRAFT_PROMPT = { id: "raise.deck_draft", version: 3 } as const;
 export const DRAFT_PROMPT_TAG = `${DRAFT_PROMPT.id}@${DRAFT_PROMPT.version}`;
 export const DRAFT_TIMEOUT_MS = 75_000;
 const THINKING = 512;
+/** The deck routes' time limit (src/app/api/admin/raise/docs/route.ts maxDuration). */
+export const ROUTE_MS = 120_000;
+/** The fix pass runs only with at least this much of the route's time left. */
+export const FIX_MIN_LEFT_MS = 35_000;
 
 export interface DraftInput {
   audience: DeckAudience;
@@ -61,6 +73,8 @@ export interface DraftDeps extends StoreDeps {
   metrics?: MetricDeps;
   generate?: typeof generateJsonWithSchema;
   loadTenant?: (id: string) => Promise<Tenant | null>;
+  /** Milliseconds, for the fix pass's time budget (tests pass their own). */
+  clock?: () => number;
 }
 
 export interface Drafted {
@@ -112,9 +126,11 @@ export function packText(pack: RaisePack): string {
 export interface NumberRef {
   /** "N1", "N2"... in the order the prompt lists them. */
   ref: string;
-  meaning: ServerMeaning;
+  meaning: MeasureKey;
   launchId?: string;
   launchName?: string;
+  productId?: string;
+  connectionId?: string;
   band?: Band | null;
   trend?: Trend;
 }
@@ -129,18 +145,112 @@ export function numberRefs(numbers: NumberOptions): NumberRef[] {
 }
 
 /** What a number counts, said to the model: the noun to write after its figure, and what it isn't. */
-export const NUMBER_TELL: Record<ServerMeaning, string> = {
+export const NUMBER_TELL: Record<MeasureKey, string> = {
   waitlistSignups: "Counts sign-ups to all your launches, with removed ones left out, not people or teams: one person on two launches counts twice.",
   signupGrowth: "The change in sign-ups between the first and second half of the weeks, as a percent: never a count of anything.",
   launchSignups: "Counts people on this one launch's list, not sign-ups, teams or customers.",
+  waitlistPeople: "Counts different people on at least one of your launch lists, each once, as of today: not sign-ups, teams or customers.",
+  reachablePeople: "Counts people on your launch lists you may email, as of today: not sign-ups, teams or customers.",
+  siteSignups: "Counts people who joined through a form on your own site, as of today: not teams or customers.",
+  activeProductUsers: "Counts people who used this one product within its quiet clock: not customers or teams.",
+  productUsers: "Counts people signed up to this one product, all time, active or not: never a sign of use.",
+  activationRate: "The share of this product's people who finished getting started, a percent with no sign: not a count.",
+  inviteSignupRate: "The share of the people you invited who signed up, a percent with no sign: not a count.",
+  ga4Sessions: "Counts visits to the whole website: not people or customers.",
+  cfVisits: "Counts visits to the whole website, an estimate: not people or customers.",
+  searchClicks: "Counts clicks from search results to the website: not people or customers.",
+  ga4KeyEvents: "Counts key actions people took on the website: not people or customers.",
+  mrr: "An amount of money each month from subscriptions or retainers, as of one month: not a count.",
+  monthlyRevenue: "An amount of money taken in each whole month, less refunds: not a count.",
+  payingCustomers: "Counts customers paying now: not people, users or teams.",
+  arr: "An amount of money a year, as the brand states it: never one month times 12.",
+  retainedShare: "The share still using it after 3 months, a percent with no sign.",
+  grossMargin: "Revenue less direct costs as a share of revenue, a percent with no sign.",
+  netBurn: "An amount of money: money out less money in over one month.",
+  runwayMonths: "Counts months the cash lasts at the current burn.",
+  netProfit12m: "An amount of money: profit over 12 months.",
+  debtRepayments: "An amount of money paid each month on loans the business already has.",
+  cashFlowForecast: "Amounts of money expected to be left each month ahead: a forecast, not what happened.",
+  salesForecast: "Amounts of money expected in sales each month ahead: a forecast, not what happened.",
 };
 
 /** A size for the model in words, never the figure. */
 const BAND_TELL: Record<Band, string> = { under_10: "under 10", tens: "tens", hundreds: "hundreds", thousands: "thousands or more" };
 const TREND_TELL: Record<Trend, string> = { rising: "rising", falling: "falling", flat: "flat", too_few: "too few to tell" };
 
-/** The numbers list for a prompt, one N ref a line, each with what it counts, its grains, its size and its trend. */
-export function numbersText(pack: RaisePack): string {
+/** The grains and windows a number can be asked for, from the registry, for its menu line. */
+function grainsTell(e: MeasureEntry): string {
+  const w = e.windows;
+  if (!w) return "One number as of today, no chart.";
+  const parts = ['"total" for one number'];
+  if (e.grains.includes("week") && w.weeks?.length) parts.push(`"week" for a chart week by week, "weeks" ${w.weeks.join(", ")}`);
+  else if (w.weeks?.length) parts.push(`"weeks" ${w.weeks.join(", ")}`);
+  if (e.grains.includes("month") && w.months?.length) parts.push(`"month" for a chart month by month, "months" ${w.months.join(", ")}`);
+  else if (w.months?.length) parts.push(`"months" ${w.months.join(", ")}`);
+  if (w.days?.length) parts.push(`"days" ${w.days.join(" or ")}`);
+  return `Grains: ${parts.join("; ")}.`;
+}
+
+/** Who reads this deck, for the menu's slide lines. */
+const READERS: Record<Outline["id"], string> = { investor_pre_seed: "Investors at pre-seed", investor_seed: "Investors at seed", lender_loan: "Lenders" };
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** One menu line: what it counts, its scope, period, grains, size and trend, never its figure or the tool. */
+function menuLineText(l: MenuLine): string {
+  const e = measureOf(l.key);
+  const scope = l.subject ? (e.scope === "launch" ? `, launch "${fenced(l.subject).replace(/"/g, "'")}"` : `, product "${fenced(l.subject).replace(/"/g, "'")}"`) : "";
+  const clock = l.key === "activeProductUsers" && l.clockDays ? ` Active means used in the last ${l.clockDays} days.` : "";
+  const size = l.band ? ` Size: ${BAND_TELL[l.band]}.` : "";
+  const trend = e.kind === "flow" && l.trend ? ` Trend: ${TREND_TELL[l.trend]}.` : "";
+  const noun = e.noun ? ` Write "${e.noun}" after it.` : "";
+  return `${l.ref} ${l.key}${scope}: ${NUMBER_TELL[l.key]}${clock}${noun} ${grainsTell(e)}${size}${trend}`;
+}
+
+/**
+ * The menu for a prompt (RAISE_NUMBERS_ENABLED): slide by slide, who reads it and what they look
+ * for, the numbers held for it by N ref, then what YouGrow adds as Needs. At most 16 numbers.
+ */
+function menuText(pack: RaisePack, outline: Outline): string {
+  const menu = pack.menu!;
+  const out: string[] = [];
+  outline.sections.forEach((section, i) => {
+    const rows = menu.evidence.rows.filter((r) => r.section === section);
+    const lines = menu.lines.filter((l) => l.section === section);
+    const missing = menu.evidence.missing.filter((r) => r.section === section);
+    if (!lines.length && !missing.length) return;
+    const expected = rows.filter((r) => r.priority === "expected").map((r) => lower(r.label));
+    const helps = rows.filter((r) => r.priority === "helps").map((r) => lower(r.label));
+    const look = [expected.length ? `look first for ${expected.join(", ")}` : "", helps.length ? `${expected.length ? "then " : "look for "}${helps.join(", ")}` : ""].filter(Boolean).join(", ");
+    out.push(`Slide ${i + 1}, ${SECTION_IN_SENTENCE[section]}. ${READERS[outline.id]} ${look}.`);
+    for (const l of lines) out.push(menuLineText(l));
+    if (missing.length) out.push(`Missing, YouGrow adds a Needs (never write around it): ${missing.map((r) => r.ask).join("; ")}.`);
+  });
+  return out.length ? out.join("\n") : "(none has data yet: YouGrow adds the Needs for numbers)";
+}
+
+/** A menu line as the N ref a block ask names. */
+const refOfLine = (l: MenuLine): NumberRef => ({
+  ref: l.ref,
+  meaning: l.key,
+  ...(l.launchId ? { launchId: l.launchId, launchName: l.subject } : {}),
+  ...(l.productId ? { productId: l.productId } : {}),
+  ...(l.connectionId ? { connectionId: l.connectionId } : {}),
+  band: l.band,
+  ...(l.trend ? { trend: l.trend } : {}),
+});
+
+/** The N refs a block ask may name: the menu's, or S1's three while real numbers are off. */
+export function refsOf(pack: RaisePack): NumberRef[] {
+  return pack.menu ? pack.menu.lines.map(refOfLine) : numberRefs(pack.numbers);
+}
+
+/**
+ * The numbers list for a prompt, one N ref a line, each with what it counts, its grains, its size
+ * and its trend: the menu with real numbers on, else S1's lines.
+ */
+export function numbersText(pack: RaisePack, outline?: Outline): string {
+  if (pack.menu && outline) return menuText(pack, outline);
   const out = numberRefs(pack.numbers).map((r) => {
     const size = r.band ? ` Size: ${BAND_TELL[r.band]}.` : "";
     if (r.meaning === "waitlistSignups") {
@@ -161,7 +271,7 @@ export function draftPrompt(pack: RaisePack, outline: Outline, input: Pick<Draft
     voice: fenced(pack.voice) || "(none set: plain, warm and direct)",
     pack: packText(pack),
     authors: authorsText(pack),
-    numbers: numbersText(pack),
+    numbers: numbersText(pack, outline),
     brief: fenced(clip(input.brief, 1500)) || "(none)",
     today: today.toISOString().slice(0, 10),
   });
@@ -194,7 +304,7 @@ export function responseSchema(): Record<string, unknown> {
               type: "array",
               items: {
                 type: "object",
-                properties: { key: text, ref: text, grain: { type: "string", enum: ["total", "week"] }, weeks: { type: "integer" } },
+                properties: { key: text, ref: text, grain: { type: "string", enum: ["total", "week", "month"] }, weeks: { type: "integer" }, months: { type: "integer" }, days: { type: "integer" } },
                 required: ["key", "ref", "grain"],
               },
             },
@@ -224,7 +334,9 @@ export const ModelSlideSchema = z.object({
     .catch(null),
   people: z.array(z.object({ author: Str, line: Str })).catch([]),
   notes: Str,
-  blocks: z.array(z.object({ key: Str, ref: Str, grain: Str, weeks: z.number().nullish().catch(null) })).catch([]),
+  blocks: z
+    .array(z.object({ key: Str, ref: Str, grain: Str, weeks: z.number().nullish().catch(null), months: z.number().nullish().catch(null), days: z.number().nullish().catch(null) }))
+    .catch([]),
   needs: z.array(Str).catch([]),
   sources: z.array(Str).catch([]),
 });
@@ -264,12 +376,32 @@ export interface BuildCtx {
 const WEEKS = new Set([4, 8, 12]);
 
 /**
+ * A menu number as a server request: the grain asked when the registry offers it, else one figure,
+ * with the one window that fits the grain (the registry's default when the ask names none).
+ */
+export function requestFor(r: NumberRef, ask: { grain?: string; weeks?: number | null; months?: number | null; days?: number | null }): BlockRequest {
+  const e = measureOf(r.meaning);
+  const grain = (ask.grain === "week" || ask.grain === "month") && e.grains.includes(ask.grain) ? ask.grain : "total";
+  const pick = <T extends number>(list: readonly T[] | undefined, v: number | null | undefined) => (v != null && list?.includes(v as T) ? (v as T) : undefined);
+  const weeks = pick(e.windows?.weeks, ask.weeks);
+  const months = pick(e.windows?.months, ask.months);
+  const days = pick(e.windows?.days, ask.days);
+  const win = grain === "month" ? { months } : grain === "week" ? { weeks } : months ? { months } : days ? { days } : weeks ? { weeks } : {};
+  const req: BlockRequest = { meaning: r.meaning, grain, ...win };
+  for (const k of ["weeks", "months", "days"] as const) if (req[k] === undefined) delete req[k];
+  if (r.launchId) req.launchId = r.launchId;
+  if (r.productId) req.productId = r.productId;
+  if (r.connectionId) req.connectionId = r.connectionId;
+  return req;
+}
+
+/**
  * The model's block asks, as server requests: each number by its N ref in the prompt's list, the
  * default window 12 weeks. An unknown ref is left out with a warning. At most `room` of them (a
  * slide holds 3 blocks).
  */
 export function requestsOf(m: ModelSlide, pack: RaisePack, warnings: string[], n: number, room: number = L.blocks): Array<{ key: string; req: BlockRequest }> {
-  const refs = new Map(numberRefs(pack.numbers).map((r) => [r.ref, r]));
+  const refs = new Map(refsOf(pack).map((r) => [r.ref, r]));
   const out: Array<{ key: string; req: BlockRequest }> = [];
   for (const b of m.blocks) {
     if (out.length >= room) break;
@@ -277,6 +409,10 @@ export function requestsOf(m: ModelSlide, pack: RaisePack, warnings: string[], n
     const r = refs.get(b.ref.trim().toUpperCase());
     if (!r) {
       warnings.push(`Slide ${n} asked for a number YouGrow doesn't hold, so it was left out.`);
+      continue;
+    }
+    if (pack.menu) {
+      out.push({ key: b.key, req: requestFor(r, b) });
       continue;
     }
     const weeks = (b.weeks && WEEKS.has(b.weeks) ? b.weeks : 12) as 4 | 8 | 12;
@@ -289,8 +425,20 @@ export function requestsOf(m: ModelSlide, pack: RaisePack, warnings: string[], n
   return out;
 }
 
-/** The traction slide always carries the weekly sign-ups chart and its total, when there are sign-ups. */
-function defaultRequests(section: SectionKey, pack: RaisePack): BlockRequest[] {
+/**
+ * A slide's default numbers. With the menu: its first held number, as a chart when the registry
+ * has a series and the layout draws one, else as one figure; none on a layout that shows no numbers,
+ * and never people signed up to a product. Off: the traction slide's weekly sign-ups chart and
+ * its total, when there are sign-ups.
+ */
+function defaultRequests(section: SectionKey, pack: RaisePack, layout: LayoutKey = DEFAULT_LAYOUT[section]): BlockRequest[] {
+  if (pack.menu) {
+    const line = pack.menu.lines.find((l) => l.section === section && l.key !== "productUsers");
+    if (!line || LAYOUTS[layout].blocks === 0) return [];
+    const e = measureOf(line.key);
+    const chart = LAYOUTS[layout].chart ? (e.grains.includes("week") ? "week" : e.grains.includes("month") ? "month" : null) : null;
+    return [requestFor(refOfLine(line), { grain: chart ?? "total" })];
+  }
   if (section !== "traction" || !pack.numbers.waitlist.hasData) return [];
   return [
     { meaning: "waitlistSignups", grain: "week", weeks: 12 },
@@ -298,8 +446,26 @@ function defaultRequests(section: SectionKey, pack: RaisePack): BlockRequest[] {
   ];
 }
 
-/** A slide's Needs: what the model said is missing, what the pack couldn't see for this section, and the amount on an ask. */
+/**
+ * A slide's Needs. With the menu, YouGrow's first: each expected number missing here (with its
+ * evidence key), what the pack couldn't see for this section and the amount, then what the model
+ * said; one of each evidence key and each text, at most 4. Off, as S1: the model's, then the pack's,
+ * then the amount.
+ */
 export function needsFor(section: SectionKey, pack: RaisePack, extra: string[]): SlideNeed[] {
+  if (pack.menu) {
+    const server: SlideNeed[] = [];
+    const add = (text: string, evidence?: string) => {
+      const t = clip(text, L.need);
+      if (!t || server.length >= L.needs || server.some((x) => x.text === t || (evidence && x.evidence === evidence))) return;
+      server.push({ id: newId("nd"), text: t, ...(evidence ? { evidence } : {}) });
+    };
+    for (const r of pack.menu.evidence.missing) if (r.section === section) add(r.ask, r.key);
+    for (const k of pack.missing) if (MISSING_SECTION[k] === section) add(MISSING_WORDS[k]);
+    if (AMOUNT_NEED[section]) add(AMOUNT_NEED[section]!);
+    for (const t of extra) add(t);
+    return server;
+  }
   const texts = [
     ...extra,
     ...pack.missing.filter((k) => MISSING_SECTION[k] === section).map((k) => MISSING_WORDS[k]),
@@ -374,7 +540,7 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
     ids.set(key, f.block.id);
     blocks.push(f.block);
   }
-  const defaults = defaultRequests(section, c.pack).filter((d) => !asked.some((a) => a.req.meaning === d.meaning && a.req.grain === d.grain));
+  const defaults = defaultRequests(section, c.pack, layout).filter((d) => !asked.some((a) => a.req.meaning === d.meaning && a.req.grain === d.grain));
   const more = await filled(defaults, c.reader, warnings);
   blocks.push(...more.blocks.slice(0, Math.max(0, L.blocks - blocks.length)));
   needTexts.push(...more.needs);
@@ -425,7 +591,7 @@ async function slideFrom(m: ModelSlide | undefined, i: number, c: BuildCtx, warn
 
 /** A slide of the outline alone: its section, its layout, the server's numbers and what it needs. No model words. */
 export async function outlineSlide(section: SectionKey, c: BuildCtx, title: string, warnings: string[], layout: LayoutKey = DEFAULT_LAYOUT[section]): Promise<Slide> {
-  const { blocks, needs } = await filled(defaultRequests(section, c.pack), c.reader, warnings);
+  const { blocks, needs } = await filled(defaultRequests(section, c.pack, layout), c.reader, warnings);
   const slideNeeds = needsFor(section, c.pack, needs);
   const people = section === "team" && c.pack.authors.length ? c.pack.authors.map((a) => ({ name: a.name, role: a.role, line: clip(a.bio, L.personLine), authorId: a.id })) : undefined;
   return {
@@ -462,6 +628,8 @@ export async function slidesFromAnswer(answer: unknown, c: BuildCtx): Promise<{ 
 
 /** Draft a new deck and save it as version 1. The caller has checked the switch, the role, brandCanUse and the limits. */
 export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: DraftDeps = {}): Promise<RaiseResult<Drafted>> {
+  const clock = deps.clock ?? Date.now;
+  const started = clock();
   const stage = stageFor(input.audience, input.stage);
   const outline = outlineFor(input.audience, stage);
   const now = deps.now?.() ?? new Date();
@@ -469,16 +637,28 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
   const pack = await raiseContext(ctx, { audience: input.audience, stage }, { db: deps.db, loadTenant: async () => tenant, ...deps.pack, reader });
   const c: BuildCtx = { outline, pack, reader, now };
+  // A tool's numbers are read once, all at once, before any slide is built.
+  if (pack.menu) await Promise.all(pack.menu.lines.filter((l) => l.connectionId).map((l) => readMeasure(reader.measures, { key: l.key, connectionId: l.connectionId })));
 
   const generate = deps.generate ?? generateJsonWithSchema;
+  const usage = aiUsage(ctx, "raise_write", { db: deps.db, tenant });
   const raw = await generate(draftPrompt(pack, outline, input, now), {
     schema: responseSchema(),
     timeoutMs: DRAFT_TIMEOUT_MS,
     temperature: 0.4,
     thinkingBudget: THINKING,
-    usage: aiUsage(ctx, "raise_write", { db: deps.db, tenant }),
+    usage,
   }).catch(() => null);
   const answer = raw ? await slidesFromAnswer(parseFirstJson(raw), c) : null;
+
+  // The fix pass (RAISE_NUMBERS_ENABLED): slides whose words claim more than their numbers are
+  // rewritten once, together, while the route has time; on any failure the draft stands.
+  if (answer && pack.menu && isRaiseNumbersEnabled() && ROUTE_MS - (clock() - started) >= FIX_MIN_LEFT_MS) {
+    const { fixClaims } = await import("./rewrite");
+    const fixed = await fixClaims(answer.slides, { ...c, stage, audience: input.audience }, { generate, usage });
+    answer.slides = fixed.slides;
+    for (const n of fixed.fixed) answer.warnings.push(CHANGE_WARNINGS.claimsFixed(n));
+  }
 
   const typedTitle = clip(input.title, L.title);
   const title = typedTitle || answer?.title || pack.brandName || kindLabel(input.audience, stage);

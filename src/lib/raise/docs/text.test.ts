@@ -7,7 +7,11 @@ import {
   dayWords,
   formatValue,
   keepTokens,
+  daysWordsFor,
   labelWords,
+  monthLabel,
+  monthWords,
+  monthsWordsFor,
   periodWordsFor,
   renderText,
   segmentsOf,
@@ -16,6 +20,7 @@ import {
   talkTime,
   textOf,
   tokenIdsIn,
+  typedPeriodWords,
   wordsOf,
 } from "./text";
 
@@ -88,5 +93,22 @@ describe("formatting", () => {
     expect(dayWords("2026-01-09T00:00:00.000Z", NOW)).toBe("9 Jan");
     expect(periodWordsFor(12, NOW.toISOString(), NOW)).toBe("12 weeks to 26 Nov");
     expect(asOfWords(NOW.toISOString(), NOW)).toBe("as of 26 Nov");
+  });
+});
+
+describe("period words for real numbers", () => {
+  it("say months, days, a typed month and none plainly", () => {
+    expect(monthWords("2026-10")).toBe("Oct 2026");
+    expect(monthWords("2026-10-31")).toBe("Oct 2026");
+    expect(monthWords("nonsense")).toBe("");
+    expect(monthLabel("2026-08-01", NOW)).toBe("Aug");
+    expect(monthLabel("2025-12-01", NOW)).toBe("Dec 2025");
+    expect(monthsWordsFor(3, "2026-10-31")).toBe("3 months to Oct 2026");
+    expect(daysWordsFor(28, "2026-11-24", NOW)).toBe("28 days to 24 Nov");
+    expect(typedPeriodWords("2026-10", false)).toBe("Oct 2026");
+    expect(typedPeriodWords("2026-09", true)).toBe("12 months to Sep 2026");
+    expect(formatValue({ value: 0, unit: "money", none: true })).toBe("None");
+    expect(labelWords(block({ source: { kind: "connected", connector: "Search Console" } }), NOW)).toBe("Seen by YouGrow, from Search Console, 26 Nov");
+    expect(labelWords(block({ source: { kind: "product" } }), NOW)).toBe("Seen by YouGrow, 26 Nov");
   });
 });

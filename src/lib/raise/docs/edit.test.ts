@@ -33,6 +33,28 @@ describe("numbers inserted in the studio", () => {
     expect(launch.weeks).toBeUndefined();
   });
 
+  it("ask for any number in the registry by its key, with its window and product, and send it back so", () => {
+    const active = pendingServerBlock({ meaning: "activeProductUsers", grain: "total", productId: "pc_acme", productName: "Acme app" });
+    expect(active).toMatchObject({ meaning: "activeProductUsers", grain: "total", productId: "pc_acme", name: "Active people on Acme app", noun: "people", unit: "count", source: { kind: "product" } });
+    const months = pendingServerBlock({ meaning: "waitlistSignups", grain: "month", months: 6 });
+    expect(months).toMatchObject({ grain: "month", months: 6, name: "Sign-ups a month", noun: "sign-ups", source: { kind: "insights" } });
+    expect(pendingServerBlock({ meaning: "searchClicks", grain: "total", days: 90 })).toMatchObject({ days: 90, name: "Clicks from Google Search", source: { kind: "connected" } });
+    expect(pendingServerBlock({ meaning: "inviteSignupRate", grain: "total" })).toMatchObject({ unit: "share", source: { kind: "audience" } });
+    expect(blockBody(months)).toEqual({ id: months.id, meaning: "waitlistSignups", grain: "month", months: 6 });
+    expect(blockBody(active)).toEqual({ id: active.id, meaning: "activeProductUsers", grain: "total", productId: "pc_acme" });
+    // S1's three go as S1 sent them.
+    expect(blockBody(block())).toEqual({ id: "mb_aaaaaaaa", meaning: "waitlistSignups", grain: "total", weeks: 12 });
+  });
+
+  it("type what a number is, its month and none, and send them back on save", () => {
+    const mrr = typedLocalBlock({ name: "MRR", value: 6200, unit: "money", currency: "GBP", about: "mrr", period: "2026-10", from: "Stripe" });
+    expect(mrr).toMatchObject({ about: "mrr", period: "2026-10", periodWords: "Oct 2026", display: "£6,200" });
+    expect(blockBody(mrr)).toMatchObject({ about: "mrr", period: "2026-10" });
+    const none = typedLocalBlock({ name: "Loan repayments", value: 120, unit: "money", about: "debtRepayments", none: true });
+    expect(none).toMatchObject({ value: 0, none: true, display: "None" });
+    expect(blockBody(none)).toMatchObject({ value: 0, none: true });
+  });
+
   it("show a typed number at once in the slide's own format", () => {
     const b = typedLocalBlock({ name: " Monthly  sales ", value: 14200, unit: "money", currency: "GBP", per: "month", from: "your till" });
     expect(b).toMatchObject({ meaning: "typed", name: "Monthly sales", display: "£14,200 a month", source: { kind: "typed", from: "your till" }, grain: "total" });

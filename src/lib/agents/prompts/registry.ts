@@ -2456,11 +2456,11 @@ Today is [[today]].
 Rules:
 - One idea a slide. The headline says the point, in at most 12 words, so a stranger gets it at a glance. Never only the section's name.
 - At most 3 points a slide, each at most 14 words (a seed deck's product slide may have 4).
-- Never write a figure, amount, count, percent or date of your own in a headline, point or compare cell. For a number YouGrow can fill, add a block to the slide's "blocks" as {"key":"b1","ref":"N1","grain":"week" or "total","weeks":12}, and write {{b1}} where the figure goes, or {{b1:period}} for its period. Use keys b1 to b3 on each slide.
+- Never write a figure, amount, count, percent or date of your own in a headline, point or compare cell. For a number YouGrow can fill, add a block to the slide's "blocks" as {"key":"b1","ref":"N1","grain":"week" or "total","weeks":12}, with only a grain and a window ("weeks", "months" or "days") its line offers, and write {{b1}} where the figure goes, or {{b1:period}} for its period. Use keys b1 to b3 on each slide.
 - Write the noun a number's line gives right after its token, and no other.
 - Never call a number weekly, monthly, total, all or growing unless its line says so.
 - Never call a number strong, rapid or fast.
-- Needs for numbers are added by YouGrow: write a need only for words that are missing.
+- Needs for numbers are added by YouGrow: write a need only for words that are missing. When a slide's line says what is missing, never write around it.
 - When words a slide needs are not in the pack, leave them out and add a short "needs" line saying what is missing, such as "team bios" or "who you compete with". Never guess.
 - A team slide's "people" come only from the team list: {"author":"A2","line":"..."}, the line drawn from what the pack says about them.
 - Compare rows come only from the pack.
@@ -2516,7 +2516,7 @@ Rules:
 - A "new" task: a whole new slide for the section and layout named.
 - One idea a slide. The headline says the point, in at most 12 words, so a stranger gets it at a glance. Never only the section's name.
 - At most 3 points a slide, each at most 14 words.
-- Never write a figure, amount, count, percent or date of your own in a headline, point, compare cell or note. Keep the slide's own {{mb_xxxxxxxx}} tokens where its numbers go. For another number YouGrow can fill, add a block to "blocks" as {"key":"b1","ref":"N1","grain":"week" or "total","weeks":12}, and write {{b1}} where it goes, or {{b1:period}} for its period. A slide holds 3 numbers at most.
+- Never write a figure, amount, count, percent or date of your own in a headline, point, compare cell or note. Keep the slide's own {{mb_xxxxxxxx}} tokens where its numbers go. For another number YouGrow can fill, add a block to "blocks" as {"key":"b1","ref":"N1","grain":"week" or "total","weeks":12}, with only a grain and a window ("weeks", "months" or "days") its line offers, and write {{b1}} where it goes, or {{b1:period}} for its period. A slide holds 3 numbers at most.
 - Write the noun a number's line gives right after its token, and no other.
 - Never call a number weekly, monthly, total, all or growing unless its line says so.
 - Never call a number strong, rapid or fast.

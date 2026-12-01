@@ -238,7 +238,7 @@ export function launchPeople(r: MeasureReader): Promise<LaunchCount[] | null> {
 }
 
 /** The brand's live production products, or null when the read fails. */
-function liveProducts(r: MeasureReader): Promise<ProductConnection[] | null> {
+export function liveProducts(r: MeasureReader): Promise<ProductConnection[] | null> {
   return r.once("products", () =>
     forTenant(r.ctx, r.deps.db)
       .productConnections.find({ limit: 100 })

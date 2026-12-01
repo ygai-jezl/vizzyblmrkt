@@ -1,10 +1,24 @@
 import type { TenantContext } from "@/lib/tenant/types";
 import type { WeekPoint } from "@/lib/insights/overview";
-import { launchPeople, measureReader, signupWeeks, type LaunchCount, type MeasureDeps, type MeasureReader } from "@/lib/metrics/measureReader";
+import {
+  availableMeasures,
+  launchPeople,
+  liveProducts,
+  measureReader,
+  readMeasure,
+  signupWeeks,
+  type LaunchCount,
+  type MeasureDeps,
+  type MeasureReader,
+  type MeasureValue,
+} from "@/lib/metrics/measureReader";
+import { measureOf, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
 import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
-import { asOfWords, dayWords, formatValue, periodWordsFor } from "./text";
-import { RAISE_DOC_LIMITS as L, newId, type MetricBlock, type ServerMeaning, type Slide } from "./types";
-import { BLOCK_NAME, BLOCK_SHORT, MISSING_WORDS } from "./words";
+import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult, type MenuLine } from "./evidence";
+import { isRaiseNumbersEnabled } from "./flags";
+import { asOfWords, dayWords, daysWordsFor, formatValue, monthLabel, monthsWordsFor, periodWordsFor, typedPeriodWords } from "./text";
+import { RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
+import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, PERIOD_WORDS } from "./words";
 
 /**
  * Metric blocks: the numbers on a slide. The server fills YouGrow's own numbers by meaning key
@@ -17,16 +31,28 @@ import { BLOCK_NAME, BLOCK_SHORT, MISSING_WORDS } from "./words";
  * data gives a value of null and a Needs callout, never 0. A number a person types is a typed block,
  * stamped with who typed it and when. Every read goes through the measure reader
  * (src/lib/metrics/measureReader.ts), so one draft, save or refresh reads each source once.
+ *
+ * With RAISE_NUMBERS_ENABLED every number in the measure registry fills the same way, with its
+ * noun, its scope and its period; a tool's number keeps the connection it came from, and a refresh
+ * reads that one again or keeps the figure. Off, a block for a number outside S1's three stays
+ * frozen as it was saved, and a typed amount with no currency is pounds, as in S1.
  */
 
 /** A server block a slide asks for. */
 export interface BlockRequest {
   id?: string;
-  meaning: ServerMeaning;
-  grain: "total" | "week";
+  meaning: MeasureKey;
+  grain: "total" | "week" | "month";
   weeks?: 4 | 8 | 12;
+  months?: 3 | 6 | 12;
+  days?: 28 | 90;
   launchId?: string;
+  productId?: string;
+  connectionId?: string;
 }
+
+/** One of S1's three numbers, asked for as S1 asked: filled exactly as S1 filled it, switch or not. */
+const isS1 = (r: Pick<BlockRequest, "meaning" | "grain" | "months" | "days">) => isServerMeaning(r.meaning) && r.grain !== "month" && r.months === undefined && r.days === undefined;
 
 export type { LaunchCount } from "@/lib/metrics/measureReader";
 export { launchCounts } from "@/lib/metrics/measureReader";
@@ -62,8 +88,12 @@ export interface Filled {
   warning?: string;
 }
 
-/** Fill one server block from the brand's own data, as of the reader's moment. */
+/** Fill one server block from the brand's own data or a tool it shares, as of the reader's moment. */
 export async function fillBlock(reader: MetricReader, req: BlockRequest): Promise<Filled> {
+  return isS1(req) ? fillS1(reader, req) : fillMeasure(reader, req);
+}
+
+async function fillS1(reader: MetricReader, req: BlockRequest): Promise<Filled> {
   const now = reader.now;
   const asOf = now.toISOString();
   const id = req.id ?? newId("mb");
@@ -126,18 +156,110 @@ export async function fillBlock(reader: MetricReader, req: BlockRequest): Promis
   return { block, need: value === null ? MISSING_WORDS.demand : null, ...(warning ? { warning } : {}) };
 }
 
-/** What a server block asked for, to fill it again. */
+/** A number's name on its slide: a launch's or a product's carries its name. */
+export function blockName(key: MeasureKey, grain: BlockRequest["grain"], subject?: string): string {
+  if (key === "waitlistSignups") return grain === "week" ? BLOCK_NAME.waitlistWeekly : grain === "month" ? BLOCK_NAME.waitlistMonthly : BLOCK_NAME.waitlistSignups;
+  if (key === "launchSignups") return BLOCK_NAME.launchSignups(subject ?? "a launch");
+  if (key === "activeProductUsers" || key === "productUsers" || key === "activationRate") return BLOCK_NAME[key](subject ?? "your product");
+  return BLOCK_NAME[key];
+}
+
+/** Where a filled number came from, for its label. */
+function sourceOf(e: MeasureEntry, v: MeasureValue): MetricBlock["source"] {
+  if (v.source.kind === "connected") return { kind: "connected", connector: v.source.connector.slice(0, 60) };
+  const own = ownSource(e)?.kind;
+  if (own === "product") return { kind: "product" };
+  return { kind: own === "signups" || own === undefined ? "insights" : "audience" };
+}
+
+/** "12 weeks to 26 Nov", "3 months to Oct 2026", "28 days to 24 Nov, Cloudflare estimate", "in the last 14 days", "as of 26 Nov". */
+function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date): string {
+  const to = v.period?.to;
+  if (v.weeks !== undefined && to) return periodWordsFor(v.weeks, to, now);
+  if (v.months !== undefined && to) return monthsWordsFor(v.months, to);
+  if (v.days !== undefined && to) return e.key === "cfVisits" ? `${daysWordsFor(v.days, to, now)}, ${PERIOD_WORDS.estimate}` : daysWordsFor(v.days, to, now);
+  if (e.key === "activeProductUsers" && v.clockDays) return PERIOD_WORDS.lastDays(v.clockDays);
+  if (e.key === "productUsers") return PERIOD_WORDS.allTime;
+  return asOfWords(to ?? v.asOf, now);
+}
+
+/** Any registry number, from the measure reader: its figure, noun, scope, period and source. */
+async function fillMeasure(reader: MetricReader, req: BlockRequest): Promise<Filled> {
+  const now = reader.now;
+  const e = measureOf(req.meaning);
+  const v = await readMeasure(reader.measures, {
+    key: req.meaning,
+    grain: req.grain,
+    weeks: req.weeks,
+    months: req.months,
+    days: req.days,
+    launchId: req.launchId,
+    productId: req.productId,
+    connectionId: req.connectionId,
+  });
+  const unit = e.unit === "change" ? ("percent" as const) : e.unit;
+  const series =
+    v.value !== null && req.grain !== "total" && v.series?.length
+      ? v.series.slice(-L.series).map((p) => ({ label: (v.months !== undefined ? monthLabel(p.start, now) : dayWords(p.start, now)).slice(0, 24), start: p.start, value: p.value }))
+      : undefined;
+  const subject = v.subject;
+  const block: MetricBlock = compact({
+    id: req.id ?? newId("mb"),
+    meaning: req.meaning,
+    grain: series ? req.grain : ("total" as const),
+    weeks: v.weeks,
+    months: v.months,
+    days: v.days,
+    launchId: e.scope === "launch" ? (subject?.id ?? req.launchId)?.slice(0, 64) : undefined,
+    productId: e.scope === "product" ? (subject?.id ?? req.productId)?.slice(0, 64) : undefined,
+    connectionId: v.source.kind === "connected" ? v.source.connectionId : req.connectionId,
+    name: blockName(req.meaning, req.grain, subject?.name).slice(0, 80),
+    noun: e.noun ?? undefined,
+    value: v.value,
+    unit,
+    series,
+    display: v.value === null ? "" : formatValue({ value: v.value, unit }),
+    periodWords: measurePeriodWords(e, v, now).slice(0, 80),
+    source: sourceOf(e, v),
+    asOf: now.toISOString(),
+  });
+  const warning = v.why === "not_found" && e.scope === "launch" ? "That launch wasn't found." : v.why === "not_found" && e.scope === "product" ? "That product wasn't found." : undefined;
+  return { block, need: v.value === null ? (isServerMeaning(req.meaning) ? MISSING_WORDS.demand : BLOCK_SHORT[req.meaning]) : null, ...(warning ? { warning } : {}) };
+}
+
+const isS1Block = (b: MetricBlock) => b.meaning !== "typed" && isS1({ meaning: b.meaning, grain: b.grain, months: b.months, days: b.days });
+
+/**
+ * What a server block asked for, to fill it again. Off, a number outside S1's three is never filled
+ * again: it stays frozen as it was saved.
+ */
 export function requestOf(b: MetricBlock): BlockRequest | null {
   if (b.meaning === "typed") return null;
-  return compact({ id: b.id, meaning: b.meaning, grain: b.grain === "week" ? "week" : "total", weeks: b.weeks, launchId: b.launchId }) as BlockRequest;
+  if (isS1Block(b)) return compact({ id: b.id, meaning: b.meaning, grain: b.grain === "week" ? "week" : "total", weeks: b.weeks, launchId: b.launchId }) as BlockRequest;
+  if (!isRaiseNumbersEnabled()) return null;
+  return compact({ id: b.id, meaning: b.meaning, grain: b.grain, weeks: b.weeks, months: b.months, days: b.days, launchId: b.launchId, productId: b.productId, connectionId: b.connectionId }) as BlockRequest;
 }
 
 /** Whether a stored block is the one this request asks for (so a save keeps its frozen value). */
 export function sameRequest(b: MetricBlock, req: BlockRequest): boolean {
-  if (b.meaning !== req.meaning) return false;
-  const grain = b.grain === "week" ? "week" : "total";
-  const weeks = (m: ServerMeaning, w?: number) => (m === "launchSignups" ? undefined : (w ?? 12));
-  return grain === req.grain && weeks(b.meaning, b.weeks) === weeks(req.meaning, req.weeks) && (b.launchId ?? "") === (req.launchId ?? "");
+  if (b.meaning === "typed" || b.meaning !== req.meaning) return false;
+  if (isS1Block(b) !== isS1(req)) return false;
+  if (isS1Block(b)) {
+    const grain = b.grain === "week" ? "week" : "total";
+    const weeks = (m: string, w?: number) => (m === "launchSignups" ? undefined : (w ?? 12));
+    return grain === req.grain && weeks(b.meaning, b.weeks) === weeks(req.meaning, req.weeks) && (b.launchId ?? "") === (req.launchId ?? "");
+  }
+  // A window or connection the request leaves out is the one the block was filled with.
+  const asked = <T>(stored: T | undefined, want: T | undefined) => want === undefined || stored === want;
+  return (
+    b.grain === req.grain &&
+    asked(b.weeks, req.weeks) &&
+    asked(b.months, req.months) &&
+    asked(b.days, req.days) &&
+    asked(b.connectionId, req.connectionId) &&
+    (b.launchId ?? "") === (req.launchId ?? "") &&
+    (b.productId ?? "") === (req.productId ?? "")
+  );
 }
 
 /** A number a person typed, or said in chat (`saidInChat`, with their words in `quote`). */
@@ -151,7 +273,22 @@ export interface TypedInput {
   series?: Array<{ label: string; value: number }>;
   grain?: "week" | "month";
   from?: string;
+  /** Which registry number it is (TYPED_ABOUT): MRR, sales by month, net burn. */
+  about?: MeasureKey;
+  /** The month it is for ("2026-10"); for profit, the last of its 12 months. */
+  period?: string;
+  /** "We have no loans": loan repayments only, shown as None. */
+  none?: boolean;
 }
+
+/** The currency a deck's amounts are in: its last money block's. Null when it has none. */
+export function deckCurrency(slides: readonly Slide[]): MetricBlock["currency"] | null {
+  for (const s of [...slides].reverse()) for (const b of [...s.blocks].reverse()) if (b.unit === "money" && b.currency) return b.currency;
+  return null;
+}
+
+/** A typed number's none: only loan repayments can be none. */
+const isNone = (input: Pick<TypedInput, "none" | "about">) => input.none === true && input.about === "debtRepayments";
 
 const clip = (s: string | undefined, n: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const bounded = (v: number) => Math.max(-L.maxValue, Math.min(L.maxValue, v));
@@ -162,21 +299,29 @@ export function typedBlock(
   now: Date,
 ): MetricBlock {
   const series = (input.series ?? []).slice(0, L.series).map((p) => ({ label: clip(p.label, 24), value: bounded(p.value) }));
-  const value = bounded(input.value);
-  const currency = input.unit === "money" ? (input.currency ?? "GBP") : undefined;
+  const none = isNone(input);
+  const value = none ? 0 : bounded(input.value);
+  // The caller works out the currency (the deck's, or asks); pounds only for an S1 caller.
+  const currency = input.unit === "money" && !none ? (input.currency ?? "GBP") : undefined;
   const per = input.per ?? null;
   const from = clip(input.from, L.typedFrom);
+  const about = input.about ? measureOf(input.about) : null;
   return compact({
     id: input.id ?? newId("mb"),
     meaning: "typed" as const,
     grain: series.length ? (input.grain ?? "month") : ("total" as const),
     name: clip(input.name, L.typedName) || "Number",
+    noun: about?.noun ?? undefined,
+    about: about?.key,
+    period: input.period,
+    none: none ? (true as const) : undefined,
     value,
     unit: input.unit,
     currency,
     per,
     series: series.length ? series : undefined,
-    display: formatValue({ value, unit: input.unit, currency, per }),
+    display: formatValue({ value, unit: input.unit, currency, per, ...(none ? { none: true as const } : {}) }),
+    periodWords: input.period ? typedPeriodWords(input.period, input.about === "netProfit12m") : undefined,
     source: compact({
       kind: "typed" as const,
       from: from || undefined,
@@ -197,8 +342,11 @@ export function sameTyped(b: MetricBlock, input: TypedInput): boolean {
     b.name === (clip(input.name, L.typedName) || "Number") &&
     b.value === input.value &&
     b.unit === input.unit &&
-    (b.currency ?? null) === (input.unit === "money" ? (input.currency ?? "GBP") : null) &&
+    (b.currency ?? null) === (input.unit === "money" && !isNone(input) ? (input.currency ?? "GBP") : null) &&
     (b.per ?? null) === (input.per ?? null) &&
+    (b.about ?? null) === (input.about ?? null) &&
+    (b.period ?? null) === (input.period ?? null) &&
+    Boolean(b.none) === isNone(input) &&
     (b.source.from ?? "") === clip(input.from, L.typedFrom) &&
     stored === series
   );
@@ -228,6 +376,34 @@ export async function numberOptions(reader: MetricReader): Promise<NumberOptions
   };
 }
 
+/** The model's numbers (RAISE_NUMBERS_ENABLED): what this deck's readers look for, and what the brand holds of it. */
+export interface NumberMenu {
+  evidence: EvidenceResult;
+  /** The numbers a draft may ask for, by N ref, slide by slide: at most 16. */
+  lines: MenuLine[];
+}
+
+/** The brand's kind of business: its profile's answer, else app with a live production product, else any. */
+export async function businessKind(reader: MetricReader, run: string | null | undefined): Promise<BusinessKind> {
+  if (run === "app" || run === "shop" || run === "service") return run;
+  const products = await liveProducts(reader.measures);
+  return kindOf({ run, liveProduct: Boolean(products?.length) });
+}
+
+/**
+ * What this deck's readers look for and what the brand holds of it now (kept docs only for a tool,
+ * so it never calls one), with the numbers a draft may ask for. `typed`: what the deck's typed
+ * numbers say they are.
+ */
+export async function numberMenu(reader: MetricReader, ask: { outline: OutlineId; kind: BusinessKind; typed?: readonly MeasureKey[] }): Promise<NumberMenu> {
+  const measures = await availableMeasures(reader.measures);
+  const evidence = resolveEvidence({ outline: ask.outline, kind: ask.kind, measures, typed: ask.typed });
+  return { evidence, lines: menuOf(evidence) };
+}
+
+/** What the deck's typed numbers say they are. */
+export const typedAbouts = (slides: readonly Slide[]): MeasureKey[] => [...new Set(slides.flatMap((s) => s.blocks.flatMap((b) => (b.meaning === "typed" && b.about ? [b.about] : []))))];
+
 export interface NumberChange {
   slideN: number;
   name: string;
@@ -237,10 +413,12 @@ export interface NumberChange {
 
 /**
  * Every server block filled again as of now. Typed blocks are left as they are. `changed` lists the
- * blocks whose figure moved; with none, the caller saves no new version.
+ * blocks whose figure moved; with none, the caller saves no new version. A tool's number reads its
+ * own connection again; when that can't be read it keeps its figure, with a warning.
  */
-export async function refreshBlocks(reader: MetricReader, slides: readonly Slide[]): Promise<{ slides: Slide[]; changed: NumberChange[] }> {
+export async function refreshBlocks(reader: MetricReader, slides: readonly Slide[]): Promise<{ slides: Slide[]; changed: NumberChange[]; warnings: string[] }> {
   const changed: NumberChange[] = [];
+  const warnings: string[] = [];
   const out: Slide[] = [];
   for (const [i, s] of slides.entries()) {
     const blocks: MetricBlock[] = [];
@@ -251,14 +429,19 @@ export async function refreshBlocks(reader: MetricReader, slides: readonly Slide
         continue;
       }
       const { block } = await fillBlock(reader, req);
+      if (block.value === null && b.value !== null && b.source.kind === "connected") {
+        blocks.push(b);
+        warnings.push(CHANGE_WARNINGS.keptFigure(b.source.connector || BLOCK_SHORT[b.meaning], i + 1, dayWords(b.asOf, reader.now)));
+        continue;
+      }
       const same = block.value === b.value && block.display === b.display && JSON.stringify(block.series ?? []) === JSON.stringify(b.series ?? []);
       if (same) blocks.push(b);
       else {
         blocks.push(block);
-        changed.push({ slideN: i + 1, name: b.meaning === "launchSignups" ? BLOCK_SHORT.launchSignups : BLOCK_SHORT[b.meaning], from: b.display || "none", to: block.display || "none" });
+        changed.push({ slideN: i + 1, name: BLOCK_SHORT[b.meaning], from: b.display || "none", to: block.display || "none" });
       }
     }
     out.push({ ...s, blocks });
   }
-  return { slides: out, changed };
+  return { slides: out, changed, warnings };
 }

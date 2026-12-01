@@ -100,6 +100,8 @@ export const MISSING_SECTION: Record<MissingKey, SectionKey> = {
   borrow: "use_of_funds",
   sales: "sales",
   repayment: "repayment",
+  trading: "cover",
+  ownMoney: "use_of_funds",
 };
 
 /** The Needs a slide always carries until the amount is typed. */

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
 const meter = vi.hoisted(() => ({ purposes: [] as string[] }));
@@ -666,5 +666,79 @@ describe("helpers", () => {
     expect(settledNeeds("ask", [block({ unit: "money" })], needs).map((n) => n.text)).toEqual(["team bios"]);
     expect(settledNeeds("ask", [block()], needs)).toHaveLength(2);
     expect(settledNeeds("traction", [block()], [{ id: "nd_cccccccc", text: "a number that shows demand" }])).toEqual([]);
+  });
+});
+
+describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
+  const months = async () => ["2025-11", "2025-12", ...Array.from({ length: 10 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`)].map((m, i) => ({ start: `${m}-01`, signups: 10 * (i + 1) }));
+  const on = () => deps({ metrics: { ...deps().metrics, monthly: months } });
+  const mrr: Op = { change: "typed_number", slide: 4, name: "MRR", value: 6200, unit: "money", about: "mrr", period: "2026-10", from: "Stripe", quote: "Our MRR was 6,200 in October, from Stripe" };
+  beforeEach(() => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("fills any number the registry reads, month by month, and refuses one that can only be typed", async () => {
+    const doc = await deck();
+    const r = await revise(doc, [{ change: "number", slide: 6, meaning: "waitlistSignups", months: 3 }], {}, on());
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[5]!.blocks[0]).toMatchObject({ meaning: "waitlistSignups", grain: "total", months: 3, value: 330, periodWords: "3 months to Oct 2026", noun: "sign-ups" });
+    const typedOnly = await revise(r.value.doc, [{ change: "number", slide: 6, meaning: "netBurn" }], {}, on());
+    expect(typedOnly).toMatchObject({ ok: false, error: "invalid_ops", issues: [expect.stringContaining("ops.0.meaning: YouGrow can't fill that number here")] });
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
+    expect(await revise(r.value.doc, [{ change: "number", slide: 6, meaning: "waitlistPeople" }], {}, on())).toMatchObject({ ok: false, error: "invalid_ops" });
+  });
+
+  it("types what a number is and its month, takes the deck's currency, and asks for one when the deck has none", async () => {
+    const doc = await deck();
+    expect(await revise(doc, [mrr], {}, on())).toMatchObject({ ok: false, status: 422, error: "currency_needed", issues: ["ops.0.currency: say which currency: GBP, USD or EUR"] });
+    const r = await revise(doc, [{ ...mrr, currency: "USD" } as Op], {}, on());
+    if (!r.ok) throw new Error(r.error);
+    const b = r.value.doc.current.slides[3]!.blocks.at(-1)!;
+    expect(b).toMatchObject({ meaning: "typed", about: "mrr", period: "2026-10", periodWords: "Oct 2026", display: "$6,200", currency: "USD", source: { kind: "typed", from: "Stripe", saidInChat: true } });
+    // The next amount takes the deck's currency.
+    const burn = await revise(r.value.doc, [{ change: "typed_number", slide: 10, name: "Net burn", value: 18000, unit: "money", about: "netBurn", period: "2026-10", quote: "we burn 18,000 a month" }], {}, on());
+    if (!burn.ok) throw new Error(burn.error);
+    expect(burn.value.doc.current.slides[9]!.blocks[0]).toMatchObject({ about: "netBurn", currency: "USD", display: "$18,000" });
+  });
+
+  it("types none for loan repayments only, and a number in its own unit", async () => {
+    const doc = await deck();
+    const debts: Op = { change: "typed_number", slide: 10, name: "Loan repayments", value: 0, unit: "money", about: "debtRepayments", none: true, quote: "we have no loans" };
+    const r = await revise(doc, [debts], {}, on());
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[9]!.blocks[0]).toMatchObject({ about: "debtRepayments", none: true, value: 0, display: "None", source: { quote: "we have no loans" } });
+    expect(r.value.doc.current.slides[9]!.blocks[0]!.currency).toBeUndefined();
+    expect(await revise(doc, [{ ...debts, about: "netBurn" } as Op], {}, on())).toMatchObject({ error: "invalid_ops", issues: ["ops.0.none: only loan repayments can be none"] });
+    expect(await revise(doc, [{ ...mrr, unit: "count" } as Op], {}, on())).toMatchObject({ error: "invalid_ops", issues: ["ops.0.unit: that number takes the unit money"] });
+    expect(await revise(doc, [{ ...mrr, about: "waitlistSignups" } as Op], {}, on())).toMatchObject({ error: "invalid_ops", issues: ["ops.0.about: that number can't be typed: choose one from the list"] });
+  });
+
+  it("keeps S1's typed number with the switch off: no about, pounds by default", async () => {
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
+    const r = await revise(await deck(), [mrr], {}, on());
+    if (!r.ok) throw new Error(r.error);
+    const b = r.value.doc.current.slides[3]!.blocks.at(-1)!;
+    expect(b).toMatchObject({ display: "£6,200", currency: "GBP" });
+    expect(b.about).toBeUndefined();
+    expect(b.periodWords).toBeUndefined();
+  });
+
+  it("clears a Need for evidence once a number of it lands", async () => {
+    const doc = await deck((s) => s.map((x, i) => (i === 3 ? { ...x, needs: [{ id: "nd_mrrmrr01", text: "monthly recurring revenue", evidence: "recurring_revenue" }, { id: "nd_keepme01", text: "the share still using it after 3 months", evidence: "retention" }] } : x)));
+    const r = await revise(doc, [{ ...mrr, currency: "GBP" } as Op], {}, on());
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[3]!.needs.map((n) => n.evidence)).toEqual(["retention"]);
+  });
+
+  it("keeps a number outside S1's three frozen when the switch is off", async () => {
+    const people = block({ id: "mb_people01", meaning: "waitlistPeople", name: "People on your list", value: 40, display: "40", periodWords: "as of 26 Nov", noun: "people", weeks: undefined, source: { kind: "audience" } });
+    const doc = await deck((s) => s.map((x, i) => (i === 5 ? { ...x, layout: "big_number", blocks: [people] } : x)));
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
+    const r = await revise(doc, [{ change: "refresh_numbers" }], {}, on());
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[5]!.blocks[0]).toEqual(people);
+    expect(r.value.changed.map((c) => c.name)).toEqual(["sign-ups"]);
   });
 });

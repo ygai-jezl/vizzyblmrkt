@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { TenantCollection } from "@/lib/tenant";
 import { agentInsightsSummary } from "@/lib/insights/agentApi";
-import { fillBlock, metricReader, numberOptions, refreshBlocks, sameRequest, sameTyped, typedBlock } from "./metrics";
+import { deckCurrency, fillBlock, metricReader, numberOptions, refreshBlocks, requestOf, sameRequest, sameTyped, typedBlock } from "./metrics";
 import { ACME, NOW, block, slide, weeksOf } from "./testing/fixtures";
 
 const DAY = 86_400_000;
@@ -140,5 +140,61 @@ describe("refreshing numbers", () => {
     expect(again.changed).toEqual([]);
     expect(sameRequest(old, { meaning: "waitlistSignups", grain: "total" })).toBe(true);
     expect(sameRequest(old, { meaning: "waitlistSignups", grain: "total", weeks: 4 })).toBe(false);
+  });
+});
+
+describe("real numbers (RAISE_NUMBERS_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const people = () => block({ id: "mb_people01", meaning: "waitlistPeople", name: "People on your list", value: 40, display: "40", weeks: undefined, noun: "people", periodWords: "as of 26 Nov", source: { kind: "audience" } });
+  const visits = () =>
+    block({ id: "mb_visits01", meaning: "ga4Sessions", name: "Visits to your website", value: 2140, display: "2,140", weeks: undefined, days: 28, noun: "visits", connectionId: "dcn_ga", periodWords: "28 days to 24 Nov", source: { kind: "connected", connector: "Google Analytics" } });
+
+  it("fill again only S1's three while off, and any registry number with its window and connection while on", () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    expect(requestOf(block())).toEqual({ id: "mb_aaaaaaaa", meaning: "waitlistSignups", grain: "total", weeks: 12 });
+    expect(requestOf(people())).toBeNull();
+    expect(requestOf(block({ grain: "month", months: 3, weeks: undefined }))).toBeNull();
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    expect(requestOf(people())).toEqual({ id: "mb_people01", meaning: "waitlistPeople", grain: "total" });
+    expect(requestOf(visits())).toEqual({ id: "mb_visits01", meaning: "ga4Sessions", grain: "total", days: 28, connectionId: "dcn_ga" });
+    // A request that leaves the window or connection out is the stored block's own.
+    expect(sameRequest(visits(), { meaning: "ga4Sessions", grain: "total" })).toBe(true);
+    expect(sameRequest(visits(), { meaning: "ga4Sessions", grain: "total", days: 90 })).toBe(false);
+    expect(sameRequest(visits(), { meaning: "ga4Sessions", grain: "total", connectionId: "dcn_other" })).toBe(false);
+  });
+
+  it("keep a tool's figure, with a warning, when its connection can't be read on a refresh", async () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    const reader = metricReader(ACME, { now: () => NOW, weekly: async () => weeksOf(Array(12).fill(5)), launches: async () => null });
+    const r = await refreshBlocks(reader, [slide({ blocks: [visits()] })]);
+    expect(r.slides[0]!.blocks[0]).toEqual(visits());
+    expect(r.changed).toEqual([]);
+    expect(r.warnings).toEqual(["Google Analytics couldn't be read, so slide 1 keeps its 26 Nov figure."]);
+  });
+
+  it("type what a number is, its month and none, and say so in its words", () => {
+    const mrr = typedBlock({ name: "MRR", value: 6200, unit: "money", currency: "USD", about: "mrr", period: "2026-10", from: "Stripe" }, { typedBy: "usr_admin" }, NOW);
+    expect(mrr).toMatchObject({ about: "mrr", period: "2026-10", periodWords: "Oct 2026", display: "$6,200", currency: "USD" });
+    expect(mrr.noun).toBeUndefined();
+    const profit = typedBlock({ name: "Profit", value: 41000, unit: "money", currency: "GBP", about: "netProfit12m", period: "2026-09" }, { typedBy: "usr_admin" }, NOW);
+    expect(profit.periodWords).toBe("12 months to Sep 2026");
+    const none = typedBlock({ name: "Loan repayments", value: 300, unit: "money", about: "debtRepayments", none: true }, { typedBy: "usr_admin" }, NOW);
+    expect(none).toMatchObject({ value: 0, none: true, display: "None" });
+    expect(none.currency).toBeUndefined();
+    // none is for loan repayments only.
+    expect(typedBlock({ name: "Burn", value: 300, unit: "money", about: "netBurn", none: true }, { typedBy: "usr_admin" }, NOW)).toMatchObject({ value: 300, display: "£300" });
+    const months = typedBlock({ name: "Retention", value: 62, unit: "share", about: "retainedShare" }, { typedBy: "usr_admin" }, NOW);
+    expect(months).toMatchObject({ display: "62%", noun: "people" });
+    expect(sameTyped(mrr, { name: "MRR", value: 6200, unit: "money", currency: "USD", about: "mrr", period: "2026-10", from: "Stripe" })).toBe(true);
+    expect(sameTyped(mrr, { name: "MRR", value: 6200, unit: "money", currency: "USD", about: "arr", period: "2026-10", from: "Stripe" })).toBe(false);
+    expect(sameTyped(mrr, { name: "MRR", value: 6200, unit: "money", currency: "USD", about: "mrr", period: "2026-09", from: "Stripe" })).toBe(false);
+  });
+
+  it("take a deck's currency from its last amount", () => {
+    expect(deckCurrency([slide({ blocks: [block()] })])).toBeNull();
+    const usd = typedBlock({ name: "Raising", value: 250000, unit: "money", currency: "USD" }, { typedBy: "usr_admin" }, NOW);
+    const eur = typedBlock({ name: "Burn", value: 18000, unit: "money", currency: "EUR" }, { typedBy: "usr_admin" }, NOW);
+    expect(deckCurrency([slide({ blocks: [usd] }), slide({ blocks: [eur, block()] })])).toBe("EUR");
   });
 });

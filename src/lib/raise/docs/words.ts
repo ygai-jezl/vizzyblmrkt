@@ -1,4 +1,5 @@
-import type { LayoutKey, OutlineId, SectionKey, ServerMeaning, SourceLabel } from "./types";
+import type { MeasureKey } from "@/lib/metrics/measures";
+import type { LayoutKey, OutlineId, SectionKey, SourceLabel } from "./types";
 
 /**
  * Every string people see in the Raise kit, in one place, so the help page can quote them and a
@@ -115,6 +116,10 @@ export const MISSING_WORDS = {
   borrow: "how much you want to borrow",
   sales: "monthly sales",
   repayment: "how repayments fit your sales",
+  /** A lender pack's cover, with RAISE_NUMBERS_ENABLED. */
+  trading: "when you started trading",
+  /** A lender pack's use of funds, with RAISE_NUMBERS_ENABLED. */
+  ownMoney: "how much of your own money goes in",
 } as const;
 export type MissingKey = keyof typeof MISSING_WORDS;
 
@@ -129,23 +134,86 @@ export const needCalloutOnly = (what: string) => `Needs: ${what}. Add it here.`;
 
 // ----- Numbers ---------------------------------------------------------------------------------
 
+/** A number's name on its slide, for every number in the measure registry (src/lib/metrics/measures.ts). */
 export const BLOCK_NAME = {
   waitlistSignups: "Sign-ups to your launches",
   waitlistWeekly: "Sign-ups a week",
+  waitlistMonthly: "Sign-ups a month",
   signupGrowth: "Sign-up growth",
-  launchSignups: (launch: string) => `People on ${launch}`,
-} as const;
+  launchSignups: (launch: string | number) => `People on ${launch}`,
+  waitlistPeople: "People on your list",
+  reachablePeople: "People on your list you may email",
+  siteSignups: "People who joined on your site",
+  activeProductUsers: (product: string | number) => `Active people on ${product}`,
+  productUsers: (product: string | number) => `People signed up to ${product}`,
+  activationRate: (product: string | number) => `People who finished getting started on ${product}`,
+  inviteSignupRate: "People you invited who signed up",
+  ga4Sessions: "Visits to your website",
+  cfVisits: "Visits to your website",
+  searchClicks: "Clicks from Google Search",
+  ga4KeyEvents: "Key actions on your website",
+  mrr: "Monthly recurring revenue",
+  monthlyRevenue: "Revenue by month",
+  payingCustomers: "Paying customers",
+  arr: "Annual recurring revenue",
+  retainedShare: "Still using it after 3 months",
+  grossMargin: "Gross margin",
+  netBurn: "Net burn",
+  runwayMonths: "Months of runway",
+  netProfit12m: "Profit, last 12 months",
+  debtRepayments: "Loan repayments each month",
+  cashFlowForecast: "Cash flow forecast",
+  salesForecast: "Sales forecast",
+} as const satisfies Record<MeasureKey, string | ((name: string | number) => string)> & Record<string, unknown>;
 
 /** The short name a change note uses for a number. */
 export const BLOCK_SHORT = {
   waitlistSignups: "sign-ups",
   signupGrowth: "sign-up growth",
   launchSignups: "people on the launch",
+  waitlistPeople: "people on your list",
+  reachablePeople: "people you may email",
+  siteSignups: "people who joined on your site",
+  activeProductUsers: "active people",
+  productUsers: "people signed up to the product",
+  activationRate: "people who finished getting started",
+  inviteSignupRate: "invited people who signed up",
+  ga4Sessions: "visits",
+  cfVisits: "visits",
+  searchClicks: "search clicks",
+  ga4KeyEvents: "key actions",
+  mrr: "monthly recurring revenue",
+  monthlyRevenue: "revenue by month",
+  payingCustomers: "paying customers",
+  arr: "annual recurring revenue",
+  retainedShare: "the share still using it",
+  grossMargin: "gross margin",
+  netBurn: "net burn",
+  runwayMonths: "months of runway",
+  netProfit12m: "profit",
+  debtRepayments: "loan repayments",
+  cashFlowForecast: "cash flow forecast",
+  salesForecast: "sales forecast",
   typed: "number",
+} as const satisfies Record<MeasureKey | "typed", string>;
+
+/** A number's period on its slide, beside its figure. */
+export const PERIOD_WORDS = {
+  weeks: (n: number | string, to: number | string) => `${n} weeks to ${to}`,
+  months: (n: number | string, to: number | string) => `${n} months to ${to}`,
+  days: (n: number | string, to: number | string) => `${n} days to ${to}`,
+  /** Active people, by the product's quiet clock. */
+  lastDays: (n: number | string) => `in the last ${n} days`,
+  allTime: "all time",
+  /** Cloudflare samples busy sites, so its visits are an estimate. */
+  estimate: "Cloudflare estimate",
+  /** A typed loan repayment of none. */
+  none: "None",
 } as const;
 
 export const LABEL_WORDS = {
   seen: "Seen by YouGrow",
+  from: (tool: string | number) => `from ${tool}`,
   typed: "Typed by you",
   saidInChat: "said in chat",
   fillsOnSave: "Fills when you save",
@@ -223,10 +291,35 @@ export const CLAIM_WORDS = {
     waitlistSignups: "sign-ups to all your launches",
     launchSignups: "people on one launch",
     signupGrowth: "the change in sign-ups",
-  } satisfies Record<ServerMeaning, string>,
+    waitlistPeople: "people on your list",
+    reachablePeople: "people on your list you may email",
+    siteSignups: "people who joined on your site",
+    activeProductUsers: "people active in one product",
+    productUsers: "people signed up to one product",
+    activationRate: "people who finished getting started",
+    inviteSignupRate: "invited people who signed up",
+    ga4Sessions: "visits to your website",
+    cfVisits: "visits to your website",
+    searchClicks: "clicks from search",
+    ga4KeyEvents: "key actions on your website",
+    mrr: "an amount of money",
+    monthlyRevenue: "an amount of money",
+    payingCustomers: "paying customers",
+    arr: "an amount of money",
+    retainedShare: "the share still using it",
+    grossMargin: "a share of revenue",
+    netBurn: "an amount of money",
+    runwayMonths: "months",
+    netProfit12m: "an amount of money",
+    debtRepayments: "an amount of money",
+    cashFlowForecast: "an amount of money",
+    salesForecast: "an amount of money",
+  } satisfies Record<MeasureKey, string>,
   is: {
     level: "a count as of now",
-    total: (weeks: number) => `a total over ${weeks} weeks`,
+    total: (weeks: number | string) => `a total over ${weeks} weeks`,
+    totalMonths: (months: number | string) => `a total over ${months} months`,
+    totalDays: (days: number | string) => `a total over ${days} days`,
     change: "a change between two halves of the weeks",
     typed: "one figure, not one a week or a month",
   },
@@ -416,6 +509,10 @@ export const CHANGE_WARNINGS = {
   layoutHidesNumbers: (n: number) => `Slide ${n}'s layout shows numbers only inside its words: rewrite the slide to use the number, or change its layout to Big number.`,
   noData: (n: number, what: string) => `YouGrow has no ${what} to show yet, so slide ${n} shows a Needs instead.`,
   notRewritten: (n: number) => `I couldn't rewrite slide ${n} just now, so it is as it was.`,
+  /** The fix pass after a draft (RAISE_NUMBERS_ENABLED). */
+  claimsFixed: (n: number) => `Vizzy changed the words on slide ${n} to match its number.`,
+  /** A refresh that couldn't read a tool's number again: the block keeps its figure. */
+  keptFigure: (tool: string | number, n: number | string, day: string | number) => `${tool} couldn't be read, so slide ${n} keeps its ${day} figure.`,
   addOutline: (n: number) => `I couldn't write slide ${n} just now, so it says what goes there.`,
   emptyNotes: (n: number) => `I couldn't write new notes for slide ${n} just now, so they are as they were.`,
 } as const;
@@ -432,6 +529,13 @@ export const OP_ISSUES = {
   noLaunch: (name: string) => `no launch called "${name}"`,
   needsLaunch: "say which launch",
   notInQuote: (digits: string) => `the number ${digits} isn't in what the person said`,
+  /** RAISE_NUMBERS_ENABLED: an amount with no currency, on a deck with no amount to take one from. */
+  currencyNeeded: "say which currency: GBP, USD or EUR",
+  aboutUnit: (unit: string | number) => `that number takes the unit ${unit}`,
+  aboutNotTyped: "that number can't be typed: choose one from the list",
+  noneOnlyDebts: "only loan repayments can be none",
+  notFilled: "YouGrow can't fill that number here: type it with typed_number, or choose one get_raise_doc lists",
+  noProduct: (name: string | number) => `no product called "${name}"`,
   scaledQuote: (digits: string) =>
     `these words name a figure in thousands or millions, so they hold no exact figure: quote only the words with ${digits}, or ask for the exact figure`,
 } as const;

@@ -254,7 +254,9 @@ describe("numbers by N ref, said only as big as they are", () => {
     expect(prompt).toContain("Write the noun a number's line gives right after its token, and no other.");
     expect(prompt).toContain("Never call a number weekly, monthly, total, all or growing unless its line says so.");
     expect(prompt).toContain("Never call a number strong, rapid or fast.");
-    expect(prompt).toContain("Needs for numbers are added by YouGrow: write a need only for words that are missing.");
+    // Off, nothing adds the Needs for numbers, so the model still writes them, as in S1.
+    expect(prompt).not.toContain("Needs for numbers are added by YouGrow");
+    expect(prompt).toContain('- When something a slide needs is not in the pack or the numbers, leave it out and add a short "needs" line saying what is missing, such as "monthly sales" or "how much you\'re raising". Never guess.');
     expect(prompt).toContain("4. traction (layout chart): proof people want it: the strongest numbers listed, said only as big as they are.");
     expect(prompt).not.toContain("weekly sign-ups chart");
     expect(draftPrompt(pack, outlineFor("lender", "loan"), {}, NOW)).toContain("the business's sales for each of the last 12 months");
@@ -319,6 +321,9 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     for (const l of lines) expect(l).not.toMatch(/\b50\b|\b6 people/);
     // Demand is had, so nothing is missing; the pack no longer adds its own demand Need.
     expect(prompt).not.toContain("Missing, YouGrow adds a Needs");
+    // YouGrow adds the Needs for numbers, so the model writes them only for words.
+    expect(prompt).toContain("- Needs for numbers are added by YouGrow: write a need only for words that are missing. When a slide's line says what is missing, never write around it.");
+    expect(prompt).not.toContain("monthly sales");
     expect(pack.missing).not.toContain("demand");
   });
 

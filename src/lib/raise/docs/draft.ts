@@ -275,6 +275,22 @@ export function numbersText(pack: RaisePack, outline?: Outline): string {
   return out.length ? out.join("\n") : "(none has data yet: YouGrow adds the Needs for numbers)";
 }
 
+/**
+ * The prompts' rule for Needs. With the menu (RAISE_NUMBERS_ENABLED) YouGrow adds the Needs for
+ * numbers, so the model writes them only for words; without it, as S1 said, the model writes the
+ * Needs for numbers too, since nothing else adds them.
+ */
+export const NEEDS_RULE = {
+  draft: {
+    menu: '- Needs for numbers are added by YouGrow: write a need only for words that are missing. When a slide\'s line says what is missing, never write around it.\n- When words a slide needs are not in the pack, leave them out and add a short "needs" line saying what is missing, such as "team bios" or "who you compete with". Never guess.',
+    s1: '- When something a slide needs is not in the pack or the numbers, leave it out and add a short "needs" line saying what is missing, such as "monthly sales" or "how much you\'re raising". Never guess.',
+  },
+  revise: {
+    menu: '- Needs for numbers are added by YouGrow: write a need only for words that are missing.\n- When words the slide needs are not in the deck or the pack, leave them out and add a short "needs" line saying what is missing. Never guess.',
+    s1: '- When something the slide needs is not in the deck, the pack or the numbers, leave it out and add a short "needs" line saying what is missing. Never guess.',
+  },
+} as const;
+
 export function draftPrompt(pack: RaisePack, outline: Outline, input: Pick<DraftInput, "brief">, today: Date): string {
   return renderPrompt(DRAFT_PROMPT.id, {
     brand_name: brandForPrompt(pack.brandName),
@@ -284,6 +300,7 @@ export function draftPrompt(pack: RaisePack, outline: Outline, input: Pick<Draft
     pack: packText(pack),
     authors: authorsText(pack),
     numbers: numbersText(pack, outline),
+    needs_rule: pack.menu ? NEEDS_RULE.draft.menu : NEEDS_RULE.draft.s1,
     brief: fenced(clip(input.brief, 1500)) || "(none)",
     today: today.toISOString().slice(0, 10),
   });

@@ -4,6 +4,7 @@ import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { claimsIn } from "./claims";
 import {
   ModelSlideSchema,
+  NEEDS_RULE,
   NUMBER_TELL,
   audienceWords,
   authorsText,
@@ -132,6 +133,7 @@ export function revisePrompt(deck: DeckKind, slides: readonly Slide[], tasks: re
     pack: packText(pack),
     authors: authorsText(pack),
     numbers: numbersText(pack, outlineFor(deck.audience, deck.stage)),
+    needs_rule: pack.menu ? NEEDS_RULE.revise.menu : NEEDS_RULE.revise.s1,
     today: now.toISOString().slice(0, 10),
   });
 }

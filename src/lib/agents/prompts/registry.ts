@@ -2460,8 +2460,7 @@ Rules:
 - Write the noun a number's line gives right after its token, and no other.
 - Never call a number weekly, monthly, total, all or growing unless its line says so.
 - Never call a number strong, rapid or fast.
-- Needs for numbers are added by YouGrow: write a need only for words that are missing. When a slide's line says what is missing, never write around it.
-- When words a slide needs are not in the pack, leave them out and add a short "needs" line saying what is missing, such as "team bios" or "who you compete with". Never guess.
+[[needs_rule]]
 - A team slide's "people" come only from the team list: {"author":"A2","line":"..."}, the line drawn from what the pack says about them.
 - Compare rows come only from the pack.
 - "sources": the ids of the pack lines each slide drew on, such as "P3".
@@ -2520,8 +2519,7 @@ Rules:
 - Write the noun a number's line gives right after its token, and no other.
 - Never call a number weekly, monthly, total, all or growing unless its line says so.
 - Never call a number strong, rapid or fast.
-- Needs for numbers are added by YouGrow: write a need only for words that are missing.
-- When words the slide needs are not in the deck or the pack, leave them out and add a short "needs" line saying what is missing. Never guess.
+[[needs_rule]]
 - A team slide's "people" come only from the team list: {"author":"A2","line":"..."}.
 - Compare rows come only from the deck and the pack.
 - "sources": the ids of the pack lines the slide drew on, such as "P3".

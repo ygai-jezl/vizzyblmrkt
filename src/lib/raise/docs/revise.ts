@@ -502,6 +502,9 @@ export interface Revised {
 
 const fail = (status: number, error: string, extra: { issues?: string[]; version?: number } = {}): RaiseResult<never> => ({ ok: false, status, error, ...extra });
 
+/** Numbers a lender pack never shows (RAISE_NUMBERS_ENABLED): sign-ups and their growth. */
+const LENDER_NOT_SHOWN: ReadonlySet<string> = new Set(["waitlistSignups", "signupGrowth"]);
+
 /**
  * Apply Vizzy's changes to the deck as it is (version `baseVersion`) and save one new version, by
  * Vizzy. The caller has checked the switch, the role, brandCanUse and the limits.
@@ -651,6 +654,11 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
         const entry = measureOf(op.meaning);
         if ((!numbersOn && !isServerMeaning(op.meaning)) || typedOnlyMeasure(entry)) {
           issues.push(`ops.${i}.meaning: ${OP_ISSUES.notFilled}`);
+          break;
+        }
+        // On, a lender pack never shows sign-ups or their growth: lenders look at sales.
+        if (numbersOn && doc.audience === "lender" && LENDER_NOT_SHOWN.has(op.meaning)) {
+          issues.push(`ops.${i}.meaning: ${OP_ISSUES.notForLenders}`);
           break;
         }
         const months = numbersOn ? op.months : undefined;

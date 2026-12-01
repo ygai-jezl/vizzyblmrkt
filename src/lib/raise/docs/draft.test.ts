@@ -386,6 +386,23 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     ]);
   });
 
+  it("never offers a lender pack sign-ups, even when what lenders look for can't be read", async () => {
+    const { metricReader } = await import("./metrics");
+    const real = metricReader(FERNHILL, { db, now: () => NOW, ...on().metrics });
+    // The evidence read fails, so S1's lines stand in for the menu.
+    const reader = { ...real, measures: { ...real.measures, once: () => Promise.reject(new Error("down")) } };
+    const pack = await raiseContext(FERNHILL, { audience: "lender", stage: "loan" }, { ...on().pack, db, loadTenant: async () => null, reader });
+    expect(pack.menu).toBeNull();
+    const prompt = draftPrompt(pack, outlineFor("lender", "loan"), {}, NOW);
+    expect(prompt).not.toContain("waitlistSignups");
+    expect(prompt).not.toContain("signupGrowth");
+    expect(prompt).toContain('launchSignups, launch "Acme beta"');
+    // Off, S1's lender pack is as it was.
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
+    const s1 = await raiseContext(FERNHILL, { audience: "lender", stage: "loan" }, { ...on().pack, db, loadTenant: async () => null, metrics: { db, ...on().metrics } });
+    expect(draftPrompt(s1, outlineFor("lender", "loan"), {}, NOW)).toContain("N1 waitlistSignups");
+  });
+
   const overclaim = () =>
     answer({
       3: { layout: "chart", headline: "{{b1}} teams signed up, strong demand", blocks: [{ key: "b1", ref: "N1", grain: "total" }] },

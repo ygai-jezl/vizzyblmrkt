@@ -742,6 +742,22 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(b.periodWords).toMatch(/^12 weeks to /);
   });
 
+  it("never puts sign-ups or their growth on a lender pack", async () => {
+    const r = await createRaiseDoc(
+      ACME,
+      { audience: "lender", stage: "loan", title: "Acme loan", slides: (await deck()).current.slides.slice(0, 5), sources: [], outline: "lender_loan", by: "vizzy", note: "First draft by Vizzy." },
+      { db, now: () => NOW },
+    );
+    if (!r.ok) throw new Error(r.error);
+    for (const meaning of ["waitlistSignups", "signupGrowth"] as const) {
+      expect(await revise(r.value, [{ change: "number", slide: 2, meaning }], {}, on())).toMatchObject({
+        ok: false,
+        error: "invalid_ops",
+        issues: ["ops.0.meaning: a lender pack never shows sign-ups or their growth: use people on your list, or type the sales"],
+      });
+    }
+  });
+
   it("keeps a number outside S1's three frozen when the switch is off", async () => {
     const people = block({ id: "mb_people01", meaning: "waitlistPeople", name: "People on your list", value: 40, display: "40", periodWords: "as of 26 Nov", noun: "people", weeks: undefined, source: { kind: "audience" } });
     const doc = await deck((s) => s.map((x, i) => (i === 5 ? { ...x, layout: "big_number", blocks: [people] } : x)));

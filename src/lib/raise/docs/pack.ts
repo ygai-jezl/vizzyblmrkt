@@ -272,12 +272,16 @@ export async function raiseContext(ctx: TenantContext, ask: { audience: DeckAudi
     missing.push("sales", "borrow", "repayment");
   }
 
+  // A lender pack never offers sign-ups or their growth with real numbers on, even when the
+  // evidence couldn't be read and S1's lines stand in for the menu: lenders look at sales.
+  const shown: NumberOptions = numbersOn && ask.audience === "lender" ? { ...numbers, waitlist: { weeks: numbers.waitlist.weeks, hasData: false }, growth: { hasData: false } } : numbers;
+
   return {
     brandName,
     parts,
     lines,
     voice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice }),
-    numbers,
+    numbers: shown,
     kind: held?.kind ?? null,
     menu,
     authors: team.map((a, i) => ({ ref: `A${i + 1}`, id: a.id, name: clean(a.name).slice(0, L.personName), role: clean(a.role).slice(0, L.personRole), bio: clean(a.bio) })),

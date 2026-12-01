@@ -536,6 +536,8 @@ export const OP_ISSUES = {
   noneOnlyDebts: "only loan repayments can be none",
   notFilled: "YouGrow can't fill that number here: type it with typed_number, or choose one get_raise_doc lists",
   noProduct: (name: string | number) => `no product called "${name}"`,
+  /** RAISE_NUMBERS_ENABLED: lenders look at sales, never sign-ups. */
+  notForLenders: "a lender pack never shows sign-ups or their growth: use people on your list, or type the sales",
   scaledQuote: (digits: string) =>
     `these words name a figure in thousands or millions, so they hold no exact figure: quote only the words with ${digits}, or ask for the exact figure`,
 } as const;

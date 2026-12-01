@@ -440,8 +440,8 @@ describe("their points in a review (REFRESH_THEIR_POINTS_ENABLED)", () => {
     // The competitor article's points read afresh (the one with a number left out) and the brief's, against the copy.
     expect(covered).toHaveBeenCalledWith(ctx, [PRICING, PROMPTS, COVERED_ONE], BODY, { db });
     expect(r!.evidence.filter((e) => e.kind === "their_point")).toEqual([
-      expect.objectContaining({ text: PRICING, url: null, year: null, detail: "Rivalco" }),
-      expect.objectContaining({ text: PROMPTS, url: null, year: null, detail: "Rivalco" }),
+      expect.objectContaining({ text: PRICING, url: null, year: null, detail: "Rivalco", names: ["Rivalco"] }),
+      expect.objectContaining({ text: PROMPTS, url: null, year: null, detail: "Rivalco", names: ["Rivalco"] }),
     ]);
     expect(generate).toHaveBeenCalledTimes(1);
     expect(prompts[0]).toContain("a point competitors' articles on this question make that the article doesn't (a their_point item)");
@@ -482,7 +482,7 @@ describe("their points in a review (REFRESH_THEIR_POINTS_ENABLED)", () => {
   });
 
   it("never lets their point back a figure, a link or their name", () => {
-    const point = { id: "e7", kind: "their_point" as const, text: PRICING, url: null, year: null, detail: "Rivalco, Other Co" };
+    const point = { id: "e7", kind: "their_point" as const, text: PRICING, url: null, year: null, detail: "Rivalco, Other Co, Third Co and 1 more", names: ["Rivalco", "Other Co", "Third Co", "Fourth, Ltd"] };
     const ev = new Map([["e7", point]]);
     const section = (text: string) => ({ kind: "answer_search", old: null, new: `## What does tracking cost a small team?\n\n${text} ${Array.from({ length: 36 }, (_, i) => `word${i % 9}`).join(" ")}.`, after: "How does it work?", evidence: ["e7"], why: "" });
     expect(checkProposal(BODY, section("Plans differ by how many prompts you track."), ev, new Set(), "p1")).toMatchObject({ kind: "answer_search" });
@@ -490,7 +490,8 @@ describe("their points in a review (REFRESH_THEIR_POINTS_ENABLED)", () => {
     expect(checkProposal(BODY, section("Most teams pay 40% less."), new Map([["e7", { ...point, text: `${PRICING}, 40% less` }]]), new Set(), "p1")).toBeNull();
     // A link to their page, or any page the evidence doesn't name.
     expect(checkProposal(BODY, section("See [their prices](https://rivalco.example/pricing)."), ev, new Set(), "p1")).toBeNull();
-    // Their name.
+    // Their name: any of them, also one past the first three, and one with a comma in it.
     expect(checkProposal(BODY, section("Unlike Rivalco, plans differ by prompts."), ev, new Set(), "p1")).toBeNull();
+    expect(checkProposal(BODY, section("Unlike Fourth, Ltd, plans differ by prompts."), ev, new Set(), "p1")).toBeNull();
   });
 });

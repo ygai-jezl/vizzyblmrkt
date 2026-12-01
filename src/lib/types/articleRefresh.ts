@@ -79,6 +79,8 @@ export interface ReviewEvidence {
   detail: string;
   /** Numbers in its text that came from competitors' words (a question research was led to by them): never support for a change. */
   theirFigures?: string[];
+  /** A their_point's makers, every one, by name: a change standing on it never names any of them. */
+  names?: string[];
 }
 
 export const PROPOSAL_KINDS = ["newer_figure", "answer_search", "new_question", "product_fact", "note", "dead_source", "source_link"] as const;

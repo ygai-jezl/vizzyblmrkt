@@ -524,7 +524,12 @@ async function theirPointsEvidence(ctx: TenantContext, plan: ContentPlan, node: 
   const ms = Math.min(REVIEW.THEIR_POINTS_MS, deadlineMs - Date.now() - 3_000);
   const checked = await inTime(() => (deps.coveredIn ?? coveredIn)(ctx, points, node.body, { db: deps.db }), ms);
   if (!checked) return [];
-  return checked.missing.slice(0, REVIEW.MAX_THEIR_POINTS).map((text) => ({ kind: "their_point" as const, text, url: null, year: null, detail: [...(by.get(text) ?? [])].slice(0, 3).join(", ") }));
+  return checked.missing.slice(0, REVIEW.MAX_THEIR_POINTS).map((text) => {
+    const names = [...(by.get(text) ?? [])].slice(0, 10);
+    // The person sees the first few; the check that a change never names them reads every one.
+    const detail = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+    return { kind: "their_point" as const, text, url: null, year: null, detail, names };
+  });
 }
 
 async function brandStep(ctx: TenantContext, { review, plan, node, usage, deadlineMs }: StepInput, deps: ReviewDeps): Promise<StepResult> {

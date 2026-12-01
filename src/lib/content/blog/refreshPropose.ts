@@ -69,8 +69,8 @@ const STANDS_ON: Record<ProposalKind, ReviewEvidence["kind"][]> = {
 export const THEIR_POINTS_ASK =
   " Or cover, in your own words, a point competitors' articles on this question make that the article doesn't (a their_point item): never their wording, and never a figure, name or link from it.";
 
-/** The competitors a their_point item names (its `detail`), for the check that a change never names one. */
-const theirNames = (e: ReviewEvidence) => (e.kind === "their_point" ? e.detail.split(",").map((n) => n.trim()).filter((n) => n.length >= 3) : []);
+/** Every competitor that makes a their_point item's point, from its list of names, for the check that a change never names one. */
+const theirNames = (e: ReviewEvidence) => (e.kind === "their_point" ? (e.names ?? []).map((n) => n.trim()).filter((n) => n.length >= 3) : []);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The closing sections a new section goes before, when it names none to follow. */

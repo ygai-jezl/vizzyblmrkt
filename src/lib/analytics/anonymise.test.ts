@@ -73,7 +73,7 @@ class FakeMirror {
   private select(rows: FakeRow[], sql: string, params: Record<string, unknown>): Record<string, unknown>[] {
     const fields = [...sql.matchAll(/JSON_QUERY\(keyed\.data, '\$\.(\w+)'\) AS d_(\d+)/g)].map((m) => m[1] ?? "");
     const cutoff = BigInt(String(params.cutoff_micros));
-    const max = Number(params.max_docs);
+    const max = Number(sql.match(/LIMIT (\d+)/)?.[1]);
     const keyOf = (r: FakeRow) => r.document_id ?? r.document_name.split("/").pop() ?? "";
     const anon = (r: FakeRow) => (r.data ? JSON.parse(r.data)[ANON_MARK] === true : false);
     const cuts = new Map<string, bigint>();
@@ -510,7 +510,7 @@ describe("the sweep", () => {
     const result = await sweepRegion("us", { deadlineMs: NOW + 60_000, collections: ["signups"] }, { ...deps(), maxDocs: 2 });
 
     expect(result.tables[0]).toEqual({ collection: "signups", state: "capped", docs: 2, rows: 6, left: 1 });
-    expect(mirror.calls.find((c) => c.kind === "select")!.params.max_docs).toBe(2);
+    expect(mirror.calls.find((c) => c.kind === "select")!.sql).toMatch(/LIMIT 2\s/);
     expect(SWEEP.MAX_DOCS).toBeGreaterThan(2);
     const next = await sweepRegion("us", { deadlineMs: NOW + 60_000, collections: ["signups"] }, { ...deps(), maxDocs: 2 });
     expect(next.tables[0]).toMatchObject({ state: "done", docs: 1, left: 0 });
@@ -538,6 +538,9 @@ describe("batches and SQL", () => {
     expect(projected).toEqual([...SIGNUP_KEEP]);
     expect(sql).not.toMatch(/aiConversation|email|firstName/);
     expect(() => selectSql("`p.d.t`", ["bad field"])).toThrow();
+    expect(() => selectSql("`p.d.t`", SIGNUP_KEEP, 0)).toThrow();
+    expect(() => selectSql("`p.d.t`", SIGNUP_KEEP, 1.5)).toThrow();
+    expect(sql).toContain(`LIMIT ${SWEEP.MAX_DOCS}`);
     const merge = mergeSql("`p.d.signups_raw_changelog`");
     expect(merge).toContain("T.timestamp = TIMESTAMP_MICROS(CAST(S.ts_micros AS INT64))");
     expect(merge).toContain("old_data = NULLIF(S.new_old_data, '')");

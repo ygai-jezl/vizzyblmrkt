@@ -312,12 +312,14 @@ export function batchDocuments(docs: readonly PlannedDocument[], maxRows: number
 const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 /**
- * The documents to anonymise and all their rows. `@cutoff_micros` is now less SWEEP.BUFFER_MS,
- * `@max_docs` the cap; `pending_docs` counts every document due, before the cap. `table` comes from
- * mirrorTable (env-only identifiers); the field names are the constant keep-lists.
+ * The documents to anonymise and all their rows. `@cutoff_micros` is now less SWEEP.BUFFER_MS and
+ * `maxDocs` the cap, written in as a checked whole number; `pending_docs` counts every document
+ * due, before the cap. `table` comes from mirrorTable (env-only identifiers); the field names are
+ * the constant keep-lists.
  */
-export function selectSql(table: string, fields: readonly string[]): string {
+export function selectSql(table: string, fields: readonly string[], maxDocs: number = SWEEP.MAX_DOCS): string {
   for (const f of fields) if (!FIELD_NAME.test(f)) throw new Error("invalid_field_name");
+  if (!Number.isSafeInteger(maxDocs) || maxDocs < 1 || maxDocs > 100_000) throw new Error("invalid_max_docs");
   const projected = [
     ...fields.map((f, i) => `JSON_QUERY(keyed.data, '$.${f}') AS d_${i}`),
     ...fields.map((f, i) => `JSON_QUERY(keyed.old_data, '$.${f}') AS o_${i}`),
@@ -346,7 +348,7 @@ export function selectSql(table: string, fields: readonly string[]): string {
       SELECT doc_key, COUNT(*) OVER () AS pending_docs
       FROM pending
       ORDER BY cut_ts, doc_key
-      LIMIT @max_docs
+      LIMIT ${maxDocs}
     )
     SELECT
       keyed.doc_key, keyed.event_id, keyed.document_name, keyed.operation,
@@ -508,9 +510,9 @@ export async function sweepTable(
   try {
     raw = await deps.query<RawRow>(
       target,
-      selectSql(table, fields),
-      { cutoff_micros: opts.cutoffMicros.toString(), max_docs: deps.maxDocs },
-      { cutoff_micros: "STRING", max_docs: "INT64" },
+      selectSql(table, fields, deps.maxDocs),
+      { cutoff_micros: opts.cutoffMicros.toString() },
+      { cutoff_micros: "STRING" },
     );
   } catch (err) {
     return failWith(result, err);

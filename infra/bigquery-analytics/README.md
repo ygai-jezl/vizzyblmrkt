@@ -21,7 +21,11 @@ See the BigQuery add-on in `docs/self-host.md`, `docs/ARCHITECTURE-AND-DELIVERY.
 - **`widget_views` table** per dataset (app-owned, PII-free, partitioned by
   `ingest_day`, clustered by `tenant_id,campaign_id`), written by the beacon.
 - **IAM** on the App Hosting runtime SA: `bigquery.jobUser` (project) +
-  dataset-scoped `dataViewer` + `dataEditor` on each `widget_views` table.
+  dataset-scoped `dataViewer` + `dataEditor` on each `widget_views` table, and
+  `dataEditor` on each `signups_raw_changelog` and `email_events_raw_changelog`
+  table (table level, never the dataset), for the sweep below.
+- **Time travel of 48 hours** on each dataset (`timetravel` step), BigQuery's
+  shortest, down from the default 7 days.
 - **Least-privilege Eventarc invoker** (`serviceaccounts` step): each
   `firestore-bigquery-export` function already runs as its own dedicated per-instance
   SA (`ext-fsbq-<instance>@`, Firebase-managed, dataset-scoped). This step **reuses that
@@ -48,6 +52,7 @@ cd infra/bigquery-analytics
 ./setup.sh schema     <project>
 ./setup.sh serviceaccounts <project>
 ./setup.sh iam        <project>
+./setup.sh timetravel <project>
 ./setup.sh backfill   <project>
 ./setup.sh validate   <project>
 ```
@@ -58,7 +63,11 @@ Then **flip the flag** for the env and deploy:
 # apphosting.<env>.yaml
 - variable: ANALYTICS_BQ_ENABLED            { value: "true" }
 - variable: NEXT_PUBLIC_ANALYTICS_BQ_ENABLED { value: "true" }
+- variable: BQ_ANONYMISE_DELETED_ENABLED     { value: "true" }
 ```
+
+`BQ_ANONYMISE_DELETED_ENABLED` is separate and needs `iam` and `timetravel` first
+(see below). `npm run selfhost -- --apply addon:bigquery` runs both and turns it on.
 
 Commit + push the live branch and let the backend roll out. Re-run the whole
 sequence for each other project (e.g. production) once the first is validated.
@@ -85,6 +94,23 @@ sequence for each other project (e.g. production) once the first is validated.
   403s in the `ext-fsbq-*` Cloud Run request logs + BigQuery tables stop growing.
 - **Audit logs** (BigQuery DATA_READ/DATA_WRITE) are left as a deliberate manual
   step, see `iam`'s note.
-- **PII erasure**: a Firestore signup delete does not erase the BQ changelog
-  copy. `signups_latest` filters deletes out, but define a purge SLA for EU
-  tenants if GDPR erasure is in scope.
+- **Deleted rows are anonymised by a daily sweep** (ADR-0036,
+  `BQ_ANONYMISE_DELETED_ENABLED`, `src/lib/analytics/anonymise.ts`). The extension
+  keeps every version of a document in `<col>_raw_changelog`, and a DELETE row's
+  `old_data` holds the whole record. Once a day per region and table (from 03:00
+  UTC), the app finds documents with a DELETE older than 3 hours and rewrites every
+  row up to it: `data` and `old_data` keep only an allowlist (tenant, launch,
+  status, times, amount referred, UTM tags, the referrer's host, whether they were
+  referred; for email events tenant, launch, journey, step, arm, type and time)
+  plus `"_anon":true`, and the document's id and name (and an event's `signupId`
+  and `personId`) become one random token. A person who joined again keeps their
+  later rows. The typed views already leave deleted documents out, so analytics
+  don't change. Timing: anonymised within 27 hours of the delete (3 hours of
+  wait, then the next daily run; a run that is missed or capped carries on the
+  next day), the earlier versions readable by time travel for 48 hours more, then
+  7 days in Google's fail-safe, which nobody can query. Needs `iam`
+  (the table-level `dataEditor`) and `timetravel`. With the switch off, the
+  changelog keeps every version, as before.
+- **Streaming buffer**: BigQuery refuses to change rows streamed in the last 30 to
+  90 minutes. The sweep's 3 hour wait keeps clear of it; a clash leaves those rows
+  for the next day.

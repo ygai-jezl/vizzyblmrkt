@@ -215,6 +215,10 @@ export const KEPT_OFF = {
   },
   ANALYTICS_BQ_ENABLED: { addon: "bigquery", why: "needs the BigQuery datasets and export extensions" },
   NEXT_PUBLIC_ANALYTICS_BQ_ENABLED: { addon: "bigquery", why: "needs the BigQuery datasets and export extensions" },
+  BQ_ANONYMISE_DELETED_ENABLED: {
+    addon: "bigquery",
+    why: "rewrites deleted rows in the BigQuery mirror, so it needs the export extensions and setup.sh iam and timetravel (ADR-0036)",
+  },
   PASSWORD_SIGNIN_ENABLED: {
     addon: "password",
     why: "needs Identity Platform's Email/Password provider set up safely first (addon:password), and an email provider for the codes (addon:email)",

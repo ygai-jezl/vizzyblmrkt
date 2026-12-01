@@ -198,6 +198,10 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
               <strong>{NUMBER_DIALOG.typed}</strong> in <strong>{NUMBER_DIALOG.title}</strong>, and say where it&apos;s from.
             </li>
             <li>
+              An amount such as monthly recurring revenue, burn or loan repayments is for one month. Typed without one, it is for the
+              last full month, and the slide says which, such as &quot;Oct 2026&quot;.
+            </li>
+            <li>
               <strong>{STUDIO_WORDS.refresh}</strong> reads a tool&apos;s number from the same connection again. When it can&apos;t, the
               slide keeps the figure and the date it had.
             </li>

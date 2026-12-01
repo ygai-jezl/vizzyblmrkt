@@ -191,6 +191,24 @@ describe("real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(sameTyped(mrr, { name: "MRR", value: 6200, unit: "money", currency: "USD", about: "mrr", period: "2026-09", from: "Stripe" })).toBe(false);
   });
 
+  it("give a month's amount typed with no month the last full month, in UTC, only with the switch on", () => {
+    const by = { typedBy: "usr_admin" };
+    const mrr = { name: "MRR", value: 6200, unit: "money" as const, currency: "GBP" as const, about: "mrr" as const };
+    expect(typedBlock(mrr, by, NOW).period).toBeUndefined();
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    expect(typedBlock(mrr, by, NOW)).toMatchObject({ period: "2026-10", periodWords: "Oct 2026" });
+    // Just after midnight on 1 Dec in UTC, the last full month is November.
+    expect(typedBlock(mrr, by, new Date("2026-12-01T00:30:00.000Z")).period).toBe("2026-11");
+    expect(typedBlock(mrr, by, new Date("2027-01-15T10:00:00.000Z")).period).toBe("2026-12");
+    expect(typedBlock({ ...mrr, about: "netProfit12m", name: "Profit" }, by, NOW).periodWords).toBe("12 months to Oct 2026");
+    // A month given stands; none, a count and a number that isn't a month's get none.
+    expect(typedBlock({ ...mrr, period: "2026-08" }, by, NOW).period).toBe("2026-08");
+    expect(typedBlock({ ...mrr, name: "Loan repayments", about: "debtRepayments", none: true }, by, NOW).period).toBeUndefined();
+    expect(typedBlock({ name: "Runway", value: 14, unit: "count", about: "runwayMonths" }, by, NOW).period).toBeUndefined();
+    expect(typedBlock({ name: "Raising", value: 250000, unit: "money", currency: "GBP" }, by, NOW).period).toBeUndefined();
+  });
+
   it("say what a share is out of, so a percent of a small base never reads as more", async () => {
     vi.stubEnv("RAISE_KIT_ENABLED", "true");
     vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");

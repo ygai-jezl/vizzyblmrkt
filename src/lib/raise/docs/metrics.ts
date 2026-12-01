@@ -302,6 +302,15 @@ export function aboutUnit(about: MeasureKey): MetricBlock["unit"] | null {
   return u === "change" ? null : u;
 }
 
+/** Amounts that are a month's, or 12 months' (profit): typed with no month, they are for the last full one. */
+const MONTH_AMOUNTS: ReadonlySet<MeasureKey> = new Set(["mrr", "monthlyRevenue", "netBurn", "debtRepayments", "netProfit12m"]);
+
+/** The last full calendar month before `now`, in UTC: "2026-10" on 26 Nov 2026. */
+export function lastFullMonth(now: Date): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
 /** A typed number's none: only loan repayments can be none. */
 const isNone = (input: Pick<TypedInput, "none" | "about">) => input.none === true && input.about === "debtRepayments";
 
@@ -321,6 +330,9 @@ export function typedBlock(
   const per = input.per ?? null;
   const from = clip(input.from, L.typedFrom);
   const about = input.about ? measureOf(input.about) : null;
+  // RAISE_NUMBERS_ENABLED: an amount that is a month's, typed with no month, is for the last full one,
+  // so the day it was typed never reads as its month.
+  const period = input.period ?? (isRaiseNumbersEnabled() && !none && input.about && MONTH_AMOUNTS.has(input.about) ? lastFullMonth(now) : undefined);
   return compact({
     id: input.id ?? newId("mb"),
     meaning: "typed" as const,
@@ -328,7 +340,7 @@ export function typedBlock(
     name: clip(input.name, L.typedName) || "Number",
     noun: about?.noun ?? undefined,
     about: about?.key,
-    period: input.period,
+    period,
     none: none ? (true as const) : undefined,
     value,
     unit: input.unit,
@@ -336,7 +348,7 @@ export function typedBlock(
     per,
     series: series.length ? series : undefined,
     display: formatValue({ value, unit: input.unit, currency, per, ...(none ? { none: true as const } : {}) }),
-    periodWords: input.period ? typedPeriodWords(input.period, input.about === "netProfit12m") : undefined,
+    periodWords: period ? typedPeriodWords(period, input.about === "netProfit12m") : undefined,
     source: compact({
       kind: "typed" as const,
       from: from || undefined,

@@ -11,7 +11,7 @@ import { MEASURE_KEYS, measureOf, typedOnlyMeasure } from "@/lib/metrics/measure
 import { buildSlide, clip, outlineSlide } from "./draft";
 import { isRaiseNumbersEnabled } from "./flags";
 import { LAYOUTS } from "./layouts";
-import { deckCurrency, fillBlock, metricReader, refreshBlocks, typedAbouts, typedBlock, type BlockRequest, type MetricDeps, type MetricReader, type NumberChange } from "./metrics";
+import { aboutUnit, deckCurrency, fillBlock, metricReader, refreshBlocks, typedAbouts, typedBlock, type BlockRequest, type MetricDeps, type MetricReader, type NumberChange } from "./metrics";
 import { DEFAULT_LAYOUT, outlineFor } from "./outlines";
 import { raiseContext, type RaisePackDeps } from "./pack";
 import { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, answerOf, revisePrompt, reviseSchema, rewritten, settledNeeds, withNotes, type Task, type TextCtx } from "./rewrite";
@@ -608,8 +608,8 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
             issues.push(`ops.${i}.about: ${OP_ISSUES.aboutNotTyped}`);
             break;
           }
-          const unitOf = about ? measureOf(about).unit : null;
-          if (unitOf && unitOf !== "change" && unitOf !== op.unit) {
+          const unitOf = about ? aboutUnit(about) : null;
+          if (unitOf && unitOf !== op.unit) {
             issues.push(`ops.${i}.unit: ${OP_ISSUES.aboutUnit(unitOf)}`);
             break;
           }

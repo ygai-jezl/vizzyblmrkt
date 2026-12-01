@@ -14,6 +14,7 @@ import { draftDeck, type DraftDeps } from "./draft";
 import type { MenuLine } from "./evidence";
 import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
 import {
+  aboutUnit,
   businessKind,
   deckCurrency,
   fillBlock,
@@ -58,7 +59,7 @@ import {
   type Slide,
   type SlideNeed,
 } from "./types";
-import { NOTE_WORDS } from "./words";
+import { NOTE_WORDS, OP_ISSUES } from "./words";
 
 /**
  * The Raise kit's admin APIs (Content › Raise kit): origin, switch, sign-in and role, in that order,
@@ -324,7 +325,9 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
           blockIds.add(old.id);
           blocks.push(old);
         } else {
-          blocks.push(typedBlock({ ...typed, id: fresh(b.id, blockIds, "mb") }, { typedBy: ctx.userId ?? "unknown" }, reader.now));
+          // Off, what a typed number is, its month and none are left out, as in S1; a stored one sent back unchanged keeps them above.
+          const { about: _about, period: _period, none: _none, ...s1 } = typed;
+          blocks.push(typedBlock({ ...(numbersOn ? typed : s1), id: fresh(b.id, blockIds, "mb") }, { typedBy: ctx.userId ?? "unknown" }, reader.now));
         }
         continue;
       }
@@ -366,12 +369,16 @@ export async function saveFromRequest(ctx: TenantContext, docId: string, body: u
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);
   if (doc.version !== parsed.data.baseVersion) return json({ error: "stale_version", version: doc.version }, 409);
-  // RAISE_NUMBERS_ENABLED: an amount with no currency takes the deck's; with none on the deck, the person picks one.
+  // RAISE_NUMBERS_ENABLED: a typed number that says what it is takes that number's unit, as Vizzy's
+  // does; an amount with no currency takes the deck's; with none on the deck, the person picks one.
   if (isRaiseNumbersEnabled()) {
     const currency = deckCurrency(doc.current.slides);
-    for (const s of parsed.data.slides) {
-      for (const b of s.blocks) {
-        if (b.meaning !== "typed" || b.unit !== "money" || b.currency || b.none) continue;
+    for (const [si, s] of parsed.data.slides.entries()) {
+      for (const [bi, b] of s.blocks.entries()) {
+        if (b.meaning !== "typed") continue;
+        const unit = b.about ? aboutUnit(b.about) : null;
+        if (unit && unit !== b.unit) return invalid([{ path: ["slides", si, "blocks", bi, "unit"], message: OP_ISSUES.aboutUnit(unit) }]);
+        if (b.unit !== "money" || b.currency || b.none) continue;
         if (!currency) return json({ error: "currency_needed" }, 400);
         b.currency = currency;
       }

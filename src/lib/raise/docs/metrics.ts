@@ -287,6 +287,12 @@ export function deckCurrency(slides: readonly Slide[]): MetricBlock["currency"] 
   return null;
 }
 
+/** The unit a typed number takes when it says what it is: its registry unit, or null when any will do. */
+export function aboutUnit(about: MeasureKey): MetricBlock["unit"] | null {
+  const u = measureOf(about).unit;
+  return u === "change" ? null : u;
+}
+
 /** A typed number's none: only loan repayments can be none. */
 const isNone = (input: Pick<TypedInput, "none" | "about">) => input.none === true && input.about === "debtRepayments";
 

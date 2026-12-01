@@ -134,6 +134,26 @@ describe("saving a deck's Needs", () => {
     expect(after[1]).toEqual({ id: expect.stringMatching(/^nd_[a-z0-9]{8}$/), text: "burn and runway" });
   });
 
+  it("leaves out a new typed number's about, month and none with the switch off, and keeps a stored one's", async () => {
+    const doc = await deck();
+    const opts = { db, theme, metrics, granted: async () => true, limited: async () => false };
+    const body = saveBody(1, doc.title, doc.current.slides) as unknown as { slides: Array<{ blocks: unknown[] }> };
+    body.slides[9]!.blocks = [{ meaning: "typed", name: "Loan repayments", value: 0, unit: "money", currency: "GBP", about: "debtRepayments", period: "2026-10", none: true }];
+    expect((await saveFromRequest(ACME, doc.id, body, opts)).status).toBe(200);
+    const typed = (await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[9]!.blocks[0]!;
+    expect(typed).toMatchObject({ meaning: "typed", value: 0, display: "£0", currency: "GBP" });
+    for (const k of ["about", "period", "none", "periodWords"] as const) expect(typed[k]).toBeUndefined();
+
+    // A typed number saved while the switch was on keeps what it says through a save with it off.
+    const mrr = typedBlock({ name: "MRR", value: 6200, unit: "money", currency: "GBP", about: "mrr", period: "2026-10" }, { typedBy: "usr_admin" }, NOW);
+    const now = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    const stored = await saveRaiseVersion(ACME, doc.id, { baseVersion: now.version, slides: now.current.slides.map((x, i) => (i === 9 ? { ...x, blocks: [mrr] } : x)), by: "usr_admin" }, { db });
+    if (!stored.ok) throw new Error(stored.error);
+    const again = await saveFromRequest(ACME, doc.id, { ...saveBody(stored.value.doc.version, doc.title, stored.value.doc.current.slides), note: "Kept." }, opts);
+    expect(again.status).toBe(200);
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[9]!.blocks[0]).toEqual(mrr);
+  });
+
   it("reads a stored S1 deck, whose Needs have only an id and its words, unchanged", async () => {
     const doc = await deck();
     expect(doc.current.slides[3]!.needs).toEqual([{ id: "nd_aaaaaaaa", text: "a number that shows demand" }]);
@@ -176,6 +196,11 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     // A typed number of something that can't be typed is refused.
     body.slides[9]!.blocks = [{ meaning: "typed", name: "Sign-ups", value: 3, unit: "count", about: "waitlistSignups" }];
     expect((await saveFromRequest(ACME, doc.id, body, opts)).status).toBe(400);
+    // One that says what it is takes that number's unit, as Vizzy's does.
+    body.slides[9]!.blocks = [{ meaning: "typed", name: "MRR", value: 6200, unit: "count", about: "mrr" }];
+    const wrongUnit = await saveFromRequest(ACME, doc.id, body, opts);
+    expect(wrongUnit.status).toBe(400);
+    expect(await wrongUnit.json()).toEqual({ error: "invalid_input", issues: [{ path: "slides.9.blocks.0.unit", message: "that number takes the unit money" }] });
     // A number that can only be typed can't be asked of the server.
     body.slides[9]!.blocks = [{ meaning: "netBurn", grain: "total" }];
     expect((await saveFromRequest(ACME, doc.id, body, opts)).status).toBe(400);

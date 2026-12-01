@@ -1619,7 +1619,10 @@ A team member's chats with Vizzy, kept by Agent Engine as sessions.
 - Stores:
   - `sessions`, Agent Engine sessions, in `src/lib/agents/agentRuntime.ts`. One user id per brand and member; residency gap: one agent location (ROOT_AGENT_LOCATION) serves every region.
 - Links: `member` through the composite user id
-- Erase: gap. No path deletes a member's chats with Vizzy.
+- Erase:
+  - `createAgentSession` in `src/lib/agents/agentRuntime.ts`, on retention (while VIZZY_CHAT_EXPIRY_ENABLED is on, Agent Engine deletes each chat 180 days after it starts (VIZZY_CHAT_DAYS changes the days), by the expiry the chat is made with; scripts/vizzy-chat-expiry.ts gives chats made before the same (ADR-0035))
+  - Gap: while VIZZY_CHAT_EXPIRY_ENABLED is off, no path deletes a member's chats with Vizzy, and Google deletes each 365 days after it starts
+  - Gap: no path deletes a member's chats with Vizzy sooner, when they leave the team or ask
 - Export: gap. No path exports a member's chats with Vizzy.
 - Search: none. Members' own conversations.
 - Numbers: none. No numbers an agent reads.
@@ -2189,7 +2192,8 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Counts across brands (`fleet_cell`):
   - Numbers: counts across brands are read by the people who run the copy: a brand's agent works through brand-locked tools and never reads across brands, and no operator agent path exists yet; Work's Used counts are to reach get_work, and the company retro (learning loops step 6) is to add an operator path
 - Vizzy chat (`vizzy_chat`):
-  - Erase: no path deletes a member's chats with Vizzy
+  - Erase: while VIZZY_CHAT_EXPIRY_ENABLED is off, no path deletes a member's chats with Vizzy, and Google deletes each 365 days after it starts
+  - Erase: no path deletes a member's chats with Vizzy sooner, when they leave the team or ask
   - Export: no path exports a member's chats with Vizzy
 - Conversation with Vizzy (`onboarding_conversation`):
   - Erase: no path deletes a whole brand and everything it holds

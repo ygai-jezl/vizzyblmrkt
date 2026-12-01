@@ -28,7 +28,7 @@ import { nextDates } from "./dates";
 import { fetchSourcePage } from "./research";
 import { inlineLinks } from "./markdown";
 import { outlineArticle } from "./outline";
-import { lookAtTheirs } from "./keepUp";
+import { lookAtTheirs, type KeepUpDeps } from "./keepUp";
 import { storedReasons, theirNewPointsReason, theirPointsNow, withLook } from "./theirNewPoints";
 
 /**
@@ -89,6 +89,8 @@ export interface FreshnessDeps {
   theirPointsOn?: boolean;
   /** Test seam: brand search's embedder, for keeping up with them. */
   embed?: typeof embedForSearch;
+  /** Test seam: which competitor articles answer each live article's question, for keeping up with them. */
+  answering?: KeepUpDeps["answering"];
 }
 
 async function defaultPageDates(url: string): Promise<{ published: string | null; modified: string | null } | null> {
@@ -224,7 +226,7 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   const goingOn = Boolean(startedLook && now.getTime() - Date.parse(startedLook) < DAY_MS);
   let look = prior?.theirPoints;
   if (theirOn && !goingOn) {
-    const day = await lookAtTheirs(ctx, articles, prior?.theirPoints, now, { deadlineMs: deps.deadlineMs }, { db, embed: deps.embed }).catch((err: unknown) => {
+    const day = await lookAtTheirs(ctx, articles, prior?.theirPoints, now, { deadlineMs: deps.deadlineMs }, { db, embed: deps.embed, answering: deps.answering }).catch((err: unknown) => {
       console.warn(`[freshness] ${ctx.tenantId} keeping up with them failed: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`);
       return null;
     });

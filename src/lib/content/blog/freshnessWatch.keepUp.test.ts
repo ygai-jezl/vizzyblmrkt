@@ -51,7 +51,7 @@ const embedder = (opts: { lose?: string; slowMs?: number } = {}) =>
     });
   });
 
-const seedLive = (db: FakeFirestore, ctx: TenantContext, planId: string, freshness: Partial<BlogArticleFreshness> = {}, ws = "ws1") => {
+const seedLive = (db: FakeFirestore, ctx: TenantContext, planId: string, freshness: Partial<BlogArticleFreshness> = {}, ws = "ws1", question = "Why does my knee click when I squat?") => {
   db.seed("workspaces", ws, { tenantId: ctx.tenantId, name: "Blog", createdAt: "2026-01-01T00:00:00.000Z" });
   const hub = sampleHub({
     body: BODY,
@@ -75,7 +75,7 @@ const seedLive = (db: FakeFirestore, ctx: TenantContext, planId: string, freshne
   db.seed(
     `workspaces/${ws}/content_plans`,
     planId,
-    samplePlan({ id: planId, tenantId: ctx.tenantId, workspaceId: ws, name: "Clicking knees", blog: BlogBriefSchema.parse({ primaryQuestion: "Why does my knee click when I squat?", subjectId: "sub_knees" }), strategy: { objective: "brand_visibility", hubUrl: URL_ } }, hub),
+    samplePlan({ id: planId, tenantId: ctx.tenantId, workspaceId: ws, name: "Knees", blog: BlogBriefSchema.parse({ primaryQuestion: question, subjectId: "sub_knees" }), strategy: { objective: "brand_visibility", hubUrl: `${URL_}/${planId}` } }, hub),
   );
 };
 
@@ -120,7 +120,10 @@ async function world(lookRecord: { from: string; lookedAt: string } | null = { f
 }
 
 const tenant = { id: "ten_A", region: "us", status: "active" } as unknown as Tenant;
-const quiet = { losingPages: async () => new Map(), reachPages: async () => new Map(), openQuestions: async () => new Map(), checkLink: async () => "ok" as const };
+/** Which of their articles answer each question (PR B's rule, stubbed): every one here answers the knee click question, none any other. */
+const EVERY = { has: () => true } as unknown as Set<string>;
+const answerClick = async (_c: unknown, qs: string[]) => qs.map((q) => (q.includes("click when I squat") ? EVERY : new Set<string>()));
+const quiet = { losingPages: async () => new Map(), reachPages: async () => new Map(), openQuestions: async () => new Map(), checkLink: async () => "ok" as const, answering: answerClick };
 const sweep = (db: FakeFirestore, embed: ReturnType<typeof embedder>, over: Record<string, unknown> = {}) =>
   sweepBrand(A, tenant, { db, now: () => NOW, rand: () => 0, ...quiet, theirPointsOn: true, embed, ...over });
 const freshnessOf = async (db: FakeFirestore, planId = "plan_click", ctx = A, ws = "ws1") => (await getContentPlan(ctx, ws, planId, db))!.graph.nodes[0]!.blog!.freshness!;
@@ -151,6 +154,36 @@ describe("keeping up with them in the freshness watch", () => {
     expect(doc.theirPoints).toEqual({ from: "2026-11-20T09:00:00.000Z", lookedAt: NOW.toISOString() });
     // One batch: their points as questions, our parts as titled documents.
     expect(embed.mock.calls.map((c) => c[2]).sort()).toEqual(["RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY"]);
+  });
+
+  it("compares only with a live article whose question their article answers, never another on the same subject", async () => {
+    const { db, heel } = await world();
+    seedLive(db, A, "plan_stairs", {}, "ws1", "Why do my knees hurt on stairs?");
+    // Same subject, another question: answers neither of ours.
+    await forTenant(A, db).competitorArticles.create("p_run", theirs(heel, { question: "Is running bad for my knees?", points: ["Run on soft ground", "Build mileage slowly"] }));
+    await forTenant(A, db).competitorArticles.create("p_heel", theirs(heel));
+    const asked = vi.fn(async (_c: unknown, qs: string[]) => qs.map((q) => (q.includes("click when I squat") ? new Set(["p_heel"]) : new Set<string>())));
+    const embed = embedder();
+    await sweep(db, embed, { answering: asked });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect([...((asked.mock.calls[0] as unknown[])[1] as string[])].sort()).toEqual(["Why do my knees hurt on stairs?", "Why does my knee click when I squat?"]);
+    expect((await freshnessOf(db)).state).toBe("due");
+    // The stairs article is on the subject but not the question: nothing compared, nothing raised.
+    const stairs = await freshnessOf(db, "plan_stairs");
+    expect(stairs.state).toBe("fresh");
+    expect(stairs).not.toHaveProperty("theirPoints");
+    // The running article's points are never even embedded.
+    expect(embed.mock.calls.flatMap((c) => (c[0] as Array<{ content: string }>).map((i) => i.content))).not.toContain("Run on soft ground");
+  });
+
+  it("asks nothing, and compares nothing, when which of their articles answer our questions can't be told in time", async () => {
+    const { db, heel } = await world();
+    await forTenant(A, db).competitorArticles.create("p_heel", theirs(heel));
+    const embed = embedder();
+    const doc = await sweep(db, embed, { answering: async () => null });
+    expect(embed).not.toHaveBeenCalled();
+    expect(await freshnessOf(db)).not.toHaveProperty("theirPoints");
+    expect(doc.theirPoints).toEqual({ from: "2026-11-20T09:00:00.000Z", lookedAt: "2026-11-29T09:00:00.000Z" });
   });
 
   it("raises only at 2 or more points: one missing point is seen and left at that", async () => {

@@ -6,7 +6,7 @@ import type { CompetitorArticle } from "@/lib/types/competitor";
 import { BlogArticleFreshnessSchema, BlogArticleMetaSchema, BlogBriefSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { monitorCompetitor } from "@/lib/competitors/store";
 import type { LiveArticle } from "./freshnessPages";
-import { KEEP_UP, lookSince, matchOurs, monthsSince, newCompetitorArticles } from "./keepUp";
+import { candidateArticles, KEEP_UP, lookSince, monthsSince, newCompetitorArticles, questionOf } from "./keepUp";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 
 /** Finding what competitors published since the last look, and the live articles it is about. A made-up physio clinic. */
@@ -86,17 +86,19 @@ describe("the live articles it is about", () => {
     return { plan, hub, url: `https://physio.example/${planId}`, key: null };
   };
 
-  it("are on the same subject, nearest in words first, 3 at most, and have a clock", () => {
+  it("are, as a first cut, those with a clock on a subject one of their new articles is on, 6 at most", () => {
     const ours = [
       live("p_stairs", "sub_knees", "Why do my knees hurt on stairs?"),
       live("p_click", "sub_knees", "Why does my knee click when I squat?"),
-      live("p_run", "sub_knees", "Is running bad for my knees?"),
-      live("p_swell", "sub_knees", "Why is my knee swollen after a squat?"),
       live("p_back", "sub_back", "Why does my back click?"),
       live("p_new", "sub_knees", "Why does my knee click?", false),
+      ...Array.from({ length: 6 }, (_, i) => live(`p_more${i}`, "sub_knees", `Knee question ${i}?`)),
     ];
-    const got = matchOurs({ subjectIds: ["sub_knees"], title: "Knee clicking explained", question: "Why does my knee click when I squat?" }, ours);
-    expect(got.map((a) => a.plan.id)).toEqual(["p_click", "p_swell", "p_stairs"]);
-    expect(matchOurs({ subjectIds: [], title: "x", question: "y" }, ours)).toEqual([]);
+    const got = candidateArticles([{ subjectIds: ["sub_knees"] }], ours);
+    expect(got.map((a) => a.plan.id)).toEqual(["p_stairs", "p_click", "p_more0", "p_more1", "p_more2", "p_more3"]);
+    expect(got).toHaveLength(KEEP_UP.MAX_OURS);
+    expect(candidateArticles([{ subjectIds: [] }], ours)).toEqual([]);
+    // Which of them a competitor article is about is asked by question, not by these words.
+    expect(questionOf(ours[1]!)).toBe("Why does my knee click when I squat?");
   });
 });

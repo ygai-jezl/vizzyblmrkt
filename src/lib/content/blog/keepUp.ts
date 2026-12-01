@@ -1,6 +1,7 @@
 import type { embedForSearch } from "@/lib/agents/embeddings";
 import { monthOf } from "@/lib/competitors/articles";
 import { articleParts, closeness, COVERED, embedTexts, inTime } from "@/lib/competitors/points";
+import { competitorArticlesAnswering } from "@/lib/competitors/planning";
 import { listCompetitors } from "@/lib/competitors/store";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -9,7 +10,6 @@ import type { FreshnessTheirPoints } from "@/lib/types/contentPlan";
 import type { FreshnessWatchDoc } from "@/lib/types/freshness";
 import { figureSet } from "./figures";
 import { THEIR_NEW_POINTS_MIN } from "./theirNewPoints";
-import { textKey } from "./brief";
 import { isDayOnly } from "./dates";
 import type { LiveArticle } from "./freshnessPages";
 import { outlineArticle } from "./outline";
@@ -17,7 +17,9 @@ import { outlineArticle } from "./outline";
 /**
  * Keep up with them (REFRESH_THEIR_POINTS_ENABLED): in the freshness watch's daily look at a brand,
  * the competitor articles read since its last look that answer a question one of its live articles
- * answers. Only articles read for their points (reader version 4, with points) count, and only
+ * answers, by the rule research and Next up's Them chip use: near the live article's main question
+ * in meaning, at MIN_SIM. A competitor article on the same subject but another question is never
+ * compared, as its points are about something else. Only articles read for their points (reader version 4, with points) count, and only
  * ones published since the last look (else found since, when they have no date; never by when we
  * read them, which a read again keeps as it was). The first look after the switch goes on only
  * notes the time, so nothing written before then is ever raised.
@@ -26,8 +28,6 @@ import { outlineArticle } from "./outline";
 export const KEEP_UP = {
   /** Competitor articles a brand's look compares, at most, a day. */
   PER_DAY: 5,
-  /** Live articles of the brand's each competitor article is compared with, at most. */
-  OURS_PER_THEIRS: 3,
   /**
    * Their articles are often found days after they are published (a news page is checked weekly),
    * so the look also counts ones published this long before it, never before the first look; each
@@ -36,8 +36,11 @@ export const KEEP_UP = {
   LAG_DAYS: 8,
   /** Months read back, at most (this one, and those back to the window's start). */
   MAX_MONTHS: 3,
-  /** Live articles of the brand's compared in one look, at most. */
+  /** Live articles of the brand's looked at in one look, at most: those on a subject one of their new articles is on. */
   MAX_OURS: 6,
+  /** Finding which of their articles answer each live article's question (one lookup batch) waits this long at most. */
+  QUESTION_MS: 6_000,
+  QUESTION_FLOOR_MS: 2_000,
   /**
    * The compare's embedding batch waits this long at most, and leaves this much of the watch's tick
    * (the freshness lane has 20 seconds a tick; a look cut short goes on at the next one).
@@ -140,37 +143,31 @@ export async function newCompetitorArticles(ctx: TenantContext, since: string, n
   return out.sort((x, y) => (msOf(x.day) ?? 0) - (msOf(y.day) ?? 0) || x.id.localeCompare(y.id));
 }
 
-const wordsIn = (s: string) => new Set(textKey(s).split(" ").filter((w) => w.length > 2));
-
-/** How many words two texts share, over the words in either: 0 to 1. Pure. */
-function overlap(a: Set<string>, b: Set<string>): number {
-  if (!a.size || !b.size) return 0;
-  let shared = 0;
-  for (const w of a) if (b.has(w)) shared += 1;
-  return shared / (a.size + b.size - shared);
-}
+/** The question a live article answers: its main question, else its title. Pure. */
+export const questionOf = (a: LiveArticle): string => (a.plan.blog?.primaryQuestion?.trim() || outlineArticle(a.hub.body).title || a.plan.name).slice(0, 300);
 
 /**
- * The brand's live articles on the same subject as a competitor article, nearest in words first
- * (their title and question against ours and our main question), OURS_PER_THEIRS at most. Only
- * articles with a freshness record: one the watch hasn't given a clock yet waits for the next look. Pure.
+ * The live articles worth asking about: those with a clock on a subject one of the new competitor
+ * articles is on (a cheap first cut, read from the records already in hand), MAX_OURS at most, in
+ * the order their articles came. Pure.
  */
-export function matchOurs(theirs: Pick<TheirNewArticle, "subjectIds" | "title" | "question">, ours: readonly LiveArticle[]): LiveArticle[] {
-  if (!theirs.subjectIds.length) return [];
-  const subjects = new Set(theirs.subjectIds);
-  const words = wordsIn(`${theirs.title} ${theirs.question}`);
-  return ours
-    .filter((a) => a.hub.blog?.freshness && a.plan.blog?.subjectId && subjects.has(a.plan.blog.subjectId))
-    .map((a, i) => ({ a, i, score: overlap(words, wordsIn(`${outlineArticle(a.hub.body).title ?? ""} ${a.plan.blog?.primaryQuestion ?? ""} ${a.plan.name}`)) }))
-    .sort((x, y) => y.score - x.score || x.i - y.i)
-    .slice(0, KEEP_UP.OURS_PER_THEIRS)
-    .map((x) => x.a);
+export function candidateArticles(fresh: readonly Pick<TheirNewArticle, "subjectIds">[], ours: readonly LiveArticle[]): LiveArticle[] {
+  const subjects = new Set(fresh.flatMap((t) => t.subjectIds));
+  return ours.filter((a) => a.hub.blog?.freshness && a.plan.blog?.subjectId && subjects.has(a.plan.blog.subjectId)).slice(0, KEEP_UP.MAX_OURS);
 }
 
 export interface KeepUpDeps {
   db?: FirestoreLike;
   /** Test seam: brand search's embedder. */
   embed?: typeof embedForSearch;
+  /** Test seam: the ids of the competitor articles answering each question (null: couldn't look). */
+  answering?: (ctx: TenantContext, questions: string[]) => Promise<Array<Set<string> | null> | null>;
+}
+
+/** Which competitor articles answer each question: PR B's rule (competitorArticlesAnswering). */
+async function defaultAnswering(ctx: TenantContext, questions: string[], deps: KeepUpDeps): Promise<Array<Set<string> | null> | null> {
+  const found = await competitorArticlesAnswering(ctx, questions, { db: deps.db });
+  return found ? found.map((list) => (list ? new Set(list.map((a) => a.id)) : null)) : null;
 }
 
 /** What a look found for one live article: the competitor articles compared with it, and one that raised it. */
@@ -181,8 +178,10 @@ export interface LookFound {
 
 /**
  * The day's look (REFRESH_THEIR_POINTS_ENABLED): the competitor articles published since the last
- * look (PER_DAY of them, each with a live article that hasn't seen it), compared with the live
- * articles they are about. Their points (as questions) against our article's parts (as titled
+ * look (PER_DAY of them, each answering the question of a live article that hasn't seen it),
+ * compared with those live articles. Which of their articles answer a live article's question is
+ * asked once for each live article on one of their subjects, in one lookup batch bounded by time;
+ * no answer, no compare. Their points (as questions) against our article's parts (as titled
  * documents), from the stored copy, never a page fetch: the measured setup and COVERED, in one
  * embedding batch for every distinct text, bounded by the watch's time. A competitor article that
  * covers THEIR_NEW_POINTS_MIN or more points ours doesn't raises it. When meaning can't be read for
@@ -203,13 +202,22 @@ export async function lookAtTheirs(
   if (!prior || !since) return { look: { from: at, lookedAt: at }, found };
   const looked = { from: prior.from, lookedAt: at };
 
+  const isSeen = (a: LiveArticle, t: TheirNewArticle) => (a.hub.blog?.freshness?.theirPoints?.seen ?? []).includes(t.id);
   const fresh = await newCompetitorArticles(ctx, since, now, deps);
+  const candidates = candidateArticles(fresh, articles).filter((a) => fresh.some((t) => t.subjectIds.includes(a.plan.blog!.subjectId!) && !isSeen(a, t)));
+  if (!candidates.length) return { look: looked, found };
+  // Which of their articles answer each candidate's question: no answer, no compare.
+  const questionMs = Math.min(KEEP_UP.QUESTION_MS, (opts.deadlineMs ?? Date.now() + KEEP_UP.QUESTION_MS + KEEP_UP.SPARE_MS) - Date.now() - KEEP_UP.SPARE_MS);
+  const answering = await inTime(() => (deps.answering ?? ((c, qs) => defaultAnswering(c, qs, deps)))(ctx, candidates.map(questionOf)), questionMs, KEEP_UP.QUESTION_FLOOR_MS);
+  // Not known in time: nothing is said, and the next look counts from the last one that worked.
+  if (!answering) return { look: prior, found };
+  const answers = new Map(candidates.map((a, i) => [a.plan.id, answering[i] ?? null] as const));
   const ours = new Map<string, LiveArticle>();
   const pairs: Array<{ theirs: TheirNewArticle; ours: LiveArticle }> = [];
   let taken = 0;
   for (const t of fresh) {
     if (taken >= KEEP_UP.PER_DAY) break;
-    const fits = matchOurs(t, articles).filter((a) => !(a.hub.blog?.freshness?.theirPoints?.seen ?? []).includes(t.id) && (ours.has(a.plan.id) || ours.size < KEEP_UP.MAX_OURS));
+    const fits = candidates.filter((a) => answers.get(a.plan.id)?.has(t.id) && !isSeen(a, t));
     if (!fits.length) continue;
     taken += 1;
     for (const a of fits) {

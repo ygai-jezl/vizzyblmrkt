@@ -244,6 +244,22 @@ describe("a feature that chose its connection, and kept docs only", () => {
     expect(await readByUse(A, "signals.ai_answers", ask, d)).toEqual({ reads: [], failed: [] });
     expect(live).not.toHaveBeenCalled();
   });
+
+  it("reads explicit days live, past any kept doc, and never kept only", async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_COLLECT_ENABLED", "true");
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    await keep("dcn_aaaaaaaaaaaaaaaaaaaa");
+    const days = { ...ask, period: { from: "2026-08-01", to: "2026-10-31" } };
+    const { live, deps: d } = deps({ job: "raise_deck" });
+    const r = await readByUse(A, "signals.ai_answers", days, d);
+    expect(r.reads).toMatchObject([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", from: "live" }]);
+    expect(live.mock.calls[0]![3]).toMatchObject({ from: "2026-08-01", to: "2026-10-31", by: "day" });
+    expect(live.mock.calls[0]![3]).not.toHaveProperty("period");
+    const kept = deps({ job: "raise_deck", keptOnly: true });
+    expect(await readByUse(A, "signals.ai_answers", days, kept.deps)).toEqual({ reads: [], failed: [] });
+    expect(kept.live).not.toHaveBeenCalled();
+  });
 });
 
 describe("readByUse reads connections at once", () => {

@@ -43,7 +43,12 @@ export interface UseAsk {
   measures: readonly MeaningKey[];
   /** How the rows are grouped. */
   by: LiveBy;
-  period: LivePeriod;
+  /**
+   * A named period, or explicit days a feature worked out (both included, at most
+   * LIVE_LIMITS.maxDays), such as the whole calendar months a deck shows. Explicit days are always
+   * read live: no kept doc holds them, so with `keptOnly` they read nothing.
+   */
+  period: LivePeriod | { from: string; to: string };
   /** Rows wanted from each connection, at most LIVE_LIMITS.maxRows. */
   limit?: number;
   /** Only these connections, when set: the ones a feature's coverage chose. The other rules still apply. */
@@ -115,7 +120,7 @@ function numbersOf(stream: ProducedStream, from: Record<string, unknown>): UseRo
 
 /** The kept rolled doc for the period, as rows, or null when the stream doesn't keep it. */
 async function collectedRows(ctx: TenantContext, conn: DataConnection, stream: ProducedStream, ask: UseAsk, deps: UseDeps): Promise<Omit<UseRead, "connectionId" | "connectorId" | "connector" | "stream" | "meanings"> | null> {
-  const span = ROLLED[ask.period];
+  const span = typeof ask.period === "string" ? ROLLED[ask.period] : undefined;
   if (!span || !stream.collect || !stream.collect.by.includes(ask.by) || !conn.collect || !isConnectorsCollectEnabled()) return null;
   const doc = await readSnapshot(ctx, rolledId(conn.id, conn.collect.gen, stream.stream, ask.by, span), deps);
   if (!doc || !doc.window) return null;
@@ -144,7 +149,8 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     const kept = await collectedRows(ctx, conn, stream, ask, deps).catch(() => null);
     if (kept) return { read: { ...base, ...kept } };
     if (deps.keptOnly) return null;
-    const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, { stream: stream.stream, period: ask.period, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, LIVE_LIMITS.maxRows) }, deps).catch(
+    const days = typeof ask.period === "string" ? { period: ask.period } : { from: ask.period.from, to: ask.period.to };
+    const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, { stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, LIVE_LIMITS.maxRows) }, deps).catch(
       (): ServiceResult<LiveAnswer> => ({ ok: false, status: 502, error: "network" }),
     );
     if (!r.ok) return { failed: { connectionId: conn.id, code: r.error } };

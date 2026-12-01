@@ -6,7 +6,7 @@ import { isConnectorsCollectEnabled, isConnectorsEnabled } from "@/lib/connector
 import { feedsPlanning } from "@/lib/connectors/grants";
 import { LIVE_LIMITS, type ConnectorManifest } from "@/lib/connectors/manifest";
 import { coverageOf } from "@/lib/connectors/outcomes";
-import { addDays, type LivePeriod } from "@/lib/connectors/period";
+import { addDays, daysIn, type LivePeriod } from "@/lib/connectors/period";
 import { listConnectors } from "@/lib/connectors/registry";
 import { readableOnly } from "@/lib/connectors/sources";
 import { liveProductConnections, loadMonthlySignups, loadWeeklySignups, type WeekPoint } from "@/lib/insights/overview";
@@ -176,9 +176,10 @@ export interface MeasureValue {
 }
 
 /**
- * held: a figure now; readable: a shared connection gives it and a fill reads it; not_set_up: an
- * own or product source with nothing yet (why says which); unreadable: a read failed; off: a switch
- * is off; not_shared, failed, not_connected: coverage's states; typed_only: only typed.
+ * held: a figure now; readable: a shared connection gives it, nothing is kept for its window, and a
+ * fill reads it live; not_set_up: nothing to show yet (why says which: no launch, no product, no
+ * last_active_at, nothing counted, or a tool's days short of the window); unreadable: a read failed;
+ * off: a switch is off; not_shared, failed, not_connected: coverage's states; typed_only: only typed.
  */
 export type AvailableState = "held" | "readable" | "not_set_up" | "unreadable" | "off" | "not_shared" | "failed" | "not_connected" | "typed_only";
 
@@ -434,8 +435,20 @@ async function ownValue(r: MeasureReader, e: MeasureEntry, own: OwnSource, win: 
   }
 }
 
-/** The period a tool is read over: 28 days, else 90 (for 90 days, 12 weeks or whole months). */
-const periodFor = (win: Window): LivePeriod => (win.days === 28 || (win.days === undefined && win.weeks === undefined && win.months === undefined) ? "last_28_days" : "last_90_days");
+/**
+ * The days a tool is read over: 28, else 90 (for 90 days or 12 weeks); for whole months, exactly the
+ * calendar months shown (UTC), ending on the last day of the month before this one, since a rolling
+ * 90 days holds 3 whole months on only a few days of the year. Null when they pass a live read's cap.
+ */
+function periodFor(win: Window, now: Date): LivePeriod | { from: string; to: string } | null {
+  if (win.months !== undefined) {
+    const to = addDays(`${now.toISOString().slice(0, 7)}-01`, -1);
+    const d = new Date(`${to}T00:00:00Z`);
+    const from = isoDay(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - win.months + 1, 1)));
+    return daysIn(from, to) > LIVE_LIMITS.maxDays ? null : { from, to };
+  }
+  return win.days === 28 || (win.days === undefined && win.weeks === undefined) ? "last_28_days" : "last_90_days";
+}
 
 async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSource, win: Window, ask: MeasureAsk, keptOnly: boolean, make: Make): Promise<MeasureValue> {
   const { none } = make;
@@ -452,9 +465,11 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   if (!feedsPlanning(conn.grants)) return none("not_shared");
   // One read of the stream gives every registry number of this kind it holds.
   const measures = MEASURES.filter((x) => connectedSource(x)?.use === src.use && stream.measures.includes(x.key)).map((x) => x.key);
-  const period = periodFor(win);
+  const period = periodFor(win, r.now);
+  if (period === null) return none("window");
   const useDeps: UseDeps = { db: r.deps.db, job: "raise_deck", manifestOf: manifestFor(r), keptOnly, ...(r.deps.live ? { live: r.deps.live } : {}) };
-  const result = await r.once(`use:${id}:${stream.stream}:${src.by}:${period}:${keptOnly ? "kept" : "live"}`, () =>
+  const span = typeof period === "string" ? period : `${period.from}..${period.to}`;
+  const result = await r.once(`use:${id}:${stream.stream}:${src.by}:${span}:${keptOnly ? "kept" : "live"}`, () =>
     readByUse(r.ctx, src.use, { measures, by: src.by, period, connectionIds: [id], limit: LIVE_LIMITS.maxRows }, useDeps).then(
       (x): UseResult | null => x,
       () => null,
@@ -509,7 +524,7 @@ function nextMonth(first: string): string {
 
 // ----- What the brand holds now -------------------------------------------------------------------------
 
-function stateOf(e: MeasureEntry, v: MeasureValue): AvailableState {
+function stateOf(v: MeasureValue): AvailableState {
   if (v.value !== null) return "held";
   switch (v.why) {
     case "off":
@@ -520,10 +535,12 @@ function stateOf(e: MeasureEntry, v: MeasureValue): AvailableState {
     case "not_connected":
       return v.why;
     case "not_kept":
+      // A shared tool with nothing kept for this window: a fill reads it live.
       return "readable";
     default:
-      // A tool that is connected and shared but counted nothing for now still fills on a read.
-      return connectedSource(e) && !ownSource(e) && v.source.kind === "connected" ? "readable" : "not_set_up";
+      // Nothing to show yet: no launch, product or last_active_at, nothing counted, or a tool's
+      // days that don't reach the window. Never held, so an expected number still becomes a Needs.
+      return "not_set_up";
   }
 }
 
@@ -534,7 +551,7 @@ async function rowsOf(r: MeasureReader, e: MeasureEntry): Promise<AvailableMeasu
   const row = async (ask: MeasureAsk): Promise<AvailableMeasure> => {
     const value = await measure(r, ask, true);
     const cov = connectedSource(e) && gatesOn(r, e) ? (await coverage(r))?.find((c) => c.kind === e.key) : undefined;
-    return { key: e.key, state: stateOf(e, value), value, ...(cov ? { coverage: cov } : {}) };
+    return { key: e.key, state: stateOf(value), value, ...(cov ? { coverage: cov } : {}) };
   };
   const own = ownSource(e);
   if (!own || !gatesOn(r, e) || (own.kind !== "launch" && own.kind !== "product")) return [await row(defaultAsk(e))];

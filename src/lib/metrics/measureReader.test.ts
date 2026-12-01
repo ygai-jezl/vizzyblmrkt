@@ -288,12 +288,17 @@ describe("a tool's numbers", () => {
     notes: [],
     asOf: NOW.toISOString(),
   });
-  /** Traffic: 10 visits and 1 key action a day over 28 days; over 90, visits rise by one a day. Revenue: MRR and customers by day, 100 a day of sales in whole months. */
+  /**
+   * Traffic: 10 visits and 1 key action a day over 28 days; over 90 (exactly 90 days, as a real read
+   * is), visits rise by one a day. Revenue: MRR and customers by day; asked for explicit days, 100 a
+   * day of sales over just those days.
+   */
   const stub = () => vi.fn(async (_c: TenantContext, _a: unknown, _id: string, query: unknown) => {
-    const q = query as { stream: string; period: string };
+    const q = query as { stream: string; period?: string; from?: string; to?: string };
     if (q.stream === "traffic" && q.period === "last_28_days") return { ok: true as const, status: 200 as const, value: answer("traffic", "2026-10-28", "2026-11-24", rows("2026-10-28", "2026-11-24", () => ({ ga4Sessions: 10, ga4KeyEvents: 1 }))) };
     if (q.stream === "traffic") return { ok: true as const, status: 200 as const, value: answer("traffic", "2026-08-27", "2026-11-24", rows("2026-08-27", "2026-11-24", (i) => ({ ga4Sessions: i, ga4KeyEvents: 0 }))) };
-    if (q.period === "last_90_days") return { ok: true as const, status: 200 as const, value: answer("revenue", "2026-08-01", "2026-10-31", rows("2026-08-01", "2026-10-31", () => ({ monthlyRevenue: 100 }))) };
+    if (q.from && q.to) return { ok: true as const, status: 200 as const, value: answer("revenue", q.from, q.to, rows(q.from, q.to, () => ({ monthlyRevenue: 100 }))) };
+    if (q.period === "last_90_days") return { ok: true as const, status: 200 as const, value: answer("revenue", "2026-08-27", "2026-11-24", rows("2026-08-27", "2026-11-24", () => ({ monthlyRevenue: 100 }))) };
     return { ok: true as const, status: 200 as const, value: answer("revenue", "2026-11-23", "2026-11-24", [{ day: "2026-11-24", mrr: 6200, payingCustomers: 41 }, { day: "2026-11-23", mrr: 6000, payingCustomers: 40 }]) };
   });
   let live: ReturnType<typeof stub>;
@@ -342,6 +347,66 @@ describe("a tool's numbers", () => {
     expect((await readMeasure(r, { key: "payingCustomers" })).value).toBe(41);
     // MRR and customers came from one read.
     expect(live.mock.calls.filter((c) => (c[3] as { stream: string }).stream === "revenue")).toHaveLength(2);
+  });
+
+  it("read a tool's months over exactly the whole calendar months shown, whatever day it is", async () => {
+    // On 24 Nov, 1 Dec and 31 Jan, a rolling 90 days holds 3 whole months on none of them.
+    for (const [now, from, to] of [
+      ["2026-11-24T10:00:00.000Z", "2026-08-01", "2026-10-31"],
+      ["2026-12-01T00:30:00.000Z", "2026-09-01", "2026-11-30"],
+      ["2027-01-31T23:00:00.000Z", "2026-10-01", "2026-12-31"],
+    ] as const) {
+      live.mockClear();
+      const v = await readMeasure(reader(deps(), new Date(now)), { key: "monthlyRevenue", grain: "month" });
+      expect(v).toMatchObject({ months: 3, period: { from, to } });
+      expect(v.value).toBeGreaterThan(9000);
+      expect(v.series).toHaveLength(3);
+      expect(live.mock.calls[0]![3]).toMatchObject({ stream: "revenue", from, to });
+      expect(live.mock.calls[0]![3]).not.toHaveProperty("period");
+    }
+  });
+
+  it("never count a tool's number as held when its days fall short or it counted nothing", async () => {
+    // The tool gives fewer days than the months asked for: short, so a deck still asks for it.
+    const shortRead = vi.fn(async () => ({ ok: true as const, status: 200 as const, value: answer("revenue", "2026-10-01", "2026-10-31", rows("2026-10-01", "2026-10-31", () => ({ monthlyRevenue: 100 }))) }));
+    const short = await readMeasure(reader({ catalog, live: shortRead }), { key: "monthlyRevenue" });
+    expect(short).toMatchObject({ value: null, why: "short", source: { kind: "connected" } });
+    vi.stubEnv("CONNECTORS_COLLECT_ENABLED", "true");
+    await putSnapshot(
+      ACME,
+      rolledId("dcn_bbbbbbbbbbbbbbbbbbbb", 0, "traffic", "day", "r28"),
+      {
+        connectionId: "dcn_bbbbbbbbbbbbbbbbbbbb",
+        gen: 0,
+        account: "acme.example",
+        connectorId: traffic.id,
+        stream: "traffic",
+        by: "day",
+        day: null,
+        window: { from: "2026-10-27", to: "2026-11-23" },
+        days: 28,
+        timeZone: "UTC",
+        final: true,
+        totals: { ga4Sessions: 0 },
+        rows: [{ key: "2026-11-23", m: { ga4Sessions: 0, ga4KeyEvents: 0 } }],
+        rowsSeen: 1,
+        rowsDropped: 0,
+        more: false,
+        floor: null,
+        basis: null,
+        notes: [],
+        collectedAt: NOW.toISOString(),
+        ttlAt: ttlFor("2026-11-23", 90),
+      },
+      { db },
+    );
+    const rows2 = await availableMeasures(reader(deps()), { keys: ["ga4Sessions", "monthlyRevenue"] });
+    // Nothing counted is nothing to show; months are never kept, so a fill reads them.
+    expect(rows2.map((a) => [a.key, a.state, a.value.why])).toEqual([
+      ["ga4Sessions", "not_set_up", "nothing"],
+      ["monthlyRevenue", "readable", "not_kept"],
+    ]);
+    expect(live).not.toHaveBeenCalled();
   });
 
   it("give null for a failed read, never 0, and say why when no connection gives it", async () => {

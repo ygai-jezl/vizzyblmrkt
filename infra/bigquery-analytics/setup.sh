@@ -19,8 +19,8 @@
 #   ./setup.sh schema     <project>   # widget_views tables + signups_latest/email_events_latest views
 #   ./setup.sh serviceaccounts <project> # wire each export function's OWN dedicated SA as its Eventarc invoker (off the default compute SA). RE-RUN after every extension deploy.
 #   ./setup.sh iam        <project>   # grant the App Hosting runtime SA least-privilege BQ roles
-#   #                                 #   (incl. dataEditor on the two *_raw_changelog tables, for the
-#   #                                 #   sweep that anonymises deleted rows, ADR-0036)
+#   #                                 #   (incl. a custom role on the two *_raw_changelog tables that only
+#   #                                 #   reads and rewrites rows, for the anonymising sweep, ADR-0036)
 #   ./setup.sh timetravel <project>   # set each dataset's time travel window to 48 hours (ADR-0036)
 #   ./setup.sh backfill   <project>   # import existing rows for both collections x 3 regions
 #   ./setup.sh validate   <project>   # print BQ row counts to compare against Firestore
@@ -62,9 +62,13 @@ EXT_REF="firebase/firestore-bigquery-export"
 EXT_VERSION="0.3.2"
 COLLECTIONS=("signups" "email_events")
 # The shortest time travel window BigQuery allows (48 to 168 hours, in whole days). After the
-# daily sweep rewrites a deleted row (ADR-0036), its earlier version stays readable by time travel
-# for this long, then 7 days in Google's fail-safe, which can't be changed.
+# sweep rewrites a deleted row (ADR-0036), its earlier version stays readable by time travel for
+# this long, then 7 days in Google's fail-safe, which can't be changed.
 TIME_TRAVEL_HOURS=48
+# The custom role the sweep's table grants use (ADR-0036): read and rewrite a table's rows, and
+# nothing else (no table delete, no schema change, no other table).
+REWRITER_ROLE_ID="yougrowChangelogRewriter"
+REWRITER_PERMISSIONS="bigquery.tables.get,bigquery.tables.getData,bigquery.tables.updateData"
 
 # region | firestore database id | BQ dataset | BQ dataset location | functions/trigger location | firestore instance location
 # (bash 3.2 on macOS has no associative arrays, so use space-delimited specs.)
@@ -251,8 +255,32 @@ grant_dataset_viewer() { # <dataset>: dataset IAM via the access-entry method
   rm -f "${tmp}" "${tmp}.new"
 }
 
+ensure_rewriter_role() { # the project's custom role, created or brought back to exactly its permissions
+  local state
+  state="$(gcloud iam roles describe "${REWRITER_ROLE_ID}" --project="${PROJECT}" --format='value(deleted)' 2>/dev/null || echo missing)"
+  case "${state}" in
+    missing)
+      gcloud iam roles create "${REWRITER_ROLE_ID}" --project="${PROJECT}" \
+        --title="YouGrow changelog rewriter" \
+        --description="Reads and rewrites rows of the BigQuery changelog tables only (ADR-0036)" \
+        --permissions="${REWRITER_PERMISSIONS}" --stage=GA >/dev/null
+      echo "    + custom role ${REWRITER_ROLE_ID} (created: ${REWRITER_PERMISSIONS})"
+      ;;
+    *)
+      if [ "${state}" = "True" ] || [ "${state}" = "true" ]; then
+        gcloud iam roles undelete "${REWRITER_ROLE_ID}" --project="${PROJECT}" >/dev/null
+      fi
+      gcloud iam roles update "${REWRITER_ROLE_ID}" --project="${PROJECT}" \
+        --permissions="${REWRITER_PERMISSIONS}" --quiet >/dev/null
+      echo "    = custom role ${REWRITER_ROLE_ID} (permissions: ${REWRITER_PERMISSIONS})"
+      ;;
+  esac
+}
+
 iam() {
   echo "==> Granting least-privilege BigQuery roles to ${RUNTIME_SA}"
+  ensure_rewriter_role
+  # jobUser holds bigquery.jobs.create, which the analytics reads and the sweep's jobs both need.
   gcloud projects add-iam-policy-binding "${PROJECT}" \
     --member="serviceAccount:${RUNTIME_SA}" \
     --role="roles/bigquery.jobUser" --condition=None >/dev/null
@@ -269,14 +297,15 @@ iam() {
       echo "    ⚠️  ${dataset}.widget_views missing, run ./setup.sh schema first (skipping dataEditor)"
     fi
     # The sweep that anonymises deleted rows (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036) rewrites
-    # rows of the two changelog tables only: dataEditor on each table, never on the dataset.
+    # rows of the two changelog tables only: the custom role on each table, never on the dataset.
     for col in "${COLLECTIONS[@]}"; do
       if bq --project_id="${PROJECT}" show "${dataset}.${col}_raw_changelog" >/dev/null 2>&1; then
         bq add-iam-policy-binding --member="serviceAccount:${RUNTIME_SA}" \
-          --role="roles/bigquery.dataEditor" "${PROJECT}:${dataset}.${col}_raw_changelog" >/dev/null
-        echo "    + dataEditor on ${dataset}.${col}_raw_changelog (table)"
+          --role="projects/${PROJECT}/roles/${REWRITER_ROLE_ID}" "${PROJECT}:${dataset}.${col}_raw_changelog" >/dev/null
+        echo "    + ${REWRITER_ROLE_ID} on ${dataset}.${col}_raw_changelog (table)"
       else
-        echo "    ⚠️  ${dataset}.${col}_raw_changelog missing, deploy extensions first (skipping dataEditor)"
+        echo "    ⚠️  ${dataset}.${col}_raw_changelog isn't there yet, so the sweep can't anonymise it (the app"
+        echo "        logs BQ_ANONYMISE_MISSING). Deploy the extensions, then run ./setup.sh iam ${PROJECT} again."
       fi
     done
   done
@@ -453,12 +482,31 @@ verify() {
     if [ -n "${hours}" ]; then
       echo "    max time travel hours: ${hours} (want ${TIME_TRAVEL_HOURS}: ./setup.sh timetravel ${PROJECT})"
     fi
+    for col in "${COLLECTIONS[@]}"; do
+      if bq --project_id="${PROJECT}" show "${dataset}.${col}_raw_changelog" >/dev/null 2>&1; then
+        grants="$(bq --project_id="${PROJECT}" get-iam-policy --format=prettyjson "${PROJECT}:${dataset}.${col}_raw_changelog" 2>/dev/null \
+          | jq -r --arg m "serviceAccount:${RUNTIME_SA}" '[.bindings[]? | select((.members // []) | index($m)) | .role] | join(", ")' || true)"
+        echo "    ${col}_raw_changelog, the runtime account's table roles: ${grants:-none} (want projects/${PROJECT}/roles/${REWRITER_ROLE_ID}: ./setup.sh iam ${PROJECT})"
+      else
+        echo "    ${col}_raw_changelog isn't there: the sweep can't anonymise it until the extension creates it"
+      fi
+    done
   done
   echo "==> runtime SA project roles"
-  gcloud projects get-iam-policy "${PROJECT}" \
+  proles="$(gcloud projects get-iam-policy "${PROJECT}" \
     --flatten="bindings[].members" \
     --filter="bindings.members:${RUNTIME_SA} AND bindings.role:bigquery" \
-    --format="table(bindings.role)" 2>/dev/null || true
+    --format="value(bindings.role)" 2>/dev/null || true)"
+  echo "${proles:-(none)}" | sed 's/^/    /'
+  if echo "${proles}" | grep -qE 'roles/bigquery\.(jobUser|user|admin)$'; then
+    echo "    the runtime account can create BigQuery jobs (bigquery.jobs.create)"
+  else
+    echo "    ⚠️  no BigQuery job role on the project for the runtime account, so neither the analytics reads"
+    echo "        nor the sweep can run: ./setup.sh iam ${PROJECT}"
+  fi
+  echo "==> custom role ${REWRITER_ROLE_ID}"
+  gcloud iam roles describe "${REWRITER_ROLE_ID}" --project="${PROJECT}" --format='value(includedPermissions)' 2>/dev/null \
+    | sed 's/^/    /' || echo "    (not created: ./setup.sh iam ${PROJECT})"
 }
 
 case "${CMD}" in

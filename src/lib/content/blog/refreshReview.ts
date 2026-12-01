@@ -189,7 +189,7 @@ export async function startReview(
     state: f?.state ?? null,
     clockDays: f?.clockDays ?? null,
     arm: f?.arm ?? null,
-    reasons: freshnessReasons(f).map((r) => r.detail).slice(0, 8),
+    reasons: freshnessReasons(f, await theirPointsOnFor(ctx, deps)).map((r) => r.detail).slice(0, 8),
     dueAt: f?.dueAt ?? null,
     waitedDays: f && f.state === "due" ? Math.max(0, Math.floor((now.getTime() - Date.parse(f.dueAt)) / 86_400_000)) : null,
     ...(args.question ? { question: { id: args.question.id, text: args.question.text.slice(0, 300) } } : {}),
@@ -490,6 +490,12 @@ export async function defaultPageSearches(ctx: TenantContext, liveUrl: string, d
   return { rows, note: null };
 }
 
+/** Keep up with them for this brand: the switch and the competitor_articles grant (a review already has article_refresh). */
+async function theirPointsOnFor(ctx: TenantContext, deps: ReviewDeps): Promise<boolean> {
+  if (!isRefreshTheirPointsEnabled()) return false;
+  return (deps.canUseTheirs ?? ((c) => brandCanUse(c, "competitor_articles", deps.loadTenant)))(ctx).catch(() => false);
+}
+
 /**
  * The points competitors' articles on the article's question make that it doesn't cover
  * (REFRESH_THEIR_POINTS_ENABLED and the competitor_articles grant): the points of the competitor
@@ -498,8 +504,7 @@ export async function defaultPageSearches(ctx: TenantContext, liveUrl: string, d
  * No model call. A point holding a number is left out, as their numbers never back a change.
  */
 async function theirPointsEvidence(ctx: TenantContext, plan: ContentPlan, node: ContentNode, deadlineMs: number, deps: ReviewDeps): Promise<Omit<ReviewEvidence, "id">[]> {
-  if (!isRefreshTheirPointsEnabled()) return [];
-  if (!(await (deps.canUseTheirs ?? ((c) => brandCanUse(c, "competitor_articles", deps.loadTenant)))(ctx).catch(() => false))) return [];
+  if (!(await theirPointsOnFor(ctx, deps))) return [];
   const by = new Map<string, Set<string>>();
   const add = (text: string, who: string[]) => {
     const t = text.replace(/\s+/g, " ").trim();

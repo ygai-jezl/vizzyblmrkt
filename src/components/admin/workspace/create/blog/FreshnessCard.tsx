@@ -32,9 +32,12 @@ export function FreshnessCard({
   onChecked,
   disabled = false,
   focus = false,
+  theirPoints = false,
 }: {
   live: BlogArticleLive | null;
   freshness: BlogArticleFreshness | undefined;
+  /** Keep up with them is on for the brand (REFRESH_THEIR_POINTS_ENABLED and both grants, from the server): its reason shows. */
+  theirPoints?: boolean;
   onChecked?: () => Promise<{ ok: boolean; error?: string }>;
   disabled?: boolean;
   /** Scroll the card into view once, when the article was opened to look at its freshness. */
@@ -74,9 +77,9 @@ export function FreshnessCard({
             {freshness.state === "due" ? `due since ${day(freshness.dueAt)}` : `due ${day(freshness.dueAt)}`}
             {freshness.checkedAt ? ` · last checked ${day(freshness.checkedAt)}` : ""}
           </p>
-          {freshnessReasons(freshness).length ? (
+          {freshnessReasons(freshness, theirPoints).length ? (
             <ul className="list-disc space-y-0.5 pl-4 text-neutral-700 dark:text-neutral-300">
-              {freshnessReasons(freshness).map((r, i) => (
+              {freshnessReasons(freshness, theirPoints).map((r, i) => (
                 <li key={`${r.kind}-${i}`}>{r.detail}</li>
               ))}
             </ul>

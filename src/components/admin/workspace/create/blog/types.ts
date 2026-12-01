@@ -80,6 +80,8 @@ export interface BlogHubControls {
   onChecked?: (nodeId: string) => Promise<{ ok: boolean; error?: string }>;
   /** Opened from Review, Next up or a Search Console row (?freshness=1): bring the Freshness card into view. */
   focusFreshness?: boolean;
+  /** Keep up with them is on for the brand (REFRESH_THEIR_POINTS_ENABLED and both grants): the Freshness card shows its reason. */
+  theirPointsReason?: boolean;
   /** Article refresh (BLOG_REFRESH_ENABLED): the article's earlier versions, with Restore. */
   versions?: VersionsControls;
   /** The article's AI draft and how a person changed it (CONTENT_AI_ORIGINALS_ENABLED). */

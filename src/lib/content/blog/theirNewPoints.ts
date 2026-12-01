@@ -44,10 +44,14 @@ export function theirNewPointsReason(tp: FreshnessTheirPoints | undefined | null
   return { kind: "their_new_points", detail: theirNewPointsDetail(raised), hard: true };
 }
 
-/** A record's reasons as read: those stored, and the one its `theirPoints` gives. Pure. */
-export function freshnessReasons(f: Pick<BlogArticleFreshness, "reasons" | "theirPoints"> | null | undefined): FreshnessReason[] {
+/**
+ * A record's reasons as read: those stored, and, while keeping up with them is on for the brand
+ * (`theirsOn`: the switch and both grants, worked out on the server), the one its `theirPoints`
+ * gives. Off, a raise left on the record from before never shows. Pure.
+ */
+export function freshnessReasons(f: Pick<BlogArticleFreshness, "reasons" | "theirPoints"> | null | undefined, theirsOn: boolean): FreshnessReason[] {
   if (!f) return [];
-  const theirs = theirNewPointsReason(f.theirPoints);
+  const theirs = theirsOn ? theirNewPointsReason(f.theirPoints) : null;
   return theirs ? [...f.reasons, theirs] : f.reasons;
 }
 

@@ -472,6 +472,8 @@ describe("their points in a review (REFRESH_THEIR_POINTS_ENABLED)", () => {
     const r = await runAll(deps(db, { coveredIn: (async () => ({ covered: [], missing: [PRICING] })) as never, canUseTheirs: async () => true, generate: async (p: string) => (prompts.push(p), changes()) }));
     expect(r!.evidence.filter((e) => e.kind === "their_point")).toEqual([]);
     expect(prompts[0]).not.toContain("their_point");
+    // Nor does a raise left on the record show in why it ran.
+    expect(r!.why.reasons.join(" ")).not.toContain("Rivalco");
     // The prompt as rendered before this change, byte for byte, with no point of theirs to weigh.
     const { renderPrompt } = await import("@/lib/agents/prompts/registry");
     const { createHash } = await import("node:crypto");

@@ -29,7 +29,7 @@ import { fetchSourcePage } from "./research";
 import { inlineLinks } from "./markdown";
 import { outlineArticle } from "./outline";
 import { lookAtTheirs, type KeepUpDeps } from "./keepUp";
-import { settledTheirPoints, storedReasons, theirNewPointsReason, theirPointsNow, withLook } from "./theirNewPoints";
+import { freshnessReasons, settledTheirPoints, storedReasons, theirNewPointsReason, theirPointsNow, withLook } from "./theirNewPoints";
 
 /**
  * The freshness watch (BLOG_FRESHNESS_ENABLED): once a day per brand it looks at every live blog
@@ -283,7 +283,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   const keep = (a: LiveArticle, f: BlogArticleFreshness) => {
     counts[f.state] += 1;
     byClock[String(f.clockDays) as "20" | "30" | "45"] += 1;
-    if (f.state !== "fresh") due.push(rows.get(a.plan.id) ?? dueRow(a, { ...f, state: f.state }));
+    // Its reasons as read, with a competitor's new points while they are on (the row carries the reason's words).
+    if (f.state !== "fresh") due.push(rows.get(a.plan.id) ?? dueRow(a, { ...f, state: f.state, reasons: freshnessReasons(f, theirOn) }));
   };
 
   for (const a of articles) {
@@ -385,25 +386,56 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
       events: becameDue ? nextEvents(stored?.events ?? [], { at: now.toISOString(), kind: "due", clockDays: clock.clockDays }) : (stored?.events ?? []),
       ...(theirPoints ? { theirPoints } : {}),
     };
+    // What is written, and what the brand's counts and due list say: this pass's state, unless the
+    // article was checked, reviewed or refreshed meanwhile.
+    let written = state;
     await updateContentPlanNode(ctx, a.plan.workspaceId, a.plan.id, a.hub.id, { made: { unstamped: "dates_only" } }, db, {
       // A check made meanwhile wins over this pass's copy of the article.
-      setFreshness: (current) => {
+      setFreshness: (current, node) => {
         const checkedMeanwhile = Boolean(current && current.checkedAt !== (stored?.checkedAt ?? null));
-        return {
+        const out: BlogArticleFreshness = {
           ...next,
           checkedAt: current?.checkedAt ?? next.checkedAt,
           // A check restarts the clock, so the next look counts open questions afresh.
           openAtStart: checkedMeanwhile ? (current?.openAtStart ?? null) : next.openAtStart,
           events: current && current.events.length > (stored?.events.length ?? 0) ? current.events : next.events,
-          // A check meanwhile let go of what was raised; its record wins.
-          ...(theirOn && checkedMeanwhile ? (current?.theirPoints ? { theirPoints: current.theirPoints } : {}) : {}),
+        };
+        // Keeping up with them: a check, a review or an applied refresh meanwhile (a new event, or a check)
+        // let go of what was raised, and its record wins, so a raise this pass read is never written back.
+        // The state is worked out again from it, so neither is the due it made.
+        const lastEvent = (f: BlogArticleFreshness | undefined) => f?.events.at(-1)?.at ?? null;
+        const changedMeanwhile = Boolean(current && (checkedMeanwhile || lastEvent(current) !== lastEvent(stored)));
+        if (!current || !changedMeanwhile || !(current.theirPoints || theirPoints)) {
+          written = state;
+          return out;
+        }
+        const theirsNow = theirOn ? current.theirPoints : settledTheirPoints(current.theirPoints);
+        const raisedNow = theirOn ? theirNewPointsReason(theirsNow) : null;
+        const again = articleFreshness(
+          {
+            publishedAt: node.blog?.dates?.published?.at ?? null,
+            updatedAt: node.blog?.dates?.updated?.at ?? null,
+            checkedAt: current.checkedAt,
+            clockDays: clock.clockDays,
+            signals: [...signals.filter((r) => r.kind !== "their_new_points"), ...(raisedNow ? [raisedNow] : [])],
+          },
+          now,
+        );
+        written = again ?? state;
+        const { theirPoints: _drop, ...rest } = out;
+        void _drop;
+        return {
+          ...rest,
+          ...(again ? { state: again.state, reasons: storedReasons(again.reasons), dueAt: again.dueAt } : {}),
+          events: current.events,
+          ...(theirsNow ? { theirPoints: theirsNow } : {}),
         };
       },
     }).catch((err: unknown) => console.warn(`[freshness] ${ctx.tenantId}/${a.plan.id}: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`));
 
-    counts[state.state] += 1;
+    counts[written.state] += 1;
     byClock[String(clock.clockDays) as "20" | "30" | "45"] += 1;
-    if (state.state !== "fresh") due.push(dueRow(a, { state: state.state, reasons: state.reasons, dueAt: state.dueAt, clockDays: clock.clockDays }));
+    if (written.state !== "fresh") due.push(dueRow(a, { state: written.state, reasons: written.reasons, dueAt: written.dueAt, clockDays: clock.clockDays }));
   }
 
   due.sort((x, y) => (x.state === y.state ? x.dueAt.localeCompare(y.dueAt) : x.state === "due" ? -1 : 1));

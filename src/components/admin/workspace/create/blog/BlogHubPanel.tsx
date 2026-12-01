@@ -106,6 +106,7 @@ export function BlogHubReview({
           onChecked={() => controls.onChecked!(node.id)}
           disabled={disabled || controls.busy !== null}
           focus={controls.focusFreshness === true}
+          theirPoints={controls.theirPointsReason === true}
         />
       ) : null}
 

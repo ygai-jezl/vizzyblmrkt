@@ -367,3 +367,40 @@ describe("what was compared stays compared, through switch-offs and rollbacks (s
     expect((await watchOf(db)).theirPoints).toEqual({ from: NOW.toISOString(), lookedAt: NOW.toISOString(), compared: [] });
   });
 });
+
+describe("a sweep never writes back a raise let go meanwhile", () => {
+  const raised: FreshnessTheirPoints["raised"] = { articleId: "p_heel", competitor: "Heel Clinic", title: "", url: "", publishedAt: "2026-11-28", missing: [WARM, SWELL], at: "2026-11-29T09:00:00.000Z" };
+
+  it("an applied refresh during the look wins: what was raised and the due it made stay gone", async () => {
+    const { db } = await world();
+    seedLive(db, A, "plan_click", { state: "due", theirPoints: { raised }, events: [{ at: "2026-11-29T09:00:00.000Z", kind: "due", clockDays: 45 }] });
+    // An apply lands after the look read the article and before it writes: the copy changed, Updated is today.
+    const applyMeanwhile = async () => {
+      const plan = (await getContentPlan(A, "ws1", "plan_click", db))!;
+      const hub = plan.graph.nodes[0]!;
+      hub.blog!.dates = { published: { at: "2026-11-01", source: "page" }, updated: { at: NOW.toISOString(), source: "change" } };
+      hub.blog!.freshness = { ...hub.blog!.freshness!, theirPoints: { raised: null }, events: [...hub.blog!.freshness!.events, { at: NOW.toISOString(), kind: "updated", clockDays: 45 }] };
+      db.seed("workspaces/ws1/content_plans", "plan_click", plan as never);
+      return new Map<string, number>();
+    };
+    const doc = await sweep(db, embedder(), { openQuestions: applyMeanwhile });
+    const f = await freshnessOf(db);
+    expect(f.theirPoints).toEqual({ raised: null });
+    expect(f.state).toBe("fresh");
+    expect(f.events.at(-1)).toMatchObject({ kind: "updated" });
+    expect(doc.due).toEqual([]);
+    expect(doc.counts).toMatchObject({ due: 0, fresh: 1 });
+  });
+
+  it("an article this pass doesn't reach keeps its row with the reason's words", async () => {
+    const { db } = await world();
+    seedLive(db, A, "plan_click", { state: "due", theirPoints: { raised } });
+    // Out of time at once: the article counts as it last was.
+    const doc = await sweep(db, embedder(), { deadlineMs: Date.now() - 1 });
+    expect(doc.due[0]!.reasons).toEqual([{ kind: "their_new_points", detail: DETAIL, hard: true }]);
+    // Off for the brand: the row doesn't carry it.
+    const off = await world();
+    seedLive(off.db, A, "plan_click", { state: "due", theirPoints: { raised } });
+    expect((await sweep(off.db, embedder(), { deadlineMs: Date.now() - 1, theirPointsOn: false })).due[0]!.reasons).toEqual([]);
+  });
+});

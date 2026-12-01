@@ -21,7 +21,7 @@ import { isAiOriginalsEnabled } from "@/lib/content/create/flags";
 import { isSeenOn, isSeenQuestionsOn, isSeenRestOn } from "@/lib/content/blog/hubActions";
 import { refreshAnswers } from "@/lib/content/blog/seen";
 import { askOfPlan, loadArticleMap } from "@/lib/content/blog/mapActions";
-import { isBlogDatesEnabled, isBlogFreshnessEnabled, isBlogLiveWatchEnabled, isBlogRefreshEnabled, isBrandMapPagesEnabled, isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
+import { isBlogDatesEnabled, isBlogFreshnessEnabled, isBlogLiveWatchEnabled, isBlogRefreshEnabled, isBrandMapPagesEnabled, isBrandMapScaleEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { resolveTimezone } from "@/lib/lifecycle/sendWindow";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
@@ -74,6 +74,8 @@ export default async function ContentPlanPage({
   // brand that has competitor articles. Off: nothing is read.
   const theirCoverageOn =
     isCompetitorCoverageEnabled() && plan.topology.hubChannel === "blog" ? await brandCanUse(ctx, "competitor_articles").catch(() => false) : false;
+  // Keep up with them (REFRESH_THEIR_POINTS_ENABLED): a competitor's new points show on the Freshness card only with both grants.
+  const theirPointsOn = theirCoverageOn && isRefreshTheirPointsEnabled() ? await brandCanUse(ctx, "article_refresh").catch(() => false) : false;
 
   // An eBook that hasn't been finalized (no graph yet) has no canvas to show — send the
   // operator back into the authoring studio to resume (also covers a stale/bookmarked URL).
@@ -138,6 +140,7 @@ export default async function ContentPlanPage({
         seenQuestionsOn={isSeenQuestionsOn()}
         seenRestOn={isSeenRestOn()}
         theirCoverageOn={theirCoverageOn}
+        theirPointsOn={theirPointsOn}
       />
     </div>
   );

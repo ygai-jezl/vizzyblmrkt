@@ -372,8 +372,10 @@ describe("a site whose bot screen turns us away", () => {
     expect(asked.some((p) => p.includes(`Read ${B}/blog with`))).toBe(false);
     expect(asked.some((p) => p.includes("category-sitemap"))).toBe(false);
 
-    // A week on, one new post: found through Google, titled from the post itself.
-    google.set(`${B}/blog/post-sitemap.xml`, `KIND: urlset\n${B}/blog/four-new\t2026-11-17\n${B}/blog/one\t2026-11-12\n${B}/blog/ancient\t2024-01-01`);
+    // A week on, one new post: found through Google, titled from the post itself. Dated
+    // yesterday, so the guard on posts dated well before we last looked keeps it on any day.
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    google.set(`${B}/blog/post-sitemap.xml`, `KIND: urlset\n${B}/blog/four-new\t${yesterday}\n${B}/blog/one\t2026-11-12\n${B}/blog/ancient\t2024-01-01`);
     titles.set(`${B}/blog/four-new`, "Four new things about whitening");
     await forTenant(ctx, db).competitors.update(c.id, { nextPostsCheckAt: new Date(Date.now() - 1000).toISOString() });
     const after = await advanceCompetitor(ctx, c.id, far(), deps);
@@ -381,7 +383,7 @@ describe("a site whose bot screen turns us away", () => {
     const changes = await listChanges(ctx, c.id, { db });
     expect(changes).toHaveLength(1);
     // An old post that wasn't in the baseline isn't news, and a made-up address is never kept.
-    expect(changes[0]!.posts).toEqual([{ url: `${B}/blog/four-new`, title: "Four new things about whitening", publishedAt: "2026-11-17" }]);
+    expect(changes[0]!.posts).toEqual([{ url: `${B}/blog/four-new`, title: "Four new things about whitening", publishedAt: yesterday }]);
     expect((await listPosts(ctx, c.id, { db })).map((p) => p.url)).not.toContain(`${B}/blog/made-up`);
   }
 

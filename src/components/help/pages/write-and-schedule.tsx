@@ -16,6 +16,7 @@ import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
 import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled } from "@/lib/brandMap/flags";
 import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
+import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
@@ -126,6 +127,19 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
         Under <strong>Export</strong>, press <strong>Copy Markdown</strong> or <strong>Copy HTML</strong> to put it on
         your site.
       </P>
+      {isCompetitorCoverageEnabled() ? (
+        <P>
+          When your brand reads its competitors&apos; articles (<Open href="/help/your-brand#competitor-articles">Your brand</Open>), a
+          blog article&apos;s brief has a <strong>What they cover</strong> section after research. It lists the points their
+          articles on its question make, in our own words, with who makes each; <strong>Nobody answers</strong>, the
+          article&apos;s questions none of their articles answer; and <strong>Their pages to beat</strong>, with links. Research
+          asks the questions those points raise, and the writer covers the points that matter to your reader in its own words
+          and goes further with your own proof. It never copies their words or uses their numbers. After each draft the section
+          says how many of their points the article covers, such as <strong>You cover 6 of 8 of their points</strong>, with ✓
+          beside each point covered and ○ beside each one missing. An article of theirs read before we kept points shows its
+          headings instead, for you only: the writer never sees them.
+        </P>
+      ) : null}
       {isApprovedExamplesEnabled() ? (
         <P>
           Each newsletter, blog article and workflow email you approve becomes an example of your own writing. When Vizzy

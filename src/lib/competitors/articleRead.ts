@@ -2,6 +2,7 @@ import { z } from "zod";
 import { generateTextWithDeadline, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
+import { figureSet } from "@/lib/content/blog/figures";
 import {
   ARTICLE_ASK_KINDS,
   ARTICLE_ASK_PLACES,
@@ -13,9 +14,11 @@ import {
   type ArticleLinkRole,
   type ArticleStat,
   type CompetitorArticle,
+  type CompetitorReader,
 } from "@/lib/types/competitor";
 import { fenced, tidy, type AnalyseDeps } from "./analyse";
 import type { ArticlePage } from "./article";
+import { isCompetitorCoverageEnabled } from "./flags";
 import { readerOf, wasRead, type GoogleDeps } from "./google";
 import { domainOf, isFileHost } from "./hosts";
 
@@ -36,13 +39,18 @@ import { domainOf, isFileHost } from "./hosts";
  * Bumped when what a read records changes. An article read by an older version is read again when
  * nothing new is waiting (see articleTick.ts). 2: stats are measured results only. 3: a link that only
  * names a company is a mention, not a source; a page that lists posts is skipped; a link asking for
- * nothing we name is a plain link, not an ask.
+ * nothing we name is a plain link, not an ask. 4, only with COMPETITOR_COVERAGE_ENABLED: the article's
+ * main points in our words. Off, a page read stays at 3, so nothing is read again for them. A read
+ * through Google has no text of ours to check, so it never has points and stays at 1.
  */
-export const READER_VERSION = { direct: 3, google: 1 } as const;
+export function readerVersion(by: CompetitorReader): number {
+  if (by === "google") return 1;
+  return isCompetitorCoverageEnabled() ? 4 : 3;
+}
 
 /** Whether an article was read by an older reader than today's, so reading it again would change it. */
 export function readByOlderReader(a: Pick<CompetitorArticle, "status" | "readBy" | "version">): boolean {
-  return a.status === "read" && (a.version ?? 0) < READER_VERSION[a.readBy ?? "direct"];
+  return a.status === "read" && (a.version ?? 0) < readerVersion(a.readBy ?? "direct");
 }
 /** Reading needs little thinking, and none keeps a read inside its time (6 to 9 seconds measured). */
 const THINKING = 0;
@@ -66,6 +74,8 @@ export interface ReadCandidates {
   ownNames: string[];
   /** Other competitors on the brand map: found in the text by code. */
   otherNames: string[];
+  /** This competitor's own names (its name, and its spellings on the brand map): a point that names one is theirs to say, never ours. */
+  theirNames?: string[];
 }
 
 export type ArticleFindings = Pick<
@@ -85,9 +95,19 @@ export type ArticleFindings = Pick<
   | "links"
   | "asks"
   | "mentions"
+  | "points"
 >;
 
-const MAX = { SUBJECTS: 12, SITUATIONS: 8, AUDIENCES: 12, STATS: 25, LINKS: 60, ASKS: 10, SOURCES: 20, PRODUCTS: 8 } as const;
+const MAX = { SUBJECTS: 12, SITUATIONS: 8, AUDIENCES: 12, STATS: 25, LINKS: 60, ASKS: 10, SOURCES: 20, PRODUCTS: 8, POINTS: 8 } as const;
+/** The longest a point may be. One that is longer is dropped, never cut part way. */
+export const POINT_CHARS = 140;
+
+/**
+ * What the reader is asked for its points (COMPETITOR_COVERAGE_ENABLED), filled into the prompt's
+ * `points` placeholder. Off, the placeholder is empty and the prompt reads exactly as before.
+ */
+export const POINTS_ASK =
+  "\n- points: up to 8 of the main points the article makes to its reader, each one short sentence of at most 140 characters in your own plain words. No numbers or figures, never their company or product names, and never a sentence copied from the article.";
 
 /** What the brand map offers one article: the subjects and situations near it, and its names. */
 export function candidatesFrom(map: ArticleMap | null, opts: { brandName: string; competitorNameId: string | null; competitorName: string }): ReadCandidates {
@@ -103,6 +123,7 @@ export function candidatesFrom(map: ArticleMap | null, opts: { brandName: string
     audiences: names.filter((n) => n.kind === "audience").slice(0, MAX.AUDIENCES).map((n) => ({ id: n.id, name: n.name })),
     ownNames: [...new Set([own, ...spellings("product")].filter(Boolean))],
     otherNames: [...new Set(spellings("alternative", (n) => n.id !== opts.competitorNameId && n.name.trim().toLowerCase() !== theirs))],
+    theirNames: [...new Set([opts.competitorName.trim(), ...spellings("alternative", (n) => n.id === opts.competitorNameId || n.name.trim().toLowerCase() === theirs)].filter(Boolean))],
   };
 }
 
@@ -137,6 +158,7 @@ const Raw = z.object({
   links: List.optional(),
   ctas: List.optional(),
   productsPushed: z.array(z.string()).catch([]).optional(),
+  points: List.optional(),
 });
 /** What a number in an article is. Only a result is evidence; the rest are named so the model has somewhere to put them. */
 const STAT_KINDS = ["result", "setup", "setting", "price", "date", "example"] as const;
@@ -213,6 +235,37 @@ function placementOf(text: string, n: number): ArticleCta["placement"] {
 
 function pick<T extends string>(raw: string | undefined, allowed: readonly T[]): T | null {
   return allowed.includes(raw as T) ? (raw as T) : null;
+}
+
+/**
+ * The article's main points as kept (COMPETITOR_COVERAGE_ENABLED): plain text, each once, at most
+ * POINT_CHARS long (a longer one is dropped), 8 at most. Dropped too, so that only their points
+ * travel, never their numbers, names or words:
+ * - a point holding any number at all, as the figure check reads a reference (figureSet): stricter
+ *   than their figures are read (theirFiguresIn leaves "6 weeks" and a year);
+ * - a point naming one of `names` (their own names and products, other competitors, the brand's
+ *   own names), found as namesIn finds names in the article;
+ * - a point found word for word in the article (`text`, compared as quotes are: plain()).
+ */
+export function pointsFrom(raw: readonly unknown[] | undefined, opts: { names?: readonly string[]; text?: string } = {}): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const page = opts.text ? plain(opts.text) : "";
+  const copied = (point: string) => {
+    const words = plain(point).replace(/[.!?;:,\s]+$/, "");
+    return Boolean(page && words && page.includes(words));
+  };
+  for (const item of raw ?? []) {
+    if (typeof item !== "string") continue;
+    const point = tidy(item, 1_000);
+    const key = point.toLowerCase();
+    if (!point || point.length > POINT_CHARS || seen.has(key) || figureSet(point).size) continue;
+    if (namesIn(point, [...(opts.names ?? [])]).length || copied(point)) continue;
+    seen.add(key);
+    out.push(point);
+    if (out.length >= MAX.POINTS) break;
+  }
+  return out;
 }
 
 /**
@@ -327,6 +380,10 @@ export function checkFindings(raw: unknown, page: ArticlePage | null, cand: Read
     links,
     asks,
     mentions: { ...base.mentions, you: namesIn(page.text, cand.ownNames), others: namesIn(page.text, cand.otherNames) },
+    // Only a page we read ourselves has points, and only with the switch on: off, a read records what it did.
+    ...(isCompetitorCoverageEnabled()
+      ? { points: pointsFrom(r.points, { names: [...(cand.theirNames ?? []), ...base.mentions.products, ...cand.otherNames, ...cand.ownNames], text: page.text }) }
+      : {}),
   };
 }
 
@@ -348,6 +405,7 @@ export async function readArticle(
     title: fenced(page.title),
     text: fenced(page.text),
     ...mapVars(cand),
+    points: isCompetitorCoverageEnabled() ? POINTS_ASK : "",
   });
   const generate = deps.generate ?? generateTextWithDeadline;
   let raw = await generate(prompt, { timeoutMs: Math.max(1, end - clock() - RETRY_MS), json: true, thinkingBudget: THINKING, usage: opts.usage });

@@ -4,7 +4,7 @@ import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { nextUpDocId, type NextUpPick } from "@/lib/types/autopilot";
 import { MEANINGS, numberKeys } from "@/lib/metrics/meanings";
-import { agentNextUp, KEEP_UP_NOTE } from "./agentApi";
+import { agentNextUp, KEEP_UP_NOTE, ON_QUESTION_NOTE } from "./agentApi";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import { BrandMapPageFactsSchema } from "@/lib/types/brandMapPage";
 import { saveBrandMap } from "@/lib/brandMap/store";
@@ -139,5 +139,21 @@ describe("get_next_up with Next up keeping up", () => {
     expect(body.picks[0]).not.toHaveProperty("numbers");
     for (const k of ["checkedAt", "done", "newPicksSoon", "meanings"]) expect(body).not.toHaveProperty(k);
     expect(body.note).not.toContain(KEEP_UP_NOTE.trim());
+  });
+});
+
+describe("get_next_up and their articles on a pick's own question (COMPETITOR_COVERAGE_ENABLED)", () => {
+  it("gives the count as of the pick, with the newest's day and its meaning", async () => {
+    const them = { kind: "them" as const, label: "Them", text: "4 articles answer this, newest 12 Nov" };
+    const db = await setup({ picks: [{ ...pick, chips: [...pick.chips, them], theirOnQuestion: { articles: 4, newestAt: "2026-11-12" } }] });
+    const body = (await agentNextUp(A, { db, canUse: async () => true })).body as Record<string, unknown> & { picks: Array<Record<string, unknown>>; meanings: Record<string, unknown> };
+    expect(body.picks[0]!.theirOnQuestion).toEqual({ questionTheirArticles: 4, newestAt: "2026-11-12" });
+    expect(body.picks[0]!.chips).toContain("Them: 4 articles answer this, newest 12 Nov");
+    expect(body.note).toContain(ON_QUESTION_NOTE.trim());
+    expect(body.meanings).toHaveProperty("questionTheirArticles");
+    // A pick chosen without it says nothing of it.
+    const before = (await agentNextUp(A, { db: await setup(), canUse: async () => true })).body as { picks: Array<Record<string, unknown>>; note: string };
+    expect(before.picks[0]).not.toHaveProperty("theirOnQuestion");
+    expect(before.note).not.toContain("theirOnQuestion");
   });
 });

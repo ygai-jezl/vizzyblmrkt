@@ -93,8 +93,9 @@ export async function PUT(req: Request, { params }: RouteParams) {
     const problem = address ? articleAddressProblem(address) : null;
     if (problem) return NextResponse.json({ error: "invalid_address", reason: problem }, { status: 400 });
   }
-  // What the brief came from (STRATEGY_RESULTS_ENABLED) and the competitors' numbers it was shown are the
-  // server's: the stored ones stay, whatever a save sends.
+  // What the brief came from (STRATEGY_RESULTS_ENABLED), the competitors' numbers it was shown and what their
+  // articles on its question cover (COMPETITOR_COVERAGE_ENABLED) are the server's: the stored ones stay,
+  // whatever a save sends.
   if (rest.blog) rest.blog = keptTheirFigures(keptBasedOn(rest.blog, plan.blog), plan.blog);
   await updateContentPlan(ctx, workspaceId, planId, { ...rest, ...(address !== undefined ? { hubUrl: address } : {}) });
   const updated = await getContentPlan(ctx, workspaceId, planId);

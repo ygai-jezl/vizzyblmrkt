@@ -55,3 +55,21 @@ def test_passes_errors_on_in_plain_words(monkeypatch):
 
 def test_vizzy_is_told_when_to_use_it():
     assert "get_brand_context" in ROOT_SYSTEM_INSTRUCTION
+
+
+def test_passes_what_competitors_cover_through_as_the_app_sends_it(monkeypatch):
+    covers = {
+        "points": [{"text": "Clicking without pain is usually harmless", "by": ["Heel Clinic", "Knee Co"]}],
+        "pages": [{"title": "Knee clicking explained", "competitor": "Heel Clinic", "publishedAt": "2026-11-12", "url": "https://heelclinic.example/knees"}],
+    }
+    _capture(monkeypatch, 200, {"map": [], "theirCoverage": covers})
+    out = cp.get_brand_context(STATE, question_id="q_knee0003")
+    assert out["status"] == "success" and out["theirCoverage"] == covers
+
+
+def test_the_tool_tells_vizzy_what_their_coverage_is_and_how_to_use_it():
+    from root_agent_pkg.tools.context_pack import get_brand_context
+
+    doc = get_brand_context.__doc__ or ""
+    assert "`theirCoverage`" in doc
+    assert "never copying their wording" in doc

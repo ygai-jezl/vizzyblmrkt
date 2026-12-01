@@ -416,6 +416,52 @@ export const TextMarksSchema = z
   .optional()
   .catch(undefined);
 
+/** One point competitors' articles on an article's question make, in our words, with who makes it (COMPETITOR_COVERAGE_ENABLED). */
+export const TheirPointSchema = z.object({
+  text: z.string().min(1).max(160),
+  /** The competitors that make it, by name, once each. */
+  by: z.array(z.string().max(120)).max(5).default([]),
+});
+export type TheirPoint = z.infer<typeof TheirPointSchema>;
+
+/** One of their articles on the question: a page to beat. */
+export const TheirPageSchema = z.object({
+  title: z.string().max(300).default(""),
+  competitor: z.string().max(120).default(""),
+  publishedAt: z.string().max(40).nullable().default(null),
+  url: z.string().max(2000).default(""),
+  /** Its headings, only while it has no points of its own (read before reader version 4): shown on screen only, never to research or the writer, as they are their words. */
+  headings: z.array(z.string().max(200)).max(8).optional(),
+});
+export type TheirPage = z.infer<typeof TheirPageSchema>;
+
+/**
+ * What competitors' articles on an article's question cover (COMPETITOR_COVERAGE_ENABLED), worked out
+ * by research: their points grouped by meaning, most made first, with no figures; their pages to
+ * beat; and the brief's own questions none of their articles answer (absent when that couldn't be
+ * worked out in time). The server's: kept on every save. Never part of what the figure check reads.
+ */
+export const BlogTheirCoverageSchema = z.object({
+  points: z.array(TheirPointSchema).max(12).default([]),
+  pages: z.array(TheirPageSchema).max(5).default([]),
+  nobody: z.array(z.string().max(300)).max(10).optional(),
+  /** When it was worked out (ISO). */
+  at: z.string().max(40).default(""),
+});
+export type BlogTheirCoverage = z.infer<typeof BlogTheirCoverageSchema>;
+
+/**
+ * Which of their points the article covers (COMPETITOR_COVERAGE_ENABLED), matched by meaning against
+ * its parts each time it is written. The server's: a canvas save keeps the stored one.
+ */
+export const BlogTheirPointsSchema = z.object({
+  covered: z.array(z.string().max(160)).max(12).default([]),
+  missing: z.array(z.string().max(160)).max(12).default([]),
+  /** When it was checked (ISO). */
+  at: z.string().max(40).default(""),
+});
+export type BlogTheirPoints = z.infer<typeof BlogTheirPointsSchema>;
+
 /** The blog hub's brief. Lives on the plan; research fills it and the operator edits it. */
 export const BlogBriefSchema = z.object({
   /** The question the article answers — its H1. "" = research (or the writer) picks one. */
@@ -459,6 +505,9 @@ export const BlogBriefSchema = z.object({
   /** Marks of research's questions and the main question it chose (TextMarksSchema): a question a person only
    *  re-labelled is still research's words. The server's, kept on every save. Absent = none. */
   researchQuestions: TextMarksSchema,
+  /** What competitors' articles on its question cover (COMPETITOR_COVERAGE_ENABLED), as research last worked it
+   *  out. The server's, kept on every save; read leniently (one that doesn't parse reads as none). Absent = none. */
+  theirCoverage: BlogTheirCoverageSchema.optional().catch(undefined),
   /** The author's role, for the byline and the author box (CREATE_BLOG_EDITORIAL_ENABLED).
    *  Optional with no default, so briefs saved before parse exactly as they did. */
   authorRole: z.string().max(120).optional(),
@@ -620,6 +669,8 @@ export const BlogArticleMetaSchema = z.object({
   removedLinks: z.array(z.string().max(300)).max(20).default([]),
   /** The competitors' numbers the writer was shown at draft time (TheirFiguresSchema): both checks read them with the brief's. Absent = none. */
   theirFigures: TheirFiguresSchema,
+  /** Which of their points the copy covers, as last written (COMPETITOR_COVERAGE_ENABLED). The writer's: a canvas save keeps it. Absent = not checked. */
+  theirPoints: BlogTheirPointsSchema.optional().catch(undefined),
   /** When the fact check last ran on this copy (ISO); null = not yet. */
   checkedAt: z.string().nullable().default(null),
   /** What the fact check changed, for the operator to see. */

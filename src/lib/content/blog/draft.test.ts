@@ -308,3 +308,56 @@ describe("the blog writer with a brand map", () => {
     expect(prompts[0]).not.toContain("<brand_map>");
   });
 });
+
+describe("the writer and what competitors cover (COMPETITOR_COVERAGE_ENABLED)", () => {
+  const on = () => {
+    for (const k of ["COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"]) vi.stubEnv(k, "true");
+    onTestFinished(() => void vi.unstubAllEnvs());
+  };
+  /** Made up: what a physio clinic's competitors' articles on the question cover. One page's title holds a figure. */
+  const theirCoverage = {
+    points: [
+      { text: "Clicking without pain is usually harmless", by: ["Heel Clinic", "Knee Co"] },
+      { text: "Warm up before deep squats", by: ["Heel Clinic"] },
+    ],
+    pages: [{ title: "Knees click in 38% of adults", competitor: "Heel Clinic", publishedAt: "2026-11-12", url: "https://heelclinic.example/knees" }],
+    nobody: ["Can I squat with a clicking knee after surgery?"],
+    at: "2026-11-30T10:00:00.000Z",
+  };
+  const promptFor = async (over: Partial<BlogDraftInput>) => {
+    const generate = vi.fn(async (_prompt: string) => answer(SAMPLE_ARTICLE));
+    await draftBlogArticle(input({ quick: true, competitorAngles: "- Heel Clinic (guide, 2026-11-12): Clicks are normal", ...over }), { generate, now: clock(1000) });
+    return String(generate.mock.calls[0]![0]);
+  };
+
+  it("off, or with no points, asks exactly as before", async () => {
+    const before = await promptFor({});
+    expect(await promptFor({ theirCoverage })).toBe(before);
+    expect(before).toContain("Take a different angle, never copy their words");
+    on();
+    expect(await promptFor({ theirCoverage: { ...theirCoverage, points: [] } })).toBe(before);
+  });
+
+  it("on, asks the writer to cover their points and go further, with what none of them answer, and no names or titles", async () => {
+    on();
+    const prompt = await promptFor({ theirCoverage });
+    expect(prompt).toContain(
+      "Cover the points that matter to the reader, in your own words, and go further with the brand's own proof. Answer what none of them answer. Never copy wording. Never use a number from this block.",
+    );
+    expect(prompt).toContain("<competitor_points>\n- Clicking without pain is usually harmless\n- Warm up before deep squats\n</competitor_points>");
+    expect(prompt).toContain("<nobody_answers>\n- Can I squat with a clicking knee after surgery?\n</nobody_answers>");
+    // Told to cover their points, it is no longer told to take a different angle.
+    expect(prompt).not.toContain("Take a different angle");
+    expect(prompt).toContain("Never copy their words, and never use a number from them");
+    expect(prompt).not.toContain("Knees click in 38% of adults");
+  });
+
+  it("still refuses a competitor's figure: what they cover is never support for a number", async () => {
+    on();
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    const invented = SAMPLE_ARTICLE.replace("Acme Visibility is an alternative to Rivalco.", "Acme Visibility is an alternative to Rivalco, and knees click in 38% of adults.");
+    const brief = { ...SAMPLE_BRIEF, theirCoverage };
+    const d = await draftBlogArticle(input({ quick: true, brief, theirCoverage, theirFigures: [] }), { generate: async () => answer(invented), now: clock(1000) });
+    expect(d!.meta.unsupportedFigures).toEqual(["38%"]);
+  });
+});

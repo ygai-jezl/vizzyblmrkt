@@ -11,6 +11,9 @@ import { fence, oneLine } from "@/lib/brandMap/lineChecks";
 import { readBrandMap } from "@/lib/brandMap/store";
 import { competitorCoverage, competitorSubjectFlags, stillToAdd, windowStart, type CoverageFlag } from "@/lib/competitors/coverage";
 import { listCompetitors } from "@/lib/competitors/store";
+import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
+import { theirArticlesOnQuestions } from "@/lib/competitors/planning";
+import { inTime } from "@/lib/competitors/points";
 import { learnedLines, listLearned } from "@/lib/autopilot/learned";
 import { isBrandHit, searchBrand, type SearchOutcome } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
@@ -26,7 +29,7 @@ import { NOT_SHARED_NEXT_UP, readSearchPlanning, SEARCH_CONSOLE_CHIP, searchCons
 import { AI_ANSWERS_CHIP, aiAnswersLine, readAiAnswers, type AiAnswers, type AiAnswersLine } from "@/lib/connectors/signals/aiAnswers";
 import { nextUpCandidates, type Candidate } from "./candidates";
 import { dropPick, isQuestionPick } from "./done";
-import { daysSince, mapChipText, theirChipText } from "./chipText";
+import { daysSince, mapChipText, questionChipText, THEIR_COUNT_CHIP, THEM_ON_QUESTION, theirChipText } from "./chipText";
 import { isBlogFreshnessEnabled } from "@/lib/brandMap/flags";
 import { freshnessWatchId } from "@/lib/content/blog/freshnessPages";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
@@ -83,6 +86,8 @@ export interface PickDeps {
   contentPlan?: (ctx: TenantContext) => Promise<ContentPlan | null>;
   /** The roadmap's next open entries as candidates (tests inject them). */
   roadmap?: (ctx: TenantContext, plan: ContentPlan, opts: { exclude: ReadonlySet<string>; refreshes: Candidate[] }) => Promise<Candidate[]>;
+  /** Their articles answering each pick's own question (COMPETITOR_COVERAGE_ENABLED; tests inject it). */
+  theirOnQuestions?: typeof theirArticlesOnQuestions;
 }
 
 /** The one line naming the approved strategy's goal for the model, or "" without one. Pure. */
@@ -347,6 +352,27 @@ export function withNumbers(pick: NextUpPick, weighed: Weighed[], flags: Record<
   };
 }
 
+/** The per question Them chip is looked up only with this much of the deadline left. */
+export const QUESTION_CHIP_MIN_MS = 5_000;
+/** The longest that look may take, and what it leaves of the deadline for saving the picks. */
+export const QUESTION_CHIP_MAX_MS = 5_000;
+const QUESTION_CHIP_SPARE_MS = 3_000;
+
+/**
+ * A question pick with its Them chip (COMPETITOR_COVERAGE_ENABLED): how many watched competitors'
+ * articles answer its own question, and the newest's day, in place of the subject's count chip. Kept
+ * as numbers on the pick too. A refresh or combine pick, or one that couldn't be looked up, is left
+ * as it is. Pure.
+ */
+export function withQuestionChip(pick: NextUpPick, found: { articles: number; newestAt: string | null } | null | undefined): NextUpPick {
+  if (!found || !isQuestionPick(pick)) return pick;
+  const chip: NextUpChip = { kind: "them", label: THEM_ON_QUESTION, text: questionChipText(found.articles, found.newestAt) };
+  const isCount = (c: NextUpChip) => c.kind === "them" && c.label === "Competitors" && THEIR_COUNT_CHIP.test(c.text);
+  const at = pick.chips.findIndex(isCount);
+  const chips = at === -1 ? [...pick.chips, chip] : pick.chips.flatMap((c, i) => (i === at ? [chip] : isCount(c) ? [] : [c]));
+  return { ...pick, chips, theirOnQuestion: found };
+}
+
 async function eachLimited<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let i = 0;
@@ -569,6 +595,15 @@ export async function pickNextUp(
     }
   }
 
+  // What they cover (COMPETITOR_COVERAGE_ENABLED): the chosen picks' competitor chip counts their articles
+  // that answer each pick's own question, looked up now with time to spare, after the model call.
+  // Not answered in time, the chips stay as the model chose them.
+  const asked = picks.filter(isQuestionPick);
+  const chipLeft = opts.deadlineMs - Date.now();
+  if (isCompetitorCoverageEnabled() && asked.length && chipLeft >= QUESTION_CHIP_MIN_MS) {
+    const found = await inTime((deps.theirOnQuestions ?? theirArticlesOnQuestions)(ctx, asked.map((p) => p.question), { db: deps.db }), Math.min(QUESTION_CHIP_MAX_MS, chipLeft - QUESTION_CHIP_SPARE_MS));
+    if (found) picks = picks.map((p) => withQuestionChip(p, found[asked.indexOf(p)]));
+  }
   // How it went (STRATEGY_RESULTS_ENABLED): each pick says the strategy and plan it came from, and keeps its focus.
   if (isStrategyResultsEnabled()) picks = picks.map((p) => withBasedOn(p, weighed, listed, strategy, plan));
   // Next up keeps up (NEXT_UP_KEEP_UP_ENABLED): each question pick keeps the numbers its chips were made from.

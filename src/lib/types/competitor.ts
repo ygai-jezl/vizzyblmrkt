@@ -402,6 +402,12 @@ export interface CompetitorArticle {
   reader: { roles: string[]; companies: string; pains: string[] };
   words: number;
   headings: string[];
+  /**
+   * Up to 8 of the main points it makes, in our words, with no figures (COMPETITOR_COVERAGE_ENABLED,
+   * reader version 4, page reads only). Absent when read before or without it: its headings stand
+   * in on screen only, as they are their words.
+   */
+  points?: string[];
   stats: ArticleStat[];
   sources: Array<{ url: string; domain: string; anchor: string }>;
   links: ArticleLinkRead[];

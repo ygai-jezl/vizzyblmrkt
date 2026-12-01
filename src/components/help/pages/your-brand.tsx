@@ -4,7 +4,7 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isSearchNoteReadsEnabled } from "@/lib/search/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
-import { isCompetitorsUiEnabled } from "@/lib/competitors/flags";
+import { isCompetitorCoverageEnabled, isCompetitorsUiEnabled } from "@/lib/competitors/flags";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
 
@@ -18,6 +18,7 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
   const imageStyle = isBrandImageStyleUiEnabled();
   const competitors = isCompetitorsUiEnabled();
   const theirFigures = isTheirFiguresEnabled();
+  const coverage = isCompetitorCoverageEnabled();
   return (
     <article>
       <H1>Your brand</H1>
@@ -327,6 +328,14 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             When we improve how articles are read, the ones already read are read again while no new post is waiting, keeping 50
             of the month&apos;s reads for new posts. If reading one again finds nothing, it keeps what we found before.
           </P>
+          {coverage ? (
+            <P>
+              Each article we read also keeps up to 8 of its main points, in our own words and with no numbers. Articles read
+              before that are read again for their points, newest first, while no new post is waiting. Each counts as a read, and
+              50 of the month&apos;s reads stay kept for new posts, so with 200 a month up to 150 go on this until all are done.
+              Reading one again keeps the day we first read it, so an article with no date of its own never looks new.
+            </P>
+          ) : null}
           <P>
             <strong>What they write about</strong>, on <Open href="/admin/brand-kit/competitors">Brand › Competitors</Open>,
             puts your brand map&apos;s subjects beside how many articles each competitor wrote on them in the last 90 days, and how
@@ -358,7 +367,16 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
           </P>
           <P>
             Suggest an angle, blog research and the writer also read what competitors wrote on a subject, so a new article takes a
-            different angle. A competitor&apos;s own numbers are never used as facts in your articles: only an outside source&apos;s
+            different angle.
+            {coverage ? (
+              <>
+                {" "}
+                For a blog article, research and the writer read the points their articles on its question make instead, so your
+                article covers the ones that matter to your reader and goes further: see{" "}
+                <Open href="/help/write-and-schedule#write">Write and schedule</Open>.
+              </>
+            ) : null}{" "}
+            A competitor&apos;s own numbers are never used as facts in your articles: only an outside source&apos;s
             number, checked again at its source.
             {theirFigures
               ? " The writer may still see their questions, angles and titles, but a number in them never counts as checked in your article unless your own material, a checked source or something you typed states it."

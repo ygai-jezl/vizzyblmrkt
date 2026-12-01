@@ -6,7 +6,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
 import type { CompetitorArticle } from "@/lib/types/competitor";
 import { questionKey as questionKeyOf } from "@/lib/brandMap/keys";
-import { anglesBlock, competitorContext, MIN_SIM, questionsBlock, statsBlock } from "./planning";
+import { anglesBlock, competitorContext, isCoverage, MIN_SIM, NONE_COVER, questionsBlock, statsBlock, theirCoverage } from "./planning";
+import { groupPoints, SAME_POINT } from "./points";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import { ensureMoved } from "@/lib/brandMap/move";
@@ -90,6 +91,118 @@ describe("competitorContext", () => {
     expect(anglesBlock(c)).toBe("- Rival (case study, 2026-11-02): Near by meaning\n- Rival (case study, 2026-11-02): Angle a1");
     expect(questionsBlock(c)).toBe("- Question a2?\n- Question a1?");
     expect(statsBlock(c)).toBe("- 2% (average sign up rate): https://research.example.org/r");
+  });
+});
+
+describe("what they cover (COMPETITOR_COVERAGE_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const B: TenantContext = { tenantId: "ten_B", region: "us", source: "system" };
+  /** Made up points of a physio clinic's competitors, each pointing one of three ways. */
+  const AXES: Record<string, number[]> = {
+    "Clicking without pain is usually harmless": [1, 0, 0],
+    "A click with no pain is mostly nothing to worry about": [0.95, 0.31, 0],
+    "Strengthen the quads and glutes first": [0, 1, 0],
+    "Warm up before deep squats": [0, 0, 1],
+  };
+  const embed = vi.fn(async (items: Array<{ content: string }>) => items.map((i) => AXES[i.content] ?? [0.5, 0.5, 0.5]));
+
+  beforeEach(async () => {
+    embed.mockClear();
+    const other = await monitorCompetitor(A, { website: "kneeco.test", name: "Knee Co" }, { db });
+    if (!other.ok) throw new Error(other.error);
+    const repo = forTenant(A, db).competitorArticles;
+    await repo.update("a2", { title: "Knee clicking explained", publishedAt: "2026-11-12", points: ["Clicking without pain is usually harmless", "Warm up before deep squats"], headings: ["Why"] });
+    await repo.create("k1", article("k1", other.value.competitor.id, { title: "Do clicking knees matter?", points: ["A click with no pain is mostly nothing to worry about", "Strengthen the quads and glutes first"] }));
+    await repo.create("k2", article("k2", other.value.competitor.id, { title: "Squat form", headings: ["Feet", "Depth"] }));
+    // Another brand's article, at an id brand search could hand back: never read for this one.
+    await forTenant(B, db).competitorArticles.create("b1", article("b1", rival, { title: "Not yours", points: ["Rest is best"] }) as never);
+  });
+  const on = () => {
+    for (const k of ["COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"]) vi.stubEnv(k, "true");
+  };
+  const deps = (refs: string[]) => {
+    const near = vectors(refs);
+    const findNearest = vi.spyOn(near, "findNearest");
+    const query = vi.fn(async () => [1, 0]);
+    return { db, canUse: async () => true, vectors: near, query, embed, findNearest };
+  };
+
+  it("off, competitorContext finds no articles for it and there is nothing to cover", async () => {
+    const d = deps(["a2", "k1"]);
+    const c = await competitorContext(A, { text: "why does my knee click" }, d);
+    expect(c).not.toHaveProperty("found");
+    expect(await theirCoverage(A, c, d)).toBeNull();
+    expect(embed).not.toHaveBeenCalled();
+  });
+
+  it("groups their points by meaning, most made first, from the articles research already found, with no second search", async () => {
+    on();
+    const d = deps(["a2", "k1", "k2", "a3", "b1"]);
+    const c = await competitorContext(A, { text: "why does my knee click" }, d);
+    const cov = await theirCoverage(A, c, { ...d, now: () => new Date("2026-11-30T10:00:00.000Z") });
+    expect(cov).toEqual({
+      points: [
+        { text: "Clicking without pain is usually harmless", by: ["Rival", "Knee Co"] },
+        { text: "Warm up before deep squats", by: ["Rival"] },
+        { text: "Strengthen the quads and glutes first", by: ["Knee Co"] },
+      ],
+      pages: [
+        { title: "Knee clicking explained", competitor: "Rival", publishedAt: "2026-11-12", url: "https://rival.test/blog/a2" },
+        { title: "Do clicking knees matter?", competitor: "Knee Co", publishedAt: "2026-11-02", url: "https://rival.test/blog/k1" },
+        // Read before it had points: its headings stand in, for the screen only.
+        { title: "Squat form", competitor: "Knee Co", publishedAt: "2026-11-02", url: "https://rival.test/blog/k2", headings: ["Feet", "Depth"] },
+      ],
+      at: "2026-11-30T10:00:00.000Z",
+    });
+    // One search for the question (competitorContext's), one embedding batch for the points.
+    expect(d.query).toHaveBeenCalledTimes(1);
+    expect(d.findNearest).toHaveBeenCalledTimes(1);
+    expect(embed).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads 5 of their articles at most, and drops a point holding a number", async () => {
+    on();
+    const repo = forTenant(A, db).competitorArticles;
+    for (let i = 1; i <= 6; i++) await repo.create(`m${i}`, article(`m${i}`, rival, { points: [`Point ${i} of 6`, "Strengthen the quads and glutes first"] }));
+    const d = deps(["m1", "m2", "m3", "m4", "m5", "m6"]);
+    const cov = await theirCoverage(A, await competitorContext(A, { text: "knees" }, d), d);
+    if (!isCoverage(cov)) throw new Error("no coverage");
+    expect(cov.pages.map((p) => p.title)).toEqual(["Post m1", "Post m2", "Post m3", "Post m4", "Post m5"]);
+    expect(cov.points).toEqual([{ text: "Strengthen the quads and glutes first", by: ["Rival"] }]);
+  });
+
+  it("tells a failed look from none: unknown keeps what a brief had, none lets it go", async () => {
+    on();
+    // Meaning couldn't be read for the question: unknown, with the angles found by subject as before.
+    const failed = { ...deps(["a2"]), query: vi.fn(async () => null) };
+    const c = await competitorContext(A, { subjectId: "sub_forms", text: "why does my knee click" }, failed as never);
+    expect(c?.found).toBeNull();
+    expect(c?.angles.map((a) => a.angle)).toEqual(["Angle a1", "Angle k1", "Angle k2"]);
+    expect(await theirCoverage(A, c, failed)).toBeNull();
+    // The same with nothing on the subject either: still unknown, never null for "none".
+    const bare = await competitorContext(A, { text: "why does my knee click" }, failed as never);
+    expect(bare).toEqual({ angles: [], stats: [], found: null });
+    // The look worked and found nothing near: none.
+    const empty = deps([]);
+    expect(await competitorContext(A, { text: "how do I pick a running shoe" }, empty)).toBeNull();
+    expect(await theirCoverage(A, null, empty)).toBe(NONE_COVER);
+  });
+
+  it("groups points only in the same words when meaning can't be read", () => {
+    const made = [
+      { text: "Warm up first", by: "Rival" },
+      { text: "warm up first!", by: "Knee Co" },
+      { text: "Rest the knee", by: "Knee Co" },
+    ];
+    expect(groupPoints(made, [null, null, null])).toEqual([
+      { text: "Warm up first", by: ["Rival", "Knee Co"] },
+      { text: "Rest the knee", by: ["Knee Co"] },
+    ]);
+    // Just under the cut-off, two points stay apart.
+    const under = Math.sqrt(1 - (SAME_POINT - 0.01) ** 2);
+    expect(groupPoints(made.slice(1), [[1, 0], [SAME_POINT - 0.01, under]]).length).toBe(2);
+    const over = SAME_POINT + 0.001;
+    expect(groupPoints(made.slice(1), [[1, 0], [over, Math.sqrt(1 - over ** 2)]]).length).toBe(1);
   });
 });
 

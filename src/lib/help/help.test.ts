@@ -1931,7 +1931,7 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     ]) {
       expect(part, words).toContain(words);
     }
-    expect(connectLines("claude_code", workKeyUrls("")).lines[2]).toBe("npx -y @yougrowai/node@0.6.0 work-hook install https://your-yougrow-address");
+    expect(connectLines("claude_code", workKeyUrls("")).hookLine).toBe("npx -y @yougrowai/node@0.6.0 work-hook install https://your-yougrow-address");
     // The plan's quoted lines, in the app's own words.
     expect(STOPPED_LINES.key_revoked).toBe("Work isn't recording this chat: the Work key on this computer was revoked. Make a new one on Work keys.");
     expect(SESSION_AGENT_LINES.notLinked(76)).toBe("This session isn't linked to a task yet. If it works on #76, call link_session.");

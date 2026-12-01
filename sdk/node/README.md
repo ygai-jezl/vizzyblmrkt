@@ -381,12 +381,19 @@ Record coding sessions ticked), then run these in your own terminal, with your
 copy's address in place of `https://app.hearth.example`:
 
 ```sh
-read -rs YOUGROW_WORK_KEY && export YOUGROW_WORK_KEY
+(
+printf 'Paste your Work key, then press Enter: '
+read -rs YOUGROW_WORK_KEY
+echo
+export YOUGROW_WORK_KEY
 npx -y @yougrowai/node@0.6.0 work-hook install https://app.hearth.example
+)
 ```
 
-Paste the key when the first line waits, then press Enter: nothing shows as you
-paste, and your shell history keeps only the variable's name. `install`:
+Paste the lines as one block. When it asks for your Work key, paste the key and
+press Enter: nothing shows as you paste, and your shell history keeps only the
+variable's name. The key stays inside the block and is gone from the terminal
+when it ends. `install`:
 
 - checks the key with your copy of YouGrow, shows what it will change and asks
   first (`--yes` skips the question);

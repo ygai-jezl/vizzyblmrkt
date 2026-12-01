@@ -159,7 +159,17 @@ describe("work-hook install", () => {
     expect(await install({ url: "http://app.hearth.example", yes: true, keyStore: null }, http.d)).toBe(2);
     const noKey = setup({ env: { YOUGROW_WORK_KEY: "" } });
     expect(await install({ url: COPY, yes: true, keyStore: null }, noKey.d)).toBe(2);
-    expect(noKey.out).toContain("  read -rs YOUGROW_WORK_KEY && export YOUGROW_WORK_KEY");
+    // One block that asks for the key and installs with it, for this same copy.
+    expect(noKey.out).toEqual([
+      "Paste these into your own terminal as one block, and paste your Work key when it asks:",
+      "  (",
+      "  printf 'Paste your Work key, then press Enter: '",
+      "  read -rs YOUGROW_WORK_KEY",
+      "  echo",
+      "  export YOUGROW_WORK_KEY",
+      `  npx -y @yougrowai/node@0.6.0 work-hook install ${COPY}`,
+      "  )",
+    ]);
     const broken = setup();
     broken.d.env = { YOUGROW_WORK_KEY: `${broken.key.slice(0, -1)}${broken.key.endsWith("A") ? "B" : "A"}` };
     expect(await install({ url: COPY, yes: true, keyStore: null }, broken.d)).toBe(2);
@@ -185,7 +195,8 @@ describe("work-hook install", () => {
     // Another copy's saved key is never sent here: it asks for one.
     s.out.length = 0;
     expect(await install({ url: "https://app.lumen.example", yes: true, keyStore: null }, s.d)).toBe(2);
-    expect(s.out[0]).toBe("Set YOUGROW_WORK_KEY in this terminal first:");
+    expect(s.out[0]).toBe("Paste these into your own terminal as one block, and paste your Work key when it asks:");
+    expect(s.out).toContain("  npx -y @yougrowai/node@0.6.0 work-hook install https://app.lumen.example");
     expect(s.sent).toHaveLength(2);
   });
 
@@ -196,8 +207,9 @@ describe("work-hook install", () => {
     s.d.request = fakeWork(() => answer(401, { error: "key_revoked", message: "This Work key was revoked." })).request;
     s.out.length = 0;
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(1);
-    expect(s.out).toContain("Make a new key on Work keys, then set it in this terminal and run install again:");
-    expect(s.out).toContain("  read -rs YOUGROW_WORK_KEY && export YOUGROW_WORK_KEY");
+    expect(s.out).toContain("Make a new key on Work keys, then paste these as one block and paste the new key when it asks:");
+    expect(s.out).toContain("  printf 'Paste your Work key, then press Enter: '");
+    expect(s.out).toContain(`  npx -y @yougrowai/node@0.6.0 work-hook install ${COPY}`);
   });
 
   it("leaves settings it can't read as they are, and says what to add", async () => {

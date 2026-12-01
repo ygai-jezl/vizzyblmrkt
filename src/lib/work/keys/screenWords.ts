@@ -190,16 +190,34 @@ export interface ConnectLines {
   intro: string;
   /** What to run in a terminal, one command a line; or the file's text for an app with a file. */
   lines: string[];
+  /** The line among them that installs the hook, for a Claude Code key that records coding sessions. */
+  hookLine: string | null;
   /** The file the lines go in, for an app connected by a file. */
   file: string | null;
   note: string;
 }
 
-const PASTE = "Paste the key when the first line waits, then press Enter: nothing shows as you paste.";
+const PASTE =
+  "Paste them all at once. When it asks for your Work key, paste the key and press Enter: nothing shows as you paste. They run as one block, so the key stays inside it and is gone from this terminal when the block ends.";
 
-/** What the Claude Code lines' third and last lines do. */
+/** What the Claude Code lines' npx line does. */
 export const HOOK_LINE_NOTE =
-  "The third line installs the hook that records each Claude Code chat on this computer as a coding session: it shows what it adds to your own ~/.claude/settings.json and asks first, and keeps the key in your system keychain. The last line takes the key out of this terminal.";
+  "The npx line installs the hook that records each Claude Code chat on this computer as a coding session: it shows what it adds to your own ~/.claude/settings.json and asks first, and keeps the key in your system keychain.";
+
+/**
+ * Asks for the key where the person can see it, then reads it without showing it: `read -s` alone
+ * waits with no sign that it is waiting, so the lines looked as if they did nothing.
+ */
+export const KEY_PROMPT_LINES = ["printf 'Paste your Work key, then press Enter: '", `read -rs ${KEY_VARIABLE}`, "echo"];
+
+/**
+ * Lines run as one ( ... ) block after the key prompt. A shell reads the whole block before it runs
+ * any of it, so no pasted line can be taken as the key, and the key leaves the terminal with the
+ * block: a Claude Code started from that terminal later never holds it (decision S7).
+ */
+export function keyBlock(inner: string[]): string[] {
+  return ["(", ...KEY_PROMPT_LINES, ...inner, ")"];
+}
 
 /**
  * The lines that connect each app (plan decision 7). The key is read into a shell variable, so
@@ -207,8 +225,7 @@ export const HOOK_LINE_NOTE =
  * global file, and never a project's file, which is often committed.
  *
  * A Claude Code key that records coding sessions (decision S6, v3) also installs the hook, which
- * reads the key from the variable once, so the first line exports it and the last takes it out of
- * the terminal again: a Claude Code started from that terminal never holds it (decision S7).
+ * reads the key from the environment once, so the block exports it for that line.
  * `records` is on unless the key records none.
  */
 export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string }, o: { records?: boolean } = {}): ConnectLines {
@@ -218,13 +235,15 @@ export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string 
       const mcpAdd = `claude mcp add --transport http --scope user yougrow-work ${urls.mcp} --header "Authorization: Bearer $${KEY_VARIABLE}"`;
       const userScope = "User scope keeps the key in your own Claude Code settings. Never use --scope project: a project's .mcp.json is often committed.";
       const intro = `Run these in your own terminal. ${PASTE}`;
-      if (o.records === false) return { app, label, intro, lines: [`read -rs ${KEY_VARIABLE}`, mcpAdd], file: null, note: userScope };
+      if (o.records === false) return { app, label, intro, lines: keyBlock([mcpAdd]), hookLine: null, file: null, note: userScope };
       const origin = urls.mcp.replace(/\/api\/mcp\/work$/, "");
+      const hookLine = hookUpdateLine(origin);
       return {
         app,
         label,
         intro,
-        lines: [`read -rs ${KEY_VARIABLE} && export ${KEY_VARIABLE}`, mcpAdd, hookUpdateLine(origin), `unset ${KEY_VARIABLE}`],
+        lines: keyBlock([`export ${KEY_VARIABLE}`, mcpAdd, hookLine]),
+        hookLine,
         file: null,
         note: `${userScope} ${HOOK_LINE_NOTE}`,
       };
@@ -247,6 +266,7 @@ export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string 
           "  }",
           "}",
         ],
+        hookLine: null,
         file: "~/.cursor/mcp.json",
         note: "The key stays in that one file, outside every repo. Never put it in your shell profile: every command an agent runs would then hold it.",
       };
@@ -256,6 +276,7 @@ export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string 
         label,
         intro: "In the app's own settings for you, add a server that it reaches over HTTP:",
         lines: [`Address: ${urls.mcp}`, `Header: Authorization: Bearer ${KEY_PLACEHOLDER}`],
+        hookLine: null,
         file: null,
         note: "Keep the key in the app's settings for you, never in a file inside a repo.",
       };
@@ -264,7 +285,8 @@ export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string 
         app,
         label,
         intro: `Run these in your own terminal. ${PASTE}`,
-        lines: [`read -rs ${KEY_VARIABLE}`, `curl -s -H "Authorization: Bearer $${KEY_VARIABLE}" ${urls.rest}/tasks`],
+        lines: keyBlock([`curl -s -H "Authorization: Bearer $${KEY_VARIABLE}" ${urls.rest}/tasks`]),
+        hookLine: null,
         file: null,
         note: "A script reads only. Keep the key in your computer's keychain or an environment variable, never in a file inside a repo.",
       };

@@ -35,7 +35,7 @@ const USAGE = [
   `work-hook ${HOOK_VERSION}: records your Claude Code chats as coding sessions in YouGrow Work.`,
   "",
   "  work-hook install https://your.copy.example [--yes] [--key-store file]",
-  "      Reads the key from YOUGROW_WORK_KEY: read -rs YOUGROW_WORK_KEY && export YOUGROW_WORK_KEY",
+  "      Reads the key from YOUGROW_WORK_KEY; without one, it prints the lines that ask for it.",
   "      Run again to update the hook: without YOUGROW_WORK_KEY it uses the key it saved for that copy.",
   "  work-hook uninstall [--yes]",
   "  work-hook entries [--cloud]   the hooks install adds, or a repo's hooks for cloud sessions",

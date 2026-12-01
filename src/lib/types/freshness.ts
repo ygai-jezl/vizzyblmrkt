@@ -56,4 +56,13 @@ export interface FreshnessWatchDoc {
    * leaves the next look due soon. Missing means none yet.
    */
   searchConsoleClears?: number;
+  /**
+   * Keep up with them (REFRESH_THEIR_POINTS_ENABLED): when the brand's first look with it on was, and
+   * its last, from which competitor articles published since count; and which competitor article
+   * was compared with which live article (`<planId>/<competitorArticleId>`, newest first, 300 at
+   * most), never compared again. Kept here, not on the articles: a sweep with the switch off, or a
+   * build without it, never rewrites it. Missing, or a last look more than 2 days ago (the switch
+   * was off, a grant missing, or a rollback): the next look only notes the time.
+   */
+  theirPoints?: { from: string; lookedAt: string; compared?: string[] };
 }

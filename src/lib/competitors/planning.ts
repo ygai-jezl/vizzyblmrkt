@@ -156,6 +156,23 @@ export async function theirArticlesOnQuestions(
   if (!isCompetitorCoverageEnabled() || !questions.length) return null;
   if (!(await (deps.canUse ?? ((c) => brandCanUse(c, "competitor_articles")))(ctx).catch(() => false))) return null;
   const names = new Set((await listCompetitors(ctx, deps).catch(() => [])).map((c) => c.id));
+  const answering = await competitorArticlesAnswering(ctx, questions, deps);
+  if (!answering) return null;
+  return answering.map((near) => {
+    if (!near) return null;
+    const days = near.filter((a) => names.has(a.competitorId)).map((a) => a.publishedAt ?? a.readAt?.slice(0, 10) ?? "");
+    return { articles: days.length, newestAt: days.filter(Boolean).sort().at(-1) ?? null };
+  });
+}
+
+/**
+ * For each question, the competitor articles that answer it: near it in meaning at MIN_SIM, the rule
+ * research and Next up's Them chip use, ON_QUESTION_LIMIT at most, in one lookup batch on the meter.
+ * A slot is null when that question couldn't be looked up; null for all when the batch failed. No
+ * switch or grant is checked here: callers check their own.
+ */
+export async function competitorArticlesAnswering(ctx: TenantContext, questions: string[], deps: PlanningDeps = {}): Promise<Array<CompetitorArticle[] | null> | null> {
+  if (!questions.length) return [];
   const minSim = cutOff(MIN_SIM, isSearchCompetitorReadsEnabled());
   return embeddingBatch(
     ctx,
@@ -164,9 +181,7 @@ export async function theirArticlesOnQuestions(
       Promise.all(
         questions.map(async (q) => {
           const near = await competitorArticlesNear(ctx, q, { limit: ON_QUESTION_LIMIT, minSim }, deps).catch(() => null);
-          if (!near) return null;
-          const days = near.filter((n) => names.has(n.article.competitorId)).map((n) => n.article.publishedAt ?? n.article.readAt?.slice(0, 10) ?? "");
-          return { articles: days.length, newestAt: days.filter(Boolean).sort().at(-1) ?? null };
+          return near ? near.map((n) => n.article) : null;
         }),
       ),
     { db: deps.db },

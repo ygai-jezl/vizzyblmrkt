@@ -1610,7 +1610,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "freshness_watch",
     name: "Freshness watch",
-    description: "Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. Each article's own clock and state live on the article.",
+    description:
+      "Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. With REFRESH_THEIR_POINTS_ENABLED, also when it first and last looked at what competitors published since. Each article's own clock and state live on the article, with the competitor articles compared with it and the one that raised it.",
     place: "content",
     status: "built",
     madeBy: ["refresh_due", "freshness_clock"],

@@ -330,7 +330,7 @@ export async function generateNode(
     // out again on every write, so the meta always speaks for this copy. Bounded by the write's own
     // deadline (and COVER_CHECK_MS): not known in time, none is kept, and the article is saved as written.
     const checkMs = Math.min(COVER_CHECK_MS, input.deadlineMs ? input.deadlineMs - Date.now() - COVER_CHECK_SPARE_MS : COVER_CHECK_MS);
-    const checked = coverage?.points.length && checkMs > 0 ? await inTime(coveredIn(ctx, coverage.points.map((p) => p.text), drafted.body), checkMs) : null;
+    const checked = coverage?.points.length ? await inTime(() => coveredIn(ctx, coverage.points.map((p) => p.text), drafted.body), checkMs) : null;
     const meta = checked ? { ...drafted.meta, theirPoints: { ...checked, at: new Date().toISOString() } } : drafted.meta;
     const baked = bakeDynamic(drafted.body, dynamic);
     return {

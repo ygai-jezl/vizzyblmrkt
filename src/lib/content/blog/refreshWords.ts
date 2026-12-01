@@ -48,6 +48,8 @@ export function evidenceLine(e: ReviewEvidence): string {
       return `Your material${e.detail ? `, ${e.detail}` : ""}`;
     case "note":
       return "What we've seen";
+    case "their_point":
+      return `${e.detail || "A competitor"} covers a point yours doesn't: "${e.text}"`;
     default:
       return `"${e.text}", ${e.detail}`;
   }

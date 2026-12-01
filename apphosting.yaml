@@ -964,6 +964,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Keep up with them: a competitor article on a live article's question that covers 2 or more points
+  # it doesn't makes it due a refresh, and its review weighs them (needs BLOG_REFRESH_ENABLED and
+  # COMPETITOR_COVERAGE_ENABLED; per brand, the article_refresh and competitor_articles grants).
+  - variable: REFRESH_THEIR_POINTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   - variable: BRAND_MAP_CHAT_ENABLED
     value: "false"
     availability:

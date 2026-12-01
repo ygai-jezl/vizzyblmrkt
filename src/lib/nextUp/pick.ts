@@ -357,6 +357,8 @@ export const QUESTION_CHIP_MIN_MS = 5_000;
 /** The longest that look may take, and what it leaves of the deadline for saving the picks. */
 export const QUESTION_CHIP_MAX_MS = 5_000;
 const QUESTION_CHIP_SPARE_MS = 3_000;
+/** Three small lookups: worth starting with 2 seconds, never less. */
+const QUESTION_CHIP_FLOOR_MS = 2_000;
 
 /**
  * A question pick with its Them chip (COMPETITOR_COVERAGE_ENABLED): how many watched competitors'
@@ -601,7 +603,7 @@ export async function pickNextUp(
   const asked = picks.filter(isQuestionPick);
   const chipLeft = opts.deadlineMs - Date.now();
   if (isCompetitorCoverageEnabled() && asked.length && chipLeft >= QUESTION_CHIP_MIN_MS) {
-    const found = await inTime((deps.theirOnQuestions ?? theirArticlesOnQuestions)(ctx, asked.map((p) => p.question), { db: deps.db }), Math.min(QUESTION_CHIP_MAX_MS, chipLeft - QUESTION_CHIP_SPARE_MS));
+    const found = await inTime(() => (deps.theirOnQuestions ?? theirArticlesOnQuestions)(ctx, asked.map((p) => p.question), { db: deps.db }), Math.min(QUESTION_CHIP_MAX_MS, chipLeft - QUESTION_CHIP_SPARE_MS), QUESTION_CHIP_FLOOR_MS);
     if (found) picks = picks.map((p) => withQuestionChip(p, found[asked.indexOf(p)]));
   }
   // How it went (STRATEGY_RESULTS_ENABLED): each pick says the strategy and plan it came from, and keeps its focus.

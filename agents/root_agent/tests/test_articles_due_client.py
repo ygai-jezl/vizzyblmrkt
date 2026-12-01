@@ -46,3 +46,11 @@ def test_passes_errors_on_in_plain_words(monkeypatch):
 def test_vizzy_is_told_when_to_use_it():
     assert "list_articles_due" in ROOT_SYSTEM_INSTRUCTION
     assert "never say you refreshed or checked one" in ROOT_SYSTEM_INSTRUCTION
+
+
+def test_the_tool_names_competitors_new_points():
+    from root_agent_pkg.tools.articles_due import list_articles_due
+
+    doc = list_articles_due.__doc__ or ""
+    assert "covers 2 or more points" in doc or "a point competitors cover" in doc
+    assert "never copying the competitor" in doc or "never their wording" in doc

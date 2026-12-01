@@ -878,7 +878,7 @@ async function withCoverage(ctx: TenantContext, brief: BlogBrief, coverage: Thei
   let nobody: string[] | null = null;
   if (questions.length && leftMs >= NOBODY_MIN_MS) {
     const uncovered = deps.uncovered ?? ((c, qs, m) => questionsNobodyCovers(c, qs, m));
-    const ids = await inTime(uncovered(ctx, questions, cutOff(MIN_SIM, isSearchCompetitorReadsEnabled())), leftMs - NOBODY_SPARE_MS);
+    const ids = await inTime(() => uncovered(ctx, questions, cutOff(MIN_SIM, isSearchCompetitorReadsEnabled())), leftMs - NOBODY_SPARE_MS);
     if (ids) nobody = questions.filter((q) => ids.includes(q.id)).map((q) => q.text.slice(0, 300)).slice(0, 10);
   }
   return { ...brief, theirCoverage: { ...coverage, ...(nobody ? { nobody } : {}) } };
@@ -922,7 +922,7 @@ export async function researchBlogBrief(
   // most. A failed or slow look is null ("not known"), never "none answers it". Off: null.
   const coverageP: Promise<TheirCoverageOutcome> = isCompetitorCoverageEnabled()
     ? inTime(
-        theirsLook.then((t) => (deps.coverage ?? ((c, x) => theirCoverage(c, x, { now: deps.now })))(ctx, t)),
+        () => theirsLook.then((t) => (deps.coverage ?? ((c, x) => theirCoverage(c, x, { now: deps.now })))(ctx, t)),
         Math.min(COVERAGE_MS, deadline - now.getTime()),
       )
     : Promise.resolve(null);

@@ -19,7 +19,9 @@ import {
   subAgentBuilt,
   chatTurnActions,
   agentErrorCode,
+  agentSessionOpen,
 } from "@/lib/agents/agentRuntime";
+import { CHAT_ENDED_MESSAGE } from "@/lib/agents/chatExpiry";
 import { isVizzyChatExpiryEnabled } from "@/lib/agents/flags";
 import { mintCanvasContextOrNull } from "@/lib/canvas/auth";
 import { getTenantById } from "@/lib/tenant/registry";
@@ -137,6 +139,21 @@ export async function POST(req: Request) {
       let finished = false;
       let built = false;
       try {
+        // VIZZY_CHAT_EXPIRY_ENABLED (ADR-0035): a chat the browser still holds may have been deleted,
+        // and the engine would make it again by itself with Google's 365 day default and nothing
+        // of the old chat. Say it has ended instead. A check that couldn't tell goes on as before.
+        if (resolvedSession && chatExpiry) {
+          const open = await agentSessionOpen(userId, resolvedSession).catch((err: unknown) => {
+            console.warn("[agent-chat] chat check failed:", agentErrorCode(err));
+            return null;
+          });
+          if (open === false) {
+            emit({ type: "error", message: CHAT_ENDED_MESSAGE });
+            emit({ type: "done" });
+            return;
+          }
+        }
+
         // A stable session id is needed for multi-turn continuity. Mint one if
         // the client didn't supply it; degrade to runtime auto-create on failure.
         if (!resolvedSession) {

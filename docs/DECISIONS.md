@@ -64,10 +64,20 @@ open at the same time may take this number first, so the number is taken at merg
    as 365, since a longer setting would keep chats past Google's own default and defeat the
    switch. A change reaches new chats; running the script again moves older chats earlier, never
    later.
+9. **A chat that ended while its page stayed open.** The browser keeps its chat until the page is
+   reloaded, and the engine's runner (ADK's AdkApp builds it with `auto_create_session`) makes a
+   missing session again by itself, with Google's 365 day default and none of the old chat. So
+   with the switch on, before a turn in a chat the browser names, the route reads that session
+   (`GET .../sessions/{id}`, the session alone, never its events; `aiplatform.sessions.get` joins
+   the custom role). Gone, someone else's or past its expiry: the turn answers "This chat has
+   ended, so Vizzy can't add to it. Reload the page to start a new chat." and runs nothing. A read
+   that can't tell (a 403 before the role step, say) goes on as before. The browser has no way to
+   start a new chat by itself, so the reload is the way, and no other chat is ever used in its
+   place. One light read per turn after a chat's first.
 
 ### Order
 
-Dev, then prod: grant the permission (`bash infra/agent/setup.sh roles <project>`), turn the
+Dev, then prod: grant the permissions (`bash infra/agent/setup.sh roles <project>`), turn the
 switch on, check that a new chat's `expireTime` is its start plus 180 days and whether the engine
 took the ttl (no `create with ttl refused` in the log), then run the script as a dry run and again
 with `--apply`.
@@ -84,7 +94,7 @@ with `--apply`.
 Turn the switch off: new chats are made as before, with Google's 365 days, and the chat route
 falls back to the engine's own session again. Expiries already set stay; nothing moves them later.
 Or revert; `infra/agent/setup.sh roles` from before this change syncs the role back without
-`aiplatform.sessions.update`.
+`aiplatform.sessions.update` and `.get`.
 
 ---
 

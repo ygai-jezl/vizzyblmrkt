@@ -7,13 +7,14 @@ const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 vi.mock("@/lib/canvas/auth", () => ({ mintCanvasContextOrNull: () => null }));
 vi.mock("@/lib/tenant/registry", () => ({ getTenantById: async () => null }));
-const runtime = vi.hoisted(() => ({ createAgentSession: vi.fn() }));
+const runtime = vi.hoisted(() => ({ createAgentSession: vi.fn(), agentSessionOpen: vi.fn() }));
 vi.mock("@/lib/agents/agentRuntime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agents/agentRuntime")>()),
   isAgentRuntimeConfigured: () => true,
   getAccessToken: async () => "token",
   reasoningEngineUrl: () => "https://agent.example.test/streamQuery",
   createAgentSession: runtime.createAgentSession,
+  agentSessionOpen: runtime.agentSessionOpen,
 }));
 const meter = vi.hoisted(() => ({ writes: 0 }));
 vi.mock("@/lib/plans/meter", () => ({
@@ -61,6 +62,8 @@ beforeEach(() => {
   meter.writes = 0;
   session.getAdminContext.mockResolvedValue(admin);
   runtime.createAgentSession.mockReset();
+  runtime.agentSessionOpen.mockReset();
+  runtime.agentSessionOpen.mockResolvedValue(true);
   fetchMock = vi.fn(async () => reply());
   vi.stubGlobal("fetch", fetchMock);
   warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -106,12 +109,42 @@ describe("with the switch on", () => {
 
   it("goes on in the chat the browser already has, without making another", async () => {
     await events(await POST(req("6000")));
+    expect(runtime.agentSessionOpen).toHaveBeenCalledWith("ten_A_usr_admin", "6000");
     expect(runtime.createAgentSession).not.toHaveBeenCalled();
     expect(streamInputs()).toEqual([expect.objectContaining({ session_id: "6000" })]);
+  });
+
+  it("says the chat has ended when the browser's chat is gone, and runs nothing, never another chat", async () => {
+    const { CHAT_ENDED_MESSAGE } = await import("@/lib/agents/chatExpiry");
+    runtime.agentSessionOpen.mockResolvedValue(false);
+    const got = await events(await POST(req("6000")));
+    expect(got).toEqual([{ type: "error", message: CHAT_ENDED_MESSAGE }, { type: "done" }]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(runtime.createAgentSession).not.toHaveBeenCalled();
+    expect(meter.writes).toBe(0);
+  });
+
+  it("goes on as before when the check can't tell, and logs its code only", async () => {
+    runtime.agentSessionOpen.mockRejectedValue(new Error("chat_session_get_403"));
+    await events(await POST(req("6000")));
+    expect(streamInputs()).toEqual([expect.objectContaining({ session_id: "6000" })]);
+    expect(JSON.stringify(warn.mock.calls)).toContain("chat_session_get_403");
+  });
+
+  it("checks nothing for a chat it has just made", async () => {
+    runtime.createAgentSession.mockResolvedValue("7001");
+    await events(await POST(req()));
+    expect(runtime.agentSessionOpen).not.toHaveBeenCalled();
   });
 });
 
 describe("with the switch off", () => {
+  it("never checks the browser's chat, as before", async () => {
+    await events(await POST(req("6000")));
+    expect(runtime.agentSessionOpen).not.toHaveBeenCalled();
+    expect(streamInputs()).toEqual([expect.objectContaining({ session_id: "6000" })]);
+  });
+
   it("falls back to the engine's own chat when the create fails, as before", async () => {
     runtime.createAgentSession.mockRejectedValue(new Error("agent_runtime_async_create_session_503"));
     const got = await events(await POST(req()));

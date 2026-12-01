@@ -4,7 +4,7 @@ import type { Region } from "@/lib/types/tenant";
 import type { ChatMode } from "@/components/admin/chat/chatModes";
 import type { ModelTokens } from "@/lib/types/usageMeter";
 import type { CreditActionId } from "@/lib/plans/credits";
-import { chatExpireMs, chatTtl, expiryMatches, isSessionName, type SessionTimes } from "./chatExpiry";
+import { chatExpireMs, chatTtl, expiryMatches, isSessionName, timeMs, type SessionTimes } from "./chatExpiry";
 import { vizzyChatExpiryDays } from "./flags";
 
 /**
@@ -317,6 +317,32 @@ export async function setAgentSessionExpiry(name: string, expireTime: string, io
   // The answer's body (the session) is never read.
   await drop(res);
   if (!res.ok) throw new Error(`chat_expiry_${res.status}`);
+}
+
+/**
+ * Whether a chat the browser names is still open (VIZZY_CHAT_EXPIRY_ENABLED). The engine's runner
+ * makes a missing session again by itself (ADK's AdkApp builds it with auto_create_session), with
+ * Google's 365 day default, so a chat that has been deleted must be caught before a turn runs in
+ * it. `GET …/sessions/{id}` reads the session alone, never its events. Needs aiplatform.sessions.get.
+ * false: gone (404), not this person's, or past its expiry. Throws `chat_session_get_<status>` when
+ * Google answers anything else, so the caller can go on as before.
+ */
+export async function agentSessionOpen(userId: string, sessionId: string, io: SessionIo = runtimeIo()): Promise<boolean> {
+  const name = `${agentEngineName()}/sessions/${sessionId}`;
+  if (!isSessionName(name)) return false;
+  const res = await sessionsFetch(io, `${sessionsApi(name)}/${name}`);
+  if (res.status === 404) {
+    await drop(res);
+    return false;
+  }
+  if (!res.ok) {
+    await drop(res);
+    throw new Error(`chat_session_get_${res.status}`);
+  }
+  const session = (await res.json()) as { userId?: string; expireTime?: string };
+  if (session.userId !== userId) return false;
+  const expires = timeMs(session.expireTime);
+  return expires === null || expires > Date.now();
 }
 
 /**

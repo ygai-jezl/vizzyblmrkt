@@ -12,6 +12,12 @@
 
 export const DAY_MS = 86_400_000;
 
+/**
+ * What Ask Vizzy says when the browser still holds a chat that has been deleted. The browser keeps
+ * its chat until the page is reloaded, so the way to a new one is a reload.
+ */
+export const CHAT_ENDED_MESSAGE = "This chat has ended, so Vizzy can't add to it. Reload the page to start a new chat.";
+
 /** How much sooner than wanted an answered expiry may be and still count as it (clocks, and the create's own time). */
 const MATCH_MS = 60 * 60 * 1000;
 

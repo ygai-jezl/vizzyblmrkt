@@ -160,10 +160,11 @@ learning to some brands, add `edit_vizzy` to `GRANTED_ONLY_FEATURES` as well, or
 
 **How long Vizzy keeps chats.** With `VIZZY_CHAT_EXPIRY_ENABLED` on, each chat with Vizzy is
 deleted `VIZZY_CHAT_DAYS` days after it starts (180 unless you set it, from 1 to 365). Without it,
-Google deletes a chat 365 days after it starts. The app sets each new chat's expiry itself, so the
-App Hosting runtime account needs `aiplatform.sessions.update`: `addon:vizzy` grants it on a new
-copy, and on a copy set up before, run `bash infra/agent/setup.sh roles <your-project-id>` once
-before you turn the switch on. Chats made before keep their 365 days until you run
+Google deletes a chat 365 days after it starts. The app sets each new chat's expiry itself, and
+checks that a chat a page still holds hasn't ended, so the App Hosting runtime account needs
+`aiplatform.sessions.update` and `aiplatform.sessions.get`: `addon:vizzy` grants them on a new copy,
+and on a copy set up before, run `bash infra/agent/setup.sh roles <your-project-id>` once before you
+turn the switch on. Chats made before keep their 365 days until you run
 `GOOGLE_CLOUD_PROJECT=<your-project-id> ROOT_AGENT_RESOURCE_ID=<engine id> npx tsx scripts/vizzy-chat-expiry.ts`,
 a dry run that counts them, and then the same with `--apply`. It runs with your own credentials,
 which need `aiplatform.sessions.list` and `aiplatform.sessions.update`, and prints counts only.

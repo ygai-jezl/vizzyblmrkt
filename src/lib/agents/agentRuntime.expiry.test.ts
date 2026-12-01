@@ -12,7 +12,7 @@ vi.mock("google-auth-library", () => ({
   },
 }));
 
-const { createAgentSession, agentErrorCode, agentEngineName, isTransientAgentError, listAgentSessionTimes, setAgentSessionExpiry, MAX_SESSION_PAGES, SESSIONS_RETRY_DELAYS_MS } = await import("./agentRuntime");
+const { createAgentSession, agentErrorCode, agentEngineName, agentSessionOpen, isTransientAgentError, listAgentSessionTimes, setAgentSessionExpiry, MAX_SESSION_PAGES, SESSIONS_RETRY_DELAYS_MS } = await import("./agentRuntime");
 
 const NOW = Date.parse("2026-12-01T10:00:00.000Z");
 const DAY = 86_400_000;
@@ -426,6 +426,43 @@ describe("retries and the page cap (the script's io)", () => {
     const fetchMock = vi.fn(async () => Response.json({ sessions: [], nextPageToken: `t${++n}` }));
     await expect(listAgentSessionTimes(ENGINE, { fetch: fetchMock as unknown as typeof fetch, token: async () => "tok" }, 3)).rejects.toThrow("chat_sessions_list_too_many");
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("agentSessionOpen", () => {
+  const GET_URL = "https://us-central1-aiplatform.googleapis.com/v1beta1/projects/proj-test/locations/us-central1/reasoningEngines/4242/sessions/7001";
+  const answer = (res: () => Response) => {
+    const fetchMock = vi.fn(async () => res());
+    return { fetchMock, io: { fetch: fetchMock as unknown as typeof fetch, token: async () => "tok" } };
+  };
+  const session = (over: Record<string, unknown> = {}) =>
+    Response.json({ name: "s", userId: USER, createTime: new Date(NOW - DAY).toISOString(), expireTime: new Date(NOW + 179 * DAY).toISOString(), ...over });
+
+  it("reads the session alone, by GET on its own URL", async () => {
+    const { fetchMock, io } = answer(() => session());
+    expect(await agentSessionOpen(USER, "7001", io)).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit | undefined];
+    expect(url).toBe(GET_URL);
+    expect(init?.method ?? "GET").toBe("GET");
+  });
+
+  it("is ended when Google has no such session", async () => {
+    expect(await agentSessionOpen(USER, "7001", answer(() => new Response("not found", { status: 404 })).io)).toBe(false);
+  });
+
+  it("is ended when the session is someone else's, or past its expiry", async () => {
+    expect(await agentSessionOpen(USER, "7001", answer(() => session({ userId: "ten_B_usr_9" })).io)).toBe(false);
+    expect(await agentSessionOpen(USER, "7001", answer(() => session({ expireTime: new Date(NOW - 1000).toISOString() })).io)).toBe(false);
+  });
+
+  it("is ended for an id that can't be a session, without asking Google", async () => {
+    const { fetchMock, io } = answer(() => session());
+    expect(await agentSessionOpen(USER, "../other", io)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("throws a code when Google answers anything else, so the route goes on as before", async () => {
+    await expect(agentSessionOpen(USER, "7001", answer(() => new Response("no", { status: 403 })).io)).rejects.toThrow(/^chat_session_get_403$/);
   });
 });
 

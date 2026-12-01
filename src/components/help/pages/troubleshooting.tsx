@@ -4,9 +4,15 @@ import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
+import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
+import { CHAT_ENDED_MESSAGE } from "@/lib/agents/chatExpiry";
 
-/** With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. */
-export default function TroubleshootingHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+/**
+ * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. With chat
+ * expiry on (`vizzyChatDays`, VIZZY_CHAT_EXPIRY_ENABLED: the drawer passes the server's) it says
+ * what Ask Vizzy answers in a chat that has been deleted.
+ */
+export default function TroubleshootingHelp({ ideaWords = isIdeaWordsEnabled(), vizzyChatDays = vizzyChatExpiryDays() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -183,6 +189,17 @@ export default function TroubleshootingHelp({ ideaWords = isIdeaWordsEnabled() }
         <Open href="/admin/approvals">Review</Open> well before they&apos;re due. Ones too close to their send time can&apos;t
         be approved.
       </P>
+
+      {vizzyChatDays ? (
+        <>
+          <H2 id="chat-ended">Ask Vizzy says the chat has ended</H2>
+          <P>
+            Each chat with Vizzy is deleted {chatDaysWords(vizzyChatDays)} after it starts. A page left open longer still
+            holds that chat, so Ask Vizzy answers &quot;{CHAT_ENDED_MESSAGE}&quot; Reload the page, then ask again: your
+            message goes to a new chat.
+          </P>
+        </>
+      ) : null}
 
       <NextPage slug="troubleshooting" />
     </article>

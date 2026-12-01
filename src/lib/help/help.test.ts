@@ -2372,6 +2372,20 @@ describe("How long Vizzy keeps chats (VIZZY_CHAT_EXPIRY_ENABLED)", () => {
     }
   });
 
+  it("says on Why isn't this working what Ask Vizzy answers in a chat that has ended, only while the switch is on", async () => {
+    const { CHAT_ENDED_MESSAGE } = await import("@/lib/agents/chatExpiry");
+    const on = docToMarkdown(HELP_BODIES["troubleshooting"]!({ vizzyChatDays: 180 }), "https://app.example.com");
+    expect(on).toContain("## Ask Vizzy says the chat has ended");
+    expect(on).toContain("Each chat with Vizzy is deleted 180 days after it starts.");
+    expect(on).toContain(`Ask Vizzy answers "${CHAT_ENDED_MESSAGE}"`);
+    const off = docToMarkdown(HELP_BODIES["troubleshooting"]!({ vizzyChatDays: null }), "https://app.example.com");
+    expect(off).not.toContain("chat has ended");
+    for (const line of [...on.split("\n"), CHAT_ENDED_MESSAGE]) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
   it("reads the server's switch and days on /help, and the drawer gets them from the shell", () => {
     expect(kept(docToMarkdown(HELP_BODIES["what-yougrow-learned"]!({ imageVersions: true }), "https://app.example.com"))).not.toContain("deleted");
     vi.stubEnv("VIZZY_CHAT_EXPIRY_ENABLED", "true");

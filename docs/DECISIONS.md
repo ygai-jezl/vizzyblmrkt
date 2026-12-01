@@ -25,8 +25,8 @@ open at the same time may take this number first, so the number is taken at merg
 2. **Its expiry is then set where it can't be seen.** The engine's declared class method schema
    names only `user_id`, `session_id` and `state`, and ADK's answer is its own session (id, user,
    state, events, last update) with no expiry, so the app can't tell whether the ttl was kept.
-   Unless the answer shows the right expiry (within an hour), the app sets `expireTime` to the
-   start plus the days with `PATCH .../sessions/{id}?updateMask=expireTime` on the v1beta1 REST
+   Unless the answer shows the right expiry (never later than wanted, and no more than an hour
+   sooner), the app sets `expireTime` to the start plus the days with `PATCH .../sessions/{id}?updateMask=expireTime` on the v1beta1 REST
    API. The start is a moment before the create, so a chat never outlives its days. The one
    exception is a one day chat: Google refuses an expiry less than 24 hours after the session was
    made, so that one is set to 24 hours and 5 minutes after the create came back. With ADK 2.2.0
@@ -34,7 +34,9 @@ open at the same time may take this number first, so the number is taken at merg
    Google counts an update's ttl from the update. It needs `aiplatform.sessions.update`, added to
    the runtime account's `reasoningEngineInvoker` custom role in `infra/agent/setup.sh`.
 3. **The fallback when the engine refuses the ttl.** The chat is made again with `user_id` only,
-   then the PATCH sets its expiry. If that PATCH fails too, the chat would keep 365 days, so it is
+   then the PATCH sets its expiry. A rate limit or an engine that isn't answering (429, 502, 503
+   or 504, `RESOURCE_EXHAUSTED`, `UNAVAILABLE` or `DEADLINE_EXCEEDED`, or no answer at all) is no
+   refusal: the create fails straight away rather than add a second create to the load. If that PATCH fails too, the chat would keep 365 days, so it is
    deleted again (`async_delete_session`, best effort) and the create fails. When the ttl was taken
    and only the PATCH failed, the chat is used and `agent_session_expiry_unconfirmed` is logged:
    the engine took its expiry, and failing every chat on a check's error would stop Vizzy.

@@ -12,7 +12,7 @@ vi.mock("google-auth-library", () => ({
   },
 }));
 
-const { createAgentSession, agentErrorCode, agentEngineName, listAgentSessionTimes, setAgentSessionExpiry, MAX_SESSION_PAGES, SESSIONS_RETRY_DELAYS_MS } = await import("./agentRuntime");
+const { createAgentSession, agentErrorCode, agentEngineName, isTransientAgentError, listAgentSessionTimes, setAgentSessionExpiry, MAX_SESSION_PAGES, SESSIONS_RETRY_DELAYS_MS } = await import("./agentRuntime");
 
 const NOW = Date.parse("2026-12-01T10:00:00.000Z");
 const DAY = 86_400_000;
@@ -135,9 +135,61 @@ describe("with the switch on", () => {
   });
 
   it("sends no PATCH when the answer already shows the right expiry", async () => {
-    const calls = engine({ createWithTtl: () => Response.json({ output: { id: "7001", expireTime: new Date(NOW + 180 * DAY + 2000).toISOString() } }) });
+    const calls = engine({ createWithTtl: () => Response.json({ output: { id: "7001", expireTime: new Date(NOW + 180 * DAY - 2000).toISOString() } }) });
     expect(await createAgentSession(USER)).toBe("7001");
     expect(patches(calls)).toEqual([]);
+  });
+
+  it("sets the expiry when the answer shows one even a moment later than wanted", async () => {
+    const calls = engine({ createWithTtl: () => Response.json({ output: { id: "7001", expireTime: new Date(NOW + 180 * DAY + 2000).toISOString() } }) });
+    await createAgentSession(USER);
+    expect(patches(calls)[0]!.body).toEqual({ expireTime: new Date(NOW + 180 * DAY).toISOString() });
+  });
+
+  it("fails straight away on a rate limit or an engine that isn't answering, without a second create", async () => {
+    const transient = [
+      () => new Response("Too many requests", { status: 429 }),
+      () => new Response("down", { status: 503 }),
+      () => new Response("gateway", { status: 504 }),
+      () => new Response('{"error":{"status":"RESOURCE_EXHAUSTED"}}', { status: 500 }),
+      () => new Response('{"error":{"status":"UNAVAILABLE"}}', { status: 500 }),
+    ];
+    for (const answer of transient) {
+      const calls = engine({ createWithTtl: answer });
+      await expect(createAgentSession(USER)).rejects.toThrow(/^agent_runtime_async_create_session_\d{3}/);
+      expect(creates(calls)).toEqual([{ user_id: USER, ttl: "15552000s" }]);
+      expect(patches(calls)).toEqual([]);
+    }
+    expect(logged(warn)).not.toContain("refused");
+  });
+
+  it("fails straight away when the engine can't be reached at all", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    }));
+    await expect(createAgentSession(USER)).rejects.toThrow("fetch failed");
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  });
+
+  it("after a rate limit, the next chat is made as designed", async () => {
+    let first = true;
+    const calls = engine({
+      createWithTtl: () => {
+        if (first) {
+          first = false;
+          return new Response("Too many requests", { status: 429 });
+        }
+        return Response.json({ output: { id: "7002" } });
+      },
+    });
+    await expect(createAgentSession(USER)).rejects.toThrow("agent_runtime_async_create_session_429");
+    expect(await createAgentSession(USER)).toBe("7002");
+    expect(creates(calls)).toEqual([
+      { user_id: USER, ttl: "15552000s" },
+      { user_id: USER, ttl: "15552000s" },
+    ]);
+    expect(patches(calls)).toHaveLength(1);
+    expect(patches(calls)[0]!.url).toBe(SESSION_URL.replace("/7001?", "/7002?"));
   });
 
   it("sets the expiry when the answer shows a wrong one (Google's 365 day default)", async () => {
@@ -189,8 +241,10 @@ describe("with the switch on", () => {
   });
 
   it("fails when neither create works, so the chat route never falls back", async () => {
-    engine({ createWithTtl: () => new Response("down", { status: 503 }), createPlain: () => new Response("down", { status: 503 }) });
+    const calls = engine({ createWithTtl: () => new Response("no", { status: 400 }), createPlain: () => new Response("down", { status: 503 }) });
     await expect(createAgentSession(USER)).rejects.toThrow("agent_runtime_async_create_session_503");
+    expect(creates(calls)).toEqual([{ user_id: USER, ttl: "15552000s" }, { user_id: USER }]);
+    expect(patches(calls)).toEqual([]);
   });
 
   it("fails when the engine names no session, rather than answer null", async () => {
@@ -372,6 +426,17 @@ describe("retries and the page cap (the script's io)", () => {
     const fetchMock = vi.fn(async () => Response.json({ sessions: [], nextPageToken: `t${++n}` }));
     await expect(listAgentSessionTimes(ENGINE, { fetch: fetchMock as unknown as typeof fetch, token: async () => "tok" }, 3)).rejects.toThrow("chat_sessions_list_too_many");
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("isTransientAgentError", () => {
+  it("tells a rate limit or unavailability from a refusal", () => {
+    for (const m of ["agent_runtime_async_create_session_429: slow down", "agent_runtime_async_create_session_503", "agent_runtime_async_create_session_502: bad gateway", "agent_runtime_async_create_session_500: {\"status\":\"RESOURCE_EXHAUSTED\"}", "agent_runtime_async_create_session_500: UNAVAILABLE", "agent_runtime_no_access_token", "fetch failed"]) {
+      expect(isTransientAgentError(new Error(m)), m).toBe(true);
+    }
+    for (const m of ["agent_runtime_async_create_session_400: unexpected keyword argument 'ttl'", "agent_runtime_async_create_session_500: TypeError", "agent_runtime_async_create_session_404"]) {
+      expect(isTransientAgentError(new Error(m)), m).toBe(false);
+    }
   });
 });
 

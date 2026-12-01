@@ -12,7 +12,7 @@
 
 export const DAY_MS = 86_400_000;
 
-/** How far an expiry may be from the one wanted and still count as it (clocks, and the create's own time). */
+/** How much sooner than wanted an answered expiry may be and still count as it (clocks, and the create's own time). */
 const MATCH_MS = 60 * 60 * 1000;
 
 /** The ttl a new chat asks for, in whole seconds as Google writes a Duration. */
@@ -39,10 +39,13 @@ export function timeMs(value: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-/** Whether `actual` is the expiry wanted, within an hour either way. No expiry is never a match. */
+/**
+ * Whether `actual` is the expiry wanted: never later, so a chat never outlives its days, and no
+ * more than an hour sooner. No expiry is never a match.
+ */
 export function expiryMatches(actual: unknown, wantMs: number): boolean {
   const ms = timeMs(actual);
-  return ms !== null && Math.abs(ms - wantMs) <= MATCH_MS;
+  return ms !== null && ms <= wantMs && wantMs - ms <= MATCH_MS;
 }
 
 const SESSION_NAME = /^projects\/[A-Za-z0-9-]{1,64}\/locations\/[a-z0-9-]{1,40}\/reasoningEngines\/[A-Za-z0-9_-]{1,64}\/sessions\/[A-Za-z0-9_-]{1,128}$/;

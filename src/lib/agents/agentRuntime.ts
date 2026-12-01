@@ -198,6 +198,21 @@ export function agentErrorCode(err: unknown): string {
   return /^[A-Za-z0-9_]{1,80}$/.test(code) ? code : "error";
 }
 
+/** Statuses that mean a rate limit or a moment of unavailability, never an answer to what was asked. */
+const TRANSIENT_STATUSES = new Set(["429", "502", "503", "504"]);
+
+/**
+ * Whether a class method's failure was a rate limit or a moment of unavailability rather than an
+ * answer to what was asked: a 429, 502, 503 or 504, Google's RESOURCE_EXHAUSTED, UNAVAILABLE or
+ * DEADLINE_EXCEEDED in the answer, or no answer from the engine at all (the network or the token).
+ */
+export function isTransientAgentError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : "";
+  const status = message.match(/^agent_runtime_[a-z_]+?_(\d{3})(?::|$)/)?.[1];
+  if (!status) return true;
+  return TRANSIENT_STATUSES.has(status) || /\b(RESOURCE_EXHAUSTED|UNAVAILABLE|DEADLINE_EXCEEDED)\b/.test(message);
+}
+
 /**
  * Start a chat with Vizzy, as an Agent Engine session, and return its id. With
  * VIZZY_CHAT_EXPIRY_ENABLED on, the chat is made to be deleted VIZZY_CHAT_DAYS days after it starts
@@ -342,7 +357,8 @@ export async function listAgentSessionTimes(
 /**
  * VIZZY_CHAT_EXPIRY_ENABLED. The create asks for a `ttl` of `days`: ADK's AdkApp passes it on to
  * the session service. The engine's declared schema names only user_id, session_id and state, so
- * when it refuses the ttl, the chat is made plainly instead. Either way, unless the create's answer
+ * when it refuses the ttl, the chat is made plainly instead. A rate limit or an engine that isn't
+ * answering (isTransientAgentError) is no refusal: the create fails straight away. Either way, unless the create's answer
  * shows the right expiry (ADK 2.2.0's never does), the expiry is set straight after, through the
  * sessions REST API (needs aiplatform.sessions.update for the runtime account). It counts from a
  * moment before the create, so the chat never outlives its days, except a one day chat: Google
@@ -363,6 +379,9 @@ async function createExpiringSession(userId: string, days: number): Promise<stri
   try {
     out = await callClassMethod("async_create_session", { user_id: userId, ttl: chatTtl(days) });
   } catch (err) {
+    // A rate limit or an engine that isn't answering refused nothing: asking again plainly would
+    // only add load. The caller shows its retry message.
+    if (isTransientAgentError(err)) throw err;
     console.warn("[agent-session] create with ttl refused:", agentErrorCode(err));
     withTtl = false;
     startedAt = Date.now();

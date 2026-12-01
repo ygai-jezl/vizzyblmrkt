@@ -29,11 +29,14 @@ describe("the maths", () => {
     for (const bad of [undefined, null, "", "soon", 5]) expect(timeMs(bad)).toBeNull();
   });
 
-  it("matches an expiry within an hour either way, and never a missing one", () => {
+  it("matches an expiry up to an hour sooner, never a later one, and never a missing one", () => {
     const want = Date.parse("2027-05-30T10:00:00.000Z");
-    expect(expiryMatches("2027-05-30T10:59:00Z", want)).toBe(true);
+    expect(expiryMatches("2027-05-30T10:00:00Z", want)).toBe(true);
     expect(expiryMatches("2027-05-30T09:01:00Z", want)).toBe(true);
-    expect(expiryMatches("2027-05-30T11:01:00Z", want)).toBe(false);
+    // Later than wanted, by a second or by an hour: the chat would outlive its days.
+    expect(expiryMatches("2027-05-30T10:00:01Z", want)).toBe(false);
+    expect(expiryMatches("2027-05-30T10:59:00Z", want)).toBe(false);
+    expect(expiryMatches("2027-05-30T08:59:00Z", want)).toBe(false);
     expect(expiryMatches("2027-12-01T10:00:00Z", want)).toBe(false);
     expect(expiryMatches(undefined, want)).toBe(false);
   });

@@ -58,7 +58,13 @@ export type EvidenceKind =
   | "open_question"
   | "page_search"
   | "product_fact"
-  | "note";
+  | "note"
+  /**
+   * A point competitors' articles on its question make that the article doesn't cover
+   * (REFRESH_THEIR_POINTS_ENABLED), in our words, with no figures; `detail` names who makes it, for the
+   * person only. Never support for a figure or a link, and its address is always null.
+   */
+  | "their_point";
 
 /** One thing a review found, that a proposal can point to. */
 export interface ReviewEvidence {
@@ -73,6 +79,8 @@ export interface ReviewEvidence {
   detail: string;
   /** Numbers in its text that came from competitors' words (a question research was led to by them): never support for a change. */
   theirFigures?: string[];
+  /** A their_point's makers, every one, by name: a change standing on it never names any of them. */
+  names?: string[];
 }
 
 export const PROPOSAL_KINDS = ["newer_figure", "answer_search", "new_question", "product_fact", "note", "dead_source", "source_link"] as const;

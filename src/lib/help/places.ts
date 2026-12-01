@@ -42,7 +42,12 @@ const RULES: Array<[RegExp, string]> = [
   [/^\/admin\/workspace\/[^/]+/, "/help/write-and-schedule"],
   [/^\/admin\/workspace/, "/help/programmes-and-knowledge#start"],
   // Work's pages exist only while WORK_ENABLED (a server switch) is on, so these rules are only
-  // ever reached then. Each ends at a slash or the end, so /admin/workspace keeps its own.
+  // ever reached then. Each ends at a slash or the end, so /admin/workspace keeps its own. Work keys
+  // and a task's plan pages exist only while WORK_KEYS_ENABLED is on too, when /help/work-keys is
+  // served.
+  [/^\/admin\/work\/keys(\/|$)/, "/help/work-keys"],
+  [/^\/admin\/work\/sessions\//, "/help/work-keys#transcripts"],
+  [/^\/admin\/work\/\d+\/plans(\/|$)/, "/help/work-keys#plans"],
   [/^\/admin\/work\/log(\/|$)/, "/help/work#log"],
   [/^\/admin\/work\/new(\/|$)/, "/help/work#tasks"],
   [/^\/admin\/work(\/|$)/, "/help/work"],

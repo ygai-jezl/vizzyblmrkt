@@ -431,7 +431,7 @@ def test_the_root_agent_carries_the_work_tools_with_no_place_for_must_have():
         assert fn in root_agent.tools
     props, required = _params(FunctionTool(get_work)._get_declaration())
     # The brand and the person come from the session token only: no tenant or token parameter.
-    assert set(props) == {"brand", "stage", "status", "ref", "day", "must_have", "checks_due"} and not required
+    assert set(props) == {"brand", "stage", "status", "ref", "day", "must_have", "checks_due", "plan", "version", "part"} and not required
     props, required = _params(FunctionTool(suggest_work_task)._get_declaration())
     # Must have stays with people: a suggestion has no way to set it.
     assert set(props) == {

@@ -22,6 +22,7 @@ import { leaveDueList, markChecked } from "./refreshAdmin";
 import { reviewId } from "./refreshHold";
 import { readReview, type StepFn, type StepResult } from "./refreshReview";
 import { saveVersion } from "./versions";
+import { settledTheirPoints } from "./theirNewPoints";
 import { recordDecision } from "./refreshRecords";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 
@@ -53,13 +54,25 @@ const MODEL_KINDS = new Set<ProposalKind>(["newer_figure", "answer_search", "new
 /** Which evidence a kind may stand on. */
 const STANDS_ON: Record<ProposalKind, ReviewEvidence["kind"][]> = {
   newer_figure: ["new_fact", "source_changed"],
-  answer_search: ["page_search", "new_question", "open_question"],
-  new_question: ["new_question", "open_question", "page_search"],
+  // A point competitors cover that the article doesn't: covered in our own words, as a new section or a sentence.
+  answer_search: ["page_search", "new_question", "open_question", "their_point"],
+  new_question: ["new_question", "open_question", "page_search", "their_point"],
   product_fact: ["product_fact"],
   note: ["note"],
   dead_source: ["dead_link"],
   source_link: ["source_moved"],
 };
+/**
+ * What the model is told about their points (REFRESH_THEIR_POINTS_ENABLED), filled into the prompt's
+ * `their_points` placeholder only when a review found some: with none, the prompt is as before.
+ */
+export const THEIR_POINTS_ASK =
+  " Or cover, in your own words, a point competitors' articles on this question make that the article doesn't (a their_point item): never their wording, and never a figure, name or link from it.";
+
+/** Every competitor that makes a their_point item's point, from its list of names, for the check that a change never names one. */
+const theirNames = (e: ReviewEvidence) => (e.kind === "their_point" ? (e.names ?? []).map((n) => n.trim()).filter((n) => n.length >= 3) : []);
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /** The closing sections a new section goes before, when it names none to follow. */
 const CLOSING = /^##\s+(sources|references|faq|frequently asked questions|next step|the bottom line|bottom line)\b/i;
 
@@ -127,16 +140,21 @@ export function checkProposal(body: string, c: Candidate, evidence: Map<string, 
   const tellsBefore = new Set(aiTellsIn(before));
   if (aiTellsIn(next).some((t) => !tellsBefore.has(t))) return null;
   // Every figure it states is in what it replaces or in its evidence, never only in a competitor's
-  // number that research carried into a question (CONTENT_THEIR_FIGURES_ENABLED).
+  // number that research carried into a question (CONTENT_THEIR_FIGURES_ENABLED), and never from a
+  // point competitors make (their_point: it is never support for a figure).
   const known = figureSet(before);
   for (const e of used) {
+    if (e.kind === "their_point") continue;
     const theirs = new Set(isTheirFiguresEnabled() ? (e.theirFigures ?? []) : []);
     for (const f of figureSet(`${e.text} ${e.detail}`)) if (!theirs.has(f)) known.add(f);
   }
   if (articleFigures(next).some((f) => !known.has(f.core))) return null;
-  // Every link goes to a page its evidence names, or one it already had.
-  const allowed = new Set([...used.map((e) => e.url).filter(Boolean), ...inlineLinks(before).map((l) => l.href)]);
+  // Every link goes to a page its evidence names, or one it already had; never to a competitor's (their_point has no address).
+  const allowed = new Set([...used.filter((e) => e.kind !== "their_point").map((e) => e.url).filter(Boolean), ...inlineLinks(before).map((l) => l.href)]);
   if (inlineLinks(next).some((l) => !allowed.has(l.href))) return null;
+  // A change standing on their point never names who makes it.
+  const named = used.flatMap(theirNames);
+  if (named.some((n) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(n)}($|[^\\p{L}\\p{N}])`, "iu").test(next) && !new RegExp(escapeRe(n), "i").test(before))) return null;
   const fingerprint = fingerprintOf(kind, used);
   if (dismissed.has(fingerprint)) return null;
   const cited = used.find((e) => e.kind === "new_fact" && e.url && inlineLinks(next).some((l) => l.href === e.url));
@@ -189,7 +207,8 @@ export function linkProposals(body: string, evidence: ReviewEvidence[], dismisse
 const evidenceBlock = (evidence: ReviewEvidence[]) =>
   evidence
     .filter((e) => e.kind !== "dead_link" && e.kind !== "source_moved")
-    .map((e) => `${e.id} [${e.kind}] ${e.text}${e.url ? ` (URL: ${e.url})` : ""}${e.year ? ` (year: ${e.year})` : ""}${e.detail ? ` (${e.detail})` : ""}`)
+    // Their point goes without who makes it: the model never sees a competitor's name.
+    .map((e) => (e.kind === "their_point" ? `${e.id} [their_point] ${e.text}` : `${e.id} [${e.kind}] ${e.text}${e.url ? ` (URL: ${e.url})` : ""}${e.year ? ` (year: ${e.year})` : ""}${e.detail ? ` (${e.detail})` : ""}`))
     .join("\n");
 
 /** Read the model's changes; anything that isn't a list of changes is none. */
@@ -235,6 +254,7 @@ export const proposeStep: StepFn = async (ctx, { review, plan, node, usage, dead
       max: PROPOSE.MAX - proposals.length,
       evidence: evidenceBlock(forModel),
       article: body,
+      their_points: forModel.some((e) => e.kind === "their_point") ? THEIR_POINTS_ASK : "",
     });
     const timeoutMs = Math.max(10_000, Math.min(PROPOSE.TIMEOUT_MS, deadlineMs - Date.now() - 3_000));
     const raw = await generate(await inBrandLanguage(prompt, usage), { timeoutMs, json: true, temperature: 0.2, thinkingBudget: PROPOSE.THINKING_BUDGET, usage });
@@ -405,6 +425,8 @@ function freshnessAfter(stored: BlogArticleFreshness, current: ContentNode, at: 
     ...stored,
     ...(real ? {} : { checkedAt: at }),
     openAtStart: null,
+    // Checked or updated: what a competitor published that it didn't cover is let go; what was compared stays seen.
+    ...(stored.theirPoints ? { theirPoints: settledTheirPoints(stored.theirPoints) } : {}),
     ...(state ? { state: state.state, reasons: state.reasons, dueAt: state.dueAt } : {}),
     events: nextEvents(stored.events, { at, kind: real ? "updated" : "checked", clockDays: stored.clockDays }),
   };

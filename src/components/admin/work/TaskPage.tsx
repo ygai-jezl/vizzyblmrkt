@@ -13,6 +13,7 @@ import { workCall, workErrorText } from "./api";
 import { useFocusSwap } from "./useFocusSwap";
 import { Decisions } from "./Decisions";
 import {
+  AgentSection,
   BlockedByField,
   BrandField,
   CheckField,
@@ -25,6 +26,7 @@ import {
   MustHaveField,
   OriginLine,
   RegionsDownNote,
+  SessionsSection,
   SIDE_LABEL,
   StageField,
   StatusField,
@@ -56,7 +58,9 @@ export function textEdits(seed: TextFields, draft: TextFields): Partial<TextFiel
  * description and notes, Connected to and Other links, its decisions and history; beside them its
  * stage, brand, idea, check, what it waits for, Must have and How we'll know it worked. Every change
  * goes through the task route and shows in History with who made it. The sections are shared with
- * the open row on Work's list (src/components/admin/work/TaskSections.tsx).
+ * the open row on Work's list (src/components/admin/work/TaskSections.tsx). Where the organisation
+ * builds software (K's Work slice), it also has a section for coding agents (Agent can build, Next
+ * for the agent, Copy for your coding agent), its Sessions, and the decisions agents drafted on it.
  */
 export function TaskPage({ screen }: { screen: TaskScreen }) {
   const router = useRouter();
@@ -187,7 +191,20 @@ export function TaskPage({ screen }: { screen: TaskScreen }) {
 
         <LinksSection screen={screen} task={task} page={page} onTyped={(typedLinks) => void patch({ typedLinks })} onFree={(links) => void patch({ links })} />
 
-        <Decisions taskRef={task.ref} decisions={page.decisions} typedLinks={task.typedLinks} me={me} names={page.names} timeZone={page.timeZone} today={screen.today} drafted={screen.draftedDecision} />
+        <SessionsSection sessions={screen.agents.sessions} taskRef={task.ref} />
+
+        <Decisions
+          taskRef={task.ref}
+          decisions={page.decisions}
+          typedLinks={task.typedLinks}
+          me={me}
+          names={page.names}
+          timeZone={page.timeZone}
+          today={screen.today}
+          drafted={screen.draftedDecision}
+          agentDrafts={screen.agents.drafts}
+          plans={screen.agents.plans}
+        />
 
         <HistorySection screen={screen} task={task} page={page} />
       </div>
@@ -215,6 +232,7 @@ export function TaskPage({ screen }: { screen: TaskScreen }) {
             <p className="tabular-nums">#{task.ref}</p>
           </div>
         </div>
+        <AgentSection screen={screen} task={task} page={page} disabled={busy} onTick={(agentCanBuild) => void patch({ agentCanBuild })} />
         <MeasureCard screen={screen} task={task} page={page} busy={busy} onSave={(measure) => patch({ measure })} />
         <p className="text-xs text-neutral-500 dark:text-neutral-400">
           {screen.workVizzy ? `${WORK_COPY.vizzyFoot} ` : ""}

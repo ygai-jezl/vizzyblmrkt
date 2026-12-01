@@ -3,7 +3,7 @@ import { MEANINGS, numberKeys } from "@/lib/metrics/meanings";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { FreshnessDueItem } from "@/lib/types/freshness";
-import { agentArticlesDue, NOTE } from "./freshnessAgentApi";
+import { agentArticlesDue, NOTE, THEIR_POINTS_NOTE } from "./freshnessAgentApi";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "u1" } as TenantContext;
 
@@ -97,5 +97,21 @@ describe("Vizzy's articles due a refresh", () => {
     ]);
     for (const k of numberKeys(body)) expect(MEANINGS, k).toHaveProperty(k);
     expect(body.meanings).toHaveProperty("resultsNeeded");
+  });
+});
+
+describe("list_articles_due and a competitor's new points (REFRESH_THEIR_POINTS_ENABLED)", () => {
+  const detail = "Heel Clinic published on this on 26 Nov and covers 2 points yours doesn't: warm up before deep squats; when a click comes with swelling";
+
+  it("names the reason in its words, and the note says how to use it only while it is on", async () => {
+    const db = new FakeFirestore();
+    seed(db);
+    db.seed("freshness_watch", "fw_ten_A", { ...(db.raw("freshness_watch", "fw_ten_A") as object), due: [{ ...item("p1", "due"), reasons: [{ kind: "their_new_points", detail, hard: true }] }] });
+    const off = (await agentArticlesDue(A, { db })).body as { articles: Array<{ reasons: string[] }>; note: string };
+    expect(off.articles[0]!.reasons).toEqual([detail]);
+    expect(off.note).toBe(NOTE);
+    for (const s of ["BLOG_REFRESH_ENABLED", "COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED", "REFRESH_THEIR_POINTS_ENABLED"]) vi.stubEnv(s, "true");
+    const on = (await agentArticlesDue(A, { db })).body as { note: string };
+    expect(on.note).toBe(NOTE + THEIR_POINTS_NOTE);
   });
 });

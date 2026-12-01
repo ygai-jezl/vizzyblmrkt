@@ -216,7 +216,11 @@ describe("the sort step on the meter", () => {
     vi.stubEnv("USAGE_METER_ENABLED", "true");
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     const { deps } = setup();
-    const now = () => new Date("2026-11-18T12:00:00.000Z");
+    // The step's own meter writes read the clock, so the whole test runs on 18 November: with only
+    // `now` fixed, they went to the real month and the test failed from 1 December.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-18T12:00:00.000Z"));
+    const now = () => new Date();
     // Eight items for the article, as many as get the brand's own page.
     deps.judge = vi.fn(async () => Array.from({ length: 8 }, (_, i) => ({ text: `Question ${i + 1}?`, kind: "paa" as const, verdict: "use" as const, reason: "the article's own topic" })));
     // As searchBrand does: each search opens a batch around its one embedding request.
@@ -230,6 +234,7 @@ describe("the sort step on the meter", () => {
       expect(embeddingWrites).toHaveLength(1);
       expect((await usageThisMonth(A, { db: deps.db, now })).embedding_tokens).toMatchObject({ total: 40, calls: 8, byPurpose: { search_lookup: 40 } });
     } finally {
+      vi.useRealTimers();
       vi.restoreAllMocks();
     }
   });

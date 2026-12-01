@@ -16,6 +16,7 @@ import { AdminThemeRoot } from "@/components/admin/nav/AdminThemeRoot";
 import { AdminHeader } from "@/components/admin/nav/AdminHeader";
 import { SidebarV2 } from "@/components/admin/nav/SidebarV2";
 import { ShellProvider } from "@/components/admin/nav/ShellProvider";
+import { ToastProvider } from "@/components/admin/toast/Toast";
 import { VizzyPanel } from "@/components/admin/nav/VizzyPanel";
 import { CommandPalette } from "@/components/admin/nav/CommandPalette";
 import { HowToDrawer } from "@/components/help/HowToDrawer";
@@ -53,10 +54,10 @@ import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isAssetTranslationsEnabled, isLanguageReadersEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
-import { isRaiseKitEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteEnabled, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
-import { isWorkEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -214,86 +215,95 @@ export default async function AdminLayout({
             ideas={ideaWords}
             canAddPerson={canAddPeople(ctx.role)}
             work={work}
+            workKeys={isWorkKeysEnabled()}
           />
         ) : null}
       </>
     );
     return (
       <AdminThemeRoot initial={theme}>
-        {/* Keyed by brand: switching brand starts a fresh Vizzy conversation. With journey
-            styles on, an admin's chat names the journey in view, so "this journey" works from
-            it. Only an admin's: a journey is read-only for a member, so Vizzy isn't pointed at it. */}
-        {phase2 ? (
-          <ShellProvider
-            key={ctx.tenantId}
-            names={crumbNames}
-            journeyInContext={isEmailStyleEnabled() && isEmailJourneyStyleEnabled() && ctx.role === "admin"}
-            personInContext={isPersonInContextEnabled()}
-            raiseInContext={isVizzyRaiseEnabled()}
-            personBrief={isPersonBriefEnabled()}
-            people={people}
-            fields={isFieldsEnabled()}
-            fieldFilters={isFieldFiltersEnabled()}
-            addPerson={isAddPersonEnabled()}
-            timeline={isTimelineEnabled()}
-            vizzyFields={isVizzyFieldsEnabled()}
-            vizzyTextFields={isVizzyTextFieldsEnabled()}
-            vizzyAddPerson={isVizzyAddPersonEnabled()}
-            views={isViewsEnabled()}
-            catalogHistory={isCatalogHistoryEnabled()}
-            connectorsChat={isConnectorsChatEnabled()}
-            connectorsCollect={isConnectorsCollectEnabled()}
-            connectorsSearchText={isConnectorsSearchTextEnabled()}
-            connectorSignals={isConnectorSignalsEnabled()}
-            aiAnswers={isAiAnswersPlanningEnabled()}
-            brandMapScale={isBrandMapScaleEnabled()}
-            searchFamily={isSearchFamilyIndexEnabled()}
-            searchNoteReads={isSearchNoteReadsEnabled()}
-            ideas={isIdeasEnabled()}
-            ideaWords={ideaWords}
-            sharing={isConnectorsSharingEnabled()}
-            join={isOrganisationJoinEnabled()}
-            work={work}
-            workVizzy={isWorkVizzyEnabled()}
-            workQuickEdit={isWorkQuickEditEnabled()}
-            onboarding={isOnboardingEnabled()}
-            onboardingVoice={isOnboardingVoiceEnabled()}
-            settingsHistory={isSettingsHistoryEnabled()}
-            nextActionCard={isNextActionCardEnabled()}
-            loops={isLoopsEnabled()}
-            imageVersions={isImageStyleVersionsOn()}
-            agentRecord={isAgentRecordEnabled()}
-            languageReaders={isLanguageReadersEnabled()}
-            raiseFollowUps={isRaiseFollowupsEnabled()}
-            raiseKit={isRaiseKitEnabled()}
-            paste={isPasteEnabled()}
-            vizzyPaste={isVizzyPasteEnabled()}
-            assetTranslations={isAssetTranslationsEnabled()}
-            pageLanguages={isPageLanguagesEnabled()}
-          >
-            {shell}
-          </ShellProvider>
-        ) : (
-          shell
-        )}
+        {/* The toast sits above every page and inside the theme, so one raised just before a
+            client navigation still shows on the next page, in the chosen theme. */}
+        <ToastProvider>
+          {/* Keyed by brand: switching brand starts a fresh Vizzy conversation. With journey
+              styles on, an admin's chat names the journey in view, so "this journey" works from
+              it. Only an admin's: a journey is read-only for a member, so Vizzy isn't pointed at it. */}
+          {phase2 ? (
+            <ShellProvider
+              key={ctx.tenantId}
+              names={crumbNames}
+              journeyInContext={isEmailStyleEnabled() && isEmailJourneyStyleEnabled() && ctx.role === "admin"}
+              personInContext={isPersonInContextEnabled()}
+              raiseInContext={isVizzyRaiseEnabled()}
+              personBrief={isPersonBriefEnabled()}
+              people={people}
+              fields={isFieldsEnabled()}
+              fieldFilters={isFieldFiltersEnabled()}
+              addPerson={isAddPersonEnabled()}
+              timeline={isTimelineEnabled()}
+              vizzyFields={isVizzyFieldsEnabled()}
+              vizzyTextFields={isVizzyTextFieldsEnabled()}
+              vizzyAddPerson={isVizzyAddPersonEnabled()}
+              views={isViewsEnabled()}
+              catalogHistory={isCatalogHistoryEnabled()}
+              connectorsChat={isConnectorsChatEnabled()}
+              connectorsCollect={isConnectorsCollectEnabled()}
+              connectorsSearchText={isConnectorsSearchTextEnabled()}
+              connectorSignals={isConnectorSignalsEnabled()}
+              aiAnswers={isAiAnswersPlanningEnabled()}
+              brandMapScale={isBrandMapScaleEnabled()}
+              searchFamily={isSearchFamilyIndexEnabled()}
+              searchNoteReads={isSearchNoteReadsEnabled()}
+              ideas={isIdeasEnabled()}
+              ideaWords={ideaWords}
+              sharing={isConnectorsSharingEnabled()}
+              join={isOrganisationJoinEnabled()}
+              work={work}
+              workVizzy={isWorkVizzyEnabled()}
+              workQuickEdit={isWorkQuickEditEnabled()}
+              workKeys={isWorkKeysEnabled()}
+              onboarding={isOnboardingEnabled()}
+              onboardingVoice={isOnboardingVoiceEnabled()}
+              settingsHistory={isSettingsHistoryEnabled()}
+              nextActionCard={isNextActionCardEnabled()}
+              loops={isLoopsEnabled()}
+              imageVersions={isImageStyleVersionsOn()}
+              agentRecord={isAgentRecordEnabled()}
+              languageReaders={isLanguageReadersEnabled()}
+              raiseFollowUps={isRaiseFollowupsEnabled()}
+              raiseKit={isRaiseKitEnabled()}
+              raiseNumbers={isRaiseNumbersEnabled()}
+              paste={isPasteEnabled()}
+              vizzyPaste={isVizzyPasteEnabled()}
+              assetTranslations={isAssetTranslationsEnabled()}
+              pageLanguages={isPageLanguagesEnabled()}
+            >
+              {shell}
+            </ShellProvider>
+          ) : (
+            shell
+          )}
+        </ToastProvider>
       </AdminThemeRoot>
     );
   }
 
   return (
-    <div className="flex min-h-screen">
-      <SessionKeeper />
-      <LeaveWelcomeByLoad />
-      <AdminSidebar
-        brands={brands}
-        launches={launches}
-        archivedLaunches={archivedLaunches}
-        ctx={sidebarCtx}
-        oneView={isOneViewEnabled()}
-      />
-      <main className="min-w-0 flex-1 px-6 py-6">
-        <DeveloperDocsProvider enabled={docs}>{children}</DeveloperDocsProvider>
-      </main>
-    </div>
+    <ToastProvider>
+      <div className="flex min-h-screen">
+        <SessionKeeper />
+        <LeaveWelcomeByLoad />
+        <AdminSidebar
+          brands={brands}
+          launches={launches}
+          archivedLaunches={archivedLaunches}
+          ctx={sidebarCtx}
+          oneView={isOneViewEnabled()}
+        />
+        <main className="min-w-0 flex-1 px-6 py-6">
+          <DeveloperDocsProvider enabled={docs}>{children}</DeveloperDocsProvider>
+        </main>
+      </div>
+    </ToastProvider>
   );
 }

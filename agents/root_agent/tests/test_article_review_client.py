@@ -50,3 +50,11 @@ def test_refuses_an_id_that_isnt_one_and_passes_errors_on_in_plain_words(monkeyp
 def test_the_prompt_says_it_never_applies():
     assert "call `review_article` with its `articleId`" in ROOT_SYSTEM_INSTRUCTION
     assert "You never apply or dismiss a change" in ROOT_SYSTEM_INSTRUCTION
+
+
+def test_the_tool_names_competitors_new_points():
+    from root_agent_pkg.tools.article_review import review_article
+
+    doc = review_article.__doc__ or ""
+    assert "covers 2 or more points" in doc or "a point competitors cover" in doc
+    assert "never copying the competitor" in doc or "never their wording" in doc

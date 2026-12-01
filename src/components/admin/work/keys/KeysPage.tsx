@@ -1,0 +1,112 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Check, Plus, X } from "lucide-react";
+import { Button } from "@/components/admin/connect/ui";
+import type { KeyRow, KeysScreen } from "@/lib/work/keys/screen";
+import { KEYS_PAGE_COPY } from "@/lib/work/keys/screenWords";
+import { WORK_KEY_LINES } from "@/lib/work/keys/words";
+import { WorkNote } from "../WorkTabs";
+import { KeyList } from "./KeyList";
+import { MakeKeyDialog } from "./MakeKeyDialog";
+import { TranscriptsSetting } from "./TranscriptsSetting";
+import { RevokeDialog } from "./RevokeDialog";
+
+/**
+ * Work keys (/admin/work/keys, K's Work slice, plan section 9, screen 1): a person's keys for their
+ * coding agent or a script, what a key can and never does, Make a key, and for a brand's admins and
+ * the organisation's owners everyone else's keys they may revoke. The data is read on the server
+ * (src/lib/work/keys/screen.ts); making and revoking go through /api/admin/work/keys.
+ */
+export function KeysPage({ screen }: { screen: KeysScreen }) {
+  const router = useRouter();
+  const [making, setMaking] = useState(0);
+  const [revoking, setRevoking] = useState<KeyRow | null>(null);
+  const { page } = screen;
+  return (
+    <div className="space-y-6">
+      {page.readOnly ? <WorkNote tone="warn">{page.readOnly.page}</WorkNote> : null}
+      <Link href="/admin/work" className="inline-flex items-center gap-1 text-sm text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200">
+        <ArrowLeft size={14} aria-hidden />
+        Work
+      </Link>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-xl font-semibold">{KEYS_PAGE_COPY.title}</h1>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">{page.intro}</p>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">{WORK_KEY_LINES.seesWhatYouSee}</p>
+          {screen.view === "brand" ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{page.sees}</p> : null}
+        </div>
+        <Button tone="primary" onClick={() => setMaking((n) => n + 1)}>
+          <Plus size={14} aria-hidden />
+          {KEYS_PAGE_COPY.make}
+        </Button>
+      </div>
+
+      <div className="grid gap-4 rounded-lg border border-neutral-200 p-4 text-sm sm:grid-cols-2 dark:border-neutral-800">
+        <div className="space-y-1.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">{KEYS_PAGE_COPY.canTitle}</h2>
+          <ul className="space-y-1">
+            {screen.can.map((c) => (
+              <li key={c} className="flex gap-2">
+                <Check size={14} aria-hidden className="mt-1 shrink-0 text-green-600 dark:text-green-400" />
+                {c}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="space-y-1.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">{KEYS_PAGE_COPY.neverTitle}</h2>
+          <ul className="space-y-1">
+            {screen.never.map((c) => (
+              <li key={c} className="flex gap-2">
+                <X size={14} aria-hidden className="mt-1 shrink-0 text-neutral-400" />
+                {c}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold">{KEYS_PAGE_COPY.yours}</h2>
+        <KeyList rows={screen.yours} empty={KEYS_PAGE_COPY.noKeys} onRevoke={setRevoking} />
+      </section>
+
+      {screen.everyone && page.everyone ? (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold">{screen.everyone.title}</h2>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">{page.everyone.leavers}</p>
+          {page.everyone.otherBrands ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{page.everyone.otherBrands}</p> : null}
+          <KeyList rows={screen.everyone.rows} empty={KEYS_PAGE_COPY.noOthers} onRevoke={setRevoking} />
+        </section>
+      ) : null}
+
+      {screen.transcripts ? <TranscriptsSetting row={screen.transcripts} /> : null}
+
+      {making ? (
+        <MakeKeyDialog
+          key={making}
+          open
+          facts={{ ...page, transcripts: screen.transcripts }}
+          freshUntil={screen.freshUntil}
+          urls={screen.urls}
+          onClose={(made) => {
+            setMaking(0);
+            if (made) router.refresh();
+          }}
+        />
+      ) : null}
+      <RevokeDialog
+        row={revoking}
+        onClose={() => setRevoking(null)}
+        onDone={() => {
+          setRevoking(null);
+          router.refresh();
+        }}
+      />
+    </div>
+  );
+}

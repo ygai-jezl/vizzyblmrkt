@@ -2,7 +2,8 @@ import type { FakeFirestore } from "./fakeFirestore";
 
 /**
  * The fake database, noting the shape of every query: each `where` as "where <field> <op>", each
- * orderBy as "orderBy <field>", startAfter by name, and a projection as "select <fields>". For proving a store is read only by id or
+ * orderBy as "orderBy <field>", startAfter by name, a projection as "select <fields>" and each
+ * aggregation as "aggregate <type> <field>". For proving a store is read only by id or
  * equality (in document id order at most, which every index already has), so it needs no composite
  * index (the emulator never says when one is missing).
  */
@@ -17,6 +18,9 @@ export function shapeRecordingFirestore(db: FakeFirestore, ops: string[]): FakeF
           if (prop === "orderBy") ops.push(`orderBy ${String(args[0])}`);
           if (prop === "startAfter") ops.push(String(prop));
           if (prop === "select") ops.push(`select ${args.map(String).join(",")}`);
+          if (prop === "aggregate") {
+            for (const f of Object.values(args[0] as Record<string, { aggregateType?: unknown; _field?: unknown }>)) ops.push(`aggregate ${String(f.aggregateType)} ${String(f._field ?? "")}`.trim());
+          }
           const out = (value as (...a: unknown[]) => unknown).apply(target, args);
           return out && typeof out === "object" && "where" in out ? query(out) : out;
         };

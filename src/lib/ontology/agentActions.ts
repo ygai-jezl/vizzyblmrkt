@@ -62,6 +62,45 @@ export async function listOpenAgentActions(
 }
 
 /**
+ * How many of one action are open from one agent in the brand: an equality only count (action,
+ * state proposed, agent), which single field indexes serve. Ones past their expiry still count
+ * until the sweep declines them, so a cap read from it errs strict. For a coding agent's caps on
+ * what waits in Review (K's Work slice): 10 suggestions and 10 drafted decisions a brand.
+ */
+export async function countOpenAgentActions(ctx: TenantContext, opts: { action: string; agent: AgentAction["agent"]; db?: FirestoreLike }): Promise<number> {
+  return forTenant(ctx, opts.db).agentActions.count([
+    ["action", "==", opts.action],
+    ["state", "==", "proposed"],
+    ["agent", "==", opts.agent],
+  ]);
+}
+
+/**
+ * One agent's open actions of one kind in the brand, newest first: an equality only read (action,
+ * state proposed, agent), which single field indexes serve, sorted in memory. Ones past their
+ * expiry are left out. For Review's From your coding agents (K's Work slice), which reads coding
+ * agents' suggestions and drafts apart from Vizzy's, so neither crowds the other out; the caps keep
+ * at most 10 of each waiting a brand, so a small page holds them all.
+ */
+export async function listOpenAgentActionsFrom(
+  ctx: TenantContext,
+  opts: { action: string; agent: AgentAction["agent"]; limit?: number; now?: string; db?: FirestoreLike },
+): Promise<AgentAction[]> {
+  const rows = await forTenant(ctx, opts.db).agentActions.find({
+    where: [
+      ["action", "==", opts.action],
+      ["state", "==", "proposed"],
+      ["agent", "==", opts.agent],
+    ],
+    limit: clamp(opts.limit, OPEN_PAGE),
+  });
+  const now = opts.now ?? new Date().toISOString();
+  return parsed(ctx, rows)
+    .filter((a) => a.expiresAt > now)
+    .sort(newestFirst);
+}
+
+/**
  * One action's newest suggestions in one state, newest first, through the same index as the open
  * ones (action and state, createdAt desc), with none left out: for Vizzy's get_work, the Work
  * suggestions people dismissed lately and why, so it doesn't word one back. `createdFrom` and
@@ -80,6 +119,49 @@ export async function listRecentAgentActions(
   if (opts.createdBefore) where.push(["createdAt", "<", opts.createdBefore]);
   const rows = await forTenant(ctx, opts.db).agentActions.find({ where, orderBy: [["createdAt", "desc"]], limit: clamp(opts.limit, OPEN_PAGE) });
   return parsed(ctx, rows);
+}
+
+/** The most pages listRecentAgentActionsKept reads past rows it leaves out. */
+const KEPT_PAGES = 5;
+
+/**
+ * One action's newest rows in one state that `keep` takes, newest first, through the same index as
+ * listRecentAgentActions (action and state, createdAt desc; Firestore orders ties by document id
+ * the same way, which the cursor names). It reads a page of `limit` at a time until `limit` are
+ * kept, a page comes back short, or 5 pages are read. For a reader of one agent's rows that
+ * another agent's may crowd: an equality on the agent beside the order would need a composite
+ * index. `more` is true when `limit` were kept or rows were left unread, as a full page says it.
+ */
+export async function listRecentAgentActionsKept(
+  ctx: TenantContext,
+  opts: { action: string; state: AgentActionState; limit?: number; keep: (a: AgentAction) => boolean; createdFrom?: string; createdBefore?: string; db?: FirestoreLike },
+): Promise<{ rows: AgentAction[]; more: boolean }> {
+  const limit = clamp(opts.limit, OPEN_PAGE);
+  const where: WhereClause[] = [
+    ["action", "==", opts.action],
+    ["state", "==", opts.state],
+  ];
+  if (opts.createdFrom) where.push(["createdAt", ">=", opts.createdFrom]);
+  if (opts.createdBefore) where.push(["createdAt", "<", opts.createdBefore]);
+  const rows: AgentAction[] = [];
+  let after: unknown[] | null = null;
+  for (let page = 0; page < KEPT_PAGES; page++) {
+    const read = await forTenant(ctx, opts.db).agentActions.find({
+      where,
+      orderBy: [
+        ["createdAt", "desc"],
+        ["__name__", "desc"],
+      ],
+      ...(after ? { startAfter: after } : {}),
+      limit,
+    });
+    for (const a of parsed(ctx, read)) if (opts.keep(a)) rows.push(a);
+    if (rows.length >= limit) return { rows: rows.slice(0, limit), more: true };
+    if (read.length < limit) return { rows, more: false };
+    const last = read[read.length - 1]!;
+    after = [last.createdAt, last.id];
+  }
+  return { rows, more: true };
 }
 
 export interface ActionPage {

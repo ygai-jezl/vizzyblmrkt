@@ -12,7 +12,9 @@ import { REVIEW_WORDS as FOLLOW_UP_WORDS } from "@/lib/raise/pipeline/words";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
-import { isWorkEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkEnabled, isWorkKeysEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
+import { hookAlertTitle } from "@/lib/work/sessions/transcriptWords";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -24,7 +26,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * too (the How to drawer passes the shell's answers). While organisations share connections
  * (CONNECTORS_SHARING_ENABLED, a server switch), a data source your organisation gives your brand
  * names the organisation and who can fix it. Work's sections show while WORK_ENABLED is on, and
- * Tasks Vizzy suggests while WORK_VIZZY_ENABLED is too (both server switches, from the shell).
+ * Tasks Vizzy suggests while WORK_VIZZY_ENABLED is too (both server switches, from the shell), and
+ * From your coding agents while WORK_KEYS_ENABLED is (a server switch, from the shell too).
  * While getting to know a brand is on (ONBOARDING_ENABLED), admins also see what Vizzy heard about
  * the business in a chat. While the agent record is on (AGENT_RECORD_ENABLED), Drafts from Vizzy
  * also lists, for admins, the email and image style and the notes Vizzy suggested, and Vizzy can
@@ -45,6 +48,7 @@ export default function ReviewAndApprovalsHelp({
   sharing = isConnectorsSharingEnabled(),
   work = isWorkEnabled(),
   workVizzy = isWorkVizzyEnabled(),
+  workKeys = isWorkKeysEnabled(),
   onboarding = isOnboardingEnabled(),
   agentRecord = isAgentRecordEnabled(),
   raiseFollowUps = isRaiseFollowupsEnabled(),
@@ -54,6 +58,7 @@ export default function ReviewAndApprovalsHelp({
   pageLanguages = isPageLanguagesEnabled(),
 }: HelpBodyProps = {}) {
   const numbers = connectorsCollect && connectorSignals;
+  const agents = work && workKeys;
   // Voice chat insights (VOICE_INSIGHTS_ENABLED, ADR-0032), a server switch.
   const voiceInsights = isVoiceInsightsEnabled();
   return (
@@ -97,6 +102,15 @@ export default function ReviewAndApprovalsHelp({
               worked, with Better, Same, Worse and Too soon to tell; any other check has Done and Tomorrow. Everyone on the team
               sees these (<Open href="/help/work#checks">Checks</Open>).
             </li>
+            {agents ? (
+              <li>
+                <strong>{WORK_REVIEW_COPY.fromYourAgents}</strong>: plans a coding agent asked you to approve through a Work key,
+                decisions it drafted, tasks it suggested, your own Work keys about to expire, and the hook on your computer when it
+                needs updating. Each plan, decision and task shows only to the key&apos;s person and your organisation&apos;s
+                owners, and a key about to expire or a hook to update only to its person (
+                <Open href="/help/review-and-approvals#coding-agents">Answer your coding agents</Open>).
+              </li>
+            ) : null}
             <li>
               <strong>Ready to start</strong>: To do tasks with nothing in their way. Start moves one to In progress (
               <Open href="/help/work#tasks">Your tasks</Open>).
@@ -292,6 +306,53 @@ export default function ReviewAndApprovalsHelp({
           <P>
             {SIGNALS_HELP.planning} A search more people make waits on your brand map as a proposed question instead, when
             your map is kept at any size (<Open href="/help/brand-map#from-searches">Questions from Google searches</Open>).
+          </P>
+        </>
+      ) : null}
+
+      {agents ? (
+        <>
+          <H2 id="coding-agents">Answer your coding agents</H2>
+          <P>
+            A coding agent such as Claude Code or Cursor works in Work through a person&apos;s Work key, made on{" "}
+            <Open href="/admin/work/keys">Work keys</Open>. It never approves, chooses or adds anything itself: it asks, drafts and
+            suggests, and waits for a person under <strong>{WORK_REVIEW_COPY.fromYourAgents}</strong>. Each card names the app
+            and whose key it came through, such as &quot;Claude Code, with your key&quot;.
+          </P>
+          <Steps>
+            <li>
+              A plan up to {PLAN_CARD_MAX.lines} lines and {PLAN_CARD_MAX.chars.toLocaleString("en-GB")} characters shows whole on
+              its card. Press <strong>{WORK_REVIEW_COPY.approve}</strong>, or <strong>{WORK_REVIEW_COPY.changeIt}</strong> and
+              say what should change, or <strong>{WORK_REVIEW_COPY.notNow}</strong>.
+            </li>
+            <li>
+              A longer plan, or one on an outside page, has <strong>{WORK_REVIEW_COPY.readThePlan}</strong> in place of Approve. It
+              opens the plan&apos;s own page, where you read it whole and approve it.
+            </li>
+            <li>
+              A decision it drafted shows its pick and why. Press the option you choose, or <strong>{WORK_REVIEW_COPY.dismiss}</strong>.
+              Nothing is recorded on the task until you choose.
+            </li>
+            <li>
+              A task it suggested has <strong>{WORK_REVIEW_COPY.addToWork}</strong>, <strong>{WORK_REVIEW_COPY.editThenAdd}</strong>{" "}
+              and <strong>{WORK_REVIEW_COPY.dismiss}</strong>, as Vizzy&apos;s do.
+            </li>
+            <li>
+              A key of yours with 7 days or fewer left says when it stops. Press <strong>{WORK_REVIEW_COPY.openWorkKeys}</strong>{" "}
+              and make a new one before then.
+            </li>
+            <li>
+              The hook that records your Claude Code chats needs updating when Work stops taking its transcripts, &quot;
+              {hookAlertTitle("old_scan", "Laptop", "2 Dec")}&quot;, or when Work removed something it missed, &quot;
+              {hookAlertTitle("caught", "Laptop", "2 Dec")}&quot;. Only you see it, for your own key. Run the line it shows in
+              your own terminal on that computer, which installs the newest hook (
+              <Open href="/help/work-keys#transcripts">Full transcripts</Open>).
+            </li>
+          </Steps>
+          <P>
+            Only the key&apos;s person and your organisation&apos;s owners see a card here, so the count beside Review can differ
+            from one person to the next. Anyone else who sees the task can still decide on a plan from its own page. Suggestions
+            and drafted decisions wait in the Review of the brand the key was made in.
           </P>
         </>
       ) : null}

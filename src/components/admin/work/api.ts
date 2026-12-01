@@ -8,7 +8,7 @@ import { WORK_MESSAGES } from "@/lib/work/words";
 
 export type WorkAnswer<T> = ApiResponse<T & { error?: string; message?: string; issues?: Array<{ path: string; message: string }> }>;
 
-export async function workCall<T = Record<string, unknown>>(path: string, method: "GET" | "POST" | "PATCH" | "DELETE", body?: unknown): Promise<WorkAnswer<T>> {
+export async function workCall<T = Record<string, unknown>>(path: string, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", body?: unknown): Promise<WorkAnswer<T>> {
   return api<T & { error?: string; message?: string }>(`/api/admin/work${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
 

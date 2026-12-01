@@ -7,6 +7,7 @@ import { LIST_KINDS, LIST_STATUSES, type WorkFilters } from "./inputs";
 import { onOpenList, SET_BY_MEASURE, type WorkStatus, type WorkTask } from "./types";
 import { WORK_STATUS_LABEL } from "./words";
 import type { TaskMention } from "./service";
+import type { AgentChip } from "./taskAgents";
 
 /**
  * Work's one list as the screen draws it (ADR-0020): the filters kept in the address, and each
@@ -104,6 +105,8 @@ export interface WorkRow {
   waitingOn: { ref: number; title: string } | null;
   check: RowCheck | null;
   win: string | null;
+  /** A chip from coding agents (K's Work slice), where the organisation builds software: Plan waiting, or Agent can build. */
+  agent?: AgentChip;
 }
 
 export interface RowView {

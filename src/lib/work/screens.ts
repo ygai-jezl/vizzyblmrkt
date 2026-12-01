@@ -17,7 +17,9 @@ import { dayIn, partOf } from "./schedule";
 import { countsProductEvent, eventLabelOf, eventLabelsFor } from "./counted";
 import { brandChoices, checkLineOf, countShownChecks, listTasks, loadTasks, pickerReadOf, readTaskPage, shownOn, type WorkTaskPage } from "./service";
 import { brandForTask, brandIn, mapLimit, nowOf, workNameOf, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
-import { logDraftHref, partLine, SUGGESTED_FIELD_LABEL, WORK_COPY, type OperatorCounting } from "./screenWords";
+import { codingAgentWords, logDraftHref, partLine, SUGGESTED_FIELD_LABEL, WORK_COPY, type OperatorCounting } from "./screenWords";
+import { namesFor } from "./agentApi";
+import { WORK_KEY_APP_LABEL } from "./keys/types";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { stageLabel } from "./stages";
 import { seesSuggestion, suggestedMeasureText, suggestionOf } from "./suggestion";
@@ -28,6 +30,8 @@ import { suggestionForForm } from "./suggestions";
 import type { SuggestedTask } from "./suggestion";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import { DRAFT_COPY, logDraftLine, type DecisionDraft } from "./draft";
+import { agentChipsFor, logAgentsFor, taskAgentsFor } from "./agentScreens";
+import type { LogAgents, TaskAgents } from "./taskAgents";
 import { readDecisionDraft, readLogDraft } from "./drafts";
 import type { EntryState, WorkLink } from "./types";
 
@@ -126,6 +130,8 @@ export interface ListScreen extends WorkChrome {
   unreadable: number;
   /** No task at all yet: the first visit. */
   empty: boolean;
+  /** The organisation builds software (K's Work slice, decision 23): Connect an AI app and the foot line about Work keys show. */
+  buildsSoftware: boolean;
 }
 
 /** The list's filters from the address, as the list uses them: a brand the person can't use is dropped, and the brand view has none. */
@@ -151,18 +157,30 @@ export async function listScreen(scope: WorkScope, params: URLSearchParams, deps
     const all = await listTasks(scope, { ...filters, status: "all" }, deps);
     empty = all.ok && all.value.tasks.length === 0 && all.value.regionsDown.length === 0;
   }
-  const names = await ideaNames(scope, list.tasks.flatMap((v) => ideasOf(v.task)), deps);
+  const [names, agents] = await Promise.all([
+    ideaNames(scope, list.tasks.flatMap((v) => ideasOf(v.task)), deps),
+    agentChipsFor(
+      scope,
+      list.tasks.map((v) => v.task),
+      deps,
+    ),
+  ]);
   const now = nowOf(deps);
   return {
     ...chromeOf(scope),
     filters,
     brands: list.brands.map((b) => ({ id: b.id, name: b.name })),
-    rows: list.tasks.map((v) => rowOf(v, { timeZone: zoneForTask(scope, v.task), now, ideaName: (b, i) => names[`${b}:${i}`], ideaWords: isIdeaWordsEnabled() })),
+    rows: list.tasks.map((v) => {
+      const row = rowOf(v, { timeZone: zoneForTask(scope, v.task), now, ideaName: (b, i) => names[`${b}:${i}`], ideaWords: isIdeaWordsEnabled() });
+      const chip = agents.chips[v.task.id];
+      return chip ? { ...row, agent: chip } : row;
+    }),
     counts: list.counts,
     regionsDown: list.regionsDown.map((d) => d.name),
     regionsFull: list.regionsFull.map((d) => d.name),
     unreadable: list.unreadable,
     empty,
+    buildsSoftware: agents.buildsSoftware,
   };
 }
 
@@ -308,6 +326,8 @@ export interface SuggestionScreen extends AddScreen {
     proposed: SuggestedTask["proposed"];
     measure: SuggestedTask["measure"];
     from: string;
+    /** A coding agent's suggestion (K's Work slice): who sent it ("Claude Code, with your key") and its app. Left out for Vizzy's. */
+    agent?: { words: string; app: string };
   };
 }
 
@@ -328,13 +348,32 @@ export async function suggestionScreen(
   const base = await addScreen(scope, deps);
   const s = r.value.suggestion;
   const brands = base.options.brands.filter((b) => b.region === scope.session.region);
+  const key = r.value.agent;
+  const agent = key
+    ? {
+        words: codingAgentWords(key.id, scope.userId, await namesFor(scope, [key.userId], deps), { [key.id]: { app: key.app, userId: key.userId } }),
+        app: WORK_KEY_APP_LABEL[key.app],
+      }
+    : null;
   return {
     ok: true,
     screen: {
       ...base,
       defaultBrandId: s.brandId ?? scope.session.id,
       options: { ...base.options, brands },
-      suggestion: { actionId: r.value.actionId, rev: r.value.rev, title: s.title, description: s.description, stage: s.stage, brandId: s.brandId, typedLinks: s.typedLinks, proposed: s.proposed, measure: s.measure, from: s.from },
+      suggestion: {
+        actionId: r.value.actionId,
+        rev: r.value.rev,
+        title: s.title,
+        description: s.description,
+        stage: s.stage,
+        brandId: s.brandId,
+        typedLinks: s.typedLinks,
+        proposed: s.proposed,
+        measure: s.measure,
+        from: s.from,
+        ...(agent ? { agent } : {}),
+      },
     },
   };
 }
@@ -364,17 +403,21 @@ export interface TaskScreen extends WorkChrome {
    * (the day it was made and the link), so the task shows where it came from in the one list.
    */
   suggested: { from: string; edited: Array<{ label: string; was: string }>; log: { day: string; href: string } | null } | null;
-  /** Opened from a decision Vizzy drafted in chat (`?decision=aa_…`): the draft to choose on, or why it can't be. */
+  /** Opened from a decision Vizzy or a coding agent drafted (`?decision=aa_…`): the draft to choose on, or why it can't be. */
   draftedDecision: DraftedDecision | { gone: string } | null;
+  /** Coding agents on the task (K's Work slice, WORK_KEYS_ENABLED; NO_AGENTS while off). */
+  agents: TaskAgents;
 }
 
-/** A decision Vizzy drafted, as the task page offers it: the person chooses, and it saves. */
+/** A decision Vizzy or a coding agent drafted, as the task page offers it: the person chooses, and it saves. */
 export interface DraftedDecision {
   id: AgentActionId;
   rev: number;
   question: string;
   options: DecisionDraft["options"];
   recommended: DecisionDraft["recommended"];
+  /** Who drafted it: "Vizzy", or a coding agent's app ("Claude Code"). */
+  by?: string;
 }
 
 /**
@@ -400,8 +443,9 @@ async function suggestedOf(scope: WorkScope, task: WorkTask, deps: WorkDeps): Pr
       return suggestedMeasureText(s) ?? WORK_COPY.noMeasure;
     };
     // The Log lists the suggestion on the day it was made while the record and Vizzy's Work tools are on, to those who see it.
+    // A coding agent's isn't on the Log's Drafts from Vizzy (logDrafts.ts), so it links no row there.
     const logDay = dayIn(new Date(a.createdAt), scope.session.timeZone);
-    const log = isAgentRecordEnabled() && isWorkVizzyEnabled() && seesSuggestion(scope, s) ? { day: logDay, href: logDraftHref(logDay, a.id) } : null;
+    const log = a.agent !== "coding_agent" && isAgentRecordEnabled() && isWorkVizzyEnabled() && seesSuggestion(scope, s) ? { day: logDay, href: logDraftHref(logDay, a.id) } : null;
     return { from: s.from, edited: edited.map((f) => ({ label: SUGGESTED_FIELD_LABEL[f]!, was: was(f) })), log };
   } catch {
     return null;
@@ -415,28 +459,33 @@ async function draftedDecisionOf(scope: WorkScope, task: WorkTask, id: string | 
   if (!r.ok) return { gone: r.error === "draft_decided" ? DRAFT_COPY.decisionDraftGone : r.message };
   const d = r.value.draft;
   if (d.taskId !== task.id) return { gone: WORK_MESSAGES.draft_missing };
-  return { id: r.value.actionId, rev: r.value.rev, question: d.question, options: d.options, recommended: d.recommended };
+  const by = r.value.by.kind === "coding_agent" ? WORK_KEY_APP_LABEL[r.value.by.app] : "Vizzy";
+  return { id: r.value.actionId, rev: r.value.rev, question: d.question, options: d.options, recommended: d.recommended, by };
 }
 
 /** One task the person sees, with what its forms offer, or null (not found, never forbidden). */
 export async function taskScreen(scope: WorkScope, ref: number, deps: WorkDeps = {}, opts: { decisionDraft?: string | null } = {}): Promise<TaskScreen | null> {
-  const r = await readTaskScreen(scope, ref, deps, opts);
+  const r = await readTaskScreen(scope, ref, deps, { ...opts, agentDrafts: true });
   return r && "unread" in r ? null : r;
 }
 
-/** The same, or the names of the regions that didn't answer when none that did holds the task. */
-async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opts: { decisionDraft?: string | null }): Promise<TaskScreen | { unread: string[] } | null> {
+/**
+ * The same, or the names of the regions that didn't answer when none that did holds the task.
+ * `agentDrafts`: the decisions coding agents drafted on it, which the task page lists.
+ */
+async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opts: { decisionDraft?: string | null; agentDrafts?: boolean }): Promise<TaskScreen | { unread: string[] } | null> {
   const r = await readTaskPage(scope, ref, deps);
   if ("unread" in r) return { unread: r.unread.map((d) => d.name) };
   if (!r.ok) return null;
   const page = r.value;
   const task = page.task;
   const current = [task.measure, task.measure && task.measure.kind !== "done" ? task.measure.then : null].find((p) => p && p.kind === "moves");
-  const [names, options, suggested, draftedDecision] = await Promise.all([
+  const [names, options, suggested, draftedDecision, agents] = await Promise.all([
     ideaNames(scope, ideasOf(task), deps),
     formOptions(scope, deps, { self: task, current: current && current.kind === "moves" ? current.meaning : null }),
     suggestedOf(scope, task, deps),
     draftedDecisionOf(scope, task, opts.decisionDraft, deps),
+    taskAgentsFor(scope, page, deps, { drafts: opts.agentDrafts === true, skipDraft: opts.decisionDraft ?? null }),
   ]);
   const brand = brandForTask(scope, task);
   const choices = brandChoices(scope);
@@ -447,8 +496,8 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
   const canIdea = task.brandId === null || task.brandId === scope.session.id;
   return {
     ...chromeOf(scope),
-    // The check's line names an event as the picker does.
-    page: { ...page, checkLine: checkLineOf(scope, task, event) },
+    // The check's line names an event as the picker does; the names add the people behind coding agents' keys and sessions.
+    page: { ...page, checkLine: checkLineOf(scope, task, event), names: { ...page.names, ...agents.names } },
     today: dayIn(nowOf(deps), page.timeZone),
     ideaNames: names,
     options,
@@ -459,6 +508,7 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
     afterRef: page.checkTask && "ref" in page.checkTask ? page.checkTask.ref : null,
     suggested,
     draftedDecision,
+    agents: agents.agents,
   };
 }
 
@@ -513,6 +563,8 @@ export interface LogScreen extends WorkChrome {
   wholeBusiness: boolean;
   /** Opened from a note Vizzy drafted in chat (`?draft=aa_…`), today only: the Log box filled with it, or why it can't be. */
   draft: DraftedNote | { gone: string } | null;
+  /** Coding agents on the day (K's Work slice, WORK_KEYS_ENABLED; NO_LOG_AGENTS while off). */
+  agents: LogAgents;
 }
 
 /** A note Vizzy drafted, as the Log box takes it: the person can change it, then saves it. */
@@ -563,7 +615,8 @@ export async function logScreen(scope: WorkScope, day: string | null, deps: Work
     Object.assign(names, await teamMemberNames({ tenantId: b.id, region: b.region, source: "system" }, who, { db: deps.controlDb, lookup: deps.lookup }));
   }
   const choices = brandChoices(scope);
-  const loaded = await loadTasks(scope, { brandId: scope.view === "brand" ? scope.session.id : undefined, allClosed: false }, deps);
+  const [loaded, agents] = await Promise.all([loadTasks(scope, { brandId: scope.view === "brand" ? scope.session.id : undefined, allClosed: false }, deps), logAgentsFor(scope, r.value, names, deps)]);
+  Object.assign(names, agents.names);
   return {
     ok: true,
     screen: {
@@ -580,6 +633,7 @@ export async function logScreen(scope: WorkScope, day: string | null, deps: Work
       logBrands: choices.brands.map((b) => ({ id: b.id, name: b.name })),
       wholeBusiness: choices.wholeBusiness,
       draft,
+      agents: agents.agents,
     },
   };
 }

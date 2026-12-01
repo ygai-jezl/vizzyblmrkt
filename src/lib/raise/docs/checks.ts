@@ -1,4 +1,5 @@
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { CLAIMS_SHOWN, claimsIn, onlyRises } from "./claims";
 import { MAX_WORDS } from "./layouts";
 import { CORE_SECTIONS } from "./outlines";
 import { renderText, slideTextParts, slideWordsOf, stripTokens } from "./text";
@@ -24,6 +25,7 @@ export const CHECK_CODES = [
   "chart_no_source",
   "too_many_in_section",
   "house_style",
+  "claim_beyond_number",
 ] as const;
 export type CheckCode = (typeof CHECK_CODES)[number];
 
@@ -83,14 +85,6 @@ const TERMS_RE = /\b(valuation|pre[\s-]?money|post[\s-]?money|discount|term shee
 
 const isSeries = (b: MetricBlock) => (b.grain === "week" || b.grain === "month") && (b.series?.length ?? 0) > 0;
 
-/** Only ever goes up, over 4 or more points: it reads as a running total. */
-function onlyRises(b: MetricBlock): boolean {
-  const v = (b.series ?? []).map((p) => p.value);
-  if (v.length < 4) return false;
-  for (let i = 1; i < v.length; i += 1) if (v[i]! < v[i - 1]!) return false;
-  return v[v.length - 1]! > v[0]!;
-}
-
 export function deckChecks(deck: CheckedDeck): Check[] {
   const out: Check[] = [];
   const figures = blockFigures(deck.slides);
@@ -126,6 +120,9 @@ export function deckChecks(deck: CheckedDeck): Check[] {
     const said = [...slideTextParts(s), renderText(s.notes, s.blocks)].join("\n");
     const found = [...dashesIn(said), ...aiTellsIn(said)][0];
     if (found) on("house_style", CHECK_WORDS.house_style(found));
+
+    // Words that say more than the numbers behind them: the first two by rule order, so the tab stays short.
+    for (const c of claimsIn(s).slice(0, CLAIMS_SHOWN)) on("claim_beyond_number", c.message);
   }
 
   const deckCheck = (code: CheckCode, message: string) => out.push({ code, slideId: null, message });

@@ -5,7 +5,7 @@ import type { ReviewItem } from "@/lib/review/summary";
 import type { WorkReviewPayload } from "@/lib/work/reviewCards";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
-const { WorkCheckRowView, WorkReadyRowView, WorkRow, WorkSuggestionRowView, checkCardButtons, suggestionButtons } = await import("./WorkRows");
+const { WorkAgentDraftRowView, WorkCheckRowView, WorkHookRow, WorkKeyExpiringRow, WorkPlanAskRowView, WorkReadyRowView, WorkRow, WorkSuggestionRowView, checkCardButtons, suggestionButtons } = await import("./WorkRows");
 
 // Review's Work rows: Checks due today, Ready to start and Tasks Vizzy suggests. Made-up Lumen.
 type Item<K extends WorkReviewPayload["kind"]> = ReviewItem & { work: Extract<WorkReviewPayload, { kind: K }> };
@@ -120,10 +120,167 @@ describe("a task Vizzy suggests", () => {
   });
 });
 
+// From your coding agents (WORK_KEYS_ENABLED, K's Work slice). Made up Lumen.
+const shortAsk: Item<"plan_ask"> = {
+  id: "work_plan_ask:wt_d:plan",
+  kind: "work_agent",
+  title: "Approve the plan: #81 Rename the Sync button",
+  detail: "Plan v1, 4 lines, from Claude Code, with Leo's key",
+  href: "/admin/work/81/plans/plan?v=1",
+  action: "Read the plan",
+  work: {
+    kind: "plan_ask",
+    ref: 81,
+    step: "plan",
+    version: "v1",
+    approves: { planId: "wp_aaaaaaaaaaaaaaaaaaab", version: "1" },
+    text: "# Rename the Sync button\n\n- Call it Save to cloud.\n- Keep the icon <b>as is</b>.",
+    readHref: "/admin/work/81/plans/plan?v=1",
+  },
+};
+const longAsk: Item<"plan_ask"> = {
+  ...shortAsk,
+  id: "work_plan_ask:wt_e:build",
+  title: "Approve the build plan: #76 Export notes as Markdown",
+  detail: "Build plan v1, 412 lines, from Claude Code, with your key",
+  href: "/admin/work/76/plans/build?v=1",
+  work: { ...shortAsk.work, ref: 76, step: "build", text: null, readHref: "/admin/work/76/plans/build?v=1" },
+};
+const draft: Item<"agent_draft"> = {
+  id: `aa:${ID}`,
+  kind: "work_agent",
+  title: "Which format do tables use?",
+  detail: "#76 Export notes as Markdown · from Claude Code, with your key",
+  href: `/admin/work/76?decision=${ID}#decisions`,
+  action: "Open",
+  work: {
+    kind: "agent_draft",
+    actionId: ID,
+    rev: 1,
+    ref: 76,
+    question: "Which format do tables use?",
+    options: [
+      { id: "a", label: "GitHub tables" },
+      { id: "b", label: "HTML tables" },
+      { id: "c", label: "Plain text" },
+    ],
+    pick: { option: "a", line: "Claude Code's pick: GitHub tables. They open in most editors and match how notes show tables today." },
+    openHref: `/admin/work/76?decision=${ID}#decisions`,
+  },
+};
+const expiring: Item<"key_expiring"> = {
+  id: "work_key:wk_weeklyreportaaaaaaaaa",
+  kind: "work_agent",
+  title: "Your key Weekly report stops on 2 Dec. Make a new one.",
+  detail: "A script · Read only",
+  href: "/admin/work/keys",
+  action: "Open Work keys",
+  work: { kind: "key_expiring", keyId: "wk_weeklyreportaaaaaaaaa", href: "/admin/work/keys" },
+};
+const hookOld: Item<"hook_old"> = {
+  id: "work_hook:wk_laptopaaaaaaaaaaaaaa",
+  kind: "work_agent",
+  title: "Your hook on Laptop is out of date, so its transcripts stopped on 2 Dec.",
+  detail: "Update it in your own terminal: npx -y @yougrowai/node@0.6.0 work-hook install https://app.hearth.example",
+  href: "/admin/work/keys",
+  action: "Open Work keys",
+  work: { kind: "hook_old", keyId: "wk_laptopaaaaaaaaaaaaaa", line: "npx -y @yougrowai/node@0.6.0 work-hook install https://app.hearth.example", href: "/admin/work/keys" },
+};
+const agentSuggestion: Item<"suggestion"> = {
+  ...suggestion,
+  kind: "work_agent",
+  title: "Fix the flaky export test",
+  work: {
+    ...suggestion.work,
+    title: "Fix the flaky export test",
+    stage: { n: 4, label: "Build" },
+    ideas: [],
+    from: "From the task's log",
+    why: "",
+    measure: { text: "Runs better.", why: "The export test failed 3 times this week on main.", kindOnly: true },
+    agent: { words: "Claude Code, with your key", app: "Claude Code" },
+  },
+};
+const askProps = (item: Item<"plan_ask">, over: Record<string, unknown> = {}) => ({ item, busy: null, changing: false, why: "", error: null, onChoose: () => {}, onChange: () => {}, onWhy: () => {}, ...over });
+
+describe("a plan a coding agent asked about", () => {
+  it("shows a short plan whole, as text, with Not now, Change it and Approve", () => {
+    const html = draw(WorkPlanAskRowView, askProps(shortAsk));
+    expect(html).toContain("Plan v1, 4 lines, from Claude Code, with Leo&#x27;s key");
+    expect(html).toContain("Call it Save to cloud.");
+    // Raw HTML in a plan stays text.
+    expect(html).not.toContain("<b>");
+    expect(words(html)).toEqual(["Not now", "Change it", "Approve"]);
+  });
+
+  it("puts a long one behind Read the plan, with no Approve on the card", () => {
+    const html = draw(WorkPlanAskRowView, askProps(longAsk));
+    expect(words(html)).toEqual(["Not now", "Change it", "Read the plan"]);
+    expect(html).toContain('href="/admin/work/76/plans/build?v=1"');
+    expect(html).not.toContain(">Approve<");
+  });
+
+  it("asks what should change on Change it, and sends it only with words", () => {
+    const html = draw(WorkPlanAskRowView, askProps(shortAsk, { changing: true }));
+    expect(html).toContain("What should change?");
+    expect(controlsIn(html)).toEqual([
+      { text: "Send Change it", disabled: true },
+      { text: "Cancel", disabled: false },
+    ]);
+    expect(controlsIn(draw(WorkPlanAskRowView, askProps(shortAsk, { changing: true, why: "Keep each export under 5 MB." })))[0]).toEqual({ text: "Send Change it", disabled: false });
+    expect(controlsIn(draw(WorkPlanAskRowView, askProps(shortAsk, { busy: "a" })))).toEqual([
+      { text: "Not now", disabled: true },
+      { text: "Change it", disabled: true },
+      { text: "Saving…", disabled: true },
+    ]);
+  });
+});
+
+describe("a decision a coding agent drafted", () => {
+  it("shows its pick and why, the options to choose from, Dismiss and Open", () => {
+    const html = draw(WorkAgentDraftRowView, { item: draft, busy: null, error: null, onChoose: () => {}, onDismiss: () => {} });
+    expect(html).toContain("Claude Code&#x27;s pick: GitHub tables. They open in most editors");
+    expect(words(html)).toEqual(["GitHub tables", "HTML tables", "Plain text", "Dismiss", "Open"]);
+    expect(html).toContain(`href="/admin/work/76?decision=${ID}#decisions"`);
+    expect(controlsIn(draw(WorkAgentDraftRowView, { item: draft, busy: "dismiss", error: null, onChoose: () => {}, onDismiss: () => {} }))[3]).toEqual({ text: "Dismissing…", disabled: true });
+  });
+});
+
+describe("a coding agent's suggestion and a key about to expire", () => {
+  it("names who sent the suggestion and what it suggests, with Vizzy's buttons", () => {
+    const html = draw(WorkSuggestionRowView, { item: agentSuggestion, busy: null, asking: false, error: null, onAdd: () => {}, onDismiss: () => {}, onWhy: () => {}, onCancel: () => {} });
+    expect(html).toContain("From Claude Code, with your key");
+    expect(html).toContain("Claude Code suggests:</span> Runs better.");
+    expect(html).not.toContain("Vizzy suggests");
+    expect(words(html)).toEqual(["Dismiss", "Edit then add", "Add to Work"]);
+  });
+
+  it("says when the key stops, with Open Work keys", () => {
+    const html = draw(WorkKeyExpiringRow, { item: expiring });
+    expect(html).toContain("Your key Weekly report stops on 2 Dec. Make a new one.");
+    expect(words(html)).toEqual(["Open Work keys"]);
+    expect(html).toContain('href="/admin/work/keys"');
+  });
+
+  it("says the hook is out of date, with the line that updates it and Open Work keys", () => {
+    const html = draw(WorkHookRow, { item: hookOld });
+    expect(html).toContain("Your hook on Laptop is out of date, so its transcripts stopped on 2 Dec.");
+    expect(html).toContain("<code");
+    expect(html).toContain("npx -y @yougrowai/node@0.6.0 work-hook install https://app.hearth.example");
+    expect(words(html)).toEqual(["Open Work keys"]);
+  });
+});
+
 describe("WorkRow", () => {
   it("draws each kind by its payload, starting with nothing sent", () => {
     expect(words(draw(WorkRow, { item: measureCheck }))).toEqual(["Better", "Same", "Worse", "Too soon to tell", "Open"]);
     expect(words(draw(WorkRow, { item: ready }))).toEqual(["Start", "Open"]);
     expect(words(draw(WorkRow, { item: suggestion }))).toEqual(["Dismiss", "Edit then add", "Add to Work"]);
+    expect(words(draw(WorkRow, { item: shortAsk }))).toEqual(["Not now", "Change it", "Approve"]);
+    expect(words(draw(WorkRow, { item: longAsk }))).toEqual(["Not now", "Change it", "Read the plan"]);
+    expect(words(draw(WorkRow, { item: draft }))).toEqual(["GitHub tables", "HTML tables", "Plain text", "Dismiss", "Open"]);
+    expect(words(draw(WorkRow, { item: expiring }))).toEqual(["Open Work keys"]);
+    expect(words(draw(WorkRow, { item: hookOld }))).toEqual(["Open Work keys"]);
+    expect(words(draw(WorkRow, { item: agentSuggestion }))).toEqual(["Dismiss", "Edit then add", "Add to Work"]);
   });
 });

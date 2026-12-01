@@ -317,6 +317,10 @@ const UNSTAMPED: Record<string, UnstampedReason> = {
   "src/app/api/v2/users/[userId]/events/route.ts": "connected_data",
   "src/app/api/v2/users/[userId]/route.ts": "connected_data",
   "src/app/api/v2/users/batch/route.ts": "connected_data",
+  // K's Work slice: a person's coding session hook sends its events and transcript parts with their
+  // Work key, which is what their coding agent did, kept as sent after the scan. YouGrow made none of it.
+  "src/app/api/v2/work/sessions/events/route.ts": "connected_data",
+  "src/app/api/v2/work/sessions/[id]/transcript/[part]/route.ts": "connected_data",
 };
 
 describe("the stamp scan: every maker reads what was learned", () => {

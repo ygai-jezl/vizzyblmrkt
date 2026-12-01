@@ -1521,6 +1521,24 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "work_sessions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "organisationId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "transcript.month",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "transcript.monthBytes",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [
@@ -1732,6 +1750,21 @@
     {
       "collectionGroup": "work_log",
       "fieldPath": "check",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "work_plans",
+      "fieldPath": "text",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "work_sessions",
+      "fieldPath": "commits",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "work_session_notes",
+      "fieldPath": "text",
       "indexes": []
     }
   ]

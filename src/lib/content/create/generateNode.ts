@@ -1,4 +1,5 @@
-import { anglesBlock, competitorContext, theirFiguresOf } from "@/lib/competitors/planning";
+import { anglesBlock, briefCoverage, competitorContext, theirFiguresOf } from "@/lib/competitors/planning";
+import { coveredIn, inTime } from "@/lib/competitors/points";
 import { contextPack, packPromptBlock } from "@/lib/brandContext/pack";
 import { isBrandContextEnabled } from "@/lib/brandContext/flags";
 import { isResearchContextEnabled } from "@/lib/autopilot/flags";
@@ -41,6 +42,8 @@ import { retrievePostPatterns } from "@/lib/distribute/feedback/patterns";
 import { buildTrendingBlock } from "@/lib/agents/trending";
 import { isBlogCitableEnabled, isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { briefOf, joinFigures } from "@/lib/content/blog/brief";
+import { coveredPoints } from "@/lib/content/blog/draft";
+import { theirFiguresIn } from "@/lib/content/blog/figures";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
@@ -212,6 +215,11 @@ export function writingPurposeOf(
   return "content_write";
 }
 
+/** The longest the covered check after a write may take (COMPETITOR_COVERAGE_ENABLED). */
+export const COVER_CHECK_MS = 10_000;
+/** Kept back from a write's deadline for saving it. */
+const COVER_CHECK_SPARE_MS = 1_000;
+
 export async function generateNode(
   input: GenerateNodeInput,
   retrieve: RetrieveFn = retrieveSemanticKnowledgeContext,
@@ -272,7 +280,7 @@ export async function generateNode(
     bypassEnabledFlag: true,
     ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
   };
-  const [rag, theirs, pack] = await Promise.all([
+  const [rag, theirs, pack, coverage] = await Promise.all([
     retrieve(req).catch(() => null),
     // An article's angles already taken by competitors (COMPETITOR_ARTICLES_PLANNING_ENABLED): blog hubs only.
     citableBlog
@@ -282,11 +290,16 @@ export async function generateNode(
     citableBlog && isResearchContextEnabled() && isBrandContextEnabled()
       ? contextPack(ctx, { questionId: brief.primaryRef ?? null, subjectId: brief.subjectId ?? null, text: brief.primaryQuestion.trim() || plan.scope.spark || plan.name }).catch(() => null)
       : Promise.resolve(null),
+    // What competitors' articles on its question cover, as research found it (COMPETITOR_COVERAGE_ENABLED): blog hubs only.
+    citableBlog ? briefCoverage(ctx, brief).catch(() => null) : Promise.resolve(null),
   ]);
   const knowledgeContext = rag?.formatted ?? "";
   const proofBlock = fenceProof(plan.knowledge.proofAssets ?? []);
 
   if (citableBlog) {
+    // Told to cover their points (COMPETITOR_COVERAGE_ENABLED), the writer goes further than them rather than taking another angle.
+    const covers = coveredPoints(coverage).length > 0;
+    const writerPack = packPromptBlock(pack, "writer", covers ? { covers } : {});
     const drafted = await draftBlog({
       plan,
       node,
@@ -302,24 +315,31 @@ export async function generateNode(
       deadlineMs: input.deadlineMs,
       map: input.brandMap ?? null,
       competitorAngles: anglesBlock(theirs),
-      contextPack: packPromptBlock(pack, "writer"),
+      contextPack: writerPack,
+      // What their articles on the question cover, from the brief (COMPETITOR_COVERAGE_ENABLED, the brand granted).
+      ...(coverage ? { theirCoverage: coverage } : {}),
       // The competitors' numbers the writer sees now (CONTENT_THEIR_FIGURES_ENABLED): kept on the article's meta,
-      // and both checks read them with the brief's.
-      ...(isTheirFiguresEnabled() ? { theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures) } : {}),
+      // and both checks read them with the brief's. Their points carry none by design; read the same way all the same.
+      ...(isTheirFiguresEnabled() ? { theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures, theirFiguresIn(coveredPoints(coverage))) } : {}),
       usage,
     }).catch(() => null);
     if (!drafted) {
       return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };
     }
+    // Which of their points the copy covers, matched by meaning (COMPETITOR_COVERAGE_ENABLED): worked
+    // out again on every write, so the meta always speaks for this copy. Bounded by the write's own
+    // deadline (and COVER_CHECK_MS): not known in time, none is kept, and the article is saved as written.
+    const checkMs = Math.min(COVER_CHECK_MS, input.deadlineMs ? input.deadlineMs - Date.now() - COVER_CHECK_SPARE_MS : COVER_CHECK_MS);
+    const checked = coverage?.points.length ? await inTime(() => coveredIn(ctx, coverage.points.map((p) => p.text), drafted.body), checkMs) : null;
+    const meta = checked ? { ...drafted.meta, theirPoints: { ...checked, at: new Date().toISOString() } } : drafted.meta;
     const baked = bakeDynamic(drafted.body, dynamic);
-    const writerPack = packPromptBlock(pack, "writer");
     return {
       body: baked.body,
       placeholderValues: baked.applied,
       status: "generated",
       warnings: drafted.warnings,
       format,
-      blog: drafted.meta,
+      blog: meta,
       madeBy: {
         purpose: writingPurposeOf(node.type, citableBlog),
         promptId: drafted.promptId ?? "content.blog_draft",

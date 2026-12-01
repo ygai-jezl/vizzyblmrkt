@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
-import { A_TEAM_MEMBER, FORMER_TEAM_MEMBER, memberLabel, teamMemberNames, type UserLookup } from "./names";
+import { A_TEAM_MEMBER, FORMER_TEAM_MEMBER, memberLabel, teamMemberNames, teamMembersNow, type UserLookup } from "./names";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", role: "admin", userId: "usr_1" };
 const users = [
@@ -81,5 +81,22 @@ describe("teamMemberNames", () => {
     const db = new FakeFirestore();
     await team(db, ["usr_1"]);
     expect(await teamMemberNames(ctx, ["usr_1"], { db, lookup: async () => users })).toEqual({ usr_1: "Sam Rivera" });
+  });
+});
+
+describe("teamMembersNow", () => {
+  it("says who is on the team, named or not, and null when the lookup failed, so leaving is never guessed", async () => {
+    const db = new FakeFirestore();
+    await team(db, ["usr_1", "usr_2"]);
+    const nameless: UserLookup = async (uids) => [...users, { uid: "usr_4", displayName: null, email: null }].filter((u) => uids.includes(u.uid));
+    await team(db, ["usr_4"]);
+    const now = await teamMembersNow(ctx, ["usr_1", "usr_4", "usr_gone"], { db, lookup: nameless });
+    expect(now?.names).toEqual({ usr_1: "Sam Rivera" });
+    expect([...(now?.onTeam ?? [])].sort()).toEqual(["usr_1", "usr_4"]);
+    const failing: UserLookup = async () => Promise.reject(new Error("auth down"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await teamMembersNow(ctx, ["usr_1"], { db, lookup: failing })).toBeNull();
+    expect(await teamMemberNames(ctx, ["usr_1"], { db, lookup: failing })).toEqual({});
+    warn.mockRestore();
   });
 });

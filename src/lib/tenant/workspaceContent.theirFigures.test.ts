@@ -55,6 +55,22 @@ describe("an article's competitor numbers through saves", () => {
     expect((stored(db).blog as Record<string, unknown>)).not.toHaveProperty("theirFigures");
   });
 
+  it("a canvas Save keeps which of their points the article covers, as the writer last checked it", async () => {
+    const db = new FakeFirestore();
+    const theirPoints = { covered: ["Strengthen the quads first"], missing: ["Warm up before deep squats"], at: "2026-11-30T10:00:00.000Z" };
+    seed(db, [hub({ slug: "why", theirPoints })]);
+    await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub({ slug: "why-now", theirPoints: { covered: ["Warm up before deep squats"], missing: [], at: T } })], edges: [] }) }, db);
+    expect(stored(db)).toMatchObject({ blog: { slug: "why-now", theirPoints } });
+    // None stored: a Save can't add one.
+    const fresh = new FakeFirestore();
+    seed(fresh, [hub({ slug: "why" })]);
+    await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub({ slug: "why", theirPoints })], edges: [] }) }, fresh);
+    expect(stored(fresh).blog as Record<string, unknown>).not.toHaveProperty("theirPoints");
+    // The writer's node write replaces it.
+    const updated = await updateContentPlanNode(ctx, WS, PLAN, "hub", { body: "# New", blog: BlogArticleMetaSchema.parse({ slug: "why", theirPoints: { covered: [], missing: ["Rest is not always the answer"], at: T } }), made: { unstamped: "nothing_made" } }, db);
+    expect(updated?.blog?.theirPoints).toEqual({ covered: [], missing: ["Rest is not always the answer"], at: T });
+  });
+
   it("the writer's node write stores its list", async () => {
     const db = new FakeFirestore();
     seed(db, [hub({ slug: "why", theirFigures: ["40"] })]);

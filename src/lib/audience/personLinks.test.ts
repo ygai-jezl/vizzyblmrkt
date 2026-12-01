@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ContactCampaignLink, PersonProductLink } from "@/lib/types/contact";
+import { ConnectionCatalogSchema, ConsentPolicySchema } from "@/lib/types/productConnection";
+import type { ProductUser } from "@/lib/types/productUser";
 import {
+  activeTag,
   handAddedOf,
   isCarriedTag,
+  linkFromProductUser,
   MAX_GROUP_TAGS,
   optOutsOf,
   sameProductLink,
@@ -103,6 +107,57 @@ describe("summarize", () => {
     const groups = Array.from({ length: MAX_GROUP_TAGS + 20 }, (_, i) => `ws_${String(i).padStart(3, "0")}`);
     const s = summarize([], [product({ groups })], undefined);
     expect(s.memberOf.filter((t) => t.startsWith("group:"))).toHaveLength(MAX_GROUP_TAGS);
+  });
+});
+
+describe("active in a product (active:<connectionId>)", () => {
+  const DAY = 86_400_000;
+  const NOW = Date.parse("2026-11-28T09:00:00.000Z");
+  const daysAgo = (n: number) => new Date(NOW - n * DAY).toISOString();
+  const connection = (quietAfterDays?: number) => ({
+    id: "pcn_app",
+    catalog: ConnectionCatalogSchema.parse({ facts: [{ id: "last_active_at", label: "Last active", type: "date" }] }),
+    consentPolicy: ConsentPolicySchema.parse({}),
+    stageClocks: quietAfterDays ? { newForDays: 2, stuckAfterDays: 7, quietAfterDays } : null,
+  });
+  const user = (lastActive: string | null): ProductUser =>
+    ({
+      id: "pu_1",
+      connectionId: "pcn_app",
+      email: "sam@example.com",
+      status: "active",
+      firstSeenAt: daysAgo(200),
+      signedUpAt: daysAgo(200),
+      facts: lastActive ? { last_active_at: { value: lastActive } } : {},
+    }) as unknown as ProductUser;
+  const tagsOf = (lastActive: string | null, quietAfterDays?: number, conn = connection(quietAfterDays)) =>
+    summarize([], [linkFromProductUser(user(lastActive), conn, undefined, NOW)], undefined).memberOf;
+
+  it("tags someone whose last active date is inside the product's quiet clock", () => {
+    expect(activeTag("pcn_app")).toBe("active:pcn_app");
+    expect(tagsOf(daysAgo(3))).toContain("active:pcn_app");
+    expect(tagsOf(daysAgo(13))).toContain("active:pcn_app");
+  });
+
+  it("never tags someone quiet, or someone the product sends no last active date for", () => {
+    const quiet = tagsOf(daysAgo(14));
+    expect(quiet).toContain("quiet:pcn_app");
+    expect(quiet.some((t) => t.startsWith("active:"))).toBe(false);
+    expect(tagsOf(null).some((t) => t.startsWith("active:"))).toBe(false);
+    // A catalog without the activity fact: the date it sends means nothing.
+    const silent = { ...connection(), catalog: { ...connection().catalog, facts: [] } };
+    expect(tagsOf(daysAgo(1), undefined, silent).some((t) => t.startsWith("active:"))).toBe(false);
+  });
+
+  it("follows the product's own quiet clock", () => {
+    expect(tagsOf(daysAgo(5), 7)).toContain("active:pcn_app");
+    expect(tagsOf(daysAgo(8), 7)).not.toContain("active:pcn_app");
+    expect(tagsOf(daysAgo(40), 60)).toContain("active:pcn_app");
+  });
+
+  it("tags each product on its own, from the links it already holds", () => {
+    const s = summarize([], [product({ lastActiveAt: daysAgo(1) }), product({ connectionId: "pcn_b", productUserId: "pu_2", lastActiveAt: daysAgo(30), quiet: true })], undefined);
+    expect(s.memberOf.filter((t) => t.startsWith("active:") || t.startsWith("quiet:"))).toEqual(["active:pcn_a", "quiet:pcn_b"]);
   });
 });
 

@@ -61,7 +61,11 @@ export function placeForChange(scope: WorkScope, task: Pick<WorkTask, "region">,
 
 // --- Typed links -------------------------------------------------------------------------------
 
-/** One typed link's identity, so a list keeps each once and an old link isn't checked again. */
+/**
+ * One typed link's identity, so a list keeps each once and an old link isn't checked again. An
+ * outside plan page saved as a step keys with it: one page and version may be both the Plan and the
+ * Build plan.
+ */
 export function typedLinkKey(l: TypedLink): string {
   switch (l.kind) {
     case "pull_request":
@@ -73,7 +77,7 @@ export function typedLinkKey(l: TypedLink): string {
     case "loop_line":
       return `loop:${l.loopKind ?? `none:${l.none}`}`;
     case "plan":
-      return `plan:${l.url}@${l.version ?? ""}`;
+      return l.planId ? `plan:${l.planId}` : `plan:${l.url}@${l.version ?? ""}#${l.step ?? ""}`;
   }
 }
 
@@ -103,7 +107,12 @@ export async function ideaExists(scope: WorkScope, brandId: string, ideaId: stri
  * - an idea: one that exists, in a brand the person sees;
  * - a loop line: operators only, and only beside a pull request from LOOPS_SOURCE_REPO. Nobody
  *   else sees one (decision 14), so their edit keeps the task's loop lines where they were, and
- *   they count toward the 10.
+ *   they count toward the 10;
+ * - a plan: an outside page, as a page for reference. A version kept in Work comes only from
+ *   saving one (src/lib/work/plans.ts): sent back, it is the task's own, kept as stored with its
+ *   step and its ask; one the task doesn't have is refused. An outside page sent back is the
+ *   task's own link of that page and version, each once and in turn: a request carries no step, so
+ *   one page saved as both the Plan and the Build plan comes back as both.
  */
 export async function checkTypedLinks(
   scope: WorkScope,
@@ -117,7 +126,22 @@ export async function checkTypedLinks(
   const seen = new Set<string>();
   const hidden = scope.operator ? [] : ctx.current.filter((l) => l.kind === "loop_line");
   let newLoopLine = false;
+  const matched = new Set<TypedLink>();
   for (const raw of next) {
+    if (raw.kind === "plan" && !raw.planId) {
+      const same = ctx.current.filter((l) => l.kind === "plan" && !l.planId && l.url === raw.url && (l.version ?? "") === (raw.version ?? ""));
+      if (same.length) {
+        const free = same.filter((l) => !matched.has(l));
+        const own = free.find((l) => l.kind === "plan" && raw.step !== undefined && l.step === raw.step) ?? free[0];
+        // One more than the task has is a duplicate.
+        if (own) {
+          matched.add(own);
+          seen.add(typedLinkKey(own));
+          out.push(own);
+        }
+        continue;
+      }
+    }
     const key = typedLinkKey(raw);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -128,6 +152,9 @@ export async function checkTypedLinks(
       continue;
     }
     let link = raw;
+    if (raw.kind === "plan" && raw.planId) return refuse("plan_kept_only");
+    // A new outside plan page is for reference: what saving a plan sets is never taken from here.
+    if (raw.kind === "plan") link = { kind: "plan", url: raw.url!, title: raw.title, ...(raw.version ? { version: raw.version } : {}) };
     if (raw.kind === "pull_request" || raw.kind === "switch") {
       if (!repos.length) return refuse("no_repo");
     }

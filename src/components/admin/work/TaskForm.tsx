@@ -11,11 +11,13 @@ import { startingMeasureOf } from "@/lib/work/suggestion";
 import type { MeasureInput } from "@/lib/work/inputs";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import { suggestMeasureKind } from "@/lib/work/measureKind";
-import { addedLine, brandHint, nextRefLine, suggestionFromLine, vizzyWroteLine, WORK_COPY, WORK_STATUS_TONE } from "@/lib/work/screenWords";
+import { addedLine, agentSuggestionFromLine, agentSuggestionWords, agentWroteLine, brandHint, nextRefLine, suggestionFromLine, vizzyWroteLine, WORK_COPY, WORK_STATUS_TONE } from "@/lib/work/screenWords";
 import { COMPANY_STAGES, type CompanyStage } from "@/lib/work/stages";
 import { WORK_LIMITS, WORK_STATUSES, type MeasureKind, type TypedLink, type WorkLink, type WorkStatus } from "@/lib/work/types";
 import { WORK_STATUS_LABEL } from "@/lib/work/words";
 import type { AddScreen, BrandOption } from "@/lib/work/screens";
+import { useToast } from "@/components/admin/toast/Toast";
+import { leaveAfterAdd } from "./addedToast";
 import { workCall, workErrorText } from "./api";
 import { MeasurePicker } from "./MeasurePicker";
 import { BlockedByPicker, CheckPicker, FreeLinksEditor, TypedLinksEditor } from "./TaskFields";
@@ -36,6 +38,8 @@ export interface SuggestionFill {
   measure: MeasureInput | null;
   /** Where Vizzy wrote it from, such as "from today's log". */
   from: string;
+  /** A coding agent's suggestion (K's Work slice): who sent it ("Claude Code, with your key") and its app, named in Vizzy's place. */
+  agent?: { words: string; app: string };
 }
 
 export interface TaskFormProps {
@@ -43,6 +47,11 @@ export interface TaskFormProps {
   suggestion?: SuggestionFill | null;
   /** Where Cancel goes: the list, or Review for Edit then add. */
   cancelHref?: string;
+  /**
+   * WORK_ADD_TOAST_ENABLED, from the page: once added, a toast says so and the form goes back to
+   * `cancelHref`, ready for the next. Off, it shows the Added panel with Add another, as before.
+   */
+  addToast?: boolean;
 }
 
 const RADIO = (on: boolean, tone: string) =>
@@ -76,8 +85,9 @@ export function TaskForm(props: TaskFormProps) {
   return <TaskFormRound key={round} {...props} suggestion={round ? null : props.suggestion} onAnother={() => setRound(round + 1)} />;
 }
 
-function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", onAnother }: TaskFormProps & { onAnother: () => void }) {
+function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", addToast = false, onAnother }: TaskFormProps & { onAnother: () => void }) {
   const router = useRouter();
+  const toast = useToast();
   const { options } = screen;
   const [title, setTitle] = useState(suggestion?.title ?? "");
   const [description, setDescription] = useState(suggestion?.description ?? "");
@@ -132,9 +142,19 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
     const r = suggestion
       ? await workCall<{ task: { task: { ref: number; title: string } }; notice: string | null }>(`/suggestions/${encodeURIComponent(suggestion.actionId)}`, "POST", { decision: "add", rev: suggestion.rev, task: body })
       : await workCall<{ task: { task: { ref: number; title: string } }; notice: string | null }>("/tasks", "POST", body);
+    if (!r.ok) {
+      setBusy(false);
+      return setError(workErrorText(r.data));
+    }
+    const added = { ref: r.data.task.task.ref, title: r.data.task.task.title, notice: r.data.notice ?? null };
+    // The switch on: a toast, and back to the list or Review. The form stays busy until the page
+    // goes, so a second press can't add it twice. The list is server rendered and Next.js reads a
+    // dynamic page afresh on a navigation (its dynamic stale time is 0), so the new task is on it.
+    // A replace, not a push: Back from the list skips the used form (or, after Edit then add, the
+    // suggestion's page that now says it was added) and goes where the person was before it.
+    if (leaveAfterAdd(added, { addToast, toast, go: (href) => router.replace(href), backTo: cancelHref })) return;
     setBusy(false);
-    if (!r.ok) return setError(workErrorText(r.data));
-    setDone({ ref: r.data.task.task.ref, title: r.data.task.task.title, notice: r.data.notice ?? null });
+    setDone(added);
     const next = afterAddSteps(suggestion !== null);
     // null state: Next.js keeps its own and moves its router to the new address without a read.
     if (next.address) window.history.replaceState(null, "", next.address);
@@ -171,7 +191,7 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
     <form aria-labelledby="wk-new-h" onSubmit={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-5">
         <div className="space-y-1">
-          <p className="text-xs uppercase tracking-wide text-neutral-400">{suggestion ? "New task from Vizzy" : "New task"}</p>
+          <p className="text-xs uppercase tracking-wide text-neutral-400">{suggestion ? (suggestion.agent ? agentSuggestionWords(suggestion.agent.app).header : "New task from Vizzy") : "New task"}</p>
           <h1 id="wk-new-h" className="text-xl font-semibold">
             Add a task
           </h1>
@@ -180,7 +200,15 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
             <p className="flex items-start gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
               <Sparkles size={14} aria-hidden className="mt-0.5 shrink-0" />
               <span>
-                <span className="font-medium">{WORK_COPY.fromSuggestion}</span> {suggestionFromLine(suggestion.from)}
+                {suggestion.agent ? (
+                  <>
+                    <span className="font-medium">{agentSuggestionWords(suggestion.agent.app).from}</span> {agentSuggestionFromLine(suggestion.agent.words, suggestion.from)}
+                  </>
+                ) : (
+                  <>
+                    <span className="font-medium">{WORK_COPY.fromSuggestion}</span> {suggestionFromLine(suggestion.from)}
+                  </>
+                )}
               </span>
             </p>
           ) : null}
@@ -195,7 +223,7 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
             </span>
           </div>
           <input id="wk-f-title" type="text" required maxLength={WORK_LIMITS.title} placeholder="For example: Register for VAT" value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
-          {titleWas ? <span className="block text-xs text-neutral-500">{vizzyWroteLine(titleWas)}</span> : null}
+          {titleWas ? <span className="block text-xs text-neutral-500">{suggestion?.agent ? agentWroteLine(suggestion.agent.app, titleWas) : vizzyWroteLine(titleWas)}</span> : null}
         </div>
         <div className="space-y-1">
           <label htmlFor="wk-f-desc" className="text-sm font-medium">
@@ -314,7 +342,7 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
             value={measure}
             onChange={setMeasure}
             suggestion={proposed}
-            suggestedBy={suggestion?.proposed ? "vizzy" : "rule"}
+            suggestedBy={suggestion?.proposed && !suggestion.agent ? "vizzy" : "rule"}
             products={brand ? brand.products : null}
             meanings={options.meanings}
             operator={options.operator}

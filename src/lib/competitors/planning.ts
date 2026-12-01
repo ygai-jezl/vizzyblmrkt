@@ -2,10 +2,14 @@ import { theirFiguresIn } from "@/lib/content/blog/figures";
 import { cutOff, type CutOff } from "@/lib/search/family";
 import { isSearchCompetitorReadsEnabled } from "@/lib/search/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
+import { embeddingBatch } from "@/lib/plans/meter";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ArticleFormat, CompetitorArticle } from "@/lib/types/competitor";
-import { articlesOnSubject, nearestCompetitorArticles, type ArticleStoreDeps } from "./articles";
-import { isCompetitorArticlesPlanningEnabled } from "./flags";
+import type { BlogTheirCoverage } from "@/lib/types/contentPlan";
+import { articlesOnSubject, competitorArticlesNear, nearestCompetitorArticles, type ArticleStoreDeps } from "./articles";
+import type { Competitor } from "@/lib/types/competitor";
+import { isCompetitorArticlesPlanningEnabled, isCompetitorCoverageEnabled } from "./flags";
+import { groupByMeaning, type PointDeps } from "./points";
 import { listCompetitors } from "./store";
 import { FORMAT_LABEL } from "./view";
 
@@ -22,6 +26,21 @@ import { FORMAT_LABEL } from "./view";
 export interface PlanningDeps extends ArticleStoreDeps {
   /** Whether this brand has the feature (tests). */
   canUse?: (ctx: TenantContext) => Promise<boolean>;
+}
+
+/**
+ * A competitor article that answers the question (COMPETITOR_COVERAGE_ENABLED): one competitorContext
+ * found near it in meaning, at MIN_SIM, from a competitor still watched. Its points are in our words
+ * with no figures; its headings are theirs, for the screen only.
+ */
+export interface FoundArticle {
+  id: string;
+  competitor: string;
+  title: string;
+  url: string;
+  publishedAt: string | null;
+  points: string[];
+  headings: string[];
 }
 
 export interface TakenAngle {
@@ -43,11 +62,19 @@ export interface OutsideStat {
 export interface CompetitorContext {
   angles: TakenAngle[];
   stats: OutsideStat[];
+  /**
+   * The articles near the question, nearest first (COMPETITOR_COVERAGE_ENABLED; absent while off), for
+   * theirCoverage. Null when they couldn't be looked for (meaning, the index or the competitors
+   * couldn't be read), so a failed look is never taken for "none answer it".
+   */
+  found?: FoundArticle[] | null;
 }
 
 /** Articles offered to one planning step, at most. */
 const MAX_ANGLES = 6;
 const MAX_STATS = 6;
+/** Their articles on one question read for what they cover, at most. */
+export const MAX_COVERAGE_ARTICLES = 5;
 /**
  * How close in meaning an article must be to count as on the same question: on brand_map_vectors
  * (`old`), or on brand search with SEARCH_COMPETITOR_READS_ENABLED (`new`, measured with
@@ -67,16 +94,26 @@ export async function competitorContext(
   if (!isCompetitorArticlesPlanningEnabled()) return null;
   if (!(await (deps.canUse ?? ((c) => brandCanUse(c, "competitor_articles")))(ctx).catch(() => false))) return null;
   const text = (ask.text ?? "").trim();
-  const [onSubject, near, competitors] = await Promise.all([
+  // What they cover needs to know a failed look from an empty one; off, both read as none, as before.
+  const covering = isCompetitorCoverageEnabled();
+  const nearBy = { limit: MAX_ANGLES, minSim: cutOff(MIN_SIM, isSearchCompetitorReadsEnabled()) };
+  const [onSubject, nearOrNull, listed] = await Promise.all([
     ask.subjectId ? articlesOnSubject(ctx, ask.subjectId, deps).catch(() => []) : Promise.resolve([] as CompetitorArticle[]),
-    text ? nearestCompetitorArticles(ctx, text, { limit: MAX_ANGLES, minSim: cutOff(MIN_SIM, isSearchCompetitorReadsEnabled()) }, deps).catch(() => []) : Promise.resolve([]),
-    listCompetitors(ctx, deps).catch(() => []),
+    text
+      ? covering
+        ? competitorArticlesNear(ctx, text, nearBy, deps).catch(() => null)
+        : nearestCompetitorArticles(ctx, text, nearBy, deps).catch(() => [])
+      : Promise.resolve([]),
+    listCompetitors(ctx, deps).catch((): Competitor[] | null => (covering ? null : [])),
   ]);
+  const near = nearOrNull ?? [];
+  const competitors = listed ?? [];
+  const lookFailed = covering && (nearOrNull === null || listed === null);
   const names = new Map(competitors.map((c) => [c.id, c.name]));
   // Nearest the question first, then the subject's newest; each article once, and only from competitors still watched.
   const seen = new Set<string>();
   const articles = [...near.map((n) => n.article), ...onSubject].filter((a) => names.has(a.competitorId) && (seen.has(a.id) ? false : (seen.add(a.id), true)));
-  if (!articles.length) return null;
+  if (!articles.length) return lookFailed ? { angles: [], stats: [], found: null } : null;
 
   const angles = articles
     .filter((a) => a.angle || a.question)
@@ -90,7 +127,120 @@ export async function competitorContext(
       return statKeys.has(key) ? false : (statKeys.add(key), true);
     })
     .slice(0, MAX_STATS);
-  return { angles, stats };
+  // What they cover (COMPETITOR_COVERAGE_ENABLED): the articles near the question that the angles came
+  // from, kept for theirCoverage, so it needs no second search. Off: as before.
+  if (!covering) return { angles, stats };
+  if (lookFailed) return { angles, stats, found: null };
+  const found = near
+    .map((n) => n.article)
+    .filter((a) => names.has(a.competitorId))
+    .slice(0, MAX_COVERAGE_ARTICLES)
+    .map((a) => ({ id: a.id, competitor: names.get(a.competitorId)!, title: a.title, url: a.url, publishedAt: a.publishedAt, points: a.points ?? [], headings: a.headings ?? [] }));
+  return { angles, stats, found };
+}
+
+/** Their articles looked at per question for Next up's Them chip, at most. */
+const ON_QUESTION_LIMIT = 20;
+
+/**
+ * For each question, how many articles of competitors still watched answer it (near it in meaning, at
+ * MIN_SIM) and the day the newest counts on (published, else read), in one lookup batch on the meter
+ * (COMPETITOR_COVERAGE_ENABLED). A slot is null when that question couldn't be looked up; null for
+ * all while off or for a brand without competitor articles.
+ */
+export async function theirArticlesOnQuestions(
+  ctx: TenantContext,
+  questions: string[],
+  deps: PlanningDeps = {},
+): Promise<Array<{ articles: number; newestAt: string | null } | null> | null> {
+  if (!isCompetitorCoverageEnabled() || !questions.length) return null;
+  if (!(await (deps.canUse ?? ((c) => brandCanUse(c, "competitor_articles")))(ctx).catch(() => false))) return null;
+  const names = new Set((await listCompetitors(ctx, deps).catch(() => [])).map((c) => c.id));
+  const answering = await competitorArticlesAnswering(ctx, questions, deps);
+  if (!answering) return null;
+  return answering.map((near) => {
+    if (!near) return null;
+    const days = near.filter((a) => names.has(a.competitorId)).map((a) => a.publishedAt ?? a.readAt?.slice(0, 10) ?? "");
+    return { articles: days.length, newestAt: days.filter(Boolean).sort().at(-1) ?? null };
+  });
+}
+
+/**
+ * For each question, the competitor articles that answer it: near it in meaning at MIN_SIM, the rule
+ * research and Next up's Them chip use, ON_QUESTION_LIMIT at most, in one lookup batch on the meter.
+ * A slot is null when that question couldn't be looked up; null for all when the batch failed. No
+ * switch or grant is checked here: callers check their own.
+ */
+export async function competitorArticlesAnswering(ctx: TenantContext, questions: string[], deps: PlanningDeps = {}): Promise<Array<CompetitorArticle[] | null> | null> {
+  if (!questions.length) return [];
+  const minSim = cutOff(MIN_SIM, isSearchCompetitorReadsEnabled());
+  return embeddingBatch(
+    ctx,
+    "search_lookup",
+    () =>
+      Promise.all(
+        questions.map(async (q) => {
+          const near = await competitorArticlesNear(ctx, q, { limit: ON_QUESTION_LIMIT, minSim }, deps).catch(() => null);
+          return near ? near.map((n) => n.article) : null;
+        }),
+      ),
+    { db: deps.db },
+  ).catch(() => null);
+}
+
+/**
+ * What a brief says competitors cover, for writing and checking it: only with the switch on and for
+ * a brand that has competitor articles. Null otherwise, so nothing stored earlier is used while off.
+ */
+export async function briefCoverage(
+  ctx: TenantContext,
+  brief: { theirCoverage?: BlogTheirCoverage },
+  deps: Pick<PlanningDeps, "canUse"> = {},
+): Promise<BlogTheirCoverage | null> {
+  if (!isCompetitorCoverageEnabled() || !brief.theirCoverage) return null;
+  const granted = await (deps.canUse ?? ((c) => brandCanUse(c, "competitor_articles")))(ctx).catch(() => false);
+  return granted ? brief.theirCoverage : null;
+}
+
+/** A heading kept for the screen, at most this long. */
+const HEADING_CHARS = 200;
+
+/** What theirCoverage says when the look succeeded and no article answers the question. */
+export const NONE_COVER = "none" as const;
+export type TheirCoverageOutcome = BlogTheirCoverage | typeof NONE_COVER | null;
+
+/** Whether theirCoverage found what they cover (not "none", not unknown). */
+export const isCoverage = (c: TheirCoverageOutcome | undefined): c is BlogTheirCoverage => typeof c === "object" && c !== null;
+
+/**
+ * What competitors' articles on one question cover (COMPETITOR_COVERAGE_ENABLED), from the articles
+ * competitorContext found near it (5 at most, from competitors still watched): their points grouped
+ * by meaning in one embedding batch (points.ts), most made first, none with a figure, and their
+ * pages to beat. An article with no points yet (read before reader version 4) lends its headings,
+ * for the screen only. NONE_COVER when the look succeeded and no article answers the question
+ * (competitorContext found nothing: pass its null); null while off, or when the look failed, so a
+ * caller keeps what it had rather than guess. What nobody answers is worked out by research, which
+ * knows the brief's questions.
+ */
+export async function theirCoverage(ctx: TenantContext, c: CompetitorContext | null, deps: PointDeps & { now?: () => Date } = {}): Promise<TheirCoverageOutcome> {
+  if (!isCompetitorCoverageEnabled()) return null;
+  if (!c) return NONE_COVER;
+  if (c.found === null) return null;
+  if (!c.found?.length) return NONE_COVER;
+  const articles = c.found.slice(0, MAX_COVERAGE_ARTICLES);
+  const made = articles.flatMap((a) => a.points.map((text) => ({ text, by: a.competitor })));
+  const points = made.length ? await groupByMeaning(ctx, made, deps) : [];
+  return {
+    points: points.map((p) => ({ text: p.text, by: p.by.slice(0, 5) })),
+    pages: articles.map((a) => ({
+      title: one(a.title).slice(0, 300),
+      competitor: a.competitor.slice(0, 120),
+      publishedAt: a.publishedAt,
+      url: a.url.slice(0, 2000),
+      ...(!a.points.length && a.headings.length ? { headings: a.headings.slice(0, 8).map((h) => one(h).slice(0, HEADING_CHARS)) } : {}),
+    })),
+    at: (deps.now ?? (() => new Date()))().toISOString(),
+  };
 }
 
 const one = (s: string) => s.replace(/\s+/g, " ").trim();

@@ -168,7 +168,7 @@ describe("no event carries an address", () => {
 });
 
 describe("actorOf", () => {
-  const SOURCES = ["host", "tenant_param", "idtoken", "system", "agent", "api_key"] as const satisfies readonly TenantContext["source"][];
+  const SOURCES = ["host", "tenant_param", "idtoken", "system", "agent", "api_key", "work_key"] as const satisfies readonly TenantContext["source"][];
   // Fails to compile when TenantContext gains a source this list (and actorOf) doesn't cover.
   type Missing = Exclude<TenantContext["source"], (typeof SOURCES)[number]>;
   const covered: [Missing] extends [never] ? true : false = true;
@@ -176,7 +176,7 @@ describe("actorOf", () => {
   it("covers every way a request is established", () => {
     expect(covered).toBe(true);
     const types = Object.fromEntries(SOURCES.map((source) => [source, actorOf({ source, userId: "u1" }, PERSON).type]));
-    expect(types).toEqual({ host: "person", tenant_param: "person", idtoken: "member", system: "system", agent: "agent", api_key: "product" });
+    expect(types).toEqual({ host: "person", tenant_param: "person", idtoken: "member", system: "system", agent: "agent", api_key: "product", work_key: "agent" });
   });
 
   it("names the person on a public page, the member when signed in, and nobody for the system", () => {
@@ -184,6 +184,8 @@ describe("actorOf", () => {
     expect(actorOf({ source: "tenant_param" })).toEqual({ type: "person", id: null });
     expect(actorOf({ source: "idtoken", userId: "u1" })).toEqual({ type: "member", id: "u1" });
     expect(actorOf({ source: "agent", userId: "u1" })).toEqual({ type: "agent", id: "u1" });
+    // A coding agent with a person's Work key acts for that person, as Vizzy does for the chat's member.
+    expect(actorOf({ source: "work_key", userId: "u1" })).toEqual({ type: "agent", id: "u1" });
     expect(actorOf({ source: "api_key" })).toEqual({ type: "product", id: null });
     expect(actorOf({ source: "system", userId: "u1" })).toEqual({ type: "system", id: null });
   });

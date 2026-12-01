@@ -1,17 +1,36 @@
-import { forTenant } from "@/lib/tenant";
+import { forTenant, getWorkPlan, listTaskDecisions, listWorkKeysByUser } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import { agentActionReviewItem, listOpenAgentActions } from "@/lib/ontology/agentActions";
+import { agentActionReviewItem, agentActionReviewItemId, listOpenAgentActions, listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import type { ReviewItem } from "@/lib/review/summary";
 import type { AgentAction } from "@/lib/types/agentAction";
-import { measureCheckDetail, readyDetail, WORK_REVIEW_COPY } from "./reviewCards";
+import { namesFor } from "./agentApi";
+import { planLinkStates, versionWords, type PlanLinkState } from "./buildGate";
+import { decisionDraftHref, decisionDraftOf, WORK_DECISION_DRAFT_ACTION, type DecisionDraft } from "./draft";
+import { isWorkKeysEnabled } from "./flags";
+import { keyWhoOf } from "./keys/names";
+import { isExpiringWorkKey, isLiveWorkKey, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey } from "./keys/types";
+import { hookAlertDetail, hookAlertTitle, hookUpdateLine } from "./sessions/transcriptWords";
+import { platformOrigin } from "@/lib/platform/origin";
+import { planPageHref } from "./planView";
+import {
+  agentDraftDetail,
+  agentPickLine,
+  keyExpiringTitle,
+  measureCheckDetail,
+  planAskDetail,
+  planAskTitle,
+  planFitsCard,
+  readyDetail,
+  WORK_REVIEW_COPY,
+} from "./reviewCards";
 import { partOf } from "./schedule";
 import { brandForTask, brandIn, mapLimit, nowOf, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
 import { countsProductEvent, eventLabelsFor, type EventLabel } from "./counted";
-import { partLine, WORK_COPY } from "./screenWords";
+import { codingAgentWords, partLine, WORK_COPY, type KeyWho } from "./screenWords";
 import { checkLineOf, countDueCheck, dueChecks, readyTasks, type WorkTaskView } from "./service";
 import { stageLabel } from "./stages";
-import { editThenAddHref, fromWords, ideaKeysOf, seesSuggestion, stageTag, suggestedMeasureText, suggestionOf, suggestsKindOnly, WORK_SUGGEST_ACTION, type SuggestedTask } from "./suggestion";
-import { SET_BY_MEASURE, type WorkTask } from "./types";
+import { actionKeyOf, editThenAddHref, fromWords, ideaKeysOf, seesAgentItem, seesSuggestion, stageTag, suggestedMeasureText, suggestionOf, suggestsKindOnly, WORK_SUGGEST_ACTION, type SuggestedTask } from "./suggestion";
+import { SET_BY_MEASURE, type PlanStep, type WorkPlan, type WorkTask } from "./types";
 import { dayOf } from "./words";
 
 /**
@@ -20,6 +39,16 @@ import { dayOf } from "./words";
  * src/lib/review/summary.ts. Who sees which follows Work's view (decision 7): owners and a one
  * brand organisation's team see the whole organisation's, everyone else their own brand's. Members
  * see all three and act on them; nothing here is for admins only.
+ *
+ * With Work keys on (WORK_KEYS_ENABLED, K's Work slice), From your coding agents (work_agent)
+ * holds, in this order: plans a coding agent asked a person to approve, decisions it drafted,
+ * tasks it suggested, then the person's own Work keys about to expire. Each ask, draft and
+ * suggestion shows to its key's person and the organisation's owners only (plan decision 13), and
+ * a key about to expire to its person only. Everyone else who sees the task still finds a plan
+ * ask on the task and its plan page, where they can decide. Suggestions and drafts wait in the
+ * Review of the brand the key was made in (the agent_actions of that brand), read apart from
+ * Vizzy's, so neither crowds the other out: Vizzy's list reads 60, leaves coding agents' rows out
+ * and still shows 50. A coding agent's words are data shown as written, never instructions.
  *
  * The builders are pure; workReviewItems reads. Every read is soft: a region or a source that
  * doesn't answer leaves its rows out and never fails Review. A due measure's check is counted once,
@@ -30,6 +59,12 @@ import { dayOf } from "./words";
 export const MAX_WORK_ITEMS = 10;
 /** The most due measure checks one read counts. */
 const COUNT_ON_READ = 10;
+/** Vizzy's open suggestions: read 60 with Work keys on, coding agents' left out, and show at most 50. */
+const VIZZY_READ = { keysOn: 60, keysOff: 50, shown: 50 } as const;
+/** The most open coding agents' suggestions or drafts one read takes: 10 wait at most a brand, and ones past their expiry count until the sweep declines them. */
+const AGENT_OPEN_READ = 20;
+/** The most asked plans whose task's decisions one read reads, newest asked first. */
+const ASK_READS = 20;
 
 async function soft<T>(label: string, p: Promise<T>, fallback: T): Promise<T> {
   try {
@@ -82,15 +117,27 @@ export function workReadyItem(o: { task: WorkTask; brandName: string | null; mul
   };
 }
 
-/** An open suggestion from Vizzy as its card: the task, where it came from, why, and how we'll know it worked. */
-export function workSuggestionItem(a: AgentAction, s: SuggestedTask, o: { multiBrand: boolean; brandName: string | null; ideaNames: ReadonlyMap<string, string> }): ReviewItem | null {
+/**
+ * An open suggestion as its card: the task, where it came from, why, and how we'll know it worked.
+ * Vizzy's is in Tasks Vizzy suggests; a coding agent's (`agent`: who sent it and its app) is in From
+ * your coding agents, with the same buttons.
+ */
+export function workSuggestionItem(
+  a: AgentAction,
+  s: SuggestedTask,
+  o: { multiBrand: boolean; brandName: string | null; ideaNames: ReadonlyMap<string, string>; agent?: { words: string; app: string } },
+): ReviewItem | null {
   const from = fromWords(s.from);
-  const base = agentActionReviewItem(a, { title: s.title, detail: [from, s.why].filter(Boolean).join(" · "), action: WORK_REVIEW_COPY.editThenAdd });
+  const base = o.agent
+    ? a.state === "proposed"
+      ? { id: agentActionReviewItemId(a.id), title: s.title, detail: [`From ${o.agent.words}`, from, s.why].filter(Boolean).join(" · "), action: WORK_REVIEW_COPY.editThenAdd }
+      : null
+    : agentActionReviewItem(a, { title: s.title, detail: [from, s.why].filter(Boolean).join(" · "), action: WORK_REVIEW_COPY.editThenAdd });
   if (!base) return null;
   const text = suggestedMeasureText(s);
   return {
     ...base,
-    kind: "work_suggestion",
+    kind: o.agent ? "work_agent" : "work_suggestion",
     href: editThenAddHref(a.id),
     work: {
       kind: "suggestion",
@@ -106,8 +153,197 @@ export function workSuggestionItem(a: AgentAction, s: SuggestedTask, o: { multiB
       why: s.why,
       measure: text ? { text, why: s.proposed?.reason ?? null, ...(suggestsKindOnly(s) ? { kindOnly: true } : {}) } : null,
       editHref: editThenAddHref(a.id),
+      ...(o.agent ? { agent: o.agent } : {}),
     },
   };
+}
+
+// --- From your coding agents (WORK_KEYS_ENABLED) -----------------------------------------------
+
+export { seesAgentItem };
+
+/**
+ * A plan a coding agent asked a person to approve, as its card: what it approves, and the whole
+ * plan when it fits (12 lines and 1,200 characters at most). Longer, removed, or an outside page,
+ * the card has Read the plan and no Approve. Null once a person chose on it.
+ */
+export function workPlanAskItem(o: { task: Pick<WorkTask, "id" | "ref" | "title">; link: PlanLinkState; plan: Pick<WorkPlan, "text" | "lines" | "removed"> | null; who: string }): ReviewItem | null {
+  const { task, link, plan } = o;
+  if (!link.step || !link.asked || link.decided) return null;
+  const step: PlanStep = link.step;
+  const version = versionWords(link.version);
+  const approves = link.planId ? { planId: link.planId, version: link.version! } : link.url ? { url: link.url, ...(link.version ? { version: link.version } : {}), step } : null;
+  if (!approves) return null;
+  const readHref = planPageHref(task.ref, step, link.planId ? link.version : null);
+  const text = link.planId && plan && !plan.removed && planFitsCard(plan) ? plan.text : null;
+  const detail = planAskDetail({ step, version, lines: link.planId ? (plan?.lines ?? null) : null, who: o.who });
+  return {
+    id: `work_plan_ask:${task.id}:${step}`,
+    kind: "work_agent",
+    title: planAskTitle(step, task.ref, task.title),
+    detail,
+    href: readHref,
+    action: WORK_REVIEW_COPY.readThePlan,
+    work: { kind: "plan_ask", ref: task.ref, step, version, approves, text, readHref },
+  };
+}
+
+/** A decision a coding agent drafted, as its card: the question, its pick and reason, and the options to choose from. */
+export function workAgentDraftItem(a: AgentAction, d: DecisionDraft, o: { taskTitle: string; who: string; app: string }): ReviewItem | null {
+  if (a.state !== "proposed") return null;
+  const picked = d.recommended ? d.options.find((x) => x.id === d.recommended!.option) : undefined;
+  const openHref = decisionDraftHref(d.ref, a.id);
+  return {
+    id: agentActionReviewItemId(a.id),
+    kind: "work_agent",
+    title: d.question,
+    detail: agentDraftDetail({ ref: d.ref, title: o.taskTitle, who: o.who }),
+    href: openHref,
+    action: WORK_REVIEW_COPY.open,
+    work: {
+      kind: "agent_draft",
+      actionId: a.id,
+      rev: a.rev,
+      ref: d.ref,
+      question: d.question,
+      options: d.options.map((x) => ({ id: x.id, label: x.label })),
+      pick: picked && d.recommended ? { option: picked.id, line: agentPickLine(o.app, picked.label, d.recommended.reason) } : null,
+      openHref,
+    },
+  };
+}
+
+/** One of the person's own keys about to expire: "Your key Weekly report stops on 2 Dec. Make a new one.", with Open Work keys. */
+export function workKeyExpiringItem(key: Pick<WorkKey, "id" | "name" | "app" | "access" | "expiresAt">, timeZone: string): ReviewItem {
+  return {
+    id: `work_key:${key.id}`,
+    kind: "work_agent",
+    title: keyExpiringTitle(key.name, dayOf(key.expiresAt, timeZone)),
+    detail: `${WORK_KEY_APP_LABEL[key.app]} · ${WORK_KEY_ACCESS_LABEL[key.access]}`,
+    href: WORK_KEYS_HREF,
+    action: WORK_REVIEW_COPY.openWorkKeys,
+    work: { kind: "key_expiring", keyId: key.id, href: WORK_KEYS_HREF },
+  };
+}
+
+const WORK_KEYS_HREF = "/admin/work/keys";
+
+/**
+ * One of the person's own keys whose hook needs updating (decision S18): "Your hook on Laptop is
+ * out of date, so its transcripts stopped on 2 Dec.", with the line that updates it.
+ */
+export function workHookItem(key: Pick<WorkKey, "id" | "name" | "hook">, timeZone: string, origin: string | null = platformOrigin() || null): ReviewItem | null {
+  if (!key.hook) return null;
+  return {
+    id: `work_hook:${key.id}`,
+    kind: "work_agent",
+    title: hookAlertTitle(key.hook.alert, key.name, dayOf(key.hook.at, timeZone)),
+    detail: hookAlertDetail(origin),
+    href: WORK_KEYS_HREF,
+    action: WORK_REVIEW_COPY.openWorkKeys,
+    work: { kind: "hook_old", keyId: key.id, line: hookUpdateLine(origin), href: WORK_KEYS_HREF },
+  };
+}
+
+/**
+ * The plans coding agents asked about on open tasks the person sees, that no person has chosen on
+ * yet, for the key's person and the owners: the asking key named live, then the decisions of at
+ * most 20 of those tasks, newest asked first, and each kept version's own record for its length
+ * and text. A task whose decisions can't be read is left out.
+ */
+async function planAskItems(scope: WorkScope, open: readonly WorkTask[], deps: WorkDeps): Promise<ReviewItem[]> {
+  const asked = open
+    .flatMap((task) => task.typedLinks.flatMap((l) => (l.kind === "plan" && l.step && l.asked && l.asked.by.kind === "coding_agent" ? [{ task, at: l.asked.at, keyId: l.asked.by.id }] : [])))
+    .sort((a, b) => b.at.localeCompare(a.at));
+  if (!asked.length) return [];
+  const keys = await keyWhoOf(asked.map((x) => x.keyId), deps.controlDb);
+  const mine = asked.filter((x) => seesAgentItem(scope, x.keyId && Object.hasOwn(keys, x.keyId) ? keys[x.keyId]!.userId : null));
+  const tasks = [...new Map(mine.map((x) => [x.task.id, x.task])).values()].slice(0, ASK_READS);
+  const states = await mapLimit(tasks, 4, async (task) => {
+    const decisions = await soft("plan decisions", listTaskDecisions(scope.organisationId, task.region, task.id, deps), null);
+    if (!decisions) return [];
+    return planLinkStates(task.typedLinks, decisions)
+      .filter((l) => l.step && l.asked && l.asked.by.kind === "coding_agent" && !l.decided && seesAgentItem(scope, l.asked.by.id && Object.hasOwn(keys, l.asked.by.id) ? keys[l.asked.by.id]!.userId : null))
+      .map((link) => ({ task, link }));
+  });
+  const waiting = states
+    .flat()
+    .sort((a, b) => b.link.asked!.at.localeCompare(a.link.asked!.at))
+    .slice(0, MAX_WORK_ITEMS);
+  if (!waiting.length) return [];
+  const names = await namesFor(scope, Object.values(keys).map((k) => k.userId), deps);
+  return (
+    await mapLimit(waiting, 4, async ({ task, link }) => {
+      const plan = link.planId ? await soft("plan version", getWorkPlan(scope.organisationId, link.planId, task.region, deps), null) : null;
+      return workPlanAskItem({ task, link, plan, who: codingAgentWords(link.asked!.by.id, scope.userId, names, keys) });
+    })
+  ).filter((i): i is ReviewItem => i !== null);
+}
+
+/**
+ * Coding agents' open drafted decisions and suggestions in the session brand, for the key's person
+ * and the owners, each read apart from Vizzy's (equality on the action, its state and the agent).
+ * A draft shows only while its task is one the person sees and the read found.
+ */
+async function agentActionItems(
+  ctx: TenantContext,
+  scope: WorkScope,
+  o: { tasks: ReadonlyMap<string, WorkTask>; multiBrand: boolean },
+  deps: WorkDeps,
+): Promise<{ drafts: ReviewItem[]; suggestions: ReviewItem[] }> {
+  const now = nowOf(deps).toISOString();
+  const db = deps.regionDb?.(ctx.region);
+  const [draftRows, suggestionRows] = await Promise.all([
+    soft("agent drafts", listOpenAgentActionsFrom(ctx, { action: WORK_DECISION_DRAFT_ACTION, agent: "coding_agent", limit: AGENT_OPEN_READ, now, db }), [] as AgentAction[]),
+    soft("agent suggestions", listOpenAgentActionsFrom(ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", limit: AGENT_OPEN_READ, now, db }), [] as AgentAction[]),
+  ]);
+  const drafts = draftRows.flatMap((a) => {
+    const key = actionKeyOf(a);
+    const d = decisionDraftOf(a);
+    const task = d ? o.tasks.get(d.taskId) : undefined;
+    return key && d && task && task.ref === d.ref && seesAgentItem(scope, key.userId) ? [{ a, d, key, task }] : [];
+  });
+  const suggestions = suggestionRows.flatMap((a) => {
+    const key = actionKeyOf(a);
+    const s = suggestionOf(a);
+    return key && s && seesSuggestion(scope, s) && seesAgentItem(scope, key.userId) ? [{ a, s, key }] : [];
+  });
+  const keys: Record<string, KeyWho> = Object.fromEntries([...drafts, ...suggestions].map((x) => [x.key.id, { app: x.key.app, userId: x.key.userId }]));
+  const names = Object.keys(keys).length ? await namesFor(scope, Object.values(keys).map((k) => k.userId), deps) : {};
+  const ideaNames = suggestions.some((x) => ideaKeysOf(x.s.typedLinks).length) ? await ideaNamesOf(scope, suggestions.map((x) => x.s), deps) : new Map<string, string>();
+  const agentOf = (key: KeyWho & { id: string }) => ({ words: codingAgentWords(key.id, scope.userId, names, keys), app: WORK_KEY_APP_LABEL[key.app] });
+  return {
+    drafts: drafts
+      .slice(0, MAX_WORK_ITEMS)
+      .map((x) => {
+        const agent = agentOf(x.key);
+        return workAgentDraftItem(x.a, x.d, { taskTitle: x.task.title, who: agent.words, app: agent.app });
+      })
+      .filter((i): i is ReviewItem => i !== null),
+    suggestions: suggestions
+      .slice(0, MAX_WORK_ITEMS)
+      .map((x) => workSuggestionItem(x.a, x.s, { multiBrand: o.multiBrand, brandName: brandIn(scope, x.s.brandId)?.name ?? null, ideaNames, agent: agentOf(x.key) }))
+      .filter((i): i is ReviewItem => i !== null),
+  };
+}
+
+/**
+ * The person's own live keys, made in a brand they see in Work: those whose hook needs updating,
+ * then those with 7 days or fewer left. To them only, from the one read of their keys.
+ */
+async function ownKeyItems(scope: WorkScope, deps: WorkDeps): Promise<ReviewItem[]> {
+  const now = nowOf(deps);
+  const keys = (await soft("work keys", listWorkKeysByUser(scope.userId, deps.controlDb), [] as WorkKey[])).filter((k) => k.userId === scope.userId && brandIn(scope, k.brandId));
+  const hooks = keys
+    .filter((k) => k.hook && recordsSessions(k) && isLiveWorkKey(k, now))
+    .sort((a, b) => b.hook!.at.localeCompare(a.hook!.at))
+    .map((k) => workHookItem(k, brandIn(scope, k.brandId)!.timeZone))
+    .filter((i): i is ReviewItem => i !== null);
+  const expiring = keys
+    .filter((k) => isExpiringWorkKey(k, now))
+    .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))
+    .map((k) => workKeyExpiringItem(k, brandIn(scope, k.brandId)!.timeZone));
+  return [...hooks, ...expiring];
 }
 
 /** The names of the ideas the suggestions name, read once each, in the brands the person sees. */
@@ -129,18 +365,24 @@ async function ideaNamesOf(scope: WorkScope, suggestions: readonly SuggestedTask
 }
 
 /**
- * Work's Review rows for this person: due checks, ready tasks (each at most 10) and open
- * suggestions they see. `count: false` (the sidebar's count) leaves due measure checks uncounted.
+ * Work's Review rows for this person: due checks, ready tasks (each at most 10) and Vizzy's open
+ * suggestions they see, and with Work keys on, From your coding agents (each kind at most 10).
+ * `count: false` (the sidebar's count) leaves due measure checks uncounted.
  */
 export async function workReviewItems(ctx: TenantContext, deps: WorkDeps & { count?: boolean } = {}): Promise<ReviewItem[]> {
   const r = await soft("scope", workScopeFor(ctx, deps), null);
   if (!r || !r.ok) return [];
   const scope = r.scope;
   const multiBrand = scope.brands.length > 1;
+  const keysOn = isWorkKeysEnabled();
   const [checks, ready, open] = await Promise.all([
     soft("checks", dueChecks(scope, deps), { tasks: [] as WorkTaskView[], regionsDown: [] }),
-    soft("ready", readyTasks(scope, deps), { tasks: [] as WorkTaskView[], regionsDown: [] }),
-    soft("suggestions", listOpenAgentActions(ctx, { action: WORK_SUGGEST_ACTION, limit: 50, now: nowOf(deps).toISOString(), db: deps.regionDb?.(ctx.region) }), [] as AgentAction[]),
+    soft("ready", readyTasks(scope, deps), { tasks: [] as WorkTaskView[], regionsDown: [], open: [] as WorkTask[] }),
+    soft(
+      "suggestions",
+      listOpenAgentActions(ctx, { action: WORK_SUGGEST_ACTION, limit: keysOn ? VIZZY_READ.keysOn : VIZZY_READ.keysOff, now: nowOf(deps).toISOString(), db: deps.regionDb?.(ctx.region) }),
+      [] as AgentAction[],
+    ),
   ]);
 
   let counted = 0;
@@ -156,9 +398,28 @@ export async function workReviewItems(ctx: TenantContext, deps: WorkDeps & { cou
   const checkItems = dueTasks.map((t, i) => workCheckItem({ task: t, brandName: dueViews[i]!.brandName, multiBrand, line: checkLineOf(scope, t, event), event }));
   const readyItems = ready.tasks.slice(0, MAX_WORK_ITEMS).map((v) => workReadyItem({ task: v.task, brandName: v.brandName, multiBrand, timeZone: zoneForTask(scope, v.task) }));
 
-  const mine = open.map((a) => ({ a, s: suggestionOf(a) })).filter((x): x is { a: AgentAction; s: SuggestedTask } => x.s !== null && seesSuggestion(scope, x.s));
+  // Vizzy's suggestions only: a coding agent's waits in From your coding agents, read on its own.
+  const mine = open
+    .filter((a) => a.agent !== "coding_agent")
+    .slice(0, VIZZY_READ.shown)
+    .map((a) => ({ a, s: suggestionOf(a) }))
+    .filter((x): x is { a: AgentAction; s: SuggestedTask } => x.s !== null && seesSuggestion(scope, x.s));
   const ideaNames = mine.some((x) => ideaKeysOf(x.s.typedLinks).length) ? await ideaNamesOf(scope, mine.map((x) => x.s), deps) : new Map<string, string>();
   const suggestionItems = mine.map((x) => workSuggestionItem(x.a, x.s, { multiBrand, brandName: brandIn(scope, x.s.brandId)?.name ?? null, ideaNames }));
 
-  return [...checkItems, ...readyItems, ...suggestionItems].filter((i): i is ReviewItem => i !== null);
+  // From your coding agents (WORK_KEYS_ENABLED): plans asked, drafted decisions, suggestions, then keys about to expire.
+  const agentItems = keysOn ? await soft("coding agents", codingAgentItems(ctx, scope, { open: ready.open, multiBrand }, deps), [] as ReviewItem[]) : [];
+
+  return [...checkItems, ...agentItems, ...readyItems, ...suggestionItems].filter((i): i is ReviewItem => i !== null);
+}
+
+/** From your coding agents, in its order: plans asked, decisions drafted, tasks suggested, then the person's own keys: a hook to update, then keys about to expire. */
+async function codingAgentItems(ctx: TenantContext, scope: WorkScope, o: { open: readonly WorkTask[]; multiBrand: boolean }, deps: WorkDeps): Promise<ReviewItem[]> {
+  const tasks = new Map(o.open.map((t) => [t.id, t]));
+  const [asks, actions, keys] = await Promise.all([
+    soft("plan asks", planAskItems(scope, o.open, deps), [] as ReviewItem[]),
+    agentActionItems(ctx, scope, { tasks, multiBrand: o.multiBrand }, deps),
+    ownKeyItems(scope, deps),
+  ]);
+  return [...asks, ...actions.drafts, ...actions.suggestions, ...keys];
 }

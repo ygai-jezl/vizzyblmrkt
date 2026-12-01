@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { TenantCollection } from "@/lib/tenant";
 import { agentInsightsSummary } from "@/lib/insights/agentApi";
-import { fillBlock, metricReader, numberOptions, refreshBlocks, sameRequest, sameTyped, typedBlock } from "./metrics";
+import { deckCurrency, fillBlock, metricReader, numberOptions, refreshBlocks, requestOf, sameRequest, sameTyped, typedBlock } from "./metrics";
 import { ACME, NOW, block, slide, weeksOf } from "./testing/fixtures";
 
 const DAY = 86_400_000;
@@ -20,27 +20,49 @@ describe("sign-up blocks", () => {
     // 9 sign-ups over the last 12 weeks, 1 outside them, and another brand's.
     for (const [i, d] of [1, 2, 3, 10, 11, 20, 40, 60, 80, 100].entries()) db.seed("signups", `s${i}`, { tenantId: "ten_acme", campaignId: "camp_spring", status: "verified_active", createdAt: ago(d) });
     db.seed("signups", "other", { tenantId: "ten_other", campaignId: "x", status: "verified_active", createdAt: ago(1) });
+    // Removed sign-ups: one of this brand's, in the last week, and another brand's.
+    db.seed("signups", "gone", { tenantId: "ten_acme", campaignId: "camp_spring", status: "deleted", createdAt: ago(2) });
+    db.seed("signups", "other_gone", { tenantId: "ten_other", campaignId: "x", status: "deleted", createdAt: ago(2) });
   });
 
-  it("match Insights and get_insights_summary on the same data and clock", async () => {
+  it("read Insights' weeks and get_insights_summary's clock, with removed sign-ups left out", async () => {
     const reader = metricReader(ACME, { db, now: () => NOW });
     const total = await fillBlock(reader, { meaning: "waitlistSignups", grain: "total", weeks: 12 });
     const weekly = await fillBlock(reader, { meaning: "waitlistSignups", grain: "week", weeks: 12 });
     const summary = (await agentInsightsSummary(ACME, { lifecycle: false, invites: false, now: NOW }, db)).body as { signups: { weekly: Array<{ weekStart: string; signups: number }> } };
-    const sum = summary.signups.weekly.reduce((n, w) => n + w.signups, 0);
-    expect(sum).toBe(9);
+    // Insights still counts the removed one; the deck doesn't.
+    expect(summary.signups.weekly.reduce((n, w) => n + w.signups, 0)).toBe(10);
     expect(total.block).toMatchObject({ meaning: "waitlistSignups", value: 9, display: "9", periodWords: "12 weeks to 26 Nov", source: { kind: "insights" }, asOf: NOW.toISOString() });
-    expect(weekly.block.series!.map((p) => ({ weekStart: p.start, signups: p.value }))).toEqual(summary.signups.weekly);
+    const lessRemoved = summary.signups.weekly.map((w, i, all) => ({ ...w, signups: i === all.length - 1 ? w.signups - 1 : w.signups }));
+    expect(weekly.block.series!.map((p) => ({ weekStart: p.start, signups: p.value }))).toEqual(lessRemoved);
     expect(weekly.block.name).toBe("Sign-ups a week");
     expect(total.need).toBeNull();
   });
 
-  it("work growth out from the two halves of the weeks", async () => {
+  it("give a week whose removed count fails as no data, never a guess", async () => {
+    const counted = vi.spyOn(TenantCollection.prototype, "count");
+    counted.mockImplementation((async (where?: unknown) => {
+      if (JSON.stringify(where).includes("deleted")) throw new Error("index building");
+      return 3;
+    }) as never);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const reader = metricReader(ACME, { db, now: () => NOW });
+    const f = await fillBlock(reader, { meaning: "waitlistSignups", grain: "total" });
+    expect(f.block.value).toBeNull();
+    expect(f.need).toBe("a number that shows demand");
+  });
+
+  it("work growth out from the two halves of the weeks, only on a first half of at least 10", async () => {
     const reader = metricReader(ACME, { now: () => NOW, weekly: async () => weeksOf([1, 1, 1, 1, 1, 5, 2, 2, 2, 2, 2, 2]) });
     const g = await fillBlock(reader, { meaning: "signupGrowth", grain: "total" });
     expect(g.block).toMatchObject({ value: 20, unit: "percent", display: "+20%", name: "Sign-up growth" });
     const four = await fillBlock(reader, { meaning: "waitlistSignups", grain: "total", weeks: 4 });
     expect(four.block).toMatchObject({ value: 8, weeks: 4, periodWords: "4 weeks to 26 Nov" });
+    // 2 then 10 would show "+400%": too small a base, so no growth at all.
+    const tiny = metricReader(ACME, { now: () => NOW, weekly: async () => weeksOf([0, 0, 1, 0, 1, 0, 2, 2, 2, 2, 1, 1]) });
+    expect((await fillBlock(tiny, { meaning: "signupGrowth", grain: "total" })).block.value).toBeNull();
+    expect((await numberOptions(tiny)).growth.hasData).toBe(false);
+    expect((await numberOptions(reader)).growth.hasData).toBe(true);
   });
 
   it("give null and a need with no sign-ups or a failed read, never 0", async () => {
@@ -55,7 +77,7 @@ describe("sign-up blocks", () => {
     }
     const zeroFirst = metricReader(ACME, { now: () => NOW, weekly: async () => weeksOf([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]) });
     expect((await fillBlock(zeroFirst, { meaning: "signupGrowth", grain: "total" })).block.value).toBeNull();
-    expect(await numberOptions(zeroFirst)).toEqual({ waitlist: { weeks: 12, hasData: true }, growth: { hasData: false }, launches: null });
+    expect(await numberOptions(zeroFirst)).toEqual({ waitlist: { weeks: 12, hasData: true, band: "under_10", trend: "too_few" }, growth: { hasData: false }, launches: null });
   });
 });
 
@@ -84,8 +106,9 @@ describe("people on a launch", () => {
     const counted = vi.spyOn(TenantCollection.prototype, "count");
     const reader = metricReader(ACME, { db, now: () => NOW });
     const f = await fillBlock(reader, { meaning: "launchSignups", grain: "total", launchId: "camp_spring" });
-    expect(f.block).toMatchObject({ value: 2, name: "People on Spring launch", source: { kind: "audience" }, launchId: "camp_spring" });
-    expect((await numberOptions(reader)).launches).toEqual([{ id: "camp_spring", name: "Spring launch" }]);
+    // A count as of the day it was read, so the words never call it weekly or a total.
+    expect(f.block).toMatchObject({ value: 2, name: "People on Spring launch", source: { kind: "audience" }, launchId: "camp_spring", periodWords: "as of 26 Nov" });
+    expect((await numberOptions(reader)).launches).toEqual([{ id: "camp_spring", name: "Spring launch", band: "under_10" }]);
     for (const [where] of counted.mock.calls) expect(JSON.stringify(where)).not.toContain('"all"');
     expect((await fillBlock(reader, { meaning: "launchSignups", grain: "total", launchId: "camp_none" })).block.value).toBeNull();
   });
@@ -117,5 +140,90 @@ describe("refreshing numbers", () => {
     expect(again.changed).toEqual([]);
     expect(sameRequest(old, { meaning: "waitlistSignups", grain: "total" })).toBe(true);
     expect(sameRequest(old, { meaning: "waitlistSignups", grain: "total", weeks: 4 })).toBe(false);
+  });
+});
+
+describe("real numbers (RAISE_NUMBERS_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const people = () => block({ id: "mb_people01", meaning: "waitlistPeople", name: "People on your list", value: 40, display: "40", weeks: undefined, noun: "people", periodWords: "as of 26 Nov", source: { kind: "audience" } });
+  const visits = () =>
+    block({ id: "mb_visits01", meaning: "ga4Sessions", name: "Visits to your website", value: 2140, display: "2,140", weeks: undefined, days: 28, noun: "visits", connectionId: "dcn_ga", periodWords: "28 days to 24 Nov", source: { kind: "connected", connector: "Google Analytics" } });
+
+  it("fill again only S1's three while off, and any registry number with its window and connection while on", () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    expect(requestOf(block())).toEqual({ id: "mb_aaaaaaaa", meaning: "waitlistSignups", grain: "total", weeks: 12 });
+    expect(requestOf(people())).toBeNull();
+    expect(requestOf(block({ grain: "month", months: 3, weeks: undefined }))).toBeNull();
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    expect(requestOf(people())).toEqual({ id: "mb_people01", meaning: "waitlistPeople", grain: "total" });
+    expect(requestOf(visits())).toEqual({ id: "mb_visits01", meaning: "ga4Sessions", grain: "total", days: 28, connectionId: "dcn_ga" });
+    // A request that leaves the window or connection out is the stored block's own.
+    expect(sameRequest(visits(), { meaning: "ga4Sessions", grain: "total" })).toBe(true);
+    expect(sameRequest(visits(), { meaning: "ga4Sessions", grain: "total", days: 90 })).toBe(false);
+    expect(sameRequest(visits(), { meaning: "ga4Sessions", grain: "total", connectionId: "dcn_other" })).toBe(false);
+  });
+
+  it("keep a tool's figure, with a warning, when its connection can't be read on a refresh", async () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    const reader = metricReader(ACME, { now: () => NOW, weekly: async () => weeksOf(Array(12).fill(5)), launches: async () => null });
+    const r = await refreshBlocks(reader, [slide({ blocks: [visits()] })]);
+    expect(r.slides[0]!.blocks[0]).toEqual(visits());
+    expect(r.changed).toEqual([]);
+    expect(r.warnings).toEqual(["Google Analytics couldn't be read, so slide 1 keeps its 26 Nov figure."]);
+  });
+
+  it("type what a number is, its month and none, and say so in its words", () => {
+    const mrr = typedBlock({ name: "MRR", value: 6200, unit: "money", currency: "USD", about: "mrr", period: "2026-10", from: "Stripe" }, { typedBy: "usr_admin" }, NOW);
+    expect(mrr).toMatchObject({ about: "mrr", period: "2026-10", periodWords: "Oct 2026", display: "$6,200", currency: "USD" });
+    expect(mrr.noun).toBeUndefined();
+    const profit = typedBlock({ name: "Profit", value: 41000, unit: "money", currency: "GBP", about: "netProfit12m", period: "2026-09" }, { typedBy: "usr_admin" }, NOW);
+    expect(profit.periodWords).toBe("12 months to Sep 2026");
+    const none = typedBlock({ name: "Loan repayments", value: 300, unit: "money", about: "debtRepayments", none: true }, { typedBy: "usr_admin" }, NOW);
+    expect(none).toMatchObject({ value: 0, none: true, display: "None" });
+    expect(none.currency).toBeUndefined();
+    // none is for loan repayments only.
+    expect(typedBlock({ name: "Burn", value: 300, unit: "money", about: "netBurn", none: true }, { typedBy: "usr_admin" }, NOW)).toMatchObject({ value: 300, display: "£300" });
+    const months = typedBlock({ name: "Retention", value: 62, unit: "share", about: "retainedShare" }, { typedBy: "usr_admin" }, NOW);
+    expect(months).toMatchObject({ display: "62%", noun: "people" });
+    expect(sameTyped(mrr, { name: "MRR", value: 6200, unit: "money", currency: "USD", about: "mrr", period: "2026-10", from: "Stripe" })).toBe(true);
+    expect(sameTyped(mrr, { name: "MRR", value: 6200, unit: "money", currency: "USD", about: "arr", period: "2026-10", from: "Stripe" })).toBe(false);
+    expect(sameTyped(mrr, { name: "MRR", value: 6200, unit: "money", currency: "USD", about: "mrr", period: "2026-09", from: "Stripe" })).toBe(false);
+  });
+
+  it("give a month's amount typed with no month the last full month, in UTC, only with the switch on", () => {
+    const by = { typedBy: "usr_admin" };
+    const mrr = { name: "MRR", value: 6200, unit: "money" as const, currency: "GBP" as const, about: "mrr" as const };
+    expect(typedBlock(mrr, by, NOW).period).toBeUndefined();
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    expect(typedBlock(mrr, by, NOW)).toMatchObject({ period: "2026-10", periodWords: "Oct 2026" });
+    // Just after midnight on 1 Dec in UTC, the last full month is November.
+    expect(typedBlock(mrr, by, new Date("2026-12-01T00:30:00.000Z")).period).toBe("2026-11");
+    expect(typedBlock(mrr, by, new Date("2027-01-15T10:00:00.000Z")).period).toBe("2026-12");
+    expect(typedBlock({ ...mrr, about: "netProfit12m", name: "Profit" }, by, NOW).periodWords).toBe("12 months to Oct 2026");
+    // A month given stands; none, a count and a number that isn't a month's get none.
+    expect(typedBlock({ ...mrr, period: "2026-08" }, by, NOW).period).toBe("2026-08");
+    expect(typedBlock({ ...mrr, name: "Loan repayments", about: "debtRepayments", none: true }, by, NOW).period).toBeUndefined();
+    expect(typedBlock({ name: "Runway", value: 14, unit: "count", about: "runwayMonths" }, by, NOW).period).toBeUndefined();
+    expect(typedBlock({ name: "Raising", value: 250000, unit: "money", currency: "GBP" }, by, NOW).period).toBeUndefined();
+  });
+
+  it("say what a share is out of, so a percent of a small base never reads as more", async () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    vi.stubEnv("INVITES_ENABLED", "true");
+    const db = new FakeFirestore();
+    for (let i = 0; i < 12; i++) db.seed("invites", `inv_${i}`, { tenantId: "ten_acme", invited: true, signedUp: i < 5 });
+    const reader = metricReader(ACME, { db, now: () => NOW, weekly: async () => weeksOf(Array(12).fill(5)), launches: async () => null });
+    const f = await fillBlock(reader, { meaning: "inviteSignupRate", grain: "total" });
+    expect(f.block).toMatchObject({ value: 42, unit: "share", display: "42%", periodWords: "of 12 people invited, as of 26 Nov" });
+  });
+
+  it("take a deck's currency from its last amount", () => {
+    expect(deckCurrency([slide({ blocks: [block()] })])).toBeNull();
+    const usd = typedBlock({ name: "Raising", value: 250000, unit: "money", currency: "USD" }, { typedBy: "usr_admin" }, NOW);
+    const eur = typedBlock({ name: "Burn", value: 18000, unit: "money", currency: "EUR" }, { typedBy: "usr_admin" }, NOW);
+    expect(deckCurrency([slide({ blocks: [usd] }), slide({ blocks: [eur, block()] })])).toBe("EUR");
   });
 });

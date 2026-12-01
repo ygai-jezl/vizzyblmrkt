@@ -1,3 +1,5 @@
+import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
+
 /**
  * Flags for the brand map. Each is off unless "true": listed "false" in apphosting.yaml
  * and turned on per deployment. Every one needs the record itself (BRAND_MAP_ENABLED).
@@ -90,6 +92,17 @@ export function isBlogRefreshUiEnabled(): boolean {
 /** Vizzy's review_article: start or move a review from the chat. It never applies a change. */
 export function isBlogRefreshChatEnabled(): boolean {
   return isBlogRefreshEnabled() && process.env.BLOG_REFRESH_CHAT_ENABLED === "true";
+}
+
+/**
+ * Keep up with them: when a competitor publishes on a question a live article answers and covers 2
+ * or more points it doesn't, the article is due a refresh, and its review weighs those points
+ * (needs BLOG_REFRESH_ENABLED, and so BLOG_FRESHNESS_ENABLED, and COMPETITOR_COVERAGE_ENABLED; per
+ * brand, the article_refresh and competitor_articles grants). Off: every freshness, refresh and
+ * Review path is exactly as before.
+ */
+export function isRefreshTheirPointsEnabled(): boolean {
+  return isBlogRefreshEnabled() && isCompetitorCoverageEnabled() && process.env.REFRESH_THEIR_POINTS_ENABLED === "true";
 }
 
 /**

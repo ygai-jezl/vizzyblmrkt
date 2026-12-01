@@ -36,6 +36,7 @@ import type { ResourceCount, TokenKind } from "@/lib/types/usageMeter";
 import { RESOURCE_IDS, RESOURCES, type ResourceId } from "./resources";
 import { isUsageMeterEnabled } from "./flags";
 import { isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
+import { isWorkKeysEnabled } from "@/lib/work/flags";
 
 /**
  * Talk with Vizzy by voice is in every plan, but only offered where ONBOARDING_VOICE_ENABLED is on:
@@ -44,6 +45,9 @@ import { isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
  */
 const voiceShown = (used: number | null | undefined) => isOnboardingVoiceEnabled() || (used ?? 0) > 0;
 const VOICE_RESOURCE: ResourceId = "voice_seconds";
+
+/** A metered feature Plan and usage lists: Work keys that write back only where Work keys are on, and voice as above. */
+const featureShown = (f: MeteredFeature) => (f !== "onboarding_voice" || voiceShown(0)) && (f !== "work_keys_write" || isWorkKeysEnabled());
 
 /**
  * The figures behind Settings › Plan and usage, and allowance counting for later pieces. Server
@@ -412,7 +416,7 @@ async function organisationResources(brands: Array<{ id: string; region: Region 
 function featureRows(tenant: Tenant | null, plan: Plan | null, plansOn: boolean): FeatureRow[] {
   const ee = EE_FEATURES.filter((f) => plan?.features.includes(f));
   // The four checked with AI credits are listed only while those are on: off, every brand has them.
-  const metered = meteredFeaturesInForce().filter((f) => f !== "onboarding_voice" || voiceShown(0));
+  const metered = meteredFeaturesInForce().filter(featureShown);
   return [...metered, ...ee].map((feature) => {
     const included = plan ? plan.features.includes(feature) : true;
     const metered = (METERED_FEATURES as readonly string[]).includes(feature) ? (feature as MeteredFeature) : null;

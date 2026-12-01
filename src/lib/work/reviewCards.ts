@@ -1,5 +1,5 @@
 import type { AgentActionId } from "@/lib/types/agentAction";
-import type { WorkRead } from "./types";
+import { PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL, type DecisionOptionId, type PlanStep, type WorkRead } from "./types";
 
 /**
  * Work's three Review sections (ADR-0020, plan group 4), as the cards draw them:
@@ -10,6 +10,10 @@ import type { WorkRead } from "./types";
  *   with the tool review_ready, so the picks are kept for a later learner.
  * - Tasks Vizzy suggests (work_suggestion): Add to Work, Edit then add and Dismiss with a one tap
  *   reason.
+ * - From your coding agents (work_agent, WORK_KEYS_ENABLED, K's Work slice): a plan a coding agent
+ *   asked a person to approve, with Approve, Change it and Not now (a long one opens its page
+ *   first, with Read the plan), a decision it drafted with its pick, a task it suggested with the
+ *   same buttons as Vizzy's, and the person's own Work keys about to expire.
  *
  * Pure: the payloads Review's items carry, the words on the cards and the lines after a tap.
  * Titles and Vizzy's words are shown as written, never as instructions.
@@ -44,6 +48,52 @@ export type WorkReviewPayload =
        */
       measure: { text: string; why: string | null; kindOnly?: boolean } | null;
       editHref: string;
+      /**
+       * A coding agent's suggestion (From your coding agents): who sent it ("Claude Code, with your
+       * key") and its app's name, for "Claude Code suggests:". Left out for Vizzy's.
+       */
+      agent?: { words: string; app: string };
+    }
+  | {
+      /** A plan a coding agent asked a person to approve. */
+      kind: "plan_ask";
+      ref: number;
+      step: PlanStep;
+      /** "v1", or an outside page's own version. */
+      version: string;
+      /** What the decisions route approves: a kept version by its id, an outside page by its url. */
+      approves: { planId: string; version: string } | { url: string; version?: string; step?: PlanStep };
+      /** The whole plan's Markdown when it fits on the card; null sends the person to its page first. */
+      text: string | null;
+      /** The plan page, at this version. */
+      readHref: string;
+    }
+  | {
+      /** A decision a coding agent drafted: its question, options and pick come from the stored draft. */
+      kind: "agent_draft";
+      actionId: AgentActionId;
+      rev: number;
+      ref: number;
+      question: string;
+      options: Array<{ id: DecisionOptionId; label: string }>;
+      /** "Claude Code's pick: GitHub tables. They open in most editors.", or null when it picked none. */
+      pick: { option: DecisionOptionId; line: string } | null;
+      /** The task, with the draft above its decisions. */
+      openHref: string;
+    }
+  | {
+      /** One of the person's own Work keys with 7 days or fewer left. */
+      kind: "key_expiring";
+      keyId: string;
+      href: string;
+    }
+  | {
+      /** The hook on the computer of one of the person's own keys needs updating (decision S18). */
+      kind: "hook_old";
+      keyId: string;
+      /** The line that updates it, run in the person's own terminal. */
+      line: string;
+      href: string;
     };
 
 export const WORK_REVIEW_COPY = {
@@ -70,7 +120,80 @@ export const WORK_REVIEW_COPY = {
   nothingElse: "Nothing else is due on it.",
   offReview: "It's off Review until then.",
   wholeBusiness: "Whole business",
+  fromYourAgents: "From your coding agents",
+  approve: "Approve",
+  changeIt: "Change it",
+  notNow: "Not now",
+  readThePlan: "Read the plan",
+  whatChange: "What should change?",
+  sendChange: "Send Change it",
+  openWorkKeys: "Open Work keys",
+  yourPick: "Choose:",
+  choosing: "Choosing…",
 } as const;
+
+/** The most a plan may be to show whole on its card: 12 lines and 1,200 characters. Longer, the card says Read the plan. */
+export const PLAN_CARD_MAX = { lines: 12, chars: 1200 } as const;
+
+/** Whether a plan's whole text fits on its Review card. */
+export function planFitsCard(plan: { text: string; lines: number }): boolean {
+  return plan.text.length > 0 && plan.lines <= PLAN_CARD_MAX.lines && plan.text.length <= PLAN_CARD_MAX.chars;
+}
+
+/** A plan ask's title: "Approve the plan: #81 Rename the Sync button", "Approve the build plan: #76 Export notes as Markdown". */
+export function planAskTitle(step: PlanStep, ref: number, title: string): string {
+  return `Approve the ${PLAN_STEP_LABEL[step].toLowerCase()}: #${ref} ${title}`;
+}
+
+/**
+ * A plan ask's line: "Plan v1, 6 lines, from Claude Code, with Leo's key"; an outside page's says
+ * so: "Build plan v2, outside Work, from Claude Code, with your key".
+ */
+export function planAskDetail(o: { step: PlanStep; version: string; lines: number | null; who: string }): string {
+  const length = o.lines === null ? "outside Work" : `${o.lines.toLocaleString("en-GB")} ${o.lines === 1 ? "line" : "lines"}`;
+  return `${PLAN_STEP_LABEL[o.step]}${o.version ? ` ${o.version}` : ""}, ${length}, from ${o.who}`;
+}
+
+/** The line after a choice on a plan ask: "#81: you chose Approve on plan v1." */
+export function planChosenLine(ref: number, step: PlanStep, version: string, option: "a" | "b" | "c"): string {
+  const label = PLAN_APPROVAL_OPTIONS.find((o) => o.id === option)!.label;
+  return `#${ref}: you chose ${label} on ${PLAN_STEP_LABEL[step].toLowerCase()}${version ? ` ${version}` : ""}.`;
+}
+
+/** A drafted decision's line: "#76 Export notes as Markdown · from Claude Code, with your key". */
+export function agentDraftDetail(o: { ref: number; title: string; who: string }): string {
+  return `#${o.ref} ${o.title} · from ${o.who}`;
+}
+
+/** A coding agent's pick on a drafted decision: "Claude Code's pick: GitHub tables. They open in most editors." */
+export function agentPickLine(app: string, label: string, reason: string): string {
+  return `${app}'s pick: ${label}. ${reason}`;
+}
+
+/** The line after a choice on a drafted decision: "#76: you chose GitHub tables. It's in the task's decisions." */
+export function draftChosenLine(ref: number, label: string): string {
+  return `#${ref}: you chose ${label}. It's in the task's decisions.`;
+}
+
+/** The line after Dismiss on a drafted decision: "Dismissed the drafted decision on #76. Nothing was recorded." */
+export function draftDismissedLine(ref: number): string {
+  return `Dismissed the drafted decision on #${ref}. Nothing was recorded.`;
+}
+
+/** A key about to expire, as its person's Review says it: "Your key Weekly report stops on 2 Dec. Make a new one." */
+export function keyExpiringTitle(name: string, day: string): string {
+  return `Your key ${name} stops on ${day}. Make a new one.`;
+}
+
+/** What a coding agent's suggestion says it is from, on its card's meta line: "From Claude Code, with your key". */
+export function agentFromWords(words: string): string {
+  return `From ${words}`;
+}
+
+/** The kind a coding agent suggests, when it names only a kind: "Claude Code suggests:". */
+export function agentSuggestsKind(app: string): string {
+  return `${app} suggests:`;
+}
 
 /** The one tap read's labels, in the order drawn. */
 export const READ_LABEL: Record<WorkRead, string> = {

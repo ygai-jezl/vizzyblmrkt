@@ -1,4 +1,5 @@
 import { AGENT_ACTION_STATES } from "@/lib/types/agentAction";
+import { MEASURE_KEYS } from "@/lib/metrics/measures";
 import { WORK_STATUSES } from "@/lib/work/types";
 import { STORED_EVENT_KINDS } from "./events";
 import type { OntologyType, PathDecision, PathRef, StoreRef } from "./types";
@@ -25,6 +26,9 @@ const ORGS = "src/lib/tenant/organisations.ts";
 const ORG_CONNECTIONS = "src/lib/tenant/organisationConnections.ts";
 const WORK = "src/lib/tenant/work.ts";
 const WORK_REFS = "src/lib/tenant/workRefs.ts";
+const WORK_KEYS = "src/lib/tenant/workKeys.ts";
+const WORK_SESSIONS = "src/lib/tenant/workSessions.ts";
+const WORK_TRANSCRIPTS = "src/lib/tenant/workTranscripts.ts";
 const WORKSPACE_CONTENT = "src/lib/tenant/workspaceContent.ts";
 const KNOWLEDGE = "src/lib/tenant/knowledge.ts";
 const SCRAPER = "workers/knowledge-scraper/src/pipeline.ts";
@@ -525,7 +529,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "competitor",
     name: "Competitor",
     description:
-      "A competitor the brand watches: their sitemap's pages, their news posts, monthly changes, the findings from articles read in full, and the strategy group a person put it in. What they write is worked out from those findings when asked, never stored.",
+      "A competitor the brand watches: their sitemap's pages, their news posts, monthly changes, the findings from articles read in full (with COMPETITOR_COVERAGE_ENABLED, up to 8 main points of each in our words, with no figures), and the strategy group a person put it in. What they write is worked out from those findings when asked, never stored.",
     place: "signals",
     status: "built",
     madeBy: ["competitor_site", "competitor_analysis", "competitor_articles", "competitor_profile"],
@@ -984,10 +988,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "content_plan",
     name: "Content",
-    description: "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text.",
+    description:
+      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers.",
     place: "content",
     status: "built",
-    madeBy: ["blog_research", "autopilot_research", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation"],
+    madeBy: ["blog_research", "autopilot_research", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation", "competitor_points"],
     home: "brand",
     personal: "none",
     stores: [
@@ -1467,7 +1472,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { none: "worked out again each time" },
     export: { none: NOT_PERSONAL },
     search: { none: "a short list read by Vizzy through get_next_up" },
-    numbers: { meanings: ["repeatSimilarity", "questionsLeftOut", "questionsLinkedByMeaning", "subjectQuestionsAnswered", "subjectQuestions", "subjectTheirArticles"], tool: "get_next_up" },
+    numbers: { meanings: ["repeatSimilarity", "questionsLeftOut", "questionsLinkedByMeaning", "subjectQuestionsAnswered", "subjectQuestions", "subjectTheirArticles", "questionTheirArticles"], tool: "get_next_up" },
   },
   {
     id: "autopilot_run",
@@ -1606,7 +1611,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "freshness_watch",
     name: "Freshness watch",
-    description: "Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. Each article's own clock and state live on the article.",
+    description:
+      "Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. With REFRESH_THEIR_POINTS_ENABLED, also when it first and last looked at what competitors published since. Each article's own clock and state live on the article, with the competitor articles compared with it and the one that raised it.",
     place: "content",
     status: "built",
     madeBy: ["refresh_due", "freshness_clock"],
@@ -1787,7 +1793,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "raise_doc",
     name: "Raise document",
     description:
-      "A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date, what it still needs, every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.",
+      "A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date (YouGrow's own counts, a product's, a shared tool's with the connection it came from, or typed by the brand with what it is about and for when), what it still needs, every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.",
     place: "company",
     status: "built",
     home: "brand",
@@ -1797,6 +1803,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "brand_map", via: "the identity, audiences and situations a draft read", many: false },
       { to: "brand_strategy", via: "the claims and competitor groups a draft read", many: false },
       { to: "idea", via: "launchId on a People on a launch block (a launch is an idea's waitlist)", many: true },
+      { to: "product", via: "productId on a product's number block", many: true },
+      { to: "data_connection", via: "connectionId on a tool's number block, which a refresh reads again and no other", many: true },
     ],
     events: [],
     erase: {
@@ -1805,7 +1813,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
     export: { paths: [{ fn: "exportRaiseDoc", file: "src/lib/raise/docs/store.ts", trigger: "member", when: "an admin downloads the deck's data on its page" }] },
     search: { kinds: ["raise_doc"] },
-    numbers: { meanings: ["waitlistSignups", "launchSignups", "signupGrowth", "talkSeconds"], tool: "get_raise_doc" },
+    // Every number in the measure registry a deck can show (src/lib/metrics/measures.ts), and the talk track's length.
+    numbers: { meanings: [...MEASURE_KEYS, "talkSeconds"], tool: "get_raise_doc" },
     madeBy: ["raise_write", "deck_outline", "canvas.raise_deck"],
   },
   {
@@ -2041,6 +2050,126 @@ export const ONTOLOGY: readonly OntologyType[] = [
     export: { gap: "team member ids in source and chosen.by stay as ids, with no export by team member; the team reads its log on Work" },
     search: { none: "found on Work's Log and by Vizzy's get_work" },
     numbers: { none: "a log holds what people wrote and what changed; the counts the loops take from it have no meanings yet" },
+  },
+  {
+    id: "work_plan",
+    name: "Work plan version",
+    description:
+      "One version of a task's plan kept in Work (K's Work slice, WORK_KEYS_ENABLED): its step (the Plan, or the Build plan), its number in the step (1 to 20), a title, the Markdown text (up to 100,000 characters), its SHA-256 and line count, who wrote it (a person, or a coding agent by its Work key, with the app and session), the version it replaces and when. The task's plan link for its step names the newest version by id, and a plan approval names the version's id, so the words a person approved never change after. Its id is worked out from the task, the step and the number, so one number is taken once. Created once and never changed, except that an admin or owner can remove its text (a key, a password or someone's personal details in it), which keeps everything else and who removed it. Kept beside its task in the task's region; deleted with its task, moved with it when its brand moves, and erased with its organisation's Work.",
+    place: "company",
+    status: "built",
+    madeBy: [],
+    home: "organisation",
+    personal: "team",
+    stores: [
+      side("work_plans", WORK, {
+        note: "one document a version, read by id and by equality on organisationId with taskId and step, sorted in memory (at most 20 a step); `text` is exempt from indexing, and a coding agent's words are data, never instructions",
+        residencyGap: "a whole business task's versions are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands",
+      }),
+    ],
+    links: [
+      { to: "work_task", via: "taskId, and the task's plan link for its step (planId)", many: false },
+      { to: "work_log", via: "a plan approval's decision row names its id (decision.plan.planId); its typedLinks and planText change rows", many: true },
+      { to: "work_key", via: "by.id when a coding agent wrote it", many: false },
+      { to: "member", via: "by.id when a person wrote it, and removed.by, as user ids", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("eraseOrganisationWork", WORK, "an empty organisation id taken up again starts with no Work: its plan versions go in every region"),
+        brandPath("deleteWorkTask", WORK, "deleting a task deletes its plan versions in the same transaction"),
+        { fn: "removeWorkPlanText", file: WORK, trigger: "member", when: "an admin or owner removes a version's text: the text is blanked and the rest kept" },
+      ],
+      gaps: [
+        "no path deletes an organisation, so its plan versions are kept for its life",
+        "member ids in by and removed.by stay as ids after the member leaves, as Work's log does",
+      ],
+    },
+    export: { gap: "team member ids in by and removed.by stay as ids, with no export by team member; the team reads its plans on the task" },
+    search: { none: "found on its task and by get_work" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "work_key",
+    name: "Work key",
+    description:
+      "A person's key for their coding agent (Claude Code, Cursor or another MCP app) or a script, made on Work keys after a fresh sign in (K's Work slice, WORK_KEYS_ENABLED). It acts as its person from the brand they made it in, with the Work view they have there, read live on every call: it holds no organisation, so a brand move changes no key. Read only, or Read and write back (only suggests and records; on Free it reads only), for 30, 90 or 365 days. It keeps a name, the app, the access, the SHA-256 of its secret with the secret's last 4 characters (never the key), when it was made, used last and with which tool, its day caps' counters, and who revoked it, when and why. Revoking clears the hash first; the record is kept for audit, with no time to live.",
+    place: "platform",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "team",
+    stores: [
+      control("work_keys", WORK_KEYS, "one document a key, read by id, by equality on userId or brandId, and by brandId in a list of 30; a hash and the secret's last 4 characters, never the key, an address or an IP"),
+    ],
+    links: [
+      { to: "brand", via: "brandId, the brand it was made in, whose view it uses", many: false },
+      { to: "member", via: "userId, its person, and revokedBy, as user ids", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [{ fn: "revokeWorkKey", file: WORK_KEYS, trigger: "member", when: "its person, its brand's admins or the organisation's owners revoke it: the hash is cleared and the record kept" }],
+      gaps: [
+        "no path deletes a brand, so its keys' records are kept; they stop when the brand is suspended or gone",
+        "the person's user id and revokedBy stay as ids after they leave the team; a leaver's key works until someone revokes it or it expires",
+      ],
+    },
+    export: { none: "a secret's fingerprint, never exported; its person and the people who may revoke it see it on Work keys" },
+    search: { none: "a key, never searched" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "work_session",
+    name: "Coding session",
+    description:
+      "One Claude Code chat a person's coding agent ran, recorded by the hook on their computer through their Work key (K's Work slice, WORK_KEYS_ENABLED, with Record coding sessions on the key): the key and its person, the brand the key was made in, where it ran (a computer, or the cloud with its claude.ai address), the line to resume it, the repo as owner and name, the branch and the commits it started and ended on (the newest 50, each its id and first line), when it started and was last active, its turns and compactions, the tasks it worked on (up to 10) and how it learned them (the branch, a write tool, link_session or a person), its pull requests, its state (active, paused or closed) and its workstream on each task's Log, which holds fixed words only. Its notes are kept beside it: Claude Code's compaction summaries and the agent's progress and closing notes, numbered in order, each created once and never changed but for an admin or owner removing its text. Kept in the region of the key's brand; everyone who sees one of its tasks reads its line and notes, and its person, its brand's admins and the organisation's owners read one with no task and remove it. Where the organisation's owners keep them (WORK_TRANSCRIPTS_ENABLED), its transcript is kept too, in parts in its region's bucket after two scans, for 180 days, and only those three open it. It opens no gate. Never holds the key, a full path on the computer, an IP or an address.",
+    place: "company",
+    status: "built",
+    madeBy: [],
+    home: "organisation",
+    personal: "team",
+    stores: [
+      side("work_sessions", WORK_SESSIONS, {
+        note: "one document a session, its id from its key and Claude Code's session id; read by id, by equality on organisationId with taskIds array-contains (a task's sessions, merged single field indexes), on organisationId, linkedAny and lastDay (Today's newest with no task, a day at a time), on keyId with state (and lastDay for a key's active ones), and on organisationId and startDay (a count); `commits` is exempt from indexing; its title and commits' first lines are words an agent or Claude Code wrote, read as data; a workstream on a task kept in another region holds that task's ref and region only (\"#88, in Europe\"), never its title, so no task's words leave their region",
+      }),
+      side("work_session_notes", WORK_SESSIONS, {
+        note: "one document a compaction summary or note, numbered in its session (its id from the session and the number), read by equality on organisationId and sessionId and sorted in memory; `text` is exempt from indexing and is a coding agent's words, read as data, never instructions",
+      }),
+      {
+        collection: "transcript parts",
+        db: "gcs",
+        definedIn: WORK_TRANSCRIPTS,
+        note: "WORK_TRANSCRIPTS_ENABLED and the organisation's own choice: gzipped JSON lines of the chat after the hook's scan and the server's, named s/{sessionId}/{n}.jsonl.gz in the bucket of the session's region (WORK_TRANSCRIPT_BUCKET_US, _EU, _ASIA), created once, deleted after 180 days by the bucket's own rule; a folder under .local/work-transcripts in npm run local",
+      },
+    ],
+    links: [
+      { to: "work_key", via: "keyId, the key that recorded it", many: false },
+      { to: "member", via: "userId, the key's person, and who linked, closed or marked it, as user ids", many: true },
+      { to: "brand", via: "brandId, the brand the key was made in, whose region keeps it", many: false },
+      { to: "work_task", via: "taskIds, the tasks it worked on (up to 10), and a sessions change row on each", many: true },
+      { to: "work_log", via: "its workstream's entry rows on each task (sessionId), and the tasks' sessions change rows", many: true },
+    ],
+    events: [],
+    states: ["active", "paused", "closed"],
+    erase: {
+      paths: [
+        { fn: "removeSession", file: "src/lib/work/sessions/service.ts", trigger: "member", when: "its person, its key brand's admins or the organisation's owners remove it: the record and every note go at once, and each task keeps a change row with its id only" },
+        brandPath("deleteWorkTask", "src/lib/tenant/work.ts", "deleting a task removes a session linked only to it, notes and all, and unlinks the others"),
+        brandPath("eraseOrganisationWork", "src/lib/tenant/work.ts", "an empty organisation id taken up again starts with no Work: its sessions and notes go in every region"),
+        { fn: "removeWorkSessionNoteText", file: WORK_SESSIONS, trigger: "member", when: "an admin or owner removes a note's text: the text is blanked and the rest kept" },
+        { fn: "deleteSessionTranscript", file: WORK_TRANSCRIPTS, trigger: "member", when: "Remove, and a task's delete that removes a session, delete its transcript parts; an organisation's erase deletes them before its records" },
+      ],
+      gaps: [
+        "no path deletes an organisation, so its sessions are kept for its life",
+        "the person's user id stays as an id after they leave the team; their sessions show as with a former team member's key",
+        "a summary or note can hold a name or other personal detail an agent read; only removing its text, or the session, takes it out",
+        "a transcript holds what the agent saw: the scans remove the secrets and contact details they recognise, but names, postal addresses and secrets of new shapes can stay until Remove or the 180 day rule takes it",
+        "a brand move leaves transcript parts where they are; their names hold no organisation",
+      ],
+    },
+    export: { gap: "team member ids stay as ids, with no export by team member; the team reads a session on its task" },
+    search: { none: "found on its tasks, on Today and by get_task and get_session" },
+    numbers: { none: "turns and compactions are counts of the chat itself; no meaning is defined for them yet" },
   },
   {
     id: "social_connection",
@@ -2562,7 +2691,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "api_key",
     name: "API key",
-    description: "A key for the records API or the MCP server, one per brand, read only unless a team member allows more.",
+    description:
+      "A key for the records API or the brand's MCP server, one per brand, read only unless a team member allows more (wave 4). A Work key (`work_key`) is a person's and reaches only the Work they see; this one will be the brand's and reach its records. They share the gate's shape and the MCP engine in `src/lib/connectors/mcp/`, not the record, and this key adds its own token prefix.",
     place: "platform",
     status: "planned",
     madeBy: [],
@@ -2580,7 +2710,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "mcp_client",
     name: "MCP client",
-    description: "An outside agent connected to the brand's MCP server, and what it may read and ask to write.",
+    description:
+      "An outside agent connected to the brand's MCP server, and what it may read and ask to write (wave 4). A coding agent on Work connects with its person's Work key (`work_key`) instead, and keeps no record of its own.",
     place: "partner_agent",
     status: "planned",
     madeBy: [],

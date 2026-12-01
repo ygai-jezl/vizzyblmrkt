@@ -76,7 +76,7 @@ describe("decks with the learning loops on", () => {
     if (!r.ok) throw new Error(r.error);
     expect(counted()).toEqual({ stamped: { raise_write: { v0: { none: { made: 1 } } } }, unstamped: undefined, type: { made: 1 } });
     // The deck's own made names the prompt, as before: no loop stamp joins it.
-    expect(r.value.doc.made).toEqual({ promptId: "raise.deck_draft", version: 2, model: expect.any(String) });
+    expect(r.value.doc.made).toEqual({ promptId: "raise.deck_draft", version: 3, model: expect.any(String) });
   });
 
   it("counts a deck a person drafted on the page made once too, and an outline saved without the model's words none", async () => {

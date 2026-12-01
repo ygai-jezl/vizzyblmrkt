@@ -355,7 +355,16 @@ export function breadcrumbsFor(
       const root: Crumb = { label: "Work", href: "/admin/work" };
       if (id === "log") return [root, { label: "Log" }];
       if (id === "new") return [root, { label: "New task" }];
-      return [root, { label: /^\d{1,6}$/.test(id) ? `Task #${id}` : "Task" }];
+      if (id === "keys") return [root, { label: "Work keys" }];
+      // A coding session's page (K's Work slice): its id, never its words.
+      if (id === "sessions") return [root, { label: "Coding session" }];
+      const ref = /^\d{1,6}$/.test(id);
+      // A task's plan (K's Work slice): Work › Task #76 › Plan, or Build plan.
+      const [sub, step] = rest;
+      if (ref && sub === "plans" && (step === "plan" || step === "build")) {
+        return [root, { label: `Task #${id}`, href: `/admin/work/${id}` }, { label: step === "build" ? "Build plan" : "Plan" }];
+      }
+      return [root, { label: ref ? `Task #${id}` : "Task" }];
     }
     case "workspace": {
       if (!id) return [{ label: "Content" }];

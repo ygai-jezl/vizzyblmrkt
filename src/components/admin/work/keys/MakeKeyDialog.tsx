@@ -1,0 +1,227 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { Button, inputClass } from "@/components/admin/connect/ui";
+import { useSignOut } from "@/components/admin/LogoutButton";
+import type { KeysScreen } from "@/lib/work/keys/screen";
+import { KEYS_PAGE_COPY, signInFresh } from "@/lib/work/keys/screenWords";
+import { WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, type WorkKeyAccess, type WorkKeyApp } from "@/lib/work/keys/types";
+import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { SESSION_COPY } from "@/lib/work/sessions/view";
+import { TRANSCRIPT_COPY } from "@/lib/work/sessions/transcriptWords";
+import type { TranscriptsRow } from "@/lib/work/sessions/page";
+import { workCall, workErrorText } from "../api";
+import { WorkDialog } from "../WorkDialog";
+import { KeyShownOnce } from "./KeyShownOnce";
+
+/**
+ * Make a Work key (K's Work slice, plan section 9, screens 1b, 1c, 1d and 10): its name, its app,
+ * its access, when it expires and, for Claude Code that writes back, Record coding sessions; then
+ * the key shown once with the lines that connect the app. Making
+ * one needs a sign in in the last 10 minutes; older, the dialog asks the person to sign in again,
+ * which signs them out and opens sign in. The brand is the one the person is in, worked out on the
+ * server. The key lives only in this dialog's state, and goes when it closes.
+ */
+
+type Facts = Pick<KeysScreen["page"], "sees" | "waits" | "writeBack" | "readOnly" | "expiryDays" | "defaultExpiryDays"> & {
+  /** The organisation's transcripts row: a key may keep them only while it keeps them, in a region with a bucket. */
+  transcripts?: Pick<TranscriptsRow, "keysMayKeep" | "keyHint"> | null;
+};
+
+export interface MakeKeyForm {
+  name: string;
+  app: WorkKeyApp;
+  access: WorkKeyAccess;
+  expiresInDays: number;
+  /** Record coding sessions: on unless the person turns it off. */
+  sessions?: boolean;
+  /** Keep full transcripts: on unless the person turns it off, where the organisation keeps them. */
+  transcripts?: boolean;
+}
+
+/** A key keeps transcripts only when it records sessions and the organisation keeps them (decision S15). */
+export function transcriptsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions" | "transcripts">, facts: Pick<Facts, "writeBack" | "transcripts">): boolean | null {
+  return recordsFor(form, facts.writeBack) === true && facts.transcripts?.keysMayKeep ? form.transcripts !== false : null;
+}
+
+/** Only a Claude Code key that writes back records coding sessions (decision S15). */
+export function recordsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions">, writeBack: boolean): boolean | null {
+  return form.app === "claude_code" && accessFor(form, writeBack).access === "read_write" ? form.sessions !== false : null;
+}
+
+/** The access a key gets: a script, and every key where the plan connects read only, reads only. */
+export function accessFor(form: Pick<MakeKeyForm, "app" | "access">, writeBack: boolean): { access: WorkKeyAccess; fixed: boolean } {
+  if (!writeBack || form.app === "script") return { access: "read", fixed: true };
+  return { access: form.access, fixed: false };
+}
+
+function Choice<T extends string | number>({ legend, value, options, onChange, disabled = false }: { legend: string; value: T; options: Array<{ id: T; label: string }>; onChange: (v: T) => void; disabled?: boolean }) {
+  return (
+    <fieldset className="space-y-1.5" disabled={disabled}>
+      <legend className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{legend}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((o) => (
+          <label
+            key={String(o.id)}
+            className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm ${value === o.id ? "border-neutral-900 font-medium dark:border-white" : "border-neutral-300 dark:border-neutral-700"} ${disabled ? "cursor-not-allowed opacity-70" : ""}`}
+          >
+            <input type="radio" className="sr-only" checked={value === o.id} onChange={() => onChange(o.id)} />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** The form's fields and lines. Exported for its test. */
+export function MakeKeyFields({ facts, form, onChange }: { facts: Facts; form: MakeKeyForm; onChange: (f: MakeKeyForm) => void }) {
+  const { access, fixed } = accessFor(form, facts.writeBack);
+  const records = recordsFor(form, facts.writeBack);
+  const keeps = transcriptsFor(form, facts);
+  const lines: ReactNode[] = [facts.sees];
+  if (access === "read_write") lines.push(facts.waits);
+  return (
+    <div className="space-y-4">
+      <label className="block space-y-1">
+        <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{KEYS_PAGE_COPY.name}</span>
+        <input
+          type="text"
+          required
+          maxLength={WORK_KEY_LIMITS.name}
+          placeholder={KEYS_PAGE_COPY.namePlaceholder}
+          value={form.name}
+          onChange={(e) => onChange({ ...form, name: e.target.value })}
+          className={inputClass}
+        />
+      </label>
+      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={WORK_KEY_APPS.map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : WORK_KEY_APP_LABEL[a] }))} onChange={(app) => onChange({ ...form, app })} />
+      <Choice
+        legend={KEYS_PAGE_COPY.access}
+        value={access}
+        disabled={fixed}
+        options={[...WORK_KEY_ACCESS].reverse().map((a) => ({ id: a, label: WORK_KEY_ACCESS_LABEL[a] }))}
+        onChange={(a) => onChange({ ...form, access: a })}
+      />
+      {fixed ? <p className="text-xs text-neutral-500 dark:text-neutral-400">{!facts.writeBack && facts.readOnly ? facts.readOnly.dialog : KEYS_PAGE_COPY.scriptReadOnly}</p> : null}
+      <Choice legend={KEYS_PAGE_COPY.expires} value={form.expiresInDays} options={facts.expiryDays.map((d) => ({ id: d, label: `${d} days` }))} onChange={(d) => onChange({ ...form, expiresInDays: d })} />
+      {records !== null ? (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5" checked={records} onChange={(e) => onChange({ ...form, sessions: e.target.checked })} />
+          <span>
+            <span className="font-medium">{SESSION_COPY.record}</span>
+            <span className="block text-xs text-neutral-500 dark:text-neutral-400">{SESSION_COPY.recordHint}</span>
+          </span>
+        </label>
+      ) : null}
+      {keeps !== null ? (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5" checked={keeps} onChange={(e) => onChange({ ...form, transcripts: e.target.checked })} />
+          <span>
+            <span className="font-medium">{TRANSCRIPT_COPY.keyTick}</span>
+            <span className="block text-xs text-neutral-500 dark:text-neutral-400">{facts.transcripts?.keyHint}</span>
+          </span>
+        </label>
+      ) : null}
+      <ul className="space-y-1 text-sm text-neutral-600 dark:text-neutral-400">
+        {lines.map((l, i) => (
+          <li key={i}>{l}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+type Step = { kind: "form" } | { kind: "sign_in" } | { kind: "shown"; token: string; app: WorkKeyApp; records: boolean };
+
+export function MakeKeyDialog({ open, onClose, facts, freshUntil, urls }: { open: boolean; onClose: (made: boolean) => void; facts: Facts; freshUntil: string | null; urls: KeysScreen["urls"] }) {
+  const signOut = useSignOut();
+  // The page mounts a new dialog each time it opens, so a sign in that went stale is seen at once.
+  const [step, setStep] = useState<Step>(() => (signInFresh(freshUntil, new Date()) ? { kind: "form" } : { kind: "sign_in" }));
+  const [form, setForm] = useState<MakeKeyForm>({ name: "", app: "claude_code", access: facts.writeBack ? "read_write" : "read", expiresInDays: facts.defaultExpiryDays });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const make = async () => {
+    setBusy(true);
+    setError(null);
+    const { access } = accessFor(form, facts.writeBack);
+    const r = await workCall<{ key: string; record: { app: WorkKeyApp } }>("/keys", "POST", {
+      name: form.name.trim(),
+      app: form.app,
+      access,
+      expiresInDays: form.expiresInDays,
+      sessions: recordsFor(form, facts.writeBack) === true,
+      transcripts: transcriptsFor(form, facts) === true,
+    });
+    setBusy(false);
+    if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app, records: recordsFor(form, facts.writeBack) === true });
+    if (r.data?.error === "sign_in_again") return setStep({ kind: "sign_in" });
+    setError(workErrorText(r.data));
+  };
+
+  const close = () => onClose(step.kind === "shown");
+  const err = error ? (
+    <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+      {error}
+    </p>
+  ) : null;
+
+  if (step.kind === "sign_in") {
+    return (
+      <WorkDialog
+        open={open}
+        onClose={close}
+        title={KEYS_PAGE_COPY.signInTitle}
+        about={WORK_KEY_MESSAGES.sign_in_again}
+        footer={
+          <>
+            <Button onClick={close}>{KEYS_PAGE_COPY.cancel}</Button>
+            <Button tone="primary" onClick={() => void signOut()}>
+              {KEYS_PAGE_COPY.signIn}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-neutral-600 dark:text-neutral-400">{KEYS_PAGE_COPY.signInThen}</p>
+      </WorkDialog>
+    );
+  }
+  if (step.kind === "shown") {
+    return (
+      <WorkDialog
+        open={open}
+        onClose={close}
+        wide
+        title={KEYS_PAGE_COPY.shownTitle}
+        about={KEYS_PAGE_COPY.shownAbout}
+        footer={
+          <Button tone="primary" onClick={close}>
+            {KEYS_PAGE_COPY.done}
+          </Button>
+        }
+      >
+        <KeyShownOnce token={step.token} app={step.app} urls={urls} records={step.records} />
+      </WorkDialog>
+    );
+  }
+  return (
+    <WorkDialog
+      open={open}
+      onClose={close}
+      title={KEYS_PAGE_COPY.make}
+      about={KEYS_PAGE_COPY.makeAbout}
+      footer={
+        <>
+          <Button onClick={close}>{KEYS_PAGE_COPY.cancel}</Button>
+          <Button tone="primary" disabled={busy || !form.name.trim()} onClick={() => void make()}>
+            {busy ? KEYS_PAGE_COPY.making : KEYS_PAGE_COPY.makeIt}
+          </Button>
+        </>
+      }
+    >
+      <MakeKeyFields facts={facts} form={form} onChange={setForm} />
+      {err}
+    </WorkDialog>
+  );
+}

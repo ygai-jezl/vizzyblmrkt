@@ -6,8 +6,9 @@ can monkeypatch it. Auth reuses the signed canvas capability token (`ctxToken` i
 the app takes the brand from that token, never from here.
 
 The answer is the brand's context pack for one question or subject: where it sits on the brand
-map, what the brand already made that is closest, what competitors wrote, earlier research, and
-what Google shows, with a `meanings` map for every number and `missing` for what it couldn't see.
+map, what the brand already made that is closest, what competitors wrote (and, when it is on, the
+points their articles on the question cover, as `theirCoverage`), earlier research, and what
+Google shows, with a `meanings` map for every number and `missing` for what it couldn't see.
 """
 
 from __future__ import annotations

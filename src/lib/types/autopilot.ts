@@ -97,6 +97,12 @@ export interface NextUpPick {
   made?: Made;
   /** The numbers its chips were made from (NEXT_UP_KEEP_UP_ENABLED), so they can be worked out again: absent while off. */
   numbers?: NextUpPickNumbers;
+  /**
+   * Watched competitors' articles that answer its own question, as of pick time, and the day the newest
+   * counts on (COMPETITOR_COVERAGE_ENABLED): its Them chip. Never checked again, as it needs a meaning
+   * search. Absent while off, for a refresh or combine pick, and when it couldn't be looked up.
+   */
+  theirOnQuestion?: { articles: number; newestAt: string | null };
 }
 
 /** A pick's numbers, as of `checkedAt` (or the pick, until it is checked). */

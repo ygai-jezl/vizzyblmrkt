@@ -128,6 +128,7 @@ npm run selfhost -- --project <your-project-id> --apply addon:<name>
 | `addon:bigquery` | Analytics breakdowns from BigQuery | Automated. The extensions deploy may ask you to accept their permissions |
 | `addon:search` | Search that finds what a brand wrote by its words and its meaning, for people and Vizzy | Automated. Makes a Firestore Enterprise database per region you use, which bills by data read and written. Needs the `gcloud beta` component. Once its settings are rolled out, fill it with `npx tsx scripts/search-backfill.ts --settings apphosting.<env>.yaml --all-brands` |
 | `addon:recaptcha` | reCAPTCHA on waitlist sign-ups | Automated |
+| `addon:work-transcripts` | Full transcripts of your team's coding sessions, kept 180 days in each region's own private bucket, for the people who may open them | Automated. Makes a bucket a region you use, beside its database, with soft delete off and one rule that deletes each part at 180 days, and gives the app `roles/storage.objectUser` on each. Then each organisation's owners turn transcripts on, on Work keys. Needs `WORK_KEYS_ENABLED`; `npm run doctor -- --cloud` checks each bucket |
 | `addon:password` | Email and password sign-in for the people on your admin list, with up to three alerts (two on plain Firebase Authentication) | Automated. Needs an email provider (`addon:email`) for the confirmation codes. See [Email and password sign-in](#email-and-password-sign-in-optional) |
 
 **Reranking search results.** `SEARCH_RERANK_ENABLED` reorders a US brand's search results with

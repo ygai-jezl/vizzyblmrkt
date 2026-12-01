@@ -33,6 +33,19 @@ vi.mock("next/navigation", () => ({ notFound, useRouter: () => ({ push: vi.fn(),
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
+// What the pages hand the add forms (WORK_ADD_TOAST_ENABLED): each one drawn is kept with its
+// props, and drawn as it is.
+const handed = vi.hoisted(() => ({ form: [] as Array<Record<string, unknown>>, quick: [] as Array<Record<string, unknown>> }));
+vi.mock("@/components/admin/work/TaskForm", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/components/admin/work/TaskForm")>();
+  const TaskForm = (p: Parameters<typeof real.TaskForm>[0]) => (handed.form.push({ ...p }), createElement(real.TaskForm, p));
+  return { ...real, TaskForm };
+});
+vi.mock("@/components/admin/work/QuickAdd", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/components/admin/work/QuickAdd")>();
+  const QuickAdd = (p: Parameters<typeof real.QuickAdd>[0]) => (handed.quick.push({ ...p }), createElement(real.QuickAdd, p));
+  return { ...real, QuickAdd };
+});
 const dbs = vi.hoisted(() => ({ map: {} as Record<string, unknown> }));
 vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
@@ -60,6 +73,8 @@ const add = async (who: unknown, body: Parameters<typeof addTask>[1]) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  handed.form.length = 0;
+  handed.quick.length = 0;
   vi.stubEnv("WORK_ENABLED", "true");
   w = makeWorld(new Date().toISOString());
   dbs.map = { "(default)": w.control, "signups-eu": w.eu, "signups-asia": w.asia };
@@ -290,6 +305,68 @@ describe("the add page", WHOLE_PAGE, () => {
   });
 });
 
+describe("adding with WORK_ADD_TOAST_ENABLED", WHOLE_PAGE, () => {
+  const newPage = (sp: Record<string, string> = {}) => html(NewPage({ searchParams: Promise.resolve(sp) }));
+
+  it("off, hands the add page's form and quick add no toast, so both work as before", async () => {
+    vi.stubEnv("WORK_ADD_TOAST_ENABLED", "false");
+    const page = await list();
+    const form = await newPage();
+    expect(handed.quick.map((p) => p.addToast)).toEqual([false]);
+    expect(handed.form.map((p) => [p.addToast, p.cancelHref])).toEqual([[false, undefined]]);
+    vi.stubEnv("WORK_ADD_TOAST_ENABLED", "");
+    expect(await list()).toBe(page);
+    expect(await newPage()).toBe(form);
+    expect(handed.quick.at(-1)?.addToast).toBe(false);
+    expect(handed.form.at(-1)?.addToast).toBe(false);
+  });
+
+  it("on, hands both the toast; the add page goes back to the list, and draws the same either way", async () => {
+    const offList = await list();
+    const offForm = await newPage();
+    vi.stubEnv("WORK_ADD_TOAST_ENABLED", "true");
+    expect(await list()).toBe(offList);
+    expect(await newPage()).toBe(offForm);
+    expect(handed.quick.at(-1)?.addToast).toBe(true);
+    // No cancelHref: the form's own default, the list, is where it goes back to.
+    expect(handed.form.at(-1)).toMatchObject({ addToast: true });
+    expect(handed.form.at(-1)?.cancelHref).toBeUndefined();
+  });
+
+  it("on, Edit then add goes back to Review, where its Cancel goes", async () => {
+    vi.stubEnv("WORK_ADD_TOAST_ENABLED", "true");
+    const deps = { ...w.deps, regionDb: (r: "us" | "eu" | "asia") => (r === "us" ? w.control : w.dbOf(r)) };
+    const r = await proposeWorkSuggestion(
+      await w.scope(PEOPLE.nina),
+      {
+        task: {
+          title: "Check the test accounts",
+          description: "",
+          stage: "build",
+          brandId: LUMEN_US,
+          typedLinks: [],
+          measure: null,
+          proposed: { kind: "done", reason: "Done is the win." },
+          from: "from today's log",
+          why: "Two test accounts still have old plans.",
+        },
+      },
+      deps,
+    );
+    if (!r.ok || !r.value.action) throw new Error("not made");
+    const page = await newPage({ suggestion: r.value.action.id });
+    expect(page).toContain("New task from Vizzy");
+    expect(handed.form.at(-1)).toMatchObject({ addToast: true, cancelHref: "/admin/approvals#work_suggestion" });
+  });
+
+  it("is off while Work is off, whatever it says", async () => {
+    vi.stubEnv("WORK_ENABLED", "");
+    vi.stubEnv("WORK_ADD_TOAST_ENABLED", "true");
+    await expect(newPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(handed.form).toEqual([]);
+  });
+});
+
 describe("the Log", WHOLE_PAGE, () => {
   it("opens on Today with the box to log a workstream", async () => {
     const page = await log();
@@ -342,6 +419,37 @@ describe("Edit then add", WHOLE_PAGE, () => {
     expect(page).toContain('href="/admin/approvals#work_suggestion"');
     // The task and the suggestion commit together, so only brands kept in this region are offered.
     expect(page).not.toContain(">Lumen Europe<");
+  });
+
+  it("names the coding agent, not Vizzy, on a suggestion that came through a Work key, with Cancel back to From your coding agents", async () => {
+    const { storedKey, agentScope } = await import("@/lib/work/testing/keys");
+    const { key } = await storedKey(w.control, PEOPLE.nina.userId!, LUMEN_US);
+    const deps = { ...w.deps, regionDb: (r: "us" | "eu" | "asia") => (r === "us" ? w.control : w.dbOf(r)) };
+    const r = await proposeWorkSuggestion(
+      await agentScope({ ...w, deps }, PEOPLE.nina, { keyId: key.id }),
+      {
+        task: {
+          title: "Fix the flaky export test",
+          description: "",
+          stage: "build",
+          brandId: LUMEN_US,
+          typedLinks: [],
+          measure: null,
+          proposed: { kind: "runs_better", reason: "The export test failed 3 times this week on main." },
+          from: "from the task's log",
+          why: "It blocks every pull request on the export.",
+        },
+      },
+      deps,
+    );
+    if (!r.ok || !r.value.action) throw new Error("not made");
+    const page = await newPage({ suggestion: r.value.action.id });
+    expect(page).toContain("New task from Claude Code");
+    expect(page).toContain("From Claude Code&#x27;s suggestion in Review.");
+    expect(page).toContain("Claude Code, with your key, wrote it from the task&#x27;s log. What it wrote is kept beside what you add.");
+    expect(page).toContain("Suggested: Runs better. The export test failed 3 times this week on main.");
+    expect(page).not.toContain("Vizzy");
+    expect(page).toContain('href="/admin/approvals#work_agent"');
   });
 
   it("shows the task's origin with where Vizzy wrote it from, and what Vizzy suggested for each field changed", async () => {

@@ -96,6 +96,7 @@ const ALL_METERED: readonly MeteredFeature[] = [
   "repo_rerun",
   "waitlist_voice",
   "voice_insights",
+  "work_keys_write",
 ];
 
 const NO_LIMITS: Record<Allowance, null> = {
@@ -147,7 +148,7 @@ export const PLANS: readonly Plan[] = [
     pricePerUserMonthUsd: 9,
     hosted: true,
     // Voice chat insights (ADR-0032): held for granted brands on the hosted copy until AI credits are charged.
-    features: ["edit_vizzy", "brand_search", "onboarding_voice", "company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice", "voice_insights"],
+    features: ["edit_vizzy", "brand_search", "onboarding_voice", "company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice", "voice_insights", "work_keys_write"],
     allowances: { brands: 3, users: null, liveIdeas: 5, people: 10_000, emailsPerMonth: 5_000, aiCreditsPerMonth: 250 },
     perUser: ["aiCreditsPerMonth"],
     monthlyCaps: { web_searches: 1_500 },
@@ -201,6 +202,7 @@ export const FEATURE_LABELS: Record<PlanFeature, string> = {
   repo_rerun: "Learning your app again from its repo",
   waitlist_voice: "Voice chat on sign-up pages",
   voice_insights: "Voice chat insights",
+  work_keys_write: "Work keys that write back",
   ...(Object.fromEntries(ENTERPRISE_FEATURES.map((f) => [f.id, f.label])) as Record<EnterpriseFeature, string>),
 };
 

@@ -407,3 +407,91 @@ describe("a review started for a brand map question (Next up's Add to that artic
     expect((db.raw(PLANS, "plan_1") as ContentPlan).blog?.questions).toEqual(expect.arrayContaining([expect.objectContaining({ question: ASKED.text, ref: ASKED.id })]));
   });
 });
+
+describe("their points in a review (REFRESH_THEIR_POINTS_ENABLED)", () => {
+  const ON = ["COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED", "REFRESH_THEIR_POINTS_ENABLED"];
+  const PRICING = "Show what a tracking tool costs for a small team";
+  const PROMPTS = "Track the prompts buyers ask, not only keywords";
+  const COVERED_ONE = "Explain how engines are asked";
+
+  /** The article as the watch left it: raised by a made-up competitor's article, and a brief that keeps what they cover. */
+  async function seedRaised(db: FakeFirestore): Promise<ContentPlan> {
+    const plan = seed(db);
+    const raised = { articleId: "p_rival", competitor: "Rivalco", title: "", url: "", publishedAt: "2026-11-20", missing: [PRICING, PROMPTS], at: "2026-11-21T08:00:00.000Z" };
+    const hub = { ...plan.graph.nodes[0]!, blog: { ...plan.graph.nodes[0]!.blog!, freshness: { ...freshness, theirPoints: { seen: ["p_rival"], raised } } } };
+    const next = { ...plan, graph: { ...plan.graph, nodes: [hub] }, blog: BlogBriefSchema.parse({ ...plan.blog, theirCoverage: { points: [{ text: COVERED_ONE, by: ["Rivalco", "Other Co"] }], pages: [], at: "2026-11-19T00:00:00.000Z" } }) };
+    db.seed(PLANS, plan.id, next as never);
+    db.seed("competitor_articles", "p_rival", { tenantId: "ten_A", competitorId: "cmp_rival", status: "read", version: 4, points: [PRICING, PROMPTS, "Costs 40% less than an agency"] } as never);
+    return next as ContentPlan;
+  }
+
+  it("works out the points the article doesn't cover itself, adds no model call, and never shows the model who makes them", async () => {
+    for (const s of ON) vi.stubEnv(s, "true");
+    const db = new FakeFirestore();
+    const plan = await seedRaised(db);
+    const covered = vi.fn(async () => ({ covered: [COVERED_ONE], missing: [PRICING, PROMPTS] }));
+    const prompts: string[] = [];
+    const generate = vi.fn(async (prompt: string) => {
+      prompts.push(prompt);
+      return changes();
+    });
+    await startReview(ctx, { plan, by: "person" }, deps(db));
+    const r = await runAll(deps(db, { coveredIn: covered as never, canUseTheirs: async () => true, generate }));
+    // The competitor article's points read afresh (the one with a number left out) and the brief's, against the copy.
+    expect(covered).toHaveBeenCalledWith(ctx, [PRICING, PROMPTS, COVERED_ONE], BODY, { db });
+    expect(r!.evidence.filter((e) => e.kind === "their_point")).toEqual([
+      expect.objectContaining({ text: PRICING, url: null, year: null, detail: "Rivalco", names: ["Rivalco"] }),
+      expect.objectContaining({ text: PROMPTS, url: null, year: null, detail: "Rivalco", names: ["Rivalco"] }),
+    ]);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(prompts[0]).toContain("a point competitors' articles on this question make that the article doesn't (a their_point item)");
+    expect(prompts[0]).toMatch(/e\d+ \[their_point\] Show what a tracking tool costs for a small team\n/);
+    expect(prompts[0]).not.toContain("Rivalco");
+    expect(r!.why.reasons.at(-1)).toContain("Rivalco published on this on 20 Nov and covers 2 points yours doesn't");
+    // Still one review of the month's 20.
+    expect(await reviewsThisMonth(ctx, { db, now: () => NOW })).toBe(1);
+  });
+
+  it("finds none when meaning can't be read, with the switch off, or without competitor articles; off, the prompt is as before", async () => {
+    for (const s of ON) vi.stubEnv(s, "true");
+    for (const [over, label] of [
+      [{ coveredIn: (async () => null) as never, canUseTheirs: async () => true }, "unknown"],
+      [{ coveredIn: (async () => ({ covered: [], missing: [PRICING, PROMPTS] })) as never, canUseTheirs: async () => false }, "not granted"],
+    ] as const) {
+      const db = new FakeFirestore();
+      const plan = await seedRaised(db);
+      await startReview(ctx, { plan, by: "person" }, deps(db));
+      const r = await runAll(deps(db, over));
+      expect(r!.evidence.filter((e) => e.kind === "their_point"), label).toEqual([]);
+    }
+    vi.stubEnv("REFRESH_THEIR_POINTS_ENABLED", "false");
+    const db = new FakeFirestore();
+    const plan = await seedRaised(db);
+    const prompts: string[] = [];
+    await startReview(ctx, { plan, by: "person" }, deps(db));
+    const r = await runAll(deps(db, { coveredIn: (async () => ({ covered: [], missing: [PRICING] })) as never, canUseTheirs: async () => true, generate: async (p: string) => (prompts.push(p), changes()) }));
+    expect(r!.evidence.filter((e) => e.kind === "their_point")).toEqual([]);
+    expect(prompts[0]).not.toContain("their_point");
+    // Nor does a raise left on the record show in why it ran.
+    expect(r!.why.reasons.join(" ")).not.toContain("Rivalco");
+    // The prompt as rendered before this change, byte for byte, with no point of theirs to weigh.
+    const { renderPrompt } = await import("@/lib/agents/prompts/registry");
+    const { createHash } = await import("node:crypto");
+    const fixed = renderPrompt("content.blog_refresh_propose", { brand_name: "Acme Physio", today: "2026-11-30", max: 6, evidence: "e1 [page_search] knee clicking (40 impressions)", article: "# Why does my knee click?\n\nBecause." });
+    expect(createHash("sha256").update(fixed).digest("hex").slice(0, 16)).toBe("62a0ff4cef25c984");
+  });
+
+  it("never lets their point back a figure, a link or their name", () => {
+    const point = { id: "e7", kind: "their_point" as const, text: PRICING, url: null, year: null, detail: "Rivalco, Other Co, Third Co and 1 more", names: ["Rivalco", "Other Co", "Third Co", "Fourth, Ltd"] };
+    const ev = new Map([["e7", point]]);
+    const section = (text: string) => ({ kind: "answer_search", old: null, new: `## What does tracking cost a small team?\n\n${text} ${Array.from({ length: 36 }, (_, i) => `word${i % 9}`).join(" ")}.`, after: "How does it work?", evidence: ["e7"], why: "" });
+    expect(checkProposal(BODY, section("Plans differ by how many prompts you track."), ev, new Set(), "p1")).toMatchObject({ kind: "answer_search" });
+    // A number only their point could give.
+    expect(checkProposal(BODY, section("Most teams pay 40% less."), new Map([["e7", { ...point, text: `${PRICING}, 40% less` }]]), new Set(), "p1")).toBeNull();
+    // A link to their page, or any page the evidence doesn't name.
+    expect(checkProposal(BODY, section("See [their prices](https://rivalco.example/pricing)."), ev, new Set(), "p1")).toBeNull();
+    // Their name: any of them, also one past the first three, and one with a comma in it.
+    expect(checkProposal(BODY, section("Unlike Rivalco, plans differ by prompts."), ev, new Set(), "p1")).toBeNull();
+    expect(checkProposal(BODY, section("Unlike Fourth, Ltd, plans differ by prompts."), ev, new Set(), "p1")).toBeNull();
+  });
+});

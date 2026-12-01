@@ -151,6 +151,24 @@ export const DRAFT_COPY = {
   cardSuggestionCta: "Open Review",
 } as const;
 
+/**
+ * Who drafted a decision, on its box: "Vizzy drafted this decision. Nothing is recorded until you
+ * choose.", or a coding agent's app for one drafted through a Work key (K's Work slice).
+ */
+export function draftedByLine(by: string): string {
+  return by === "Vizzy" ? DRAFT_COPY.decisionDrafted : `${by} drafted this decision. Nothing is recorded until you choose.`;
+}
+
+/** The drafter's pick, beside its option: "Vizzy's pick", "Claude Code's pick". */
+export function draftPickLabel(by: string): string {
+  return by === "Vizzy" ? DRAFT_COPY.vizzyPick : `${by}'s pick`;
+}
+
+/** "Vizzy recommended “By link”.", "Claude Code recommended “GitHub tables”." */
+export function draftRecommendedLine(by: string, label: string): string {
+  return `${by} recommended “${label}”.`;
+}
+
 /** Vizzy's pick on a drafted decision, in words: "Vizzy's pick: By email. It reaches the people who asked." */
 export function pickLine(d: Pick<DecisionDraft, "options" | "recommended">): string {
   if (!d.recommended) return DRAFT_COPY.noPick;

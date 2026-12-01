@@ -1,6 +1,6 @@
 {
   "name": "@yougrowai/node",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Keep your users' state in YouGrow lifecycle journeys, and verify the requests YouGrow sends you.",
   "license": "MIT",
   "author": "YouGrow.AI Limited",
@@ -25,6 +25,7 @@
     },
     "./package.json": "./package.json"
   },
+  "bin": { "work-hook": "./dist/workHook/cli.js" },
   "typesVersions": {
     "*": { "server": ["./dist/cjs/server.d.ts"] }
   },

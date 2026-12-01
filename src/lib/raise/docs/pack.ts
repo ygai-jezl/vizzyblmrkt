@@ -20,7 +20,11 @@ import type { BrandMapSituation } from "@/lib/types/brandMapRecords";
 import { COMPETITOR_GROUP_LABEL } from "@/lib/types/brandStrategy";
 import type { BusinessFact } from "@/lib/types/onboarding";
 import type { Tenant } from "@/lib/types/tenant";
-import { metricReader, numberOptions, type MetricDeps, type MetricReader, type NumberOptions } from "./metrics";
+import type { MeasureKey } from "@/lib/metrics/measures";
+import type { BusinessKind } from "./evidence";
+import { isRaiseNumbersEnabled } from "./flags";
+import { businessKind, metricReader, numberMenu, numberOptions, type MetricDeps, type MetricReader, type NumberMenu, type NumberOptions } from "./metrics";
+import { outlineIdFor } from "./outlines";
 import { RAISE_DOC_LIMITS as L, type DeckAudience, type DeckStage, type PackLine, type SourceLabel } from "./types";
 import type { MissingKey } from "./words";
 
@@ -65,8 +69,16 @@ export interface RaisePack {
   lines: PackLine[];
   /** The brand voice, for tone only. */
   voice: string | null;
-  /** Which numbers have data: never their values. */
+  /** Which numbers have data: never their values. S1's three, which the S1 paths read. */
   numbers: NumberOptions;
+  /** RAISE_NUMBERS_ENABLED: the brand's kind of business, for the evidence; null when off. */
+  kind: BusinessKind | null;
+  /**
+   * RAISE_NUMBERS_ENABLED: what this deck's readers look for and what the brand holds of it
+   * (`evidence`), and the numbers a draft may ask for (`lines`): sizes and trends, never figures.
+   * Null when off, or when it couldn't be read: the S1 numbers then stand.
+   */
+  menu: NumberMenu | null;
   /** The team slide's people come only from these. */
   authors: PackAuthor[];
   missing: MissingKey[];
@@ -153,15 +165,24 @@ function productLines(repos: RepoMap[]): Line[] {
 
 const siteQuestions = (brand: string) => (brand ? [`What ${brand} does and who it is for`, `${brand} prices`] : ["What the business does and who it is for", "Prices"]);
 
-/** The pack for a deck of this kind. */
-export async function raiseContext(ctx: TenantContext, ask: { audience: DeckAudience; stage: DeckStage }, deps: RaisePackDeps = {}): Promise<RaisePack> {
+/**
+ * The pack for a deck of this kind. `typed`: what the deck's typed numbers say they are, so an item
+ * already typed isn't asked for again.
+ */
+export async function raiseContext(ctx: TenantContext, ask: { audience: DeckAudience; stage: DeckStage; typed?: readonly MeasureKey[] }, deps: RaisePackDeps = {}): Promise<RaisePack> {
   const db = deps.db;
   const tenant = await soft("tenant", () => (deps.loadTenant ?? getTenantById)(ctx.tenantId), null);
   const map = await soft("brand map", () => (deps.brandMap ?? ((c) => decidedBrandMap(c, db)))(ctx), null);
   const brandName = clean(map?.identity.name) || clean(tenant?.tenantName);
   const reader = deps.reader ?? metricReader(ctx, deps.metrics ?? { db });
+  const numbersOn = isRaiseNumbersEnabled();
+  const outline = outlineIdFor(ask.audience, ask.stage);
+  const evidence = async () => {
+    const kind = await businessKind(reader, tenant?.businessProfile?.answers?.run);
+    return { kind, menu: await numberMenu(reader, { outline, kind, typed: ask.typed }) };
+  };
 
-  const [situations, strategy, watched, sites, repos, authors, facts, numbers] = await Promise.all([
+  const [situations, strategy, watched, sites, repos, authors, facts, numbers, held] = await Promise.all([
     soft("situations", () => (deps.situations ?? ((c) => (isBrandMapSituationsEnabled() ? listSituations(c, { db }) : Promise.resolve([]))))(ctx), [] as BrandMapSituation[]),
     soft("brand strategy", () => (deps.strategy ?? ((c) => readBrandStrategy(c, { db })))(ctx), null),
     soft("competitors", () => (deps.competitors ?? (async (c) => (isCompetitorsEnabled() ? (await listCompetitors(c, { db })).map((x) => ({ name: x.name, url: x.website })) : [])))(ctx), [] as Array<{ name: string; url?: string }>),
@@ -170,6 +191,7 @@ export async function raiseContext(ctx: TenantContext, ask: { audience: DeckAudi
     soft("team list", () => (deps.authors ?? ((c) => forTenant(c, db).brandAuthors.find({ limit: 20 })))(ctx), [] as BrandAuthor[]),
     soft("about your business", () => (deps.facts ?? ((c) => listBusinessFacts(c, { db })))(ctx), [] as BusinessFact[]),
     soft("numbers", () => numberOptions(reader), { waitlist: { weeks: 12, hasData: false }, growth: { hasData: false }, launches: null } as NumberOptions),
+    numbersOn ? soft("what investors and lenders look for", evidence, null) : null,
   ]);
 
   const raw: Record<PackPart, Line[]> = {
@@ -233,23 +255,35 @@ export async function raiseContext(ctx: TenantContext, ask: { audience: DeckAudi
     }
   }
 
+  // With the evidence, numbers a slide expects are its Needs (evidence.ts): demand, sales and
+  // repayment give way to them, and a lender pack also asks when the business started trading and
+  // how much of the owner's own money goes in.
+  const menu = held?.menu ?? null;
   const missing: MissingKey[] = [];
   if (!team.length) missing.push("team");
   if (ask.audience === "investor") {
     if (!parts.competition.length) missing.push("competition");
     if (!parts.site.length && !parts.identity.length) missing.push("site");
-    if (!numbers.waitlist.hasData) missing.push("demand");
+    if (!menu && !numbers.waitlist.hasData) missing.push("demand");
     missing.push("market", "raise");
+  } else if (menu) {
+    missing.push("trading", "borrow", "ownMoney");
   } else {
     missing.push("sales", "borrow", "repayment");
   }
+
+  // A lender pack never offers sign-ups or their growth with real numbers on, even when the
+  // evidence couldn't be read and S1's lines stand in for the menu: lenders look at sales.
+  const shown: NumberOptions = numbersOn && ask.audience === "lender" ? { ...numbers, waitlist: { weeks: numbers.waitlist.weeks, hasData: false }, growth: { hasData: false } } : numbers;
 
   return {
     brandName,
     parts,
     lines,
     voice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice }),
-    numbers,
+    numbers: shown,
+    kind: held?.kind ?? null,
+    menu,
     authors: team.map((a, i) => ({ ref: `A${i + 1}`, id: a.id, name: clean(a.name).slice(0, L.personName), role: clean(a.role).slice(0, L.personRole), bio: clean(a.bio) })),
     missing,
   };

@@ -81,6 +81,13 @@ export function signingKeyName(project) {
   return `projects/${project}/locations/us-central1/keyRings/yougrow-connect/cryptoKeys/outbound-signing`;
 }
 
+/** Firestore location to a matching Cloud Storage location. */
+export function storageLocationFor(firestoreLocation) {
+  if (!firestoreLocation || firestoreLocation === "nam5" || firestoreLocation === "nam7" || firestoreLocation.startsWith("us-")) return "US";
+  if (firestoreLocation === "eur3" || firestoreLocation.startsWith("europe-")) return "EU";
+  return firestoreLocation;
+}
+
 /** The private bucket for brand files and generated images (EMAIL_ASSET_BUCKET). */
 export function assetBucketName(project) {
   return `${project}-yougrow-assets`;
@@ -221,6 +228,10 @@ export const KEPT_OFF = {
     addon: null,
     why: "talking with Vizzy by voice needs GEMINI_LIVE_API_KEY, a Gemini API key from AI Studio on a project with billing, and sends the audio to the Gemini API outside your Google Cloud project; turn it on by hand once you accept that",
   },
+  WORK_TRANSCRIPTS_ENABLED: {
+    addon: "work-transcripts",
+    why: "needs a private bucket a region for coding session transcripts (addon:work-transcripts); then each organisation's owners turn them on, on Work keys",
+  },
   TRUSTED_CLIENT_IP_ENABLED: {
     addon: null,
     why: "measure the X-Forwarded-For shape your copy receives first (docs/self-host.md, Email and password sign-in)",
@@ -268,6 +279,55 @@ export function searchDatabaseArgs(project, database, location) {
       `--project=${project}`, "--async",
     ],
   };
+}
+
+// ---------------------------------------------------------------------------
+// Coding session transcripts (addon:work-transcripts)
+// ---------------------------------------------------------------------------
+
+/**
+ * One private bucket a region for coding session transcripts, beside that region's own database
+ * (the same mapping the asset bucket uses for its location). Must match TRANSCRIPT_BUCKET_ENV in
+ * src/lib/tenant/workTranscripts.ts and infra/work-transcripts/setup.sh.
+ */
+export const TRANSCRIPT_BUCKETS = [
+  { region: "us", env: "WORK_TRANSCRIPT_BUCKET_US", database: "(default)" },
+  { region: "eu", env: "WORK_TRANSCRIPT_BUCKET_EU", database: "signups-eu" },
+  { region: "asia", env: "WORK_TRANSCRIPT_BUCKET_ASIA", database: "signups-asia" },
+];
+
+/** Days a transcript part is kept: the buckets' one lifecycle rule (infra/work-transcripts/lifecycle.json). */
+export const TRANSCRIPT_KEEP_DAYS = 180;
+
+/** A region's transcript bucket: <project>-yougrow-work-us, -eu or -asia. */
+export function transcriptBucketName(project, region) {
+  return `${project}-yougrow-work-${region}`;
+}
+
+/**
+ * What is wrong with a transcript bucket, from `gcloud storage buckets describe --format=json` and
+ * its IAM policy (`get-iam-policy --format=json`): its place, private access, soft delete, the
+ * lifecycle rule and the runtime service account's one role. Empty means it is right.
+ * @param {any} bucket
+ * @param {any} policy
+ * @param {{ location: string, serviceAccount: string }} want
+ * @returns {string[]}
+ */
+export function transcriptBucketProblems(bucket, policy, want) {
+  const b = bucket && typeof bucket === "object" ? bucket : {};
+  const out = [];
+  if (String(b.location ?? "").toUpperCase() !== want.location.toUpperCase()) out.push(`it is in ${b.location ?? "an unknown place"}, not ${want.location} beside its region's database`);
+  if (b.uniform_bucket_level_access !== true) out.push("uniform bucket level access is off");
+  if (String(b.public_access_prevention ?? "").toLowerCase() !== "enforced") out.push("public access prevention isn't enforced");
+  const softDelete = Number(b.soft_delete_policy?.retentionDurationSeconds ?? 0);
+  if (softDelete > 0) out.push(`soft delete keeps deleted parts ${Math.round(softDelete / 86400)} days, so Remove isn't final at once`);
+  const rules = Array.isArray(b.lifecycle_config?.rule) ? b.lifecycle_config.rule : [];
+  if (!rules.some((r) => r?.action?.type === "Delete" && Number(r?.condition?.age) === TRANSCRIPT_KEEP_DAYS)) out.push(`no lifecycle rule deletes parts at ${TRANSCRIPT_KEEP_DAYS} days`);
+  const member = `serviceAccount:${want.serviceAccount}`;
+  const bindings = Array.isArray(policy?.bindings) ? policy.bindings : [];
+  const roles = bindings.filter((x) => Array.isArray(x?.members) && x.members.includes(member)).map((x) => x.role);
+  if (!roles.includes("roles/storage.objectUser")) out.push(`${want.serviceAccount} lacks roles/storage.objectUser on it`);
+  return out;
 }
 
 /** The switches an add-on turns on. LinkedIn also turns on the posting switches marked "x". */

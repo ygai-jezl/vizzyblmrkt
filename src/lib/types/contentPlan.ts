@@ -416,6 +416,52 @@ export const TextMarksSchema = z
   .optional()
   .catch(undefined);
 
+/** One point competitors' articles on an article's question make, in our words, with who makes it (COMPETITOR_COVERAGE_ENABLED). */
+export const TheirPointSchema = z.object({
+  text: z.string().min(1).max(160),
+  /** The competitors that make it, by name, once each. */
+  by: z.array(z.string().max(120)).max(5).default([]),
+});
+export type TheirPoint = z.infer<typeof TheirPointSchema>;
+
+/** One of their articles on the question: a page to beat. */
+export const TheirPageSchema = z.object({
+  title: z.string().max(300).default(""),
+  competitor: z.string().max(120).default(""),
+  publishedAt: z.string().max(40).nullable().default(null),
+  url: z.string().max(2000).default(""),
+  /** Its headings, only while it has no points of its own (read before reader version 4): shown on screen only, never to research or the writer, as they are their words. */
+  headings: z.array(z.string().max(200)).max(8).optional(),
+});
+export type TheirPage = z.infer<typeof TheirPageSchema>;
+
+/**
+ * What competitors' articles on an article's question cover (COMPETITOR_COVERAGE_ENABLED), worked out
+ * by research: their points grouped by meaning, most made first, with no figures; their pages to
+ * beat; and the brief's own questions none of their articles answer (absent when that couldn't be
+ * worked out in time). The server's: kept on every save. Never part of what the figure check reads.
+ */
+export const BlogTheirCoverageSchema = z.object({
+  points: z.array(TheirPointSchema).max(12).default([]),
+  pages: z.array(TheirPageSchema).max(5).default([]),
+  nobody: z.array(z.string().max(300)).max(10).optional(),
+  /** When it was worked out (ISO). */
+  at: z.string().max(40).default(""),
+});
+export type BlogTheirCoverage = z.infer<typeof BlogTheirCoverageSchema>;
+
+/**
+ * Which of their points the article covers (COMPETITOR_COVERAGE_ENABLED), matched by meaning against
+ * its parts each time it is written. The server's: a canvas save keeps the stored one.
+ */
+export const BlogTheirPointsSchema = z.object({
+  covered: z.array(z.string().max(160)).max(12).default([]),
+  missing: z.array(z.string().max(160)).max(12).default([]),
+  /** When it was checked (ISO). */
+  at: z.string().max(40).default(""),
+});
+export type BlogTheirPoints = z.infer<typeof BlogTheirPointsSchema>;
+
 /** The blog hub's brief. Lives on the plan; research fills it and the operator edits it. */
 export const BlogBriefSchema = z.object({
   /** The question the article answers — its H1. "" = research (or the writer) picks one. */
@@ -459,6 +505,9 @@ export const BlogBriefSchema = z.object({
   /** Marks of research's questions and the main question it chose (TextMarksSchema): a question a person only
    *  re-labelled is still research's words. The server's, kept on every save. Absent = none. */
   researchQuestions: TextMarksSchema,
+  /** What competitors' articles on its question cover (COMPETITOR_COVERAGE_ENABLED), as research last worked it
+   *  out. The server's, kept on every save; read leniently (one that doesn't parse reads as none). Absent = none. */
+  theirCoverage: BlogTheirCoverageSchema.optional().catch(undefined),
   /** The author's role, for the byline and the author box (CREATE_BLOG_EDITORIAL_ENABLED).
    *  Optional with no default, so briefs saved before parse exactly as they did. */
   authorRole: z.string().max(120).optional(),
@@ -564,9 +613,60 @@ export const BlogArticleDatesSchema = z.object({
 });
 export type BlogArticleDates = z.infer<typeof BlogArticleDatesSchema>;
 
-/** Why a live article is due, or soon due, a refresh (BLOG_FRESHNESS_ENABLED). */
-export const FRESHNESS_REASONS = ["age", "losing_clicks", "within_reach", "old_figure", "old_source", "dead_link", "new_questions", "no_page_date", "page_behind"] as const;
+/**
+ * Why a live article is due, or soon due, a refresh (BLOG_FRESHNESS_ENABLED). `their_new_points`
+ * (REFRESH_THEIR_POINTS_ENABLED) is never stored in an article's `reasons`: it is worked out when
+ * read from the record's `theirPoints` (theirNewPoints.ts), as a build without it reads `reasons`
+ * with a strict list and would refuse the whole plan.
+ */
+export const FRESHNESS_REASONS = ["age", "losing_clicks", "within_reach", "old_figure", "old_source", "dead_link", "new_questions", "no_page_date", "page_behind", "their_new_points"] as const;
 export type FreshnessReasonKind = (typeof FRESHNESS_REASONS)[number];
+/** The reasons worked out when read, never stored on the article. */
+export const DERIVED_FRESHNESS_REASONS: ReadonlySet<FreshnessReasonKind> = new Set<FreshnessReasonKind>(["their_new_points"]);
+
+const FreshnessReasonSchema = z.object({ kind: z.enum(FRESHNESS_REASONS), detail: z.string().max(200), hard: z.boolean() });
+
+/**
+ * A freshness record's reasons, read leniently: one of a kind this build doesn't know, or one worked
+ * out when read, is dropped rather than failing the article (and so its whole plan), 12 at most.
+ */
+const FreshnessReasonsSchema = z
+  .array(z.unknown())
+  .catch([])
+  .default([])
+  .transform((xs) =>
+    xs
+      .flatMap((x) => {
+        const r = FreshnessReasonSchema.safeParse(x);
+        return r.success && !DERIVED_FRESHNESS_REASONS.has(r.data.kind) ? [r.data] : [];
+      })
+      .slice(0, 12),
+  );
+
+/**
+ * What a competitor published since that this live article doesn't cover (REFRESH_THEIR_POINTS_ENABLED),
+ * on its freshness record: the competitor article that last raised it, with the points it covers
+ * that this article doesn't, cleared when the article is checked or updated. Which competitor
+ * articles were compared with it lives on the brand's freshness watch doc, which survives a sweep
+ * with the switch off and a rollback. A new field, so a build without it strips it and reads the
+ * rest of the record as it always did.
+ */
+export const FreshnessTheirPointsSchema = z.object({
+  raised: z
+    .object({
+      articleId: z.string().max(64),
+      competitor: z.string().max(120).default(""),
+      title: z.string().max(300).default(""),
+      url: z.string().max(2000).default(""),
+      /** When it was published (else when we found it), as a day or a time; null for not known. */
+      publishedAt: z.string().max(40).nullable().default(null),
+      missing: z.array(z.string().max(160)).max(8).default([]),
+      at: z.string().max(40),
+    })
+    .nullable()
+    .default(null),
+});
+export type FreshnessTheirPoints = z.infer<typeof FreshnessTheirPointsSchema>;
 /** The clocks a live article can have, in days (the owner's test, 2026-11-24). */
 export const FRESHNESS_CLOCKS = [20, 30, 45] as const;
 export type FreshnessClock = (typeof FRESHNESS_CLOCKS)[number];
@@ -585,10 +685,7 @@ export const BlogArticleFreshnessSchema = z.object({
   /** A person (or, later, a review) checked it and found nothing worth changing: the clock starts again. */
   checkedAt: z.string().max(40).nullable().default(null),
   state: z.enum(["fresh", "soon", "due"]),
-  reasons: z
-    .array(z.object({ kind: z.enum(FRESHNESS_REASONS), detail: z.string().max(200), hard: z.boolean() }))
-    .max(12)
-    .default([]),
+  reasons: FreshnessReasonsSchema,
   dueAt: z.string().max(40),
   sweptAt: z.string().max(40),
   /** The article's outbound links that answered 404 or 410 at the last weekly check. */
@@ -603,9 +700,11 @@ export const BlogArticleFreshnessSchema = z.object({
     .array(z.object({ at: z.string().max(40), kind: z.enum(["due", "checked", "updated"]), clockDays: z.number().int().min(1).max(365) }))
     .max(20)
     .default([]),
+  /** What a competitor published since that it doesn't cover (REFRESH_THEIR_POINTS_ENABLED). Absent: none looked at. */
+  theirPoints: FreshnessTheirPointsSchema.optional().catch(undefined),
 });
 export type BlogArticleFreshness = z.infer<typeof BlogArticleFreshnessSchema>;
-export type FreshnessReason = BlogArticleFreshness["reasons"][number];
+export type FreshnessReason = z.infer<typeof FreshnessReasonSchema>;
 
 /** What the writer proposed for a blog hub, and what the checks found. On the hub node. */
 export const BlogArticleMetaSchema = z.object({
@@ -620,6 +719,8 @@ export const BlogArticleMetaSchema = z.object({
   removedLinks: z.array(z.string().max(300)).max(20).default([]),
   /** The competitors' numbers the writer was shown at draft time (TheirFiguresSchema): both checks read them with the brief's. Absent = none. */
   theirFigures: TheirFiguresSchema,
+  /** Which of their points the copy covers, as last written (COMPETITOR_COVERAGE_ENABLED). The writer's: a canvas save keeps it. Absent = not checked. */
+  theirPoints: BlogTheirPointsSchema.optional().catch(undefined),
   /** When the fact check last ran on this copy (ISO); null = not yet. */
   checkedAt: z.string().nullable().default(null),
   /** What the fact check changed, for the operator to see. */

@@ -78,6 +78,8 @@ interface Shell {
   workVizzy: boolean;
   /** A task opens in place on Work's list (isWorkQuickEditEnabled(), from the server), for the How to drawer. */
   workQuickEdit: boolean;
+  /** Work keys are on (isWorkKeysEnabled(), from the server), for the How to drawer. */
+  workKeys: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), from the server), for the How to drawer. */
   onboarding: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), from the server), for the How to drawer. */
@@ -98,6 +100,8 @@ interface Shell {
   raiseFollowUps: boolean;
   /** The Raise kit is on, so brand search finds decks (isRaiseKitEnabled(), from the server), for the How to drawer. */
   raiseKit: boolean;
+  /** Real numbers in Raise kit decks (isRaiseNumbersEnabled(), from the server), for the How to drawer. */
+  raiseNumbers: boolean;
   /** Admins paste a list on People (isPasteEnabled(), from the server), for the How to drawer. */
   paste: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), from the server), for the How to drawer. */
@@ -169,6 +173,7 @@ export function ShellProvider({
   work = false,
   workVizzy = false,
   workQuickEdit = false,
+  workKeys = false,
   onboarding = false,
   onboardingVoice = false,
   settingsHistory = false,
@@ -179,6 +184,7 @@ export function ShellProvider({
   languageReaders = false,
   raiseFollowUps = false,
   raiseKit = false,
+  raiseNumbers = false,
   paste = false,
   vizzyPaste = false,
   assetTranslations = false,
@@ -246,6 +252,8 @@ export function ShellProvider({
   workVizzy?: boolean;
   /** A task opens in place on Work's list (isWorkQuickEditEnabled(), from the server): the How to drawer says how. */
   workQuickEdit?: boolean;
+  /** Work keys are on (isWorkKeysEnabled(), from the server): the How to drawer says so. */
+  workKeys?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), from the server): the How to drawer says so. */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), from the server): the How to drawer says so. */
@@ -266,6 +274,8 @@ export function ShellProvider({
   raiseFollowUps?: boolean;
   /** The Raise kit is on, so brand search finds decks (isRaiseKitEnabled(), from the server): the How to drawer says so. */
   raiseKit?: boolean;
+  /** Real numbers in Raise kit decks (isRaiseNumbersEnabled(), from the server): the How to drawer says so. */
+  raiseNumbers?: boolean;
   /** Admins paste a list on People (isPasteEnabled(), from the server): the How to drawer says so. */
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), from the server): the How to drawer says so. */
@@ -370,6 +380,7 @@ export function ShellProvider({
       work,
       workVizzy,
       workQuickEdit,
+      workKeys,
       onboarding,
       onboardingVoice,
       settingsHistory,
@@ -380,13 +391,14 @@ export function ShellProvider({
       languageReaders,
       raiseFollowUps,
       raiseKit,
+      raiseNumbers,
       paste,
       vizzyPaste,
       assetTranslations,
       pageLanguages,
       onCanvasSaved: journeyInContext || personInContext || raiseInContext ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyAddPerson, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, searchNoteReads, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, paste, vizzyPaste, assetTranslations, pageLanguages, saved, work, workVizzy, workQuickEdit],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyAddPerson, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, searchNoteReads, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, assetTranslations, pageLanguages, saved, work, workVizzy, workQuickEdit, workKeys],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

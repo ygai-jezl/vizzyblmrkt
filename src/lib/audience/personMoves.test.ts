@@ -46,6 +46,13 @@ describe("movesOf", () => {
     ];
     expect(movesOf({ added: ignored, removed: ignored })).toEqual([]);
   });
+
+  it("makes no move when someone becomes active in a product or stops being active", () => {
+    expect(movesOf({ added: ["active:pcn_app"], removed: [] })).toEqual([]);
+    expect(movesOf({ added: [], removed: ["active:pcn_app"] })).toEqual([]);
+    // Going quiet moves quiet only, never active.
+    expect(movesOf({ added: ["quiet:pcn_app"], removed: ["active:pcn_app"] }).map((m) => m.fieldId)).toEqual(["sys.quiet.pcn_app"]);
+  });
 });
 
 describe("moveEvents", () => {

@@ -4,18 +4,38 @@ import { getAdminContext } from "@/lib/auth/session";
 import type { AdminGate } from "@/lib/connect/admin";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { meaningsOf } from "@/lib/metrics/meanings";
+import { MEASURE_KEYS, measureOf, typedOnlyMeasure } from "@/lib/metrics/measures";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isRateLimited } from "@/lib/tenant";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import { deckChecks, type Check } from "./checks";
 import { draftDeck, type DraftDeps } from "./draft";
-import { isRaiseKitEnabled, isVizzyRaiseEnabled } from "./flags";
-import { fillBlock, metricReader, numberOptions, refreshBlocks, sameRequest, sameTyped, typedBlock, type MetricDeps, type MetricReader, type NumberOptions } from "./metrics";
+import type { MenuLine } from "./evidence";
+import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
+import {
+  aboutUnit,
+  businessKind,
+  deckCurrency,
+  fillBlock,
+  metricReader,
+  numberMenu,
+  numberOptions,
+  refreshBlocks,
+  sameRequest,
+  sameTyped,
+  typedAbouts,
+  typedBlock,
+  type MetricDeps,
+  type MetricReader,
+  type NumberOptions,
+} from "./metrics";
 import { kindLabel } from "./outlines";
 import { countRaiseDocs, deckTotals, deleteRaiseDoc, exportRaiseDoc, listRaiseDocs, readRaiseDoc, restoreRaiseVersion, saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
 import { keepTokens, talkSeconds, wordsOf } from "./text";
 import { loadDeckTheme, type DeckTheme, type ThemeDeps } from "./theme";
+import type { Tenant } from "@/lib/types/tenant";
+import { getTenantById } from "@/lib/tenant";
 import {
   BLOCK_ID,
   BLOCK_UNITS,
@@ -23,11 +43,13 @@ import {
   CompareSchema,
   LAYOUT_KEYS,
   NEED_ID,
+  PERIOD_MONTH,
   RAISE_DOC_LIMITS as L,
   SECTION_KEYS,
-  SERVER_MEANINGS,
   SLIDE_ID,
   SlidePersonSchema,
+  isServerMeaning,
+  isTypedAbout,
   newId,
   type DeckAudience,
   type DeckStage,
@@ -35,8 +57,9 @@ import {
   type PackLine,
   type RaiseDoc,
   type Slide,
+  type SlideNeed,
 } from "./types";
-import { NOTE_WORDS } from "./words";
+import { NOTE_WORDS, OP_ISSUES } from "./words";
 
 /**
  * The Raise kit's admin APIs (Content › Raise kit): origin, switch, sign-in and role, in that order,
@@ -79,6 +102,8 @@ export interface ApiDeps extends StoreDeps {
   granted?: (ctx: TenantContext) => Promise<boolean>;
   /** isRateLimited, for tests. */
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
+  /** The brand's record, for its kind of business (tests pass their own). */
+  loadTenant?: (id: string) => Promise<Tenant | null>;
 }
 
 export const canUseRaiseKit = (ctx: TenantContext, deps: Pick<ApiDeps, "granted"> = {}) => (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx);
@@ -112,6 +137,12 @@ export interface DeckView {
   versions: Array<{ n: number; note: string; by: "Vizzy" | "You" | "A teammate"; at: string; kept: boolean }>;
   sources: PackLine[];
   numberOptions: NumberOptions;
+  /**
+   * RAISE_NUMBERS_ENABLED: the numbers the brand holds that this deck's readers look for, slide by
+   * slide (evidence.ts), worked out when the deck is opened or made; null when off, after a save,
+   * a refresh or a restore, or when it couldn't be read.
+   */
+  menu: MenuLine[] | null;
   theme: DeckTheme;
   canEdit: boolean;
   /** Ask Vizzy to change a slide: an admin, Vizzy's switch, and the brand's plan. */
@@ -124,10 +155,29 @@ export function byLabel(by: string, ctx: Pick<TenantContext, "userId">): "Vizzy"
   return ctx.userId && by === ctx.userId ? "You" : "A teammate";
 }
 
-/** The deck as its page and Vizzy's card show it: checks, talk time, versions, numbers it can insert and the look. */
-export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader): Promise<DeckView> {
+/** What this deck's readers look for that the brand holds, by N ref, or null when it can't be read. */
+async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps: ApiDeps): Promise<MenuLine[] | null> {
+  try {
+    const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+    const kind = await businessKind(r, tenant?.businessProfile?.answers?.run);
+    return (await numberMenu(r, { outline: doc.outline.id, kind, typed: typedAbouts(doc.current.slides) })).lines;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The deck as its page and Vizzy's card show it: checks, talk time, versions, numbers it can insert
+ * and the look. `withMenu`: on opening or making a deck only, so a save or a refresh reads no more.
+ */
+export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean } = {}): Promise<DeckView> {
   const r = reader ?? metricReader(ctx, { db: deps.db, ...deps.metrics });
-  const [options, theme, granted] = await Promise.all([numberOptions(r), loadDeckTheme(ctx, deps.theme), canUseRaiseKit(ctx, deps).catch(() => false)]);
+  const [options, theme, granted, menu] = await Promise.all([
+    numberOptions(r),
+    loadDeckTheme(ctx, deps.theme),
+    canUseRaiseKit(ctx, deps).catch(() => false),
+    opts.withMenu && isRaiseNumbersEnabled() ? deckMenu(ctx, doc, r, deps) : null,
+  ]);
   const slides = doc.current.slides;
   const kept = new Set(doc.versions.map((v) => v.n));
   const canEdit = ctx.role === "admin";
@@ -148,6 +198,7 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     versions: doc.changes.map((c) => ({ n: c.n, note: c.note, by: byLabel(c.by, ctx), at: c.at, kept: kept.has(c.n) })),
     sources: doc.sources,
     numberOptions: options,
+    menu,
     theme,
     canEdit,
     canDraft: canEdit && granted && isVizzyRaiseEnabled(),
@@ -178,7 +229,7 @@ export async function createFromRequest(ctx: TenantContext, body: unknown, deps:
   if ((await countRaiseDocs(ctx, deps)) >= L.decks) return json({ error: "deck_limit" }, 409);
   const made = await draftDeck(ctx, { ...parsed.data, by: ctx.userId ?? "unknown" }, { db: deps.db, now: deps.now, metrics: deps.metrics, ...deps.draft });
   if (!made.ok) return failed(made);
-  return json({ doc: await deckView(ctx, made.value.doc, deps), drafted: made.value.drafted, warnings: made.value.warnings }, 201);
+  return json({ doc: await deckView(ctx, made.value.doc, deps, undefined, { withMenu: true }), drafted: made.value.drafted, warnings: made.value.warnings }, 201);
 }
 
 // ----- One deck --------------------------------------------------------------------------------
@@ -186,16 +237,21 @@ export async function createFromRequest(ctx: TenantContext, body: unknown, deps:
 export async function readFromRequest(ctx: TenantContext, docId: string, deps: ApiDeps = {}): Promise<Response> {
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);
-  return json({ doc: await deckView(ctx, doc, deps) });
+  return json({ doc: await deckView(ctx, doc, deps, undefined, { withMenu: true }) });
 }
 
 const Text = (max: number) => z.string().max(max);
+const RefId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/** One of YouGrow's numbers by registry key (never a typed only one), with its window and the launch or product it is about. */
 const ServerBlockInput = z.object({
   id: z.string().regex(BLOCK_ID).optional(),
-  meaning: z.enum(SERVER_MEANINGS),
-  grain: z.enum(["total", "week"]).default("total"),
+  meaning: z.enum(MEASURE_KEYS).refine((k) => !typedOnlyMeasure(measureOf(k)), "This number can only be typed."),
+  grain: z.enum(["total", "week", "month"]).default("total"),
   weeks: z.union([z.literal(4), z.literal(8), z.literal(12)]).optional(),
-  launchId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  months: z.union([z.literal(3), z.literal(6), z.literal(12)]).optional(),
+  days: z.union([z.literal(28), z.literal(90)]).optional(),
+  launchId: RefId.optional(),
+  productId: RefId.optional(),
 });
 const TypedBlockInput = z.object({
   id: z.string().regex(BLOCK_ID).optional(),
@@ -208,6 +264,10 @@ const TypedBlockInput = z.object({
   per: z.enum(["month", "year"]).nullable().optional(),
   series: z.array(z.object({ label: z.string().trim().max(24), value: z.number().finite().min(-L.maxValue).max(L.maxValue) })).max(L.series).optional(),
   from: z.string().trim().max(L.typedFrom).optional(),
+  /** Which registry number it is, from the closed list (TYPED_ABOUT), its month, and none for loan repayments. */
+  about: z.enum(MEASURE_KEYS).refine(isTypedAbout, "This number can't be typed.").optional(),
+  period: z.string().regex(PERIOD_MONTH).optional(),
+  none: z.literal(true).optional(),
 });
 const SlideInput = z.object({
   id: z.string().regex(SLIDE_ID).optional(),
@@ -233,10 +293,19 @@ const SaveBody = z.object({
 /**
  * A person's slides as stored slides. A server block they sent is kept frozen when it is the one
  * already stored, and filled now when it is new; a typed block keeps its stamps unless it changed,
- * then it is stamped with who typed it and when. Vizzy's originals are never taken from the client.
+ * then it is stamped with who typed it and when. A Need keeps what the server set on it (the
+ * evidence it asks for, the tool the person named) from the stored Need with its id. Vizzy's
+ * originals and a Need's server fields are never taken from the client.
  */
 export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: SlideInput[], reader: MetricReader): Promise<Slide[]> {
+  const numbersOn = isRaiseNumbersEnabled();
   const stored = new Map<string, MetricBlock>(doc.current.slides.flatMap((s) => s.blocks.map((b) => [b.id, b] as const)));
+  const storedNeeds = new Map<string, SlideNeed>();
+  for (const n of doc.current.slides.flatMap((s) => s.needs)) if (!storedNeeds.has(n.id)) storedNeeds.set(n.id, n);
+  const needOf = (n: SlideInput["needs"][number]): SlideNeed => {
+    const old = n.id ? storedNeeds.get(n.id) : undefined;
+    return { id: n.id ?? newId("nd"), text: n.text, ...(old?.evidence ? { evidence: old.evidence } : {}), ...(old?.wanted ? { wanted: old.wanted } : {}) };
+  };
   const sourceIds = new Set(doc.sources.map((s) => s.id));
   const slideIds = new Set<string>();
   const blockIds = new Set<string>();
@@ -256,7 +325,9 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
           blockIds.add(old.id);
           blocks.push(old);
         } else {
-          blocks.push(typedBlock({ ...typed, id: fresh(b.id, blockIds, "mb") }, { typedBy: ctx.userId ?? "unknown" }, reader.now));
+          // Off, what a typed number is, its month and none are left out, as in S1; a stored one sent back unchanged keeps them above.
+          const { about: _about, period: _period, none: _none, ...s1 } = typed;
+          blocks.push(typedBlock({ ...(numbersOn ? typed : s1), id: fresh(b.id, blockIds, "mb") }, { typedBy: ctx.userId ?? "unknown" }, reader.now));
         }
         continue;
       }
@@ -264,6 +335,9 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
       if (old && sameRequest(old, req)) {
         blockIds.add(old.id);
         blocks.push(old);
+      } else if (!numbersOn && !(isServerMeaning(b.meaning) && b.grain !== "month" && b.months === undefined && b.days === undefined)) {
+        // Off, only S1's three numbers fill: any other new one is left out (a stored one stays frozen above).
+        continue;
       } else {
         blocks.push((await fillBlock(reader, { ...req, id: fresh(b.id, blockIds, "mb") })).block);
       }
@@ -280,7 +354,7 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
       ...(s.people ? { people: s.people } : {}),
       blocks,
       notes: t(s.notes),
-      needs: s.needs.map((n) => ({ id: n.id ?? newId("nd"), text: n.text })),
+      needs: s.needs.map(needOf),
       sources: s.sources.filter((id) => sourceIds.has(id)),
     });
   }
@@ -295,6 +369,21 @@ export async function saveFromRequest(ctx: TenantContext, docId: string, body: u
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);
   if (doc.version !== parsed.data.baseVersion) return json({ error: "stale_version", version: doc.version }, 409);
+  // RAISE_NUMBERS_ENABLED: a typed number that says what it is takes that number's unit, as Vizzy's
+  // does; an amount with no currency takes the deck's; with none on the deck, the person picks one.
+  if (isRaiseNumbersEnabled()) {
+    const currency = deckCurrency(doc.current.slides);
+    for (const [si, s] of parsed.data.slides.entries()) {
+      for (const [bi, b] of s.blocks.entries()) {
+        if (b.meaning !== "typed") continue;
+        const unit = b.about ? aboutUnit(b.about) : null;
+        if (unit && unit !== b.unit) return invalid([{ path: ["slides", si, "blocks", bi, "unit"], message: OP_ISSUES.aboutUnit(unit) }]);
+        if (b.unit !== "money" || b.currency || b.none) continue;
+        if (!currency) return json({ error: "currency_needed" }, 400);
+        b.currency = currency;
+      }
+    }
+  }
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics });
   const slides = await slidesFromInput(ctx, doc, parsed.data.slides, reader);
   const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: parsed.data.baseVersion, title: parsed.data.title, slides, note: parsed.data.note, by: ctx.userId ?? "unknown" }, deps);
@@ -319,12 +408,12 @@ export async function refreshFromRequest(ctx: TenantContext, docId: string, body
   if (!doc) return json({ error: "not_found" }, 404);
   if (doc.version !== parsed.data.baseVersion) return json({ error: "stale_version", version: doc.version }, 409);
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics });
-  const { slides, changed } = await refreshBlocks(reader, doc.current.slides);
-  if (!changed.length) return json({ doc: await deckView(ctx, doc, deps, reader), changed: [] });
+  const { slides, changed, warnings } = await refreshBlocks(reader, doc.current.slides);
+  if (!changed.length) return json({ doc: await deckView(ctx, doc, deps, reader), changed: [], warnings });
   const note = NOTE_WORDS.refreshed(changed.map((c) => `slide ${c.slideN} ${c.name} ${c.from} to ${c.to}`));
   const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: doc.version, slides, note, by: ctx.userId ?? "unknown" }, deps);
   if (!saved.ok) return failed(saved);
-  return json({ doc: await deckView(ctx, saved.value.doc, deps, reader), changed });
+  return json({ doc: await deckView(ctx, saved.value.doc, deps, reader), changed, warnings });
 }
 
 const versionNumber = (raw: string) => (/^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : null);

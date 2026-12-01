@@ -22,7 +22,11 @@ def review_article(tool_context: ToolContext, article_id: str, move_on: bool = T
     with `move_on=False` it only says where the review is. Returns `review`: its `state`
     ("running", "ready for a person to look at", "nothing", "applied", "dismissed", "failed"),
     `now` (the step it is on), `changesProposed`, and `changes`, each with its `kind`, the words
-    it `replaces`, the words it puts `with`, `why`, its `evidence` and whether it `movesUpdated`.
+    it `replaces`, the words it puts `with`, `why`, its `evidence` (a fact, a question, a search,
+    a note, or, when keeping up with competitors is on, a point competitors cover that the
+    article doesn't, with who makes it) and whether it `movesUpdated`. A change standing on a
+    competitor's point covers it in the brand's own words, never their wording, figures, name or
+    link.
     Also `couldNotRead`, `reviewsLeftThisMonth` when one starts, `link` (the article in the app)
     and `meanings`. It never applies or dismisses a change: a person does that on the article.
     """

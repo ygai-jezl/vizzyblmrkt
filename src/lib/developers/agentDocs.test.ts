@@ -11,6 +11,7 @@ import SecurityDocs from "@/app/developers/security/page";
 import UsersDocs from "@/app/developers/users/page";
 import SiteSignupsDocs from "@/app/developers/site-signups/page";
 import WebhooksDocs from "@/app/developers/webhooks/page";
+import WorkDocs from "@/app/developers/work/page";
 import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import { EventRequestSchema, UserPatchSchema } from "@/lib/connect/v2/contract";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
@@ -26,6 +27,9 @@ import { STATE_NOTES, USER_FIELDS } from "./userFields";
 // Every switched page is shown, so its links, sections and Markdown are checked too.
 vi.hoisted(() => {
   process.env.LAUNCH_SITE_SIGNUPS_ENABLED = "true";
+  // Work for coding agents (K's Work slice) needs Work on too.
+  process.env.WORK_ENABLED = "true";
+  process.env.WORK_KEYS_ENABLED = "true";
 });
 
 const ORIGIN = "https://yougrow.test";
@@ -37,6 +41,7 @@ const PAGES: Record<string, () => ReactNode> = {
   "context-endpoint": ContextEndpointDocs,
   webhooks: WebhooksDocs,
   security: SecurityDocs,
+  work: WorkDocs,
   "open-source": OpenSourceDocs,
 };
 

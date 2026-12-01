@@ -4,7 +4,7 @@ import { isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnable
 import { isAiAnswersPlanningEnabled, isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { isCompetitorsUiEnabled } from "@/lib/competitors/flags";
+import { isCompetitorCoverageEnabled, isCompetitorsUiEnabled } from "@/lib/competitors/flags";
 import { isAutopilotEnabled, isNextUpEnabled, isNextUpKeepUpEnabled, isNextUpRepeatsEnabled } from "@/lib/autopilot/flags";
 import { isUsageMeterUiEnabled } from "@/lib/plans/flags";
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
@@ -490,6 +490,13 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
                 subject&apos;s questions are answered, when its last article went live, and how many articles competitors
                 wrote on it in the last 90 days. The top of the card says when, as in &quot;Chosen 27 Nov · checked
                 10:42&quot;. <strong>Yours</strong> stays as it was on the day the pick was chosen, and says that day.
+                {isCompetitorCoverageEnabled() ? (
+                  <>
+                    {" "}
+                    So does <strong>Them</strong>, which counts the competitors&apos; articles that answer the pick&apos;s own
+                    question, such as &quot;4 articles answer this, newest 12 Nov&quot;, in place of their count on the subject.
+                  </>
+                ) : null}
                 {isAutopilotEnabled()
                   ? " When the last pick leaves, the card says New picks soon, and Next up chooses again within a day, whatever your autopilot setting. Press Choose again to have them now. If every question on your map is already answered or planned, it says there is nothing left to suggest instead: add questions to your map for more."
                   : " When the last pick leaves, press Choose again for new ones."}

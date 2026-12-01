@@ -8,9 +8,11 @@ import { agentDedupeKey, SignalRefSchema, type AgentAction, type AgentActionId, 
 import type { Made } from "@/lib/types/loopStamp";
 import type { AddTaskBody } from "./inputs";
 import { ok, refuse, type WorkRefused, type WorkResult } from "./result";
-import { brandForTask, mapLimit, nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
-import { addTaskWith, type ChangeDone } from "./service";
+import { brandForTask, brandIn, mapLimit, nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
+import { agentSuggestionOtherRegion } from "./screenWords";
+import { addTaskWith, peopleOnly, type ChangeDone } from "./service";
 import {
+  actionKeyOf,
   addBodyOf,
   againAfter,
   alreadyAddedLine,
@@ -18,6 +20,7 @@ import {
   editedFields,
   editThenAddHref,
   NOT_NOW_DAYS,
+  seesAgentItem,
   seesSuggestion,
   SUGGESTION_DAYS,
   SuggestedTaskSchema,
@@ -25,7 +28,7 @@ import {
   WORK_SUGGEST_ACTION,
   type SuggestedTask,
 } from "./suggestion";
-import { WORK_LIMITS, WORK_TASK_ID, type WorkOrigin, type WorkTask } from "./types";
+import { WORK_KEY_ID, WORK_LIMITS, WORK_TASK_ID, type WorkKeyApp, type WorkOrigin, type WorkTask } from "./types";
 import type { Region } from "@/lib/types/tenant";
 import { checkMeasure, checkTypedLinks, placeForNew } from "./validate";
 
@@ -49,6 +52,11 @@ import { checkMeasure, checkTypedLinks, placeForNew } from "./validate";
  *
  * Who may see a suggestion follows Work's view (decision 7). Every decision forgets the brand's
  * cached Review count. Text from Vizzy is data shown as written, never instructions.
+ *
+ * A coding agent suggests the same way through its person's Work key (K's Work slice): the agent,
+ * who asked and whose key come from the scope's actor, never from what it sends. It keeps the same
+ * action and dedupe keys, so a suggestion someone dismissed stays away whoever suggests it again.
+ * Only a person adds or dismisses one.
  */
 
 /** How many times the same suggestion may come back under a new round. */
@@ -108,11 +116,32 @@ export type ProposeDone =
   /** Dismissed with Not now: it may come back on `again`. */
   | { outcome: "later"; action: AgentAction; again: string };
 
+/** Who a suggestion or a draft is from, by the scope's actor: Vizzy for a person's chat, or their coding agent and its key. */
+export function proposerOf(scope: WorkScope): { agent: "vizzy" | "coding_agent"; requestedBy: { type: "member" | "agent"; id: string }; key: { id: string; userId: string; app: string } | null } {
+  if (scope.actor.kind === "coding_agent") {
+    return { agent: "coding_agent", requestedBy: { type: "agent", id: scope.actor.keyId }, key: { id: scope.actor.keyId, userId: scope.userId, app: scope.actor.app } };
+  }
+  return { agent: "vizzy", requestedBy: { type: "member", id: scope.userId }, key: null };
+}
+
 /**
- * Make a Vizzy suggestion for Work, checked as an add would be: the brand (the session brand's own
- * in the brand view, the whole business only for those who see it), the session brand's region,
- * the typed links and the measure. Origin, the dedupe key, the target id, the Review link and the
- * expiry are set here; details are kept when decided.
+ * Where the open round of a suggestion waits, for the person whose agent asked for the same again:
+ * Vizzy's in Tasks Vizzy suggests, for everyone who sees its brand; a coding agent's in From your
+ * coding agents, for its key's person and the owners only (plan decision 13), so `sees` says
+ * whether this person finds it there.
+ */
+export function openRoundOf(scope: Pick<WorkScope, "owner" | "userId">, a: AgentAction): { by: "vizzy" } | { by: "coding_agent"; sees: boolean; keyUserId: string | null } {
+  if (a.agent !== "coding_agent") return { by: "vizzy" };
+  const keyUserId = actionKeyOf(a)?.userId ?? null;
+  return { by: "coding_agent", sees: seesAgentItem(scope, keyUserId), keyUserId };
+}
+
+/**
+ * Make a suggestion for Work (Vizzy's, or a coding agent's through its Work key), checked as an
+ * add would be: the brand (the session brand's own in the brand view, the whole business only for
+ * those who see it), the session brand's region, the typed links and the measure. Origin, the
+ * dedupe key, the target id, the Review link and the expiry are set here; details are kept when
+ * decided.
  */
 export async function proposeWorkSuggestion(scope: WorkScope, input: ProposeInput, deps: WorkDeps = {}): Promise<WorkResult<ProposeDone>> {
   const now = nowOf(deps);
@@ -122,7 +151,11 @@ export async function proposeWorkSuggestion(scope: WorkScope, input: ProposeInpu
   const task = parsed.data;
   const place = placeForNew(scope, task.brandId);
   if ("error" in place) return place;
-  if (place.region !== scope.session.region) return refuse("suggestion_other_region");
+  const from = proposerOf(scope);
+  if (place.region !== scope.session.region) {
+    const there = brandIn(scope, place.brandId)?.name;
+    return from.key && there ? refuse("suggestion_other_region", agentSuggestionOtherRegion(there, scope.session.name)) : refuse("suggestion_other_region");
+  }
   const brand = brandForTask(scope, { brandId: place.brandId });
   const links = await checkTypedLinks(scope, task.typedLinks, { brand, current: [] }, deps);
   if (!links.ok) return links;
@@ -165,16 +198,18 @@ export async function proposeWorkSuggestion(scope: WorkScope, input: ProposeInpu
       scope.ctx,
       {
         dedupeKey: key,
-        agent: "vizzy",
+        agent: from.agent,
         action: WORK_SUGGEST_ACTION,
         // The id the task takes once a person adds it.
         target: { type: "work_task", id: newWorkTaskId() },
         personId: null,
-        proposal: { task: stored },
+        // A coding agent's names its key, so Review knows whose agent asked.
+        proposal: { task: stored, ...(from.key ? { key: from.key } : {}) },
         basis: null,
         signals: evidence,
-        review: { kind: "work_suggestion", href: editThenAddHref(id) },
-        requestedBy: { type: "member", id: scope.userId },
+        // A coding agent's waits in From your coding agents, a Vizzy one in Tasks Vizzy suggests.
+        review: { kind: from.key ? "work_agent" : "work_suggestion", href: editThenAddHref(id) },
+        requestedBy: from.requestedBy,
         expiresAt: new Date(now.getTime() + SUGGESTION_DAYS * DAY_MS).toISOString(),
         // The pair (what Vizzy proposed, the task as added or why it was dismissed) is the label a
         // later edits learner reads, so it outlives the decision.
@@ -257,12 +292,14 @@ export interface SuggestionForForm {
   actionId: AgentActionId;
   rev: number;
   suggestion: SuggestedTask;
+  /** A coding agent's suggestion: the Work key it came through, so the page names the agent, not Vizzy. Null for Vizzy's. */
+  agent: { id: string; userId: string; app: WorkKeyApp } | null;
 }
 
 export async function suggestionForForm(scope: WorkScope, id: AgentActionId, deps: WorkDeps = {}): Promise<WorkResult<SuggestionForForm>> {
   const r = await openSuggestion(scope, id, deps);
   if (!r.ok) return r;
-  return ok({ actionId: r.open.action.id, rev: r.open.action.rev, suggestion: r.open.suggestion });
+  return ok({ actionId: r.open.action.id, rev: r.open.action.rev, suggestion: r.open.suggestion, agent: actionKeyOf(r.open.action) });
 }
 
 /** The task as added, for the suggestion's result: what an edits learner compares with the proposal. */
@@ -293,18 +330,24 @@ export interface AddedFromSuggestion extends ChangeDone {
  * in one transaction.
  */
 export async function addSuggestion(scope: WorkScope, input: { actionId: AgentActionId; rev: number; task?: AddTaskBody }, deps: WorkDeps = {}): Promise<WorkResult<AddedFromSuggestion>> {
+  const people = peopleOnly(scope);
+  if (people) return people;
   const r = await openSuggestion(scope, input.actionId, deps);
   if (!r.ok) return r;
   const { action, suggestion } = r.open;
   if (action.rev !== input.rev) return refuse("suggestion_changed");
   const body = input.task ?? addBodyOf(suggestion);
   const edited = input.task ? editedFields(suggestion, body) : [];
-  const origin: WorkOrigin = { kind: "suggestion", agent: "vizzy", agentActionId: action.id, evidence: action.signals.slice(0, WORK_LIMITS.evidence), by: scope.userId };
+  // A coding agent's suggestion keeps the key it came through on the task's origin.
+  const keyId = action.agent === "coding_agent" ? suggestionKeyId(action) : null;
+  if (action.agent === "coding_agent" && !keyId) return refuse("suggestion_missing");
+  const agent = keyId ? ("coding_agent" as const) : ("vizzy" as const);
+  const origin: WorkOrigin = { kind: "suggestion", agent, ...(keyId ? { keyId } : {}), agentActionId: action.id, evidence: action.signals.slice(0, WORK_LIMITS.evidence), by: scope.userId };
   const added = await addTaskWith(scope, body, origin, deps, {
     id: action.target.id,
     tool: input.task ? "review_edit" : "review_add",
     suggestion: {
-      ...(suggestion.proposed ? { proposed: { ...suggestion.proposed, by: "vizzy" as const } } : {}),
+      ...(suggestion.proposed ? { proposed: { ...suggestion.proposed, by: agent } } : {}),
       accept: { id: action.id, by: { type: "member", id: scope.userId }, expectRev: input.rev, result: (task) => ({ task: resultTaskOf(task), edited }) },
     },
   });
@@ -313,12 +356,20 @@ export async function addSuggestion(scope: WorkScope, input: { actionId: AgentAc
   return ok({ ...added.value, edited }, 201);
 }
 
-/** Dismiss a suggestion, with the reason the person tapped (or none), keeping what Vizzy proposed. */
+/** The Work key a coding agent's suggestion came through, from its proposal; null when it names none. */
+export function suggestionKeyId(a: Pick<AgentAction, "proposal">): string | null {
+  const id = (a.proposal as { key?: { id?: unknown } } | null)?.key?.id;
+  return typeof id === "string" && WORK_KEY_ID.test(id) ? id : null;
+}
+
+/** Dismiss a suggestion, with the reason the person tapped (or none), keeping what was proposed. */
 export async function dismissSuggestion(
   scope: WorkScope,
   input: { actionId: AgentActionId; rev: number; why?: DeclineWhy },
   deps: WorkDeps = {},
 ): Promise<WorkResult<{ again: "30_days" | "never"; line: string }>> {
+  const people = peopleOnly(scope);
+  if (people) return people;
   const r = await openSuggestion(scope, input.actionId, deps);
   if (!r.ok) return r;
   const { action, suggestion } = r.open;

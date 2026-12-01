@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { insightsTiles } from "./tiles";
-import { loadInsightsOverview, loadSignupSources, loadWeeklySignups } from "./overview";
+import { liveProductConnections, loadInsightsOverview, loadSignupSources, loadWeeklySignups } from "./overview";
 import { loadEmailInsights } from "./email";
 import { loadJourneyInsights } from "./journeys";
 
@@ -96,6 +96,21 @@ describe("Insights loaders (Firestore fallbacks)", () => {
     expect(o.tiles[3]).toMatchObject({ value: "50%" });
     expect(o.funnel).toMatchObject({ waitlisted: 1 });
     expect(o.weeks).toHaveLength(12);
+  });
+
+  it("counts live production products only: through the product API, not revoked, not staging, not the sandbox", () => {
+    type C = { id: string; kind: "custom" | "sandbox"; status: "active" | "paused" | "revoked"; name: string; environment?: "staging" | "production" | null };
+    const c = (id: string, over: Partial<C> = {}): C => ({ id, kind: "custom", status: "active", name: "Acme app", environment: "production", ...over });
+    const list = [
+      c("prod"),
+      c("unnamed", { environment: null }),
+      c("paused", { status: "paused" }),
+      c("stg", { environment: "staging" }),
+      c("old", { status: "revoked" }),
+      c("suffix", { environment: null, name: "Acme app (staging)" }),
+      c("sandbox", { kind: "sandbox" }),
+    ];
+    expect(liveProductConnections(list).map((x) => x.id)).toEqual(["prod", "unnamed", "paused"]);
   });
 });
 

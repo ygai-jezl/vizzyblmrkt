@@ -94,6 +94,8 @@ describe("How we'll know it worked, as the picker holds it", () => {
       expect(MEANINGS[k].unit, k).not.toBe("date");
     }
     expect(meaningChoices({ operator: false, current: "people" })).toContain("people");
+    // The Raise kit's deck numbers name no family, so the picker never offers them.
+    for (const k of ["mrr", "monthlyRevenue", "activeProductUsers", "waitlistPeople", "retainedShare"]) expect(meaningChoices({ operator: true }), k).not.toContain(k);
   });
 
   it("looks at most as far back as product events are kept", () => {

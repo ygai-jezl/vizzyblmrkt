@@ -4,7 +4,7 @@ import { suppressEmail } from "@/lib/email/suppression";
 import { CONNECTION_ID, T0, TENANT_ID, ctx, seedUser, seedWorld, system } from "@/lib/lifecycle/testing/fixtures";
 import { listContacts } from "@/lib/admin/crm";
 import { setRecordFieldValues } from "@/lib/tenant";
-import { fieldOptionCounts, groupLabel, isFilterTag, isPeopleTag, listPeople, parseGroupTag, peopleFilters, PEOPLE_PAGE } from "./peopleList";
+import { countTag, fieldOptionCounts, groupLabel, isFilterTag, isPeopleTag, listPeople, parseGroupTag, peopleFilters, PEOPLE_PAGE } from "./peopleList";
 import { personIdOf, syncPerson } from "./personSync";
 import { saveFieldListChange, type FieldListChange } from "./fieldList";
 import { addPerson, withdrawHandConsent } from "./addPerson";
@@ -163,7 +163,34 @@ describe("an unnamed launch on the list", () => {
 describe("isPeopleTag", () => {
   it("accepts the groups the list shows and nothing else", () => {
     for (const ok of ["all", "launch:any", "launch:camp1", "via:site", "product:pcn_1", "stage:pcn_1:stuck", "quiet:pcn_1", "launches:many"]) expect(isPeopleTag(ok)).toBe(true);
-    for (const bad of ["", "everyone", "stage:pcn_1:asleep", "launch:a/b", "group:pcn_1:ws", "launches:all", "launches:"]) expect(isPeopleTag(bad)).toBe(false);
+    for (const bad of ["", "everyone", "stage:pcn_1:asleep", "launch:a/b", "group:pcn_1:ws", "launches:all", "launches:", "active:pcn_1"]) expect(isPeopleTag(bad)).toBe(false);
+  });
+});
+
+describe("countTag, for a deck's numbers", () => {
+  it("counts one group, or only those we can email, from this brand's people only", async () => {
+    const db = await world();
+    await suppressEmail(system, { email: "bea@customer.test", reason: "unsubscribe", source: "footer" }, db);
+    await syncPerson(ctx, "bea@customer.test", { db, nowMs: T0 + 3_600_000 });
+    expect(await countTag(ctx, "launch:any", { db })).toBe(2);
+    expect(await countTag(ctx, "launch:any", { db, canEmail: true })).toBe(1);
+    expect(await countTag(ctx, "via:site", { db })).toBe(1);
+    expect(await countTag(ctx, `product:${CONNECTION_ID}`, { db })).toBe(2);
+    expect(await countTag({ ...ctx, tenantId: "ten_other" }, "launch:any", { db })).toBe(0);
+  });
+
+  it("counts people active in a product, a tag the list never shows as a group", async () => {
+    const db = await world();
+    db.seed("contacts", "con_active_1", { tenantId: TENANT_ID, status: "active", memberOf: ["all", `active:${CONNECTION_ID}`, `product:${CONNECTION_ID}`], reach: "yes" });
+    db.seed("contacts", "con_active_2", { tenantId: "ten_other", status: "active", memberOf: ["all", `active:${CONNECTION_ID}`], reach: "yes" });
+    expect(await countTag(ctx, `active:${CONNECTION_ID}`, { db })).toBe(1);
+  });
+
+  it("refuses Everyone, which holds investors and partners, and anything that isn't a group", async () => {
+    const db = await world();
+    for (const bad of ["all", "added:hand", "field:fld_000000000001:yes", "everyone", "active:", "active:a/b"]) {
+      await expect(countTag(ctx, bad, { db }), bad).rejects.toThrow("not a group a deck may count");
+    }
   });
 });
 

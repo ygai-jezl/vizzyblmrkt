@@ -318,6 +318,25 @@ export async function getHomeAdminContext(): Promise<TenantContext | null> {
 }
 
 /**
+ * When the signed in person last signed in: `auth_time` from the verified session cookie (the
+ * sign in the session was made from, not the session's own age), with whose session it is. Null
+ * when there is no session, or it doesn't verify. Making a Work key asks for a sign in in the last
+ * 10 minutes (K's Work slice, plan decision 6), since a key can last a year against a 5 day session.
+ */
+export async function sessionSignedInAt(): Promise<{ userId: string; at: Date } | null> {
+  const jar = await cookies();
+  const session = jar.get(SESSION_COOKIE)?.value;
+  if (!session) return null;
+  try {
+    const decoded = await adminAuth().verifySessionCookie(session, true);
+    if (typeof decoded.auth_time !== "number" || !Number.isFinite(decoded.auth_time)) return null;
+    return { userId: decoded.uid, at: new Date(decoded.auth_time * 1000) };
+  } catch {
+    return null; // expired/invalid/revoked
+  }
+}
+
+/**
  * The EFFECTIVE context plus the home tenant id, from a SINGLE session
  * verification. The admin layout needs both: the effective (post-override)
  * context to scope the page, and the home tenant id so the brand switcher always

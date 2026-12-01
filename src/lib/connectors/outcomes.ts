@@ -1,6 +1,6 @@
 import { bareHost } from "@/lib/content/blog/freshnessPages";
 import type { MeaningKey } from "@/lib/metrics/meanings";
-import { OUTCOME_KINDS, OUTCOMES, connectionHref, givesSource, outcomeCoverage, type CoverageConnection, type KindCoverage, type OutcomeKind, type OutcomeSource } from "@/lib/metrics/outcomes";
+import { OUTCOME_KINDS, OUTCOMES, connectionHref, coverageFor, givesSource, outcomeCoverage, type CoverageConnection, type CoverageTable, type KindCoverage, type OutcomeKind, type OutcomeSource } from "@/lib/metrics/outcomes";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { DataConnection } from "@/lib/types/dataConnection";
 import { readByUse, type UseDeps, type UseRead, type UseResult, type UseRow } from "./byUse";
@@ -116,7 +116,8 @@ export function pageJoiner(pages: readonly OutcomePage[]): (row: Pick<UseRow, "k
   };
 }
 
-const coverageOf = (c: DataConnection): CoverageConnection => ({ id: c.id, connectorId: c.connectorId, status: c.status, account: c.account, grants: c.grants, createdAt: c.createdAt, health: c.health ? { state: c.health.state } : null });
+/** A connection as coverage needs it: never its secrets. */
+export const coverageOf = (c: DataConnection): CoverageConnection => ({ id: c.id, connectorId: c.connectorId, status: c.status, account: c.account, grants: c.grants, createdAt: c.createdAt, health: c.health ? { state: c.health.state } : null });
 
 /** The brand's connections as coverage needs them: never their secrets. */
 export async function coverageConnections(ctx: TenantContext, deps: Pick<UseDeps, "db"> = {}): Promise<CoverageConnection[]> {
@@ -124,9 +125,14 @@ export async function coverageConnections(ctx: TenantContext, deps: Pick<UseDeps
   return all.map(coverageOf);
 }
 
-/** What each kind of result can be measured from now, without reading any numbers. */
-export async function liveCoverage(ctx: TenantContext, deps: Pick<OutcomeDeps, "db" | "catalog"> = {}): Promise<KindCoverage[]> {
-  return outcomeCoverage(await coverageConnections(ctx, deps), (deps.catalog ?? listConnectors)());
+/**
+ * What each kind of a table can be measured from now, without reading any numbers: How it went's
+ * kinds of result (OUTCOMES) unless a feature passes its own table, as a deck does.
+ */
+export function liveCoverage(ctx: TenantContext, deps?: Pick<OutcomeDeps, "db" | "catalog">): Promise<KindCoverage[]>;
+export function liveCoverage<K extends string>(ctx: TenantContext, deps: Pick<OutcomeDeps, "db" | "catalog">, table: CoverageTable<K>): Promise<KindCoverage<K>[]>;
+export async function liveCoverage(ctx: TenantContext, deps: Pick<OutcomeDeps, "db" | "catalog"> = {}, table: CoverageTable<string> = OUTCOMES): Promise<KindCoverage<string>[]> {
+  return coverageFor(table, await coverageConnections(ctx, deps), (deps.catalog ?? listConnectors)());
 }
 
 /**

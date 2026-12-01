@@ -36,4 +36,11 @@ describe("⌘K keywords", () => {
     // Other areas are the same either way.
     expect(areaKeywords("audience", true)).toEqual(areaKeywords("audience", false));
   });
+
+  it("offer Connect an AI app to Work, found by the words for a coding agent and its key (WORK_KEYS_ENABLED)", async () => {
+    vi.resetModules();
+    const { WORK_KEYS_ITEM } = await import("./CommandPalette");
+    expect(WORK_KEYS_ITEM).toMatchObject({ label: "Connect an AI app to Work", href: "/admin/work/keys" });
+    expect(WORK_KEYS_ITEM.keywords).toEqual(expect.arrayContaining(["work keys", "mcp", "claude code", "cursor", "coding agent"]));
+  });
 });

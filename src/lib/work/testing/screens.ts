@@ -1,6 +1,11 @@
+import { buildGate, nextWords, planLinkStates } from "../buildGate";
 import type { WorkRow } from "../list";
 import type { FormOptions, TaskScreen } from "../screens";
-import type { WorkLogRowOf, WorkTask } from "../types";
+import type { OutsidePlanState } from "../service";
+import { sessionRow } from "../sessions/view";
+import { NO_AGENTS } from "../taskAgents";
+import type { TypedLink, WorkLogRowOf, WorkTask } from "../types";
+import { aNote, aSession, agentId } from "./sessions";
 
 /**
  * Made-up task screens for Work's markup tests, written out as plain data so they draw the same
@@ -12,6 +17,10 @@ import type { WorkLogRowOf, WorkTask } from "../types";
  *   a decision and a plan approval, Vizzy's suggestion with a field changed, and Europe not answering.
  * - MEMBER: Sam, a member of Lumen Notes, in the brand view. "Interview 5 team admins", In progress,
  *   imported from a sheet, waiting on an open task, with a check for when that task is done.
+ * - BUILD (K's Work slice, Work keys on): Nina on Lumen, which builds software. #76 "Export notes as
+ *   Markdown", with plan v2 kept in Work and waiting for her after she chose Change it on v1, an
+ *   outside page for reference, Agent can build not ticked yet, a decision Claude Code drafted, and
+ *   Claude Code's session on its branch with pull request 251.
  *
  * No real people or brands.
  */
@@ -104,10 +113,13 @@ export const PLAIN: TaskScreen = {
     fromVizzy: false,
     decisions: [],
     plans: [],
+    planLinks: [],
+    gate: null,
+    next: null,
     checkLine: null,
     timeZone: "Asia/Singapore",
     names: {},
-    can: { delete: true, prAndSwitch: false, loopLine: false },
+    can: { delete: true, prAndSwitch: false, loopLine: false, agentCanBuild: false },
     regionsDown: [],
   },
   today: "2026-11-25",
@@ -124,6 +136,7 @@ export const PLAIN: TaskScreen = {
   afterRef: null,
   suggested: null,
   draftedDecision: null,
+  agents: NO_AGENTS,
 };
 
 const decision = (over: Partial<WorkLogRowOf<"decision">["decision"]>, at: string, n: string): WorkLogRowOf<"decision"> => ({
@@ -153,6 +166,24 @@ const decision = (over: Partial<WorkLogRowOf<"decision">["decision"]>, at: strin
 });
 
 const PLAN_URL = "https://docs.example.com/templates";
+
+/**
+ * DUE's plan link as taskPage() reads it: an outside page a person linked (no step, so no asker),
+ * approved by Nina's decision "b". With Work keys off, the gate and Next for the agent are null.
+ */
+const DUE_PLAN: OutsidePlanState = {
+  title: "Templates plan",
+  url: PLAN_URL,
+  planId: null,
+  version: "2",
+  step: null,
+  by: null,
+  at: null,
+  asked: null,
+  state: "approved",
+  decisionId: `wl_${"b".repeat(24)}`,
+  decided: { option: "a", by: "uid_nina", at: "2026-11-13T09:30:00.000Z", why: null },
+};
 
 export const DUE: TaskScreen = {
   ...chrome,
@@ -243,11 +274,14 @@ export const DUE: TaskScreen = {
         "b",
       ),
     ],
-    plans: [{ url: PLAN_URL, version: "2", title: "Templates plan", state: "approved", decisionId: `wl_${"b".repeat(24)}` }],
+    plans: [DUE_PLAN],
+    planLinks: [DUE_PLAN],
+    gate: null,
+    next: null,
     checkLine: "Work counted 212 notes made from a template from Lumen Notes' product since 17 Nov.",
     timeZone: "America/New_York",
     names: { uid_sam: "Sam" },
-    can: { delete: true, prAndSwitch: true, loopLine: false },
+    can: { delete: true, prAndSwitch: true, loopLine: false, agentCanBuild: false },
     regionsDown: [{ region: "eu", name: "Europe" }],
   },
   today: "2026-11-25",
@@ -280,6 +314,7 @@ export const DUE: TaskScreen = {
   afterRef: null,
   suggested: { from: "from your numbers", edited: [{ label: "Title", was: "Templates for notes" }], log: null },
   draftedDecision: null,
+  agents: NO_AGENTS,
 };
 
 export const MEMBER: TaskScreen = {
@@ -320,10 +355,13 @@ export const MEMBER: TaskScreen = {
     fromVizzy: false,
     decisions: [],
     plans: [],
+    planLinks: [],
+    gate: null,
+    next: null,
     checkLine: null,
     timeZone: "America/New_York",
     names: { uid_nina: "Nina" },
-    can: { delete: false, prAndSwitch: true, loopLine: false },
+    can: { delete: false, prAndSwitch: true, loopLine: false, agentCanBuild: false },
     regionsDown: [],
   },
   today: "2026-11-25",
@@ -353,6 +391,7 @@ export const MEMBER: TaskScreen = {
   afterRef: 18,
   suggested: null,
   draftedDecision: null,
+  agents: NO_AGENTS,
 };
 
 /** The three tasks as list rows, in the list's order: the due check first, then Must have. */
@@ -418,3 +457,160 @@ export const ROWS: WorkRow[] = [
     win: "Moves a number",
   },
 ];
+
+// --- BUILD: a task coding agents work on (K's Work slice) ------------------------------------------
+
+const KEY = "wk_ninalaptopaaaaaaaaaa";
+const AGENT = { kind: "coding_agent" as const, id: KEY };
+const BUILD_ID = id("h");
+const PLAN_V1 = `wp_${"c".repeat(20)}`;
+const PLAN_V2 = `wp_${"d".repeat(20)}`;
+const SAVED = "2026-11-26T09:58:00.000Z";
+
+const BUILD_LINKS: TypedLink[] = [
+  { kind: "plan", planId: PLAN_V2, title: "Export notes plan", version: "2", step: "plan", by: AGENT, at: SAVED, asked: { at: "2026-11-26T10:00:00.000Z", by: AGENT } },
+  { kind: "plan", url: "https://docs.example.com/export-spec", title: "Export spec", version: "3" },
+];
+
+/** Nina chose Change it on v1 of the plan, with why. */
+const CHANGE_IT: WorkLogRowOf<"decision"> = {
+  ...decision(
+    {
+      question: "Approve the plan",
+      options: [
+        { id: "a", label: "Approve" },
+        { id: "b", label: "Change it" },
+        { id: "c", label: "Not now" },
+      ],
+      recommended: null,
+      chosen: { option: "b", by: "uid_nina" },
+      agreed: null,
+      why: "Keep each export under 5 MB, and leave out images for now.",
+      plan: { planId: PLAN_V1, version: "1" },
+    },
+    "2026-11-26T09:40:00.000Z",
+    "e",
+  ),
+  taskId: BUILD_ID,
+};
+
+const BUILD_TASK = task({
+  id: BUILD_ID,
+  ref: 76,
+  title: "Export notes as Markdown",
+  description: "People want their notes out, one file a note.",
+  status: "in_progress",
+  stage: "build",
+  typedLinks: BUILD_LINKS,
+  agentCanBuild: null,
+  recent: [
+    { at: "2026-11-26T10:00:00.000Z", field: "typedLinks", who: AGENT },
+    { at: SAVED, field: "typedLinks", who: AGENT },
+    { at: "2026-11-25T08:30:00.000Z", field: "status", who: { kind: "person", id: "uid_nina" }, before: "todo", after: "in_progress" },
+    { at: "2026-11-24T16:00:00.000Z", field: "added", who: { kind: "person", id: "uid_nina" }, after: null },
+  ],
+});
+const BUILD_GATE = buildGate({ status: BUILD_TASK.status, agentCanBuild: false, repo: true, links: BUILD_LINKS, decisions: [CHANGE_IT] });
+
+const SESSION = aSession({
+  keyId: KEY,
+  agentSessionId: agentId(76),
+  branch: "feat/work-76-export-notes",
+  prs: [{ provider: "github", repo: "Lumen-Example/notes-app", number: 251 }],
+  taskIds: [BUILD_ID],
+  lastAt: "2026-11-26T10:30:00.000Z",
+  notes: { n: 1, lastAt: "2026-11-26T10:20:00.000Z", closingId: null, summaryId: null },
+});
+const SUMMARY = aNote({ ...SESSION, keyId: KEY }, { n: 1, kind: "compaction", trigger: "auto", text: "Read the notes store and the export route. Tables come out as text for now.", at: "2026-11-26T10:20:00.000Z" });
+
+export const BUILD: TaskScreen = {
+  ...DUE,
+  me: "uid_nina",
+  page: {
+    task: BUILD_TASK,
+    brandName: "Lumen Notes",
+    due: false,
+    blockers: [],
+    waiting: false,
+    checkTask: null,
+    fromVizzy: false,
+    decisions: [CHANGE_IT],
+    plans: planLinkStates(BUILD_LINKS, [CHANGE_IT]).filter((p): p is OutsidePlanState => p.url !== null),
+    planLinks: planLinkStates(BUILD_LINKS, [CHANGE_IT]),
+    gate: BUILD_GATE,
+    next: nextWords(BUILD_GATE, { name: () => "Nina", timeZone: "America/New_York" }),
+    checkLine: null,
+    timeZone: "America/New_York",
+    names: { uid_sam: "Sam" },
+    can: { delete: true, prAndSwitch: true, loopLine: false, agentCanBuild: true },
+    regionsDown: [],
+  },
+  today: "2026-11-26",
+  ideaNames: {},
+  makeIdeaHref: "/admin/launches/new?name=Export%20notes%20as%20Markdown&task=76",
+  checkPartLine: null,
+  afterRef: null,
+  suggested: null,
+  draftedDecision: null,
+  agents: {
+    buildsSoftware: true,
+    keys: { [KEY]: { app: "claude_code", userId: "uid_nina" } },
+    plans: {
+      [PLAN_V2]: { lines: 38, prior: "On v1 you chose Change it: “Keep each export under 5 MB, and leave out images for now.”", title: "Export notes plan, version 2", href: "/admin/work/76/plans/plan?v=2" },
+      [PLAN_V1]: { lines: 31, prior: null, title: "Export notes plan, version 1", href: "/admin/work/76/plans/plan?v=1" },
+    },
+    drafts: [
+      {
+        id: `aa_${"3".repeat(40)}`,
+        rev: 1,
+        question: "Which format do tables use?",
+        options: [
+          { id: "a", label: "GitHub tables" },
+          { id: "b", label: "HTML tables" },
+          { id: "c", label: "Plain text" },
+        ],
+        recommended: { option: "a", reason: "They open in most editors and match how notes show tables today." },
+        by: "Claude Code",
+      },
+    ],
+    sessions: {
+      rows: [
+        sessionRow(
+          {
+            session: { ...SESSION, notes: { ...SESSION.notes, summaryId: SUMMARY.id } },
+            keyName: "Laptop",
+            notes: [SUMMARY],
+            tasks: [{ id: BUILD_ID, ref: 76 }],
+            can: { remove: true, close: true, link: true, unlink: true, openTranscript: true, removeNoteText: true },
+            transcriptLine: "Only you, Lumen Notes' admins and Lumen's owners can open this transcript.",
+          },
+          { me: "uid_nina", names: { uid_sam: "Sam" }, now: new Date("2026-11-26T10:42:00.000Z"), timeZone: "America/New_York" },
+        ),
+      ],
+      more: 0,
+    },
+  },
+};
+
+/** BUILD as a list row: its plan waits for Nina. */
+export const BUILD_ROW: WorkRow = {
+  id: BUILD_ID,
+  ref: 76,
+  href: "/admin/work/76",
+  title: "Export notes as Markdown",
+  status: "in_progress",
+  statusLabel: "In progress",
+  tone: "blue",
+  closed: false,
+  mustHave: false,
+  fromVizzy: false,
+  prs: [],
+  stage: { n: 4, label: "Build" },
+  brand: "Lumen Notes",
+  madeIdea: false,
+  ideas: [],
+  waitingOn: null,
+  check: null,
+  win: null,
+  agent: "plan_waiting",
+};

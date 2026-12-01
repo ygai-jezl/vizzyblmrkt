@@ -224,12 +224,14 @@ export const ContactSchema = z.object({
   /**
    * Tags the People list filters on with one array-contains: `all`, `launch:any`,
    * `launch:<campaignId>`, `via:form`, `via:site`, `product:any`, `product:<connectionId>`,
-   * `stage:<connectionId>:<stage>`, `quiet:<connectionId>`, `group:<connectionId>:<id>`, and
-   * `added:hand` for someone added by hand. `field:<fieldId>:<optionId>` (a select, a status,
-   * each option of a multi select) and `field:<fieldId>:yes` (a ticked checkbox) belong to the
-   * field writer, at most 50, and only while the person is in Everyone (`all`): a sync keeps
-   * them, and `added:hand`, as they are (isCarriedTag in src/lib/audience/personLinks.ts). A
-   * group's id is the product's own, so it may hold `.` and `:`.
+   * `stage:<connectionId>:<stage>`, `quiet:<connectionId>`, `group:<connectionId>:<id>`,
+   * `active:<connectionId>` (active in that product inside its quiet clock: the Raise kit's
+   * decks count it, and the list has no group for it), and `added:hand` for someone added by
+   * hand. `field:<fieldId>:<optionId>` (a select, a status, each option of a multi select) and
+   * `field:<fieldId>:yes` (a ticked checkbox) belong to the field writer, at most 50, and only
+   * while the person is in Everyone (`all`): a sync keeps them, and `added:hand`, as they are
+   * (isCarriedTag in src/lib/audience/personLinks.ts). A group's id is the product's own, so it
+   * may hold `.` and `:`.
    */
   memberOf: z.array(z.string()).optional(),
   /** The best reach across their sources, unless a brand-wide opt-out stops everything. */

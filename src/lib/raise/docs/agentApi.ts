@@ -62,13 +62,23 @@ function blockOut(b: MetricBlock, now: Date) {
     ...(b.currency ? { currency: b.currency } : {}),
     ...(b.per ? { per: b.per } : {}),
     ...(b.periodWords ? { periodWords: b.periodWords } : {}),
+    // What it counts: the word that goes after its figure.
+    ...(b.noun ? { noun: b.noun } : {}),
     label: labelWords(b, now),
     asOf: b.asOf,
     source: b.source.kind,
+    ...(b.source.connector ? { connector: b.source.connector } : {}),
     ...(b.source.from ? { from: b.source.from } : {}),
     ...(b.source.saidInChat ? { saidInChat: true } : {}),
+    // A typed number: which registry number it is, and its month.
+    ...(b.about ? { about: b.about } : {}),
+    ...(b.period ? { period: b.period } : {}),
   };
 }
+
+/** Every meaning a deck's numbers show: each block's, a typed one's `about`, and talk time. */
+export const deckMeanings = (slides: readonly Slide[]) =>
+  meaningsOf([...new Set(slides.flatMap((s) => s.blocks.flatMap((b) => [b.meaning, ...(b.about ? [b.about] : [])]))), "talkSeconds"]);
 
 function slideOut(s: Slide, n: number, slideChecks: string[], now: Date) {
   const r = (t: string) => renderText(t, s.blocks).trim();
@@ -120,8 +130,8 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
       olderVersions: Math.max(0, doc.changes.length - VERSIONS_SHOWN),
     },
     // Which numbers YouGrow can put on a slide (never their values), and the launches by name.
-    numbers: { signups: options.waitlist.hasData, growth: options.growth.hasData, launches: options.launches },
-    meanings: meaningsOf([...new Set(slides.flatMap((s) => s.blocks.map((b) => b.meaning))), "talkSeconds"]),
+    numbers: { signups: options.waitlist.hasData, growth: options.growth.hasData, launches: options.launches?.map((l) => ({ id: l.id, name: l.name })) ?? null },
+    meanings: deckMeanings(slides),
     note: ONE_NOTE,
   };
 }

@@ -6,6 +6,7 @@ import { EVENT_NAME_RE } from "@/lib/types/productConnection";
 import type { CheckInput, MeasureInput, ThenInput } from "./inputs";
 import { PlanUrlSchema, SWITCH_NAME, startingDirection, WorkLinkSchema, type Look, type Measure, type MeasureKind, type RunsBetterWhat, type ThenMeasure, type TypedLink, type WorkLink } from "./types";
 import { WORK_COPY } from "./screenWords";
+import { planPageHref } from "./planView";
 
 /**
  * The add page's and the task page's forms as plain data (ADR-0020), and what each sends Work's
@@ -259,7 +260,10 @@ export function sameTypedLink(a: TypedLink, b: TypedLink): boolean {
     case "idea":
       return b.kind === "idea" && a.brandId === b.brandId && a.ideaId === b.ideaId;
     case "plan":
-      return b.kind === "plan" && a.url === b.url && (a.version ?? null) === (b.version ?? null);
+      if (b.kind !== "plan") return false;
+      if (a.planId || b.planId) return a.planId === b.planId;
+      // One page saved as both steps is two links; a person's new link without a step matches either.
+      return a.url === b.url && (a.version ?? null) === (b.version ?? null) && (a.step === undefined || b.step === undefined || a.step === b.step);
     case "loop_line":
       return b.kind === "loop_line" && (a.loopKind ?? null) === (b.loopKind ?? null) && (a.none ?? null) === (b.none ?? null);
   }
@@ -277,20 +281,29 @@ export function typedLinkWords(l: TypedLink, o: { ideaName?: (brandId: string, i
     case "plan": {
       let host = "";
       try {
-        host = new URL(l.url).hostname;
+        host = l.url ? new URL(l.url).hostname : "";
       } catch {
         host = "";
       }
-      return { label: l.title, where: `Plan${l.version ? `, version ${l.version}` : ""}${host ? ` · ${host}` : ""}` };
+      const step = l.step === "build" ? "Build plan" : "Plan";
+      const where = l.planId ? WORK_COPY.planKept : host;
+      return { label: l.title, where: `${step}${l.version ? `, version ${l.version}` : ""}${where ? ` · ${where}` : ""}` };
     }
     case "loop_line":
       return l.loopKind ? { label: l.loopKind, where: "Loop line" } : { label: `No loop line: ${l.none}`, where: "Loop line" };
   }
 }
 
-/** Where a typed link opens: a pull request on its host, a plan's page, an idea's Overview. Null for a switch or a loop line. */
-export function typedLinkHref(l: TypedLink, sessionBrandId: string): string | null {
-  if (l.kind === "plan") return l.url;
+/**
+ * Where a typed link opens: a pull request on its host, an outside plan's page, an idea's
+ * Overview, and with the task's ref a plan kept in Work on its plan page. Null for a switch, a
+ * loop line, or a kept plan without the ref.
+ */
+export function typedLinkHref(l: TypedLink, sessionBrandId: string, ref?: number): string | null {
+  if (l.kind === "plan") {
+    if (l.url) return l.url;
+    return l.planId && l.step && ref !== undefined ? planPageHref(ref, l.step, l.version ?? null) : null;
+  }
   if (l.kind === "pull_request") return l.provider === "github" ? `https://github.com/${l.repo}/pull/${l.number}` : `https://gitlab.com/${l.repo}/-/merge_requests/${l.number}`;
   if (l.kind === "idea") return l.brandId === sessionBrandId ? `/admin/launches/${encodeURIComponent(l.ideaId)}` : null;
   return null;

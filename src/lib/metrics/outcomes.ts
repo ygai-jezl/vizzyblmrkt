@@ -97,9 +97,16 @@ export interface CoverageConnection {
   health?: { state: HealthState } | null;
 }
 
-export type KindCoverage =
+/**
+ * Kinds of data a feature measures, each with its ways in, in order of choice: OUTCOMES for How it
+ * went, or a deck's evidence (src/lib/raise/docs/evidence.ts). Coverage reads them in key order.
+ */
+export type CoverageTable<K extends string> = Readonly<Record<K, { readonly sources: readonly OutcomeSource[] }>>;
+
+/** What one kind of a table can be measured from now. */
+export type KindCoverage<K extends string = OutcomeKind> =
   | {
-      kind: OutcomeKind;
+      kind: K;
       state: "measured";
       connectionId: string;
       connectorId: string;
@@ -109,9 +116,9 @@ export type KindCoverage =
       siteOnly: boolean;
       alsoConnected: Array<{ connectionId: string; connector: string }>;
     }
-  | { kind: OutcomeKind; state: "not_shared"; connectionId: string; connectorId: string; connector: string; href: string }
-  | { kind: OutcomeKind; state: "failed"; connectionId: string; connectorId: string; connector: string; href: string }
-  | { kind: OutcomeKind; state: "not_connected"; could: Array<{ connectorId: string; name: string; href: string; siteOnly: boolean }> };
+  | { kind: K; state: "not_shared"; connectionId: string; connectorId: string; connector: string; href: string }
+  | { kind: K; state: "failed"; connectionId: string; connectorId: string; connector: string; href: string }
+  | { kind: K; state: "not_connected"; could: Array<{ connectorId: string; name: string; href: string; siteOnly: boolean }> };
 
 export type CoverageState = KindCoverage["state"];
 
@@ -131,12 +138,17 @@ export function givesSource(m: Pick<ConnectorManifest, "uses" | "produces">, s: 
 }
 
 /**
- * For each kind of result, in OUTCOME_KINDS order: measured (and from which connection), not shared,
+ * For each kind of a table, in its key order: measured (and from which connection), not shared,
  * failed, or not connected (with what could give it). `catalog` is the connectors offered in this
  * build (registry.ts listConnectors); a connection to one that isn't offered counts for nothing.
- * Pure.
+ * A new kind of data reaches every table that names its use, with no change here. Pure.
  */
-export function outcomeCoverage(connections: readonly CoverageConnection[], catalog: readonly ConnectorManifest[], opts: CoverageOptions = {}): KindCoverage[] {
+export function coverageFor<K extends string>(
+  table: CoverageTable<K>,
+  connections: readonly CoverageConnection[],
+  catalog: readonly ConnectorManifest[],
+  opts: CoverageOptions = {},
+): KindCoverage<K>[] {
   const manifests = new Map(catalog.map((m) => [m.id, m] as const));
   const failed = new Set(opts.failed ?? []);
   const matched = opts.matched ?? {};
@@ -145,8 +157,8 @@ export function outcomeCoverage(connections: readonly CoverageConnection[], cata
   const broken = (c: CoverageConnection) => failed.has(c.id) || c.health?.state === "broken";
   const best = (a: CoverageConnection, b: CoverageConnection) => (matched[b.id] ?? 0) - (matched[a.id] ?? 0) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
-  return OUTCOME_KINDS.map((kind): KindCoverage => {
-    const outcome = OUTCOMES[kind];
+  return (Object.keys(table) as K[]).map((kind): KindCoverage<K> => {
+    const outcome = table[kind];
     const bySource = outcome.sources.map((s) => ({ s, list: live.filter((c) => givesSource(manifests.get(c.connectorId)!, s)) }));
     const usable = bySource.map(({ s, list }) => ({ s, list: list.filter((c) => shared(c.grants) && !broken(c)).sort(best) }));
     const pick = usable.find((u) => u.list.length);
@@ -175,6 +187,11 @@ export function outcomeCoverage(connections: readonly CoverageConnection[], cata
     }
     return { kind, state: "not_connected", could };
   });
+}
+
+/** For each kind of result, in OUTCOME_KINDS order (OUTCOMES' key order): How it went's coverage. Pure. */
+export function outcomeCoverage(connections: readonly CoverageConnection[], catalog: readonly ConnectorManifest[], opts: CoverageOptions = {}): KindCoverage[] {
+  return coverageFor(OUTCOMES, connections, catalog, opts);
 }
 
 /** "A", "A or B", "A, B or C". */

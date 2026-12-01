@@ -5,6 +5,7 @@ import { refreshHref } from "@/lib/content/blog/freshnessHref";
 import { WriteNext } from "@/components/admin/brand-kit/BrandMapCoverage";
 import { addedNote, type AddTopicsResult } from "@/lib/competitors/addTopics";
 import type { NextUpChip, NextUpDoc, NextUpDone, NextUpPick } from "@/lib/types/autopilot";
+import { THEM_ON_QUESTION } from "@/lib/nextUp/chipText";
 import { FoundTrays, type RunView } from "./FoundTrays";
 import { AutopilotSettingsCard } from "./AutopilotSettingsCard";
 
@@ -39,14 +40,17 @@ export function checkedLabel(iso: string, now: Date = new Date()): string {
   return d.toDateString() === now.toDateString() ? `checked ${clockTime(iso)}` : `checked ${shortDay(iso)} ${clockTime(iso)}`;
 }
 
-/** `asOf` (Next up keeping up): the day the Yours chip was true on, since it isn't checked again. */
+/** Chips said at pick time and never checked again: Yours (from brand search), and Them, their articles on the question (a meaning search). */
+const asChosen = (c: NextUpChip) => (c.kind === "you" && c.label === "Yours") || (c.kind === "them" && c.label === THEM_ON_QUESTION);
+
+/** `asOf` (Next up keeping up): the day the Yours and Them chips were true on, since they aren't checked again. */
 function Chips({ chips, asOf }: { chips: NextUpChip[]; asOf?: string }) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {chips.map((c, i) => (
         <span key={`${c.kind}-${i}`} className={`rounded-full border px-2 py-0.5 text-[11px] text-neutral-700 dark:text-neutral-300 ${CHIP[c.kind]}`}>
           <b className="font-medium">{c.label}:</b> {c.text}
-          {asOf && c.kind === "you" && c.label === "Yours" ? ` (${asOf})` : null}
+          {asOf && asChosen(c) ? ` (${asOf})` : null}
         </span>
       ))}
     </div>

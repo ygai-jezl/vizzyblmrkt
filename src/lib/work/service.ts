@@ -31,11 +31,13 @@ import { teamMemberNames } from "@/lib/team/names";
 import { isUsageMeterEnabled } from "@/lib/plans/flags";
 import { countsFor } from "@/lib/loops/count";
 import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isWorkKeysEnabled } from "./flags";
 import type { Region } from "@/lib/types/tenant";
+import { buildGate, decisionOrder, nextWords, planLinkStates, type Gate, type PlanLinkState } from "./buildGate";
 import { countForCheck, type EventLabel } from "./counted";
 import { importFileName, matchColumns, parseSheet, readSheet, type ImportRow } from "./import";
 import type { AddTaskBody, CheckActionBody, CheckInput, DecisionBody, EditTaskBody, ImportBody, WorkFilters } from "./inputs";
-import { draftRefusal, ok, refuse, type DraftedSave, type WorkRefused, type WorkResult } from "./result";
+import { draftRefusal, invalidInput, ok, refuse, type DraftedSave, type WorkRefused, type WorkResult } from "./result";
 import { checkAfterRead, checkForDonePart, checkOnDone, dayIn, lookAgain, morningOf, partOf } from "./schedule";
 import { brandForTask, brandIn, mapLimit, nowOf, regionName, seesTask, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
 import { stageById } from "./stages";
@@ -58,6 +60,7 @@ import {
   type WorkDecision,
   type WorkLogRowOf,
   type WorkOrigin,
+  type WorkSource,
   type WorkStatus,
   type WorkTask,
   withoutLoopLines,
@@ -75,7 +78,6 @@ import {
   unknownStatusesText,
   WORK_STATUS_LABEL,
   type ImportRowProblem,
-  type PlanState,
 } from "./words";
 
 /**
@@ -136,27 +138,32 @@ export function listOrder(a: { due: boolean; task: Pick<WorkTask, "mustHave" | "
   return b.task.updatedAt.localeCompare(a.task.updatedAt) || b.task.ref - a.task.ref;
 }
 
-/** Decisions oldest first: by time, and a row that replaces another always after it. */
-export function decisionOrder(a: WorkLogRowOf<"decision">, b: WorkLogRowOf<"decision">): number {
-  return a.at.localeCompare(b.at) || (b.decision.replaces === a.id ? -1 : a.decision.replaces === b.id ? 1 : a.id.localeCompare(b.id));
-}
+export { decisionOrder };
 
 /**
- * Each plan link's approval: the newest decision row for the same url and version. A change to
- * the link's url or version leaves the old rows in place, so it reads Not approved yet.
+ * Each plan link's approval: the newest decision row for the same version, a kept one by its id
+ * (planId) and an outside page by its url and version (src/lib/work/buildGate.ts).
  */
-export function planStates(links: readonly TypedLink[], decisions: ReadonlyArray<WorkLogRowOf<"decision">>): Array<{ url: string; version: string | null; title: string; state: PlanState; decisionId: string | null }> {
-  return links
-    .filter((l): l is Extract<TypedLink, { kind: "plan" }> => l.kind === "plan")
-    .map((l) => {
-      const rows = decisions
-        .filter((d) => d.decision.plan && d.decision.plan.url === l.url && (d.decision.plan.version ?? null) === (l.version ?? null) && d.decision.chosen)
-        .sort(decisionOrder);
-      const newest = rows[rows.length - 1];
-      const option = newest?.decision.chosen?.option;
-      const state: PlanState = option === "a" ? "approved" : option === "b" ? "change_it" : option === "c" ? "not_now" : "not_approved_yet";
-      return { url: l.url, version: l.version ?? null, title: l.title, state, decisionId: newest?.id ?? null };
-    });
+export function planStates(links: readonly TypedLink[], decisions: ReadonlyArray<WorkLogRowOf<"decision">>): PlanLinkState[] {
+  return planLinkStates(links, decisions);
+}
+
+/** An outside plan page's approval, which the task page's plan rows show. */
+export type OutsidePlanState = PlanLinkState & { url: string };
+
+export function outsidePlans(states: readonly PlanLinkState[]): OutsidePlanState[] {
+  return states.filter((s): s is OutsidePlanState => s.url !== null);
+}
+
+/** Whether a task has a connected repo to build in: its brand's, or for a whole business task any brand's. */
+export function taskHasRepo(scope: WorkScope, task: Pick<WorkTask, "brandId">): boolean {
+  const brand = brandForTask(scope, task);
+  return (brand ? brand.repos : scope.brands.flatMap((b) => b.repos)).length > 0;
+}
+
+/** The build gate for a task the person sees, from its decisions (src/lib/work/buildGate.ts). */
+export function gateFor(scope: WorkScope, task: WorkTask, decisions: ReadonlyArray<WorkLogRowOf<"decision">>): Gate {
+  return buildGate({ status: task.status, agentCanBuild: Boolean(task.agentCanBuild), repo: taskHasRepo(scope, task), links: task.typedLinks, decisions });
 }
 
 // --- Reading tasks -----------------------------------------------------------------------------
@@ -343,7 +350,7 @@ function viewOf(scope: WorkScope, task: WorkTask, map: ReadonlyMap<string, WorkT
       return s !== undefined && !finished(s);
     }),
     checkTask: task.check?.taskId ? mention(scope, map, task.check.taskId) : null,
-    fromVizzy: task.origin.kind === "suggestion",
+    fromVizzy: task.origin.kind === "suggestion" && task.origin.agent === "vizzy",
   };
 }
 
@@ -431,8 +438,12 @@ export async function dueChecks(scope: WorkScope, deps: WorkDeps = {}): Promise<
   return { tasks: views, regionsDown: downOf(down) };
 }
 
-/** The To do tasks ready to start that the person sees (work_ready), in Review's order: Must have, then stage, then ref. */
-export async function readyTasks(scope: WorkScope, deps: WorkDeps = {}): Promise<{ tasks: WorkTaskView[]; regionsDown: RegionDown[] }> {
+/**
+ * The To do tasks ready to start that the person sees (work_ready), in Review's order: Must have,
+ * then stage, then ref. `open` is every open task the read found that the person sees, so Review's
+ * plan asks (src/lib/work/review.ts) need no second read of the list.
+ */
+export async function readyTasks(scope: WorkScope, deps: WorkDeps = {}): Promise<{ tasks: WorkTaskView[]; regionsDown: RegionDown[]; open: WorkTask[] }> {
   const now = nowOf(deps);
   const loaded = await loadTasks(scope, { brandId: scope.view === "brand" ? scope.session.id : undefined, allClosed: false }, deps);
   const todo = loaded.tasks.filter((t) => t.status === "todo");
@@ -441,7 +452,7 @@ export async function readyTasks(scope: WorkScope, deps: WorkDeps = {}): Promise
   const map = await lookupMap(scope, loaded.tasks, wantedOf(todo), deps, down);
   const lookup = lookupOf(map);
   const ready = todo.filter((t) => isReadyToStart(t, now, lookup)).sort(readyOrder);
-  return { tasks: ready.map((t) => viewOf(scope, t, map, now)), regionsDown: downOf(down) };
+  return { tasks: ready.map((t) => viewOf(scope, t, map, now)), regionsDown: downOf(down), open: loaded.tasks.filter((t) => !isClosedStatus(t.status)) };
 }
 
 // --- One task ----------------------------------------------------------------------------------
@@ -452,11 +463,33 @@ async function taskByRef(scope: WorkScope, ref: number, deps: WorkDeps): Promise
   return task && seesTask(scope, task) ? task : null;
 }
 
-const writeOf = (scope: WorkScope, now: Date, tool: string = "work_page"): WorkWrite => ({
-  source: { who: { kind: "person", id: scope.userId }, tool, session: null },
-  at: now.toISOString(),
-  day: dayIn(now, scope.session.timeZone),
-});
+/**
+ * Who wrote a row, from the scope's actor: the person by user id, or their coding agent by its
+ * Work key's id, with the tool and the session its call named.
+ */
+export function sourceOf(scope: WorkScope, tool: string): WorkSource {
+  if (scope.actor.kind === "coding_agent") return { who: { kind: "coding_agent", id: scope.actor.keyId }, tool, session: scope.actor.session };
+  return { who: { kind: "person", id: scope.userId }, tool, session: null };
+}
+
+/** A write as the scope's actor, today in the session brand's time zone. A coding agent's names its key, which the store checks. */
+export function writeOf(scope: WorkScope, now: Date, tool: string = "work_page"): WorkWrite {
+  return {
+    source: sourceOf(scope, tool),
+    at: now.toISOString(),
+    day: dayIn(now, scope.session.timeZone),
+    ...(scope.actor.kind === "coding_agent" ? { viaKey: scope.actor.keyId } : {}),
+  };
+}
+
+/**
+ * The gates people keep (K's Work slice): adding, changing a task's fields, ticking Agent can
+ * build, marking a check, choosing a decision (approving a plan among them), deleting, importing,
+ * and accepting or dismissing a suggestion. A coding agent only suggests and records.
+ */
+export function peopleOnly(scope: WorkScope): WorkRefused | null {
+  return scope.actor.kind === "person" ? null : refuse("agent_not_allowed");
+}
 
 /** The line on a measure's check: what Work counted, or what it can't count. Null on any other check. `eventLabel` names an event as its catalog does. */
 export function checkLineOf(scope: WorkScope, task: WorkTask, eventLabel?: EventLabel): string | null {
@@ -522,13 +555,20 @@ export async function countShownChecks(scope: WorkScope, tasks: readonly WorkTas
 
 export interface WorkTaskPage extends WorkTaskView {
   decisions: Array<WorkLogRowOf<"decision">>;
-  plans: ReturnType<typeof planStates>;
+  /** The outside plan pages' approvals, as the task page's plan rows read them. */
+  plans: OutsidePlanState[];
+  /** Every plan link's approval, versions kept in Work among them. */
+  planLinks: PlanLinkState[];
+  /** The build gate, and what it tells a coding agent to do next (WORK_KEYS_ENABLED; null while off). */
+  gate: Gate | null;
+  next: string | null;
   /** On a measure's check: what Work counted, or what it can't count. */
   checkLine: string | null;
   timeZone: string;
   /** `{ userId: name }` for the people the task names who are on a team the person sees. */
   names: Record<string, string>;
-  can: { delete: boolean; prAndSwitch: boolean; loopLine: boolean };
+  /** agentCanBuild: the tick shows, where a pull request link can be. */
+  can: { delete: boolean; prAndSwitch: boolean; loopLine: boolean; agentCanBuild: boolean };
   regionsDown: RegionDown[];
 }
 
@@ -558,22 +598,29 @@ export async function readTaskPage(scope: WorkScope, ref: number, deps: WorkDeps
     task.origin.kind === "coding_agent" ? null : task.origin.by,
     task.check?.setBy,
     task.measure?.setBy,
-    ...task.recent.map((r) => r.who.id),
+    task.agentCanBuild?.by,
+    ...task.recent.map((r) => (r.who.kind === "person" ? r.who.id : null)),
     ...decisions.map((d) => d.decision.chosen?.by),
   ];
   // Each brand's team names, read side by side and kept in the brands' order, as one after another did.
   const per = await Promise.all(scope.brands.slice(0, 5).map((b) => teamMemberNames({ tenantId: b.id, region: b.region, source: "system" }, ids, { db: deps.controlDb, lookup: deps.lookup })));
   const names: Record<string, string> = Object.assign({}, ...per);
-  const brand = brandForTask(scope, task);
-  const repos = brand ? brand.repos : scope.brands.flatMap((b) => b.repos);
+  const repo = taskHasRepo(scope, task);
+  const keys = isWorkKeysEnabled();
+  const planLinks = planStates(task.typedLinks, decisions);
+  const gate = keys ? gateFor(scope, task, decisions) : null;
+  const timeZone = zoneForTask(scope, task);
   return ok({
     ...viewOf(scope, task, map, nowOf(deps)),
     decisions,
-    plans: planStates(task.typedLinks, decisions),
+    plans: outsidePlans(planLinks),
+    planLinks,
+    gate,
+    next: gate ? nextWords(gate, { name: (id) => (Object.hasOwn(names, id) ? names[id]! : "A former team member"), timeZone }) : null,
     checkLine: checkLineOf(scope, task),
-    timeZone: zoneForTask(scope, task),
+    timeZone,
     names,
-    can: { delete: scope.canDelete, prAndSwitch: repos.length > 0, loopLine: scope.operator },
+    can: { delete: scope.canDelete, prAndSwitch: repo, loopLine: scope.operator, agentCanBuild: keys && repo },
     regionsDown: downOf(found.unanswered),
   });
 }
@@ -798,6 +845,8 @@ export async function addTaskWith(
   deps: WorkDeps = {},
   opts: { id?: string; tool?: string; suggestion?: AddFromSuggestion } = {},
 ): Promise<WorkResult<ChangeDone>> {
+  const agent = peopleOnly(scope);
+  if (agent) return agent;
   const now = nowOf(deps);
   const place = placeForNew(scope, body.brandId);
   if ("error" in place) return place;
@@ -866,8 +915,14 @@ async function partsRead(scope: WorkScope, task: WorkTask, deps: WorkDeps): Prom
   return out;
 }
 
-/** Change a task: what the person sent, checked, then written with its change rows in one transaction. */
+/**
+ * Change a task: what the person sent, checked, then written with its change rows in one
+ * transaction. People only. Agent can build is a tick a person sets, where the task has a
+ * connected repo, and each tick or untick is a change row naming them.
+ */
 export async function editTask(scope: WorkScope, ref: number, body: EditTaskBody, deps: WorkDeps = {}): Promise<WorkResult<ChangeDone>> {
+  const agent = peopleOnly(scope);
+  if (agent) return agent;
   const now = nowOf(deps);
   const found = await taskByRef(scope, ref, deps);
   if (!found) return refuse("not_found");
@@ -881,6 +936,12 @@ export async function editTask(scope: WorkScope, ref: number, body: EditTaskBody
   }
   const checked = await checkFields(scope, body, found, { ...place, addedFrom: found.addedFrom }, deps, now);
   if (!checked.ok) return checked;
+  if (body.agentCanBuild !== undefined) {
+    if (!isWorkKeysEnabled()) return invalidInput([{ path: ["agentCanBuild"], message: "Agent can build comes with Work keys, which are off on this copy" }]);
+    if (body.agentCanBuild && !taskHasRepo(scope, { brandId: place.brandId })) return refuse("agent_build_no_repo");
+    // Ticking it again keeps who ticked it first.
+    checked.value.patch.agentCanBuild = body.agentCanBuild ? (found.agentCanBuild ?? { by: scope.userId, at: now.toISOString() }) : null;
+  }
   const zone = zoneForTask(scope, { brandId: place.brandId, addedFrom: found.addedFrom });
   const read = found.status === "done" && body.measure !== undefined ? await partsRead(scope, found, deps) : undefined;
   let settled: ReturnType<typeof settle> | null = null;
@@ -907,6 +968,8 @@ export async function editTask(scope: WorkScope, ref: number, body: EditTaskBody
 
 /** Delete a task (admins and owners): its log rows stay, with a "deleted" row. */
 export async function removeTask(scope: WorkScope, ref: number, deps: WorkDeps = {}): Promise<WorkResult<{ deleted: true; ref: number }>> {
+  const agent = peopleOnly(scope);
+  if (agent) return agent;
   if (!scope.canDelete) return refuse("forbidden_delete");
   const found = await taskByRef(scope, ref, deps);
   if (!found) return refuse("not_found");
@@ -925,6 +988,8 @@ export async function removeTask(scope: WorkScope, ref: number, deps: WorkDeps =
  *   check; Too soon to tell asks again 7 days on.
  */
 export async function actOnCheck(scope: WorkScope, body: CheckActionBody, deps: WorkDeps = {}): Promise<WorkResult<ChangeDone>> {
+  const agent = peopleOnly(scope);
+  if (agent) return agent;
   const now = nowOf(deps);
   let task = await taskByRef(scope, body.ref, deps);
   if (!task) return refuse("not_found");
@@ -981,14 +1046,18 @@ export type Recommended = NonNullable<WorkDecision["recommended"]>;
 /**
  * Record a decision on a task, append only: a changed mind is a new row that may name the one it
  * replaces. A plan approval ("Approve the plan": Approve, Change it, Not now) needs the plan link
- * with that url and version on the task, takes no recommendation, and so is refused when drafted.
+ * on the task, a version kept in Work by its id (planId) or an outside page by its url and
+ * version, takes no recommendation, and so is refused when drafted. People only: a coding agent
+ * drafts a decision, and a person chooses.
  */
 export async function recordDecision(
   scope: WorkScope,
   body: DecisionBody,
   deps: WorkDeps = {},
   opts: { recommended?: Recommended | null; tool?: string; draft?: DraftedSave & { taskId: string } } = {},
-): Promise<WorkResult<{ row: WorkLogRowOf<"decision">; plans: ReturnType<typeof planStates> }>> {
+): Promise<WorkResult<{ row: WorkLogRowOf<"decision">; plans: PlanLinkState[] }>> {
+  const agent = peopleOnly(scope);
+  if (agent) return agent;
   const now = nowOf(deps);
   const task = await taskByRef(scope, body.ref, deps);
   if (!task) return refuse("not_found");
@@ -1010,10 +1079,24 @@ export async function recordDecision(
     if (body.options && (body.options.length !== fixed.length || body.options.some((o, i) => o !== fixed[i]))) return refuse("plan_choice");
     if (!body.chosen || !["a", "b", "c"].includes(body.chosen)) return refuse("plan_choice");
     const plan = body.plan;
-    const link = task.typedLinks.find((l) => l.kind === "plan" && l.url === plan.url && (l.version ?? null) === (plan.version ?? null));
+    // A kept version by its id (the version it names must be its own, when given); an outside page by url and version.
+    const links = task.typedLinks.filter(
+      (l): l is Extract<TypedLink, { kind: "plan" }> =>
+        l.kind === "plan" && (plan.planId ? l.planId === plan.planId && (plan.version === undefined || plan.version === l.version) : l.planId === undefined && l.url === plan.url && (l.version ?? null) === (plan.version ?? null)),
+    );
+    // The same page and version under both steps: the step the approval names, else the changed
+    // mind's own step, else the one not decided yet.
+    const link =
+      links.length > 1
+        ? (links.find((l) => plan.step !== undefined && l.step === plan.step) ??
+          links.find((l) => replaced?.decision.plan?.step !== undefined && l.step === replaced.decision.plan.step) ??
+          links.find((l) => !planLinkStates([l], decisions)[0]!.decided) ??
+          links[0])
+        : links[0];
     if (!link) return refuse("plan_link_missing");
+    const approves: NonNullable<WorkDecision["plan"]> = link.planId ? { planId: link.planId, version: link.version! } : { url: link.url!, ...(link.version ? { version: link.version } : {}), ...(link.step ? { step: link.step } : {}) };
     const was = replaced?.decision.plan;
-    if (was && (was.url !== plan.url || (was.version ?? null) !== (plan.version ?? null))) return refuse("replaces_other");
+    if (was && ((was.planId ?? null) !== (approves.planId ?? null) || (was.url ?? null) !== (approves.url ?? null) || (was.version ?? null) !== (approves.version ?? null) || (was.step !== undefined && was.step !== approves.step))) return refuse("replaces_other");
     decision = {
       question: PLAN_APPROVAL_QUESTION,
       options: PLAN_APPROVAL_OPTIONS.map((o) => ({ id: o.id, label: o.label })),
@@ -1022,7 +1105,7 @@ export async function recordDecision(
       agreed: null,
       why: body.why || null,
       replaces: body.replaces ?? null,
-      plan: { url: plan.url, ...(plan.version ? { version: plan.version } : {}) },
+      plan: approves,
     };
   } else {
     if (isPlanApprovalQuestion(body.question!)) return refuse("plan_question");
@@ -1140,6 +1223,8 @@ async function readImport(scope: WorkScope, body: ImportBody, deps: WorkDeps) {
 
 /** The import dialog's preview: what each column fills, the first 20 rows, and what would be refused. */
 export async function previewImport(scope: WorkScope, body: ImportBody, deps: WorkDeps = {}): Promise<WorkResult<ImportPreview>> {
+  const agent = peopleOnly(scope);
+  if (agent) return agent;
   if (!scope.canImport) return refuse("forbidden_import");
   const r = await readImport(scope, body, deps);
   if (!r.ok) return r;
@@ -1163,6 +1248,8 @@ export async function previewImport(scope: WorkScope, body: ImportBody, deps: Wo
  * imports, or an import and a quick add, never give two tasks one ref.
  */
 export async function importTasks(scope: WorkScope, body: ImportBody, deps: WorkDeps = {}): Promise<WorkResult<ImportDone>> {
+  const agent = peopleOnly(scope);
+  if (agent) return agent;
   if (!scope.canImport) return refuse("forbidden_import");
   const now = nowOf(deps);
   const r = await readImport(scope, body, deps);
@@ -1258,9 +1345,13 @@ async function writeImport(
   return ok({ importId, imported, refused, unknownStatuses: r.unknownStatuses, nextRef: await peekWorkRefs(scope.organisationId, deps.controlDb) }, 201);
 }
 
-/** The caps a day's Log writes check: entries written in the organisation today, in every region. */
+/**
+ * The caps a day's Log writes check: entries written in the organisation today, in every region,
+ * by the scope actor's kind: people's (their 500), or coding agents' (their own 200), so agents
+ * never use up people's.
+ */
 export async function entriesToday(scope: WorkScope, day: string, deps: WorkDeps): Promise<number> {
-  return (await countWorkLog(scope.organisationId, { day, kind: "entry" }, deps)).count;
+  return (await countWorkLog(scope.organisationId, { day, kind: "entry", who: scope.actor.kind === "coding_agent" ? "coding_agent" : "person" }, deps)).count;
 }
 
 /** The brands a task may be tagged with, for the add page's picker: whole business only where allowed. */

@@ -18,6 +18,10 @@ import type { EntryState, WorkLink, WorkLogRow, WorkLogRowOf, WorkWho } from "./
  * - Carry over, on Today: what was in flight at the end of yesterday and has no entry today, so one
  *   tap logs today's entry for each (src/lib/work/log.ts). It is the same rule as In flight, so the
  *   count on the button is what the tap logs.
+ * - A coding session's workstream (K's Work slice, decision S17): Work writes its rows with the
+ *   session's id, and it is in flight like a typed one, carried day to day by itself. Carry over
+ *   leaves it out, since the session keeps it going and a person's entry would take its id away;
+ *   and Nothing logged yet counts what people typed, so a session's row never takes it away.
  *
  * Days are the viewer's brand's days. Pure.
  */
@@ -44,6 +48,8 @@ export interface InFlight {
   dayN: number;
   /** It started before the days the Log read, so Day N is at least this. */
   longer: boolean;
+  /** The coding session the newest entry is from (K's Work slice), or null for a typed workstream. */
+  sessionId: string | null;
 }
 
 export interface MovedTask {
@@ -110,6 +116,7 @@ export function inFlightOn(rows: readonly WorkLogRow[], day: string, timeZone: s
       since,
       dayN: daysBetween(since, day) + 1,
       longer,
+      sessionId: newest.sessionId ?? null,
     });
   }
   return out.sort((a, b) => b.at.localeCompare(a.at) || a.workstream.localeCompare(b.workstream));
@@ -118,20 +125,26 @@ export function inFlightOn(rows: readonly WorkLogRow[], day: string, timeZone: s
 /**
  * What Carry over logs on `day`: each workstream still in flight when the day before it ended, with
  * no entry on `day` itself, whoever wrote that entry. Before anyone has logged, that is all of
- * yesterday's In flight.
+ * yesterday's In flight but a coding session's, which its session keeps going by itself.
  */
 export function carryOverOn(rows: readonly WorkLogRow[], day: string, timeZone: string, readFrom: string): InFlight[] {
   const logged = new Set(rows.flatMap((r) => (r.kind === "entry" && dayIn(r.at, timeZone) === day ? [keyOf(r)] : [])));
-  return inFlightOn(rows, addDaysToKey(day, -1), timeZone, readFrom).filter((f) => !logged.has(keyOf(f)));
+  return inFlightOn(rows, addDaysToKey(day, -1), timeZone, readFrom).filter((f) => f.sessionId === null && !logged.has(keyOf(f)));
+}
+
+/** An entry a person typed or saved: not a coding agent's, and not a coding session's row. */
+export function isTypedEntry(e: Pick<WorkLogRowOf<"entry">, "source" | "sessionId">): boolean {
+  return e.source.who.kind === "person" && !e.sessionId;
 }
 
 /**
  * Today before anyone has logged (the canvas's Nothing logged yet): how many workstreams still open
  * from yesterday Carry over offers to log, from the day's `carry` count, or 0 when it offers
- * nothing. Never on a past day. The Log screen and get_work both read it.
+ * nothing. Never on a past day. Only what people typed counts as logged: a coding agent's entry or
+ * a session's row leaves the offer in place. The Log screen and get_work both read it.
  */
 export function carryOffer(day: Pick<LogDay, "entries"> & { today: boolean; carry: number }): number {
-  return day.today && day.entries.length === 0 ? day.carry : 0;
+  return day.today && !day.entries.some(isTypedEntry) ? day.carry : 0;
 }
 
 /** The Log for one day, from the rows read (newest first or any order), and the rail's days. */

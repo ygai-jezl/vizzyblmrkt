@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-113 types: 93 built and 20 planned.
+116 types: 96 built and 20 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -303,7 +303,7 @@ What is being talked about in the brand's area, found with Google Search groundi
 
 ### Competitor (`competitor`)
 
-A competitor the brand watches: their sitemap's pages, their news posts, monthly changes, the findings from articles read in full, and the strategy group a person put it in. What they write is worked out from those findings when asked, never stored.
+A competitor the brand watches: their sitemap's pages, their news posts, monthly changes, the findings from articles read in full (with COMPETITOR_COVERAGE_ENABLED, up to 8 main points of each in our words, with no figures), and the strategy group a person put it in. What they write is worked out from those findings when asked, never stored.
 
 - Status: built
 - Home: the brand's region
@@ -953,7 +953,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 
 ### Content (`content_plan`)
 
-An article, newsletter, ebook, post or journey email: its plan, drafts and the final text.
+An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers.
 
 - Status: built
 - Home: the brand's region
@@ -968,7 +968,7 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`
 - Numbers: none. A post's numbers are post results.
-- Made by: `blog_research`, `autopilot_research`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation` (see Learning)
+- Made by: `blog_research`, `autopilot_research`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points` (see Learning)
 
 ### Scrapbook clipping (`content_idea`)
 
@@ -1281,7 +1281,7 @@ The brand's three best next articles, one record per brand, worked out again as 
 - Erase: none. Worked out again each time.
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. A short list read by Vizzy through get_next_up.
-- Numbers: `repeatSimilarity`, `questionsLeftOut`, `questionsLinkedByMeaning`, `subjectQuestionsAnswered`, `subjectQuestions`, `subjectTheirArticles`, through `get_next_up`
+- Numbers: `repeatSimilarity`, `questionsLeftOut`, `questionsLinkedByMeaning`, `subjectQuestionsAnswered`, `subjectQuestions`, `subjectTheirArticles`, `questionTheirArticles`, through `get_next_up`
 - Made by: `next_up`, `next_up_order`, `refresh_share`, `competitor_topics`, `competitor_coverage`, `search_rerank`, `repeat_match`, `ai_answer_match` (see Learning)
 
 ### Autopilot run (`autopilot_run`)
@@ -1318,7 +1318,7 @@ Found live's working state: when to look at the brand's site next, which article
 
 ### Freshness watch (`freshness_watch`)
 
-Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. Each article's own clock and state live on the article.
+Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. With REFRESH_THEIR_POINTS_ENABLED, also when it first and last looked at what competitors published since. Each article's own clock and state live on the article, with the competitor articles compared with it and the one that raised it.
 
 - Status: built
 - Home: the brand's region
@@ -1425,14 +1425,14 @@ Something Vizzy heard about the business and an admin kept: a timeline, channel,
 
 ### Raise document (`raise_doc`)
 
-A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date, what it still needs, every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.
+A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date (YouGrow's own counts, a product's, a shared tool's with the connection it came from, or typed by the brand with what it is about and for when), what it still needs, every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.
 
 - Status: built
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
   - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1 and the newest 11 kept whole; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB.
-- Links: `brand_map` through the identity, audiences and situations a draft read; `brand_strategy` through the claims and competitor groups a draft read; `idea` through launchId on a People on a launch block (a launch is an idea's waitlist) (many)
+- Links: `brand_map` through the identity, audiences and situations a draft read; `brand_strategy` through the claims and competitor groups a draft read; `idea` through launchId on a People on a launch block (a launch is an idea's waitlist) (many); `product` through productId on a product's number block (many); `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many)
 - Erase:
   - `deleteRaiseDoc` in `src/lib/raise/docs/store.ts`, on removing the record (an admin deletes the deck on Content › Raise kit)
   - Gap: no path deletes a whole brand and everything it holds
@@ -1440,7 +1440,7 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Export:
   - `exportRaiseDoc` in `src/lib/raise/docs/store.ts`, on the team member themselves (an admin downloads the deck's data on its page)
 - Search: `raise_doc`
-- Numbers: `waitlistSignups`, `launchSignups`, `signupGrowth`, `talkSeconds`, through `get_raise_doc`
+- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, `talkSeconds`, through `get_raise_doc`
 - Made by: `raise_write`, `deck_outline`, `canvas.raise_deck` (see Learning)
 
 ### Work task (`work_task`)
@@ -1485,6 +1485,54 @@ The organisation's daily log on Work (ADR-0020): what people write each day (a w
 - Search: none. Found on Work's Log and by Vizzy's get_work.
 - Numbers: none. A log holds what people wrote and what changed; the counts the loops take from it have no meanings yet.
 - Made by: `vizzy_chat` (see Learning)
+
+### Work plan version (`work_plan`)
+
+One version of a task's plan kept in Work (K's Work slice, WORK_KEYS_ENABLED): its step (the Plan, or the Build plan), its number in the step (1 to 20), a title, the Markdown text (up to 100,000 characters), its SHA-256 and line count, who wrote it (a person, or a coding agent by its Work key, with the app and session), the version it replaces and when. The task's plan link for its step names the newest version by id, and a plan approval names the version's id, so the words a person approved never change after. Its id is worked out from the task, the step and the number, so one number is taken once. Created once and never changed, except that an admin or owner can remove its text (a key, a password or someone's personal details in it), which keeps everything else and who removed it. Kept beside its task in the task's region; deleted with its task, moved with it when its brand moves, and erased with its organisation's Work.
+
+- Status: built
+- Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
+- Personal: the brand's own team
+- Stores:
+  - `work_plans`, the brand's regional Firestore, in `src/lib/tenant/work.ts`. One document a version, read by id and by equality on organisationId with taskId and step, sorted in memory (at most 20 a step); `text` is exempt from indexing, and a coding agent's words are data, never instructions; residency gap: a whole business task's versions are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
+- Links: `work_task` through taskId, and the task's plan link for its step (planId); `work_log` through a plan approval's decision row names its id (decision.plan.planId); its typedLinks and planText change rows (many); `work_key` through by.id when a coding agent wrote it; `member` through by.id when a person wrote it, and removed.by, as user ids (many)
+- Erase:
+  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (an empty organisation id taken up again starts with no Work: its plan versions go in every region)
+  - `deleteWorkTask` in `src/lib/tenant/work.ts`, on removing the record (deleting a task deletes its plan versions in the same transaction)
+  - `removeWorkPlanText` in `src/lib/tenant/work.ts`, on the team member themselves (an admin or owner removes a version's text: the text is blanked and the rest kept)
+  - Gap: no path deletes an organisation, so its plan versions are kept for its life
+  - Gap: member ids in by and removed.by stay as ids after the member leaves, as Work's log does
+- Export: gap. Team member ids in by and removed.by stay as ids, with no export by team member; the team reads its plans on the task.
+- Search: none. Found on its task and by get_work.
+- Numbers: none. No numbers an agent reads.
+
+### Coding session (`work_session`)
+
+One Claude Code chat a person's coding agent ran, recorded by the hook on their computer through their Work key (K's Work slice, WORK_KEYS_ENABLED, with Record coding sessions on the key): the key and its person, the brand the key was made in, where it ran (a computer, or the cloud with its claude.ai address), the line to resume it, the repo as owner and name, the branch and the commits it started and ended on (the newest 50, each its id and first line), when it started and was last active, its turns and compactions, the tasks it worked on (up to 10) and how it learned them (the branch, a write tool, link_session or a person), its pull requests, its state (active, paused or closed) and its workstream on each task's Log, which holds fixed words only. Its notes are kept beside it: Claude Code's compaction summaries and the agent's progress and closing notes, numbered in order, each created once and never changed but for an admin or owner removing its text. Kept in the region of the key's brand; everyone who sees one of its tasks reads its line and notes, and its person, its brand's admins and the organisation's owners read one with no task and remove it. Where the organisation's owners keep them (WORK_TRANSCRIPTS_ENABLED), its transcript is kept too, in parts in its region's bucket after two scans, for 180 days, and only those three open it. It opens no gate. Never holds the key, a full path on the computer, an IP or an address.
+
+- Status: built
+- Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
+- Personal: the brand's own team
+- Stores:
+  - `work_sessions`, the brand's regional Firestore, in `src/lib/tenant/workSessions.ts`. One document a session, its id from its key and Claude Code's session id; read by id, by equality on organisationId with taskIds array-contains (a task's sessions, merged single field indexes), on organisationId, linkedAny and lastDay (Today's newest with no task, a day at a time), on keyId with state (and lastDay for a key's active ones), and on organisationId and startDay (a count); `commits` is exempt from indexing; its title and commits' first lines are words an agent or Claude Code wrote, read as data; a workstream on a task kept in another region holds that task's ref and region only ("#88, in Europe"), never its title, so no task's words leave their region.
+  - `work_session_notes`, the brand's regional Firestore, in `src/lib/tenant/workSessions.ts`. One document a compaction summary or note, numbered in its session (its id from the session and the number), read by equality on organisationId and sessionId and sorted in memory; `text` is exempt from indexing and is a coding agent's words, read as data, never instructions.
+  - `transcript parts`, Cloud Storage, in `src/lib/tenant/workTranscripts.ts`. WORK_TRANSCRIPTS_ENABLED and the organisation's own choice: gzipped JSON lines of the chat after the hook's scan and the server's, named s/{sessionId}/{n}.jsonl.gz in the bucket of the session's region (WORK_TRANSCRIPT_BUCKET_US, _EU, _ASIA), created once, deleted after 180 days by the bucket's own rule; a folder under .local/work-transcripts in npm run local.
+- Links: `work_key` through keyId, the key that recorded it; `member` through userId, the key's person, and who linked, closed or marked it, as user ids (many); `brand` through brandId, the brand the key was made in, whose region keeps it; `work_task` through taskIds, the tasks it worked on (up to 10), and a sessions change row on each (many); `work_log` through its workstream's entry rows on each task (sessionId), and the tasks' sessions change rows (many)
+- States: `active`, `paused`, `closed`
+- Erase:
+  - `removeSession` in `src/lib/work/sessions/service.ts`, on the team member themselves (its person, its key brand's admins or the organisation's owners remove it: the record and every note go at once, and each task keeps a change row with its id only)
+  - `deleteWorkTask` in `src/lib/tenant/work.ts`, on removing the record (deleting a task removes a session linked only to it, notes and all, and unlinks the others)
+  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (an empty organisation id taken up again starts with no Work: its sessions and notes go in every region)
+  - `removeWorkSessionNoteText` in `src/lib/tenant/workSessions.ts`, on the team member themselves (an admin or owner removes a note's text: the text is blanked and the rest kept)
+  - `deleteSessionTranscript` in `src/lib/tenant/workTranscripts.ts`, on the team member themselves (Remove, and a task's delete that removes a session, delete its transcript parts; an organisation's erase deletes them before its records)
+  - Gap: no path deletes an organisation, so its sessions are kept for its life
+  - Gap: the person's user id stays as an id after they leave the team; their sessions show as with a former team member's key
+  - Gap: a summary or note can hold a name or other personal detail an agent read; only removing its text, or the session, takes it out
+  - Gap: a transcript holds what the agent saw: the scans remove the secrets and contact details they recognise, but names, postal addresses and secrets of new shapes can stay until Remove or the 180 day rule takes it
+  - Gap: a brand move leaves transcript parts where they are; their names hold no organisation
+- Export: gap. Team member ids stay as ids, with no export by team member; the team reads a session on its task.
+- Search: none. Found on its tasks, on Today and by get_task and get_session.
+- Numbers: none. Turns and compactions are counts of the chat itself; no meaning is defined for them yet.
 
 ### Legal entity (`legal_entity`)
 
@@ -1622,7 +1670,7 @@ The card Vizzy writes for Home's Your next action: 1 to 3 steps from the brand's
 
 ### MCP client (`mcp_client`)
 
-An outside agent connected to the brand's MCP server, and what it may read and ask to write.
+An outside agent connected to the brand's MCP server, and what it may read and ask to write (wave 4). A coding agent on Work connects with its person's Work key (`work_key`) instead, and keeps no record of its own.
 
 - Status: planned, in K
 - Home: the brand's region
@@ -1838,6 +1886,24 @@ One row per change to an organisation, written in the same transaction as the ch
 - Search: none. A control plane change log with no brand content or people.
 - Numbers: none. No numbers an agent reads.
 
+### Work key (`work_key`)
+
+A person's key for their coding agent (Claude Code, Cursor or another MCP app) or a script, made on Work keys after a fresh sign in (K's Work slice, WORK_KEYS_ENABLED). It acts as its person from the brand they made it in, with the Work view they have there, read live on every call: it holds no organisation, so a brand move changes no key. Read only, or Read and write back (only suggests and records; on Free it reads only), for 30, 90 or 365 days. It keeps a name, the app, the access, the SHA-256 of its secret with the secret's last 4 characters (never the key), when it was made, used last and with which tool, its day caps' counters, and who revoked it, when and why. Revoking clears the hash first; the record is kept for audit, with no time to live.
+
+- Status: built
+- Home: the brand's region
+- Personal: the brand's own team
+- Stores:
+  - `work_keys`, control plane Firestore, in `src/lib/tenant/workKeys.ts`. One document a key, read by id, by equality on userId or brandId, and by brandId in a list of 30; a hash and the secret's last 4 characters, never the key, an address or an IP.
+- Links: `brand` through brandId, the brand it was made in, whose view it uses; `member` through userId, its person, and revokedBy, as user ids (many)
+- Erase:
+  - `revokeWorkKey` in `src/lib/tenant/workKeys.ts`, on the team member themselves (its person, its brand's admins or the organisation's owners revoke it: the hash is cleared and the record kept)
+  - Gap: no path deletes a brand, so its keys' records are kept; they stop when the brand is suspended or gone
+  - Gap: the person's user id and revokedBy stay as ids after they leave the team; a leaver's key works until someone revokes it or it expires
+- Export: none. A secret's fingerprint, never exported; its person and the people who may revoke it see it on Work keys.
+- Search: none. A key, never searched.
+- Numbers: none. No numbers an agent reads.
+
 ### Social account link (`social_connection`)
 
 Which brand a connected social account's engagement goes to: one brand per account.
@@ -2038,7 +2104,7 @@ How a team member signs in through their company's identity provider.
 
 ### API key (`api_key`)
 
-A key for the records API or the MCP server, one per brand, read only unless a team member allows more.
+A key for the records API or the brand's MCP server, one per brand, read only unless a team member allows more (wave 4). A Work key (`work_key`) is a person's and reaches only the Work they see; this one will be the brand's and reach its records. They share the gate's shape and the MCP engine in `src/lib/connectors/mcp/`, not the record, and this key adds its own token prefix.
 
 - Status: planned, in K
 - Home: the brand's region
@@ -2160,6 +2226,20 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: no path deletes an organisation, so its log is kept for its life
   - Erase: member ids in source and in a decision's chosen.by stay as ids after the member leaves, as settings history does
   - Export: team member ids in source and chosen.by stay as ids, with no export by team member; the team reads its log on Work
+- Work plan version (`work_plan`):
+  - Erase: no path deletes an organisation, so its plan versions are kept for its life
+  - Erase: member ids in by and removed.by stay as ids after the member leaves, as Work's log does
+  - Export: team member ids in by and removed.by stay as ids, with no export by team member; the team reads its plans on the task
+- Work key (`work_key`):
+  - Erase: no path deletes a brand, so its keys' records are kept; they stop when the brand is suspended or gone
+  - Erase: the person's user id and revokedBy stay as ids after they leave the team; a leaver's key works until someone revokes it or it expires
+- Coding session (`work_session`):
+  - Erase: no path deletes an organisation, so its sessions are kept for its life
+  - Erase: the person's user id stays as an id after they leave the team; their sessions show as with a former team member's key
+  - Erase: a summary or note can hold a name or other personal detail an agent read; only removing its text, or the session, takes it out
+  - Erase: a transcript holds what the agent saw: the scans remove the secrets and contact details they recognise, but names, postal addresses and secrets of new shapes can stay until Remove or the 180 day rule takes it
+  - Erase: a brand move leaves transcript parts where they are; their names hold no organisation
+  - Export: team member ids stay as ids, with no export by team member; the team reads a session on its task
 - Email job (`email_job`):
   - Erase: a person's erase leaves their queued jobs; a queued send for a deleted sign-up drops when it runs
   - Export: queued jobs are not in a person's export; what they sent is in email sends
@@ -2226,6 +2306,7 @@ Stores that don't keep to the brand's region.
 - Vizzy chat: `sessions` in `src/lib/agents/agentRuntime.ts`. One agent location (ROOT_AGENT_LOCATION) serves every region.
 - Work task: `work_tasks` in `src/lib/tenant/work.ts`. A whole business task is kept in the region of the brand it was added from, and its owners read it from a session in any of the organisation's brands, so its words reach a server in another region.
 - Work log: `work_log` in `src/lib/tenant/work.ts`. Rows about a whole business task are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
+- Work plan version: `work_plans` in `src/lib/tenant/work.ts`. A whole business task's versions are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
 - Mailchimp audience: `audience members` in `src/lib/mailchimp/sync.ts`. Mailchimp keeps it where Mailchimp runs.
 - Mandrill message log: `messages` in `src/lib/email/index.ts`. Mandrill keeps it where Mandrill runs.
 - Organisation connection: `organisation_connections` in `src/lib/tenant/organisationConnections.ts`. Kept in the region of the brand it was connected from, which may not be the region of every brand it serves: only the sign in (its token, read into server memory) and each part's brand id, region and name cross; collected numbers stay in each brand's region.
@@ -2242,11 +2323,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-114 kinds: 5 learn, 0 fleet only, 23 own, 37 gap and 49 none.
+115 kinds: 5 learn, 0 fleet only, 23 own, 38 gap and 49 none.
 
-159 call sites: 8 learn, 0 fleet only, 33 own, 44 gap and 74 none.
+162 call sites: 8 learn, 0 fleet only, 33 own, 45 gap and 76 none.
 
-Not learning: 118 of 159 call sites, under gap and none lines.
+Not learning: 121 of 162 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2411,10 +2492,12 @@ No line says this yet.
   - `src/lib/contentStrategy/slots.ts`
 - `refresh_share` (rule, Refresh share of Next up), look again by 2027-05-01. At most one of Next up's three picks is a refresh unless the brand sets another number, and whether refreshes or new articles won more clicks never moves it.
   - `src/lib/nextUp/pick.ts`
-- `refresh_due` (rule, Refresh due), look again by 2027-05-01. Marking an article checked restarts its clock, but which reasons make articles due early never changes with what your team marks checked.
+- `refresh_due` (rule, Refresh due), look again by 2027-05-01. Marking an article checked restarts its clock, but which reasons make articles due early, a competitor's new article that covers 2 or more points yours doesn't among them, never changes with what your team marks checked.
   - `src/lib/content/blog/freshnessWatch.ts`
 - `competitor_claim_match` (rule, Claims competitors now make), look again by 2027-05-01. A claim of yours that a competitor's articles start to make too is never spotted, because checking it honestly needs a meaning check per claim and a cut off that would raise false alarms.
   - `src/lib/competitors/profile.ts`
+- `competitor_points` (rule, Their points grouped, and which an article covers), look again by 2027-05-01. Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and nothing a person does on the brief moves either cut off yet.
+  - `src/lib/competitors/points.ts`
 - `strategy_check` (rule, Weekly strategy check), look again by 2027-05-01. The weekly strategy check keeps each row your team acted on with Propose or dismissed, but how many new articles or names make a row never changes from them yet.
   - `src/lib/brandStrategy/checkRules.ts`
 - `work_ready` (rule, Ready to start), look again by 2027-05-01. Which ready task to start first could learn from what people pick; Work records the picks now, and learns once the votes learner can read them.
@@ -2495,6 +2578,8 @@ No line says this yet.
   - `src/lib/brandMap/embed.ts`
   - `src/lib/brandNotes/store.ts`
   - `src/lib/competitors/articles.ts`
+  - `src/lib/competitors/planning.ts`
+  - `src/lib/competitors/points.ts`
   - `src/lib/connectors/signals/detect.ts`
   - `src/lib/contentStrategy/make.ts`
   - `src/lib/distribute/feedback/retrieveExemplars.ts`

@@ -10,7 +10,7 @@ import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { isSettingsHistoryEnabled } from "@/lib/settings/flags";
 import { isContentLanguageEnabled } from "@/lib/i18n/flags";
-import { isWorkEnabled } from "@/lib/work/flags";
+import { isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
@@ -36,7 +36,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "raise_pipeline" | "raise_kit" | "paste" | "learning";
+  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "paste" | "learning";
 }
 
 /**
@@ -99,6 +99,8 @@ export interface HelpBodyProps {
   workVizzy?: boolean;
   /** A task opens in place on Work's list (isWorkQuickEditEnabled(), a server switch, from the shell too). */
   workQuickEdit?: boolean;
+  /** Work keys for coding agents and scripts, with From your coding agents in Review (isWorkKeysEnabled(), a server switch, from the shell too). */
+  workKeys?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -119,6 +121,11 @@ export interface HelpBodyProps {
   raiseFollowUps?: boolean;
   /** The Raise kit's decks are in brand search (isRaiseKitEnabled(), a server switch: the drawer gets it from the admin shell). */
   raiseKit?: boolean;
+  /**
+   * Real numbers in Raise kit decks: every number in the measure registry, what investors and lenders
+   * look for, and the fix pass (isRaiseNumbersEnabled(), a server switch: the drawer gets it from the admin shell).
+   */
+  raiseNumbers?: boolean;
   /** Admins paste a list on People (isPasteEnabled(), a server switch: the drawer gets it from the admin shell). */
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -187,6 +194,13 @@ export const HELP_PAGES: HelpPage[] = [
     "start",
     "One list of everything the business has to do, at every stage and across your brands, and a log of what got done each day.",
     "work",
+  ),
+  page(
+    "work-keys",
+    "Work keys",
+    "start",
+    "Let Claude Code, Cursor or a script read your Work tasks and write back with a Work key: make one, connect it, approve its plans and revoke it.",
+    "work_keys",
   ),
   page("email-sending", "Email sending", "ready", "Verify the domain you send from, then add your From address, privacy policy link and postal address."),
   page("your-brand", "Your brand", "ready", "Add your logo, colours and fonts, and write your brand voice so everything Vizzy writes sounds like you."),
@@ -286,6 +300,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "settings_history") return isSettingsHistoryEnabled();
   if (p.onlyWhen === "content_language") return isContentLanguageEnabled();
   if (p.onlyWhen === "work") return isWorkEnabled();
+  if (p.onlyWhen === "work_keys") return isWorkKeysEnabled();
   if (p.onlyWhen === "raise_pipeline") return isRaisePipelineEnabled();
   if (p.onlyWhen === "raise_kit") return isRaiseKitEnabled();
   if (p.onlyWhen === "paste") return isPasteEnabled();

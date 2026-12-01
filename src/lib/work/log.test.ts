@@ -1,12 +1,14 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WORK_LOG } from "@/lib/tenant";
 import { addLogEntry, logDay } from "./log";
 import { addTask, editTask, recordDecision } from "./service";
+import { savePlan } from "./plans";
+import { agentScope } from "./testing/keys";
 import type { LogEntryBody } from "./inputs";
 import { planApprovalWords, planKeyOf } from "./screenWords";
 import type { WorkResult } from "./result";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
-import { LUMEN_EU, LUMEN_US, SAM } from "./testing/fixtures";
+import { LUMEN_EU, LUMEN_US, NINA, SAM } from "./testing/fixtures";
 import type { TenantContext } from "@/lib/tenant/types";
 
 // Lumen Notes is in New York time: 15:00 UTC is 10:00 there.
@@ -133,6 +135,23 @@ describe("the Log", () => {
     expect(planApprovalWords({ url }, undefined)).toBe("plans.lumen.example");
   });
 
+  it("names each step's own title when one outside page is both the Plan and the Build plan", async () => {
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    const url = "https://plans.lumen.example/export";
+    const scope = await w.scope(PEOPLE.nina);
+    const t = value(await addTask(scope, { title: "Export notes", brandId: LUMEN_US }, w.deps)).task.task;
+    const agent = await agentScope(w, PEOPLE.nina);
+    value(await savePlan(agent, { ref: t.ref, step: "plan", title: "Export plan", url, version: "1" }, w.deps));
+    value(await recordDecision(scope, { ref: t.ref, plan: { url, version: "1", step: "plan" }, chosen: "a" }, w.deps));
+    w.at("2026-11-20T16:00:00.000Z");
+    value(await savePlan(agent, { ref: t.ref, step: "build", title: "Export build plan", url, version: "1" }, w.deps));
+    value(await recordDecision(scope, { ref: t.ref, plan: { url, version: "1", step: "build" }, chosen: "a" }, w.deps));
+    const today = await day();
+    const titles = today.decisions.map((d) => today.planTitles[planKeyOf(d.decision.plan!.url, d.decision.plan!.version, d.decision.plan!.planId, d.decision.plan!.step)]);
+    expect(titles.sort()).toEqual(["Export build plan", "Export plan"]);
+    vi.unstubAllEnvs();
+  });
+
   it("keeps the day rail ending on today while a past day is shown", async () => {
     value(await log({ workstream: "Pricing page", state: "doing" }));
     w.at("2026-11-24T15:00:00.000Z");
@@ -163,7 +182,7 @@ describe("the Log", () => {
   it("refuses a day after today or one it can't read, and past 500 entries a day in the organisation", async () => {
     expect(await logDay(await w.scope(PEOPLE.nina), "2026-11-21", w.deps)).toMatchObject({ ok: false, error: "day_bad" });
     expect(await logDay(await w.scope(PEOPLE.nina), "yesterday", w.deps)).toMatchObject({ ok: false, error: "day_bad" });
-    for (let i = 0; i < 500; i++) w.eu.seed(WORK_LOG, `wl_${i.toString(16).padStart(24, "0")}`, { organisationId: "org_ten_lumen", day: "2026-11-20", kind: "entry" });
+    for (let i = 0; i < 500; i++) w.eu.seed(WORK_LOG, `wl_${i.toString(16).padStart(24, "0")}`, { organisationId: "org_ten_lumen", day: "2026-11-20", kind: "entry", source: { who: { kind: "person", id: NINA }, tool: "work_log", session: null } });
     expect(await log({ workstream: "One more", state: "doing" })).toMatchObject({ ok: false, status: 409, error: "entries_full" });
   });
 });

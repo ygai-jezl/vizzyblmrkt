@@ -1,6 +1,6 @@
 import type { ArticleLanguagesHandle } from "./ArticleLanguages";
 import type { AiOriginalView } from "@/lib/content/create/aiOriginalView";
-import type { BlogBrief } from "@/lib/types/contentPlan";
+import type { BlogBrief, BlogTheirPoints } from "@/lib/types/contentPlan";
 import type { VersionsControls } from "./VersionsCard";
 import type { RefreshControls } from "./RefreshReviewCard";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
@@ -66,6 +66,12 @@ export interface BlogHubControls {
   seenRest?: boolean;
   /** Articles are written in the editorial shape (CREATE_BLOG_EDITORIAL_ENABLED): the author's role and bio can be set. */
   editorial?: boolean;
+  /**
+   * What competitors' articles on its question cover (COMPETITOR_COVERAGE_ENABLED, and the brand has
+   * competitor articles), with which of their points the copy covers as last written. Left out while
+   * that is off, and then the section isn't shown.
+   */
+  theirCoverage?: { checked: BlogTheirPoints | null };
   /** Check, mark or clear that the article is live at its address. Present with onSetAddress. */
   onLive?: (nodeId: string, action: LiveAction, day?: string) => Promise<LiveResult>;
   /** True dates (BLOG_DATES_ENABLED): the brand's time zone for the date line, the copy and the markup. */
@@ -74,6 +80,8 @@ export interface BlogHubControls {
   onChecked?: (nodeId: string) => Promise<{ ok: boolean; error?: string }>;
   /** Opened from Review, Next up or a Search Console row (?freshness=1): bring the Freshness card into view. */
   focusFreshness?: boolean;
+  /** Keep up with them is on for the brand (REFRESH_THEIR_POINTS_ENABLED and both grants): the Freshness card shows its reason. */
+  theirPointsReason?: boolean;
   /** Article refresh (BLOG_REFRESH_ENABLED): the article's earlier versions, with Restore. */
   versions?: VersionsControls;
   /** The article's AI draft and how a person changed it (CONTENT_AI_ORIGINALS_ENABLED). */

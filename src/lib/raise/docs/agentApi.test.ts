@@ -99,4 +99,18 @@ describe("reading decks for Vizzy", () => {
     expect(await agentRaiseDocs(ACME, "not-an-id", deps())).toEqual({ status: 404, body: { error: "doc_not_found" } });
     expect(await agentRaiseDocs(ACME, null, deps())).toMatchObject({ body: { docs: [] } });
   });
+
+  it("gives each number its noun, the tool it came from, and what a typed one is and its month, with the meaning of each", async () => {
+    const visits = block({ id: "mb_visits01", meaning: "ga4Sessions", name: "Visits to your website", value: 2140, display: "2,140", days: 28, weeks: undefined, noun: "visits", connectionId: "dcn_ga", periodWords: "28 days to 24 Nov", source: { kind: "connected", connector: "Google Analytics" } });
+    const mrr = typedBlock({ id: "mb_mrrmrr01", name: "MRR", value: 6200, unit: "money", currency: "GBP", about: "mrr", period: "2026-10", from: "Stripe" }, { typedBy: "usr_admin" }, NOW);
+    const doc = await make(ACME, "Acme seed", (s) => s.map((x, i) => (i === 3 ? { ...x, blocks: [block({ noun: "sign-ups" }), visits, mrr] } : x)));
+    const body = (await agentRaiseDocs(ACME, doc.id, deps())).body as { doc: { slides: Array<{ blocks: Array<Record<string, unknown>> }> }; meanings: Record<string, unknown> };
+    const [signups, tool, typed] = body.doc.slides[3]!.blocks;
+    expect(signups).toMatchObject({ meaning: "waitlistSignups", noun: "sign-ups" });
+    expect(tool).toMatchObject({ meaning: "ga4Sessions", noun: "visits", source: "connected", connector: "Google Analytics", label: "Seen by YouGrow, from Google Analytics, 26 Nov" });
+    expect(typed).toMatchObject({ meaning: "typed", about: "mrr", period: "2026-10", periodWords: "Oct 2026", from: "Stripe", display: "£6,200" });
+    expect(typed!.noun).toBeUndefined();
+    // Every block's meaning, and what a typed one says it is.
+    expect(Object.keys(body.meanings).sort()).toEqual(["ga4Sessions", "mrr", "talkSeconds", "waitlistSignups"]);
+  });
 });

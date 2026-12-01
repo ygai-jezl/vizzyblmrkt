@@ -10,6 +10,7 @@ import { sharedReads, type WorkDeps } from "./scope";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
 import { aStoredTask, LUMEN_EU, LUMEN_US } from "./testing/fixtures";
 import {
+  agentCanBuildChange,
   answerLine,
   answered,
   applyListEdit,
@@ -273,6 +274,31 @@ describe("the line of changes", () => {
     expect(stampFor(q, openedNow(q))).toBe(at(5));
   });
 
+  it("carries Agent can build as true or false, shown ticked at once and sent only when it differs", () => {
+    let q = startQueue(view());
+    q = enqueue(q, agentCanBuildChange(1, true)).queue;
+    // Shown ticked before the answer; who ticked it comes back with it.
+    expect(Boolean(shownTask(q).agentCanBuild)).toBe(true);
+    const sent = send(q);
+    expect(sent.next).toMatchObject({ skip: false, body: { agentCanBuild: true }, stamp: S0 });
+    const ticked = { by: "uid_nina", at: at(1) };
+    q = answered(sent.queue, view({ agentCanBuild: ticked, updatedAt: at(1) }));
+    expect(shownTask(q).agentCanBuild).toEqual(ticked);
+    // Ticked already: nothing to send. Untick sends false, and shows unticked at once.
+    expect(send(enqueue(q, agentCanBuildChange(2, true)).queue).next).toMatchObject({ skip: true });
+    q = enqueue(q, agentCanBuildChange(3, false)).queue;
+    expect(shownTask(q).agentCanBuild).toBeNull();
+    expect(send(q).next).toMatchObject({ body: { agentCanBuild: false }, stamp: at(1) });
+    // A second tick before the first is sent takes its place.
+    const twice = enqueue(enqueue(startQueue(view()), agentCanBuildChange(4, true)).queue, agentCanBuildChange(5, false));
+    expect(twice.replaced.map((c) => c.id)).toEqual([4]);
+    expect(send(twice.queue).next).toMatchObject({ skip: true });
+    // On a refusal it goes back as the task had it.
+    const back = refused(send(enqueue(startQueue(view()), agentCanBuildChange(6, true)).queue).queue);
+    expect(back.dropped.map((c) => c.field)).toEqual(["agentCanBuild"]);
+    expect(shownTask(back.queue).agentCanBuild ?? null).toBeNull();
+  });
+
   it("leaves a read alone while a change is in flight, since it may hold that change before its answer does", () => {
     let q = startQueue(view());
     q = enqueue(q, setChange(1, "mustHave", true)).queue;
@@ -343,6 +369,8 @@ describe("the list around the open row", () => {
     expect(cellFocus("must", { multiBrand: true, due: false })).toEqual({ mark: "must" });
     expect(cellFocus("vizzy", { multiBrand: true, due: false })).toEqual({ mark: "vizzy" });
     expect(cellFocus("pr", { multiBrand: true, due: false })).toEqual({ mark: "links" });
+    // A chip from coding agents (Plan waiting, Agent can build) opens the row on its agent section.
+    expect(cellFocus("agent", { multiBrand: true, due: false })).toEqual({ mark: "agent" });
     expect(cellFocus("idea", { multiBrand: true, due: false })).toEqual({ mark: "idea" });
     expect(cellFocus("block", { multiBrand: true, due: false })).toEqual({ mark: "block", start: "block" });
     expect(cellFocus("check", { multiBrand: true, due: false })).toEqual({ mark: "check", start: "check" });

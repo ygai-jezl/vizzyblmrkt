@@ -139,6 +139,8 @@ export function ContentCanvas({
   seenOn = false,
   seenQuestionsOn = false,
   seenRestOn = false,
+  theirCoverageOn = false,
+  theirPointsOn = false,
 }: {
   workspaceId: string;
   initial: ContentPlan;
@@ -179,6 +181,10 @@ export function ContentCanvas({
   seenQuestionsOn?: boolean;
   /** Notes rest after use, and every article asks its team new questions (BRAND_NOTES_REST_ENABLED, with seenQuestionsOn). */
   seenRestOn?: boolean;
+  /** What competitors' articles on a blog article's question cover (COMPETITOR_COVERAGE_ENABLED, the brand granted). */
+  theirCoverageOn?: boolean;
+  /** Keep up with them (REFRESH_THEIR_POINTS_ENABLED and both grants): the Freshness card shows a competitor's new points. */
+  theirPointsOn?: boolean;
 }) {
   // React Flow has its own theming; follow the admin theme switch (System = OS).
   const colorMode = useAdminColorMode();
@@ -1148,7 +1154,7 @@ export function ContentCanvas({
             ? { languages: { handle: { ...articleLanguages, view: articleLanguages.view }, canAct: pageLanguages.canAct } }
             : {}),
           ...(datesTimeZone ? { datesTimeZone } : {}),
-          ...(freshnessOn && pagesOn ? { onChecked: markChecked, ...(openHub ? { focusFreshness: true } : {}) } : {}),
+          ...(freshnessOn && pagesOn ? { onChecked: markChecked, ...(openHub ? { focusFreshness: true } : {}), ...(theirPointsOn ? { theirPointsReason: true } : {}) } : {}),
           ...(refreshOn ? { versions: { list: listVersionsOf, restore: restoreVersionOf } } : {}),
           ...(aiDraftOn ? { aiDraft: { read: readAiOriginalOf } } : {}),
           ...(refreshOn && pagesOn ? { refresh: { read: readReviewOf, act: actOnReview } } : {}),
@@ -1156,6 +1162,7 @@ export function ContentCanvas({
           ...(seenOn ? { onFindSeen: () => void onBlogFindSeen() } : {}),
           ...(seenOn && seenQuestionsOn ? { answers: { save: answers.save, done: answers.done, state: answers.state } } : {}),
           ...(seenOn && seenQuestionsOn && seenRestOn ? { seenRest: true } : {}),
+          ...(theirCoverageOn ? { theirCoverage: { checked: selectedCn.blog?.theirPoints ?? null } } : {}),
           ...(heroOn
             ? {
                 hero: {

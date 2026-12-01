@@ -85,6 +85,10 @@ describe("the fix pass", () => {
     const honest = preSeedSlides();
     expect(await fixClaims(honest, ctx(), { generate: generate as never, usage })).toEqual({ slides: honest, fixed: [] });
     expect(generate).not.toHaveBeenCalled();
+    // A slide with no number keeps its words: the scale check stays a hint there.
+    const market = preSeedSlides().map((s) => (s.section === "market" ? { ...s, headline: "Millions of small shops count stock by hand" } : s));
+    expect(await fixClaims(market, ctx(), { generate: generate as never, usage })).toEqual({ slides: market, fixed: [] });
+    expect(generate).not.toHaveBeenCalled();
     const failing = vi.fn(async () => Promise.reject(new Error("down")));
     const deck = slides();
     const kept = await fixClaims(deck, ctx(), { generate: failing as never, usage });

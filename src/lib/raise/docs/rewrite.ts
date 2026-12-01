@@ -248,13 +248,15 @@ export interface FixDeps {
 }
 
 /**
- * A draft's fix pass: every slide whose words claim more than its numbers (claims.ts, every
- * message, not only the two the Checks tab shows) is rewritten in one batched call to the revise
- * prompt, its numbers kept. Returns the slides and the numbers of those rewritten. Any failure
- * keeps the slides as drafted, and the checks stay as hints.
+ * A draft's fix pass: every slide with a number whose words claim more than its numbers (claims.ts,
+ * every message, not only the two the Checks tab shows) is rewritten in one batched call to the
+ * revise prompt, its numbers kept. A slide with no number keeps its words and the check stays a hint
+ * there (a market slide's "millions of shops" waits for its market Need). Returns the slides and the
+ * numbers of those rewritten. Any failure keeps the slides as drafted, and the checks stay as hints.
  */
 export async function fixClaims(slides: readonly Slide[], c: TextCtx & DeckKind, deps: FixDeps): Promise<{ slides: Slide[]; fixed: number[] }> {
   const flagged = slides.flatMap((s, i) => {
+    if (!s.blocks.length) return [];
     const claims = claimsIn(s);
     return claims.length ? [{ i, ask: clip(claims.map((x) => x.message).join(" "), 600) }] : [];
   });

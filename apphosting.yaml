@@ -1696,9 +1696,9 @@ env:
     availability:
       - BUILD
       - RUNTIME
-  # Anything deleted from YouGrow is anonymised in the BigQuery changelog mirror by a daily sweep
-  # (ADR-0036). Works whatever ANALYTICS_BQ_ENABLED says; needs infra/bigquery-analytics/setup.sh
-  # iam and timetravel.
+  # Anything deleted from YouGrow is anonymised in the BigQuery changelog mirror by a sweep in two
+  # windows a day (ADR-0036). Works whatever ANALYTICS_BQ_ENABLED says; needs
+  # infra/bigquery-analytics/setup.sh iam and timetravel.
   - variable: BQ_ANONYMISE_DELETED_ENABLED
     value: "false"
     availability:

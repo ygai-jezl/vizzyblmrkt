@@ -20,10 +20,12 @@ See the BigQuery add-on in `docs/self-host.md`, `docs/ARCHITECTURE-AND-DELIVERY.
   code queries these; they `JSON_VALUE`-extract from the raw `data` column).
 - **`widget_views` table** per dataset (app-owned, PII-free, partitioned by
   `ingest_day`, clustered by `tenant_id,campaign_id`), written by the beacon.
-- **IAM** on the App Hosting runtime SA: `bigquery.jobUser` (project) +
-  dataset-scoped `dataViewer` + `dataEditor` on each `widget_views` table, and
-  `dataEditor` on each `signups_raw_changelog` and `email_events_raw_changelog`
-  table (table level, never the dataset), for the sweep below.
+- **IAM** on the App Hosting runtime SA: `bigquery.jobUser` (project, which holds
+  `bigquery.jobs.create`) + dataset-scoped `dataViewer` + `dataEditor` on each
+  `widget_views` table, and the project custom role `yougrowChangelogRewriter`
+  (`bigquery.tables.get`, `getData` and `updateData` only: no table delete or
+  schema change) on each `signups_raw_changelog` and `email_events_raw_changelog`
+  table, at table level, for the sweep below. `verify` shows these grants.
 - **Time travel of 48 hours** on each dataset (`timetravel` step), BigQuery's
   shortest, down from the default 7 days.
 - **Least-privilege Eventarc invoker** (`serviceaccounts` step): each
@@ -94,23 +96,43 @@ sequence for each other project (e.g. production) once the first is validated.
   403s in the `ext-fsbq-*` Cloud Run request logs + BigQuery tables stop growing.
 - **Audit logs** (BigQuery DATA_READ/DATA_WRITE) are left as a deliberate manual
   step, see `iam`'s note.
-- **Deleted rows are anonymised by a daily sweep** (ADR-0036,
+- **Deleted rows are anonymised by a sweep** (ADR-0036,
   `BQ_ANONYMISE_DELETED_ENABLED`, `src/lib/analytics/anonymise.ts`). The extension
   keeps every version of a document in `<col>_raw_changelog`, and a DELETE row's
-  `old_data` holds the whole record. Once a day per region and table (from 03:00
-  UTC), the app finds documents with a DELETE older than 3 hours and rewrites every
-  row up to it: `data` and `old_data` keep only an allowlist (tenant, launch,
-  status, times, amount referred, UTM tags, the referrer's host, whether they were
-  referred; for email events tenant, launch, journey, step, arm, type and time)
-  plus `"_anon":true`, and the document's id and name (and an event's `signupId`
-  and `personId`) become one random token. A person who joined again keeps their
-  later rows. The typed views already leave deleted documents out, so analytics
-  don't change. Timing: anonymised within 27 hours of the delete (3 hours of
-  wait, then the next daily run; a run that is missed or capped carries on the
-  next day), the earlier versions readable by time travel for 48 hours more, then
-  7 days in Google's fail-safe, which nobody can query. Needs `iam`
-  (the table-level `dataEditor`) and `timetravel`. With the switch off, the
+  `old_data` holds the whole record. In two windows a day (03:00 to 05:00 and
+  15:00 to 17:00 UTC, a try on each 2 minute tick until a table has nothing
+  left), the app runs one multi-statement query per table, entirely in BigQuery
+  and with no query parameters, so no id or value reaches the job history. It
+  finds documents with a DELETE older than 25 hours and rewrites every row up to
+  it in one UPDATE: `data` and `old_data` keep only an allowlist (tenant, launch,
+  status, times, amount referred, the UTM source, medium and campaign up to 100
+  characters, the referrer's registered domain, whether they were referred; for
+  email events tenant, launch, journey, step, arm, type and time) plus
+  `"_anon":true`, the document's id and name (and an event's `signupId` and
+  `personId`) become one random token, and `event_id` is cleared. A person who
+  joined again keeps their later rows. Live documents are untouched; deleted
+  ones were already out of the typed views. One count changes: an imported copy
+  of a deleted document in the EU or Asia dataset (the backfill names it in
+  `(default)`) stops counting as live, which corrects an overcount.
+- **Timing**: anonymised within 35 hours of the delete (25 hours of wait, then up
+  to 10 hours to the next window), or 47 hours if a whole window fails. The
+  earlier versions stay readable by time travel for 48 hours more, then 7 days in
+  Google's fail-safe, which nobody can query: gone within about 11 days. Needs
+  `iam` (the table-level custom role) and `timetravel`. With the switch off, the
   changelog keeps every version, as before.
-- **Streaming buffer**: BigQuery refuses to change rows streamed in the last 30 to
-  90 minutes. The sweep's 3 hour wait keeps clear of it; a clash leaves those rows
-  for the next day.
+- **Why 25 hours**: the export's trigger events are kept 24 hours (Eventarc), and
+  a failed write is retried 5 times from 60 seconds (its Cloud Tasks queue). A
+  version that lands later than that, after its document was anonymised, stays
+  live under the original id; `validate` would show BigQuery counting more than
+  Firestore. A version still in the streaming buffer (BigQuery refuses to change
+  rows streamed in the last 30 to 90 minutes) makes that try fail as a whole, and
+  the next tick tries again.
+- **Alerts**: WARNING log lines with `jsonPayload.code` `BQ_ANONYMISE_MISSING`
+  (a dataset named in `BQ_DATASET_*` isn't there), `BQ_ANONYMISE_DENIED` (run
+  `iam`), `BQ_ANONYMISE_WINDOW_LEFT` or `BQ_ANONYMISE_WINDOW_FAILED` (a window
+  ended with documents left or unconfirmed). A dataset with no changelog table
+  (no extension in that region) is nothing to do, at INFO. Counts only.
+- **By hand**: `npx tsx scripts/bq-anonymise.ts --project <project> --dataset
+  <dataset> --region us|eu|asia` runs the same sweep with your own credentials,
+  as a dry run (counts only, no change); add `--apply` to rewrite. Use it on a
+  seeded scratch dataset first.

@@ -1527,7 +1527,7 @@ export const ADDONS = [
       "Grant Cloud Functions build roles, create the waitlist_us/eu/asia datasets (infra/bigquery-analytics/setup.sh)",
       "Deploy the Firestore to BigQuery export extensions (US only, unless the EU and Asia databases exist)",
       "Create the typed views and the widget_views table, wire each export's invoker, grant the backend BigQuery read access",
-      "Let the backend rewrite the two changelog tables only, set each dataset's time travel to 2 days, and turn on the daily sweep that anonymises deleted rows",
+      "Let the backend rewrite rows of the two changelog tables only (a custom role on each), set each dataset's time travel to 2 days, and turn on the sweep that anonymises deleted rows twice a day",
     ],
     async apply(ctx) {
       const script = join(ctx.repoRoot, "infra", "bigquery-analytics", "setup.sh");

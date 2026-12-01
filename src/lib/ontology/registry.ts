@@ -56,7 +56,7 @@ const mirrors = (table: "email_events" | "signups"): StoreRef[] =>
     collection: table,
     db: "bigquery" as const,
     definedIn: `extensions/fsbq-${table === "email_events" ? "email-events" : "signups"}-${region}.env`,
-    note: `dataset waitlist_${region}, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there once a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036)`,
+    note: `dataset waitlist_${region}, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036)`,
   }));
 
 // --- Erase and export paths ----------------------------------------------------------------
@@ -84,11 +84,11 @@ const EXPORT_PU: PathRef = { fn: "exportPerson", file: "src/lib/audience/personE
 const EXPORT_PERSON: PathRef = { fn: "exportWholePerson", file: "src/lib/audience/personExport.ts", trigger: "person", when: ONE_VIEW };
 const brandPath = (fn: string, file: string, when?: string): PathRef => ({ fn, file, trigger: "brand", ...(when ? { when } : {}) });
 const retention = (fn: string, file: string, when: string): PathRef => ({ fn, file, trigger: "retention", when });
-/** The BigQuery mirror's daily sweep (ADR-0036): whatever path deleted the Firestore document. */
+/** The BigQuery mirror's sweep (ADR-0036): whatever path deleted the Firestore document. */
 const BQ_ANONYMISE: PathRef = retention(
   "runBqAnonymiseLane",
   "src/lib/analytics/anonymise.ts",
-  "BQ_ANONYMISE_DELETED_ENABLED is on: once a day, every version of a document deleted from Firestore by any path more than 3 hours before is anonymised in the BigQuery changelog mirror, keeping an allowlist of fields under one random token; earlier versions stay in BigQuery's 2 day time travel and 7 day fail safe",
+  "BQ_ANONYMISE_DELETED_ENABLED is on: twice a day, every version of a document deleted from Firestore by any path more than 25 hours before is anonymised in the BigQuery changelog mirror, within BigQuery, keeping an allowlist of fields under one random token; earlier versions stay in BigQuery's 2 day time travel and 7 day fail safe",
 );
 
 // --- Words used more than once -------------------------------------------------------------

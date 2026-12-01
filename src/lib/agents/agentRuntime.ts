@@ -246,6 +246,11 @@ export function agentEngineName(): string {
   return `projects/${project}/locations/${agentLocation()}/reasoningEngines/${resourceId}`;
 }
 
+/** Let go of an answer whose body isn't read, so its connection is freed now rather than at garbage collection. */
+async function drop(res: Response): Promise<void> {
+  await res.body?.cancel().catch(() => {});
+}
+
 /** The v1beta1 REST root a session's or an engine's own location serves it from. */
 function sessionsApi(name: string): string {
   return `https://${name.split("/")[3]}-aiplatform.googleapis.com/v1beta1`;
@@ -263,6 +268,8 @@ export async function setAgentSessionExpiry(name: string, expireTime: string, io
     headers: { Authorization: `Bearer ${await io.token()}`, "Content-Type": "application/json" },
     body: JSON.stringify({ expireTime }),
   });
+  // The answer's body (the session) is never read.
+  await drop(res);
   if (!res.ok) throw new Error(`chat_expiry_${res.status}`);
 }
 
@@ -283,7 +290,10 @@ export async function listAgentSessionTimes(engine: string, io: SessionIo = runt
     const res = await io.fetch(`${sessionsApi(engine)}/${engine}/sessions?${query}`, {
       headers: { Authorization: `Bearer ${await io.token()}` },
     });
-    if (!res.ok) throw new Error(`chat_sessions_list_${res.status}`);
+    if (!res.ok) {
+      await drop(res);
+      throw new Error(`chat_sessions_list_${res.status}`);
+    }
     const page = (await res.json()) as { sessions?: SessionTimes[]; nextPageToken?: string };
     for (const s of page.sessions ?? []) out.push({ name: s.name, createTime: s.createTime, expireTime: s.expireTime });
     const next = typeof page.nextPageToken === "string" ? page.nextPageToken : "";

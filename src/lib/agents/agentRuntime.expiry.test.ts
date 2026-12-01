@@ -235,6 +235,31 @@ describe("setAgentSessionExpiry", () => {
   });
 });
 
+describe("answers whose body isn't read", () => {
+  /** A response whose body records whether it was cancelled. */
+  function tracked(status: number) {
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull: () => undefined, cancel });
+    return { cancel, res: new Response(body, { status }) };
+  }
+  const ioFor = (res: Response) => ({ fetch: (async () => res) as unknown as typeof fetch, token: async () => "op-tok" });
+  const NAME = "projects/proj-test/locations/us-central1/reasoningEngines/4242/sessions/7001";
+
+  it("lets go of the PATCH's answer, taken or refused", async () => {
+    for (const status of [200, 403]) {
+      const { cancel, res } = tracked(status);
+      await setAgentSessionExpiry(NAME, "2027-05-30T10:00:00.000Z", ioFor(res)).catch(() => undefined);
+      expect(cancel, String(status)).toHaveBeenCalled();
+    }
+  });
+
+  it("lets go of a refused list page", async () => {
+    const { cancel, res } = tracked(403);
+    await expect(listAgentSessionTimes("projects/proj-test/locations/us-central1/reasoningEngines/4242", ioFor(res))).rejects.toThrow("chat_sessions_list_403");
+    expect(cancel).toHaveBeenCalled();
+  });
+});
+
 describe("listAgentSessionTimes", () => {
   const ENGINE = "projects/proj-test/locations/us-central1/reasoningEngines/4242";
   const session = (id: number) => ({

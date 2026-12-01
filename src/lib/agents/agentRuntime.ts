@@ -4,6 +4,8 @@ import type { Region } from "@/lib/types/tenant";
 import type { ChatMode } from "@/components/admin/chat/chatModes";
 import type { ModelTokens } from "@/lib/types/usageMeter";
 import type { CreditActionId } from "@/lib/plans/credits";
+import { chatExpireMs, chatTtl, expiryMatches, isSessionName, timeMs, type SessionTimes } from "./chatExpiry";
+import { vizzyChatExpiryDays } from "./flags";
 
 /**
  * Server-side client for the deployed root agent on the Gemini Enterprise Agent
@@ -180,7 +182,46 @@ function extractSessionId(payload: unknown): string | null {
   return typeof id === "string" ? id : null;
 }
 
+/** The expiry the engine's create answer shows, if any (ADK 2.2.0's answer has none). */
+function extractExpireTime(payload: unknown): unknown {
+  const obj = payload as Record<string, unknown> | null;
+  const output = (obj?.output ?? obj) as Record<string, unknown> | undefined;
+  return output?.expireTime ?? output?.expire_time;
+}
+
+/**
+ * An error's code for a log line: the part before any detail (callClassMethod puts the engine's
+ * answer after a colon), so a log line never carries an id or a word.
+ */
+export function agentErrorCode(err: unknown): string {
+  const code = (err instanceof Error ? err.message : "").split(":")[0]?.trim() ?? "";
+  return /^[A-Za-z0-9_]{1,80}$/.test(code) ? code : "error";
+}
+
+/** Statuses that mean a rate limit or a moment of unavailability, never an answer to what was asked. */
+const TRANSIENT_STATUSES = new Set(["429", "502", "503", "504"]);
+
+/**
+ * Whether a class method's failure was a rate limit or a moment of unavailability rather than an
+ * answer to what was asked: a 429, 502, 503 or 504, Google's RESOURCE_EXHAUSTED, UNAVAILABLE or
+ * DEADLINE_EXCEEDED in the answer, or no answer from the engine at all (the network or the token).
+ */
+export function isTransientAgentError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : "";
+  const status = message.match(/^agent_runtime_[a-z_]+?_(\d{3})(?::|$)/)?.[1];
+  if (!status) return true;
+  return TRANSIENT_STATUSES.has(status) || /\b(RESOURCE_EXHAUSTED|UNAVAILABLE|DEADLINE_EXCEEDED)\b/.test(message);
+}
+
+/**
+ * Start a chat with Vizzy, as an Agent Engine session, and return its id. With
+ * VIZZY_CHAT_EXPIRY_ENABLED on, the chat is made to be deleted VIZZY_CHAT_DAYS days after it starts
+ * (ADR-0035) and this throws rather than return a chat without its expiry; off, it is made as
+ * before, with Google's default of 365 days.
+ */
 export async function createAgentSession(userId: string): Promise<string | null> {
+  const days = vizzyChatExpiryDays();
+  if (days !== null) return createExpiringSession(userId, days);
   const out = await callClassMethod("async_create_session", { user_id: userId });
   return extractSessionId(out);
 }
@@ -197,6 +238,200 @@ export async function getAgentSession(
     user_id: userId,
     session_id: sessionId,
   });
+}
+
+// ── Chat expiry (VIZZY_CHAT_EXPIRY_ENABLED, ADR-0035) ────────────────────────────
+
+/**
+ * Fetch and a token for the sessions REST API: the runtime account's in the app, and the
+ * operator's Application Default Credentials in scripts/vizzy-chat-expiry.ts.
+ */
+export interface SessionIo {
+  fetch: typeof fetch;
+  token: () => Promise<string>;
+  /**
+   * The waits before each retry of a 429 or 503 answer (the script's: SESSIONS_RETRY_DELAYS_MS).
+   * None: no retry, as in the app, where a chat shouldn't wait seconds to start.
+   */
+  retryDelaysMs?: readonly number[];
+  /** How to wait (tests pass their own). */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const runtimeIo = (): SessionIo => ({ fetch: globalThis.fetch, token: getAccessToken });
+
+/** The script's waits before asking again after a rate limit or a moment of unavailability: 1, 2 and 4 seconds. */
+export const SESSIONS_RETRY_DELAYS_MS: readonly number[] = [1000, 2000, 4000];
+
+/** The most pages of sessions read from one engine (100 a page), so a broken page token can't run for ever. */
+export const MAX_SESSION_PAGES = 10_000;
+
+/** Answers worth asking again after a wait: a rate limit, or the service unavailable for a moment. */
+const RETRY_STATUSES = new Set([429, 503]);
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** The deployed engine's resource name: `projects/…/locations/…/reasoningEngines/…`. */
+export function agentEngineName(): string {
+  const project = process.env.GOOGLE_CLOUD_PROJECT;
+  const resourceId = process.env.ROOT_AGENT_RESOURCE_ID;
+  if (!project || !resourceId) throw new Error("agent_runtime_not_configured");
+  return `projects/${project}/locations/${agentLocation()}/reasoningEngines/${resourceId}`;
+}
+
+/** Let go of an answer whose body isn't read, so its connection is freed now rather than at garbage collection. */
+async function drop(res: Response): Promise<void> {
+  await res.body?.cancel().catch(() => {});
+}
+
+/** The v1beta1 REST root a session's or an engine's own location serves it from. */
+function sessionsApi(name: string): string {
+  return `https://${name.split("/")[3]}-aiplatform.googleapis.com/v1beta1`;
+}
+
+/** One sessions REST call with the io's token, asked again after each of its waits on a 429 or 503. */
+async function sessionsFetch(io: SessionIo, url: string, init: { method?: string; body?: string } = {}): Promise<Response> {
+  const delays = io.retryDelaysMs ?? [];
+  for (let attempt = 0; ; attempt++) {
+    const res = await io.fetch(url, {
+      ...init,
+      headers: { Authorization: `Bearer ${await io.token()}`, ...(init.body ? { "Content-Type": "application/json" } : {}) },
+    });
+    if (!RETRY_STATUSES.has(res.status) || attempt >= delays.length) return res;
+    await drop(res);
+    await (io.sleep ?? wait)(delays[attempt]!);
+  }
+}
+
+/**
+ * Set one session's expiry (`PATCH …/sessions/{id}?updateMask=expireTime`), by its resource name.
+ * Needs aiplatform.sessions.update. Throws `chat_expiry_<status>` when Google refuses it, and
+ * `chat_expiry_bad_session` for a name that isn't one, before any call.
+ */
+export async function setAgentSessionExpiry(name: string, expireTime: string, io: SessionIo = runtimeIo()): Promise<void> {
+  if (!isSessionName(name)) throw new Error("chat_expiry_bad_session");
+  const res = await sessionsFetch(io, `${sessionsApi(name)}/${name}?updateMask=expireTime`, {
+    method: "PATCH",
+    body: JSON.stringify({ expireTime }),
+  });
+  // The answer's body (the session) is never read.
+  await drop(res);
+  if (!res.ok) throw new Error(`chat_expiry_${res.status}`);
+}
+
+/**
+ * Whether a chat the browser names is still open (VIZZY_CHAT_EXPIRY_ENABLED). The engine's runner
+ * makes a missing session again by itself (ADK's AdkApp builds it with auto_create_session), with
+ * Google's 365 day default, so a chat that has been deleted must be caught before a turn runs in
+ * it. `GET …/sessions/{id}` reads the session alone, never its events. Needs aiplatform.sessions.get.
+ * false: gone (404), not this person's, or past its expiry. Throws `chat_session_get_<status>` when
+ * Google answers anything else, so the caller can go on as before.
+ */
+export async function agentSessionOpen(userId: string, sessionId: string, io: SessionIo = runtimeIo()): Promise<boolean> {
+  const name = `${agentEngineName()}/sessions/${sessionId}`;
+  if (!isSessionName(name)) return false;
+  const res = await sessionsFetch(io, `${sessionsApi(name)}/${name}`);
+  if (res.status === 404) {
+    await drop(res);
+    return false;
+  }
+  if (!res.ok) {
+    await drop(res);
+    throw new Error(`chat_session_get_${res.status}`);
+  }
+  const session = (await res.json()) as { userId?: string; expireTime?: string };
+  if (session.userId !== userId) return false;
+  const expires = timeMs(session.expireTime);
+  return expires === null || expires > Date.now();
+}
+
+/**
+ * Every session on an engine (`GET …/sessions`, 100 a page, following nextPageToken), for
+ * scripts/vizzy-chat-expiry.ts. Needs aiplatform.sessions.list, which the runtime account doesn't
+ * have. Keeps only each session's name and its two times, never its user or its state. Throws
+ * `chat_sessions_list_<status>` when Google refuses a page (after the io's retries),
+ * `chat_sessions_list_loop` when a page token comes back twice, and `chat_sessions_list_too_many`
+ * past `maxPages` pages.
+ */
+export async function listAgentSessionTimes(
+  engine: string,
+  io: SessionIo = runtimeIo(),
+  maxPages: number = MAX_SESSION_PAGES,
+): Promise<SessionTimes[]> {
+  if (!isSessionName(`${engine}/sessions/0`)) throw new Error("chat_sessions_bad_engine");
+  const out: SessionTimes[] = [];
+  const seen = new Set<string>();
+  let pageToken = "";
+  for (let pages = 0; ; pages++) {
+    if (pages >= maxPages) throw new Error("chat_sessions_list_too_many");
+    const query = new URLSearchParams({ pageSize: "100", ...(pageToken ? { pageToken } : {}) });
+    const res = await sessionsFetch(io, `${sessionsApi(engine)}/${engine}/sessions?${query}`);
+    if (!res.ok) {
+      await drop(res);
+      throw new Error(`chat_sessions_list_${res.status}`);
+    }
+    const page = (await res.json()) as { sessions?: SessionTimes[]; nextPageToken?: string };
+    for (const s of page.sessions ?? []) out.push({ name: s.name, createTime: s.createTime, expireTime: s.expireTime });
+    const next = typeof page.nextPageToken === "string" ? page.nextPageToken : "";
+    if (!next) return out;
+    if (seen.has(next)) throw new Error("chat_sessions_list_loop");
+    seen.add(next);
+    pageToken = next;
+  }
+}
+
+/**
+ * VIZZY_CHAT_EXPIRY_ENABLED. The create asks for a `ttl` of `days`: ADK's AdkApp passes it on to
+ * the session service. The engine's declared schema names only user_id, session_id and state, so
+ * when it refuses the ttl, the chat is made plainly instead. A rate limit or an engine that isn't
+ * answering (isTransientAgentError) is no refusal: the create fails straight away. Either way, unless the create's answer
+ * shows the right expiry (ADK 2.2.0's never does), the expiry is set straight after, through the
+ * sessions REST API (needs aiplatform.sessions.update for the runtime account). It counts from a
+ * moment before the create, so the chat never outlives its days, except a one day chat: Google
+ * wants an expiry at least 24 hours after the session was made, so that one goes 24 hours and 5
+ * minutes after the create came back.
+ *
+ * - The ttl was taken but the PATCH failed: the chat is used, since the engine took its expiry,
+ *   and `agent_session_expiry_unconfirmed` is logged. scripts/vizzy-chat-expiry.ts finds any it
+ *   missed.
+ * - The chat was made plainly and the PATCH failed: it would keep Google's 365 days, so it is
+ *   deleted again (best effort) and this throws `agent_session_expiry_unset`.
+ * Codes only in the log, never an id or a word.
+ */
+async function createExpiringSession(userId: string, days: number): Promise<string> {
+  let startedAt = Date.now();
+  let withTtl = true;
+  let out: unknown;
+  try {
+    out = await callClassMethod("async_create_session", { user_id: userId, ttl: chatTtl(days) });
+  } catch (err) {
+    // A rate limit or an engine that isn't answering refused nothing: asking again plainly would
+    // only add load. The caller shows its retry message.
+    if (isTransientAgentError(err)) throw err;
+    console.warn("[agent-session] create with ttl refused:", agentErrorCode(err));
+    withTtl = false;
+    startedAt = Date.now();
+    out = await callClassMethod("async_create_session", { user_id: userId });
+  }
+  const id = extractSessionId(out);
+  if (!id) throw new Error("agent_session_no_id");
+  // Counted from a moment before the create, with Google's 24 hour minimum counted from after it.
+  const wantMs = chatExpireMs(startedAt, days, Date.now());
+  if (expiryMatches(extractExpireTime(out), wantMs)) return id;
+  try {
+    await setAgentSessionExpiry(`${agentEngineName()}/sessions/${id}`, new Date(wantMs).toISOString());
+    return id;
+  } catch (err) {
+    if (withTtl) {
+      console.warn("[agent-session] agent_session_expiry_unconfirmed:", agentErrorCode(err));
+      return id;
+    }
+    console.error("[agent-session] agent_session_expiry_unset:", agentErrorCode(err));
+    await callClassMethod("async_delete_session", { user_id: userId, session_id: id }).catch((e: unknown) =>
+      console.warn("[agent-session] delete after expiry unset failed:", agentErrorCode(e)),
+    );
+    throw new Error("agent_session_expiry_unset");
+  }
 }
 
 // ── Vertex SSE re-framing ──────────────────────────────────────────────────────

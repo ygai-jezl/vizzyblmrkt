@@ -134,6 +134,11 @@ export interface HelpBodyProps {
   assetTranslations?: boolean;
   /** Articles and launch pages at their own address per language (isPageLanguagesEnabled(), a server switch: the drawer gets it from the admin shell). */
   pageLanguages?: boolean;
+  /**
+   * The days a Vizzy chat is kept before it is deleted (vizzyChatExpiryDays(): null while
+   * VIZZY_CHAT_EXPIRY_ENABLED is off; a server switch: the drawer gets it from the admin shell).
+   */
+  vizzyChatDays?: number | null;
 }
 
 /** Navigation headings, matching Home's stages, in the words used while launches are called launches. */

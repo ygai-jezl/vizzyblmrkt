@@ -134,7 +134,9 @@ minutes to warm up after "Deployed" (a 404 until then).
 - **The caller** (the App Hosting runtime service account) needs only
   `aiplatform.reasoningEngines.query` and `.get`, through the `reasoningEngineInvoker`
   custom role that `infra/agent/setup.sh` creates and grants, rather than the broad
-  `roles/aiplatform.user`.
+  `roles/aiplatform.user`. The role also holds `aiplatform.sessions.update` and `.get`, so the app
+  can set when each chat is deleted and see that one has ended (`VIZZY_CHAT_EXPIRY_ENABLED`,
+  ADR-0035).
 - **The agent** runs as its own `root-agent@<project>` service account. It needs
   Vertex AI access for Gemini (`roles/aiplatform.user`) and log writing, and nothing
   for app data, because it reaches app data only through the signed callback routes

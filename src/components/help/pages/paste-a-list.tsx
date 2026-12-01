@@ -4,6 +4,7 @@ import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { PERSON_ONLY_HEADERS, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS } from "@/lib/crm/paste/columns";
 import { isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
+import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { PUBLIC_LIST, type PublicLink } from "@/lib/crm/paste/publicLists";
 import { COMPANY_REMOVE, PASTE_MESSAGES, PASTE_NOTES, PASTE_TIMELINE, PASTE_WORDS, ROW_REASONS } from "@/lib/crm/paste/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -13,7 +14,8 @@ import { peopleArea } from "@/lib/nav/terms";
  * /help/paste-a-list, shown only while RAISE_PASTE_ENABLED is on (with New person). Pasting into
  * Ask Vizzy shows while AUDIENCE_VIZZY_ADD_PERSON_ENABLED is on too (`vizzyPaste`), and the brand's
  * own fields while AUDIENCE_FIELDS_ENABLED is (`fields`); the How to drawer passes the shell's
- * answers. With People on (`people`) the area is People, as the sidebar says.
+ * answers. With People on (`people`) the area is People, as the sidebar says. With chat expiry on
+ * (`vizzyChatDays`, VIZZY_CHAT_EXPIRY_ENABLED) it says when the chat holding a paste is deleted.
  *
  * Every word the sheet, the card and the messages show is quoted from src/lib/crm/paste/, so the
  * page says what the screen says. This page and the card are the only product copy that names the
@@ -26,7 +28,12 @@ const out = (l: PublicLink) => (
   </a>
 );
 
-export default function PasteAListHelp({ people = isPeopleNameEnabled(), fields = isFieldsEnabled(), vizzyPaste = isVizzyPasteEnabled() }: HelpBodyProps = {}) {
+export default function PasteAListHelp({
+  people = isPeopleNameEnabled(),
+  fields = isFieldsEnabled(),
+  vizzyPaste = isVizzyPasteEnabled(),
+  vizzyChatDays = vizzyChatExpiryDays(),
+}: HelpBodyProps = {}) {
   const area = peopleArea(people);
   return (
     <article>
@@ -194,7 +201,8 @@ export default function PasteAListHelp({ people = isPeopleNameEnabled(), fields 
             Vizzy sees the rows you paste in the chat and passes them, as pasted, to the same code that reads the box. It asks
             where the list is from if you haven&apos;t said, and the code reads it into the same card. Open it from the chat or
             from Review to check it and press Add. Vizzy never records that anyone agreed to emails, and never adds or changes
-            a row. What you paste stays in your chat history, like anything you type there. Only admins can.
+            a row. What you paste stays in your chat history, like anything you type there
+            {vizzyChatDays ? `, until the chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts` : null}. Only admins can.
           </P>
         </>
       ) : null}

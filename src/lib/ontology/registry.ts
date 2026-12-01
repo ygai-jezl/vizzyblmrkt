@@ -1736,7 +1736,19 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [{ collection: "sessions", db: "agent_sessions", definedIn: "src/lib/agents/agentRuntime.ts", note: "one user id per brand and member", residencyGap: AGENT_GAP }],
     links: [{ to: "member", via: "the composite user id", many: false }],
     events: [],
-    erase: { gap: "no path deletes a member's chats with Vizzy" },
+    erase: {
+      paths: [
+        retention(
+          "createAgentSession",
+          "src/lib/agents/agentRuntime.ts",
+          "while VIZZY_CHAT_EXPIRY_ENABLED is on, Agent Engine deletes each chat 180 days after it starts (VIZZY_CHAT_DAYS changes the days), by the expiry the chat is made with; scripts/vizzy-chat-expiry.ts gives chats made before the same (ADR-0035)",
+        ),
+      ],
+      gaps: [
+        "while VIZZY_CHAT_EXPIRY_ENABLED is off, no path deletes a member's chats with Vizzy, and Google deletes each 365 days after it starts",
+        "no path deletes a member's chats with Vizzy sooner, when they leave the team or ask",
+      ],
+    },
     export: { gap: "no path exports a member's chats with Vizzy" },
     search: { none: "members' own conversations" },
     numbers: { none: NO_NUMBERS },

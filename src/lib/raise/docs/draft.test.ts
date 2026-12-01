@@ -337,6 +337,28 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(prompt).not.toMatch(/Search Console|dcn_gsc/);
   });
 
+  it("tells the model to write \"of\" a share's noun and no noun after a change, with the size of what they are out of", async () => {
+    const pack = await raiseContext(ACME, { audience: "investor", stage: "seed" }, { ...on().pack, db, loadTenant: async () => null, metrics: { db, ...on().metrics } });
+    const withShares = {
+      ...pack,
+      menu: {
+        evidence: { ...pack.menu!.evidence, rows: [...pack.menu!.evidence.rows] },
+        lines: [
+          { ref: "N1", key: "activationRate" as const, section: "product" as const, item: "activation" as const, productId: "pc_acme", subject: "Acme app", band: "hundreds" as const },
+          { ref: "N2", key: "signupGrowth" as const, section: "traction" as const, item: "demand" as const, band: "hundreds" as const, trend: "rising" as const },
+        ],
+      },
+    };
+    const lines = draftPrompt(withShares, outlineFor("investor", "seed"), {}, NOW)
+      .split("\n")
+      .filter((l) => /^N\d+ /.test(l));
+    expect(lines[0]).toBe(
+      'N1 activationRate, product "Acme app": The share of this product\'s people who finished getting started, a percent with no sign: not a count. Write "of people" after it. One number as of today, no chart. Out of: hundreds.',
+    );
+    expect(lines[1]).toBe('N2 signupGrowth: The change in sign-ups between the first and second half of the weeks, as a percent: never a count of anything. Grains: "total" for one number; "weeks" 4, 8, 12. Out of: hundreds. Trend: rising.');
+    for (const l of lines) expect(l).not.toMatch(/Size:|Write "(people|sign-ups)"/);
+  });
+
   it("fills a number asked for by its ref month by month, and drops an unknown ref", async () => {
     generate.mockResolvedValue(
       JSON.stringify(

@@ -196,15 +196,27 @@ const READERS: Record<Outline["id"], string> = { investor_pre_seed: "Investors a
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
+/**
+ * The words to write after a number's token: its noun for a count ("people"), "of" its noun for a
+ * share ("41% of people"), and none for a change or an amount. Empty when there are none.
+ */
+export function nounTell(unit: string, noun: string | null | undefined): string {
+  if (!noun) return "";
+  if (unit === "count") return ` Write "${noun}" after it.`;
+  if (unit === "share") return ` Write "of ${noun}" after it.`;
+  return "";
+}
+
+/** How big a number is for the model: a share's or a change's size is its base's, so it says "Out of". */
+const sizeTell = (unit: string, band: Band | null | undefined) => (band ? ` ${unit === "share" || unit === "change" ? "Out of" : "Size"}: ${BAND_TELL[band]}.` : "");
+
 /** One menu line: what it counts, its scope, period, grains, size and trend, never its figure or the tool. */
 function menuLineText(l: MenuLine): string {
   const e = measureOf(l.key);
   const scope = l.subject ? (e.scope === "launch" ? `, launch "${fenced(l.subject).replace(/"/g, "'")}"` : `, product "${fenced(l.subject).replace(/"/g, "'")}"`) : "";
   const clock = l.key === "activeProductUsers" && l.clockDays ? ` Active means used in the last ${l.clockDays} days.` : "";
-  const size = l.band ? ` Size: ${BAND_TELL[l.band]}.` : "";
   const trend = e.kind === "flow" && l.trend ? ` Trend: ${TREND_TELL[l.trend]}.` : "";
-  const noun = e.noun ? ` Write "${e.noun}" after it.` : "";
-  return `${l.ref} ${l.key}${scope}: ${NUMBER_TELL[l.key]}${clock}${noun} ${grainsTell(e)}${size}${trend}`;
+  return `${l.ref} ${l.key}${scope}: ${NUMBER_TELL[l.key]}${clock}${nounTell(e.unit, e.noun)} ${grainsTell(e)}${sizeTell(e.unit, l.band)}${trend}`;
 }
 
 /**

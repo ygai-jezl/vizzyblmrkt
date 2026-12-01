@@ -42,6 +42,19 @@ describe("the rewrite core", () => {
     expect(JSON.stringify(reviseSchema())).toContain('"month"');
   });
 
+  it("tells the model the noun after a count, \"of\" a share's noun, and none after a change", () => {
+    const deck = slides();
+    const share = block({ id: "mb_share001", meaning: "activationRate", unit: "share", value: 41, display: "41%", noun: "people", name: "People who finished getting started on Acme app", weeks: undefined, periodWords: "as of 26 Nov" });
+    const change = block({ id: "mb_change01", meaning: "signupGrowth", unit: "percent", value: 20, display: "+20%", noun: "sign-ups", name: "Sign-up growth" });
+    const count = block({ id: "mb_count001", noun: "sign-ups" });
+    deck[2] = { ...deck[2]!, blocks: [count, share, change] };
+    const prompt = revisePrompt({ audience: "investor", stage: "pre_seed" }, deck, [{ ref: "T1", kind: "rewrite", id: deck[2]!.id, ask: "" }], pack, NOW);
+    const line = (id: string) => prompt.split("\n").find((l) => l.startsWith(`Number {{${id}}}`))!;
+    expect(line("mb_count001")).toContain('Write "sign-ups" after it.');
+    expect(line("mb_share001")).toContain('Write "of people" after it.');
+    expect(line("mb_change01")).not.toContain("Write");
+  });
+
   it("reads the model's slides by task, past T9 too, and nothing from an answer it can't read", () => {
     const answer = answerOf({ slides: [{ task: "T12", headline: "Twelfth", notes: "" }, { task: "T12", headline: "Again", notes: "" }, { task: "slide 3", headline: "No", notes: "" }] });
     expect([...answer!.keys()]).toEqual(["T12"]);

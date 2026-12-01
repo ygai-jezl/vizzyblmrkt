@@ -646,12 +646,16 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           if (LAYOUTS[s.layout].blocks === 0) warnings.push(CHANGE_WARNINGS.layoutHidesNumbers(op.slide));
           break;
         }
-        // Off, only S1's three numbers can be filled; on, any the registry reads (never a typed only one).
+        // Off, only S1's three numbers can be filled, as S1 fills them (no months, days or product);
+        // on, any the registry reads (never a typed only one).
         const entry = measureOf(op.meaning);
         if ((!numbersOn && !isServerMeaning(op.meaning)) || typedOnlyMeasure(entry)) {
           issues.push(`ops.${i}.meaning: ${OP_ISSUES.notFilled}`);
           break;
         }
+        const months = numbersOn ? op.months : undefined;
+        const days = numbersOn ? op.days : undefined;
+        const product = numbersOn ? op.product : undefined;
         let req: BlockRequest;
         if (op.meaning === "launchSignups") {
           if (!op.launch) {
@@ -670,28 +674,28 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
             break;
           }
           req = { meaning: "launchSignups", grain: "total", launchId: launch.id };
-        } else if (isServerMeaning(op.meaning) && op.months === undefined && op.days === undefined) {
+        } else if (isServerMeaning(op.meaning) && months === undefined && days === undefined) {
           // On a chart slide with no chart yet, sign-ups come week by week.
           const weekly = op.meaning === "waitlistSignups" && s.layout === "chart" && !s.blocks.some((b) => b.series?.length);
           req = { meaning: op.meaning, grain: weekly ? "week" : "total", weeks: op.weeks ?? 12 };
         } else {
           let productId: string | undefined;
-          if (entry.scope === "product" && op.product) {
-            const want = op.product.toLowerCase();
+          if (entry.scope === "product" && product) {
+            const want = product.toLowerCase();
             const products = (await liveProducts(reader.measures)) ?? [];
-            const p = products.find((x) => x.id === op.product) ?? products.find((x) => x.name.trim().toLowerCase() === want);
+            const p = products.find((x) => x.id === product) ?? products.find((x) => x.name.trim().toLowerCase() === want);
             if (!p) {
-              issues.push(`ops.${i}.product: ${OP_ISSUES.noProduct(op.product)}`);
+              issues.push(`ops.${i}.product: ${OP_ISSUES.noProduct(product)}`);
               break;
             }
             productId = p.id;
           }
           // On a chart slide with no chart yet, a number with a series comes as a chart (by month when
           // months are asked for); anywhere else it is one figure over its window.
-          const chart = s.layout === "chart" && !s.blocks.some((b) => b.series?.length) && op.days === undefined;
-          const byMonth = entry.grains.includes("month") && (op.months !== undefined || !entry.grains.includes("week"));
-          const grain = !chart ? "total" : byMonth ? "month" : op.months === undefined && entry.grains.includes("week") ? "week" : "total";
-          req = { meaning: op.meaning, grain, ...(op.weeks ? { weeks: op.weeks } : {}), ...(op.months ? { months: op.months } : {}), ...(op.days ? { days: op.days } : {}), ...(productId ? { productId } : {}) };
+          const chart = s.layout === "chart" && !s.blocks.some((b) => b.series?.length) && days === undefined;
+          const byMonth = entry.grains.includes("month") && (months !== undefined || !entry.grains.includes("week"));
+          const grain = !chart ? "total" : byMonth ? "month" : months === undefined && entry.grains.includes("week") ? "week" : "total";
+          req = { meaning: op.meaning, grain, ...(op.weeks ? { weeks: op.weeks } : {}), ...(months ? { months } : {}), ...(days ? { days } : {}), ...(productId ? { productId } : {}) };
         }
         const f = await fillBlock(reader, req);
         if (f.block.value === null) {

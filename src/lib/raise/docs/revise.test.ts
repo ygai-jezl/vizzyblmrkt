@@ -732,6 +732,16 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(r.value.doc.current.slides[3]!.needs.map((n) => n.evidence)).toEqual(["retention"]);
   });
 
+  it("fills S1's numbers only as S1 did with the switch off: no months, days or product", async () => {
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
+    const r = await revise(await deck(), [{ change: "number", slide: 6, meaning: "waitlistSignups", months: 6, product: "Acme app" }], {}, on());
+    if (!r.ok) throw new Error(r.error);
+    const b = r.value.doc.current.slides[5]!.blocks[0]!;
+    expect(b).toMatchObject({ meaning: "waitlistSignups", grain: "total", weeks: 12, value: 4510, source: { kind: "insights" } });
+    expect(b.months).toBeUndefined();
+    expect(b.periodWords).toMatch(/^12 weeks to /);
+  });
+
   it("keeps a number outside S1's three frozen when the switch is off", async () => {
     const people = block({ id: "mb_people01", meaning: "waitlistPeople", name: "People on your list", value: 40, display: "40", periodWords: "as of 26 Nov", noun: "people", weeks: undefined, source: { kind: "audience" } });
     const doc = await deck((s) => s.map((x, i) => (i === 5 ? { ...x, layout: "big_number", blocks: [people] } : x)));

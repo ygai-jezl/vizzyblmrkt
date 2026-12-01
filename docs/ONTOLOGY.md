@@ -1318,7 +1318,7 @@ Found live's working state: when to look at the brand's site next, which article
 
 ### Freshness watch (`freshness_watch`)
 
-Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. Each article's own clock and state live on the article.
+Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. With REFRESH_THEIR_POINTS_ENABLED, also when it first and last looked at what competitors published since. Each article's own clock and state live on the article, with the competitor articles compared with it and the one that raised it.
 
 - Status: built
 - Home: the brand's region
@@ -2492,7 +2492,7 @@ No line says this yet.
   - `src/lib/contentStrategy/slots.ts`
 - `refresh_share` (rule, Refresh share of Next up), look again by 2027-05-01. At most one of Next up's three picks is a refresh unless the brand sets another number, and whether refreshes or new articles won more clicks never moves it.
   - `src/lib/nextUp/pick.ts`
-- `refresh_due` (rule, Refresh due), look again by 2027-05-01. Marking an article checked restarts its clock, but which reasons make articles due early never changes with what your team marks checked.
+- `refresh_due` (rule, Refresh due), look again by 2027-05-01. Marking an article checked restarts its clock, but which reasons make articles due early, a competitor's new article that covers 2 or more points yours doesn't among them, never changes with what your team marks checked.
   - `src/lib/content/blog/freshnessWatch.ts`
 - `competitor_claim_match` (rule, Claims competitors now make), look again by 2027-05-01. A claim of yours that a competitor's articles start to make too is never spotted, because checking it honestly needs a meaning check per claim and a cut off that would raise false alarms.
   - `src/lib/competitors/profile.ts`

@@ -303,7 +303,7 @@ What is being talked about in the brand's area, found with Google Search groundi
 
 ### Competitor (`competitor`)
 
-A competitor the brand watches: their sitemap's pages, their news posts, monthly changes, the findings from articles read in full, and the strategy group a person put it in. What they write is worked out from those findings when asked, never stored.
+A competitor the brand watches: their sitemap's pages, their news posts, monthly changes, the findings from articles read in full (with COMPETITOR_COVERAGE_ENABLED, up to 8 main points of each in our words, with no figures), and the strategy group a person put it in. What they write is worked out from those findings when asked, never stored.
 
 - Status: built
 - Home: the brand's region
@@ -953,7 +953,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 
 ### Content (`content_plan`)
 
-An article, newsletter, ebook, post or journey email: its plan, drafts and the final text.
+An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers.
 
 - Status: built
 - Home: the brand's region
@@ -968,7 +968,7 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`
 - Numbers: none. A post's numbers are post results.
-- Made by: `blog_research`, `autopilot_research`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation` (see Learning)
+- Made by: `blog_research`, `autopilot_research`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points` (see Learning)
 
 ### Scrapbook clipping (`content_idea`)
 
@@ -1281,7 +1281,7 @@ The brand's three best next articles, one record per brand, worked out again as 
 - Erase: none. Worked out again each time.
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. A short list read by Vizzy through get_next_up.
-- Numbers: `repeatSimilarity`, `questionsLeftOut`, `questionsLinkedByMeaning`, `subjectQuestionsAnswered`, `subjectQuestions`, `subjectTheirArticles`, through `get_next_up`
+- Numbers: `repeatSimilarity`, `questionsLeftOut`, `questionsLinkedByMeaning`, `subjectQuestionsAnswered`, `subjectQuestions`, `subjectTheirArticles`, `questionTheirArticles`, through `get_next_up`
 - Made by: `next_up`, `next_up_order`, `refresh_share`, `competitor_topics`, `competitor_coverage`, `search_rerank`, `repeat_match`, `ai_answer_match` (see Learning)
 
 ### Autopilot run (`autopilot_run`)
@@ -2323,11 +2323,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-114 kinds: 5 learn, 0 fleet only, 23 own, 37 gap and 49 none.
+115 kinds: 5 learn, 0 fleet only, 23 own, 38 gap and 49 none.
 
-159 call sites: 8 learn, 0 fleet only, 33 own, 44 gap and 74 none.
+162 call sites: 8 learn, 0 fleet only, 33 own, 45 gap and 76 none.
 
-Not learning: 118 of 159 call sites, under gap and none lines.
+Not learning: 121 of 162 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2496,6 +2496,8 @@ No line says this yet.
   - `src/lib/content/blog/freshnessWatch.ts`
 - `competitor_claim_match` (rule, Claims competitors now make), look again by 2027-05-01. A claim of yours that a competitor's articles start to make too is never spotted, because checking it honestly needs a meaning check per claim and a cut off that would raise false alarms.
   - `src/lib/competitors/profile.ts`
+- `competitor_points` (rule, Their points grouped, and which an article covers), look again by 2027-05-01. Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and nothing a person does on the brief moves either cut off yet.
+  - `src/lib/competitors/points.ts`
 - `strategy_check` (rule, Weekly strategy check), look again by 2027-05-01. The weekly strategy check keeps each row your team acted on with Propose or dismissed, but how many new articles or names make a row never changes from them yet.
   - `src/lib/brandStrategy/checkRules.ts`
 - `work_ready` (rule, Ready to start), look again by 2027-05-01. Which ready task to start first could learn from what people pick; Work records the picks now, and learns once the votes learner can read them.
@@ -2576,6 +2578,8 @@ No line says this yet.
   - `src/lib/brandMap/embed.ts`
   - `src/lib/brandNotes/store.ts`
   - `src/lib/competitors/articles.ts`
+  - `src/lib/competitors/planning.ts`
+  - `src/lib/competitors/points.ts`
   - `src/lib/connectors/signals/detect.ts`
   - `src/lib/contentStrategy/make.ts`
   - `src/lib/distribute/feedback/retrieveExemplars.ts`

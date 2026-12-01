@@ -23,6 +23,8 @@ import { refreshAnswers } from "@/lib/content/blog/seen";
 import { askOfPlan, loadArticleMap } from "@/lib/content/blog/mapActions";
 import { isBlogDatesEnabled, isBlogFreshnessEnabled, isBlogLiveWatchEnabled, isBlogRefreshEnabled, isBrandMapPagesEnabled, isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { resolveTimezone } from "@/lib/lifecycle/sendWindow";
+import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
+import { brandCanUse } from "@/lib/plans/brandAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +69,11 @@ export default async function ContentPlanPage({
     isBlogDatesEnabled() && plan.topology.hubChannel === "blog"
       ? resolveTimezone((await getTenantById(ctx.tenantId).catch(() => null))?.timeZone)
       : undefined;
+
+  // What competitors' articles on a blog article's question cover (COMPETITOR_COVERAGE_ENABLED): only for a
+  // brand that has competitor articles. Off: nothing is read.
+  const theirCoverageOn =
+    isCompetitorCoverageEnabled() && plan.topology.hubChannel === "blog" ? await brandCanUse(ctx, "competitor_articles").catch(() => false) : false;
 
   // An eBook that hasn't been finalized (no graph yet) has no canvas to show — send the
   // operator back into the authoring studio to resume (also covers a stale/bookmarked URL).
@@ -130,6 +137,7 @@ export default async function ContentPlanPage({
         seenOn={isSeenOn()}
         seenQuestionsOn={isSeenQuestionsOn()}
         seenRestOn={isSeenRestOn()}
+        theirCoverageOn={theirCoverageOn}
       />
     </div>
   );

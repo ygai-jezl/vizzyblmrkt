@@ -1005,3 +1005,88 @@ describe("competitors' numbers in research (CONTENT_THEIR_FIGURES_ENABLED)", () 
     expect(r.brief).not.toHaveProperty("theirFigures");
   });
 });
+
+describe("what they cover, in research (COMPETITOR_COVERAGE_ENABLED)", () => {
+  const on = () => {
+    for (const k of ["COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"]) vi.stubEnv(k, "true");
+  };
+  /** Made up: what a physio clinic's competitors' articles on the question cover. */
+  const COVERAGE = {
+    points: [
+      { text: "Clicking without pain is usually harmless", by: ["Heel Clinic", "Knee Co"] },
+      { text: "Warm up before deep squats", by: ["Heel Clinic"] },
+    ],
+    pages: [{ title: "Knee clicking explained", competitor: "Heel Clinic", publishedAt: "2026-11-12", url: "https://heelclinic.example/knees" }],
+    at: "2026-10-07T09:00:00.000Z",
+  };
+  /** No competitor articles are read here: what they cover is handed in. */
+  const none = vi.fn(async () => null) as never;
+  const questionsPrompt = (grounded: ReturnType<typeof vi.fn>) => String(grounded.mock.calls.find(([p]) => !String(p).includes("FACT: <the sentence>"))?.[0]);
+
+  it("asks research about their points, and keeps what they cover and what nobody answers on the brief", async () => {
+    on();
+    const uncovered = vi.fn(async (_c: unknown, qs: Array<{ id: string; text: string }>) => [qs[1]!.id]);
+    const d = deps({ competitors: none, coverage: vi.fn(async () => COVERAGE), uncovered });
+    const r = await researchBlogBrief({ ctx, workspace, plan: plan(), brandName: "Acme" }, d);
+    const prompt = questionsPrompt(d.grounded);
+    expect(prompt).toContain("<competitor_points>\n- Clicking without pain is usually harmless\n- Warm up before deep squats\n</competitor_points>");
+    // Who makes a point, their titles and their pages never go to research.
+    expect(prompt).not.toContain("Heel Clinic");
+    expect(prompt).not.toContain("Knee clicking explained");
+    const questions = r.brief.questions.map((q) => q.question);
+    expect(uncovered).toHaveBeenCalledWith(ctx, questions.map((text, i) => ({ id: String(i), text })), 0.65);
+    expect(r.brief.theirCoverage).toEqual({ ...COVERAGE, nobody: [questions[1]] });
+    // Their points hold no figures, so none join the brief's list of theirs.
+    expect(r.brief).not.toHaveProperty("theirFigures");
+  });
+
+  it("leaves out what nobody answers with under 5 seconds of research left, or when it can't be told", async () => {
+    on();
+    const uncovered = vi.fn(async () => null);
+    const r = await researchBlogBrief({ ctx, workspace, plan: plan(), brandName: "Acme" }, deps({ competitors: none, coverage: vi.fn(async () => COVERAGE), uncovered }));
+    expect(uncovered).toHaveBeenCalledTimes(1);
+    expect(r.brief.theirCoverage).toEqual(COVERAGE);
+    // A clock 57 seconds on after its first read: 3 seconds left when research is merged.
+    let reads = 0;
+    const late = () => new Date(Date.parse("2026-10-07T09:00:00.000Z") + (reads++ ? 57_000 : 0));
+    uncovered.mockClear();
+    const short = await researchBlogBrief({ ctx, workspace, plan: plan(), brandName: "Acme" }, deps({ competitors: none, coverage: vi.fn(async () => COVERAGE), uncovered, now: late }));
+    expect(uncovered).not.toHaveBeenCalled();
+    expect(short.brief.theirCoverage).toEqual(COVERAGE);
+  });
+
+  it("off, sends and keeps exactly what it did; on, lets go of what no article answers now", async () => {
+    const coverage = vi.fn(async () => COVERAGE);
+    const stored = plan({ blog: BlogBriefSchema.parse({ theirCoverage: COVERAGE }) });
+    const off = deps({ competitors: none, coverage });
+    const r = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme" }, off);
+    expect(questionsPrompt(off.grounded)).not.toContain("competitor_points");
+    expect(r.brief.theirCoverage).toEqual(COVERAGE);
+    on();
+    const gone = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme" }, deps({ competitors: none, coverage: vi.fn(async () => "none" as const) }));
+    expect(gone.brief).not.toHaveProperty("theirCoverage");
+    expect(coverage).not.toHaveBeenCalled();
+  });
+
+  it("keeps the stored one when the look fails or can't be told, and never waits past its time", async () => {
+    on();
+    const stored = plan({ blog: BlogBriefSchema.parse({ theirCoverage: COVERAGE }) });
+    // Competitor articles couldn't be read: nothing is said to cover none of it.
+    const down = vi.fn(async () => "none" as const);
+    const failed = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme" }, deps({ competitors: vi.fn(async () => Promise.reject(new Error("down"))) as never, coverage: down }));
+    expect(down).not.toHaveBeenCalled();
+    expect(failed.brief.theirCoverage).toEqual(COVERAGE);
+    // The look answered "not known" (a failed meaning search).
+    const unknown = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme" }, deps({ competitors: none, coverage: vi.fn(async () => null) }));
+    expect(unknown.brief.theirCoverage).toEqual(COVERAGE);
+    // Too slow for the time research has: the prompt goes without their points, and the brief keeps its own.
+    const fresh = { ...COVERAGE, points: [{ text: "Rest is not always the answer", by: ["Knee Co"] }] };
+    const slow = vi.fn(() => new Promise<typeof fresh>((resolve) => setTimeout(() => resolve(fresh), 1_000)));
+    const d = deps({ competitors: none, coverage: slow });
+    const started = Date.now();
+    const late = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme", timeoutMs: 200 }, d);
+    expect(Date.now() - started).toBeLessThan(900);
+    expect(questionsPrompt(d.grounded)).not.toContain("competitor_points");
+    expect(late.brief.theirCoverage).toEqual(COVERAGE);
+  });
+});

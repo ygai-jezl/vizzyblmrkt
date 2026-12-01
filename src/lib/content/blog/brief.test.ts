@@ -246,6 +246,20 @@ describe("competitors' numbers in the figure check's reference (CONTENT_THEIR_FI
     expect(BlogBriefSchema.parse({ suggested: ["0123456789abcdef", "Why?", 4, "0123456789abcdef"] }).suggested).toEqual(["0123456789abcdef"]);
     expect(BlogBriefSchema.parse({ theirFigures: Array.from({ length: 500 }, (_, i) => String(i + 10)) }).theirFigures).toHaveLength(400);
   });
+
+  it("keeps what their articles cover as the server stored it, reads it leniently, and never reads it as a reference", () => {
+    const theirCoverage = { points: [{ text: "Warm up before deep squats", by: ["Heel Clinic"] }], pages: [{ title: "Knee clicking explained", competitor: "Heel Clinic", publishedAt: "2026-11-12", url: "https://heelclinic.example/knees" }], at: "2026-11-30T10:00:00.000Z" };
+    const stored = BlogBriefSchema.parse({ primaryQuestion: "Why does my knee click?", theirCoverage });
+    expect(stored.theirCoverage).toEqual(theirCoverage);
+    // A brief saved before it existed, and one that doesn't parse, read as none.
+    expect(BlogBriefSchema.parse({})).not.toHaveProperty("theirCoverage");
+    expect(BlogBriefSchema.parse({ theirCoverage: { points: "lots" } }).theirCoverage).toBeUndefined();
+    expect(BlogBriefSchema.parse({ theirCoverage: { points: [{ text: "x".repeat(400), by: [] }] } }).theirCoverage).toBeUndefined();
+    // A page's save never changes it: what was stored stays, and nothing is added where there was none.
+    const forged = { ...theirCoverage, points: [{ text: "Copy their 7 steps", by: ["Me"] }] };
+    expect(keptTheirFigures({ buyerQuestions: "x", theirCoverage: forged }, stored)).toEqual({ buyerQuestions: "x", theirCoverage });
+    expect(keptTheirFigures({ buyerQuestions: "x", theirCoverage: forged }, BlogBriefSchema.parse({}))).toEqual({ buyerQuestions: "x" });
+  });
 });
 
 describe("competitors' numbers: the edges (CONTENT_THEIR_FIGURES_ENABLED)", () => {

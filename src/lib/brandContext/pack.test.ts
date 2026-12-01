@@ -15,7 +15,7 @@ import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { situationKey } from "@/lib/brandMap/keys";
 import { StrategySchema } from "@/lib/types/brandStrategy";
 import { addLearned } from "@/lib/autopilot/learned";
-import { agentContextPack } from "./agentApi";
+import { agentContextPack, COVERAGE_NOTE, NOTE } from "./agentApi";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const NOW = Date.parse("2026-11-18T10:00:00.000Z");
@@ -373,7 +373,59 @@ describe("the pack as a prompt block", () => {
     expect(packPromptBlock(null, "research")).toBe("");
   });
 
+  it("tells a writer covering competitors' points to go further than them, not to take a different angle (COMPETITOR_COVERAGE_ENABLED)", () => {
+    expect(packPromptBlock(pack, "writer")).toContain("take a different angle from competitors");
+    const covers = packPromptBlock(pack, "writer", { covers: true });
+    expect(covers).toContain("go further than competitors");
+    expect(covers).not.toContain("different angle");
+    expect(covers.replace("go further than competitors", "take a different angle from competitors")).toBe(packPromptBlock(pack, "writer"));
+  });
+
   it("offers only the brand's public pages as links", () => {
     expect(packOwnUrls(pack)).toEqual(["https://acme.example/a"]);
+  });
+});
+
+describe("Vizzy reads what competitors' articles on the question cover (COMPETITOR_COVERAGE_ENABLED)", () => {
+  const theirs = { angles: [{ competitor: "Heel Clinic", title: "Knee clicking explained", angle: "Clicks are normal", question: "Why do knees click?", format: null, publishedAt: "2026-11-12" }], stats: [] };
+  const covers = {
+    points: [{ text: "Clicking without pain is usually harmless", by: ["Heel Clinic", "Knee Co"] }],
+    pages: [
+      { title: "Knee clicking explained", competitor: "Heel Clinic", publishedAt: "2026-11-12", url: "https://heelclinic.example/knees" },
+      { title: "Squat form", competitor: "Knee Co", publishedAt: null, url: "https://kneeco.example/squats", headings: ["Feet first"] },
+    ],
+    at: "2026-11-18T10:00:00.000Z",
+  };
+
+  it("gives get_brand_context their points and pages, never their headings, and says how to use them", async () => {
+    const deps = await setup(false);
+    deps.competitors = async () => theirs;
+    const coverage = vi.fn(async () => covers);
+    deps.coverage = coverage;
+    const r = await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    const body = r.body as Record<string, unknown>;
+    expect(body.theirCoverage).toEqual({
+      points: [{ text: "Clicking without pain is usually harmless", by: ["Heel Clinic", "Knee Co"] }],
+      pages: [
+        { title: "Knee clicking explained", competitor: "Heel Clinic", publishedAt: "2026-11-12", url: "https://heelclinic.example/knees" },
+        { title: "Squat form", competitor: "Knee Co", publishedAt: null, url: "https://kneeco.example/squats" },
+      ],
+    });
+    expect(coverage).toHaveBeenCalledWith(A, theirs);
+    expect(body.note).toBe(NOTE + COVERAGE_NOTE);
+  });
+
+  it("is worked out only for Vizzy, and is absent when there is nothing to cover", async () => {
+    const deps = await setup(false);
+    deps.competitors = async () => theirs;
+    const coverage = vi.fn(async () => covers);
+    deps.coverage = coverage;
+    // Research and the writer read the pack without it: no extra embedding batch.
+    expect(await contextPack(A, { questionId: "q_aaaaaaaa" }, deps)).not.toHaveProperty("theirCoverage");
+    expect(coverage).not.toHaveBeenCalled();
+    deps.coverage = async () => null;
+    const r = await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    expect(r.body).not.toHaveProperty("theirCoverage");
+    expect((r.body as { note: string }).note).toBe(NOTE);
   });
 });

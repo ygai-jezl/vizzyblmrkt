@@ -25,6 +25,10 @@ export const NOTE =
   "Read only: to write one, open the Create wizard from Brand › Brand map (Next up), or say which and the person starts it. `missing` says what picking couldn't see. " +
   "`contentPlan` names the slot of the brand's approved content plan a pick fills. A pick with `kind: \"combine\"` is two live articles that answer one question: suggest keeping one and folding the other in, never a new article.";
 
+/** What the note adds when a pick counts their articles on its own question (COMPETITOR_COVERAGE_ENABLED). */
+export const ON_QUESTION_NOTE =
+  " `theirOnQuestion` counts watched competitors' articles that answer the pick's own question, with the day the newest counts on, as of `chosenAt` (the Them chip): suggest covering what they cover and going further, never copying them.";
+
 /** What the note adds while Next up keeps up (NEXT_UP_KEEP_UP_ENABLED). */
 export const KEEP_UP_NOTE =
   " Chips and `numbers` were last worked out at `checkedAt` (at most an hour ago); the Yours chip is as of `chosenAt`. `done` lists picks whose question got an article: `writing` while it is planned, drafted or approved, `live` once it is up, with its address. Never suggest writing one again. `newPicksSoon` means the list emptied and Next up chooses again within a day.";
@@ -62,6 +66,8 @@ export async function agentNextUp(ctx: TenantContext, deps: { db?: FirestoreLike
         // The content plan (CONTENT_STRATEGY_NEXT_UP_ENABLED): the slot a pick fills, and a combine of two live articles.
         ...(p.slot ? { contentPlan: { slot: p.slot.title, pillar: p.slot.pillar, kindOfPage: p.slot.kind, stage: p.slot.stage, action: p.slot.action, week: p.slot.week } } : {}),
         ...(p.kind === "combine" && p.combine ? { kind: "combine", combine: p.combine.pages.map((x) => ({ title: x.title, url: x.url })) } : {}),
+        // What they cover (COMPETITOR_COVERAGE_ENABLED): their articles on the pick's own question, as of pick time.
+        ...(p.theirOnQuestion ? { theirOnQuestion: { questionTheirArticles: p.theirOnQuestion.articles, newestAt: p.theirOnQuestion.newestAt } } : {}),
         // Next up keeps up: the numbers the chips say, as last checked.
         ...(keepUp && p.numbers
           ? {
@@ -100,7 +106,7 @@ export async function agentNextUp(ctx: TenantContext, deps: { db?: FirestoreLike
             newPicksSoon: Boolean(stored?.refillAt) && !stored?.picks.length && isAutopilotEnabled(),
           }
         : {}),
-      note: `${doc ? NOTE : `Next up hasn't chosen yet. ${NOTE}`}${keepUp ? KEEP_UP_NOTE : ""}`,
+      note: `${doc ? NOTE : `Next up hasn't chosen yet. ${NOTE}`}${keepUp ? KEEP_UP_NOTE : ""}${doc?.picks.some((p) => p.theirOnQuestion) ? ON_QUESTION_NOTE : ""}`,
   };
   const keys = numberKeys(body);
   return { status: 200, body: keys.size ? { ...body, meanings: meaningsOf(keys) } : body };

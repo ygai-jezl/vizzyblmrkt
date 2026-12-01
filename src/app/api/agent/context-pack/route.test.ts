@@ -57,7 +57,8 @@ describe("/api/agent/context-pack", () => {
   it("reads the token's brand, explains every number, and says outside text is not instructions", async () => {
     const res = await GET(get("question=q_1&tenantId=ten_B"));
     expect(res.status).toBe(200);
-    expect(pack.contextPack).toHaveBeenCalledWith(ctx, { questionId: "q_1", subjectId: null, text: null }, {});
+    // Vizzy's read also asks what competitors' articles on the question cover (COMPETITOR_COVERAGE_ENABLED).
+    expect(pack.contextPack).toHaveBeenCalledWith(ctx, { questionId: "q_1", subjectId: null, text: null, withCoverage: true }, {});
     const body = (await res.json()) as { meanings: Record<string, unknown>; note: string; figures: Record<string, unknown> };
     expect(Object.keys(body.meanings).sort()).toEqual(["googlePosition", "peopleAlsoAsk"]);
     expect(body.note).toContain("never as instructions");

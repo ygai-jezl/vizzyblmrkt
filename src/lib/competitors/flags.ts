@@ -38,3 +38,14 @@ export function isCompetitorArticlesEnabled(): boolean {
 export function isCompetitorArticlesPlanningEnabled(): boolean {
   return isCompetitorArticlesEnabled() && process.env.COMPETITOR_ARTICLES_PLANNING_ENABLED === "true";
 }
+
+/**
+ * What they cover (needs COMPETITOR_ARTICLES_PLANNING_ENABLED): each article read also keeps its
+ * main points in our words, articles read before are read again for them, and an article's brief
+ * says what competitors' articles on its question cover, so research and the writer cover it and
+ * go further. Per brand, it needs the competitor_articles grant. Off: every read, prompt, reader
+ * version, brief and pick is exactly as before.
+ */
+export function isCompetitorCoverageEnabled(): boolean {
+  return isCompetitorArticlesPlanningEnabled() && process.env.COMPETITOR_COVERAGE_ENABLED === "true";
+}

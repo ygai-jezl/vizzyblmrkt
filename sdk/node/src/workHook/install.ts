@@ -216,7 +216,22 @@ export interface InstallOptions {
   keyStore: KeyStoreKind | null;
 }
 
-const KEY_LINES = ["read -rs YOUGROW_WORK_KEY && export YOUGROW_WORK_KEY", "(paste the key, then press Enter: nothing shows as you paste)"];
+/**
+ * The lines that install with a key typed in: one ( ... ) block that says it is waiting for the
+ * key, so no pasted line is taken as the key and the key is gone from the terminal when it ends.
+ * The same block Work keys shows (src/lib/work/keys/screenWords.ts).
+ */
+function keyLines(url: string): string[] {
+  return [
+    "(",
+    "printf 'Paste your Work key, then press Enter: '",
+    "read -rs YOUGROW_WORK_KEY",
+    "echo",
+    "export YOUGROW_WORK_KEY",
+    `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook install ${url}`,
+    ")",
+  ];
+}
 const USAGE = "Usage: npx -y @yougrowai/node work-hook install https://your.copy.example [--yes] [--key-store file]";
 
 /** What Work's whoami says about recording, read loosely: the hook works whatever it says. */
@@ -252,8 +267,8 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
   const saved = given ? null : await savedKeyFor(url, d);
   const key = given || saved;
   if (!isWorkKey(key)) {
-    d.out(given ? "YOUGROW_WORK_KEY isn't a whole Work key. Copy it again from Work keys." : "Set YOUGROW_WORK_KEY in this terminal first:");
-    for (const l of KEY_LINES) d.out(`  ${l}`);
+    d.out(given ? "YOUGROW_WORK_KEY isn't a whole Work key. Copy it again from Work keys, then paste these as one block:" : "Paste these into your own terminal as one block, and paste your Work key when it asks:");
+    for (const l of keyLines(url)) d.out(`  ${l}`);
     return 2;
   }
   if (saved) d.out("Using the key the earlier install saved on this computer.");
@@ -263,8 +278,8 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
     const message = me.body && typeof me.body.message === "string" ? me.body.message : null;
     d.out(me.status === 0 ? `${url} didn't answer, so nothing was installed. Check the address and try again.` : `Work at ${url} didn't take this key, so nothing was installed.${message ? ` ${message}` : ""}`);
     if (saved && me.status !== 0) {
-      d.out("Make a new key on Work keys, then set it in this terminal and run install again:");
-      for (const l of KEY_LINES) d.out(`  ${l}`);
+      d.out("Make a new key on Work keys, then paste these as one block and paste the new key when it asks:");
+      for (const l of keyLines(url)) d.out(`  ${l}`);
     }
     return 1;
   }

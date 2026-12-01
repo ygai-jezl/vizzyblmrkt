@@ -151,9 +151,10 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
 
       <H2 id="connect">Connect your app</H2>
       <P>
-        Work keys shows these lines with your own copy&apos;s address once the key is made. Run them in your own terminal, never
-        in a chat with your agent. The first line waits for the key without showing it, so it stays out of your shell history:
-        history keeps only the name <C>{KEY_VARIABLE}</C>.
+        Work keys shows these lines with your own copy&apos;s address once the key is made. Paste them as one block into your own
+        terminal, never into a chat with your agent. They ask for your Work key and read it without showing it, so it stays
+        out of your shell history: history keeps only the name <C>{KEY_VARIABLE}</C>. The key is gone from the terminal when
+        the block ends.
       </P>
       <H3>{claude.label}</H3>
       <P>{claude.intro}</P>
@@ -354,9 +355,9 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
       </P>
       <H3>Record the chats on your computer</H3>
       <P>
-        The third of the Claude Code lines under <Open href="/help/work-keys#connect">Connect your app</Open> installs the hook
-        that records them:{" "}
-        <C>{claude.lines[2]}</C>. It checks your key with Work, shows what it adds to your own <C>~/.claude/settings.json</C>{" "}
+        The npx line in the Claude Code lines under <Open href="/help/work-keys#connect">Connect your app</Open> installs the
+        hook that records them:{" "}
+        <C>{claude.hookLine}</C>. It checks your key with Work, shows what it adds to your own <C>~/.claude/settings.json</C>{" "}
         and asks first, keeps a dated copy of that file, and keeps the key in your system keychain. It never changes a
         project&apos;s settings. Claude Code picks the hooks up by itself, in every folder you trust.
       </P>

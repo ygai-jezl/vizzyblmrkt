@@ -6,6 +6,7 @@ import {
   ADDRESS_PLACEHOLDER,
   agoWords,
   connectLines,
+  KEY_PROMPT_LINES,
   copyOrigin,
   everyoneKeysTitle,
   freshUntilOf,
@@ -99,20 +100,42 @@ describe("the lines that connect an app", () => {
 
   it("read the key into a shell variable, keep Claude Code at user scope and Cursor in the global file, and never write the key", () => {
     const claude = connectLines("claude_code", urls);
+    // One ( ... ) block that says it is waiting for the key: pasted as a block, no line of it can be
+    // read as the key, and the key leaves the terminal with the block (no unset line needed).
     expect(claude.lines).toEqual([
-      "read -rs YOUGROW_WORK_KEY && export YOUGROW_WORK_KEY",
+      "(",
+      "printf 'Paste your Work key, then press Enter: '",
+      "read -rs YOUGROW_WORK_KEY",
+      "echo",
+      "export YOUGROW_WORK_KEY",
       'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
       "npx -y @yougrowai/node@0.6.0 work-hook install https://app.lumen.example",
-      "unset YOUGROW_WORK_KEY",
+      ")",
     ]);
+    expect(claude.hookLine).toBe("npx -y @yougrowai/node@0.6.0 work-hook install https://app.lumen.example");
+    expect(claude.lines).toContain(claude.hookLine);
+    expect(claude.intro).toContain("When it asks for your Work key, paste the key and press Enter");
     expect(claude.note).toContain("Never use --scope project");
-    expect(claude.note).toContain("The third line installs the hook");
-    // A key that records no sessions keeps v2's two lines, which never export the key.
-    expect(connectLines("claude_code", urls, { records: false }).lines).toEqual([
+    expect(claude.note).toContain("The npx line installs the hook");
+    // A key that records no sessions never exports the key, and has no hook line.
+    const noRecord = connectLines("claude_code", urls, { records: false });
+    expect(noRecord.lines).toEqual([
+      "(",
+      "printf 'Paste your Work key, then press Enter: '",
       "read -rs YOUGROW_WORK_KEY",
+      "echo",
       'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
+      ")",
     ]);
-    expect(connectLines("claude_code", urls, { records: false }).note).not.toContain("hook");
+    expect(noRecord.hookLine).toBeNull();
+    expect(noRecord.note).not.toContain("hook");
+    // Every terminal app's lines are one block opened and closed on their own lines, with the prompt.
+    for (const app of ["claude_code", "script"] as const) {
+      const lines = connectLines(app, urls).lines;
+      expect([lines[0], lines.at(-1)], app).toEqual(["(", ")"]);
+      expect(lines.filter((l) => l === "(" || l === ")"), app).toHaveLength(2);
+      expect(lines.slice(1, 4), app).toEqual(KEY_PROMPT_LINES);
+    }
     const cursor = connectLines("cursor", urls);
     expect(cursor.file).toBe("~/.cursor/mcp.json");
     expect(JSON.parse(cursor.lines.join("\n"))).toEqual({
@@ -124,7 +147,7 @@ describe("the lines that connect an app", () => {
     expect(cursor.intro).toContain("paste the key in place of <your key>");
     expect(cursor.note).not.toMatch(/set it in your shell profile|env:/);
     expect(JSON.stringify(cursor)).not.toContain("${env:");
-    expect(connectLines("script", urls).lines[1]).toBe('curl -s -H "Authorization: Bearer $YOUGROW_WORK_KEY" https://app.lumen.example/api/v2/work/tasks');
+    expect(connectLines("script", urls).lines).toContain('curl -s -H "Authorization: Bearer $YOUGROW_WORK_KEY" https://app.lumen.example/api/v2/work/tasks');
     expect(connectLines("mcp_other", urls).lines).toEqual(["Address: https://app.lumen.example/api/mcp/work", "Header: Authorization: Bearer <your key>"]);
     for (const app of WORK_KEY_APPS) {
       const all = JSON.stringify(connectLines(app, urls));

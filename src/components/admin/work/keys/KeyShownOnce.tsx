@@ -47,7 +47,8 @@ export function ConnectSteps({ app, urls, records = false }: { app: WorkKeyApp; 
         <pre aria-label={c.file ? c.file : `${c.label} lines`} className="overflow-x-auto rounded-md bg-neutral-900 p-3 pr-24 font-mono text-xs leading-5 text-neutral-100 dark:bg-black">
           {c.lines.map((line, i) => (
             <div key={i} className="whitespace-pre">
-              {c.file || c.app === "mcp_other" ? line : `$ ${line}`}
+              {/* Terminal lines are one ( ... ) block: the prompt sign only on its first line. */}
+              {c.file || c.app === "mcp_other" ? line : i === 0 ? `$ ${line}` : `  ${line}`}
             </div>
           ))}
         </pre>

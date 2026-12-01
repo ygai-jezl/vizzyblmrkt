@@ -11,7 +11,7 @@ import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { AGENT_STEPS, SESSION_STEPS, SESSION_STEPS_INTRO } from "@/lib/work/agentGuide";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
 import { KEY_TOOLS } from "@/lib/work/keyTools";
-import { connectLines, KEY_VARIABLE, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { connectLines, KEY_VARIABLE, keyBlock, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_CALL_LIMITS as LIMITS, WORK_KEY_EXPIRY_DAYS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
 import { WORK_KEY_LENGTH } from "@/lib/work/keys/token";
 import { KEY_NOTE } from "@/lib/work/keys/words";
@@ -74,8 +74,9 @@ export default function WorkDocs() {
 
       <H2 id="connect">Connect Claude Code or Cursor</H2>
       <P>
-        The first line reads the key without showing it, so your shell history keeps only the name <C>{KEY_VARIABLE}</C>.
-        Work keys shows the same lines with your copy&apos;s address once the key is made.
+        Paste the lines as one block: they ask for the key and read it without showing it, so your shell history keeps only
+        the name <C>{KEY_VARIABLE}</C>, and the key is gone from the terminal when the block ends. Work keys shows the same
+        lines with your copy&apos;s address once the key is made.
       </P>
       <H3>{claude.label}</H3>
       <Code title="Terminal">{claude.lines.join("\n")}</Code>
@@ -187,7 +188,7 @@ export default function WorkDocs() {
         head={["Route", "Tool", "Query"]}
         rows={WORK_REST_READS.map((r) => [`GET ${r.path}`, r.tool, r.query.length ? r.query.join(", ") : "none"])}
       />
-      <Code title="curl">{[`read -rs ${KEY_VARIABLE}`, ...WORK_REST_READS.map((r) => `curl -s ${auth} "${urls.rest.replace(/\/api\/v2\/work$/, "")}${r.example}"`)].join("\n")}</Code>
+      <Code title="curl">{keyBlock(WORK_REST_READS.map((r) => `curl -s ${auth} "${urls.rest.replace(/\/api\/v2\/work$/, "")}${r.example}"`)).join("\n")}</Code>
       <P>
         A flag such as <C>plan_waiting</C> is on with <C>1</C> or <C>true</C>. An answer is the tool&apos;s, as JSON; a
         refusal is <C>{"{error, message}"}</C>, with <C>issues</C> or <C>allowed</C> when they help. {script.note}
@@ -196,8 +197,8 @@ export default function WorkDocs() {
       <H2 id="sessions">Record coding sessions</H2>
       <P>
         A Claude Code key with <strong>{SESSION_COPY.record}</strong> ticked records each chat on its person&apos;s computer as a
-        coding session on its task, through a hook in the MIT Node SDK. The third of the Claude Code lines above installs it:{" "}
-        <C>{claude.lines[2]}</C>. It asks before it adds five hooks to the person&apos;s own <C>~/.claude/settings.json</C>,
+        coding session on its task, through a hook in the MIT Node SDK. The npx line in the Claude Code lines above installs
+        it: <C>{claude.hookLine}</C>. It asks before it adds five hooks to the person&apos;s own <C>~/.claude/settings.json</C>,
         keeps the key in the system keychain, and never writes a project&apos;s settings. Whatever fails, a hook exits 0 and
         prints nothing, so it never stops a chat.
       </P>

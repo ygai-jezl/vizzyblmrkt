@@ -1,14 +1,16 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, Sparkles } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import { useShell } from "@/components/admin/nav/ShellProvider";
+import { useToast } from "@/components/admin/toast/Toast";
 import { COMPANY_STAGES, type CompanyStage } from "@/lib/work/stages";
 import { addedLine, WORK_COPY } from "@/lib/work/screenWords";
 import { WORK_LIMITS } from "@/lib/work/types";
+import { quickAddDone } from "./addedToast";
 import { workCall, workErrorText } from "./api";
 import { useQuickGuard } from "./quickGuard";
 import { useFocusSwap } from "./useFocusSwap";
@@ -18,10 +20,23 @@ import { useFocusSwap } from "./useFocusSwap";
  * is filtered to, else where the server puts it (a member's own brand, a one brand organisation's
  * brand, or the whole business for an owner). The full form is on the add page. With quick edit on,
  * Open it opens the new task in place on the list, and both links wait for the open row's saves.
+ *
+ * With WORK_ADD_TOAST_ENABLED (`addToast`, from the page), a toast says it was added, with Open it,
+ * and focus goes back to the title box for the next one. Off, the Added line shows under the box.
  */
-export function QuickAdd({ brandId, open: startOpen = false }: { brandId?: string | null; open?: boolean }) {
+export function QuickAdd({ brandId, open: startOpen = false, addToast = false }: { brandId?: string | null; open?: boolean; addToast?: boolean }) {
   const router = useRouter();
   const guard = useQuickGuard();
+  const toast = useToast();
+  const titleBox = useRef<HTMLInputElement | null>(null);
+  // Whether the list is still here: the toast outlives it, and then its Open it is a plain link.
+  const onList = useRef(true);
+  useEffect(() => {
+    onList.current = true;
+    return () => {
+      onList.current = false;
+    };
+  }, []);
   // With quick edit on, a link here waits for the open row's saves; a Cmd or Ctrl click still opens a new tab.
   const held = (to: () => void) =>
     guard
@@ -54,7 +69,8 @@ export function QuickAdd({ brandId, open: startOpen = false }: { brandId?: strin
     });
     setBusy(false);
     if (!r.ok) return setError(workErrorText(r.data));
-    setAdded({ ref: r.data.task.task.ref, title: r.data.task.task.title });
+    const task = { ref: r.data.task.task.ref, title: r.data.task.task.title };
+    if (!quickAddDone(task, { addToast, toast, guard, onList: () => onList.current, focus: () => titleBox.current?.focus() })) setAdded(task);
     setTitle("");
     setStage("");
     router.refresh();
@@ -74,6 +90,7 @@ export function QuickAdd({ brandId, open: startOpen = false }: { brandId?: strin
     <div ref={focus.form} className="w-full space-y-2">
       <form role="group" aria-label="Add a task" onSubmit={submit} className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-200 p-2 dark:border-neutral-800">
         <input
+          ref={titleBox}
           type="text"
           aria-label="Task"
           autoFocus

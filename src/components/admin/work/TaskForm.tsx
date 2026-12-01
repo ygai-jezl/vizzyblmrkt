@@ -16,6 +16,8 @@ import { COMPANY_STAGES, type CompanyStage } from "@/lib/work/stages";
 import { WORK_LIMITS, WORK_STATUSES, type MeasureKind, type TypedLink, type WorkLink, type WorkStatus } from "@/lib/work/types";
 import { WORK_STATUS_LABEL } from "@/lib/work/words";
 import type { AddScreen, BrandOption } from "@/lib/work/screens";
+import { useToast } from "@/components/admin/toast/Toast";
+import { leaveAfterAdd } from "./addedToast";
 import { workCall, workErrorText } from "./api";
 import { MeasurePicker } from "./MeasurePicker";
 import { BlockedByPicker, CheckPicker, FreeLinksEditor, TypedLinksEditor } from "./TaskFields";
@@ -45,6 +47,11 @@ export interface TaskFormProps {
   suggestion?: SuggestionFill | null;
   /** Where Cancel goes: the list, or Review for Edit then add. */
   cancelHref?: string;
+  /**
+   * WORK_ADD_TOAST_ENABLED, from the page: once added, a toast says so and the form goes back to
+   * `cancelHref`, ready for the next. Off, it shows the Added panel with Add another, as before.
+   */
+  addToast?: boolean;
 }
 
 const RADIO = (on: boolean, tone: string) =>
@@ -78,8 +85,9 @@ export function TaskForm(props: TaskFormProps) {
   return <TaskFormRound key={round} {...props} suggestion={round ? null : props.suggestion} onAnother={() => setRound(round + 1)} />;
 }
 
-function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", onAnother }: TaskFormProps & { onAnother: () => void }) {
+function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", addToast = false, onAnother }: TaskFormProps & { onAnother: () => void }) {
   const router = useRouter();
+  const toast = useToast();
   const { options } = screen;
   const [title, setTitle] = useState(suggestion?.title ?? "");
   const [description, setDescription] = useState(suggestion?.description ?? "");
@@ -134,9 +142,17 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
     const r = suggestion
       ? await workCall<{ task: { task: { ref: number; title: string } }; notice: string | null }>(`/suggestions/${encodeURIComponent(suggestion.actionId)}`, "POST", { decision: "add", rev: suggestion.rev, task: body })
       : await workCall<{ task: { task: { ref: number; title: string } }; notice: string | null }>("/tasks", "POST", body);
+    if (!r.ok) {
+      setBusy(false);
+      return setError(workErrorText(r.data));
+    }
+    const added = { ref: r.data.task.task.ref, title: r.data.task.task.title, notice: r.data.notice ?? null };
+    // The switch on: a toast, and back to the list or Review. The form stays busy until the page
+    // goes, so a second press can't add it twice. The list is server rendered and Next.js reads a
+    // dynamic page afresh on a push (its dynamic stale time is 0), so the new task is on it.
+    if (leaveAfterAdd(added, { addToast, toast, push: (href) => router.push(href), backTo: cancelHref })) return;
     setBusy(false);
-    if (!r.ok) return setError(workErrorText(r.data));
-    setDone({ ref: r.data.task.task.ref, title: r.data.task.task.title, notice: r.data.notice ?? null });
+    setDone(added);
     const next = afterAddSteps(suggestion !== null);
     // null state: Next.js keeps its own and moves its router to the new address without a read.
     if (next.address) window.history.replaceState(null, "", next.address);

@@ -116,7 +116,8 @@ export function pageJoiner(pages: readonly OutcomePage[]): (row: Pick<UseRow, "k
   };
 }
 
-const coverageOf = (c: DataConnection): CoverageConnection => ({ id: c.id, connectorId: c.connectorId, status: c.status, account: c.account, grants: c.grants, createdAt: c.createdAt, health: c.health ? { state: c.health.state } : null });
+/** A connection as coverage needs it: never its secrets. */
+export const coverageOf = (c: DataConnection): CoverageConnection => ({ id: c.id, connectorId: c.connectorId, status: c.status, account: c.account, grants: c.grants, createdAt: c.createdAt, health: c.health ? { state: c.health.state } : null });
 
 /** The brand's connections as coverage needs them: never their secrets. */
 export async function coverageConnections(ctx: TenantContext, deps: Pick<UseDeps, "db"> = {}): Promise<CoverageConnection[]> {

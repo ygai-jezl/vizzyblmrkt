@@ -1,8 +1,6 @@
-import { forTenant } from "@/lib/tenant";
-import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { isOneViewEnabled } from "@/lib/audience/flags";
-import { sourceNames } from "@/lib/audience/peopleList";
-import { loadWeeklySignups, type WeekPoint } from "@/lib/insights/overview";
+import type { TenantContext } from "@/lib/tenant/types";
+import type { WeekPoint } from "@/lib/insights/overview";
+import { launchPeople, measureReader, signupWeeks, type LaunchCount, type MeasureDeps, type MeasureReader } from "@/lib/metrics/measureReader";
 import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
 import { asOfWords, dayWords, formatValue, periodWordsFor } from "./text";
 import { RAISE_DOC_LIMITS as L, newId, type MetricBlock, type ServerMeaning, type Slide } from "./types";
@@ -17,7 +15,8 @@ import { BLOCK_NAME, BLOCK_SHORT, MISSING_WORDS } from "./words";
  * tiny base makes a big percent. People on a launch count one launch's list as of now
  * (AUDIENCE_ONE_VIEW_ENABLED), never everyone in People, which can hold investors and partners. No
  * data gives a value of null and a Needs callout, never 0. A number a person types is a typed block,
- * stamped with who typed it and when.
+ * stamped with who typed it and when. Every read goes through the measure reader
+ * (src/lib/metrics/measureReader.ts), so one draft, save or refresh reads each source once.
  */
 
 /** A server block a slide asks for. */
@@ -29,45 +28,25 @@ export interface BlockRequest {
   launchId?: string;
 }
 
-export interface LaunchCount {
-  id: string;
-  name: string;
-  count: number;
-}
+export type { LaunchCount } from "@/lib/metrics/measureReader";
+export { launchCounts } from "@/lib/metrics/measureReader";
 
-export interface MetricDeps {
-  db?: FirestoreLike;
-  now?: () => Date;
-  /** Twelve rolling 7 day windows of sign-ups, removed ones left out, oldest first (loadWeeklySignups). */
-  weekly?: (ctx: TenantContext, now: Date) => Promise<WeekPoint[]>;
-  /** Each launch with how many different people are on it, or null while the one People list is off. */
-  launches?: (ctx: TenantContext) => Promise<LaunchCount[] | null>;
-}
+/** The deck's reads: the measure reader's, so tests' `weekly` and `launches` stand ins keep working. */
+export type MetricDeps = MeasureDeps;
 
 /** The reads one draft, save or refresh shares: each made at most once. */
 export interface MetricReader {
   now: Date;
+  /** The measure reader underneath, for every number in the registry. */
+  measures: MeasureReader;
   weekly(): Promise<WeekPoint[]>;
   launches(): Promise<LaunchCount[] | null>;
 }
 
-/** Each launch's people: one count per launch tag, the count People shows for that launch. Never the total. */
-export async function launchCounts(ctx: TenantContext, db?: FirestoreLike): Promise<LaunchCount[] | null> {
-  if (!isOneViewEnabled()) return null;
-  const names = await sourceNames(ctx, db);
-  const repo = forTenant(ctx, db).contacts;
-  return Promise.all([...names.launches].map(async ([id, name]) => ({ id, name, count: await repo.count([["memberOf", "array-contains", `launch:${id}`]]) })));
-}
-
+/** A thin wrapper over measureReader: the S1 deck code reads its weeks and launches through it. */
 export function metricReader(ctx: TenantContext, deps: MetricDeps = {}): MetricReader {
-  const now = deps.now?.() ?? new Date();
-  let weekly: Promise<WeekPoint[]> | null = null;
-  let launches: Promise<LaunchCount[] | null> | null = null;
-  return {
-    now,
-    weekly: () => (weekly ??= (deps.weekly ?? ((c, n) => loadWeeklySignups(c, n, deps.db, { withoutRemoved: true })))(ctx, now).catch(() => [])),
-    launches: () => (launches ??= (deps.launches ?? ((c) => launchCounts(c, deps.db)))(ctx).catch(() => null)),
-  };
+  const measures = measureReader(ctx, deps);
+  return { now: measures.now, measures, weekly: () => signupWeeks(measures), launches: () => launchPeople(measures) };
 }
 
 const sum = (pts: WeekPoint[]): number | null => (pts.length && pts.every((p) => p.signups !== null) ? pts.reduce((n, p) => n + (p.signups ?? 0), 0) : null);

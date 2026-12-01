@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { allConnectors } from "@/lib/connectors/catalog";
+import { USES } from "@/lib/connectors/manifest";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import * as claims from "@/lib/raise/docs/claims";
+import { MEANINGS, type Meaning } from "./meanings";
+import { MEASURE_KEYS, MEASURE_WINDOWS, MEASURES, bandOf, canType, connectedSource, isMeasureKey, measureOf, ownSource, trendOf, typedOnlyMeasure } from "./measures";
+import { givesSource } from "./outcomes";
+
+// The measure registry: every number a Raise kit deck can show. Pure, so no data is read.
+const all = MEANINGS as Record<string, Meaning>;
+/** The numbers the Raise kit read before the registry, and the connected ones How it went reads. */
+const EXISTING = ["waitlistSignups", "signupGrowth", "launchSignups", "ga4Sessions", "cfVisits", "searchClicks", "ga4KeyEvents"];
+
+describe("the measure registry", () => {
+  it("has one entry for each key, in order, and every key is a meaning", () => {
+    expect(MEASURES.map((m) => m.key)).toEqual([...MEASURE_KEYS]);
+    expect(new Set(MEASURE_KEYS).size).toBe(MEASURE_KEYS.length);
+    for (const k of MEASURE_KEYS) expect(all[k], k).toBeDefined();
+    expect(MEASURE_KEYS).toHaveLength(26);
+    expect(isMeasureKey("mrr")).toBe(true);
+    expect(isMeasureKey("ga4ActiveUsers")).toBe(false);
+    expect(measureOf("cfVisits").windows).toEqual({ days: [28] });
+  });
+
+  it("agrees with each meaning's unit, and says flow or level", () => {
+    const unitOf = { count: "count", money: "money", share: "percent", change: "percent" } as const;
+    for (const m of MEASURES) {
+      expect([m.key, all[m.key]!.unit]).toEqual([m.key, unitOf[m.unit]]);
+      expect(["flow", "level"], m.key).toContain(m.kind);
+      expect(m.grains.length, m.key).toBeGreaterThan(0);
+    }
+    // Users never add up across days, so active users from a tool stay out.
+    expect(MEASURE_KEYS).not.toContain("ga4ActiveUsers");
+  });
+
+  it("gives plain nouns, none for money, and users only for a product's people", () => {
+    for (const m of MEASURES) {
+      for (const word of [m.noun ?? "", ...(m.nouns ?? [])]) {
+        expect(dashesIn(word), `${m.key}: ${word}`).toEqual([]);
+        expect(aiTellsIn(word), `${m.key}: ${word}`).toEqual([]);
+        expect(word, m.key).toMatch(/^[a-z][a-z -]*$|^$/);
+      }
+      if (m.unit === "money") expect(m.noun, m.key).toBeNull();
+      if ([m.noun, ...(m.nouns ?? [])].some((w) => w === "users" || w === "user")) expect(m.scope, m.key).toBe("product");
+    }
+    expect(measureOf("launchSignups")).toMatchObject({ noun: "people", scope: "launch" });
+    expect(measureOf("waitlistSignups").noun).toBe("sign-ups");
+  });
+
+  it("sets no family on any new meaning, so Work and the learning loops never offer them", () => {
+    const fresh = MEASURE_KEYS.filter((k) => !EXISTING.includes(k));
+    expect(fresh).toHaveLength(19);
+    for (const k of fresh) expect(all[k]!.family, k).toBeUndefined();
+  });
+
+  it("reads connected numbers by day through a use in USES, and this build offers a tool for each site number", () => {
+    const catalog = allConnectors();
+    for (const m of MEASURES) {
+      const s = connectedSource(m);
+      if (!s) continue;
+      expect(USES, m.key).toContain(s.use);
+      expect([s.by, s.measures]).toEqual(["day", [m.key]]);
+      expect(m.needs, m.key).toContain("connectors");
+      if (m.scope === "site") expect(catalog.some((c) => givesSource(c, s)), m.key).toBe(true);
+    }
+    expect(connectedSource(measureOf("mrr"))?.use).toBe("signals.revenue");
+    expect(connectedSource(measureOf("cfVisits"))?.siteOnly).toBe(true);
+  });
+
+  it("keeps typed last, and typed only numbers need no switch", () => {
+    for (const m of MEASURES) {
+      const at = m.from.findIndex((f) => "typed" in f);
+      if (at >= 0) expect(at, m.key).toBe(m.from.length - 1);
+      if (typedOnlyMeasure(m)) expect([m.key, m.needs]).toEqual([m.key, []]);
+      expect(m.from.length, m.key).toBeGreaterThan(0);
+    }
+    expect(MEASURES.filter(typedOnlyMeasure).map((m) => m.key)).toEqual(["arr", "retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]);
+    expect((["mrr", "monthlyRevenue", "payingCustomers"] as const).every((k) => canType(measureOf(k)))).toBe(true);
+    expect(canType(measureOf("ga4Sessions"))).toBe(false);
+  });
+
+  it("names only windows a reader can read, and own reads with their switches", () => {
+    for (const m of MEASURES) {
+      for (const [kind, list] of Object.entries(m.windows ?? {})) for (const v of list as number[]) expect((MEASURE_WINDOWS as Record<string, readonly number[]>)[kind], `${m.key} ${kind}`).toContain(v);
+      if (m.grains.includes("week") && m.windows) expect(m.windows.weeks?.length, m.key).toBeGreaterThan(0);
+      const own = ownSource(m);
+      if (own?.kind === "tag") expect(own.tag).not.toBe("all");
+      if (own && own.kind !== "signups") expect(m.needs.length, m.key).toBe(1);
+    }
+    expect(measureOf("waitlistSignups").windows).toEqual({ weeks: [4, 8, 12], months: [3, 6, 12] });
+    expect(ownSource(measureOf("reachablePeople"))).toEqual({ kind: "tag", tag: "launch:any", canEmail: true });
+    expect(measureOf("activeProductUsers").needs).toEqual(["oneView"]);
+    expect(measureOf("inviteSignupRate").needs).toEqual(["invites"]);
+  });
+});
+
+describe("size and trend", () => {
+  it("are the ones the claim check uses", () => {
+    expect(claims.bandOf).toBe(bandOf);
+    expect(claims.trendOf).toBe(trendOf);
+    expect([bandOf(6), bandOf(41), bandOf(312), bandOf(1180), bandOf(null)]).toEqual(["under_10", "tens", "hundreds", "thousands", null]);
+    expect([trendOf([5, 5, 7, 7]), trendOf([1, 1, 9, 9]), trendOf([10, 10, 5, 5]), trendOf([10, 10, 10, 10])]).toEqual(["rising", "too_few", "falling", "flat"]);
+  });
+});

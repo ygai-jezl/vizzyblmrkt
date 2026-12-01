@@ -1,0 +1,448 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { countTag } from "@/lib/audience/peopleList";
+import { healthyAt } from "@/lib/connectors/health";
+import { rolledId } from "@/lib/connectors/keys";
+import type { LiveAnswer } from "@/lib/connectors/live";
+import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest";
+import { addDays } from "@/lib/connectors/period";
+import { putSnapshot, ttlFor } from "@/lib/connectors/snapshots";
+import { testMcpManifest } from "@/lib/connectors/testing/mcpServer";
+import { PLANNING } from "@/lib/connectors/testing/signals";
+import type { WeekPoint } from "@/lib/insights/overview";
+import { TenantCollection, createDataConnection, type TenantContext } from "@/lib/tenant";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
+import { availableMeasures, measureReader, readMeasure, resetMeasureCache, type MeasureDeps } from "./measureReader";
+
+// The measure reader, on made-up brands: Acme (an app) and another brand whose records it must
+// never see. Every connector is made up and every live read is a stub, so no provider is called.
+const ACME: TenantContext = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
+const OTHER: TenantContext = { tenantId: "ten_other", region: "us", source: "idtoken", userId: "usr_other", role: "admin" };
+const NOW = new Date("2026-11-26T10:00:00.000Z");
+const DAY = 86_400_000;
+const ago = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString();
+
+/** Twelve rolling weeks ending now, oldest first, with these counts (null: a failed read). */
+const weeksOf = (values: Array<number | null>): WeekPoint[] =>
+  values.map((signups, i) => ({ start: new Date(NOW.getTime() - (values.length - i) * 7 * DAY).toISOString().slice(0, 10), signups }));
+
+let db: FakeFirestore;
+const reader = (deps: MeasureDeps = {}, now = NOW) => measureReader(ACME, { db, now: () => now, ...deps });
+
+beforeEach(() => {
+  db = new FakeFirestore();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  resetMeasureCache();
+});
+
+describe("sign-ups", () => {
+  beforeEach(() => {
+    const at = (iso: string, status = "verified_active") => ({ tenantId: "ten_acme", campaignId: "camp_spring", status, createdAt: iso });
+    db.seed("signups", "aug", at("2026-08-05T10:00:00.000Z"));
+    db.seed("signups", "sep", at("2026-09-30T23:59:59.000Z"));
+    db.seed("signups", "oct1", at("2026-10-15T10:00:00.000Z"));
+    // Still October in UTC, though November in Europe.
+    db.seed("signups", "oct2", at("2026-10-31T23:30:00.000Z"));
+    db.seed("signups", "oct_gone", at("2026-10-20T10:00:00.000Z", "deleted"));
+    // The month under way: in the weeks, never in the months.
+    db.seed("signups", "nov", at("2026-11-01T00:30:00.000Z"));
+    db.seed("signups", "recent", at(ago(3)));
+    db.seed("signups", "recent_gone", at(ago(3), "deleted"));
+    db.seed("signups", "other", { tenantId: "ten_other", campaignId: "x", status: "verified_active", createdAt: "2026-10-10T10:00:00.000Z" });
+  });
+
+  it("count whole calendar months in UTC, each less its removed sign-ups, and never another brand's", async () => {
+    const r = reader();
+    const three = await readMeasure(r, { key: "waitlistSignups", grain: "month", months: 3 });
+    expect(three).toMatchObject({
+      value: 4,
+      grain: "month",
+      months: 3,
+      series: [
+        { start: "2026-08-01", value: 1 },
+        { start: "2026-09-01", value: 1 },
+        { start: "2026-10-01", value: 2 },
+      ],
+      period: { from: "2026-08-01", to: "2026-10-31" },
+      band: "under_10",
+      source: { kind: "own" },
+      asOf: NOW.toISOString(),
+    });
+    const year = await readMeasure(r, { key: "waitlistSignups", months: 12 });
+    expect(year).toMatchObject({ value: 4, grain: "total", months: 12, period: { from: "2025-11-01", to: "2026-10-31" } });
+    expect(year.series).toBeUndefined();
+  });
+
+  it("count rolling weeks to now, removed ones left out", async () => {
+    const r = reader();
+    // 31 Oct, 1 Nov and 3 days ago, less the one removed 3 days ago.
+    expect(await readMeasure(r, { key: "waitlistSignups", weeks: 4 })).toMatchObject({ value: 3, weeks: 4, period: { from: "2026-10-29", to: "2026-11-26" } });
+    const weekly = await readMeasure(r, { key: "waitlistSignups", grain: "week" });
+    expect(weekly).toMatchObject({ value: 5, weeks: 12 });
+    expect(weekly.series).toHaveLength(12);
+    expect(weekly.series!.at(-1)).toEqual({ start: "2026-11-19", value: 1 });
+  });
+
+  it("read each window once a reader, and a failed read gives null, never 0", async () => {
+    const weekly = vi.fn(async () => weeksOf([3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4]));
+    const r = reader({ weekly });
+    await readMeasure(r, { key: "waitlistSignups" });
+    await readMeasure(r, { key: "waitlistSignups", grain: "week", weeks: 8 });
+    const g = await readMeasure(r, { key: "signupGrowth" });
+    expect(weekly).toHaveBeenCalledTimes(1);
+    expect(g).toMatchObject({ value: 33, base: 18, trend: "rising", band: "tens" });
+
+    const broken = reader({ weekly: async () => Promise.reject(new Error("down")), monthly: async () => weeksOf([...Array(11).fill(2), null]) });
+    for (const ask of [{ key: "waitlistSignups" }, { key: "signupGrowth" }, { key: "waitlistSignups", grain: "month" }] as const) {
+      const v = await readMeasure(broken, ask);
+      expect([v.value, v.why]).toEqual([null, "unreadable"]);
+    }
+    expect((await readMeasure(reader({ weekly: async () => weeksOf(Array(12).fill(0)) }), { key: "waitlistSignups" })).why).toBe("nothing");
+  });
+
+  it("give no growth on a first half under 10, and refuse a window the registry doesn't name", async () => {
+    // 2 then 10 would be +400%.
+    const tiny = await readMeasure(reader({ weekly: async () => weeksOf([0, 0, 1, 0, 1, 0, 2, 2, 2, 2, 1, 1]) }), { key: "signupGrowth" });
+    expect(tiny).toMatchObject({ value: null, why: "small_base", base: 2 });
+    expect((await readMeasure(reader(), { key: "signupGrowth", grain: "month" })).why).toBe("window");
+    expect((await readMeasure(reader(), { key: "waitlistSignups", days: 28 })).why).toBe("window");
+    expect((await readMeasure(reader(), { key: "cfVisits", days: 90 })).why).toBe("window");
+  });
+});
+
+describe("people", () => {
+  beforeEach(() => {
+    db.seed("campaigns", "camp_spring", { tenantId: "ten_acme", waitlistName: "Spring launch" });
+    db.seed("contacts", "c1", { tenantId: "ten_acme", memberOf: ["all", "launch:any", "launch:camp_spring", "via:site"], reach: "yes" });
+    db.seed("contacts", "c2", { tenantId: "ten_acme", memberOf: ["all", "launch:any", "launch:camp_spring", "via:form"], reach: "no" });
+    // An investor in People, on no launch: never counted.
+    db.seed("contacts", "c3", { tenantId: "ten_acme", memberOf: ["all"], reach: "yes" });
+    db.seed("contacts", "o1", { tenantId: "ten_other", memberOf: ["all", "launch:any", "via:site"], reach: "yes" });
+  });
+
+  it("are off without the one People list", async () => {
+    for (const key of ["waitlistPeople", "launchSignups", "activeProductUsers"] as const) expect((await readMeasure(reader(), { key })).why).toBe("off");
+    const rows = await availableMeasures(reader(), { keys: ["waitlistPeople", "launchSignups"] });
+    expect(rows.map((a) => [a.key, a.state])).toEqual([
+      ["launchSignups", "off"],
+      ["waitlistPeople", "off"],
+    ]);
+  });
+
+  it("count one tag each, never Everyone, and never another brand's", async () => {
+    vi.stubEnv("AUDIENCE_PERSON_LINKS_ENABLED", "true");
+    vi.stubEnv("AUDIENCE_ONE_VIEW_ENABLED", "true");
+    const counted = vi.spyOn(TenantCollection.prototype, "count");
+    const r = reader();
+    expect(await readMeasure(r, { key: "waitlistPeople" })).toMatchObject({ value: 2, period: null, band: "under_10" });
+    expect((await readMeasure(r, { key: "reachablePeople" })).value).toBe(1);
+    expect((await readMeasure(r, { key: "siteSignups" })).value).toBe(1);
+    expect(await readMeasure(r, { key: "launchSignups", launchId: "camp_spring" })).toMatchObject({ value: 2, subject: { id: "camp_spring", name: "Spring launch" } });
+    expect((await readMeasure(r, { key: "launchSignups", launchId: "camp_none" })).why).toBe("not_found");
+    await readMeasure(r, { key: "waitlistPeople" });
+    for (const [where] of counted.mock.calls) expect(JSON.stringify(where)).not.toContain('"all"');
+    // Each tag once: launch:any, launch:any with reach, via:site, and the launch's own.
+    expect(counted.mock.calls.map(([w]) => JSON.stringify(w)).filter((w) => w.includes('"launch:any"'))).toHaveLength(2);
+    await expect(countTag(ACME, "all", { db })).rejects.toThrow(/not a group/);
+  });
+});
+
+describe("a product's people", () => {
+  const product = (id: string, over: Record<string, unknown> = {}) => ({
+    tenantId: "ten_acme",
+    name: "Acme app",
+    kind: "custom",
+    status: "active",
+    environment: "production",
+    catalog: { events: [], traits: [], onboardingSteps: [{ id: "connect", label: "Connect your site" }], facts: [{ id: "last_active_at", label: "Last active", type: "date" }], glossary: [], entityKinds: [] },
+    stageClocks: { newForDays: 2, stuckAfterDays: 7, quietAfterDays: 30 },
+    ...over,
+  });
+  const people = (n: number, tags: string[], tenantId = "ten_acme") => {
+    for (let i = 0; i < n; i++) db.seed("contacts", `${tenantId}_${tags.join("_")}_${i}`, { tenantId, memberOf: ["all", ...tags] });
+  };
+  beforeEach(() => {
+    vi.stubEnv("AUDIENCE_PERSON_LINKS_ENABLED", "true");
+    vi.stubEnv("AUDIENCE_ONE_VIEW_ENABLED", "true");
+    db.seed("product_connections", "pcn_app", product("pcn_app"));
+    // A staging copy and a revoked one never count.
+    db.seed("product_connections", "pcn_stage", product("pcn_stage", { environment: "staging" }));
+    db.seed("product_connections", "pcn_gone", product("pcn_gone", { status: "revoked" }));
+    people(5, ["product:any", "product:pcn_app", "stage:pcn_app:activated", "active:pcn_app"]);
+    people(3, ["product:any", "product:pcn_app", "stage:pcn_app:onboarding", "active:pcn_app"]);
+    people(4, ["product:any", "product:pcn_app", "stage:pcn_app:onboarding", "quiet:pcn_app"]);
+    people(9, ["product:any", "product:pcn_stage", "active:pcn_stage"]);
+    people(7, ["product:any", "product:pcn_app", "active:pcn_app"], "ten_other");
+  });
+
+  it("count active people only from the active tag, with the product's own clock", async () => {
+    const r = reader();
+    expect(await readMeasure(r, { key: "activeProductUsers" })).toMatchObject({ value: 8, clockDays: 30, subject: { id: "pcn_app", name: "Acme app" }, source: { kind: "own" } });
+    expect((await readMeasure(r, { key: "productUsers", productId: "pcn_app" })).value).toBe(12);
+    expect((await readMeasure(r, { key: "activeProductUsers", productId: "pcn_stage" })).why).toBe("not_found");
+    // 5 of 12 finished getting started.
+    expect(await readMeasure(r, { key: "activationRate" })).toMatchObject({ value: 42, base: 12, band: "tens" });
+    // Active people held: people signed up, all time, aren't offered.
+    const rows = await availableMeasures(r, { keys: ["activeProductUsers", "productUsers", "activationRate"] });
+    expect(rows.map((a) => [a.key, a.state, a.value.value])).toEqual([
+      ["activeProductUsers", "held", 8],
+      ["activationRate", "held", 42],
+    ]);
+  });
+
+  it("give no active people without last_active_at, and offer people signed up instead", async () => {
+    db.seed("product_connections", "pcn_app", product("pcn_app", { catalog: { events: [], traits: [], onboardingSteps: [], facts: [], glossary: [], entityKinds: [] } }));
+    const r = reader();
+    expect(await readMeasure(r, { key: "activeProductUsers" })).toMatchObject({ value: null, why: "no_activity_date", clockDays: 30 });
+    // Without onboarding steps everyone is a member, so no activation at all.
+    expect((await readMeasure(r, { key: "activationRate" })).why).toBe("no_steps");
+    const rows = await availableMeasures(r, { keys: ["activeProductUsers", "productUsers", "activationRate"] });
+    expect(rows.map((a) => [a.key, a.state, a.value.why ?? a.value.value])).toEqual([
+      ["activeProductUsers", "not_set_up", "no_activity_date"],
+      ["productUsers", "held", 12],
+      ["activationRate", "not_set_up", "no_steps"],
+    ]);
+  });
+
+  it("give no activation on fewer than 10 people, and say when there's no product", async () => {
+    const small = new FakeFirestore();
+    small.seed("product_connections", "pcn_app", product("pcn_app"));
+    for (let i = 0; i < 6; i++) small.seed("contacts", `p${i}`, { tenantId: "ten_acme", memberOf: ["all", "product:pcn_app", "stage:pcn_app:activated"] });
+    expect(await readMeasure(measureReader(ACME, { db: small, now: () => NOW }), { key: "activationRate" })).toMatchObject({ value: null, why: "small_base", base: 6 });
+    const empty = measureReader(ACME, { db: new FakeFirestore(), now: () => NOW });
+    expect((await readMeasure(empty, { key: "activeProductUsers" })).why).toBe("no_product");
+    expect((await availableMeasures(empty, { keys: ["productUsers"] })).map((a) => [a.state, a.value.why])).toEqual([["not_set_up", "no_product"]]);
+  });
+});
+
+describe("invites", () => {
+  const invite = (n: number, signedUp: number, tenantId = "ten_acme") => {
+    for (let i = 0; i < n; i++) db.seed("invites", `${tenantId}_${i}`, { tenantId, invited: true, signedUp: i < signedUp });
+  };
+
+  it("give the share who signed up, only with 10 invited and the invites switch on", async () => {
+    invite(12, 5);
+    invite(40, 40, "ten_other");
+    expect((await readMeasure(reader(), { key: "inviteSignupRate" })).why).toBe("off");
+    vi.stubEnv("INVITES_ENABLED", "true");
+    expect(await readMeasure(reader(), { key: "inviteSignupRate" })).toMatchObject({ value: 42, base: 12 });
+    const few = new FakeFirestore();
+    for (let i = 0; i < 6; i++) few.seed("invites", `i${i}`, { tenantId: "ten_acme", invited: true, signedUp: true });
+    expect(await readMeasure(measureReader(ACME, { db: few, now: () => NOW }), { key: "inviteSignupRate" })).toMatchObject({ value: null, why: "small_base", base: 6 });
+  });
+});
+
+describe("a tool's numbers", () => {
+  const made = parseManifest(testMcpManifest);
+  const daily = made.produces.find((p) => p.stream === "daily")!;
+  /** A made-up payments tool declaring revenue, and a made-up analytics tool declaring traffic. */
+  const pay: ConnectorManifest = { ...made, id: "acme-pay", name: "Acme Pay", uses: ["vizzy.read", "signals.revenue"], produces: [{ ...daily, stream: "revenue", measures: ["mrr", "payingCustomers", "monthlyRevenue"] }] };
+  const traffic: ConnectorManifest = { ...made, id: "acme-traffic", name: "Acme Traffic", uses: ["vizzy.read", "signals.traffic"], produces: [{ ...daily, stream: "traffic", measures: ["ga4Sessions", "ga4KeyEvents"] }] };
+  const catalog = () => [pay, traffic];
+
+  async function seed(ctx: TenantContext, id: string, connectorId: string, grants: ConnectionGrant[] = PLANNING, createdAt = "2026-11-01T10:00:00.000Z", into: FakeFirestore = db) {
+    await createDataConnection(
+      ctx,
+      {
+        id,
+        connectorId,
+        method: "token_fields",
+        label: "Acme",
+        account: "acme.example",
+        ownerUid: "usr_admin",
+        grants,
+        secrets: {},
+        health: healthyAt(new Date(createdAt)),
+        pausedAt: null,
+        pausedBy: null,
+        status: "connected",
+        createdAt,
+        updatedAt: createdAt,
+        disconnectedAt: null,
+        collect: freshCollect(createdAt),
+      },
+      [{ kind: "connected", by: "usr_admin", at: createdAt }],
+      into,
+    );
+  }
+
+  /** Days from `from` to `to`, a row each, numbered from 1. */
+  const rows = (from: string, to: string, row: (i: number, day: string) => Record<string, number>) => {
+    const out: LiveAnswer["rows"] = [];
+    for (let d = from, i = 1; d <= to; d = addDays(d, 1), i++) out.push({ day: d, ...row(i, d) });
+    return out;
+  };
+  const answer = (stream: string, from: string, to: string, list: LiveAnswer["rows"]): LiveAnswer => ({
+    connectorId: "acme",
+    connector: "Acme",
+    stream,
+    by: "day",
+    period: { from, to, timeZone: "UTC", finalThrough: to, words: "made up" },
+    rows: list,
+    totals: null,
+    more: false,
+    meanings: {},
+    notes: [],
+    asOf: NOW.toISOString(),
+  });
+  /** Traffic: 10 visits and 1 key action a day over 28 days; over 90, visits rise by one a day. Revenue: MRR and customers by day, 100 a day of sales in whole months. */
+  const stub = () => vi.fn(async (_c: TenantContext, _a: unknown, _id: string, query: unknown) => {
+    const q = query as { stream: string; period: string };
+    if (q.stream === "traffic" && q.period === "last_28_days") return { ok: true as const, status: 200 as const, value: answer("traffic", "2026-10-28", "2026-11-24", rows("2026-10-28", "2026-11-24", () => ({ ga4Sessions: 10, ga4KeyEvents: 1 }))) };
+    if (q.stream === "traffic") return { ok: true as const, status: 200 as const, value: answer("traffic", "2026-08-27", "2026-11-24", rows("2026-08-27", "2026-11-24", (i) => ({ ga4Sessions: i, ga4KeyEvents: 0 }))) };
+    if (q.period === "last_90_days") return { ok: true as const, status: 200 as const, value: answer("revenue", "2026-08-01", "2026-10-31", rows("2026-08-01", "2026-10-31", () => ({ monthlyRevenue: 100 }))) };
+    return { ok: true as const, status: 200 as const, value: answer("revenue", "2026-11-23", "2026-11-24", [{ day: "2026-11-24", mrr: 6200, payingCustomers: 41 }, { day: "2026-11-23", mrr: 6000, payingCustomers: 40 }]) };
+  });
+  let live: ReturnType<typeof stub>;
+  const deps = (): MeasureDeps => ({ catalog, live });
+
+  beforeEach(async () => {
+    live = stub();
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    // An older traffic connection nobody shared, the shared one coverage picks, and the payments tool.
+    await seed(ACME, "dcn_aaaaaaaaaaaaaaaaaaaa", traffic.id, [{ to: "members", can: "read" }], "2026-10-01T10:00:00.000Z");
+    await seed(ACME, "dcn_bbbbbbbbbbbbbbbbbbbb", traffic.id);
+    await seed(ACME, "dcn_cccccccccccccccccccc", pay.id);
+  });
+
+  it("read only the connection coverage picked, as the raise_deck job, once for every number its stream holds", async () => {
+    const r = reader(deps());
+    const sessions = await readMeasure(r, { key: "ga4Sessions" });
+    expect(sessions).toMatchObject({
+      value: 280,
+      days: 28,
+      period: { from: "2026-10-28", to: "2026-11-24" },
+      trend: "flat",
+      band: "hundreds",
+      source: { kind: "connected", connectionId: "dcn_bbbbbbbbbbbbbbbbbbbb", connectorId: "acme-traffic", connector: "Acme Traffic", from: "live", more: false },
+    });
+    expect((await readMeasure(r, { key: "ga4KeyEvents" })).value).toBe(28);
+    expect(live).toHaveBeenCalledTimes(1);
+    expect(live.mock.calls[0]![1]).toEqual({ kind: "job", job: "raise_deck" });
+    expect(live.mock.calls[0]![2]).toBe("dcn_bbbbbbbbbbbbbbbbbbbb");
+    // A block keeps the connection it was filled from, and one nobody shared is never read.
+    expect((await readMeasure(r, { key: "ga4Sessions", connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa" })).why).toBe("not_shared");
+    expect((await readMeasure(r, { key: "ga4Sessions", connectionId: "dcn_zzzzzzzzzzzzzzzzzzzz" })).why).toBe("not_found");
+    expect(live.mock.calls.map((c) => c[2])).not.toContain("dcn_aaaaaaaaaaaaaaaaaaaa");
+  });
+
+  it("sum a flow by day, in weeks or whole months, and take a level's latest day", async () => {
+    const r = reader(deps());
+    const weekly = await readMeasure(r, { key: "ga4Sessions", grain: "week" });
+    // 12 weeks of 7 days end on the read's last day: days 7 to 90 of the made-up rows.
+    expect(weekly).toMatchObject({ weeks: 12, period: { from: "2026-09-02", to: "2026-11-24" }, trend: "rising", value: (7 + 90) * 42 });
+    expect(weekly.series).toHaveLength(12);
+    expect(weekly.series![0]).toEqual({ start: "2026-09-02", value: 7 + 8 + 9 + 10 + 11 + 12 + 13 });
+    const months = await readMeasure(r, { key: "monthlyRevenue", grain: "month" });
+    expect(months).toMatchObject({ value: 9200, months: 3, period: { from: "2026-08-01", to: "2026-10-31" }, series: [{ start: "2026-08-01", value: 3100 }, { start: "2026-09-01", value: 3000 }, { start: "2026-10-01", value: 3100 }] });
+    expect(await readMeasure(r, { key: "mrr" })).toMatchObject({ value: 6200, period: { from: "2026-11-24", to: "2026-11-24" }, band: "thousands" });
+    expect((await readMeasure(r, { key: "payingCustomers" })).value).toBe(41);
+    // MRR and customers came from one read.
+    expect(live.mock.calls.filter((c) => (c[3] as { stream: string }).stream === "revenue")).toHaveLength(2);
+  });
+
+  it("give null for a failed read, never 0, and say why when no connection gives it", async () => {
+    const failing = vi.fn(async () => ({ ok: false as const, status: 409 as const, error: "token_refused" }));
+    expect(await readMeasure(reader({ catalog, live: failing }), { key: "ga4Sessions" })).toMatchObject({ value: null, why: "failed" });
+    // Nothing declares searches here, and connectors off reads nothing at all.
+    expect((await readMeasure(reader(deps()), { key: "searchClicks" })).why).toBe("not_connected");
+    vi.stubEnv("CONNECTORS_ENABLED", "false");
+    expect((await readMeasure(reader(deps()), { key: "ga4Sessions" })).why).toBe("off");
+    expect(live).not.toHaveBeenCalled();
+  });
+
+  it("list what the brand holds from kept docs only, never calling the tool", async () => {
+    vi.stubEnv("CONNECTORS_COLLECT_ENABLED", "true");
+    await putSnapshot(
+      ACME,
+      rolledId("dcn_bbbbbbbbbbbbbbbbbbbb", 0, "traffic", "day", "r28"),
+      {
+        connectionId: "dcn_bbbbbbbbbbbbbbbbbbbb",
+        gen: 0,
+        account: "acme.example",
+        connectorId: traffic.id,
+        stream: "traffic",
+        by: "day",
+        day: null,
+        window: { from: "2026-10-27", to: "2026-11-23" },
+        days: 28,
+        timeZone: "UTC",
+        final: true,
+        totals: { ga4Sessions: 2140 },
+        rows: [
+          { key: "2026-11-22", m: { ga4Sessions: 1000, ga4KeyEvents: 3 } },
+          { key: "2026-11-23", m: { ga4Sessions: 1140, ga4KeyEvents: 4 } },
+        ],
+        rowsSeen: 2,
+        rowsDropped: 0,
+        more: false,
+        floor: null,
+        basis: null,
+        notes: [],
+        collectedAt: NOW.toISOString(),
+        ttlAt: ttlFor("2026-11-23", 90),
+      },
+      { db },
+    );
+    const rows = await availableMeasures(reader(deps()), { keys: ["ga4Sessions", "cfVisits", "mrr", "arr"] });
+    expect(live).not.toHaveBeenCalled();
+    expect(rows.map((a) => [a.key, a.state, a.value.value])).toEqual([
+      ["ga4Sessions", "held", 2140],
+      ["cfVisits", "not_connected", null],
+      ["mrr", "readable", null],
+      ["arr", "typed_only", null],
+    ]);
+    expect(rows[0]!.value).toMatchObject({ period: { from: "2026-10-27", to: "2026-11-23" }, source: { kind: "connected", from: "collected", connector: "Acme Traffic" } });
+    expect(rows[0]!.coverage).toMatchObject({ state: "measured", connectionId: "dcn_bbbbbbbbbbbbbbbbbbbb", alsoConnected: [] });
+  });
+
+  it("say not shared when only an unshared connection gives it, and never see another brand's connections", async () => {
+    // Only another brand has the payments tool, shared; Acme's traffic tool isn't shared.
+    const fresh = new FakeFirestore();
+    await seed(OTHER, "dcn_dddddddddddddddddddd", pay.id, PLANNING, undefined, fresh);
+    await seed(ACME, "dcn_eeeeeeeeeeeeeeeeeeee", traffic.id, [{ to: "members", can: "read" }], undefined, fresh);
+    const r = measureReader(ACME, { db: fresh, now: () => NOW, ...deps() });
+    const rows = await availableMeasures(r, { keys: ["ga4Sessions", "mrr"] });
+    expect(rows.map((a) => [a.key, a.state])).toEqual([
+      ["ga4Sessions", "not_shared"],
+      ["mrr", "not_connected"],
+    ]);
+    expect(rows[1]!.coverage).toMatchObject({ state: "not_connected", could: [{ connectorId: "acme-pay", name: "Acme Pay" }] });
+    expect(live).not.toHaveBeenCalled();
+  });
+});
+
+describe("what the brand holds", () => {
+  it("lists every measure, with a row per launch, and keeps the answer for 60 seconds", async () => {
+    vi.stubEnv("AUDIENCE_PERSON_LINKS_ENABLED", "true");
+    vi.stubEnv("AUDIENCE_ONE_VIEW_ENABLED", "true");
+    db.seed("campaigns", "camp_spring", { tenantId: "ten_acme", waitlistName: "Spring launch" });
+    db.seed("campaigns", "camp_beta", { tenantId: "ten_acme", waitlistName: "Acme beta" });
+    for (let i = 0; i < 3; i++) db.seed("contacts", `c${i}`, { tenantId: "ten_acme", memberOf: ["all", "launch:any", "launch:camp_spring"] });
+    for (let i = 0; i < 12; i++) db.seed("signups", `s${i}`, { tenantId: "ten_acme", campaignId: "camp_spring", status: "verified_active", createdAt: ago(1 + i * 6) });
+
+    const first = await availableMeasures(reader());
+    const by = (list: typeof first, key: string) => list.filter((a) => a.key === key);
+    expect(by(first, "launchSignups").map((a) => [a.value.subject?.name, a.state, a.value.value]).sort()).toEqual([
+      ["Acme beta", "not_set_up", null],
+      ["Spring launch", "held", 3],
+    ]);
+    expect(by(first, "waitlistSignups")[0]).toMatchObject({ state: "held", value: { value: 12, weeks: 12 } });
+    expect(by(first, "inviteSignupRate")[0]!.state).toBe("off");
+    expect(by(first, "ga4Sessions")[0]!.state).toBe("off");
+    expect(by(first, "activeProductUsers")[0]).toMatchObject({ state: "not_set_up", value: { why: "no_product" } });
+    expect(by(first, "netBurn")[0]!.state).toBe("typed_only");
+    expect(new Set(first.map((a) => a.key)).size).toBe(26);
+
+    db.seed("contacts", "late", { tenantId: "ten_acme", memberOf: ["all", "launch:any", "launch:camp_spring"] });
+    const counted = vi.spyOn(TenantCollection.prototype, "count");
+    const kept = await availableMeasures(reader({}, new Date(NOW.getTime() + 30_000)), { keys: ["waitlistPeople"] });
+    expect(kept[0]!.value.value).toBe(3);
+    expect(counted).not.toHaveBeenCalled();
+    const later = await availableMeasures(reader({}, new Date(NOW.getTime() + 61_000)), { keys: ["waitlistPeople"] });
+    expect(later[0]!.value.value).toBe(4);
+  });
+});

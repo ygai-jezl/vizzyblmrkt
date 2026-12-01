@@ -936,11 +936,11 @@ export const MEANINGS = {
   // ----- The Raise kit's number blocks (src/lib/raise/docs/metrics.ts) -----
   waitlistSignups: {
     name: "Waitlist sign-ups",
-    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts, with removed sign-ups left out.",
+    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts or in whole calendar months (UTC), with removed sign-ups left out.",
     grain: "one sign up",
     unit: "count",
     source: "the app's own sign-up records",
-    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. At most the last 12 weeks.",
+    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. At most the last 12 weeks, or the last 12 whole months before this one.",
   },
   launchSignups: {
     name: "People on a launch",

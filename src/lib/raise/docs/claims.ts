@@ -1,3 +1,4 @@
+import { bandOf, trendOf, type Band } from "@/lib/metrics/measures";
 import { stripTokens, tokenRe } from "./text";
 import type { MetricBlock, ServerMeaning, Slide } from "./types";
 import { CHECK_WORDS, CLAIM_WORDS } from "./words";
@@ -12,39 +13,8 @@ import { CHECK_WORDS, CLAIM_WORDS } from "./words";
  * and client safe.
  */
 
-/** A base this small makes a percent or a trend say more than it holds. */
-export const SMALL_BASE = 10;
-
-export type Band = "under_10" | "tens" | "hundreds" | "thousands";
-export type Trend = "rising" | "falling" | "flat" | "too_few";
-
-/** How big a figure is, for the model and the checks: never the figure itself. */
-export function bandOf(value: number | null | undefined): Band | null {
-  if (value === null || value === undefined || !Number.isFinite(value)) return null;
-  const v = Math.abs(value);
-  if (v < 10) return "under_10";
-  if (v < 100) return "tens";
-  if (v < 1000) return "hundreds";
-  return "thousands";
-}
-
-/**
- * Whether a run of counts rises, falls or holds: the second half against the first, past 10% either
- * way. Too few when the first half is under 10, or there are fewer than 2 points. With an odd count
- * the middle point sits in neither half.
- */
-export function trendOf(values: readonly number[]): Trend {
-  const half = Math.floor(values.length / 2);
-  if (half < 1) return "too_few";
-  const sum = (xs: readonly number[]) => xs.reduce((n, x) => n + x, 0);
-  const first = sum(values.slice(0, half));
-  const second = sum(values.slice(values.length - half));
-  if (first < SMALL_BASE) return "too_few";
-  const change = (second - first) / first;
-  if (change > 0.1) return "rising";
-  if (change < -0.1) return "falling";
-  return "flat";
-}
+/** Size and trend live with the measure registry, so the reader works them out the same way. */
+export { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "@/lib/metrics/measures";
 
 // ----- What each block counts ---------------------------------------------------------------------
 

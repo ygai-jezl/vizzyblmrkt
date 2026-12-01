@@ -22,6 +22,11 @@ export function vizzyChatDays(raw: string | undefined = process.env.VIZZY_CHAT_D
   return Math.max(1, Math.floor(n));
 }
 
+/** "180 days", "1 day": the days a chat is kept, as the help pages say them. */
+export function chatDaysWords(days: number): string {
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
+
 /** The days a chat is kept while the switch is on; null while it is off. */
 export function vizzyChatExpiryDays(): number | null {
   return isVizzyChatExpiryEnabled() ? vizzyChatDays() : null;

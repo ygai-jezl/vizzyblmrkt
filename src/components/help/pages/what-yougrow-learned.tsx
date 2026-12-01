@@ -15,6 +15,7 @@ import { LOOK_REFUSED_MESSAGE, NOTE_REFUSED_MESSAGE } from "@/lib/loops/textChec
 import { VOTE_REASONS } from "@/lib/loops/reasons";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
+import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -28,9 +29,15 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * examples are verdict()'s own words (learnedWords.test.ts), and the messages are the card's
  * (help.test.ts checks each is in the app). With only the learning loops on (`imageVersions`
  * false: the drawer passes the server's switch), it says only what is counted across brands and
- * how a brand leaves the counts, since no image look is learned.
+ * how a brand leaves the counts, since no image look is learned. With chat expiry on
+ * (VIZZY_CHAT_EXPIRY_ENABLED, `vizzyChatDays`: the drawer passes the server's), Where it is kept
+ * says when a chat is deleted.
  */
-export default function WhatYouGrowLearnedHelp({ loops = isLoopsEnabled(), imageVersions = isImageStyleVersionsOn() }: HelpBodyProps = {}) {
+export default function WhatYouGrowLearnedHelp({
+  loops = isLoopsEnabled(),
+  imageVersions = isImageStyleVersionsOn(),
+  vizzyChatDays = vizzyChatExpiryDays(),
+}: HelpBodyProps = {}) {
   if (!imageVersions && loops) return <CountsOnly />;
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
   const down = labels("down");
@@ -186,7 +193,10 @@ export default function WhatYouGrowLearnedHelp({ loops = isLoopsEnabled(), image
         </li>
         <li>Images are kept in one store for every brand, not by region.</li>
         <li>The model that makes images and learns looks isn&apos;t tied to a region.</li>
-        <li>Vizzy&apos;s chats are kept where Vizzy runs, with any note Vizzy read in one.</li>
+        <li>
+          Vizzy&apos;s chats are kept where Vizzy runs, with any note Vizzy read in one
+          {vizzyChatDays ? `, and each chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts.` : "."}
+        </li>
       </UL>
 
       <H2 id="vizzy">Ask Vizzy</H2>

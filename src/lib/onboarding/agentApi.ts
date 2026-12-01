@@ -29,8 +29,9 @@ import { SUGGESTION_WORDS, longLength, messageCount } from "./words";
  * your admins and Vizzy see it", so a member's chat gets the answers only. Every word a member
  * said is untrusted text: the responses say so, and nothing here logs one.
  *
- * A tool's answer is kept with the chat's session in Agent Runtime (one region, never deleted), so
- * the words from calls (a fact's quote from a call, a call's transcript) reach a chat only with
+ * A tool's answer is kept with the chat's session in Agent Runtime (one region, deleted only with the
+ * chat: VIZZY_CHAT_DAYS after it starts with VIZZY_CHAT_EXPIRY_ENABLED on, else 365 days, ADR-0035),
+ * so the words from calls (a fact's quote from a call, a call's transcript) reach a chat only with
  * ONBOARDING_CALL_WORDS_IN_CHAT_ENABLED. Words said in a chat with Vizzy are there already.
  */
 

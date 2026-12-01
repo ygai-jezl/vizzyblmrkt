@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_VIZZY_CHAT_DAYS, isVizzyChatExpiryEnabled, vizzyChatDays, vizzyChatExpiryDays } from "./flags";
+import { chatDaysWords, DEFAULT_VIZZY_CHAT_DAYS, isVizzyChatExpiryEnabled, vizzyChatDays, vizzyChatExpiryDays } from "./flags";
 
 // VIZZY_CHAT_EXPIRY_ENABLED (ADR-0035): on only at exactly "true", and the days a chat is kept.
 
@@ -36,5 +36,10 @@ describe("VIZZY_CHAT_DAYS", () => {
     expect(vizzyChatDays("0")).toBe(1);
     expect(vizzyChatDays("-5")).toBe(1);
     expect(vizzyChatDays("0.5")).toBe(1);
+  });
+
+  it("says the days as the help pages do", () => {
+    expect(chatDaysWords(180)).toBe("180 days");
+    expect(chatDaysWords(1)).toBe("1 day");
   });
 });

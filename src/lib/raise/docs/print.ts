@@ -23,3 +23,24 @@ export const DECK_PRINT_CSS = [
   "}",
   `@media screen { #${PRINT_ROOT_ID} { display: none; } }`,
 ].join("\n");
+
+/** The deck kind in a PDF's file name. */
+const PDF_KIND: Record<"investor" | "lender", string> = { investor: "Investor deck", lender: "Lender pack" };
+
+/**
+ * The PDF's file name, without ".pdf": the brand first, then the kind of deck, its version, and
+ * YouGrow last, such as "Fernhill Plants Lender pack v2 YouGrow". The browser names the PDF after
+ * the page title, so Save as PDF sets the title to this while the print window is open. Marks no
+ * file system allows are left out. Without a brand name the deck's own title stands in.
+ */
+export function pdfFileName(input: { brandName: string; title: string; audience: "investor" | "lender"; version: number | null }): string {
+  const brand = input.brandName.trim() || input.title.trim();
+  const parts = [brand, PDF_KIND[input.audience], input.version ? `v${input.version}` : "", "YouGrow"];
+  return parts
+    .filter(Boolean)
+    .join(" ")
+    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}

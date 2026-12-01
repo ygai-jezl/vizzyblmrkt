@@ -1425,14 +1425,14 @@ Something Vizzy heard about the business and an admin kept: a timeline, channel,
 
 ### Raise document (`raise_doc`)
 
-A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date, what it still needs, every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.
+A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date (YouGrow's own counts, a product's, a shared tool's with the connection it came from, or typed by the brand with what it is about and for when), what it still needs, every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.
 
 - Status: built
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
   - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1 and the newest 11 kept whole; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB.
-- Links: `brand_map` through the identity, audiences and situations a draft read; `brand_strategy` through the claims and competitor groups a draft read; `idea` through launchId on a People on a launch block (a launch is an idea's waitlist) (many)
+- Links: `brand_map` through the identity, audiences and situations a draft read; `brand_strategy` through the claims and competitor groups a draft read; `idea` through launchId on a People on a launch block (a launch is an idea's waitlist) (many); `product` through productId on a product's number block (many); `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many)
 - Erase:
   - `deleteRaiseDoc` in `src/lib/raise/docs/store.ts`, on removing the record (an admin deletes the deck on Content › Raise kit)
   - Gap: no path deletes a whole brand and everything it holds
@@ -1440,7 +1440,7 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Export:
   - `exportRaiseDoc` in `src/lib/raise/docs/store.ts`, on the team member themselves (an admin downloads the deck's data on its page)
 - Search: `raise_doc`
-- Numbers: `waitlistSignups`, `launchSignups`, `signupGrowth`, `talkSeconds`, through `get_raise_doc`
+- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, `talkSeconds`, through `get_raise_doc`
 - Made by: `raise_write`, `deck_outline`, `canvas.raise_deck` (see Learning)
 
 ### Work task (`work_task`)

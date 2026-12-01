@@ -41,10 +41,14 @@ export interface PersonStage {
 
 type StageUser = Pick<ProductUser, "steps" | "entities" | "activated" | "facts" | "signedUpAt" | "firstSeenAt">;
 
+/** Whether a product's catalog declares the activity date fact, so it can say when people last used it. */
+export function sendsActivity(catalog: Partial<Pick<ConnectionCatalog, "facts">>): boolean {
+  return (catalog.facts ?? []).some((f) => f.id === ACTIVITY_FACT && f.type === "date" && !f.kind);
+}
+
 /** When the person last used the product, from the catalog's activity date fact. Null = the product doesn't say. */
 export function lastActiveAt(user: Pick<ProductUser, "facts">, catalog: Partial<Pick<ConnectionCatalog, "facts">>): string | null {
-  const known = (catalog.facts ?? []).some((f) => f.id === ACTIVITY_FACT && f.type === "date" && !f.kind);
-  if (!known) return null;
+  if (!sendsActivity(catalog)) return null;
   const ms = parseFactDate(user.facts?.[ACTIVITY_FACT]?.value);
   return ms === null ? null : new Date(ms).toISOString();
 }

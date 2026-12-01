@@ -100,6 +100,8 @@ interface Shell {
   raiseFollowUps: boolean;
   /** The Raise kit is on, so brand search finds decks (isRaiseKitEnabled(), from the server), for the How to drawer. */
   raiseKit: boolean;
+  /** Real numbers in Raise kit decks (isRaiseNumbersEnabled(), from the server), for the How to drawer. */
+  raiseNumbers: boolean;
   /** Admins paste a list on People (isPasteEnabled(), from the server), for the How to drawer. */
   paste: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), from the server), for the How to drawer. */
@@ -182,6 +184,7 @@ export function ShellProvider({
   languageReaders = false,
   raiseFollowUps = false,
   raiseKit = false,
+  raiseNumbers = false,
   paste = false,
   vizzyPaste = false,
   assetTranslations = false,
@@ -271,6 +274,8 @@ export function ShellProvider({
   raiseFollowUps?: boolean;
   /** The Raise kit is on, so brand search finds decks (isRaiseKitEnabled(), from the server): the How to drawer says so. */
   raiseKit?: boolean;
+  /** Real numbers in Raise kit decks (isRaiseNumbersEnabled(), from the server): the How to drawer says so. */
+  raiseNumbers?: boolean;
   /** Admins paste a list on People (isPasteEnabled(), from the server): the How to drawer says so. */
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), from the server): the How to drawer says so. */
@@ -386,13 +391,14 @@ export function ShellProvider({
       languageReaders,
       raiseFollowUps,
       raiseKit,
+      raiseNumbers,
       paste,
       vizzyPaste,
       assetTranslations,
       pageLanguages,
       onCanvasSaved: journeyInContext || personInContext || raiseInContext ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyAddPerson, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, searchNoteReads, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, paste, vizzyPaste, assetTranslations, pageLanguages, saved, work, workVizzy, workQuickEdit, workKeys],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyAddPerson, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, searchNoteReads, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, assetTranslations, pageLanguages, saved, work, workVizzy, workQuickEdit, workKeys],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

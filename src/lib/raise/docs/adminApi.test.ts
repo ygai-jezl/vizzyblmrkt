@@ -4,9 +4,10 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 
-const { byLabel, deckView, raiseAdmin, raiseReader, slidesFromInput } = await import("./adminApi");
-const { metricReader } = await import("./metrics");
-const { createRaiseDoc, saveRaiseVersion } = await import("./store");
+const { byLabel, deckView, raiseAdmin, raiseReader, readFromRequest, saveFromRequest, slidesFromInput } = await import("./adminApi");
+const { saveBody } = await import("./edit");
+const { metricReader, typedBlock } = await import("./metrics");
+const { createRaiseDoc, readRaiseDoc, saveRaiseVersion } = await import("./store");
 const { ACME, ACME_MEMBER, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
 type RaiseDoc = import("./types").RaiseDoc;
 
@@ -108,5 +109,113 @@ describe("a person's slides", () => {
     (changed[5]!.blocks[1] as unknown as { value: number }).value = 210000;
     const restamped = await slidesFromInput({ ...ACME, userId: "usr_other" }, stored, changed as never, reader);
     expect(restamped[5]!.blocks[1]).toMatchObject({ value: 210000, source: { typedBy: "usr_other" } });
+  });
+});
+
+describe("saving a deck's Needs", () => {
+  it("keeps a Need's evidence and the tool the person named through a save round trip, and never takes them from the client", async () => {
+    const doc = await deck();
+    // As the server sets them (evidence at draft, the tool from the pick card): stored on the Need.
+    const slides = doc.current.slides.map((s, i) => (i === 3 ? { ...s, needs: [{ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "recurring_revenue", wanted: "Paddle" }] } : s));
+    const stored = await saveRaiseVersion(ACME, doc.id, { baseVersion: 1, slides, by: "vizzy" }, { db });
+    if (!stored.ok) throw new Error(stored.error);
+    expect(stored.value.doc.current.slides[3]!.needs[0]).toEqual({ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "recurring_revenue", wanted: "Paddle" });
+
+    // The studio sends the slides back as they are, with a new Need the client dressed up as evidence.
+    const body = saveBody(2, doc.title, stored.value.doc.current.slides) as unknown as { slides: Array<{ needs: unknown[] }> };
+    body.slides[3]!.needs = [
+      { id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "retention", wanted: "Something else" },
+      { text: "burn and runway", evidence: "burn_runway", wanted: "Xero" },
+    ];
+    const res = await saveFromRequest(ACME, doc.id, { ...body, note: "Kept the Needs." }, { db, theme, metrics, granted: async () => true, limited: async () => false });
+    expect(res.status).toBe(200);
+    const after = (await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[3]!.needs;
+    expect(after[0]).toEqual({ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "recurring_revenue", wanted: "Paddle" });
+    expect(after[1]).toEqual({ id: expect.stringMatching(/^nd_[a-z0-9]{8}$/), text: "burn and runway" });
+  });
+
+  it("leaves out a new typed number's about, month and none with the switch off, and keeps a stored one's", async () => {
+    const doc = await deck();
+    const opts = { db, theme, metrics, granted: async () => true, limited: async () => false };
+    const body = saveBody(1, doc.title, doc.current.slides) as unknown as { slides: Array<{ blocks: unknown[] }> };
+    body.slides[9]!.blocks = [{ meaning: "typed", name: "Loan repayments", value: 0, unit: "money", currency: "GBP", about: "debtRepayments", period: "2026-10", none: true }];
+    expect((await saveFromRequest(ACME, doc.id, body, opts)).status).toBe(200);
+    const typed = (await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[9]!.blocks[0]!;
+    expect(typed).toMatchObject({ meaning: "typed", value: 0, display: "£0", currency: "GBP" });
+    for (const k of ["about", "period", "none", "periodWords"] as const) expect(typed[k]).toBeUndefined();
+
+    // A typed number saved while the switch was on keeps what it says through a save with it off.
+    const mrr = typedBlock({ name: "MRR", value: 6200, unit: "money", currency: "GBP", about: "mrr", period: "2026-10" }, { typedBy: "usr_admin" }, NOW);
+    const now = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    const stored = await saveRaiseVersion(ACME, doc.id, { baseVersion: now.version, slides: now.current.slides.map((x, i) => (i === 9 ? { ...x, blocks: [mrr] } : x)), by: "usr_admin" }, { db });
+    if (!stored.ok) throw new Error(stored.error);
+    const again = await saveFromRequest(ACME, doc.id, { ...saveBody(stored.value.doc.version, doc.title, stored.value.doc.current.slides), note: "Kept." }, opts);
+    expect(again.status).toBe(200);
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[9]!.blocks[0]).toEqual(mrr);
+  });
+
+  it("reads a stored S1 deck, whose Needs have only an id and its words, unchanged", async () => {
+    const doc = await deck();
+    expect(doc.current.slides[3]!.needs).toEqual([{ id: "nd_aaaaaaaa", text: "a number that shows demand" }]);
+    expect(await readRaiseDoc(ACME, doc.id, { db })).toEqual(doc);
+  });
+});
+
+describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
+  const months = async () => ["2025-11", "2025-12", ...Array.from({ length: 10 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`)].map((m, i) => ({ start: `${m}-01`, signups: 10 * (i + 1) }));
+  const onMetrics = { ...metrics, monthly: months };
+  beforeEach(() => vi.stubEnv("RAISE_NUMBERS_ENABLED", "true"));
+
+  it("keeps a typed number's about and month, and a month by month block, through a save round trip", async () => {
+    const doc = await deck();
+    const reader = metricReader(ACME, { db, ...onMetrics });
+    const monthly = (await (await import("./metrics")).fillBlock(reader, { meaning: "waitlistSignups", grain: "month", months: 3 })).block;
+    const mrr = typedBlock({ name: "MRR", value: 6200, unit: "money", currency: "GBP", about: "mrr", period: "2026-10", from: "Stripe" }, { typedBy: "usr_admin" }, NOW);
+    const slides = doc.current.slides.map((s, i) => (i === 3 ? { ...s, blocks: [monthly, mrr] } : s));
+    const stored = await saveRaiseVersion(ACME, doc.id, { baseVersion: 1, slides, by: "usr_admin" }, { db });
+    if (!stored.ok) throw new Error(stored.error);
+    expect(stored.value.doc.current.slides[3]!.blocks[1]).toMatchObject({ about: "mrr", period: "2026-10", periodWords: "Oct 2026", display: "£6,200" });
+
+    const later = { ...onMetrics, now: () => new Date("2026-12-02T00:00:00.000Z") };
+    const res = await saveFromRequest({ ...ACME, userId: "usr_other" }, doc.id, { ...saveBody(2, doc.title, stored.value.doc.current.slides), note: "Kept." }, { db, theme, metrics: later, granted: async () => true, limited: async () => false });
+    expect(res.status).toBe(200);
+    const after = (await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[3]!.blocks;
+    // Both kept as stored: the month block frozen, the typed one with its stamps.
+    expect(after).toEqual(stored.value.doc.current.slides[3]!.blocks);
+    expect(after[0]).toMatchObject({ grain: "month", months: 3, value: 330 });
+  });
+
+  it("asks which currency for an amount on a deck with none, and takes the deck's when it has one", async () => {
+    const doc = await deck();
+    const body = saveBody(1, doc.title, doc.current.slides) as unknown as { slides: Array<{ blocks: unknown[] }> };
+    body.slides[9]!.blocks = [{ meaning: "typed", name: "Net burn", value: 18000, unit: "money", about: "netBurn", period: "2026-10" }];
+    const opts = { db, theme, metrics: onMetrics, granted: async () => true, limited: async () => false };
+    const res = await saveFromRequest(ACME, doc.id, body, opts);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "currency_needed" });
+    // A typed number of something that can't be typed is refused.
+    body.slides[9]!.blocks = [{ meaning: "typed", name: "Sign-ups", value: 3, unit: "count", about: "waitlistSignups" }];
+    expect((await saveFromRequest(ACME, doc.id, body, opts)).status).toBe(400);
+    // One that says what it is takes that number's unit, as Vizzy's does.
+    body.slides[9]!.blocks = [{ meaning: "typed", name: "MRR", value: 6200, unit: "count", about: "mrr" }];
+    const wrongUnit = await saveFromRequest(ACME, doc.id, body, opts);
+    expect(wrongUnit.status).toBe(400);
+    expect(await wrongUnit.json()).toEqual({ error: "invalid_input", issues: [{ path: "slides.9.blocks.0.unit", message: "that number takes the unit money" }] });
+    // A number that can only be typed can't be asked of the server.
+    body.slides[9]!.blocks = [{ meaning: "netBurn", grain: "total" }];
+    expect((await saveFromRequest(ACME, doc.id, body, opts)).status).toBe(400);
+  });
+
+  it("lists the menu on opening a deck only, and never while the switch is off", async () => {
+    const doc = await deck();
+    const opened = (await (await readFromRequest(ACME, doc.id, { db, theme, metrics: onMetrics, granted: async () => true, loadTenant: async () => null })).json()) as { doc: { menu: Array<{ ref: string; key: string }> | null } };
+    expect(opened.doc.menu!.map((l) => [l.ref, l.key])).toEqual([
+      ["N1", "waitlistSignups"],
+      ["N2", "signupGrowth"],
+    ]);
+    expect((await deckView(ACME, doc, { db, theme, metrics: onMetrics, granted: async () => true })).menu).toBeNull();
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
+    const off = (await (await readFromRequest(ACME, doc.id, { db, theme, metrics: onMetrics, granted: async () => true })).json()) as { doc: { menu: unknown } };
+    expect(off.doc.menu).toBeNull();
   });
 });

@@ -1,53 +1,39 @@
 import { z } from "zod";
 import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
-import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage } from "@/lib/plans/meter";
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import {
-  ModelSlideSchema,
-  audienceWords,
-  authorsText,
-  brandForPrompt,
-  buildSlide,
-  clip,
-  fenced,
-  needsFor,
-  numbersText,
-  outlineSlide,
-  packText,
-  renameTokens,
-  requestsOf,
-  responseSchema,
-  teamPeople,
-  type BuildCtx,
-  type ModelSlide,
-} from "./draft";
-import { LAYOUTS, pointsCap } from "./layouts";
-import { fillBlock, metricReader, refreshBlocks, typedBlock, type BlockRequest, type MetricDeps, type MetricReader, type NumberChange } from "./metrics";
-import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, outlineFor } from "./outlines";
-import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
+import { liveProducts } from "@/lib/metrics/measureReader";
+import { MEASURE_KEYS, measureOf, typedOnlyMeasure } from "@/lib/metrics/measures";
+import { buildSlide, clip, outlineSlide } from "./draft";
+import { isRaiseNumbersEnabled } from "./flags";
+import { LAYOUTS } from "./layouts";
+import { aboutUnit, deckCurrency, fillBlock, metricReader, refreshBlocks, typedAbouts, typedBlock, type BlockRequest, type MetricDeps, type MetricReader, type NumberChange } from "./metrics";
+import { DEFAULT_LAYOUT, outlineFor } from "./outlines";
+import { raiseContext, type RaisePackDeps } from "./pack";
+import { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, answerOf, revisePrompt, reviseSchema, rewritten, settledNeeds, withNotes, type Task, type TextCtx } from "./rewrite";
 import { saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
-import { labelWords } from "./text";
 import {
   BLOCK_UNITS,
   CURRENCIES,
   LAYOUT_KEYS,
+  PERIOD_MONTH,
   RAISE_DOC_LIMITS as L,
   SECTION_KEYS,
+  isServerMeaning,
+  isTypedAbout,
   newId,
-  type LayoutKey,
-  type MetricBlock,
   type PackLine,
   type RaiseDoc,
-  type SectionKey,
   type Slide,
   type SlideNeed,
 } from "./types";
-import { BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, NOTE_WORDS, OP_ISSUES, SECTION_LABEL } from "./words";
+import { BLOCK_SHORT, CHANGE_WARNINGS, NOTE_WORDS, OP_ISSUES, SECTION_LABEL } from "./words";
+
+export { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, revisePrompt, reviseSchema, settledNeeds };
 
 /**
  * Vizzy changing a saved deck (revise_raise_doc), one new version per request. Structural changes
@@ -60,9 +46,6 @@ import { BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, NOTE_WORDS, OP_ISSUES, SEC
  * Vizzy read; a deck that has moved on since is refused as stale. Always a draft: nothing is sent.
  */
 
-export const REVISE_PROMPT = { id: "raise.deck_revise", version: 2 } as const;
-export const REVISE_PROMPT_TAG = `${REVISE_PROMPT.id}@${REVISE_PROMPT.version}`;
-export const REVISE_TIMEOUT_MS = 75_000;
 const THINKING = 512;
 
 // ----- The changes Vizzy can ask for -----------------------------------------------------------
@@ -70,6 +53,8 @@ const THINKING = 512;
 const Pos = z.number().int().min(1);
 const Ask = z.string().trim().min(1).max(600);
 const Weeks = z.union([z.literal(4), z.literal(8), z.literal(12)]);
+const Months = z.union([z.literal(3), z.literal(6), z.literal(12)]);
+const Days = z.union([z.literal(28), z.literal(90)]);
 
 export const ReviseOpSchema = z.discriminatedUnion("change", [
   z.object({ change: z.literal("rewrite"), slide: Pos, ask: Ask }),
@@ -78,7 +63,17 @@ export const ReviseOpSchema = z.discriminatedUnion("change", [
   z.object({ change: z.literal("remove"), slide: Pos }),
   z.object({ change: z.literal("move"), slide: Pos, to: Pos }),
   z.object({ change: z.literal("layout"), slide: Pos, layout: z.enum(LAYOUT_KEYS) }),
-  z.object({ change: z.literal("number"), slide: Pos, meaning: z.enum(["waitlistSignups", "launchSignups", "signupGrowth"]), weeks: Weeks.optional(), launch: z.string().trim().max(80).optional() }),
+  // Any registry number with RAISE_NUMBERS_ENABLED (S1's three without it): a launch's or a product's by name or id.
+  z.object({
+    change: z.literal("number"),
+    slide: Pos,
+    meaning: z.enum(MEASURE_KEYS),
+    weeks: Weeks.optional(),
+    months: Months.optional(),
+    days: Days.optional(),
+    launch: z.string().trim().max(80).optional(),
+    product: z.string().trim().max(80).optional(),
+  }),
   z.object({
     change: z.literal("typed_number"),
     slide: Pos,
@@ -89,6 +84,10 @@ export const ReviseOpSchema = z.discriminatedUnion("change", [
     per: z.enum(["month", "year"]).optional(),
     from: z.string().trim().max(L.typedFrom).optional(),
     quote: z.string().trim().min(1).max(L.quote),
+    // RAISE_NUMBERS_ENABLED: what it is, its month, and "we have no loans".
+    about: z.enum(MEASURE_KEYS).optional(),
+    period: z.string().regex(PERIOD_MONTH).optional(),
+    none: z.boolean().optional(),
   }),
   z.object({ change: z.literal("refresh_numbers") }),
 ]);
@@ -443,16 +442,6 @@ export function quoteHas(value: number, quote: string, locale = "en"): boolean {
 
 // ----- Helpers ---------------------------------------------------------------------------------
 
-/** The Needs a number on this slide answers: once the slide holds a number, it stops asking for one. */
-export function settledNeeds(section: SectionKey, blocks: readonly MetricBlock[], needs: SlideNeed[]): SlideNeed[] {
-  if (!blocks.length) return needs;
-  const answered = new Set<string>();
-  for (const k of ["demand", "market", "sales"] as const) if (MISSING_SECTION[k] === section) answered.add(MISSING_WORDS[k]);
-  const amount = AMOUNT_NEED[section];
-  if (amount && blocks.some((b) => b.unit === "money")) answered.add(amount);
-  return needs.filter((n) => !answered.has(n.text));
-}
-
 const withNeed = (needs: SlideNeed[], text: string): SlideNeed[] =>
   needs.some((n) => n.text === text) || needs.length >= L.needs ? needs : [...needs, { id: newId("nd"), text: clip(text, L.need) }];
 
@@ -485,148 +474,6 @@ export function mergeLines(stored: readonly PackLine[], fresh: readonly PackLine
   return { lines, sources };
 }
 
-// ----- The prompt ------------------------------------------------------------------------------
-
-type TaskKind = "rewrite" | "notes" | "new";
-interface Task {
-  ref: string;
-  kind: TaskKind;
-  /** The slide it changes, or the new slide's id. */
-  id: string;
-  ask: string;
-  section?: SectionKey;
-  layout?: LayoutKey;
-}
-
-
-function slideText(s: Slide, n: number, now: Date): string {
-  const lines = [`Slide ${n} (${s.section}, layout ${s.layout}):`, `Headline: ${fenced(s.headline)}`];
-  for (const p of s.points) lines.push(`Point: ${fenced(p)}`);
-  if (s.compare) {
-    lines.push(`Columns: ${fenced(s.compare.leftTitle)} | ${fenced(s.compare.rightTitle)}`);
-    for (const r of s.compare.rows) lines.push(`Row: ${fenced(r.left)} | ${fenced(r.right)}`);
-  }
-  for (const p of s.people ?? []) lines.push(`Person: ${fenced(p.name)}, ${fenced(p.role)}: ${fenced(p.line)}`);
-  for (const b of s.blocks) lines.push(`Number {{${b.id}}}: ${fenced(b.display) || "none yet"} (${fenced(b.name)}${b.periodWords ? `, ${fenced(b.periodWords)}` : ""}, ${fenced(labelWords(b, now))})`);
-  if (s.notes) lines.push(`Notes: ${fenced(s.notes)}`);
-  for (const need of s.needs) lines.push(`Needs: ${fenced(need.text)}`);
-  return lines.join("\n");
-}
-
-function taskText(t: Task, n: number, audience: RaiseDoc["audience"]): string {
-  const asked = t.ask ? ` Asked: "${fenced(t.ask)}"` : "";
-  if (t.kind === "rewrite") return `${t.ref}: rewrite slide ${n}.${asked}`;
-  if (t.kind === "notes") return `${t.ref}: notes for slide ${n}.${asked}`;
-  const section = t.section!;
-  return `${t.ref}: new slide ${n}, section ${section} (${SECTION_LABEL[section]}), layout ${t.layout}: ${SECTION_BRIEF[section]}. ${guidanceFor(section, audience)}${asked}`;
-}
-
-export function revisePrompt(doc: RaiseDoc, slides: readonly Slide[], tasks: readonly Task[], pack: RaisePack, now: Date): string {
-  const pos = new Map(slides.map((s, i) => [s.id, i + 1]));
-  const newIds = new Set(tasks.filter((t) => t.kind === "new").map((t) => t.id));
-  return renderPrompt(REVISE_PROMPT.id, {
-    brand_name: brandForPrompt(pack.brandName),
-    audience_words: audienceWords(doc.audience, doc.stage),
-    deck: slides
-      .filter((s) => !newIds.has(s.id))
-      .map((s) => slideText(s, pos.get(s.id)!, now))
-      .join("\n\n"),
-    tasks: tasks.map((t) => taskText(t, pos.get(t.id) ?? 0, doc.audience)).join("\n"),
-    voice: fenced(pack.voice) || "(none set: plain, warm and direct)",
-    pack: packText(pack),
-    authors: authorsText(pack),
-    numbers: numbersText(pack),
-    today: now.toISOString().slice(0, 10),
-  });
-}
-
-/** The answer's shape: the draft's slide shape, named by task instead of by section and layout. */
-export function reviseSchema(): Record<string, unknown> {
-  const draft = responseSchema() as { properties: { slides: { items: { properties: Record<string, unknown> } } } };
-  const { section: _s, layout: _l, ...props } = draft.properties.slides.items.properties;
-  return {
-    type: "object",
-    properties: { slides: { type: "array", items: { type: "object", properties: { task: { type: "string" }, ...props }, required: ["task", "notes"] } } },
-    required: ["slides"],
-  };
-}
-
-const ReviseAnswer = z.object({ slides: z.array(ModelSlideSchema.extend({ task: z.string().catch("") })) });
-
-/** The model's slides by task id; null when the answer can't be read at all. */
-function answerOf(raw: unknown): Map<string, ModelSlide> | null {
-  const p = ReviseAnswer.safeParse(raw);
-  if (!p.success) return null;
-  const out = new Map<string, ModelSlide>();
-  for (const s of p.data.slides) if (/^T\d$/.test(s.task.trim()) && !out.has(s.task.trim())) out.set(s.task.trim(), s);
-  return out;
-}
-
-// ----- Text changes ----------------------------------------------------------------------------
-
-interface TextCtx extends BuildCtx {
-  stage: RaiseDoc["stage"];
-}
-
-/** A slide rewritten as the model answered: its own blocks kept frozen, new ones filled by the server. */
-async function rewritten(s: Slide, m: ModelSlide, n: number, c: TextCtx, warnings: string[]): Promise<Slide> {
-  const keep = new Set(s.blocks.map((b) => b.id));
-  const asked = requestsOf(m, c.pack, warnings, n, L.blocks - s.blocks.length);
-  const ids = new Map<string, string>();
-  const blocks = [...s.blocks];
-  const needTexts: string[] = [];
-  for (const { key, req } of asked) {
-    const f = await fillBlock(c.reader, req);
-    if (f.warning) warnings.push(f.warning);
-    if (f.block.value === null) {
-      if (f.need) needTexts.push(f.need);
-      continue;
-    }
-    ids.set(key, f.block.id);
-    blocks.push(f.block);
-  }
-  const dropped: string[] = [];
-  const t = (text: string, max: number) => clip(renameTokens(text, ids, dropped, keep), max);
-  const headline = t(m.headline, L.headline) || s.headline;
-  const points = m.points.map((p) => t(p, L.point)).filter(Boolean).slice(0, pointsCap(s.layout, s.section, c.stage));
-  const notes = t(m.notes, L.notes) || s.notes;
-  const compare =
-    s.layout === "compare" && m.compare && m.compare.rows.length
-      ? {
-          leftTitle: clip(m.compare.leftTitle, L.compareTitle) || s.compare?.leftTitle || "Today",
-          rightTitle: clip(m.compare.rightTitle, L.compareTitle) || s.compare?.rightTitle || "With us",
-          rows: m.compare.rows
-            .map((r) => ({ left: t(r.left, L.compareCell), right: t(r.right, L.compareCell) }))
-            .filter((r) => r.left || r.right)
-            .slice(0, L.compareRows),
-        }
-      : undefined;
-  const people = (s.section === "team" || s.layout === "team") && m.people.length ? teamPeople(m.people, c.pack, n, warnings) : undefined;
-  if (dropped.length) warnings.push(`Slide ${n} named a number it didn't ask for, so it was left out.`);
-  const known = new Set(c.pack.lines.map((l) => l.id));
-  const sources = [...new Set(m.sources.map((x) => x.trim()).filter((x) => known.has(x)))].slice(0, L.sources);
-  return {
-    ...s,
-    headline,
-    points,
-    ...(compare ? { compare } : {}),
-    ...(people ? { people } : {}),
-    blocks,
-    notes,
-    needs: settledNeeds(s.section, blocks, needsFor(s.section, c.pack, [...m.needs, ...needTexts])),
-    sources: sources.length ? sources : s.sources,
-    ai: { headline, points, notes, at: c.now.toISOString(), prompt: REVISE_PROMPT_TAG },
-  };
-}
-
-/** Only the slide's notes again, as the model answered; the rest of the slide as it was. */
-function withNotes(s: Slide, m: ModelSlide, c: TextCtx): Slide | null {
-  const dropped: string[] = [];
-  const notes = clip(renameTokens(m.notes, new Map(), dropped, new Set(s.blocks.map((b) => b.id))), L.notes);
-  if (!notes) return null;
-  return { ...s, notes, ai: { headline: s.ai?.headline ?? s.headline, points: s.ai?.points ?? s.points, notes, at: c.now.toISOString(), prompt: REVISE_PROMPT_TAG } };
-}
-
 // ----- Revise ----------------------------------------------------------------------------------
 
 export interface ReviseInput {
@@ -655,6 +502,9 @@ export interface Revised {
 
 const fail = (status: number, error: string, extra: { issues?: string[]; version?: number } = {}): RaiseResult<never> => ({ ok: false, status, error, ...extra });
 
+/** Numbers a lender pack never shows (RAISE_NUMBERS_ENABLED): sign-ups and their growth. */
+const LENDER_NOT_SHOWN: ReadonlySet<string> = new Set(["waitlistSignups", "signupGrowth"]);
+
 /**
  * Apply Vizzy's changes to the deck as it is (version `baseVersion`) and save one new version, by
  * Vizzy. The caller has checked the switch, the role, brandCanUse and the limits.
@@ -663,6 +513,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   if (doc.version !== input.baseVersion) return fail(409, "stale_version", { version: doc.version });
   const now = deps.now?.() ?? new Date();
   const reader: MetricReader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
+  const numbersOn = isRaiseNumbersEnabled();
   const read = doc.current.slides;
   const work: Slide[] = [...read];
   const issues: string[] = [];
@@ -750,17 +601,46 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           break;
         }
         if (op.change === "typed_number") {
+          // RAISE_NUMBERS_ENABLED: what it is, its month and none; off, these are left out, as in S1.
+          const about = numbersOn ? op.about : undefined;
+          const none = numbersOn && op.none === true;
+          if (about !== undefined && !isTypedAbout(about)) {
+            issues.push(`ops.${i}.about: ${OP_ISSUES.aboutNotTyped}`);
+            break;
+          }
+          const unitOf = about ? aboutUnit(about) : null;
+          if (unitOf && unitOf !== op.unit) {
+            issues.push(`ops.${i}.unit: ${OP_ISSUES.aboutUnit(unitOf)}`);
+            break;
+          }
+          if (none && about !== "debtRepayments") {
+            issues.push(`ops.${i}.none: ${OP_ISSUES.noneOnlyDebts}`);
+            break;
+          }
+          // An amount takes the deck's currency; with none on the deck, Vizzy asks which.
+          const currency = op.unit === "money" && !none && numbersOn ? (op.currency ?? deckCurrency(work) ?? null) : op.currency;
+          if (currency === null) return fail(422, "currency_needed", { issues: [`ops.${i}.currency: ${OP_ISSUES.currencyNeeded}`] });
           const brand = await tenantOnce();
-          // Unread, the number must be held whichever way its marks are read.
+          // Unread, the number must be held whichever way its marks are read. "We have no loans" holds no figure.
           const locales = brand === undefined ? ["en", "de"] : [brand?.defaultLocale ?? "en"];
-          if (!locales.every((l) => quoteHas(op.value, op.quote, l))) {
+          if (!none && !locales.every((l) => quoteHas(op.value, op.quote, l))) {
             // Words that name a figure in thousands or millions hold none: Vizzy quotes only the words with this one.
             const digits = String(Math.abs(op.value));
             const issue = locales.some((l) => readQuote(op.quote, l).scaled) ? OP_ISSUES.scaledQuote(digits) : OP_ISSUES.notInQuote(digits);
             return fail(422, "quote_mismatch", { issues: [`ops.${i}.quote: ${issue}`] });
           }
           const b = typedBlock(
-            { name: op.name, value: op.value, unit: op.unit, currency: op.currency, per: op.per ?? null, from: op.from },
+            {
+              name: op.name,
+              value: op.value,
+              unit: op.unit,
+              currency: currency ?? undefined,
+              per: op.per ?? null,
+              from: op.from,
+              ...(about ? { about } : {}),
+              ...(numbersOn && op.period ? { period: op.period } : {}),
+              ...(none ? { none } : {}),
+            },
             { typedBy: ctx.userId ?? "vizzy", saidInChat: true, quote: op.quote },
             now,
           );
@@ -769,6 +649,21 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           if (LAYOUTS[s.layout].blocks === 0) warnings.push(CHANGE_WARNINGS.layoutHidesNumbers(op.slide));
           break;
         }
+        // Off, only S1's three numbers can be filled, as S1 fills them (no months, days or product);
+        // on, any the registry reads (never a typed only one).
+        const entry = measureOf(op.meaning);
+        if ((!numbersOn && !isServerMeaning(op.meaning)) || typedOnlyMeasure(entry)) {
+          issues.push(`ops.${i}.meaning: ${OP_ISSUES.notFilled}`);
+          break;
+        }
+        // On, a lender pack never shows sign-ups or their growth: lenders look at sales.
+        if (numbersOn && doc.audience === "lender" && LENDER_NOT_SHOWN.has(op.meaning)) {
+          issues.push(`ops.${i}.meaning: ${OP_ISSUES.notForLenders}`);
+          break;
+        }
+        const months = numbersOn ? op.months : undefined;
+        const days = numbersOn ? op.days : undefined;
+        const product = numbersOn ? op.product : undefined;
         let req: BlockRequest;
         if (op.meaning === "launchSignups") {
           if (!op.launch) {
@@ -787,10 +682,28 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
             break;
           }
           req = { meaning: "launchSignups", grain: "total", launchId: launch.id };
-        } else {
+        } else if (isServerMeaning(op.meaning) && months === undefined && days === undefined) {
           // On a chart slide with no chart yet, sign-ups come week by week.
           const weekly = op.meaning === "waitlistSignups" && s.layout === "chart" && !s.blocks.some((b) => b.series?.length);
           req = { meaning: op.meaning, grain: weekly ? "week" : "total", weeks: op.weeks ?? 12 };
+        } else {
+          let productId: string | undefined;
+          if (entry.scope === "product" && product) {
+            const want = product.toLowerCase();
+            const products = (await liveProducts(reader.measures)) ?? [];
+            const p = products.find((x) => x.id === product) ?? products.find((x) => x.name.trim().toLowerCase() === want);
+            if (!p) {
+              issues.push(`ops.${i}.product: ${OP_ISSUES.noProduct(product)}`);
+              break;
+            }
+            productId = p.id;
+          }
+          // On a chart slide with no chart yet, a number with a series comes as a chart (by month when
+          // months are asked for); anywhere else it is one figure over its window.
+          const chart = s.layout === "chart" && !s.blocks.some((b) => b.series?.length) && days === undefined;
+          const byMonth = entry.grains.includes("month") && (months !== undefined || !entry.grains.includes("week"));
+          const grain = !chart ? "total" : byMonth ? "month" : months === undefined && entry.grains.includes("week") ? "week" : "total";
+          req = { meaning: op.meaning, grain, ...(op.weeks ? { weeks: op.weeks } : {}), ...(months ? { months } : {}), ...(days ? { days } : {}), ...(productId ? { productId } : {}) };
         }
         const f = await fillBlock(reader, req);
         if (f.block.value === null) {
@@ -816,7 +729,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   let wrote = false;
   if (tasks.length) {
     const tenant = (await tenantOnce()) ?? null;
-    const fresh = await raiseContext(ctx, { audience: doc.audience, stage: doc.stage }, { db: deps.db, loadTenant: async () => tenant, ...deps.pack, reader });
+    const fresh = await raiseContext(ctx, { audience: doc.audience, stage: doc.stage, typed: typedAbouts(work) }, { db: deps.db, loadTenant: async () => tenant, ...deps.pack, reader });
     const merged = mergeLines(doc.sources, fresh.lines);
     if (merged.sources.length > doc.sources.length) sources = merged.sources;
     const c: TextCtx = { outline: outlineFor(doc.audience, doc.stage), pack: { ...fresh, lines: merged.lines }, reader, now, stage: doc.stage };
@@ -864,6 +777,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
     const r = await refreshBlocks(reader, work);
     slides = r.slides;
     changed = r.changed;
+    warnings.push(...r.warnings);
   }
 
   const note =

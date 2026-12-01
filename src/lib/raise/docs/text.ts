@@ -1,4 +1,4 @@
-import { LABEL_WORDS } from "./words";
+import { LABEL_WORDS, PERIOD_WORDS } from "./words";
 import type { MetricBlock, Slide } from "./types";
 
 /**
@@ -113,13 +113,21 @@ export function formatNumber(n: number): string {
   return new Intl.NumberFormat("en-GB", { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n);
 }
 
-/** A block's figure as a slide shows it: "4,310", "£14,200 a month", "+18%". */
-export function formatValue(b: Pick<MetricBlock, "value" | "unit" | "currency" | "per">): string {
+/**
+ * A block's figure as a slide shows it: "4,310", "£14,200 a month", "+18%" for a change and "41%"
+ * for a share, which has no sign because it is a part of a whole, never a rise. "None" for a typed
+ * loan repayment of none.
+ */
+export function formatValue(b: Pick<MetricBlock, "value" | "unit" | "currency" | "per"> & { none?: true }): string {
   if (b.value === null) return "";
+  // "We have no loans": a typed repayment of none.
+  if (b.none) return PERIOD_WORDS.none;
   let out: string;
   if (b.unit === "percent") {
     const v = Math.round(b.value);
     out = `${v > 0 ? "+" : ""}${formatNumber(v)}%`;
+  } else if (b.unit === "share") {
+    out = `${formatNumber(Math.round(b.value))}%`;
   } else if (b.unit === "money") {
     const sign = SIGN[b.currency ?? "GBP"];
     out = b.value < 0 ? `-${sign}${formatNumber(-b.value)}` : `${sign}${formatNumber(b.value)}`;
@@ -142,12 +150,50 @@ export function dayWords(iso: string, now: Date = new Date()): string {
 
 /** "12 weeks to 26 Nov". */
 export function periodWordsFor(weeks: number, endIso: string, now: Date = new Date()): string {
-  return `${weeks} weeks to ${dayWords(endIso, now)}`;
+  return PERIOD_WORDS.weeks(weeks, dayWords(endIso, now));
 }
 
-/** Where a number came from, with its date: "Seen by YouGrow, 26 Nov", "Typed by you, from your till, 26 Nov". */
+/** "Oct 2026", from a month ("2026-10") or any ISO day in it. */
+export function monthWords(month: string): string {
+  const m = /^(\d{4})-(\d{2})/.exec(month);
+  const i = m ? Number(m[2]) - 1 : -1;
+  return m && i >= 0 && i < 12 ? `${MONTHS[i]} ${m[1]}` : "";
+}
+
+/** A chart's month: "Oct", or "Oct 2025" outside the year of `now` (UTC). */
+export function monthLabel(iso: string, now: Date = new Date()): string {
+  const words = monthWords(iso);
+  return words.endsWith(` ${now.getUTCFullYear()}`) ? words.slice(0, 3) : words;
+}
+
+/** "3 months to Oct 2026": whole calendar months, ending with the month `lastDay` is in. */
+export function monthsWordsFor(months: number, lastDay: string): string {
+  return PERIOD_WORDS.months(months, monthWords(lastDay));
+}
+
+/** "28 days to 24 Nov". */
+export function daysWordsFor(days: number, endIso: string, now: Date = new Date()): string {
+  return PERIOD_WORDS.days(days, dayWords(endIso, now));
+}
+
+/** A typed number's month: "Oct 2026", or "12 months to Oct 2026" for a figure over a year (profit). */
+export function typedPeriodWords(period: string, yearly: boolean): string {
+  const month = monthWords(period);
+  return yearly ? PERIOD_WORDS.months(12, month) : month;
+}
+
+/** "as of 26 Nov": a count of how things stand on one day, such as the people on a launch. */
+export function asOfWords(iso: string, now: Date = new Date()): string {
+  return `as of ${dayWords(iso, now)}`;
+}
+
+/**
+ * Where a number came from, with its date: "Seen by YouGrow, 26 Nov", "Seen by YouGrow, from
+ * Search Console, 26 Nov" for a tool's number, "Typed by you, from your till, 26 Nov".
+ */
 export function labelWords(b: Pick<MetricBlock, "source" | "asOf">, now: Date = new Date()): string {
   const day = dayWords(b.asOf, now);
+  if (b.source.kind === "connected" && b.source.connector) return `${LABEL_WORDS.seen}, ${LABEL_WORDS.from(b.source.connector)}, ${day}`;
   if (b.source.kind !== "typed") return `${LABEL_WORDS.seen}, ${day}`;
   return b.source.from ? `${LABEL_WORDS.typed}, from ${b.source.from}, ${day}` : `${LABEL_WORDS.typed}, ${day}`;
 }

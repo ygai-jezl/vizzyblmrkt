@@ -1,6 +1,7 @@
+import { measureOf, ownSource, type MeasureKey } from "@/lib/metrics/measures";
 import { DEFAULT_LAYOUT } from "./outlines";
-import { formatValue, keepTokens, segmentsOf, textOf, type Segment } from "./text";
-import { RAISE_DOC_LIMITS as L, newId, type DeckAudience, type MetricBlock, type SectionKey, type ServerMeaning, type Slide } from "./types";
+import { formatValue, keepTokens, segmentsOf, textOf, typedPeriodWords, type Segment } from "./text";
+import { RAISE_DOC_LIMITS as L, isServerMeaning, newId, type DeckAudience, type MetricBlock, type SectionKey, type Slide } from "./types";
 import { BLOCK_NAME, OUTLINE_NEED, SECTION_LABEL } from "./words";
 
 /**
@@ -16,26 +17,65 @@ export const isPending = (b: Pick<MetricBlock, "asOf">) => b.asOf === "";
 /** Where an inserted number's token goes: the headline, a point or the notes. */
 export type TextField = { kind: "headline" } | { kind: "point"; i: number } | { kind: "notes" };
 
-/** One of YouGrow's own numbers, asked for here and filled by the server on save. */
-export function pendingServerBlock(req: { meaning: ServerMeaning; grain: "total" | "week"; weeks?: 4 | 8 | 12; launchId?: string; launchName?: string }): MetricBlock {
-  const name =
-    req.meaning === "launchSignups"
-      ? BLOCK_NAME.launchSignups(req.launchName ?? "a launch").slice(0, 80)
-      : req.meaning === "signupGrowth"
-        ? BLOCK_NAME.signupGrowth
-        : req.grain === "week"
-          ? BLOCK_NAME.waitlistWeekly
-          : BLOCK_NAME.waitlistSignups;
+/** A number asked for here, by registry key, with the window and the launch or product it is about. */
+export interface PendingRequest {
+  meaning: MeasureKey;
+  grain: "total" | "week" | "month";
+  weeks?: 4 | 8 | 12;
+  months?: 3 | 6 | 12;
+  days?: 28 | 90;
+  launchId?: string;
+  launchName?: string;
+  productId?: string;
+  productName?: string;
+}
+
+/** A pending number's name, before the server fills it (the server names it again on save). */
+function pendingName(req: PendingRequest): string {
+  const k = req.meaning;
+  if (k === "waitlistSignups") return req.grain === "week" ? BLOCK_NAME.waitlistWeekly : req.grain === "month" ? BLOCK_NAME.waitlistMonthly : BLOCK_NAME.waitlistSignups;
+  if (k === "launchSignups") return BLOCK_NAME.launchSignups(req.launchName ?? "a launch");
+  if (k === "activeProductUsers" || k === "productUsers" || k === "activationRate") return BLOCK_NAME[k](req.productName ?? "your product");
+  return BLOCK_NAME[k];
+}
+
+/**
+ * One of YouGrow's numbers, asked for here and filled by the server on save: S1's three as S1
+ * shaped them, any other number in the registry from its entry (RAISE_NUMBERS_ENABLED).
+ */
+export function pendingServerBlock(req: PendingRequest): MetricBlock {
+  const name = pendingName(req).slice(0, 80);
+  if (isServerMeaning(req.meaning) && req.grain !== "month" && req.months === undefined) {
+    return {
+      id: newId("mb"),
+      meaning: req.meaning,
+      grain: req.meaning === "waitlistSignups" ? req.grain : "total",
+      ...(req.meaning === "launchSignups" ? { launchId: req.launchId } : { weeks: req.weeks ?? 12 }),
+      name,
+      value: null,
+      unit: req.meaning === "signupGrowth" ? "percent" : "count",
+      display: "",
+      source: { kind: req.meaning === "launchSignups" ? "audience" : "insights" },
+      asOf: "",
+    };
+  }
+  const e = measureOf(req.meaning);
+  const own = ownSource(e)?.kind;
   return {
     id: newId("mb"),
     meaning: req.meaning,
-    grain: req.meaning === "waitlistSignups" ? req.grain : "total",
-    ...(req.meaning === "launchSignups" ? { launchId: req.launchId } : { weeks: req.weeks ?? 12 }),
+    grain: e.grains.includes(req.grain) ? req.grain : "total",
+    ...(req.weeks ? { weeks: req.weeks } : {}),
+    ...(req.months ? { months: req.months } : {}),
+    ...(req.days ? { days: req.days } : {}),
+    ...(e.scope === "launch" && req.launchId ? { launchId: req.launchId } : {}),
+    ...(e.scope === "product" && req.productId ? { productId: req.productId } : {}),
     name,
+    ...(e.noun ? { noun: e.noun } : {}),
     value: null,
-    unit: req.meaning === "signupGrowth" ? "percent" : "count",
+    unit: e.unit === "change" ? "percent" : e.unit,
     display: "",
-    source: { kind: req.meaning === "launchSignups" ? "audience" : "insights" },
+    source: { kind: own === undefined ? "connected" : own === "product" ? "product" : own === "signups" ? "insights" : "audience" },
     asOf: "",
   };
 }
@@ -49,13 +89,19 @@ export interface TypedNumber {
   from?: string;
   /** Several, one per week or month: drawn as a chart. */
   series?: Array<{ label: string; value: number }>;
+  /** RAISE_NUMBERS_ENABLED: which registry number it is, its month, and "we have no loans". */
+  about?: MeasureKey;
+  period?: string;
+  none?: boolean;
 }
 
 const clip = (s: string | undefined, n: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
 /** A number the person typed, shown at once and stamped by the server on save. */
 export function typedLocalBlock(t: TypedNumber): MetricBlock {
-  const currency = t.unit === "money" ? (t.currency ?? "GBP") : undefined;
+  const none = t.none === true && t.about === "debtRepayments";
+  const currency = t.unit === "money" && !none ? (t.currency ?? "GBP") : undefined;
+  const value = none ? 0 : t.value;
   const per = t.per ?? null;
   const series = (t.series ?? []).slice(0, L.series).map((p) => ({ label: clip(p.label, 24), value: p.value }));
   const from = clip(t.from, L.typedFrom);
@@ -64,12 +110,15 @@ export function typedLocalBlock(t: TypedNumber): MetricBlock {
     meaning: "typed",
     grain: series.length ? "month" : "total",
     name: clip(t.name, L.typedName) || "Number",
-    value: t.value,
+    ...(t.about ? { about: t.about, ...(measureOf(t.about).noun ? { noun: measureOf(t.about).noun! } : {}) } : {}),
+    ...(t.period ? { period: t.period, periodWords: typedPeriodWords(t.period, t.about === "netProfit12m") } : {}),
+    ...(none ? { none: true as const } : {}),
+    value,
     unit: t.unit,
     ...(currency ? { currency } : {}),
     per,
     ...(series.length ? { series } : {}),
-    display: formatValue({ value: t.value, unit: t.unit, currency, per }),
+    display: formatValue({ value, unit: t.unit, currency, per, ...(none ? { none: true as const } : {}) }),
     source: { kind: "typed", ...(from ? { from } : {}) },
     asOf: "",
   };
@@ -190,7 +239,16 @@ export function withSegmentText(text: string, at: number, value: string): string
 
 // ----- The save body ----------------------------------------------------------------------------
 
-type ServerBlockBody = { id: string; meaning: ServerMeaning; grain: "total" | "week"; weeks?: 4 | 8 | 12; launchId?: string };
+type ServerBlockBody = {
+  id: string;
+  meaning: MeasureKey;
+  grain: "total" | "week" | "month";
+  weeks?: 4 | 8 | 12;
+  months?: 3 | 6 | 12;
+  days?: 28 | 90;
+  launchId?: string;
+  productId?: string;
+};
 type TypedBlockBody = {
   id: string;
   meaning: "typed";
@@ -202,18 +260,26 @@ type TypedBlockBody = {
   per?: "month" | "year" | null;
   series?: Array<{ label: string; value: number }>;
   from?: string;
+  about?: MeasureKey;
+  period?: string;
+  none?: true;
 };
 export type BlockBody = ServerBlockBody | TypedBlockBody;
 
 /** A block as the save reads it: YouGrow's numbers by what they ask for, a typed one with its figure. Null for a typed block with no figure. */
 export function blockBody(b: MetricBlock): BlockBody | null {
   if (b.meaning !== "typed") {
+    // S1's three as S1 sent them; any other number with its month grain, window and product too.
+    const s1 = isServerMeaning(b.meaning) && b.grain !== "month" && b.months === undefined && b.days === undefined;
     return {
       id: b.id,
       meaning: b.meaning,
-      grain: b.grain === "week" ? "week" : "total",
+      grain: b.grain === "week" ? "week" : b.grain === "month" && !s1 ? "month" : "total",
       ...(b.weeks !== undefined ? { weeks: b.weeks } : {}),
+      ...(b.months !== undefined ? { months: b.months } : {}),
+      ...(b.days !== undefined ? { days: b.days } : {}),
       ...(b.launchId ? { launchId: b.launchId } : {}),
+      ...(b.productId ? { productId: b.productId } : {}),
     };
   }
   if (b.value === null) return null;
@@ -228,6 +294,9 @@ export function blockBody(b: MetricBlock): BlockBody | null {
     per: b.per ?? null,
     ...(b.series?.length ? { series: b.series.map((p) => ({ label: p.label, value: p.value })) } : {}),
     ...(b.source.from ? { from: b.source.from } : {}),
+    ...(b.about ? { about: b.about } : {}),
+    ...(b.period ? { period: b.period } : {}),
+    ...(b.none ? { none: true as const } : {}),
   };
 }
 

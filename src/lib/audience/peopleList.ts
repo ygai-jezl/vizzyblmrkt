@@ -35,6 +35,9 @@ export function isPeopleTag(tag: string): boolean {
   return TAG.test(tag);
 }
 
+/** Active in one product inside its quiet clock (personLinks.ts activeTag): counted, never a group of the list. */
+const ACTIVE_TAG = new RegExp(`^active:${ID}$`);
+
 /** A product group: `group:<connectionId>:<the product's own entity id>`, which may hold `.` and `:`. */
 const GROUP_TAG = new RegExp(`^group:(${ID}):(${ENTITY_ID_RE.source.replace(/^\^|\$$/g, "")})$`);
 
@@ -152,6 +155,18 @@ export async function listPeople(
   const page = rows.slice(0, PEOPLE_PAGE);
   const nextCursor = rows.length > PEOPLE_PAGE ? (page[page.length - 1]!.sortKey ?? null) : null;
   return { people: page.map((c) => rowOf(c, names, opts.fieldIds)), nextCursor, total };
+}
+
+/**
+ * How many people carry one tag now, optionally only those we can email: one count() on the
+ * memberOf index (with reach, the same index the list's Only people we can email uses). For the
+ * Raise kit's deck numbers, so it refuses `all`: Everyone holds investors, partners and anyone
+ * added by hand, never an audience to show. It takes the list's other groups and `active:<id>`,
+ * and refuses anything else.
+ */
+export async function countTag(ctx: TenantContext, tag: string, opts: { canEmail?: boolean; db?: FirestoreLike } = {}): Promise<number> {
+  if (tag === "all" || !(isPeopleTag(tag) || ACTIVE_TAG.test(tag))) throw new Error("countTag: not a group a deck may count");
+  return forTenant(ctx, opts.db).contacts.count(whereOf({ tag, canEmail: opts.canEmail === true, q: "", cursor: null }));
 }
 
 /** A field the list can filter by, with its options in use (a ticked checkbox is the option "yes"). Counted on demand. */

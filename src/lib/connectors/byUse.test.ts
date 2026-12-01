@@ -177,6 +177,91 @@ describe("readByUse", () => {
   });
 });
 
+describe("a feature that chose its connection, and kept docs only", () => {
+  /** One kept 28 day doc of the made-up daily stream. */
+  async function keep(connectionId: string) {
+    await putSnapshot(
+      A,
+      rolledId(connectionId, 0, "daily", "day", "r28"),
+      {
+        connectionId,
+        gen: 0,
+        account: "acme.example",
+        connectorId: answers.id,
+        stream: "daily",
+        by: "day",
+        day: null,
+        window: { from: "2026-10-24", to: "2026-11-20" },
+        days: 28,
+        timeZone: "UTC",
+        final: true,
+        totals: { cfRequests: 7 },
+        rows: [{ key: "2026-11-20", m: { cfRequests: 7 } }],
+        rowsSeen: 1,
+        rowsDropped: 0,
+        more: false,
+        floor: null,
+        basis: null,
+        notes: [],
+        collectedAt: NOW.toISOString(),
+        ttlAt: ttlFor("2026-11-20", 90),
+      },
+      { db },
+    );
+  }
+  const ask = { measures: ["cfRequests"] as const, by: "day" as const, period: "last_28_days" as const };
+
+  it("reads only the connections named, as the raise_deck job, and still only those that feed planning", async () => {
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb", { account: "other.example" });
+    await seed(A, "dcn_cccccccccccccccccccc", { grants: [{ to: "members", can: "read" }] });
+    const { live, deps: d } = deps({ job: "raise_deck" });
+    const r = await readByUse(A, "signals.ai_answers", { ...ask, connectionIds: ["dcn_bbbbbbbbbbbbbbbbbbbb", "dcn_cccccccccccccccccccc"] }, d);
+    expect(r).toMatchObject({ reads: [{ connectionId: "dcn_bbbbbbbbbbbbbbbbbbbb", from: "live" }], failed: [] });
+    expect(live).toHaveBeenCalledTimes(1);
+    expect(live.mock.calls[0]![1]).toEqual({ kind: "job", job: "raise_deck" });
+    // Another brand's connection is never read, even by its id.
+    await seed(B, "dcn_dddddddddddddddddddd");
+    expect(await readByUse(A, "signals.ai_answers", { ...ask, connectionIds: ["dcn_dddddddddddddddddddd"] }, d)).toEqual({ reads: [], failed: [] });
+    expect(live).toHaveBeenCalledTimes(1);
+  });
+
+  it("kept only, reads a kept doc and never calls the provider, with no read and no failure where nothing is kept", async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_COLLECT_ENABLED", "true");
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb", { account: "other.example" });
+    await keep("dcn_aaaaaaaaaaaaaaaaaaaa");
+    const { live, deps: d } = deps({ job: "raise_deck", keptOnly: true });
+    const r = await readByUse(A, "signals.ai_answers", ask, d);
+    expect(r.failed).toEqual([]);
+    expect(r.reads).toHaveLength(1);
+    expect(r.reads[0]).toMatchObject({ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", from: "collected", rows: [{ keys: { day: "2026-11-20" }, m: { cfRequests: 7 } }] });
+    // A period no rolled doc keeps is never read live either.
+    expect(await readByUse(A, "signals.ai_answers", { ...ask, period: "last_7_days" }, d)).toEqual({ reads: [], failed: [] });
+    // Collecting off: nothing is kept, so nothing is read.
+    vi.stubEnv("CONNECTORS_COLLECT_ENABLED", "false");
+    expect(await readByUse(A, "signals.ai_answers", ask, d)).toEqual({ reads: [], failed: [] });
+    expect(live).not.toHaveBeenCalled();
+  });
+
+  it("reads explicit days live, past any kept doc, and never kept only", async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_COLLECT_ENABLED", "true");
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    await keep("dcn_aaaaaaaaaaaaaaaaaaaa");
+    const days = { ...ask, period: { from: "2026-08-01", to: "2026-10-31" } };
+    const { live, deps: d } = deps({ job: "raise_deck" });
+    const r = await readByUse(A, "signals.ai_answers", days, d);
+    expect(r.reads).toMatchObject([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", from: "live" }]);
+    expect(live.mock.calls[0]![3]).toMatchObject({ from: "2026-08-01", to: "2026-10-31", by: "day" });
+    expect(live.mock.calls[0]![3]).not.toHaveProperty("period");
+    const kept = deps({ job: "raise_deck", keptOnly: true });
+    expect(await readByUse(A, "signals.ai_answers", days, kept.deps)).toEqual({ reads: [], failed: [] });
+    expect(kept.live).not.toHaveBeenCalled();
+  });
+});
+
 describe("readByUse reads connections at once", () => {
   it("starts every connection's read before any finishes, keeping their order", async () => {
     await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");

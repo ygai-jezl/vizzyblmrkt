@@ -1,14 +1,22 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { MEASURES, canType, connectedSource, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
+import { CLAIMS_SHOWN, SMALL_BASE } from "@/lib/raise/docs/claims";
+import { EVIDENCE_ITEMS } from "@/lib/raise/docs/evidence";
+import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import {
   PRESENT_WORDS,
+  BLOCK_SHORT,
+  CHANGE_WARNINGS,
   CHECK_WORDS,
+  CLAIM_WORDS,
   EDITOR_WORDS,
   LABEL_WORDS,
   LIST_WORDS,
   NUMBER_DIALOG,
   PDF_WORDS,
+  PERIOD_WORDS,
   RAISE_MESSAGES,
   SLIDE_RULES,
   STUDIO_WORDS,
@@ -17,12 +25,49 @@ import {
   needCalloutOnly,
 } from "@/lib/raise/docs/words";
 
+/** Where a number comes from, as the page groups the measure registry. */
+type NumberGroup = "own" | "product" | "tools" | "typed";
+
+const GROUP_WORDS: Record<NumberGroup, string> = {
+  own: "From YouGrow: your sign-ups, People and invites",
+  product: "From your product, once it is connected",
+  tools: "From your tools, once they are connected",
+  typed: "Typed by you: nothing in YouGrow reads these yet",
+};
+
+/** A number's group: anything a person can type is typed for now, since no connector gives revenue yet. */
+function groupOf(e: MeasureEntry): NumberGroup {
+  if (canType(e)) return "typed";
+  if (connectedSource(e)) return "tools";
+  return ownSource(e)?.kind === "product" ? "product" : "own";
+}
+
+/** The page's own words for a number whose short words name a launch: help says waitlist, whatever ideas are called. */
+const SHORT_HERE: Partial<Record<MeasureKey, string>> = { launchSignups: "people on one of your waitlists" };
+
+/** Every number in the measure registry, by where it comes from, in its short words, each once. */
+function numberRows(): Array<[string, string]> {
+  return (Object.keys(GROUP_WORDS) as NumberGroup[]).map((g) => {
+    const names = [...new Set(MEASURES.filter((e) => groupOf(e) === g).map((e) => SHORT_HERE[e.key] ?? BLOCK_SHORT[e.key]))].join(", ");
+    return [GROUP_WORDS[g], `${names.charAt(0).toUpperCase()}${names.slice(1)}.`];
+  });
+}
+
+/**
+ * The claim check's messages for a made-up slide: "Weekly sign-ups show strong growing demand from
+ * thousands of teams", over 188 active people on Acme app. src/lib/help/help.test.ts checks claimsIn
+ * gives these same messages for that slide.
+ */
+const CLAIM = CHECK_WORDS.claim_beyond_number;
+
 /**
  * /help/raise-kit (RAISE_KIT_ENABLED): decks for investors and packs for lenders. Every label and
  * message comes from src/lib/raise/docs/words.ts, so the page says what the screens say. The How to
- * drawer passes `ideaWords` for the Next link.
+ * drawer passes `ideaWords` for the Next link, and `raiseNumbers` (isRaiseNumbersEnabled(), a
+ * server switch) for every number in the measure registry, the Needs for numbers investors and
+ * lenders expect, and the fix pass. The claim check and its words aren't behind that switch.
  */
-export default function RaiseKitHelp({ ideaWords }: HelpBodyProps = {}) {
+export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Raise kit</H1>
@@ -94,6 +139,14 @@ export default function RaiseKitHelp({ ideaWords }: HelpBodyProps = {}) {
         head={["Label", "What it means"]}
         rows={[
           [`${LABEL_WORDS.seen}, 26 Nov`, "YouGrow counted it from your own data on that date, such as your sign-ups in the last 12 weeks."],
+          ...(raiseNumbers
+            ? ([
+                [
+                  `${LABEL_WORDS.seen}, ${LABEL_WORDS.from("Search Console")}, 26 Nov`,
+                  "YouGrow read it from one of your tools on that date. A tool counts only when your team and Vizzy can both read it.",
+                ],
+              ] as Array<[string, string]>)
+            : []),
           [`${LABEL_WORDS.typed}, 26 Nov`, "Someone on your team typed it, with where it came from if they said. YouGrow doesn't check it."],
           [LABEL_WORDS.saidInChat, "You told Vizzy the number in the chat, and Vizzy kept your own words with it. Shown in the editor only: Present and the PDF show the label."],
         ]}
@@ -103,12 +156,58 @@ export default function RaiseKitHelp({ ideaWords }: HelpBodyProps = {}) {
           Choose <strong>{NUMBER_DIALOG.title}</strong> under the slide to add sign-ups, sign-up growth, the people on one of your
           waitlists, or a number you type, such as monthly sales from your till.
         </li>
-        <li>Sign-ups count as Insights counts them. A deck never shows everyone in People, which can include investors and partners.</li>
+        <li>
+          Sign-ups leave out removed ones, so a deck can show fewer than Insights, which still counts them. A deck never shows
+          everyone in People, which can include investors and partners.
+        </li>
+        <li>The people on one of your waitlists are counted on the day, and the slide says so, such as &quot;as of 26 Nov&quot;.</li>
+        <li>
+          Sign-up growth shows only when the first half of the weeks has at least {SMALL_BASE} sign-ups, so 2 then 10 never reads as
+          +400%.
+        </li>
         <li>
           Each version keeps the numbers it showed. Choose <strong>{STUDIO_WORDS.more}</strong>, then{" "}
           <strong>{STUDIO_WORDS.refresh}</strong>, to count them again as a new version.
         </li>
       </UL>
+      {raiseNumbers ? (
+        <>
+          <P>
+            A first draft picks from every number YouGrow holds for your brand, and leads each slide with what investors or lenders
+            look at first. Each number says what it counts, over what and when.
+          </P>
+          <Pairs head={["Where it comes from", "Numbers"]} rows={numberRows()} />
+          <UL>
+            <li>
+              From your tools counts only connections your team and Vizzy can both read. A new connection starts with only admins: see{" "}
+              <Open href="/help/connected-data#who-can-read">who can read it</Open>.
+            </li>
+            <li>
+              Active people need your product to say when each person last used it. See{" "}
+              <Open href="/help/connect-your-product#active-people">Counting active people</Open>.
+            </li>
+            <li>
+              A share, such as the people who finished getting started, shows only when it is out of {SMALL_BASE} people or more, and
+              says how many it is out of, such as &quot;{PERIOD_WORDS.ofBase(312, "people")}, as of 26 Nov&quot;.
+            </li>
+            <li>Cloudflare samples busy sites, so its visits say &quot;{PERIOD_WORDS.estimate}&quot;.</li>
+            <li>
+              When a draft can&apos;t find a number investors or lenders expect, the slide shows a Needs, such as &quot;
+              {needCalloutOnly(EVIDENCE_ITEMS.recurring_revenue.ask?.any ?? "")}&quot; on a seed deck, or &quot;
+              {needCalloutOnly(EVIDENCE_ITEMS.monthly_revenue.ask?.lender ?? "")}&quot; in a lender pack. Add it with{" "}
+              <strong>{NUMBER_DIALOG.typed}</strong> in <strong>{NUMBER_DIALOG.title}</strong>, and say where it&apos;s from.
+            </li>
+            <li>
+              An amount such as monthly recurring revenue, burn or loan repayments is for one month. Typed without one, it is for the
+              last full month, and the slide says which, such as &quot;Oct 2026&quot;.
+            </li>
+            <li>
+              <strong>{STUDIO_WORDS.refresh}</strong> reads a tool&apos;s number from the same connection again. When it can&apos;t, the
+              slide keeps the figure and the date it had.
+            </li>
+          </UL>
+        </>
+      ) : null}
 
       <H2 id="edit">Change it slide by slide</H2>
       <UL>
@@ -148,6 +247,28 @@ export default function RaiseKitHelp({ ideaWords }: HelpBodyProps = {}) {
           [CHECK_WORDS.chart_no_source, "Fill in where it's from when you type the numbers."],
         ]}
       />
+      <P>
+        Words on a slide say only what its numbers count: what they count, over which list or product, and for which period. The
+        check reads the headline, the points and the columns of a compare slide, never the speaker notes, and the{" "}
+        <strong>{STUDIO_WORDS.tabs.checks}</strong> tab shows at most {CLAIMS_SHOWN} of these a slide. Over the active people on
+        Acme app, &quot;188 people used Acme app in the last 14 days&quot; passes.
+      </P>
+      <Messages
+        rows={[
+          [CLAIM.noun("teams", CLAIM_WORDS.counts.activeProductUsers, "people"), "Change the word to the one the check gives."],
+          [CLAIM.grain("weekly", CLAIM_WORDS.is.level), `Take the word out, or insert sign-ups ${NUMBER_DIALOG.weekly.toLowerCase()}.`],
+          [CLAIM.scope("total sign-ups", CLAIM_WORDS.scope.product), "Say what it counts, such as people on Acme app."],
+          [CLAIM.strength("strong"), "Take the word out. The number says how big it is."],
+          [CLAIM.growth("growing"), `Take the word out, or insert ${NUMBER_DIALOG.growth.toLowerCase()}.`],
+          [CLAIM.scale("thousands"), "Insert the number itself, or take the word out."],
+        ]}
+      />
+      {raiseNumbers ? (
+        <P>
+          When a first draft has words like these, Vizzy rewrites those slides once before the deck opens, when there is time. Any
+          it couldn&apos;t fix stay here as hints.
+        </P>
+      ) : null}
 
       <H2 id="talk-track">Talk track and rehearsing</H2>
       <P>
@@ -185,7 +306,8 @@ export default function RaiseKitHelp({ ideaWords }: HelpBodyProps = {}) {
       </Steps>
       <P>
         You get one slide a page, so a pre-seed deck is 10 pages. The words stay real text, so whoever reads it can search and
-        copy them. Needs callouts don&apos;t print.
+        copy them. Needs callouts don&apos;t print. The file is named after your brand, the kind of deck and its version, such as
+        Fernhill Plants Lender pack v2 YouGrow.pdf.
       </P>
       <Messages
         rows={[
@@ -236,6 +358,15 @@ export default function RaiseKitHelp({ ideaWords }: HelpBodyProps = {}) {
           [RAISE_MESSAGES.tooLong, "Shorten the headline, a point or the notes on the slide, then choose Save changes again."],
           [EDITOR_WORDS.noRoom, "A number's chip takes room in the field. Shorten the words, or put the number in the speaker notes."],
           [EDITOR_WORDS.full, "Remove a number from the slide first, or put it on another slide."],
+          ...(raiseNumbers
+            ? ([
+                [CHANGE_WARNINGS.claimsFixed(5), "Read slide 5's new words, and change them on the slide if they don't say what you meant."],
+                [
+                  CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov"),
+                  "Check the connection on Connected, and that your team and Vizzy can both read it, then refresh the numbers again.",
+                ],
+              ] as Array<[string, string]>)
+            : []),
         ]}
       />
 

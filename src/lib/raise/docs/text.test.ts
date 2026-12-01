@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { block, NOW } from "./testing/fixtures";
 import {
+  asOfWords,
   clock,
   countWords,
   dayWords,
   formatValue,
   keepTokens,
+  daysWordsFor,
   labelWords,
+  monthLabel,
+  monthWords,
+  monthsWordsFor,
   periodWordsFor,
   renderText,
   segmentsOf,
@@ -15,6 +20,7 @@ import {
   talkTime,
   textOf,
   tokenIdsIn,
+  typedPeriodWords,
   wordsOf,
 } from "./text";
 
@@ -68,13 +74,15 @@ describe("words and talk time", () => {
 });
 
 describe("formatting", () => {
-  it("formats counts, money, percents and 'a month'", () => {
+  it("formats counts, money, percents, shares and 'a month'", () => {
     expect(formatValue({ value: 4310, unit: "count" })).toBe("4,310");
     expect(formatValue({ value: 14200, unit: "money", currency: "GBP", per: "month" })).toBe("£14,200 a month");
     expect(formatValue({ value: 6200, unit: "money", currency: "USD", per: null })).toBe("$6,200");
     expect(formatValue({ value: 2.5, unit: "money", currency: "EUR", per: "year" })).toBe("€2.5 a year");
     expect(formatValue({ value: 18.4, unit: "percent" })).toBe("+18%");
     expect(formatValue({ value: -5, unit: "percent" })).toBe("-5%");
+    // A share is a part of a whole, never a rise: no sign.
+    expect(formatValue({ value: 41.2, unit: "share" })).toBe("41%");
     expect(formatValue({ value: null, unit: "count" })).toBe("");
   });
 
@@ -84,5 +92,23 @@ describe("formatting", () => {
     expect(labelWords(block({ source: { kind: "typed", from: "your till" }, asOf: "2025-03-02T00:00:00.000Z" }), NOW)).toBe("Typed by you, from your till, 2 Mar 2025");
     expect(dayWords("2026-01-09T00:00:00.000Z", NOW)).toBe("9 Jan");
     expect(periodWordsFor(12, NOW.toISOString(), NOW)).toBe("12 weeks to 26 Nov");
+    expect(asOfWords(NOW.toISOString(), NOW)).toBe("as of 26 Nov");
+  });
+});
+
+describe("period words for real numbers", () => {
+  it("say months, days, a typed month and none plainly", () => {
+    expect(monthWords("2026-10")).toBe("Oct 2026");
+    expect(monthWords("2026-10-31")).toBe("Oct 2026");
+    expect(monthWords("nonsense")).toBe("");
+    expect(monthLabel("2026-08-01", NOW)).toBe("Aug");
+    expect(monthLabel("2025-12-01", NOW)).toBe("Dec 2025");
+    expect(monthsWordsFor(3, "2026-10-31")).toBe("3 months to Oct 2026");
+    expect(daysWordsFor(28, "2026-11-24", NOW)).toBe("28 days to 24 Nov");
+    expect(typedPeriodWords("2026-10", false)).toBe("Oct 2026");
+    expect(typedPeriodWords("2026-09", true)).toBe("12 months to Sep 2026");
+    expect(formatValue({ value: 0, unit: "money", none: true })).toBe("None");
+    expect(labelWords(block({ source: { kind: "connected", connector: "Search Console" } }), NOW)).toBe("Seen by YouGrow, from Search Console, 26 Nov");
+    expect(labelWords(block({ source: { kind: "product" } }), NOW)).toBe("Seen by YouGrow, 26 Nov");
   });
 });

@@ -1,4 +1,4 @@
-import { C, H1, H2, Lead, P } from "@/components/developers/Doc";
+import { C, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning, WhoGetsWhichEmails } from "@/components/help/blocks";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
@@ -6,12 +6,19 @@ import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { peopleArea } from "@/lib/nav/terms";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { ACTIVITY_FACT, QUIET_AFTER_DAYS } from "@/lib/audience/personStage";
+import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
+import { BLOCK_NAME, PERIOD_WORDS } from "@/lib/raise/docs/words";
 
-/** With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a newsletter list is a waitlist; stage 4 stays Launch product. */
+/**
+ * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a newsletter list is a waitlist; stage 4 stays Launch product.
+ * With real numbers in Raise kit decks (`raiseNumbers`, isRaiseNumbersEnabled()) it says how a deck counts active people.
+ */
 export default function ConnectYourProductHelp({
   people = isPeopleNameEnabled(),
   catalogHistory = isCatalogHistoryEnabled(),
   ideaWords = isIdeaWordsEnabled(),
+  raiseNumbers = isRaiseNumbersEnabled(),
 }: HelpBodyProps = {}) {
   return (
     <article>
@@ -144,6 +151,42 @@ export default function ConnectYourProductHelp({
         skipped. Details: <Open href="/developers/users">sending users</Open>. The <strong>Setup</strong> tab ticks each part
         off as it arrives.
       </P>
+
+      {raiseNumbers ? (
+        <>
+          <H2 id="active-people">Counting active people</H2>
+          <P>
+            A <Open href="/help/raise-kit#numbers">Raise kit</Open> deck can show <strong>{BLOCK_NAME.activeProductUsers("Acme app")}</strong>,{" "}
+            {PERIOD_WORDS.lastDays(QUIET_AFTER_DAYS)}: the people who used it within its Quiet after clock. It needs the date each
+            person last used your product.
+          </P>
+          <Steps>
+            <li>
+              Ask your developer to send <C>{ACTIVITY_FACT}</C> as a fact for everyone you already hold, then whenever it changes. See{" "}
+              <Open href="/developers/users">sending users</Open>.
+            </li>
+            <li>
+              On the product&apos;s <strong>Catalog</strong> tab, under Facts, set its type to <strong>date</strong>. Until then it is
+              only text.
+            </li>
+            <li>
+              On its <strong>Settings</strong> tab, under <strong>How we read stages</strong>, <strong>Quiet after</strong> sets the
+              period: {QUIET_AFTER_DAYS} days unless you change it, up to 90.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              Someone counts as active while their date is inside that clock. Once it is older they are quiet instead, from the next
+              daily check.
+            </li>
+            <li>A staging copy of your product, or a sandbox, never counts.</li>
+            <li>
+              Without the date nobody counts as active, so a deck shows <strong>{BLOCK_NAME.productUsers("Acme app")}</strong>,{" "}
+              {PERIOD_WORDS.allTime}, instead.
+            </li>
+          </UL>
+        </>
+      ) : null}
 
       {isSiteSignupsEnabled() ? (
         <>

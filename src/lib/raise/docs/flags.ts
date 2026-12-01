@@ -14,3 +14,13 @@ export function isRaiseKitEnabled(): boolean {
 export function isVizzyRaiseEnabled(): boolean {
   return isRaiseKitEnabled() && process.env.VIZZY_RAISE_ENABLED === "true";
 }
+
+/**
+ * Real numbers in decks (needs RAISE_KIT_ENABLED): every number in the measure registry, what
+ * investors and lenders look for (evidence.ts) as the model's menu and as Needs, the fix pass on
+ * words that claim more than their number, and typed numbers that say what they are and when.
+ * Off, decks fill and parse as S1 did.
+ */
+export function isRaiseNumbersEnabled(): boolean {
+  return isRaiseKitEnabled() && process.env.RAISE_NUMBERS_ENABLED === "true";
+}

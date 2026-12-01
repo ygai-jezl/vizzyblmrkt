@@ -1,8 +1,10 @@
 import { forTenant } from "@/lib/tenant";
+import type { WhereClause } from "@/lib/tenant/repository";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { CountRow } from "@/lib/analytics/analytics";
 import { computeBqEmailStats, computeBqSignupSources } from "@/lib/analytics/bigquery";
-import { environmentOf } from "@/lib/connect/environments";
+import { environmentOf, type EnvironmentAware } from "@/lib/connect/environments";
+import type { ProductConnection } from "@/lib/types/productConnection";
 import { loadWeekCounts } from "@/lib/nav/growthSignals";
 import type { Tile } from "@/lib/nav/homeTiles";
 import { loadFunnel, type Funnel } from "@/lib/invites/funnel";
@@ -66,27 +68,49 @@ export interface InsightsOverview {
   funnel: Funnel | null;
 }
 
-/** Twelve rolling 7-day windows of signups, oldest first (12 count() reads). */
-export async function loadWeeklySignups(ctx: TenantContext, now: Date, db?: FirestoreLike): Promise<WeekPoint[]> {
+/** Sign-ups in each window, oldest first; with `withoutRemoved`, less the removed ones in it. A window whose either count fails is null. */
+async function countSignupWindows(ctx: TenantContext, windows: ReadonlyArray<{ start: Date; end: Date }>, db: FirestoreLike | undefined, withoutRemoved: boolean): Promise<WeekPoint[]> {
   const repo = forTenant(ctx, db).signups;
+  const count = (where: WhereClause[]) => soft("signups by window", repo.count(where), null as number | null);
+  return Promise.all(
+    windows.map(async ({ start, end }) => {
+      const range: WhereClause[] = [
+        ["createdAt", ">=", start.toISOString()],
+        ["createdAt", "<", end.toISOString()],
+      ];
+      if (!withoutRemoved) return { start: start.toISOString().slice(0, 10), signups: await count(range) };
+      const [all, removed] = await Promise.all([count(range), count([["status", "==", "deleted"], ...range])]);
+      return { start: start.toISOString().slice(0, 10), signups: all === null || removed === null ? null : Math.max(0, all - removed) };
+    }),
+  );
+}
+
+/**
+ * Twelve rolling 7-day windows of signups, oldest first (12 count() reads). With `withoutRemoved`
+ * (the Raise kit's decks), each window also counts its removed signups (status "deleted") and takes
+ * them off, as the invite funnel does: 24 reads on signups(tenantId, status, createdAt). A window
+ * whose either count fails is null.
+ */
+export async function loadWeeklySignups(ctx: TenantContext, now: Date, db?: FirestoreLike, opts: { withoutRemoved?: boolean } = {}): Promise<WeekPoint[]> {
   const windows = Array.from({ length: 12 }, (_, i) => {
     const end = new Date(now.getTime() - i * 7 * DAY);
     const start = new Date(end.getTime() - 7 * DAY);
     return { start, end };
   }).reverse();
-  return Promise.all(
-    windows.map(async ({ start, end }) => ({
-      start: start.toISOString().slice(0, 10),
-      signups: await soft(
-        "weekly signups",
-        repo.count([
-          ["createdAt", ">=", start.toISOString()],
-          ["createdAt", "<", end.toISOString()],
-        ]),
-        null as number | null,
-      ),
-    })),
-  );
+  return countSignupWindows(ctx, windows, db, opts.withoutRemoved === true);
+}
+
+/**
+ * Sign-ups in each of the 12 whole calendar months before this one, in UTC, oldest first, each less
+ * its removed sign-ups (the Raise kit's decks): `start` is the month's first day. 24 reads on
+ * signups(tenantId, status, createdAt). The month under way is never counted, so a chart never ends
+ * on a part month.
+ */
+export async function loadMonthlySignups(ctx: TenantContext, now: Date, db?: FirestoreLike): Promise<WeekPoint[]> {
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  const windows = Array.from({ length: 12 }, (_, i) => ({ start: new Date(Date.UTC(y, m - 12 + i, 1)), end: new Date(Date.UTC(y, m - 11 + i, 1)) }));
+  return countSignupWindows(ctx, windows, db, true);
 }
 
 const ORDER = Object.keys(SOURCE_LABEL) as SourceClass[];
@@ -166,11 +190,19 @@ async function loadEmailWeek(ctx: TenantContext, now: Date, lifecycle: boolean, 
   };
 }
 
+/**
+ * The brand's live production products: connected through the product API, not revoked and not
+ * staging. Insights' activation tile and the Raise kit's product numbers both count these only.
+ */
+export function liveProductConnections<C extends Pick<ProductConnection, "kind" | "status"> & EnvironmentAware>(connections: readonly C[]): C[] {
+  return connections.filter((c) => c.kind === "custom" && c.status !== "revoked" && environmentOf(c) !== "staging");
+}
+
 /** Activated share of users on live production products, or null when there's no product yet. */
 async function loadActivation(ctx: TenantContext, db?: FirestoreLike) {
   const repos = forTenant(ctx, db);
   const connections = await soft("connections", repos.productConnections.find({ limit: 100 }), []);
-  const live = connections.filter((c) => c.kind === "custom" && c.status !== "revoked" && environmentOf(c) !== "staging");
+  const live = liveProductConnections(connections);
   if (live.length === 0) return null;
   const counts = await Promise.all(
     live.map(async (c) => ({

@@ -81,6 +81,7 @@ export function acmeView(over: Partial<DeckView> = {}): DeckView {
     ],
     sources: [{ id: "P1", text: "Acme helps small shops count stock.", label: "website", url: "https://acme.example/about" }],
     numberOptions: { waitlist: { weeks: 12, hasData: true }, growth: { hasData: true }, launches: null },
+    menu: null,
     theme: THEME,
     canEdit: true,
     canDraft: true,

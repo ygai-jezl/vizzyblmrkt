@@ -1088,6 +1088,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Real numbers in decks: every number in the measure registry, what investors and lenders look
+  # for, Needs for what's missing, the fix pass on words that claim more than their number, and
+  # typed numbers with what they are and when (needs RAISE_KIT_ENABLED).
+  - variable: RAISE_NUMBERS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

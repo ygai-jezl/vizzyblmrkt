@@ -127,6 +127,15 @@ export function handAddedOf(contact: Pick<Contact, "addedBy" | "consent" | "emai
 export const HAND_ADDED_TAG = "added:hand";
 
 /**
+ * The tag of someone active in one product now: the product sends their last active date
+ * (last_active_at) and it is inside the product's quiet clock, so they aren't quiet. Internal:
+ * the Raise kit's decks count it (peopleList.ts countTag), the People list has no pill for it and
+ * it makes no move on the timeline (personMoves.ts reads only the kinds it names). The daily sweep
+ * moves it as the clock passes, as it moves quiet.
+ */
+export const activeTag = (connectionId: string): string => `active:${connectionId}`;
+
+/**
  * Tags another writer owns, which a sync keeps exactly as they are: the field writer's `field:`
  * tags, and the hand-added mark.
  */
@@ -185,6 +194,7 @@ export function summarize(
     tags.add(`product:${p.connectionId}`);
     tags.add(`stage:${p.connectionId}:${p.stage}`);
     if (p.quiet) tags.add(`quiet:${p.connectionId}`);
+    else if (p.lastActiveAt) tags.add(activeTag(p.connectionId));
     for (const g of p.groups) groups.push(`group:${p.connectionId}:${g}`);
   }
   for (const g of groups.slice(0, MAX_GROUP_TAGS)) tags.add(g);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chatDaysWords, DEFAULT_VIZZY_CHAT_DAYS, isVizzyChatExpiryEnabled, vizzyChatDays, vizzyChatExpiryDays } from "./flags";
+import { chatDaysWords, DEFAULT_VIZZY_CHAT_DAYS, isVizzyChatExpiryEnabled, MAX_VIZZY_CHAT_DAYS, vizzyChatDays, vizzyChatExpiryDays } from "./flags";
 
 // VIZZY_CHAT_EXPIRY_ENABLED (ADR-0035): on only at exactly "true", and the days a chat is kept.
 
@@ -36,6 +36,16 @@ describe("VIZZY_CHAT_DAYS", () => {
     expect(vizzyChatDays("0")).toBe(1);
     expect(vizzyChatDays("-5")).toBe(1);
     expect(vizzyChatDays("0.5")).toBe(1);
+  });
+
+  it("is never more than Google's own 365 days, so huge values can't break the dates either", () => {
+    expect(MAX_VIZZY_CHAT_DAYS).toBe(365);
+    expect(vizzyChatDays("365")).toBe(365);
+    expect(vizzyChatDays("366")).toBe(365);
+    expect(vizzyChatDays("1e9")).toBe(365);
+    expect(vizzyChatDays("99999999999999999999")).toBe(365);
+    // The dates stay valid at the most it can be.
+    expect(() => new Date(Date.now() + vizzyChatDays("1e300") * 86_400_000).toISOString()).not.toThrow();
   });
 
   it("says the days as the help pages do", () => {

@@ -7,6 +7,12 @@
 export const DEFAULT_VIZZY_CHAT_DAYS = 180;
 
 /**
+ * The most VIZZY_CHAT_DAYS can be: Google's own default. Longer would keep a chat past what it
+ * keeps without the switch, which defeats it.
+ */
+export const MAX_VIZZY_CHAT_DAYS = 365;
+
+/**
  * Vizzy's chats are deleted VIZZY_CHAT_DAYS days after they start (ADR-0035): each new chat is made
  * with its expiry, and a turn never runs without a chat of our own. Off = chats keep Google's
  * default of 365 days, as before.
@@ -15,11 +21,11 @@ export function isVizzyChatExpiryEnabled(): boolean {
   return process.env.VIZZY_CHAT_EXPIRY_ENABLED === "true";
 }
 
-/** VIZZY_CHAT_DAYS as whole days: 180 when unset or not a number, and never below 1. */
+/** VIZZY_CHAT_DAYS as whole days from 1 to 365: 180 when unset or not a number, and 365 above that. */
 export function vizzyChatDays(raw: string | undefined = process.env.VIZZY_CHAT_DAYS): number {
   const n = Number(raw?.trim());
   if (!raw?.trim() || !Number.isFinite(n)) return DEFAULT_VIZZY_CHAT_DAYS;
-  return Math.max(1, Math.floor(n));
+  return Math.min(MAX_VIZZY_CHAT_DAYS, Math.max(1, Math.floor(n)));
 }
 
 /** "180 days", "1 day": the days a chat is kept, as the help pages say them. */

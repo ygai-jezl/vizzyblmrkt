@@ -56,8 +56,10 @@ open at the same time may take this number first, so the number is taken at merg
    after it starts, and Paste a list that a paste stays in the chat history until then; off, both
    keep today's words. The How to drawer gets the days from the admin shell. The ontology's
    `vizzy_chat` erase is a retention path while the switch is on.
-8. **The days.** `VIZZY_CHAT_DAYS`: whole days, 180 when unset, never below 1. A change reaches
-   new chats; running the script again moves older chats earlier, never later.
+8. **The days.** `VIZZY_CHAT_DAYS`: whole days from 1 to 365, 180 when unset. More than 365 counts
+   as 365, since a longer setting would keep chats past Google's own default and defeat the
+   switch. A change reaches new chats; running the script again moves older chats earlier, never
+   later.
 
 ### Order
 

@@ -30,6 +30,17 @@ export function isWorkQuickEditEnabled(): boolean {
 }
 
 /**
+ * A short note at the bottom of the screen once a task is added: the add page goes straight back to
+ * where the person came from (the list, or Review for Edit then add), and quick add on the list
+ * keeps its box open with focus in it, so the next task can be typed at once. Needs WORK_ENABLED.
+ * Server only: the pages pass the answer to the forms. Off, the add page shows its Added panel with
+ * Add another, and quick add its Added line under the box, as before.
+ */
+export function isWorkAddToastEnabled(): boolean {
+  return isWorkEnabled() && process.env.WORK_ADD_TOAST_ENABLED === "true";
+}
+
+/**
  * Work keys (K's Work slice): a person's key for their coding agent or a script, the keys page, and
  * later the Work MCP server and REST reads that take one. Needs WORK_ENABLED. Server only. Off, the
  * keys routes answer 404 and no key is accepted; keys already made are kept and work again when it

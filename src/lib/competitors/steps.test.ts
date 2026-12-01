@@ -345,6 +345,18 @@ describe("a site whose bot screen turns us away", () => {
 
   it("reads their news through Google from their posts' sitemap file: news only, never links from a web page", async () => {
     vi.stubEnv("COMPETITORS_GOOGLE_READER_ENABLED", "true");
+    // The sitemap's posts are dated mid November, so read them from then: on a later day the "new"
+    // post of 17 November is too old to be news, and the test failed from 1 December.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-18T12:00:00.000Z"));
+    try {
+      await newsThroughGoogle();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  async function newsThroughGoogle() {
     const c = await monitorBlocked();
     expect(c).toMatchObject({ status: "watching", reader: "google", problem: null, sitemap: null, nextSiteCheckAt: null, googleFind: null });
     expect(c.news).toMatchObject({ url: `${B}/blog`, sitemapUrl: `${B}/blog/post-sitemap.xml` });
@@ -371,7 +383,7 @@ describe("a site whose bot screen turns us away", () => {
     // An old post that wasn't in the baseline isn't news, and a made-up address is never kept.
     expect(changes[0]!.posts).toEqual([{ url: `${B}/blog/four-new`, title: "Four new things about whitening", publishedAt: "2026-11-17" }]);
     expect((await listPosts(ctx, c.id, { db })).map((p) => p.url)).not.toContain(`${B}/blog/made-up`);
-  });
+  }
 
   it("asks a person when Google can't read their sitemaps either", async () => {
     vi.stubEnv("COMPETITORS_GOOGLE_READER_ENABLED", "true");

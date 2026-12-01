@@ -234,9 +234,27 @@ export async function getAgentSession(
 export interface SessionIo {
   fetch: typeof fetch;
   token: () => Promise<string>;
+  /**
+   * The waits before each retry of a 429 or 503 answer (the script's: SESSIONS_RETRY_DELAYS_MS).
+   * None: no retry, as in the app, where a chat shouldn't wait seconds to start.
+   */
+  retryDelaysMs?: readonly number[];
+  /** How to wait (tests pass their own). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const runtimeIo = (): SessionIo => ({ fetch: globalThis.fetch, token: getAccessToken });
+
+/** The script's waits before asking again after a rate limit or a moment of unavailability: 1, 2 and 4 seconds. */
+export const SESSIONS_RETRY_DELAYS_MS: readonly number[] = [1000, 2000, 4000];
+
+/** The most pages of sessions read from one engine (100 a page), so a broken page token can't run for ever. */
+export const MAX_SESSION_PAGES = 10_000;
+
+/** Answers worth asking again after a wait: a rate limit, or the service unavailable for a moment. */
+const RETRY_STATUSES = new Set([429, 503]);
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** The deployed engine's resource name: `projects/…/locations/…/reasoningEngines/…`. */
 export function agentEngineName(): string {
@@ -256,6 +274,20 @@ function sessionsApi(name: string): string {
   return `https://${name.split("/")[3]}-aiplatform.googleapis.com/v1beta1`;
 }
 
+/** One sessions REST call with the io's token, asked again after each of its waits on a 429 or 503. */
+async function sessionsFetch(io: SessionIo, url: string, init: { method?: string; body?: string } = {}): Promise<Response> {
+  const delays = io.retryDelaysMs ?? [];
+  for (let attempt = 0; ; attempt++) {
+    const res = await io.fetch(url, {
+      ...init,
+      headers: { Authorization: `Bearer ${await io.token()}`, ...(init.body ? { "Content-Type": "application/json" } : {}) },
+    });
+    if (!RETRY_STATUSES.has(res.status) || attempt >= delays.length) return res;
+    await drop(res);
+    await (io.sleep ?? wait)(delays[attempt]!);
+  }
+}
+
 /**
  * Set one session's expiry (`PATCH …/sessions/{id}?updateMask=expireTime`), by its resource name.
  * Needs aiplatform.sessions.update. Throws `chat_expiry_<status>` when Google refuses it, and
@@ -263,9 +295,8 @@ function sessionsApi(name: string): string {
  */
 export async function setAgentSessionExpiry(name: string, expireTime: string, io: SessionIo = runtimeIo()): Promise<void> {
   if (!isSessionName(name)) throw new Error("chat_expiry_bad_session");
-  const res = await io.fetch(`${sessionsApi(name)}/${name}?updateMask=expireTime`, {
+  const res = await sessionsFetch(io, `${sessionsApi(name)}/${name}?updateMask=expireTime`, {
     method: "PATCH",
-    headers: { Authorization: `Bearer ${await io.token()}`, "Content-Type": "application/json" },
     body: JSON.stringify({ expireTime }),
   });
   // The answer's body (the session) is never read.
@@ -277,19 +308,23 @@ export async function setAgentSessionExpiry(name: string, expireTime: string, io
  * Every session on an engine (`GET …/sessions`, 100 a page, following nextPageToken), for
  * scripts/vizzy-chat-expiry.ts. Needs aiplatform.sessions.list, which the runtime account doesn't
  * have. Keeps only each session's name and its two times, never its user or its state. Throws
- * `chat_sessions_list_<status>` when Google refuses a page, and `chat_sessions_list_loop` when a
- * page token comes back twice.
+ * `chat_sessions_list_<status>` when Google refuses a page (after the io's retries),
+ * `chat_sessions_list_loop` when a page token comes back twice, and `chat_sessions_list_too_many`
+ * past `maxPages` pages.
  */
-export async function listAgentSessionTimes(engine: string, io: SessionIo = runtimeIo()): Promise<SessionTimes[]> {
+export async function listAgentSessionTimes(
+  engine: string,
+  io: SessionIo = runtimeIo(),
+  maxPages: number = MAX_SESSION_PAGES,
+): Promise<SessionTimes[]> {
   if (!isSessionName(`${engine}/sessions/0`)) throw new Error("chat_sessions_bad_engine");
   const out: SessionTimes[] = [];
   const seen = new Set<string>();
   let pageToken = "";
-  for (;;) {
+  for (let pages = 0; ; pages++) {
+    if (pages >= maxPages) throw new Error("chat_sessions_list_too_many");
     const query = new URLSearchParams({ pageSize: "100", ...(pageToken ? { pageToken } : {}) });
-    const res = await io.fetch(`${sessionsApi(engine)}/${engine}/sessions?${query}`, {
-      headers: { Authorization: `Bearer ${await io.token()}` },
-    });
+    const res = await sessionsFetch(io, `${sessionsApi(engine)}/${engine}/sessions?${query}`);
     if (!res.ok) {
       await drop(res);
       throw new Error(`chat_sessions_list_${res.status}`);

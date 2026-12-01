@@ -6,7 +6,8 @@
  *
  * --apply sets each of those chats' expireTime to the later of its start plus those days and 24
  * hours from now, so a chat already older goes the next day and every time set is in the future.
- * A chat due sooner is left alone, so running it again is safe. It prints counts only, never a
+ * A chat due sooner is left alone, so running it again is safe. A 429 or 503 answer is asked again
+ * after 1, 2 and 4 seconds, and it stops after 10,000 pages of 100. It prints counts only, never a
  * chat, a user or a word.
  *
  *   GOOGLE_CLOUD_PROJECT=<your-project> ROOT_AGENT_RESOURCE_ID=<engine id> npx tsx scripts/vizzy-chat-expiry.ts
@@ -34,7 +35,7 @@ async function main() {
   const engineId = process.env.ROOT_AGENT_RESOURCE_ID?.trim() ?? "";
   if (!engineId) refuse(TOOL, "Set ROOT_AGENT_RESOURCE_ID=<engine id>, the agent engine apphosting.<env>.yaml names.");
   // Imported after the environment is settled, so the library reads it.
-  const { agentEngineName, agentLocation, getAccessToken, listAgentSessionTimes, setAgentSessionExpiry } = await import("@/lib/agents/agentRuntime");
+  const { agentEngineName, agentLocation, getAccessToken, listAgentSessionTimes, setAgentSessionExpiry, SESSIONS_RETRY_DELAYS_MS } = await import("@/lib/agents/agentRuntime");
   const { backfillChatExpiry } = await import("@/lib/agents/chatExpiry");
   const { vizzyChatDays } = await import("@/lib/agents/flags");
   const days = vizzyChatDays();
@@ -43,7 +44,8 @@ async function main() {
     `the engine in ROOT_AGENT_RESOURCE_ID, in ${agentLocation()}; chats kept ${count(days, "day")} (VIZZY_CHAT_DAYS)`,
   ]);
 
-  const io = { fetch: globalThis.fetch, token: getAccessToken };
+  // A rate limit or a moment of unavailability is asked again after 1, 2 and 4 seconds.
+  const io = { fetch: globalThis.fetch, token: getAccessToken, retryDelaysMs: SESSIONS_RETRY_DELAYS_MS };
   const engine = agentEngineName();
   const counts = await backfillChatExpiry({
     list: () => listAgentSessionTimes(engine, io),

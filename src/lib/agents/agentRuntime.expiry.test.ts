@@ -12,7 +12,7 @@ vi.mock("google-auth-library", () => ({
   },
 }));
 
-const { createAgentSession, agentErrorCode, agentEngineName, listAgentSessionTimes, setAgentSessionExpiry } = await import("./agentRuntime");
+const { createAgentSession, agentErrorCode, agentEngineName, listAgentSessionTimes, setAgentSessionExpiry, MAX_SESSION_PAGES, SESSIONS_RETRY_DELAYS_MS } = await import("./agentRuntime");
 
 const NOW = Date.parse("2026-12-01T10:00:00.000Z");
 const DAY = 86_400_000;
@@ -317,6 +317,61 @@ describe("listAgentSessionTimes", () => {
     const { fetchMock, io } = pages({});
     await expect(listAgentSessionTimes("projects/x/locations/evil.example.test/reasoningEngines/1", io)).rejects.toThrow("chat_sessions_bad_engine");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("retries and the page cap (the script's io)", () => {
+  const ENGINE = "projects/proj-test/locations/us-central1/reasoningEngines/4242";
+  const NAME = `${ENGINE}/sessions/7001`;
+  /** An io that answers these statuses in turn (then 200), waiting on a spy instead of the clock. */
+  function answering(statuses: number[], body: () => unknown = () => ({ sessions: [] })) {
+    const sleep = vi.fn(async () => undefined);
+    let i = 0;
+    const fetchMock = vi.fn(async () => {
+      const status = statuses[i++] ?? 200;
+      return status === 200 ? Response.json(body()) : new Response("busy", { status });
+    });
+    return { sleep, fetchMock, io: { fetch: fetchMock as unknown as typeof fetch, token: async () => "op-tok", retryDelaysMs: SESSIONS_RETRY_DELAYS_MS, sleep } };
+  }
+
+  it("asks a list page again after 1 and 2 seconds on a 429 and a 503", async () => {
+    expect(SESSIONS_RETRY_DELAYS_MS).toEqual([1000, 2000, 4000]);
+    const { sleep, fetchMock, io } = answering([429, 503], () => ({ sessions: [{ name: NAME, createTime: "2026-06-01T10:00:00Z", expireTime: "2027-06-01T10:00:00Z" }] }));
+    expect(await listAgentSessionTimes(ENGINE, io)).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls).toEqual([[1000], [2000]]);
+  });
+
+  it("gives up after its three waits", async () => {
+    const { sleep, fetchMock, io } = answering([429, 429, 429, 429]);
+    await expect(listAgentSessionTimes(ENGINE, io)).rejects.toThrow("chat_sessions_list_429");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(sleep.mock.calls).toEqual([[1000], [2000], [4000]]);
+  });
+
+  it("asks a PATCH again on a 503, and never on a refusal", async () => {
+    const busy = answering([503]);
+    await setAgentSessionExpiry(NAME, "2027-05-30T10:00:00.000Z", busy.io);
+    expect(busy.fetchMock).toHaveBeenCalledTimes(2);
+    expect(busy.sleep.mock.calls).toEqual([[1000]]);
+    const refused = answering([403]);
+    await expect(setAgentSessionExpiry(NAME, "2027-05-30T10:00:00.000Z", refused.io)).rejects.toThrow("chat_expiry_403");
+    expect(refused.fetchMock).toHaveBeenCalledTimes(1);
+    expect(refused.sleep).not.toHaveBeenCalled();
+  });
+
+  it("never waits in the app, where an io has no retries", async () => {
+    const fetchMock = vi.fn(async () => new Response("busy", { status: 503 }));
+    await expect(setAgentSessionExpiry(NAME, "x", { fetch: fetchMock as unknown as typeof fetch, token: async () => "tok" })).rejects.toThrow("chat_expiry_503");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops with an error past its most pages, even when every token is new", async () => {
+    expect(MAX_SESSION_PAGES).toBe(10_000);
+    let n = 0;
+    const fetchMock = vi.fn(async () => Response.json({ sessions: [], nextPageToken: `t${++n}` }));
+    await expect(listAgentSessionTimes(ENGINE, { fetch: fetchMock as unknown as typeof fetch, token: async () => "tok" }, 3)).rejects.toThrow("chat_sessions_list_too_many");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
 

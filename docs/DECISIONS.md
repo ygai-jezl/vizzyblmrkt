@@ -48,8 +48,10 @@ open at the same time may take this number first, so the number is taken at merg
    start plus the days is set to the later of that and 24 hours from now. Google's documented
    minimum is 24 hours after a session was made; the floor of 24 hours from now also keeps every
    time set in the future, so a chat already older than its days goes the next day. A chat due
-   sooner is left alone, so a second run changes nothing. A dry run by default, `--apply` to
-   change, counts only.
+   sooner is left alone, so a second run changes nothing. A 429 or 503 answer, on a list page or a
+   PATCH, is asked again after 1, 2 and 4 seconds, and the list stops with an error after 10,000
+   pages of 100 as well as on a page token seen twice. The app itself never waits to retry: a chat
+   shouldn't take seconds to start. A dry run by default, `--apply` to change, counts only.
 6. **Logs carry codes only.** `agentErrorCode` keeps the part of an error before its detail, so
    no log line holds a session id, a user id or the engine's words. The script prints counts only.
 7. **Words.** While the switch is on, What YouGrow learned says each chat is deleted its days

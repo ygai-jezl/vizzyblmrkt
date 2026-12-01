@@ -411,7 +411,7 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
 
   // What their articles on the question cover (COMPETITOR_COVERAGE_ENABLED), when asked: grouped from the
   // articles just found, no second search. Their headings are left out: they are their words.
-  const covers = ask.withCoverage ? await inTime((deps.coverage ?? ((c, t) => theirCoverage(c, t, { db: deps.db })))(ctx, theirs), COVERAGE_MS) : null;
+  const covers = ask.withCoverage ? await inTime(() => (deps.coverage ?? ((c, t) => theirCoverage(c, t, { db: deps.db })))(ctx, theirs), COVERAGE_MS) : null;
   if (isCoverage(covers)) {
     pack.theirCoverage = {
       points: covers.points.map((p) => ({ text: p.text, by: p.by })),

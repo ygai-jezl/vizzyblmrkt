@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TenantContext } from "@/lib/tenant/types";
-import { articleParts, COVERED, coveredIn, groupByMeaning, inTime, PART_TASK, PART_TITLE, POINT_TASK, SAME_POINT } from "./points";
+import { articleParts, COVERED, coveredIn, groupByMeaning, IN_TIME_FLOOR_MS, inTime, PART_TASK, PART_TITLE, POINT_TASK, SAME_POINT } from "./points";
 
 /** Made up: a bakery's article, and points its competitors' articles on the same question make. */
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
@@ -105,10 +105,22 @@ describe("grouping their points", () => {
 });
 
 describe("inTime", () => {
-  it("gives the answer in time, null when late or failed, and starts nothing when there is no time", async () => {
-    expect(await inTime(Promise.resolve(3), 100)).toBe(3);
-    expect(await inTime(new Promise((r) => setTimeout(() => r(3), 200)), 20)).toBeNull();
-    expect(await inTime(Promise.reject(new Error("down")), 100)).toBeNull();
-    expect(await inTime(Promise.reject(new Error("down")), 0)).toBeNull();
+  it("gives the answer in time, null when late or failed", async () => {
+    expect(await inTime(async () => 3, 100, 0)).toBe(3);
+    expect(await inTime(() => new Promise((r) => setTimeout(() => r(3), 200)), 20, 0)).toBeNull();
+    expect(await inTime(() => Promise.reject(new Error("down")), 100, 0)).toBeNull();
+    expect(await inTime(() => {
+      throw new Error("down");
+    }, 100, 0)).toBeNull();
+  });
+
+  it("never starts the work with less time than its floor: no embedding batch is spent and thrown away", async () => {
+    const embed = vi.fn(async (items: Array<{ content: string }>) => items.map(() => [1, 0]));
+    const work = () => coveredIn(ctx, ["Chill the icing before you wrap the cake"], ARTICLE, { embed });
+    expect(await inTime(work, IN_TIME_FLOOR_MS - 1)).toBeNull();
+    expect(await inTime(work, 0)).toBeNull();
+    expect(embed).not.toHaveBeenCalled();
+    expect(await inTime(work, IN_TIME_FLOOR_MS)).not.toBeNull();
+    expect(embed).toHaveBeenCalled();
   });
 });

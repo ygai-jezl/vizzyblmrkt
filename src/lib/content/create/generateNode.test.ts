@@ -697,7 +697,7 @@ describe("generateNode: which of their points the article covers (COMPETITOR_COV
     expect((draftBlog.mock.calls[0] as unknown[])[0]).not.toHaveProperty("theirCoverage");
   });
 
-  it("never waits on a slow check past the write's deadline: the article is kept, with no answer", async () => {
+  it("never starts a check without time for it before the write's deadline: the article is kept, with no answer", async () => {
     on();
     coverage.coveredIn.mockReset();
     coverage.coveredIn.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ covered: [], missing: [] }), 3_000)));
@@ -707,6 +707,7 @@ describe("generateNode: which of their points the article covers (COMPETITOR_COV
     expect(Date.now() - started).toBeLessThan(1_500);
     expect(patch.status).toBe("generated");
     expect(patch.blog).not.toHaveProperty("theirPoints");
+    expect(coverage.coveredIn).not.toHaveBeenCalled();
     // No time left at all: not even started.
     coverage.coveredIn.mockClear();
     await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true, deadlineMs: Date.now() + 500 }, noRag, undefined, draftBlog as never, (async () => null) as never);

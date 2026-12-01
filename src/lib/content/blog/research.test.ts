@@ -1086,6 +1086,8 @@ describe("what they cover, in research (COMPETITOR_COVERAGE_ENABLED)", () => {
     const started = Date.now();
     const late = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme", timeoutMs: 200 }, d);
     expect(Date.now() - started).toBeLessThan(900);
+    // With less time than the check's floor, it is never started.
+    expect(slow).not.toHaveBeenCalled();
     expect(questionsPrompt(d.grounded)).not.toContain("competitor_points");
     expect(late.brief.theirCoverage).toEqual(COVERAGE);
   });

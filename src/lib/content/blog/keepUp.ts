@@ -225,7 +225,7 @@ export async function lookAtTheirs(
   const points = [...new Set(pairs.flatMap((p) => pointsOf(p.theirs)))];
   const parts = [...new Set([...partsByPlan.values()].flat())];
   const ms = Math.min(KEEP_UP.COMPARE_MS, (opts.deadlineMs ?? Date.now() + KEEP_UP.COMPARE_MS + KEEP_UP.SPARE_MS) - Date.now() - KEEP_UP.SPARE_MS);
-  const vectors = await inTime(embedTexts(ctx, { points, parts }, deps), ms);
+  const vectors = await inTime(() => embedTexts(ctx, { points, parts }, deps), ms);
   // Not known in time: nothing is said, and the next look counts from the last one that worked.
   if (!vectors) return { look: prior, found };
   const pointVector = new Map(points.map((p, i) => [p, vectors.points[i] ?? null] as const));

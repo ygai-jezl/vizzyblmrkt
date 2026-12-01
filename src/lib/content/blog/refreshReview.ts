@@ -517,7 +517,7 @@ async function theirPointsEvidence(ctx: TenantContext, plan: ContentPlan, node: 
   const points = [...by.keys()].slice(0, 12);
   if (!points.length) return [];
   const ms = Math.min(REVIEW.THEIR_POINTS_MS, deadlineMs - Date.now() - 3_000);
-  const checked = await inTime((deps.coveredIn ?? coveredIn)(ctx, points, node.body, { db: deps.db }), ms);
+  const checked = await inTime(() => (deps.coveredIn ?? coveredIn)(ctx, points, node.body, { db: deps.db }), ms);
   if (!checked) return [];
   return checked.missing.slice(0, REVIEW.MAX_THEIR_POINTS).map((text) => ({ kind: "their_point" as const, text, url: null, year: null, detail: [...(by.get(text) ?? [])].slice(0, 3).join(", ") }));
 }

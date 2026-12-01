@@ -50,20 +50,28 @@ export const PART_TASK: EmbeddingTaskType = "RETRIEVAL_DOCUMENT";
 /** The fixed title each part of our article is embedded with. */
 export const PART_TITLE = "A part of an article";
 
+/** The least time a meaning check is started with, by default: with less, it isn't started at all. */
+export const IN_TIME_FLOOR_MS = 4_000;
+
 /**
- * A promise's answer if it comes within `ms`, else null; null too when it fails. For the meaning
- * checks on the way to an article, research or a pick: a slow one is never waited on past its time,
- * and its answer, when late, is never a failure, only "not known". The work itself isn't stopped.
+ * Some work's answer if it comes within `ms`, else null; null too when it fails. For the meaning
+ * checks on the way to an article, research, a pick or the freshness watch: a slow one is never
+ * waited on past its time, and its answer, when late, is never a failure, only "not known". The work
+ * is started only here, and only with `floor` or more of `ms`, so a metered batch never starts
+ * without the time to use it. Once started it isn't stopped.
  */
-export async function inTime<T>(work: Promise<T>, ms: number): Promise<T | null> {
-  if (!(ms > 0)) {
-    work.catch(() => undefined);
+export async function inTime<T>(work: () => Promise<T>, ms: number, floor: number = IN_TIME_FLOOR_MS): Promise<T | null> {
+  if (!(ms > 0) || ms < floor) return null;
+  let running: Promise<T>;
+  try {
+    running = work();
+  } catch {
     return null;
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)));
   try {
-    return await Promise.race([work.catch(() => null), late]);
+    return await Promise.race([running.catch(() => null), late]);
   } finally {
     clearTimeout(timer);
   }

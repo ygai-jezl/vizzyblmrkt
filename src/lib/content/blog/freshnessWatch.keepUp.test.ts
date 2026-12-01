@@ -218,8 +218,11 @@ describe("keeping up with them in the freshness watch", () => {
     const slow = await world();
     await forTenant(A, slow.db).competitorArticles.create("p_heel", theirs(slow.heel));
     const started = Date.now();
-    const doc = await sweep(slow.db, embedder({ slowMs: 3_000 }), { deadlineMs: Date.now() + KEEP_UP.SPARE_MS + 300 });
+    const lateEmbed = embedder({ slowMs: 3_000 });
+    const doc = await sweep(slow.db, lateEmbed, { deadlineMs: Date.now() + KEEP_UP.SPARE_MS + 300 });
     expect(Date.now() - started).toBeLessThan(2_500);
+    // Too little of the tick left: the batch is never started.
+    expect(lateEmbed).not.toHaveBeenCalled();
     expect((await freshnessOf(slow.db)).theirPoints).toBeUndefined();
     // The next look counts from the last one that worked.
     expect(doc.theirPoints).toEqual({ from: "2026-11-20T09:00:00.000Z", lookedAt: "2026-11-29T09:00:00.000Z" });

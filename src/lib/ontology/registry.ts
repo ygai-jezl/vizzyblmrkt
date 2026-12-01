@@ -56,7 +56,7 @@ const mirrors = (table: "email_events" | "signups"): StoreRef[] =>
     collection: table,
     db: "bigquery" as const,
     definedIn: `extensions/fsbq-${table === "email_events" ? "email-events" : "signups"}-${region}.env`,
-    note: `dataset waitlist_${region}, mirrored from Firestore by the firestore-bigquery-export extension`,
+    note: `dataset waitlist_${region}, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there once a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036)`,
   }));
 
 // --- Erase and export paths ----------------------------------------------------------------
@@ -84,12 +84,17 @@ const EXPORT_PU: PathRef = { fn: "exportPerson", file: "src/lib/audience/personE
 const EXPORT_PERSON: PathRef = { fn: "exportWholePerson", file: "src/lib/audience/personExport.ts", trigger: "person", when: ONE_VIEW };
 const brandPath = (fn: string, file: string, when?: string): PathRef => ({ fn, file, trigger: "brand", ...(when ? { when } : {}) });
 const retention = (fn: string, file: string, when: string): PathRef => ({ fn, file, trigger: "retention", when });
+/** The BigQuery mirror's daily sweep (ADR-0036): whatever path deleted the Firestore document. */
+const BQ_ANONYMISE: PathRef = retention(
+  "runBqAnonymiseLane",
+  "src/lib/analytics/anonymise.ts",
+  "BQ_ANONYMISE_DELETED_ENABLED is on: once a day, every version of a document deleted from Firestore by any path more than 3 hours before is anonymised in the BigQuery changelog mirror, keeping an allowlist of fields under one random token; earlier versions stay in BigQuery's 2 day time travel and 7 day fail safe",
+);
 
 // --- Words used more than once -------------------------------------------------------------
 
 const PEOPLE_WORDS = "people's words wait for the data processing agreement to cover a new store of personal data";
 const COUNTS_GAP = "people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)";
-const BQ_GAP = "the BigQuery changelog mirror keeps a row's values after the row is erased in Firestore";
 const LAUNCH_LEAVES_EMAIL = "deleting a launch removes its sign-ups but leaves their rows here";
 const PERSON_KEPT_ON_PRODUCT_ROWS =
   "while AUDIENCE_ONE_VIEW_ENABLED is off a person's erase keeps their product users, so a product user's rows keep that person's personId until the product user is erased (src/lib/crm/eraseWorker.ts step 2)";
@@ -262,8 +267,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
         { fn: "removeLaunchVoiceChats", file: "src/lib/voiceInsights/searchKind.ts", trigger: "launch", when: "the launch's chat summaries leave brand search before its sign-ups go, forced" },
         LAUNCH_DELETE,
         brandPath("removeFromIndex", "src/lib/search/indexer.ts", "the scheduled check removes a chat's summary once it is gone, or while SEARCH_KIND_VOICE_CHAT_ENABLED is off or the brand lacks voice_insights"),
+        BQ_ANONYMISE,
       ],
-      gaps: [BQ_GAP],
     },
     export: { paths: [EXPORT_PERSON] },
     search: { kinds: ["voice_chat"] },
@@ -412,7 +417,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { field: "signupId", stampedAtWrite: true },
       { field: "personId", stampedAtWrite: true },
     ],
-    erase: { paths: [CONTACT_ERASE, PU_HISTORY], gaps: [LAUNCH_LEAVES_EMAIL, BQ_GAP, PERSON_KEPT_ON_PRODUCT_ROWS] },
+    erase: { paths: [CONTACT_ERASE, PU_HISTORY, BQ_ANONYMISE], gaps: [LAUNCH_LEAVES_EMAIL, PERSON_KEPT_ON_PRODUCT_ROWS] },
     export: { paths: [EXPORT_PERSON, EXPORT_PU] },
     search: { none: PEOPLE_WORDS },
     numbers: {

@@ -4,6 +4,130 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0036 · Anything deleted is anonymised in the BigQuery mirror (2026-12-01)
+
+Context: the firestore-bigquery-export extension (0.3.2) mirrors `signups` and `email_events` into
+each region's dataset (`waitlist_us`, `waitlist_eu`, `waitlist_asia`), and its
+`<collection>_raw_changelog` keeps every version of a document: `data` after each change,
+`old_data` before it, and a DELETE row whose `old_data` holds the whole record. So an erased
+person, a deleted launch's sign-ups and email events past their time to live all stayed in
+BigQuery, with names, address, phone, tokens, answers, metadata and the voice chat transcript. The
+ontology recorded this as `BQ_GAP`, and the data processing agreement's draft could not say an
+erased person leaves BigQuery. The owner answered on 30 Nov 2026: anonymise their identifiable
+information but keep their data. This is piece 2 of the plan to make the agreement true, behind
+`BQ_ANONYMISE_DELETED_ENABLED` (server, off). ADR-0035 is being written on a branch open at the same
+time, so this record sits above it until both merge. No new service, scheduler job, secret,
+dependency, Firestore store, index or rules change. Two infra changes in
+`infra/bigquery-analytics/setup.sh`, asked first: `iam` and a new `timetravel` step.
+
+### Decided
+
+1. **A daily sweep, not a job per erase.** It covers every way a record leaves Firestore (a
+   person's erase, launch and brand deletion, an email event's time to live) and the people erased
+   before it existed, with no ids kept anywhere to drive it. Every one of those paths deletes the
+   document, so a DELETE row in the changelog is the one signal.
+2. **What it does,** for each region's dataset and each of `signups_raw_changelog` and
+   `email_events_raw_changelog` (`src/lib/analytics/anonymise.ts`):
+   - one SELECT finds the documents with a DELETE row older than 3 hours, safely past BigQuery's
+     streaming buffer (rows streamed in the last 30 to 90 minutes can't be changed), and returns
+     all their rows, with `data` and `old_data` cut down in SQL to the fields the keep-lists read,
+     so a transcript never reaches the app;
+   - TypeScript works out each document's cut (its latest DELETE at or before the 3 hour mark) and
+     rewrites every row at or before the cut that isn't anonymised yet; rows after it (a person who
+     joined again with the same address) stay as they are;
+   - one MERGE per batch of whole documents writes them back, keyed on the row's document name,
+     event id, operation and time to the microsecond. Not on the event id alone: the backfill
+     script writes every imported row with an empty event id. A batch never splits a document, so
+     a failed MERGE leaves no half anonymised document;
+   - rows already anonymised (`"_anon":true` in `data`) are skipped, so a run that finds nothing
+     writes nothing.
+3. **The keep-lists are allowlists,** pure and unit tested, so a new field is dropped by default:
+   - sign-ups keep `tenantId`, `campaignId`, `status`, `createdAt`, `updatedAt`, `verifiedAt`,
+     `amountReferred`, the five `utm` tags, the referrer's host only (no path, query or user), and
+     `referredBySignupToken` replaced by the constant `referred`, so the typed view's
+     `referred_by_token IS NOT NULL` still holds;
+   - email events keep `tenantId`, `campaignId`, `journeyId`, `nodeId`, `variantId`, `type` and
+     `ts`;
+   - everything else goes: names, email, phone, referral and verification tokens, the referral
+     link, site source, answers, metadata, the voice chat transcript and AI's summary of it,
+     locale, click links, and message, enrolment and connection ids.
+   Both `data` and `old_data` become the kept fields plus `"_anon":true`. A DELETE row's NULL
+   `data` becomes the mark alone; a NULL `old_data` stays NULL.
+4. **One random token per document.** `document_id` and `document_name` derive from the email
+   (`sig_` plus a hash of the launch and the contact), so they are replaced with `anon_` and 32 hex
+   characters from `crypto.randomBytes`, never derived from the person or the id. An event's
+   `signupId` and `personId` take its document's token when present. A document's rows keep one
+   token, so its versions still add up; documents can't be linked to each other or back to a
+   person. Every rewritten row takes one name, built from the DELETE row's: imported rows named in
+   the `(default)` database (the backfill script's naming, whatever the region) join the deleted
+   document instead of staying live in the extension's latest view.
+5. **Analytics are unchanged.** The typed views already leave deleted documents out
+   (`operation != 'DELETE'`), and the extension's latest view sees each anonymised document as
+   deleted, its newest row being the DELETE. The fields the app's queries read are kept.
+6. **Where it runs.** A lane on the scheduled lifecycle tick, loaded only while the switch is on,
+   within its own 90 second budget. Each region's two tables have their own 2 minute slot of the
+   day (UTC): US at 03:00 and 03:02, EU at 03:10 and 03:12, Asia at 03:20 and 03:22, like the agent
+   record's daily slots (ADR-0026). Per region, not per brand: the mirror is shared and holds no
+   tenant context, and the sweep touches no Firestore. `src/lib/analytics/bigquery.ts` gains
+   `mirrorTarget`, `mirrorTable` and `queryMirror` (which throws, unlike the analytics reads), so
+   the store's own file stays the only one importing `@google-cloud/bigquery`.
+7. **Bounded per run.** At most 5,000 documents a table, 1,000 rows a MERGE (a bigger document gets
+   a MERGE of its own), and no MERGE starts with less than 15 seconds left. The rest waits for the
+   next day; the run logs how many documents are left.
+8. **Errors.** A missing dataset or table (a copy without the BigQuery add-on, or without a
+   region) is nothing to do. A streaming buffer clash leaves those rows for the next day. Any other
+   error stops that table for the day and logs BigQuery's reason, never its message.
+9. **Logs carry counts only**: one line a run with the region, each table's state and how many
+   documents and rows were anonymised and left. No value, id, name or token.
+10. **Independent of `ANALYTICS_BQ_ENABLED`**: the extensions mirror every change whatever that
+    switch says. A local run keeps it off (the emulators have no BigQuery), and
+    `npm run selfhost -- --apply addon:bigquery` turns it on with the other BigQuery switches
+    after running `iam` and `timetravel`.
+
+### Infra (dev, then prod, asked first)
+
+- `setup.sh iam` gives the App Hosting runtime service account `roles/bigquery.dataEditor` on each
+  `signups_raw_changelog` and `email_events_raw_changelog` table, at table level, never the
+  dataset. It already had `bigquery.jobUser` and `dataViewer` on each dataset.
+- `setup.sh timetravel` sets each dataset's maximum time travel to 48 hours, the shortest BigQuery
+  allows (from the default 7 days), with `bq update --dataset=true --max_time_travel_hours=48`.
+  `setup.sh verify` prints it.
+
+### Timings
+
+A delete is anonymised within 27 hours: 3 hours of wait, then the table's next daily run. A run
+that is missed or capped carries on the next day. After the rewrite, the earlier versions stay
+readable through time travel for 2 days, then 7 days in Google's fail safe, which can't be
+queried, shortened or extended, and which only Google support can restore. So the data
+processing agreement can say: a deleted or erased record is anonymised in the analytics copy
+within 2 days, and its earlier versions are gone within 14 days.
+
+### Cost
+
+Per table a day: one SELECT and, when there is work, a MERGE per 1,000 rows, each scanning the
+changelog table, which is small. The shorter time travel keeps fewer old bytes.
+
+### Gaps we accept
+
+- One daily run per table: a run that fails or is skipped at its slot moves that day's deletes to
+  the next day, up to about 51 hours after the delete. A second slot a day would add margin.
+- A large deletion (a launch with tens of thousands of sign-ups) can take more than one run; the
+  log line says how many are left.
+- The kept fields stay as the brand wrote them: a UTM tag that carries a person's identifier keeps
+  it. Kept rows of a very small launch might narrow down to a person by time and tags.
+- The sweep reads documents deleted from Firestore. A copy someone made of the dataset (an export,
+  a scheduled query, a spreadsheet) is outside it.
+
+### Rollback
+
+The switch off, or a revert: the sweep stops and the changelog keeps every new version, as before.
+Rows already anonymised stay anonymised; within the 2 day time travel window a table can be read
+`FOR SYSTEM_TIME AS OF` an earlier time if a rewrite must be undone. The table-level `dataEditor`
+grants can be removed with `bq remove-iam-policy-binding`, and the time travel window raised again
+with `bq update --max_time_travel_hours=168`.
+
+---
+
 ## ADR-0035 · Vizzy chats are deleted 180 days after they start (2026-12-01)
 
 Context: the data processing agreement says chats with Vizzy are kept 180 days. Vizzy's chats are
@@ -623,7 +747,8 @@ is Work's Log drafts.
    the Gemini API (decision 25).
 5. **The summary lives on the sign-up** (decision 17): `aiConversation.insight` (summary, topics,
    model, prompt version, when, state, tries). Erase, export and launch deletion already cover it;
-   the BigQuery mirror keeps it after an erase, as it keeps the transcript (`BQ_GAP`).
+   the BigQuery mirror kept it after an erase, as it kept the transcript, until ADR-0036: with
+   `BQ_ANONYMISE_DELETED_ENABLED` on, a daily sweep anonymises both there.
 6. **Admins only** (decision 41): the person view and `personTimelineView.ts` leave the summary and
    topics out on the server for a member, so they never reach the browser. Members see that a chat
    happened, and on which launch, as before.
@@ -693,7 +818,8 @@ every 6 hours rather than every 10 minutes, so 10,000 chats cost about 40,000 re
 
 ### Gaps we accept
 
-- The BigQuery mirror keeps a summary after an erase, as it keeps the transcript (`BQ_GAP`).
+- The BigQuery mirror keeps a summary after an erase, as it keeps the transcript, until the daily
+  sweep of ADR-0036 anonymises them (within 27 hours, while `BQ_ANONYMISE_DELETED_ENABLED` is on).
 - A launch with more than 500 summaries builds its themes from 500 of them, newest first by when AI
   read them among those the query returns.
 - Themes count only summaries made while their switch is on: turning it on later starts from the
@@ -5463,7 +5589,8 @@ Owner decisions (2026-11-19 and 2026-11-20):
   - Gaps are written down, not fixed: social engagement outside a person's erase and export,
     email jobs left by a contact erase, launch deletion leaving email rows and knowledge, counts
     without meanings, catalog history kept to 20, the one asset bucket for every region, the
-    BigQuery changelog keeping values after erasure, and Vizzy's chats.
+    BigQuery changelog keeping values after erasure (closed by ADR-0036's daily sweep), and
+    Vizzy's chats.
   - `registry.test.ts` enforces the rules: every erase and export path names a file that
     exports it, every search kind, alias and meaning is claimed by a type, each spine step has a
     type, and all text follows the house style.
@@ -5718,7 +5845,8 @@ Known gaps (also in the registry):
 - A product user's rows keep their `personId` after a contact erase while
   `AUDIENCE_ONE_VIEW_ENABLED` is off, because the product user is kept then.
 - `email_events` is mirrored to BigQuery per region, so `personId` appears there, and the
-  changelog keeps it after erasure, as it does for every mirrored field.
+  changelog keeps it after erasure, as it does for every mirrored field, until ADR-0036's daily
+  sweep replaces it with a random token.
 - Erasing a product user also erases rows under their `pu:` person from before a merge the
   repoint job hasn't moved yet. That errs toward deletion, the safe direction.
 
@@ -6360,5 +6488,6 @@ spots-weighted score) so it stays correct even when `spotsToMoveUponReferral` is
 ### Open items carried forward
 - Confirm exact per-field PII masking spec for the public leaderboard (Phase 2).
 - Confirm leaderboard freshness tolerance (enables CDN/rollup caching vs live count).
-- BigQuery PII-erasure SLA (a Firestore delete does not erase the BigQuery copy).
+- BigQuery PII-erasure SLA (a Firestore delete does not erase the BigQuery copy). Settled by
+  ADR-0036: deleted documents are anonymised there within 27 hours.
 - **Embeddable widget — per-tenant `frame-ancestors` (deferred 2026-06-16; shipped open).** The widget (`/embed/*`, `/embed.js`) ships with `Content-Security-Policy: frame-ancestors *` and `X-Frame-Options` dropped for that route only (all other routes stay `frame-ancestors 'none'`) — so any site can embed the widget today. Acceptable for MVP: the embed exposes only what `/waitlist/<id>` already serves publicly, and the write path is guarded by reCAPTCHA + double opt-in (worst case is mild signup-form clickjacking, which double opt-in neutralizes). **To do later (gated on real third-party tenants):** restrict each tenant's widget to an approved embed allowlist. Notes for whoever picks this up: (1) this is NOT the same as `tenant.allowedOrigins` — those are the tenant's own Host-routing domains, whereas embed ancestors are the *parent sites* permitted to frame the widget; add a dedicated field (e.g. `campaign.embedAllowedAncestors` or tenant-level). (2) `next.config.ts` `headers()` is static and can't read Firestore per-request, so this needs Node-runtime middleware (firebase-admin is Node-only) or an edge-readable cache of each tenant's allowed ancestors. See `next.config.ts` (`/embed/:path*` header block) and docs/self-host.md ("Embed the waitlist on another site").

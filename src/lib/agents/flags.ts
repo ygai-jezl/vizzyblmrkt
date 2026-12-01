@@ -7,7 +7,7 @@
 export const DEFAULT_VIZZY_CHAT_DAYS = 180;
 
 /**
- * Vizzy's chats are deleted VIZZY_CHAT_DAYS after they start (ADR-0035): each new chat is made
+ * Vizzy's chats are deleted VIZZY_CHAT_DAYS days after they start (ADR-0035): each new chat is made
  * with its expiry, and a turn never runs without a chat of our own. Off = chats keep Google's
  * default of 365 days, as before.
  */

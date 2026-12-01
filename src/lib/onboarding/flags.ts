@@ -20,7 +20,7 @@ export function isOnboardingVoiceEnabled(): boolean {
  * Vizzy reads the words from calls in chat (needs ONBOARDING_ENABLED): a kept fact's quote when it
  * came from a call, and a call's transcript. Off, Vizzy reads the facts' lines, and quotes and
  * conversations from chats only. What a tool reads is kept with the chat's session in Agent
- * Runtime (one region, deleted only with the chat: VIZZY_CHAT_DAYS after it starts with
+ * Runtime (one region, deleted only with the chat: VIZZY_CHAT_DAYS days after it starts with
  * VIZZY_CHAT_EXPIRY_ENABLED on, ADR-0035), so it outlives a deleted call: turn this on once the
  * privacy policy says so.
  */

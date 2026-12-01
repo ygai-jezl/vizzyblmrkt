@@ -200,7 +200,7 @@ export function agentErrorCode(err: unknown): string {
 
 /**
  * Start a chat with Vizzy, as an Agent Engine session, and return its id. With
- * VIZZY_CHAT_EXPIRY_ENABLED on, the chat is made to be deleted VIZZY_CHAT_DAYS after it starts
+ * VIZZY_CHAT_EXPIRY_ENABLED on, the chat is made to be deleted VIZZY_CHAT_DAYS days after it starts
  * (ADR-0035) and this throws rather than return a chat without its expiry; off, it is made as
  * before, with Google's default of 365 days.
  */

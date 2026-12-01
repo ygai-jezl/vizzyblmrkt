@@ -295,8 +295,8 @@ env:
     value: "false"
     availability:
       - RUNTIME
-  # Vizzy's chats are deleted VIZZY_CHAT_DAYS (180 unless set) after they start, and a turn never
-  # runs without a chat of our own (ADR-0035). The App Hosting runtime account needs
+  # Vizzy's chats are deleted 180 days after they start (VIZZY_CHAT_DAYS changes the days), and a
+  # turn never runs without a chat of our own (ADR-0035). The App Hosting runtime account needs
   # aiplatform.sessions.update first (infra/agent/setup.sh roles). Chats made before keep Google's
   # 365 days until scripts/vizzy-chat-expiry.ts --apply runs.
   - variable: VIZZY_CHAT_EXPIRY_ENABLED

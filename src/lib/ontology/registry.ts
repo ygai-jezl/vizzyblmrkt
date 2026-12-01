@@ -1741,7 +1741,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
         retention(
           "createAgentSession",
           "src/lib/agents/agentRuntime.ts",
-          "while VIZZY_CHAT_EXPIRY_ENABLED is on, Agent Engine deletes each chat VIZZY_CHAT_DAYS (180 unless set) after it starts, by the expiry the chat is made with; scripts/vizzy-chat-expiry.ts gives chats made before the same (ADR-0035)",
+          "while VIZZY_CHAT_EXPIRY_ENABLED is on, Agent Engine deletes each chat 180 days after it starts (VIZZY_CHAT_DAYS changes the days), by the expiry the chat is made with; scripts/vizzy-chat-expiry.ts gives chats made before the same (ADR-0035)",
         ),
       ],
       gaps: [

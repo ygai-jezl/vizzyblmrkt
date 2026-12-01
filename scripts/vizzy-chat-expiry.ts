@@ -1,8 +1,8 @@
 /**
  * vizzy-chat-expiry.ts: give the Vizzy chats made before VIZZY_CHAT_EXPIRY_ENABLED the expiry a new
  * chat gets (ADR-0035). DRY RUN by default: it lists every session on the agent engine and counts
- * the chats that would be deleted later than VIZZY_CHAT_DAYS (180 unless set) after they started.
- * Nothing changes.
+ * the chats that would be deleted later than 180 days after they started (VIZZY_CHAT_DAYS changes
+ * the days). Nothing changes.
  *
  * --apply sets each of those chats' expireTime to the later of its start plus those days and 24
  * hours from now, so a chat already older goes the next day and every time set is in the future.

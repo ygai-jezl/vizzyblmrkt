@@ -304,8 +304,8 @@ iam() {
           --role="projects/${PROJECT}/roles/${REWRITER_ROLE_ID}" "${PROJECT}:${dataset}.${col}_raw_changelog" >/dev/null
         echo "    + ${REWRITER_ROLE_ID} on ${dataset}.${col}_raw_changelog (table)"
       else
-        echo "    ⚠️  ${dataset}.${col}_raw_changelog isn't there yet, so the sweep can't anonymise it (the app"
-        echo "        logs BQ_ANONYMISE_MISSING). Deploy the extensions, then run ./setup.sh iam ${PROJECT} again."
+        echo "    ⚠️  ${dataset}.${col}_raw_changelog isn't there yet, so the sweep can't run on it (nothing is"
+        echo "        mirrored there either). Deploy the extensions, then run ./setup.sh iam ${PROJECT} again."
       fi
     done
   done

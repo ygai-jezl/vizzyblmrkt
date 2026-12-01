@@ -145,7 +145,7 @@ describe("one table's try", () => {
     };
     const cases: Array<[unknown, string, string | undefined]> = [
       [Object.assign(new Error("Not found: Dataset proj-test:waitlist_eu was not found in location EU"), { code: 404 }), "missing", undefined],
-      [new Error("Not found: Table proj-test:waitlist_us.email_events_raw_changelog"), "missing", undefined],
+      [new Error("Not found: Table proj-test:waitlist_us.email_events_raw_changelog was not found in location US"), "no_table", undefined],
       [new Error("UPDATE or DELETE statement over table x would affect rows in the streaming buffer, which is not supported"), "deferred", undefined],
       [new Error("Could not serialize access to table x due to concurrent update"), "busy", undefined],
       [Object.assign(new Error("Access Denied: Table x: Permission bigquery.tables.updateData denied"), { code: 403, errors: [{ reason: "accessDenied" }] }), "denied", "accessDenied"],
@@ -268,7 +268,7 @@ describe("the lane", () => {
     expect(JSON.stringify(logs)).not.toMatch(/proj-test|waitlist_|anon_|sig_|@/);
   });
 
-  it("warns with a stable code for a missing dataset or table, and for no permission", async () => {
+  it("warns with a stable code for a configured dataset that isn't there, and for no permission", async () => {
     const run: ScriptRunner = async (t) => {
       if (t.region === "eu") throw Object.assign(new Error("Not found: Dataset proj-test:waitlist_eu"), { code: 404 });
       if (t.region === "asia") throw Object.assign(new Error("Access Denied: Table x"), { code: 403, errors: [{ reason: "accessDenied" }] });
@@ -284,11 +284,17 @@ describe("the lane", () => {
     expect(logs).toEqual([]);
   });
 
-  it("an unconfigured region is nothing to do, at INFO", async () => {
-    await runBqAnonymiseLane({ startedMs: at(3, 0), deadlineMs: at(3, 1, 45) }, deps(async () => counts(0), (r) => (r === "us" ? targetFor(r) : null)));
+  it("an unconfigured region, or a dataset with no changelog table, is nothing to do, at INFO, even on the last tick", async () => {
+    const run: ScriptRunner = async (t) => {
+      if (t.region === "eu") throw new Error("Not found: Table proj-test:waitlist_eu.signups_raw_changelog was not found in location EU");
+      return counts(0);
+    };
+    await runBqAnonymiseLane({ startedMs: at(4, 58), deadlineMs: at(4, 59, 45) }, deps(run, (r) => (r === "asia" ? null : targetFor(r))));
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({ severity: "INFO" });
-    expect((logs[0]?.tables as Array<{ state: string }>).filter((t) => t.state === "unconfigured")).toHaveLength(4);
+    const states = (logs[0]?.tables as Array<{ state: string }>).map((t) => t.state);
+    expect(states.filter((s) => s === "unconfigured")).toHaveLength(2);
+    expect(states.filter((s) => s === "no_table")).toHaveLength(2);
   });
 
   it("on the window's last tick, warns when documents are left or the try didn't finish", async () => {

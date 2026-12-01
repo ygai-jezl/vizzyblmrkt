@@ -9,8 +9,8 @@ import { isBqAnonymiseDeletedEnabled } from "./flags";
  * The firestore-bigquery-export extension keeps every version of a `signups` and `email_events`
  * document in `<collection>_raw_changelog`: `data` holds the document after each change and
  * `old_data` the one before, so a DELETE row still holds the whole record. This sweep covers every
- * way a record leaves Firestore (a person's erase, a product user's erase, a launch or brand
- * deletion) and people erased before it existed, with no ids kept anywhere.
+ * way a record leaves Firestore (a person's or a product user's erase, a launch's deletion; email
+ * events have no time to live) and people erased before it existed, with no ids kept anywhere.
  *
  * The rewrite happens entirely in BigQuery. Each try is one multi-statement query per table, built
  * from constants only, with no query parameters, so no id, token or value ever appears in a job's
@@ -201,8 +201,11 @@ SELECT docs_done AS docs, rows_changed AS rows_changed, docs_left AS docs_left;
 
 // --- Errors ----------------------------------------------------------------------------------
 
-/** A clash with the streaming buffer, another job on the table, no permission, no table, or else. */
-export type ErrorKind = "deferred" | "busy" | "denied" | "missing" | "failed";
+/**
+ * A clash with the streaming buffer, another job on the table, no permission, no changelog table
+ * (nothing was ever mirrored there), no dataset, or anything else.
+ */
+export type ErrorKind = "deferred" | "busy" | "denied" | "no_table" | "missing" | "failed";
 
 interface BqErrorLike {
   code?: unknown;
@@ -218,7 +221,8 @@ export function errorKind(err: unknown): ErrorKind {
   if (/streaming buffer/i.test(text)) return "deferred";
   if (/concurrent update|could not serialize access/i.test(text)) return "busy";
   if (e.code === 403 || reasons.includes("accessDenied") || /\bAccess Denied\b|\bPermission [a-z.]+ denied\b/i.test(text)) return "denied";
-  if (e.code === 404 || reasons.includes("notFound") || /\bNot found: (Dataset|Table)\b/i.test(text)) return "missing";
+  if (/\bNot found: Table\b/i.test(text)) return "no_table";
+  if (e.code === 404 || reasons.includes("notFound") || /\bNot found: Dataset\b/i.test(text)) return "missing";
   return "failed";
 }
 
@@ -235,11 +239,12 @@ export function errorCode(err: unknown): string {
 
 /**
  * done: nothing left; capped: the cap stopped it; pending: the job outlived the wait (it finishes in
- * BigQuery); unconfigured: no project or dataset set for the region; missing: the configured
- * dataset or table isn't there; denied: no permission; deferred: a streaming buffer clash; busy:
- * another job was changing the table; failed: anything else.
+ * BigQuery); unconfigured: no project or dataset set for the region; no_table: the dataset has no
+ * changelog table (the export never wrote there, so nothing to anonymise); missing: the configured
+ * dataset isn't there; denied: no permission; deferred: a streaming buffer clash; busy: another job
+ * was changing the table; failed: anything else.
  */
-export type TableState = "done" | "capped" | "pending" | "unconfigured" | "missing" | "denied" | "deferred" | "busy" | "failed";
+export type TableState = "done" | "capped" | "pending" | "unconfigured" | "no_table" | "missing" | "denied" | "deferred" | "busy" | "failed";
 
 /** What a table's try did: counts only. */
 export interface TableResult {
@@ -336,11 +341,11 @@ export function __resetSweepState(): void {
   settled.clear();
 }
 
-const SETTLED_STATES: ReadonlySet<TableState> = new Set(["done", "unconfigured", "missing", "denied"]);
+const SETTLED_STATES: ReadonlySet<TableState> = new Set(["done", "unconfigured", "no_table", "missing", "denied"]);
 
 /** Stable codes for alerts (log-based metrics on jsonPayload.code). */
 export const ALERT = {
-  /** A configured dataset or changelog table isn't there, so the sweep can't run on it. */
+  /** A configured dataset (BQ_DATASET_*) isn't there, so the sweep can't run on it. */
   MISSING: "BQ_ANONYMISE_MISSING",
   /** The runtime account may not rewrite the table (setup.sh iam). */
   DENIED: "BQ_ANONYMISE_DENIED",
@@ -385,7 +390,7 @@ function alertsFor(t: TableResult, closing: boolean): string[] {
   if (t.state === "missing") out.push(ALERT.MISSING);
   if (t.state === "denied") out.push(ALERT.DENIED);
   if (closing && t.state === "capped") out.push(ALERT.WINDOW_LEFT);
-  if (closing && !["done", "capped", "unconfigured"].includes(t.state)) out.push(ALERT.WINDOW_FAILED);
+  if (closing && !["done", "capped", "unconfigured", "no_table"].includes(t.state)) out.push(ALERT.WINDOW_FAILED);
   return out;
 }
 

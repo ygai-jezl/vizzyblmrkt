@@ -435,6 +435,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # What a coding session's chat is doing now (working, waiting, needs you, failed), sent by the hook
+  # on a prompt, a stop, a notification or an error, and shown in place of "last active" while fresh.
+  # Needs WORK_KEYS_ENABLED. Off: status events are taken and dropped, and rows show last active.
+  - variable: WORK_SESSION_STATUS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Waitlists and invites ==
   # Invite your waitlist.

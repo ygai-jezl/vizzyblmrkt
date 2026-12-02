@@ -4,6 +4,7 @@ import {
   isWorkEnabled,
   isWorkKeysEnabled,
   isWorkQuickEditEnabled,
+  isWorkSessionStatusEnabled,
   isWorkSessionTitlesEnabled,
   isWorkTranscriptsEnabled,
   isWorkVizzyEnabled,
@@ -105,5 +106,40 @@ describe("Work session titles' switch", () => {
     expect(isWorkTranscriptsEnabled()).toBe(false);
     vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "false");
     expect(isWorkKeysEnabled()).toBe(true);
+  });
+});
+
+describe("Work session status's switch", () => {
+  it("is on only with WORK_SESSION_STATUS_ENABLED, WORK_KEYS_ENABLED and WORK_ENABLED all exactly true", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "true");
+    expect(isWorkSessionStatusEnabled()).toBe(true);
+  });
+
+  it("is off when unset, set to anything but true, or while keys or Work are off", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "");
+    expect(isWorkSessionStatusEnabled()).toBe(false);
+    for (const v of ["false", "TRUE", "1", "yes", " true"]) {
+      vi.stubEnv("WORK_SESSION_STATUS_ENABLED", v);
+      expect(isWorkSessionStatusEnabled(), v).toBe(false);
+    }
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "false");
+    expect(isWorkSessionStatusEnabled()).toBe(false);
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_ENABLED", "false");
+    expect(isWorkSessionStatusEnabled()).toBe(false);
+  });
+
+  it("stands apart from session titles", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "true");
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "false");
+    expect(isWorkSessionStatusEnabled()).toBe(true);
+    expect(isWorkSessionTitlesEnabled()).toBe(false);
   });
 });

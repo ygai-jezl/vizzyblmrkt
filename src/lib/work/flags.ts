@@ -73,3 +73,16 @@ export function isWorkTranscriptsEnabled(): boolean {
 export function isWorkSessionTitlesEnabled(): boolean {
   return isWorkKeysEnabled() && process.env.WORK_SESSION_TITLES_ENABLED === "true";
 }
+
+/**
+ * What a coding session's chat is doing now: the hook (from 0.6.1) sends working on a prompt,
+ * waiting when a turn ends or Claude Code idles, needs you for a permission or a question, and
+ * failed when a turn stops on an error, as its kind and why only. Work keeps the newest on the
+ * session and shows it in place of "last active" on Today, the task's Sessions and the session
+ * page while it is under 30 minutes old, and agents read it with its time. Needs
+ * WORK_KEYS_ENABLED. Server only. Off, status events are taken and dropped, so the hook never
+ * errors, and the screens show "last active" as before.
+ */
+export function isWorkSessionStatusEnabled(): boolean {
+  return isWorkKeysEnabled() && process.env.WORK_SESSION_STATUS_ENABLED === "true";
+}

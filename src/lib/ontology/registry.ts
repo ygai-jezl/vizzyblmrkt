@@ -556,6 +556,29 @@ export const ONTOLOGY: readonly OntologyType[] = [
     search: { kinds: ["competitor"] },
     numbers: { none: NO_NUMBERS },
   },
+  {
+    id: "publisher",
+    name: "Publisher",
+    description:
+      "A big independent site writing about the brand's field that the brand watches (PUBLISHERS_ENABLED), kept apart from its competitors and never put on the brand map: the address a person gave, the feed we read every day, the addresses of the posts already counted, and for each day the title and address of every new post with up to 3 of the brand map's subjects it is about. Never a post's text. How many posts each publisher made, and on which subjects, is worked out from the days when asked, never stored.",
+    place: "signals",
+    status: "built",
+    madeBy: ["publisher_titles", "publisher_site"],
+    home: "brand",
+    personal: "none",
+    stores: [regional("publishers"), regional("publisher_days", "titles and addresses of public posts, never their text")],
+    links: [],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("removePublisher", "src/lib/publishers/store.ts", "the publisher goes; its posts stay in their days, never counted again"),
+        retention("cleanOldDays", "src/lib/publishers/days.ts", "each day's posts go once the day is 120 days old"),
+      ],
+    },
+    export: { none: "public posts by another site" },
+    search: { none: "nothing is indexed yet: titles are read from the day documents" },
+    numbers: { gap: "posts per publisher and per subject reach Vizzy through get_publishers with no meanings yet (semantic layer)" },
+  },
 
   // ===== Product: the idea built and connected ===============================================
   {

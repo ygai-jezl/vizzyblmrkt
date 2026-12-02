@@ -1,0 +1,96 @@
+import type { WatchSource } from "@/lib/plans/limits";
+import type { PublisherProblem, PublisherStatus } from "@/lib/types/publisher";
+
+/**
+ * The words Publishers shows, in one place so the help page can quote them word for word. Pure and
+ * client safe.
+ */
+
+/** No feed found for the address a person gave (problem `no_feed`). */
+export const NO_FEED_MESSAGE = "We couldn't find a feed for this page. Paste its feed address.";
+
+export const STATUS_LABEL: Record<PublisherStatus, string> = {
+  finding: "Finding its feed",
+  watching: "Watching",
+  paused: "Paused",
+  needs_you: "Needs you",
+};
+
+/** Why it needs a person, or why its last checks failed. */
+export const PROBLEM_TEXT: Record<PublisherProblem, string> = {
+  no_feed: NO_FEED_MESSAGE,
+  feed_unreachable: "We couldn't read its feed the last few times we tried. Check the feed address, or press Try again.",
+  blocked: "Its robots.txt asks robots like ours to leave its feed alone, so we don't read it.",
+  turned_away: "Their site turns away automated readers like ours, so we couldn't read it.",
+};
+
+/** Said beside a publisher read through Google (COMPETITORS_GOOGLE_READER_ENABLED). */
+export const GOOGLE_NOTE = "read through Google, titles from each post's address";
+
+export const ALREADY_WATCHING = "You're already watching this page.";
+export const NONE_ALLOWED = "This brand can't watch publishers. Ask whoever runs your copy of YouGrow.";
+
+const publishers = (n: number) => `${n} ${n === 1 ? "publisher" : "publishers"}`;
+const allows = (from: WatchSource) => (from === "plan" ? "your plan allows" : "this brand allows");
+
+/** "Watching 2 of 2 on your plan", "Watching 1 of 4 for this brand"; null with no brand or plan limit. */
+export function watchedCountText(used: number, limit: number, from: WatchSource): string | null {
+  if (from === "default") return null;
+  return `Watching ${used} of ${limit} ${from === "plan" ? "on your plan" : "for this brand"}`;
+}
+
+/** Watch's too_many message: "You can watch up to 2 publishers on your plan. Stop watching one to add another." */
+export function tooManyText(limit: number, from: WatchSource | undefined): string {
+  if (limit === 0) return NONE_ALLOWED;
+  return `You can watch up to ${publishers(limit)}${from === "plan" ? " on your plan" : ""}. Stop watching one to add another.`;
+}
+
+/** The line under Watch once the brand watches as many as it may; a brand over its limit keeps them all. */
+export function watchFullText(used: number, limit: number, from: WatchSource): string {
+  if (from === "default") return `You're watching ${limit} publishers, the most you can. Stop watching one to add another.`;
+  if (limit === 0) return NONE_ALLOWED;
+  if (used > limit) {
+    return `You're watching ${publishers(used)}, more than the ${limit} ${allows(from)}. They're all still watched. Stop watching ${used - limit + 1} to add another.`;
+  }
+  return `You're watching ${publishers(used)}, the most ${allows(from)}. Stop watching one to add another.`;
+}
+
+/** The press signals need several publishers (they come in a later piece); on a plan that watches fewer, one line says so. */
+export const SIGNAL_NEEDS: Record<1 | 2, string> = {
+  1: "Rising needs at least 2 publishers. Your plan watches 1.",
+  2: "Moving fast and new themes need 3 publishers. Your plan watches 2.",
+};
+
+/** The signal line for a plan's publisher limit: only from the plan, and only under 3. */
+export function signalNeedsText(limit: number, from: WatchSource): string | null {
+  if (from !== "plan") return null;
+  return limit === 1 || limit === 2 ? SIGNAL_NEEDS[limit] : null;
+}
+
+/** "learning, 12 days left" while a publisher has less than 30 days of its own posts. */
+export function learningText(learningUntil: string | null, nowMs: number): string | null {
+  if (!learningUntil) return null;
+  const left = Math.ceil((Date.parse(learningUntil) - nowMs) / 86_400_000);
+  if (!(left > 0)) return null;
+  return `learning, ${left} ${left === 1 ? "day" : "days"} left`;
+}
+
+/** What the Publishers APIs answer, in words; anything else falls back to the shared messages. */
+export const PUBLISHER_ERRORS: Record<string, string> = {
+  publishers_disabled: "Publishers isn't switched on in this environment.",
+  not_included: "Publishers isn't included for this brand.",
+  address_required: "Type the page's address first.",
+  address_not_https: "The address must start with https.",
+  address_invalid: "That doesn't look like a public web address.",
+  already_watching: ALREADY_WATCHING,
+  not_watching: "This publisher isn't being watched right now. Resume it or try again first.",
+  rate_limited: "That's a lot at once. Wait a few minutes and try again.",
+  not_found: "That publisher has gone.",
+};
+
+/** A Publishers API error as words. */
+export function publisherErrorText(data: unknown): string {
+  const d = (data ?? {}) as { error?: string; limit?: unknown; from?: unknown };
+  if (d.error === "too_many") return tooManyText(typeof d.limit === "number" ? d.limit : 10, d.from === "plan" ? "plan" : d.from === "brand" ? "brand" : undefined);
+  return (d.error && PUBLISHER_ERRORS[d.error]) || "Something went wrong. Try again.";
+}

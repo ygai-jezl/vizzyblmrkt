@@ -91,6 +91,11 @@ export interface Publisher {
   ring: string[];
   /** Until when it has less than 30 days of its own posts, when setup found no history. */
   learningUntil: string | null;
+  /**
+   * Finding a turned away site's feed through Google (reader "google"): the sitemap files still to
+   * read, one a step. Null before its robots.txt is read, and once finding is done.
+   */
+  googleQueue?: string[] | null;
   nextCheckAt: string | null;
   lastCheckAt: string | null;
   leaseUntil: string | null;
@@ -156,6 +161,7 @@ export function parsePublisher(raw: unknown): Publisher | null {
     failures: typeof r.failures === "number" && Number.isFinite(r.failures) ? Math.max(0, Math.floor(r.failures)) : 0,
     ring,
     learningUntil: strOrNull(r.learningUntil, 40),
+    googleQueue: Array.isArray(r.googleQueue) ? r.googleQueue.filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 8).map((u) => u.slice(0, PUBLISHER_LIMITS.MAX_ADDRESS)) : null,
     nextCheckAt: strOrNull(r.nextCheckAt, 40),
     lastCheckAt: strOrNull(r.lastCheckAt, 40),
     leaseUntil: strOrNull(r.leaseUntil, 40),

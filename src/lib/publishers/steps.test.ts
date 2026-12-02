@@ -1,0 +1,313 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant/types";
+import type { Publisher } from "@/lib/types/publisher";
+import type { UrlReadResult } from "@/lib/agents/gemini";
+import { countPosts, readDays } from "./days";
+import { TITLE_MATCH, type MapSubject, type SubjectSet } from "./match";
+import { dayDocId, lastDays, postHash } from "./posts";
+import { advancePublisher, learningUntil, nextStep, type StepDeps } from "./steps";
+import { getPublisher, watchPublisher } from "./store";
+import { NO_FEED_MESSAGE, PROBLEM_TEXT } from "./words";
+
+/**
+ * A publisher's life against a made-up site, The Health Desk: its feed found from the site, a
+ * section or the feed itself, or a news sitemap; its history from its posts API; then daily checks
+ * against the ring, each new title matched to the brand map's subjects by meaning.
+ */
+
+const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
+const W = "https://www.health-desk.example";
+const DAY = 86_400_000;
+const T0 = Date.parse("2026-12-02T12:00:00Z");
+
+type Page = { status?: number; body: string; type?: string };
+let web: Map<string, Page>;
+let fetched: string[];
+let t: number;
+
+const rss = (...items: Array<[string, string, string?]>) =>
+  `<?xml version="1.0"?><rss version="2.0"><channel>${items
+    .map(([path, title, date]) => `<item><title>${title}</title><link>${W}${path}</link>${date ? `<pubDate>${new Date(date).toUTCString()}</pubDate>` : ""}</item>`)
+    .join("")}</channel></rss>`;
+const html = (head: string) => `<!doctype html><html><head>${head}</head><body>The Health Desk</body></html>`;
+const alt = (href: string) => `<link rel="alternate" type="application/rss+xml" href="${href}">`;
+const wp = (...posts: Array<[string, string, string]>) => JSON.stringify(posts.map(([path, title, date]) => ({ link: `${W}${path}`, date: `${date}T08:00:00`, title: { rendered: title } })));
+
+function site() {
+  web = new Map<string, Page>([
+    [`${W}/robots.txt`, { body: "User-agent: *\nDisallow: /private\n", type: "text/plain" }],
+    [`${W}/`, { body: html(alt("/feed/") + alt("/comments/feed/")), type: "text/html" }],
+    [`${W}/running/`, { body: html(alt("/feed/") + alt("/running/feed/")), type: "text/html" }],
+    [
+      `${W}/feed/`,
+      {
+        body: rss(["/running/knees", "Running after 50: what the research says", "2026-12-01"], ["/food/oats", "Oats before a long run", "2026-11-30"], ["/sleep/naps", "Short naps and recovery", "2026-11-29"]),
+        type: "application/rss+xml",
+      },
+    ],
+    [`${W}/running/feed/`, { body: rss(["/running/knees", "Running after 50: what the research says", "2026-12-01"], ["/running/hills", "Hill sprints for knee strength", "2026-11-28"]), type: "application/rss+xml" }],
+  ]);
+}
+
+/** Like safeFetch: the posts API answers whatever its query, by page. */
+const fakeFetch = (async (raw: string) => {
+  fetched.push(raw);
+  const u = new URL(raw);
+  const key = u.pathname === "/wp-json/wp/v2/posts" ? `${u.origin}${u.pathname}?page=${u.searchParams.get("page") ?? "1"}` : raw;
+  const page = web.get(key);
+  const res = page ? new Response(page.body, { status: page.status ?? 200, headers: { "content-type": page.type ?? "application/xml" } }) : new Response("not here", { status: 404 });
+  Object.defineProperty(res, "url", { value: raw });
+  return res;
+}) as unknown as StepDeps["fetch"];
+
+/** Made-up meaning in three directions: running, knees and food; a title points where its words do. */
+const SUBJECTS: MapSubject[] = [
+  { id: "sub_runs01", name: "Running", questions: ["How do I start running?"] },
+  { id: "sub_knee01", name: "Knee pain", questions: ["Why do my knees hurt?"] },
+  { id: "sub_food01", name: "Food for sport", questions: ["What should I eat before a race?"] },
+  { id: "sub_runknee", name: "Runner's knee", questions: [] },
+];
+const SUBJECT_VECTORS: Record<string, number[]> = {
+  Running: [1, 0, 0],
+  "Knee pain": [0, 1, 0],
+  "Food for sport": [0, 0, 1],
+  "Runner's knee": [0.7, 0.7, 0],
+};
+function titleVector(text: string): number[] {
+  const v = [/run|sprint|hill/i.test(text) ? 1 : 0, /knee/i.test(text) ? 1 : 0, /oat|food|eat/i.test(text) ? 1 : 0];
+  return v.some(Boolean) ? v : [0.1, 0.1, 0.1].map((x, i) => (i === 0 ? -x : x));
+}
+const meaning = async (items: Array<{ content: string; title?: string }>, _region: string, task: string) =>
+  items.map((it) => (task === "RETRIEVAL_DOCUMENT" ? (SUBJECT_VECTORS[it.title ?? ""] ?? null) : titleVector(it.content)));
+const embed = vi.fn(meaning);
+
+let db: FakeFirestore;
+let deps: StepDeps;
+const loadSubjects = vi.fn(async (): Promise<SubjectSet> => ({ subjects: SUBJECTS, stored: new Map() }));
+
+beforeEach(() => {
+  site();
+  fetched = [];
+  t = T0;
+  db = new FakeFirestore();
+  embed.mockReset();
+  embed.mockImplementation(meaning);
+  loadSubjects.mockClear();
+  deps = { db, fetch: fakeFetch, clock: () => t, now: () => new Date(t), embed, loadSubjects };
+  vi.stubEnv("COMPETITORS_ENABLED", "true");
+  vi.stubEnv("PUBLISHERS_ENABLED", "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+async function watched(address: string): Promise<Publisher> {
+  const r = await watchPublisher(ctx, { address }, deps);
+  if (!r.ok) throw new Error(r.error);
+  return (await advancePublisher(ctx, r.value.id, t + 60_000, deps))!;
+}
+
+async function postsOn(day: string) {
+  const [d] = await readDays(ctx, [day], { db });
+  return d?.posts ?? {};
+}
+
+describe("finding a publisher's feed", () => {
+  it("from its site: the feed its page links to, never the comments feed, then the first check counts the posts", async () => {
+    const p = await watched(`${W}/`);
+    expect(p).toMatchObject({ status: "watching", feedUrl: `${W}/feed/`, feedKind: "feed", reader: "direct", problem: null, lastCheckAt: new Date(T0).toISOString() });
+    expect(fetched).not.toContain(`${W}/comments/feed/`);
+    expect(p.nextCheckAt).toBe(new Date(T0 + DAY).toISOString());
+    expect(p.ring).toHaveLength(3);
+    expect(Object.values(await postsOn("2026-12-01")).map((x) => x.t)).toEqual(["Running after 50: what the research says"]);
+    expect(Object.keys(await postsOn("2026-11-30"))).toEqual([postHash(`${W}/food/oats`)]);
+  });
+
+  it("from a section: the section's own feed, ahead of the site's", async () => {
+    const p = await watched(`${W}/running/`);
+    expect(p.feedUrl).toBe(`${W}/running/feed/`);
+    expect(p.ring.sort()).toEqual([postHash(`${W}/running/knees`), postHash(`${W}/running/hills`)].sort());
+  });
+
+  it("from a feed's own address", async () => {
+    const p = await watched(`${W}/running/feed/`);
+    expect(p).toMatchObject({ status: "watching", feedUrl: `${W}/running/feed/`, feedKind: "feed" });
+    expect(fetched.filter((u) => u.endsWith("/running/")).length).toBe(0);
+  });
+
+  it("from the usual feed addresses when the page links to none", async () => {
+    web.set(`${W}/`, { body: html(""), type: "text/html" });
+    web.set(`${W}/rss.xml`, web.get(`${W}/feed/`)!);
+    web.delete(`${W}/feed/`);
+    const p = await watched(`${W}/`);
+    expect(p.feedUrl).toBe(`${W}/rss.xml`);
+  });
+
+  it("from a news sitemap with each post's title, named in robots.txt", async () => {
+    web.set(`${W}/`, { body: html(""), type: "text/html" });
+    web.delete(`${W}/feed/`);
+    web.set(`${W}/robots.txt`, { body: `User-agent: *\nSitemap: ${W}/sitemap_index.xml\n`, type: "text/plain" });
+    web.set(`${W}/sitemap_index.xml`, { body: `<sitemapindex><sitemap><loc>${W}/page-sitemap.xml</loc></sitemap><sitemap><loc>${W}/news-sitemap.xml</loc></sitemap></sitemapindex>` });
+    web.set(`${W}/page-sitemap.xml`, { body: `<urlset><url><loc>${W}/about</loc></url></urlset>` });
+    web.set(`${W}/news-sitemap.xml`, {
+      body: `<urlset xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"><url><loc>${W}/running/knees</loc><news:news><news:publication_date>2026-12-01T08:00:00Z</news:publication_date><news:title>Running with sore knees</news:title></news:news></url></urlset>`,
+    });
+    const p = await watched(`${W}/`);
+    expect(p).toMatchObject({ status: "watching", feedUrl: `${W}/news-sitemap.xml`, feedKind: "news_sitemap" });
+    const day = await postsOn("2026-12-01");
+    expect(Object.values(day)).toEqual([{ t: "Running with sore knees", p: p.id, s: ["sub_runknee", "sub_knee01", "sub_runs01"], u: `${W}/running/knees` }]);
+  });
+
+  it("needs a person when no feed is found, with words the help page quotes", async () => {
+    web.set(`${W}/`, { body: html(""), type: "text/html" });
+    web.delete(`${W}/feed/`);
+    const p = await watched(`${W}/`);
+    expect(p).toMatchObject({ status: "needs_you", problem: "no_feed", nextCheckAt: null });
+    expect(PROBLEM_TEXT[p.problem!]).toBe(NO_FEED_MESSAGE);
+    expect(nextStep(p, t)).toBeNull();
+  });
+
+  it("needs a person when their site turns automated readers away and the Google reader is off", async () => {
+    web.set(`${W}/robots.txt`, { status: 403, body: "<html>Forbidden</html>", type: "text/html" });
+    expect((await watched(`${W}/`)).problem).toBe("turned_away");
+  });
+
+  it("reads a site that turns readers away through Google, its news sitemap, titles from each address", async () => {
+    vi.stubEnv("COMPETITORS_GOOGLE_READER_ENABLED", "true");
+    web.set(`${W}/robots.txt`, { status: 403, body: "<html>Forbidden</html>", type: "text/html" });
+    const read = vi.fn(async (prompt: string): Promise<UrlReadResult> => {
+      const ok = (url: string, text: string) => ({ text, retrieved: [{ url, status: "URL_RETRIEVAL_STATUS_SUCCESS" }] }) as unknown as UrlReadResult;
+      if (prompt.includes("robots.txt")) return ok(`${W}/robots.txt`, `User-agent: *\nSitemap: ${W}/news-sitemap.xml`);
+      return ok(`${W}/news-sitemap.xml`, `KIND: urlset\n${W}/running/knee-pain-after-a-run 2026-12-01\n${W}/food/what-to-eat 2026-11-30\n${W}/sleep/naps 2026-11-29`);
+    });
+    const usage = { check: vi.fn(async () => ({ ok: true })), recordModel: vi.fn(async () => undefined), recordSearches: vi.fn(async () => undefined), recordImages: vi.fn(async () => undefined) };
+    deps = { ...deps, readWithGoogle: read, usage: usage as unknown as StepDeps["usage"] };
+    const r = await watchPublisher(ctx, { address: `${W}/` }, deps);
+    if (!r.ok) throw new Error(r.error);
+    // Turned away, then robots.txt and the news sitemap through Google, one call a step, then the first check.
+    const p = (await advancePublisher(ctx, r.value.id, t + 20_000, deps))!;
+    expect(p).toMatchObject({ status: "watching", reader: "google", feedKind: "news_sitemap", feedUrl: `${W}/news-sitemap.xml`, learningUntil: new Date(T0 + 30 * DAY).toISOString() });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(Object.values(await postsOn("2026-12-01"))).toEqual([{ t: "Knee pain after a run", p: p.id, s: ["sub_runknee", "sub_knee01", "sub_runs01"], u: `${W}/running/knee-pain-after-a-run` }]);
+    // Nothing read directly past robots.txt, which turned us away.
+    expect(fetched.filter((u) => !u.endsWith("/robots.txt"))).toEqual([]);
+  });
+});
+
+describe("a publisher's history", () => {
+  it("counts a WordPress site's posts of the last 90 days into their days, and isn't learning when they all came back", async () => {
+    web.set(`${W}/wp-json/wp/v2/posts?page=1`, { body: wp(["/running/old-knees", "Knee braces for runners", "2026-10-01"], ["/food/oats", "Oats before a long run", "2026-11-30"]), type: "application/json" });
+    const p = await watched(`${W}/`);
+    expect(p.learningUntil).toBeNull();
+    expect(Object.values(await postsOn("2026-10-01"))).toEqual([{ t: "Knee braces for runners", p: p.id, s: ["sub_runknee", "sub_knee01", "sub_runs01"], u: `${W}/running/old-knees` }]);
+    // The same post in the feed and the history is counted once.
+    expect(Object.keys(await postsOn("2026-11-30"))).toHaveLength(1);
+    expect(p.ring).toHaveLength(4);
+  });
+
+  it("keeps only the section's posts for a section, and learns until 30 days after the oldest when the cap cut it short", async () => {
+    const full = Array.from({ length: 100 }, (_, i): [string, string, string] => [`/running/p${i}`, `Running post ${i}`, new Date(T0 - (1 + (i % 10)) * DAY).toISOString().slice(0, 10)]);
+    web.set(`${W}/wp-json/wp/v2/posts?page=1`, { body: wp(...full, ["/food/x", "Food", "2026-11-20"]), type: "application/json" });
+    web.set(`${W}/wp-json/wp/v2/posts?page=2`, { body: wp(...full.map(([path, title]): [string, string, string] => [`${path}b`, `${title}b`, "2026-11-20"])), type: "application/json" });
+    const p = await watched(`${W}/running/`);
+    expect(fetched.some((u) => u.includes("page=2"))).toBe(true);
+    expect(p.learningUntil).toBe(new Date(Date.parse("2026-11-20") + 30 * DAY).toISOString());
+    const days = await readDays(ctx, lastDays(T0, 30), { db });
+    // 200 of the section's posts from history and the 2 in its feed; the other section's post is left out.
+    expect(countPosts(days, [p.id]).byPublisher[p.id]!.posts).toBe(202);
+  });
+
+  it("is learning for 30 days when the site has no posts API, or robots.txt keeps us from it", async () => {
+    let p = await watched(`${W}/`);
+    expect(p.learningUntil).toBe(new Date(T0 + 30 * DAY).toISOString());
+    web.set(`${W}/robots.txt`, { body: "User-agent: *\nDisallow: /wp-json/\n", type: "text/plain" });
+    web.set(`${W}/wp-json/wp/v2/posts?page=1`, { body: wp(["/food/oats", "Oats", "2026-11-30"]), type: "application/json" });
+    fetched = [];
+    p = await watched(`${W}/running/`);
+    expect(fetched.some((u) => u.includes("/wp-json/"))).toBe(false);
+    expect(p.learningUntil).toBe(new Date(T0 + 30 * DAY).toISOString());
+    expect(learningUntil({ coveredFrom: "2026-10-01" }, T0)).toBeNull();
+  });
+});
+
+describe("the daily check", () => {
+  it("counts only posts not in the ring, and looks again tomorrow", async () => {
+    let p = await watched(`${W}/`);
+    t += DAY;
+    web.set(`${W}/feed/`, { body: rss(["/running/new", "Easy runs for beginners", "2026-12-03"], ["/running/knees", "Running after 50: what the research says", "2026-12-01"]), type: "application/rss+xml" });
+    p = (await advancePublisher(ctx, p.id, t + 60_000, deps))!;
+    expect(p.ring[0]).toBe(postHash(`${W}/running/new`));
+    expect(p.ring).toHaveLength(4);
+    expect(p.nextCheckAt).toBe(new Date(t + DAY).toISOString());
+    expect(Object.keys(await postsOn("2026-12-03"))).toEqual([postHash(`${W}/running/new`)]);
+    // Not due again until tomorrow.
+    expect(nextStep(p, t + 60_000)).toBeNull();
+  });
+
+  it("looks again in 6 hours when every item in the feed is new, as posts may have been missed", async () => {
+    let p = await watched(`${W}/`);
+    t += DAY;
+    web.set(`${W}/feed/`, { body: rss(["/a", "One", "2026-12-03"], ["/b", "Two", "2026-12-03"]), type: "application/rss+xml" });
+    p = (await advancePublisher(ctx, p.id, t + 60_000, deps))!;
+    expect(p.nextCheckAt).toBe(new Date(t + 6 * 3_600_000).toISOString());
+  });
+
+  it("writes a post again harmlessly when a step is retried, so it never counts twice", async () => {
+    const p = await watched(`${W}/`);
+    const before = await readDays(ctx, ["2026-11-29", "2026-11-30", "2026-12-01"], { db });
+    // A crash after writing the days but before saving the ring: the check runs again.
+    Object.assign(db.raw("publishers", p.id)!, { ring: [], lastCheckAt: new Date(T0).toISOString(), nextCheckAt: new Date(T0).toISOString() });
+    await advancePublisher(ctx, p.id, t + 60_000, deps);
+    expect(await readDays(ctx, ["2026-11-29", "2026-11-30", "2026-12-01"], { db })).toEqual(before);
+    expect(countPosts(before, [p.id]).posts).toBe(3);
+  });
+
+  it("matches each title to up to 3 subjects at the cut off, nearest first, in one embedding batch", async () => {
+    const p = await watched(`${W}/`);
+    const all = Object.values({ ...(await postsOn("2026-12-01")), ...(await postsOn("2026-11-30")), ...(await postsOn("2026-11-29")) });
+    const by = Object.fromEntries(all.map((x) => [x.t, x.s]));
+    expect(by["Running after 50: what the research says"]).toEqual(["sub_runs01", "sub_runknee"]);
+    // As close to both: each kept, by id.
+    expect(by["Oats before a long run"]).toEqual(["sub_food01", "sub_runs01"]);
+    expect(by["Short naps and recovery"]).toEqual([]);
+    expect(TITLE_MATCH).toBeGreaterThan(0.5);
+    // One batch: the titles and the subjects together.
+    expect(embed).toHaveBeenCalledTimes(2);
+    expect(loadSubjects).toHaveBeenCalledTimes(1);
+    expect(p.status).toBe("watching");
+  });
+
+  it("keeps posts with no subjects when meaning can't be had, and still counts them", async () => {
+    embed.mockImplementation(async () => {
+      throw new Error("down");
+    });
+    const p = await watched(`${W}/`);
+    const days = await readDays(ctx, ["2026-11-29", "2026-11-30", "2026-12-01"], { db });
+    expect(countPosts(days, [p.id]).byPublisher[p.id]).toEqual({ posts: 3, onSubjects: 0, bySubject: {} });
+  });
+
+  it("tries again tomorrow when the feed can't be read, and after 3 in a row needs a person", async () => {
+    let p = await watched(`${W}/`);
+    web.delete(`${W}/feed/`);
+    for (let i = 1; i <= 3; i += 1) {
+      t = Date.parse(p.nextCheckAt!);
+      p = (await advancePublisher(ctx, p.id, t + 60_000, deps))!;
+      expect(p.failures).toBe(i);
+    }
+    expect(p).toMatchObject({ status: "needs_you", problem: "feed_unreachable" });
+  });
+
+  it("never puts a publisher on the brand map, and never touches another brand", async () => {
+    vi.stubEnv("BRAND_MAP_ENABLED", "true");
+    const map = { tenantId: "ten_A", rev: 1, identity: { name: "Acme Physio" }, subjects: [{ id: "sub_runs01", name: "Running", questions: [{ id: "q_runs01", text: "How do I start running?" }] }], names: [] };
+    db.seed("brand_maps", "bm_ten_A", structuredClone(map));
+    db.seed("publishers", "pub_bbbbbbbbbbbb", { tenantId: "ten_B", name: "Theirs", address: `${W}/`, status: "finding", ring: [] });
+    deps = { ...deps, loadSubjects: undefined };
+    const p = await watched(`${W}/`);
+    expect(db.raw("brand_maps", "bm_ten_A")).toEqual(map);
+    // The map's subjects were read for matching, from the map itself.
+    expect(Object.values(await postsOn("2026-12-01"))[0]!.s).toEqual(["sub_runs01"]);
+    expect(db.raw("publishers", "pub_bbbbbbbbbbbb")).toMatchObject({ tenantId: "ten_B", status: "finding" });
+    expect(db.raw("publisher_days", dayDocId("ten_B", "2026-12-01"))).toBeUndefined();
+    expect(p.status).toBe("watching");
+  });
+});

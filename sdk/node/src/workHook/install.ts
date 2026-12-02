@@ -337,6 +337,8 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
     return 1;
   }
   const before = readConfig(d.paths);
+  // Another copy, or a key given in this terminal: chats already open start new sessions with it.
+  const moved = !!before && (copyOrigin(before.url) !== url || !!given);
   if (before && (before.store !== store || before.account !== account)) await forgetKey({ store: before.store, account: before.account }, { paths: d.paths, run: d.run }).catch(() => null);
   writeConfig(d.paths, { v: 1, url, store, account, installedAt: now.toISOString(), version: HOOK_VERSION });
 
@@ -346,6 +348,7 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
   d.out("");
   d.out(`Done. The key is in ${STORE_WORDS[store]}${store === "file" ? "" : `, under ${KEY_SERVICE}`}.`);
   d.out("Claude Code picks the hooks up by itself, in every folder you trust. Each chat from now on is a coding session in Work.");
+  if (moved) d.out(`Chats already open move to ${url} at their next turn, each as a new coding session.`);
   d.out("To stop: npx -y @yougrowai/node work-hook uninstall");
   return 0;
 }

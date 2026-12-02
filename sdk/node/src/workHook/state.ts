@@ -27,7 +27,7 @@ import type { ChatStatus } from "./events.js";
 export type HookEnv = Readonly<Record<string, string | undefined>>;
 
 /** The package version this hook ships in; a part's answers and the update line name it. */
-export const HOOK_VERSION = "0.6.1";
+export const HOOK_VERSION = "0.6.2";
 export const HOOK_PACKAGE = "@yougrowai/node";
 
 const DAY_MS = 86_400_000;
@@ -144,6 +144,12 @@ export interface SessionState {
    */
   statusDue: (ChatStatus & { at: number }) | null;
   statusSent: ChatStatus | null;
+  /**
+   * Which copy and key Work's session was started through: the copy's address and a short hash of
+   * the key, never the key. A chat whose hook moved to another copy, or another key, starts a new
+   * session there at its next event. A state file from an older hook has none.
+   */
+  boundTo: string | null;
 }
 
 export function newSessionState(agentSessionId: string, now: number): SessionState {
@@ -173,6 +179,26 @@ export function newSessionState(agentSessionId: string, now: number): SessionSta
     titleFrom: null,
     statusDue: null,
     statusSent: null,
+    boundTo: null,
+  };
+}
+
+/**
+ * A chat's state with its Work session let go, for a chat whose hook now sends to another copy or
+ * key: it keeps the chat's own facts (its transcript file, folder, first commit, turns, waiting
+ * summaries and status) and forgets what belonged to the old session, so the next event starts a
+ * new one and its transcript goes again from the start.
+ */
+export function unbound(s: SessionState): SessionState {
+  return {
+    ...newSessionState(s.agentSessionId, s.startedAt),
+    transcriptPath: s.transcriptPath,
+    cwd: s.cwd,
+    startHead: s.startHead,
+    turns: s.turns,
+    lastEventAt: s.lastEventAt,
+    pending: s.pending,
+    statusDue: s.statusDue,
   };
 }
 

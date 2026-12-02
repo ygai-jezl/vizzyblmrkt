@@ -84,7 +84,7 @@ describe("merging the hooks", () => {
     expect(e.PreCompact.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" precompact', timeout: 5 });
     expect(e.PostCompact.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" compact', async: true });
     expect(e.SessionEnd.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" end', timeout: 5 });
-    expect(hookEntries({ cloud: true }).SessionStart.hooks[0]!.command).toBe("npx -y @yougrowai/node@0.6.1 work-hook run start");
+    expect(hookEntries({ cloud: true }).SessionStart.hooks[0]!.command).toBe("npx -y @yougrowai/node@0.6.2 work-hook run start");
   });
 
   it("adds, from 0.6.1, UserPromptSubmit, Notification for three types and StopFailure, all in the background, locally and for the cloud", () => {
@@ -94,9 +94,9 @@ describe("merging the hooks", () => {
     expect(e.StopFailure).toEqual({ hooks: [{ type: "command", command: 'node "$HOME/.yougrow/work-hook.mjs" failure', async: true }] });
     const cloud = hookEntries({ cloud: true });
     expect([cloud.UserPromptSubmit, cloud.Notification, cloud.StopFailure].map((x) => x.hooks[0]!.command)).toEqual([
-      "npx -y @yougrowai/node@0.6.1 work-hook run prompt",
-      "npx -y @yougrowai/node@0.6.1 work-hook run notify",
-      "npx -y @yougrowai/node@0.6.1 work-hook run failure",
+      "npx -y @yougrowai/node@0.6.2 work-hook run prompt",
+      "npx -y @yougrowai/node@0.6.2 work-hook run notify",
+      "npx -y @yougrowai/node@0.6.2 work-hook run failure",
     ]);
   });
 
@@ -133,7 +133,7 @@ describe("work-hook install", () => {
     expect(statSync(s.h.paths.keyFile).mode & 0o777).toBe(0o600);
     expect(readFileSync(s.settings, "utf8")).not.toContain(s.key);
     expect(written.env).toEqual({ EDITOR: "vim" });
-    expect(readConfig(s.h.paths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.6.1" });
+    expect(readConfig(s.h.paths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.6.2" });
     expect(readFileSync(s.h.paths.config, "utf8")).not.toContain(s.key);
     expect(s.out.join("\n")).not.toContain(s.key);
   });
@@ -143,7 +143,7 @@ describe("work-hook install", () => {
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(0);
     const folders = readdirSync(s.h.paths.hookRoot);
     expect(folders).toHaveLength(1);
-    expect(folders[0]).toMatch(/^0\.6\.1-[0-9a-f]{8}$/);
+    expect(folders[0]).toMatch(/^0\.6\.2-[0-9a-f]{8}$/);
     const dir = join(s.h.paths.hookRoot, folders[0]!);
     expect(readdirSync(dir).sort()).toEqual(["cli.js", "events.js", "git.js", "install.js", "keychain.js", "package.json", "run.js", "scan.js", "state.js", "title.js", "transcript.js"]);
     expect(JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))).toEqual({ type: "module" });
@@ -180,7 +180,7 @@ describe("work-hook install", () => {
       "  read -rs YOUGROW_WORK_KEY",
       "  echo",
       "  export YOUGROW_WORK_KEY",
-      `  npx -y @yougrowai/node@0.6.1 work-hook install ${COPY}`,
+      `  npx -y @yougrowai/node@0.6.2 work-hook install ${COPY}`,
       "  )",
     ]);
     const broken = setup();
@@ -202,15 +202,23 @@ describe("work-hook install", () => {
     s.out.length = 0;
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(0);
     expect(s.out).toContain("Using the key the earlier install saved on this computer.");
+    expect(s.out.join("\n")).not.toContain("Chats already open move");
     expect(s.sent.map((r) => r.headers.authorization)).toEqual([`Bearer ${s.key}`, `Bearer ${s.key}`]);
     expect(readFileSync(s.h.paths.keyFile, "utf8").trim()).toBe(s.key);
     expect(s.out.join("\n")).not.toContain(s.key);
+    // A key given in the terminal: chats already open move to it.
+    s.d.env = { YOUGROW_WORK_KEY: s.key };
+    s.out.length = 0;
+    expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(0);
+    expect(s.out).toContain(`Chats already open move to ${COPY} at their next turn, each as a new coding session.`);
+    s.d.env = {};
+    s.sent.length = 0;
     // Another copy's saved key is never sent here: it asks for one.
     s.out.length = 0;
     expect(await install({ url: "https://app.lumen.example", yes: true, keyStore: null }, s.d)).toBe(2);
     expect(s.out[0]).toBe("Paste these into your own terminal as one block, and paste your Work key when it asks:");
-    expect(s.out).toContain("  npx -y @yougrowai/node@0.6.1 work-hook install https://app.lumen.example");
-    expect(s.sent).toHaveLength(2);
+    expect(s.out).toContain("  npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example");
+    expect(s.sent).toHaveLength(0);
   });
 
   it("says to make a new key when the saved one no longer works", async () => {
@@ -222,7 +230,7 @@ describe("work-hook install", () => {
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(1);
     expect(s.out).toContain("Make a new key on Work keys, then paste these as one block and paste the new key when it asks:");
     expect(s.out).toContain("  printf 'Paste your Work key, then press Enter: '");
-    expect(s.out).toContain(`  npx -y @yougrowai/node@0.6.1 work-hook install ${COPY}`);
+    expect(s.out).toContain(`  npx -y @yougrowai/node@0.6.2 work-hook install ${COPY}`);
   });
 
   it("leaves settings it can't read as they are, and says what to add", async () => {

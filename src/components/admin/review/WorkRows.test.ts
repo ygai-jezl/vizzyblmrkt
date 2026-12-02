@@ -181,10 +181,10 @@ const hookOld: Item<"hook_old"> = {
   id: "work_hook:wk_laptopaaaaaaaaaaaaaa",
   kind: "work_agent",
   title: "Your hook on Laptop is out of date, so its transcripts stopped on 2 Dec.",
-  detail: "Update it in your own terminal: npx -y @yougrowai/node@0.6.1 work-hook install https://app.hearth.example",
+  detail: "Update it in your own terminal: npx -y @yougrowai/node@0.6.2 work-hook install https://app.hearth.example",
   href: "/admin/work/keys",
   action: "Open Work keys",
-  work: { kind: "hook_old", keyId: "wk_laptopaaaaaaaaaaaaaa", line: "npx -y @yougrowai/node@0.6.1 work-hook install https://app.hearth.example", href: "/admin/work/keys" },
+  work: { kind: "hook_old", keyId: "wk_laptopaaaaaaaaaaaaaa", line: "npx -y @yougrowai/node@0.6.2 work-hook install https://app.hearth.example", href: "/admin/work/keys" },
 };
 const agentSuggestion: Item<"suggestion"> = {
   ...suggestion,
@@ -266,7 +266,7 @@ describe("a coding agent's suggestion and a key about to expire", () => {
     const html = draw(WorkHookRow, { item: hookOld });
     expect(html).toContain("Your hook on Laptop is out of date, so its transcripts stopped on 2 Dec.");
     expect(html).toContain("<code");
-    expect(html).toContain("npx -y @yougrowai/node@0.6.1 work-hook install https://app.hearth.example");
+    expect(html).toContain("npx -y @yougrowai/node@0.6.2 work-hook install https://app.hearth.example");
     expect(words(html)).toEqual(["Open Work keys"]);
   });
 });

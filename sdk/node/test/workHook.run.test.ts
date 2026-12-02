@@ -286,6 +286,76 @@ describe("work-hook run, for a repo's committed hooks", () => {
   });
 });
 
+describe("a hook installed again, for another copy or another key", () => {
+  const OTHER = "https://app.lumen.example";
+  const NEW_SESSION = "ws_bcdefghijklmnopqrstu";
+
+  it("starts an open chat's session again where the hook sends now, at its next stop, with its whole transcript to send", async () => {
+    const { h, deps } = installed();
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" } }).d);
+    updateState(h.paths, SESSION_ID, 1_000_000, (s) => ({ ...s, offset: 5_000, nextPart: 4 }));
+    expect(readState(h.paths, SESSION_ID)!.boundTo).toMatch(/^https:\/\/app\.hearth\.example [0-9a-f]{16}$/);
+    writeConfig(h.paths, { v: 1, url: OTHER, store: "file", account: "app.lumen.example", installedAt: "2026-12-02T21:00:00.000Z", version: "0.6.2" });
+    const r = deps({ now: 1_010_000, answer: () => started({ session: NEW_SESSION }) });
+    await runHookEvent("stop", "installed", r.d);
+    expect(r.sent.map((s) => [s.url.startsWith(OTHER), s.json?.event])).toEqual([
+      [true, "start"],
+      [true, "stop"],
+    ]);
+    expect(r.sent[0]!.json).toMatchObject({ source: "resume" });
+    const s = readState(h.paths, SESSION_ID)!;
+    expect(s).toMatchObject({ session: NEW_SESSION, offset: 0, nextPart: 1, turns: 1 });
+    expect(s.boundTo!.startsWith(`${OTHER} `)).toBe(true);
+  });
+
+  it("does the same for a new key on the same copy, and never keeps the key itself", async () => {
+    const { h, deps } = installed();
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" } }).d);
+    const before = readState(h.paths, SESSION_ID)!.boundTo;
+    const key = madeUpWorkKey();
+    writeFileAtomic(h.paths.keyFile, `${key}\n`);
+    const r = deps({ now: 1_010_000, answer: () => started({ session: NEW_SESSION }) });
+    await runHookEvent("stop", "installed", r.d);
+    expect(r.sent.map((s) => s.json?.event)).toEqual(["start", "stop"]);
+    const after = readState(h.paths, SESSION_ID)!;
+    expect(after.boundTo).not.toBe(before);
+    expect(JSON.stringify(after)).not.toContain(key);
+  });
+
+  it("starts again once when Work doesn't know a session an older hook started, and keeps one Work knows", async () => {
+    const { h, deps } = installed();
+    updateState(h.paths, SESSION_ID, 1_000_000, (s) => ({ ...s, session: WORK_SESSION }));
+    let stops = 0;
+    const r = deps({ now: 1_010_000, answer: (x) => (x.json?.event === "stop" && stops++ === 0 ? answer(404, { error: "session_not_started" }) : started({ session: NEW_SESSION })) });
+    await runHookEvent("stop", "installed", r.d);
+    expect(r.sent.map((s) => s.json?.event)).toEqual(["stop", "start", "stop"]);
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ session: NEW_SESSION, refused: null });
+    expect(readState(h.paths, SESSION_ID)!.boundTo).toBeTruthy();
+    // An older chat Work does know: it stays as it is, now marked as going through this copy and key.
+    const other = "7f3c2a10-5b9d-4e1f-8c6a-000000000004";
+    updateState(h.paths, other, 1_000_000, (s) => ({ ...s, session: WORK_SESSION }));
+    const k = deps({ input: { session_id: other }, now: 1_020_000 });
+    await runHookEvent("stop", "installed", k.d);
+    expect(k.sent.map((s) => s.json?.event)).toEqual(["stop"]);
+    expect(readState(h.paths, other)).toMatchObject({ session: WORK_SESSION });
+    expect(readState(h.paths, other)!.boundTo).toBeTruthy();
+  });
+
+  it("stays out once a session it started here was removed in Work, until the chat starts again", async () => {
+    const { h, deps } = installed();
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" } }).d);
+    const r = deps({ now: 1_010_000, answer: () => answer(404, { error: "session_not_started" }) });
+    await runHookEvent("stop", "installed", r.d);
+    expect(r.sent.map((s) => s.json?.event)).toEqual(["stop"]);
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ session: null, refused: "session_gone" });
+    const later = deps({ now: 1_080_000 });
+    await runHookEvent("stop", "installed", later.d);
+    expect(later.sent).toHaveLength(0);
+    await runHookEvent("start", "installed", deps({ input: { source: "resume" }, now: 1_090_000 }).d);
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ session: WORK_SESSION, refused: null });
+  });
+});
+
 describe("the chat's state", () => {
   it("keeps what each chat sent apart, so six at once never mix", async () => {
     const { h, deps } = installed();

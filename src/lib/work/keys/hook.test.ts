@@ -137,6 +137,25 @@ describe("the hook's door", () => {
     }
     expect((await getWorkSession(ORG, b.session, "us", w.deps as WorkSessionStores))!.title).toBe("Export notes as Markdown");
   });
+
+  it("takes what the chat is doing now (hook 0.6.1) within the key's hook limit, and refuses a status it doesn't know", async () => {
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "true");
+    const { header } = await storedKey(w.control, NINA, LUMEN_US);
+    const b = await json(await handleWorkSessionEvent(post(header, start()), deps));
+    const r = await handleWorkSessionEvent(post(header, { v: 1, event: "status", agentSessionId: agentId(1), status: "needs_you", why: "question" }), deps);
+    expect(r.status).toBe(200);
+    expect(await json(r)).toMatchObject({ session: b.session, context: "" });
+    expect((await getWorkSession(ORG, b.session, "us", w.deps as WorkSessionStores))!.activity).toMatchObject({ status: "needs_you", why: "question" });
+    for (const bad of [{ status: "sleeping" }, { status: "working", why: "bored" }, { why: "idle" }]) {
+      expect((await handleWorkSessionEvent(post(header, { v: 1, event: "status", agentSessionId: agentId(1), ...bad }), deps)).status, JSON.stringify(bad)).toBe(400);
+    }
+    // Words sent beside a status are never kept.
+    expect((await handleWorkSessionEvent(post(header, { v: 1, event: "status", agentSessionId: agentId(1), status: "waiting", message: "Claude needs your permission" }), deps)).status).toBe(200);
+    expect(JSON.stringify(await getWorkSession(ORG, b.session, "us", w.deps as WorkSessionStores))).not.toContain("permission");
+    over.add(KEY_HOOK_LIMIT.prefix);
+    const limited = await handleWorkSessionEvent(post(header, { v: 1, event: "status", agentSessionId: agentId(1), status: "working" }), deps);
+    expect(limited.status).toBe(429);
+  });
 });
 
 describe("the session read", () => {

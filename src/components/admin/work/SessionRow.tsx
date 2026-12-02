@@ -114,7 +114,7 @@ export function SessionRow({ row, taskRef }: { row: SessionRowView; taskRef: num
         ))}
         <span className="inline-flex items-center gap-1">
           <Clock size={12} aria-hidden />
-          {row.closedLine ?? upperFirst(row.lastActive)}
+          {row.closedLine ?? row.status ?? upperFirst(row.lastActive)}
         </span>
       </p>
       {notes.length ? (

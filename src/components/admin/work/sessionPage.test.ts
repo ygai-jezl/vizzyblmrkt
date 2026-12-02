@@ -27,7 +27,7 @@ const notes = [
 function view(can: SessionCan, o: { title?: string | null; titles?: boolean } = {}): SessionPageView {
   const row = sessionRow(
     { session: { ...session, title: o.title ?? null }, keyName: "Studio Mac", notes, tasks: [], can, transcriptLine: "Only Tom, Hearth Bakery's admins and its owners can open this transcript." },
-    { me: "uid_priya", names: { uid_tom: "Tom" }, now: new Date("2026-11-26T10:00:00.000Z"), timeZone: "Asia/Singapore", titles: o.titles ?? true },
+    { me: "uid_priya", names: { uid_tom: "Tom" }, now: new Date("2026-11-26T10:00:00.000Z"), timeZone: "Asia/Singapore", titles: o.titles ?? true, status: true },
   );
   return { id: session.id, row, tasks: [], facts: [], openers: row.transcriptLine, transcript: { kind: "none", line: SESSION_COPY.noTranscript } };
 }
@@ -67,6 +67,20 @@ describe("the session page's name", () => {
     const off = renderToStaticMarkup(createElement(SessionPage, { view: view(CAN, { title: "Order cut-off time", titles: false }) }));
     expect(h1(off)).toBe("Claude Code, with Tom&#x27;s key Studio Mac");
     expect(off).not.toContain("Order cut-off time");
+  });
+});
+
+describe("the session page's status", () => {
+  it("says what the chat is doing now in place of last active while it is fresh, and last active after", () => {
+    const fresh = view(CAN);
+    fresh.row = sessionRow(
+      { session: { ...session, activity: { status: "needs_you", why: "permission", at: "2026-11-26T09:55:00.000Z" } }, keyName: "Studio Mac", notes, tasks: [], can: CAN, transcriptLine: "" },
+      { me: "uid_priya", names: { uid_tom: "Tom" }, now: new Date("2026-11-26T10:00:00.000Z"), timeZone: "Asia/Singapore", titles: true, status: true },
+    );
+    const html = renderToStaticMarkup(createElement(SessionPage, { view: fresh }));
+    expect(html).toContain("<span>Needs Tom: permission</span>");
+    expect(html).not.toContain("last active");
+    expect(renderToStaticMarkup(createElement(SessionPage, { view: view(CAN) }))).toContain("<span>last active");
   });
 });
 

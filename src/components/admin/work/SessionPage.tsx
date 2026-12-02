@@ -84,7 +84,7 @@ export function SessionPage({ view }: { view: SessionPageView }) {
             {row.prs.map((p) => (
               <span key={p}>{p}</span>
             ))}
-            <span>{row.lastActive}</span>
+            <span>{row.status ?? row.lastActive}</span>
             <Chip tone={STATE_TONE[row.state]}>{row.stateLabel}</Chip>
           </p>
         </div>

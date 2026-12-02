@@ -198,6 +198,24 @@ describe("the Log", () => {
     expect((await screen()).agents.sessions!.rows[0]!.title).toBeNull();
   });
 
+  it("says what a session's chat is doing now on Today and on its task while WORK_SESSION_STATUS_ENABLED is on", async () => {
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "true");
+    await sessionEvent(nina, { v: 1, event: "start", agentSessionId: agentId(6), source: "startup", where: "local" });
+    await sessionEvent(nina, { v: 1, event: "status", agentSessionId: agentId(6), status: "needs_you", why: "permission" });
+    const on = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);
+    if (!on.ok) throw new Error(on.message);
+    expect(on.screen.agents.notLinked?.rows[0]!.line).toBe("Needs you: permission");
+    await sessionEvent(nina, { v: 1, event: "start", agentSessionId: agentId(7), source: "startup", where: "local", branch: `feat/work-${t.ref}-export-notes` });
+    await sessionEvent(nina, { v: 1, event: "status", agentSessionId: agentId(7), status: "working" });
+    expect((await screen()).agents.sessions!.rows[0]).toMatchObject({ status: "Working now" });
+    expect((await screen(PEOPLE.sam)).agents.sessions!.rows[0]).toMatchObject({ status: "Working now" });
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "");
+    const off = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);
+    if (!off.ok) throw new Error(off.message);
+    expect(off.screen.agents.notLinked?.rows[0]!.line).toMatch(/^last active/);
+    expect((await screen()).agents.sessions!.rows[0]!.status).toBeNull();
+  });
+
   it("reads nothing about coding agents with Work keys off", async () => {
     vi.stubEnv("WORK_KEYS_ENABLED", "");
     const r = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);

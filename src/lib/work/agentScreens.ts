@@ -4,7 +4,7 @@ import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { namesFor } from "./agentApi";
 import { decisionOrder } from "./buildGate";
 import { decisionDraftOf, WORK_DECISION_DRAFT_ACTION } from "./draft";
-import { isWorkKeysEnabled, isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "./flags";
+import { isWorkKeysEnabled, isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "./flags";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { buildsSoftware } from "./keys/software";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
@@ -116,7 +116,7 @@ async function taskSessions(scope: WorkScope, page: WorkTaskPage, names: Record<
     const notes = [f.summary, f.closing].filter((n): n is NonNullable<typeof n> => n !== null);
     return sessionRow(
       { session: s, keyName: f.keyName, notes, tasks: [{ id: task.id, ref: task.ref }], can: sessionCan(scope, s, { seesTask: true, onTask: task.id }), transcriptLine },
-      { me: scope.userId, names, now, timeZone: page.timeZone, titles: isWorkSessionTitlesEnabled() },
+      { me: scope.userId, names, now, timeZone: page.timeZone, titles: isWorkSessionTitlesEnabled(), status: isWorkSessionStatusEnabled() },
     );
   });
   return { rows, more: read.more };
@@ -198,7 +198,7 @@ export async function logAgentsFor(scope: WorkScope, day: LogDayView, have: Read
   );
 
   const now = nowOf(deps);
-  const ctx = { me: scope.userId, names, now, timeZone: day.timeZone, titles: isWorkSessionTitlesEnabled() };
+  const ctx = { me: scope.userId, names, now, timeZone: day.timeZone, titles: isWorkSessionTitlesEnabled(), status: isWorkSessionStatusEnabled() };
   const ids = day.inFlight.flatMap((f) => (f.sessionId ? [f.sessionId] : []));
   const [found, unlinked] = await Promise.all([
     ids.length ? sessionsInFlight(scope, ids, deps).catch(() => new Map()) : Promise.resolve(new Map()),

@@ -23,7 +23,7 @@ import {
   type WorkWrite,
 } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
-import { isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "../flags";
+import { isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "../flags";
 import { reserveKeyDay } from "../keys/service";
 import { recordsSessions, WORK_KEY_LIMITS, type WorkKey } from "../keys/types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "../keys/words";
@@ -463,6 +463,8 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
   const scope = withSession(call.scope, id);
   const region = call.brand.region;
   const org = scope.organisationId;
+  // What the chat is doing now (hook 0.6.1): kept only while the switch is on, else taken and dropped.
+  const statusOn = isWorkSessionStatusEnabled();
 
   if (e.event === "start") {
     const had = await getWorkSession(org, id, region, deps);
@@ -494,6 +496,8 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
           branch: e.branch ?? cur.branch,
           folder: e.folder ?? cur.folder,
           head: e.head ?? cur.head,
+          // A resume starts with no status; a compaction mid turn keeps the one it had.
+          ...(statusOn && e.source !== "compact" && cur.activity ? { activity: null } : {}),
           updatedAt: at,
         };
       },
@@ -524,6 +528,7 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
           branch: e.branch ?? cur.branch,
           commits: e.commits?.length ? withCommits(cur.commits, e.commits) : cur.commits,
           title: e.title ?? cur.title,
+          ...(statusOn && e.status ? { activity: { status: e.status, why: null, at } } : {}),
           updatedAt: at,
         },
       deps,
@@ -531,6 +536,12 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
     let s = r.ok ? r.session : had;
     s = await linkByBranch(scope, s, deps);
     return { ok: true, status: 200, value: await answerFor(call, scope, s, deps, { context: false }) };
+  }
+
+  if (e.event === "status") {
+    if (!statusOn) return { ok: true, status: 200, value: await answerFor(call, scope, had, deps, { context: false }) };
+    const r = await changeWorkSession(org, id, region, (cur) => cur && { ...cur, lastAt: at, lastDay: day, activity: { status: e.status, why: e.why ?? null, at }, updatedAt: at }, deps);
+    return { ok: true, status: 200, value: await answerFor(call, scope, r.ok ? r.session : had, deps, { context: false }) };
   }
 
   if (e.event === "compact") {

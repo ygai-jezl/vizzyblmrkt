@@ -13,8 +13,10 @@ import {
   SESSION_AGENT_LINES,
   SESSION_COPY,
   sessionAgentLine,
+  SESSION_STATUS_WORDS,
   sessionRow,
   sessionsSection,
+  sessionStatusOf,
   sessionTitleOf,
   sessionWhoWords,
   transcriptOpenersLine,
@@ -30,7 +32,7 @@ const PRIYA_KEY = `wk_${"priyalaptop".padEnd(20, "a")}`;
 const TZ = "Asia/Singapore";
 const NOW = new Date("2026-11-26T10:00:00.000Z");
 const names = { uid_tom: "Tom", uid_priya: "Priya", uid_mara: "Mara" };
-const ctx = { me: "uid_priya", names, now: NOW, timeZone: TZ, titles: true };
+const ctx = { me: "uid_priya", names, now: NOW, timeZone: TZ, titles: true, status: true };
 const CAN: SessionCan = { remove: true, close: true, link: true, unlink: true, openTranscript: true, removeNoteText: true };
 const hearth = (over: Partial<WorkSession> & { keyId: string }) => aSession({ organisationId: "org_ten_hearth", brandId: "ten_hearth", region: "asia", repo: { provider: "github", name: "hearth-example/orders-site" }, ...over });
 
@@ -182,6 +184,62 @@ describe("Today (screen 11)", () => {
     // Names off, or a chat with none yet (an older hook, or Claude Code hasn't named it): as before.
     expect(notLinkedView([item], { ...ctx, titles: false })!.rows[0]).toMatchObject({ name: "Claude Code, with your key Laptop", line: "dev · last active just now" });
     expect(notLinkedView([{ ...item, session: { ...s, title: null } }], ctx)!.rows[0]).toMatchObject({ name: "Claude Code, with your key Laptop", line: "dev · last active just now" });
+  });
+});
+
+describe("what a session's chat is doing now (WORK_SESSION_STATUS_ENABLED)", () => {
+  const at = (minutesAgo: number) => new Date(NOW.getTime() - minutesAgo * 60_000).toISOString();
+  const tom = hearth({ keyId: TOM_KEY, userId: "uid_tom", branch: "feat/work-42-order-cutoff", lastAt: at(2), activity: { status: "waiting", why: null, at: at(2) } });
+
+  it("says it in words, for the session's own person and for anyone else", () => {
+    const of = (status: "working" | "waiting" | "needs_you" | "failed", why: "idle" | "permission" | "question" | null, me = "uid_tom") => sessionStatusOf({ ...tom, activity: { status, why, at: at(1) } }, { ...ctx, me });
+    expect(of("working", null)).toBe("Working now");
+    expect(of("waiting", null)).toBe("Waiting for you");
+    expect(of("waiting", "idle")).toBe("Waiting for you");
+    expect(of("needs_you", "permission")).toBe("Needs you: permission");
+    expect(of("needs_you", "question")).toBe("Needs you: a question");
+    expect(of("needs_you", null)).toBe("Needs you");
+    expect(of("failed", null)).toBe("Stopped on an error");
+    expect(of("waiting", null, "uid_priya")).toBe("Waiting for Tom");
+    expect(of("needs_you", "permission", "uid_priya")).toBe("Needs Tom: permission");
+    expect(sessionStatusOf({ ...tom, userId: "uid_gone" }, ctx)).toBe("Waiting for its person");
+  });
+
+  it("shows in place of last active while fresh, then last active again; never while switched off, paused or closed, or with none", () => {
+    expect(sessionRow({ session: tom, keyName: "Studio Mac", notes: [], tasks: [], can: CAN, transcriptLine: "" }, ctx)).toMatchObject({ status: "Waiting for Tom", lastActive: "last active 2 minutes ago" });
+    const stale = { ...tom, activity: { status: "working" as const, why: null, at: at(31) } };
+    expect(sessionStatusOf(stale, ctx)).toBeNull();
+    expect(sessionStatusOf({ ...tom, activity: { status: "working", why: null, at: at(29) } }, ctx)).toBe("Working now");
+    expect(sessionStatusOf(tom, { ...ctx, status: false })).toBeNull();
+    expect(sessionStatusOf({ ...tom, state: "paused" }, ctx)).toBeNull();
+    expect(sessionStatusOf({ ...tom, state: "closed" }, ctx)).toBeNull();
+    expect(sessionStatusOf({ ...tom, activity: undefined }, ctx)).toBeNull();
+    expect(sessionStatusOf({ ...tom, activity: null }, ctx)).toBeNull();
+  });
+
+  it("ends Today's live line and the Not linked line with it, and keeps Paused once the chat ended", () => {
+    expect(inFlightSessionLine({ session: tom, keyName: "Studio Mac", summary: null }, ctx).line).toBe("Claude Code, with Tom's key Studio Mac · feat/work-42-order-cutoff · Waiting for Tom");
+    expect(inFlightSessionLine({ session: tom, keyName: "Studio Mac", summary: null }, { ...ctx, status: false }).line).toBe("Claude Code, with Tom's key Studio Mac · feat/work-42-order-cutoff · last active 2 minutes ago");
+    const paused = { ...tom, state: "paused" as const, endedAt: at(1) };
+    expect(inFlightSessionLine({ session: paused, keyName: "Studio Mac", summary: null }, ctx).line).toMatch(/· Paused 1 minute ago$/);
+    const mine = { ...tom, userId: "uid_priya", keyId: PRIYA_KEY, activity: { status: "needs_you" as const, why: "question" as const, at: at(1) } };
+    expect(notLinkedView([{ session: mine, keyName: "Laptop", can: { link: true, close: true } }], ctx)!.rows[0]!.line).toBe("feat/work-42-order-cutoff · Needs you: a question");
+    expect(notLinkedView([{ session: { ...mine, state: "paused", endedAt: at(1) }, keyName: "Laptop", can: { link: true, close: true } }], ctx)!.rows[0]!.line).toBe("feat/work-42-order-cutoff · paused 1 minute ago");
+  });
+
+  it("gives agents the status and when it was set, and nothing with none", () => {
+    const by = { kind: "coding_agent" as const, keyId: TOM_KEY, name: "Claude Code, with Tom's key" };
+    const line = sessionAgentLine({ session: { ...tom, activity: { status: "needs_you", why: "permission", at: "2026-11-26T09:58:00.000Z" } }, summary: null, closing: null, refs: [] }, { timeZone: TZ, today: "2026-11-26", by, person: "Tom" });
+    expect(line.status).toEqual({ kind: "needs_you", why: "permission", since: "Today, 17:58" });
+    expect(sessionAgentLine({ session: { ...tom, activity: undefined }, summary: null, closing: null, refs: [] }, { timeZone: TZ, today: "2026-11-26", by, person: "Tom" })).not.toHaveProperty("status");
+  });
+
+  it("keeps to the house style", () => {
+    const words = [SESSION_STATUS_WORDS.working(), SESSION_STATUS_WORDS.waiting("you"), SESSION_STATUS_WORDS.needsYou("you"), SESSION_STATUS_WORDS.permission("Tom"), SESSION_STATUS_WORDS.question("you"), SESSION_STATUS_WORDS.failed()];
+    for (const w of words) {
+      expect(dashesIn(w), w).toEqual([]);
+      expect(aiTellsIn(w), w).toEqual([]);
+    }
   });
 });
 

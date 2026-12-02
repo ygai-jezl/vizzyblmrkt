@@ -11,3 +11,14 @@ import { isCompetitorsEnabled } from "@/lib/competitors/flags";
 export function isPublishersEnabled(): boolean {
   return isCompetitorsEnabled() && process.env.PUBLISHERS_ENABLED === "true";
 }
+
+/**
+ * Publisher reads: the posts a publisher wrote on the brand's subjects (those Publishers matched)
+ * are read in full, within each plan's monthly publisher reads, and what they say is kept apart
+ * from competitors: the question each answers, its main points in our words, its figures and who
+ * it names. Off unless "true": listed "false" in apphosting.yaml. Needs PUBLISHERS_ENABLED. Off: no
+ * article is read, no row or line about them shows anywhere, and Vizzy's tool reads as before.
+ */
+export function isPublisherArticlesEnabled(): boolean {
+  return isPublishersEnabled() && process.env.PUBLISHER_ARTICLES_ENABLED === "true";
+}

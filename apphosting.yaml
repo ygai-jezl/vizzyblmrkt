@@ -1206,6 +1206,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Publisher reads: the posts a publisher wrote on the brand's subjects read in full, within the
+  # plan's monthly publisher reads, kept apart from competitors (needs PUBLISHERS_ENABLED; per brand,
+  # the publisher_articles feature).
+  - variable: PUBLISHER_ARTICLES_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Brand search: one index per brand that finds what it wrote by words and by meaning, in its
   # own Firestore Enterprise database per region (npm run selfhost -- --apply addon:search).
   # Embeds with Gemini. Per brand: the brand_search feature. Keep the index (write on save, the

@@ -22,6 +22,7 @@
 #   #                                 #   (incl. a custom role on the two *_raw_changelog tables that only
 #   #                                 #   reads and rewrites rows, for the anonymising sweep, ADR-0036)
 #   ./setup.sh timetravel <project>   # set each dataset's time travel window to 48 hours (ADR-0036)
+#   (BQ_REWRITER_ROLE_ID=<id> picks another id for the custom role, if iam says the default is taken)
 #   ./setup.sh backfill   <project>   # import existing rows for both collections x 3 regions
 #   ./setup.sh validate   <project>   # print BQ row counts to compare against Firestore
 #   ./setup.sh verify     <project>   # show datasets / tables / views / IAM
@@ -66,8 +67,9 @@ COLLECTIONS=("signups" "email_events")
 # this long, then 7 days in Google's fail-safe, which can't be changed.
 TIME_TRAVEL_HOURS=48
 # The custom role the sweep's table grants use (ADR-0036): read and rewrite a table's rows, and
-# nothing else (no table delete, no schema change, no other table).
-REWRITER_ROLE_ID="yougrowChangelogRewriter"
+# nothing else (no table delete, no schema change, no other table). BQ_REWRITER_ROLE_ID picks
+# another id, for a project where this one was deleted for good (iam says when).
+REWRITER_ROLE_ID="${BQ_REWRITER_ROLE_ID:-yougrowChangelogRewriter}"
 REWRITER_PERMISSIONS="bigquery.tables.get,bigquery.tables.getData,bigquery.tables.updateData"
 
 # region | firestore database id | BQ dataset | BQ dataset location | functions/trigger location | firestore instance location
@@ -255,21 +257,47 @@ grant_dataset_viewer() { # <dataset>: dataset IAM via the access-entry method
   rm -f "${tmp}" "${tmp}.new"
 }
 
-ensure_rewriter_role() { # the project's custom role, created or brought back to exactly its permissions
-  local state
+rewriter_role_id_taken() { # a role deleted for good keeps its id reserved: say so, plainly
+  echo "    ⚠️  The custom role ${REWRITER_ROLE_ID} was deleted too long ago to undelete (Google allows 7 days),"
+  echo "        and Google keeps a deleted role's id from being reused for up to 44 days after the delete."
+  echo "        Use another id, here and for verify:"
+  echo "          BQ_REWRITER_ROLE_ID=${REWRITER_ROLE_ID}2 ./setup.sh iam ${PROJECT}"
+}
+
+ensure_rewriter_role() { # the project's custom role: created, undeleted, or brought back to exactly its permissions
+  local state out
+  if ! [[ "${REWRITER_ROLE_ID}" =~ ^[A-Za-z0-9_.]{3,64}$ ]]; then
+    echo "    ⚠️  BQ_REWRITER_ROLE_ID must be 3 to 64 letters, digits, underscores or periods." >&2
+    return 1
+  fi
   state="$(gcloud iam roles describe "${REWRITER_ROLE_ID}" --project="${PROJECT}" --format='value(deleted)' 2>/dev/null || echo missing)"
   case "${state}" in
     missing)
-      gcloud iam roles create "${REWRITER_ROLE_ID}" --project="${PROJECT}" \
+      if ! out="$(gcloud iam roles create "${REWRITER_ROLE_ID}" --project="${PROJECT}" \
         --title="YouGrow changelog rewriter" \
         --description="Reads and rewrites rows of the BigQuery changelog tables only (ADR-0036)" \
-        --permissions="${REWRITER_PERMISSIONS}" --stage=GA >/dev/null
+        --permissions="${REWRITER_PERMISSIONS}" --stage=GA 2>&1)"; then
+        if echo "${out}" | grep -qiE "deleted|already exists|ALREADY_EXISTS|FAILED_PRECONDITION"; then
+          rewriter_role_id_taken
+        else
+          echo "    ⚠️  Creating the custom role ${REWRITER_ROLE_ID} failed:"
+          echo "${out}" | tail -3 | sed 's/^/        /'
+        fi
+        return 1
+      fi
       echo "    + custom role ${REWRITER_ROLE_ID} (created: ${REWRITER_PERMISSIONS})"
       ;;
-    *)
-      if [ "${state}" = "True" ] || [ "${state}" = "true" ]; then
-        gcloud iam roles undelete "${REWRITER_ROLE_ID}" --project="${PROJECT}" >/dev/null
+    True|true)
+      # Deleted within the last 7 days: bring it back, then set its permissions.
+      if ! gcloud iam roles undelete "${REWRITER_ROLE_ID}" --project="${PROJECT}" >/dev/null 2>&1; then
+        rewriter_role_id_taken
+        return 1
       fi
+      gcloud iam roles update "${REWRITER_ROLE_ID}" --project="${PROJECT}" \
+        --permissions="${REWRITER_PERMISSIONS}" --quiet >/dev/null
+      echo "    = custom role ${REWRITER_ROLE_ID} (undeleted; permissions: ${REWRITER_PERMISSIONS})"
+      ;;
+    *)
       gcloud iam roles update "${REWRITER_ROLE_ID}" --project="${PROJECT}" \
         --permissions="${REWRITER_PERMISSIONS}" --quiet >/dev/null
       echo "    = custom role ${REWRITER_ROLE_ID} (permissions: ${REWRITER_PERMISSIONS})"
@@ -521,6 +549,6 @@ case "${CMD}" in
   validate)   validate ;;
   verify)     verify ;;
   *)
-    sed -n '2,38p' "$0"
+    sed -n '2,39p' "$0"
     ;;
 esac

@@ -11,16 +11,36 @@ import { AGENT_SESSION_ID, type HookEnv } from "./state.js";
  * | Claude Code's event | The hook sends |
  * |---|---|
  * | SessionStart | `start`: the ids, how it started, the model, the chat's name, where it runs, the repo, branch, head and folder |
- * | Stop | `stop`, at most once a minute: turns, the head and branch, the commits since the start, and the chat's name when it changed |
+ * | Stop | `stop`, at most once a minute: turns, the head and branch, the commits since the start, the chat's name when it changed, and `waiting`; between those, `status` `waiting` |
  * | PreCompact | nothing: it prints the facts Work last answered |
  * | PostCompact | `compact`: Claude Code's summary, after the scan here |
  * | SessionEnd | `end`: the reason |
+ * | UserPromptSubmit | `status` `working`, from a process of its own; it prints nothing |
+ * | Notification | `status`: `waiting` (idle), or `needs_you` (a permission or a question); never the notification's words |
+ * | StopFailure | `status` `failed` |
+ *
+ * A status goes only when it changed since the last one Work took.
  */
 
 export const EVENT_VERSION = 1;
 
-export const HOOK_EVENTS = ["start", "stop", "precompact", "compact", "end", "flush"] as const;
+export const HOOK_EVENTS = ["start", "stop", "precompact", "compact", "end", "prompt", "notify", "failure", "flush", "status"] as const;
 export type HookEventName = (typeof HOOK_EVENTS)[number];
+
+/** What a chat is doing now, as Work keeps it: its kind, and why for a few. */
+export const CHAT_STATUSES = ["working", "waiting", "needs_you", "failed"] as const;
+export const CHAT_STATUS_WHYS = ["idle", "permission", "question"] as const;
+export interface ChatStatus {
+  status: (typeof CHAT_STATUSES)[number];
+  why: (typeof CHAT_STATUS_WHYS)[number] | null;
+}
+
+/** Claude Code's notification types the hook sends a status for; every other type sends nothing. */
+export const NOTIFICATION_STATUS: Readonly<Record<string, ChatStatus>> = {
+  idle_prompt: { status: "waiting", why: "idle" },
+  permission_prompt: { status: "needs_you", why: "permission" },
+  elicitation_dialog: { status: "needs_you", why: "question" },
+};
 
 const MODEL = /^[A-Za-z0-9._:[\]/-]{1,60}$/;
 const CLOUD_SESSION_ID = /^session_[A-Za-z0-9]{1,120}$/;
@@ -44,6 +64,8 @@ export interface HookInput {
   trigger?: "auto" | "manual";
   summary?: string;
   reason?: (typeof END_REASONS)[number];
+  /** A Notification's type, such as `permission_prompt`: never its words. */
+  notificationType?: string;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -79,7 +101,13 @@ export function parseHookInput(text: string): HookInput | null {
     trigger: oneOf(o.trigger, ["auto", "manual"] as const),
     summary: str(o.compact_summary),
     reason: oneOf(o.reason, END_REASONS) ?? (typeof o.reason === "string" ? "other" : undefined),
+    notificationType: typeof o.notification_type === "string" && /^[a-z_]{1,40}$/.test(o.notification_type) ? o.notification_type : undefined,
   };
+}
+
+/** The status a Notification sends, or null for a type the hook leaves alone. */
+export function notificationStatus(type: string | undefined): ChatStatus | null {
+  return type && Object.hasOwn(NOTIFICATION_STATUS, type) ? NOTIFICATION_STATUS[type]! : null;
 }
 
 /** One line, scanned, at most `max` characters. */
@@ -128,8 +156,11 @@ export function startEvent(input: HookInput, git: GitFacts, env: HookEnv, chatNa
   };
 }
 
-/** The stop. `title` is the chat's name, sent only when it changed since the last one Work took. */
-export function stopEvent(agentSessionId: string, o: { turns: number; git: GitFacts; commits: Commit[] | null; title?: string | null }): Record<string, unknown> {
+/**
+ * The stop. `title` is the chat's name, and `status` the chat's status (`waiting`), each sent only
+ * when it changed since the last one Work took.
+ */
+export function stopEvent(agentSessionId: string, o: { turns: number; git: GitFacts; commits: Commit[] | null; title?: string | null; status?: ChatStatus | null }): Record<string, unknown> {
   const title = o.title ? line(o.title, TITLE_MAX) : undefined;
   return {
     v: EVENT_VERSION,
@@ -140,7 +171,13 @@ export function stopEvent(agentSessionId: string, o: { turns: number; git: GitFa
     ...(o.git.branch ? { branch: o.git.branch } : {}),
     ...(o.commits && o.commits.length ? { commits: o.commits } : {}),
     ...(title ? { title } : {}),
+    ...(o.status ? { status: o.status.status } : {}),
   };
+}
+
+/** What the chat is doing now: its kind and why, nothing else. */
+export function statusEvent(agentSessionId: string, st: ChatStatus): Record<string, unknown> {
+  return { v: EVENT_VERSION, event: "status", agentSessionId, status: st.status, ...(st.why ? { why: st.why } : {}) };
 }
 
 /** A compaction summary as it leaves the computer: scanned, then cut to what Work keeps. */

@@ -402,7 +402,7 @@ when it ends. `install`:
 - saves the key in macOS Keychain, in the Secret Service on Linux (through
   `secret-tool`), or else in `~/.yougrow/work-key`, readable only by you
   (`--key-store file` picks the file);
-- adds five hooks to your own `~/.claude/settings.json`, beside the hooks you
+- adds eight hooks to your own `~/.claude/settings.json`, beside the hooks you
   have, after a dated backup of the file. It never writes a project's
   `.claude/settings.json`, which is often committed, and never Claude Code's
   `env` settings, where every command an agent runs would hold the key.
@@ -412,13 +412,18 @@ Claude Code picks the hooks up by itself, in every folder you trust.
 | Claude Code event | What the hook does |
 |---|---|
 | `SessionStart` (waits up to 10 seconds) | Starts or finds the session. Prints the lines Work answers, which Claude Code adds to the chat before the first prompt |
-| `Stop` (in the background) | At most once a minute: the turns, the new commits and the chat's name when it changed. Then the transcript's new lines, in parts |
+| `Stop` (in the background) | At most once a minute: the turns, the new commits, the chat's name when it changed, and that it waits for you. Then the transcript's new lines, in parts |
 | `PreCompact` (waits up to 5 seconds) | Prints the session's facts, so the summary keeps the task, branch and pull request. Sends nothing |
 | `PostCompact` (in the background) | Claude Code's summary, after the scan |
 | `SessionEnd` (waits up to 5 seconds) | The end and its reason. Anything left to send goes in the background, or with the next start |
+| `UserPromptSubmit` (in the background) | That the chat is working. Prints nothing, and a process of its own sends it |
+| `Notification` (in the background) | For three types only: waiting for you (`idle_prompt`), or needs you for a permission (`permission_prompt`) or a question (`elicitation_dialog`) |
+| `StopFailure` (in the background) | That the turn stopped on an error |
 
 **What leaves your computer:** Claude Code's session id, the model, the chat's
-name, the repo as `owner/name` (never its address), the branch, commit ids and
+name, what it is doing now (working, waiting, needs you, or stopped on an
+error, as that word alone: a status never carries a prompt or a notification's
+text), the repo as `owner/name` (never its address), the branch, commit ids and
 their first lines, the folder's own name (never its path), the summaries and,
 when transcripts are on, the conversation: messages, tool calls and tool
 results. Claude Code's own bookkeeping lines, thinking signatures, images and
@@ -464,7 +469,10 @@ chat is recorded twice.
 
 - `work-hook` sends the chat's name, from the end of its transcript, with a
   stop whenever it changes, so Work names each coding session after its chat.
-  Run the `install` line again to update the hook. Nothing else changed.
+- It adds three hooks, `UserPromptSubmit`, `Notification` and `StopFailure`,
+  and sends what the chat is doing now when that changes, so Work shows it.
+- Run the `install` line again to update the hook: it replaces its own
+  entries. Nothing else changed.
 
 ## Upgrading from 0.5
 

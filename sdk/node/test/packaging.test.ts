@@ -277,7 +277,7 @@ describe("the packed work-hook command", { timeout: 60_000 }, () => {
       expect(installed.stderr).toBe("");
       expect(installed.code).toBe(0);
       const settings = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as { hooks: Record<string, unknown[]> };
-      expect(Object.keys(settings.hooks).sort()).toEqual(["PostCompact", "PreCompact", "SessionEnd", "SessionStart", "Stop"]);
+      expect(Object.keys(settings.hooks).sort()).toEqual(["Notification", "PostCompact", "PreCompact", "SessionEnd", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"]);
       expect(settings.hooks.Stop).toHaveLength(2);
       expect(readFileSync(join(home, ".claude", "settings.json"), "utf8")).not.toContain(key);
 
@@ -293,6 +293,13 @@ describe("the packed work-hook command", { timeout: 60_000 }, () => {
         ["POST", "/api/v2/work/sessions/events", true],
       ]);
       expect(JSON.parse(got[1]!.body)).toMatchObject({ v: 1, event: "start", agentSessionId: SESSION, source: "startup", where: "local", folder: "home" });
+      // A prompt prints nothing (Claude Code would add it to the model's context) and ends at once;
+      // a process of its own sends the status, and never the prompt's words.
+      expect(await event("prompt", { prompt: "Add the cut-off, mail jo@hearth.local" })).toEqual({ code: 0, stdout: "", stderr: "" });
+      for (let i = 0; i < 100 && got.length < 3; i++) await new Promise((r) => setTimeout(r, 50));
+      expect(got).toHaveLength(3);
+      expect(JSON.parse(got[2]!.body)).toEqual({ v: 1, event: "status", agentSessionId: SESSION, status: "working" });
+      expect(got[2]!.bearer).toBe(true);
     } finally {
       server.close();
     }
@@ -324,7 +331,7 @@ describe("the packed work-hook command", { timeout: 60_000 }, () => {
       const installed = await npx(home, ["install", copy, "--yes", "--key-store", "file"], { YOUGROW_WORK_KEY: key });
       expect(installed.code).toBe(0);
       const settings = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as { hooks: Record<string, unknown[]> };
-      expect(Object.keys(settings.hooks).sort()).toEqual(["PostCompact", "PreCompact", "SessionEnd", "SessionStart", "Stop"]);
+      expect(Object.keys(settings.hooks).sort()).toEqual(["Notification", "PostCompact", "PreCompact", "SessionEnd", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"]);
       expect((await npx(home, ["entries", "--cloud"])).stdout).toContain("work-hook run start");
       expect((await npx(home, ["uninstall", "--yes"])).code).toBe(0);
 

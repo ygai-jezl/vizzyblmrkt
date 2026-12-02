@@ -34,7 +34,7 @@ const git = (head = HEAD) =>
 
 interface Setup {
   h: TempHome;
-  deps: (o: { input?: Record<string, unknown> | string; answer?: (r: Sent) => ReturnType<typeof started>; now?: number; env?: Record<string, string | undefined>; run?: RunDeps["run"] }) => { d: RunDeps; sent: Sent[]; printed: string[]; flushes: number[] };
+  deps: (o: { input?: Record<string, unknown> | string; answer?: (r: Sent) => ReturnType<typeof started>; now?: number; env?: Record<string, string | undefined>; run?: RunDeps["run"] }) => { d: RunDeps; sent: Sent[]; printed: string[]; flushes: number[]; statusSenders: number[] };
 }
 
 /** An installed hook in a throwaway home, with its key in the private file. */
@@ -52,6 +52,7 @@ function installed(o: { config?: boolean } = {}): Setup {
       const work = fakeWork(a ?? (() => started()));
       const printed: string[] = [];
       const flushes: number[] = [];
+      const statusSenders: number[] = [];
       const d: RunDeps = {
         paths: h.paths,
         env,
@@ -61,8 +62,9 @@ function installed(o: { config?: boolean } = {}): Setup {
         request: work.request,
         run,
         spawnFlush: () => flushes.push(1),
+        spawnStatus: () => statusSenders.push(1),
       };
-      return { d, sent: work.sent, printed, flushes };
+      return { d, sent: work.sent, printed, flushes, statusSenders };
     },
   };
 }
@@ -395,5 +397,124 @@ describe("the chat's name", () => {
     const back = deps({ now: 1_080_000, answer: noTranscripts });
     await runHookEvent("stop", "installed", back.d);
     expect(stops(back.sent)[0]).toMatchObject({ title: "Order cut-off time" });
+  });
+});
+
+describe("what the chat is doing now", () => {
+  const statuses = (sent: Sent[]) => sent.map((x) => x.json).filter((j) => j?.event === "status" || (j?.event === "stop" && j.status));
+  const event = (j: Record<string, unknown> | null | undefined) => (j?.event === "stop" ? { stop: j.status } : { status: j?.status, why: j?.why });
+
+  /** An installed hook with a chat Work started, and a run of the status sender. */
+  async function chat() {
+    const s = installed();
+    await runHookEvent("start", "installed", s.deps({ input: { source: "startup" } }).d);
+    const send = async (now: number, answer?: (r: Sent) => ReturnType<typeof started>) => {
+      const r = s.deps({ now, answer });
+      await runHookEvent("status", "installed", r.d);
+      return r.sent;
+    };
+    return { ...s, send };
+  }
+
+  it("keeps working on a prompt, prints nothing, reads no key and sends nothing itself: a process of its own sends it", async () => {
+    const { h, deps, send } = await chat();
+    const runner = fakeRunner(() => ({ code: 128, stdout: "" }));
+    const r = deps({ input: { prompt: "Add the cut-off, mail jo@hearth.local" }, now: 1_005_000, run: runner.run });
+    await runHookEvent("prompt", "installed", r.d);
+    expect(r.printed).toEqual([]);
+    expect(r.sent).toEqual([]);
+    expect(runner.calls).toEqual([]);
+    expect(r.statusSenders).toEqual([1]);
+    expect(readState(h.paths, SESSION_ID)!.statusDue).toEqual({ status: "working", why: null, at: 1_005_000 });
+    const sent = await send(1_006_000);
+    expect(sent.map((x) => x.json)).toEqual([{ v: 1, event: "status", agentSessionId: SESSION_ID, status: "working" }]);
+    expect(sent[0]!.body!.toString("utf8")).not.toContain("cut-off");
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ statusDue: null, statusSent: { status: "working", why: null } });
+    // Nothing left to send: the sender sends nothing more.
+    expect(await send(1_007_000)).toEqual([]);
+  });
+
+  it("sends a notification's status by its type alone, never its words, and nothing for another type", async () => {
+    const { deps, send } = await chat();
+    const cases: Array<[string, Record<string, unknown> | null]> = [
+      ["permission_prompt", { status: "needs_you", why: "permission" }],
+      ["elicitation_dialog", { status: "needs_you", why: "question" }],
+      ["idle_prompt", { status: "waiting", why: "idle" }],
+      ["auth_success", null],
+    ];
+    let now = 1_010_000;
+    for (const [type, want] of cases) {
+      now += 1_000;
+      const r = deps({ input: { notification_type: type, message: "Claude needs your permission to use Bash" }, now });
+      await runHookEvent("notify", "installed", r.d);
+      expect(r.printed).toEqual([]);
+      expect(r.statusSenders, type).toEqual(want ? [1] : []);
+      const sent = await send(now + 500);
+      expect(sent.map((x) => x.json && { status: x.json.status, why: x.json.why }), type).toEqual(want ? [want] : []);
+      for (const x of sent) expect(x.body!.toString("utf8")).not.toContain("permission to use");
+    }
+  });
+
+  it("sends the same status only once in a row, and failed when a turn ends on an error", async () => {
+    const { deps, send } = await chat();
+    await runHookEvent("prompt", "installed", deps({ now: 1_010_000 }).d);
+    expect(statuses(await send(1_010_500)).map(event)).toEqual([{ status: "working", why: undefined }]);
+    await runHookEvent("prompt", "installed", deps({ now: 1_020_000 }).d);
+    expect(await send(1_020_500)).toEqual([]);
+    await runHookEvent("failure", "installed", deps({ input: { error: "rate_limit" }, now: 1_030_000 }).d);
+    expect(statuses(await send(1_030_500)).map(event)).toEqual([{ status: "failed", why: undefined }]);
+  });
+
+  it("carries waiting on the stop, and sends it on its own when the once a minute stop isn't due", async () => {
+    const { deps, send } = await chat();
+    await runHookEvent("prompt", "installed", deps({ now: 1_005_000 }).d);
+    await send(1_005_500);
+    const first = deps({ now: 1_010_000 });
+    await runHookEvent("stop", "installed", first.d);
+    expect(statuses(first.sent).map(event)).toEqual([{ stop: "waiting" }]);
+    await runHookEvent("prompt", "installed", deps({ now: 1_020_000 }).d);
+    await send(1_020_500);
+    // Within the minute: no stop, a status event instead.
+    const soon = deps({ now: 1_040_000 });
+    await runHookEvent("stop", "installed", soon.d);
+    expect(soon.sent.map((x) => x.json)).toEqual([{ v: 1, event: "status", agentSessionId: SESSION_ID, status: "waiting" }]);
+    // Waiting again, with nothing between: nothing goes, and a later stop carries no status.
+    const again = deps({ now: 1_045_000 });
+    await runHookEvent("stop", "installed", again.d);
+    expect(again.sent).toEqual([]);
+    const later = deps({ now: 1_100_000 });
+    await runHookEvent("stop", "installed", later.d);
+    expect(later.sent.find((x) => x.json?.event === "stop")!.json).not.toHaveProperty("status");
+  });
+
+  it("drops a status Work refuses or doesn't answer, and sends the next one", async () => {
+    const { h, deps, send } = await chat();
+    await runHookEvent("prompt", "installed", deps({ now: 1_005_000 }).d);
+    expect(statuses(await send(1_005_500, () => answer(429, { error: "hook_limited" }))).map(event)).toEqual([{ status: "working", why: undefined }]);
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ statusDue: null, statusSent: null });
+    expect(await send(1_006_000)).toEqual([]);
+    await runHookEvent("prompt", "installed", deps({ now: 1_007_000 }).d);
+    expect(statuses(await send(1_007_500, () => answer(0, null))).map(event)).toEqual([{ status: "working", why: undefined }]);
+    await runHookEvent("notify", "installed", deps({ input: { notification_type: "permission_prompt" }, now: 1_008_000 }).d);
+    expect(statuses(await send(1_008_500)).map(event)).toEqual([{ status: "needs_you", why: "permission" }]);
+    // One that waited too long to go is dropped too.
+    await runHookEvent("prompt", "installed", deps({ now: 1_009_000 }).d);
+    expect(await send(1_009_000 + 6 * 60_000)).toEqual([]);
+  });
+
+  it("keeps nothing for a chat Work never started, or without an install, and clears what waits when the chat ends", async () => {
+    const { h, deps } = installed();
+    const r = deps({ now: 1_005_000 });
+    await runHookEvent("prompt", "installed", r.d);
+    expect(r.statusSenders).toEqual([]);
+    expect(readState(h.paths, SESSION_ID)).toBeNull();
+    const bare = installed({ config: false });
+    const none = bare.deps({});
+    await runHookEvent("prompt", "installed", none.d);
+    expect(none.statusSenders).toEqual([]);
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" } }).d);
+    await runHookEvent("prompt", "installed", deps({ now: 1_010_000 }).d);
+    await runHookEvent("end", "installed", deps({ input: { reason: "prompt_input_exit" }, now: 1_011_000 }).d);
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ statusDue: null, statusSent: null });
   });
 });

@@ -9,7 +9,7 @@ import { readConfig } from "../src/workHook/state.js";
 import { answer, COPY, fakeRunner, fakeWork, madeUpWorkKey, tempHome, type RunCall, type TempHome } from "./workHook.helpers";
 
 /**
- * `work-hook install` (decisions S6 and S7): it adds its five hooks beside the person's own, keeps a
+ * `work-hook install` (decisions S6 and S7): it adds its eight hooks beside the person's own, keeps a
  * dated backup, never writes a project's settings, and keeps the key in the keychain or a private
  * file, never in settings.
  */
@@ -60,18 +60,18 @@ function setup(o: { me?: ReturnType<typeof answer>; say?: boolean | null; env?: 
 const mine = { model: "opus", env: { EDITOR: "vim" }, hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "./check.sh" }] }] } };
 
 describe("merging the hooks", () => {
-  it("adds the five entries beside the person's own, and replaces only its own on a second install", () => {
+  it("adds the eight entries beside the person's own, and replaces only its own on a second install", () => {
     const once = mergeSettings(mine, hookEntries());
     expect(once.ok).toBe(true);
     if (!once.ok) return;
     const hooks = once.settings.hooks as Record<string, unknown[]>;
-    expect(Object.keys(hooks).sort()).toEqual(["PostCompact", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop"]);
+    expect(Object.keys(hooks).sort()).toEqual(["Notification", "PostCompact", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"]);
     expect(hooks.Stop).toEqual([mine.hooks.Stop[0], hookEntries().Stop]);
     expect(hooks.PreToolUse).toEqual(mine.hooks.PreToolUse);
     expect(once.settings.env).toEqual({ EDITOR: "vim" });
     expect(once.replaced).toBe(0);
     const twice = mergeSettings(once.settings, hookEntries());
-    expect(twice.ok && twice.replaced).toBe(5);
+    expect(twice.ok && twice.replaced).toBe(8);
     expect(twice.ok && twice.settings).toEqual(once.settings);
     const out = mergeSettings(once.settings, null);
     expect(out.ok && out.settings).toEqual(mine);
@@ -85,6 +85,19 @@ describe("merging the hooks", () => {
     expect(e.PostCompact.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" compact', async: true });
     expect(e.SessionEnd.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" end', timeout: 5 });
     expect(hookEntries({ cloud: true }).SessionStart.hooks[0]!.command).toBe("npx -y @yougrowai/node@0.6.1 work-hook run start");
+  });
+
+  it("adds, from 0.6.1, UserPromptSubmit, Notification for three types and StopFailure, all in the background, locally and for the cloud", () => {
+    const e = hookEntries();
+    expect(e.UserPromptSubmit).toEqual({ hooks: [{ type: "command", command: 'node "$HOME/.yougrow/work-hook.mjs" prompt', async: true }] });
+    expect(e.Notification).toEqual({ matcher: "permission_prompt|idle_prompt|elicitation_dialog", hooks: [{ type: "command", command: 'node "$HOME/.yougrow/work-hook.mjs" notify', async: true }] });
+    expect(e.StopFailure).toEqual({ hooks: [{ type: "command", command: 'node "$HOME/.yougrow/work-hook.mjs" failure', async: true }] });
+    const cloud = hookEntries({ cloud: true });
+    expect([cloud.UserPromptSubmit, cloud.Notification, cloud.StopFailure].map((x) => x.hooks[0]!.command)).toEqual([
+      "npx -y @yougrowai/node@0.6.1 work-hook run prompt",
+      "npx -y @yougrowai/node@0.6.1 work-hook run notify",
+      "npx -y @yougrowai/node@0.6.1 work-hook run failure",
+    ]);
   });
 
   it("refuses settings it can't read safely, and changes nothing", () => {
@@ -239,6 +252,7 @@ describe("work-hook install", () => {
     mkdirSync(join(s.h.home, ".claude"), { recursive: true });
     writeFileSync(s.settings, JSON.stringify(mine));
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(0);
+    expect(Object.keys(JSON.parse(readFileSync(s.settings, "utf8")).hooks)).toEqual(expect.arrayContaining(["UserPromptSubmit", "Notification", "StopFailure"]));
     expect(await uninstall({ yes: true }, s.d)).toBe(0);
     expect(JSON.parse(readFileSync(s.settings, "utf8"))).toEqual(mine);
     for (const p of [s.h.paths.hookFile, s.h.paths.keyFile, s.h.paths.config, s.h.paths.hookRoot]) expect(existsSync(p)).toBe(false);

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { ChatStatus } from "./events.js";
 
 /**
  * What the Work hook keeps on the person's computer (K's Work slice, plan section 6b), all under
@@ -17,7 +18,9 @@ import * as path from "node:path";
  *   days after the chat's last event.
  *
  * Nothing here holds a transcript's words, except the scanned compaction summaries waiting to be
- * sent again after a failed send, and the chat's name as Work last took it, after the scan.
+ * sent again after a failed send, and the chat's name as Work last took it, after the scan. A
+ * chat's status is its kind and why only (`working`, `needs_you` and `permission`), never a
+ * notification's words.
  */
 
 /** The environment the hook reads: a few named variables, never all of it. */
@@ -134,6 +137,13 @@ export interface SessionState {
    */
   titleSent: string | null;
   titleFrom: "custom" | "ai" | null;
+  /**
+   * What the chat is doing now, waiting to go to Work (`at`: when it happened, on this computer's
+   * clock), and the last status Work took, so the same one isn't sent twice. A status that
+   * couldn't go is dropped: the next one carries the truth.
+   */
+  statusDue: (ChatStatus & { at: number }) | null;
+  statusSent: ChatStatus | null;
 }
 
 export function newSessionState(agentSessionId: string, now: number): SessionState {
@@ -161,6 +171,8 @@ export function newSessionState(agentSessionId: string, now: number): SessionSta
     retryStart: null,
     titleSent: null,
     titleFrom: null,
+    statusDue: null,
+    statusSent: null,
   };
 }
 

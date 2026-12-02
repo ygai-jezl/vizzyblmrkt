@@ -3,7 +3,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { METERED_FEATURES } from "./brandAccess";
 import { DEFAULT_MONTHLY_LIMITS } from "./limits";
-import { EXCLUDED_EFFECT, accessChangeLines, accessChanges, guardChanges, previewSettingsLines } from "./preview";
+import { EXCLUDED_EFFECT, accessChangeLines, accessChanges, guardChanges, previewSettingsLines, watchPreviewLine, watchPreviewOf } from "./preview";
 import { withPlanCaps } from "./testing/planCaps";
 
 type Fields = Pick<Tenant, "grantedFeatures" | "featureLimits" | "orgPlan">;
@@ -254,6 +254,38 @@ describe("plan change previews with the watch limits (WATCH_LIMITS_ENABLED)", ()
     const lines = previewSettingsLines({ WATCH_LIMITS_ENABLED: "true" });
     expect(lines).toContain('WATCH_LIMITS_ENABLED="true"');
     expect(previewSettingsLines({})).toContain("WATCH_LIMITS_ENABLED=(unset)");
+  });
+});
+
+describe("the watch limits dry run (scripts/watch-limits-preview.ts)", () => {
+  beforeEach(() => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    vi.stubEnv("FEATURE_MONTHLY_LIMITS", "");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("works out each brand off and on, whatever this shell's switch says, and flags one that would be over", () => {
+    const free = watchPreviewOf(brand({ orgPlan: "free" }), 3);
+    expect(free.before).toEqual({ competitors: false, articles: false, articlesCap: { limit: 200, from: "default" }, watched: { limit: 10, from: "default" } });
+    expect(free.after).toEqual({ competitors: true, articles: true, articlesCap: { limit: 10, from: "plan" }, watched: { limit: 1, from: "plan" } });
+    expect(free.over).toBe(true);
+    expect(watchPreviewLine("ten_A", "free", 3, free)).toBe(
+      "ten_A | plan free | may use Competitors no to yes | watches 3 | articles a month 200 (default) to 10 (plan) | may watch 10 (default) to 1 (plan) | OVER by 2: keeps them all, adds none until under",
+    );
+    const ultra = watchPreviewOf(brand({ orgPlan: "ultra" }), 4);
+    expect(ultra.over).toBe(false);
+    expect(watchPreviewLine("ten_B", "ultra", 4, ultra)).toBe("ten_B | plan ultra | may use Competitors yes | watches 4 | articles a month 200 (default) to 80 (plan) | may watch 10 (default) to 10 (plan)");
+    // No plan, and a count that failed: never flagged over.
+    const open = watchPreviewOf(brand(), null);
+    expect(open.over).toBe(false);
+    expect(watchPreviewLine("ten_C", null, null, open)).toBe("ten_C | plan none | may use Competitors yes | watches (couldn't count) | articles a month 200 (default) | may watch 10 (default)");
+    // A brand's own number holds either way.
+    expect(watchPreviewOf(brand({ orgPlan: "free", featureLimits: { competitors_watched: 3 } }), 3).over).toBe(false);
+    for (const line of [watchPreviewLine("ten_A", "free", 3, free)]) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
   });
 });
 

@@ -227,3 +227,52 @@ export function creditsChangeLine(plan: Plan, current: number | null | undefined
   return `AI credits a month: ${creditsAllowanceWords(plan, was)} to ${creditsAllowanceWords(plan, next)}. Nothing is charged and nothing stops at the allowance yet.`;
 }
 
+/** One brand with the watch limits off and on (scripts/watch-limits-preview.ts): access, the articles cap and the watched limit. */
+export interface WatchSide {
+  /** It may use Competitors. */
+  competitors: boolean;
+  /** It may use Competitor articles. */
+  articles: boolean;
+  articlesCap: { limit: number; from: CapSource };
+  watched: { limit: number; from: WatchSource };
+}
+
+export interface WatchPreview {
+  before: WatchSide;
+  after: WatchSide;
+  /** With the limits on it watches more than it may: it keeps them all, and can add none until it is under. */
+  over: boolean;
+}
+
+/**
+ * What turning WATCH_LIMITS_ENABLED on would change for one brand that watches `watching`
+ * competitors (null: couldn't count), with plans on as the other dry runs work them out. Pure
+ * (reads GRANTED_ONLY_FEATURES and FEATURE_MONTHLY_LIMITS).
+ */
+export function watchPreviewOf(tenant: PreviewFields | null, watching: number | null): WatchPreview {
+  const side = (watchOn: boolean): WatchSide => ({
+    competitors: mayReachWith(tenant, "competitors", true, watchOn),
+    articles: mayReachWith(tenant, "competitor_articles", true, watchOn),
+    articlesCap: monthlyLimitWith(tenant, "competitor_articles", { plansOn: true, watchOn }),
+    watched: watchedLimit(tenant, "competitors", { plansOn: true, watchOn }),
+  });
+  const after = side(true);
+  return { before: side(false), after, over: after.competitors && watching !== null && watching > after.watched.limit };
+}
+
+const yesNo = (b: boolean) => (b ? "yes" : "no");
+const change = (a: string, b: string) => (a === b ? a : `${a} to ${b}`);
+
+/** The dry run's line for one brand: plan, access, what it watches, the articles cap and the watched limit, off to on. */
+export function watchPreviewLine(id: string, plan: string | null, watching: number | null, p: WatchPreview): string {
+  const parts = [
+    id,
+    `plan ${plan ?? "none"}`,
+    `may use Competitors ${change(yesNo(p.before.competitors), yesNo(p.after.competitors))}`,
+    `watches ${watching ?? "(couldn't count)"}`,
+    `articles a month ${change(`${p.before.articlesCap.limit} (${p.before.articlesCap.from})`, `${p.after.articlesCap.limit} (${p.after.articlesCap.from})`)}`,
+    `may watch ${change(`${p.before.watched.limit} (${p.before.watched.from})`, `${p.after.watched.limit} (${p.after.watched.from})`)}`,
+  ];
+  if (p.over && watching !== null) parts.push(`OVER by ${watching - p.after.watched.limit}: keeps them all, adds none until under`);
+  return parts.join(" | ");
+}

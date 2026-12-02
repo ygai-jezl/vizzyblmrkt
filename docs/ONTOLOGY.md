@@ -59,9 +59,9 @@ One person joining one launch's waitlist: their address or phone, answers, refer
 - Personal: yes, the brand's people
 - Stores:
   - `signups`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `signups`, BigQuery, in `extensions/fsbq-signups-us.env`. Dataset waitlist_us, mirrored from Firestore by the firestore-bigquery-export extension.
-  - `signups`, BigQuery, in `extensions/fsbq-signups-eu.env`. Dataset waitlist_eu, mirrored from Firestore by the firestore-bigquery-export extension.
-  - `signups`, BigQuery, in `extensions/fsbq-signups-asia.env`. Dataset waitlist_asia, mirrored from Firestore by the firestore-bigquery-export extension.
+  - `signups`, BigQuery, in `extensions/fsbq-signups-us.env`. Dataset waitlist_us, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
+  - `signups`, BigQuery, in `extensions/fsbq-signups-eu.env`. Dataset waitlist_eu, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
+  - `signups`, BigQuery, in `extensions/fsbq-signups-asia.env`. Dataset waitlist_asia, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
   - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. A voice chat's AI summary and topics, never what was said, as the people kind voice_chat, found by admins only (SEARCH_KIND_VOICE_CHAT_ENABLED, ADR-0032).
 - Links: `idea` through campaignId; `person` through contacts.campaigns[].signupId
 - Events: `signup.joined`, `signup.confirmed`, `signup.referred`, `signup.left`
@@ -71,7 +71,7 @@ One person joining one launch's waitlist: their address or phone, answers, refer
   - `removeLaunchVoiceChats` in `src/lib/voiceInsights/searchKind.ts`, on deleting a launch (the launch's chat summaries leave brand search before its sign-ups go, forced)
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
   - `removeFromIndex` in `src/lib/search/indexer.ts`, on removing the record (the scheduled check removes a chat's summary once it is gone, or while SEARCH_KIND_VOICE_CHAT_ENABLED is off or the brand lacks voice_insights)
-  - Gap: the BigQuery changelog mirror keeps a row's values after the row is erased in Firestore
+  - `runBqAnonymiseLane` in `src/lib/analytics/anonymise.ts`, on retention (BQ_ANONYMISE_DELETED_ENABLED is on: twice a day, every version of a document deleted from Firestore by any path more than 25 hours before is anonymised in the BigQuery changelog mirror, within BigQuery, keeping an allowlist of fields under one random token; earlier versions stay in BigQuery's 2 day time travel and 7 day fail safe)
 - Export:
   - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on)
 - Search: `voice_chat`
@@ -189,17 +189,17 @@ One kind of thing that happened to an email for one person (sent, opened, clicke
 - Personal: yes, the brand's people
 - Stores:
   - `email_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `email_events`, BigQuery, in `extensions/fsbq-email-events-us.env`. Dataset waitlist_us, mirrored from Firestore by the firestore-bigquery-export extension.
-  - `email_events`, BigQuery, in `extensions/fsbq-email-events-eu.env`. Dataset waitlist_eu, mirrored from Firestore by the firestore-bigquery-export extension.
-  - `email_events`, BigQuery, in `extensions/fsbq-email-events-asia.env`. Dataset waitlist_asia, mirrored from Firestore by the firestore-bigquery-export extension.
+  - `email_events`, BigQuery, in `extensions/fsbq-email-events-us.env`. Dataset waitlist_us, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
+  - `email_events`, BigQuery, in `extensions/fsbq-email-events-eu.env`. Dataset waitlist_eu, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
+  - `email_events`, BigQuery, in `extensions/fsbq-email-events-asia.env`. Dataset waitlist_asia, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
 - Links: `email_send` through the same journey, step, person and arm; `idea` through campaignId
 - Events: `email.sent`, `email.opened`, `email.clicked`, `email.bounced`, `email.soft_bounced`, `email.complained`, `email.rejected`, `email.unsubscribed`
 - Person fields: `signupId` (written with the row), `personId` (written with the row)
 - Erase:
   - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export
   - `eraseProductUserHistory` in `src/lib/connect/erase.ts`, on a product user's erase or export
+  - `runBqAnonymiseLane` in `src/lib/analytics/anonymise.ts`, on retention (BQ_ANONYMISE_DELETED_ENABLED is on: twice a day, every version of a document deleted from Firestore by any path more than 25 hours before is anonymised in the BigQuery changelog mirror, within BigQuery, keeping an allowlist of fields under one random token; earlier versions stay in BigQuery's 2 day time travel and 7 day fail safe)
   - Gap: deleting a launch removes its sign-ups but leaves their rows here
-  - Gap: the BigQuery changelog mirror keeps a row's values after the row is erased in Firestore
   - Gap: while AUDIENCE_ONE_VIEW_ENABLED is off a person's erase keeps their product users, so a product user's rows keep that person's personId until the product user is erased (src/lib/crm/eraseWorker.ts step 2)
 - Export:
   - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on)
@@ -2125,14 +2125,12 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Idea (`idea`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`); the funnel the compare screen shows for each idea has no agent tool
 - Sign-up (`signup`):
-  - Erase: the BigQuery changelog mirror keeps a row's values after the row is erased in Firestore
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Email send (`email_send`):
   - Erase: deleting a launch removes its sign-ups but leaves their rows here
   - Erase: while AUDIENCE_ONE_VIEW_ENABLED is off a person's erase keeps their product users, so a product user's rows keep that person's personId until the product user is erased (src/lib/crm/eraseWorker.ts step 2)
 - Email event (`email_event`):
   - Erase: deleting a launch removes its sign-ups but leaves their rows here
-  - Erase: the BigQuery changelog mirror keeps a row's values after the row is erased in Firestore
   - Erase: while AUDIENCE_ONE_VIEW_ENABLED is off a person's erase keeps their product users, so a product user's rows keep that person's personId until the product user is erased (src/lib/crm/eraseWorker.ts step 2)
 - Form view (`widget_view`):
   - Numbers: form view counts have no meanings yet (semantic layer)

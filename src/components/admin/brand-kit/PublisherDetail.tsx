@@ -7,7 +7,7 @@ import { Badge, Banner, Button, Field, Section, inputClass } from "@/components/
 import { BRAND_KIT_PUBLISHERS_TAB } from "@/lib/content/brandKit";
 import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
 import type { PublisherDetail as Detail } from "@/lib/publishers/view";
-import { NOT_SORTED, publisherErrorText } from "@/lib/publishers/words";
+import { NOT_SORTED, publisherErrorText, unsortableText } from "@/lib/publishers/words";
 import { monthLine, shortDay } from "./PublishersPage";
 
 /**
@@ -66,6 +66,7 @@ export function PublisherDetail({ initial, canEdit }: { initial: Detail; canEdit
         </span>
       </div>
       {error ? <Banner tone="err">{error}</Banner> : null}
+      {p.problem === "check_failed" && p.status !== "needs_you" && p.problemText ? <Banner tone="info">{p.problemText}</Banner> : null}
       {p.status === "needs_you" && p.problemText ? (
         <div className="flex flex-wrap items-center gap-2">
           <Banner tone="err">{p.problemText}</Banner>
@@ -79,6 +80,7 @@ export function PublisherDetail({ initial, canEdit }: { initial: Detail; canEdit
 
       <Section title="This month">
         <p className="text-sm">{monthLine(p)}</p>
+        {unsortableText(p.unsortable) ? <p className="text-xs text-neutral-500">{unsortableText(p.unsortable)}</p> : null}
         {p.topSubjects.length ? (
           <ul className="space-y-0.5 text-sm text-neutral-600 dark:text-neutral-300">
             {p.topSubjects.map((s) => (

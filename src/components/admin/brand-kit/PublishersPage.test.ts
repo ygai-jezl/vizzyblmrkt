@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { PublisherDetail as Detail, PublisherSummary } from "@/lib/publishers/view";
-import { NO_FEED_MESSAGE } from "@/lib/publishers/words";
+import { NO_FEED_MESSAGE, PROBLEM_TEXT } from "@/lib/publishers/words";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 const { PublishersPage, monthLine } = await import("./PublishersPage");
@@ -33,12 +33,27 @@ const ONE: PublisherSummary = {
   postsThisMonth: 1,
   onSubjectsThisMonth: 0,
   pendingThisMonth: 0,
+  unsortable: 0,
   lastCheckAt: "2026-12-02T06:10:00Z",
   nextCheckAt: "2026-12-03T06:10:00Z",
 };
 const STUCK: PublisherSummary = { ...ONE, id: "pub_bbbbbbbbbbbb", name: "Stride Notes", status: "needs_you", statusText: "Needs you", problem: "no_feed", problemText: NO_FEED_MESSAGE, lastCheckAt: null, postsThisMonth: 0 };
 
 describe("the Publishers tab", () => {
+  it("says honestly when our side failed, and how many posts were too many to sort", () => {
+    const html = text(
+      renderToStaticMarkup(
+        createElement(PublishersPage, {
+          initial: [{ ...ONE, problem: "check_failed", problemText: PROBLEM_TEXT.check_failed, unsortable: 3 }],
+          canEdit: true,
+        }),
+      ),
+    );
+    expect(html).toContain("Something went wrong on our side while checking this publisher. We'll try again.");
+    expect(html).toContain("3 older posts came in too many at once to sort, so they don't count toward your subjects.");
+    expect(html).not.toContain("Try again</");
+  });
+
   it("reads its list itself when the page opened on another tab", () => {
     expect(text(renderToStaticMarkup(createElement(PublishersPage, { initial: null, canEdit: true })))).toContain("Loading publishers");
   });

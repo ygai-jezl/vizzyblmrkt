@@ -8,7 +8,7 @@ import { BRAND_KIT_PUBLISHERS_ROUTE } from "@/lib/content/brandKit";
 import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
 import type { WatchSource } from "@/lib/plans/limits";
 import type { PublisherDetail, PublisherSummary } from "@/lib/publishers/view";
-import { monthLine, publisherErrorText, watchedCountText, watchFullText } from "@/lib/publishers/words";
+import { monthLine, publisherErrorText, unsortableText, watchedCountText, watchFullText } from "@/lib/publishers/words";
 
 export { monthLine };
 
@@ -81,8 +81,14 @@ export function PublishersPage({
       const r = await api<{ publishers?: PublisherSummary[] }>(`${LIST}?light=1`);
       if (cancelled || !r.ok || !r.data.publishers) return;
       const now = new Map(r.data.publishers.map((p) => [p.id, p]));
+      // One found its feed (or needs you) meanwhile: read the whole list once, so its numbers show.
+      if ((loaded ?? []).some((p) => now.has(p.id) && now.get(p.id)!.status !== p.status)) {
+        const full = await api<{ publishers?: PublisherSummary[] }>(LIST);
+        if (!cancelled && full.ok && full.data.publishers) setLoaded(full.data.publishers);
+        return;
+      }
       // Keep this month's numbers as they were read; take the rest as it stands.
-      setList((all) => all.map((p) => (now.has(p.id) ? { ...now.get(p.id)!, postsThisMonth: p.postsThisMonth, onSubjectsThisMonth: p.onSubjectsThisMonth, pendingThisMonth: p.pendingThisMonth } : p)));
+      setLoaded((all) => (all ?? []).map((p) => (now.has(p.id) ? { ...now.get(p.id)!, postsThisMonth: p.postsThisMonth, onSubjectsThisMonth: p.onSubjectsThisMonth, pendingThisMonth: p.pendingThisMonth } : p)));
     }, 15_000);
     return () => {
       cancelled = true;
@@ -101,6 +107,8 @@ export function PublishersPage({
     if (!r.ok || !r.data.publisher) return setError(publisherErrorText(r.data));
     const added = r.data.publisher;
     setList((all) => [...all, added]);
+    // A new one may be finding its feed: look again for the full few minutes.
+    polls.current = 0;
     setAddress("");
     setName("");
   }
@@ -184,6 +192,8 @@ export function PublishersPage({
                 </span>
               </div>
               {p.status === "watching" || p.postsThisMonth ? <p className="mt-2 text-sm">{monthLine(p)}</p> : null}
+              {unsortableText(p.unsortable) ? <p className="mt-1 text-xs text-neutral-500">{unsortableText(p.unsortable)}</p> : null}
+              {p.problem === "check_failed" && p.problemText ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{p.problemText}</p> : null}
               {p.status === "needs_you" && p.problemText ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-400">
                   <span>{p.problemText}</span>

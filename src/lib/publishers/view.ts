@@ -27,6 +27,8 @@ export interface PublisherSummary {
   onSubjectsThisMonth: number;
   /** Not sorted by subject yet (they count once they are). */
   pendingThisMonth: number;
+  /** Of all its posts, those that waited too long to be sorted, and never will be. */
+  unsortable: number;
   lastCheckAt: string | null;
   nextCheckAt: string | null;
 }
@@ -58,6 +60,7 @@ export function summaryOf(p: Publisher, count: PublisherCount | undefined, nowMs
     postsThisMonth: c.posts + c.pending,
     onSubjectsThisMonth: c.onSubjects,
     pendingThisMonth: c.pending,
+    unsortable: p.dropped,
     lastCheckAt: p.lastCheckAt,
     nextCheckAt: p.status === "watching" ? p.nextCheckAt : null,
   };

@@ -57,7 +57,7 @@ describe("plan change previews", () => {
 
   it("lists what Pro to Ultra gains as wider, the autopilot with the Next up it needs", () => {
     const c = accessChanges(brand({ orgPlan: "pro" }), "ultra");
-    expect(c.features.filter((f) => f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "raise_kit", "translations"]);
+    expect(c.features.filter((f) => f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "publishers", "raise_kit", "translations"]);
     expect(c.features.every((f) => !f.before && f.hidden === undefined)).toBe(true);
     // Pro caps web searches for research; Ultra sets no caps, so this copy's applies.
     expect(c.caps).toEqual([{ feature: "web_searches", before: 1500, after: DEFAULT_MONTHLY_LIMITS.web_searches, beforeFrom: "plan", afterFrom: "default" }]);
@@ -72,7 +72,7 @@ describe("plan change previews", () => {
 
   it("lists what Ultra to Pro loses, the autopilot with what it keeps, never as a lower cap", () => {
     const c = accessChanges(brand({ orgPlan: "ultra" }), "pro");
-    expect(c.features.filter((f) => f.before && !f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "raise_kit", "translations"]);
+    expect(c.features.filter((f) => f.before && !f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "publishers", "raise_kit", "translations"]);
     expect(c.features.find((f) => f.feature === "article_autopilot")?.hidden).toBe(EXCLUDED_EFFECT.article_autopilot);
     // Web searches drop to Pro's cap; no feature's cap is listed.
     expect(c.caps.map((x) => x.feature)).toEqual(["web_searches"]);
@@ -248,6 +248,22 @@ describe("plan change previews with the watch limits (WATCH_LIMITS_ENABLED)", ()
     // Held back for granted brands and not granted: Competitors is never usable, so nothing to compare.
     vi.stubEnv("GRANTED_ONLY_FEATURES", "competitors");
     expect(accessChanges(brand({ orgPlan: "ultra" }), "pro").watched).toEqual([]);
+  });
+
+  it("lists publishers watched only with Publishers switched on, and keeps Publishers from Ultra to Pro", () => {
+    expect(accessChanges(brand({ orgPlan: "ultra" }), "pro").watched?.map((w) => w.list)).toEqual(["competitors"]);
+    vi.stubEnv("COMPETITORS_ENABLED", "true");
+    vi.stubEnv("PUBLISHERS_ENABLED", "true");
+    const c = accessChanges(brand({ orgPlan: "ultra" }), "pro");
+    expect(c.features.filter((f) => f.before && !f.after).map((f) => f.feature)).not.toContain("publishers");
+    expect(c.watched).toEqual([
+      { list: "competitors", before: 10, after: 3, beforeFrom: "plan", afterFrom: "plan" },
+      { list: "publishers", before: 5, after: 2, beforeFrom: "plan", afterFrom: "plan" },
+    ]);
+    expect(accessChangeLines(c)).toContain("publishers watched lowered from 5 to 2 (from the plan's limit). Those already watched are kept.");
+    // Free to Pro: one more publisher; a brand's own number holds on both.
+    expect(accessChanges(brand({ orgPlan: "free" }), "pro").watched).toContainEqual({ list: "publishers", before: 1, after: 2, beforeFrom: "plan", afterFrom: "plan" });
+    expect(accessChanges(brand({ orgPlan: "ultra", featureLimits: { publishers_watched: 4 } }), "pro").watched?.map((w) => w.list)).toEqual(["competitors"]);
   });
 
   it("prints the switch it read with the other settings", () => {

@@ -360,6 +360,24 @@ describe("organisationUsage", () => {
     expect("watched" in (await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps))).toBe(false);
   });
 
+  it("with the watch limits and Publishers on: publishers watched against the plan, Publishers in Pro; off, no row", async () => {
+    vi.stubEnv("COMPETITORS_ENABLED", "true");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    for (let i = 0; i < 3; i += 1) us.seed("publishers", `pub_a${i}aaaaaaaa`, { tenantId: "ten_A", name: `Desk ${i}`, createdAt: T0 });
+    us.seed("publishers", "pub_bbbbbbbbbbbb", { tenantId: "ten_B", name: "Theirs", createdAt: T0 });
+    const off = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect(off.watched?.map((w) => w.list)).toEqual(["competitors"]);
+    vi.stubEnv("PUBLISHERS_ENABLED", "true");
+    const on = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    // Acme watches 3 on Pro, which allows 2: over, and nothing removed.
+    expect(on.watched?.find((w) => w.list === "publishers")).toEqual({ list: "publishers", label: "Publishers watched", used: 3, limit: 2, from: "plan", included: true });
+    expect(on.features.find((f) => f.feature === "publishers")).toMatchObject({ included: true, usable: true });
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    const noLimits = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect("watched" in noLimits).toBe(false);
+    expect(noLimits.features.find((f) => f.feature === "publishers")).toMatchObject({ included: false, usable: false });
+  });
+
   it("lists Work keys that write back only where Work keys are on, and leaves it off Free", async () => {
     control.seed("tenants", "ten_A", brand("Acme", "us", { organisationId: "org_ten_A", orgPlan: "pro" }));
     const off = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);

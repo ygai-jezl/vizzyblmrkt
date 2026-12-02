@@ -33,7 +33,7 @@ import {
   type PlanFeature,
   type WatchList,
 } from "./catalog";
-import { isAiCreditsEnabled, isPlansEnabled, isWatchLimitsEnabled } from "./flags";
+import { isAiCreditsEnabled, isPlansEnabled, isWatchLimitsEnabled, watchListOn } from "./flags";
 import { isLimitedResource, monthlyLimitWith, watchedLimit, type CapKey, type CapSource, type LimitedFeature, type WatchSource } from "./limits";
 import { addCounts, countedTowardCap, meterDocThisMonth, usageThisMonth } from "./meter";
 import { addActionCounts, creditsOf, organisationPartOf, PRICES_PROVISIONAL, type ActionCredits } from "./credits";
@@ -432,19 +432,16 @@ async function organisationResources(brands: Array<{ id: string; region: Region 
   }));
 }
 
-/** The switch that turns each watched list on, so its row shows only where the list exists. */
-const WATCH_LIST_ON: Record<WatchList, () => boolean> = { competitors: isCompetitorsEnabled, publishers: () => false };
-
 /** This brand's watched counts (WATCH_LIMITS_ENABLED): each list in force whose switch is on. */
 async function watchedRows(ctx: TenantContext, tenant: Tenant | null, plansOn: boolean, deps: UsageDeps): Promise<WatchedRow[]> {
   const sys: TenantContext = { tenantId: ctx.tenantId, region: ctx.region, source: "system" };
   const db = dataDbFor(deps, ctx.region);
   const count: Record<WatchList, () => Promise<number>> = {
     competitors: () => forTenant(sys, db).competitors.count(),
-    publishers: async () => 0,
+    publishers: () => forTenant(sys, db).publishers.count(),
   };
   return Promise.all(
-    WATCH_LISTS_IN_FORCE.filter((list) => WATCH_LIST_ON[list]()).map(async (list): Promise<WatchedRow> => {
+    WATCH_LISTS_IN_FORCE.filter(watchListOn).map(async (list): Promise<WatchedRow> => {
       const cap = watchedLimit(tenant, list, { plansOn });
       const gate = WATCH_FEATURES[list][0];
       return {

@@ -15,8 +15,9 @@ import { isAiCreditsEnabled, isPlansEnabled, watchLimitsSwitch } from "./flags";
  *   2. A brand's own grant adds a feature its plan lacks.
  *   3. With PLANS_ENABLED, the plan its organisation is on (the brand's `orgPlan` copy,
  *      src/lib/plans/catalog.ts) decides. With WATCH_LIMITS_ENABLED too, a plan whose watch block
- *      lets a brand watch competitors includes Competitors and Competitor articles (planIncludes),
- *      so Free and Pro may use them within their watch limits.
+ *      lets a brand watch competitors includes Competitors and Competitor articles, and one that
+ *      lets it watch publishers includes Publishers (planIncludes), so Free and Pro may use them
+ *      within their watch limits.
  *   4. Otherwise the brand may use it. No plan, or an unknown plan, means open.
  *
  * With PLANS_ENABLED off and GRANTED_ONLY_FEATURES empty, every brand may use every feature (a
@@ -50,6 +51,7 @@ export const METERED_FEATURES = [
   "waitlist_voice",
   "voice_insights",
   "work_keys_write",
+  "publishers",
 ] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
 

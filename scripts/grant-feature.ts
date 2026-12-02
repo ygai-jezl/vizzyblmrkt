@@ -19,11 +19,11 @@
  *
  *   ... scripts/grant-feature.ts --tenant <tenantId> --feature web_searches --limit 2000
  *
- * How many competitors a brand may watch at once (0 to 10), over its plan's number
- * (WATCH_LIMITS_ENABLED) or the most any brand may watch. publishers_watched is kept for the
- * publishers piece and does nothing yet:
+ * How many competitors or publishers (PUBLISHERS_ENABLED) a brand may watch at once (0 to 10),
+ * over its plan's number (WATCH_LIMITS_ENABLED) or the most any brand may watch:
  *
  *   ... scripts/grant-feature.ts --tenant <tenantId> --feature competitors_watched --limit 5
+ *   ... scripts/grant-feature.ts --tenant <tenantId> --feature publishers_watched --limit 3
  *   ... scripts/grant-feature.ts --tenant <tenantId> --feature competitors_watched --limit default   (no limit of its own)
  *
  * Auth = Application Default Credentials (`gcloud auth application-default login`).

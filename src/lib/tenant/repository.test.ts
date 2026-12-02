@@ -577,3 +577,33 @@ describe("raise_docs (the Raise kit's decks)", () => {
     expect(db.raw("raise_docs", "rd_bbbbbbbbbbbb")).toMatchObject({ tenantId: "ten_B", title: "B's deck", version: 1 });
   });
 });
+
+describe("publishers and publisher_days (Publishers)", () => {
+  it("never lets one brand read, change or delete another's publisher", async () => {
+    const db = new FakeFirestore();
+    await forTenant(ctxB, db).publishers.create("pub_bbbbbbbbbbbb", { name: "The Health Desk", address: "https://health-desk.example", ring: ["0123456789abcdef"] } as never);
+    const a = forTenant(ctxA, db).publishers;
+    expect(await a.getById("pub_bbbbbbbbbbbb")).toBeNull();
+    expect(await a.find({})).toEqual([]);
+    expect(await a.findFields(["name"], {})).toEqual([]);
+    expect(await a.count()).toBe(0);
+    await expect(a.update("pub_bbbbbbbbbbbb", { name: "A's now" } as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(await a.claim("pub_bbbbbbbbbbbb", () => ({ leaseId: "a" }) as never)).toBeNull();
+    await expect(a.delete("pub_bbbbbbbbbbbb")).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.create("pub_bbbbbbbbbbbb", { name: "A's" } as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(db.raw("publishers", "pub_bbbbbbbbbbbb")).toMatchObject({ tenantId: "ten_B", name: "The Health Desk" });
+  });
+
+  it("never lets one brand read or write another's day, even by its id", async () => {
+    const db = new FakeFirestore();
+    const post = { t: "Running after 50", p: "pub_bbbbbbbbbbbb", s: [], u: "https://health-desk.example/running-after-50" };
+    await forTenant(ctxB, db).publisherDays.upsert("pd_ten_B_2026-12-01", () => ({ day: "2026-12-01", posts: { "0123456789abcdef": post }, updatedAt: "" }) as never, () => null);
+    const a = forTenant(ctxA, db).publisherDays;
+    expect(await a.getById("pd_ten_B_2026-12-01")).toBeNull();
+    expect(await a.find({})).toEqual([]);
+    // Writing into B's day by its id is refused, and B's day is left as it was.
+    await expect(a.upsert("pd_ten_B_2026-12-01", () => ({ day: "2026-12-01", posts: {}, updatedAt: "" }) as never, () => ({ posts: {} }) as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.delete("pd_ten_B_2026-12-01")).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(db.raw("publisher_days", "pd_ten_B_2026-12-01")).toMatchObject({ tenantId: "ten_B", posts: { "0123456789abcdef": post } });
+  });
+});

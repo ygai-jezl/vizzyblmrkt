@@ -19,9 +19,9 @@ import { isPlansEnabled } from "./flags";
  *   own cap and this copy's FEATURE_MONTHLY_LIMITS (src/lib/plans/limits.ts). Unset: the copy's
  *   cap applies. Free and Pro cap web searches for research (the owner, 2026-11-23); no plan caps
  *   a feature.
- * - watch: per brand, how many competitors (and, in a later piece, publishers) it watches and how
- *   many of their articles are read a month. Read only while WATCH_LIMITS_ENABLED is on, through
- *   planWatch and planIncludes: it then also opens Competitors to Free and Pro.
+ * - watch: per brand, how many competitors and publishers it watches and how many of their
+ *   articles are read a month. Read only while WATCH_LIMITS_ENABLED is on, through planWatch and
+ *   planIncludes: it then also opens Competitors and Publishers to Free and Pro.
  *
  * The numbers follow the signed off tiers table (decision 17), with the article autopilot on
  * Ultra only (the owner, 2026-11-20). Ultra sets no caps, so moving a brand to Ultra changes
@@ -59,12 +59,12 @@ export const MONTHLY_ALLOWANCES: readonly Allowance[] = ["emailsPerMonth", "aiCr
 /** Allowances that apply to each brand on its own ("Live ideas per brand"); the rest are shared. */
 export const PER_BRAND_ALLOWANCES: readonly Allowance[] = ["liveIdeas"];
 
-/** The lists a brand watches, each with limits per plan (WATCH_LIMITS_ENABLED). Publishers come in a later piece. */
+/** The lists a brand watches, each with limits per plan (WATCH_LIMITS_ENABLED). */
 export const WATCH_LISTS = ["competitors", "publishers"] as const;
 export type WatchList = (typeof WATCH_LISTS)[number];
 
-/** The lists the app enforces today. The publishers piece adds its own once it exists. */
-export const WATCH_LISTS_IN_FORCE: readonly WatchList[] = ["competitors"];
+/** The lists the app enforces: competitors, and publishers (PUBLISHERS_ENABLED) once their own switch is on. */
+export const WATCH_LISTS_IN_FORCE: readonly WatchList[] = ["competitors", "publishers"];
 
 /** One list's limits on a plan, per brand. null: no plan limit. */
 export interface WatchLimits {
@@ -79,7 +79,7 @@ export type PlanWatch = Record<WatchList, WatchLimits>;
 /** The features a list's watch limits open on a plan that leaves them out, while WATCH_LIMITS_ENABLED is on. */
 export const WATCH_FEATURES: Record<WatchList, readonly MeteredFeature[]> = {
   competitors: ["competitors", "competitor_articles"],
-  publishers: [],
+  publishers: ["publishers"],
 };
 
 /** What people read for each list's watched count, on Plan and usage. */
@@ -136,6 +136,7 @@ const ALL_METERED: readonly MeteredFeature[] = [
   "waitlist_voice",
   "voice_insights",
   "work_keys_write",
+  "publishers",
 ];
 
 const NO_LIMITS: Record<Allowance, null> = {
@@ -247,6 +248,7 @@ export const FEATURE_LABELS: Record<PlanFeature, string> = {
   waitlist_voice: "Voice chat on sign-up pages",
   voice_insights: "Voice chat insights",
   work_keys_write: "Work keys that write back",
+  publishers: "Publishers",
   ...(Object.fromEntries(ENTERPRISE_FEATURES.map((f) => [f.id, f.label])) as Record<EnterpriseFeature, string>),
 };
 

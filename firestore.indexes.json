@@ -1613,6 +1613,11 @@
       "indexes": []
     },
     {
+      "collectionGroup": "publisher_days",
+      "fieldPath": "posts",
+      "indexes": []
+    },
+    {
       "collectionGroup": "metric_snapshots",
       "fieldPath": "rows",
       "indexes": []

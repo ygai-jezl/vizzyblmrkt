@@ -1,4 +1,7 @@
 import { PlanIdSchema, type PlanId } from "@/lib/types/organisation";
+import { isCompetitorsEnabled } from "@/lib/competitors/flags";
+import { isPublishersEnabled } from "@/lib/publishers/flags";
+import type { WatchList } from "./catalog";
 
 /**
  * Organisations and plans (src/lib/plans). Each switch is off unless "true": listed "false" in
@@ -93,4 +96,13 @@ export function isWatchLimitsEnabled(): boolean {
  */
 export function watchLimitsSwitch(): boolean {
   return process.env.WATCH_LIMITS_ENABLED === "true";
+}
+
+/**
+ * Whether a watched list exists in this copy: Competitors (COMPETITORS_ENABLED) or Publishers
+ * (PUBLISHERS_ENABLED). Plan and usage shows a list's watched row, and a plan move's dry run its
+ * watched change, only where the list is switched on, so a list that is off changes nothing.
+ */
+export function watchListOn(list: WatchList): boolean {
+  return list === "competitors" ? isCompetitorsEnabled() : isPublishersEnabled();
 }

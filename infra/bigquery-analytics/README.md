@@ -25,7 +25,10 @@ See the BigQuery add-on in `docs/self-host.md`, `docs/ARCHITECTURE-AND-DELIVERY.
   `widget_views` table, and the project custom role `yougrowChangelogRewriter`
   (`bigquery.tables.get`, `getData` and `updateData` only: no table delete or
   schema change) on each `signups_raw_changelog` and `email_events_raw_changelog`
-  table, at table level, for the sweep below. `verify` shows these grants.
+  table, at table level, for the sweep below. `verify` shows these grants. A role
+  deleted in the last 7 days is undeleted; one deleted longer ago keeps its id
+  reserved for up to 44 days, and `iam` says to pick another with
+  `BQ_REWRITER_ROLE_ID=<id>`.
 - **Time travel of 48 hours** on each dataset (`timetravel` step), BigQuery's
   shortest, down from the default 7 days.
 - **Least-privilege Eventarc invoker** (`serviceaccounts` step): each
@@ -103,8 +106,9 @@ sequence for each other project (e.g. production) once the first is validated.
   15:00 to 17:00 UTC, a try on each 2 minute tick until a table has nothing
   left), the app runs one multi-statement query per table, entirely in BigQuery
   and with no query parameters, so no id or value reaches the job history. It
-  finds documents with a DELETE older than 25 hours and rewrites every row up to
-  it in one UPDATE: `data` and `old_data` keep only an allowlist (tenant, launch,
+  finds documents with a DELETE older than 25 hours (reading only the DELETE
+  rows' id, name, operation and time) and, only if any are due, rewrites every
+  row up to each one's latest DELETE in one UPDATE: `data` and `old_data` keep only an allowlist (tenant, launch,
   status, times, amount referred, the UTM source, medium and campaign up to 100
   characters, the referrer's registered domain, whether they were referred; for
   email events tenant, launch, journey, step, arm, type and time) plus
@@ -115,11 +119,16 @@ sequence for each other project (e.g. production) once the first is validated.
   of a deleted document in the EU or Asia dataset (the backfill names it in
   `(default)`) stops counting as live, which corrects an overcount.
 - **Timing**: anonymised within 35 hours of the delete (25 hours of wait, then up
-  to 10 hours to the next window), or 47 hours if a whole window fails. The
-  earlier versions stay readable by time travel for 48 hours more, then 7 days in
-  Google's fail-safe, which nobody can query: gone within about 11 days. Needs
-  `iam` (the table-level custom role) and `timetravel`. With the switch off, the
-  changelog keeps every version, as before.
+  to 10 hours to the next window); each failed window adds 12 hours (47, 59, 71).
+  The data processing agreement says "within three days", which holds even with
+  three failed windows in a row. The earlier versions stay readable by time
+  travel for 48 hours more, then 7 days in Google's fail-safe, which nobody can
+  query: gone within about 12 days even then ("within 14 days" in the
+  agreement). Needs `iam` (the table-level custom role) and `timetravel`. With
+  the switch off, the changelog keeps every version, as before.
+- **Slow jobs**: the lane waits for its jobs up to 100 seconds from the tick's
+  start; a longer one finishes in BigQuery, and that table is held on that
+  instance for 10 minutes so copies don't queue up behind it.
 - **Why 25 hours**: the export's trigger events are kept 24 hours (Eventarc), and
   a failed write is retried 5 times from 60 seconds (its Cloud Tasks queue). A
   version that lands later than that, after its document was anonymised, stays
@@ -129,9 +138,15 @@ sequence for each other project (e.g. production) once the first is validated.
   the next tick tries again.
 - **Alerts**: WARNING log lines with `jsonPayload.code` `BQ_ANONYMISE_MISSING`
   (a dataset named in `BQ_DATASET_*` isn't there), `BQ_ANONYMISE_DENIED` (run
-  `iam`), `BQ_ANONYMISE_WINDOW_LEFT` or `BQ_ANONYMISE_WINDOW_FAILED` (a window
-  ended with documents left or unconfirmed). A dataset with no changelog table
-  (no extension in that region) is nothing to do, at INFO. Counts only.
+  `iam`), `BQ_ANONYMISE_WINDOW_LEFT` or `BQ_ANONYMISE_WINDOW_FAILED` (a window's
+  last try ended with documents left, or didn't finish; a table held for that
+  instance's own slow job doesn't count). A missing table fails the script's
+  first statement with BigQuery's own notFound error: a dataset with no
+  changelog table (`datasets` makes all three, but a copy without the EU or Asia
+  region has no export there) is nothing to do, at INFO. Counts only.
+- **Cost**: a try with nothing due reads only the id, name, operation and time
+  columns (about 200 bytes a row) and runs no UPDATE; only a try with documents
+  due reads `data` and `old_data`.
 - **By hand**: `npx tsx scripts/bq-anonymise.ts --project <project> --dataset
   <dataset> --region us|eu|asia` runs the same sweep with your own credentials,
   as a dry run (counts only, no change); add `--apply` to rewrite. Use it on a

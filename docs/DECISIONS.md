@@ -34,16 +34,20 @@ asked first: `iam` and a new `timetravel` step.
    sign-up's document id is a hash of its launch and email, so a job that carried an id beside its
    token would let anyone with job history relink the rows. Each try is one multi-statement query
    per table, built from constants only, with no query parameters:
-   - a temp table of the documents due: each document (by its Firestore id) with a DELETE older
-     than 25 hours, its cut (the latest such DELETE), the collection path of that DELETE's name,
-     and a token, `anon_` and a `GENERATE_UUID()` without dashes, at most 5,000 documents by a
-     checked whole number in `LIMIT`;
-   - one UPDATE that rewrites every row of those documents at or before the cut that isn't marked
-     yet. One statement, so a document is never half done, and a clash (the streaming buffer,
-     another job) changes nothing;
-   - the counts into variables, the temp table dropped (also when a statement fails, by an
-     exception handler), then a SELECT of three counts: documents done, rows changed, documents
-     left. That is the only result the app reads.
+   - a temp table of the documents due: each document (by its Firestore id, `document_id` when
+     set, else the last part of `document_name`) with a DELETE older than 25 hours whose id isn't
+     a token yet, its cut (the latest such DELETE), the collection path of that DELETE's name, and
+     a token, `anon_` and a `GENERATE_UUID()` without dashes, at most 5,000 documents by a checked
+     whole number in `LIMIT`. It reads only DELETE rows' id, name, operation and time, never
+     `data`. It is made before the error handler, so a missing table or dataset fails the script
+     with BigQuery's own error;
+   - inside a BEGIN block: the counts into variables, then, only if a document is due, one UPDATE
+     that rewrites every row of those documents at or before the cut that isn't marked yet (the
+     mark is the source of truth). One statement, so a document is never half done, and a clash
+     (the streaming buffer, another job) changes nothing. Then the temp table is dropped. On any
+     error in the block, the handler drops it and `RAISE;` passes the original error on unchanged;
+   - a SELECT of three counts: documents done, rows changed, documents left. That is the only
+     result the app reads.
    No id, token or value appears in the job's text, its parameters or its result; a test checks
    every literal in the script is a constant or a kept field's path. The temp table, the only place
    that pairs an id with its token, lives for the seconds the script runs. Whether BigQuery keeps a
@@ -82,22 +86,32 @@ asked first: `iam` and a new `timetravel` step.
    UTC, judged by when the tick started, so each window gives 60 tries. On each tick in a window
    it tries every region and table this instance hasn't settled in the window (done with nothing
    left, or nothing it can do), side by side; the window's last tick tries them all again to
-   confirm. The sweep is idempotent, so a repeat is safe, and a table another instance settled is
-   cheap to try again.
+   confirm. The sweep is idempotent, so a repeat is safe. A table another instance settled costs
+   one more try that finds nothing due: a read of the DELETE rows' id, name, operation and time
+   columns, which is small but is a scan of those columns, billed like any query.
 8. **Its budget.** The lane starts with the tick, beside the journeys rather than after them: it
    only submits BigQuery jobs and waits, with no brand read, no Firestore and little memory. It
    waits for its jobs until 100 seconds after the tick started (the route stops at 105 seconds; the
-   scheduler gives up at 120). A job still running then finishes in BigQuery; its result isn't
-   read, and the next tick tries the table again, which finds what is left. Two jobs on one table
+   scheduler gives up at 120). A job still running then finishes in BigQuery and its result isn't
+   read. That table is held on this instance for the next 5 ticks (10 minutes), so a slow job
+   isn't joined by a queue of copies (BigQuery queues about 20 mutating statements a table and
+   bills each one's reads); then it is tried again and finds what is left. Two jobs on one table
    at once: the second either fails with a concurrent update (tried next tick) or runs after the
    first and finds those rows already renamed.
 9. **Errors and alerts.** A streaming buffer clash or a concurrent update tries again next tick.
-   Logs carry counts and stable codes only, as WARNING lines with `jsonPayload.code`:
-   `BQ_ANONYMISE_MISSING` (a dataset named in `BQ_DATASET_*` isn't there),
-   `BQ_ANONYMISE_DENIED` (403), `BQ_ANONYMISE_WINDOW_LEFT` (the window's last try finished with
-   documents still due) and `BQ_ANONYMISE_WINDOW_FAILED` (the window's last try didn't finish).
-   A region with no dataset configured, or a dataset with no changelog table (no extension there,
-   so nothing mirrored), is nothing to do, at INFO.
+   A missing table or dataset fails the script's first statement with BigQuery's own error
+   (reason `notFound`); its message tells a table from a dataset. Logs carry counts and stable
+   codes only, as WARNING lines with `jsonPayload.code`:
+   - `BQ_ANONYMISE_MISSING`: a dataset named in `BQ_DATASET_*` isn't there (also any not found
+     error that doesn't name a table);
+   - `BQ_ANONYMISE_DENIED`: a 403;
+   - `BQ_ANONYMISE_WINDOW_LEFT`: the window's last try finished with documents still due;
+   - `BQ_ANONYMISE_WINDOW_FAILED`: the window's last try didn't finish. A table held for this
+     instance's slow job, or a concurrent update while this instance has a job pending on it, is
+     that job still working, not a failure.
+   A region with no dataset configured, or a dataset with no changelog table (`setup.sh datasets`
+   makes all three, but a copy without the EU or Asia region deploys no export there, so nothing
+   is mirrored), is nothing to do, at INFO, and settles for the window.
 10. **Independent of `ANALYTICS_BQ_ENABLED`**: the extensions mirror every change whatever that
     switch says. A local run keeps it off (the emulators have no BigQuery), and
     `npm run selfhost -- --apply addon:bigquery` turns it on with the other BigQuery switches after
@@ -129,15 +143,16 @@ trigger is confirmed to make a single delivery attempt, the wait could come down
 - **To anonymised:** a delete becomes due 25 hours later. Due inside a window, it is done within
   that window. Due just after a window ends, it waits 10 hours for the next one: within 35 hours
   of the delete, plus the few minutes of the tick and the job.
-- **With one failed window** (every try fails, or its last try fails before the table settled),
-  the next window is 12 hours later: within 47 hours. So "within 2 days" holds with one failed
-  window, and not with two in a row (59 hours).
+- **With failed windows** (every try fails, or its last try fails before the table settled),
+  each adds 12 hours: within 47 hours with one, 59 with two, 71 with three in a row.
+- **The agreement's words: "within three days".** That holds even with three failed windows in a
+  row (71 hours). Two days would hold with one failed window but not with two.
 - **Gone from BigQuery:** after the rewrite, the earlier versions stay readable through time
   travel for 48 hours, then 7 days in Google's fail safe, which can't be queried, shortened or
   extended, and which only Google support can restore. So they are gone within 35 hours plus 9
-  days (about 10 and a half days) of the delete, 47 hours plus 9 days (just under 11 days) with one
-  failed window, and 59 hours plus 9 days (about 11 and a half days) with two. "Gone within 14
-  days" holds in each.
+  days (about 10 and a half days) of the delete, just under 11 days with one failed window, about
+  11 and a half with two, and just under 12 with three. The agreement's "gone within 14 days"
+  holds in each.
 
 ### Infra (dev, then prod, asked first)
 
@@ -153,15 +168,20 @@ trigger is confirmed to make a single delivery attempt, the wait could come down
 
 ### Cost
 
-Each try reads each table's columns once or twice (the due list, and the UPDATE when there is
-work). A table that settles is tried about twice a window on each instance that serves a tick
-(once, and on the last tick); one that keeps clashing can be tried up to 60 times. The changelog
-tables are small, and the shorter time travel keeps fewer old bytes.
+A try with nothing due (the normal case) reads only the id, name, operation and time columns of
+the changelog table, about 200 bytes a row (the name is the longest), and runs no UPDATE: a table
+of a million rows costs about 200 MB a try, billed at the on demand rate (10 MB at least). A try with documents due also
+reads `data` and `old_data` once, in the UPDATE. A table that settles is tried about twice a
+window on each instance that serves a tick (once, and on the last tick); one that keeps clashing
+can be tried up to 60 times a window, and a slow job holds its table for 10 minutes. The shorter
+time travel keeps fewer old bytes.
 
 ### Gaps we accept
 
 - A late version past the 25 hour wait stays live (above).
-- Two failed windows in a row take the anonymising past 2 days.
+- Four failed windows in a row take the anonymising past three days (83 hours).
+- The referrer keeps its registered domain, so a person who came from their own site (their own
+  domain) keeps that domain as the referrer.
 - A very large deletion takes a try per 5,000 documents a table; a window holds 60 tries.
 - The kept fields stay as the brand wrote them: a UTM source, medium or campaign that carries a
   person's identifier keeps up to 100 characters of it. Kept rows of a very small launch might

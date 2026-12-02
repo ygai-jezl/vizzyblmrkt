@@ -15,8 +15,7 @@ answers, metadata and the voice chat transcript. The ontology recorded this as `
 data processing agreement's draft could not say an erased person leaves BigQuery. The owner
 answered on 30 Nov 2026: anonymise their identifiable information but keep their data. This is
 piece 2 of the plan to make the agreement true, behind `BQ_ANONYMISE_DELETED_ENABLED` (server,
-off). ADR-0035 is being written on a branch open at the same time, so this record sits above it
-until both merge. A review found the first design leaked a link through BigQuery's job history;
+off). Piece 1, Vizzy chats deleted 180 days after they start, is ADR-0035, just below. A review found the first design leaked a link through BigQuery's job history;
 this record describes the reworked one. No new service, scheduler job, secret, dependency,
 Firestore store, index or rules change. Two infra changes in `infra/bigquery-analytics/setup.sh`,
 asked first: `iam` and a new `timetravel` step.

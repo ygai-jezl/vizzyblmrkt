@@ -5,7 +5,7 @@ import { requireAdminContext } from "@/lib/auth/session";
 import { BRAND_KIT_COMPETITORS_ROUTE, BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isCompetitorArticlesEnabled, isCompetitorsEnabled } from "@/lib/competitors/flags";
-import { listCompetitors, onBrandMap, unseenChanges } from "@/lib/competitors/store";
+import { competitorsWatchedLimit, listCompetitors, onBrandMap, unseenChanges } from "@/lib/competitors/store";
 import { summaryOf } from "@/lib/competitors/view";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { competitorsDoor } from "@/lib/brandStrategy/adminApi";
@@ -16,7 +16,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Brand › Competitors (COMPETITORS_ENABLED): the competitors a brand watches. Members can view
- * them; only admins add one, change one or stop watching.
+ * them; only admins add one, change one or stop watching. How many it may watch is its own limit,
+ * or its plan's with WATCH_LIMITS_ENABLED, else the most any brand may (src/lib/plans/limits.ts).
  */
 export default async function CompetitorsRoute({ searchParams }: { searchParams: Promise<{ name?: string }> }) {
   const ctx = await requireAdminContext();
@@ -33,6 +34,7 @@ export default async function CompetitorsRoute({ searchParams }: { searchParams:
         return { list: [], door: null };
       })
     : { list: [], door: null };
+  const watchLimit = included ? await competitorsWatchedLimit(ctx).catch(() => undefined) : undefined;
   const coverage = included && isCompetitorArticlesEnabled() && (await brandCanUse(ctx, "competitor_articles"));
   const prefill = ((await searchParams).name ?? "").replace(/[\r\n]/g, " ").trim().slice(0, COMPETITOR_LIMITS.MAX_NAME);
 
@@ -57,7 +59,7 @@ export default async function CompetitorsRoute({ searchParams }: { searchParams:
         ) : null}
       </div>
       {included ? (
-        <CompetitorsPage initial={list} canEdit={ctx.role === "admin"} prefillName={prefill} door={door} />
+        <CompetitorsPage initial={list} canEdit={ctx.role === "admin"} prefillName={prefill} door={door} watchLimit={watchLimit} />
       ) : (
         <p className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
           Competitors isn&rsquo;t included for this brand.

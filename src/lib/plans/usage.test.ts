@@ -328,6 +328,38 @@ describe("organisationUsage", () => {
     expect(f.sso).toBeUndefined();
   });
 
+  it("with the watch limits on: competitors watched against the plan, articles read against its reads, Competitors in Pro", async () => {
+    vi.stubEnv("COMPETITORS_ENABLED", "true");
+    vi.stubEnv("COMPETITOR_ARTICLES_ENABLED", "true");
+    for (let i = 0; i < 4; i += 1) us.seed("competitors", `cmp_a${i}`, { tenantId: "ten_A", name: `Rival ${i}`, createdAt: T0 });
+    // Beta's competitors, and its rows in the wrong region, never count for Acme.
+    eu.seed("competitors", "cmp_b0", { tenantId: "ten_B", name: "Theirs", createdAt: T0 });
+    us.seed("competitors", "cmp_b1", { tenantId: "ten_B", name: "Theirs", createdAt: T0 });
+    us.seed("competitor_articles", "art_1", { tenantId: "ten_A", readMonth: "2026-11" });
+
+    // Off: exactly as before, with no watched rows and Competitors left out of Pro.
+    const off = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect("watched" in off).toBe(false);
+    expect(off.monthly).toEqual([{ feature: "competitor_articles", label: "Competitor articles", used: 1, limit: 200, from: "default", included: false, needs: null }]);
+    expect(off.features.find((f) => f.feature === "competitors")).toMatchObject({ included: false, usable: false });
+
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    const on = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    // Acme watches 4 on Pro, which allows 3: over, and nothing removed.
+    expect(on.watched).toEqual([{ list: "competitors", label: "Competitors watched", used: 4, limit: 3, from: "plan", included: true }]);
+    expect(on.monthly).toEqual([{ feature: "competitor_articles", label: "Competitor articles", used: 1, limit: 20, from: "plan", included: true, needs: null }]);
+    expect(on.features.find((f) => f.feature === "competitors")).toMatchObject({ included: true, granted: false, usable: true });
+    expect(on.features.find((f) => f.feature === "competitor_finder")).toMatchObject({ included: false, usable: false });
+    const beta = await organisationUsage(ctxOf("ten_B", "eu", "usr_owner"), deps);
+    expect(beta.watched?.[0]).toMatchObject({ used: 1, limit: 3 });
+
+    // The brand's own number, and Competitors switched off in this copy.
+    control.seed("tenants", "ten_A", brand("Acme", "us", { organisationId: "org_ten_A", orgPlan: "pro", featureLimits: { competitors_watched: 6 } }));
+    expect((await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps)).watched?.[0]).toMatchObject({ used: 4, limit: 6, from: "brand" });
+    vi.stubEnv("COMPETITORS_ENABLED", "");
+    expect("watched" in (await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps))).toBe(false);
+  });
+
   it("lists Work keys that write back only where Work keys are on, and leaves it off Free", async () => {
     control.seed("tenants", "ten_A", brand("Acme", "us", { organisationId: "org_ten_A", orgPlan: "pro" }));
     const off = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);

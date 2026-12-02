@@ -7,6 +7,8 @@ import { Badge, Banner, Button, inputClass } from "@/components/admin/connect/ui
 import { BRAND_KIT_COMPETITORS_ROUTE } from "@/lib/content/brandKit";
 import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
 import { STATUS_LABEL, type CompetitorDetail, type CompetitorSummary } from "@/lib/competitors/view";
+import { watchedCountText, watchFullText } from "@/lib/competitors/watchWords";
+import type { WatchSource } from "@/lib/plans/limits";
 import type { FinderState, Suggestion } from "@/lib/brandStrategy/adminApi";
 import { COMPETITOR_GROUP_LABEL, type CompetitorGroupKind } from "@/lib/types/brandStrategy";
 import { CompetitorGroupPicker } from "./CompetitorGroupPicker";
@@ -20,6 +22,9 @@ import { finderNote, foundNote, notCompetitorNote, strategyErrorText, watchingNo
  * Joined to the strategy (`door`, STRATEGY_COMPETITORS_ENABLED), it is the second door to the
  * Strategy tab's list: Find competitors, the finder's suggestions with Monitor and Not a
  * competitor, and a group on each card.
+ *
+ * `watchLimit` is how many the brand may watch (src/lib/plans/limits.ts watchedLimit). With no brand or
+ * plan limit it is MAX_PER_BRAND from "default", and the page reads as it did before plans had a say.
  */
 
 const FINDER = "/api/admin/brand-kit/map/strategy/competitors";
@@ -83,11 +88,13 @@ export function CompetitorsPage({
   canEdit,
   prefillName,
   door = null,
+  watchLimit = { limit: COMPETITOR_LIMITS.MAX_PER_BRAND, from: "default" },
 }: {
   initial: CompetitorSummary[];
   canEdit: boolean;
   prefillName: string;
   door?: { suggestions: Suggestion[]; finder: FinderState; was: Record<string, CompetitorGroupKind> } | null;
+  watchLimit?: { limit: number; from: WatchSource };
 }) {
   const [list, setList] = useState(initial);
   const [suggestions, setSuggestions] = useState(door?.suggestions ?? []);
@@ -148,7 +155,9 @@ export function CompetitorsPage({
     if (r.data.brandMap) setNote(BRAND_MAP_NOTE[r.data.brandMap](added.name));
   }
 
-  const full = list.length >= COMPETITOR_LIMITS.MAX_PER_BRAND;
+  const full = list.length >= Math.min(watchLimit.limit, COMPETITOR_LIMITS.MAX_PER_BRAND);
+  // "Watching 3 of 3 on your plan": only with a brand or plan limit, so the page is as before without one.
+  const counted = watchedCountText(list.length, watchLimit.limit, watchLimit.from);
 
   /** The list and the finder's suggestions as they are now. */
   async function refresh() {
@@ -219,7 +228,7 @@ export function CompetitorsPage({
           </div>
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
             {full
-              ? `You're watching ${COMPETITOR_LIMITS.MAX_PER_BRAND} competitors, the most you can. Stop watching one to add another.`
+              ? watchFullText(list.length, watchLimit.limit, watchLimit.from)
               : "We read their sitemap, learn how their site is built, then check their news page every week and the whole site every month. The name goes on your brand map's alternatives."}
           </p>
           {error ? <Banner tone="err">{error}</Banner> : null}
@@ -273,6 +282,8 @@ export function CompetitorsPage({
       ) : door && doorNote ? (
         <Banner tone={doorNote.tone}>{doorNote.text}</Banner>
       ) : null}
+
+      {counted ? <p className="text-xs text-neutral-500 dark:text-neutral-400">{counted}</p> : null}
 
       {list.length === 0 ? (
         <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">

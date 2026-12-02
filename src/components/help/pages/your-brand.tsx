@@ -7,18 +7,22 @@ import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotes
 import { isCompetitorCoverageEnabled, isCompetitorsUiEnabled } from "@/lib/competitors/flags";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
+import { watchByPlanText } from "@/lib/plans/catalog";
+import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch's emails are waitlist emails,
  * as Brand voice says. "Such as a launch or an award" is the general sense and stays. With
  * `searchNoteReads` (SEARCH_NOTE_READS_ENABLED, ADR-0025) a note that names a customer reaches an
- * article only through its subject.
+ * article only through its subject. With the watch limits per plan (WATCH_LIMITS_ENABLED), how many
+ * competitors a brand watches follows its plan.
  */
 export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), searchNoteReads = isSearchNoteReadsEnabled() }: HelpBodyProps = {}) {
   const imageStyle = isBrandImageStyleUiEnabled();
   const competitors = isCompetitorsUiEnabled();
   const theirFigures = isTheirFiguresEnabled();
   const coverage = isCompetitorCoverageEnabled();
+  const watchLimits = isWatchLimitsEnabled();
   return (
     <article>
       <H1>Your brand</H1>
@@ -287,10 +291,25 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
           </P>
           <P>
             New posts and site changes show on the competitor&apos;s card and in <Open href="/admin/approvals">Review</Open>, until
-            someone presses <strong>Mark seen</strong>. You can watch up to 10 competitors. We read only public pages, and we
-            don&apos;t read a page their robots.txt asks robots to leave alone. If we can&apos;t find their sitemap or news page,
-            paste it on the competitor&apos;s page.
+            someone presses <strong>Mark seen</strong>.{" "}
+            {watchLimits
+              ? `How many competitors you can watch at once depends on your plan: ${watchByPlanText("competitors", "watched")}. Your plan also sets how many of their articles are read each month: ${watchByPlanText("competitors", "reads")}. The list says how many you watch, for example Watching 1 of 1 on your plan. On other plans, or with no plan, you can watch up to 10.`
+              : "You can watch up to 10 competitors."}{" "}
+            We read only public pages, and we don&apos;t read a page their robots.txt asks robots to leave alone. If we can&apos;t
+            find their sitemap or news page, paste it on the competitor&apos;s page.
           </P>
+          {watchLimits ? (
+            <P>
+              If your plan changes to one that watches fewer, every competitor you watch is kept and still checked. You can add
+              another once you watch fewer than your plan allows.
+              {isPlansUiEnabled() ? (
+                <>
+                  {" "}
+                  See <Open href="/help/plan-and-usage#watching">Plan and usage</Open>.
+                </>
+              ) : null}
+            </P>
+          ) : null}
           <P>
             Some sites put a screen in front of them that turns away automated readers like ours. When this copy of YouGrow
             allows it, we read their news through Google instead: the card says <strong>news only, read through Google</strong>,
@@ -316,7 +335,7 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             and made up examples don&apos;t count as results. A link that only names a company, such as an investor or a partner,
             shows under <strong>Also links to</strong> and doesn&apos;t count as a site they cite. A page that only lists other
             posts, such as a category page, is skipped. We keep what we found and short quotes, never the article itself, and read
-            up to 200 articles a month for your brand.
+            up to {watchLimits ? "as many articles a month as your plan allows" : "200 articles a month"} for your brand.
           </P>
           <P>
             The tab&apos;s totals say when the articles read were published, who they are written for, what they ask for, and the
@@ -417,7 +436,12 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             ? ([
                 ["You're already watching this site.", "Open it from Brand › Competitors instead of adding it again."],
                 ["We couldn't find a sitemap for this site.", "Paste their sitemap or their news page on the competitor's page, under Settings or News page."],
-                ["You can watch up to 10 competitors.", "Stop watching one under its Settings, then add the new one."],
+                watchLimits
+                  ? [
+                      "You can watch up to",
+                      "Stop watching one under its Settings, then add the new one. To watch more, ask whoever runs your copy of YouGrow about another plan.",
+                    ]
+                  : ["You can watch up to 10 competitors.", "Stop watching one under its Settings, then add the new one."],
                 [
                   "Their site turns away automated readers like ours, so we couldn't read it.",
                   "Press Try again another day, as some sites let us in later. If it still says this, watch a different competitor.",

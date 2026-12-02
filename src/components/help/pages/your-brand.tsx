@@ -10,7 +10,7 @@ import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnable
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
-import { ALREADY_WATCHING, NO_FEED_MESSAGE, NOT_SORTED, SIGNAL_NEEDS } from "@/lib/publishers/words";
+import { ALREADY_WATCHING, NO_FEED_MESSAGE, NOT_SORTED, PROBLEM_TEXT, SIGNAL_NEEDS } from "@/lib/publishers/words";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch's emails are waitlist emails,
@@ -518,6 +518,7 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             ? ([
                 [NO_FEED_MESSAGE, "Find the page's feed (its address often ends in /feed or /rss) and paste it under Change the address on the publisher's page."],
                 [ALREADY_WATCHING, "Open it from the Publishers tab instead of adding it again."],
+                [PROBLEM_TEXT.check_failed, "Nothing to do: we try again by ourselves, waiting a little longer each time. Its posts are counted once a check works."],
               ] as [string, string][])
             : []),
           ...(imageStyle

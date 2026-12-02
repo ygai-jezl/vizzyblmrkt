@@ -10,7 +10,7 @@ import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnable
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
-import { ALREADY_WATCHING, NO_FEED_MESSAGE, SIGNAL_NEEDS } from "@/lib/publishers/words";
+import { ALREADY_WATCHING, NO_FEED_MESSAGE, NOT_SORTED, SIGNAL_NEEDS } from "@/lib/publishers/words";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch's emails are waitlist emails,
@@ -435,7 +435,8 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             </li>
             <li>
               Type the address of the site, one of its sections (for example its running page), or its feed under{" "}
-              <strong>Its address</strong>. Add a <strong>Name</strong> if you like, then press <strong>Watch</strong>.
+              <strong>Its address</strong>. Add a name under <strong>Name (optional)</strong> if you like, then press{" "}
+              <strong>Watch</strong>.
             </li>
             <li>
               Wait while we find its feed. Press <strong>Open</strong> to see this month&apos;s posts and its latest posts.
@@ -451,7 +452,9 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             We read the whole feed once a day and count each new post once. When every post in the feed is new, we may have
             missed some, so we look again 6 hours later. Each post&apos;s title is matched by meaning to up to 3 of the
             subjects on your brand map, so you see how many of a publisher&apos;s posts this month are on your subjects, and
-            which ones. We keep each post&apos;s title and address for 120 days, never its text.
+            which ones. A post we haven&apos;t sorted by subject yet (there are many at once, or your brand map has no
+            subjects yet) says <strong>{NOT_SORTED}</strong> and counts toward your subjects once it is sorted. We keep each
+            post&apos;s title and address for 120 days, never its text.
           </P>
           <P>
             When a publisher runs on WordPress, we also count its posts from the last 90 days when you start watching it.

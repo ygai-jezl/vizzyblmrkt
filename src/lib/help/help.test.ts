@@ -48,7 +48,7 @@ import { PERSON_ONLY_HEADERS } from "@/lib/crm/paste/columns";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
-import { NO_FEED_MESSAGE, SIGNAL_NEEDS } from "@/lib/publishers/words";
+import { NO_FEED_MESSAGE, NOT_SORTED, SIGNAL_NEEDS } from "@/lib/publishers/words";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { WORK_COPY } from "@/lib/work/screenWords";
 import { alreadyAddedLine } from "@/lib/work/suggestion";
@@ -1167,6 +1167,9 @@ describe("Search", () => {
     expect(on).toContain(`**${NO_FEED_MESSAGE}**`);
     expect(on).toContain("we look again 6 hours later");
     expect(on).toContain("until it has 30 days of its own posts");
+    // The form's own words.
+    expect(on).toContain("**Name (optional)**");
+    expect(on).toContain(`**${NOT_SORTED}**`);
     // With the watch limits on: the plans' numbers and the line saying what the signals need.
     expect(on).toContain(`How many publishers you can watch at once depends on your plan: ${watchByPlanText("publishers", "watched")}.`);
     expect(on).toContain(SIGNAL_NEEDS[1]);

@@ -560,19 +560,19 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "publisher",
     name: "Publisher",
     description:
-      "A big independent site writing about the brand's field that the brand watches (PUBLISHERS_ENABLED), kept apart from its competitors and never put on the brand map: the address a person gave, the feed we read every day, the addresses of the posts already counted, and for each day the title and address of every new post with up to 3 of the brand map's subjects it is about. Never a post's text. How many posts each publisher made, and on which subjects, is worked out from the days when asked, never stored.",
+      "A big independent site writing about the brand's field that the brand watches (PUBLISHERS_ENABLED), kept apart from its competitors and never put on the brand map: the address a person gave, the feed we read every day, the addresses of the posts already counted (one string) and those still waiting to be matched, and for each day the title and address of every new post, the publishers that carried it and up to 3 of the brand map's subjects it is about (none yet while it waits), with counters per publisher kept in the same write. A busy day spills into up to 3 more documents. Never a post's text. Each day document carries an expireAt, 121 days on, for a later time to live policy as a backstop, and the brand's clean up marker is kept beside its days.",
     place: "signals",
     status: "built",
     madeBy: ["publisher_titles", "publisher_site"],
     home: "brand",
     personal: "none",
-    stores: [regional("publishers"), regional("publisher_days", "titles and addresses of public posts, never their text")],
+    stores: [regional("publishers"), regional("publisher_days", "titles and addresses of public posts, never their text, with counters per publisher; and one clean up marker per brand (pd_<tenantId>_state)")],
     links: [],
     events: [],
     erase: {
       paths: [
         brandPath("removePublisher", "src/lib/publishers/store.ts", "the publisher goes; its posts stay in their days, never counted again"),
-        retention("cleanOldDays", "src/lib/publishers/days.ts", "each day's posts go once the day is 120 days old"),
+        retention("cleanOldDays", "src/lib/publishers/days.ts", "each day's documents go once the day is 120 days old, from the brand's clean up marker, also for a brand that lost the grant"),
       ],
     },
     export: { none: "public posts by another site" },

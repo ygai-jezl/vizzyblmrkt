@@ -47,6 +47,8 @@ export const SWEEP = {
   MAX_DOCS: 5_000,
   /** No job is submitted with less time left than this. */
   MIN_SUBMIT_MS: 3_000,
+  /** A table whose job outlived its wait isn't tried again on this instance for this many ticks (10 minutes). */
+  PENDING_HOLD_TICKS: 5,
 } as const;
 
 /** The collections the export extensions mirror. */
@@ -122,9 +124,9 @@ export function versionSql(collection: MirroredCollection, col: string, tokenCol
   return `TO_JSON_STRING(STRUCT(${[...fields, `TRUE AS ${ANON_MARK}`].join(", ")}))`;
 }
 
-/** A row's document: its Firestore id, from `document_id` or the last part of `document_name`. */
-const docKey = (p: string) => `COALESCE(${p}document_id, REGEXP_EXTRACT(${p}document_name, r'[^/]+$'))`;
-/** A row already anonymised. */
+/** A row's document: its Firestore id, from `document_id` (when set) or the last part of `document_name`. */
+const docKey = (p: string) => `COALESCE(NULLIF(${p}document_id, ''), REGEXP_EXTRACT(${p}document_name, r'[^/]+$'))`;
+/** A row already anonymised: the mark is the source of truth for which rows change. */
 const marked = (p: string) => `IFNULL(JSON_VALUE(${p}data, '$.${ANON_MARK}') = 'true', FALSE)`;
 
 function checkedInt(n: number, min: number, max: number, what: string): number {
@@ -137,6 +139,16 @@ function checkedInt(n: number, min: number, max: number, what: string): number {
  * (the operator's dry run) it counts what would change. Its result is one row of three counts:
  * `docs` (documents done, or due), `rows_changed` (rows rewritten, or due) and `docs_left` (due
  * documents past the cap).
+ *
+ * The due list reads only DELETE rows' id, name, operation and time, never `data`: a document is
+ * due when it has a DELETE old enough whose document id isn't a token yet. That is exact for
+ * YouGrow's ids (`sig_...`, `evt:...`), because the one UPDATE that writes a token also writes the
+ * mark, and a document whose own Firestore id began with `anon_` would never be swept. Only a try
+ * with documents due reads `data` and `old_data`, in the UPDATE, which still checks the mark.
+ *
+ * The temp table is made before the BEGIN block, so a missing table or dataset fails the script
+ * with BigQuery's own error (reason notFound) and there is nothing to drop. Inside the block, any
+ * error drops the temp table and RAISE passes the original error on unchanged.
  */
 export function sweepScript(
   table: string,
@@ -149,51 +161,45 @@ export function sweepScript(
   const due = `${docKey("T.")} = C.doc_key AND T.timestamp <= C.cut_ts AND NOT ${marked("T.")}`;
   const change = opts.apply
     ? `
-  UPDATE ${table} T
-  SET document_name = CONCAT(C.name_prefix, C.token),
-    document_id = C.token,
-    event_id = '',
-    data = IF(T.data IS NULL, TO_JSON_STRING(STRUCT(TRUE AS ${ANON_MARK})), ${versionSql(collection, "T.data", "C.token")}),
-    old_data = IF(T.old_data IS NULL, NULL, ${versionSql(collection, "T.old_data", "C.token")})
-  FROM anon_docs C
-  WHERE ${due};
-  SET rows_changed = @@row_count;`
+    UPDATE ${table} T
+    SET document_name = CONCAT(C.name_prefix, C.token),
+      document_id = C.token,
+      event_id = '',
+      data = IF(T.data IS NULL, TO_JSON_STRING(STRUCT(TRUE AS ${ANON_MARK})), ${versionSql(collection, "T.data", "C.token")}),
+      old_data = IF(T.old_data IS NULL, NULL, ${versionSql(collection, "T.old_data", "C.token")})
+    FROM anon_docs C
+    WHERE ${due};
+    SET rows_changed = @@row_count;`
     : `
-  SET rows_changed = (SELECT COUNT(*) FROM ${table} T JOIN anon_docs C ON ${due});`;
+    SET rows_changed = (SELECT COUNT(*) FROM ${table} T JOIN anon_docs C ON ${due});`;
   return `DECLARE docs_done INT64 DEFAULT 0;
 DECLARE docs_left INT64 DEFAULT 0;
 DECLARE rows_changed INT64 DEFAULT 0;
+CREATE TEMP TABLE anon_docs AS
+WITH cut AS (
+  SELECT ${docKey("")} AS doc_key, MAX(timestamp) AS cut_ts,
+    ARRAY_AGG(document_name ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] AS anchor_name
+  FROM ${table}
+  WHERE operation = 'DELETE'
+    AND timestamp <= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL ${wait} MINUTE)
+    AND NOT STARTS_WITH(${docKey("")}, 'anon_')
+  GROUP BY doc_key
+)
+SELECT doc_key, cut_ts,
+  REGEXP_REPLACE(anchor_name, r'[^/]*$', '') AS name_prefix,
+  CONCAT('anon_', REPLACE(GENERATE_UUID(), '-', '')) AS token,
+  COUNT(*) OVER () AS pending_docs
+FROM cut
+ORDER BY cut_ts, doc_key
+LIMIT ${maxDocs};
 BEGIN
-  CREATE TEMP TABLE anon_docs AS
-  WITH keyed AS (
-    SELECT ${docKey("")} AS doc_key, document_name, operation, timestamp, ${marked("")} AS anon
-    FROM ${table}
-  ),
-  cut AS (
-    SELECT doc_key, MAX(timestamp) AS cut_ts,
-      ARRAY_AGG(document_name ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] AS anchor_name
-    FROM keyed
-    WHERE operation = 'DELETE' AND timestamp <= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL ${wait} MINUTE)
-    GROUP BY doc_key
-  ),
-  pending AS (
-    SELECT cut.doc_key, cut.cut_ts, cut.anchor_name
-    FROM cut
-    JOIN keyed ON keyed.doc_key = cut.doc_key AND keyed.timestamp <= cut.cut_ts AND NOT keyed.anon
-    GROUP BY cut.doc_key, cut.cut_ts, cut.anchor_name
-  )
-  SELECT doc_key, cut_ts,
-    REGEXP_REPLACE(anchor_name, r'[^/]*$', '') AS name_prefix,
-    CONCAT('anon_', REPLACE(GENERATE_UUID(), '-', '')) AS token,
-    COUNT(*) OVER () AS pending_docs
-  FROM pending
-  ORDER BY cut_ts, doc_key
-  LIMIT ${maxDocs};${change}
   SET (docs_done, docs_left) = (SELECT AS STRUCT COUNT(*), IFNULL(MAX(pending_docs), 0) - COUNT(*) FROM anon_docs);
+  IF docs_done > 0 THEN${change}
+  END IF;
   DROP TABLE anon_docs;
 EXCEPTION WHEN ERROR THEN
-  DROP TABLE IF EXISTS anon_docs;
-  RAISE USING MESSAGE = @@error.message;
+  DROP TABLE anon_docs;
+  RAISE;
 END;
 SELECT docs_done AS docs, rows_changed AS rows_changed, docs_left AS docs_left;
 `;
@@ -221,8 +227,11 @@ export function errorKind(err: unknown): ErrorKind {
   if (/streaming buffer/i.test(text)) return "deferred";
   if (/concurrent update|could not serialize access/i.test(text)) return "busy";
   if (e.code === 403 || reasons.includes("accessDenied") || /\bAccess Denied\b|\bPermission [a-z.]+ denied\b/i.test(text)) return "denied";
-  if (/\bNot found: Table\b/i.test(text)) return "no_table";
-  if (e.code === 404 || reasons.includes("notFound") || /\bNot found: Dataset\b/i.test(text)) return "missing";
+  // BigQuery's reason is notFound for a table and a dataset alike; only its message tells them
+  // apart. Anything not found that doesn't say Table counts as a missing dataset, which warns.
+  if (e.code === 404 || reasons.includes("notFound") || /\bNot found:/i.test(text)) {
+    return /\bNot found: Table\b/i.test(text) ? "no_table" : "missing";
+  }
   return "failed";
 }
 
@@ -239,12 +248,12 @@ export function errorCode(err: unknown): string {
 
 /**
  * done: nothing left; capped: the cap stopped it; pending: the job outlived the wait (it finishes in
- * BigQuery); unconfigured: no project or dataset set for the region; no_table: the dataset has no
+ * BigQuery); held: not tried, because this instance's last job on it may still be running; unconfigured: no project or dataset set for the region; no_table: the dataset has no
  * changelog table (the export never wrote there, so nothing to anonymise); missing: the configured
  * dataset isn't there; denied: no permission; deferred: a streaming buffer clash; busy: another job
  * was changing the table; failed: anything else.
  */
-export type TableState = "done" | "capped" | "pending" | "unconfigured" | "no_table" | "missing" | "denied" | "deferred" | "busy" | "failed";
+export type TableState = "done" | "capped" | "pending" | "held" | "unconfigured" | "no_table" | "missing" | "denied" | "deferred" | "busy" | "failed";
 
 /** What a table's try did: counts only. */
 export interface TableResult {
@@ -320,25 +329,30 @@ export function windowAt(startedMs: number): SweepWindow | null {
 }
 
 /**
- * Tables this instance saw finish with nothing left (or with nothing it can do: no dataset, no
- * table, no permission) in the current window. Best effort, per instance: another instance tries
- * them again and finds nothing, which is cheap and safe.
+ * What this instance knows in the current window, per table (`<region>:<collection>`). Best effort:
+ * another instance tries again and finds nothing, which is cheap and safe.
+ * - settled: finished with nothing left, or with nothing it can do (no dataset, no table, no
+ *   permission), so it isn't tried again until the window's last tick;
+ * - pendingAt: the tick start of a try whose job outlived its wait. The table is held for
+ *   SWEEP.PENDING_HOLD_TICKS ticks, so a slow job isn't joined by a queue of copies (BigQuery
+ *   queues about 20 mutating statements a table, and bills each one's reads).
  */
-const settled = new Map<string, Set<string>>();
-
-function settledIn(windowId: string): Set<string> {
-  for (const id of settled.keys()) if (id !== windowId) settled.delete(id);
-  let set = settled.get(windowId);
-  if (!set) {
-    set = new Set();
-    settled.set(windowId, set);
-  }
-  return set;
+interface WindowState {
+  id: string;
+  settled: Set<string>;
+  pendingAt: Map<string, number>;
 }
 
-/** For tests: forget what this instance settled. */
+let state: WindowState | null = null;
+
+function stateFor(windowId: string): WindowState {
+  if (state?.id !== windowId) state = { id: windowId, settled: new Set(), pendingAt: new Map() };
+  return state;
+}
+
+/** For tests: forget what this instance knows. */
 export function __resetSweepState(): void {
-  settled.clear();
+  state = null;
 }
 
 const SETTLED_STATES: ReadonlySet<TableState> = new Set(["done", "unconfigured", "no_table", "missing", "denied"]);
@@ -384,31 +398,43 @@ function writeLog(entry: SweepLogEntry): void {
   else console.info(line);
 }
 
-/** The alerts one table's try raises, if any. */
-function alertsFor(t: TableResult, closing: boolean): string[] {
+/**
+ * The alerts one table's try raises, if any. On the window's last tick, a table held for this
+ * instance's slow job, or a concurrent update while this instance has a job pending on it, is that
+ * job still working, not a failure.
+ */
+function alertsFor(t: TableResult, closing: boolean, hadPending: boolean): string[] {
   const out: string[] = [];
   if (t.state === "missing") out.push(ALERT.MISSING);
   if (t.state === "denied") out.push(ALERT.DENIED);
   if (closing && t.state === "capped") out.push(ALERT.WINDOW_LEFT);
-  if (closing && !["done", "capped", "unconfigured", "no_table"].includes(t.state)) out.push(ALERT.WINDOW_FAILED);
+  const fine = ["done", "capped", "held", "unconfigured", "no_table"].includes(t.state) || (t.state === "busy" && hadPending);
+  if (closing && !fine) out.push(ALERT.WINDOW_FAILED);
   return out;
 }
 
 /**
  * The tick's entry. While BQ_ANONYMISE_DELETED_ENABLED is on and the tick started inside a window,
  * it tries every region and table this instance hasn't settled in the window (all of them on the
- * window's last tick), side by side, and waits for their jobs until `deadlineMs`. Null when the
- * switch is off, the tick is outside the windows, or nothing is left to try.
+ * window's last tick), side by side, and waits for their jobs until `deadlineMs`. A table whose
+ * job outlived its wait is held for SWEEP.PENDING_HOLD_TICKS ticks, the last tick included. Null
+ * when the switch is off, the tick is outside the windows, or nothing is left to try.
  */
 export async function runBqAnonymiseLane(opts: { startedMs: number; deadlineMs: number }, deps: LaneDeps = {}): Promise<LaneResult | null> {
   if (!isBqAnonymiseDeletedEnabled()) return null;
   const win = windowAt(opts.startedMs);
   if (!win) return null;
   const now = deps.now ?? Date.now;
-  const done = settledIn(win.id);
-  const todo = REGIONS.flatMap((region) => MIRRORED.map((collection) => ({ region, collection }))).filter(
-    (t) => win.closing || !done.has(`${t.region}:${t.collection}`),
-  );
+  const known = stateFor(win.id);
+  const key = (t: { region: Region; collection: MirroredCollection }) => `${t.region}:${t.collection}`;
+  const holdMs = SWEEP.PENDING_HOLD_TICKS * SWEEP.TICK_MS;
+  const isHeld = (k: string) => {
+    const at = known.pendingAt.get(k);
+    return at !== undefined && opts.startedMs < at + holdMs;
+  };
+  const all = REGIONS.flatMap((region) => MIRRORED.map((collection) => ({ region, collection })));
+  const held = all.filter((t) => isHeld(key(t)));
+  const todo = all.filter((t) => !isHeld(key(t)) && (win.closing || !known.settled.has(key(t))));
   if (todo.length === 0) return null;
   if (opts.deadlineMs - now() < SWEEP.MIN_SUBMIT_MS) return null;
   const started = now();
@@ -424,7 +450,13 @@ export async function runBqAnonymiseLane(opts: { startedMs: number; deadlineMs: 
       }
     }),
   );
-  for (const t of tables) if (SETTLED_STATES.has(t.state)) done.add(`${t.region}:${t.collection}`);
+  const hadPending = new Set(tables.filter((t) => known.pendingAt.has(key(t))).map(key));
+  for (const t of tables) {
+    if (SETTLED_STATES.has(t.state)) known.settled.add(key(t));
+    if (t.state === "pending") known.pendingAt.set(key(t), opts.startedMs);
+    else if (t.state !== "busy") known.pendingAt.delete(key(t));
+  }
+  if (win.closing) for (const t of held) tables.push({ ...t, state: "held", docs: 0, rows: 0, left: 0 });
   const result: LaneResult = {
     window: win.id,
     closing: win.closing,
@@ -434,7 +466,7 @@ export async function runBqAnonymiseLane(opts: { startedMs: number; deadlineMs: 
     left: tables.reduce((n, t) => n + t.left, 0),
   };
   const log = deps.log ?? writeLog;
-  const alerts = tables.flatMap((t) => alertsFor(t, win.closing).map((code) => ({ code, t })));
+  const alerts = tables.flatMap((t) => alertsFor(t, win.closing, hadPending.has(key(t))).map((code) => ({ code, t })));
   log({
     severity: alerts.length > 0 || tables.some((t) => t.state === "failed") ? "WARNING" : "INFO",
     message: `[bq-anonymise] window ${win.id}${win.closing ? " (last try)" : ""}: ${result.docs} documents (${result.rows} rows) anonymised, ${result.left} still due; ${tables.map((t) => `${t.region} ${t.collection} ${t.state}`).join(", ")}`,

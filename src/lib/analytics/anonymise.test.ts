@@ -85,27 +85,45 @@ describe("the sweep script", () => {
     expect(sql).toContain(`data = IF(T.data IS NULL, TO_JSON_STRING(STRUCT(TRUE AS ${ANON_MARK}))`);
     expect(sql).toContain("old_data = IF(T.old_data IS NULL, NULL,");
     expect(sql).toContain(
-      `WHERE COALESCE(T.document_id, REGEXP_EXTRACT(T.document_name, r'[^/]+$')) = C.doc_key AND T.timestamp <= C.cut_ts AND NOT IFNULL(JSON_VALUE(T.data, '$.${ANON_MARK}') = 'true', FALSE)`,
+      `WHERE COALESCE(NULLIF(T.document_id, ''), REGEXP_EXTRACT(T.document_name, r'[^/]+$')) = C.doc_key AND T.timestamp <= C.cut_ts AND NOT IFNULL(JSON_VALUE(T.data, '$.${ANON_MARK}') = 'true', FALSE)`,
     );
     expect(sql).toContain("CONCAT('anon_', REPLACE(GENERATE_UUID(), '-', '')) AS token");
+  });
+
+  it("finds due documents from DELETE rows' id, name, operation and time only, never reading data", () => {
+    const sql = sweepScript(TABLE, "signups", { apply: true });
+    const dueList = sql.slice(sql.indexOf("CREATE TEMP TABLE"), sql.indexOf("BEGIN"));
+    expect(dueList).not.toMatch(/\bdata\b|old_data/);
+    expect(dueList).toContain("AND NOT STARTS_WITH(COALESCE(NULLIF(document_id, ''), REGEXP_EXTRACT(document_name, r'[^/]+$')), 'anon_')");
+    // The UPDATE runs only when something is due, and still checks the mark.
+    expect(sql).toMatch(/IF docs_done > 0 THEN\s+UPDATE /);
+    expect(sql.indexOf("SET (docs_done, docs_left)")).toBeLessThan(sql.indexOf("IF docs_done > 0 THEN"));
+    expect(sweepScript(TABLE, "signups", { apply: false })).toMatch(/IF docs_done > 0 THEN\s+SET rows_changed = \(SELECT COUNT\(\*\)/);
+  });
+
+  it("makes the temp table before the error handler, so a missing table fails with BigQuery's own error", () => {
+    const sql = sweepScript(TABLE, "signups", { apply: true });
+    expect(sql.indexOf("CREATE TEMP TABLE anon_docs AS")).toBeLessThan(sql.indexOf("BEGIN"));
+    const handler = sql.slice(sql.indexOf("EXCEPTION WHEN ERROR THEN"), sql.indexOf("END;"));
+    expect(handler.replace(/\s+/g, " ").trim()).toBe("EXCEPTION WHEN ERROR THEN DROP TABLE anon_docs; RAISE;");
+    expect(sql).not.toContain("IF EXISTS");
   });
 
   it("waits 25 hours after the latest DELETE, caps the documents with a checked number, and drops its temp table before the counts", () => {
     const sql = sweepScript(TABLE, "signups", { apply: true });
     expect(SWEEP.WAIT_MINUTES).toBe(1500);
-    expect(sql).toContain("WHERE operation = 'DELETE' AND timestamp <= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1500 MINUTE)");
+    expect(sql).toContain("WHERE operation = 'DELETE'\n    AND timestamp <= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1500 MINUTE)");
     expect(sql).toContain(`LIMIT ${SWEEP.MAX_DOCS};`);
     expect(sweepScript(TABLE, "signups", { apply: true, maxDocs: 2 })).toContain("LIMIT 2;");
     for (const bad of [0, 1.5, -1, 100_001, Number.NaN]) expect(() => sweepScript(TABLE, "signups", { apply: true, maxDocs: bad })).toThrow();
     expect(() => sweepScript(TABLE, "signups", { apply: true, waitMinutes: 0 })).toThrow();
     expect(() => sweepScript("`p.d.t`; DROP TABLE x", "signups", { apply: true })).toThrow();
-    // The temp table goes before the only result, and also when a statement fails.
+    // The temp table goes before the only result, and also when a statement in the block fails.
     const drop = sql.indexOf("DROP TABLE anon_docs;");
     const handler = sql.indexOf("EXCEPTION WHEN ERROR THEN");
-    expect(drop).toBeGreaterThan(sql.indexOf("SET (docs_done, docs_left)"));
+    expect(drop).toBeGreaterThan(sql.indexOf("END IF;"));
     expect(handler).toBeGreaterThan(drop);
-    expect(sql.slice(handler)).toContain("DROP TABLE IF EXISTS anon_docs;");
-    expect(sql.slice(handler)).toContain("RAISE USING MESSAGE = @@error.message;");
+    expect(sql.slice(handler)).toContain("DROP TABLE anon_docs;");
     expect(sql.trim().split("\n").at(-1)).toBe("SELECT docs_done AS docs, rows_changed AS rows_changed, docs_left AS docs_left;");
   });
 
@@ -143,9 +161,13 @@ describe("one table's try", () => {
     const failing = (err: unknown): ScriptRunner => async () => {
       throw err;
     };
+    /** An error as the Node client gives a failed job: HTTP code, BigQuery's reason, and its message. */
+    const apiError = (code: number, reason: string, message: string) => Object.assign(new Error(message), { code, errors: [{ reason, message }] });
     const cases: Array<[unknown, string, string | undefined]> = [
-      [Object.assign(new Error("Not found: Dataset proj-test:waitlist_eu was not found in location EU"), { code: 404 }), "missing", undefined],
-      [new Error("Not found: Table proj-test:waitlist_us.email_events_raw_changelog was not found in location US"), "no_table", undefined],
+      [apiError(404, "notFound", "Not found: Dataset proj-test:waitlist_eu was not found in location EU"), "missing", undefined],
+      [apiError(404, "notFound", "Not found: Table proj-test:waitlist_us.email_events_raw_changelog was not found in location US"), "no_table", undefined],
+      [{ errors: [{ reason: "notFound" }] }, "missing", undefined],
+      [{ code: 404 }, "missing", undefined],
       [new Error("UPDATE or DELETE statement over table x would affect rows in the streaming buffer, which is not supported"), "deferred", undefined],
       [new Error("Could not serialize access to table x due to concurrent update"), "busy", undefined],
       [Object.assign(new Error("Access Denied: Table x: Permission bigquery.tables.updateData denied"), { code: 403, errors: [{ reason: "accessDenied" }] }), "denied", "accessDenied"],
@@ -248,7 +270,7 @@ describe("the lane", () => {
     expect(run).toHaveBeenCalledTimes(6);
   });
 
-  it("keeps trying a table whose job outlived its wait, clashed or failed", async () => {
+  it("keeps trying a table that clashed or failed, and holds one whose job outlived its wait for 5 ticks", async () => {
     const run = vi.fn<ScriptRunner>(async (t) => {
       if (t.region === "us") return { finished: false };
       if (t.region === "eu") throw new Error("Could not serialize access to table x due to concurrent update");
@@ -257,8 +279,53 @@ describe("the lane", () => {
     await runBqAnonymiseLane({ startedMs: at(3, 0), deadlineMs: at(3, 1, 45) }, deps(run));
     run.mockClear();
     run.mockImplementation(async () => counts(0));
-    await runBqAnonymiseLane({ startedMs: at(3, 2), deadlineMs: at(3, 3, 45) }, deps(run));
-    expect(run).toHaveBeenCalledTimes(6);
+    // Ticks 1 to 4 after it: the US tables are held, the others tried again.
+    for (const minute of [2, 4, 6, 8]) {
+      await runBqAnonymiseLane({ startedMs: at(3, minute), deadlineMs: at(3, minute + 1, 45) }, deps(run));
+    }
+    expect(run.mock.calls.map(([t]) => t.region).filter((r) => r === "us")).toEqual([]);
+    expect(run.mock.calls.map(([t]) => t.region).filter((r) => r !== "us")).toEqual(["eu", "eu", "asia", "asia"]);
+    // Five ticks on, the hold ends and the US tables are tried again.
+    run.mockClear();
+    await runBqAnonymiseLane({ startedMs: at(3, 10), deadlineMs: at(3, 11, 45) }, deps(run));
+    expect(run.mock.calls.map(([t]) => t.region)).toEqual(["us", "us"]);
+  });
+
+  it("on the window's last tick, a held table or a clash with this instance's own slow job raises no alert", async () => {
+    // An EU job outlives its wait at 04:40; its hold ends at 04:50, and later tries collide with it.
+    const busy = new Error("Could not serialize access to table x due to concurrent update");
+    await runBqAnonymiseLane(
+      { startedMs: at(4, 40), deadlineMs: at(4, 41, 45) },
+      deps(async (t) => {
+        if (t.region === "eu") return { finished: false };
+        if (t.region === "us") throw busy;
+        return counts(0);
+      }),
+    );
+    // A US job outlives its wait at 04:54: held through the last tick.
+    await runBqAnonymiseLane(
+      { startedMs: at(4, 54), deadlineMs: at(4, 55, 45) },
+      deps(async (t) => {
+        if (t.region === "us") return { finished: false };
+        if (t.region === "eu") throw busy;
+        return counts(0);
+      }),
+    );
+    logs = [];
+    const run = vi.fn<ScriptRunner>(async (t) => {
+      if (t.region === "eu") throw new Error("Could not serialize access to table x due to concurrent update");
+      return counts(0);
+    });
+    await runBqAnonymiseLane({ startedMs: at(4, 58), deadlineMs: at(4, 59, 45) }, deps(run));
+    expect(run.mock.calls.map(([t]) => t.region).sort()).toEqual(["asia", "asia", "eu", "eu"]);
+    expect(logs.filter((l) => l.event === ALERT_EVENT)).toEqual([]);
+    const states = (logs[0]?.tables as Array<{ region: string; state: string }>).map((t) => `${t.region} ${t.state}`).sort();
+    expect(states).toEqual(["asia done", "asia done", "eu busy", "eu busy", "us held", "us held"]);
+    // A clash with no job of this instance's own is a failed last try.
+    __resetSweepState();
+    logs = [];
+    await runBqAnonymiseLane({ startedMs: at(4, 58), deadlineMs: at(4, 59, 45) }, deps(run));
+    expect(logs.filter((l) => l.code === ALERT.WINDOW_FAILED).map((l) => l.region)).toEqual(["eu", "eu"]);
   });
 
   it("logs counts only, at INFO when all is well, with no project, dataset, id or value", async () => {

@@ -344,14 +344,17 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             case studies, for SEO leads. Both ask for a free trial.&quot;
           </P>
           <P>
-            When we improve how articles are read, the ones already read are read again while no new post is waiting, keeping 50
-            of the month&apos;s reads for new posts. If reading one again finds nothing, it keeps what we found before.
+            When we improve how articles are read, the ones already read are read again while no new post is waiting, keeping{" "}
+            {watchLimits ? "a quarter" : "50"} of the month&apos;s reads for new posts. If reading one again finds nothing, it
+            keeps what we found before.
           </P>
           {coverage ? (
             <P>
               Each article we read also keeps up to 8 of its main points, in our own words and with no numbers. Articles read
-              before that are read again for their points, newest first, while no new post is waiting. Each counts as a read, and
-              50 of the month&apos;s reads stay kept for new posts, so with 200 a month up to 150 go on this until all are done.
+              before that are read again for their points, newest first, while no new post is waiting. Each counts as a read, and{" "}
+              {watchLimits
+                ? "a quarter of the month's reads stay kept for new posts, so with 80 a month up to 60 go on this until all are done."
+                : "50 of the month's reads stay kept for new posts, so with 200 a month up to 150 go on this until all are done."}
               Reading one again keeps the day we first read it, so an article with no date of its own never looks new.
             </P>
           ) : null}

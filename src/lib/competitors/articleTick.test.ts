@@ -9,7 +9,7 @@ import type { CompetitorArticle } from "@/lib/types/competitor";
 import type { Tenant } from "@/lib/types/tenant";
 import { usageThisMonth } from "@/lib/plans/meter";
 import { listArticles, readsThisMonth } from "./articles";
-import { runArticleReads, type ArticleTickDeps } from "./articleTick";
+import { refreshReserve, runArticleReads, type ArticleTickDeps } from "./articleTick";
 import { listPosts, monitorCompetitor, savePosts } from "./store";
 
 /**
@@ -338,6 +338,31 @@ describe("reading again what an older reader read", () => {
     expect(await tick()).toMatchObject({ refreshed: 1 });
     expect((await one(old)).version).toBe(3);
     expect((await one(google)).version).toBe(1);
+  });
+});
+
+describe("the reads kept for new posts (refreshReserve)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("keeps 50 whatever the cap while the watch limits are off", () => {
+    for (const cap of [1, 10, 20, 80, 200, 400]) expect(refreshReserve(cap, false)).toBe(50);
+  });
+
+  it("keeps a quarter of the cap, at least 2, with the watch limits on, so small plans still read again", () => {
+    expect(refreshReserve(200, true)).toBe(50);
+    expect(refreshReserve(80, true)).toBe(20);
+    expect(refreshReserve(20, true)).toBe(5);
+    expect(refreshReserve(10, true)).toBe(3);
+    expect(refreshReserve(1, true)).toBe(2);
+    for (const cap of [10, 20, 80]) expect(cap - refreshReserve(cap, true)).toBeGreaterThan(0);
+  });
+
+  it("follows the switches when not told", () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    expect(refreshReserve(20)).toBe(5);
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "false");
+    expect(refreshReserve(20)).toBe(50);
   });
 });
 

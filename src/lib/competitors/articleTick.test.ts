@@ -209,6 +209,23 @@ describe("runArticleReads", () => {
     expect(await tick({ listTenants: async () => [capped] })).toMatchObject({ queued: 2, read: 0 });
   });
 
+  it("stops at the plan's reads with the watch limits on, and lets a Free brand read at all (WATCH_LIMITS_ENABLED)", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    await competitor(2);
+    const repo = forTenant(A, db).competitorArticles;
+    for (let i = 0; i < 10; i++) await repo.create(`old_${i}`, { competitorId: "cmp_gone", readMonth: "2026-11", status: "read" } as never);
+    const free = { ...tenant("ten_A"), orgPlan: "free" } as Tenant;
+    const pro = { ...tenant("ten_A"), orgPlan: "pro" } as Tenant;
+    // Off: Free has no Competitors, so the brand isn't looked at at all.
+    expect(await tick({ listTenants: async () => [free] })).toMatchObject({ tenants: 0, queued: 0, read: 0 });
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    // On: Free may watch, its 10 reads this month are used, so the posts wait.
+    expect(await tick({ listTenants: async () => [free] })).toMatchObject({ tenants: 1, queued: 2, read: 0 });
+    // Pro reads 20 a month: there is room, so a read starts.
+    expect(await tick({ listTenants: async () => [pro] })).toMatchObject({ tenants: 1, read: 2 });
+  });
+
   it("starts no read without enough time left, and leaves a paused competitor's articles waiting", async () => {
     await competitor(2);
     expect(await tick({}, NOW + 20_000)).toMatchObject({ tenants: 0, read: 0 });

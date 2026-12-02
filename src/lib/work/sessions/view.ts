@@ -90,9 +90,10 @@ export function resumeLineOf(s: Pick<WorkSession, "where" | "agentSessionId" | "
 }
 
 /**
- * A session's name on rows: "Claude Code, with Tom's key Studio Mac", "with your key Laptop" for
+ * Who ran a session, on rows: "Claude Code, with Tom's key Studio Mac", "with your key Laptop" for
  * its own person, "with a former team member's key" once they left, and "Claude Code in the
- * cloud" for a cloud session. A key that couldn't be read leaves the key out.
+ * cloud" for a cloud session. A key that couldn't be read leaves the key out. A session with its
+ * chat's name shows the name first, and these words after it.
  */
 export function sessionWhoWords(s: Pick<WorkSession, "where" | "userId">, keyName: string | null, me: string, names: Readonly<Record<string, string>>): string {
   const app = s.where === "cloud" ? "Claude Code in the cloud" : "Claude Code";
@@ -171,6 +172,7 @@ export interface SessionRowView {
   /** "Claude Code, with Tom's key Studio Mac". */
   who: string;
   where: WorkSession["where"];
+  /** The chat's name, which the row shows over who ran it; null with none, or with names off on this copy. */
   title: string | null;
   repo: string | null;
   branch: string | null;
@@ -200,6 +202,16 @@ export interface SessionViewContext {
   names: Readonly<Record<string, string>>;
   now: Date;
   timeZone: string;
+  /** Rows show each session's chat name (WORK_SESSION_TITLES_ENABLED). Off, they show who ran it, as before. */
+  titles: boolean;
+}
+
+/**
+ * The chat's name a screen shows for a session: the one Claude Code gave it, or its person's from
+ * /rename, as the hook sent it, after both scans. Null with none yet, or with names off.
+ */
+export function sessionTitleOf(s: Pick<WorkSession, "title">, o: Pick<SessionViewContext, "titles">): string | null {
+  return o.titles && s.title ? s.title : null;
 }
 
 function noteView(n: WorkSessionNote, o: SessionViewContext & { open: boolean; canRemoveText: boolean }): SessionNoteView {
@@ -239,7 +251,7 @@ export function sessionRow(
     href: `/admin/work/sessions/${s.id}`,
     who: sessionWhoWords(s, input.keyName, o.me, o.names),
     where: s.where,
-    title: s.title,
+    title: sessionTitleOf(s, o),
     repo: s.repo?.name ?? null,
     branch: s.branch,
     prs: s.prs.map(prWords),
@@ -286,38 +298,50 @@ export function sessionsSection(rows: readonly SessionRowView[]): { title: strin
 
 /**
  * The live line of a session in flight on Today (decision S17, screen 11), beside its workstream:
- * the app and whose key, the branch, the pull request, last active, and the latest summary's first
- * line. "Paused 40 minutes ago" once it paused.
+ * the chat's name when it has one, the app and whose key, the branch, the pull request, last
+ * active, and the latest summary's first line. "Paused 40 minutes ago" once it paused.
  */
 export function inFlightSessionLine(input: { session: WorkSession; keyName: string | null; summary: WorkSessionNote | null }, o: SessionViewContext): { line: string; summary: string | null } {
   const s = input.session;
   const when = lastActiveWords(s.state === "paused" && s.endedAt ? s.endedAt : s.lastAt, o.now, o.timeZone);
-  const bits = [sessionWhoWords(s, input.keyName, o.me, o.names), ...(s.branch ? [s.branch] : []), ...s.prs.map(prWords), s.state === "paused" ? `Paused ${when}` : `last active ${when}`];
+  const title = sessionTitleOf(s, o);
+  const bits = [...(title ? [title] : []), sessionWhoWords(s, input.keyName, o.me, o.names), ...(s.branch ? [s.branch] : []), ...s.prs.map(prWords), s.state === "paused" ? `Paused ${when}` : `last active ${when}`];
   const summary = input.summary && !input.summary.textRemoved ? firstLineOf(input.summary.text) : null;
   return { line: bits.join(" · "), summary };
 }
 
 export interface NotLinkedView {
   title: string;
-  rows: Array<{ id: string; who: string; line: string; link: string; close: string; can: Pick<SessionCan, "link" | "close"> }>;
+  /**
+   * `name` is the row's bold line: the chat's name, or who ran it when it has none. With a name,
+   * `line` starts with who ran it.
+   */
+  rows: Array<{ id: string; name: string; who: string; line: string; link: string; close: string; can: Pick<SessionCan, "link" | "close"> }>;
 }
 
 /**
- * Today's "Not linked to a task yet" (screen 11): the newest 10 sessions with no task, with Link
- * to a task and Close; null with none, so a two minute question never shows as a workstream.
+ * Today's "Not linked to a task yet" (screen 11): the newest 10 sessions with no task, each named
+ * after its chat when it has a name, with Link to a task and Close; null with none, so a two
+ * minute question never shows as a workstream.
  */
 export function notLinkedView(items: ReadonlyArray<{ session: WorkSession; keyName: string | null; can: Pick<SessionCan, "link" | "close"> }>, o: SessionViewContext): NotLinkedView | null {
   const rows = [...items]
     .sort((a, b) => b.session.lastAt.localeCompare(a.session.lastAt))
     .slice(0, WORK_SESSION_LIMITS.unlinkedShown)
-    .map(({ session: s, keyName, can }) => ({
-      id: s.id,
-      who: sessionWhoWords(s, keyName, o.me, o.names),
-      line: [...(s.branch ? [s.branch] : []), `${s.state === "paused" ? "paused" : "last active"} ${lastActiveWords(s.state === "paused" && s.endedAt ? s.endedAt : s.lastAt, o.now, o.timeZone)}`].join(" · "),
-      link: SESSION_COPY.link,
-      close: SESSION_COPY.close,
-      can,
-    }));
+    .map(({ session: s, keyName, can }) => {
+      const who = sessionWhoWords(s, keyName, o.me, o.names);
+      const title = sessionTitleOf(s, o);
+      const when = `${s.state === "paused" ? "paused" : "last active"} ${lastActiveWords(s.state === "paused" && s.endedAt ? s.endedAt : s.lastAt, o.now, o.timeZone)}`;
+      return {
+        id: s.id,
+        name: title ?? who,
+        who,
+        line: [...(title ? [who] : []), ...(s.branch ? [s.branch] : []), when].join(" · "),
+        link: SESSION_COPY.link,
+        close: SESSION_COPY.close,
+        can,
+      };
+    });
   return rows.length ? { title: SESSION_COPY.notLinked, rows } : null;
 }
 

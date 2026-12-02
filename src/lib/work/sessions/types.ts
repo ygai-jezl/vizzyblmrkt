@@ -290,7 +290,7 @@ export const StartEventSchema = z.object({
   folder: FolderSchema.optional(),
 });
 
-/** Stop, at most once a minute a session: last active, turns and the new commits. */
+/** Stop, at most once a minute a session: last active, turns, the new commits and the chat's name when it changed. */
 export const StopEventSchema = z.object({
   ...EventBase,
   event: z.literal("stop"),
@@ -299,6 +299,8 @@ export const StopEventSchema = z.object({
   branch: BranchSchema.optional(),
   /** The commits since the session's start, oldest first (the hook turns git log's order round). */
   commits: z.array(CommitSchema).max(WORK_SESSION_LIMITS.commits).optional(),
+  /** The chat's name (Claude Code's, or the person's from /rename), from hook 0.6.1, kept while WORK_SESSION_TITLES_ENABLED is on. */
+  title: SessionTitleSchema.optional(),
 });
 
 /** PostCompact: Claude Code's summary, after the scan on the computer. */

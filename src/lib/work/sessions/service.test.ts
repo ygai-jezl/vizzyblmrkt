@@ -143,6 +143,7 @@ describe("the hook's start", () => {
   });
 
   it("removes from a start's title and a stop's commit subjects what the hook missed, and tells the key's person", async () => {
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
     const mail = ["sam", "lumen.local"].join("@");
     const token = ["ghp", "_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
     const s = await startedSession(nina, { title: `Reply to ${mail} about the export` });
@@ -168,6 +169,50 @@ describe("the hook's start", () => {
     // Plain names are kept as sent.
     const plain = await startedSession(nina, { agentSessionId: agentId(2), folder: "orders-site", branch: `feat/work-${notes.ref}-export` });
     expect(plain).toMatchObject({ folder: "orders-site", branch: `feat/work-${notes.ref}-export` });
+  });
+});
+
+describe("the chat's name (WORK_SESSION_TITLES_ENABLED)", () => {
+  const stop = (over: Partial<Extract<HookEvent, { event: "stop" }>> = {}): HookEvent => ({ v: 1, event: "stop", agentSessionId: agentId(1), turns: 1, ...over });
+  const titleOf = async (id: string) => (await getWorkSession(ORG, id, "us", db(w)))!.title;
+
+  it("keeps the name a stop sends, in place of the one before, and keeps it through a stop with none", async () => {
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    const s = await startedSession(nina, { source: "resume", title: "Export notes" });
+    expect(s.title).toBe("Export notes");
+    expect((await sessionEvent(nina, stop({ title: "Export notes as Markdown" }))).ok).toBe(true);
+    expect(await titleOf(s.id)).toBe("Export notes as Markdown");
+    expect((await sessionEvent(nina, stop({ turns: 2 }))).ok).toBe(true);
+    expect(await titleOf(s.id)).toBe("Export notes as Markdown");
+    // A resume's start without a name leaves the one kept.
+    expect((await sessionEvent(nina, start({ source: "resume" }))).ok).toBe(true);
+    expect(await titleOf(s.id)).toBe("Export notes as Markdown");
+  });
+
+  it("removes from a stop's name what the hook missed, and tells the key's person", async () => {
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    const mail = ["sam", "lumen.local"].join("@");
+    const s = await startedSession(nina);
+    expect(s.title).toBeNull();
+    expect((await getWorkKey(nina.key.id, w.control))!.hook?.alert ?? null).toBeNull();
+    expect((await sessionEvent(nina, stop({ title: `Reply to ${mail} about the export` }))).ok).toBe(true);
+    const title = await titleOf(s.id);
+    expect(title).not.toContain(mail);
+    expect(title).toBe("Reply to [removed: email address] about the export");
+    expect((await getWorkKey(nina.key.id, w.control))!.hook).toMatchObject({ alert: "caught" });
+  });
+
+  it("keeps no name, from a start or a stop, while the switch is off, and scans none", async () => {
+    const mail = ["sam", "lumen.local"].join("@");
+    const s = await startedSession(nina, { source: "resume", title: `Reply to ${mail}` });
+    expect(s.title).toBeNull();
+    expect((await sessionEvent(nina, stop({ title: `Export notes for ${mail}` }))).ok).toBe(true);
+    expect(await titleOf(s.id)).toBeNull();
+    expect((await getWorkKey(nina.key.id, w.control))!.hook?.alert ?? null).toBeNull();
+    // Switched on later, the next name is kept.
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    expect((await sessionEvent(nina, stop({ title: "Export notes" }))).ok).toBe(true);
+    expect(await titleOf(s.id)).toBe("Export notes");
   });
 });
 

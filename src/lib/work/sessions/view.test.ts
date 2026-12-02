@@ -15,6 +15,7 @@ import {
   sessionAgentLine,
   sessionRow,
   sessionsSection,
+  sessionTitleOf,
   sessionWhoWords,
   transcriptOpenersLine,
   type SessionCan,
@@ -29,7 +30,7 @@ const PRIYA_KEY = `wk_${"priyalaptop".padEnd(20, "a")}`;
 const TZ = "Asia/Singapore";
 const NOW = new Date("2026-11-26T10:00:00.000Z");
 const names = { uid_tom: "Tom", uid_priya: "Priya", uid_mara: "Mara" };
-const ctx = { me: "uid_priya", names, now: NOW, timeZone: TZ };
+const ctx = { me: "uid_priya", names, now: NOW, timeZone: TZ, titles: true };
 const CAN: SessionCan = { remove: true, close: true, link: true, unlink: true, openTranscript: true, removeNoteText: true };
 const hearth = (over: Partial<WorkSession> & { keyId: string }) => aSession({ organisationId: "org_ten_hearth", brandId: "ten_hearth", region: "asia", repo: { provider: "github", name: "hearth-example/orders-site" }, ...over });
 
@@ -128,6 +129,16 @@ describe("a session's row on a task (screen 8)", () => {
     expect(row.tasks).toEqual([]);
   });
 
+  it("names a row after its chat while names are on, with who ran it kept for the line under it", () => {
+    const named = { ...tom, title: "Order cut-off time" };
+    const row = sessionRow({ session: named, keyName: "Studio Mac", notes: [], tasks: [], can: CAN, transcriptLine: "" }, ctx);
+    expect(row).toMatchObject({ title: "Order cut-off time", who: "Claude Code, with Tom's key Studio Mac" });
+    expect(sessionRow({ session: named, keyName: "Studio Mac", notes: [], tasks: [], can: CAN, transcriptLine: "" }, { ...ctx, titles: false }).title).toBeNull();
+    expect(sessionRow({ session: tom, keyName: "Studio Mac", notes: [], tasks: [], can: CAN, transcriptLine: "" }, ctx).title).toBeNull();
+    expect(sessionTitleOf(named, { titles: true })).toBe("Order cut-off time");
+    expect(sessionTitleOf(named, { titles: false })).toBeNull();
+  });
+
   it("shows on a task only where a session exists, open ones first", () => {
     expect(sessionsSection([])).toBeNull();
     const a = sessionRow({ session: { ...tom, state: "closed", closed: { by: { kind: "person", id: "uid_priya" }, at: NOW.toISOString(), why: "person" } }, keyName: null, notes: [], tasks: [], can: CAN, transcriptLine: "" }, ctx);
@@ -149,13 +160,28 @@ describe("Today (screen 11)", () => {
     expect(inFlightSessionLine({ session: paused, keyName: "Studio Mac", summary: null }, ctx).line).toMatch(/· Paused 40 minutes ago$/);
   });
 
+  it("starts a session's live line with its chat's name, only while names are on", () => {
+    const s = hearth({ keyId: TOM_KEY, userId: "uid_tom", branch: "feat/work-42-order-cutoff", lastAt: "2026-11-26T09:48:00.000Z", title: "Order cut-off time" });
+    expect(inFlightSessionLine({ session: s, keyName: "Studio Mac", summary: null }, ctx).line).toBe("Order cut-off time · Claude Code, with Tom's key Studio Mac · feat/work-42-order-cutoff · last active 12 minutes ago");
+    expect(inFlightSessionLine({ session: s, keyName: "Studio Mac", summary: null }, { ...ctx, titles: false }).line).toBe("Claude Code, with Tom's key Studio Mac · feat/work-42-order-cutoff · last active 12 minutes ago");
+  });
+
   it("lists the newest 10 sessions with no task under Not linked to a task yet, and nothing with none", () => {
     expect(notLinkedView([], ctx)).toBeNull();
     const many = Array.from({ length: 12 }, (_, i) => ({ session: hearth({ keyId: PRIYA_KEY, userId: "uid_priya", agentSessionId: `7f3c2a10-0000-4000-8000-${String(i).padStart(12, "0")}`, lastAt: new Date(NOW.getTime() - i * 60_000).toISOString() }), keyName: "Laptop", can: { link: true, close: true } }));
     const view = notLinkedView(many, ctx)!;
     expect(view.title).toBe("Not linked to a task yet");
     expect(view.rows).toHaveLength(10);
-    expect(view.rows[0]).toMatchObject({ who: "Claude Code, with your key Laptop", line: "last active just now", link: "Link to a task", close: "Close" });
+    expect(view.rows[0]).toMatchObject({ name: "Claude Code, with your key Laptop", who: "Claude Code, with your key Laptop", line: "last active just now", link: "Link to a task", close: "Close" });
+  });
+
+  it("names a row not linked yet after its chat, with who ran it first on the line under it", () => {
+    const s = hearth({ keyId: PRIYA_KEY, userId: "uid_priya", branch: "dev", lastAt: NOW.toISOString(), title: "Self-learning pattern for the shop" });
+    const item = { session: s, keyName: "Laptop", can: { link: true, close: true } };
+    expect(notLinkedView([item], ctx)!.rows[0]).toMatchObject({ name: "Self-learning pattern for the shop", who: "Claude Code, with your key Laptop", line: "Claude Code, with your key Laptop · dev · last active just now" });
+    // Names off, or a chat with none yet (an older hook, or Claude Code hasn't named it): as before.
+    expect(notLinkedView([item], { ...ctx, titles: false })!.rows[0]).toMatchObject({ name: "Claude Code, with your key Laptop", line: "dev · last active just now" });
+    expect(notLinkedView([{ ...item, session: { ...s, title: null } }], ctx)!.rows[0]).toMatchObject({ name: "Claude Code, with your key Laptop", line: "dev · last active just now" });
   });
 });
 

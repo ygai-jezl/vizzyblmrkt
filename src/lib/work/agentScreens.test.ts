@@ -180,6 +180,24 @@ describe("the Log", () => {
     expect(sam.ok && sam.screen.agents.notLinked).toBeNull();
   });
 
+  it("names a session after its chat on Today and on its task while WORK_SESSION_TITLES_ENABLED is on, and not while it is off", async () => {
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    await sessionEvent(nina, { v: 1, event: "start", agentSessionId: agentId(4), source: "startup", where: "local" });
+    await sessionEvent(nina, { v: 1, event: "stop", agentSessionId: agentId(4), turns: 1, title: "Export notes as Markdown files" });
+    const on = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);
+    if (!on.ok) throw new Error(on.message);
+    expect(on.screen.agents.notLinked?.rows[0]).toMatchObject({ name: "Export notes as Markdown files", who: "Claude Code, with your key Laptop" });
+    expect(on.screen.agents.notLinked?.rows[0]!.line).toMatch(/^Claude Code, with your key Laptop · last active/);
+    await sessionEvent(nina, { v: 1, event: "start", agentSessionId: agentId(5), source: "startup", where: "local", branch: `feat/work-${t.ref}-export-notes` });
+    await sessionEvent(nina, { v: 1, event: "stop", agentSessionId: agentId(5), turns: 1, title: "Markdown export" });
+    expect((await screen()).agents.sessions!.rows[0]).toMatchObject({ title: "Markdown export", who: "Claude Code, with your key Laptop" });
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "");
+    const off = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);
+    if (!off.ok) throw new Error(off.message);
+    expect(off.screen.agents.notLinked?.rows[0]).toMatchObject({ name: "Claude Code, with your key Laptop" });
+    expect((await screen()).agents.sessions!.rows[0]!.title).toBeNull();
+  });
+
   it("reads nothing about coding agents with Work keys off", async () => {
     vi.stubEnv("WORK_KEYS_ENABLED", "");
     const r = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);

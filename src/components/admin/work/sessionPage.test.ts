@@ -24,10 +24,10 @@ const notes = [
   aNote(session, { n: 4, kind: "compaction", trigger: "manual", text: "Newest summary: the shop's time zone." }),
 ];
 
-function view(can: SessionCan): SessionPageView {
+function view(can: SessionCan, o: { title?: string | null; titles?: boolean } = {}): SessionPageView {
   const row = sessionRow(
-    { session, keyName: "Studio Mac", notes, tasks: [], can, transcriptLine: "Only Tom, Hearth Bakery's admins and its owners can open this transcript." },
-    { me: "uid_priya", names: { uid_tom: "Tom" }, now: new Date("2026-11-26T10:00:00.000Z"), timeZone: "Asia/Singapore" },
+    { session: { ...session, title: o.title ?? null }, keyName: "Studio Mac", notes, tasks: [], can, transcriptLine: "Only Tom, Hearth Bakery's admins and its owners can open this transcript." },
+    { me: "uid_priya", names: { uid_tom: "Tom" }, now: new Date("2026-11-26T10:00:00.000Z"), timeZone: "Asia/Singapore", titles: o.titles ?? true },
   );
   return { id: session.id, row, tasks: [], facts: [], openers: row.transcriptLine, transcript: { kind: "none", line: SESSION_COPY.noTranscript } };
 }
@@ -50,6 +50,23 @@ describe("the session page's notes", () => {
     const html = renderToStaticMarkup(createElement(SessionPage, { view: removed }));
     expect(count(html, SESSION_COPY.removeNoteText)).toBe(3);
     expect(html).toContain("Text removed by Priya on 26 Nov.");
+  });
+});
+
+describe("the session page's name", () => {
+  const h1 = (html: string) => /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1];
+
+  it("is its chat's name, with who ran it under it, while names are on", () => {
+    const html = renderToStaticMarkup(createElement(SessionPage, { view: view(CAN, { title: "Order cut-off time" }) }));
+    expect(h1(html)).toBe("Order cut-off time");
+    expect(html).toContain("<span>Claude Code, with Tom&#x27;s key Studio Mac</span>");
+  });
+
+  it("is who ran it with no name, or with names off", () => {
+    expect(h1(renderToStaticMarkup(createElement(SessionPage, { view: view(CAN) })))).toBe("Claude Code, with Tom&#x27;s key Studio Mac");
+    const off = renderToStaticMarkup(createElement(SessionPage, { view: view(CAN, { title: "Order cut-off time", titles: false }) }));
+    expect(h1(off)).toBe("Claude Code, with Tom&#x27;s key Studio Mac");
+    expect(off).not.toContain("Order cut-off time");
   });
 });
 

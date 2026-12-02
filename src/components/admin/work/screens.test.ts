@@ -535,7 +535,13 @@ describe("the Log's Today before anyone has logged", () => {
         buildsSoftware: true,
         keys: { [KEY]: { app: "claude_code" as const, userId: "uid_rosa" } },
         sessions: { [SESSION]: { line: "Claude Code, with Rosa's key Studio Mac · feat/work-42-order-cutoff · PR 18 · last active 12 minutes ago", summary: "The cut-off reads the shop's own time zone.", href: `/admin/work/sessions/${SESSION}` } },
-        notLinked: { title: "Not linked to a task yet", rows: [{ id: "ws_bbbbbbbbbbbbbbbbbbbb", who: "Claude Code, with your key Laptop", line: "main · last active 3 minutes ago", link: "Link to a task", close: "Close", can: { link: true, close: true } }] },
+        notLinked: {
+          title: "Not linked to a task yet",
+          rows: [
+            { id: "ws_bbbbbbbbbbbbbbbbbbbb", name: "Claude Code, with your key Laptop", who: "Claude Code, with your key Laptop", line: "main · last active 3 minutes ago", link: "Link to a task", close: "Close", can: { link: true, close: true } },
+            { id: "ws_cccccccccccccccccccc", name: "Self-learning pattern for the shop", who: "Claude Code, with your key Laptop", line: "Claude Code, with your key Laptop · dev · last active just now", link: "Link to a task", close: "Close", can: { link: true, close: true } },
+          ],
+        },
       },
     };
     const html = renderToStaticMarkup(createElement(WorkLog, { screen }));
@@ -545,6 +551,9 @@ describe("the Log's Today before anyone has logged", () => {
     expect(html).toContain(`href="/admin/work/sessions/${SESSION}"`);
     expect(html).toContain("Coding sessions show here by themselves");
     expect(html).toContain(">Not linked to a task yet <");
+    // A session named after its chat: the name in bold, who ran it first on the line under it.
+    expect(html).toContain('<span class="font-medium">Self-learning pattern for the shop</span><span class="text-xs text-neutral-500">Claude Code, with your key Laptop · dev · last active just now</span>');
+    expect(html).toContain('<span class="font-medium">Claude Code, with your key Laptop</span><span class="text-xs text-neutral-500">main · last active 3 minutes ago</span>');
     expect(html).toContain(">Link it<");
     expect(html).toContain(">Close<");
     // Still one row a workstream: three in flight, as before.

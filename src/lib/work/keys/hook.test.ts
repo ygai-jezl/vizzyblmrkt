@@ -124,6 +124,19 @@ describe("the hook's door", () => {
     // From a web page on another site, never.
     expect((await handleWorkSessionEvent(post(header, start(), { origin: "https://elsewhere.example" }), deps)).status).toBe(403);
   });
+
+  it("takes the chat's name with a stop (hook 0.6.1), kept while WORK_SESSION_TITLES_ENABLED is on, and refuses one that isn't a line", async () => {
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    const { header } = await storedKey(w.control, NINA, LUMEN_US);
+    const b = await json(await handleWorkSessionEvent(post(header, start()), deps));
+    const r = await handleWorkSessionEvent(post(header, { v: 1, event: "stop", agentSessionId: agentId(1), turns: 2, title: "Export notes as Markdown" }), deps);
+    expect(r.status).toBe(200);
+    expect(await getWorkSession(ORG, b.session, "us", w.deps as WorkSessionStores)).toMatchObject({ turns: 2, title: "Export notes as Markdown" });
+    for (const title of ["", "Two\nlines", "x".repeat(121)]) {
+      expect((await handleWorkSessionEvent(post(header, { v: 1, event: "stop", agentSessionId: agentId(1), title }), deps)).status, JSON.stringify(title)).toBe(400);
+    }
+    expect((await getWorkSession(ORG, b.session, "us", w.deps as WorkSessionStores))!.title).toBe("Export notes as Markdown");
+  });
 });
 
 describe("the session read", () => {

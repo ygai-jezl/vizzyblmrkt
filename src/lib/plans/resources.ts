@@ -80,6 +80,7 @@ export const RESOURCES = {
       "next_action",
       "raise_write",
       "voice_insights",
+      "publisher_site",
       "other",
     ],
   },
@@ -93,7 +94,7 @@ export const RESOURCES = {
     unit: "tokens",
     capped: false,
     shownAs: null,
-    purposes: ["search_index", "search_lookup", "knowledge"],
+    purposes: ["search_index", "search_lookup", "knowledge", "publisher_titles"],
   },
   /** Images a model draws (blog heroes, post art, email images, ebook images, carousels). */
   images: {
@@ -201,6 +202,7 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   next_action: "Your next action",
   raise_write: "Writing decks",
   voice_insights: "Voice chat insights",
+  publisher_site: "Reading a publisher's feed through Google",
   other: "Other",
   blog_hero: "Blog hero images",
   post_image: "Post images",
@@ -215,6 +217,7 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   search_index: "Keeping search up to date",
   search_lookup: "Finding by meaning",
   knowledge: "Reading your knowledge",
+  publisher_titles: "Sorting publishers' posts by subject",
   waitlist_voice: "Sign-up voice chat",
 };
 

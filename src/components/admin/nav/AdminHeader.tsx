@@ -22,11 +22,14 @@ export function AdminHeader({
   names,
   people = false,
   ideas = false,
+  watch = false,
   organisation,
 }: {
   names: CrumbNames;
   people?: boolean;
   ideas?: boolean;
+  /** Publishers are on (isPublishersEnabled(), from the server): Brand › Who we watch. */
+  watch?: boolean;
   organisation?: "brands";
 }) {
   const pathname = usePathname() ?? "/admin";
@@ -36,6 +39,7 @@ export function AdminHeader({
     plans: isPlansUiEnabled(),
     people,
     ideas,
+    watch,
   });
   const howTo = helpFor(pathname, { people, organisation });
   return (

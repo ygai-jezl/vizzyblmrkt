@@ -24,7 +24,14 @@ import type { BrandMap, BrandMapSuggestionFrom } from "@/lib/types/brandMap";
 import { isBlogFreshnessEnabled, isBlogRefreshEnabled, isBrandMapEnabled, isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { proposalsWaiting, suggestionsWaiting } from "@/lib/brandMap/waiting";
 import { readBrandMap } from "@/lib/brandMap/store";
-import { BRAND_KIT_COMPETITORS_ROUTE, BRAND_KIT_EMAIL_STYLE_ROUTE, BRAND_KIT_IMAGE_STYLE_ROUTE, BRAND_KIT_MAP_ROUTE, BRAND_KIT_NOTES_ROUTE } from "@/lib/content/brandKit";
+import {
+  BRAND_KIT_COMPETITORS_ROUTE,
+  BRAND_KIT_EMAIL_STYLE_ROUTE,
+  BRAND_KIT_IMAGE_STYLE_ROUTE,
+  BRAND_KIT_MAP_ROUTE,
+  BRAND_KIT_NOTES_ROUTE,
+  BRAND_KIT_PUBLISHERS_ROUTE,
+} from "@/lib/content/brandKit";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isEmailStyleEnabled } from "@/lib/email/flags";
 import { isBrandImageStyleEnabled } from "@/lib/content/imageStyle/flags";
@@ -36,6 +43,10 @@ import { listCompetitors, unseenChanges } from "@/lib/competitors/store";
 import { PROBLEM_TEXT } from "@/lib/competitors/view";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { Competitor, CompetitorChange } from "@/lib/types/competitor";
+import { isPublishersEnabled } from "@/lib/publishers/flags";
+import { listPublishers } from "@/lib/publishers/store";
+import { PROBLEM_TEXT as PUBLISHER_PROBLEM_TEXT } from "@/lib/publishers/words";
+import type { Publisher } from "@/lib/types/publisher";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { agentActionReviewItem, listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { hubWaiting, journeyListed, launchJourneyListed, planListed, REVIEW_IDS } from "./ids";
@@ -91,6 +102,7 @@ export type ReviewKind =
   | "connection"
   | "data_source"
   | "competitor_news"
+  | "publisher_news"
   | "strategy_check"
   | "strategy_suggest"
   | "next_article"
@@ -203,6 +215,12 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: "New posts on their news pages and changes to their sites since you last looked. Open one to read it, or mark it seen.",
     from: ["competitor_analysis"],
   },
+  publisher_news: {
+    title: "Publishers that need you",
+    description: "A publisher whose feed we couldn't find or keep reading, so its posts aren't counted. Open it to paste its feed address or try again.",
+    // a publisher whose feed can't be read: health, not a choice YouGrow made
+    from: null,
+  },
   strategy_check: {
     title: "Your strategy against competitors",
     description: "Once a week your approved strategy is set against what your competitors publish. It asks for a look only when something material changed: review the strategy, or dismiss it for 30 days.",
@@ -313,6 +331,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "repo_results",
   "brand_map",
   "competitor_news",
+  "publisher_news",
   "strategy_check",
   "strategy_suggest",
   "content_hub",
@@ -575,6 +594,23 @@ export function competitorItems(competitors: Array<Pick<Competitor, "id" | "name
     });
   }
   return items;
+}
+
+/**
+ * A publisher that needs a person (PUBLISHERS_ENABLED): one row each, opening its page. Nothing
+ * for each new post: what publishers write is counted, not reviewed.
+ */
+export function publisherItems(publishers: Array<Pick<Publisher, "id" | "name" | "status" | "problem">>): ReviewItem[] {
+  return publishers
+    .filter((p) => p.status === "needs_you")
+    .map((p) => ({
+      id: `pub_needs:${p.id}`,
+      kind: "publisher_news" as const,
+      title: `${p.name} needs you`,
+      detail: p.problem ? PUBLISHER_PROBLEM_TEXT[p.problem] : "We couldn't carry on reading this publisher's feed without you.",
+      href: `${BRAND_KIT_PUBLISHERS_ROUTE}/${p.id}`,
+      action: "Open",
+    }));
 }
 
 /**
@@ -1009,7 +1045,8 @@ export async function loadReview(
   const repos = forTenant(ctx, db);
   const invites = isInvitesUiEnabled() && isInvitesEnabled();
   const competitorsOn = isCompetitorsEnabled() && (await soft("competitors access", brandCanUse(ctx, "competitors"), false));
-  const [aiLines, connections, agentJourneys, launchJourneys, campaigns, workspaces, failedPosts, agentWaves, brandMap, brandMapProposals, competitors, competitorNews] = await Promise.all([
+  const publishersOn = isPublishersEnabled() && (await soft("publishers access", brandCanUse(ctx, "publishers"), false));
+  const [aiLines, connections, agentJourneys, launchJourneys, campaigns, workspaces, failedPosts, agentWaves, brandMap, brandMapProposals, competitors, competitorNews, publishers] = await Promise.all([
     opts.lifecycle ? soft("ai lines", countWaitingApprovals(ctx, db), 0) : 0,
     opts.lifecycle ? soft("connections", repos.productConnections.find({ limit: 100 }), []) : [],
     opts.lifecycle || isWaitlistEngineUiEnabled()
@@ -1046,6 +1083,7 @@ export async function loadReview(
     isBrandMapScaleEnabled() ? soft("brand map proposals", proposalsWaiting(ctx, { db }), 0) : 0,
     competitorsOn ? soft("competitors", listCompetitors(ctx, { db }), [] as Competitor[]) : ([] as Competitor[]),
     competitorsOn ? soft("competitor changes", unseenChanges(ctx, { db }), [] as CompetitorChange[]) : ([] as CompetitorChange[]),
+    publishersOn ? soft("publishers", listPublishers(ctx, { db }), [] as Publisher[]) : ([] as Publisher[]),
   ]);
 
   const autopilotRuns = isAutopilotEnabled() ? await soft("autopilot runs", recentRuns(ctx, 60, { db }), [] as AutopilotRun[]) : [];
@@ -1139,6 +1177,7 @@ export async function loadReview(
     ...liveConnections.map((c, i) => repoResultsItem(c, latestRuns[i]?.[0])),
     brandMapItem(brandMap, brandMapProposals),
     ...competitorItems(competitors, competitorNews),
+    ...publisherItems(publishers),
     strategyCheckItem(strategyCheck),
     strategySuggestItem(strategySuggestion),
     ...nextArticleItems(autopilotRuns, Date.now(), writtenElsewhere),

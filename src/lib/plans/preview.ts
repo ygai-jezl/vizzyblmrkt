@@ -2,7 +2,7 @@ import type { PlanId } from "@/lib/types/organisation";
 import type { Tenant } from "@/lib/types/tenant";
 import { FEATURE_NEEDS, mayReachWith, mayUseWith, meteredFeaturesInForce, type MeteredFeature } from "./brandAccess";
 import { FEATURE_LABELS, WATCH_FEATURES, WATCH_LISTS_IN_FORCE, allowanceText, type Plan, type WatchList } from "./catalog";
-import { watchLimitsSwitch } from "./flags";
+import { watchLimitsSwitch, watchListOn } from "./flags";
 import { LIMITED_FEATURES, monthlyLimitWith, watchedLimit, type CapSource, type CapKey, LIMITED_RESOURCES, type WatchSource } from "./limits";
 
 /**
@@ -60,6 +60,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   voice_insights: "AI stops reading voice chats and the notice no longer shows on sign-up pages. Summaries already made are kept.",
   // src/lib/work/keys/service.ts (new keys read only); the write tools ask on every call
   work_keys_write: "Work keys read only: their writes are refused and new keys are made read only. Keys and what they wrote are kept.",
+  // src/app/admin/brand-kit/competitors/page.tsx (the Publishers tab), src/lib/publishers/tick.ts (checks)
+  publishers: "Publishers already watched are kept, but the Publishers tab shows none and their daily checks stop.",
 };
 
 export interface FeatureChange {
@@ -144,10 +146,12 @@ export function accessChanges(tenant: PreviewFields | null, nextPlan: PlanId | n
     if (was.limit !== will.limit) caps.push({ feature: resource, before: was.limit, after: will.limit, beforeFrom: was.from, afterFrom: will.from });
   }
 
-  // How many it may watch, for each list in force the brand can use on both plans (a lost or gained list is a feature line above).
+  // How many it may watch, for each list in force the brand can use on both plans (a lost or gained
+  // list is a feature line above). Publishers only where they are switched on (PUBLISHERS_ENABLED),
+  // so a copy without them reads as before; competitors as they always were.
   const watched: WatchChange[] = [];
   if (watchOn) {
-    for (const list of WATCH_LISTS_IN_FORCE) {
+    for (const list of WATCH_LISTS_IN_FORCE.filter((l) => l === "competitors" || watchListOn(l))) {
       const gate = WATCH_FEATURES[list][0];
       if (gate && (!reach(before, gate) || !reach(after, gate))) continue;
       const was = watchedLimit(before, list, layers);

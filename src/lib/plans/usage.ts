@@ -5,7 +5,8 @@ import type { Region, Tenant, TenantStatus } from "@/lib/types/tenant";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
 import { isAutopilotEnabled, isNextUpEnabled } from "@/lib/autopilot/flags";
 import { draftsThisMonth } from "@/lib/autopilot/runs";
-import { isCompetitorArticlesEnabled, isCompetitorsEnabled } from "@/lib/competitors/flags";
+import { isCompetitorArticlesEnabled } from "@/lib/competitors/flags";
+import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { readsThisMonth } from "@/lib/competitors/articles";
 import { lookupsThisMonth } from "@/lib/signals/store";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
@@ -33,7 +34,7 @@ import {
   type PlanFeature,
   type WatchList,
 } from "./catalog";
-import { isAiCreditsEnabled, isPlansEnabled, isWatchLimitsEnabled } from "./flags";
+import { isAiCreditsEnabled, isPlansEnabled, isWatchLimitsEnabled, watchListOn } from "./flags";
 import { isLimitedResource, monthlyLimitWith, watchedLimit, type CapKey, type CapSource, type LimitedFeature, type WatchSource } from "./limits";
 import { addCounts, countedTowardCap, meterDocThisMonth, usageThisMonth } from "./meter";
 import { addActionCounts, creditsOf, organisationPartOf, PRICES_PROVISIONAL, type ActionCredits } from "./credits";
@@ -51,8 +52,12 @@ import { isWorkKeysEnabled } from "@/lib/work/flags";
 const voiceShown = (used: number | null | undefined) => isOnboardingVoiceEnabled() || (used ?? 0) > 0;
 const VOICE_RESOURCE: ResourceId = "voice_seconds";
 
-/** A metered feature Plan and usage lists: Work keys that write back only where Work keys are on, and voice as above. */
-const featureShown = (f: MeteredFeature) => (f !== "onboarding_voice" || voiceShown(0)) && (f !== "work_keys_write" || isWorkKeysEnabled());
+/**
+ * A metered feature Plan and usage lists: Work keys that write back only where Work keys are on,
+ * Publishers only where they are (PUBLISHERS_ENABLED), and voice as above.
+ */
+const featureShown = (f: MeteredFeature) =>
+  (f !== "onboarding_voice" || voiceShown(0)) && (f !== "work_keys_write" || isWorkKeysEnabled()) && (f !== "publishers" || isPublishersEnabled());
 
 /**
  * The figures behind Settings › Plan and usage, and allowance counting for later pieces. Server
@@ -432,19 +437,16 @@ async function organisationResources(brands: Array<{ id: string; region: Region 
   }));
 }
 
-/** The switch that turns each watched list on, so its row shows only where the list exists. */
-const WATCH_LIST_ON: Record<WatchList, () => boolean> = { competitors: isCompetitorsEnabled, publishers: () => false };
-
 /** This brand's watched counts (WATCH_LIMITS_ENABLED): each list in force whose switch is on. */
 async function watchedRows(ctx: TenantContext, tenant: Tenant | null, plansOn: boolean, deps: UsageDeps): Promise<WatchedRow[]> {
   const sys: TenantContext = { tenantId: ctx.tenantId, region: ctx.region, source: "system" };
   const db = dataDbFor(deps, ctx.region);
   const count: Record<WatchList, () => Promise<number>> = {
     competitors: () => forTenant(sys, db).competitors.count(),
-    publishers: async () => 0,
+    publishers: () => forTenant(sys, db).publishers.count(),
   };
   return Promise.all(
-    WATCH_LISTS_IN_FORCE.filter((list) => WATCH_LIST_ON[list]()).map(async (list): Promise<WatchedRow> => {
+    WATCH_LISTS_IN_FORCE.filter(watchListOn).map(async (list): Promise<WatchedRow> => {
       const cap = watchedLimit(tenant, list, { plansOn });
       const gate = WATCH_FEATURES[list][0];
       return {

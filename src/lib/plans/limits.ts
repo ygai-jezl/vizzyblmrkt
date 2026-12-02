@@ -2,6 +2,7 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
+import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
 import { activePlanOf, planWatch, type WatchList } from "./catalog";
 import { isPlansEnabled, watchLimitsSwitch } from "./flags";
 import { RESOURCE_IDS, RESOURCES, type ResourceId } from "./resources";
@@ -166,8 +167,8 @@ export function parseLimitArg(raw: string): number | null | "invalid" {
 export const WATCHED_KEYS = { competitors: "competitors_watched", publishers: "publishers_watched" } as const satisfies Record<WatchList, string>;
 export type WatchedKey = (typeof WATCHED_KEYS)[WatchList];
 
-/** The hard ceiling for each list: competitors keep COMPETITOR_LIMITS.MAX_PER_BRAND. */
-export const MAX_WATCHED: Record<WatchList, number> = { competitors: COMPETITOR_LIMITS.MAX_PER_BRAND, publishers: 10 };
+/** The hard ceiling for each list: COMPETITOR_LIMITS.MAX_PER_BRAND and PUBLISHER_LIMITS.MAX_PER_BRAND. */
+export const MAX_WATCHED: Record<WatchList, number> = { competitors: COMPETITOR_LIMITS.MAX_PER_BRAND, publishers: PUBLISHER_LIMITS.MAX_PER_BRAND };
 
 export type WatchSource = "brand" | "plan" | "default";
 

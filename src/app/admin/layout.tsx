@@ -59,6 +59,7 @@ import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "@
 import { isPasteEnabled, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isPublishersEnabled } from "@/lib/publishers/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -176,6 +177,8 @@ export default async function AdminLayout({
     // Work is a server switch too: the sidebar, ⌘K and the shell take the answer as a prop, so
     // changing it needs no new build.
     const work = isWorkEnabled();
+    // Publishers are on: Brand › Competitors is Who we watch in the crumbs (a server switch, so a prop).
+    const watchNames = isPublishersEnabled();
     const shell = (
       <>
         <SessionKeeper />
@@ -197,6 +200,7 @@ export default async function AdminLayout({
             names={crumbNames}
             people={people}
             ideas={ideaWords}
+            watch={watchNames}
             organisation={isOrganisationJoinEnabled() && !isConnectorsSharingEnabled() ? "brands" : undefined}
           />
           <main className="min-w-0 flex-1 px-6 py-6">
@@ -257,6 +261,7 @@ export default async function AdminLayout({
               searchNoteReads={isSearchNoteReadsEnabled()}
               ideas={isIdeasEnabled()}
               ideaWords={ideaWords}
+              watch={watchNames}
               sharing={isConnectorsSharingEnabled()}
               join={isOrganisationJoinEnabled()}
               work={work}

@@ -9,13 +9,16 @@ import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
+import { isPublishersEnabled } from "@/lib/publishers/flags";
+import { ALREADY_WATCHING, NO_FEED_MESSAGE, NOT_SORTED, PROBLEM_TEXT, SIGNAL_NEEDS } from "@/lib/publishers/words";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch's emails are waitlist emails,
  * as Brand voice says. "Such as a launch or an award" is the general sense and stays. With
  * `searchNoteReads` (SEARCH_NOTE_READS_ENABLED, ADR-0025) a note that names a customer reaches an
  * article only through its subject. With the watch limits per plan (WATCH_LIMITS_ENABLED), how many
- * competitors a brand watches follows its plan.
+ * competitors a brand watches follows its plan. With Publishers (PUBLISHERS_ENABLED) the card is Who
+ * we watch, with a Publishers tab beside Competitors, and its own section.
  */
 export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), searchNoteReads = isSearchNoteReadsEnabled() }: HelpBodyProps = {}) {
   const imageStyle = isBrandImageStyleUiEnabled();
@@ -23,6 +26,9 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
   const theirFigures = isTheirFiguresEnabled();
   const coverage = isCompetitorCoverageEnabled();
   const watchLimits = isWatchLimitsEnabled();
+  const publishers = competitors && isPublishersEnabled();
+  // With Publishers on, the card and its page are Who we watch, with a Competitors tab.
+  const watchPage = publishers ? "Brand › Who we watch" : "Brand › Competitors";
   return (
     <article>
       <H1>Your brand</H1>
@@ -269,7 +275,14 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
           </P>
           <Steps>
             <li>
-              Open <Open href="/admin/brand-kit/competitors">Brand › Competitors</Open>.
+              Open <Open href="/admin/brand-kit/competitors">{watchPage}</Open>
+              {publishers ? (
+                <>
+                  {" "}
+                  and stay on the <strong>Competitors</strong> tab
+                </>
+              ) : null}
+              .
             </li>
             <li>
               Type their website under <strong>Their website</strong>. Check the <strong>Name</strong>, then press{" "}
@@ -359,7 +372,7 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             </P>
           ) : null}
           <P>
-            <strong>What they write about</strong>, on <Open href="/admin/brand-kit/competitors">Brand › Competitors</Open>,
+            <strong>What they write about</strong>, on <Open href="/admin/brand-kit/competitors">{watchPage}</Open>,
             puts your brand map&apos;s subjects beside how many articles each competitor wrote on them in the last 90 days, and how
             many of each subject&apos;s questions you have answered, drafted or planned. Each subject says what that means:{" "}
             <strong>Gap</strong> when they write about it and you don&apos;t yet, <strong>Open</strong> when nobody does,{" "}
@@ -407,6 +420,56 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
         </>
       ) : null}
 
+      {publishers ? (
+        <>
+          <H2 id="publishers">Watch publishers in your field</H2>
+          <P>
+            Publishers are the big independent sites that write about your field, such as a magazine, a news site or a
+            trade blog. They aren&apos;t businesses you compete with, so they are kept apart from your competitors: they
+            never go on your brand map, and nothing about your competitors counts them.
+          </P>
+          <Steps>
+            <li>
+              Open <Open href="/admin/brand-kit/competitors?tab=publishers">Brand › Who we watch</Open> and press the{" "}
+              <strong>Publishers</strong> tab.
+            </li>
+            <li>
+              Type the address of the site, one of its sections (for example its running page), or its feed under{" "}
+              <strong>Its address</strong>. Add a name under <strong>Name (optional)</strong> if you like, then press{" "}
+              <strong>Watch</strong>.
+            </li>
+            <li>
+              Wait while we find its feed. Press <strong>Open</strong> to see this month&apos;s posts and its latest posts.
+            </li>
+          </Steps>
+          <P>
+            We need a feed to watch a publisher: its RSS or Atom feed, or a news sitemap that gives each post&apos;s title.
+            We look for the feed the page links to, the usual feed addresses and the sitemaps its robots.txt names. If we find
+            none, the publisher says <strong>{NO_FEED_MESSAGE}</strong> Find its feed (its address often ends in /feed or
+            /rss) and paste it under <strong>Change the address</strong> on the publisher&apos;s page.
+          </P>
+          <P>
+            We read the whole feed once a day and count each new post once. When every post in the feed is new, we may have
+            missed some, so we look again 6 hours later. Each post&apos;s title is matched by meaning to up to 3 of the
+            subjects on your brand map, so you see how many of a publisher&apos;s posts this month are on your subjects, and
+            which ones. A post we haven&apos;t sorted by subject yet (there are many at once, or your brand map has no
+            subjects yet) says <strong>{NOT_SORTED}</strong> and counts toward your subjects once it is sorted. We keep each
+            post&apos;s title and address for 120 days, never its text.
+          </P>
+          <P>
+            When a publisher runs on WordPress, we also count its posts from the last 90 days when you start watching it.
+            Otherwise it shows <strong>learning</strong> with the days left, until it has 30 days of its own posts.
+          </P>
+          <P>
+            {watchLimits
+              ? `How many publishers you can watch at once depends on your plan: ${watchByPlanText("publishers", "watched")}. On other plans, or with no plan, you can watch up to 10. The list says how many you watch, for example Watching 1 of 1 on your plan. Some of what we will show from publishers needs several of them, so on a plan that watches fewer the list says so: ${SIGNAL_NEEDS[1]}`
+              : "You can watch up to 10 publishers."}{" "}
+            A publisher whose feed we couldn&apos;t find or keep reading shows in <Open href="/admin/approvals">Review</Open>{" "}
+            until you fix it or press <strong>Try again</strong>.
+          </P>
+        </>
+      ) : null}
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>
@@ -449,6 +512,13 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
                   "Their site turns away automated readers like ours, so we couldn't read it.",
                   "Press Try again another day, as some sites let us in later. If it still says this, watch a different competitor.",
                 ],
+              ] as [string, string][])
+            : []),
+          ...(publishers
+            ? ([
+                [NO_FEED_MESSAGE, "Find the page's feed (its address often ends in /feed or /rss) and paste it under Change the address on the publisher's page."],
+                [ALREADY_WATCHING, "Open it from the Publishers tab instead of adding it again."],
+                [PROBLEM_TEXT.check_failed, "Nothing to do: we try again by ourselves, waiting a little longer each time. Its posts are counted once a check works."],
               ] as [string, string][])
             : []),
           ...(imageStyle

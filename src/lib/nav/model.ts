@@ -315,12 +315,13 @@ function connectionsCrumbs(settings: Crumb, tab: string, rest: string[]): Crumb[
 
 /**
  * The header's crumbs, which are also what Vizzy is told about the page. `people` names the
- * Audience area People and `ideas` calls launches ideas (both worked out on the server).
+ * Audience area People, `ideas` calls launches ideas and `watch` (PUBLISHERS_ENABLED) names Brand ›
+ * Competitors Who we watch, with a publisher's page under it (all worked out on the server).
  */
 export function breadcrumbsFor(
   pathname: string,
   names: CrumbNames,
-  opts: { phase3?: boolean; insights?: boolean; plans?: boolean; people?: boolean; ideas?: boolean } = {},
+  opts: { phase3?: boolean; insights?: boolean; plans?: boolean; people?: boolean; ideas?: boolean; watch?: boolean } = {},
 ): Crumb[] {
   const segments = pathname.split("/").filter(Boolean);
   if (segments[0] !== "admin") return [];
@@ -407,9 +408,15 @@ export function breadcrumbsFor(
       if (p3 && id === "steering") return [{ label: "Insights", href: "/admin/analytics" }, { label: "What's working" }];
       if (p3 && id === "guidelines") return [{ label: "Brand", href: "/admin/brand-kit" }, { label: "Guidelines" }];
       // One competitor: never its name (these labels are also what Vizzy is told about the page).
+      // With Publishers on (opts.watch) the page is Who we watch, and holds publishers too.
       if (id === "competitors" && rest[0]) {
         const leaf = rest[0] === "coverage" ? "What they write about" : "Competitor";
-        return [{ label: "Brand", href: "/admin/brand-kit" }, { label: "Competitors", href: "/admin/brand-kit/competitors" }, { label: leaf }];
+        return [{ label: "Brand", href: "/admin/brand-kit" }, { label: opts.watch ? "Who we watch" : "Competitors", href: "/admin/brand-kit/competitors" }, { label: leaf }];
+      }
+      if (opts.watch && id === "competitors") return [{ label: "Brand", href: "/admin/brand-kit" }, { label: "Who we watch" }];
+      // One publisher: never its name either.
+      if (opts.watch && id === "publishers") {
+        return [{ label: "Brand", href: "/admin/brand-kit" }, { label: "Who we watch", href: "/admin/brand-kit/competitors?tab=publishers" }, { label: "Publisher" }];
       }
       return id
         ? [{ label: "Brand", href: "/admin/brand-kit" }, { label: BRAND_KIT_PAGES[id] ?? titleCase(id) }]

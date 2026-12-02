@@ -230,6 +230,8 @@ export const FREE_PURPOSES: Partial<Record<ResourcePurpose, string>> = {
   search_index: "Keeping search up to date is the system's own work.",
   search_lookup: "Finding by meaning is part of search, which is the system's own work.",
   knowledge: "Reading your knowledge as you add it is part of setting up.",
+  publisher_titles: "Sorting a publisher's posts by subject, so only those on your subjects count, is the system's own work.",
+  publisher_site: "Reading a publisher's feed through Google, when its site turns our reader away, is part of watching it.",
   other: "Small calls with no feature of their own.",
 };
 

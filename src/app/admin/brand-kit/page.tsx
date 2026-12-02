@@ -3,6 +3,7 @@ import { requireAdminContext } from "@/lib/auth/session";
 import { isBrandKitEnabled } from "@/lib/content/brandKit";
 import { CategoryGrid } from "@/components/admin/brand-kit/CategoryGrid";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
+import { isPublishersEnabled } from "@/lib/publishers/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,8 @@ export default async function BrandKitPage() {
             : "Your brand's reusable assets. Everything you define here is applied globally across your generated content."}
         </p>
       </div>
-      <CategoryGrid phase3={phase3} />
+      {/* Publishers on: the Competitors card is Who we watch (a server switch, read here). */}
+      <CategoryGrid phase3={phase3} whoWeWatch={isPublishersEnabled()} />
     </div>
   );
 }

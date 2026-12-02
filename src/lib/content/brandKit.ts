@@ -138,6 +138,9 @@ export const BRAND_KIT_MAP_ROUTE = "/admin/brand-kit/map";
 export const BRAND_KIT_NOTES_ROUTE = "/admin/brand-kit/notes";
 /** Brand › Competitors (gated by COMPETITORS_ENABLED, see src/lib/competitors/flags.ts). */
 export const BRAND_KIT_COMPETITORS_ROUTE = "/admin/brand-kit/competitors";
+/** Brand › Who we watch › Publishers (PUBLISHERS_ENABLED, see src/lib/publishers/flags.ts): the tab, and one publisher's page under this route. */
+export const BRAND_KIT_PUBLISHERS_TAB = `${BRAND_KIT_COMPETITORS_ROUTE}?tab=publishers`;
+export const BRAND_KIT_PUBLISHERS_ROUTE = "/admin/brand-kit/publishers";
 
 /**
  * The DERIVED URL for an image asset's bytes, served through the authenticated

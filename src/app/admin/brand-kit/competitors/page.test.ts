@@ -1,0 +1,144 @@
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Brand › Competitors, and Brand › Who we watch with its Publishers tab while PUBLISHERS_ENABLED is on.
+const nav = vi.hoisted(() => ({ tab: null as string | null }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(nav.tab ? `tab=${nav.tab}` : ""),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/admin/brand-kit/competitors",
+  notFound: () => {
+    throw new Error("not_found");
+  },
+}));
+const session = vi.hoisted(() => ({ requireAdminContext: vi.fn() }));
+vi.mock("@/lib/auth/session", () => session);
+const access = vi.hoisted(() => ({ brandCanUse: vi.fn(async (_ctx: unknown, _f: string) => true) }));
+vi.mock("@/lib/plans/brandAccess", () => access);
+vi.mock("@/lib/competitors/store", () => ({
+  listCompetitors: vi.fn(async () => []),
+  unseenChanges: vi.fn(async () => []),
+  onBrandMap: vi.fn(async () => new Set()),
+  competitorsWatchedLimit: vi.fn(async () => ({ limit: 10, from: "default" })),
+}));
+vi.mock("@/lib/brandStrategy/adminApi", () => ({ competitorsDoor: vi.fn(async () => null) }));
+const read = vi.hoisted(() => ({ publisherSummaries: vi.fn(async (): Promise<unknown[]> => []) }));
+vi.mock("@/lib/publishers/read", () => read);
+const pubStore = vi.hoisted(() => ({ publishersWatchedLimit: vi.fn(async () => ({ limit: 10, from: "default" })) }));
+vi.mock("@/lib/publishers/store", () => pubStore);
+
+const { default: CompetitorsRoute } = await import("./page");
+const { watchTabOf } = await import("@/components/admin/brand-kit/WhoWeWatchTabs");
+const { CategoryGrid, CATEGORIES, withWatchName } = await import("@/components/admin/brand-kit/CategoryGrid");
+
+const CTX = { tenantId: "ten_A", region: "us", userId: "usr_admin", role: "admin", source: "idtoken" };
+const SUMMARY = {
+  id: "pub_abcdef123456",
+  name: "The Health Desk",
+  address: "https://www.health-desk.example/running/",
+  site: "health-desk.example",
+  status: "watching",
+  statusText: "Watching",
+  problem: null,
+  problemText: null,
+  learning: "learning, 12 days left",
+  feedUrl: "https://www.health-desk.example/running/feed/",
+  feedKind: "feed",
+  readThroughGoogle: null,
+  postsThisMonth: 212,
+  onSubjectsThisMonth: 14,
+  lastCheckAt: "2026-12-02T06:10:00Z",
+  nextCheckAt: "2026-12-03T06:10:00Z",
+};
+
+const text = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;|&rsquo;|\u2019/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+async function render(tab?: string): Promise<string> {
+  nav.tab = tab ?? null;
+  return text(renderToStaticMarkup((await CompetitorsRoute({ searchParams: Promise.resolve(tab ? { tab } : {}) })) as ReactElement));
+}
+
+beforeEach(() => {
+  session.requireAdminContext.mockResolvedValue(CTX);
+  access.brandCanUse.mockResolvedValue(true);
+  read.publisherSummaries.mockResolvedValue([SUMMARY]);
+  vi.stubEnv("COMPETITORS_ENABLED", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+});
+
+describe("Brand › Competitors and Who we watch", () => {
+  it("is the Competitors page as before with Publishers off: no tabs, no publisher read", async () => {
+    const html = await render("publishers");
+    expect(html).toContain("Competitors Watch the businesses you compete with.");
+    expect(html).not.toContain("Who we watch");
+    expect(html).not.toContain("The Health Desk");
+    expect(read.publisherSummaries).not.toHaveBeenCalled();
+    expect(access.brandCanUse.mock.calls.map(([, f]) => f)).not.toContain("publishers");
+  });
+
+  it("is Who we watch with two tabs with Publishers on, each list apart, Competitors open by default", async () => {
+    vi.stubEnv("PUBLISHERS_ENABLED", "true");
+    const html = await render();
+    expect(html).toContain("Who we watch");
+    expect(html).toContain("Competitors 0");
+    expect(html).toContain("Publishers 1");
+    expect(html).toContain("The Health Desk");
+    expect(html).toContain("This month: 212 posts, 14 on your subjects");
+    expect(html).toContain("learning, 12 days left");
+    // Competitors shows; Publishers is mounted but hidden.
+    const raw = renderToStaticMarkup((await CompetitorsRoute({ searchParams: Promise.resolve({}) })) as ReactElement);
+    expect(raw).toMatch(/<div hidden="">[\s\S]*The Health Desk/);
+  });
+
+  it("opens the Publishers tab from ?tab=publishers, and any other tab on Competitors", () => {
+    expect(watchTabOf("publishers")).toBe("publishers");
+    expect(watchTabOf("competitors")).toBe("competitors");
+    expect(watchTabOf("press")).toBe("competitors");
+    expect(watchTabOf(null)).toBe("competitors");
+  });
+
+  it("says how many the plan watches, and what the press signals need on a small plan", async () => {
+    vi.stubEnv("PUBLISHERS_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    pubStore.publishersWatchedLimit.mockResolvedValueOnce({ limit: 1, from: "plan" });
+    let html = await render("publishers");
+    expect(html).toContain("Watching 1 of 1 on your plan");
+    expect(html).toContain("Rising needs at least 2 publishers. Your plan watches 1.");
+    pubStore.publishersWatchedLimit.mockResolvedValueOnce({ limit: 2, from: "plan" });
+    html = await render("publishers");
+    expect(html).toContain("Moving fast and new themes need 3 publishers. Your plan watches 2.");
+    pubStore.publishersWatchedLimit.mockResolvedValueOnce({ limit: 5, from: "plan" });
+    html = await render("publishers");
+    expect(html).not.toContain("Your plan watches");
+  });
+
+  it("says Publishers isn't included for a brand without it, and keeps Competitors", async () => {
+    vi.stubEnv("PUBLISHERS_ENABLED", "true");
+    access.brandCanUse.mockImplementation(async (_ctx, f) => f !== "publishers");
+    const html = await render("publishers");
+    expect(html).toContain("Publishers isn't included for this brand.");
+    expect(read.publisherSummaries).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Brand card", () => {
+  it("reads Who we watch with Publishers on, Competitors off, with the same route", () => {
+    const icon = CATEGORIES[0]!.icon;
+    const named = (on: boolean) => withWatchName([{ key: "competitors", label: "Competitors", icon, href: "/admin/brand-kit/competitors" }], on)[0]!;
+    expect(named(false).label).toBe("Competitors");
+    expect(named(true)).toMatchObject({ label: "Who we watch", href: "/admin/brand-kit/competitors" });
+    expect(withWatchName(CATEGORIES, true).filter((c) => c.key !== "competitors")).toEqual(CATEGORIES.filter((c) => c.key !== "competitors"));
+    const off = renderToStaticMarkup(createElement(CategoryGrid, { phase3: true }));
+    expect(off).not.toContain("Who we watch");
+  });
+});

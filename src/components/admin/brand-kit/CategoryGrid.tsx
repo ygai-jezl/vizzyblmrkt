@@ -49,7 +49,7 @@ import { isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
 import { isCompetitorsUiEnabled } from "@/lib/competitors/flags";
 import { isBrandImageStyleUiEnabled } from "@/lib/content/imageStyle/flags";
 
-interface Category {
+export interface Category {
   key: string;
   label: string;
   icon: LucideIcon;
@@ -62,7 +62,7 @@ interface Category {
  * are non-functional "Coming soon" cards. "Photos" is renamed to "Images" (our library
  * is AI-generated image ASSETS, not stock photos).
  */
-const CATEGORIES: Category[] = [
+export const CATEGORIES: Category[] = [
   { key: "brand-templates", label: "Brand Templates", icon: LayoutTemplate },
   {
     key: "logos",
@@ -176,10 +176,20 @@ const GUIDELINES: Category = { key: "guidelines", label: "Guidelines", icon: Fil
 /** Outputs, not brand inputs: phase 3 files them under Content (Library) and Insights. */
 const MOVED = new Set(["images", "content-steering"]);
 
-export function CategoryGrid({ phase3 = false }: { phase3?: boolean }) {
+/** The Competitors card is Who we watch while Publishers are on (its tabs hold both lists). Pure. */
+export function withWatchName(categories: readonly Category[], whoWeWatch: boolean): Category[] {
+  return categories.map((c) => (whoWeWatch && c.key === "competitors" ? { ...c, label: "Who we watch" } : c));
+}
+
+/**
+ * `whoWeWatch` is isPublishersEnabled(), a server switch worked out by the page: the Competitors
+ * card reads Who we watch, with the same route and icon. Off: Competitors, as before.
+ */
+export function CategoryGrid({ phase3 = false, whoWeWatch = false }: { phase3?: boolean; whoWeWatch?: boolean }) {
+  const categories = withWatchName(CATEGORIES, whoWeWatch);
   if (phase3) {
     // Only what works: no "Soon" tiles, no placeholder "New category".
-    const live = [GUIDELINES, ...CATEGORIES.filter((c) => c.href && !MOVED.has(c.key))];
+    const live = [GUIDELINES, ...categories.filter((c) => c.href && !MOVED.has(c.key))];
     return (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {live.map((c) => (
@@ -190,7 +200,7 @@ export function CategoryGrid({ phase3 = false }: { phase3?: boolean }) {
   }
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-      {CATEGORIES.map((c) => (
+      {categories.map((c) => (
         <CategoryCard key={c.key} category={c} />
       ))}
       {/* "New category" — dashed empty-state affordance (non-functional in v1). */}

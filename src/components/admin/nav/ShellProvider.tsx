@@ -170,6 +170,7 @@ export function ShellProvider({
   searchNoteReads = false,
   ideas = false,
   ideaWords = false,
+  watch = false,
   sharing = false,
   join = false,
   work = false,
@@ -245,6 +246,8 @@ export function ShellProvider({
   ideas?: boolean;
   /** Launches are called Ideas (isIdeaWordsEnabled(), from the server): the page label Vizzy gets follows the crumbs. */
   ideaWords?: boolean;
+  /** Publishers are on (isPublishersEnabled(), from the server): the page label reads Brand › Who we watch, as the crumbs do. */
+  watch?: boolean;
   /** Organisations share connections (isConnectorsSharingEnabled(), from the server): the How to drawer says so. */
   sharing?: boolean;
   /** Owners bring in and move out brands (isOrganisationJoinEnabled(), from the server): the How to drawer says so. */
@@ -299,6 +302,7 @@ export function ShellProvider({
       plans: isPlansUiEnabled(),
       people,
       ideas: ideaWords,
+      watch,
     }),
   );
   const router = useRouter();

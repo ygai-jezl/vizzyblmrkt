@@ -216,6 +216,18 @@ describe("a publisher's history", () => {
     expect(countPosts(days, [p.id]).byPublisher[p.id]!.posts).toBe(202);
   });
 
+  it("reads history from the site's own address when its feed is on another host of the site", async () => {
+    const F = "https://feeds.health-desk.example";
+    web.set(`${W}/`, { body: html(alt(`${F}/main.xml`)), type: "text/html" });
+    web.set(`${F}/robots.txt`, { body: "User-agent: *\nDisallow: /\nAllow: /main.xml\n", type: "text/plain" });
+    web.set(`${F}/main.xml`, web.get(`${W}/feed/`)!);
+    web.set(`${W}/wp-json/wp/v2/posts?page=1`, { body: wp(["/running/old-knees", "Knee braces for runners", "2026-10-01"]), type: "application/json" });
+    const p = await watched(`${W}/`);
+    expect(p.feedUrl).toBe(`${F}/main.xml`);
+    expect(fetched.some((u) => u.startsWith(`${W}/wp-json/wp/v2/posts`))).toBe(true);
+    expect(p.learningUntil).toBeNull();
+  });
+
   it("is learning for 30 days when the site has no posts API, or robots.txt keeps us from it", async () => {
     let p = await watched(`${W}/`);
     expect(p.learningUntil).toBe(new Date(T0 + 30 * DAY).toISOString());

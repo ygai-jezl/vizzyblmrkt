@@ -313,6 +313,14 @@ async function ingest(ctx: TenantContext, p: Publisher, fresh: readonly Fresh[],
   }
 }
 
+/** The publisher's history, read from its own site with that site's robots.txt (a feed may sit on another host of it). */
+async function historyOf(p: Publisher, feedRobots: Robots, nowMs: number, deadlineMs: number, deps: StepDeps): Promise<History | null> {
+  const clock = clockOf(deps);
+  const origin = new URL(p.address).origin;
+  const robots = feedRobots.origin === origin || new URL(p.feedUrl!).origin === origin ? feedRobots : await robotsFor(origin, deps);
+  return wordpressHistory(p.address, p.site, robots, nowMs, { ...deps, clock, stopBy: deadlineMs - HISTORY_STOP_MS });
+}
+
 /**
  * The daily check: the whole feed against the ring. The first check also reads the publisher's
  * history (a WordPress site's posts API), and says how long it is learning.
@@ -323,10 +331,7 @@ async function check(p: Publisher, ctx: TenantContext, deadlineMs: number, deps:
   const read = await readPosts(p, ctx, deadlineMs, deps);
   if (!read.ok) return failed(p, read.problem, nowMs);
   const first = !p.lastCheckAt;
-  const history =
-    first && p.reader === "direct" && read.robots
-      ? await wordpressHistory(p.address, p.site, read.robots, nowMs, { ...deps, clock, stopBy: deadlineMs - HISTORY_STOP_MS }).catch(() => null)
-      : null;
+  const history = first && p.reader === "direct" && read.robots ? await historyOf(p, read.robots, nowMs, deadlineMs, deps).catch(() => null) : null;
 
   const known = new Set(p.ring);
   const feed = read.items.map((i) => ({ ...i, hash: postHash(i.url) }));

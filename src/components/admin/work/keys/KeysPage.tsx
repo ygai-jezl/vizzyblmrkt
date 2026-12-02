@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Button } from "@/components/admin/connect/ui";
 import type { KeyRow, KeysScreen } from "@/lib/work/keys/screen";
-import { KEYS_PAGE_COPY } from "@/lib/work/keys/screenWords";
+import { KEYS_PAGE_COPY, KEYS_PAGE_PATH } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_LINES } from "@/lib/work/keys/words";
 import { WorkNote } from "../WorkTabs";
 import { KeyList } from "./KeyList";
@@ -18,11 +18,16 @@ import { RevokeDialog } from "./RevokeDialog";
  * Work keys (/admin/work/keys, K's Work slice, plan section 9, screen 1): a person's keys for their
  * coding agent or a script, what a key can and never does, Make a key, and for a brand's admins and
  * the organisation's owners everyone else's keys they may revoke. The data is read on the server
- * (src/lib/work/keys/screen.ts); making and revoking go through /api/admin/work/keys.
+ * (src/lib/work/keys/screen.ts); making and revoking go through /api/admin/work/keys. With
+ * `openMake` (back from the fresh sign in the make dialog asked for), the dialog opens at once and
+ * the address loses its ?make=1, so a reload doesn't open it again.
  */
-export function KeysPage({ screen }: { screen: KeysScreen }) {
+export function KeysPage({ screen, openMake = false }: { screen: KeysScreen; openMake?: boolean }) {
   const router = useRouter();
-  const [making, setMaking] = useState(0);
+  const [making, setMaking] = useState(openMake ? 1 : 0);
+  useEffect(() => {
+    if (openMake) router.replace(KEYS_PAGE_PATH, { scroll: false });
+  }, [openMake, router]);
   const [revoking, setRevoking] = useState<KeyRow | null>(null);
   const { page } = screen;
   return (
@@ -70,6 +75,8 @@ export function KeysPage({ screen }: { screen: KeysScreen }) {
         </div>
       </div>
 
+      {screen.transcripts ? <TranscriptsSetting row={screen.transcripts} /> : null}
+
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">{KEYS_PAGE_COPY.yours}</h2>
         <KeyList rows={screen.yours} empty={KEYS_PAGE_COPY.noKeys} onRevoke={setRevoking} />
@@ -83,8 +90,6 @@ export function KeysPage({ screen }: { screen: KeysScreen }) {
           <KeyList rows={screen.everyone.rows} empty={KEYS_PAGE_COPY.noOthers} onRevoke={setRevoking} />
         </section>
       ) : null}
-
-      {screen.transcripts ? <TranscriptsSetting row={screen.transcripts} /> : null}
 
       {making ? (
         <MakeKeyDialog

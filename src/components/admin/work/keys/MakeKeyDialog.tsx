@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import { useSignOut } from "@/components/admin/LogoutButton";
 import type { KeysScreen } from "@/lib/work/keys/screen";
-import { KEYS_PAGE_COPY, signInFresh } from "@/lib/work/keys/screenWords";
+import { KEYS_PAGE_COPY, MAKE_KEY_AFTER_SIGN_IN, signInFresh } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, type WorkKeyAccess, type WorkKeyApp } from "@/lib/work/keys/types";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
-import { TRANSCRIPT_COPY } from "@/lib/work/sessions/transcriptWords";
+import { TRANSCRIPT_COPY, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
 import type { TranscriptsRow } from "@/lib/work/sessions/page";
 import { workCall, workErrorText } from "../api";
 import { WorkDialog } from "../WorkDialog";
@@ -19,13 +20,15 @@ import { KeyShownOnce } from "./KeyShownOnce";
  * its access, when it expires and, for Claude Code that writes back, Record coding sessions; then
  * the key shown once with the lines that connect the app. Making
  * one needs a sign in in the last 10 minutes; older, the dialog asks the person to sign in again,
- * which signs them out and opens sign in. The brand is the one the person is in, worked out on the
- * server. The key lives only in this dialog's state, and goes when it closes.
+ * which signs them out and opens sign in, coming back to Work keys with this dialog open. Where the
+ * organisation keeps no transcripts, the dialog says why, and an owner can turn them on from here,
+ * because a key made before never keeps them. The brand is the one the person is in, worked out on
+ * the server. The key lives only in this dialog's state, and goes when it closes.
  */
 
 type Facts = Pick<KeysScreen["page"], "sees" | "waits" | "writeBack" | "readOnly" | "expiryDays" | "defaultExpiryDays"> & {
   /** The organisation's transcripts row: a key may keep them only while it keeps them, in a region with a bucket. */
-  transcripts?: Pick<TranscriptsRow, "keysMayKeep" | "keyHint"> | null;
+  transcripts?: (Pick<TranscriptsRow, "keysMayKeep" | "keyHint"> & Partial<Pick<TranscriptsRow, "name" | "keyOff" | "turnOnHere">>) | null;
 };
 
 export interface MakeKeyForm {
@@ -75,7 +78,20 @@ function Choice<T extends string | number>({ legend, value, options, onChange, d
 }
 
 /** The form's fields and lines. Exported for its test. */
-export function MakeKeyFields({ facts, form, onChange }: { facts: Facts; form: MakeKeyForm; onChange: (f: MakeKeyForm) => void }) {
+export function MakeKeyFields({
+  facts,
+  form,
+  onChange,
+  onTurnOn,
+  turning = false,
+}: {
+  facts: Facts;
+  form: MakeKeyForm;
+  onChange: (f: MakeKeyForm) => void;
+  /** An owner turns transcripts on for the organisation from here (only offered where turnOnHere). */
+  onTurnOn?: () => void;
+  turning?: boolean;
+}) {
   const { access, fixed } = accessFor(form, facts.writeBack);
   const records = recordsFor(form, facts.writeBack);
   const keeps = transcriptsFor(form, facts);
@@ -114,6 +130,16 @@ export function MakeKeyFields({ facts, form, onChange }: { facts: Facts; form: M
           </span>
         </label>
       ) : null}
+      {records === true && keeps === null && facts.transcripts?.keyOff ? (
+        <div className="space-y-2 rounded-md border border-neutral-200 px-3 py-2.5 text-sm dark:border-neutral-800">
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">{facts.transcripts.keyOff}</p>
+          {facts.transcripts.turnOnHere && onTurnOn && facts.transcripts.name ? (
+            <Button disabled={turning} onClick={onTurnOn}>
+              {turning ? TRANSCRIPT_COPY.saving : transcriptTurnOnForWords(facts.transcripts.name)}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {keeps !== null ? (
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-0.5" checked={keeps} onChange={(e) => onChange({ ...form, transcripts: e.target.checked })} />
@@ -134,8 +160,13 @@ export function MakeKeyFields({ facts, form, onChange }: { facts: Facts; form: M
 
 type Step = { kind: "form" } | { kind: "sign_in" } | { kind: "shown"; token: string; app: WorkKeyApp; records: boolean };
 
-export function MakeKeyDialog({ open, onClose, facts, freshUntil, urls }: { open: boolean; onClose: (made: boolean) => void; facts: Facts; freshUntil: string | null; urls: KeysScreen["urls"] }) {
-  const signOut = useSignOut();
+export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }: { open: boolean; onClose: (made: boolean) => void; facts: Facts; freshUntil: string | null; urls: KeysScreen["urls"] }) {
+  const router = useRouter();
+  const signOut = useSignOut(MAKE_KEY_AFTER_SIGN_IN);
+  // The transcripts row as an owner just turned it on here, until the page's own refresh lands.
+  const [row, setRow] = useState<TranscriptsRow | null>(null);
+  const [turning, setTurning] = useState(false);
+  const facts: Facts = row ? { ...given, transcripts: row } : given;
   // The page mounts a new dialog each time it opens, so a sign in that went stale is seen at once.
   const [step, setStep] = useState<Step>(() => (signInFresh(freshUntil, new Date()) ? { kind: "form" } : { kind: "sign_in" }));
   const [form, setForm] = useState<MakeKeyForm>({ name: "", app: "claude_code", access: facts.writeBack ? "read_write" : "read", expiresInDays: facts.defaultExpiryDays });
@@ -158,6 +189,16 @@ export function MakeKeyDialog({ open, onClose, facts, freshUntil, urls }: { open
     if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app, records: recordsFor(form, facts.writeBack) === true });
     if (r.data?.error === "sign_in_again") return setStep({ kind: "sign_in" });
     setError(workErrorText(r.data));
+  };
+
+  const turnOn = async () => {
+    setTurning(true);
+    setError(null);
+    const r = await workCall<{ on: boolean; row: TranscriptsRow | null }>("/transcripts", "PUT", { on: true });
+    setTurning(false);
+    if (!r.ok) return setError(workErrorText(r.data));
+    if (r.data.row) setRow(r.data.row);
+    router.refresh();
   };
 
   const close = () => onClose(step.kind === "shown");
@@ -220,7 +261,7 @@ export function MakeKeyDialog({ open, onClose, facts, freshUntil, urls }: { open
         </>
       }
     >
-      <MakeKeyFields facts={facts} form={form} onChange={setForm} />
+      <MakeKeyFields facts={facts} form={form} onChange={setForm} onTurnOn={() => void turnOn()} turning={turning} />
       {err}
     </WorkDialog>
   );

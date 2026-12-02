@@ -1969,10 +1969,10 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
       "Never put keys, passwords or anyone's personal details in a session note.",
       "Hearth Bakery",
       // The hook: its install line (the third Claude Code line), the settings it changes, uninstall and the cloud.
-      "`npx -y @yougrowai/node@0.6.1 work-hook install https://your-yougrow-address`",
+      "`npx -y @yougrowai/node@0.6.2 work-hook install https://your-yougrow-address`",
       "`~/.claude/settings.json`",
-      "`npx -y @yougrowai/node@0.6.1 work-hook uninstall`",
-      "`npx -y @yougrowai/node@0.6.1 work-hook entries --cloud`",
+      "`npx -y @yougrowai/node@0.6.2 work-hook uninstall`",
+      "`npx -y @yougrowai/node@0.6.2 work-hook entries --cloud`",
       "`YOUGROW_WORK_URL`",
       // Sessions named after their chat (WORK_SESSION_TITLES_ENABLED): what is kept, where it shows, and on every key.
       "its name, who ran it",
@@ -1996,7 +1996,7 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     ]) {
       expect(part, words).toContain(words);
     }
-    expect(connectLines("claude_code", workKeyUrls("")).hookLine).toBe("npx -y @yougrowai/node@0.6.1 work-hook install https://your-yougrow-address");
+    expect(connectLines("claude_code", workKeyUrls("")).hookLine).toBe("npx -y @yougrowai/node@0.6.2 work-hook install https://your-yougrow-address");
     // The plan's quoted lines, in the app's own words.
     expect(STOPPED_LINES.key_revoked).toBe("Work isn't recording this chat: the Work key on this computer was revoked. Make a new one on Work keys.");
     expect(SESSION_AGENT_LINES.notLinked(76)).toBe("This session isn't linked to a task yet. If it works on #76, call link_session.");

@@ -184,6 +184,7 @@ async function find(p: Publisher, deadlineMs: number, deps: StepDeps): Promise<P
   if (found.kind === "found") return watchingFrom(found.feedUrl, found.feedKind, "direct", nowMs);
   // Their bot screen turned us away: read through Google when we can, else say so.
   if (found.kind === "turned_away") return googleReady(deps) ? { status: "finding", reader: "google", googleQueue: null, failures: 0, problem: null, nextCheckAt: null } : stuck("turned_away");
+  if (found.kind === "blocked") return stuck("blocked");
   if (found.kind === "later") {
     const failures = p.failures + 1;
     return failures >= LIMITS.FAILURES_BEFORE_NEEDS_YOU ? { ...stuck("feed_unreachable"), failures } : { failures, nextCheckAt: isoOf(nowMs + FIND_RETRY_MS) };

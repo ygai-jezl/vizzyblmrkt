@@ -166,6 +166,13 @@ describe("finding a publisher's feed", () => {
     expect(nextStep(p, t)).toBeNull();
   });
 
+  it("needs a person when robots.txt keeps us from the page and every feed", async () => {
+    web.set(`${W}/robots.txt`, { body: "User-agent: *\nDisallow: /\n", type: "text/plain" });
+    const p = await watched(`${W}/`);
+    expect(p).toMatchObject({ status: "needs_you", problem: "blocked" });
+    expect(fetched.filter((u) => !u.endsWith("/robots.txt"))).toEqual([]);
+  });
+
   it("needs a person when their site turns automated readers away and the Google reader is off", async () => {
     web.set(`${W}/robots.txt`, { status: 403, body: "<html>Forbidden</html>", type: "text/html" });
     expect((await watched(`${W}/`)).problem).toBe("turned_away");

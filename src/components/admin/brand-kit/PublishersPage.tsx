@@ -6,7 +6,7 @@ import { api } from "@/components/admin/connect/api";
 import { Badge, Banner, Button, inputClass } from "@/components/admin/connect/ui";
 import { BRAND_KIT_PUBLISHERS_ROUTE } from "@/lib/content/brandKit";
 import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
-import { MAX_WATCHED, type WatchSource } from "@/lib/plans/limits";
+import type { WatchSource } from "@/lib/plans/limits";
 import type { PublisherDetail, PublisherSummary } from "@/lib/publishers/view";
 import { publisherErrorText, watchedCountText, watchFullText } from "@/lib/publishers/words";
 
@@ -39,7 +39,7 @@ export function monthLine(p: Pick<PublisherSummary, "postsThisMonth" | "onSubjec
 export function PublishersPage({
   initial,
   canEdit,
-  watchLimit = { limit: MAX_WATCHED.publishers, from: "default" },
+  watchLimit = { limit: PUBLISHER_LIMITS.MAX_PER_BRAND, from: "default" },
   signalLine = null,
 }: {
   initial: PublisherSummary[];
@@ -73,7 +73,7 @@ export function PublishersPage({
     };
   }, [finding, list]);
 
-  const full = list.length >= Math.min(watchLimit.limit, MAX_WATCHED.publishers);
+  const full = list.length >= Math.min(watchLimit.limit, PUBLISHER_LIMITS.MAX_PER_BRAND);
   const counted = watchedCountText(list.length, watchLimit.limit, watchLimit.from);
 
   async function watch() {

@@ -14,6 +14,8 @@ import { z } from "zod";
  */
 
 export const PUBLISHER_LIMITS = {
+  /** Publishers one brand may watch at most, whatever its plan or its own number (src/lib/plans/limits.ts MAX_WATCHED). */
+  MAX_PER_BRAND: 10,
   /** Like a competitor's name: one line, at most 80 characters. */
   MAX_NAME: 80,
   /** The address a person gave: a site, a section or a feed. */

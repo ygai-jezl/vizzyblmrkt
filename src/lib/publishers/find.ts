@@ -28,6 +28,8 @@ export type FindResult =
   | { kind: "found"; feedUrl: string; feedKind: PublisherFeedKind; items: FeedItem[] }
   /** Their bot screen answered instead of the site. */
   | { kind: "turned_away" }
+  /** Their robots.txt asks robots to leave the page alone, and no feed it allows lists posts. */
+  | { kind: "blocked" }
   /** Their robots.txt couldn't be read, or time ran out: worth trying again later. */
   | { kind: "later" }
   | { kind: "none" };
@@ -181,5 +183,6 @@ export async function findFeed(address: string, site: string, stopBy: number, de
   if (stopBy - clock() < FETCH_MS) return { kind: "later" };
   const news = await findNewsSitemap(robots, site, stopBy, deps);
   if (news) return news;
-  return turnedAway ? { kind: "turned_away" } : { kind: "none" };
+  if (turnedAway) return { kind: "turned_away" };
+  return mayFetch(robots, address) ? { kind: "none" } : { kind: "blocked" };
 }

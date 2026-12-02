@@ -10,6 +10,7 @@ import {
   agentNotesItem,
   brandMapItem,
   competitorItems,
+  publisherItems,
   connectionItem,
   contentHubItem,
   dataSourceItem,
@@ -343,6 +344,39 @@ describe("what competitors changed, in Review", () => {
     expect(await countReview(ctx, { lifecycle: false, now: 2_000 }, db)).toBe(1); // cached
     forgetReviewCount("ten_A");
     expect(await countReview(ctx, { lifecycle: false, now: 3_000 }, db)).toBe(0);
+  });
+});
+
+describe("publishers that need you, in Review", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("one row per publisher that needs you, opening its page, and nothing for its posts", () => {
+    expect(
+      publisherItems([
+        { id: "pub_aaaaaaaaaaaa", name: "The Health Desk", status: "watching", problem: null },
+        { id: "pub_bbbbbbbbbbbb", name: "Stride Notes", status: "needs_you", problem: "no_feed" },
+      ]),
+    ).toEqual([
+      {
+        id: "pub_needs:pub_bbbbbbbbbbbb",
+        kind: "publisher_news",
+        title: "Stride Notes needs you",
+        detail: "We couldn't find a feed for this page. Paste its feed address.",
+        href: "/admin/brand-kit/publishers/pub_bbbbbbbbbbbb",
+        action: "Open",
+      },
+    ]);
+  });
+
+  it("are loaded only with Publishers on, never another brand's", async () => {
+    const db = new FakeFirestore();
+    db.seed("publishers", "pub_bbbbbbbbbbbb", { tenantId: "ten_A", name: "Stride Notes", status: "needs_you", problem: "feed_unreachable", createdAt: "2026-11-01T00:00:00Z" });
+    db.seed("publishers", "pub_cccccccccccc", { tenantId: "ten_B", name: "Not ours", status: "needs_you", problem: "no_feed", createdAt: "2026-11-01T00:00:00Z" });
+    vi.stubEnv("COMPETITORS_ENABLED", "true");
+    expect((await loadReview(ctx, { lifecycle: false, includeContent: false }, db)).items).toEqual([]);
+    vi.stubEnv("PUBLISHERS_ENABLED", "true");
+    const r = await loadReview(ctx, { lifecycle: false, includeContent: false }, db);
+    expect(r.items.map((i) => [i.kind, i.title])).toEqual([["publisher_news", "Stride Notes needs you"]]);
   });
 });
 
@@ -830,7 +864,8 @@ describe("the choices each Review section shows", () => {
     }
     // From your coding agents holds an outside coding agent's requests through a person's Work key
     // (and their keys about to expire), not a choice YouGrow made.
-    expect(none.sort()).toEqual(["connection", "data_source", "failed_post", "work_agent"]);
+    // A publisher whose feed can't be read is health too.
+    expect(none.sort()).toEqual(["connection", "data_source", "failed_post", "publisher_news", "work_agent"]);
     // Sections whose rows come from more than one choice name each one.
     expect(REVIEW_SECTIONS.content_refresh.from).toEqual(["blog_refresh", "refresh_due", "freshness_clock"]);
     expect(REVIEW_SECTIONS.next_article.from).toEqual(["next_up", "autopilot", "judge", "seen_notes"]);

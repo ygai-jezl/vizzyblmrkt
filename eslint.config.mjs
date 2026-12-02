@@ -39,6 +39,28 @@ const ISOLATION_MESSAGE =
 const ENTERPRISE_MESSAGE =
   "Only src/lib/enterprise/registry.ts may import from src/ee, so the app builds and runs without it. Ask the registry whether a feature is licensed. See ADR-0007 in docs/DECISIONS.md.";
 
+/** The Firestore import ban (ISOLATION_MESSAGE), kept in one place: a block that sets its own no-restricted-imports repeats it. */
+const FIRESTORE_IMPORT_PATHS = [
+  { name: "firebase-admin", message: ISOLATION_MESSAGE },
+  { name: "firebase-admin/firestore", message: ISOLATION_MESSAGE },
+  { name: "firebase/firestore", message: ISOLATION_MESSAGE },
+  { name: "@google-cloud/firestore", message: ISOLATION_MESSAGE },
+];
+const FIRESTORE_IMPORT_PATTERNS = [{ group: ["@google-cloud/firestore/*"], message: ISOLATION_MESSAGE }];
+
+/**
+ * Publishers and Competitors stay apart (PUBLISHERS_ENABLED). Publishers have their own small
+ * watcher, so nothing that reads competitors ever sees a publisher: src/lib/publishers may use only
+ * the pure helpers in src/lib/competitors (fetching, feeds, sitemaps, reading through Google,
+ * titles, hosts, meaning and the switches), never its store, steps or articles; and
+ * src/lib/competitors never imports src/lib/publishers. src/lib/publishers/isolation.test.ts runs
+ * both watchers and checks neither touches the other's lists.
+ */
+const PUBLISHER_HELPERS = ["fetch", "feed", "sitemap", "google", "titles", "hosts", "points", "flags"];
+const PUBLISHERS_MESSAGE =
+  "Publishers may use only the pure helpers in src/lib/competitors (fetch, feed, sitemap, google, titles, hosts, points, flags), so no competitor list is ever read or written for a publisher.";
+const COMPETITORS_MESSAGE = "Competitors never import Publishers: the two lists are kept apart, so nothing that reads competitors sees a publisher.";
+
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
@@ -81,14 +103,49 @@ const eslintConfig = [
           // The ban targets FIRESTORE access specifically. firebase-admin/auth
           // and firebase-admin/app (session cookies, token verification, claims)
           // are legitimately needed outside the tenant layer.
-          paths: [
-            { name: "firebase-admin", message: ISOLATION_MESSAGE },
-            { name: "firebase-admin/firestore", message: ISOLATION_MESSAGE },
-            { name: "firebase/firestore", message: ISOLATION_MESSAGE },
-            { name: "@google-cloud/firestore", message: ISOLATION_MESSAGE },
-          ],
+          paths: FIRESTORE_IMPORT_PATHS,
+          patterns: FIRESTORE_IMPORT_PATTERNS,
+        },
+      ],
+    },
+  },
+  {
+    // Publishers use only the competitors' pure helpers (PUBLISHERS_MESSAGE). Tests may set up a
+    // competitor to prove the two never touch (src/lib/publishers/isolation.test.ts).
+    files: ["src/lib/publishers/**/*.ts"],
+    ignores: ["src/lib/publishers/**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: FIRESTORE_IMPORT_PATHS,
           patterns: [
-            { group: ["@google-cloud/firestore/*"], message: ISOLATION_MESSAGE },
+            ...FIRESTORE_IMPORT_PATTERNS,
+            {
+              // A folder pattern can't be re-included from (gitignore rules), so only its files are listed.
+              group: ["@/lib/competitors/*", ...PUBLISHER_HELPERS.map((h) => `!@/lib/competitors/${h}`)],
+              message: PUBLISHERS_MESSAGE,
+            },
+            {
+              group: ["../competitors/*", ...PUBLISHER_HELPERS.map((h) => `!../competitors/${h}`)],
+              message: PUBLISHERS_MESSAGE,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Competitors never import Publishers (COMPETITORS_MESSAGE).
+    files: ["src/lib/competitors/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: FIRESTORE_IMPORT_PATHS,
+          patterns: [
+            ...FIRESTORE_IMPORT_PATTERNS,
+            { group: ["@/lib/publishers", "@/lib/publishers/*", "**/publishers", "**/publishers/*"], message: COMPETITORS_MESSAGE },
           ],
         },
       ],

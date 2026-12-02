@@ -7,7 +7,7 @@ import { countPosts, readDays } from "./days";
 import { TITLE_MATCH, type MapSubject, type SubjectSet } from "./match";
 import { dayDocId, lastDays, postHash } from "./posts";
 import { advancePublisher, learningUntil, nextStep, type StepDeps } from "./steps";
-import { getPublisher, watchPublisher } from "./store";
+import { watchPublisher } from "./store";
 import { NO_FEED_MESSAGE, PROBLEM_TEXT } from "./words";
 
 /**

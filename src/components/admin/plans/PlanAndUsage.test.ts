@@ -94,6 +94,19 @@ describe("Plan and usage", () => {
     expect(text).not.toContain(PLAN_AND_USAGE_COPY.over);
   });
 
+  it("shows competitors watched against the limit only with the watch limits on, and says when it is over", () => {
+    expect(render(proOwner())).not.toContain("Competitors watched");
+    const watched = (used: number | null, limit: number, from: "plan" | "brand" | "default", included = true) =>
+      render(proOwner({ watched: [{ list: "competitors", label: "Competitors watched", used, limit, from, included }] }));
+    const at = watched(3, 3, "plan");
+    expect(at).toContain("Competitors watched 3 of 3");
+    expect(at).not.toContain(PLAN_AND_USAGE_COPY.watchedOver);
+    expect(watched(5, 3, "plan")).toContain(`Competitors watched 5 of 3 ${PLAN_AND_USAGE_COPY.watchedOver}`);
+    expect(watched(2, 6, "brand")).toContain(`Competitors watched 2 of 6 ${PLAN_AND_USAGE_COPY.watchedOwn}`);
+    expect(watched(null, 3, "plan")).toContain(`Competitors watched ${PLAN_AND_USAGE_COPY.couldNotCount}`);
+    expect(watched(0, 3, "plan", false)).toContain(`Competitors watched ${PLAN_AND_USAGE_COPY.notInPlan}`);
+  });
+
   it("marks each feature Included, granted, held back, or not in the plan", () => {
     const text = render(proOwner());
     expect(text).toContain("What your plan includes Launches and waitlists Journeys Posts Audience Vizzy in Edit mode");

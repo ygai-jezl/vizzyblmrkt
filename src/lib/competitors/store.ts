@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { forTenant } from "@/lib/tenant";
+import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
+import { watchedLimit, type WatchSource } from "@/lib/plans/limits";
 import { assertSafeHttpsUrl } from "@/lib/security/ssrf";
 import { siteOf } from "@/lib/knowledge/site";
 import { normalizeUrl } from "@/lib/content/blog/brief";
@@ -26,9 +28,22 @@ import { chunkLines, line, onSite, pagesFromChunks, type BaselinePage } from "./
 export interface StoreDeps {
   db?: FirestoreLike;
   now?: () => Date;
+  /** The brand's record, for its watched limit. Unset: read by id (from `db` when given, as tests keep one fake database). */
+  loadTenant?: (id: string) => Promise<Tenant | null>;
 }
 
-export type Result<T> = { ok: true; value: T } | { ok: false; status: number; error: string; id?: string; issues?: Array<{ path: string; message: string }> };
+export type Result<T> =
+  | { ok: true; value: T }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      id?: string;
+      issues?: Array<{ path: string; message: string }>;
+      /** With `too_many`, when it isn't the most any brand may watch: the brand's limit and where it comes from. */
+      limit?: number;
+      from?: WatchSource;
+    };
 
 const repoOf = (ctx: TenantContext, deps: StoreDeps) => forTenant(ctx, deps.db);
 export const nowOf = (deps: StoreDeps) => (deps.now ?? (() => new Date()))();
@@ -107,9 +122,22 @@ export interface Monitored {
 }
 
 /**
- * Start watching a competitor. One per site per brand, at most MAX_PER_BRAND. Its name goes on
- * the brand map's alternatives (addBrandMapName); a brand map that is off or refuses it never
- * stops the watching. A group, when given, is the finder's (the caller leaves it out while
+ * How many competitors the brand may watch (src/lib/plans/limits.ts watchedLimit): its own limit,
+ * its plan's with WATCH_LIMITS_ENABLED, else MAX_PER_BRAND. A brand that can't be read counts as one
+ * with no record.
+ */
+export async function competitorsWatchedLimit(ctx: TenantContext, deps: StoreDeps = {}): Promise<{ limit: number; from: WatchSource }> {
+  const load = deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db));
+  const tenant = await load(ctx.tenantId).catch(() => null);
+  return watchedLimit(tenant, "competitors");
+}
+
+/**
+ * Start watching a competitor. One per site per brand, at most the brand's watched limit
+ * (competitorsWatchedLimit, never more than MAX_PER_BRAND). A brand already over its limit keeps
+ * every competitor it watches, and adds another only once it is under. Its name goes on the brand
+ * map's alternatives (addBrandMapName); a brand map that is off or refuses it never stops the
+ * watching. A group, when given, is the finder's (the caller leaves it out while
  * STRATEGY_COMPETITORS_ENABLED is off).
  */
 export async function monitorCompetitor(ctx: TenantContext, input: MonitorInput, deps: StoreDeps = {}): Promise<Result<Monitored>> {
@@ -120,7 +148,11 @@ export async function monitorCompetitor(ctx: TenantContext, input: MonitorInput,
   if (same[0]) return { ok: false, status: 409, error: "already_watching", id: same[0].id };
   const all = await repo.find({ limit: LIMITS.MAX_PER_BRAND + 1 });
   if (all.some((c) => c.site === site.site)) return { ok: false, status: 409, error: "already_watching", id: all.find((c) => c.site === site.site)!.id };
-  if (all.length >= LIMITS.MAX_PER_BRAND) return { ok: false, status: 409, error: "too_many" };
+  const cap = await competitorsWatchedLimit(ctx, deps);
+  // The most any brand may watch says no more, as before; a brand or plan limit says which.
+  if (all.length >= Math.min(cap.limit, LIMITS.MAX_PER_BRAND)) {
+    return { ok: false, status: 409, error: "too_many", ...(cap.from === "default" ? {} : { limit: cap.limit, from: cap.from }) };
+  }
 
   const map = await addBrandMapName(ctx, { name: input.name }, { db: deps.db, nowMs: nowOf(deps).getTime() }).catch(() => null);
   const brandMap: Monitored["brandMap"] = !map ? "not_added" : map.ok ? map.value.how : map.error === "brand_map_disabled" ? null : "not_added";

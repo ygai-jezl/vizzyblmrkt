@@ -19,6 +19,13 @@
  *
  *   ... scripts/grant-feature.ts --tenant <tenantId> --feature web_searches --limit 2000
  *
+ * How many competitors a brand may watch at once (0 to 10), over its plan's number
+ * (WATCH_LIMITS_ENABLED) or the most any brand may watch. publishers_watched is kept for the
+ * publishers piece and does nothing yet:
+ *
+ *   ... scripts/grant-feature.ts --tenant <tenantId> --feature competitors_watched --limit 5
+ *   ... scripts/grant-feature.ts --tenant <tenantId> --feature competitors_watched --limit default   (no limit of its own)
+ *
  * Auth = Application Default Credentials (`gcloud auth application-default login`).
  */
 
@@ -29,7 +36,20 @@ delete process.env.FIREBASE_AUTH_EMULATOR_HOST;
 import { getTenantById } from "@/lib/tenant";
 import { setTenantFeatureGrant, setTenantFeatureLimit } from "@/lib/tenant/control";
 import { METERED_FEATURES, type MeteredFeature } from "@/lib/plans/brandAccess";
-import { LIMITED_FEATURES, LIMITED_RESOURCES, isCapKey, isLimitedResource, monthlyLimitOf, parseLimitArg } from "@/lib/plans/limits";
+import {
+  LIMITED_FEATURES,
+  LIMITED_RESOURCES,
+  MAX_WATCHED,
+  WATCHED_KEYS,
+  isCapKey,
+  isLimitedResource,
+  isWatchedKey,
+  monthlyLimitOf,
+  parseLimitArg,
+  parseWatchedLimitArg,
+  watchListOf,
+  watchedLimit,
+} from "@/lib/plans/limits";
 
 const APPLY = process.argv.includes("--apply");
 const REMOVE = process.argv.includes("--remove");
@@ -47,6 +67,41 @@ async function main() {
     console.error("Set GOOGLE_CLOUD_PROJECT, and pass --tenant <tenantId> --feature <feature>.");
     process.exit(1);
   }
+  // How many a brand may watch: only ever a number of its own, never granted.
+  if (isWatchedKey(feature)) {
+    const list = watchListOf(feature);
+    const limitRaw = flag("limit");
+    if (limitRaw === undefined) {
+      console.error(`"${feature}" is how many ${list} a brand may watch: set it with --limit 0 to ${MAX_WATCHED[list]}, or --limit default.`);
+      process.exit(1);
+    }
+    const wanted = parseWatchedLimitArg(limitRaw, list);
+    if (wanted === "invalid") {
+      console.error(`--limit for ${feature} takes a whole number from 0 to ${MAX_WATCHED[list]}, or "default".`);
+      process.exit(1);
+    }
+    const tenant = await getTenantById(tenantId);
+    if (!tenant) {
+      console.error(`No brand "${tenantId}" in ${project}.`);
+      process.exit(1);
+    }
+    // Worked out with this shell's PLANS_ENABLED and WATCH_LIMITS_ENABLED: export the deployment's own first.
+    const now = watchedLimit(tenant, list);
+    const where = now.from === "brand" ? "brand's own limit" : now.from === "plan" ? "plan's limit" : "most any brand may watch";
+    console.log(`[grant-feature] project=${project} brand=${tenantId} ${feature} now: ${now.limit} (from the ${where})`);
+    const own = tenant.featureLimits?.[feature];
+    if ((wanted === null && own === undefined) || wanted === own) {
+      console.log("[grant-feature] nothing to change");
+      return;
+    }
+    if (!APPLY) {
+      console.log(`[grant-feature] would ${wanted === null ? "remove the brand's own limit" : `set the brand's own limit to ${wanted}`} (dry run: pass --apply to write). Competitors already watched are kept either way.`);
+      return;
+    }
+    const after = await setTenantFeatureLimit(tenantId, feature, wanted);
+    console.log(`[grant-feature] done: the brand's own limits are now ${JSON.stringify(after ?? {})}`);
+    return;
+  }
   // A paid resource (web searches for research) is never granted, only capped.
   const resource = isLimitedResource(feature);
   if (resource && flag("limit") === undefined) {
@@ -54,7 +109,7 @@ async function main() {
     process.exit(1);
   }
   if (!resource && !(METERED_FEATURES as readonly string[]).includes(feature)) {
-    console.error(`Unknown feature "${feature}". Features: ${METERED_FEATURES.join(", ")}. Resources: ${LIMITED_RESOURCES.join(", ")}.`);
+    console.error(`Unknown feature "${feature}". Features: ${METERED_FEATURES.join(", ")}. Resources: ${LIMITED_RESOURCES.join(", ")}. Watch limits: ${Object.values(WATCHED_KEYS).join(", ")}.`);
     process.exit(1);
   }
   const tenant = await getTenantById(tenantId);

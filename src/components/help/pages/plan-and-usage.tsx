@@ -1,8 +1,8 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open } from "@/components/help/blocks";
-import { allowanceLabels, PLANS, planSummary } from "@/lib/plans/catalog";
+import { allowanceLabels, PLANS, planSummary, planWatch, WATCH_LABELS } from "@/lib/plans/catalog";
 import { isEditModeLearningFollowsVizzyEnabled } from "@/lib/content/editor/flags";
-import { isAiCreditsUiEnabled, isOrganisationJoinEnabled, isUsageMeterUiEnabled } from "@/lib/plans/flags";
+import { isAiCreditsUiEnabled, isOrganisationJoinEnabled, isUsageMeterUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
 import { CREDIT_ACTIONS, FREE_SUMMARY, PROVISIONAL_NOTE, PRICES_PROVISIONAL } from "@/lib/plans/credits";
 import { REPO_LEARN_NOT_INCLUDED } from "@/components/admin/connect/api";
 import { IMAGE_LIMIT_MESSAGE, PURPOSE_LABELS, WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
@@ -35,6 +35,8 @@ export default function PlanAndUsageHelp({
   const learning = isImageStyleVersionsOn();
   // Voice chat insights (VOICE_INSIGHTS_ENABLED, ADR-0032): its own line under AI model use.
   const voiceInsights = isVoiceInsightsEnabled();
+  // Watch limits per plan (WATCH_LIMITS_ENABLED): competitors watched and their articles read follow the plan.
+  const watch = isWatchLimitsEnabled();
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -126,6 +128,9 @@ export default function PlanAndUsageHelp({
           ["Users", "Everyone added to any of the plan's brands, counted once however many brands they are in."],
           ["People", `Everyone in each brand's ${people ? "People list" : "Audience"}, added up across the plan's brands.`],
           [allowanceLabels(ideaWords).liveIdeas, `Each brand's ${w.many} that aren't archived. This one is per brand, not shared.`],
+          ...(watch
+            ? ([[WATCH_LABELS.competitors, "The competitors this brand watches, paused ones too, against how many your plan lets it watch. Per brand."]] as Array<[string, string]>)
+            : []),
         ]}
       />
       <P>
@@ -135,6 +140,7 @@ export default function PlanAndUsageHelp({
         <li>
           Per brand, the monthly allowances its features use: Google lookups for Next up, competitor articles read and
           autopilot drafts. See <Open href="/help/brand-map">Brand map</Open> for what each one does.
+          {watch ? " Your plan sets how many competitor articles are read, as Watching competitors below says." : null}
         </li>
         {meter ? (
           <>
@@ -248,6 +254,37 @@ export default function PlanAndUsageHelp({
             Without one, lookups wait, emails use their standard line (the approval list says AI lines are switched off),
             and sign-up pages and their embeds offer no voice chat: a voice chat link in an email opens the page without it.
           </P>
+        </>
+      ) : null}
+
+      {watch ? (
+        <>
+          <H2 id="watching">Watching competitors</H2>
+          <P>
+            Your plan sets how many competitors each brand watches at once, and how many of their articles are read each month.
+            It is the same for every brand on the plan, and never more than 10 competitors.
+          </P>
+          <Pairs
+            head={["Plan", "Competitors watched, and articles read a month"]}
+            rows={PLANS.map((p) => {
+              const limits = planWatch(p, "competitors");
+              return [p.name, limits && limits.watched !== null && limits.reads !== null ? `${limits.watched}, and ${limits.reads} a month` : "Up to 10, and the monthly cap your copy of YouGrow sets"];
+            })}
+          />
+          <UL>
+            <li>
+              <Open href="/admin/brand-kit/competitors">Brand › Competitors</Open> says how many you watch against your plan,
+              for example Watching 1 of 1 on your plan.
+            </li>
+            <li>
+              Moving to a plan that watches fewer keeps every competitor you watch, and they are still checked. You can add
+              another once you watch fewer than the plan allows.
+            </li>
+            <li>
+              Whoever runs your copy of YouGrow can set a different number for your brand, up to 10. Plan and usage then says it
+              is set for this brand.
+            </li>
+          </UL>
         </>
       ) : null}
 

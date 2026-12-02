@@ -1,8 +1,9 @@
 import type { PlanId } from "@/lib/types/organisation";
 import type { Tenant } from "@/lib/types/tenant";
 import { FEATURE_NEEDS, mayReachWith, mayUseWith, meteredFeaturesInForce, type MeteredFeature } from "./brandAccess";
-import { FEATURE_LABELS, allowanceText, type Plan } from "./catalog";
-import { LIMITED_FEATURES, monthlyLimitWith, type CapSource, type CapKey, LIMITED_RESOURCES } from "./limits";
+import { FEATURE_LABELS, WATCH_FEATURES, WATCH_LISTS_IN_FORCE, allowanceText, type Plan, type WatchList } from "./catalog";
+import { watchLimitsSwitch } from "./flags";
+import { LIMITED_FEATURES, monthlyLimitWith, watchedLimit, type CapSource, type CapKey, LIMITED_RESOURCES, type WatchSource } from "./limits";
 
 /**
  * What would change for a brand if its organisation moved to another plan: the dry run behind
@@ -11,8 +12,10 @@ import { LIMITED_FEATURES, monthlyLimitWith, type CapSource, type CapKey, LIMITE
  * only when the brand can reach it, with what it needs (FEATURE_NEEDS: the autopilot needs Next
  * up), so a brand granted the autopilot that loses Next up shows it as lost, not kept.
  *
- * It reads GRANTED_ONLY_FEATURES and FEATURE_MONTHLY_LIMITS from the environment, so an operator
- * running a script exports the deployment's own values first.
+ * It reads GRANTED_ONLY_FEATURES, FEATURE_MONTHLY_LIMITS and WATCH_LIMITS_ENABLED from the
+ * environment, so an operator running a script exports the deployment's own values first. With
+ * the watch limits on, a move also reports how many competitors the brand may watch (`watched`),
+ * and the competitor articles cap and Free and Pro's Competitors follow the plans' watch blocks.
  */
 
 /**
@@ -75,11 +78,25 @@ export interface CapChange {
   afterFrom: CapSource;
 }
 
+/** How many of a list the brand may watch, before and after (the watch limits on). */
+export interface WatchChange {
+  list: WatchList;
+  before: number;
+  after: number;
+  beforeFrom: WatchSource;
+  afterFrom: WatchSource;
+}
+
 export interface AccessChanges {
   /** Only the features whose access changes. */
   features: FeatureChange[];
   /** Only the caps that change, for features the brand may use on both plans. */
   caps: CapChange[];
+  /**
+   * Only with the watch limits on: the watched limits that change, for lists the brand may use on
+   * both plans. Off, the field is left out, so a preview reads exactly as before.
+   */
+  watched?: WatchChange[];
   /** A feature is lost or a cap falls. */
   narrower: boolean;
   /** A feature is gained or a cap rises (spend can go up). */
@@ -88,55 +105,79 @@ export interface AccessChanges {
 
 type PreviewFields = Pick<Tenant, "grantedFeatures" | "featureLimits" | "orgPlan">;
 
-/** What moving a brand to `nextPlan` (null: no plan, so open) would change. Pure (reads the settings). */
-export function accessChanges(tenant: PreviewFields | null, nextPlan: PlanId | null): AccessChanges {
+/**
+ * What moving a brand to `nextPlan` (null: no plan, so open) would change. `watchOn`: the watch
+ * limits, by default as WATCH_LIMITS_ENABLED says in this shell (plans count as on here whatever
+ * PLANS_ENABLED says). Pure (reads the settings).
+ */
+export function accessChanges(tenant: PreviewFields | null, nextPlan: PlanId | null, opts: { watchOn?: boolean } = {}): AccessChanges {
+  const watchOn = opts.watchOn ?? watchLimitsSwitch();
+  const layers = { plansOn: true, watchOn };
   const before: PreviewFields = { grantedFeatures: tenant?.grantedFeatures, featureLimits: tenant?.featureLimits, orgPlan: tenant?.orgPlan };
   const after: PreviewFields = { ...before, orgPlan: nextPlan ?? undefined };
+  const reach = (t: PreviewFields, f: MeteredFeature) => mayReachWith(t, f, true, watchOn);
 
   const features: FeatureChange[] = [];
   // The four checked with AI credits count only while those are on (decision 34): off, no plan takes them.
   for (const feature of meteredFeaturesInForce()) {
-    const was = mayReachWith(before, feature, true);
-    const will = mayReachWith(after, feature, true);
+    const was = reach(before, feature);
+    const will = reach(after, feature);
     if (was === will) continue;
     // Still in the plan but lost with what it needs: the line for that feature says what stops.
     const needs = FEATURE_NEEDS[feature];
-    const hidden = needs && mayUseWith(after, feature, true) ? `It needs ${FEATURE_LABELS[needs]} (${needs}), which is lost too.` : EXCLUDED_EFFECT[feature];
+    const hidden = needs && mayUseWith(after, feature, true, watchOn) ? `It needs ${FEATURE_LABELS[needs]} (${needs}), which is lost too.` : EXCLUDED_EFFECT[feature];
     features.push({ feature, before: was, after: will, ...(was ? { hidden } : {}) });
   }
 
   const caps: CapChange[] = [];
   for (const feature of LIMITED_FEATURES) {
     // A lost or gained feature is already counted above; its cap matters only while it is usable.
-    if (!mayReachWith(before, feature, true) || !mayReachWith(after, feature, true)) continue;
-    const was = monthlyLimitWith(before, feature, true);
-    const will = monthlyLimitWith(after, feature, true);
+    if (!reach(before, feature) || !reach(after, feature)) continue;
+    const was = monthlyLimitWith(before, feature, layers);
+    const will = monthlyLimitWith(after, feature, layers);
     if (was.limit !== will.limit) caps.push({ feature, before: was.limit, after: will.limit, beforeFrom: was.from, afterFrom: will.from });
   }
   // Paid resources are used by every brand, so a cap change always counts.
   for (const resource of LIMITED_RESOURCES) {
-    const was = monthlyLimitWith(before, resource, true);
-    const will = monthlyLimitWith(after, resource, true);
+    const was = monthlyLimitWith(before, resource, layers);
+    const will = monthlyLimitWith(after, resource, layers);
     if (was.limit !== will.limit) caps.push({ feature: resource, before: was.limit, after: will.limit, beforeFrom: was.from, afterFrom: will.from });
+  }
+
+  // How many it may watch, for each list in force the brand can use on both plans (a lost or gained list is a feature line above).
+  const watched: WatchChange[] = [];
+  if (watchOn) {
+    for (const list of WATCH_LISTS_IN_FORCE) {
+      const gate = WATCH_FEATURES[list][0];
+      if (gate && (!reach(before, gate) || !reach(after, gate))) continue;
+      const was = watchedLimit(before, list, layers);
+      const will = watchedLimit(after, list, layers);
+      if (was.limit !== will.limit) watched.push({ list, before: was.limit, after: will.limit, beforeFrom: was.from, afterFrom: will.from });
+    }
   }
 
   return {
     features,
     caps,
-    narrower: features.some((f) => f.before && !f.after) || caps.some((c) => c.after < c.before),
-    wider: features.some((f) => !f.before && f.after) || caps.some((c) => c.after > c.before),
+    ...(watchOn ? { watched } : {}),
+    narrower: features.some((f) => f.before && !f.after) || caps.some((c) => c.after < c.before) || watched.some((w) => w.after < w.before),
+    wider: features.some((f) => !f.before && f.after) || caps.some((c) => c.after > c.before) || watched.some((w) => w.after > w.before),
   };
 }
 
 const SOURCE: Record<CapSource, string> = { brand: "brand's own cap", plan: "plan's cap", copy: "copy's setting", default: "default" };
+const WATCH_SOURCE: Record<WatchSource, string> = { brand: "brand's own limit", plan: "plan's limit", default: "default" };
 
 /** The changes as lines for a dry run, lost features first. Empty when nothing changes. */
 export function accessChangeLines(changes: AccessChanges): string[] {
   const lines: string[] = [];
+  const watched = changes.watched ?? [];
   for (const f of changes.features.filter((x) => x.before)) lines.push(`loses ${FEATURE_LABELS[f.feature]} (${f.feature}): ${f.hidden ?? ""}`.trim());
   for (const c of changes.caps.filter((x) => x.after < x.before)) lines.push(`${c.feature} cap lowered from ${c.before} to ${c.after} a month (from the ${SOURCE[c.afterFrom]})`);
+  for (const w of watched.filter((x) => x.after < x.before)) lines.push(`${w.list} watched lowered from ${w.before} to ${w.after} (from the ${WATCH_SOURCE[w.afterFrom]}). Those already watched are kept.`);
   for (const f of changes.features.filter((x) => !x.before)) lines.push(`gains ${FEATURE_LABELS[f.feature]} (${f.feature})`);
   for (const c of changes.caps.filter((x) => x.after > x.before)) lines.push(`${c.feature} cap raised from ${c.before} to ${c.after} a month (from the ${SOURCE[c.afterFrom]})`);
+  for (const w of watched.filter((x) => x.after > x.before)) lines.push(`${w.list} watched raised from ${w.before} to ${w.after} (from the ${WATCH_SOURCE[w.afterFrom]})`);
   return lines;
 }
 
@@ -165,6 +206,8 @@ export function previewSettingsLines(env: Record<string, string | undefined> = p
     `${show("GRANTED_ONLY_FEATURES")} ${show("FEATURE_MONTHLY_LIMITS")}`,
     // The four checked with AI credits are previewed only with it on (it needs the usage meter and plans too).
     `${show("AI_CREDITS_ENABLED")} ${show("USAGE_METER_ENABLED")}`,
+    // The watch limits per plan are previewed only with their switch on.
+    show("WATCH_LIMITS_ENABLED"),
     "These come from this shell. Export the deployment's own values first, or the preview won't match it.",
   ];
 }
@@ -182,4 +225,54 @@ export function creditsChangeLine(plan: Plan, current: number | null | undefined
   const was = typeof current === "number" ? current : null;
   if (was === next) return `AI credits a month: ${creditsAllowanceWords(plan, was)} already.`;
   return `AI credits a month: ${creditsAllowanceWords(plan, was)} to ${creditsAllowanceWords(plan, next)}. Nothing is charged and nothing stops at the allowance yet.`;
+}
+
+/** One brand with the watch limits off and on (scripts/watch-limits-preview.ts): access, the articles cap and the watched limit. */
+export interface WatchSide {
+  /** It may use Competitors. */
+  competitors: boolean;
+  /** It may use Competitor articles. */
+  articles: boolean;
+  articlesCap: { limit: number; from: CapSource };
+  watched: { limit: number; from: WatchSource };
+}
+
+export interface WatchPreview {
+  before: WatchSide;
+  after: WatchSide;
+  /** With the limits on it watches more than it may: it keeps them all, and can add none until it is under. */
+  over: boolean;
+}
+
+/**
+ * What turning WATCH_LIMITS_ENABLED on would change for one brand that watches `watching`
+ * competitors (null: couldn't count), with plans on as the other dry runs work them out. Pure
+ * (reads GRANTED_ONLY_FEATURES and FEATURE_MONTHLY_LIMITS).
+ */
+export function watchPreviewOf(tenant: PreviewFields | null, watching: number | null): WatchPreview {
+  const side = (watchOn: boolean): WatchSide => ({
+    competitors: mayReachWith(tenant, "competitors", true, watchOn),
+    articles: mayReachWith(tenant, "competitor_articles", true, watchOn),
+    articlesCap: monthlyLimitWith(tenant, "competitor_articles", { plansOn: true, watchOn }),
+    watched: watchedLimit(tenant, "competitors", { plansOn: true, watchOn }),
+  });
+  const after = side(true);
+  return { before: side(false), after, over: after.competitors && watching !== null && watching > after.watched.limit };
+}
+
+const yesNo = (b: boolean) => (b ? "yes" : "no");
+const change = (a: string, b: string) => (a === b ? a : `${a} to ${b}`);
+
+/** The dry run's line for one brand: plan, access, what it watches, the articles cap and the watched limit, off to on. */
+export function watchPreviewLine(id: string, plan: string | null, watching: number | null, p: WatchPreview): string {
+  const parts = [
+    id,
+    `plan ${plan ?? "none"}`,
+    `may use Competitors ${change(yesNo(p.before.competitors), yesNo(p.after.competitors))}`,
+    `watches ${watching ?? "(couldn't count)"}`,
+    `articles a month ${change(`${p.before.articlesCap.limit} (${p.before.articlesCap.from})`, `${p.after.articlesCap.limit} (${p.after.articlesCap.from})`)}`,
+    `may watch ${change(`${p.before.watched.limit} (${p.before.watched.from})`, `${p.after.watched.limit} (${p.after.watched.from})`)}`,
+  ];
+  if (p.over && watching !== null) parts.push(`OVER by ${watching - p.after.watched.limit}: keeps them all, adds none until under`);
+  return parts.join(" | ");
 }

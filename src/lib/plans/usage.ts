@@ -5,7 +5,7 @@ import type { Region, Tenant, TenantStatus } from "@/lib/types/tenant";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
 import { isAutopilotEnabled, isNextUpEnabled } from "@/lib/autopilot/flags";
 import { draftsThisMonth } from "@/lib/autopilot/runs";
-import { isCompetitorArticlesEnabled } from "@/lib/competitors/flags";
+import { isCompetitorArticlesEnabled, isCompetitorsEnabled } from "@/lib/competitors/flags";
 import { readsThisMonth } from "@/lib/competitors/articles";
 import { lookupsThisMonth } from "@/lib/signals/store";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
@@ -21,15 +21,20 @@ import {
   EE_FEATURES,
   FEATURE_LABELS,
   PER_BRAND_ALLOWANCES,
+  WATCH_FEATURES,
+  WATCH_LABELS,
+  WATCH_LISTS_IN_FORCE,
   activePlanOf,
   allowanceLimit,
   planById,
+  planIncludes,
   type Allowance,
   type Plan,
   type PlanFeature,
+  type WatchList,
 } from "./catalog";
-import { isAiCreditsEnabled, isPlansEnabled } from "./flags";
-import { isLimitedResource, monthlyLimitWith, type CapKey, type CapSource, type LimitedFeature } from "./limits";
+import { isAiCreditsEnabled, isPlansEnabled, isWatchLimitsEnabled } from "./flags";
+import { isLimitedResource, monthlyLimitWith, watchedLimit, type CapKey, type CapSource, type LimitedFeature, type WatchSource } from "./limits";
 import { addCounts, countedTowardCap, meterDocThisMonth, usageThisMonth } from "./meter";
 import { addActionCounts, creditsOf, organisationPartOf, PRICES_PROVISIONAL, type ActionCredits } from "./credits";
 import type { ResourceCount, TokenKind } from "@/lib/types/usageMeter";
@@ -139,6 +144,18 @@ export interface MonthlyRow {
   unit?: string;
 }
 
+/** How many of a list this brand watches, against its limit (WATCH_LIMITS_ENABLED). */
+export interface WatchedRow {
+  list: WatchList;
+  label: string;
+  /** null: couldn't count. */
+  used: number | null;
+  limit: number;
+  from: WatchSource;
+  /** Whether this brand may use the list's feature at all. */
+  included: boolean;
+}
+
 /** An organisation's use of a paid resource this month, all its brands added up. */
 export interface OrganisationResourceRow {
   resource: ResourceId;
@@ -226,6 +243,8 @@ export interface UsageSummary {
   allowances: AllowanceRow[] | null;
   /** This brand only, and only for features whose switch is on. */
   monthly: MonthlyRow[];
+  /** With WATCH_LIMITS_ENABLED (and the list's own switch): how many this brand watches, against its limit. Absent otherwise. */
+  watched?: WatchedRow[];
   features: FeatureRow[];
   /** With AI_CREDITS_ENABLED: AI credits this month. */
   credits?: CreditsSummary;
@@ -413,12 +432,41 @@ async function organisationResources(brands: Array<{ id: string; region: Region 
   }));
 }
 
+/** The switch that turns each watched list on, so its row shows only where the list exists. */
+const WATCH_LIST_ON: Record<WatchList, () => boolean> = { competitors: isCompetitorsEnabled, publishers: () => false };
+
+/** This brand's watched counts (WATCH_LIMITS_ENABLED): each list in force whose switch is on. */
+async function watchedRows(ctx: TenantContext, tenant: Tenant | null, plansOn: boolean, deps: UsageDeps): Promise<WatchedRow[]> {
+  const sys: TenantContext = { tenantId: ctx.tenantId, region: ctx.region, source: "system" };
+  const db = dataDbFor(deps, ctx.region);
+  const count: Record<WatchList, () => Promise<number>> = {
+    competitors: () => forTenant(sys, db).competitors.count(),
+    publishers: async () => 0,
+  };
+  return Promise.all(
+    WATCH_LISTS_IN_FORCE.filter((list) => WATCH_LIST_ON[list]()).map(async (list): Promise<WatchedRow> => {
+      const cap = watchedLimit(tenant, list, { plansOn });
+      const gate = WATCH_FEATURES[list][0];
+      return {
+        list,
+        label: WATCH_LABELS[list],
+        used: await soft(count[list]),
+        limit: cap.limit,
+        from: cap.from,
+        included: gate ? mayReachWith(tenant, gate, plansOn) : true,
+      };
+    }),
+  );
+}
+
 function featureRows(tenant: Tenant | null, plan: Plan | null, plansOn: boolean): FeatureRow[] {
   const ee = EE_FEATURES.filter((f) => plan?.features.includes(f));
   // The four checked with AI credits are listed only while those are on: off, every brand has them.
   const metered = meteredFeaturesInForce().filter(featureShown);
+  // With the watch limits on, a plan also includes what its watch block opens (Competitors on Free and Pro).
+  const watchOn = plansOn && isWatchLimitsEnabled();
   return [...metered, ...ee].map((feature) => {
-    const included = plan ? plan.features.includes(feature) : true;
+    const included = plan ? planIncludes(plan, feature, watchOn) : true;
     const metered = (METERED_FEATURES as readonly string[]).includes(feature) ? (feature as MeteredFeature) : null;
     return {
       feature,
@@ -455,7 +503,12 @@ export async function organisationUsage(ctx: TenantContext, deps: UsageDeps = {}
   const load = loaderOf(deps);
   const tenant = await load(ctx.tenantId);
   const plan = activePlanOf(tenant, plansOn);
-  const [mine, monthly] = await Promise.all([brandFigures(ctx, deps), monthlyRows(ctx, tenant, plansOn, deps, now)]);
+  const watchOn = plansOn && isWatchLimitsEnabled();
+  const [mine, monthly, watched] = await Promise.all([
+    brandFigures(ctx, deps),
+    monthlyRows(ctx, tenant, plansOn, deps, now),
+    watchOn ? watchedRows(ctx, tenant, plansOn, deps) : Promise.resolve(null),
+  ]);
   const thisBrand = {
     id: ctx.tenantId,
     name: tenant?.tenantName ?? ctx.tenantId,
@@ -473,6 +526,7 @@ export async function organisationUsage(ctx: TenantContext, deps: UsageDeps = {}
     brands: null,
     allowances: null,
     monthly,
+    ...(watched?.length ? { watched } : {}),
     features: featureRows(tenant, plan, plansOn),
   };
   const creditsOn = isAiCreditsEnabled();

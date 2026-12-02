@@ -9,7 +9,7 @@ import type { CompetitorArticle } from "@/lib/types/competitor";
 import type { Tenant } from "@/lib/types/tenant";
 import { usageThisMonth } from "@/lib/plans/meter";
 import { listArticles, readsThisMonth } from "./articles";
-import { runArticleReads, type ArticleTickDeps } from "./articleTick";
+import { refreshReserve, runArticleReads, type ArticleTickDeps } from "./articleTick";
 import { listPosts, monitorCompetitor, savePosts } from "./store";
 
 /**
@@ -209,6 +209,23 @@ describe("runArticleReads", () => {
     expect(await tick({ listTenants: async () => [capped] })).toMatchObject({ queued: 2, read: 0 });
   });
 
+  it("stops at the plan's reads with the watch limits on, and lets a Free brand read at all (WATCH_LIMITS_ENABLED)", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    await competitor(2);
+    const repo = forTenant(A, db).competitorArticles;
+    for (let i = 0; i < 10; i++) await repo.create(`old_${i}`, { competitorId: "cmp_gone", readMonth: "2026-11", status: "read" } as never);
+    const free = { ...tenant("ten_A"), orgPlan: "free" } as Tenant;
+    const pro = { ...tenant("ten_A"), orgPlan: "pro" } as Tenant;
+    // Off: Free has no Competitors, so the brand isn't looked at at all.
+    expect(await tick({ listTenants: async () => [free] })).toMatchObject({ tenants: 0, queued: 0, read: 0 });
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    // On: Free may watch, its 10 reads this month are used, so the posts wait.
+    expect(await tick({ listTenants: async () => [free] })).toMatchObject({ tenants: 1, queued: 2, read: 0 });
+    // Pro reads 20 a month: there is room, so a read starts.
+    expect(await tick({ listTenants: async () => [pro] })).toMatchObject({ tenants: 1, read: 2 });
+  });
+
   it("starts no read without enough time left, and leaves a paused competitor's articles waiting", async () => {
     await competitor(2);
     expect(await tick({}, NOW + 20_000)).toMatchObject({ tenants: 0, read: 0 });
@@ -321,6 +338,31 @@ describe("reading again what an older reader read", () => {
     expect(await tick()).toMatchObject({ refreshed: 1 });
     expect((await one(old)).version).toBe(3);
     expect((await one(google)).version).toBe(1);
+  });
+});
+
+describe("the reads kept for new posts (refreshReserve)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("keeps 50 whatever the cap while the watch limits are off", () => {
+    for (const cap of [1, 10, 20, 80, 200, 400]) expect(refreshReserve(cap, false)).toBe(50);
+  });
+
+  it("keeps a quarter of the cap, at least 2, with the watch limits on, so small plans still read again", () => {
+    expect(refreshReserve(200, true)).toBe(50);
+    expect(refreshReserve(80, true)).toBe(20);
+    expect(refreshReserve(20, true)).toBe(5);
+    expect(refreshReserve(10, true)).toBe(3);
+    expect(refreshReserve(1, true)).toBe(2);
+    for (const cap of [10, 20, 80]) expect(cap - refreshReserve(cap, true)).toBeGreaterThan(0);
+  });
+
+  it("follows the switches when not told", () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    expect(refreshReserve(20)).toBe(5);
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "false");
+    expect(refreshReserve(20)).toBe(50);
   });
 });
 

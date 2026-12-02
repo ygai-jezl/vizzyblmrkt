@@ -1,4 +1,5 @@
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
+import { tooManyText } from "@/lib/competitors/watchWords";
 import type {
   ConnectionCatalog,
   ConsentPolicy,
@@ -224,7 +225,9 @@ const MESSAGES_AS_IDEAS: Readonly<Record<string, string>> = {
 
 /** A readable message for an admin-API error body. `ideas` (useWords().ideas) names a launch an idea. */
 export function errorText(data: unknown, ideas = false): string {
-  const d = (data ?? {}) as { error?: string; detail?: string };
+  const d = (data ?? {}) as { error?: string; detail?: string; limit?: unknown; from?: unknown };
+  // Monitor's too_many names the brand's own or its plan's limit when it has one (src/lib/competitors/watchWords.ts).
+  if (d.error === "too_many" && typeof d.limit === "number") return tooManyText(d.limit, d.from === "plan" ? "plan" : "brand");
   const asIdea = ideas && d.error && Object.hasOwn(MESSAGES_AS_IDEAS, d.error) ? MESSAGES_AS_IDEAS[d.error] : undefined;
   const base = asIdea || (d.error && MESSAGES[d.error]) || d.error || "Something went wrong.";
   return d.detail ? `${base} (${d.detail})` : base;

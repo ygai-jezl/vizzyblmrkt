@@ -116,6 +116,16 @@ describe("narrowerOf (the plans preview, read only)", () => {
     expect(narrowerOf({ orgPlan: "ultra" }, "pro")).toBe("features");
     expect(narrowerOf({ orgPlan: "enterprise" }, "ultra")).toBe("features");
   });
+
+  it("with the watch limits on, counts fewer competitors watched or articles read as lower, and Competitors on Pro as kept", () => {
+    // Self-hosted to Ultra keeps every feature; with the watch limits on, Ultra reads fewer competitor articles.
+    expect(narrowerOf({ orgPlan: "self_hosted" }, "ultra", { watchOn: false })).toBeNull();
+    expect(narrowerOf({ orgPlan: "self_hosted" }, "ultra", { watchOn: true })).toBe("caps");
+    expect(narrowerOf({ orgPlan: "free" }, "pro", { watchOn: true })).toBeNull();
+    expect(narrowerOf({ orgPlan: "ultra" }, "pro", { watchOn: true })).toBe("features");
+    // A brand's own numbers hold whatever the plan: nothing about watching gets lower.
+    expect(narrowerOf({ orgPlan: "self_hosted", featureLimits: { competitor_articles: 200, competitors_watched: 10 } }, "ultra", { watchOn: true })).toBeNull();
+  });
 });
 
 describe("Bring in", () => {

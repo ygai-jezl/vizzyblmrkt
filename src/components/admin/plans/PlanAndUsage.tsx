@@ -3,7 +3,7 @@ import { CREDIT_ACTIONS, CREDITS_HEADING_NOTE, FREE_SUMMARY, PROVISIONAL_NOTE, t
 import { isAiCreditsUiEnabled } from "@/lib/plans/flags";
 import type { CapKey } from "@/lib/plans/limits";
 import { purposeLabel } from "@/lib/plans/resources";
-import type { AllowanceRow, CreditsSummary, FeatureRow, MonthlyRow, UsageBrandRow, UsageSummary } from "@/lib/plans/usage";
+import type { AllowanceRow, CreditsSummary, FeatureRow, MonthlyRow, UsageBrandRow, UsageSummary, WatchedRow } from "@/lib/plans/usage";
 import type { Region } from "@/lib/types/tenant";
 import { ideaWord, peopleArea } from "@/lib/nav/terms";
 
@@ -42,6 +42,8 @@ export const PLAN_AND_USAGE_COPY = {
   creditsProvisional: PROVISIONAL_NOTE,
   creditsEveryPrice: "Every price, and what each covers, is on the help page.",
   creditsThisBrand: "AI credits used by this brand",
+  watchedOver: "Over the limit. They're all still watched, and you can add another once you're under it.",
+  watchedOwn: "Set for this brand.",
 } as const;
 
 /** "They reset on 1 December. Not charged yet." from the 1st of next month (YYYY-MM-DD). */
@@ -184,6 +186,14 @@ function MonthlyMeter({ row }: { row: MonthlyRow }) {
       note={notes.length ? notes.join(" | ") : null}
     />
   );
+}
+
+/** How many of a list this brand watches (WATCH_LIMITS_ENABLED): "3 of 3", over its plan said plainly. */
+function WatchedMeter({ row }: { row: WatchedRow }) {
+  if (!row.included) return <Meter label={row.label} value={PLAN_AND_USAGE_COPY.notInPlan} />;
+  if (row.used === null) return <Meter label={row.label} value={PLAN_AND_USAGE_COPY.couldNotCount} />;
+  const note = row.used > row.limit ? PLAN_AND_USAGE_COPY.watchedOver : row.from === "brand" ? PLAN_AND_USAGE_COPY.watchedOwn : null;
+  return <Meter label={row.label} value={usedText(row.used, row.limit)} used={row.used} limit={row.limit} note={note} />;
 }
 
 /** "212 of 1,200 used", "212 used, no limit". */
@@ -438,6 +448,9 @@ export function PlanAndUsage({
                 limit={brand.liveLaunchesLimit}
               />
               {liveOver ? <p className="text-sm text-amber-800 dark:text-amber-300">{PLAN_AND_USAGE_COPY.over}</p> : null}
+              {(summary.watched ?? []).map((row) => (
+                <WatchedMeter key={row.list} row={row} />
+              ))}
             </div>
             {summary.monthly.length || (credits && !orgView) ? (
               <div className="space-y-3">

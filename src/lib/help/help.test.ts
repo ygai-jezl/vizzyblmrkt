@@ -148,6 +148,8 @@ vi.hoisted(() => {
   process.env.CONNECTORS_SHARING_ENABLED = "true";
   // Brands in your organisation (Connectors 3 group 4) needs plans on too.
   process.env.ORGANISATION_JOIN_ENABLED = "true";
+  // Watch limits per plan: Your brand and Plan and usage say each plan's numbers.
+  process.env.WATCH_LIMITS_ENABLED = "true";
   process.env.PASSWORD_SIGNIN_ENABLED = "true";
   process.env.LAUNCH_IDEAS_ENABLED = "true";
   // Work and Vizzy's Work tools (ADR-0020): /help/work, and Work's lines on Review and approvals.

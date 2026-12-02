@@ -13,6 +13,7 @@ import { removeBrandMapVector } from "@/lib/tenant/brandMapVectors";
 import { listAllTenants } from "@/lib/tenant/registry";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandMap } from "@/lib/types/brandMap";
+import { isWatchLimitsEnabled } from "@/lib/plans/flags";
 import { monthlyLimit } from "@/lib/plans/limits";
 import { COMPETITOR_LIMITS as LIMITS, type ArticleProblem, type Competitor, type CompetitorArticle } from "@/lib/types/competitor";
 import type { Tenant } from "@/lib/types/tenant";
@@ -48,8 +49,8 @@ import { cleanTitle } from "./titles";
  *
  * New posts come first, for every brand: only once each brand's waiting articles have had their
  * turn do slots left in the tick read again an article an older reader read (readerVersion), newest
- * first, for brands with nothing new waiting, while each keeps REFRESH_RESERVE of its month's reads
- * for new posts. A read keeps the day the article was first read, so an old article without a date
+ * first, for brands with nothing new waiting, while each keeps refreshReserve(cap) of its month's
+ * reads for new posts. A read keeps the day the article was first read, so an old article without a date
  * never looks new; a read again that finds nothing keeps what the older reader found, and its model
  * call still counts against the month.
  */
@@ -85,6 +86,15 @@ const SAVE_MS = 3_000;
 const TICK_MS = 120_000;
 /** Reads a month kept for new posts: reading older articles again stops this far short of the cap. */
 const REFRESH_RESERVE = 50;
+
+/**
+ * The reads a month kept for new posts, for a brand's cap. With WATCH_LIMITS_ENABLED the plans cap
+ * reads at 10, 20 or 80, so a fixed 50 would stop small plans ever reading again: a quarter of the
+ * cap is kept instead, at least 2 (50 at the default cap of 200, as before). Off: REFRESH_RESERVE.
+ */
+export function refreshReserve(cap: number, watchOn: boolean = isWatchLimitsEnabled()): number {
+  return watchOn ? Math.max(2, Math.ceil(cap / 4)) : REFRESH_RESERVE;
+}
 
 /** The brand map, as one article sees it: the subjects and situations near it on a moved map, else all of it. */
 async function mapFor(ctx: TenantContext, text: string, deps: ArticleTickDeps): Promise<ArticleMap | null> {
@@ -327,7 +337,7 @@ export async function runArticleReads(opts: { deadlineMs: number }, deps: Articl
       const waiting = (await articlesToRead(ctx, READS_PER_TICK * 3, deps)).filter((a) => watching.has(a.competitorId));
       // Nothing new waiting: this brand may read again what an older reader read, short of the cap, once every brand's new posts have had their turn.
       if (!waiting.length) {
-        if (month < cap - REFRESH_RESERVE) spare.push({ t, ctx, cap, watching });
+        if (month < cap - refreshReserve(cap)) spare.push({ t, ctx, cap, watching });
         continue;
       }
       for (const a of waiting) {

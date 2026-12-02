@@ -49,3 +49,11 @@ def test_vizzy_keeps_publishers_apart_from_competitors_and_never_starts_watching
     assert "get_publishers" in ROOT_SYSTEM_INSTRUCTION
     assert "Never call a publisher a competitor" in ROOT_SYSTEM_INSTRUCTION
     assert "presses Watch on Brand › Who we watch › Publishers" in ROOT_SYSTEM_INSTRUCTION
+
+
+def test_the_tool_says_posts_waiting_to_be_sorted_count_in_no_share():
+    from root_agent_pkg.tools import publishers as tool
+
+    doc = tool.get_publishers.__doc__ or ""
+    assert "notSortedYet" in doc
+    assert "never a post's words" in doc

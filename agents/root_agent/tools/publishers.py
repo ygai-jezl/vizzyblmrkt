@@ -20,8 +20,9 @@ def get_publishers(tool_context: ToolContext) -> dict:
 
     Publishers are kept apart from competitors. For each one: its name and address, its status
     (and the problem when it needs a person), "learning" while it has less than 30 days of its own
-    posts, this month's posts, how many of them are on the brand's subjects, its top subjects with
-    how many posts each, and the link to its page. Counts and the brand's own subject names only,
-    never a post's words. Read only: you can't start or stop watching a publisher.
+    posts, this month's posts, how many are sorted by subject and how many of those are on the
+    brand's subjects (notSortedYet waits to be sorted; say a share only of the sorted ones), its top
+    subjects with how many posts each, and the link to its page. Counts and the brand's own subject
+    names only, never a post's words. Read only: you can't start or stop watching a publisher.
     """
     return client.get_publishers(_state(tool_context))

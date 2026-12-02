@@ -57,7 +57,7 @@ import type { BrandAuthor } from "@/lib/types/brandAuthor";
 import type { BrandNote } from "@/lib/types/brandNote";
 import type { SiteKey } from "@/lib/types/siteKey";
 import type { Competitor, CompetitorArticle, CompetitorChange, CompetitorPagesChunk, CompetitorPost } from "@/lib/types/competitor";
-import type { Publisher, PublisherDay } from "@/lib/types/publisher";
+import type { Publisher, PublisherArticle, PublisherDay } from "@/lib/types/publisher";
 import type { BrandSignal } from "@/lib/types/brandSignal";
 import type { AutopilotRun, LearnedEntry, NextUpDoc } from "@/lib/types/autopilot";
 import type { UsageMeterDoc } from "@/lib/types/usageMeter";
@@ -653,6 +653,12 @@ export interface TenantRepositories {
    */
   publishers: TenantCollection<Publisher>;
   publisherDays: TenantCollection<PublisherDay>;
+  /**
+   * The publisher posts on the brand's subjects read in full (PUBLISHER_ARTICLES_ENABLED,
+   * src/lib/publishers/articleStore.ts), `pa_<publisherId>_<postHash>`: findings and short quotes,
+   * never the text. Kept apart from competitor articles.
+   */
+  publisherArticles: TenantCollection<PublisherArticle>;
   /** Outside numbers about the brand (BRAND_SIGNALS_ENABLED): Google's results per question (src/lib/signals). */
   brandSignals: TenantCollection<BrandSignal>;
   /** What the autopilot learned from people's choices (src/lib/autopilot/learned.ts). */
@@ -876,6 +882,7 @@ export function forTenant(
     // posts (no end-user PII), sit with the content they inform → regional DB, like competitors.
     publishers: new TenantCollection<Publisher>(regionalDb, "publishers", t),
     publisherDays: new TenantCollection<PublisherDay>(regionalDb, "publisher_days", t),
+    publisherArticles: new TenantCollection<PublisherArticle>(regionalDb, "publisher_articles", t),
     // Public search results for the brand's questions (no end-user PII) sit with the content they
     // inform → regional DB, like competitors and the brand map.
     brandSignals: new TenantCollection<BrandSignal>(regionalDb, "brand_signals", t),

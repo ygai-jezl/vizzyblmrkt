@@ -566,12 +566,17 @@ export const ONTOLOGY: readonly OntologyType[] = [
     madeBy: ["publisher_titles", "publisher_site"],
     home: "brand",
     personal: "none",
-    stores: [regional("publishers"), regional("publisher_days", "titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, and the subjects that keep failing to embed")],
+    stores: [
+      regional("publishers"),
+      regional("publisher_days", "titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, and the days whose posts on your subjects were all read"),
+      regional("publisher_articles", "the posts on your subjects read in full (PUBLISHER_ARTICLES_ENABLED): findings and short quotes, never the article's text"),
+    ],
     links: [],
     events: [],
     erase: {
       paths: [
         brandPath("removePublisher", "src/lib/publishers/store.ts", "the publisher goes; its posts stay in their days, never counted again"),
+        brandPath("deletePublisherArticles", "src/lib/publishers/articleStore.ts", "with the publisher: the articles read from it"),
         retention("cleanOldDays", "src/lib/publishers/days.ts", "each day's documents go once the day is 120 days old, from the brand's clean up marker, also for a brand that lost the grant"),
       ],
     },

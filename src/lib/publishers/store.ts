@@ -6,6 +6,7 @@ import { siteOf } from "@/lib/knowledge/site";
 import { normalizeUrl } from "@/lib/content/blog/brief";
 import { MAX_WATCHED, watchedLimit, type WatchSource } from "@/lib/plans/limits";
 import { assertSafeHttpsUrl } from "@/lib/security/ssrf";
+import { deletePublisherArticles } from "./articleStore";
 import { refreshBrandDue } from "./brandState";
 import {
   isPublisherId,
@@ -253,12 +254,14 @@ export async function checkPublisherNow(ctx: TenantContext, id: string, deps: St
 }
 
 /**
- * Stop watching: the publisher goes. Its posts stay in their days, never counted again (counts are
- * only for publishers still watched), until those days go at KEEP_DAYS.
+ * Stop watching: the publisher goes, and the articles read from it (PUBLISHER_ARTICLES_ENABLED)
+ * with them, whatever any switch says. Its posts stay in their days, never counted again (counts
+ * are only for publishers still watched), until those days go at KEEP_DAYS.
  */
 export async function removePublisher(ctx: TenantContext, id: string, deps: StoreDeps = {}): Promise<Result<null>> {
   const p = await getPublisher(ctx, id, deps);
   if (!p) return { ok: false, status: 404, error: "not_found" };
+  await deletePublisherArticles(ctx, id, deps);
   await repoOf(ctx, deps).delete(id);
   await refreshBrandDue(ctx, deps);
   return { ok: true, value: null };

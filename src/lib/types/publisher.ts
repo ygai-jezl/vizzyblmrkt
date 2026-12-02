@@ -1,4 +1,16 @@
 import { z } from "zod";
+import {
+  ARTICLE_ASK_KINDS,
+  ARTICLE_ASK_PLACES,
+  ARTICLE_FORMATS,
+  ARTICLE_LINK_ROLES,
+  ARTICLE_STAGES,
+  type ArticleCta,
+  type ArticleFormat,
+  type ArticleLinkRead,
+  type ArticleStage,
+  type ArticleStat,
+} from "./competitor";
 
 /**
  * Publishers (PUBLISHERS_ENABLED): the big independent sites writing about a brand's field, which
@@ -131,6 +143,11 @@ export interface Publisher {
   lastCheckAt: string | null;
   leaseUntil: string | null;
   leaseId: string | null;
+  /**
+   * When its first article read finished (PUBLISHER_ARTICLES_ENABLED), stamped once whatever AI
+   * credits say, so adding a publisher is counted once, at its first read, only while they are on.
+   */
+  firstArticleReadAt?: string | null;
   addedBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -295,6 +312,7 @@ export function parsePublisher(raw: unknown): Publisher | null {
     lastCheckAt: strOrNull(r.lastCheckAt, 40),
     leaseUntil: strOrNull(r.leaseUntil, 40),
     leaseId: strOrNull(r.leaseId, 64),
+    firstArticleReadAt: strOrNull(r.firstArticleReadAt, 40),
     addedBy: strOrNull(r.addedBy, 320),
     createdAt: str(r.createdAt, 40),
     updatedAt: str(r.updatedAt, 40),
@@ -369,3 +387,211 @@ export const PublisherPatchSchema = z
   })
   .refine((p) => Object.keys(p).length > 0, "nothing to change");
 export type PublisherPatch = z.infer<typeof PublisherPatchSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Publisher articles (PUBLISHER_ARTICLES_ENABLED): the posts Publishers matched to the brand's
+// subjects, read in full. One record per post read, `pa_<publisherId>_<postHash>` in
+// `publisher_articles`, made when the post is claimed, so the record is its own lease and a retry
+// never reads it twice. Findings and short quotes only, never the article's text; every address
+// comes from our own reading of the page. Kept apart from competitor articles.
+// ---------------------------------------------------------------------------------------------
+
+export const PUBLISHER_ARTICLE_STATUSES = ["reading", "read", "failed", "skipped"] as const;
+export type PublisherArticleStatus = (typeof PUBLISHER_ARTICLE_STATUSES)[number];
+
+/** Why an article wasn't read: the competitor lane's reasons, as they mean the same here. */
+export const PUBLISHER_ARTICLE_PROBLEMS = ["blocked", "turned_away", "unreachable", "not_an_article", "listing", "no_answer", "removed"] as const;
+export type PublisherArticleProblem = (typeof PUBLISHER_ARTICLE_PROBLEMS)[number];
+
+export const PUBLISHER_ARTICLE_LIMITS = {
+  /** Tries at an article before it is failed. */
+  ATTEMPTS: 2,
+  /** How long one read may hold an article before another run may take it again. */
+  LEASE_MS: 90_000,
+  /** Main points kept per article. */
+  POINTS: 8,
+  /** Figures kept per article. */
+  STATS: 25,
+  /** Links kept per article. */
+  LINKS: 60,
+  /** Asks kept per article. */
+  ASKS: 10,
+  /** Sources kept per article. */
+  SOURCES: 20,
+  /** Headings kept per article. */
+  HEADINGS: 40,
+  /** Names kept per kind of mention. */
+  NAMES: 20,
+} as const;
+
+/** The version of the publishers' own reader that wrote an article's findings: its own, apart from the competitors' (readerVersion). */
+export const PUBLISHER_READER_VERSION = 1;
+
+export interface PublisherArticle {
+  /** `pa_<publisherId>_<postHash>` (publisherArticleId). */
+  id: string;
+  tenantId: string;
+  publisherId: string;
+  /** Its post's hash (postHash), as on its day. */
+  hash: string;
+  /** The day its post was counted on ("YYYY-MM-DD"). */
+  day: string;
+  url: string;
+  title: string;
+  status: PublisherArticleStatus;
+  problem: PublisherArticleProblem | null;
+  /** Reads started on it: a read that stops part way counts too. */
+  attempts: number;
+  /** While a read holds it: no other run takes it until this passes. */
+  leaseUntil: string | null;
+  leaseId: string | null;
+  /** Read from the page itself, or through Google for a site that turns us away (no figures, links or asks then). */
+  readBy: PublisherReader | null;
+  readAt: string | null;
+  /** "2026-12": the month a model call on it counts against (an equality query against the brand's cap). */
+  readMonth: string | null;
+  version: number;
+  publishedAt: string | null;
+  words: number;
+  headings: string[];
+  summary: string;
+  /** The question it answers for its reader. */
+  question: string;
+  angle: string;
+  format: ArticleFormat | null;
+  stage: ArticleStage | null;
+  /** Ids on the brand's own map. */
+  subjectIds: string[];
+  situationIds: string[];
+  audienceIds: string[];
+  reader: { roles: string[]; companies: string; pains: string[] };
+  /** Up to 8 of the main points it makes, in our words, with no figures or names. */
+  points: string[];
+  /** Figures it uses as evidence: `theirOwn` is the publication's own survey, study or data; else the page it names, when it links one. */
+  stats: ArticleStat[];
+  sources: Array<{ url: string; domain: string; anchor: string }>;
+  links: ArticleLinkRead[];
+  asks: ArticleCta[];
+  /** Your names found in the text, the other names it gives (competitors among them) and the products it recommends. */
+  mentions: { you: string[]; others: string[]; products: string[] };
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A publisher article's id: `pa_<publisherId>_<postHash>`, the same for the same post every time. */
+export function publisherArticleId(publisherId: string, hash: string): string {
+  return `pa_${publisherId}_${hash}`;
+}
+
+const PUBLISHER_ARTICLE_ID = /^pa_pub_[a-z0-9]{8,40}_[0-9a-f]{16}$/;
+export const isPublisherArticleId = (id: string): boolean => PUBLISHER_ARTICLE_ID.test(id);
+
+const texts = (v: unknown, n: number, len: number): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim().length > 0).slice(0, n).map((x) => x.slice(0, len)) : [];
+const httpsUrl = (v: unknown): string | null => (typeof v === "string" && /^https?:\/\//i.test(v) ? v.slice(0, 2048) : null);
+
+function statsOf(v: unknown): ArticleStat[] {
+  if (!Array.isArray(v)) return [];
+  const out: ArticleStat[] = [];
+  for (const raw of v) {
+    if (!raw || typeof raw !== "object") continue;
+    const x = raw as Record<string, unknown>;
+    const figure = str(x.figure, 40);
+    if (!figure) continue;
+    const src = x.source && typeof x.source === "object" ? (x.source as Record<string, unknown>) : null;
+    const url = src ? httpsUrl(src.url) : null;
+    out.push({
+      figure,
+      about: str(x.about, 160),
+      quote: str(x.quote, 300),
+      theirOwn: x.theirOwn === true,
+      source: url ? { url, domain: str(src!.domain, 253) } : null,
+    });
+    if (out.length >= PUBLISHER_ARTICLE_LIMITS.STATS) break;
+  }
+  return out;
+}
+
+function sourcesOf(v: unknown): PublisherArticle["sources"] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .flatMap((raw) => {
+      const x = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
+      const url = x ? httpsUrl(x.url) : null;
+      return x && url ? [{ url, domain: str(x.domain, 253), anchor: str(x.anchor, 200) }] : [];
+    })
+    .slice(0, PUBLISHER_ARTICLE_LIMITS.SOURCES);
+}
+
+function linksOf(v: unknown): ArticleLinkRead[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .flatMap((raw) => {
+      const x = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
+      const url = x ? httpsUrl(x.url) : null;
+      return x && url ? [{ url, anchor: str(x.anchor, 200), role: oneOf(x.role, ARTICLE_LINK_ROLES, "other"), internal: x.internal === true }] : [];
+    })
+    .slice(0, PUBLISHER_ARTICLE_LIMITS.LINKS);
+}
+
+function asksOf(v: unknown): ArticleCta[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .flatMap((raw) => {
+      const x = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
+      const url = x ? httpsUrl(x.url) : null;
+      return x && url ? [{ kind: oneOf(x.kind, ARTICLE_ASK_KINDS, "other"), placement: oneOf(x.placement, ARTICLE_ASK_PLACES, "inline"), url, text: str(x.text, 200) }] : [];
+    })
+    .slice(0, PUBLISHER_ARTICLE_LIMITS.ASKS);
+}
+
+const pickOrNull = <T extends string>(v: unknown, all: readonly T[]): T | null => ((all as readonly string[]).includes(v as string) ? (v as T) : null);
+
+/** A stored publisher article, read leniently: null only when it has no id, tenant or publisher. */
+export function parsePublisherArticle(raw: unknown): PublisherArticle | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== "string" || typeof r.tenantId !== "string" || typeof r.publisherId !== "string" || !r.publisherId) return null;
+  const reader = r.reader && typeof r.reader === "object" ? (r.reader as Record<string, unknown>) : {};
+  const mentions = r.mentions && typeof r.mentions === "object" ? (r.mentions as Record<string, unknown>) : {};
+  const N = PUBLISHER_ARTICLE_LIMITS.NAMES;
+  return {
+    id: r.id,
+    tenantId: r.tenantId,
+    publisherId: r.publisherId.slice(0, 64),
+    hash: typeof r.hash === "string" && POST_HASH.test(r.hash) ? r.hash : "",
+    day: typeof r.day === "string" && DAY.test(r.day) ? r.day : "",
+    url: str(r.url, PUBLISHER_LIMITS.URL),
+    title: str(r.title, PUBLISHER_LIMITS.TITLE),
+    // An unknown status (a newer copy's) is left alone: never read again, never counted as read.
+    status: oneOf(r.status, PUBLISHER_ARTICLE_STATUSES, "failed"),
+    problem: pickOrNull(r.problem, PUBLISHER_ARTICLE_PROBLEMS),
+    attempts: count(r.attempts),
+    leaseUntil: strOrNull(r.leaseUntil, 40),
+    leaseId: strOrNull(r.leaseId, 64),
+    readBy: pickOrNull(r.readBy, PUBLISHER_READERS),
+    readAt: strOrNull(r.readAt, 40),
+    readMonth: typeof r.readMonth === "string" && /^\d{4}-\d{2}$/.test(r.readMonth) ? r.readMonth : null,
+    version: count(r.version),
+    publishedAt: strOrNull(r.publishedAt, 40),
+    words: count(r.words),
+    headings: texts(r.headings, PUBLISHER_ARTICLE_LIMITS.HEADINGS, 200),
+    summary: str(r.summary, 400),
+    question: str(r.question, 200),
+    angle: str(r.angle, 280),
+    format: pickOrNull(r.format, ARTICLE_FORMATS),
+    stage: pickOrNull(r.stage, ARTICLE_STAGES),
+    subjectIds: texts(r.subjectIds, 12, 64),
+    situationIds: texts(r.situationIds, 8, 64),
+    audienceIds: texts(r.audienceIds, 12, 64),
+    reader: { roles: texts(reader.roles, 6, 60), companies: str(reader.companies, 160), pains: texts(reader.pains, 5, 160) },
+    points: texts(r.points, PUBLISHER_ARTICLE_LIMITS.POINTS, 140),
+    stats: statsOf(r.stats),
+    sources: sourcesOf(r.sources),
+    links: linksOf(r.links),
+    asks: asksOf(r.asks),
+    mentions: { you: texts(mentions.you, N, 80), others: texts(mentions.others, N, 80), products: texts(mentions.products, N, 60) },
+    createdAt: str(r.createdAt, 40),
+    updatedAt: str(r.updatedAt, 40),
+  };
+}

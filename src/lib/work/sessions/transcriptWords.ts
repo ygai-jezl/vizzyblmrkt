@@ -11,7 +11,7 @@ import { REMOVED_KINDS, removedTotal, type RemovedCounts, type RemovedKind } fro
 
 /** The hook's package and the version that carries the scan the server takes. */
 export const HOOK_PACKAGE = "@yougrowai/node";
-export const HOOK_VERSION = "0.6.0";
+export const HOOK_VERSION = "0.6.1";
 
 const MiB = 1024 * 1024;
 

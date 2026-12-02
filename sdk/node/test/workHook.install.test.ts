@@ -26,7 +26,7 @@ const ME = answer(200, { key: { name: "Laptop", app: "Claude Code", access: "Rea
 function hookSource(h: TempHome, mark = "1"): string {
   const dir = join(h.home, `pkg-${mark}`);
   mkdirSync(dir, { recursive: true });
-  for (const f of ["cli", "run", "events", "transcript", "scan", "keychain", "git", "state", "install"]) writeFileSync(join(dir, `${f}.js`), `export const name = "${f}${mark}";\n`);
+  for (const f of ["cli", "run", "events", "transcript", "title", "scan", "keychain", "git", "state", "install"]) writeFileSync(join(dir, `${f}.js`), `export const name = "${f}${mark}";\n`);
   writeFileSync(join(dir, "cli.d.ts"), "export {};\n");
   return dir;
 }
@@ -84,7 +84,7 @@ describe("merging the hooks", () => {
     expect(e.PreCompact.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" precompact', timeout: 5 });
     expect(e.PostCompact.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" compact', async: true });
     expect(e.SessionEnd.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" end', timeout: 5 });
-    expect(hookEntries({ cloud: true }).SessionStart.hooks[0]!.command).toBe("npx -y @yougrowai/node@0.6.0 work-hook run start");
+    expect(hookEntries({ cloud: true }).SessionStart.hooks[0]!.command).toBe("npx -y @yougrowai/node@0.6.1 work-hook run start");
   });
 
   it("refuses settings it can't read safely, and changes nothing", () => {
@@ -120,7 +120,7 @@ describe("work-hook install", () => {
     expect(statSync(s.h.paths.keyFile).mode & 0o777).toBe(0o600);
     expect(readFileSync(s.settings, "utf8")).not.toContain(s.key);
     expect(written.env).toEqual({ EDITOR: "vim" });
-    expect(readConfig(s.h.paths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.6.0" });
+    expect(readConfig(s.h.paths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.6.1" });
     expect(readFileSync(s.h.paths.config, "utf8")).not.toContain(s.key);
     expect(s.out.join("\n")).not.toContain(s.key);
   });
@@ -130,9 +130,9 @@ describe("work-hook install", () => {
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(0);
     const folders = readdirSync(s.h.paths.hookRoot);
     expect(folders).toHaveLength(1);
-    expect(folders[0]).toMatch(/^0\.6\.0-[0-9a-f]{8}$/);
+    expect(folders[0]).toMatch(/^0\.6\.1-[0-9a-f]{8}$/);
     const dir = join(s.h.paths.hookRoot, folders[0]!);
-    expect(readdirSync(dir).sort()).toEqual(["cli.js", "events.js", "git.js", "install.js", "keychain.js", "package.json", "run.js", "scan.js", "state.js", "transcript.js"]);
+    expect(readdirSync(dir).sort()).toEqual(["cli.js", "events.js", "git.js", "install.js", "keychain.js", "package.json", "run.js", "scan.js", "state.js", "title.js", "transcript.js"]);
     expect(JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))).toEqual({ type: "module" });
     expect(readFileSync(s.h.paths.hookFile, "utf8")).toBe(launcherText(folders[0]!));
     expect(launcherText(folders[0]!)).toContain(`await import("./hook/${folders[0]}/cli.js")`);
@@ -167,7 +167,7 @@ describe("work-hook install", () => {
       "  read -rs YOUGROW_WORK_KEY",
       "  echo",
       "  export YOUGROW_WORK_KEY",
-      `  npx -y @yougrowai/node@0.6.0 work-hook install ${COPY}`,
+      `  npx -y @yougrowai/node@0.6.1 work-hook install ${COPY}`,
       "  )",
     ]);
     const broken = setup();
@@ -196,7 +196,7 @@ describe("work-hook install", () => {
     s.out.length = 0;
     expect(await install({ url: "https://app.lumen.example", yes: true, keyStore: null }, s.d)).toBe(2);
     expect(s.out[0]).toBe("Paste these into your own terminal as one block, and paste your Work key when it asks:");
-    expect(s.out).toContain("  npx -y @yougrowai/node@0.6.0 work-hook install https://app.lumen.example");
+    expect(s.out).toContain("  npx -y @yougrowai/node@0.6.1 work-hook install https://app.lumen.example");
     expect(s.sent).toHaveLength(2);
   });
 
@@ -209,7 +209,7 @@ describe("work-hook install", () => {
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(1);
     expect(s.out).toContain("Make a new key on Work keys, then paste these as one block and paste the new key when it asks:");
     expect(s.out).toContain("  printf 'Paste your Work key, then press Enter: '");
-    expect(s.out).toContain(`  npx -y @yougrowai/node@0.6.0 work-hook install ${COPY}`);
+    expect(s.out).toContain(`  npx -y @yougrowai/node@0.6.1 work-hook install ${COPY}`);
   });
 
   it("leaves settings it can't read as they are, and says what to add", async () => {

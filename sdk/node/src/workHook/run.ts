@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import * as http from "node:http";
 import * as https from "node:https";
-import { compactEvent, endEvent, parseHookInput, scannedSummary, startEvent, stopEvent, type HookEventName, type HookInput } from "./events.js";
+import { compactEvent, endEvent, parseHookInput, scannedSummary, scannedTitle, startEvent, stopEvent, type HookEventName, type HookInput } from "./events.js";
 import { commitsBetween, gitFacts, type GitFacts } from "./git.js";
 import { readKey, readSavedKey, runProgram, type Runner } from "./keychain.js";
 import { SCAN_VERSION } from "./scan.js";
 import { cleanUp, HOOK_VERSION, type HookEnv, listStates, pathsFor, readConfig, readState, takeLock, takeNotice, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
+import { chatTitle } from "./title.js";
 import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender } from "./transcript.js";
 
 /**
@@ -17,8 +18,8 @@ import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender 
  *   answers, which Claude Code adds to the model's context before the first prompt, or the one
  *   line that says why Work isn't recording. Then any transcript a chat left unsent goes, in the
  *   background.
- * - Stop (in the background): last active, turns and new commits, at most once a minute a chat;
- *   then the transcript's new lines, at most 4 parts.
+ * - Stop (in the background): last active, turns, new commits and the chat's name when it changed,
+ *   at most once a minute a chat; then the transcript's new lines, at most 4 parts.
  * - PreCompact (waits up to 5 seconds): prints the session's facts for the summary to keep. It
  *   sends nothing.
  * - PostCompact (in the background): Claude Code's summary, after the scan.
@@ -241,9 +242,36 @@ function waiting(s: SessionState): boolean {
   return s.pending.length > 0 || (s.transcript?.on === true && unsentBytes(s) > 0);
 }
 
+/** The chat's name, as read from the end of its transcript and scanned, and where it came from. */
+export interface ChatName {
+  /** As Claude Code wrote it: the events scan it. */
+  raw: string;
+  /** After the scan, as Work takes it. */
+  text: string;
+  from: "custom" | "ai";
+}
+
+/**
+ * The chat's name to go with an event, read from the end of its transcript whether or not the
+ * transcript is kept, or null when it has none yet. A name the person gave with /rename sticks:
+ * once Work took one, Claude Code's own name never replaces it, only a newer /rename does.
+ */
+export function chatNameOf(s: Pick<SessionState, "agentSessionId" | "transcriptPath" | "titleFrom">): ChatName | null {
+  const t = chatTitle(s.transcriptPath, s.agentSessionId);
+  if (!t || (t.from === "ai" && s.titleFrom === "custom")) return null;
+  const text = scannedTitle(t.text);
+  return text ? { raw: t.text, text, from: t.from } : null;
+}
+
+/** The chat's name as Work took it, kept once Work answered. */
+const tookName = (name: ChatName | null): Partial<SessionState> => (name ? { titleSent: name.text, titleFrom: name.from } : {});
+
 async function onStart(input: HookInput, c: Connection, d: RunDeps): Promise<void> {
   const git: GitFacts = input.cwd ? await gitFacts(input.cwd, d.run) : {};
-  const body = startEvent(input, git, d.env);
+  // A resume, a compaction or a start after the hook was installed: the transcript names the chat already.
+  const had = readState(d.paths, input.sessionId);
+  const name = input.title ? null : chatNameOf({ agentSessionId: input.sessionId, transcriptPath: input.transcriptPath ?? had?.transcriptPath ?? null, titleFrom: had?.titleFrom ?? null });
+  const body = startEvent(input, git, d.env, name?.raw);
   const a = await post(c, body, START_TIMEOUT_MS, d);
   set(d, input.sessionId, (cur) => {
     const base: SessionState = {
@@ -254,7 +282,7 @@ async function onStart(input: HookInput, c: Connection, d: RunDeps): Promise<voi
       sentHead: cur.sentHead ?? git.head ?? null,
       lastPartAt: cur.lastPartAt ?? d.now(),
     };
-    if (ok(a)) return { ...withAnswer(base, a.body), retryStart: null };
+    if (ok(a)) return { ...withAnswer(base, a.body), retryStart: null, ...tookName(name) };
     return { ...base, retryStart: retryable(a) ? body : null, refused: retryable(a) ? null : errorOf(a) };
   });
   const lines: string[] = [];
@@ -275,10 +303,12 @@ async function onStart(input: HookInput, c: Connection, d: RunDeps): Promise<voi
 async function ensureSession(input: HookInput, c: Connection, d: RunDeps, s: SessionState): Promise<SessionState> {
   if (s.session || s.refused) return s;
   const git: GitFacts = s.retryStart ? {} : input.cwd ? await gitFacts(input.cwd, d.run) : {};
-  const body = s.retryStart ?? startEvent({ ...input, source: "resume" }, git, d.env);
+  // A start sent again keeps what it said; the stop after it sends the name if it changed.
+  const name = s.retryStart || input.title ? null : chatNameOf(s);
+  const body = s.retryStart ?? startEvent({ ...input, source: "resume" }, git, d.env, name?.raw);
   const a = await post(c, body, ASYNC_TIMEOUT_MS, d);
   return set(d, s.agentSessionId, (cur) => {
-    if (ok(a)) return { ...withAnswer(cur, a.body), retryStart: null, startHead: cur.startHead ?? git.head ?? null, sentHead: cur.sentHead ?? git.head ?? null };
+    if (ok(a)) return { ...withAnswer(cur, a.body), retryStart: null, startHead: cur.startHead ?? git.head ?? null, sentHead: cur.sentHead ?? git.head ?? null, ...tookName(name) };
     return { ...cur, retryStart: retryable(a) ? body : null, refused: retryable(a) ? null : errorOf(a) };
   });
 }
@@ -308,8 +338,11 @@ async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void
       const cwd = s.cwd;
       const git: GitFacts = cwd ? await gitFacts(cwd, d.run) : {};
       const commits = cwd && git.head && s.startHead && git.head !== s.sentHead ? await commitsBetween(cwd, s.startHead, git.head, d.run) : null;
-      const a = await post(c, stopEvent(id, { turns: s.turns, git, commits }), ASYNC_TIMEOUT_MS, d);
-      if (ok(a)) set(d, id, (cur) => ({ ...withAnswer(cur, a.body), sentHead: commits !== null ? (git.head ?? cur.sentHead) : cur.sentHead }));
+      // The chat's name goes only when it changed since the one Work took.
+      const name = chatNameOf(s);
+      const title = name && name.text !== s.titleSent ? name.raw : null;
+      const a = await post(c, stopEvent(id, { turns: s.turns, git, commits, title }), ASYNC_TIMEOUT_MS, d);
+      if (ok(a)) set(d, id, (cur) => ({ ...withAnswer(cur, a.body), sentHead: commits !== null ? (git.head ?? cur.sentHead) : cur.sentHead, ...tookName(name) }));
     }
   }
   s = readState(d.paths, id) ?? s;

@@ -92,7 +92,7 @@ async function event(name: HookEventName, mode: "installed" | "run"): Promise<vo
 /**
  * The command line. The launcher in ~/.yougrow passes `launcher`, and runs events only.
  *
- * `npx -y @yougrowai/node@0.6.0 work-hook install ...` runs the package's one bin with every word
+ * `npx -y @yougrowai/node@0.6.1 work-hook install ...` runs the package's one bin with every word
  * after the package, `work-hook` included, so a leading `work-hook` is dropped: the documented
  * lines and `work-hook install ...` from an installed bin both work.
  */

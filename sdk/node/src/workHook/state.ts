@@ -17,14 +17,14 @@ import * as path from "node:path";
  *   days after the chat's last event.
  *
  * Nothing here holds a transcript's words, except the scanned compaction summaries waiting to be
- * sent again after a failed send.
+ * sent again after a failed send, and the chat's name as Work last took it, after the scan.
  */
 
 /** The environment the hook reads: a few named variables, never all of it. */
 export type HookEnv = Readonly<Record<string, string | undefined>>;
 
 /** The package version this hook ships in; a part's answers and the update line name it. */
-export const HOOK_VERSION = "0.6.0";
+export const HOOK_VERSION = "0.6.1";
 export const HOOK_PACKAGE = "@yougrowai/node";
 
 const DAY_MS = 86_400_000;
@@ -127,6 +127,13 @@ export interface SessionState {
   pending: PendingCompact[];
   /** The start Work never answered, sent again before the next event. */
   retryStart: StartBody | null;
+  /**
+   * The chat's name as Work last took it, after the scan, so an unchanged name isn't sent again;
+   * and where it came from, so a name the person gave with /rename sticks. A state file from an
+   * older hook has neither, and reads as null.
+   */
+  titleSent: string | null;
+  titleFrom: "custom" | "ai" | null;
 }
 
 export function newSessionState(agentSessionId: string, now: number): SessionState {
@@ -152,6 +159,8 @@ export function newSessionState(agentSessionId: string, now: number): SessionSta
     refused: null,
     pending: [],
     retryStart: null,
+    titleSent: null,
+    titleFrom: null,
   };
 }
 

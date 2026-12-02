@@ -198,7 +198,7 @@ describe("the packed SDK", { timeout: 60_000 }, () => {
     const expected = /^(dist\/(cjs\/)?[a-z]+\.(js|d\.ts)|dist\/workHook\/[a-z]+\.(js|d\.ts)|dist\/cjs\/package\.json|test\/vectors\.json|README\.md|LICENSE|package\.json)$/;
     expect(files.filter((f) => !expected.test(f))).toEqual([]);
     expect(JSON.parse(readFileSync(join(root, "dist", "cjs", "package.json"), "utf8"))).toEqual({ type: "commonjs" });
-    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).toMatchObject({ name: "@yougrowai/node", version: "0.6.0" });
+    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).toMatchObject({ name: "@yougrowai/node", version: "0.6.1" });
   });
 
   it.each([
@@ -215,7 +215,7 @@ describe("the packed SDK", { timeout: 60_000 }, () => {
     expect(r.resolved[0]).toMatch(index);
     expect(r.resolved[1]).toMatch(server);
     expect(r.tokens).toEqual(vectorsFile.outbound.tokens.map(() => [true, true]));
-    expect(r.version).toBe("0.6.0");
+    expect(r.version).toBe("0.6.1");
     expect(r.client).toEqual(Array(6).fill("function"));
     expect(r.errors).toEqual(["YouGrowError", "YouGrowBatchError"]);
   });
@@ -320,7 +320,7 @@ describe("the packed work-hook command", { timeout: 60_000 }, () => {
     try {
       const home = join(work, "npx-home");
       mkdirSync(join(home, ".claude"), { recursive: true });
-      expect(await npx(home, ["--version"])).toMatchObject({ code: 0, stdout: "0.6.0\n" });
+      expect(await npx(home, ["--version"])).toMatchObject({ code: 0, stdout: "0.6.1\n" });
       const installed = await npx(home, ["install", copy, "--yes", "--key-store", "file"], { YOUGROW_WORK_KEY: key });
       expect(installed.code).toBe(0);
       const settings = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as { hooks: Record<string, unknown[]> };

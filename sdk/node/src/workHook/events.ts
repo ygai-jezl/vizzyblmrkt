@@ -10,8 +10,8 @@ import { AGENT_SESSION_ID, type HookEnv } from "./state.js";
  *
  * | Claude Code's event | The hook sends |
  * |---|---|
- * | SessionStart | `start`: the ids, how it started, the model, the title, where it runs, the repo, branch, head and folder |
- * | Stop | `stop`, at most once a minute: turns, the head and branch, and the commits since the start |
+ * | SessionStart | `start`: the ids, how it started, the model, the chat's name, where it runs, the repo, branch, head and folder |
+ * | Stop | `stop`, at most once a minute: turns, the head and branch, the commits since the start, and the chat's name when it changed |
  * | PreCompact | nothing: it prints the facts Work last answered |
  * | PostCompact | `compact`: Claude Code's summary, after the scan here |
  * | SessionEnd | `end`: the reason |
@@ -26,7 +26,8 @@ const MODEL = /^[A-Za-z0-9._:[\]/-]{1,60}$/;
 const CLOUD_SESSION_ID = /^session_[A-Za-z0-9]{1,120}$/;
 const START_SOURCES = ["startup", "resume", "clear", "compact", "fork"] as const;
 const END_REASONS = ["clear", "resume", "logout", "prompt_input_exit", "other"] as const;
-const TITLE_MAX = 120;
+/** A chat's name, as Work keeps it. */
+export const TITLE_MAX = 120;
 /** A compaction summary's characters, as Work keeps them. */
 export const SUMMARY_MAX = 40_000;
 /** A compact event's body, at most, with its summary. */
@@ -88,6 +89,11 @@ function line(text: string, max: number): string | undefined {
   return one.length <= max ? one : `${one.slice(0, max - 1)}…`;
 }
 
+/** A chat's name as it leaves the computer: one line, scanned, at most 120 characters. */
+export function scannedTitle(text: string): string | undefined {
+  return line(text, TITLE_MAX);
+}
+
 /** Where the chat runs: a cloud session names its claude.ai id, with `cse_` read as `session_`. */
 export function whereOf(env: HookEnv): { where: "local" } | { where: "cloud"; cloudId: string } {
   if (env.CLAUDE_CODE_REMOTE !== "true") return { where: "local" };
@@ -100,9 +106,13 @@ export function cloudAddress(cloudId: string): string {
   return `https://claude.ai/code/${cloudId}`;
 }
 
-export function startEvent(input: HookInput, git: GitFacts, env: HookEnv): Record<string, unknown> {
+/**
+ * The start. Its title is Claude Code's `session_title` when the input has one, else the chat's
+ * name read from the transcript (`chatTitle`), when there is one yet.
+ */
+export function startEvent(input: HookInput, git: GitFacts, env: HookEnv, chatName?: string): Record<string, unknown> {
   const folder = input.cwd ? folderOf(input.cwd) : undefined;
-  const title = input.title ? line(input.title, TITLE_MAX) : undefined;
+  const title = (input.title ? line(input.title, TITLE_MAX) : undefined) ?? (chatName ? line(chatName, TITLE_MAX) : undefined);
   return {
     v: EVENT_VERSION,
     event: "start",
@@ -118,7 +128,9 @@ export function startEvent(input: HookInput, git: GitFacts, env: HookEnv): Recor
   };
 }
 
-export function stopEvent(agentSessionId: string, o: { turns: number; git: GitFacts; commits: Commit[] | null }): Record<string, unknown> {
+/** The stop. `title` is the chat's name, sent only when it changed since the last one Work took. */
+export function stopEvent(agentSessionId: string, o: { turns: number; git: GitFacts; commits: Commit[] | null; title?: string | null }): Record<string, unknown> {
+  const title = o.title ? line(o.title, TITLE_MAX) : undefined;
   return {
     v: EVENT_VERSION,
     event: "stop",
@@ -127,6 +139,7 @@ export function stopEvent(agentSessionId: string, o: { turns: number; git: GitFa
     ...(o.git.head ? { head: o.git.head } : {}),
     ...(o.git.branch ? { branch: o.git.branch } : {}),
     ...(o.commits && o.commits.length ? { commits: o.commits } : {}),
+    ...(title ? { title } : {}),
   };
 }
 

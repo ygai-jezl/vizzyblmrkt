@@ -8,7 +8,8 @@ import {
   type PublisherDayCount,
   type PublisherDayPost,
 } from "@/lib/types/publisher";
-import { dayDocId, daysBefore, dayStateId, nextDay } from "./posts";
+import { patchBrandState, readBrandState } from "./brandState";
+import { dayDocId, daysBefore, nextDay } from "./posts";
 
 /**
  * The brand's posts per day (`publisher_days`). A day is one document, `pd_<tenantId>_<day>`, and
@@ -38,15 +39,22 @@ export function postBytes(hash: string, post: PublisherDayPost): number {
   return Buffer.byteLength(hash) + Buffer.byteLength(JSON.stringify(stored(post))) + 8;
 }
 
-/** One post written again: who carried it joined, its subjects kept when the new write has none yet. Pure. */
+/**
+ * One post written again: who carried it joined, and its matched subjects joined too (the new
+ * write's first, as it is nearest first, then the old, SUBJECTS_PER_POST at most). A pending write
+ * (null) never takes subjects away. Pure.
+ */
 export function mergePost(old: PublisherDayPost, post: PublisherDayPost): PublisherDayPost {
+  const s = post.s && old.s ? [...new Set([...post.s, ...old.s])].slice(0, LIMITS.SUBJECTS_PER_POST) : (post.s ?? old.s ?? null);
   return {
     t: old.t || post.t,
     ps: [...new Set([...old.ps, ...post.ps])],
-    s: post.s ?? old.s ?? null,
+    s,
     u: old.u || post.u,
   };
 }
+
+const samePost = (a: PublisherDayPost, b: PublisherDayPost) => JSON.stringify(stored(a)) === JSON.stringify(stored(b));
 
 /** Each publisher's counters for one document's posts: carried, matched, on the brand's subjects, and per subject (the most counted kept). Pure. */
 export function countersOf(posts: Record<string, PublisherDayPost>): Record<string, PublisherDayCount> {
@@ -72,41 +80,85 @@ export function countersOf(posts: Record<string, PublisherDayPost>): Record<stri
 
 const expireAtOf = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + LIMITS.EXPIRE_DAYS * DAY_MS);
 
+/** Which of a day's documents an id is: 0 for the first, n for `..._<n>`. */
+function docIndex(tenantId: string, day: string, id: string): number {
+  const base = dayDocId(tenantId, day);
+  if (id === base) return 0;
+  const n = Number(id.slice(base.length + 1));
+  return id.startsWith(`${base}_`) && Number.isInteger(n) && n > 0 ? n : -1;
+}
+
 /**
- * Write posts into one day: into its first document while it has room for each new post
- * (DAY_BYTES), then its next ones, up to OVERFLOW_DOCS more. A post already in a document is
- * merged there (mergePost). Each document is written in its own transaction with its counters.
- * Returns the hashes kept, in the order given: a post no document had room for is left out, so the
- * caller doesn't count it as read.
+ * Write posts into one day. The day's documents are read first (one equality query), so a post
+ * already in one of them is merged there (mergePost), wherever it is, and only a new post goes into
+ * the first document with room for it (DAY_BYTES), up to OVERFLOW_DOCS more. Each document is then
+ * written in its own transaction with its counters, and not at all when nothing in it changed. A
+ * day at or before the clean up's cut off (KEEP_DAYS) is never made again. Returns the hashes kept,
+ * in the order given: a post no document had room for is left out, so the caller doesn't count it.
  */
 export async function writeDay(ctx: TenantContext, day: string, posts: Record<string, PublisherDayPost>, nowIso: string, deps: DaysDeps = {}): Promise<string[]> {
+  const entries = Object.entries(posts);
+  if (!entries.length) return [];
+  const nowMs = Number.isNaN(Date.parse(nowIso)) ? Date.now() : Date.parse(nowIso);
+  if (day <= daysBefore(nowMs, LIMITS.KEEP_DAYS)) return [];
   const repo = forTenant(ctx, deps.db).publisherDays;
-  let left = Object.entries(posts);
+  const docs = (await repo.find({ where: [["day", "==", day]], limit: 1 + LIMITS.OVERFLOW_DOCS })).flatMap((r) => {
+    const d = parsePublisherDay(r);
+    const n = d ? docIndex(ctx.tenantId, day, d.id) : -1;
+    return d && n >= 0 ? [{ n, d }] : [];
+  });
+  const holder = new Map<string, number>();
+  const size = new Map<number, number>();
+  for (const { n, d } of docs) {
+    for (const h of Object.keys(d.posts)) holder.set(h, n);
+    size.set(n, Object.entries(d.posts).reduce((sum, [h, p]) => sum + postBytes(h, p), 0));
+  }
+  // Each post to the document that holds it, else to the first with room.
+  const plan = new Map<number, Array<[string, PublisherDayPost]>>();
+  for (const [hash, post] of entries) {
+    let n = holder.get(hash);
+    if (n === undefined) {
+      const bytes = postBytes(hash, post);
+      for (let i = 0; i <= LIMITS.OVERFLOW_DOCS; i += 1) {
+        if ((size.get(i) ?? 0) + bytes <= LIMITS.DAY_BYTES) {
+          n = i;
+          size.set(i, (size.get(i) ?? 0) + bytes);
+          holder.set(hash, i);
+          break;
+        }
+      }
+    }
+    if (n === undefined) continue;
+    plan.set(n, [...(plan.get(n) ?? []), [hash, post]]);
+  }
   const kept = new Set<string>();
-  for (let n = 0; n <= LIMITS.OVERFLOW_DOCS && left.length; n += 1) {
+  for (const [n, mine] of [...plan].sort((a, b) => a[0] - b[0])) {
     let here: string[] = [];
-    let rest: Array<[string, PublisherDayPost]> = [];
-    const build = (current: Record<string, PublisherDayPost>) => {
+    const build = (current: Record<string, PublisherDayPost>, exists: boolean) => {
       const next = { ...current };
-      let size = Object.entries(next).reduce((sum, [h, p]) => sum + postBytes(h, p), 0);
+      let bytes = Object.entries(next).reduce((sum, [h, p]) => sum + postBytes(h, p), 0);
+      let changed = !exists;
       here = [];
-      rest = [];
-      for (const [hash, post] of left) {
+      for (const [hash, post] of mine) {
         const old = next[hash];
         if (old) {
-          next[hash] = mergePost(old, post);
+          const merged = mergePost(old, post);
+          if (!samePost(merged, old)) {
+            next[hash] = merged;
+            changed = true;
+          }
           here.push(hash);
           continue;
         }
-        const bytes = postBytes(hash, post);
-        if (size + bytes > LIMITS.DAY_BYTES) {
-          rest.push([hash, post]);
-          continue;
-        }
+        const add = postBytes(hash, post);
+        // Another writer filled it meanwhile: the post isn't kept, and is read again next time.
+        if (bytes + add > LIMITS.DAY_BYTES) continue;
         next[hash] = post;
-        size += bytes;
+        bytes += add;
+        changed = true;
         here.push(hash);
       }
+      if (!changed) return null;
       return {
         day,
         month: day.slice(0, 7),
@@ -118,13 +170,12 @@ export async function writeDay(ctx: TenantContext, day: string, posts: Record<st
     };
     await repo.upsert(
       dayDocId(ctx.tenantId, day, n),
-      () => build({}) as never,
-      (current) => build(parsePublisherDay(current)?.posts ?? {}) as never,
+      () => build({}, false) as never,
+      (current) => build(parsePublisherDay(current)?.posts ?? {}, true) as never,
     );
     for (const h of here) kept.add(h);
-    left = rest;
   }
-  return Object.keys(posts).filter((h) => kept.has(h));
+  return entries.map(([h]) => h).filter((h) => kept.has(h));
 }
 
 /** These days' documents with their posts (every document of each day), for the few readers that need posts. */
@@ -273,25 +324,16 @@ export function latestPosts(days: readonly PublisherDay[], publisherId: string, 
 /** Days deleted in one run at most; a brand further behind carries on next time from its marker. */
 export const CLEAN_DAYS_PER_RUN = 30;
 
-interface DayState {
-  cleanedThrough: string | null;
-  cleanedAt: string | null;
-}
-
-async function readState(ctx: TenantContext, deps: DaysDeps): Promise<DayState | null> {
-  const raw = (await forTenant(ctx, deps.db).publisherDays.getById(dayStateId(ctx.tenantId))) as unknown as Record<string, unknown> | null;
-  if (!raw) return null;
-  return {
-    cleanedThrough: typeof raw.cleanedThrough === "string" ? raw.cleanedThrough : null,
-    cleanedAt: typeof raw.cleanedAt === "string" ? raw.cleanedAt : null,
-  };
-}
-
-/** Whether a brand's clean up marker is more than a day old: one read, for a brand that has days but may have lost the grant. */
+/**
+ * Whether a brand's clean up is overdue: its marker is more than a day old, or it has no marker yet
+ * but has days (one small read), as a brand that lost the grant before its first clean up may.
+ */
 export async function cleanUpOverdue(ctx: TenantContext, nowMs: number, deps: DaysDeps = {}): Promise<boolean> {
-  const state = await readState(ctx, deps).catch(() => null);
-  if (!state) return false;
-  return !state.cleanedAt || Date.parse(state.cleanedAt) < nowMs - DAY_MS;
+  const state = await readBrandState(ctx, deps).catch(() => null);
+  if (state?.cleanedAt) return Date.parse(state.cleanedAt) < nowMs - DAY_MS;
+  // Two rows at most: one may be the state record itself, which has no day.
+  const probe = await forTenant(ctx, deps.db).publisherDays.findFields(["day"], { limit: 2 }).catch(() => []);
+  return probe.some((r) => typeof (r as { day?: unknown }).day === "string");
 }
 
 /**
@@ -303,7 +345,7 @@ export async function cleanUpOverdue(ctx: TenantContext, nowMs: number, deps: Da
 export async function cleanOldDays(ctx: TenantContext, nowMs: number, deps: DaysDeps = {}): Promise<number> {
   const repo = forTenant(ctx, deps.db).publisherDays;
   const through = daysBefore(nowMs, LIMITS.KEEP_DAYS);
-  const state = await readState(ctx, deps);
+  const state = await readBrandState(ctx, deps);
   let from: string | null;
   if (state?.cleanedThrough) from = state.cleanedThrough >= through ? null : nextDay(state.cleanedThrough);
   else {
@@ -321,11 +363,6 @@ export async function cleanOldDays(ctx: TenantContext, nowMs: number, deps: Days
       done = d;
     }
   } else if (!state?.cleanedThrough || state.cleanedThrough < through) done = through;
-  const at = new Date(nowMs).toISOString();
-  await repo.upsert(
-    dayStateId(ctx.tenantId),
-    () => ({ cleanedThrough: done, cleanedAt: at }) as never,
-    () => ({ cleanedThrough: done, cleanedAt: at }) as never,
-  );
+  await patchBrandState(ctx, { cleanedThrough: done, cleanedAt: new Date(nowMs).toISOString() }, deps);
   return gone;
 }

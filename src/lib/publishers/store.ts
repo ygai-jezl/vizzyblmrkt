@@ -6,6 +6,7 @@ import { siteOf } from "@/lib/knowledge/site";
 import { normalizeUrl } from "@/lib/content/blog/brief";
 import { MAX_WATCHED, watchedLimit, type WatchSource } from "@/lib/plans/limits";
 import { assertSafeHttpsUrl } from "@/lib/security/ssrf";
+import { refreshBrandDue } from "./brandState";
 import {
   isPublisherId,
   parsePublisher,
@@ -55,7 +56,9 @@ export const LIST_FIELDS = [
   "status",
   "problem",
   "failures",
+  "errors",
   "waiting",
+  "dropped",
   "learningUntil",
   "nextCheckAt",
   "lastCheckAt",
@@ -167,9 +170,11 @@ export async function watchPublisher(ctx: TenantContext, input: WatchPublisherIn
     status: "finding",
     problem: null,
     failures: 0,
+    errors: 0,
     ring: "",
     pending: "",
     waiting: 0,
+    dropped: 0,
     learningUntil: null,
     nextCheckAt: null,
     lastCheckAt: null,
@@ -179,7 +184,9 @@ export async function watchPublisher(ctx: TenantContext, input: WatchPublisherIn
     createdAt: now,
     updatedAt: now,
   };
-  return { ok: true, value: parsePublisher(await repoOf(ctx, deps).create(id, row))! };
+  const made = parsePublisher(await repoOf(ctx, deps).create(id, row))!;
+  await refreshBrandDue(ctx, deps);
+  return { ok: true, value: made };
 }
 
 /** Finding the feed again from the start: reading it ourselves first, as a site that turned us away may let us in now. */
@@ -190,6 +197,7 @@ const findAgain = (now: string): Partial<Publisher> => ({
   reader: "direct",
   problem: null,
   failures: 0,
+  errors: 0,
   nextCheckAt: null,
   googleQueue: null,
   updatedAt: now,
@@ -218,6 +226,7 @@ export async function updatePublisher(ctx: TenantContext, id: string, patch: Pub
     Object.assign(next, feedUrl ? { status: "watching", nextCheckAt: now } : findAgain(now));
   }
   await repoOf(ctx, deps).update(id, next);
+  await refreshBrandDue(ctx, deps);
   return { ok: true, value: { ...p, ...next } };
 }
 
@@ -226,8 +235,9 @@ export async function retryPublisher(ctx: TenantContext, id: string, deps: Store
   const p = await getPublisher(ctx, id, deps);
   if (!p) return { ok: false, status: 404, error: "not_found" };
   const now = nowOf(deps).toISOString();
-  const next: Partial<Publisher> = p.feedUrl && p.problem !== "no_feed" ? { status: "watching", problem: null, failures: 0, nextCheckAt: now, updatedAt: now } : findAgain(now);
+  const next: Partial<Publisher> = p.feedUrl && p.problem !== "no_feed" ? { status: "watching", problem: null, failures: 0, errors: 0, nextCheckAt: now, updatedAt: now } : findAgain(now);
   await repoOf(ctx, deps).update(id, next);
+  await refreshBrandDue(ctx, deps);
   return { ok: true, value: { ...p, ...next } };
 }
 
@@ -238,6 +248,7 @@ export async function checkPublisherNow(ctx: TenantContext, id: string, deps: St
   if (p.status !== "watching") return { ok: false, status: 409, error: "not_watching" };
   const now = nowOf(deps).toISOString();
   await repoOf(ctx, deps).update(id, { nextCheckAt: now, updatedAt: now });
+  await refreshBrandDue(ctx, deps);
   return { ok: true, value: { ...p, nextCheckAt: now } };
 }
 
@@ -249,5 +260,6 @@ export async function removePublisher(ctx: TenantContext, id: string, deps: Stor
   const p = await getPublisher(ctx, id, deps);
   if (!p) return { ok: false, status: 404, error: "not_found" };
   await repoOf(ctx, deps).delete(id);
+  await refreshBrandDue(ctx, deps);
   return { ok: true, value: null };
 }

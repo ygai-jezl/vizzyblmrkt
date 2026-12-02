@@ -48,10 +48,10 @@ describe("Vizzy and Publishers", () => {
     await watchPublisher(other, { address: "https://theirs.example/", name: "Theirs" }, { db });
     if (!a.ok) throw new Error(a.error);
     const post = (t: string, s: string[] | null) => ({ t, ps: [a.value.id], s, u: `https://www.health-desk.example/running/${t.length}` });
-    await writeDay(member, "2026-12-01", { "0000000000000001": post("Running after 50", ["sub_runs01", "sub_knee01"]), "0000000000000002": post("Naps", []) }, "x", { db });
-    await writeDay(member, "2026-12-02", { "0000000000000003": post("Hill sprints", ["sub_runs01"]), "0000000000000005": post("Waiting one", null) }, "x", { db });
+    await writeDay(member, "2026-12-01", { "0000000000000001": post("Running after 50", ["sub_runs01", "sub_knee01"]), "0000000000000002": post("Naps", []) }, "2026-12-02T12:00:00.000Z", { db });
+    await writeDay(member, "2026-12-02", { "0000000000000003": post("Hill sprints", ["sub_runs01"]), "0000000000000005": post("Waiting one", null) }, "2026-12-02T12:00:00.000Z", { db });
     // Last month's posts don't count this month.
-    await writeDay(member, "2026-11-30", { "0000000000000004": post("Old one", ["sub_knee01"]) }, "x", { db });
+    await writeDay(member, "2026-11-30", { "0000000000000004": post("Old one", ["sub_knee01"]) }, "2026-12-02T12:00:00.000Z", { db });
     const r = await agentReadPublishers(member, { db, nowMs: NOW });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({

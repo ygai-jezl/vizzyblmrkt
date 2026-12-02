@@ -30,7 +30,8 @@ import { findFeed, FETCH_MS, NEWS_SITEMAP_BYTES, type FindDeps } from "./find";
 import { wordpressHistory, type History } from "./history";
 import { MATCH_FLOOR_MS, matchTitles, subjectsReady, type MatchDeps } from "./match";
 import { isNewsSitemap, parseNewsSitemap } from "./newsSitemap";
-import { addToRing, countedDay, newestFirst, postHash } from "./posts";
+import { addToRing, countedDay, daysBefore, newestFirst, postHash } from "./posts";
+import { refreshBrandDue } from "./brandState";
 import type { StoreDeps } from "./store";
 
 /**
@@ -156,6 +157,8 @@ export async function advancePublisherSteps(ctx: TenantContext, id: string, dead
   if (!claimed) return { publisher: parsePublisher(await repo.getById(id)), steps: [] };
   let p = parsePublisher(claimed)!;
   const steps: Step[] = [];
+  // The brand's subjects, read once for the whole advance (a check and a drain share them).
+  const run: StepDeps = { ...deps, cache: deps.cache ?? new Map() };
 
   /** Save a step's patch only while the lease is ours; a person's change meanwhile keeps its schedule. Returns false when the advance must stop. */
   const save = async (patch: Partial<Publisher>): Promise<boolean> => {
@@ -178,8 +181,13 @@ export async function advancePublisherSteps(ctx: TenantContext, id: string, dead
     for (let guard = 0; guard < 6; guard += 1) {
       step = nextStep(p, clock(), { drain: deps.drain !== false && !drained });
       if (!step || deadlineMs - clock() < needs(step)) break;
-      const patch = await runStep(step, p, ctx, deadlineMs, deps);
+      const patch = await runStep(step, p, ctx, deadlineMs, run);
       if (step === "drain") drained = true;
+      // A drain that found nothing to do saves nothing.
+      if (!Object.keys(patch).length) {
+        step = null;
+        continue;
+      }
       const ok = await save(patch);
       steps.push(step);
       if (!ok) break;
@@ -187,13 +195,13 @@ export async function advancePublisherSteps(ctx: TenantContext, id: string, dead
     }
   } catch (err) {
     console.warn(`[publishers] ${ctx.tenantId}/${id} step failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
-    // Backed off like a failed check, so a step that throws doesn't run again on every scheduled run.
-    if (step === "check" || step === "find" || step === "find_google") {
-      const nowMs = clock();
-      await save(step === "check" ? failed(p, "feed_unreachable", nowMs) : findFailed(p, "feed_unreachable", nowMs)).catch(() => false);
-    }
+    // Our own side failed (storage, not their site): never counted as their feed failing, and tried
+    // again after a wait that grows, so a step that throws doesn't run on every scheduled run.
+    if (step) await save(errored(p, clock())).catch(() => false);
   } finally {
     await repo.claim(id, (cur) => (cur.leaseId === leaseId ? { leaseUntil: null, leaseId: null } : null)).catch(() => undefined);
+    // The brand's due record, so the job reads its publishers only when one is due.
+    await refreshBrandDue(ctx, deps);
   }
   return { publisher: { ...p, leaseUntil: null, leaseId: null }, steps };
 }
@@ -234,6 +242,7 @@ const watchingFrom = (feedUrl: string, feedKind: Publisher["feedKind"], reader: 
   reader,
   problem: null,
   failures: 0,
+  errors: 0,
   googleQueue: null,
   nextCheckAt: isoOf(nowMs),
   lastCheckAt: null,
@@ -334,6 +343,20 @@ async function readPosts(p: Publisher, ctx: TenantContext, deadlineMs: number, d
   if (!isFeed) return { ok: false, problem: "feed_unreachable" };
   const parsed = p.feedKind === "news_sitemap" ? parseNewsSitemap(got.text) : parseFeed(got.text, got.url);
   return { ok: true, items: newestFirst(parsed.filter((i) => onSite(i.url, p.site))).slice(0, LIMITS.FEED_ITEMS), robots };
+}
+
+/** Our own side's first wait after a step failed there, doubling each time up to a day. */
+const ERROR_RETRY_MS = HOUR_MS;
+
+/**
+ * A step that failed on our own side (a transaction, the database): its words say so honestly
+ * (check_failed), it is tried again after a wait that doubles each time up to a day, and it never
+ * counts toward needing a person, since nothing about their site is known to be wrong.
+ */
+export function errored(p: Publisher, nowMs: number): Partial<Publisher> {
+  const errors = p.errors + 1;
+  const wait = Math.min(DAY_MS, ERROR_RETRY_MS * 2 ** (errors - 1));
+  return { errors, problem: "check_failed", nextCheckAt: isoOf(nowMs + wait) };
 }
 
 /** A check that failed: try again tomorrow, and after a few in a row ask a person. */
@@ -437,11 +460,15 @@ async function check(p: Publisher, ctx: TenantContext, deadlineMs: number, deps:
   const { kept, pending } = await ingest(ctx, p, fresh, nowMs, deadlineMs, deps);
   // Every item new: the feed may have moved past posts since the last look, so look again sooner.
   const everyNew = known.size > 0 && feed.length > 0 && feed.every((i) => !known.has(i.hash));
-  const waiting = pendingEntries([...pendingEntries(p.pending), ...pending]);
+  const asked = [...new Set([...pendingEntries(p.pending), ...pending])];
+  const waiting = pendingEntries(asked);
   return {
     ring: ringString(addToRing(p.ring, kept.map((i) => i.hash))),
     pending: pendingString(waiting),
     waiting: waiting.length,
+    // Past the list's size the oldest go: counted, and said on the screens, never silently.
+    ...(asked.length > waiting.length ? { dropped: p.dropped + (asked.length - waiting.length) } : {}),
+    errors: 0,
     lastCheckAt: isoOf(nowMs),
     nextCheckAt: isoOf(nowMs + (everyNew ? CADENCE.MISSED_HOURS : CADENCE.CHECK_HOURS) * HOUR_MS),
     failures: 0,
@@ -478,7 +505,9 @@ async function drain(p: Publisher, ctx: TenantContext, deadlineMs: number, deps:
   const docs = await readDayPosts(ctx, [...new Set(take.map((e) => e.slice(0, 10)))], deps);
   const byKey = new Map<string, PublisherDayPost>();
   for (const d of docs) for (const [h, post] of Object.entries(d.posts)) if (post.ps.includes(p.id)) byKey.set(`${d.day}:${h}`, post);
-  const waiting = take.filter((e) => byKey.get(e)?.s === null);
+  // A day at or before the clean up's cut off is never written again: its posts leave the list.
+  const cutOff = daysBefore(nowMs, LIMITS.KEEP_DAYS);
+  const waiting = take.filter((e) => e.slice(0, 10) > cutOff && byKey.get(e)?.s === null);
   const settled = new Set(take.filter((e) => !waiting.includes(e)));
   const worded = waiting.filter((e) => byKey.get(e)!.t.trim());
   const matched = worded.length ? await matchTitles(ctx, worded.map((e) => byKey.get(e)!.t), deadlineMs - MARGIN_MS - WRITE_MS, deps).catch(() => worded.map(() => null)) : [];

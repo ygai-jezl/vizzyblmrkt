@@ -22,6 +22,7 @@ export const PROBLEM_TEXT: Record<PublisherProblem, string> = {
   feed_unreachable: "We couldn't read its feed the last few times we tried. Check the feed address, or press Try again.",
   blocked: "Its robots.txt asks robots like ours to leave its feed alone, so we don't read it.",
   turned_away: "Their site turns away automated readers like ours, so we couldn't read it.",
+  check_failed: "Something went wrong on our side while checking this publisher. We'll try again.",
 };
 
 /** A post not matched to subjects yet (it counts once it is). */
@@ -32,6 +33,12 @@ export function monthLine(c: { postsThisMonth: number; onSubjectsThisMonth: numb
   const posts = `${c.postsThisMonth.toLocaleString("en-US")} ${c.postsThisMonth === 1 ? "post" : "posts"}`;
   const waiting = c.pendingThisMonth ? `, ${c.pendingThisMonth.toLocaleString("en-US")} not sorted by subject yet` : "";
   return `This month: ${posts}, ${c.onSubjectsThisMonth.toLocaleString("en-US")} on your subjects${waiting}`;
+}
+
+/** Posts that waited past the pending list's size: said once any did, so a count that stays unsorted is explained. */
+export function unsortableText(n: number): string | null {
+  if (!n) return null;
+  return `${n.toLocaleString("en-US")} older ${n === 1 ? "post" : "posts"} came in too many at once to sort, so ${n === 1 ? "it doesn't" : "they don't"} count toward your subjects.`;
 }
 
 /** Said beside a publisher read through Google (COMPETITORS_GOOGLE_READER_ENABLED). */

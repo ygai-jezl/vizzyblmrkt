@@ -71,8 +71,12 @@ export const PUBLISHER_CADENCE = {
 export const PUBLISHER_STATUSES = ["finding", "watching", "paused", "needs_you"] as const;
 export type PublisherStatus = (typeof PUBLISHER_STATUSES)[number];
 
-/** Why a publisher needs a person, or why its last check failed. Each has words on the page. */
-export const PUBLISHER_PROBLEMS = ["no_feed", "feed_unreachable", "blocked", "turned_away"] as const;
+/**
+ * Why a publisher needs a person, or why its last check failed. Each has words on the page.
+ * `check_failed` is our own side failing (storage, not their site): retried with a growing wait and
+ * never counted toward needing a person.
+ */
+export const PUBLISHER_PROBLEMS = ["no_feed", "feed_unreachable", "blocked", "turned_away", "check_failed"] as const;
 export type PublisherProblem = (typeof PUBLISHER_PROBLEMS)[number];
 
 /** What its posts are read from: an RSS or Atom feed, or a news sitemap that gives each post's title. */
@@ -97,8 +101,10 @@ export interface Publisher {
   reader: PublisherReader;
   status: PublisherStatus;
   problem: PublisherProblem | null;
-  /** Checks failed in a row. */
+  /** Checks failed in a row (their site or feed). */
   failures: number;
+  /** Steps that failed on our own side in a row: each waits longer before the next try (check_failed). */
+  errors: number;
   /**
    * Hashes of the newest posts already counted (postHash), newest first, at most RING, as one
    * comma separated string, so the whole ring is one index entry (ringHashes, ringOf).
@@ -112,6 +118,8 @@ export interface Publisher {
   pending: string;
   /** How many posts `pending` holds, so the scheduled job sees which publishers have posts waiting without reading the list. */
   waiting: number;
+  /** Posts that waited past the pending list's size and will not be sorted by subject (they stay out of the shares). */
+  dropped: number;
   /** Until when it has less than 30 days of its own posts, when setup found no history. */
   learningUntil: string | null;
   /**
@@ -166,12 +174,44 @@ export interface PublisherDay {
   updatedAt: string;
 }
 
-/** The job's own small record per brand (`pd_<tenantId>_state`): the newest day its clean up has deleted through. */
-export interface PublisherDayState {
-  id: string;
-  tenantId: string;
+/**
+ * The publishers job's own small record per brand (`pd_<tenantId>_state`, beside its days): where its
+ * clean up got to, when the brand's publishers next need work (kept up to date as each is saved, so
+ * a brand with nothing due costs the job one small read), and the subjects that keep failing to embed.
+ */
+export interface PublisherBrandState {
+  /** The newest day its clean up has deleted through. */
   cleanedThrough: string | null;
   cleanedAt: string | null;
+  /** The earliest time one of its publishers is due (a check, a retry or finding), or null when none is. */
+  nextDueAt: string | null;
+  /** Publishers still finding their feed. */
+  finding: number;
+  /** Posts waiting to be matched, across its watched publishers. */
+  waiting: number;
+  /** Separate runs each subject failed to embed, by id (set aside at SUBJECT_FAILS_TO_SET_ASIDE). */
+  subjectFails: Record<string, number>;
+}
+
+/** A subject that failed to embed on this many separate runs is set aside, so matching goes on without it. */
+export const SUBJECT_FAILS_TO_SET_ASIDE = 3;
+
+/** The brand's state record, read leniently (null when it isn't one). */
+export function parseBrandState(raw: unknown): PublisherBrandState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const fails: Record<string, number> = {};
+  if (r.subjectFails && typeof r.subjectFails === "object" && !Array.isArray(r.subjectFails)) {
+    for (const [id, n] of Object.entries(r.subjectFails as Record<string, unknown>)) if (count(n)) fails[id.slice(0, 64)] = count(n);
+  }
+  return {
+    cleanedThrough: typeof r.cleanedThrough === "string" && DAY.test(r.cleanedThrough) ? r.cleanedThrough : null,
+    cleanedAt: strOrNull(r.cleanedAt, 40),
+    nextDueAt: strOrNull(r.nextDueAt, 40),
+    finding: count(r.finding),
+    waiting: count(r.waiting),
+    subjectFails: fails,
+  };
 }
 
 const PUBLISHER_ID = /^pub_[a-z0-9]{8,40}$/;
@@ -233,9 +273,11 @@ export function parsePublisher(raw: unknown): Publisher | null {
     status: oneOf(r.status, PUBLISHER_STATUSES, "needs_you"),
     problem,
     failures: count(r.failures),
+    errors: count(r.errors),
     ring: ringString(ringHashes(r.ring)),
     pending: pendingString(pendingEntries(r.pending)),
     waiting: count(r.waiting),
+    dropped: count(r.dropped),
     learningUntil: strOrNull(r.learningUntil, 40),
     googleQueue: Array.isArray(r.googleQueue) ? r.googleQueue.filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 8).map((u) => u.slice(0, PUBLISHER_LIMITS.MAX_ADDRESS)) : null,
     nextCheckAt: strOrNull(r.nextCheckAt, 40),

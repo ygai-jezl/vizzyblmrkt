@@ -11,7 +11,8 @@ import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Region } from "@/lib/types/tenant";
-import { PUBLISHER_LIMITS as LIMITS } from "@/lib/types/publisher";
+import { PUBLISHER_LIMITS as LIMITS, SUBJECT_FAILS_TO_SET_ASIDE } from "@/lib/types/publisher";
+import { patchBrandState, readBrandState } from "./brandState";
 
 /**
  * Which of the brand map's subjects each new post is about, by meaning, with no model call.
@@ -32,9 +33,11 @@ import { PUBLISHER_LIMITS as LIMITS } from "@/lib/types/publisher";
  *   name and first questions: the brand map family's own form (src/lib/search/family.ts
  *   subjectSearchSource), so a moved map's stored vectors and the ones made here compare alike.
  * - On a moved map (BRAND_MAP_SCALE_ENABLED) its decided subjects, newest first (MAX_SUBJECTS at
- *   most), use their stored brand search vectors (SEARCH_FAMILY_INDEX_ENABLED); one without is
- *   embedded by its name, as many a check as half its time allows, the rest on later checks. Titles
- *   are matched against the subjects that have vectors, and stay pending only while none has.
+ *   most), use their stored brand search vectors (SEARCH_FAMILY_INDEX_ENABLED); up to
+ *   MAX_EMBEDDED_SUBJECTS without one are embedded by name, the rest set aside until brand search
+ *   keeps theirs. Titles are matched only once every subject not set aside has its vector, so no
+ *   match is made against part of the map; a subject that failed to embed on 3 separate runs is set
+ *   aside (logged, and counted on the brand's state).
  *
  * Up to SUBJECTS_PER_POST subjects per title, at TITLE_MATCH or closer, nearest first. No map, no
  * subject with a vector, or no time: the post stays pending (null), never matched by a guess.
@@ -60,6 +63,11 @@ const SUBJECT_QUESTIONS = 10;
 export const MAX_SUBJECTS = 300;
 /** Stored vectors read at once. */
 const READ_AT_ONCE = 20;
+/**
+ * Subjects without a vector in brand search embedded here at most, newest first, so the subject
+ * phase fits a check's time; on a moved map the rest are set aside until brand search keeps theirs.
+ */
+export const MAX_EMBEDDED_SUBJECTS = 60;
 /** Texts embedded in one wave: brand search's model takes one text per request, this many at once. */
 export const WAVE = 4;
 /** Time a wave needs before it is started; one that runs past the deadline is given up on. */
@@ -105,10 +113,16 @@ export function subjectsFor(vector: readonly number[] | null, subjects: Readonly
     .map((s) => s.id);
 }
 
-/** The brand's subjects as matching holds them in a run: those with vectors, and those still to embed. */
+/** The brand's subjects as matching holds them in a run: those with vectors, those still to embed, and those set aside. */
 export interface SubjectVectors {
   vectors: Array<{ id: string; vector: number[] }>;
   missing: MapSubject[];
+  /** Left out of matching: failed to embed on SUBJECT_FAILS_TO_SET_ASIDE runs, or past MAX_EMBEDDED_SUBJECTS without a vector in brand search. */
+  setAside: string[];
+  /** Runs each subject failed to embed, as kept on the brand's state. */
+  fails: Record<string, number>;
+  /** Subjects whose failure this run has already counted. */
+  failedThisRun: Set<string>;
 }
 
 export interface MatchDeps {
@@ -168,21 +182,28 @@ export async function brandSubjects(ctx: TenantContext, deps: MatchDeps = {}): P
   return { subjects, stored };
 }
 
-/** Some work's answer if it comes within `ms`, else null (it isn't stopped; a late wave is simply not used). */
-async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+/** A wave's answer: its vectors, or why there are none (it threw, or ran past the deadline). */
+type WaveAnswer = { ok: true; vectors: unknown } | { ok: false; why: "threw" | "late" };
+
+/** Some work's answer if it comes within `ms` (it isn't stopped; a late wave is simply not used). */
+async function within(work: Promise<unknown>, ms: number): Promise<WaveAnswer> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), Math.max(0, ms))));
+  const late = new Promise<WaveAnswer>((resolve) => (timer = setTimeout(() => resolve({ ok: false, why: "late" }), Math.max(0, ms))));
   try {
-    return await Promise.race([work.catch(() => null), late]);
+    return await Promise.race([work.then((vectors): WaveAnswer => ({ ok: true, vectors })).catch((): WaveAnswer => ({ ok: false, why: "threw" })), late]);
   } finally {
     clearTimeout(timer);
   }
 }
 
+/** Each text after embedInWaves: its vector, a failure (its wave threw, or it came back empty), or never tried (no time). */
+export type Embedded = { vector: number[] } | "failed" | "skipped";
+
 /**
  * Texts embedded in waves of WAVE until `stopBy`: a wave starts only with WAVE_MS left, and one
- * that doesn't answer in time ends the run. Every slot of a wave that finished is kept; the rest
- * are null. No meter: the caller opens the batch.
+ * that throws or doesn't answer in time ends the run. Every slot of a wave that finished is kept.
+ * A text whose wave threw, or that came back empty, failed; one never tried (no time, or after a
+ * late wave) was skipped. No meter: the caller opens the batch.
  */
 export async function embedInWaves(
   region: Region,
@@ -190,36 +211,58 @@ export async function embedInWaves(
   task: EmbeddingTaskType,
   stopBy: number,
   opts: { embed?: typeof embedForSearch; clock?: () => number } = {},
-): Promise<Array<number[] | null>> {
+): Promise<Embedded[]> {
   const clock = opts.clock ?? Date.now;
   const embed = opts.embed ?? embedForSearch;
-  const out: Array<number[] | null> = items.map(() => null);
+  const out: Embedded[] = items.map(() => "skipped");
   for (let i = 0; i < items.length; i += WAVE) {
     const left = stopBy - clock();
     if (left < WAVE_MS) break;
     const wave = items.slice(i, i + WAVE);
     const got = await within(embed([...wave], region, task), left);
-    if (!got || !Array.isArray(got)) break;
-    wave.forEach((_, j) => (out[i + j] = got[j] ?? null));
+    if (!got.ok) {
+      if (got.why === "threw") wave.forEach((_, j) => (out[i + j] = "failed"));
+      break;
+    }
+    const vectors = Array.isArray(got.vectors) ? (got.vectors as Array<number[] | null>) : [];
+    wave.forEach((_, j) => {
+      const v = vectors[j];
+      out[i + j] = Array.isArray(v) && v.length ? { vector: v } : "failed";
+    });
   }
   return out;
 }
 
+const vectorOf = (e: Embedded | undefined): number[] | null => (e && typeof e === "object" ? e.vector : null);
+
 /**
- * Each title's subjects, in order (titles come newest first): `[]` when matched to none, `null`
- * while it waits (no map, no subject with a vector yet, or no time left before `stopBy`). One batch
- * on the meter for everything embedded here. The brand's subject vectors are kept in `deps.cache`
- * for the rest of a run, with the subjects still to embed.
+ * The brand's subjects for this run: from `deps.cache`, else read once (and kept there) with the
+ * brand's count of runs each subject failed to embed, so one that failed on
+ * SUBJECT_FAILS_TO_SET_ASIDE separate runs is set aside (logged and counted) rather than holding
+ * every title back.
  */
-/** The brand's subjects for this run: from `deps.cache`, else read once (and kept there). */
 async function subjectsOf(ctx: TenantContext, deps: MatchDeps): Promise<SubjectVectors> {
   const cached = deps.cache?.get(ctx.tenantId);
   if (cached) return cached;
-  const set = await brandSubjects(ctx, deps).catch((): SubjectSet => ({ subjects: [], stored: new Map() }));
+  const [set, state] = await Promise.all([
+    brandSubjects(ctx, deps).catch((): SubjectSet => ({ subjects: [], stored: new Map() })),
+    readBrandState(ctx, deps).catch(() => null),
+  ]);
+  const fails = { ...(state?.subjectFails ?? {}) };
+  const without = set.subjects.filter((s) => !set.stored.has(s.id));
+  // A moved map with many subjects not yet in brand search: only so many are embedded here.
+  const waitingForSearch = without.slice(MAX_EMBEDDED_SUBJECTS);
+  const failedOften = without.slice(0, MAX_EMBEDDED_SUBJECTS).filter((s) => (fails[s.id] ?? 0) >= SUBJECT_FAILS_TO_SET_ASIDE);
   const have: SubjectVectors = {
     vectors: set.subjects.flatMap((s) => (set.stored.has(s.id) ? [{ id: s.id, vector: set.stored.get(s.id)! }] : [])),
-    missing: set.subjects.filter((s) => !set.stored.has(s.id)),
+    missing: without.slice(0, MAX_EMBEDDED_SUBJECTS).filter((s) => (fails[s.id] ?? 0) < SUBJECT_FAILS_TO_SET_ASIDE),
+    setAside: [...failedOften, ...waitingForSearch].map((s) => s.id),
+    fails,
+    failedThisRun: new Set(),
   };
+  if (have.setAside.length) {
+    console.warn(`[publishers] ${ctx.tenantId}: ${have.setAside.length} subjects set aside (${failedOften.length} failed to embed on ${SUBJECT_FAILS_TO_SET_ASIDE} runs, ${waitingForSearch.length} not in brand search yet)`);
+  }
   deps.cache?.set(ctx.tenantId, have);
   return have;
 }
@@ -230,6 +273,55 @@ export async function subjectsReady(ctx: TenantContext, deps: MatchDeps = {}): P
   return s.vectors.length > 0 || s.missing.length > 0;
 }
 
+/**
+ * The subject phase: every subject still without a vector, embedded with all the time there is.
+ * A subject that failed is counted once per run on the brand's state, and set aside once it has
+ * failed on SUBJECT_FAILS_TO_SET_ASIDE separate runs; one that succeeded is forgotten there.
+ */
+async function embedMissing(ctx: TenantContext, subjects: SubjectVectors, stopBy: number, deps: MatchDeps): Promise<void> {
+  const clock = deps.clock ?? Date.now;
+  const made = await embedInWaves(ctx.region, subjects.missing.map(subjectDocument), SUBJECT_TASK, stopBy, { embed: deps.embed, clock });
+  const still: MapSubject[] = [];
+  let changed = false;
+  subjects.missing.forEach((s, i) => {
+    const got = made[i];
+    const v = vectorOf(got);
+    if (v) {
+      subjects.vectors.push({ id: s.id, vector: v });
+      if (subjects.fails[s.id]) {
+        delete subjects.fails[s.id];
+        changed = true;
+      }
+      return;
+    }
+    if (got === "failed" && !subjects.failedThisRun.has(s.id)) {
+      subjects.failedThisRun.add(s.id);
+      subjects.fails[s.id] = (subjects.fails[s.id] ?? 0) + 1;
+      changed = true;
+      if (subjects.fails[s.id]! >= SUBJECT_FAILS_TO_SET_ASIDE) {
+        subjects.setAside.push(s.id);
+        console.warn(`[publishers] ${ctx.tenantId}: a subject failed to embed on ${SUBJECT_FAILS_TO_SET_ASIDE} runs and is set aside`);
+        return;
+      }
+    }
+    still.push(s);
+  });
+  subjects.missing = still;
+  if (changed) {
+    // Only subjects still on the map are kept, so the record stays small.
+    const onMap = new Set([...subjects.missing, ...subjects.vectors].map((s) => s.id).concat(subjects.setAside));
+    const fails = Object.fromEntries(Object.entries(subjects.fails).filter(([id]) => onMap.has(id)));
+    await patchBrandState(ctx, { subjectFails: fails }, deps).catch(() => undefined);
+  }
+}
+
+/**
+ * Each title's subjects, in order (titles come newest first): `[]` when matched to none, `null`
+ * while it waits. It waits when the brand has no map or no subject with a vector, when any subject
+ * is still to be embedded after the subject phase (a match against part of the map would be final
+ * and wrong), or when time runs out before its wave. One batch on the meter for everything embedded
+ * here. The brand's subject vectors are kept in `deps.cache` for the rest of a run or a request.
+ */
 export async function matchTitles(ctx: TenantContext, titles: readonly string[], stopBy: number, deps: MatchDeps = {}): Promise<Array<string[] | null>> {
   const pending = () => titles.map(() => null);
   if (!titles.length) return [];
@@ -241,29 +333,17 @@ export async function matchTitles(ctx: TenantContext, titles: readonly string[],
   const titleVectors = await embeddingBatch(
     ctx,
     "publisher_titles",
-    async () => {
-      // The subjects still without a vector first: with none yet, nothing can be matched, so they may
-      // take all the time; once some have vectors, at most half of it, so titles are matched too.
-      if (subjects.missing.length) {
-        const now = clock();
-        const until = subjects.vectors.length ? now + Math.floor((stopBy - now) / 2) : stopBy;
-        const made = await embedInWaves(ctx.region, subjects.missing.map(subjectDocument), SUBJECT_TASK, until, { embed: deps.embed, clock });
-        const still: MapSubject[] = [];
-        subjects.missing.forEach((s, i) => {
-          const v = made[i];
-          if (v) subjects.vectors.push({ id: s.id, vector: v });
-          else still.push(s);
-        });
-        subjects.missing = still;
-      }
-      if (!subjects.vectors.length) return titles.map(() => null);
+    async (): Promise<Embedded[]> => {
+      if (subjects.missing.length) await embedMissing(ctx, subjects, stopBy, deps);
+      // Every subject must have its vector before any title is matched for good.
+      if (subjects.missing.length || !subjects.vectors.length) return titles.map(() => "skipped");
       return embedInWaves(ctx.region, titles.map((content) => ({ content: content.slice(0, LIMITS.TITLE) })), TITLE_TASK, stopBy, { embed: deps.embed, clock });
     },
     { db: deps.db },
-  ).catch(() => titles.map(() => null));
-  if (!subjects.vectors.length) return pending();
+  ).catch((): Embedded[] => titles.map(() => "skipped"));
+  if (subjects.missing.length || !subjects.vectors.length) return pending();
   return titles.map((_, i) => {
-    const v = titleVectors[i];
+    const v = vectorOf(titleVectors[i]);
     return v ? subjectsFor(v, subjects.vectors) : null;
   });
 }

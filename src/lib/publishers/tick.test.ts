@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { forTenant } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import { dayDocId, daysBefore } from "./posts";
-import { cleanSlotOf, inCleanSlot, isScanTick, runPublisherChecks, type PublisherTickDeps } from "./tick";
+import { refreshBrandDue } from "./brandState";
+import { cleanSlotOf, inCleanSlot, isScanTick, rotated, runPublisherChecks, type PublisherTickDeps } from "./tick";
 
 /**
  * The scheduled job: setups first, then the checks due on a scan tick, then each brand's clean-up
@@ -93,6 +95,8 @@ describe("the publishers job", () => {
     expect(isScanTick(t)).toBe(false);
     seedPublisher("pub_cccccccccccc", "ten_B", { status: "finding", feedUrl: null, nextCheckAt: null, lastCheckAt: null });
     seedPublisher("pub_dddddddddddd", "ten_A", { nextCheckAt: new Date(SCAN).toISOString() });
+    // As the store does whenever it saves a publisher: the brand's due record is kept.
+    for (const id of ["ten_A", "ten_B"]) await refreshBrandDue({ tenantId: id, region: "us", source: "system" }, { db });
     const r2 = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
     expect(r2).toMatchObject({ due: 2, setups: 1, checks: 2, scanned: false });
     expect(db.raw("publishers", "pub_cccccccccccc")!.status).toBe("watching");
@@ -142,20 +146,64 @@ describe("the publishers job", () => {
     expect(r).toMatchObject({ checks: 0, setups: 0 });
   });
 
-  it("cleans a brand that lost the grant but still has days, only when its marker is more than a day old", async () => {
+  it("cleans a brand that lost the grant but still has days: with no marker yet, or one more than a day old", async () => {
     vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers");
     const ahead = (slot: number) => SCAN + ((slot - (Math.floor(SCAN / TICK) % 720) + 720) % 720) * TICK;
     t = ahead(cleanSlotOf("ten_B"));
     const old = dayDocId("ten_B", daysBefore(t, 120));
     db.seed("publisher_days", old, { tenantId: "ten_B", day: daysBefore(t, 120), posts: {}, c: {} });
-    // No marker: never had a clean up, so nothing is read past one look.
-    await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
-    expect(db.raw("publisher_days", old)).toBeDefined();
-    db.seed("publisher_days", `pd_ten_B_state`, { tenantId: "ten_B", cleanedThrough: daysBefore(t, 125), cleanedAt: new Date(t - 3 * DAY).toISOString() });
-    const r = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
-    expect(r.cleaned).toBe(1);
-    expect(r.brands).toBe(0);
+    // No marker (it lost the grant before its first clean up): one small look finds days, and they go.
+    let r = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
+    expect(r).toMatchObject({ cleaned: 1, brands: 0 });
     expect(db.raw("publisher_days", old)).toBeUndefined();
+    // A marker an hour old: left alone; three days old: cleaned again.
+    db.seed("publisher_days", old, { tenantId: "ten_B", day: daysBefore(t, 120), posts: {}, c: {} });
+    db.seed("publisher_days", "pd_ten_B_state", { tenantId: "ten_B", cleanedThrough: daysBefore(t, 125), cleanedAt: new Date(t - 3_600_000).toISOString() });
+    expect((await runPublisherChecks({ deadlineMs: t + 40_000 }, deps)).cleaned).toBe(0);
+    db.seed("publisher_days", "pd_ten_B_state", { tenantId: "ten_B", cleanedThrough: daysBefore(t, 125), cleanedAt: new Date(t - 3 * DAY).toISOString() });
+    r = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
+    expect(r.cleaned).toBe(1);
+    // A brand that never had days costs one look and nothing more.
+    expect(db.raw("publisher_days", "pd_ten_A_state")).toBeUndefined();
+  });
+
+  it("costs one small read for a brand with nothing due, and reads its publishers once one is", async () => {
+    seedPublisher("pub_aaaaaaaaaaaa", "ten_A", { nextCheckAt: new Date(SCAN + DAY).toISOString() });
+    // The scan reads every brand and keeps its due record.
+    await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
+    expect(db.raw("publisher_days", "pd_ten_A_state")).toMatchObject({ nextDueAt: new Date(SCAN + DAY).toISOString(), finding: 0 });
+    t = SCAN + TICK;
+    const before = db.collectionCalls("publishers");
+    const quiet = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
+    // Both brands have a record from the scan, and nothing due: each costs that one read.
+    expect(quiet).toMatchObject({ brands: 2, read: 0, due: 0 });
+    expect(db.collectionCalls("publishers") - before).toBe(0);
+    // A brand with no record yet is read once and given one.
+    await forTenant({ tenantId: "ten_B", region: "us", source: "system" }, db).publisherDays.delete("pd_ten_B_state");
+    expect((await runPublisherChecks({ deadlineMs: t + 40_000 }, deps)).read).toBe(1);
+    expect((await runPublisherChecks({ deadlineMs: t + 40_000 }, deps)).read).toBe(0);
+    // Its check falls due: read, and checked.
+    t = SCAN + DAY + TICK;
+    const busy = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
+    expect(busy).toMatchObject({ read: 1, due: 1, checks: 1 });
+  });
+
+  it("starts with a different brand each tick", () => {
+    const brands = ["a", "b", "c"];
+    expect(rotated(brands, 0)).toEqual(["a", "b", "c"]);
+    expect(rotated(brands, TICK)).toEqual(["b", "c", "a"]);
+    expect(rotated(brands, 2 * TICK)).toEqual(["c", "a", "b"]);
+    expect(rotated([], TICK)).toEqual([]);
+  });
+
+  it("claims, reads and saves nothing for a brand whose posts wait but which has no subjects", async () => {
+    const day = "2026-12-01";
+    seedPublisher("pub_aaaaaaaaaaaa", "ten_A", { nextCheckAt: new Date(SCAN + DAY).toISOString(), pending: `${day}:0123456789abcdef`, waiting: 1 });
+    const updated = db.raw("publishers", "pub_aaaaaaaaaaaa")!.updatedAt;
+    const r = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
+    expect(r.drained).toBe(0);
+    expect(db.raw("publishers", "pub_aaaaaaaaaaaa")!.updatedAt).toBe(updated);
+    expect(db.raw("publishers", "pub_aaaaaaaaaaaa")!.leaseUntil).toBeUndefined();
   });
 
   it("deletes a brand's days 120 days old once a day, in the brand's own slot", async () => {

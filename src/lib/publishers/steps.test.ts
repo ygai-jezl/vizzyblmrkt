@@ -8,7 +8,8 @@ import { TITLE_MATCH, WAVE, type MapSubject, type SubjectSet } from "./match";
 import { dayDocId, lastDays, postHash } from "./posts";
 import { advancePublisher, advancePublisherSteps, learningUntil, nextStep, type StepDeps } from "./steps";
 import { updatePublisher, watchPublisher } from "./store";
-import { NO_FEED_MESSAGE, PROBLEM_TEXT } from "./words";
+import { refreshBrandDue } from "./brandState";
+import { NO_FEED_MESSAGE, PROBLEM_TEXT, unsortableText } from "./words";
 
 /**
  * A publisher's life against a made-up site, The Health Desk: its feed found from the site, a
@@ -398,10 +399,18 @@ describe("the daily check", () => {
     const p = await watched(`${W}/`);
     expect(pendingEntries(p.pending)).toHaveLength(3);
     expect(embed).not.toHaveBeenCalled();
-    const before = db.collectionCalls("publisher_days");
+    // What keeping the brand's due record costs (it sits in the same list as the days).
+    let before = db.collectionCalls("publisher_days");
+    await refreshBrandDue(ctx, { db });
+    const record = db.collectionCalls("publisher_days") - before;
+    before = db.collectionCalls("publisher_days");
+    const saved = db.raw("publishers", p.id)!.updatedAt;
     const ran = await advancePublisherSteps(ctx, p.id, t + 60_000, { ...deps, drain: true });
-    expect(ran.steps).toEqual(["drain"]);
-    expect(db.collectionCalls("publisher_days")).toBe(before);
+    // Nothing to match against: no day read (only the brand's state, read once for subjects set
+    // aside, and its due record kept), and the publisher not saved.
+    expect(ran.steps).toEqual([]);
+    expect(db.collectionCalls("publisher_days") - before).toBe(record + 1);
+    expect(db.raw("publishers", p.id)!.updatedAt).toBe(saved);
     expect(ran.publisher!.waiting).toBe(3);
   });
 
@@ -431,9 +440,40 @@ describe("the daily check", () => {
     db.collection = real;
     warn.mockRestore();
     const stored = db.raw("publishers", p.id)!;
-    expect(stored.failures).toBe(1);
-    expect(stored.nextCheckAt).toBe(new Date(t + 24 * 3_600_000).toISOString());
+    // Our own side failed, not their feed: honest words, never counted toward needing a person, and a wait that grows.
+    expect(stored).toMatchObject({ problem: "check_failed", errors: 1, failures: 0, status: "watching" });
+    expect(PROBLEM_TEXT.check_failed).toBe("Something went wrong on our side while checking this publisher. We'll try again.");
+    expect(stored.nextCheckAt).toBe(new Date(t + 3_600_000).toISOString());
     expect(nextStep({ ...p, nextCheckAt: stored.nextCheckAt as string }, t + 60_000)).toBeNull();
+    // Again and again: 2 hours, 4 hours, and so on up to a day, and still not needing a person.
+    for (const wait of [2, 4, 8, 16, 24, 24]) {
+      t = Date.parse(db.raw("publishers", p.id)!.nextCheckAt as string);
+      db.collection = ((name: string) => {
+        if (name === "publisher_days") throw new Error("write failed");
+        return real(name);
+      }) as typeof db.collection;
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      await advancePublisher(ctx, p.id, t + 60_000, deps);
+      db.collection = real;
+      expect(db.raw("publishers", p.id)!.nextCheckAt).toBe(new Date(t + wait * 3_600_000).toISOString());
+    }
+    expect(db.raw("publishers", p.id)).toMatchObject({ status: "watching", failures: 0, errors: 7 });
+    // Once a check works, the note goes.
+    t = Date.parse(db.raw("publishers", p.id)!.nextCheckAt as string);
+    await advancePublisher(ctx, p.id, t + 60_000, deps);
+    expect(db.raw("publishers", p.id)).toMatchObject({ problem: null, errors: 0 });
+  });
+
+  it("counts the posts that waited past the pending list's size, so they are never lost silently", async () => {
+    deps = { ...deps, loadSubjects: async () => ({ subjects: [], stored: new Map() }) };
+    let p = await watched(`${W}/`);
+    const old = Array.from({ length: 999 }, (_, i) => `2026-11-${String(1 + (i % 28)).padStart(2, "0")}:${i.toString(16).padStart(16, "0")}`);
+    Object.assign(db.raw("publishers", p.id)!, { pending: old.join(","), waiting: 999, nextCheckAt: new Date(t).toISOString() });
+    web.set(`${W}/feed/`, { body: rss(["/a", "One", "2026-12-02"], ["/b", "Two", "2026-12-02"], ["/c", "Three", "2026-12-02"]), type: "application/rss+xml" });
+    p = (await advancePublisher(ctx, p.id, t + 60_000, deps))!;
+    expect(p.waiting).toBe(1_000);
+    expect(p.dropped).toBe(2);
+    expect(unsortableText(p.dropped)).toBe("2 older posts came in too many at once to sort, so they don't count toward your subjects.");
   });
 
   it("saves only while it holds its lease, and a person's change meanwhile wins over the step's schedule", async () => {

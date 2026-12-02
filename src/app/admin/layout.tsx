@@ -53,6 +53,7 @@ import { isLoopsEnabled } from "@/lib/loops/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isAssetTranslationsEnabled, isLanguageReadersEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
+import { vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteEnabled, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
@@ -277,6 +278,7 @@ export default async function AdminLayout({
               vizzyPaste={isVizzyPasteEnabled()}
               assetTranslations={isAssetTranslationsEnabled()}
               pageLanguages={isPageLanguagesEnabled()}
+              vizzyChatDays={vizzyChatExpiryDays()}
             >
               {shell}
             </ShellProvider>

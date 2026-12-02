@@ -18,7 +18,11 @@ import {
   addChatUsage,
   subAgentBuilt,
   chatTurnActions,
+  agentErrorCode,
+  agentSessionOpen,
 } from "@/lib/agents/agentRuntime";
+import { CHAT_ENDED_MESSAGE } from "@/lib/agents/chatExpiry";
+import { isVizzyChatExpiryEnabled } from "@/lib/agents/flags";
 import { mintCanvasContextOrNull } from "@/lib/canvas/auth";
 import { getTenantById } from "@/lib/tenant/registry";
 import { normalizeLocale } from "@/lib/i18n/locale";
@@ -124,6 +128,7 @@ export async function POST(req: Request) {
       };
 
       let resolvedSession = sessionId ?? null;
+      const chatExpiry = isVizzyChatExpiryEnabled();
       // Vizzy's own model calls this turn, by model: counted for the brand however the turn ends.
       const tokens = new Map<string, ModelTokens>();
       // The agent's stream had started: a turn that breaks after this may have used tokens it never reported.
@@ -134,13 +139,37 @@ export async function POST(req: Request) {
       let finished = false;
       let built = false;
       try {
+        // VIZZY_CHAT_EXPIRY_ENABLED (ADR-0035): a chat the browser still holds may have been deleted,
+        // and the engine would make it again by itself with Google's 365 day default and nothing
+        // of the old chat. Say it has ended instead. A check that couldn't tell goes on as before.
+        if (resolvedSession && chatExpiry) {
+          const open = await agentSessionOpen(userId, resolvedSession).catch((err: unknown) => {
+            console.warn("[agent-chat] chat check failed:", agentErrorCode(err));
+            return null;
+          });
+          if (open === false) {
+            emit({ type: "error", message: CHAT_ENDED_MESSAGE });
+            emit({ type: "done" });
+            return;
+          }
+        }
+
         // A stable session id is needed for multi-turn continuity. Mint one if
         // the client didn't supply it; degrade to runtime auto-create on failure.
         if (!resolvedSession) {
           try {
             resolvedSession = await createAgentSession(userId);
           } catch (err) {
-            console.warn("[agent-chat] session create failed, auto-creating:", err);
+            if (chatExpiry) console.warn("[agent-chat] session create failed:", agentErrorCode(err));
+            else console.warn("[agent-chat] session create failed, auto-creating:", err);
+          }
+          // VIZZY_CHAT_EXPIRY_ENABLED (ADR-0035): never a turn without a chat of our own, since one
+          // the engine made by itself would keep Google's 365 day default. The browser shows its
+          // own retry message for an error with no words, and nothing is counted.
+          if (!resolvedSession && chatExpiry) {
+            emit({ type: "error" });
+            emit({ type: "done" });
+            return;
           }
         }
 

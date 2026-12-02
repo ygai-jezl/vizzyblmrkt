@@ -6,7 +6,9 @@ import {
   compositeUserId,
   createAgentSession,
   listAgentSessions,
+  agentErrorCode,
 } from "@/lib/agents/agentRuntime";
+import { isVizzyChatExpiryEnabled } from "@/lib/agents/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,10 +30,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "agent_not_configured" }, { status: 503 });
   }
   try {
+    // With VIZZY_CHAT_EXPIRY_ENABLED on this throws rather than make a chat without its expiry.
     const sessionId = await createAgentSession(compositeUserId(ctx));
     return NextResponse.json({ sessionId });
   } catch (err) {
-    console.error("[agent-session] create failed:", err);
+    if (isVizzyChatExpiryEnabled()) console.error("[agent-session] create failed:", agentErrorCode(err));
+    else console.error("[agent-session] create failed:", err);
     return NextResponse.json({ error: "session_create_failed" }, { status: 502 });
   }
 }

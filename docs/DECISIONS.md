@@ -4,6 +4,296 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0036 · Anything deleted is anonymised in the BigQuery mirror (2026-12-01)
+
+Context: the firestore-bigquery-export extension (0.3.2) mirrors `signups` and `email_events` into
+each region's dataset (`waitlist_us`, `waitlist_eu`, `waitlist_asia`), and its
+`<collection>_raw_changelog` keeps every version of a document: `data` after each change,
+`old_data` before it, and a DELETE row whose `old_data` holds the whole record. So an erased
+person and a deleted launch's sign-ups stayed in BigQuery with names, address, phone, tokens,
+answers, metadata and the voice chat transcript. The ontology recorded this as `BQ_GAP`, and the
+data processing agreement's draft could not say an erased person leaves BigQuery. The owner
+answered on 30 Nov 2026: anonymise their identifiable information but keep their data. This is
+piece 2 of the plan to make the agreement true, behind `BQ_ANONYMISE_DELETED_ENABLED` (server,
+off). Piece 1, Vizzy chats deleted 180 days after they start, is ADR-0035, just below. A review found the first design leaked a link through BigQuery's job history;
+this record describes the reworked one. No new service, scheduler job, secret, dependency,
+Firestore store, index or rules change. Two infra changes in `infra/bigquery-analytics/setup.sh`,
+asked first: `iam` and a new `timetravel` step.
+
+### Decided
+
+1. **A sweep, not a job per erase.** Records leave Firestore through a person's erase (sign-ups
+   and email events), a product user's erase (their email events) and a launch's deletion (its
+   sign-ups; its email events stay, a gap the ontology records). Email events have no time to
+   live. Every one of those paths deletes the document, so a DELETE row in the changelog is the
+   one signal, and the sweep also covers people erased before it existed, with no ids kept
+   anywhere to drive it.
+2. **The rewrite happens entirely in BigQuery** (`src/lib/analytics/anonymise.ts`). BigQuery keeps
+   a job's text and query parameters for about 180 days (jobs.get, INFORMATION_SCHEMA.JOBS), and a
+   sign-up's document id is a hash of its launch and email, so a job that carried an id beside its
+   token would let anyone with job history relink the rows. Each try is one multi-statement query
+   per table, built from constants only, with no query parameters:
+   - a temp table of the documents due: each document (by its Firestore id, `document_id` when
+     set, else the last part of `document_name`) with a DELETE older than 25 hours whose id isn't
+     a token yet, its cut (the latest such DELETE), the collection path of that DELETE's name, and
+     a token, `anon_` and a `GENERATE_UUID()` without dashes, at most 5,000 documents by a checked
+     whole number in `LIMIT`. It reads only DELETE rows' id, name, operation and time, never
+     `data`. It is made before the error handler, so a missing table or dataset fails the script
+     with BigQuery's own error;
+   - inside a BEGIN block: the counts into variables, then, only if a document is due, one UPDATE
+     that rewrites every row of those documents at or before the cut that isn't marked yet (the
+     mark is the source of truth). One statement, so a document is never half done, and a clash
+     (the streaming buffer, another job) changes nothing. Then the temp table is dropped. On any
+     error in the block, the handler drops it and `RAISE;` passes the original error on unchanged;
+   - a SELECT of three counts: documents done, rows changed, documents left. That is the only
+     result the app reads.
+   No id, token or value appears in the job's text, its parameters or its result; a test checks
+   every literal in the script is a constant or a kept field's path. The temp table, the only place
+   that pairs an id with its token, lives for the seconds the script runs. Whether BigQuery keeps a
+   dropped temp table in its hidden dataset's time travel isn't documented.
+3. **What a rewritten row becomes.** `data` and `old_data` are rebuilt from the keep-lists in SQL
+   (`TO_JSON_STRING` of a `STRUCT`, generated from the rule tables in TypeScript, so a new field is
+   dropped by default) plus `"_anon":true`. A DELETE row's NULL `data` becomes the mark alone; a
+   NULL `old_data` stays NULL. `document_id` becomes the token and `document_name` the DELETE's
+   collection path plus the token. `event_id` is cleared to an empty string (the schema requires a
+   value). Rows after the cut (a person who joined again with the same address) stay as they are.
+4. **The keep-lists:**
+   - sign-ups keep `tenantId`, `campaignId`, `status`, `createdAt`, `updatedAt`, `verifiedAt` (as
+     strings), `amountReferred`, the UTM `source`, `medium` and `campaign` cut to 100 characters
+     each (`content` and `term` go), the referrer's registered domain only (`NET.REG_DOMAIN`, which
+     also drops IP addresses and personal subdomains), and `referredBySignupToken` as the constant
+     `referred`, so the typed view's `referred_by_token IS NOT NULL` still holds;
+   - email events keep `tenantId`, `campaignId`, `journeyId`, `nodeId`, `variantId`, `type` and
+     `ts`, and `signupId` and `personId` become the document's token when they were set;
+   - everything else goes: names, email, phone, referral and verification tokens, the referral
+     link, site source, answers, metadata, the voice chat transcript and AI's summary of it,
+     locale, click links, and message, enrolment and connection ids.
+5. **One random token per document.** The token comes from `GENERATE_UUID()`, never from the person
+   or the id. A document's rows share it, so its versions still add up; documents can't be linked
+   to each other or back to a person. Every rewritten row takes the one name, so imported rows
+   named in the `(default)` database (the backfill script's naming, whatever the region) join the
+   deleted document.
+6. **What analytics see.** Live documents are untouched: the UPDATE only reaches rows at or before
+   a document's latest DELETE. Deleted documents were already out of the typed views
+   (`operation != 'DELETE'`), and each anonymised document still ends in its DELETE. One thing
+   changes: an imported copy of a deleted document in the EU or Asia dataset, named in
+   `(default)`, used to count as a live document in the latest views; it now joins its deleted
+   document and stops counting, which corrects an overcount. Anyone reading `_raw_changelog`
+   directly sees the anonymised rows.
+7. **When it runs.** The lifecycle tick runs every 2 minutes (`infra/lifecycle/setup.sh`
+   scheduler, `*/2 * * * *`). The sweep has two windows a day, 03:00 to 05:00 and 15:00 to 17:00
+   UTC, judged by when the tick started, so each window gives 60 tries. On each tick in a window
+   it tries every region and table this instance hasn't settled in the window (done with nothing
+   left, or nothing it can do), side by side; the window's last tick tries them all again to
+   confirm. The sweep is idempotent, so a repeat is safe. A table another instance settled costs
+   one more try that finds nothing due: a read of the DELETE rows' id, name, operation and time
+   columns, which is small but is a scan of those columns, billed like any query.
+8. **Its budget.** The lane starts with the tick, beside the journeys rather than after them: it
+   only submits BigQuery jobs and waits, with no brand read, no Firestore and little memory. It
+   waits for its jobs until 100 seconds after the tick started (the route stops at 105 seconds; the
+   scheduler gives up at 120). A job still running then finishes in BigQuery and its result isn't
+   read. That table is held on this instance for the next 5 ticks (10 minutes), so a slow job
+   isn't joined by a queue of copies (BigQuery queues about 20 mutating statements a table and
+   bills each one's reads); then it is tried again and finds what is left. Two jobs on one table
+   at once: the second either fails with a concurrent update (tried next tick) or runs after the
+   first and finds those rows already renamed.
+9. **Errors and alerts.** A streaming buffer clash or a concurrent update tries again next tick.
+   A missing table or dataset fails the script's first statement with BigQuery's own error
+   (reason `notFound`); its message tells a table from a dataset. Logs carry counts and stable
+   codes only, as WARNING lines with `jsonPayload.code`:
+   - `BQ_ANONYMISE_MISSING`: a dataset named in `BQ_DATASET_*` isn't there (also any not found
+     error that doesn't name a table);
+   - `BQ_ANONYMISE_DENIED`: a 403;
+   - `BQ_ANONYMISE_WINDOW_LEFT`: the window's last try finished with documents still due;
+   - `BQ_ANONYMISE_WINDOW_FAILED`: the window's last try didn't finish. A table held for this
+     instance's slow job, or a concurrent update while this instance has a job pending on it, is
+     that job still working, not a failure.
+   A region with no dataset configured, or a dataset with no changelog table (`setup.sh datasets`
+   makes all three, but a copy without the EU or Asia region deploys no export there, so nothing
+   is mirrored), is nothing to do, at INFO, and settles for the window.
+10. **Independent of `ANALYTICS_BQ_ENABLED`**: the extensions mirror every change whatever that
+    switch says. A local run keeps it off (the emulators have no BigQuery), and
+    `npm run selfhost -- --apply addon:bigquery` turns it on with the other BigQuery switches after
+    running `iam` and `timetravel`.
+11. **By hand.** `scripts/bq-anonymise.ts` runs the same script on a named project, dataset and
+    region with the operator's own credentials: a dry run by default (the due list and counts, no
+    change), `--apply` to rewrite. It prints counts only and refuses demo-* projects. It is the
+    check on a seeded scratch dataset on dev before the switch goes on.
+
+### The wait, and late deliveries
+
+The export writes each change to BigQuery from its trigger function, with the event's own time
+as the row's `timestamp`. A change can land late two ways: the trigger's events are kept 24 hours
+by Eventarc, retried with backoff from 10 to 600 seconds, and a failed write goes to the
+extension's Cloud Tasks queue, which tries 5 times with backoff from 60 seconds (about 15 minutes
+of gaps plus each try's run). So a version can land up to about 25 hours after its event. The
+sweep waits 25 hours after the DELETE. A version that lands while its rows are still in the
+streaming buffer makes the UPDATE fail as a whole, so that table waits for the next tick.
+
+Residual risk: a version that lands more than 25 hours after the delete (only if the trigger's
+retention was raised, the task queue was backed up for over an hour, or a backfill import read a
+document just before its delete and wrote it after) stays under the original id with no DELETE.
+It shows in the latest views as a live document with the person's data, and the sweep never
+reaches it. `setup.sh validate` would show it as BigQuery counting more than Firestore. If the
+trigger is confirmed to make a single delivery attempt, the wait could come down to about 2 hours.
+
+### Timings
+
+- **To anonymised:** a delete becomes due 25 hours later. Due inside a window, it is done within
+  that window. Due just after a window ends, it waits 10 hours for the next one: within 35 hours
+  of the delete, plus the few minutes of the tick and the job.
+- **With failed windows** (every try fails, or its last try fails before the table settled),
+  each adds 12 hours: within 47 hours with one, 59 with two, 71 with three in a row.
+- **The agreement's words: "within three days".** That holds even with three failed windows in a
+  row (71 hours). Two days would hold with one failed window but not with two.
+- **Gone from BigQuery:** after the rewrite, the earlier versions stay readable through time
+  travel for 48 hours, then 7 days in Google's fail safe, which can't be queried, shortened or
+  extended, and which only Google support can restore. So they are gone within 35 hours plus 9
+  days (about 10 and a half days) of the delete, just under 11 days with one failed window, about
+  11 and a half with two, and just under 12 with three. The agreement's "gone within 14 days"
+  holds in each.
+
+### Infra (dev, then prod, asked first)
+
+- `setup.sh iam` creates the project custom role `yougrowChangelogRewriter`, with only
+  `bigquery.tables.get`, `bigquery.tables.getData` and `bigquery.tables.updateData`, and grants it
+  to the App Hosting runtime service account on each `signups_raw_changelog` and
+  `email_events_raw_changelog` table, at table level: no table delete or schema change. It already
+  granted `bigquery.jobUser` on the project (which holds `bigquery.jobs.create`) and `dataViewer`
+  on each dataset. A changelog table that isn't there yet is named: the sweep can't run on it
+  until the extension creates it. `setup.sh verify` shows each table's grants and the job role.
+- `setup.sh timetravel` sets each dataset's maximum time travel to 48 hours, the shortest BigQuery
+  allows (from the default 7 days), with `bq update --dataset=true --max_time_travel_hours=48`.
+
+### Cost
+
+A try with nothing due (the normal case) reads only the id, name, operation and time columns of
+the changelog table, about 200 bytes a row (the name is the longest), and runs no UPDATE: a table
+of a million rows costs about 200 MB a try, billed at the on demand rate (10 MB at least). A try with documents due also
+reads `data` and `old_data` once, in the UPDATE. A table that settles is tried about twice a
+window on each instance that serves a tick (once, and on the last tick); one that keeps clashing
+can be tried up to 60 times a window, and a slow job holds its table for 10 minutes. The shorter
+time travel keeps fewer old bytes.
+
+### Gaps we accept
+
+- A late version past the 25 hour wait stays live (above).
+- Four failed windows in a row take the anonymising past three days (83 hours).
+- The referrer keeps its registered domain, so a person who came from their own site (their own
+  domain) keeps that domain as the referrer.
+- A very large deletion takes a try per 5,000 documents a table; a window holds 60 tries.
+- The kept fields stay as the brand wrote them: a UTM source, medium or campaign that carries a
+  person's identifier keeps up to 100 characters of it. Kept rows of a very small launch might
+  narrow down to a person by time and tags.
+- The sweep reads documents deleted from Firestore. A copy someone made of the dataset (an export,
+  a scheduled query, a spreadsheet) is outside it.
+- Imported copies of live documents in the EU and Asia datasets, named in `(default)`, still count
+  twice in the latest views; that predates this and is not changed here.
+
+### Rollback
+
+The switch off, or a revert: the sweep stops and the changelog keeps every new version, as before.
+Rows already anonymised stay anonymised; within the 2 day time travel window a table can be read
+`FOR SYSTEM_TIME AS OF` an earlier time if a rewrite must be undone. The table grants can be
+removed with `bq remove-iam-policy-binding` and the role with `gcloud iam roles delete`, and the
+time travel window raised again with `bq update --dataset=true --max_time_travel_hours=168`.
+
+---
+
+## ADR-0035 · Vizzy chats are deleted 180 days after they start (2026-12-01)
+
+Context: the data processing agreement says chats with Vizzy are kept 180 days. Vizzy's chats are
+Agent Engine sessions, and nothing set their expiry, so Google's default applied: a session is
+deleted 365 days after it is made. When making a session failed, the chat route also streamed with
+no session, and the engine then made one itself, with that default. The owner approved the plan on
+30 Nov 2026 (its PR 1). Switch `VIZZY_CHAT_EXPIRY_ENABLED` (server, off) and the setting
+`VIZZY_CHAT_DAYS`. No new service, store, index, rules change, dependency or Vizzy redeploy; one
+permission added to an existing custom role. ADR-0034 is the newest on dev; another pull request
+open at the same time may take this number first, so the number is taken at merge.
+
+### Decided
+
+1. **A chat is made with its expiry.** With the switch on, `createAgentSession`
+   (`src/lib/agents/agentRuntime.ts`) calls the engine's `async_create_session` with `user_id` and
+   `ttl`, the days in seconds (`15552000s` for 180). ADK 2.2.0's `AdkApp.async_create_session`
+   passes extra keyword arguments to `VertexAiSessionService.create_session`, which puts them in
+   the session's create config, and Google counts a create's ttl from the session's create time.
+2. **Its expiry is then set where it can't be seen.** The engine's declared class method schema
+   names only `user_id`, `session_id` and `state`, and ADK's answer is its own session (id, user,
+   state, events, last update) with no expiry, so the app can't tell whether the ttl was kept.
+   Unless the answer shows the right expiry (never later than wanted, and no more than an hour
+   sooner), the app sets `expireTime` to the start plus the days with `PATCH .../sessions/{id}?updateMask=expireTime` on the v1beta1 REST
+   API. The start is a moment before the create, so a chat never outlives its days. The one
+   exception is a one day chat: Google refuses an expiry less than 24 hours after the session was
+   made, so that one is set to 24 hours and 5 minutes after the create came back. With ADK 2.2.0
+   that is one PATCH per new chat, never per turn. The PATCH sends `expireTime`, not `ttl`, since
+   Google counts an update's ttl from the update. It needs `aiplatform.sessions.update`, added to
+   the runtime account's `reasoningEngineInvoker` custom role in `infra/agent/setup.sh`.
+3. **The fallback when the engine refuses the ttl.** The chat is made again with `user_id` only,
+   then the PATCH sets its expiry. A rate limit or an engine that isn't answering (429, 502, 503
+   or 504, `RESOURCE_EXHAUSTED`, `UNAVAILABLE` or `DEADLINE_EXCEEDED`, or no answer at all) is no
+   refusal: the create fails straight away rather than add a second create to the load. If that PATCH fails too, the chat would keep 365 days, so it is
+   deleted again (`async_delete_session`, best effort) and the create fails. When the ttl was taken
+   and only the PATCH failed, the chat is used and `agent_session_expiry_unconfirmed` is logged:
+   the engine took its expiry, and failing every chat on a check's error would stop Vizzy.
+4. **No turn without a chat of our own.** With the switch on, the chat route no longer streams
+   without a session when the create fails. It answers an `error` event with no words, which the
+   browser shows as its own retry message, and counts nothing. The session route already answered
+   502.
+5. **Chats made before: a backfill.** `scripts/vizzy-chat-expiry.ts` lists every session on the
+   engine (REST, 100 a page, following `nextPageToken`) with the operator's Application Default
+   Credentials, since the runtime account can't list. Each session that would go later than its
+   start plus the days is set to the later of that and 24 hours from now. Google's documented
+   minimum is 24 hours after a session was made; the floor of 24 hours from now also keeps every
+   time set in the future, so a chat already older than its days goes the next day. A chat due
+   sooner is left alone, so a second run changes nothing. A 429 or 503 answer, on a list page or a
+   PATCH, is asked again after 1, 2 and 4 seconds, and the list stops with an error after 10,000
+   pages of 100 as well as on a page token seen twice. The app itself never waits to retry: a chat
+   shouldn't take seconds to start. A dry run by default, `--apply` to change, counts only.
+6. **Logs carry codes only.** `agentErrorCode` keeps the part of an error before its detail, so
+   no log line holds a session id, a user id or the engine's words. The script prints counts only.
+7. **Words.** While the switch is on, What YouGrow learned says each chat is deleted its days
+   after it starts, and Paste a list that a paste stays in the chat history until then; off, both
+   keep today's words. The How to drawer gets the days from the admin shell. The ontology's
+   `vizzy_chat` erase is a retention path while the switch is on.
+8. **The days.** `VIZZY_CHAT_DAYS`: whole days from 1 to 365, 180 when unset. More than 365 counts
+   as 365, since a longer setting would keep chats past Google's own default and defeat the
+   switch. A change reaches new chats; running the script again moves older chats earlier, never
+   later.
+9. **A chat that ended while its page stayed open.** The browser keeps its chat until the page is
+   reloaded, and the engine's runner (ADK's AdkApp builds it with `auto_create_session`) makes a
+   missing session again by itself, with Google's 365 day default and none of the old chat. So
+   with the switch on, before a turn in a chat the browser names, the route reads that session
+   (`GET .../sessions/{id}`, the session alone, never its events; `aiplatform.sessions.get` joins
+   the custom role). Gone, someone else's or past its expiry: the turn answers "This chat has
+   ended, so Vizzy can't add to it. Reload the page to start a new chat." and runs nothing. A read
+   that can't tell (a 403 before the role step, say) goes on as before. The browser has no way to
+   start a new chat by itself, so the reload is the way, and no other chat is ever used in its
+   place. One light read per turn after a chat's first.
+
+### Order
+
+Dev, then prod: grant the permissions (`bash infra/agent/setup.sh roles <project>`), turn the
+switch on, check that a new chat's `expireTime` is its start plus 180 days and whether the engine
+took the ttl (no `create with ttl refused` in the log), then run the script as a dry run and again
+with `--apply`.
+
+### Gaps we accept
+
+- A member's chats aren't deleted sooner when they leave the team or ask.
+- A chat whose ttl was taken but whose PATCH failed has an expiry nobody has checked until the
+  script runs again.
+- A chat already open in a browser before the switch keeps 365 days until the script runs.
+
+### Rollback
+
+Turn the switch off: new chats are made as before, with Google's 365 days, and the chat route
+falls back to the engine's own session again. Expiries already set stay; nothing moves them later.
+Or revert; `infra/agent/setup.sh roles` from before this change syncs the role back without
+`aiplatform.sessions.update` and `.get`.
+
+---
+
 ## ADR-0034 · Work keys: a person's coding agent works from Work through an MCP server in the app, and its Claude Code chats are kept as coding sessions (K's Work slice) (2026-11-28)
 
 Context: Work (ADR-0020) holds a team's tasks and its daily log, but a coding agent such as
@@ -529,7 +819,8 @@ is Work's Log drafts.
    the Gemini API (decision 25).
 5. **The summary lives on the sign-up** (decision 17): `aiConversation.insight` (summary, topics,
    model, prompt version, when, state, tries). Erase, export and launch deletion already cover it;
-   the BigQuery mirror keeps it after an erase, as it keeps the transcript (`BQ_GAP`).
+   the BigQuery mirror kept it after an erase, as it kept the transcript, until ADR-0036: with
+   `BQ_ANONYMISE_DELETED_ENABLED` on, a sweep twice a day drops both there.
 6. **Admins only** (decision 41): the person view and `personTimelineView.ts` leave the summary and
    topics out on the server for a member, so they never reach the browser. Members see that a chat
    happened, and on which launch, as before.
@@ -599,7 +890,9 @@ every 6 hours rather than every 10 minutes, so 10,000 chats cost about 40,000 re
 
 ### Gaps we accept
 
-- The BigQuery mirror keeps a summary after an erase, as it keeps the transcript (`BQ_GAP`).
+- The BigQuery mirror keeps a summary after an erase, as it keeps the transcript, until the sweep
+  of ADR-0036 drops them (within 35 hours, or 47 with one failed window, while
+  `BQ_ANONYMISE_DELETED_ENABLED` is on).
 - A launch with more than 500 summaries builds its themes from 500 of them, newest first by when AI
   read them among those the query returns.
 - Themes count only summaries made while their switch is on: turning it on later starts from the
@@ -5369,7 +5662,8 @@ Owner decisions (2026-11-19 and 2026-11-20):
   - Gaps are written down, not fixed: social engagement outside a person's erase and export,
     email jobs left by a contact erase, launch deletion leaving email rows and knowledge, counts
     without meanings, catalog history kept to 20, the one asset bucket for every region, the
-    BigQuery changelog keeping values after erasure, and Vizzy's chats.
+    BigQuery changelog keeping values after erasure (closed by ADR-0036's sweep), and
+    Vizzy's chats.
   - `registry.test.ts` enforces the rules: every erase and export path names a file that
     exports it, every search kind, alias and meaning is claimed by a type, each spine step has a
     type, and all text follows the house style.
@@ -5624,7 +5918,8 @@ Known gaps (also in the registry):
 - A product user's rows keep their `personId` after a contact erase while
   `AUDIENCE_ONE_VIEW_ENABLED` is off, because the product user is kept then.
 - `email_events` is mirrored to BigQuery per region, so `personId` appears there, and the
-  changelog keeps it after erasure, as it does for every mirrored field.
+  changelog keeps it after erasure, as it does for every mirrored field, until ADR-0036's sweep
+  replaces it with a random token.
 - Erasing a product user also erases rows under their `pu:` person from before a merge the
   repoint job hasn't moved yet. That errs toward deletion, the safe direction.
 
@@ -6266,5 +6561,6 @@ spots-weighted score) so it stays correct even when `spotsToMoveUponReferral` is
 ### Open items carried forward
 - Confirm exact per-field PII masking spec for the public leaderboard (Phase 2).
 - Confirm leaderboard freshness tolerance (enables CDN/rollup caching vs live count).
-- BigQuery PII-erasure SLA (a Firestore delete does not erase the BigQuery copy).
+- BigQuery PII-erasure SLA (a Firestore delete does not erase the BigQuery copy). Settled by
+  ADR-0036: deleted documents are anonymised there within 35 hours, or 47 with one failed window.
 - **Embeddable widget — per-tenant `frame-ancestors` (deferred 2026-06-16; shipped open).** The widget (`/embed/*`, `/embed.js`) ships with `Content-Security-Policy: frame-ancestors *` and `X-Frame-Options` dropped for that route only (all other routes stay `frame-ancestors 'none'`) — so any site can embed the widget today. Acceptable for MVP: the embed exposes only what `/waitlist/<id>` already serves publicly, and the write path is guarded by reCAPTCHA + double opt-in (worst case is mild signup-form clickjacking, which double opt-in neutralizes). **To do later (gated on real third-party tenants):** restrict each tenant's widget to an approved embed allowlist. Notes for whoever picks this up: (1) this is NOT the same as `tenant.allowedOrigins` — those are the tenant's own Host-routing domains, whereas embed ancestors are the *parent sites* permitted to frame the widget; add a dedicated field (e.g. `campaign.embedAllowedAncestors` or tenant-level). (2) `next.config.ts` `headers()` is static and can't read Firestore per-request, so this needs Node-runtime middleware (firebase-admin is Node-only) or an edge-readable cache of each tenant's allowed ancestors. See `next.config.ts` (`/embed/:path*` header block) and docs/self-host.md ("Embed the waitlist on another site").

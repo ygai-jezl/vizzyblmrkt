@@ -11,7 +11,7 @@ import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Region } from "@/lib/types/tenant";
-import { PUBLISHER_LIMITS as LIMITS, SUBJECT_FAILS_TO_SET_ASIDE } from "@/lib/types/publisher";
+import { PUBLISHER_LIMITS as LIMITS, SUBJECT_FAILS_TO_SET_ASIDE, SUBJECT_RETRY_AFTER_MS } from "@/lib/types/publisher";
 import { patchBrandState, readBrandState } from "./brandState";
 
 /**
@@ -37,7 +37,8 @@ import { patchBrandState, readBrandState } from "./brandState";
  *   MAX_EMBEDDED_SUBJECTS without one are embedded by name, the rest set aside until brand search
  *   keeps theirs. Titles are matched only once every subject not set aside has its vector, so no
  *   match is made against part of the map; a subject that failed to embed on 3 separate runs is set
- *   aside (logged, and counted on the brand's state).
+ *   aside (logged, and counted on the brand's state), and tried again 7 days on, its count started
+ *   over.
  *
  * Up to SUBJECTS_PER_POST subjects per title, at TITLE_MATCH or closer, nearest first. No map, no
  * subject with a vector, or no time: the post stays pending (null), never matched by a guess.
@@ -121,6 +122,8 @@ export interface SubjectVectors {
   setAside: string[];
   /** Runs each subject failed to embed, as kept on the brand's state. */
   fails: Record<string, number>;
+  /** When each subject was set aside, as kept on the brand's state. */
+  asideAt: Record<string, string>;
   /** Subjects whose failure this run has already counted. */
   failedThisRun: Set<string>;
 }
@@ -239,17 +242,46 @@ const vectorOf = (e: Embedded | undefined): number[] | null => (e && typeof e ==
  * The brand's subjects for this run: from `deps.cache`, else read once (and kept there) with the
  * brand's count of runs each subject failed to embed, so one that failed on
  * SUBJECT_FAILS_TO_SET_ASIDE separate runs is set aside (logged and counted) rather than holding
- * every title back.
+ * every title back. One set aside SUBJECT_RETRY_AFTER_MS ago is tried again, its count started over.
+ * A subject's record is cleared once it leaves the map (or brand search keeps its vector).
  */
 async function subjectsOf(ctx: TenantContext, deps: MatchDeps): Promise<SubjectVectors> {
   const cached = deps.cache?.get(ctx.tenantId);
   if (cached) return cached;
+  const nowMs = (deps.clock ?? Date.now)();
+  let mapRead = true;
   const [set, state] = await Promise.all([
-    brandSubjects(ctx, deps).catch((): SubjectSet => ({ subjects: [], stored: new Map() })),
+    brandSubjects(ctx, deps).catch((): SubjectSet => {
+      mapRead = false;
+      return { subjects: [], stored: new Map() };
+    }),
     readBrandState(ctx, deps).catch(() => null),
   ]);
-  const fails = { ...(state?.subjectFails ?? {}) };
   const without = set.subjects.filter((s) => !set.stored.has(s.id));
+  const kept = new Set(without.map((s) => s.id));
+  const fails: Record<string, number> = {};
+  const asideAt: Record<string, string> = {};
+  let changed = false;
+  for (const [id, n] of Object.entries(state?.subjectFails ?? {})) {
+    // Off the map, or brand search keeps its vector now: its record goes (only when the map was read).
+    if (mapRead && !kept.has(id)) {
+      changed = true;
+      continue;
+    }
+    const at = state?.subjectSetAsideAt[id];
+    if (n >= SUBJECT_FAILS_TO_SET_ASIDE) {
+      // Set aside long enough: tried again from nothing.
+      if (at && nowMs - Date.parse(at) >= SUBJECT_RETRY_AFTER_MS) {
+        changed = true;
+        continue;
+      }
+      // Set aside with no time kept: its 7 days start now.
+      asideAt[id] = at ?? new Date(nowMs).toISOString();
+      if (!at) changed = true;
+    }
+    fails[id] = n;
+  }
+  if (Object.keys(state?.subjectSetAsideAt ?? {}).some((id) => !(id in asideAt))) changed = true;
   // A moved map with many subjects not yet in brand search: only so many are embedded here.
   const waitingForSearch = without.slice(MAX_EMBEDDED_SUBJECTS);
   const failedOften = without.slice(0, MAX_EMBEDDED_SUBJECTS).filter((s) => (fails[s.id] ?? 0) >= SUBJECT_FAILS_TO_SET_ASIDE);
@@ -258,11 +290,13 @@ async function subjectsOf(ctx: TenantContext, deps: MatchDeps): Promise<SubjectV
     missing: without.slice(0, MAX_EMBEDDED_SUBJECTS).filter((s) => (fails[s.id] ?? 0) < SUBJECT_FAILS_TO_SET_ASIDE),
     setAside: [...failedOften, ...waitingForSearch].map((s) => s.id),
     fails,
+    asideAt,
     failedThisRun: new Set(),
   };
   if (have.setAside.length) {
     console.warn(`[publishers] ${ctx.tenantId}: ${have.setAside.length} subjects set aside (${failedOften.length} failed to embed on ${SUBJECT_FAILS_TO_SET_ASIDE} runs, ${waitingForSearch.length} not in brand search yet)`);
   }
+  if (changed && state) await patchBrandState(ctx, { subjectFails: { ...fails }, subjectSetAsideAt: { ...asideAt } }, deps).catch(() => undefined);
   deps.cache?.set(ctx.tenantId, have);
   return have;
 }
@@ -276,7 +310,8 @@ export async function subjectsReady(ctx: TenantContext, deps: MatchDeps = {}): P
 /**
  * The subject phase: every subject still without a vector, embedded with all the time there is.
  * A subject that failed is counted once per run on the brand's state, and set aside once it has
- * failed on SUBJECT_FAILS_TO_SET_ASIDE separate runs; one that succeeded is forgotten there.
+ * failed on SUBJECT_FAILS_TO_SET_ASIDE separate runs, with the time kept for its retry; one that
+ * succeeded is forgotten there.
  */
 async function embedMissing(ctx: TenantContext, subjects: SubjectVectors, stopBy: number, deps: MatchDeps): Promise<void> {
   const clock = deps.clock ?? Date.now;
@@ -288,8 +323,9 @@ async function embedMissing(ctx: TenantContext, subjects: SubjectVectors, stopBy
     const v = vectorOf(got);
     if (v) {
       subjects.vectors.push({ id: s.id, vector: v });
-      if (subjects.fails[s.id]) {
+      if (subjects.fails[s.id] || subjects.asideAt[s.id]) {
         delete subjects.fails[s.id];
+        delete subjects.asideAt[s.id];
         changed = true;
       }
       return;
@@ -300,6 +336,7 @@ async function embedMissing(ctx: TenantContext, subjects: SubjectVectors, stopBy
       changed = true;
       if (subjects.fails[s.id]! >= SUBJECT_FAILS_TO_SET_ASIDE) {
         subjects.setAside.push(s.id);
+        subjects.asideAt[s.id] = new Date(clock()).toISOString();
         console.warn(`[publishers] ${ctx.tenantId}: a subject failed to embed on ${SUBJECT_FAILS_TO_SET_ASIDE} runs and is set aside`);
         return;
       }
@@ -310,8 +347,8 @@ async function embedMissing(ctx: TenantContext, subjects: SubjectVectors, stopBy
   if (changed) {
     // Only subjects still on the map are kept, so the record stays small.
     const onMap = new Set([...subjects.missing, ...subjects.vectors].map((s) => s.id).concat(subjects.setAside));
-    const fails = Object.fromEntries(Object.entries(subjects.fails).filter(([id]) => onMap.has(id)));
-    await patchBrandState(ctx, { subjectFails: fails }, deps).catch(() => undefined);
+    const keep = <V>(r: Record<string, V>) => Object.fromEntries(Object.entries(r).filter(([id]) => onMap.has(id)));
+    await patchBrandState(ctx, { subjectFails: keep(subjects.fails), subjectSetAsideAt: keep(subjects.asideAt) }, deps).catch(() => undefined);
   }
 }
 

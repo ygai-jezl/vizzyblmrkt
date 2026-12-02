@@ -191,10 +191,14 @@ export interface PublisherBrandState {
   waiting: number;
   /** Separate runs each subject failed to embed, by id (set aside at SUBJECT_FAILS_TO_SET_ASIDE). */
   subjectFails: Record<string, number>;
+  /** When each subject was set aside, by id: tried again SUBJECT_RETRY_AFTER_MS on, its count started over. */
+  subjectSetAsideAt: Record<string, string>;
 }
 
 /** A subject that failed to embed on this many separate runs is set aside, so matching goes on without it. */
 export const SUBJECT_FAILS_TO_SET_ASIDE = 3;
+/** A subject set aside is tried again this long after, its count of failed runs started over: 7 days. */
+export const SUBJECT_RETRY_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** The brand's state record, read leniently (null when it isn't one). */
 export function parseBrandState(raw: unknown): PublisherBrandState | null {
@@ -204,6 +208,12 @@ export function parseBrandState(raw: unknown): PublisherBrandState | null {
   if (r.subjectFails && typeof r.subjectFails === "object" && !Array.isArray(r.subjectFails)) {
     for (const [id, n] of Object.entries(r.subjectFails as Record<string, unknown>)) if (count(n)) fails[id.slice(0, 64)] = count(n);
   }
+  const asideAt: Record<string, string> = {};
+  if (r.subjectSetAsideAt && typeof r.subjectSetAsideAt === "object" && !Array.isArray(r.subjectSetAsideAt)) {
+    for (const [id, at] of Object.entries(r.subjectSetAsideAt as Record<string, unknown>)) {
+      if (typeof at === "string" && Number.isFinite(Date.parse(at))) asideAt[id.slice(0, 64)] = at.slice(0, 40);
+    }
+  }
   return {
     cleanedThrough: typeof r.cleanedThrough === "string" && DAY.test(r.cleanedThrough) ? r.cleanedThrough : null,
     cleanedAt: strOrNull(r.cleanedAt, 40),
@@ -211,6 +221,7 @@ export function parseBrandState(raw: unknown): PublisherBrandState | null {
     finding: count(r.finding),
     waiting: count(r.waiting),
     subjectFails: fails,
+    subjectSetAsideAt: asideAt,
   };
 }
 

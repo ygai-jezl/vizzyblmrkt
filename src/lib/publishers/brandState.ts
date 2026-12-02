@@ -6,7 +6,8 @@ import { dayStateId } from "./posts";
 /**
  * The publishers job's own small record per brand, `pd_<tenantId>_state` in `publisher_days`
  * (beside the days it describes): where the clean up got to, when the brand's publishers next need
- * work, and the subjects that keep failing to embed. Every write is a merge of the fields given.
+ * work, and the subjects that keep failing to embed, with when each was set aside. Every write is
+ * a merge of the fields given.
  */
 
 export interface StateDeps {
@@ -21,7 +22,7 @@ export async function readBrandState(ctx: TenantContext, deps: StateDeps = {}): 
 
 /** Set these fields on the brand's state (made when it has none). */
 export async function patchBrandState(ctx: TenantContext, patch: Partial<PublisherBrandState>, deps: StateDeps = {}): Promise<void> {
-  const blank: PublisherBrandState = { cleanedThrough: null, cleanedAt: null, nextDueAt: null, finding: 0, waiting: 0, subjectFails: {} };
+  const blank: PublisherBrandState = { cleanedThrough: null, cleanedAt: null, nextDueAt: null, finding: 0, waiting: 0, subjectFails: {}, subjectSetAsideAt: {} };
   await forTenant(ctx, deps.db).publisherDays.upsert(
     dayStateId(ctx.tenantId),
     () => ({ ...blank, ...patch }) as never,

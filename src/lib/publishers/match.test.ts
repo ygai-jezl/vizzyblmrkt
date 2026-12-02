@@ -3,9 +3,9 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { SearchStore } from "@/lib/search/types";
-import { SUBJECT_FAILS_TO_SET_ASIDE } from "@/lib/types/publisher";
-import { readBrandState } from "./brandState";
-import { brandSubjects, embedInWaves, MAX_EMBEDDED_SUBJECTS, matchTitles, MATCH_FLOOR_MS, WAVE, WAVE_MS, type MapSubject, type SubjectVectors } from "./match";
+import { SUBJECT_FAILS_TO_SET_ASIDE, SUBJECT_RETRY_AFTER_MS } from "@/lib/types/publisher";
+import { patchBrandState, readBrandState } from "./brandState";
+import { brandSubjects, embedInWaves, MAX_EMBEDDED_SUBJECTS, matchTitles, MATCH_FLOOR_MS, subjectsReady, WAVE, WAVE_MS, type MapSubject, type SubjectVectors } from "./match";
 
 /**
  * Matching under a deadline: texts embedded in waves, every wave that finished kept. A title is
@@ -117,6 +117,62 @@ describe("matching titles", () => {
     expect(got[0]!.length).toBeGreaterThan(0);
     expect(deps.cache.get("ten_A")!.setAside).toEqual([all[4]!.id]);
     expect(embed.mock.calls.every(([items]) => items.every((it: { title?: string }) => it.title !== all[4]!.name))).toBe(true);
+  });
+
+  it("tries a set aside subject again 7 days on, its count of failed runs started over", async () => {
+    const all = subjects(5);
+    const fifth = all[4]!;
+    const stored = new Map(all.slice(0, 4).map((s) => [s.id, /run/i.test(s.name) ? [1, 0] : [0, 1]]));
+    const load = async () => ({ subjects: all, stored });
+    let broken = true;
+    embed.mockImplementation(async (items) => {
+      t += TOOK;
+      return items.map((it) => (broken && it.title === fifth.name ? null : /run/i.test(it.title ?? it.content) ? [1, 0] : [0, 1])) as never;
+    });
+    const T0 = Date.parse("2026-12-01T00:00:00.000Z");
+    const runAt = async (at: number) => {
+      t = at;
+      embed.mockClear();
+      const deps = runDeps(load);
+      const got = await matchTitles(ctx, ["Hill runs"], at + 10 * TOOK + WAVE_MS, deps);
+      const tried = embed.mock.calls.some(([items]) => items.some((it: { title?: string }) => it.title === fifth.name));
+      return { got, tried, state: (await readBrandState(ctx, { db }))! };
+    };
+    // Set aside on the third failed run, with the time kept.
+    for (let run = 1; run <= SUBJECT_FAILS_TO_SET_ASIDE; run += 1) await runAt(T0 + run * 60_000);
+    const aside = (await readBrandState(ctx, { db }))!;
+    expect(aside.subjectFails[fifth.id]).toBe(SUBJECT_FAILS_TO_SET_ASIDE);
+    const asideAt = Date.parse(aside.subjectSetAsideAt[fifth.id]!);
+    expect(asideAt).toBeGreaterThanOrEqual(T0 + SUBJECT_FAILS_TO_SET_ASIDE * 60_000);
+    // Six days on it is still aside: not tried, and titles are matched without it.
+    const sixDays = await runAt(asideAt + SUBJECT_RETRY_AFTER_MS - 24 * 60 * 60 * 1000);
+    expect(sixDays.tried).toBe(false);
+    expect(sixDays.got[0]).toEqual(expect.any(Array));
+    // Seven days on it is tried again from nothing: it fails once more, so it counts 1 and titles wait.
+    const sevenDays = await runAt(asideAt + SUBJECT_RETRY_AFTER_MS);
+    expect(sevenDays.tried).toBe(true);
+    expect(sevenDays.got).toEqual([null]);
+    expect(sevenDays.state.subjectFails[fifth.id]).toBe(1);
+    expect(sevenDays.state.subjectSetAsideAt[fifth.id]).toBeUndefined();
+    // Once it embeds, titles are matched against every subject and its record is gone.
+    broken = false;
+    const fixed = await runAt(asideAt + SUBJECT_RETRY_AFTER_MS + 60_000);
+    expect(fixed.tried).toBe(true);
+    expect(fixed.got[0]).toEqual(expect.any(Array));
+    expect(fixed.state.subjectFails[fifth.id]).toBeUndefined();
+  });
+
+  it("clears a subject's record once it leaves the map, and keeps every record when the map can't be read", async () => {
+    const all = subjects(2);
+    await patchBrandState(ctx, { subjectFails: { sub_gone0001: SUBJECT_FAILS_TO_SET_ASIDE, [all[0]!.id]: 1 }, subjectSetAsideAt: { sub_gone0001: "2026-11-30T00:00:00.000Z" } }, { db });
+    // The map can't be read: nothing is cleared.
+    await subjectsReady(ctx, runDeps(async () => Promise.reject(new Error("unavailable"))));
+    expect((await readBrandState(ctx, { db }))!.subjectFails).toEqual({ sub_gone0001: SUBJECT_FAILS_TO_SET_ASIDE, [all[0]!.id]: 1 });
+    // Read: the subject no longer on the map loses its record; the one still on it keeps its count.
+    await subjectsReady(ctx, runDeps(async () => ({ subjects: all, stored: new Map() })));
+    const state = (await readBrandState(ctx, { db }))!;
+    expect(state.subjectFails).toEqual({ [all[0]!.id]: 1 });
+    expect(state.subjectSetAsideAt).toEqual({});
   });
 
   it("sets aside a moved map's subjects past MAX_EMBEDDED_SUBJECTS without a vector, until brand search keeps theirs", async () => {

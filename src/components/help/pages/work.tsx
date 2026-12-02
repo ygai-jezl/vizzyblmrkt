@@ -282,8 +282,8 @@ export default function WorkHelp({
           <strong>{word.One}</strong>: another {word.one} this task touches, besides the one it was made into.
         </li>
         <li>
-          <strong>Pull request</strong>: a repo your brand selected and the pull request&apos;s number. On a whole business
-          task, a repo any of your brands selected.
+          <strong>Pull request</strong>: a repo your brand selected, or one its GitHub App install covered when an admin
+          linked it, and the pull request&apos;s number. On a whole business task, a repo any of your brands has.
         </li>
         <li>
           <strong>Switch</strong>: the switch&apos;s name as the code reads it, in capitals, digits and underscores. Or{" "}
@@ -710,7 +710,7 @@ export default function WorkHelp({
               An admin connects GitHub or GitLab first (<Open href="/help/connected-accounts#github">Connect GitHub or GitLab</Open>).
             </>,
           ],
-          [WORK_MESSAGES.repo_not_selected, "Pick one of the brand's selected repos, or ask an admin to select this one."],
+          [WORK_MESSAGES.repo_not_selected, "Pick one of the brand's repos, or ask an admin to select this one. Through the GitHub App, a repo added to the install since it was linked counts once an admin links it again."],
           [WORK_MESSAGES.product_look, "Set the days to 90 or fewer, or count nothing and let your read be the record."],
           [
             WORK_MESSAGES.product_brand_moved,

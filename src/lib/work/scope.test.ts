@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { brandForTask, seesTask, workScopeFor, zoneForTask } from "./scope";
+import type { Tenant } from "@/lib/types/tenant";
+import { brandForTask, brandOf, seesTask, workScopeFor, zoneForTask } from "./scope";
 import { FERNHILL, HEARTH, makeWorld, PEOPLE } from "./testing/world";
 import { LUMEN_EU, LUMEN_US, ORG, OTHER_ORG } from "./testing/fixtures";
 
@@ -79,5 +80,37 @@ describe("who sees what in Work", () => {
     vi.stubEnv("LOOPS_OPERATOR_EMAILS", "someone@example.com, NINA@Lumen.Example");
     expect((await w.scope(PEOPLE.nina)).operator).toBe(true);
     expect((await w.scope(PEOPLE.sam)).operator).toBe(false);
+  });
+});
+
+describe("a brand's repositories", () => {
+  // Made up Hearth Bakery: only the fields brandOf reads.
+  const bakery = (gitConnections: Tenant["gitConnections"]) =>
+    ({ id: "ten_hearth", tenantName: "Hearth Bakery", region: "eu", timeZone: "Europe/London", gitConnections }) as unknown as Tenant;
+  const at = "2026-12-01T09:00:00.000Z";
+
+  it("reads a GitHub App connection's linked repositories, which is the only list it keeps", () => {
+    const b = brandOf(bakery({ github: { provider: "github", kind: "app", installationId: 7, connectedAt: at, seenRepos: { repos: [{ id: 11, fullPath: "hearth-example/orders-site" }, { id: 12, fullPath: "hearth-example/recipes" }], takenAt: at } } }));
+    expect(b.repos).toEqual([
+      { provider: "github", fullPath: "hearth-example/orders-site" },
+      { provider: "github", fullPath: "hearth-example/recipes" },
+    ]);
+  });
+
+  it("keeps a token connection's selection, lists each repository once, and guesses nothing without a list", () => {
+    const both = brandOf(
+      bakery({
+        github: { provider: "github", kind: "app", installationId: 7, connectedAt: at, repos: [{ fullPath: "Hearth-Example/Orders-Site" } as never], seenRepos: { repos: [{ id: 11, fullPath: "hearth-example/orders-site" }], takenAt: at } },
+        gitlab: { provider: "gitlab", kind: "oauth", connectedAt: at, repos: [{ fullPath: "hearth/menu" } as never] },
+      }),
+    );
+    expect(both.repos).toEqual([
+      { provider: "github", fullPath: "Hearth-Example/Orders-Site" },
+      { provider: "gitlab", fullPath: "hearth/menu" },
+    ]);
+    expect(brandOf(bakery({ github: { provider: "github", kind: "app", installationId: 7, connectedAt: at } })).repos).toEqual([]);
+    expect(brandOf(bakery({ github: { provider: "github", kind: "oauth", connectedAt: at } })).repos).toEqual([]);
+    // A token connection never reads seenRepos, which only an App link writes.
+    expect(brandOf(bakery({ github: { provider: "github", kind: "oauth", connectedAt: at, seenRepos: { repos: [{ id: 11, fullPath: "hearth-example/orders-site" }], takenAt: at } } })).repos).toEqual([]);
   });
 });

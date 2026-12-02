@@ -23,6 +23,30 @@ const SITEMAPS = 5;
 const NEWS_CHILDREN = 3;
 /** Time a fetch needs before it is started. */
 export const FETCH_MS = 9_000;
+/** A news sitemap is read up to this many bytes (Google's own limit is 1,000 posts of two days). */
+export const NEWS_SITEMAP_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Whether we may read an address, by the robots.txt of its own host (read once per host in a
+ * find). A host whose robots.txt can't be read is kept out, as mayFetch does.
+ */
+function robotsByHost(first: Robots, deps: FindDeps): (url: string) => Promise<boolean> {
+  const byOrigin = new Map<string, Promise<Robots>>([[originOf(first.origin), Promise.resolve(first)]]);
+  return async (url: string) => {
+    const origin = originOf(url);
+    if (!origin) return false;
+    if (!byOrigin.has(origin)) byOrigin.set(origin, robotsFor(origin, deps));
+    return mayFetch(await byOrigin.get(origin)!, url);
+  };
+}
+
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
+  }
+}
 
 export type FindResult =
   | { kind: "found"; feedUrl: string; feedKind: PublisherFeedKind; items: FeedItem[] }
@@ -30,8 +54,10 @@ export type FindResult =
   | { kind: "turned_away" }
   /** Their robots.txt asks robots to leave the page alone, and no feed it allows lists posts. */
   | { kind: "blocked" }
-  /** Their robots.txt couldn't be read, or time ran out: worth trying again later. */
+  /** Time ran out: carry on later (this never counts as a failure). */
   | { kind: "later" }
+  /** Their robots.txt couldn't be read: worth trying again later, and counted. */
+  | { kind: "unreachable" }
   | { kind: "none" };
 
 export interface FindDeps extends FetchDeps {
@@ -95,28 +121,37 @@ function postsIn(text: string, at: string, site: string): { feedKind: PublisherF
 const looksHtml = (text: string, contentType: string) => /text\/html|application\/xhtml/i.test(contentType) || /^\s*<(!doctype|html)\b/i.test(text);
 
 /** The news sitemaps robots.txt names, read one at a time (an index's news children too). */
-async function findNewsSitemap(robots: Robots, site: string, stopBy: number, deps: FindDeps): Promise<Extract<FindResult, { kind: "found" }> | null> {
+async function findNewsSitemap(
+  robots: Robots,
+  allowed: (url: string) => Promise<boolean>,
+  site: string,
+  stopBy: number,
+  deps: FindDeps,
+): Promise<Extract<FindResult, { kind: "found" }> | null> {
   const clock = deps.clock ?? Date.now;
-  const named = robotsSitemaps(robots.text)
+  const listed = robotsSitemaps(robots.text)
     .map(asHttps)
-    .filter((u) => onSite(u, site) && mayFetch(robots, u))
+    .filter((u) => onSite(u, site))
     .slice(0, SITEMAPS);
+  const ok = await Promise.all(listed.map(allowed));
+  const named = listed.filter((_, i) => ok[i]);
   // A file whose address says news is tried first.
   const queue = [...named.filter((u) => /news/i.test(u)), ...named.filter((u) => !/news/i.test(u))];
   let reads = 0;
   while (queue.length && reads < SITEMAPS + NEWS_CHILDREN && stopBy - clock() >= FETCH_MS) {
     const url = queue.shift()!;
     reads += 1;
-    const got = await fetchSitemapFile(url, deps);
+    const got = await fetchSitemapFile(url, { ...deps, maxSitemapBytes: NEWS_SITEMAP_BYTES });
     if (!got.ok) continue;
     const posts = isNewsSitemap(got.text) ? parseNewsSitemap(got.text).filter((i) => onSite(i.url, site)) : [];
     if (posts.length) return { kind: "found", feedUrl: got.url, feedKind: "news_sitemap", items: posts };
     const parsed = parseSitemap(got.text);
     if (parsed.kind === "index") {
-      const children = parsed.entries
-        .map((e) => asHttps(e.loc))
-        .filter((u) => /news/i.test(u) && onSite(u, site) && mayFetch(robots, u) && !queue.includes(u))
-        .slice(0, NEWS_CHILDREN);
+      const children: string[] = [];
+      for (const u of parsed.entries.map((e) => asHttps(e.loc))) {
+        if (children.length >= NEWS_CHILDREN) break;
+        if (/news/i.test(u) && onSite(u, site) && !queue.includes(u) && (await allowed(u))) children.push(u);
+      }
       queue.unshift(...children);
     }
   }
@@ -124,17 +159,20 @@ async function findNewsSitemap(robots: Robots, site: string, stopBy: number, dep
 }
 
 /**
- * Find the feed for an address, within `stopBy`. "later" when robots.txt couldn't be asked or time
- * ran out (the caller tries again), "turned_away" when their bot screen answered for the address
- * itself (or for robots.txt) and nothing else listed posts, "none" when every place was read and
- * none lists posts.
+ * Find the feed for an address, within `stopBy`. Each address is read only where its own host's
+ * robots.txt allows (a feed often sits on another host of the site), and an http feed link is read
+ * as https. "later" when time ran out, "unreachable" when the address's robots.txt couldn't be read
+ * (the caller tries again), "turned_away" when their bot screen answered for the address itself (or
+ * for robots.txt) and nothing else listed posts, "blocked" when robots.txt keeps us from the page
+ * and nothing allowed listed posts, "none" when every place was read and none lists posts.
  */
 export async function findFeed(address: string, site: string, stopBy: number, deps: FindDeps = {}): Promise<FindResult> {
   const clock = deps.clock ?? Date.now;
   const origin = new URL(address).origin;
   const robots = await robotsFor(origin, deps);
   if (robots.turnedAway) return { kind: "turned_away" };
-  if (!robots.reachable) return { kind: "later" };
+  if (!robots.reachable) return { kind: "unreachable" };
+  const allowed = robotsByHost({ ...robots, origin }, deps);
   // Their bot screen answered for the page the person gave (a refusal of some other address alone is no sign).
   let turnedAway = false;
   let html = "";
@@ -162,10 +200,11 @@ export async function findFeed(address: string, site: string, stopBy: number, de
     return posts ? { kind: "found", feedUrl: onSite(got.url, site) ? got.url : url, ...posts } : null;
   };
 
-  // The feeds the page links to, one under the section first.
-  for (const link of rankFeedLinks(feedLinks(html, pageUrl, site), address).slice(0, PAGE_LINKS)) {
-    if (tried.has(link) || !mayFetch(robots, link)) continue;
+  // The feeds the page links to, one under the section first, each by its own host's robots.txt.
+  for (const link of rankFeedLinks(feedLinks(html, pageUrl, site).map(asHttps), address).slice(0, PAGE_LINKS)) {
+    if (tried.has(link)) continue;
     if (stopBy - clock() < FETCH_MS) return { kind: "later" };
+    if (!(await allowed(link))) continue;
     const found = await tryOne(link);
     if (found) return found;
   }
@@ -181,7 +220,7 @@ export async function findFeed(address: string, site: string, stopBy: number, de
 
   // A news sitemap with each post's title.
   if (stopBy - clock() < FETCH_MS) return { kind: "later" };
-  const news = await findNewsSitemap(robots, site, stopBy, deps);
+  const news = await findNewsSitemap(robots, allowed, site, stopBy, deps);
   if (news) return news;
   if (turnedAway) return { kind: "turned_away" };
   return mayFetch(robots, address) ? { kind: "none" } : { kind: "blocked" };

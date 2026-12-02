@@ -44,7 +44,7 @@ export type Result<T> =
 const repoOf = (ctx: TenantContext, deps: StoreDeps) => forTenant(ctx, deps.db).publishers;
 export const nowOf = (deps: StoreDeps) => (deps.now ?? (() => new Date()))();
 
-/** Every field but the ring, which only a check reads: lists stay small whatever a publisher has counted. */
+/** Every field but the ring and the pending list, which only the steps read: lists stay small whatever a publisher has counted. */
 export const LIST_FIELDS = [
   "name",
   "address",
@@ -55,6 +55,7 @@ export const LIST_FIELDS = [
   "status",
   "problem",
   "failures",
+  "waiting",
   "learningUntil",
   "nextCheckAt",
   "lastCheckAt",
@@ -112,11 +113,11 @@ export function nameFromAddress(url: string): string {
 
 const byCreated = (a: Pick<Publisher, "createdAt" | "id">, b: Pick<Publisher, "createdAt" | "id">) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
-/** The brand's publishers, oldest first, without their rings (`ring` is empty). */
+/** The brand's publishers, oldest first, without their ring and pending list (both read empty). */
 export async function listPublishers(ctx: TenantContext, deps: StoreDeps = {}): Promise<Publisher[]> {
   const rows = await repoOf(ctx, deps).findFields(LIST_FIELDS, { limit: MAX_WATCHED.publishers + 10 });
   return rows
-    .map((r) => parsePublisher({ ...r, tenantId: ctx.tenantId, ring: [] }))
+    .map((r) => parsePublisher({ ...r, tenantId: ctx.tenantId, ring: "", pending: "" }))
     .filter((p): p is Publisher => p !== null)
     .sort(byCreated);
 }
@@ -166,7 +167,9 @@ export async function watchPublisher(ctx: TenantContext, input: WatchPublisherIn
     status: "finding",
     problem: null,
     failures: 0,
-    ring: [],
+    ring: "",
+    pending: "",
+    waiting: 0,
     learningUntil: null,
     nextCheckAt: null,
     lastCheckAt: null,

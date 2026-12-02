@@ -7,7 +7,7 @@ import { Badge, Banner, Button, Field, Section, inputClass } from "@/components/
 import { BRAND_KIT_PUBLISHERS_TAB } from "@/lib/content/brandKit";
 import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
 import type { PublisherDetail as Detail } from "@/lib/publishers/view";
-import { publisherErrorText } from "@/lib/publishers/words";
+import { NOT_SORTED, publisherErrorText } from "@/lib/publishers/words";
 import { monthLine, shortDay } from "./PublishersPage";
 
 /**
@@ -116,7 +116,11 @@ export function PublisherDetail({ initial, canEdit }: { initial: Detail; canEdit
                   {x.title}
                 </a>
                 <span className="text-xs text-neutral-500"> · {shortDay(`${x.day}T12:00:00Z`)}</span>
-                {x.subjects.length ? <p className="text-xs text-neutral-500">On: {x.subjects.join(", ")}</p> : null}
+                {x.subjects === null ? (
+                  <p className="text-xs text-neutral-500">{NOT_SORTED}</p>
+                ) : x.subjects.length ? (
+                  <p className="text-xs text-neutral-500">On: {x.subjects.join(", ")}</p>
+                ) : null}
               </li>
             ))}
           </ul>

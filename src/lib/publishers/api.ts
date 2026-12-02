@@ -9,7 +9,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { forgetReviewCount } from "@/lib/review/summary";
 import { PublisherPatchSchema, WatchPublisherSchema } from "@/lib/types/publisher";
 import { isPublishersEnabled } from "./flags";
-import { publisherDetail, publisherSummaries, type ReadDeps } from "./read";
+import { publisherDetail, publisherStatuses, publisherSummaries, type ReadDeps } from "./read";
 import { advancePublisher, type StepDeps } from "./steps";
 import { checkPublisherNow, publishersWatchedLimit, removePublisher, retryPublisher, updatePublisher, watchPublisher, type Result } from "./store";
 
@@ -37,6 +37,8 @@ export const publishersReader = (req: Request) => gate(req, false);
 export const WATCH_LIMIT = { prefix: "publishers_watch", burstLimit: 3, hourlyLimit: 5 };
 /** Check now and Try again: three an hour per publisher (each reads their feed again). */
 export const CHECK_LIMIT = { prefix: "publishers_check", burstLimit: 2, hourlyLimit: 3 };
+/** A new address or Resume: three an hour per publisher too (each finds or reads its feed again). */
+export const CHANGE_LIMIT = { prefix: "publishers_change", burstLimit: 2, hourlyLimit: 3 };
 /** Work done in one request while a person waits. */
 const ADVANCE_MS = 20_000;
 
@@ -55,8 +57,12 @@ function invalid(issues: { path: PropertyKey[]; message: string }[]): Response {
   );
 }
 
-/** The list, with this month's numbers and how many the brand may watch. */
-export async function listFromRequest(ctx: TenantContext, deps: ApiDeps = {}): Promise<Response> {
+/**
+ * The list, with this month's numbers (day counters only) and how many the brand may watch. `light`
+ * (the tab's look while one finds its feed) reads the publishers alone, no day at all.
+ */
+export async function listFromRequest(ctx: TenantContext, deps: ApiDeps = {}, opts: { light?: boolean } = {}): Promise<Response> {
+  if (opts.light) return NextResponse.json({ publishers: await publisherStatuses(ctx, deps), light: true }, { headers: noStore });
   const [publishers, watchLimit] = await Promise.all([publisherSummaries(ctx, deps), publishersWatchedLimit(ctx, deps)]);
   return NextResponse.json({ publishers, watchLimit }, { headers: noStore });
 }
@@ -77,18 +83,29 @@ export async function watchFromRequest(ctx: TenantContext, body: unknown, deps: 
   if (!r.ok) return fail(r);
   await advancePublisher(ctx, r.value.id, (deps.clock ?? Date.now)() + ADVANCE_MS, deps);
   forgetReviewCount(ctx.tenantId);
-  return NextResponse.json({ publisher: await publisherDetail(ctx, r.value.id, deps) }, { status: 201 });
+  return detailAfter(ctx, r.value.id, deps, 201);
+}
+
+/** The publisher's page after a change, or 404 not_found when it was stopped part way. */
+async function detailAfter(ctx: TenantContext, id: string, deps: ApiDeps, status = 200): Promise<Response> {
+  const publisher = await publisherDetail(ctx, id, deps);
+  return publisher ? NextResponse.json({ publisher }, { status }) : NextResponse.json({ error: "not_found" }, { status: 404 });
 }
 
 /** Rename it, give it a new address (its feed is found again), or pause and resume. */
 export async function updateFromRequest(ctx: TenantContext, id: string, body: unknown, deps: ApiDeps = {}): Promise<Response> {
   const parsed = PublisherPatchSchema.safeParse(body);
   if (!parsed.success) return invalid(parsed.error.issues);
+  // A new address or Resume reads their site again while the person waits: rate limited per publisher.
+  const rereads = parsed.data.address !== undefined || parsed.data.paused === false;
+  if (rereads && (await (deps.limit ?? isRateLimited)(`publisher:${ctx.tenantId}:${id}`, CHANGE_LIMIT, { db: deps.db }))) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
   const r = await updatePublisher(ctx, id, parsed.data, deps);
   if (!r.ok) return fail(r);
-  if (parsed.data.address !== undefined || parsed.data.paused === false) await advancePublisher(ctx, id, (deps.clock ?? Date.now)() + ADVANCE_MS, deps);
+  if (rereads && !(await advancePublisher(ctx, id, (deps.clock ?? Date.now)() + ADVANCE_MS, deps))) return NextResponse.json({ error: "not_found" }, { status: 404 });
   forgetReviewCount(ctx.tenantId);
-  return NextResponse.json({ publisher: await publisherDetail(ctx, id, deps) });
+  return detailAfter(ctx, id, deps);
 }
 
 const ActionBody = z.object({ action: z.enum(["check", "retry"]) });
@@ -102,9 +119,11 @@ export async function actionFromRequest(ctx: TenantContext, id: string, body: un
   }
   const r = parsed.data.action === "check" ? await checkPublisherNow(ctx, id, deps) : await retryPublisher(ctx, id, deps);
   if (!r.ok) return fail(r);
-  await advancePublisher(ctx, id, (deps.clock ?? Date.now)() + ADVANCE_MS, deps);
+  const advanced = await advancePublisher(ctx, id, (deps.clock ?? Date.now)() + ADVANCE_MS, deps);
   forgetReviewCount(ctx.tenantId);
-  return NextResponse.json({ publisher: await publisherDetail(ctx, id, deps) });
+  // Stopped part way (someone stopped watching it meanwhile): as Competitors answer.
+  if (!advanced) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  return detailAfter(ctx, id, deps);
 }
 
 /** Stop watching. */

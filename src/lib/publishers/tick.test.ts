@@ -81,22 +81,49 @@ describe("the publishers job", () => {
     expect((await runPublisherChecks({ deadlineMs: t + 40_000 }, { ...deps, listTenants })).brands).toBe(0);
   });
 
-  it("checks the publishers that are due on a scan tick, and sets up new ones on any tick", async () => {
+  it("checks the publishers that are due, and sets up new ones, on every tick, and says how many were due and ran", async () => {
     seedPublisher("pub_aaaaaaaaaaaa", "ten_A");
     seedPublisher("pub_bbbbbbbbbbbb", "ten_B", { nextCheckAt: new Date(SCAN + DAY).toISOString() });
     const r = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
-    expect(r).toMatchObject({ brands: 2, checks: 1, setups: 0, failed: 0, scanned: true, heapDeltaMiB: 0 });
+    expect(r).toMatchObject({ brands: 2, due: 1, checks: 1, setups: 0, failed: 0, scanned: true, heapDeltaMiB: 0 });
     expect(db.raw("publishers", "pub_aaaaaaaaaaaa")!.lastCheckAt).toBe(new Date(SCAN).toISOString());
     expect(db.raw("publisher_days", dayDocId("ten_A", "2026-12-01"))).toBeDefined();
-    // Not a scan tick: only setups.
+    // Not a scan tick: it carries on with what is due too, setups first (a setup that finds its feed checks it at once).
     t = SCAN + TICK;
     expect(isScanTick(t)).toBe(false);
     seedPublisher("pub_cccccccccccc", "ten_B", { status: "finding", feedUrl: null, nextCheckAt: null, lastCheckAt: null });
     seedPublisher("pub_dddddddddddd", "ten_A", { nextCheckAt: new Date(SCAN).toISOString() });
     const r2 = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
-    expect(r2).toMatchObject({ setups: 1, checks: 0, scanned: false });
+    expect(r2).toMatchObject({ due: 2, setups: 1, checks: 2, scanned: false });
     expect(db.raw("publishers", "pub_cccccccccccc")!.status).toBe("watching");
-    expect(db.raw("publishers", "pub_dddddddddddd")!.lastCheckAt).toBe(new Date(SCAN - DAY).toISOString());
+    expect(db.raw("publishers", "pub_dddddddddddd")!.lastCheckAt).toBe(new Date(t).toISOString());
+  });
+
+  it("takes the longest overdue first, and counts only the checks that ran", async () => {
+    seedPublisher("pub_aaaaaaaaaaaa", "ten_A", { nextCheckAt: new Date(SCAN - 1_000).toISOString() });
+    seedPublisher("pub_bbbbbbbbbbbb", "ten_B", { nextCheckAt: new Date(SCAN - 9 * 3_600_000).toISOString() });
+    // Another caller holds the newer one's lease: it is due, but no check runs for it.
+    db.raw("publishers", "pub_aaaaaaaaaaaa")!.leaseUntil = new Date(SCAN + 600_000).toISOString();
+    const r = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
+    expect(r).toMatchObject({ due: 2, checks: 1 });
+    expect(db.raw("publishers", "pub_bbbbbbbbbbbb")!.lastCheckAt).toBe(new Date(SCAN).toISOString());
+    expect(db.raw("publishers", "pub_aaaaaaaaaaaa")!.lastCheckAt).toBe(new Date(SCAN - DAY).toISOString());
+  });
+
+  it("matches waiting posts in spare time on a scan tick", async () => {
+    const day = "2026-12-01";
+    const hash = "0123456789abcdef";
+    db.seed("publisher_days", dayDocId("ten_A", day), { tenantId: "ten_A", day, month: "2026-12", posts: { [hash]: { t: "Running after 50", p: "pub_aaaaaaaaaaaa", ps: ["pub_aaaaaaaaaaaa"], s: null, u: `${W}/running/knees` } }, c: {} });
+    seedPublisher("pub_aaaaaaaaaaaa", "ten_A", { nextCheckAt: new Date(SCAN + DAY).toISOString(), pending: `${day}:${hash}`, waiting: 1 });
+    const embed = vi.fn(async (items: Array<{ content: string }>) => items.map(() => [1, 0, 0]));
+    const withMap = { ...deps, embed, loadSubjects: async () => ({ subjects: [{ id: "sub_runs01", name: "Running", questions: [] }], stored: new Map() }) };
+    t = SCAN + TICK;
+    expect((await runPublisherChecks({ deadlineMs: t + 40_000 }, withMap)).drained).toBe(0);
+    t = SCAN;
+    const r = await runPublisherChecks({ deadlineMs: t + 40_000 }, withMap);
+    expect(r).toMatchObject({ due: 0, drained: 1 });
+    expect(db.raw("publishers", "pub_aaaaaaaaaaaa")).toMatchObject({ pending: "", waiting: 0 });
+    expect((db.raw("publisher_days", dayDocId("ten_A", day))!.posts as Record<string, { s: unknown }>)[hash]!.s).toEqual(["sub_runs01"]);
   });
 
   it("runs only for brands that may use Publishers", async () => {
@@ -113,6 +140,22 @@ describe("the publishers job", () => {
     seedPublisher("pub_aaaaaaaaaaaa", "ten_A");
     const r = await runPublisherChecks({ deadlineMs: t + 5_000 }, deps);
     expect(r).toMatchObject({ checks: 0, setups: 0 });
+  });
+
+  it("cleans a brand that lost the grant but still has days, only when its marker is more than a day old", async () => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers");
+    const ahead = (slot: number) => SCAN + ((slot - (Math.floor(SCAN / TICK) % 720) + 720) % 720) * TICK;
+    t = ahead(cleanSlotOf("ten_B"));
+    const old = dayDocId("ten_B", daysBefore(t, 120));
+    db.seed("publisher_days", old, { tenantId: "ten_B", day: daysBefore(t, 120), posts: {}, c: {} });
+    // No marker: never had a clean up, so nothing is read past one look.
+    await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
+    expect(db.raw("publisher_days", old)).toBeDefined();
+    db.seed("publisher_days", `pd_ten_B_state`, { tenantId: "ten_B", cleanedThrough: daysBefore(t, 125), cleanedAt: new Date(t - 3 * DAY).toISOString() });
+    const r = await runPublisherChecks({ deadlineMs: t + 40_000 }, deps);
+    expect(r.cleaned).toBe(1);
+    expect(r.brands).toBe(0);
+    expect(db.raw("publisher_days", old)).toBeUndefined();
   });
 
   it("deletes a brand's days 120 days old once a day, in the brand's own slot", async () => {

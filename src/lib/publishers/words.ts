@@ -24,6 +24,16 @@ export const PROBLEM_TEXT: Record<PublisherProblem, string> = {
   turned_away: "Their site turns away automated readers like ours, so we couldn't read it.",
 };
 
+/** A post not matched to subjects yet (it counts once it is). */
+export const NOT_SORTED = "Not sorted by subject yet.";
+
+/** "This month: 212 posts, 14 on your subjects", and ", 30 not sorted by subject yet" while some wait. */
+export function monthLine(c: { postsThisMonth: number; onSubjectsThisMonth: number; pendingThisMonth?: number }): string {
+  const posts = `${c.postsThisMonth.toLocaleString("en-US")} ${c.postsThisMonth === 1 ? "post" : "posts"}`;
+  const waiting = c.pendingThisMonth ? `, ${c.pendingThisMonth.toLocaleString("en-US")} not sorted by subject yet` : "";
+  return `This month: ${posts}, ${c.onSubjectsThisMonth.toLocaleString("en-US")} on your subjects${waiting}`;
+}
+
 /** Said beside a publisher read through Google (COMPETITORS_GOOGLE_READER_ENABLED). */
 export const GOOGLE_NOTE = "read through Google, titles from each post's address";
 

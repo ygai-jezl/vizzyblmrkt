@@ -2,10 +2,14 @@ import { z } from "zod";
 
 /**
  * Publishers (PUBLISHERS_ENABLED): the big independent sites writing about a brand's field, which
- * it watches apart from its competitors. One document per publisher in `publishers`, and one
- * document per brand per day in `publisher_days` holding that day's posts: each post's title,
- * address, publisher and the brand map's subjects it is about. Both regional, beside the brand's
- * content. Nothing here is ever on the brand map, and no competitor reader sees it.
+ * it watches apart from its competitors. One document per publisher in `publishers`, and per brand
+ * per day one document in `publisher_days` (`pd_<tenantId>_<day>`, with up to OVERFLOW_DOCS more,
+ * `pd_<tenantId>_<day>_<n>`, on a very busy day) holding that day's posts: each post's title,
+ * address, the publishers that carried it and the brand map subjects it is about, with counters per
+ * publisher kept in the same write. Both regional, beside the brand's content. Nothing here is ever
+ * on the brand map, and no competitor reader sees it.
+ *
+ * A post's subjects are `null` until it is matched (pending), and `[]` once matched to none.
  *
  * A publisher moves `finding` (its feed is looked for) → `watching` (its feed is read every day).
  * `paused` is a person's choice; `needs_you` means we couldn't go on without them (no feed found,
@@ -22,10 +26,10 @@ export const PUBLISHER_LIMITS = {
   MAX_ADDRESS: 2048,
   /** Post address hashes remembered per publisher, newest first: what a check has already counted. */
   RING: 2_000,
+  /** Posts waiting to be matched to subjects, per publisher, at most (the oldest go first past it). */
+  PENDING: 1_000,
   /** Items read from one feed at most. */
   FEED_ITEMS: 200,
-  /** Titles matched to subjects in one check (one embedding batch); newer ones first. */
-  TITLES_PER_CHECK: 120,
   /** Subjects kept per post at most. */
   SUBJECTS_PER_POST: 3,
   /** A post's title is cut to this many characters. */
@@ -33,12 +37,18 @@ export const PUBLISHER_LIMITS = {
   /** A post's address is cut to this many characters. */
   URL: 400,
   /**
-   * Posts kept in one day's document at most: even with every title and address at its longest
-   * (about 760 bytes a post) a day stays under Firestore's 1 MiB. A busy publisher posts about 20 a day.
+   * Bytes of posts one day document holds at most, so it stays far under Firestore's 1 MiB with its
+   * counters. A post past it goes into the day's next document.
    */
-  DAY_POSTS: 1_000,
-  /** Days a day's document is kept: older ones are deleted by id. */
+  DAY_BYTES: 800_000,
+  /** More documents a day may spill into once its first is full. */
+  OVERFLOW_DOCS: 3,
+  /** Subjects counted per publisher per day at most, the most posts first. */
+  COUNTED_SUBJECTS: 20,
+  /** Days a day's documents are kept: older ones are deleted. */
   KEEP_DAYS: 120,
+  /** Each day document's expireAt is this many days after its day, for a later time to live policy as a backstop. */
+  EXPIRE_DAYS: 121,
   /** How far back a publisher's own history is read at setup. */
   HISTORY_DAYS: 90,
   /** Pages of 100 posts read from a WordPress site's posts API at setup, at most. */
@@ -77,7 +87,7 @@ export interface Publisher {
   id: string;
   tenantId: string;
   name: string;
-  /** The https address a person gave: a site, a section of one, or a feed. */
+  /** The https address a person gave: a site, a section of it, or a feed. */
   address: string;
   /** Its registrable domain ("news.example.com" → "example.com"). */
   site: string;
@@ -89,8 +99,19 @@ export interface Publisher {
   problem: PublisherProblem | null;
   /** Checks failed in a row. */
   failures: number;
-  /** Hashes of the newest posts already counted (postHash), newest first, at most RING. */
-  ring: string[];
+  /**
+   * Hashes of the newest posts already counted (postHash), newest first, at most RING, as one
+   * comma separated string, so the whole ring is one index entry (ringHashes, ringOf).
+   */
+  ring: string;
+  /**
+   * Posts written but not matched to subjects yet, as "<day>:<hash>" oldest first, at most PENDING,
+   * one comma separated string (pendingOf, pendingString). Each check and spare scheduled time
+   * matches what it can of them.
+   */
+  pending: string;
+  /** How many posts `pending` holds, so the scheduled job sees which publishers have posts waiting without reading the list. */
+  waiting: number;
   /** Until when it has less than 30 days of its own posts, when setup found no history. */
   learningUntil: string | null;
   /**
@@ -111,22 +132,46 @@ export interface Publisher {
 export interface PublisherDayPost {
   /** Title, at most TITLE characters. */
   t: string;
-  /** The publisher's id. */
-  p: string;
-  /** The brand map subjects it is about, at most SUBJECTS_PER_POST. */
-  s: string[];
+  /** The publishers that carried it (a site's feed and one of its sections can both list a post). */
+  ps: string[];
+  /** The brand map subjects it is about (at most SUBJECTS_PER_POST); null until it is matched. */
+  s: string[] | null;
   /** Its address. */
   u: string;
 }
 
-/** One brand's posts on one day (UTC), `pd_<tenantId>_<YYYY-MM-DD>`. */
+/** One publisher's posts in one day document, kept in the same write as the posts. */
+export interface PublisherDayCount {
+  /** Posts it carried. */
+  n: number;
+  /** Of those, matched to subjects (the rest are pending). */
+  m: number;
+  /** Of those, on at least one of the brand's subjects. */
+  o: number;
+  /** Posts per subject id, the COUNTED_SUBJECTS with the most. */
+  s: Record<string, number>;
+}
+
+/** One brand's posts on one day (UTC): `pd_<tenantId>_<YYYY-MM-DD>`, or `..._<n>` once that is full. */
 export interface PublisherDay {
   id: string;
   tenantId: string;
   /** "YYYY-MM-DD", UTC. */
   day: string;
+  /** "YYYY-MM", so a month's counters are one equality query. */
+  month: string;
   posts: Record<string, PublisherDayPost>;
+  /** Counters per publisher id. */
+  c: Record<string, PublisherDayCount>;
   updatedAt: string;
+}
+
+/** The job's own small record per brand (`pd_<tenantId>_state`): the newest day its clean up has deleted through. */
+export interface PublisherDayState {
+  id: string;
+  tenantId: string;
+  cleanedThrough: string | null;
+  cleanedAt: string | null;
 }
 
 const PUBLISHER_ID = /^pub_[a-z0-9]{8,40}$/;
@@ -134,10 +179,38 @@ export const isPublisherId = (id: string): boolean => PUBLISHER_ID.test(id);
 /** A post's key: the first 16 hex characters of its normalised address's sha256. */
 export const POST_HASH = /^[0-9a-f]{16}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const PENDING_ENTRY = /^\d{4}-\d{2}-\d{2}:[0-9a-f]{16}$/;
 
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 const strOrNull = (v: unknown, max = 100): string | null => (typeof v === "string" && v ? v.slice(0, max) : null);
 const oneOf = <T extends string>(v: unknown, all: readonly T[], fallback: T): T => ((all as readonly string[]).includes(v as string) ? (v as T) : fallback);
+const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+/** A list stored as one comma separated string (or, from an older copy, an array), its valid entries in order, each once. */
+function listOf(raw: unknown, valid: RegExp, max: number): string[] {
+  const parts = Array.isArray(raw) ? raw : typeof raw === "string" && raw ? raw.split(",") : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const p of parts) {
+    if (typeof p !== "string" || !valid.test(p) || seen.has(p)) continue;
+    seen.add(p);
+    out.push(p);
+  }
+  return out.length > max ? out.slice(0, max) : out;
+}
+
+/** The ring's hashes, newest first. Pure. */
+export const ringHashes = (ring: unknown): string[] => listOf(ring, POST_HASH, PUBLISHER_LIMITS.RING);
+/** Hashes as the stored ring: newest first, each once, at most RING. Pure. */
+export const ringString = (hashes: readonly string[]): string => listOf([...hashes], POST_HASH, PUBLISHER_LIMITS.RING).join(",");
+
+/** The pending list's "<day>:<hash>" entries, oldest first. Pure. */
+export function pendingEntries(pending: unknown): string[] {
+  const all = listOf(pending, PENDING_ENTRY, Number.MAX_SAFE_INTEGER);
+  return all.length > PUBLISHER_LIMITS.PENDING ? all.slice(all.length - PUBLISHER_LIMITS.PENDING) : all;
+}
+/** Entries as the stored pending list: oldest first, each once, the newest PENDING kept. Pure. */
+export const pendingString = (entries: readonly string[]): string => pendingEntries([...entries]).join(",");
 
 /** A stored publisher, read leniently: null only when it has no id or tenant. */
 export function parsePublisher(raw: unknown): Publisher | null {
@@ -147,7 +220,6 @@ export function parsePublisher(raw: unknown): Publisher | null {
   const address = str(r.address, PUBLISHER_LIMITS.MAX_ADDRESS);
   const site = str(r.site, 253);
   const problem = PUBLISHER_PROBLEMS.includes(r.problem as PublisherProblem) ? (r.problem as PublisherProblem) : null;
-  const ring = Array.isArray(r.ring) ? r.ring.filter((h): h is string => typeof h === "string" && POST_HASH.test(h)).slice(0, PUBLISHER_LIMITS.RING) : [];
   return {
     id: r.id,
     tenantId: r.tenantId,
@@ -160,8 +232,10 @@ export function parsePublisher(raw: unknown): Publisher | null {
     // An unknown status (a newer copy's) waits for a person rather than being checked.
     status: oneOf(r.status, PUBLISHER_STATUSES, "needs_you"),
     problem,
-    failures: typeof r.failures === "number" && Number.isFinite(r.failures) ? Math.max(0, Math.floor(r.failures)) : 0,
-    ring,
+    failures: count(r.failures),
+    ring: ringString(ringHashes(r.ring)),
+    pending: pendingString(pendingEntries(r.pending)),
+    waiting: count(r.waiting),
     learningUntil: strOrNull(r.learningUntil, 40),
     googleQueue: Array.isArray(r.googleQueue) ? r.googleQueue.filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 8).map((u) => u.slice(0, PUBLISHER_LIMITS.MAX_ADDRESS)) : null,
     nextCheckAt: strOrNull(r.nextCheckAt, 40),
@@ -174,7 +248,31 @@ export function parsePublisher(raw: unknown): Publisher | null {
   };
 }
 
-/** A stored day, read leniently: posts that don't read are left out. Null when it isn't one. */
+const subjectIds = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 64).slice(0, PUBLISHER_LIMITS.SUBJECTS_PER_POST) : []);
+
+/**
+ * One stored post, read leniently: an older copy's single publisher `p` reads as `ps`, and
+ * subjects that aren't a list read as pending (null). Null when it names no publisher.
+ */
+export function parseDayPost(value: unknown): PublisherDayPost | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const ps = [...new Set([...(Array.isArray(v.ps) ? v.ps : []), v.p].filter((x): x is string => typeof x === "string" && x.length > 0).map((x) => x.slice(0, 64)))].slice(0, PUBLISHER_LIMITS.MAX_PER_BRAND * 2);
+  if (!ps.length) return null;
+  return { t: str(v.t, PUBLISHER_LIMITS.TITLE), ps, s: Array.isArray(v.s) ? subjectIds(v.s) : null, u: str(v.u, PUBLISHER_LIMITS.URL) };
+}
+
+/** One publisher's stored counters, read leniently. */
+export function parseDayCount(value: unknown): PublisherDayCount {
+  const v = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const s: Record<string, number> = {};
+  if (v.s && typeof v.s === "object" && !Array.isArray(v.s)) {
+    for (const [id, n] of Object.entries(v.s as Record<string, unknown>)) if (count(n)) s[id.slice(0, 64)] = count(n);
+  }
+  return { n: count(v.n), m: count(v.m), o: count(v.o), s };
+}
+
+/** A stored day, read leniently: posts that don't read are left out. Null when it isn't one (the state record isn't). */
 export function parsePublisherDay(raw: unknown): PublisherDay | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -182,17 +280,15 @@ export function parsePublisherDay(raw: unknown): PublisherDay | null {
   const posts: Record<string, PublisherDayPost> = {};
   const stored = r.posts && typeof r.posts === "object" && !Array.isArray(r.posts) ? (r.posts as Record<string, unknown>) : {};
   for (const [hash, value] of Object.entries(stored)) {
-    if (!POST_HASH.test(hash) || !value || typeof value !== "object") continue;
-    const v = value as Record<string, unknown>;
-    if (typeof v.p !== "string" || !v.p) continue;
-    posts[hash] = {
-      t: str(v.t, PUBLISHER_LIMITS.TITLE),
-      p: v.p.slice(0, 64),
-      s: Array.isArray(v.s) ? v.s.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, PUBLISHER_LIMITS.SUBJECTS_PER_POST) : [],
-      u: str(v.u, PUBLISHER_LIMITS.URL),
-    };
+    if (!POST_HASH.test(hash)) continue;
+    const post = parseDayPost(value);
+    if (post) posts[hash] = post;
   }
-  return { id: r.id, tenantId: r.tenantId, day: r.day, posts, updatedAt: str(r.updatedAt, 40) };
+  const c: Record<string, PublisherDayCount> = {};
+  if (r.c && typeof r.c === "object" && !Array.isArray(r.c)) {
+    for (const [id, value] of Object.entries(r.c as Record<string, unknown>)) c[id.slice(0, 64)] = parseDayCount(value);
+  }
+  return { id: r.id, tenantId: r.tenantId, day: r.day, month: typeof r.month === "string" ? r.month.slice(0, 7) : r.day.slice(0, 7), posts, c, updatedAt: str(r.updatedAt, 40) };
 }
 
 const Name = z

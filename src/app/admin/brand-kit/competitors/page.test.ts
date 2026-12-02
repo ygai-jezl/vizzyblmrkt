@@ -25,7 +25,7 @@ vi.mock("@/lib/competitors/store", () => ({
 vi.mock("@/lib/brandStrategy/adminApi", () => ({ competitorsDoor: vi.fn(async () => null) }));
 const read = vi.hoisted(() => ({ publisherSummaries: vi.fn(async (): Promise<unknown[]> => []) }));
 vi.mock("@/lib/publishers/read", () => read);
-const pubStore = vi.hoisted(() => ({ publishersWatchedLimit: vi.fn(async () => ({ limit: 10, from: "default" })) }));
+const pubStore = vi.hoisted(() => ({ publishersWatchedLimit: vi.fn(async () => ({ limit: 10, from: "default" })), listPublishers: vi.fn(async (): Promise<unknown[]> => [{ id: "pub_abcdef123456" }]) }));
 vi.mock("@/lib/publishers/store", () => pubStore);
 
 const { default: CompetitorsRoute } = await import("./page");
@@ -48,6 +48,7 @@ const SUMMARY = {
   readThroughGoogle: null,
   postsThisMonth: 212,
   onSubjectsThisMonth: 14,
+  pendingThisMonth: 0,
   lastCheckAt: "2026-12-02T06:10:00Z",
   nextCheckAt: "2026-12-03T06:10:00Z",
 };
@@ -85,18 +86,21 @@ describe("Brand › Competitors and Who we watch", () => {
     expect(access.brandCanUse.mock.calls.map(([, f]) => f)).not.toContain("publishers");
   });
 
-  it("is Who we watch with two tabs with Publishers on, each list apart, Competitors open by default", async () => {
+  it("is Who we watch with two tabs with Publishers on, Competitors open by default and no publisher day read for it", async () => {
     vi.stubEnv("PUBLISHERS_ENABLED", "true");
     const html = await render();
     expect(html).toContain("Who we watch");
     expect(html).toContain("Competitors 0");
     expect(html).toContain("Publishers 1");
-    expect(html).toContain("The Health Desk");
-    expect(html).toContain("This month: 212 posts, 14 on your subjects");
-    expect(html).toContain("learning, 12 days left");
-    // Competitors shows; Publishers is mounted but hidden.
-    const raw = renderToStaticMarkup((await CompetitorsRoute({ searchParams: Promise.resolve({}) })) as ReactElement);
-    expect(raw).toMatch(/<div hidden="">[\s\S]*The Health Desk/);
+    // Opened on Competitors: how many publishers, but neither their list's numbers nor the tab itself.
+    expect(read.publisherSummaries).not.toHaveBeenCalled();
+    expect(html).not.toContain("The Health Desk");
+    // Opened on Publishers: this month's numbers, from the day counters.
+    const pub = await render("publishers");
+    expect(read.publisherSummaries).toHaveBeenCalledTimes(1);
+    expect(pub).toContain("The Health Desk");
+    expect(pub).toContain("This month: 212 posts, 14 on your subjects");
+    expect(pub).toContain("learning, 12 days left");
   });
 
   it("opens the Publishers tab from ?tab=publishers, and any other tab on Competitors", () => {

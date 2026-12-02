@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { normalizeUrl } from "@/lib/content/blog/brief";
-import { PUBLISHER_LIMITS as LIMITS } from "@/lib/types/publisher";
+import { PUBLISHER_LIMITS as LIMITS, ringHashes } from "@/lib/types/publisher";
 
 /**
  * A publisher's posts as the watcher keeps them, pure: each post's key (a short hash of its
@@ -15,11 +15,12 @@ export function postHash(url: string): string {
   return createHash("sha256").update(key).digest("hex").slice(0, 16);
 }
 
-/** New keys first, then the ring as it was, each once, the newest RING kept. */
-export function addToRing(ring: readonly string[], fresh: readonly string[]): string[] {
+/** New keys first, then the ring as it was (its stored string or its hashes), each once, the newest RING kept. */
+export function addToRing(ring: string | readonly string[], fresh: readonly string[]): string[] {
+  const old = typeof ring === "string" ? ringHashes(ring) : ring;
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const h of [...fresh, ...ring]) {
+  for (const h of [...fresh, ...old]) {
     if (seen.has(h)) continue;
     seen.add(h);
     out.push(h);
@@ -38,9 +39,35 @@ export function daysBefore(ms: number, n: number): string {
   return dayOf(Date.UTC(new Date(ms).getUTCFullYear(), new Date(ms).getUTCMonth(), new Date(ms).getUTCDate()) - n * DAY_MS);
 }
 
-/** One brand's day document: `pd_<tenantId>_<YYYY-MM-DD>`. */
-export function dayDocId(tenantId: string, day: string): string {
-  return `pd_${tenantId}_${day}`;
+/** One brand's day document: `pd_<tenantId>_<YYYY-MM-DD>`, or its `n`th overflow document `..._<n>`. */
+export function dayDocId(tenantId: string, day: string, n = 0): string {
+  return n ? `pd_${tenantId}_${day}_${n}` : `pd_${tenantId}_${day}`;
+}
+
+/** The publishers job's own small record for a brand, beside its days: `pd_<tenantId>_state`. */
+export function dayStateId(tenantId: string): string {
+  return `pd_${tenantId}_state`;
+}
+
+/** The day after a "YYYY-MM-DD" day. */
+export function nextDay(day: string): string {
+  return dayOf(Date.parse(`${day}T00:00:00Z`) + DAY_MS);
+}
+
+/**
+ * Items newest first: by their published day, newest first, then the undated ones last, each kind
+ * keeping the order it came in (a feed lists its newest first). Pure.
+ */
+export function newestFirst<T extends { publishedAt: string | null }>(items: readonly T[]): T[] {
+  return items
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => {
+      const x = a.item.publishedAt ?? "";
+      const y = b.item.publishedAt ?? "";
+      if (Boolean(x) !== Boolean(y)) return x ? -1 : 1;
+      return y.localeCompare(x) || a.i - b.i;
+    })
+    .map(({ item }) => item);
 }
 
 /**

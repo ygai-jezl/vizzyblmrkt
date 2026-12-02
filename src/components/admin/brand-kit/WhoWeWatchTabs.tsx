@@ -1,13 +1,15 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 
 /**
  * Brand › Who we watch (PUBLISHERS_ENABLED): two tabs, Competitors and Publishers, kept in the
  * address bar (`?tab=publishers`) as People's tabs are (CrmClient.tsx), so a link opens the tab
  * it names and Back returns to it. Old links, and any tab this page doesn't have, open
- * Competitors. Both tabs stay mounted, so a setup running on one carries on while the other shows.
+ * Competitors. Publishers is mounted only once it is opened (it then reads its list), so opening
+ * Competitors reads nothing of the publishers' days; once open, both stay mounted, so a setup
+ * running on one carries on while the other shows.
  */
 
 export const WATCH_TABS = ["competitors", "publishers"] as const;
@@ -40,7 +42,14 @@ export function WhoWeWatchTabs({
   // Read from the router, not only the page's props: Back restores the page with the address as it was left.
   const params = useSearchParams();
   const tab = watchTabOf(params?.get("tab") ?? initialTab);
+  // Publishers mounts the first time it shows, and then stays.
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    if (tab === "publishers") setOpened(true);
+  }, [tab]);
+  const mounted = opened || tab === "publishers";
   const setTab = (next: WatchTab) => {
+    if (next === "publishers") setOpened(true);
     const url = new URL(window.location.href);
     if (next === "competitors") url.searchParams.delete("tab");
     else url.searchParams.set("tab", next);
@@ -59,7 +68,7 @@ export function WhoWeWatchTabs({
         </button>
       </div>
       <div hidden={tab !== "competitors"}>{competitors}</div>
-      <div hidden={tab !== "publishers"}>{publishers}</div>
+      {mounted ? <div hidden={tab !== "publishers"}>{publishers}</div> : null}
     </div>
   );
 }

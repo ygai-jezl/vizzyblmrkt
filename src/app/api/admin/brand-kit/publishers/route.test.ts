@@ -9,11 +9,15 @@ const limits = vi.hoisted(() => ({ isRateLimited: vi.fn(async () => false) }));
 vi.mock("@/lib/tenant/rateLimit", () => limits);
 const review = vi.hoisted(() => ({ forgetReviewCount: vi.fn() }));
 vi.mock("@/lib/review/summary", () => review);
-const steps = vi.hoisted(() => ({ advancePublisher: vi.fn(async () => null) }));
+const steps = vi.hoisted(() => ({ advancePublisher: vi.fn(async (): Promise<unknown> => ({ id: "pub_abcdef123456" })) }));
 vi.mock("@/lib/publishers/steps", () => steps);
 
 const DETAIL = { id: "pub_abcdef123456", name: "The Health Desk", status: "watching", postsThisMonth: 12, onSubjectsThisMonth: 3, topSubjects: [], latest: [] };
-const read = vi.hoisted(() => ({ publisherSummaries: vi.fn(async (): Promise<unknown[]> => []), publisherDetail: vi.fn(async (): Promise<unknown> => null) }));
+const read = vi.hoisted(() => ({
+  publisherSummaries: vi.fn(async (): Promise<unknown[]> => []),
+  publisherStatuses: vi.fn(async (): Promise<unknown[]> => []),
+  publisherDetail: vi.fn(async (): Promise<unknown> => null),
+}));
 vi.mock("@/lib/publishers/read", () => read);
 const store = vi.hoisted(() => ({
   watchPublisher: vi.fn(),
@@ -132,6 +136,32 @@ describe("the Publishers APIs", () => {
     expect(await (await POST(req("POST", WATCH))).json()).toEqual({ error: "already_watching", id: "pub_abcdef123456" });
     limits.isRateLimited.mockResolvedValue(true);
     expect((await POST(req("POST", WATCH))).status).toBe(429);
+  });
+
+  it("rate limits a new address and Resume per publisher, as Check now, and answers 404 when it was stopped part way", async () => {
+    expect((await item.PATCH(req("PATCH", { address: "https://www.health-desk.example/feed/" }), params)).status).toBe(200);
+    expect(limits.isRateLimited).toHaveBeenCalledWith("publisher:ten_A:pub_abcdef123456", expect.objectContaining({ prefix: "publishers_change" }), expect.anything());
+    limits.isRateLimited.mockResolvedValue(true);
+    expect((await item.PATCH(req("PATCH", { paused: false }), params)).status).toBe(429);
+    expect((await item.PATCH(req("PATCH", { address: "https://www.health-desk.example/" }), params)).status).toBe(429);
+    // A rename or a pause reads nothing again: never limited.
+    expect((await item.PATCH(req("PATCH", { name: "Health Desk" }), params)).status).toBe(200);
+    expect((await item.PATCH(req("PATCH", { paused: true }), params)).status).toBe(200);
+    limits.isRateLimited.mockResolvedValue(false);
+    // Someone stopped watching it while the check ran.
+    steps.advancePublisher.mockResolvedValueOnce(null);
+    const gone = await item.POST(req("POST", { action: "check" }), params);
+    expect(gone.status).toBe(404);
+    expect(await gone.json()).toEqual({ error: "not_found" });
+    read.publisherDetail.mockResolvedValueOnce(null);
+    expect((await item.POST(req("POST", { action: "retry" }), params)).status).toBe(404);
+  });
+
+  it("reads statuses only, no day, for the tab's look while one finds its feed", async () => {
+    read.publisherStatuses.mockResolvedValue([{ id: "pub_abcdef123456", status: "finding" }]);
+    const res = await GET(new Request("http://localhost/api/admin/brand-kit/publishers?light=1"));
+    expect(await res.json()).toEqual({ publishers: [{ id: "pub_abcdef123456", status: "finding" }], light: true });
+    expect(read.publisherSummaries).not.toHaveBeenCalled();
   });
 
   it("renames, changes the address, pauses, checks now, tries again and stops watching", async () => {

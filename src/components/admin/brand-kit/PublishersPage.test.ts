@@ -32,12 +32,17 @@ const ONE: PublisherSummary = {
   readThroughGoogle: null,
   postsThisMonth: 1,
   onSubjectsThisMonth: 0,
+  pendingThisMonth: 0,
   lastCheckAt: "2026-12-02T06:10:00Z",
   nextCheckAt: "2026-12-03T06:10:00Z",
 };
 const STUCK: PublisherSummary = { ...ONE, id: "pub_bbbbbbbbbbbb", name: "Stride Notes", status: "needs_you", statusText: "Needs you", problem: "no_feed", problemText: NO_FEED_MESSAGE, lastCheckAt: null, postsThisMonth: 0 };
 
 describe("the Publishers tab", () => {
+  it("reads its list itself when the page opened on another tab", () => {
+    expect(text(renderToStaticMarkup(createElement(PublishersPage, { initial: null, canEdit: true })))).toContain("Loading publishers");
+  });
+
   it("lists each publisher with its month, and a needs you row with Try again for admins", () => {
     const admin = text(renderToStaticMarkup(createElement(PublishersPage, { initial: [ONE, STUCK], canEdit: true })));
     expect(admin).toContain("Its address");
@@ -58,7 +63,8 @@ describe("the Publishers tab", () => {
     expect(full).toContain("Moving fast and new themes need 3 publishers. Your plan watches 2.");
     // No plan limit: no count line, as competitors read.
     expect(text(renderToStaticMarkup(createElement(PublishersPage, { initial: [ONE], canEdit: true })))).not.toContain("Watching 1 of");
-    for (const html of [full, monthLine({ postsThisMonth: 212, onSubjectsThisMonth: 14 })]) {
+    expect(monthLine({ postsThisMonth: 212, onSubjectsThisMonth: 14, pendingThisMonth: 30 })).toBe("This month: 212 posts, 14 on your subjects, 30 not sorted by subject yet");
+    for (const html of [full, monthLine({ postsThisMonth: 212, onSubjectsThisMonth: 14, pendingThisMonth: 3 })]) {
       expect(dashesIn(html)).toEqual([]);
       expect(aiTellsIn(html)).toEqual([]);
     }
@@ -72,7 +78,10 @@ describe("a publisher's page", () => {
     onSubjectsThisMonth: 14,
     learning: "learning, 12 days left",
     topSubjects: [{ id: "sub_runs01", name: "Running", posts: 9 }],
-    latest: [{ hash: "0123456789abcdef", day: "2026-12-01", title: "Running after 50: what the research says", url: "https://www.health-desk.example/running/knees", subjects: ["Running", "Knee pain"] }],
+    latest: [
+      { hash: "0123456789abcdef", day: "2026-12-01", title: "Running after 50: what the research says", url: "https://www.health-desk.example/running/knees", subjects: ["Running", "Knee pain"] },
+      { hash: "0123456789abcdee", day: "2026-12-01", title: "Hill sprints", url: "https://www.health-desk.example/running/hills", subjects: null },
+    ],
   };
 
   it("shows the month, its top subjects and latest posts linked to each post, and the settings for admins", () => {
@@ -81,6 +90,7 @@ describe("a publisher's page", () => {
     expect(admin).toContain("Running · 9");
     expect(admin).toContain("Running after 50: what the research says");
     expect(admin).toContain("On: Running, Knee pain");
+    expect(admin).toContain("Not sorted by subject yet.");
     expect(admin).toContain("learning, 12 days left");
     for (const label of ["Rename", "Change the address", "Check now", "Pause", "Stop watching"]) expect(admin).toContain(label);
     const raw = renderToStaticMarkup(createElement(PublisherDetail, { initial: DETAIL, canEdit: false }));

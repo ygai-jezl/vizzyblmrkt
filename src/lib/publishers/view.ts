@@ -4,7 +4,7 @@ import { GOOGLE_NOTE, learningText, PROBLEM_TEXT, STATUS_LABEL } from "./words";
 
 /**
  * What the Publishers tab and a publisher's page show, worked out from the stored publisher and
- * this month's days. Pure and client safe (type only imports).
+ * this month's day counters. Pure and client safe (type only imports).
  */
 
 export interface PublisherSummary {
@@ -21,8 +21,12 @@ export interface PublisherSummary {
   feedUrl: string | null;
   feedKind: PublisherFeedKind;
   readThroughGoogle: string | null;
+  /** Every post this month, sorted by subject or not yet. */
   postsThisMonth: number;
+  /** Of those sorted by subject, on at least one of the brand's. */
   onSubjectsThisMonth: number;
+  /** Not sorted by subject yet (they count once they are). */
+  pendingThisMonth: number;
   lastCheckAt: string | null;
   nextCheckAt: string | null;
 }
@@ -30,11 +34,11 @@ export interface PublisherSummary {
 export interface PublisherDetail extends PublisherSummary {
   /** Subjects with the most posts this month, most first, by name. */
   topSubjects: Array<{ id: string; name: string; posts: number }>;
-  /** The latest posts, newest day first, each with the names of the subjects it is about. */
-  latest: Array<{ hash: string; day: string; title: string; url: string; subjects: string[] }>;
+  /** The latest posts, newest day first, each with the names of the subjects it is about (null while it waits to be sorted). */
+  latest: Array<{ hash: string; day: string; title: string; url: string; subjects: string[] | null }>;
 }
 
-const NO_COUNT: PublisherCount = { posts: 0, onSubjects: 0, bySubject: {} };
+const NO_COUNT: PublisherCount = { posts: 0, onSubjects: 0, pending: 0, bySubject: {} };
 
 export function summaryOf(p: Publisher, count: PublisherCount | undefined, nowMs: number): PublisherSummary {
   const c = count ?? NO_COUNT;
@@ -51,8 +55,9 @@ export function summaryOf(p: Publisher, count: PublisherCount | undefined, nowMs
     feedUrl: p.feedUrl,
     feedKind: p.feedKind,
     readThroughGoogle: p.reader === "google" ? GOOGLE_NOTE : null,
-    postsThisMonth: c.posts,
+    postsThisMonth: c.posts + c.pending,
     onSubjectsThisMonth: c.onSubjects,
+    pendingThisMonth: c.pending,
     lastCheckAt: p.lastCheckAt,
     nextCheckAt: p.status === "watching" ? p.nextCheckAt : null,
   };
@@ -72,6 +77,6 @@ export function detailOf(
   return {
     ...summaryOf(p, count, nowMs),
     topSubjects: top.map((t) => ({ id: t.id, name: nameOf(subjectNames, t.id), posts: t.posts })),
-    latest: latest.map((x) => ({ hash: x.hash, day: x.day, title: x.title, url: x.url, subjects: x.subjects.map((s) => nameOf(subjectNames, s)) })),
+    latest: latest.map((x) => ({ hash: x.hash, day: x.day, title: x.title, url: x.url, subjects: x.subjects === null ? null : x.subjects.map((s) => nameOf(subjectNames, s)) })),
   };
 }

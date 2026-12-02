@@ -2,10 +2,9 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { BRAND_KIT_PUBLISHERS_ROUTE, BRAND_KIT_PUBLISHERS_TAB } from "@/lib/content/brandKit";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { TenantContext } from "@/lib/tenant/types";
-import { countPosts, readDays, topSubjects, type DaysDeps } from "./days";
+import { countsFromCounters, readCounters, topSubjects, type DaysDeps } from "./days";
 import { isPublishersEnabled } from "./flags";
 import { subjectNames } from "./match";
-import { monthDays } from "./posts";
 import { listPublishers, type StoreDeps } from "./store";
 import { learningText, PROBLEM_TEXT, STATUS_LABEL } from "./words";
 
@@ -32,20 +31,25 @@ export async function publishersAgentGate(req: Request): Promise<{ ok: true; ctx
   return { ok: true, ctx };
 }
 
-/** The publishers, each with this month's posts, those on the brand's subjects and its top subjects. */
+/**
+ * The publishers, each with this month's posts (from the day counters), how many are sorted by
+ * subject and on the brand's subjects, those not sorted yet, and its top subjects.
+ */
 export async function agentReadPublishers(ctx: TenantContext, deps: StoreDeps & DaysDeps & { nowMs?: number } = {}): Promise<ApiResult> {
   const nowMs = deps.nowMs ?? Date.now();
   const publishers = await listPublishers(ctx, deps);
-  const [days, names] = publishers.length ? await Promise.all([readDays(ctx, monthDays(nowMs), deps), subjectNames(ctx, deps)]) : [[], new Map<string, string>()];
-  const counts = countPosts(days, publishers.map((p) => p.id));
+  const month = new Date(nowMs).toISOString().slice(0, 7);
+  // This month's day counters only: never a post's words.
+  const [rows, names] = publishers.length ? await Promise.all([readCounters(ctx, [month], deps), subjectNames(ctx, deps)]) : [[], new Map<string, string>()];
+  const counts = countsFromCounters(rows, publishers.map((p) => p.id));
   const name = (id: string) => names.get(id) ?? "A removed subject";
   return {
     status: 200,
     body: {
       total: publishers.length,
-      month: monthDays(nowMs)[0]!.slice(0, 7),
+      month,
       publishers: publishers.map((p) => {
-        const c = counts.byPublisher[p.id]!;
+        const c = counts[p.id]!;
         const learning = p.status === "watching" ? learningText(p.learningUntil, nowMs) : null;
         return {
           name: p.name,
@@ -53,8 +57,10 @@ export async function agentReadPublishers(ctx: TenantContext, deps: StoreDeps & 
           status: STATUS_LABEL[p.status],
           ...(p.problem ? { problem: PROBLEM_TEXT[p.problem] } : {}),
           ...(learning ? { learning } : {}),
-          postsThisMonth: c.posts,
+          postsThisMonth: c.posts + c.pending,
+          sortedBySubject: c.posts,
           postsOnYourSubjects: c.onSubjects,
+          notSortedYet: c.pending,
           topSubjects: topSubjects(c.bySubject, TOP).map((t) => ({ subject: name(t.id), posts: t.posts })),
           page: `${BRAND_KIT_PUBLISHERS_ROUTE}/${p.id}`,
         };

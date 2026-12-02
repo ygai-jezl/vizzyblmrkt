@@ -12,10 +12,10 @@ import { competitorsDoor } from "@/lib/brandStrategy/adminApi";
 import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
 import { CompetitorsPage } from "@/components/admin/brand-kit/CompetitorsPage";
 import { PublishersPage } from "@/components/admin/brand-kit/PublishersPage";
-import { WhoWeWatchTabs } from "@/components/admin/brand-kit/WhoWeWatchTabs";
+import { WhoWeWatchTabs, watchTabOf } from "@/components/admin/brand-kit/WhoWeWatchTabs";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { publisherSummaries } from "@/lib/publishers/read";
-import { publishersWatchedLimit } from "@/lib/publishers/store";
+import { listPublishers, publishersWatchedLimit } from "@/lib/publishers/store";
 import { signalNeedsText } from "@/lib/publishers/words";
 import { isWatchLimitsEnabled } from "@/lib/plans/flags";
 import type { PublisherSummary } from "@/lib/publishers/view";
@@ -51,7 +51,7 @@ export default async function CompetitorsRoute({ searchParams }: { searchParams:
   const asked = await searchParams;
   const prefill = (asked.name ?? "").replace(/[\r\n]/g, " ").trim().slice(0, COMPETITOR_LIMITS.MAX_NAME);
   const publishersOn = isPublishersEnabled();
-  const pub = publishersOn ? await publishersTab(ctx) : null;
+  const pub = publishersOn ? await publishersTab(ctx, watchTabOf(asked.tab) === "publishers") : null;
 
   const competitorsPanel = included ? (
     <CompetitorsPage initial={list} canEdit={ctx.role === "admin"} prefillName={prefill} door={door} watchLimit={watchLimit} />
@@ -83,7 +83,7 @@ export default async function CompetitorsRoute({ searchParams }: { searchParams:
       {pub ? (
         <WhoWeWatchTabs
           initialTab={asked.tab}
-          counts={{ competitors: included ? list.length : null, publishers: pub.included ? pub.list.length : null }}
+          counts={{ competitors: included ? list.length : null, publishers: pub.included ? pub.count : null }}
           competitors={competitorsPanel}
           publishers={
             pub.included ? (
@@ -109,25 +109,34 @@ function NotIncluded({ what }: { what: string }) {
 }
 
 /**
- * The Publishers tab's data (PUBLISHERS_ENABLED): the list with this month's numbers, the brand's
- * watched limit, and, with the watch limits on, the line saying how many publishers the press
- * signals need when the plan watches fewer.
+ * The Publishers tab's data (PUBLISHERS_ENABLED): the brand's watched limit and, with the watch
+ * limits on, the line saying how many publishers the press signals need when the plan watches
+ * fewer. Opened on Publishers, the list with this month's numbers (day counters only); opened on
+ * Competitors, only how many it watches, so no publisher day is read (the tab reads its list once
+ * it is opened).
  */
-async function publishersTab(ctx: Awaited<ReturnType<typeof requireAdminContext>>): Promise<{
+async function publishersTab(
+  ctx: Awaited<ReturnType<typeof requireAdminContext>>,
+  open: boolean,
+): Promise<{
   included: boolean;
-  list: PublisherSummary[];
+  list: PublisherSummary[] | null;
+  count: number;
   watchLimit: { limit: number; from: WatchSource } | undefined;
   signalLine: string | null;
 }> {
   const included = await brandCanUse(ctx, "publishers");
-  if (!included) return { included, list: [], watchLimit: undefined, signalLine: null };
-  const [list, watchLimit] = await Promise.all([
-    publisherSummaries(ctx).catch((err) => {
-      console.error("[publishers] read failed", err);
-      return [] as PublisherSummary[];
-    }),
+  if (!included) return { included, list: [], count: 0, watchLimit: undefined, signalLine: null };
+  const [list, count, watchLimit] = await Promise.all([
+    open
+      ? publisherSummaries(ctx).catch((err) => {
+          console.error("[publishers] read failed", err);
+          return [] as PublisherSummary[];
+        })
+      : Promise.resolve(null),
+    open ? Promise.resolve(0) : listPublishers(ctx).then((l) => l.length).catch(() => 0),
     publishersWatchedLimit(ctx).catch(() => undefined),
   ]);
   const signalLine = watchLimit && isWatchLimitsEnabled() ? signalNeedsText(watchLimit.limit, watchLimit.from) : null;
-  return { included, list, watchLimit, signalLine };
+  return { included, list, count: list ? list.length : count, watchLimit, signalLine };
 }

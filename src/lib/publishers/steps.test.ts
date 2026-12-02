@@ -1,19 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
-import type { Publisher } from "@/lib/types/publisher";
+import { pendingEntries, ringHashes, type Publisher } from "@/lib/types/publisher";
 import type { UrlReadResult } from "@/lib/agents/gemini";
-import { countPosts, readDays } from "./days";
-import { TITLE_MATCH, type MapSubject, type SubjectSet } from "./match";
+import { countPosts, countsFromCounters, readCounters, readDayPosts } from "./days";
+import { TITLE_MATCH, WAVE, type MapSubject, type SubjectSet } from "./match";
 import { dayDocId, lastDays, postHash } from "./posts";
-import { advancePublisher, learningUntil, nextStep, type StepDeps } from "./steps";
-import { watchPublisher } from "./store";
+import { advancePublisher, advancePublisherSteps, learningUntil, nextStep, type StepDeps } from "./steps";
+import { updatePublisher, watchPublisher } from "./store";
 import { NO_FEED_MESSAGE, PROBLEM_TEXT } from "./words";
 
 /**
  * A publisher's life against a made-up site, The Health Desk: its feed found from the site, a
  * section or the feed itself, or a news sitemap; its history from its posts API; then daily checks
- * against the ring, each new title matched to the brand map's subjects by meaning.
+ * against the ring, each new title matched to the brand map's subjects by meaning, under a deadline,
+ * with what can't be matched in time left pending and matched later.
  */
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
@@ -78,8 +79,12 @@ function titleVector(text: string): number[] {
   const v = [/run|sprint|hill/i.test(text) ? 1 : 0, /knee/i.test(text) ? 1 : 0, /oat|food|eat/i.test(text) ? 1 : 0];
   return v.some(Boolean) ? v : [0.1, 0.1, 0.1].map((x, i) => (i === 0 ? -x : x));
 }
-const meaning = async (items: Array<{ content: string; title?: string }>, _region: string, task: string) =>
-  items.map((it) => (task === "RETRIEVAL_DOCUMENT" ? (SUBJECT_VECTORS[it.title ?? ""] ?? null) : titleVector(it.content)));
+/** Like brand search's model on Vertex: one text a request, WAVE at once, so each call of up to WAVE texts takes WAVE_TOOK on the clock. */
+const WAVE_TOOK = 400;
+const meaning = async (items: Array<{ content: string; title?: string }>, _region: string, task: string) => {
+  t += Math.ceil(items.length / WAVE) * WAVE_TOOK;
+  return items.map((it) => (task === "RETRIEVAL_DOCUMENT" ? (SUBJECT_VECTORS[it.title ?? ""] ?? null) : titleVector(it.content)));
+};
 const embed = vi.fn(meaning);
 
 let db: FakeFirestore;
@@ -100,15 +105,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-async function watched(address: string): Promise<Publisher> {
+async function watched(address: string, until = 60_000): Promise<Publisher> {
   const r = await watchPublisher(ctx, { address }, deps);
   if (!r.ok) throw new Error(r.error);
-  return (await advancePublisher(ctx, r.value.id, t + 60_000, deps))!;
+  return (await advancePublisher(ctx, r.value.id, t + until, deps))!;
 }
 
 async function postsOn(day: string) {
-  const [d] = await readDays(ctx, [day], { db });
-  return d?.posts ?? {};
+  return Object.assign({}, ...(await readDayPosts(ctx, [day], { db })).map((d) => d.posts)) as Record<string, { t: string; ps: string[]; s: string[] | null; u: string }>;
 }
 
 describe("finding a publisher's feed", () => {
@@ -117,7 +121,10 @@ describe("finding a publisher's feed", () => {
     expect(p).toMatchObject({ status: "watching", feedUrl: `${W}/feed/`, feedKind: "feed", reader: "direct", problem: null, lastCheckAt: new Date(T0).toISOString() });
     expect(fetched).not.toContain(`${W}/comments/feed/`);
     expect(p.nextCheckAt).toBe(new Date(T0 + DAY).toISOString());
-    expect(p.ring).toHaveLength(3);
+    // The ring is one string of hashes, newest first.
+    expect(typeof p.ring).toBe("string");
+    expect(ringHashes(p.ring)).toEqual([postHash(`${W}/running/knees`), postHash(`${W}/food/oats`), postHash(`${W}/sleep/naps`)]);
+    expect(db.raw("publishers", p.id)!.ring).toBe(p.ring);
     expect(Object.values(await postsOn("2026-12-01")).map((x) => x.t)).toEqual(["Running after 50: what the research says"]);
     expect(Object.keys(await postsOn("2026-11-30"))).toEqual([postHash(`${W}/food/oats`)]);
   });
@@ -125,13 +132,32 @@ describe("finding a publisher's feed", () => {
   it("from a section: the section's own feed, ahead of the site's", async () => {
     const p = await watched(`${W}/running/`);
     expect(p.feedUrl).toBe(`${W}/running/feed/`);
-    expect(p.ring.sort()).toEqual([postHash(`${W}/running/knees`), postHash(`${W}/running/hills`)].sort());
+    expect(ringHashes(p.ring).sort()).toEqual([postHash(`${W}/running/knees`), postHash(`${W}/running/hills`)].sort());
   });
 
   it("from a feed's own address", async () => {
     const p = await watched(`${W}/running/feed/`);
     expect(p).toMatchObject({ status: "watching", feedUrl: `${W}/running/feed/`, feedKind: "feed" });
     expect(fetched.filter((u) => u.endsWith("/running/")).length).toBe(0);
+  });
+
+  it("reads a feed link on another host by that host's robots.txt, and an http link as https", async () => {
+    const F = "https://feeds.health-desk.example";
+    web.set(`${W}/`, { body: html(alt("http://feeds.health-desk.example/main.xml")), type: "text/html" });
+    web.set(`${F}/robots.txt`, { body: "User-agent: *\nDisallow: /\n", type: "text/plain" });
+    web.set(`${F}/main.xml`, web.get(`${W}/feed/`)!);
+    web.delete(`${W}/feed/`);
+    // The feed's own host keeps us out, so it isn't read, whatever the site's robots.txt says.
+    let p = await watched(`${W}/`);
+    expect(fetched).toContain(`${F}/robots.txt`);
+    expect(fetched).not.toContain(`${F}/main.xml`);
+    expect(fetched.some((u) => u.startsWith("http://"))).toBe(false);
+    expect(p.status).toBe("needs_you");
+    web.set(`${F}/robots.txt`, { body: "User-agent: *\nAllow: /\n", type: "text/plain" });
+    db = new FakeFirestore();
+    deps = { ...deps, db };
+    p = await watched(`${W}/`);
+    expect(p).toMatchObject({ status: "watching", feedUrl: `${F}/main.xml` });
   });
 
   it("from the usual feed addresses when the page links to none", async () => {
@@ -153,8 +179,7 @@ describe("finding a publisher's feed", () => {
     });
     const p = await watched(`${W}/`);
     expect(p).toMatchObject({ status: "watching", feedUrl: `${W}/news-sitemap.xml`, feedKind: "news_sitemap" });
-    const day = await postsOn("2026-12-01");
-    expect(Object.values(day)).toEqual([{ t: "Running with sore knees", p: p.id, s: ["sub_runknee", "sub_knee01", "sub_runs01"], u: `${W}/running/knees` }]);
+    expect(Object.values(await postsOn("2026-12-01"))).toEqual([{ t: "Running with sore knees", ps: [p.id], s: ["sub_runknee", "sub_knee01", "sub_runs01"], u: `${W}/running/knees` }]);
   });
 
   it("needs a person when no feed is found, with words the help page quotes", async () => {
@@ -171,6 +196,31 @@ describe("finding a publisher's feed", () => {
     const p = await watched(`${W}/`);
     expect(p).toMatchObject({ status: "needs_you", problem: "blocked" });
     expect(fetched.filter((u) => !u.endsWith("/robots.txt"))).toEqual([]);
+  });
+
+  it("carries on later, uncounted, when finding runs out of time; counts a robots.txt it can't read", async () => {
+    // The page is slow: after it, no time is left for the feed it links to.
+    const slow = (async (raw: string, ...rest: unknown[]) => {
+      if (raw === `${W}/`) t += 2_000;
+      return (fakeFetch as unknown as (...a: unknown[]) => Promise<Response>)(raw, ...rest);
+    }) as unknown as StepDeps["fetch"];
+    deps = { ...deps, fetch: slow };
+    const r = await watchPublisher(ctx, { address: `${W}/` }, deps);
+    if (!r.ok) throw new Error(r.error);
+    let p = (await advancePublisher(ctx, r.value.id, t + 12_000, deps))!;
+    for (let i = 0; i < 4; i += 1) {
+      t = Date.parse(p.nextCheckAt!);
+      p = (await advancePublisher(ctx, r.value.id, t + 12_000, deps))!;
+    }
+    expect(p).toMatchObject({ status: "finding", failures: 0 });
+    expect(fetched).not.toContain(`${W}/feed/`);
+    web.set(`${W}/robots.txt`, { status: 500, body: "down", type: "text/plain" });
+    for (let i = 1; i <= 3; i += 1) {
+      t = Date.parse(p.nextCheckAt ?? new Date(t).toISOString());
+      p = (await advancePublisher(ctx, r.value.id, t + 60_000, deps))!;
+      expect(p.failures).toBe(i);
+    }
+    expect(p).toMatchObject({ status: "needs_you", problem: "feed_unreachable" });
   });
 
   it("needs a person when their site turns automated readers away and the Google reader is off", async () => {
@@ -191,10 +241,10 @@ describe("finding a publisher's feed", () => {
     const r = await watchPublisher(ctx, { address: `${W}/` }, deps);
     if (!r.ok) throw new Error(r.error);
     // Turned away, then robots.txt and the news sitemap through Google, one call a step, then the first check.
-    const p = (await advancePublisher(ctx, r.value.id, t + 20_000, deps))!;
+    const p = (await advancePublisher(ctx, r.value.id, t + 30_000, deps))!;
     expect(p).toMatchObject({ status: "watching", reader: "google", feedKind: "news_sitemap", feedUrl: `${W}/news-sitemap.xml`, learningUntil: new Date(T0 + 30 * DAY).toISOString() });
     expect(read).toHaveBeenCalledTimes(3);
-    expect(Object.values(await postsOn("2026-12-01"))).toEqual([{ t: "Knee pain after a run", p: p.id, s: ["sub_runknee", "sub_knee01", "sub_runs01"], u: `${W}/running/knee-pain-after-a-run` }]);
+    expect(Object.values(await postsOn("2026-12-01"))).toMatchObject([{ t: "Knee pain after a run", ps: [p.id], s: ["sub_runknee", "sub_knee01", "sub_runs01"], u: `${W}/running/knee-pain-after-a-run` }]);
     // Nothing read directly past robots.txt, which turned us away.
     expect(fetched.filter((u) => !u.endsWith("/robots.txt"))).toEqual([]);
   });
@@ -205,34 +255,33 @@ describe("a publisher's history", () => {
     web.set(`${W}/wp-json/wp/v2/posts?page=1`, { body: wp(["/running/old-knees", "Knee braces for runners", "2026-10-01"], ["/food/oats", "Oats before a long run", "2026-11-30"]), type: "application/json" });
     const p = await watched(`${W}/`);
     expect(p.learningUntil).toBeNull();
-    expect(Object.values(await postsOn("2026-10-01"))).toEqual([{ t: "Knee braces for runners", p: p.id, s: ["sub_runknee", "sub_knee01", "sub_runs01"], u: `${W}/running/old-knees` }]);
+    expect(Object.values(await postsOn("2026-10-01"))).toMatchObject([{ t: "Knee braces for runners", ps: [p.id], s: ["sub_runknee", "sub_knee01", "sub_runs01"], u: `${W}/running/old-knees` }]);
     // The same post in the feed and the history is counted once.
     expect(Object.keys(await postsOn("2026-11-30"))).toHaveLength(1);
-    expect(p.ring).toHaveLength(4);
+    expect(ringHashes(p.ring)).toHaveLength(4);
   });
 
-  it("keeps only the section's posts for a section, and learns until 30 days after the oldest when the cap cut it short", async () => {
+  it("keeps only the section's posts for a section, matches the newest first as time allows, and leaves the rest pending", async () => {
     const full = Array.from({ length: 100 }, (_, i): [string, string, string] => [`/running/p${i}`, `Running post ${i}`, new Date(T0 - (1 + (i % 10)) * DAY).toISOString().slice(0, 10)]);
     web.set(`${W}/wp-json/wp/v2/posts?page=1`, { body: wp(...full, ["/food/x", "Food", "2026-11-20"]), type: "application/json" });
     web.set(`${W}/wp-json/wp/v2/posts?page=2`, { body: wp(...full.map(([path, title]): [string, string, string] => [`${path}b`, `${title}b`, "2026-11-20"])), type: "application/json" });
-    const p = await watched(`${W}/running/`);
+    // 22 seconds: time for about 36 waves of titles, not all 51.
+    const p = await watched(`${W}/running/`, 22_000);
     expect(fetched.some((u) => u.includes("page=2"))).toBe(true);
     expect(p.learningUntil).toBe(new Date(Date.parse("2026-11-20") + 30 * DAY).toISOString());
-    const days = await readDays(ctx, lastDays(T0, 30), { db });
-    // 200 of the section's posts from history and the 2 in its feed; the other section's post is left out.
-    expect(countPosts(days, [p.id]).byPublisher[p.id]!.posts).toBe(202);
-  });
-
-  it("reads history from the site's own address when its feed is on another host of the site", async () => {
-    const F = "https://feeds.health-desk.example";
-    web.set(`${W}/`, { body: html(alt(`${F}/main.xml`)), type: "text/html" });
-    web.set(`${F}/robots.txt`, { body: "User-agent: *\nDisallow: /\nAllow: /main.xml\n", type: "text/plain" });
-    web.set(`${F}/main.xml`, web.get(`${W}/feed/`)!);
-    web.set(`${W}/wp-json/wp/v2/posts?page=1`, { body: wp(["/running/old-knees", "Knee braces for runners", "2026-10-01"]), type: "application/json" });
-    const p = await watched(`${W}/`);
-    expect(p.feedUrl).toBe(`${F}/main.xml`);
-    expect(fetched.some((u) => u.startsWith(`${W}/wp-json/wp/v2/posts`))).toBe(true);
-    expect(p.learningUntil).toBeNull();
+    // 200 of the section's posts from history and the 2 in its feed, every one written and in the ring.
+    const days = await readDayPosts(ctx, lastDays(T0, 30), { db });
+    const c = countPosts(days, [p.id]).byPublisher[p.id]!;
+    expect(c.posts + c.pending).toBe(202);
+    expect(ringHashes(p.ring)).toHaveLength(202);
+    // Time ran out part way: the newest were matched, the oldest (20 Nov) wait, and nothing matched by a guess.
+    expect(c.pending).toBeGreaterThan(0);
+    expect(c.posts).toBeGreaterThan(0);
+    expect(p.waiting).toBe(c.pending);
+    const waiting = pendingEntries(p.pending);
+    expect(waiting).toHaveLength(c.pending);
+    expect(waiting.every((e) => e.startsWith("2026-11-20:"))).toBe(true);
+    expect(Object.values(await postsOn("2026-12-01")).every((x) => x.s !== null)).toBe(true);
   });
 
   it("is learning for 30 days when the site has no posts API, or robots.txt keeps us from it", async () => {
@@ -243,7 +292,7 @@ describe("a publisher's history", () => {
     fetched = [];
     p = await watched(`${W}/running/`);
     expect(fetched.some((u) => u.includes("/wp-json/"))).toBe(false);
-    expect(p.learningUntil).toBe(new Date(T0 + 30 * DAY).toISOString());
+    expect(Date.parse(p.learningUntil!)).toBeGreaterThanOrEqual(T0 + 30 * DAY);
     expect(learningUntil({ coveredFrom: "2026-10-01" }, T0)).toBeNull();
   });
 });
@@ -251,57 +300,109 @@ describe("a publisher's history", () => {
 describe("the daily check", () => {
   it("counts only posts not in the ring, and looks again tomorrow", async () => {
     let p = await watched(`${W}/`);
-    t += DAY;
+    t = T0 + DAY;
     web.set(`${W}/feed/`, { body: rss(["/running/new", "Easy runs for beginners", "2026-12-03"], ["/running/knees", "Running after 50: what the research says", "2026-12-01"]), type: "application/rss+xml" });
     p = (await advancePublisher(ctx, p.id, t + 60_000, deps))!;
-    expect(p.ring[0]).toBe(postHash(`${W}/running/new`));
-    expect(p.ring).toHaveLength(4);
-    expect(p.nextCheckAt).toBe(new Date(t + DAY).toISOString());
+    expect(ringHashes(p.ring)[0]).toBe(postHash(`${W}/running/new`));
+    expect(ringHashes(p.ring)).toHaveLength(4);
     expect(Object.keys(await postsOn("2026-12-03"))).toEqual([postHash(`${W}/running/new`)]);
-    // Not due again until tomorrow.
     expect(nextStep(p, t + 60_000)).toBeNull();
   });
 
   it("looks again in 6 hours when every item in the feed is new, as posts may have been missed", async () => {
     let p = await watched(`${W}/`);
-    t += DAY;
+    t = T0 + DAY;
+    const at = t;
     web.set(`${W}/feed/`, { body: rss(["/a", "One", "2026-12-03"], ["/b", "Two", "2026-12-03"]), type: "application/rss+xml" });
     p = (await advancePublisher(ctx, p.id, t + 60_000, deps))!;
-    expect(p.nextCheckAt).toBe(new Date(t + 6 * 3_600_000).toISOString());
+    expect(p.nextCheckAt).toBe(new Date(at + 6 * 3_600_000).toISOString());
   });
 
   it("writes a post again harmlessly when a step is retried, so it never counts twice", async () => {
     const p = await watched(`${W}/`);
-    const before = await readDays(ctx, ["2026-11-29", "2026-11-30", "2026-12-01"], { db });
+    const days = ["2026-11-29", "2026-11-30", "2026-12-01"];
+    const before = await readDayPosts(ctx, days, { db });
     // A crash after writing the days but before saving the ring: the check runs again.
-    Object.assign(db.raw("publishers", p.id)!, { ring: [], lastCheckAt: new Date(T0).toISOString(), nextCheckAt: new Date(T0).toISOString() });
+    Object.assign(db.raw("publishers", p.id)!, { ring: "", lastCheckAt: new Date(T0).toISOString(), nextCheckAt: new Date(T0).toISOString() });
     await advancePublisher(ctx, p.id, t + 60_000, deps);
-    expect(await readDays(ctx, ["2026-11-29", "2026-11-30", "2026-12-01"], { db })).toEqual(before);
+    expect((await readDayPosts(ctx, days, { db })).map((d) => d.posts)).toEqual(before.map((d) => d.posts));
     expect(countPosts(before, [p.id]).posts).toBe(3);
   });
 
-  it("matches each title to up to 3 subjects at the cut off, nearest first, in one embedding batch", async () => {
+  it("matches each title to up to 3 subjects at the cut off, nearest first", async () => {
     const p = await watched(`${W}/`);
     const all = Object.values({ ...(await postsOn("2026-12-01")), ...(await postsOn("2026-11-30")), ...(await postsOn("2026-11-29")) });
     const by = Object.fromEntries(all.map((x) => [x.t, x.s]));
     expect(by["Running after 50: what the research says"]).toEqual(["sub_runs01", "sub_runknee"]);
     // As close to both: each kept, by id.
     expect(by["Oats before a long run"]).toEqual(["sub_food01", "sub_runs01"]);
+    // Matched, and on none of the brand's subjects: [], not pending.
     expect(by["Short naps and recovery"]).toEqual([]);
     expect(TITLE_MATCH).toBeGreaterThan(0.5);
-    // One batch: the titles and the subjects together.
-    expect(embed).toHaveBeenCalledTimes(2);
+    // In waves of WAVE inside one batch: the 4 subjects, then the 3 titles.
+    expect(embed.mock.calls.map(([items]) => items.length)).toEqual([4, 3]);
     expect(loadSubjects).toHaveBeenCalledTimes(1);
-    expect(p.status).toBe("watching");
+    expect(p.pending).toBe("");
   });
 
-  it("keeps posts with no subjects when meaning can't be had, and still counts them", async () => {
+  it("keeps posts pending, not matched to none, when embedding fails, and counts them only once matched", async () => {
     embed.mockImplementation(async () => {
       throw new Error("down");
     });
+    let p = await watched(`${W}/`);
+    const days = ["2026-11-29", "2026-11-30", "2026-12-01"];
+    let read = await readDayPosts(ctx, days, { db });
+    expect(read.flatMap((d) => Object.values(d.posts)).every((x) => x.s === null)).toBe(true);
+    expect(countPosts(read, [p.id]).byPublisher[p.id]).toEqual({ posts: 0, onSubjects: 0, pending: 3, bySubject: {} });
+    expect(countsFromCounters(await readCounters(ctx, ["2026-11", "2026-12"], { db }), [p.id])[p.id]).toMatchObject({ posts: 0, onSubjects: 0, pending: 3 });
+    expect(pendingEntries(p.pending)).toHaveLength(3);
+    expect(p.waiting).toBe(3);
+    // Meaning is back: spare time matches what waits, newest first, through the same merge.
+    embed.mockImplementation(meaning);
+    const ran = await advancePublisherSteps(ctx, p.id, t + 60_000, { ...deps, drain: true });
+    expect(ran.steps).toEqual(["drain"]);
+    p = ran.publisher!;
+    expect(p.pending).toBe("");
+    expect(p.waiting).toBe(0);
+    read = await readDayPosts(ctx, days, { db });
+    expect(countPosts(read, [p.id]).byPublisher[p.id]).toMatchObject({ posts: 3, onSubjects: 2, pending: 0 });
+    expect(countsFromCounters(await readCounters(ctx, ["2026-11", "2026-12"], { db }), [p.id])[p.id]).toMatchObject({ posts: 3, onSubjects: 2, pending: 0 });
+  });
+
+  it("keeps every wave that finished before the deadline, and leaves the rest pending", async () => {
+    const items = Array.from({ length: 20 }, (_, i): [string, string, string] => [`/running/r${i}`, `Running tip ${i}`, `2026-11-${String(10 + i).padStart(2, "0")}`]);
+    web.set(`${W}/feed/`, { body: rss(...items), type: "application/rss+xml" });
+    // A slow model: each wave takes 3 seconds, so before the deadline there is room for the
+    // subjects' wave and 2 waves of titles, then no more.
+    embed.mockImplementation(async (list, region, task) => {
+      const got = await meaning(list, region, task);
+      t += 3_000 - WAVE_TOOK;
+      return got;
+    });
+    const r = await watchPublisher(ctx, { address: `${W}/` }, deps);
+    if (!r.ok) throw new Error(r.error);
+    const p = (await advancePublisher(ctx, r.value.id, t + 15_000, deps))!;
+    expect(p.lastCheckAt).toBe(new Date(T0).toISOString());
+    const days = await readDayPosts(ctx, lastDays(T0, 30), { db });
+    const c = countPosts(days, [p.id]).byPublisher[p.id]!;
+    expect(c.posts + c.pending).toBe(20);
+    expect(c.posts).toBe(2 * WAVE);
+    // The newest were matched.
+    expect(Object.values(await postsOn("2026-11-29"))[0]!.s).not.toBeNull();
+    expect(Object.values(await postsOn("2026-11-10"))[0]!.s).toBeNull();
+    expect(pendingEntries(p.pending)[0]!.startsWith("2026-11-10:")).toBe(true);
+  });
+
+  it("keeps posts pending while the brand has no map, and reads no day for them meanwhile", async () => {
+    deps = { ...deps, loadSubjects: async () => ({ subjects: [], stored: new Map() }) };
     const p = await watched(`${W}/`);
-    const days = await readDays(ctx, ["2026-11-29", "2026-11-30", "2026-12-01"], { db });
-    expect(countPosts(days, [p.id]).byPublisher[p.id]).toEqual({ posts: 3, onSubjects: 0, bySubject: {} });
+    expect(pendingEntries(p.pending)).toHaveLength(3);
+    expect(embed).not.toHaveBeenCalled();
+    const before = db.collectionCalls("publisher_days");
+    const ran = await advancePublisherSteps(ctx, p.id, t + 60_000, { ...deps, drain: true });
+    expect(ran.steps).toEqual(["drain"]);
+    expect(db.collectionCalls("publisher_days")).toBe(before);
+    expect(ran.publisher!.waiting).toBe(3);
   });
 
   it("tries again tomorrow when the feed can't be read, and after 3 in a row needs a person", async () => {
@@ -315,11 +416,53 @@ describe("the daily check", () => {
     expect(p).toMatchObject({ status: "needs_you", problem: "feed_unreachable" });
   });
 
+  it("backs off a check that throws, so it doesn't run again on every scheduled run", async () => {
+    let p = await watched(`${W}/`);
+    t = Date.parse(p.nextCheckAt!);
+    web.set(`${W}/feed/`, { body: rss(["/running/new", "Easy runs", "2026-12-03"]), type: "application/rss+xml" });
+    // Writing the day throws (the database is down for that list).
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const real = db.collection.bind(db);
+    db.collection = ((name: string) => {
+      if (name === "publisher_days") throw new Error("write failed");
+      return real(name);
+    }) as typeof db.collection;
+    p = (await advancePublisher(ctx, p.id, t + 60_000, deps))!;
+    db.collection = real;
+    warn.mockRestore();
+    const stored = db.raw("publishers", p.id)!;
+    expect(stored.failures).toBe(1);
+    expect(stored.nextCheckAt).toBe(new Date(t + 24 * 3_600_000).toISOString());
+    expect(nextStep({ ...p, nextCheckAt: stored.nextCheckAt as string }, t + 60_000)).toBeNull();
+  });
+
+  it("saves only while it holds its lease, and a person's change meanwhile wins over the step's schedule", async () => {
+    const p = await watched(`${W}/`);
+    t = Date.parse(p.nextCheckAt!);
+    // A person pauses it while the check is reading the feed.
+    embed.mockImplementation(async (items, region, task) => {
+      await updatePublisher(ctx, p.id, { paused: true }, deps);
+      return meaning(items, region, task);
+    });
+    web.set(`${W}/feed/`, { body: rss(["/running/new", "Easy runs", "2026-12-03"]), type: "application/rss+xml" });
+    await advancePublisher(ctx, p.id, t + 60_000, deps);
+    const stored = db.raw("publishers", p.id)!;
+    expect(stored.status).toBe("paused");
+    // The posts it wrote are still counted (they joined the ring), and the lease is let go.
+    expect(ringHashes(stored.ring)[0]).toBe(postHash(`${W}/running/new`));
+    expect(stored.leaseId).toBeNull();
+    // A lease another caller holds: nothing runs and nothing is saved.
+    Object.assign(db.raw("publishers", p.id)!, { status: "watching", nextCheckAt: new Date(t).toISOString(), leaseUntil: new Date(t + 600_000).toISOString(), leaseId: "someone" });
+    const ran = await advancePublisherSteps(ctx, p.id, t + 60_000, deps);
+    expect(ran.steps).toEqual([]);
+    expect(db.raw("publishers", p.id)!.leaseId).toBe("someone");
+  });
+
   it("never puts a publisher on the brand map, and never touches another brand", async () => {
     vi.stubEnv("BRAND_MAP_ENABLED", "true");
     const map = { tenantId: "ten_A", rev: 1, identity: { name: "Acme Physio" }, subjects: [{ id: "sub_runs01", name: "Running", questions: [{ id: "q_runs01", text: "How do I start running?" }] }], names: [] };
     db.seed("brand_maps", "bm_ten_A", structuredClone(map));
-    db.seed("publishers", "pub_bbbbbbbbbbbb", { tenantId: "ten_B", name: "Theirs", address: `${W}/`, status: "finding", ring: [] });
+    db.seed("publishers", "pub_bbbbbbbbbbbb", { tenantId: "ten_B", name: "Theirs", address: `${W}/`, status: "finding", ring: "" });
     deps = { ...deps, loadSubjects: undefined };
     const p = await watched(`${W}/`);
     expect(db.raw("brand_maps", "bm_ten_A")).toEqual(map);

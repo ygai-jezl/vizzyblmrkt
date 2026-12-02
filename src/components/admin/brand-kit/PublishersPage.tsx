@@ -8,7 +8,9 @@ import { BRAND_KIT_PUBLISHERS_ROUTE } from "@/lib/content/brandKit";
 import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
 import type { WatchSource } from "@/lib/plans/limits";
 import type { PublisherDetail, PublisherSummary } from "@/lib/publishers/view";
-import { publisherErrorText, watchedCountText, watchFullText } from "@/lib/publishers/words";
+import { monthLine, publisherErrorText, watchedCountText, watchFullText } from "@/lib/publishers/words";
+
+export { monthLine };
 
 /**
  * Brand › Who we watch › Publishers (PUBLISHERS_ENABLED): Watch a big independent site in your
@@ -18,6 +20,8 @@ import { publisherErrorText, watchedCountText, watchFullText } from "@/lib/publi
  */
 
 const LIST = "/api/admin/brand-kit/publishers";
+/** Looks taken while a publisher finds its feed: every 15 seconds for about four minutes. */
+const LIGHT_POLLS = 16;
 
 export function shortDay(iso: string | null): string {
   if (!iso) return "";
@@ -30,48 +34,61 @@ function statusTone(p: Pick<PublisherSummary, "status">): "neutral" | "green" | 
   return p.status === "paused" ? "neutral" : "amber";
 }
 
-/** "This month: 212 posts, 14 on your subjects". */
-export function monthLine(p: Pick<PublisherSummary, "postsThisMonth" | "onSubjectsThisMonth">): string {
-  const posts = `${p.postsThisMonth.toLocaleString()} ${p.postsThisMonth === 1 ? "post" : "posts"}`;
-  return `This month: ${posts}, ${p.onSubjectsThisMonth.toLocaleString()} on your subjects`;
-}
-
 export function PublishersPage({
   initial,
   canEdit,
   watchLimit = { limit: PUBLISHER_LIMITS.MAX_PER_BRAND, from: "default" },
   signalLine = null,
 }: {
-  initial: PublisherSummary[];
+  /** The list as the server read it; null to read it here (the page opened on another tab). */
+  initial: PublisherSummary[] | null;
   canEdit: boolean;
   watchLimit?: { limit: number; from: WatchSource };
   /** With watch limits, on a plan that watches fewer than the press signals need: the one line that says so. */
   signalLine?: string | null;
 }) {
-  const [list, setList] = useState(initial);
+  const [loaded, setLoaded] = useState<PublisherSummary[] | null>(initial);
+  const list = loaded ?? [];
+  const setList = (next: (all: PublisherSummary[]) => PublisherSummary[]) => setLoaded((all) => next(all ?? []));
   const [address, setAddress] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const polling = useRef(false);
+  const polls = useRef(0);
 
-  // While a publisher is still finding its feed (the scheduled job carries it on), look again now and then.
+  // Opened on another tab: read the list now (this month's counters, no posts).
+  useEffect(() => {
+    if (initial !== null) return;
+    let cancelled = false;
+    void api<{ publishers?: PublisherSummary[] }>(LIST).then((r) => {
+      if (cancelled) return;
+      if (r.ok && r.data.publishers) setLoaded(r.data.publishers);
+      else setError(publisherErrorText(r.data));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initial]);
+
+  // While a publisher is still finding its feed (the scheduled job carries it on), look at where it
+  // stands now and then: statuses only, no days read, and for a few minutes at most.
   const finding = list.some((p) => p.status === "finding");
   useEffect(() => {
-    if (!finding) return;
+    if (!finding || polls.current >= LIGHT_POLLS) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
-      if (polling.current) return;
-      polling.current = true;
-      const r = await api<{ publishers?: PublisherSummary[] }>(LIST);
-      polling.current = false;
-      if (!cancelled && r.ok && r.data.publishers) setList(r.data.publishers);
-    }, 10_000);
+      polls.current += 1;
+      const r = await api<{ publishers?: PublisherSummary[] }>(`${LIST}?light=1`);
+      if (cancelled || !r.ok || !r.data.publishers) return;
+      const now = new Map(r.data.publishers.map((p) => [p.id, p]));
+      // Keep this month's numbers as they were read; take the rest as it stands.
+      setList((all) => all.map((p) => (now.has(p.id) ? { ...now.get(p.id)!, postsThisMonth: p.postsThisMonth, onSubjectsThisMonth: p.onSubjectsThisMonth, pendingThisMonth: p.pendingThisMonth } : p)));
+    }, 15_000);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [finding, list]);
+  }, [finding, loaded]);
 
   const full = list.length >= Math.min(watchLimit.limit, PUBLISHER_LIMITS.MAX_PER_BRAND);
   const counted = watchedCountText(list.length, watchLimit.limit, watchLimit.from);
@@ -146,7 +163,9 @@ export function PublishersPage({
         </div>
       ) : null}
 
-      {list.length === 0 ? (
+      {loaded === null && !error ? (
+        <p className="text-sm text-neutral-500">Loading publishers…</p>
+      ) : list.length === 0 ? (
         <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">
           No publishers yet. {canEdit ? "Type a publisher's address above and press Watch." : "An admin can add one."}
         </p>

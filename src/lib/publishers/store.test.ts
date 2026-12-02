@@ -49,7 +49,7 @@ describe("watching a publisher", () => {
     const r = await watch("www.health-desk.example/running/");
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.value).toMatchObject({ status: "finding", address: "https://www.health-desk.example/running/", site: "health-desk.example", name: "Health Desk", ring: [], addedBy: "admin@example.com" });
+    expect(r.value).toMatchObject({ status: "finding", address: "https://www.health-desk.example/running/", site: "health-desk.example", name: "Health Desk", ring: "", pending: "", waiting: 0, addedBy: "admin@example.com" });
     expect(r.value.id).toMatch(/^pub_[a-z0-9]{24}$/);
     expect(await watch("https://www.health-desk.example/running")).toMatchObject({ ok: false, status: 409, error: "already_watching", id: r.value.id });
     // Another section of the same site is another publisher.
@@ -125,12 +125,15 @@ describe("watching a publisher", () => {
     expect(db.raw("publishers", r.value.id)).toMatchObject({ tenantId: "ten_B", name: "Health Desk" });
   });
 
-  it("lists publishers without their rings", async () => {
+  it("lists publishers without their ring or pending list, and reads an older copy's ring array leniently", async () => {
     const r = await watch("https://www.health-desk.example/");
     if (!r.ok) throw new Error(r.error);
-    db.raw("publishers", r.value.id)!.ring = ["0123456789abcdef"];
-    expect((await listPublishers(A, deps))[0]!.ring).toEqual([]);
-    expect((await getPublisher(A, r.value.id, deps))!.ring).toEqual(["0123456789abcdef"]);
+    Object.assign(db.raw("publishers", r.value.id)!, { ring: "0123456789abcdef,fedcba9876543210", pending: "2026-12-01:0123456789abcdef", waiting: 1 });
+    expect((await listPublishers(A, deps))[0]).toMatchObject({ ring: "", pending: "", waiting: 1 });
+    expect((await getPublisher(A, r.value.id, deps))!).toMatchObject({ ring: "0123456789abcdef,fedcba9876543210", pending: "2026-12-01:0123456789abcdef" });
+    // An array (an older copy's) reads as the same string; anything that isn't a hash is left out.
+    db.raw("publishers", r.value.id)!.ring = ["0123456789abcdef", "not a hash", "fedcba9876543210"];
+    expect((await getPublisher(A, r.value.id, deps))!.ring).toBe("0123456789abcdef,fedcba9876543210");
   });
 });
 

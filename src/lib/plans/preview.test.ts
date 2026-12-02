@@ -22,10 +22,11 @@ describe("plan change previews", () => {
     const c = accessChanges(brand(), "free");
     const lost = c.features.filter((f) => f.before && !f.after).map((f) => f.feature);
     expect(lost).toEqual(expect.arrayContaining(["next_up", "competitors"]));
-    // Every metered feature but Talk with Vizzy by voice, which every plan includes, and the four
-    // checked with AI credits, which no plan takes while those are off.
+    // Every metered feature but Talk with Vizzy by voice, which every plan includes, the four
+    // checked with AI credits, which no plan takes while those are off, and Publishers, listed only
+    // while PUBLISHERS_ENABLED is on (off, a move reads as it did before Publishers).
     const checked = ["company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"];
-    expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice" && !checked.includes(f)).sort());
+    expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice" && f !== "publishers" && !checked.includes(f)).sort());
     // With AI credits on, Free also leaves out company lookups and learning an app again.
     vi.stubEnv("USAGE_METER_ENABLED", "true");
     vi.stubEnv("PLANS_ENABLED", "true");
@@ -57,7 +58,7 @@ describe("plan change previews", () => {
 
   it("lists what Pro to Ultra gains as wider, the autopilot with the Next up it needs", () => {
     const c = accessChanges(brand({ orgPlan: "pro" }), "ultra");
-    expect(c.features.filter((f) => f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "publishers", "raise_kit", "translations"]);
+    expect(c.features.filter((f) => f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "raise_kit", "translations"]);
     expect(c.features.every((f) => !f.before && f.hidden === undefined)).toBe(true);
     // Pro caps web searches for research; Ultra sets no caps, so this copy's applies.
     expect(c.caps).toEqual([{ feature: "web_searches", before: 1500, after: DEFAULT_MONTHLY_LIMITS.web_searches, beforeFrom: "plan", afterFrom: "default" }]);
@@ -72,7 +73,7 @@ describe("plan change previews", () => {
 
   it("lists what Ultra to Pro loses, the autopilot with what it keeps, never as a lower cap", () => {
     const c = accessChanges(brand({ orgPlan: "ultra" }), "pro");
-    expect(c.features.filter((f) => f.before && !f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "publishers", "raise_kit", "translations"]);
+    expect(c.features.filter((f) => f.before && !f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "raise_kit", "translations"]);
     expect(c.features.find((f) => f.feature === "article_autopilot")?.hidden).toBe(EXCLUDED_EFFECT.article_autopilot);
     // Web searches drop to Pro's cap; no feature's cap is listed.
     expect(c.caps.map((x) => x.feature)).toEqual(["web_searches"]);
@@ -248,6 +249,19 @@ describe("plan change previews with the watch limits (WATCH_LIMITS_ENABLED)", ()
     // Held back for granted brands and not granted: Competitors is never usable, so nothing to compare.
     vi.stubEnv("GRANTED_ONLY_FEATURES", "competitors");
     expect(accessChanges(brand({ orgPlan: "ultra" }), "pro").watched).toEqual([]);
+  });
+
+  it("lists Publishers as gained or lost only with PUBLISHERS_ENABLED on (off, every move reads as before)", () => {
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    const off = accessChanges(brand({ orgPlan: "pro" }), "ultra");
+    expect(off.features.map((f) => f.feature)).not.toContain("publishers");
+    vi.stubEnv("COMPETITORS_ENABLED", "true");
+    vi.stubEnv("PUBLISHERS_ENABLED", "true");
+    const up = accessChanges(brand({ orgPlan: "pro" }), "ultra");
+    expect(up.features.filter((f) => f.after).map((f) => f.feature)).toContain("publishers");
+    const down = accessChanges(brand({ orgPlan: "ultra" }), "pro");
+    expect(down.features.find((f) => f.feature === "publishers")).toEqual({ feature: "publishers", before: true, after: false, hidden: EXCLUDED_EFFECT.publishers });
+    expect(accessChangeLines(down)).toContain(`loses Publishers (publishers): ${EXCLUDED_EFFECT.publishers}`);
   });
 
   it("lists publishers watched only with Publishers switched on, and keeps Publishers from Ultra to Pro", () => {

@@ -367,6 +367,8 @@ describe("organisationUsage", () => {
     us.seed("publishers", "pub_bbbbbbbbbbbb", { tenantId: "ten_B", name: "Theirs", createdAt: T0 });
     const off = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
     expect(off.watched?.map((w) => w.list)).toEqual(["competitors"]);
+    // Off: Publishers isn't listed at all, so Plan and usage reads as before.
+    expect(off.features.find((f) => f.feature === "publishers")).toBeUndefined();
     vi.stubEnv("PUBLISHERS_ENABLED", "true");
     const on = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
     // Acme watches 3 on Pro, which allows 2: over, and nothing removed.

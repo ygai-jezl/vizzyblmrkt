@@ -6,6 +6,7 @@ import { isPersonLinksEnabled } from "@/lib/audience/flags";
 import { isAutopilotEnabled, isNextUpEnabled } from "@/lib/autopilot/flags";
 import { draftsThisMonth } from "@/lib/autopilot/runs";
 import { isCompetitorArticlesEnabled } from "@/lib/competitors/flags";
+import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { readsThisMonth } from "@/lib/competitors/articles";
 import { lookupsThisMonth } from "@/lib/signals/store";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
@@ -51,8 +52,12 @@ import { isWorkKeysEnabled } from "@/lib/work/flags";
 const voiceShown = (used: number | null | undefined) => isOnboardingVoiceEnabled() || (used ?? 0) > 0;
 const VOICE_RESOURCE: ResourceId = "voice_seconds";
 
-/** A metered feature Plan and usage lists: Work keys that write back only where Work keys are on, and voice as above. */
-const featureShown = (f: MeteredFeature) => (f !== "onboarding_voice" || voiceShown(0)) && (f !== "work_keys_write" || isWorkKeysEnabled());
+/**
+ * A metered feature Plan and usage lists: Work keys that write back only where Work keys are on,
+ * Publishers only where they are (PUBLISHERS_ENABLED), and voice as above.
+ */
+const featureShown = (f: MeteredFeature) =>
+  (f !== "onboarding_voice" || voiceShown(0)) && (f !== "work_keys_write" || isWorkKeysEnabled()) && (f !== "publishers" || isPublishersEnabled());
 
 /**
  * The figures behind Settings › Plan and usage, and allowance counting for later pieces. Server

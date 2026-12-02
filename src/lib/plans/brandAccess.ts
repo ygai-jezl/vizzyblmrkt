@@ -3,6 +3,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { activePlanOf, INCLUDED_IN_EVERY_PLAN, planIncludes } from "./catalog";
 import { isAiCreditsEnabled, isPlansEnabled, watchLimitsSwitch } from "./flags";
+import { isPublishersEnabled } from "@/lib/publishers/flags";
 
 /**
  * Which brands may use a feature that costs money to run. Each feature also has its own switch;
@@ -67,9 +68,14 @@ export type CreditCheckedFeature = (typeof CREDIT_CHECKED_FEATURES)[number];
 
 const isCreditChecked = (f: MeteredFeature): f is CreditCheckedFeature => (CREDIT_CHECKED_FEATURES as readonly string[]).includes(f);
 
-/** The metered features in force: the four checked with AI credits only while those are on. Plan and usage and the dry runs list these. */
-export function meteredFeaturesInForce(creditsOn: boolean = isAiCreditsEnabled()): MeteredFeature[] {
-  return METERED_FEATURES.filter((f) => creditsOn || !isCreditChecked(f));
+/**
+ * The metered features in force: the four checked with AI credits only while those are on, and
+ * Publishers only while PUBLISHERS_ENABLED is on, so a copy without them lists, moves and dry runs
+ * plans exactly as before. Plan and usage, the plan move dry runs (set-plan, move-brand, backfill)
+ * and Bring in list these.
+ */
+export function meteredFeaturesInForce(creditsOn: boolean = isAiCreditsEnabled(), publishersOn: boolean = isPublishersEnabled()): MeteredFeature[] {
+  return METERED_FEATURES.filter((f) => (creditsOn || !isCreditChecked(f)) && (publishersOn || f !== "publishers"));
 }
 
 /** The features this deployment keeps for granted brands. */

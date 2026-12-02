@@ -168,8 +168,7 @@ export default function PlanAndUsageHelp({
             <li>
               <strong>Search vectors</strong>: the tokens the embedding models read so search can find things by meaning,
               with a line each for keeping search up to date as your records change, finding by meaning when something is
-              looked up, reading your knowledge as you add it, and sorting publishers&apos; posts by subject when your copy of
-              YouGrow watches publishers. It has no limit.
+              looked up{publishers ? ", reading your knowledge as you add it, and sorting publishers' posts by subject" : ", and reading your knowledge as you add it"}. It has no limit.
             </li>
             <li>
               <strong>Images made</strong>: every image the AI makes for your brand, with a line for each feature (blog

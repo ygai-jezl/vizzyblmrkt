@@ -1972,6 +1972,14 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
       "`npx -y @yougrowai/node@0.6.1 work-hook uninstall`",
       "`npx -y @yougrowai/node@0.6.1 work-hook entries --cloud`",
       "`YOUGROW_WORK_URL`",
+      // Sessions named after their chat (WORK_SESSION_TITLES_ENABLED): what is kept, where it shows, and on every key.
+      "its name, who ran it",
+      "the chat's name when it changed",
+      "A session shows under its chat's name",
+      "`/rename`",
+      "on every key, also one that keeps no transcript",
+      "Everyone who sees the session sees its name.",
+      "`WORK_SESSION_TITLES_ENABLED`",
     ]) {
       expect(part, words).toContain(words);
     }

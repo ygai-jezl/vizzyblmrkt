@@ -659,6 +659,22 @@ private dev before the merge, deploy the exemptions, make the buckets and set th
 switches off in prod, then private pull requests turn on keys and sessions in prod, and transcripts
 after the privacy text.
 
+### Follow-up: sessions named after their chat (2 Dec 2026)
+
+Claude Code's hook input never carried `session_title`, so every session's title stayed empty and
+Today's Not linked to a task yet showed each chat as "Claude Code, with your key …". The hook, in
+`@yougrowai/node` 0.6.1, now reads the chat's name from the end of Claude Code's own transcript
+file (`sdk/node/src/workHook/title.ts`, kept apart from the line reader that mirrors the app's): the
+newest `custom-title` line, which `/rename` writes, else the newest `ai-title`, within the last 8 MB.
+It sends the name with a resume's start and with a stop whenever it changed, on every key, whether
+or not the organisation keeps transcripts (the owner's choice), and a name from `/rename` sticks
+over Claude Code's later ones. The hook scans it before it leaves and the server scans it again
+(S11). Behind `WORK_SESSION_TITLES_ENABLED` (server, off, needs `WORK_KEYS_ENABLED`): on, Work keeps
+it on the session and shows it on Today, a session's live line, the task's Sessions and the session
+page, with who ran it on the line under it; off, a start's or stop's name is dropped before the
+scan, so a session keeps none and the screens draw as before. Agents' answers already quote a
+session's title. No new store, index, rules change or dependency.
+
 ---
 
 ## ADR-0033 · AI credits, counted and shown: raw action counts on the monthly meter, priced when read, stopping nothing (2026-11-30)

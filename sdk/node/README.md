@@ -386,7 +386,7 @@ printf 'Paste your Work key, then press Enter: '
 read -rs YOUGROW_WORK_KEY
 echo
 export YOUGROW_WORK_KEY
-npx -y @yougrowai/node@0.6.0 work-hook install https://app.hearth.example
+npx -y @yougrowai/node@0.6.1 work-hook install https://app.hearth.example
 )
 ```
 
@@ -402,7 +402,7 @@ when it ends. `install`:
 - saves the key in macOS Keychain, in the Secret Service on Linux (through
   `secret-tool`), or else in `~/.yougrow/work-key`, readable only by you
   (`--key-store file` picks the file);
-- adds five hooks to your own `~/.claude/settings.json`, beside the hooks you
+- adds eight hooks to your own `~/.claude/settings.json`, beside the hooks you
   have, after a dated backup of the file. It never writes a project's
   `.claude/settings.json`, which is often committed, and never Claude Code's
   `env` settings, where every command an agent runs would hold the key.
@@ -412,17 +412,28 @@ Claude Code picks the hooks up by itself, in every folder you trust.
 | Claude Code event | What the hook does |
 |---|---|
 | `SessionStart` (waits up to 10 seconds) | Starts or finds the session. Prints the lines Work answers, which Claude Code adds to the chat before the first prompt |
-| `Stop` (in the background) | At most once a minute: the turns and the new commits. Then the transcript's new lines, in parts |
+| `Stop` (in the background) | At most once a minute: the turns, the new commits, the chat's name when it changed, and that it waits for you. Then the transcript's new lines, in parts |
 | `PreCompact` (waits up to 5 seconds) | Prints the session's facts, so the summary keeps the task, branch and pull request. Sends nothing |
 | `PostCompact` (in the background) | Claude Code's summary, after the scan |
 | `SessionEnd` (waits up to 5 seconds) | The end and its reason. Anything left to send goes in the background, or with the next start |
+| `UserPromptSubmit` (in the background) | That the chat is working. Prints nothing, and a process of its own sends it |
+| `Notification` (in the background) | For three types only: waiting for you (`idle_prompt`), or needs you for a permission (`permission_prompt`) or a question (`elicitation_dialog`) |
+| `StopFailure` (in the background) | That the turn stopped on an error |
 
 **What leaves your computer:** Claude Code's session id, the model, the chat's
-title, the repo as `owner/name` (never its address), the branch, commit ids and
+name, what it is doing now (working, waiting, needs you, or stopped on an
+error, as that word alone: a status never carries a prompt or a notification's
+text), the repo as `owner/name` (never its address), the branch, commit ids and
 their first lines, the folder's own name (never its path), the summaries and,
 when transcripts are on, the conversation: messages, tool calls and tool
 results. Claude Code's own bookkeeping lines, thinking signatures, images and
 subagents' own files stay on your computer.
+
+**The chat's name** is the one Claude Code gives the chat, or yours from
+`/rename`, read from the end of the chat's transcript file on your computer.
+It goes on every key, whether or not transcripts are kept: with the start
+when the chat already has one, and with a stop whenever it changes. A name you
+gave with `/rename` sticks until you rename the chat again.
 
 **The scan:** before anything is sent, the hook replaces what it recognises with
 a label such as `[removed: API key]`: private keys, Work keys and tokens of known
@@ -440,19 +451,28 @@ chat: the Work key on this computer was revoked. Make a new one on Work keys."
 To update the hook, run the `install` line again: without `YOUGROW_WORK_KEY` in
 the terminal, it uses the key it saved for that copy, so no new key is needed.
 To take it out, with its key and its
-files: `npx -y @yougrowai/node@0.6.0 work-hook uninstall`. Sessions already in
+files: `npx -y @yougrowai/node@0.6.1 work-hook uninstall`. Sessions already in
 Work stay there.
 
 ### Cloud sessions
 
 Your own settings don't reach Claude Code on the web, so a team that wants its
 cloud sessions recorded commits the hooks to its repo's `.claude/settings.json`.
-`npx -y @yougrowai/node@0.6.0 work-hook entries --cloud` prints them. They hold
+`npx -y @yougrowai/node@0.6.1 work-hook entries --cloud` prints them. They hold
 no key and run `work-hook run <event>`, which does nothing unless
 `YOUGROW_WORK_URL` is set on the cloud environment. Give the environment the
 key as a network secret for your copy's host, so the session never holds it.
 On a computer where the hook is installed, `work-hook run` does nothing, so no
 chat is recorded twice.
+
+## Upgrading from 0.6.0
+
+- `work-hook` sends the chat's name, from the end of its transcript, with a
+  stop whenever it changes, so Work names each coding session after its chat.
+- It adds three hooks, `UserPromptSubmit`, `Notification` and `StopFailure`,
+  and sends what the chat is doing now when that changes, so Work shows it.
+- Run the `install` line again to update the hook: it replaces its own
+  entries. Nothing else changed.
 
 ## Upgrading from 0.5
 

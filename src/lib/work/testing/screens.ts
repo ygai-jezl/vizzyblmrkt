@@ -584,7 +584,7 @@ export const BUILD: TaskScreen = {
             can: { remove: true, close: true, link: true, unlink: true, openTranscript: true, removeNoteText: true },
             transcriptLine: "Only you, Lumen Notes' admins and Lumen's owners can open this transcript.",
           },
-          { me: "uid_nina", names: { uid_sam: "Sam" }, now: new Date("2026-11-26T10:42:00.000Z"), timeZone: "America/New_York" },
+          { me: "uid_nina", names: { uid_sam: "Sam" }, now: new Date("2026-11-26T10:42:00.000Z"), timeZone: "America/New_York", titles: true, status: true },
         ),
       ],
       more: 0,

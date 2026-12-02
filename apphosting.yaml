@@ -428,6 +428,20 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Coding sessions named after their chat: the hook sends the chat's name (Claude Code's, or the
+  # person's own from /rename) with stop on every key, and Today, the task's Sessions and the session
+  # page show it. Needs WORK_KEYS_ENABLED. Off: a stop's name is dropped and rows show who, as before.
+  - variable: WORK_SESSION_TITLES_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # What a coding session's chat is doing now (working, waiting, needs you, failed), sent by the hook
+  # on a prompt, a stop, a notification or an error, and shown in place of "last active" while fresh.
+  # Needs WORK_KEYS_ENABLED. Off: status events are taken and dropped, and rows show last active.
+  - variable: WORK_SESSION_STATUS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Waitlists and invites ==
   # Invite your waitlist.

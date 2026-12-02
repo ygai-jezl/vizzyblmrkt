@@ -23,7 +23,7 @@ import {
   type WorkWrite,
 } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
-import { isWorkTranscriptsEnabled } from "../flags";
+import { isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "../flags";
 import { reserveKeyDay } from "../keys/service";
 import { recordsSessions, WORK_KEY_LIMITS, type WorkKey } from "../keys/types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "../keys/words";
@@ -397,9 +397,22 @@ async function linkByBranch(scope: WorkScope, s: WorkSession, deps: WorkDeps): P
 }
 
 /**
- * A start's title, folder and branch, and a stop's branch and commit subjects, through the server's
- * scan (decision S11), as notes are: the hook scanned them already, and what it missed (an older
- * hook's table, or any other client of the key) is removed here, so a session never keeps an
+ * An event without the chat's name, while WORK_SESSION_TITLES_ENABLED is off: hook 0.6.1 reads
+ * the name from the chat's transcript and sends it with a start and a stop, and a session keeps
+ * none until the switch is on. Nothing is scanned that isn't kept.
+ */
+function withoutTitle(e: HookEvent): HookEvent {
+  if ((e.event === "start" || e.event === "stop") && e.title !== undefined) {
+    const { title: _title, ...rest } = e;
+    return rest;
+  }
+  return e;
+}
+
+/**
+ * A start's title, folder and branch, and a stop's title, branch and commit subjects, through the
+ * server's scan (decision S11), as notes are: the hook scanned them already, and what it missed (an
+ * older hook's table, or any other client of the key) is removed here, so a session never keeps an
  * address or a key (S3). A folder or branch the scan changed so that it no longer fits its shape
  * is left out.
  */
@@ -423,10 +436,11 @@ function scannedEvent(e: HookEvent): { event: HookEvent; caught: number } {
     return { event: { ...rest, ...(title !== undefined ? { title } : {}), ...(f !== undefined ? { folder: f } : {}), ...(b !== undefined ? { branch: b } : {}) }, caught };
   }
   if (e.event === "stop") {
-    const { branch, ...rest } = e;
+    const { branch, title: sentTitle, ...rest } = e;
     const b = named(branch, BranchSchema, WORK_SESSION_LIMITS.branch);
     const commits = e.commits?.length ? e.commits.map((c) => ({ ...c, subject: line(c.subject, WORK_SESSION_LIMITS.commitSubject) })) : e.commits;
-    return { event: { ...rest, ...(commits !== undefined ? { commits } : {}), ...(b !== undefined ? { branch: b } : {}) }, caught };
+    const title = sentTitle !== undefined ? line(sentTitle, WORK_SESSION_LIMITS.title) : undefined;
+    return { event: { ...rest, ...(commits !== undefined ? { commits } : {}), ...(b !== undefined ? { branch: b } : {}), ...(title ? { title } : {}) }, caught };
   }
   return { event: e, caught };
 }
@@ -440,7 +454,7 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
   const { key, deps } = call;
   const now = nowOf(deps);
   const at = now.toISOString();
-  const { event: e, caught } = scannedEvent(sent);
+  const { event: e, caught } = scannedEvent(isWorkSessionTitlesEnabled() ? sent : withoutTitle(sent));
   // What the server caught shows on the key's person's Review, as for a compaction summary.
   if (caught > 0) await noteWorkKeyHook(key.id, { alert: "caught", at, scan: null }, deps.controlDb).catch(() => null);
   const tz = call.scope.session.timeZone;
@@ -449,6 +463,8 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
   const scope = withSession(call.scope, id);
   const region = call.brand.region;
   const org = scope.organisationId;
+  // What the chat is doing now (hook 0.6.1): kept only while the switch is on, else taken and dropped.
+  const statusOn = isWorkSessionStatusEnabled();
 
   if (e.event === "start") {
     const had = await getWorkSession(org, id, region, deps);
@@ -480,6 +496,8 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
           branch: e.branch ?? cur.branch,
           folder: e.folder ?? cur.folder,
           head: e.head ?? cur.head,
+          // A resume starts with no status; a compaction mid turn keeps the one it had.
+          ...(statusOn && e.source !== "compact" && cur.activity ? { activity: null } : {}),
           updatedAt: at,
         };
       },
@@ -509,6 +527,8 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
           head: e.head ?? cur.head,
           branch: e.branch ?? cur.branch,
           commits: e.commits?.length ? withCommits(cur.commits, e.commits) : cur.commits,
+          title: e.title ?? cur.title,
+          ...(statusOn && e.status ? { activity: { status: e.status, why: null, at } } : {}),
           updatedAt: at,
         },
       deps,
@@ -516,6 +536,12 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
     let s = r.ok ? r.session : had;
     s = await linkByBranch(scope, s, deps);
     return { ok: true, status: 200, value: await answerFor(call, scope, s, deps, { context: false }) };
+  }
+
+  if (e.event === "status") {
+    if (!statusOn) return { ok: true, status: 200, value: await answerFor(call, scope, had, deps, { context: false }) };
+    const r = await changeWorkSession(org, id, region, (cur) => cur && { ...cur, lastAt: at, lastDay: day, activity: { status: e.status, why: e.why ?? null, at }, updatedAt: at }, deps);
+    return { ok: true, status: 200, value: await answerFor(call, scope, r.ok ? r.session : had, deps, { context: false }) };
   }
 
   if (e.event === "compact") {

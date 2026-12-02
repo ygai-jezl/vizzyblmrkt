@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import * as http from "node:http";
 import * as https from "node:https";
-import { compactEvent, endEvent, parseHookInput, scannedSummary, startEvent, stopEvent, type HookEventName, type HookInput } from "./events.js";
+import { compactEvent, endEvent, notificationStatus, parseHookInput, scannedSummary, scannedTitle, startEvent, statusEvent, stopEvent, type ChatStatus, type HookEventName, type HookInput } from "./events.js";
 import { commitsBetween, gitFacts, type GitFacts } from "./git.js";
 import { readKey, readSavedKey, runProgram, type Runner } from "./keychain.js";
 import { SCAN_VERSION } from "./scan.js";
 import { cleanUp, HOOK_VERSION, type HookEnv, listStates, pathsFor, readConfig, readState, takeLock, takeNotice, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
+import { chatTitle } from "./title.js";
 import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender } from "./transcript.js";
 
 /**
@@ -17,13 +18,17 @@ import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender 
  *   answers, which Claude Code adds to the model's context before the first prompt, or the one
  *   line that says why Work isn't recording. Then any transcript a chat left unsent goes, in the
  *   background.
- * - Stop (in the background): last active, turns and new commits, at most once a minute a chat;
- *   then the transcript's new lines, at most 4 parts.
+ * - Stop (in the background): last active, turns, new commits and the chat's name when it changed,
+ *   at most once a minute a chat; then the transcript's new lines, at most 4 parts.
  * - PreCompact (waits up to 5 seconds): prints the session's facts for the summary to keep. It
  *   sends nothing.
  * - PostCompact (in the background): Claude Code's summary, after the scan.
  * - SessionEnd (waits up to 5 seconds): the end and its reason; the rest of the transcript goes in
  *   the background, or with the next start on this computer.
+ * - UserPromptSubmit, Notification and StopFailure (in the background): what the chat is doing now
+ *   (working, waiting, needs you, failed), kept here and sent by a process of their own, so Claude
+ *   Code never waits on them. They read no key and print nothing: what UserPromptSubmit prints goes
+ *   into the model's context.
  *
  * It sends only to this copy's `/api/v2/work/sessions/` routes, with the key as a Bearer header.
  */
@@ -34,6 +39,8 @@ export const ASYNC_TIMEOUT_MS = 15_000;
 export const PART_TIMEOUT_MS = 60_000;
 /** A stop goes to Work at most once a minute a chat. */
 export const STOP_EVERY_MS = 60_000;
+/** A status that waited longer than this to go is dropped: the chat has moved on. */
+export const STATUS_STALE_MS = 5 * 60_000;
 /** Compaction summaries a chat keeps to send again, at most. */
 const PENDING_MAX = 3;
 const RESPONSE_MAX = 1_000_000;
@@ -127,6 +134,8 @@ export interface RunDeps {
   run: Runner;
   /** Send what chats left unsent, in a process of its own that Claude Code never waits for. */
   spawnFlush: () => void;
+  /** Send the chats' new statuses, in a process of its own that Claude Code never waits for. */
+  spawnStatus: () => void;
 }
 
 /** Where the hook sends, and with what key. The cloud's proxy adds the key when the session holds none. */
@@ -216,12 +225,33 @@ const errorOf = (a: HttpAnswer): string => (a.body && typeof a.body.error === "s
 
 // --- The events ----------------------------------------------------------------------------------
 
+/**
+ * Whether this hook records chats here, without reading the key: installed, or a repo's committed
+ * hooks with YOUGROW_WORK_URL set on a computer without the installed hook.
+ */
+function recordsHere(mode: "installed" | "run", d: Pick<RunDeps, "paths" | "env">): boolean {
+  const config = readConfig(d.paths);
+  return mode === "installed" ? !!config && !!copyOrigin(config.url) : !config && !!copyOrigin(d.env.YOUGROW_WORK_URL);
+}
+
+const WORKING: ChatStatus = { status: "working", why: null };
+const WAITING: ChatStatus = { status: "waiting", why: null };
+const FAILED: ChatStatus = { status: "failed", why: null };
+
 /** Run one hook event. Never throws: Claude Code's chat goes on whatever happens here. */
 export async function runHookEvent(event: HookEventName, mode: "installed" | "run", d: RunDeps): Promise<void> {
   try {
+    if (event === "prompt" || event === "notify" || event === "failure") {
+      // Claude Code runs these on every prompt and notification: no key is read and nothing is sent here.
+      if (!recordsHere(mode, d)) return;
+      const input = parseHookInput(await d.readInput());
+      if (!input) return;
+      return onStatus(input, event === "prompt" ? WORKING : event === "failure" ? FAILED : notificationStatus(input.notificationType), d);
+    }
     const c = await connectionFor(mode, d);
     if (!c) return;
     if (event === "flush") return await onFlush(c, d);
+    if (event === "status") return await onSendStatus(c, d);
     const input = parseHookInput(await d.readInput());
     if (!input) return;
     if (event === "start") return await onStart(input, c, d);
@@ -241,9 +271,36 @@ function waiting(s: SessionState): boolean {
   return s.pending.length > 0 || (s.transcript?.on === true && unsentBytes(s) > 0);
 }
 
+/** The chat's name, as read from the end of its transcript and scanned, and where it came from. */
+export interface ChatName {
+  /** As Claude Code wrote it: the events scan it. */
+  raw: string;
+  /** After the scan, as Work takes it. */
+  text: string;
+  from: "custom" | "ai";
+}
+
+/**
+ * The chat's name to go with an event, read from the end of its transcript whether or not the
+ * transcript is kept, or null when it has none yet. A name the person gave with /rename sticks:
+ * once Work took one, Claude Code's own name never replaces it, only a newer /rename does.
+ */
+export function chatNameOf(s: Pick<SessionState, "agentSessionId" | "transcriptPath" | "titleFrom">): ChatName | null {
+  const t = chatTitle(s.transcriptPath, s.agentSessionId);
+  if (!t || (t.from === "ai" && s.titleFrom === "custom")) return null;
+  const text = scannedTitle(t.text);
+  return text ? { raw: t.text, text, from: t.from } : null;
+}
+
+/** The chat's name as Work took it, kept once Work answered. */
+const tookName = (name: ChatName | null): Partial<SessionState> => (name ? { titleSent: name.text, titleFrom: name.from } : {});
+
 async function onStart(input: HookInput, c: Connection, d: RunDeps): Promise<void> {
   const git: GitFacts = input.cwd ? await gitFacts(input.cwd, d.run) : {};
-  const body = startEvent(input, git, d.env);
+  // A resume, a compaction or a start after the hook was installed: the transcript names the chat already.
+  const had = readState(d.paths, input.sessionId);
+  const name = input.title ? null : chatNameOf({ agentSessionId: input.sessionId, transcriptPath: input.transcriptPath ?? had?.transcriptPath ?? null, titleFrom: had?.titleFrom ?? null });
+  const body = startEvent(input, git, d.env, name?.raw);
   const a = await post(c, body, START_TIMEOUT_MS, d);
   set(d, input.sessionId, (cur) => {
     const base: SessionState = {
@@ -253,8 +310,11 @@ async function onStart(input: HookInput, c: Connection, d: RunDeps): Promise<voi
       startHead: cur.startHead ?? git.head ?? null,
       sentHead: cur.sentHead ?? git.head ?? null,
       lastPartAt: cur.lastPartAt ?? d.now(),
+      // A start or a resume: the next status goes whatever went before.
+      statusDue: null,
+      statusSent: null,
     };
-    if (ok(a)) return { ...withAnswer(base, a.body), retryStart: null };
+    if (ok(a)) return { ...withAnswer(base, a.body), retryStart: null, ...tookName(name) };
     return { ...base, retryStart: retryable(a) ? body : null, refused: retryable(a) ? null : errorOf(a) };
   });
   const lines: string[] = [];
@@ -275,10 +335,12 @@ async function onStart(input: HookInput, c: Connection, d: RunDeps): Promise<voi
 async function ensureSession(input: HookInput, c: Connection, d: RunDeps, s: SessionState): Promise<SessionState> {
   if (s.session || s.refused) return s;
   const git: GitFacts = s.retryStart ? {} : input.cwd ? await gitFacts(input.cwd, d.run) : {};
-  const body = s.retryStart ?? startEvent({ ...input, source: "resume" }, git, d.env);
+  // A start sent again keeps what it said; the stop after it sends the name if it changed.
+  const name = s.retryStart || input.title ? null : chatNameOf(s);
+  const body = s.retryStart ?? startEvent({ ...input, source: "resume" }, git, d.env, name?.raw);
   const a = await post(c, body, ASYNC_TIMEOUT_MS, d);
   return set(d, s.agentSessionId, (cur) => {
-    if (ok(a)) return { ...withAnswer(cur, a.body), retryStart: null, startHead: cur.startHead ?? git.head ?? null, sentHead: cur.sentHead ?? git.head ?? null };
+    if (ok(a)) return { ...withAnswer(cur, a.body), retryStart: null, startHead: cur.startHead ?? git.head ?? null, sentHead: cur.sentHead ?? git.head ?? null, ...tookName(name) };
     return { ...cur, retryStart: retryable(a) ? body : null, refused: retryable(a) ? null : errorOf(a) };
   });
 }
@@ -298,8 +360,12 @@ async function sendPending(c: Connection, d: RunDeps, id: string): Promise<void>
 async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void> {
   const id = input.sessionId;
   const now = d.now();
-  let s = set(d, id, (cur) => ({ ...cur, turns: cur.turns + 1, transcriptPath: input.transcriptPath ?? cur.transcriptPath, cwd: input.cwd ?? cur.cwd }));
-  if (s.lastStopAt === null || now - s.lastStopAt >= STOP_EVERY_MS) {
+  // The turn is over: the chat waits for its person.
+  let s = set(d, id, (cur) => ({ ...cur, turns: cur.turns + 1, transcriptPath: input.transcriptPath ?? cur.transcriptPath, cwd: input.cwd ?? cur.cwd, statusDue: { ...WAITING, at: now } }));
+  if (s.lastStopAt !== null && now - s.lastStopAt < STOP_EVERY_MS) {
+    // The stop isn't due: the status goes on its own.
+    await sendStatus(c, d, id);
+  } else {
     // Marked first, so a second Stop within the minute sends nothing.
     s = set(d, id, (cur) => ({ ...cur, lastStopAt: now }));
     s = await ensureSession(input, c, d, s);
@@ -308,8 +374,14 @@ async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void
       const cwd = s.cwd;
       const git: GitFacts = cwd ? await gitFacts(cwd, d.run) : {};
       const commits = cwd && git.head && s.startHead && git.head !== s.sentHead ? await commitsBetween(cwd, s.startHead, git.head, d.run) : null;
-      const a = await post(c, stopEvent(id, { turns: s.turns, git, commits }), ASYNC_TIMEOUT_MS, d);
-      if (ok(a)) set(d, id, (cur) => ({ ...withAnswer(cur, a.body), sentHead: commits !== null ? (git.head ?? cur.sentHead) : cur.sentHead }));
+      // The chat's name and its status go only when they changed since the ones Work took.
+      const name = chatNameOf(s);
+      const title = name && name.text !== s.titleSent ? name.raw : null;
+      const status = takeStatus(d, id, WAITING);
+      const a = await post(c, stopEvent(id, { turns: s.turns, git, commits, title, status }), ASYNC_TIMEOUT_MS, d);
+      if (ok(a)) set(d, id, (cur) => ({ ...withAnswer(cur, a.body), sentHead: commits !== null ? (git.head ?? cur.sentHead) : cur.sentHead, ...tookName(name), ...(status ? { statusSent: status } : {}) }));
+      // A notification that came in the meantime goes on its own.
+      await sendStatus(c, d, id);
     }
   }
   s = readState(d.paths, id) ?? s;
@@ -346,9 +418,58 @@ async function onEnd(input: HookInput, c: Connection, d: RunDeps): Promise<void>
   const id = input.sessionId;
   const s = readState(d.paths, id);
   if (!s?.session) return;
+  // An ended chat has no status to send; a resume starts again.
+  set(d, id, (cur) => ({ ...cur, statusDue: null, statusSent: null }));
   const a = await post(c, endEvent(id, input.reason), END_TIMEOUT_MS, d);
   const after = ok(a) ? set(d, id, (cur) => withAnswer(cur, a.body)) : s;
   if (waiting(after)) d.spawnFlush();
+}
+
+// --- What a chat is doing now -------------------------------------------------------------------
+
+const sameStatus = (a: ChatStatus | null, b: ChatStatus | null): boolean => !!a && !!b && a.status === b.status && a.why === b.why;
+
+/**
+ * UserPromptSubmit, Notification and StopFailure: keep what the chat is doing now and start the
+ * process that sends it. Only for a chat Work started; a type the hook leaves alone does nothing.
+ */
+function onStatus(input: HookInput, status: ChatStatus | null, d: RunDeps): void {
+  if (!status) return;
+  const s = readState(d.paths, input.sessionId);
+  if (!s?.session) return;
+  set(d, input.sessionId, (cur) => ({ ...cur, statusDue: { ...status, at: d.now() } }));
+  d.spawnStatus();
+}
+
+/**
+ * The chat's due status, taken off its state so no other sender sends it too: null when there is
+ * none (or, with `only`, when it is another), when it waited too long, or when Work has it already.
+ */
+function takeStatus(d: RunDeps, id: string, only: ChatStatus | null = null): ChatStatus | null {
+  const s = readState(d.paths, id);
+  const due = s?.statusDue;
+  if (!s || !due || (only && !sameStatus(due, only))) return null;
+  set(d, id, (cur) => (cur.statusDue?.at === due.at ? { ...cur, statusDue: null } : cur));
+  const status: ChatStatus = { status: due.status, why: due.why };
+  return d.now() - due.at > STATUS_STALE_MS || sameStatus(status, s.statusSent) ? null : status;
+}
+
+/** One chat's due status, on its own. One Work doesn't take is dropped, not sent again. */
+async function sendStatus(c: Connection, d: RunDeps, id: string): Promise<void> {
+  if (!readState(d.paths, id)?.session) return;
+  const status = takeStatus(d, id);
+  if (!status) return;
+  const a = await post(c, statusEvent(id, status), ASYNC_TIMEOUT_MS, d);
+  if (ok(a)) set(d, id, (cur) => ({ ...withAnswer(cur, a.body), statusSent: status }));
+}
+
+/** The process UserPromptSubmit, Notification and StopFailure start: every chat's due status, newest chat first. */
+async function onSendStatus(c: Connection, d: RunDeps): Promise<void> {
+  const deadline = d.now() + 45_000;
+  for (const s of listStates(d.paths)) {
+    if (d.now() > deadline) break;
+    if (s.session && s.statusDue) await sendStatus(c, d, s.agentSessionId);
+  }
 }
 
 /** What chats left unsent, a chat at a time, with one flush on this computer at once. */
@@ -404,12 +525,12 @@ export function readStdin(maxBytes = 8 * 1024 * 1024, timeoutMs = 2_000): Promis
   });
 }
 
-/** The flush as its own process, detached, so Claude Code never waits for it. */
-export function spawnFlushProcess(mode: "installed" | "run"): void {
+/** The flush, or the status sender, as its own process, detached, so Claude Code never waits for it. */
+export function spawnFlushProcess(mode: "installed" | "run", event: "flush" | "status" = "flush"): void {
   const script = process.argv[1];
   if (!script) return;
   try {
-    const child = spawn(process.execPath, mode === "run" ? [script, "run", "flush"] : [script, "flush"], { detached: true, stdio: "ignore", windowsHide: true, env: process.env });
+    const child = spawn(process.execPath, mode === "run" ? [script, "run", event] : [script, event], { detached: true, stdio: "ignore", windowsHide: true, env: process.env });
     child.on("error", () => {});
     child.unref();
   } catch {
@@ -427,5 +548,6 @@ export function realRunDeps(mode: "installed" | "run", print: (text: string) => 
     request: httpRequest,
     run: runProgram,
     spawnFlush: () => spawnFlushProcess(mode),
+    spawnStatus: () => spawnFlushProcess(mode, "status"),
   };
 }

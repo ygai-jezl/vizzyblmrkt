@@ -11,11 +11,11 @@ import { workCall, workErrorText } from "./api";
 import { WorkDialog } from "./WorkDialog";
 
 /**
- * One coding session on a task (K's Work slice, plan screen 8): who ran it, its branch, pull
- * requests and when it was last active, its newest summary and closing note (quoted as written),
- * the line to resume it, and Open in claude.ai, Open transcript, Unlink and Remove for the people
- * the sessions service allows (src/lib/work/sessions/service.ts sessionCan). Remove and Remove this
- * note's text ask first.
+ * One coding session on a task (K's Work slice, plan screen 8): its chat's name when it has one,
+ * who ran it, its branch, pull requests and when it was last active, its newest summary and
+ * closing note (quoted as written), the line to resume it, and Open in claude.ai, Open
+ * transcript, Unlink and Remove for the people the sessions service allows
+ * (src/lib/work/sessions/service.ts sessionCan). Remove and Remove this note's text ask first.
  */
 
 const STATE_TONE = { active: "green", paused: "amber", closed: "neutral" } as const;
@@ -95,10 +95,11 @@ export function SessionRow({ row, taskRef }: { row: SessionRowView; taskRef: num
     <li className="space-y-2 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
       <div className="flex flex-wrap items-center gap-2">
         {row.where === "cloud" ? <Cloud size={14} aria-hidden className="shrink-0 text-neutral-500" /> : <Bot size={14} aria-hidden className="shrink-0 text-neutral-500" />}
-        <span className="font-medium">{row.who}</span>
+        <span className="font-medium">{row.title ?? row.who}</span>
         <Chip tone={STATE_TONE[row.state]}>{row.stateLabel}</Chip>
       </div>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-500 dark:text-neutral-400">
+        {row.title ? <span>{row.who}</span> : null}
         {row.branch ? (
           <span className="inline-flex min-w-0 items-center gap-1">
             <GitBranch size={12} aria-hidden className="shrink-0" />
@@ -113,7 +114,7 @@ export function SessionRow({ row, taskRef }: { row: SessionRowView; taskRef: num
         ))}
         <span className="inline-flex items-center gap-1">
           <Clock size={12} aria-hidden />
-          {row.closedLine ?? upperFirst(row.lastActive)}
+          {row.closedLine ?? row.status ?? upperFirst(row.lastActive)}
         </span>
       </p>
       {notes.length ? (

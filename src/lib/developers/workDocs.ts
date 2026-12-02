@@ -259,10 +259,17 @@ export const HOOK_EVENT_ROWS: ReadonlyArray<readonly [string, string, string]> =
     "up to 10 seconds",
     "Sends `start`: Claude Code's session id, how the chat started, the model, its title, where it runs, the repo as `owner/name`, the branch, the head commit and the folder's own name. Work finds or starts the session and links it by its branch; the hook prints the lines Work answers, which Claude Code adds to the chat before the first prompt.",
   ],
-  ["Stop", "in the background", "Sends `stop`, at most once a minute a chat: the turns, the head and the new commits, each its id and first line. Then the transcript's new lines, in parts."],
+  [
+    "Stop",
+    "in the background",
+    "Sends `stop`, at most once a minute a chat: the turns, the head and the new commits, each its id and first line, and from 0.6.1 the chat's name when it changed (Claude Code's, or the person's from `/rename`, read from the end of the transcript file and scanned, on every key) and `status: waiting`. Between those stops, a `status` event says the chat waits. Then the transcript's new lines, in parts.",
+  ],
   ["PreCompact", "up to 5 seconds", "Sends nothing. It prints the session's facts, so Claude Code's summary keeps the session, the task, the branch and the pull request."],
   ["PostCompact", "in the background", "Sends `compact`: Claude Code's summary, after the scan. Work keeps it as a compaction note."],
   ["SessionEnd", "up to 5 seconds", "Sends `end` with its reason. Work marks the session paused. What is left to send goes in the background, or with the next start."],
+  ["UserPromptSubmit", "in the background", "From 0.6.1: sends `status` `working` from a process of its own, and prints nothing, since what this hook prints goes into the model's context. Never the prompt's words."],
+  ["Notification", "in the background", "From 0.6.1, for three types only: `status` `waiting` with `why: idle` (`idle_prompt`), or `needs_you` with `why: permission` (`permission_prompt`) or `question` (`elicitation_dialog`). Never the notification's words."],
+  ["StopFailure", "in the background", "From 0.6.1: sends `status` `failed` when a turn stops on an error."],
 ];
 
 /** What the scans replace, by the kind each part and note counts it as. */

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { ChatStatus } from "./events.js";
 
 /**
  * What the Work hook keeps on the person's computer (K's Work slice, plan section 6b), all under
@@ -17,14 +18,16 @@ import * as path from "node:path";
  *   days after the chat's last event.
  *
  * Nothing here holds a transcript's words, except the scanned compaction summaries waiting to be
- * sent again after a failed send.
+ * sent again after a failed send, and the chat's name as Work last took it, after the scan. A
+ * chat's status is its kind and why only (`working`, `needs_you` and `permission`), never a
+ * notification's words.
  */
 
 /** The environment the hook reads: a few named variables, never all of it. */
 export type HookEnv = Readonly<Record<string, string | undefined>>;
 
 /** The package version this hook ships in; a part's answers and the update line name it. */
-export const HOOK_VERSION = "0.6.0";
+export const HOOK_VERSION = "0.6.1";
 export const HOOK_PACKAGE = "@yougrowai/node";
 
 const DAY_MS = 86_400_000;
@@ -127,6 +130,20 @@ export interface SessionState {
   pending: PendingCompact[];
   /** The start Work never answered, sent again before the next event. */
   retryStart: StartBody | null;
+  /**
+   * The chat's name as Work last took it, after the scan, so an unchanged name isn't sent again;
+   * and where it came from, so a name the person gave with /rename sticks. A state file from an
+   * older hook has neither, and reads as null.
+   */
+  titleSent: string | null;
+  titleFrom: "custom" | "ai" | null;
+  /**
+   * What the chat is doing now, waiting to go to Work (`at`: when it happened, on this computer's
+   * clock), and the last status Work took, so the same one isn't sent twice. A status that
+   * couldn't go is dropped: the next one carries the truth.
+   */
+  statusDue: (ChatStatus & { at: number }) | null;
+  statusSent: ChatStatus | null;
 }
 
 export function newSessionState(agentSessionId: string, now: number): SessionState {
@@ -152,6 +169,10 @@ export function newSessionState(agentSessionId: string, now: number): SessionSta
     refused: null,
     pending: [],
     retryStart: null,
+    titleSent: null,
+    titleFrom: null,
+    statusDue: null,
+    statusSent: null,
   };
 }
 

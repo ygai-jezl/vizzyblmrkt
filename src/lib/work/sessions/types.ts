@@ -85,6 +85,8 @@ export const WORK_SESSION_LIMITS = {
   unlinkedDayRead: 300,
   /** get_task's sessions, newest first. */
   taskSessions: 10,
+  /** A session's status shows in place of "last active" while it is this fresh; then "last active" again. */
+  statusFreshMs: 30 * 60_000,
 } as const;
 
 const Canonical = z.string().refine(isCanonicalInstant, { message: "not a canonical instant (toISOString)" });
@@ -111,6 +113,18 @@ export type WorkSessionRepo = z.infer<typeof SessionRepoSchema>;
 
 export const SESSION_STATES = ["active", "paused", "closed"] as const;
 export type WorkSessionState = (typeof SESSION_STATES)[number];
+
+/**
+ * What a session's chat is doing now, as the hook sends it (from 0.6.1): working on a prompt,
+ * waiting when a turn ends or Claude Code idles (why `idle`), needs you for a permission or a
+ * question, failed when a turn stops on an error. A kind and a why, never words.
+ */
+export const SESSION_STATUSES = ["working", "waiting", "needs_you", "failed"] as const;
+export type WorkSessionStatus = (typeof SESSION_STATUSES)[number];
+export const SESSION_STATUS_WHYS = ["idle", "permission", "question"] as const;
+export type WorkSessionStatusWhy = (typeof SESSION_STATUS_WHYS)[number];
+export const SessionActivitySchema = z.object({ status: z.enum(SESSION_STATUSES), why: z.enum(SESSION_STATUS_WHYS).nullable(), at: Canonical });
+export type WorkSessionActivity = z.infer<typeof SessionActivitySchema>;
 /** How a session learned its task (decision S4): the branch, a write tool, link_session, or a person. */
 export const LINK_HOWS = ["branch", "tool", "link_session", "person"] as const;
 export type WorkSessionLinkHow = (typeof LINK_HOWS)[number];
@@ -216,6 +230,11 @@ export const WorkSessionSchema = z
       summaryId: WorkSessionNoteIdSchema.nullable(),
     }),
     transcript: SessionTranscriptSchema.nullable(),
+    /**
+     * What its chat is doing now and when Work heard it (WORK_SESSION_STATUS_ENABLED): absent on a
+     * session that never had one, null once a start cleared it.
+     */
+    activity: SessionActivitySchema.nullable().optional(),
     createdAt: Canonical,
     updatedAt: Canonical,
     source: WorkSourceSchema,
@@ -290,7 +309,7 @@ export const StartEventSchema = z.object({
   folder: FolderSchema.optional(),
 });
 
-/** Stop, at most once a minute a session: last active, turns and the new commits. */
+/** Stop, at most once a minute a session: last active, turns, the new commits and the chat's name when it changed. */
 export const StopEventSchema = z.object({
   ...EventBase,
   event: z.literal("stop"),
@@ -299,6 +318,18 @@ export const StopEventSchema = z.object({
   branch: BranchSchema.optional(),
   /** The commits since the session's start, oldest first (the hook turns git log's order round). */
   commits: z.array(CommitSchema).max(WORK_SESSION_LIMITS.commits).optional(),
+  /** The chat's name (Claude Code's, or the person's from /rename), from hook 0.6.1, kept while WORK_SESSION_TITLES_ENABLED is on. */
+  title: SessionTitleSchema.optional(),
+  /** The turn is over and the chat waits (hook 0.6.1), kept while WORK_SESSION_STATUS_ENABLED is on. */
+  status: z.literal("waiting").optional(),
+});
+
+/** What the chat is doing now, between stops (hook 0.6.1): its kind and why, never words. */
+export const StatusEventSchema = z.object({
+  ...EventBase,
+  event: z.literal("status"),
+  status: z.enum(SESSION_STATUSES),
+  why: z.enum(SESSION_STATUS_WHYS).optional(),
 });
 
 /** PostCompact: Claude Code's summary, after the scan on the computer. */
@@ -316,6 +347,6 @@ export const EndEventSchema = z.object({
   reason: z.enum(["clear", "resume", "logout", "prompt_input_exit", "other"]).catch("other"),
 });
 
-export const HookEventSchema = z.discriminatedUnion("event", [StartEventSchema, StopEventSchema, CompactEventSchema, EndEventSchema]);
+export const HookEventSchema = z.discriminatedUnion("event", [StartEventSchema, StopEventSchema, CompactEventSchema, EndEventSchema, StatusEventSchema]);
 export type HookEvent = z.infer<typeof HookEventSchema>;
 export type StartEvent = z.infer<typeof StartEventSchema>;

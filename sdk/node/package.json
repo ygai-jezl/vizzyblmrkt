@@ -1,6 +1,6 @@
 {
   "name": "@yougrowai/node",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Keep your users' state in YouGrow lifecycle journeys, and verify the requests YouGrow sends you.",
   "license": "MIT",
   "author": "YouGrow.AI Limited",

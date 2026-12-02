@@ -12,7 +12,7 @@ import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, readConfig, writeConfig, writeFi
  * 1. checks the key in `YOUGROW_WORK_KEY` with this copy of YouGrow (`GET /api/v2/work/me`), or,
  *    when it isn't set, the key an earlier install saved for the same copy, so the line that
  *    updates the hook needs no new key;
- * 2. shows the five entries it adds to their own `~/.claude/settings.json`, and asks;
+ * 2. shows the eight entries it adds to their own `~/.claude/settings.json`, and asks;
  * 3. copies the hook's modules to `~/.yougrow/hook/<version>/` and writes `~/.yougrow/work-hook.mjs`,
  *    the file Claude Code runs, so no event waits on npx or the network to start;
  * 4. saves the key in the system keychain, or `~/.yougrow/work-key` readable only by them;
@@ -26,14 +26,21 @@ import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, readConfig, writeConfig, writeFi
 export const HOOK_COMMAND_MARK = ".yougrow/work-hook.mjs";
 const LAUNCH = 'node "$HOME/.yougrow/work-hook.mjs"';
 
-export type ClaudeEvent = "SessionStart" | "Stop" | "PreCompact" | "PostCompact" | "SessionEnd";
+export type ClaudeEvent = "SessionStart" | "Stop" | "PreCompact" | "PostCompact" | "SessionEnd" | "UserPromptSubmit" | "Notification" | "StopFailure";
+
+/** The notification types whose status Work keeps: Claude Code runs the hook for these alone. */
+export const NOTIFICATION_MATCHER = "permission_prompt|idle_prompt|elicitation_dialog";
 
 export interface HookEntry {
   matcher?: string;
   hooks: Array<{ type: "command"; command: string; timeout?: number; async?: boolean }>;
 }
 
-/** The five entries, as plan section 6b lists them: SessionStart, PreCompact and SessionEnd wait a few seconds; Stop and PostCompact run in the background. */
+/**
+ * The eight entries, as plan section 6b lists them: SessionStart, PreCompact and SessionEnd wait a
+ * few seconds; Stop and PostCompact run in the background; and from 0.6.1 UserPromptSubmit,
+ * Notification and StopFailure, for what the chat is doing now, run in the background too.
+ */
 export function hookEntries(o: { cloud?: boolean } = {}): Record<ClaudeEvent, HookEntry> {
   const command = (event: string) => (o.cloud ? `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook run ${event}` : `${LAUNCH} ${event}`);
   // A cloud session starts npx on its first event, so its start waits longer.
@@ -43,6 +50,9 @@ export function hookEntries(o: { cloud?: boolean } = {}): Record<ClaudeEvent, Ho
     PreCompact: { hooks: [{ type: "command", command: command("precompact"), timeout: o.cloud ? 30 : 5 }] },
     PostCompact: { hooks: [{ type: "command", command: command("compact"), async: true }] },
     SessionEnd: { hooks: [{ type: "command", command: command("end"), timeout: o.cloud ? 15 : 5 }] },
+    UserPromptSubmit: { hooks: [{ type: "command", command: command("prompt"), async: true }] },
+    Notification: { matcher: NOTIFICATION_MATCHER, hooks: [{ type: "command", command: command("notify"), async: true }] },
+    StopFailure: { hooks: [{ type: "command", command: command("failure"), async: true }] },
   };
 }
 
@@ -303,7 +313,7 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
   const now = d.now();
   const backup = `${read.file}.yougrow-${stamp(now)}.bak`;
   d.out("");
-  d.out(`This adds five hooks to ${read.file}, your own Claude Code settings, beside the hooks you have${merged.replaced ? " (it replaces the ones an earlier install added)" : ""}:`);
+  d.out(`This adds eight hooks to ${read.file}, your own Claude Code settings, beside the hooks you have${merged.replaced ? " (it replaces the ones an earlier install added)" : ""}:`);
   d.out(entriesText(entries));
   d.out(read.exists ? `It keeps a copy of the file as it is now: ${backup}` : "The file isn't there yet, so it is made.");
   d.out(`The hook goes in ${d.paths.dir}, and the key in ${STORE_WORDS[o.keyStore ?? storesFor(d.platform)[0]!]}. No project's settings change.`);

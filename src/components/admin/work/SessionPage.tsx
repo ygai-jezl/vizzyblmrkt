@@ -14,11 +14,12 @@ import { markedText, TranscriptView } from "./TranscriptView";
 import { WorkDialog } from "./WorkDialog";
 
 /**
- * A coding session's own page (K's Work slice, plan screen 9): its line, who may open its
- * transcript, what the scans removed and how long it is kept, the transcript itself for the people
- * decision S13 allows, its summaries and notes, what it worked on, the line to resume it, and
- * Remove for its person, its key brand's admins and the organisation's owners. Admins and owners
- * can remove any note's text here (decision S9), the older summaries and progress notes included.
+ * A coding session's own page (K's Work slice, plan screen 9): its chat's name over its line (or
+ * who ran it, with no name), who may open its transcript, what the scans removed and how long it
+ * is kept, the transcript itself for the people decision S13 allows, its summaries and notes,
+ * what it worked on, the line to resume it, and Remove for its person, its key brand's admins and
+ * the organisation's owners. Admins and owners can remove any note's text here (decision S9), the
+ * older summaries and progress notes included.
  */
 
 const STATE_TONE = { active: "green", paused: "amber", closed: "neutral" } as const;
@@ -71,8 +72,9 @@ export function SessionPage({ view }: { view: SessionPageView }) {
           <p className="text-xs text-neutral-500">
             {TRANSCRIPT_COPY.kind} · {view.id}
           </p>
-          <h1 className="text-xl font-semibold">{row.who}</h1>
+          <h1 className="text-xl font-semibold">{row.title ?? row.who}</h1>
           <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-neutral-600 dark:text-neutral-400">
+            {row.title ? <span>{row.who}</span> : null}
             {view.tasks.map((t) => (
               <Link key={t.ref} href={t.href} className="underline underline-offset-2">
                 #{t.ref} {t.title}
@@ -82,7 +84,7 @@ export function SessionPage({ view }: { view: SessionPageView }) {
             {row.prs.map((p) => (
               <span key={p}>{p}</span>
             ))}
-            <span>{row.lastActive}</span>
+            <span>{row.status ?? row.lastActive}</span>
             <Chip tone={STATE_TONE[row.state]}>{row.stateLabel}</Chip>
           </p>
         </div>

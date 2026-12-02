@@ -1,7 +1,7 @@
 import { getOrganisation, setOrganisationWorkTranscripts, transcriptStoreOf } from "@/lib/tenant";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { namesFor } from "../agentApi";
-import { isWorkTranscriptsEnabled } from "../flags";
+import { isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "../flags";
 import { ok, refuse, type WorkResult } from "../result";
 import { dayIn } from "../schedule";
 import { brandIn, nowOf, workNameOf, type WorkDeps, type WorkScope } from "../scope";
@@ -146,7 +146,7 @@ export async function sessionPage(scope: WorkScope, id: string, deps: WorkDeps =
   const mine = s.userId === scope.userId;
   const person = mine ? "you" : (names[s.userId] ?? FORMER_TEAM_MEMBER);
   const openers = transcriptOpenersLine({ person, mine, brandName: brandIn(scope, s.brandId)?.name ?? "its brand", organisationName: scope.standalone ? null : scope.organisationName });
-  const row = sessionRow({ session: s, keyName: r.facts.keyName, notes: r.notes, tasks: r.tasks, can: r.can, transcriptLine: openers }, { me: scope.userId, names, now, timeZone: tz });
+  const row = sessionRow({ session: s, keyName: r.facts.keyName, notes: r.notes, tasks: r.tasks, can: r.can, transcriptLine: openers }, { me: scope.userId, names, now, timeZone: tz, titles: isWorkSessionTitlesEnabled(), status: isWorkSessionStatusEnabled() });
   const t = s.transcript;
   const newest = s.commits.list[s.commits.list.length - 1];
   const summaries = r.notes.filter((x) => x.kind === "compaction").length;

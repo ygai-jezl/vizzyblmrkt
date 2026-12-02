@@ -24,7 +24,7 @@ import { KEY_CALL_MESSAGES, keyExpiresNotice, keySeesLine, keyStoppedLine, keyWa
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { STREAM_NOTES } from "@/lib/work/sessions/link";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
-import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
+import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { REMOVED_WORDS, removedLabel } from "@/lib/work/sessions/scan";
 import { HOOK_CLOUD_ENTRIES_LINE, HOOK_UNINSTALL_LINE, hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 
@@ -372,6 +372,11 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           it sends the summary, scanned.
         </li>
         <li>When the chat ends, it tells Work, so Today shows the workstream as Waiting.</li>
+        <li>
+          When you send a prompt, when Claude Code asks for a permission or a question or waits for you, and when a turn stops
+          on an error, it tells Work what the chat is doing now. It sends that word alone, never your prompt or the
+          notification&apos;s text, from a process of its own, so the chat never waits for it.
+        </li>
       </UL>
       <P>
         Whatever goes wrong, the hook ends quietly and the chat carries on. To take it off your computer, with its key:{" "}
@@ -427,6 +432,15 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           keeps no transcript. Everyone who sees the session sees its name. A chat Claude Code hasn&apos;t named yet, or one
           recorded by a hook older than 0.6.1, shows who ran it. Your copy of YouGrow shows names once whoever runs it turns on{" "}
           <C>WORK_SESSION_TITLES_ENABLED</C>.
+        </li>
+        <li>
+          While a session is open, its line says what the chat is doing now in place of when it was last active: &quot;
+          {SESSION_STATUS_WORDS.working()}&quot;, &quot;{SESSION_STATUS_WORDS.waiting("you")}&quot;, &quot;
+          {SESSION_STATUS_WORDS.permission("you")}&quot;, &quot;{SESSION_STATUS_WORDS.question("you")}&quot; or &quot;
+          {SESSION_STATUS_WORDS.failed()}&quot;. Others see your name in place of you, such as &quot;
+          {SESSION_STATUS_WORDS.waiting("Tom")}&quot;. After 30 minutes with no news it says when the chat was last active
+          again, and an ended chat says when it paused. Your copy shows this once whoever runs it turns on{" "}
+          <C>WORK_SESSION_STATUS_ENABLED</C>.
         </li>
       </UL>
       <H3>Remove a session</H3>

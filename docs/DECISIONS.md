@@ -675,6 +675,27 @@ page, with who ran it on the line under it; off, a start's or stop's name is dro
 scan, so a session keeps none and the screens draw as before. Agents' answers already quote a
 session's title. No new store, index, rules change or dependency.
 
+### Follow-up: what a session's chat is doing now (2 Dec 2026)
+
+The owner added live status to the same release. The hook in 0.6.1 adds three entries, all in
+the background: `UserPromptSubmit` (working), `Notification` for `idle_prompt` (waiting, why
+idle), `permission_prompt` (needs_you, why permission) and `elicitation_dialog` (needs_you, why
+question) only, through the entry's matcher, and `StopFailure` (failed); a stop carries
+`status: waiting`, or a `status` event says it when the once a minute stop isn't due. These
+entries read no key and print nothing (what `UserPromptSubmit` prints goes into the model's
+context): each keeps the status in the chat's state file and starts a detached sender, as the
+transcript flush does. Only the kind and why leave the computer, never a prompt or a notification's
+text; the same status isn't sent twice in a row; one Work refuses or doesn't answer is dropped,
+and the next carries the truth. Behind `WORK_SESSION_STATUS_ENABLED` (server, off, needs
+`WORK_KEYS_ENABLED`): on, Work keeps the newest on the session as `activity` (`status`, `why`,
+`at`), optional so older records still read, with last active; a start or resume clears it and a
+compaction's start keeps it. Rows say it in place of "last active" while it is under 30 minutes
+old (`WORK_SESSION_LIMITS.statusFreshMs`), "Waiting for you" to the session's person and "Waiting
+for Tom" to others, and agents' `get_task` and `get_session` carry its kind, why and time. Off,
+status events are taken and dropped, so the hook never errors. Status events count toward the
+key's hook limits (20 a minute, 600 an hour). Claude Code sends no event when a permission is
+answered, so "Needs you: permission" stays until the turn ends or the next prompt.
+
 ---
 
 ## ADR-0033 · AI credits, counted and shown: raw action counts on the monthly meter, priced when read, stopping nothing (2026-11-30)

@@ -412,7 +412,7 @@ function hookPaths(): Json {
         tags: ["Work"],
         security: [{ workKeyAuth: [] }],
         summary: "A coding session's event, from the hook",
-        description: `What the \`work-hook\` command in \`@yougrowai/node\` sends when Claude Code starts, stops, compacts or ends a chat: \`start\`, \`stop\`, \`compact\` or \`end\`. At most ${WORK_SESSION_LIMITS.eventBytes / 1000} KB, or ${WORK_SESSION_LIMITS.eventBytesWithSummary / 1000} KB with a summary. Only for a Claude Code key that writes back and records sessions.`,
+        description: `What the \`work-hook\` command in \`@yougrowai/node\` sends when Claude Code starts, stops, compacts or ends a chat: \`start\`, \`stop\`, \`compact\` or \`end\`; and from 0.6.1 \`status\`, what the chat is doing now (\`working\`, \`waiting\`, \`needs_you\` or \`failed\`, with an optional \`why\`), kept while the copy shows statuses. At most ${WORK_SESSION_LIMITS.eventBytes / 1000} KB, or ${WORK_SESSION_LIMITS.eventBytesWithSummary / 1000} KB with a summary. Only for a Claude Code key that writes back and records sessions.`,
         requestBody: { required: true, content: { "application/json": { schema: event } } },
         responses: {
           "200": { description: "The session as it stands: `{session, task, context, facts, transcript}`. `context` holds the lines the model reads first, on a start only; `facts` is what the hook prints before a compaction; `transcript` is `{on: true, nextPart, offset, minScan}` or `{on: false, why, message}`." },

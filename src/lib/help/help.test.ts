@@ -63,7 +63,7 @@ import { WORK_MESSAGES } from "@/lib/work/words";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
-import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
+import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { claimsIn } from "@/lib/raise/docs/claims";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
@@ -1980,6 +1980,17 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
       "on every key, also one that keeps no transcript",
       "Everyone who sees the session sees its name.",
       "`WORK_SESSION_TITLES_ENABLED`",
+      // What the chat is doing now (WORK_SESSION_STATUS_ENABLED), in the app's own words.
+      "it tells Work what the chat is doing now",
+      "never your prompt or the notification's text",
+      `"${SESSION_STATUS_WORDS.working()}"`,
+      `"${SESSION_STATUS_WORDS.waiting("you")}"`,
+      `"${SESSION_STATUS_WORDS.permission("you")}"`,
+      `"${SESSION_STATUS_WORDS.question("you")}"`,
+      `"${SESSION_STATUS_WORDS.failed()}"`,
+      `"${SESSION_STATUS_WORDS.waiting("Tom")}"`,
+      "After 30 minutes",
+      "`WORK_SESSION_STATUS_ENABLED`",
     ]) {
       expect(part, words).toContain(words);
     }

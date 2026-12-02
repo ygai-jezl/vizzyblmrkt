@@ -48,6 +48,8 @@ import { PERSON_ONLY_HEADERS } from "@/lib/crm/paste/columns";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
+import { NO_FEED_MESSAGE, SIGNAL_NEEDS } from "@/lib/publishers/words";
+import { watchByPlanText } from "@/lib/plans/catalog";
 import { WORK_COPY } from "@/lib/work/screenWords";
 import { alreadyAddedLine } from "@/lib/work/suggestion";
 import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages";
@@ -123,6 +125,8 @@ vi.hoisted(() => {
   process.env.COMPETITOR_ARTICLES_ENABLED = "true";
   process.env.COMPETITOR_ARTICLES_PLANNING_ENABLED = "true";
   process.env.COMPETITOR_COVERAGE_ENABLED = "true";
+  // Publishers: Brand › Who we watch and its section on Your brand.
+  process.env.PUBLISHERS_ENABLED = "true";
   process.env.BLOG_DATES_ENABLED = "true";
   process.env.BLOG_FRESHNESS_ENABLED = "true";
   process.env.BLOG_REFRESH_ENABLED = "true";
@@ -1152,6 +1156,25 @@ describe("Search", () => {
     vi.stubEnv("NEXT_PUBLIC_BRAND_NOTES_ENABLED", "true");
     expect(md(true)).toContain("A note ticked as naming a customer goes into an article only when it is linked to the article's subject");
     expect(md(false)).not.toContain("A note ticked as naming a customer");
+    vi.unstubAllEnvs();
+  });
+
+  it("names the card Who we watch on Your brand and explains Publishers, only with PUBLISHERS_ENABLED on", () => {
+    const md = () => docToMarkdown(HELP_BODIES["your-brand"]!({}), "https://app.example.com");
+    const on = md();
+    expect(on).toContain("## Watch publishers in your field");
+    expect(on).toContain("Brand › Who we watch");
+    expect(on).toContain(`**${NO_FEED_MESSAGE}**`);
+    expect(on).toContain("we look again 6 hours later");
+    expect(on).toContain("until it has 30 days of its own posts");
+    // With the watch limits on: the plans' numbers and the line saying what the signals need.
+    expect(on).toContain(`How many publishers you can watch at once depends on your plan: ${watchByPlanText("publishers", "watched")}.`);
+    expect(on).toContain(SIGNAL_NEEDS[1]);
+    vi.stubEnv("PUBLISHERS_ENABLED", "");
+    const off = md();
+    expect(off).not.toContain("publishers");
+    expect(off).not.toContain("Who we watch");
+    expect(off).toContain("Brand › Competitors");
     vi.unstubAllEnvs();
   });
 

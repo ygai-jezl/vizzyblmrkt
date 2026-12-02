@@ -1,6 +1,7 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open } from "@/components/help/blocks";
-import { allowanceLabels, PLANS, planSummary, planWatch, WATCH_LABELS } from "@/lib/plans/catalog";
+import { allowanceLabels, PLANS, planSummary, planWatch, WATCH_LABELS, watchByPlanText } from "@/lib/plans/catalog";
+import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isEditModeLearningFollowsVizzyEnabled } from "@/lib/content/editor/flags";
 import { isAiCreditsUiEnabled, isOrganisationJoinEnabled, isUsageMeterUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
 import { CREDIT_ACTIONS, FREE_SUMMARY, PROVISIONAL_NOTE, PRICES_PROVISIONAL } from "@/lib/plans/credits";
@@ -37,6 +38,7 @@ export default function PlanAndUsageHelp({
   const voiceInsights = isVoiceInsightsEnabled();
   // Watch limits per plan (WATCH_LIMITS_ENABLED): competitors watched and their articles read follow the plan.
   const watch = isWatchLimitsEnabled();
+  const publishers = isPublishersEnabled();
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -166,7 +168,8 @@ export default function PlanAndUsageHelp({
             <li>
               <strong>Search vectors</strong>: the tokens the embedding models read so search can find things by meaning,
               with a line each for keeping search up to date as your records change, finding by meaning when something is
-              looked up, and reading your knowledge as you add it. It has no limit.
+              looked up, reading your knowledge as you add it, and sorting publishers&apos; posts by subject when your copy of
+              YouGrow watches publishers. It has no limit.
             </li>
             <li>
               <strong>Images made</strong>: every image the AI makes for your brand, with a line for each feature (blog
@@ -273,8 +276,8 @@ export default function PlanAndUsageHelp({
           />
           <UL>
             <li>
-              <Open href="/admin/brand-kit/competitors">Brand › Competitors</Open> says how many you watch against your plan,
-              for example Watching 1 of 1 on your plan.
+              <Open href="/admin/brand-kit/competitors">{publishers ? "Brand › Who we watch" : "Brand › Competitors"}</Open> says
+              how many you watch against your plan, for example Watching 1 of 1 on your plan.
             </li>
             <li>
               Moving to a plan that watches fewer keeps every competitor you watch, and they are still checked. You can add
@@ -285,6 +288,14 @@ export default function PlanAndUsageHelp({
               is set for this brand.
             </li>
           </UL>
+          {publishers ? (
+            <P>
+              Your plan also sets how many publishers each brand watches at once: {watchByPlanText("publishers", "watched")}.
+              Plan and usage shows them as <strong>{WATCH_LABELS.publishers}</strong>, and the Publishers tab on{" "}
+              <Open href="/admin/brand-kit/competitors?tab=publishers">Brand › Who we watch</Open> says how many you watch. See{" "}
+              <Open href="/help/your-brand#publishers">Your brand</Open>.
+            </P>
+          ) : null}
         </>
       ) : null}
 

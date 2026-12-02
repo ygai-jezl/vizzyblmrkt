@@ -352,6 +352,12 @@ env:
     availability:
       - BUILD
       - RUNTIME
+  # Watch limits per plan: competitors watched and their articles read a month follow the plan's
+  # watch block, and Free and Pro may watch competitors (needs PLANS_ENABLED). Off: up to 10, as before.
+  - variable: WATCH_LIMITS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Settings history ==
   # Settings > History (ADR-0023): every change to the brand's fields, journeys, product catalogs and

@@ -9,7 +9,7 @@ import { isPlansEnabled } from "./flags";
  * The five plans an organisation can be on, kept in code (PLANS_ENABLED). An organisation record
  * names one (organisations/{id}.plan) and each of its brands keeps a copy (tenants.orgPlan).
  *
- * A plan decides three things:
+ * A plan decides four things:
  * - features: which metered features (src/lib/plans/brandAccess.ts) and Enterprise features
  *   (src/lib/enterprise/features.ts) its brands may use. A brand's own grant still adds one, and
  *   GRANTED_ONLY_FEATURES still holds one back (decision 18).
@@ -19,12 +19,17 @@ import { isPlansEnabled } from "./flags";
  *   own cap and this copy's FEATURE_MONTHLY_LIMITS (src/lib/plans/limits.ts). Unset: the copy's
  *   cap applies. Free and Pro cap web searches for research (the owner, 2026-11-23); no plan caps
  *   a feature.
+ * - watch: per brand, how many competitors (and, in a later piece, publishers) it watches and how
+ *   many of their articles are read a month. Read only while WATCH_LIMITS_ENABLED is on, through
+ *   planWatch and planIncludes: it then also opens Competitors to Free and Pro.
  *
  * The numbers follow the signed off tiers table (decision 17), with the article autopilot on
  * Ultra only (the owner, 2026-11-20). Ultra sets no caps, so moving a brand to Ultra changes
- * neither its access nor its spend (decision 20): its web searches follow this copy's cap. Enterprise limits, caps and price are set by
- * agreement: the catalog leaves them open, and a brand's own cap (scripts/grant-feature.ts
- * --limit) carries the agreed number.
+ * neither its access nor its spend (decision 20): its web searches follow this copy's cap. The
+ * watch limits are the one exception, and only while their switch is on: they are sized from what
+ * watching costs, so it takes at most a tenth of one user's price (the owner, 2026-12-02).
+ * Enterprise limits, caps and price are set by agreement: the catalog leaves them open, and a
+ * brand's own cap (scripts/grant-feature.ts --limit) carries the agreed number.
  *
  * Pure and client safe (type only imports of the feature unions and the brand), so pages can
  * read it.
@@ -54,6 +59,35 @@ export const MONTHLY_ALLOWANCES: readonly Allowance[] = ["emailsPerMonth", "aiCr
 /** Allowances that apply to each brand on its own ("Live ideas per brand"); the rest are shared. */
 export const PER_BRAND_ALLOWANCES: readonly Allowance[] = ["liveIdeas"];
 
+/** The lists a brand watches, each with limits per plan (WATCH_LIMITS_ENABLED). Publishers come in a later piece. */
+export const WATCH_LISTS = ["competitors", "publishers"] as const;
+export type WatchList = (typeof WATCH_LISTS)[number];
+
+/** The lists the app enforces today. The publishers piece adds its own once it exists. */
+export const WATCH_LISTS_IN_FORCE: readonly WatchList[] = ["competitors"];
+
+/** One list's limits on a plan, per brand. null: no plan limit. */
+export interface WatchLimits {
+  /** How many it watches at once. */
+  watched: number | null;
+  /** How many of their articles are read in a calendar month. */
+  reads: number | null;
+}
+
+export type PlanWatch = Record<WatchList, WatchLimits>;
+
+/** The features a list's watch limits open on a plan that leaves them out, while WATCH_LIMITS_ENABLED is on. */
+export const WATCH_FEATURES: Record<WatchList, readonly MeteredFeature[]> = {
+  competitors: ["competitors", "competitor_articles"],
+  publishers: [],
+};
+
+/** What people read for each list's watched count, on Plan and usage. */
+export const WATCH_LABELS: Record<WatchList, string> = {
+  competitors: "Competitors watched",
+  publishers: "Publishers watched",
+};
+
 export interface Plan {
   id: PlanId;
   /** What people read. The screens say "Plan and usage", never a bare "Plan". */
@@ -72,6 +106,11 @@ export interface Plan {
   perUser: readonly Allowance[];
   /** Per brand, each month. Unset: the copy's cap (FEATURE_MONTHLY_LIMITS), else the default. */
   monthlyCaps: Partial<Record<CapKey, number>>;
+  /**
+   * Watch limits per brand (WATCH_LIMITS_ENABLED; read through planWatch). null: no plan limit,
+   * so a brand watches as many as it could before (Self-hosted, and Enterprise by agreement).
+   */
+  watch: PlanWatch | null;
   /** Limits and price are agreed per organisation ("Custom" on the tiers table). */
   byAgreement: boolean;
   /** What a plan says in place of a number, for an allowance it leaves to something else. */
@@ -120,6 +159,7 @@ export const PLANS: readonly Plan[] = [
     allowances: NO_LIMITS,
     perUser: [],
     monthlyCaps: {},
+    watch: null,
     byAgreement: false,
     allowanceNotes: { emailsPerMonth: "Your email provider", aiCreditsPerMonth: "Your own Gemini, no meter" },
   },
@@ -137,6 +177,7 @@ export const PLANS: readonly Plan[] = [
     allowances: { brands: 1, users: 2, liveIdeas: 1, people: 1_000, emailsPerMonth: 1_000, aiCreditsPerMonth: 50 },
     perUser: [],
     monthlyCaps: { web_searches: 300 },
+    watch: { competitors: { watched: 1, reads: 10 }, publishers: { watched: 1, reads: 10 } },
     byAgreement: false,
     allowanceNotes: {},
   },
@@ -152,6 +193,7 @@ export const PLANS: readonly Plan[] = [
     allowances: { brands: 3, users: null, liveIdeas: 5, people: 10_000, emailsPerMonth: 5_000, aiCreditsPerMonth: 250 },
     perUser: ["aiCreditsPerMonth"],
     monthlyCaps: { web_searches: 1_500 },
+    watch: { competitors: { watched: 3, reads: 20 }, publishers: { watched: 2, reads: 20 } },
     byAgreement: false,
     allowanceNotes: {},
   },
@@ -165,6 +207,7 @@ export const PLANS: readonly Plan[] = [
     allowances: { brands: 10, users: null, liveIdeas: null, people: 100_000, emailsPerMonth: 50_000, aiCreditsPerMonth: 1_200 },
     perUser: ["aiCreditsPerMonth"],
     monthlyCaps: {},
+    watch: { competitors: { watched: 10, reads: 80 }, publishers: { watched: 5, reads: 80 } },
     byAgreement: false,
     allowanceNotes: {},
   },
@@ -178,6 +221,7 @@ export const PLANS: readonly Plan[] = [
     allowances: NO_LIMITS,
     perUser: [],
     monthlyCaps: {},
+    watch: null,
     byAgreement: true,
     allowanceNotes: {},
   },
@@ -242,6 +286,40 @@ export const INCLUDED_IN_EVERY_PLAN: readonly PlanFeature[] = PLANS.reduce<reado
 export function planById(id: unknown): Plan | null {
   if (typeof id !== "string" || !(PLAN_IDS as readonly string[]).includes(id)) return null;
   return PLANS.find((p) => p.id === id) ?? null;
+}
+
+/**
+ * A plan's limits for one watched list, or null when the plan sets none (Self-hosted, Enterprise,
+ * or no plan). Callers read it only while WATCH_LIMITS_ENABLED is on (src/lib/plans/limits.ts).
+ */
+export function planWatch(plan: Pick<Plan, "watch"> | null | undefined, list: WatchList): WatchLimits | null {
+  return plan?.watch?.[list] ?? null;
+}
+
+/**
+ * One watch limit across the plans that set it, for help pages: "1 on Free, 3 on Pro and 10 on
+ * Ultra". Plans with no limit (Self-hosted, Enterprise) are left out.
+ */
+export function watchByPlanText(list: WatchList, what: keyof WatchLimits): string {
+  const parts = PLANS.flatMap((p) => {
+    const n = planWatch(p, list)?.[what];
+    return typeof n === "number" ? [`${n.toLocaleString("en-US")} on ${p.name}`] : [];
+  });
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
+}
+
+/**
+ * Whether a plan includes a feature: listed in its features, or, with the watch limits on
+ * (`watchOn`), opened by a list it lets a brand watch (WATCH_FEATURES: Competitors on Free and Pro).
+ * Off: exactly its features.
+ */
+export function planIncludes(plan: Pick<Plan, "features" | "watch">, feature: PlanFeature, watchOn: boolean): boolean {
+  if (plan.features.includes(feature)) return true;
+  if (!watchOn) return false;
+  return WATCH_LISTS.some((list) => {
+    const limits = planWatch(plan, list);
+    return limits !== null && limits.watched !== 0 && (WATCH_FEATURES[list] as readonly PlanFeature[]).includes(feature);
+  });
 }
 
 /**

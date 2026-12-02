@@ -453,6 +453,25 @@ describe("the organisation's setting", () => {
     expect(sams!.keyHint).toBe("The whole conversation, with secrets and contact details removed on this computer and again on the server. Kept 180 days, in the United States. You, Lumen Notes' admins and Lumen's owners can open them.");
   });
 
+  it("tells the make dialog why a key made now won't keep them, and lets only an owner turn them on there", async () => {
+    await setOrganisationWorkTranscripts(ORG, false, NINA, w.control);
+    const ninas = await transcriptsRowFor(await w.scope(PEOPLE.nina), w.deps);
+    expect(ninas).toMatchObject({ keysMayKeep: false, noOwners: false, turnOnHere: true, keyOff: "Full transcripts are off for Lumen, so this key won't keep them." });
+    const sams = await transcriptsRowFor(await w.scope(PEOPLE.sam), w.deps);
+    expect(sams).toMatchObject({ turnOnHere: false, keyOff: expect.stringMatching(/Its owners can turn them on, on Work keys\.$/) });
+    await setTranscriptsByOwner(await w.scope(PEOPLE.nina), true, w.deps);
+    expect(await transcriptsRowFor(await w.scope(PEOPLE.nina), w.deps)).toMatchObject({ keysMayKeep: true, keyOff: null, turnOnHere: false });
+  });
+
+  it("says so when the organisation has no owners, since nobody can turn them on", async () => {
+    await setOrganisationWorkTranscripts(ORG, false, NINA, w.control);
+    await w.control.collection("organisations").doc(ORG).update({ ownerIds: [] });
+    const row = await transcriptsRowFor(await w.scope(PEOPLE.nina), w.deps);
+    expect(row).toMatchObject({ on: false, canChange: false, noOwners: true, turnOnHere: false, keysMayKeep: false });
+    expect(row!.line).toMatch(/has no owners yet, so nobody can turn this on\. Whoever runs this copy of YouGrow adds one\.$/);
+    expect(row!.keyOff).toMatch(/has no owners yet, so nobody can turn this on\./);
+  });
+
   it("is off for a brand with no organisation, and gone while the switch is off", async () => {
     expect(await setTranscriptsByOwner(await w.scope(PEOPLE.hal), true, w.deps)).toMatchObject({ ok: false, error: "transcripts_no_organisation" });
     vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "");

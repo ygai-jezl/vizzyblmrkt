@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { KeyRow, KeysScreen } from "@/lib/work/keys/screen";
-import { KEY_CAN_WORDS, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { KEY_CAN_WORDS, KEYS_PAGE_COPY, keyTranscriptsWords, MAKE_KEY_AFTER_SIGN_IN, opensMakeDialog, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { transcriptKeyOffLine, transcriptNoOwnersLine } from "@/lib/work/sessions/transcriptWords";
 import { newWorkKey } from "@/lib/work/keys/token";
 import { WORK_KEY_LINES } from "@/lib/work/keys/words";
 
@@ -20,6 +21,8 @@ const { KeyList } = await import("./KeyList");
 const { MakeKeyFields, accessFor, recordsFor, transcriptsFor } = await import("./MakeKeyDialog");
 const { TranscriptsSetting } = await import("./TranscriptsSetting");
 const { RevokeWhy } = await import("./RevokeDialog");
+const { loginPath } = await import("../../LogoutButton");
+const { afterSignInPath } = await import("@/lib/auth/passwordClient");
 
 const urls = workKeyUrls("https://app.lumen.example");
 const row = (over: Partial<KeyRow> = {}): KeyRow => ({
@@ -37,6 +40,7 @@ const row = (over: Partial<KeyRow> = {}): KeyRow => ({
   canRevoke: true,
   revokeTitle: "Revoke “Laptop”?",
   sessions: null,
+  transcripts: null,
   ...over,
 });
 const facts = {
@@ -155,7 +159,7 @@ describe("making a key", () => {
   });
 
   it("shows the organisation's transcripts row: a button for an owner, where it stands for everyone else", () => {
-    const row = { title: "Keep full transcripts of coding sessions", line: "For all of Hearth Bakery. Owners only. Turned on by you on 26 Nov.", on: true, canChange: true, keysMayKeep: true, keyHint: "" };
+    const row = { title: "Keep full transcripts of coding sessions", line: "For all of Hearth Bakery. Owners only. Turned on by you on 26 Nov.", on: true, canChange: true, keysMayKeep: true, keyHint: "", name: "Hearth Bakery", noOwners: false, keyOff: null, turnOnHere: false };
     const owner = html(createElement(TranscriptsSetting, { row }));
     expect(owner).toContain("Keep full transcripts of coding sessions");
     expect(owner).toContain("Turned on by you on 26 Nov.");
@@ -165,6 +169,32 @@ describe("making a key", () => {
     expect(member).toContain(">On<");
     expect(html(createElement(KeysPage, { screen: screen({ transcripts: row }) }))).toContain("Keep full transcripts of coding sessions");
     expect(html(createElement(KeysPage, { screen: screen() }))).not.toContain("Keep full transcripts of coding sessions");
+    // Above the key lists, where it is seen before a key is made.
+    const page = html(createElement(KeysPage, { screen: screen({ transcripts: row }) }));
+    expect(page.indexOf("Keep full transcripts of coding sessions")).toBeLessThan(page.indexOf("Your keys"));
+  });
+
+  it("says why a key made now won't keep transcripts, with Turn on for an owner", () => {
+    const form = { name: "", app: "claude_code" as const, access: "read_write" as const, expiresInDays: 90 };
+    const off = { keysMayKeep: false, keyHint: "", name: "Hearth Bakery", keyOff: transcriptKeyOffLine("Hearth Bakery", true), turnOnHere: true };
+    const owner = html(createElement(MakeKeyFields, { facts: { ...facts, transcripts: off }, form, onChange: () => {}, onTurnOn: () => {} }));
+    expect(owner).toContain("Full transcripts are off for Hearth Bakery, so this key won&#x27;t keep them.");
+    expect(owner).toContain(">Turn on for Hearth Bakery</button>");
+    expect(owner).not.toContain("Keep full transcripts<");
+    const member = html(createElement(MakeKeyFields, { facts: { ...facts, transcripts: { ...off, keyOff: transcriptKeyOffLine("Hearth Bakery", false), turnOnHere: false } }, form, onChange: () => {}, onTurnOn: () => {} }));
+    expect(member).toContain("Its owners can turn them on, on Work keys.");
+    expect(member).not.toContain("Turn on for");
+    const nobody = html(createElement(MakeKeyFields, { facts: { ...facts, transcripts: { ...off, keyOff: transcriptNoOwnersLine("Hearth Bakery"), turnOnHere: false } }, form, onChange: () => {} }));
+    expect(nobody).toContain("Hearth Bakery has no owners yet, so nobody can turn this on.");
+    // A key that doesn't record sessions says nothing about transcripts.
+    expect(html(createElement(MakeKeyFields, { facts: { ...facts, transcripts: off }, form: { ...form, sessions: false }, onChange: () => {}, onTurnOn: () => {} }))).not.toContain("Full transcripts are off");
+  });
+
+  it("says on each key that records sessions whether it keeps transcripts", () => {
+    const out = html(createElement(KeyList, { rows: [row({ sessions: "Records coding sessions", transcripts: keyTranscriptsWords(false, true) }), row({ id: "wk_cccccccccccccccccccc", transcripts: keyTranscriptsWords(true, true) })], empty: "", onRevoke: () => {} }));
+    expect(out).toContain("Records coding sessions · No transcripts: make a new key to keep them");
+    expect(out).toContain("Keeps transcripts");
+    expect(keyTranscriptsWords(false, false)).toBe("No transcripts");
   });
 
   it("fixes a script, and every key on Free, to Read only, and says why", () => {
@@ -177,6 +207,20 @@ describe("making a key", () => {
     const free = html(createElement(MakeKeyFields, { facts: { ...facts, writeBack: false, readOnly: { page: WORK_KEY_LINES.readOnlyPage, dialog: WORK_KEY_LINES.readOnlyPlan } }, form: { name: "", app: "claude_code", access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
     expect(free).toContain("Free plans connect read only. Writing back to Work comes with Pro.");
     expect(free).toContain("disabled");
+  });
+});
+
+describe("signing in again for a key", () => {
+  it("comes back to Work keys with the make dialog open, and never to another site", () => {
+    expect(MAKE_KEY_AFTER_SIGN_IN).toBe("/admin/work/keys?make=1");
+    expect(loginPath(MAKE_KEY_AFTER_SIGN_IN)).toBe("/login?next=%2Fadmin%2Fwork%2Fkeys%3Fmake%3D1");
+    expect(afterSignInPath(`?next=${encodeURIComponent(MAKE_KEY_AFTER_SIGN_IN)}`)).toBe(MAKE_KEY_AFTER_SIGN_IN);
+    expect(opensMakeDialog({ make: "1" })).toBe(true);
+    expect(opensMakeDialog({ make: "yes" })).toBe(false);
+    expect(opensMakeDialog(undefined)).toBe(false);
+    expect(loginPath()).toBe("/login");
+    for (const bad of ["//evil.test", "https://evil.test/admin", "/\\evil.test", "/login?next=/admin"]) expect(loginPath(bad), bad).toBe("/login");
+    expect(KEYS_PAGE_COPY.signInThen).toBe("You'll come back here to make your key.");
   });
 });
 

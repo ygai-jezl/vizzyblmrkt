@@ -10,7 +10,7 @@ import { dayOf } from "../words";
 import type { TranscriptItem } from "./lines";
 import { readSession } from "./service";
 import { readTranscript, regionName, type TranscriptInclude, type TranscriptPage } from "./transcript";
-import { keptUntilLine, pageWords, removedLine, TRANSCRIPT_COPY, transcriptOffLine, transcriptSizeLine } from "./transcriptWords";
+import { keptUntilLine, pageWords, removedLine, TRANSCRIPT_COPY, transcriptKeyOffLine, transcriptNoOwnersLine, transcriptOffLine, transcriptSizeLine } from "./transcriptWords";
 import { sessionRow, transcriptOpenersLine, type SessionRowView } from "./view";
 import { opensSession } from "./who";
 
@@ -33,6 +33,14 @@ export interface TranscriptsRow {
   keysMayKeep: boolean;
   /** The make dialog's line under Keep full transcripts. */
   keyHint: string;
+  /** The organisation's name as Work shows it. */
+  name: string;
+  /** The organisation has no owners, so nobody can turn it on. */
+  noOwners: boolean;
+  /** Why a key made now won't keep transcripts, for the make dialog; null when it can keep them. */
+  keyOff: string | null;
+  /** The person may turn it on from the make dialog: an owner, off, in a region with a bucket. */
+  turnOnHere: boolean;
 }
 
 async function whoName(scope: WorkScope, userId: string, deps: WorkDeps): Promise<string> {
@@ -46,16 +54,24 @@ export async function transcriptsRowFor(scope: WorkScope, deps: WorkDeps = {}): 
   if (!isWorkTranscriptsEnabled()) return null;
   const name = workNameOf(scope);
   const region = regionName(scope.session.region);
-  const base = { title: TRANSCRIPT_COPY.orgTitle, keyHint: keyHintOf(scope) };
-  if (scope.standalone) return { ...base, line: transcriptOffLine("standalone", { region, organisation: null }), on: false, canChange: false, keysMayKeep: false };
+  const base = { title: TRANSCRIPT_COPY.orgTitle, keyHint: keyHintOf(scope), name };
+  if (scope.standalone) {
+    const line = transcriptOffLine("standalone", { region, organisation: null });
+    return { ...base, line, on: false, canChange: false, keysMayKeep: false, noOwners: false, keyOff: line, turnOnHere: false };
+  }
   const ready = transcriptStoreOf(deps).ready(scope.session.region);
   const org = await getOrganisation(scope.organisationId, deps.controlDb);
   const set = org?.workTranscripts ?? null;
   const on = set?.on === true;
+  // An organisation older than owners (made by the backfill) may have none: say so, rather than a bare Off.
+  const noOwners = !!org && org.ownerIds.length === 0;
   const head = `For all of ${name}. ${TRANSCRIPT_COPY.orgOwnersOnly}`;
   const said = set ? ` Turned ${on ? "on" : "off"} by ${await whoName(scope, set.by, deps)} on ${dayOf(set.at, scope.session.timeZone)}.` : "";
-  const line = !ready ? `${head} ${transcriptOffLine("region", { region, organisation: name })}` : `${head}${said}${on ? "" : ` ${TRANSCRIPT_COPY.orgOff}`}`;
-  return { ...base, line, on, canChange: scope.owner, keysMayKeep: on && ready };
+  const regionOff = transcriptOffLine("region", { region, organisation: name });
+  const line = !ready ? `${head} ${regionOff}` : noOwners && !on ? `${head} ${transcriptNoOwnersLine(name)}` : `${head}${said}${on ? "" : ` ${TRANSCRIPT_COPY.orgOff}`}`;
+  const keysMayKeep = on && ready;
+  const keyOff = keysMayKeep ? null : !ready ? regionOff : noOwners ? transcriptNoOwnersLine(name) : transcriptKeyOffLine(name, scope.owner);
+  return { ...base, line, on, canChange: scope.owner, keysMayKeep, noOwners, keyOff, turnOnHere: scope.owner && ready && !on };
 }
 
 /** "The whole conversation, with secrets and contact details removed on this computer and again on the server. Kept 180 days, in Europe. You, Hearth Bakery's admins and its owners can open them." */

@@ -8,7 +8,7 @@ import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
-import { connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
   WORK_KEY_ACCESS_LABEL,
@@ -26,7 +26,7 @@ import { STREAM_NOTES } from "@/lib/work/sessions/link";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { REMOVED_WORDS, removedLabel } from "@/lib/work/sessions/scan";
-import { HOOK_CLOUD_ENTRIES_LINE, HOOK_UNINSTALL_LINE, hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
+import { HOOK_CLOUD_ENTRIES_LINE, HOOK_UNINSTALL_LINE, hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptKeyOffLine, transcriptNoOwnersLine, transcriptOffLine, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
 
 /** A key's expiry as its row on Work keys says it, 6 days before: "expires in 6 days". */
 const EXPIRING_EXAMPLE = keyExpiryWords(
@@ -120,7 +120,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         <li>
           Press <strong>{KEYS_PAGE_COPY.makeIt}</strong>. If you signed in more than {n(WORK_KEY_LIMITS.freshSignInMs / 60_000)}{" "}
           minutes ago, Work asks you to sign in again first, because a key can last a year: press{" "}
-          <strong>{KEYS_PAGE_COPY.signIn}</strong>, then open Work keys again.
+          <strong>{KEYS_PAGE_COPY.signIn}</strong>. Once you&apos;ve signed in, Work keys opens again with this dialog open.
         </li>
         <li>
           The key shows once, under <strong>{KEYS_PAGE_COPY.shownTitle}</strong>. Run its lines to connect your app (
@@ -476,6 +476,19 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           <strong>{SESSION_COPY.record}</strong>. Its person can untick it.
         </li>
       </Steps>
+      <P>
+        Turn them on before you make the key: a key keeps transcripts only if it was made while they were on. Each key in{" "}
+        <strong>{KEYS_PAGE_COPY.yours}</strong> says <strong>{keyTranscriptsWords(true, true)}</strong> or &quot;
+        {keyTranscriptsWords(false, true)}&quot;. While they&apos;re off, the make dialog says &quot;
+        {transcriptKeyOffLine("Hearth Bakery", true)}&quot; and an owner can press{" "}
+        <strong>{transcriptTurnOnForWords("Hearth Bakery")}</strong> right there.
+      </P>
+      <P>
+        An organisation made before organisations had owners may have none, and then nobody can turn them on: &quot;
+        {transcriptNoOwnersLine("Hearth Bakery")}&quot; If you run your own copy, add one with{" "}
+        <C>npx tsx scripts/set-plan.ts --organisation &lt;id&gt; --add-owner &lt;user id&gt;</C>, which shows what it would do
+        first and changes nothing until you add <C>--apply --by &lt;label&gt;</C>.
+      </P>
       <P>
         Your copy of YouGrow needs <C>WORK_TRANSCRIPTS_ENABLED</C> and a private bucket in each region it keeps them
         (self-hosting: <C>npm run selfhost -- --project &lt;id&gt; --apply addon:work-transcripts</C>). A region with no bucket

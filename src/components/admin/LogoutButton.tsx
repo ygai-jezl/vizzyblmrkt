@@ -4,10 +4,21 @@ import { useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
 import { LogOut } from "lucide-react";
 import { getClientAuth } from "@/lib/auth/firebaseClient";
+import { safeNextPath } from "@/lib/auth/clientSession";
 
-/** Clears the server session and Firebase sign-in, then goes to /login. */
-export function useSignOut(): () => Promise<void> {
+/** Where sign out goes: /login, with ?next= only for a path safeNextPath accepts. */
+export function loginPath(next?: string): string {
+  const back = safeNextPath(next);
+  return back ? `/login?next=${encodeURIComponent(back)}` : "/login";
+}
+
+/**
+ * Clears the server session and Firebase sign-in, then goes to /login. With `next`, a path on this
+ * copy checked by safeNextPath, the fresh sign-in comes back there (afterSignInPath reads it).
+ */
+export function useSignOut(next?: string): () => Promise<void> {
   const router = useRouter();
+  const login = loginPath(next);
   return async function logout() {
     await fetch("/api/auth/session", { method: "DELETE" });
     try {
@@ -15,7 +26,7 @@ export function useSignOut(): () => Promise<void> {
     } catch {
       // ignore — the server session cookie is already cleared
     }
-    router.push("/login");
+    router.push(login);
     router.refresh();
   };
 }

@@ -37,6 +37,7 @@ export function KeyList({ rows, empty, onRevoke }: { rows: KeyRow[]; empty: stri
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   {k.meta}
                   {k.sessions ? ` · ${k.sessions}` : null}
+                  {k.transcripts ? ` · ${k.transcripts}` : null}
                 </p>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   {gone ? null : (

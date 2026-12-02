@@ -1,8 +1,8 @@
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { activePlanOf, INCLUDED_IN_EVERY_PLAN } from "./catalog";
-import { isAiCreditsEnabled, isPlansEnabled } from "./flags";
+import { activePlanOf, INCLUDED_IN_EVERY_PLAN, planIncludes } from "./catalog";
+import { isAiCreditsEnabled, isPlansEnabled, watchLimitsSwitch } from "./flags";
 
 /**
  * Which brands may use a feature that costs money to run. Each feature also has its own switch;
@@ -14,7 +14,9 @@ import { isAiCreditsEnabled, isPlansEnabled } from "./flags";
  *      plan says.
  *   2. A brand's own grant adds a feature its plan lacks.
  *   3. With PLANS_ENABLED, the plan its organisation is on (the brand's `orgPlan` copy,
- *      src/lib/plans/catalog.ts) decides.
+ *      src/lib/plans/catalog.ts) decides. With WATCH_LIMITS_ENABLED too, a plan whose watch block
+ *      lets a brand watch competitors includes Competitors and Competitor articles (planIncludes),
+ *      so Free and Pro may use them within their watch limits.
  *   4. Otherwise the brand may use it. No plan, or an unknown plan, means open.
  *
  * With PLANS_ENABLED off and GRANTED_ONLY_FEATURES empty, every brand may use every feature (a
@@ -80,13 +82,21 @@ export function grantedOnlyFeatures(): Set<string> {
 
 type AccessFields = Pick<Tenant, "grantedFeatures" | "orgPlan">;
 
-/** Whether a brand may use the feature, with plans on or off as given. Pure (reads the settings). */
-export function mayUseWith(tenant: AccessFields | null | undefined, feature: MeteredFeature, plansOn: boolean): boolean {
+/**
+ * Whether a brand may use the feature, with plans and the watch limits on or off as given. The
+ * watch limits need plans; unset, they follow WATCH_LIMITS_ENABLED. Pure (reads the settings).
+ */
+export function mayUseWith(
+  tenant: AccessFields | null | undefined,
+  feature: MeteredFeature,
+  plansOn: boolean,
+  watchOn: boolean = watchLimitsSwitch(),
+): boolean {
   const granted = Boolean(tenant?.grantedFeatures?.includes(feature));
   if (grantedOnlyFeatures().has(feature)) return granted;
   if (granted) return true;
   const plan = activePlanOf(tenant, plansOn);
-  return plan ? plan.features.includes(feature) : true;
+  return plan ? planIncludes(plan, feature, plansOn && watchOn) : true;
 }
 
 /**
@@ -102,10 +112,15 @@ export const FEATURE_NEEDS: Partial<Record<MeteredFeature, MeteredFeature>> = { 
  * Whether a brand can actually reach the feature: it may use it and what it needs. What Plan and
  * usage and the dry runs report; the features' own checks stay as they are. Pure.
  */
-export function mayReachWith(tenant: AccessFields | null | undefined, feature: MeteredFeature, plansOn: boolean): boolean {
-  if (!mayUseWith(tenant, feature, plansOn)) return false;
+export function mayReachWith(
+  tenant: AccessFields | null | undefined,
+  feature: MeteredFeature,
+  plansOn: boolean,
+  watchOn: boolean = watchLimitsSwitch(),
+): boolean {
+  if (!mayUseWith(tenant, feature, plansOn, watchOn)) return false;
   const needs = FEATURE_NEEDS[feature];
-  return needs ? mayReachWith(tenant, needs, plansOn) : true;
+  return needs ? mayReachWith(tenant, needs, plansOn, watchOn) : true;
 }
 
 /** Whether a brand may use the feature, given its record. Pure. */

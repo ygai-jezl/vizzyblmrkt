@@ -185,3 +185,66 @@ describe("the four costly paths checked with AI credits (decision 34)", () => {
     expect(await brandCanUseCostly(ctx, "waitlist_voice", brandOn("ultra"))).toBe(false);
   });
 });
+
+describe("brand access with the watch limits (WATCH_LIMITS_ENABLED)", () => {
+  beforeEach(() => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  const on = (orgPlan: unknown, grantedFeatures: string[] = []) => ({ orgPlan, grantedFeatures }) as Pick<Tenant, "grantedFeatures" | "orgPlan">;
+
+  it("lets Free and Pro use Competitors and their articles, and nothing more", async () => {
+    for (const plan of ["free", "pro"]) {
+      expect(tenantMayUse(on(plan), "competitors"), plan).toBe(true);
+      expect(tenantMayUse(on(plan), "competitor_articles"), plan).toBe(true);
+      expect(tenantMayUse(on(plan), "competitor_finder"), plan).toBe(false);
+      expect(tenantMayUse(on(plan), "next_up"), plan).toBe(false);
+      expect(await brandCanUse(ctx, "competitors", async () => on(plan) as Tenant), plan).toBe(true);
+    }
+    expect(tenantMayUse(on("ultra"), "competitors")).toBe(true);
+    expect(tenantMayUse(on("enterprise"), "competitors")).toBe(true);
+  });
+
+  it("needs plans: with plans off every brand gets exactly today's answers, the switch on", () => {
+    vi.stubEnv("PLANS_ENABLED", "false");
+    for (const feature of METERED_FEATURES) {
+      for (const heldBack of [false, true]) {
+        vi.stubEnv("GRANTED_ONLY_FEATURES", heldBack ? feature : "");
+        for (const orgPlan of [undefined, "free", "pro", "platinum"]) {
+          for (const granted of [false, true]) {
+            expect(tenantMayUse(on(orgPlan, granted ? [feature] : []), feature), `${feature} ${orgPlan} held=${heldBack} granted=${granted}`).toBe(!heldBack || granted);
+          }
+        }
+      }
+    }
+  });
+
+  it("changes nothing with the switch off, or with plans off", async () => {
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    expect(tenantMayUse(on("pro"), "competitors")).toBe(false);
+    expect(tenantMayUse(on("free"), "competitor_articles")).toBe(false);
+    expect(await brandCanUse(ctx, "competitors", async () => on("free") as Tenant)).toBe(false);
+    // Passing it explicitly works the same way.
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    expect(mayReachWith(on("pro"), "competitors", true, false)).toBe(false);
+    expect(mayReachWith(on("pro"), "competitors", true, true)).toBe(true);
+    // Plans off: every brand may use it, as before plans.
+    vi.stubEnv("PLANS_ENABLED", "false");
+    expect(tenantMayUse(on("free"), "competitor_finder")).toBe(true);
+    expect(mayReachWith(on("free"), "competitor_finder", false, true)).toBe(true);
+  });
+
+  it("still lets GRANTED_ONLY_FEATURES decide first: only a grant counts", async () => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "competitors");
+    expect(tenantMayUse(on("free"), "competitors")).toBe(false);
+    expect(tenantMayUse(on("ultra"), "competitors")).toBe(false);
+    expect(tenantMayUse(on("pro", ["competitors"]), "competitors")).toBe(true);
+    expect(await brandCanUse(ctx, "competitors", async () => on("free") as Tenant)).toBe(false);
+    expect(await brandCanUse(ctx, "competitors", async () => on("free", ["competitors"]) as Tenant)).toBe(true);
+    // Articles aren't held back here, so the plan's watch block opens them.
+    expect(tenantMayUse(on("free"), "competitor_articles")).toBe(true);
+  });
+});

@@ -13,7 +13,8 @@ import {
   type BrandMoveRefusal,
 } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { allowanceLimit, planById } from "@/lib/plans/catalog";
+import { allowanceLimit, planById, planIncludes } from "@/lib/plans/catalog";
+import { isWatchLimitsEnabled } from "@/lib/plans/flags";
 import { splitMonthAtMove } from "@/lib/plans/meter";
 import { accessChanges } from "@/lib/plans/preview";
 import { MAX_ORGANISATION_BRANDS, type Organisation, type PlanId } from "@/lib/types/organisation";
@@ -136,14 +137,21 @@ const partsFor = (conns: readonly OrganisationConnection[] | null, tenantId: str
  * What taking `plan` would narrow for a brand: the plans preview's answer, read only (a feature the
  * brand reaches lost, or a lower cap), and a feature its own plan lists that `plan` doesn't. The
  * preview counts only the features brands reach today, so the second catches the Enterprise
- * features (Enterprise to Ultra turns them off).
+ * features (Enterprise to Ultra turns them off). With the watch limits on (`watchOn`, by default
+ * WATCH_LIMITS_ENABLED), a plan includes what its watch block opens, and fewer competitors watched
+ * counts as lower, like a cap.
  */
-export function narrowerOf(brand: Pick<Tenant, "grantedFeatures" | "featureLimits" | "orgPlan">, plan: PlanId): BringInCandidate["narrower"] {
-  const changes = accessChanges(brand, plan);
+export function narrowerOf(
+  brand: Pick<Tenant, "grantedFeatures" | "featureLimits" | "orgPlan">,
+  plan: PlanId,
+  opts: { watchOn?: boolean } = {},
+): BringInCandidate["narrower"] {
+  const watchOn = opts.watchOn ?? isWatchLimitsEnabled();
+  const changes = accessChanges(brand, plan, { watchOn });
   if (changes.features.some((f) => f.before && !f.after)) return "features";
   const was = brand.orgPlan ? planById(brand.orgPlan) : null;
   const will = planById(plan);
-  if (was && will && was.features.some((f) => !will.features.includes(f))) return "features";
+  if (was && will && was.features.some((f) => !planIncludes(will, f, watchOn))) return "features";
   return changes.narrower ? "caps" : null;
 }
 

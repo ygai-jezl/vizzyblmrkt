@@ -182,6 +182,81 @@ describe("plan change previews", () => {
   });
 });
 
+describe("plan change previews with the watch limits (WATCH_LIMITS_ENABLED)", () => {
+  beforeEach(() => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    vi.stubEnv("FEATURE_MONTHLY_LIMITS", "");
+    // Previews work a plan out as on whatever PLANS_ENABLED says; the watch limits follow their own switch.
+    vi.stubEnv("PLANS_ENABLED", "false");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("reads exactly as before with the switch off: no watched list, Competitors lost on Pro", () => {
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    const c = accessChanges(brand({ orgPlan: "ultra" }), "pro");
+    expect("watched" in c).toBe(false);
+    expect(c.features.map((f) => f.feature)).toEqual(expect.arrayContaining(["competitors", "competitor_articles"]));
+    expect(accessChanges(brand(), "ultra")).toEqual({ features: [], caps: [], narrower: false, wider: false });
+    // Passing watchOn false gives the same answer with the switch on.
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    expect(accessChanges(brand({ orgPlan: "ultra" }), "pro", { watchOn: false })).toEqual(c);
+  });
+
+  it("keeps Competitors from Ultra to Pro, and lists the lower articles cap and fewer watched as narrower", () => {
+    const c = accessChanges(brand({ orgPlan: "ultra" }), "pro");
+    const lost = c.features.filter((f) => f.before && !f.after).map((f) => f.feature);
+    expect(lost).not.toContain("competitors");
+    expect(lost).not.toContain("competitor_articles");
+    expect(lost).toContain("competitor_finder");
+    expect(c.caps).toContainEqual({ feature: "competitor_articles", before: 80, after: 20, beforeFrom: "plan", afterFrom: "plan" });
+    expect(c.watched).toEqual([{ list: "competitors", before: 10, after: 3, beforeFrom: "plan", afterFrom: "plan" }]);
+    expect(c.narrower).toBe(true);
+    const lines = accessChangeLines(c);
+    expect(lines).toContain("competitor_articles cap lowered from 80 to 20 a month (from the plan's cap)");
+    expect(lines).toContain("competitors watched lowered from 10 to 3 (from the plan's limit). Those already watched are kept.");
+    for (const line of lines) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("lists Free to Ultra as wider: more watched and more articles read", () => {
+    const c = accessChanges(brand({ orgPlan: "free" }), "ultra");
+    expect(c.features.map((f) => f.feature)).not.toContain("competitors");
+    expect(c.caps).toContainEqual({ feature: "competitor_articles", before: 10, after: 80, beforeFrom: "plan", afterFrom: "plan" });
+    expect(c.watched).toEqual([{ list: "competitors", before: 1, after: 10, beforeFrom: "plan", afterFrom: "plan" }]);
+    expect(c.wider).toBe(true);
+    expect(accessChangeLines(c)).toContain("competitors watched raised from 1 to 10 (from the plan's limit)");
+  });
+
+  it("lists a brand with no plan moved to Free as narrower on watching, and keeps Competitors", () => {
+    const c = accessChanges(brand(), "free");
+    expect(c.features.filter((f) => f.before && !f.after).map((f) => f.feature)).not.toContain("competitors");
+    expect(c.caps).toContainEqual({ feature: "competitor_articles", before: DEFAULT_MONTHLY_LIMITS.competitor_articles, after: 10, beforeFrom: "default", afterFrom: "plan" });
+    expect(c.watched).toEqual([{ list: "competitors", before: 10, after: 1, beforeFrom: "default", afterFrom: "plan" }]);
+    expect(c.narrower).toBe(true);
+  });
+
+  it("finds no watched change when the brand's own number holds, or the list isn't usable on both", () => {
+    const own = accessChanges(brand({ orgPlan: "ultra", featureLimits: { competitors_watched: 4 } }), "pro");
+    expect(own.watched).toEqual([]);
+    // Moving from Ultra to Enterprise: no plan limit, so this copy's caps and the most any brand may watch.
+    const up = accessChanges(brand({ orgPlan: "ultra" }), "enterprise");
+    expect(up.watched).toEqual([]);
+    expect(up.caps).toContainEqual({ feature: "competitor_articles", before: 80, after: DEFAULT_MONTHLY_LIMITS.competitor_articles, beforeFrom: "plan", afterFrom: "default" });
+    // Held back for granted brands and not granted: Competitors is never usable, so nothing to compare.
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "competitors");
+    expect(accessChanges(brand({ orgPlan: "ultra" }), "pro").watched).toEqual([]);
+  });
+
+  it("prints the switch it read with the other settings", () => {
+    const lines = previewSettingsLines({ WATCH_LIMITS_ENABLED: "true" });
+    expect(lines).toContain('WATCH_LIMITS_ENABLED="true"');
+    expect(previewSettingsLines({})).toContain("WATCH_LIMITS_ENABLED=(unset)");
+  });
+});
+
 describe("set-plan --credits, in words", () => {
   it("says what the organisation's AI credits a month would be, its own or its plan's", async () => {
     const { creditsChangeLine } = await import("./preview");

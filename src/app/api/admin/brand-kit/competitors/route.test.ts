@@ -142,6 +142,19 @@ describe("the Competitors APIs", () => {
     expect((await item.GET(req("GET"), params)).status).toBe(404);
   });
 
+  it("say the brand's watched limit on too_many, and only when it has one", async () => {
+    store.monitorCompetitor.mockResolvedValueOnce({ ok: false, status: 409, error: "too_many", limit: 3, from: "plan" });
+    const plan = await POST(req("POST", MONITOR));
+    expect(plan.status).toBe(409);
+    expect(await plan.json()).toEqual({ error: "too_many", limit: 3, from: "plan" });
+    store.monitorCompetitor.mockResolvedValueOnce({ ok: false, status: 409, error: "too_many", limit: 5, from: "brand" });
+    expect(await (await POST(req("POST", MONITOR))).json()).toEqual({ error: "too_many", limit: 5, from: "brand" });
+    // No brand or plan limit (the switch off): exactly the body from before.
+    store.monitorCompetitor.mockResolvedValueOnce({ ok: false, status: 409, error: "too_many" });
+    expect(await (await POST(req("POST", MONITOR))).json()).toEqual({ error: "too_many" });
+    expect(steps.advanceCompetitor).not.toHaveBeenCalled();
+  });
+
   it("Check now is rate limited per competitor, and Mark seen resets the Review count", async () => {
     limits.isRateLimited.mockResolvedValueOnce(true);
     expect((await item.POST(req("POST", { action: "check" }), params)).status).toBe(429);

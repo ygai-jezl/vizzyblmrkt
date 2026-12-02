@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-116 types: 96 built and 20 planned.
+117 types: 97 built and 20 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -322,6 +322,24 @@ A competitor the brand watches: their sitemap's pages, their news posts, monthly
 - Search: `competitor`
 - Numbers: none. No numbers an agent reads.
 - Made by: `competitor_site`, `competitor_analysis`, `competitor_articles`, `competitor_profile` (see Learning)
+
+### Publisher (`publisher`)
+
+A big independent site writing about the brand's field that the brand watches (PUBLISHERS_ENABLED), kept apart from its competitors and never put on the brand map: the address a person gave, the feed we read every day, the addresses of the posts already counted, and for each day the title and address of every new post with up to 3 of the brand map's subjects it is about. Never a post's text. How many posts each publisher made, and on which subjects, is worked out from the days when asked, never stored.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `publishers`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `publisher_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Titles and addresses of public posts, never their text.
+- Erase:
+  - `removePublisher` in `src/lib/publishers/store.ts`, on removing the record (the publisher goes; its posts stay in their days, never counted again)
+  - `cleanOldDays` in `src/lib/publishers/days.ts`, on retention (each day's posts go once the day is 120 days old)
+- Export: none. Public posts by another site.
+- Search: none. Nothing is indexed yet: titles are read from the day documents.
+- Numbers: gap. Posts per publisher and per subject reach Vizzy through get_publishers with no meanings yet (semantic layer).
+- Made by: `publisher_titles`, `publisher_site` (see Learning)
 
 ### Data connection (`data_connection`)
 
@@ -2139,6 +2157,8 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Social engagement (`social_event`):
   - Erase: a person's erase does not reach social engagement rows (`social_events`)
   - Export: a person's export does not include social engagement rows (`social_events`)
+- Publisher (`publisher`):
+  - Numbers: posts per publisher and per subject reach Vizzy through get_publishers with no meanings yet (semantic layer)
 - Product (`product`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Catalog (`catalog`):
@@ -2325,11 +2345,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-115 kinds: 5 learn, 0 fleet only, 23 own, 38 gap and 49 none.
+117 kinds: 5 learn, 0 fleet only, 23 own, 39 gap and 50 none.
 
-162 call sites: 8 learn, 0 fleet only, 33 own, 45 gap and 76 none.
+164 call sites: 8 learn, 0 fleet only, 33 own, 46 gap and 77 none.
 
-Not learning: 121 of 162 call sites, under gap and none lines.
+Not learning: 123 of 164 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2470,6 +2490,8 @@ No line says this yet.
 - `raise_write` (AI purpose, Writing decks), look again by 2027-05-01. Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.
   - `src/lib/raise/docs/draft.ts`
   - `src/lib/raise/docs/revise.ts`
+- `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-05-01. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.
+  - `src/lib/publishers/match.ts`
 - `canvas.journey` (canvas), look again by 2027-05-01. Vizzy's launch email copy gets changed on the canvas before it goes live, and with the agent record on whether a person changed it is kept, but not what they changed, so nothing learns from it yet.
   - `src/lib/canvas/kinds/journey.ts`
 - `canvas.lifecycle` (canvas), look again by 2027-05-01. With the agent record on, whether a journey Vizzy drafted gets published, and whether a person changed it first, is kept and counted, but not what they changed, so the next draft cannot get better yet.
@@ -2555,6 +2577,8 @@ No line says this yet.
 - `voice_insights` (AI purpose, Voice chat insights). It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary.
   - `src/lib/voiceInsights/read.ts`
   - `src/lib/voiceInsights/themes.ts`
+- `publisher_site` (AI purpose, Reading a publisher's feed through Google). It copies a publisher's feed file through Google when its site turns our reader away, the same addresses in and nothing chosen.
+  - `src/lib/publishers/steps.ts`
 - `other` (AI purpose, Other). Not a choice: no code spends under this name today, and every new call should name its real purpose.
   - No call site in the code.
 - `customize_image` (AI purpose, Customised images). It edits a photo your team supplied the way they asked, and a learned look would restage their real product.

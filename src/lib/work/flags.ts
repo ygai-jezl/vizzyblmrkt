@@ -61,3 +61,15 @@ export function isWorkKeysEnabled(): boolean {
 export function isWorkTranscriptsEnabled(): boolean {
   return isWorkKeysEnabled() && process.env.WORK_TRANSCRIPTS_ENABLED === "true";
 }
+
+/**
+ * Coding sessions named after their chat: the hook reads the chat's name from the end of its
+ * transcript (the one Claude Code gives it, or the person's own from /rename) and sends it with
+ * stop, on every key whether or not it keeps transcripts. Work keeps the scanned name on the
+ * session and shows it as the session's name on Today, the task's Sessions and the session page.
+ * Needs WORK_KEYS_ENABLED. Server only. Off, a stop's name is dropped and the screens show the
+ * who words as before; a start's name is kept for agents, as before.
+ */
+export function isWorkSessionTitlesEnabled(): boolean {
+  return isWorkKeysEnabled() && process.env.WORK_SESSION_TITLES_ENABLED === "true";
+}

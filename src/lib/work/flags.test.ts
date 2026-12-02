@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isWorkAddToastEnabled, isWorkEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "./flags";
+import {
+  isWorkAddToastEnabled,
+  isWorkEnabled,
+  isWorkKeysEnabled,
+  isWorkQuickEditEnabled,
+  isWorkSessionTitlesEnabled,
+  isWorkTranscriptsEnabled,
+  isWorkVizzyEnabled,
+} from "./flags";
 
 // Work's switches, read as the exact string "true". Quick edit on the list needs Work itself.
 afterEach(() => vi.unstubAllEnvs());
@@ -60,5 +68,42 @@ describe("Work add toast's switch", () => {
     vi.stubEnv("WORK_ADD_TOAST_ENABLED", "true");
     vi.stubEnv("WORK_QUICK_EDIT_ENABLED", "false");
     expect(isWorkQuickEditEnabled()).toBe(false);
+  });
+});
+
+describe("Work session titles' switch", () => {
+  it("is on only with WORK_SESSION_TITLES_ENABLED, WORK_KEYS_ENABLED and WORK_ENABLED all exactly true", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    expect(isWorkSessionTitlesEnabled()).toBe(true);
+  });
+
+  it("is off when unset, set to anything but true, or while keys or Work are off", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "");
+    expect(isWorkSessionTitlesEnabled()).toBe(false);
+    for (const v of ["false", "TRUE", "1", "yes", " true"]) {
+      vi.stubEnv("WORK_SESSION_TITLES_ENABLED", v);
+      expect(isWorkSessionTitlesEnabled(), v).toBe(false);
+    }
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "false");
+    expect(isWorkSessionTitlesEnabled()).toBe(false);
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_ENABLED", "false");
+    expect(isWorkSessionTitlesEnabled()).toBe(false);
+  });
+
+  it("needs no transcripts, and leaves keys and transcripts alone", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_TRANSCRIPTS_ENABLED", "false");
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    expect(isWorkSessionTitlesEnabled()).toBe(true);
+    expect(isWorkTranscriptsEnabled()).toBe(false);
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "false");
+    expect(isWorkKeysEnabled()).toBe(true);
   });
 });

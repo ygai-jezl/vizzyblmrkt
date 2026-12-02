@@ -5,7 +5,7 @@ import type { Region, Tenant, TenantStatus } from "@/lib/types/tenant";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
 import { isAutopilotEnabled, isNextUpEnabled } from "@/lib/autopilot/flags";
 import { draftsThisMonth } from "@/lib/autopilot/runs";
-import { isCompetitorArticlesEnabled, isCompetitorsEnabled } from "@/lib/competitors/flags";
+import { isCompetitorArticlesEnabled } from "@/lib/competitors/flags";
 import { readsThisMonth } from "@/lib/competitors/articles";
 import { lookupsThisMonth } from "@/lib/signals/store";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";

@@ -63,7 +63,7 @@ import { WORK_MESSAGES } from "@/lib/work/words";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
-import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
+import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { claimsIn } from "@/lib/raise/docs/claims";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
@@ -1967,15 +1967,34 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
       "Never put keys, passwords or anyone's personal details in a session note.",
       "Hearth Bakery",
       // The hook: its install line (the third Claude Code line), the settings it changes, uninstall and the cloud.
-      "`npx -y @yougrowai/node@0.6.0 work-hook install https://your-yougrow-address`",
+      "`npx -y @yougrowai/node@0.6.1 work-hook install https://your-yougrow-address`",
       "`~/.claude/settings.json`",
-      "`npx -y @yougrowai/node@0.6.0 work-hook uninstall`",
-      "`npx -y @yougrowai/node@0.6.0 work-hook entries --cloud`",
+      "`npx -y @yougrowai/node@0.6.1 work-hook uninstall`",
+      "`npx -y @yougrowai/node@0.6.1 work-hook entries --cloud`",
       "`YOUGROW_WORK_URL`",
+      // Sessions named after their chat (WORK_SESSION_TITLES_ENABLED): what is kept, where it shows, and on every key.
+      "its name, who ran it",
+      "the chat's name when it changed",
+      "A session shows under its chat's name",
+      "`/rename`",
+      "on every key, also one that keeps no transcript",
+      "Everyone who sees the session sees its name.",
+      "`WORK_SESSION_TITLES_ENABLED`",
+      // What the chat is doing now (WORK_SESSION_STATUS_ENABLED), in the app's own words.
+      "it tells Work what the chat is doing now",
+      "never your prompt or the notification's text",
+      `"${SESSION_STATUS_WORDS.working()}"`,
+      `"${SESSION_STATUS_WORDS.waiting("you")}"`,
+      `"${SESSION_STATUS_WORDS.permission("you")}"`,
+      `"${SESSION_STATUS_WORDS.question("you")}"`,
+      `"${SESSION_STATUS_WORDS.failed()}"`,
+      `"${SESSION_STATUS_WORDS.waiting("Tom")}"`,
+      "After 30 minutes",
+      "`WORK_SESSION_STATUS_ENABLED`",
     ]) {
       expect(part, words).toContain(words);
     }
-    expect(connectLines("claude_code", workKeyUrls("")).hookLine).toBe("npx -y @yougrowai/node@0.6.0 work-hook install https://your-yougrow-address");
+    expect(connectLines("claude_code", workKeyUrls("")).hookLine).toBe("npx -y @yougrowai/node@0.6.1 work-hook install https://your-yougrow-address");
     // The plan's quoted lines, in the app's own words.
     expect(STOPPED_LINES.key_revoked).toBe("Work isn't recording this chat: the Work key on this computer was revoked. Make a new one on Work keys.");
     expect(SESSION_AGENT_LINES.notLinked(76)).toBe("This session isn't linked to a task yet. If it works on #76, call link_session.");

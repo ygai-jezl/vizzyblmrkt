@@ -3,7 +3,7 @@ import { partWords, partsLeftWords } from "../parts";
 import { dayIn } from "../schedule";
 import { possessive, whenWords } from "../screenWords";
 import { dayOf, timeOf } from "../words";
-import { AGENT_SESSION_ID, CLOUD_SESSION_ID, WORK_SESSION_LIMITS, type WorkSession, type WorkSessionNote, type WorkSessionNoteKind, type WorkSessionState } from "./types";
+import { AGENT_SESSION_ID, CLOUD_SESSION_ID, WORK_SESSION_LIMITS, type WorkSession, type WorkSessionActivity, type WorkSessionNote, type WorkSessionNoteKind, type WorkSessionState } from "./types";
 
 /**
  * What coding sessions look like to people and to agents (K's Work slice, decisions S13, S16 and
@@ -54,6 +54,27 @@ export function moreSessionsLine(n: number): string {
 
 export const SESSION_STATE_LABEL: Record<WorkSessionState, string> = { active: "Active", paused: "Paused", closed: "Closed" };
 
+/**
+ * What a session's chat is doing now, as rows say it while it is fresh (WORK_SESSION_STATUS_ENABLED),
+ * in place of "last active". `who` is "you" for the session's own person, else their name.
+ */
+export const SESSION_STATUS_WORDS = {
+  working: () => "Working now",
+  waiting: (who: string) => `Waiting for ${who}`,
+  needsYou: (who: string) => `Needs ${who}`,
+  permission: (who: string) => `Needs ${who}: permission`,
+  question: (who: string) => `Needs ${who}: a question`,
+  failed: () => "Stopped on an error",
+} as const;
+
+/** A status in words: "Waiting for you", "Needs Tom: permission", "Stopped on an error". */
+export function statusWordsOf(a: Pick<WorkSessionActivity, "status" | "why">, who: string): string {
+  if (a.status === "working") return SESSION_STATUS_WORDS.working();
+  if (a.status === "waiting") return SESSION_STATUS_WORDS.waiting(who);
+  if (a.status === "failed") return SESSION_STATUS_WORDS.failed();
+  return a.why === "permission" ? SESSION_STATUS_WORDS.permission(who) : a.why === "question" ? SESSION_STATUS_WORDS.question(who) : SESSION_STATUS_WORDS.needsYou(who);
+}
+
 export const NOTE_KIND_LABEL: Record<WorkSessionNoteKind, string> = { compaction: "Compaction summary", progress: "Progress note", closing: "Closing note" };
 
 /** What the answers to an agent say a session is, beside the note every answer carries. */
@@ -90,9 +111,10 @@ export function resumeLineOf(s: Pick<WorkSession, "where" | "agentSessionId" | "
 }
 
 /**
- * A session's name on rows: "Claude Code, with Tom's key Studio Mac", "with your key Laptop" for
+ * Who ran a session, on rows: "Claude Code, with Tom's key Studio Mac", "with your key Laptop" for
  * its own person, "with a former team member's key" once they left, and "Claude Code in the
- * cloud" for a cloud session. A key that couldn't be read leaves the key out.
+ * cloud" for a cloud session. A key that couldn't be read leaves the key out. A session with its
+ * chat's name shows the name first, and these words after it.
  */
 export function sessionWhoWords(s: Pick<WorkSession, "where" | "userId">, keyName: string | null, me: string, names: Readonly<Record<string, string>>): string {
   const app = s.where === "cloud" ? "Claude Code in the cloud" : "Claude Code";
@@ -170,7 +192,10 @@ export interface SessionRowView {
   href: string;
   /** "Claude Code, with Tom's key Studio Mac". */
   who: string;
+  /** What its chat is doing now, "Waiting for you", shown in place of last active while it is fresh; null otherwise. */
+  status: string | null;
   where: WorkSession["where"];
+  /** The chat's name, which the row shows over who ran it; null with none, or with names off on this copy. */
   title: string | null;
   repo: string | null;
   branch: string | null;
@@ -200,6 +225,31 @@ export interface SessionViewContext {
   names: Readonly<Record<string, string>>;
   now: Date;
   timeZone: string;
+  /** Rows show each session's chat name (WORK_SESSION_TITLES_ENABLED). Off, they show who ran it, as before. */
+  titles: boolean;
+  /** Rows show what each session's chat is doing now (WORK_SESSION_STATUS_ENABLED). Off, last active, as before. */
+  status: boolean;
+}
+
+/**
+ * What a session's chat is doing now, in words, while the session is active and its status is
+ * under 30 minutes old (`WORK_SESSION_LIMITS.statusFreshMs`); null otherwise, so the row says when
+ * it was last active, and an ended session keeps its own words.
+ */
+export function sessionStatusOf(s: Pick<WorkSession, "state" | "activity" | "userId">, o: Pick<SessionViewContext, "status" | "now" | "me" | "names">): string | null {
+  const a = s.activity;
+  if (!o.status || !a || s.state !== "active") return null;
+  if (o.now.getTime() - Date.parse(a.at) >= WORK_SESSION_LIMITS.statusFreshMs) return null;
+  const who = s.userId === o.me ? "you" : Object.hasOwn(o.names, s.userId) ? o.names[s.userId]! : "its person";
+  return statusWordsOf(a, who);
+}
+
+/**
+ * The chat's name a screen shows for a session: the one Claude Code gave it, or its person's from
+ * /rename, as the hook sent it, after both scans. Null with none yet, or with names off.
+ */
+export function sessionTitleOf(s: Pick<WorkSession, "title">, o: Pick<SessionViewContext, "titles">): string | null {
+  return o.titles && s.title ? s.title : null;
 }
 
 function noteView(n: WorkSessionNote, o: SessionViewContext & { open: boolean; canRemoveText: boolean }): SessionNoteView {
@@ -238,8 +288,9 @@ export function sessionRow(
     id: s.id,
     href: `/admin/work/sessions/${s.id}`,
     who: sessionWhoWords(s, input.keyName, o.me, o.names),
+    status: sessionStatusOf(s, o),
     where: s.where,
-    title: s.title,
+    title: sessionTitleOf(s, o),
     repo: s.repo?.name ?? null,
     branch: s.branch,
     prs: s.prs.map(prWords),
@@ -286,38 +337,51 @@ export function sessionsSection(rows: readonly SessionRowView[]): { title: strin
 
 /**
  * The live line of a session in flight on Today (decision S17, screen 11), beside its workstream:
- * the app and whose key, the branch, the pull request, last active, and the latest summary's first
- * line. "Paused 40 minutes ago" once it paused.
+ * the chat's name when it has one, the app and whose key, the branch, the pull request, what it is
+ * doing now while that is fresh or else last active, and the latest summary's first line. "Paused
+ * 40 minutes ago" once it paused.
  */
 export function inFlightSessionLine(input: { session: WorkSession; keyName: string | null; summary: WorkSessionNote | null }, o: SessionViewContext): { line: string; summary: string | null } {
   const s = input.session;
   const when = lastActiveWords(s.state === "paused" && s.endedAt ? s.endedAt : s.lastAt, o.now, o.timeZone);
-  const bits = [sessionWhoWords(s, input.keyName, o.me, o.names), ...(s.branch ? [s.branch] : []), ...s.prs.map(prWords), s.state === "paused" ? `Paused ${when}` : `last active ${when}`];
+  const title = sessionTitleOf(s, o);
+  const bits = [...(title ? [title] : []), sessionWhoWords(s, input.keyName, o.me, o.names), ...(s.branch ? [s.branch] : []), ...s.prs.map(prWords), s.state === "paused" ? `Paused ${when}` : (sessionStatusOf(s, o) ?? `last active ${when}`)];
   const summary = input.summary && !input.summary.textRemoved ? firstLineOf(input.summary.text) : null;
   return { line: bits.join(" · "), summary };
 }
 
 export interface NotLinkedView {
   title: string;
-  rows: Array<{ id: string; who: string; line: string; link: string; close: string; can: Pick<SessionCan, "link" | "close"> }>;
+  /**
+   * `name` is the row's bold line: the chat's name, or who ran it when it has none. With a name,
+   * `line` starts with who ran it.
+   */
+  rows: Array<{ id: string; name: string; who: string; line: string; link: string; close: string; can: Pick<SessionCan, "link" | "close"> }>;
 }
 
 /**
- * Today's "Not linked to a task yet" (screen 11): the newest 10 sessions with no task, with Link
- * to a task and Close; null with none, so a two minute question never shows as a workstream.
+ * Today's "Not linked to a task yet" (screen 11): the newest 10 sessions with no task, each named
+ * after its chat when it has a name, with Link to a task and Close; null with none, so a two
+ * minute question never shows as a workstream.
  */
 export function notLinkedView(items: ReadonlyArray<{ session: WorkSession; keyName: string | null; can: Pick<SessionCan, "link" | "close"> }>, o: SessionViewContext): NotLinkedView | null {
   const rows = [...items]
     .sort((a, b) => b.session.lastAt.localeCompare(a.session.lastAt))
     .slice(0, WORK_SESSION_LIMITS.unlinkedShown)
-    .map(({ session: s, keyName, can }) => ({
-      id: s.id,
-      who: sessionWhoWords(s, keyName, o.me, o.names),
-      line: [...(s.branch ? [s.branch] : []), `${s.state === "paused" ? "paused" : "last active"} ${lastActiveWords(s.state === "paused" && s.endedAt ? s.endedAt : s.lastAt, o.now, o.timeZone)}`].join(" · "),
-      link: SESSION_COPY.link,
-      close: SESSION_COPY.close,
-      can,
-    }));
+    .map(({ session: s, keyName, can }) => {
+      const who = sessionWhoWords(s, keyName, o.me, o.names);
+      const title = sessionTitleOf(s, o);
+      const when = (s.state === "paused" ? null : sessionStatusOf(s, o)) ?? `${s.state === "paused" ? "paused" : "last active"} ${lastActiveWords(s.state === "paused" && s.endedAt ? s.endedAt : s.lastAt, o.now, o.timeZone)}`;
+      return {
+        id: s.id,
+        name: title ?? who,
+        who,
+        line: [...(title ? [who] : []), ...(s.branch ? [s.branch] : []), when].join(" · "),
+        link: SESSION_COPY.link,
+        close: SESSION_COPY.close,
+        can,
+      };
+    });
   return rows.length ? { title: SESSION_COPY.notLinked, rows } : null;
 }
 
@@ -343,7 +407,8 @@ const quoted = (text: string, by: SessionQuotedBy) => ({ quoted: text, by });
 
 /**
  * A session as get_task lists it (decision S16): app, person, branch, pull requests, last active,
- * state, the latest summary's first 600 characters and the closing note, the words quoted.
+ * state, what its chat was last doing and when (WORK_SESSION_STATUS_ENABLED), the latest summary's
+ * first 600 characters and the closing note, the words quoted.
  */
 export function sessionAgentLine(input: { session: WorkSession; summary: WorkSessionNote | null; closing: WorkSessionNote | null; refs: readonly string[] }, o: SessionAgentContext) {
   const s = input.session;
@@ -359,6 +424,7 @@ export function sessionAgentLine(input: { session: WorkSession; summary: WorkSes
     tasks: [...input.refs],
     lastActive: whenWords(s.lastAt, o.timeZone, o.today),
     state: SESSION_STATE_LABEL[s.state],
+    ...(s.activity ? { status: { kind: s.activity.status, why: s.activity.why, since: whenWords(s.activity.at, o.timeZone, o.today) } } : {}),
     ...(s.title ? { title: quoted(s.title, o.by) } : {}),
     latestSummary: preview(input.summary),
     closingNote: input.closing ? (input.closing.textRemoved ? { removed: "Text removed." } : quoted(input.closing.text, o.by)) : null,

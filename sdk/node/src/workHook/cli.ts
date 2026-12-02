@@ -14,11 +14,13 @@ import { HOOK_VERSION, pathsFor, type KeyStoreKind } from "./state.js";
  *   work-hook install <copy> [--yes] [--key-store file]   on your own computer, once
  *   work-hook uninstall [--yes]
  *   work-hook entries [--cloud]                           prints the hooks, changes nothing
- *   work-hook <start|stop|precompact|compact|end>         what Claude Code runs, through ~/.yougrow/work-hook.mjs
+ *   work-hook <start|stop|precompact|compact|end|prompt|notify|failure>
+ *                                                         what Claude Code runs, through ~/.yougrow/work-hook.mjs
  *   work-hook run <event>                                 a repo's committed hooks, for cloud sessions
  *
  * A hook event never gets in the way: it ends within its time, exits 0 whatever fails, and prints
- * only the lines SessionStart and PreCompact are for.
+ * only the lines SessionStart and PreCompact are for. `flush` and `status` run in processes of
+ * their own, which the events start.
  */
 
 /** How long each event may take, inside the timeout its entry gives Claude Code. */
@@ -28,7 +30,12 @@ const BUDGET_MS: Record<HookEventName, number> = {
   end: 4_500,
   stop: 330_000,
   compact: 330_000,
+  // Keep the status and start its sender: they read no key and send nothing themselves.
+  prompt: 3_000,
+  notify: 3_000,
+  failure: 3_000,
   flush: 600_000,
+  status: 60_000,
 };
 
 const USAGE = [
@@ -92,7 +99,7 @@ async function event(name: HookEventName, mode: "installed" | "run"): Promise<vo
 /**
  * The command line. The launcher in ~/.yougrow passes `launcher`, and runs events only.
  *
- * `npx -y @yougrowai/node@0.6.0 work-hook install ...` runs the package's one bin with every word
+ * `npx -y @yougrowai/node@0.6.1 work-hook install ...` runs the package's one bin with every word
  * after the package, `work-hook` included, so a leading `work-hook` is dropped: the documented
  * lines and `work-hook install ...` from an installed bin both work.
  */

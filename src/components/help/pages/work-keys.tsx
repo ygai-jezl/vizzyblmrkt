@@ -24,7 +24,7 @@ import { KEY_CALL_MESSAGES, keyExpiresNotice, keySeesLine, keyStoppedLine, keyWa
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { STREAM_NOTES } from "@/lib/work/sessions/link";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
-import { SESSION_AGENT_LINES, SESSION_COPY, transcriptOpenersLine } from "@/lib/work/sessions/view";
+import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { REMOVED_WORDS, removedLabel } from "@/lib/work/sessions/scan";
 import { HOOK_CLOUD_ENTRIES_LINE, HOOK_UNINSTALL_LINE, hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 
@@ -348,8 +348,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
       <H2 id="sessions">Coding sessions</H2>
       <P>
         With <strong>{SESSION_COPY.record}</strong> ticked on a Claude Code key that writes back, each Claude Code chat on that
-        computer is kept as a coding session: who ran it, the repo and branch, its pull requests and commits, the line to resume
-        it, Claude Code&apos;s summaries when it compacts, and its closing note. Tom builds Hearth Bakery&apos;s order site two
+        computer is kept as a coding session: its name, who ran it, the repo and branch, its pull requests and commits, the line
+        to resume it, Claude Code&apos;s summaries when it compacts, and its closing note. Tom builds Hearth Bakery&apos;s order site two
         days a week, so every chat he has about #42 Order cut-off time on the website stays on #42. A session records; it
         approves, closes and builds nothing. Keys for Cursor, other MCP apps and scripts record none for now.
       </P>
@@ -364,14 +364,19 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
       <UL>
         <li>When a chat starts or resumes, the hook tells Work, and the first lines the agent reads name its session and task.</li>
         <li>
-          When the agent finishes a turn, at most once a minute, it sends the number of turns and the new commits; then, where
-          your organisation keeps transcripts, the conversation&apos;s new lines.
+          When the agent finishes a turn, at most once a minute, it sends the number of turns, the new commits and the
+          chat&apos;s name when it changed; then, where your organisation keeps transcripts, the conversation&apos;s new lines.
         </li>
         <li>
           Before Claude Code compacts, it reminds the summary of the session, the task, the branch and the pull request; after,
           it sends the summary, scanned.
         </li>
         <li>When the chat ends, it tells Work, so Today shows the workstream as Waiting.</li>
+        <li>
+          When you send a prompt, when Claude Code asks for a permission or a question or waits for you, and when a turn stops
+          on an error, it tells Work what the chat is doing now. It sends that word alone, never your prompt or the
+          notification&apos;s text, from a process of its own, so the chat never waits for it.
+        </li>
       </UL>
       <P>
         Whatever goes wrong, the hook ends quietly and the chat carries on. To take it off your computer, with its key:{" "}
@@ -419,6 +424,23 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         <li>
           When you say the work is done, the agent writes a <strong>{SESSION_COPY.closingNote}</strong>: what got done,
           what&apos;s left and the next step. The next session on the task starts with it.
+        </li>
+        <li>
+          A session shows under its chat&apos;s name, such as Order cut-off time, with who ran it on the line under it: the name
+          Claude Code gives the chat, or yours once you type <C>/rename</C>, which stays until you rename it again. The hook
+          reads it from the end of the chat&apos;s file on your computer and sends it scanned, on every key, also one that
+          keeps no transcript. Everyone who sees the session sees its name. A chat Claude Code hasn&apos;t named yet, or one
+          recorded by a hook older than 0.6.1, shows who ran it. Your copy of YouGrow shows names once whoever runs it turns on{" "}
+          <C>WORK_SESSION_TITLES_ENABLED</C>.
+        </li>
+        <li>
+          While a session is open, its line says what the chat is doing now in place of when it was last active: &quot;
+          {SESSION_STATUS_WORDS.working()}&quot;, &quot;{SESSION_STATUS_WORDS.waiting("you")}&quot;, &quot;
+          {SESSION_STATUS_WORDS.permission("you")}&quot;, &quot;{SESSION_STATUS_WORDS.question("you")}&quot; or &quot;
+          {SESSION_STATUS_WORDS.failed()}&quot;. Others see your name in place of you, such as &quot;
+          {SESSION_STATUS_WORDS.waiting("Tom")}&quot;. After 30 minutes with no news it says when the chat was last active
+          again, and an ended chat says when it paused. Your copy shows this once whoever runs it turns on{" "}
+          <C>WORK_SESSION_STATUS_ENABLED</C>.
         </li>
       </UL>
       <H3>Remove a session</H3>

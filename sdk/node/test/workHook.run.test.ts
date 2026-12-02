@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { cloudAddress, whereOf } from "../src/workHook/events.js";
 import { copyOrigin, runHookEvent, type RunDeps } from "../src/workHook/run.js";
 import { keepNotice, readState, updateState, writeConfig, writeFileAtomic } from "../src/workHook/state.js";
@@ -34,7 +34,7 @@ const git = (head = HEAD) =>
 
 interface Setup {
   h: TempHome;
-  deps: (o: { input?: Record<string, unknown> | string; answer?: (r: Sent) => ReturnType<typeof started>; now?: number; env?: Record<string, string | undefined>; run?: RunDeps["run"] }) => { d: RunDeps; sent: Sent[]; printed: string[]; flushes: number[] };
+  deps: (o: { input?: Record<string, unknown> | string; answer?: (r: Sent) => ReturnType<typeof started>; now?: number; env?: Record<string, string | undefined>; run?: RunDeps["run"] }) => { d: RunDeps; sent: Sent[]; printed: string[]; flushes: number[]; statusSenders: number[] };
 }
 
 /** An installed hook in a throwaway home, with its key in the private file. */
@@ -43,7 +43,7 @@ function installed(o: { config?: boolean } = {}): Setup {
   home = h;
   const key = madeUpWorkKey();
   if (o.config !== false) {
-    writeConfig(h.paths, { v: 1, url: COPY, store: "file", account: "app.hearth.example", installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.0" });
+    writeConfig(h.paths, { v: 1, url: COPY, store: "file", account: "app.hearth.example", installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.1" });
     writeFileAtomic(h.paths.keyFile, `${key}\n`);
   }
   return {
@@ -52,6 +52,7 @@ function installed(o: { config?: boolean } = {}): Setup {
       const work = fakeWork(a ?? (() => started()));
       const printed: string[] = [];
       const flushes: number[] = [];
+      const statusSenders: number[] = [];
       const d: RunDeps = {
         paths: h.paths,
         env,
@@ -61,8 +62,9 @@ function installed(o: { config?: boolean } = {}): Setup {
         request: work.request,
         run,
         spawnFlush: () => flushes.push(1),
+        spawnStatus: () => statusSenders.push(1),
       };
-      return { d, sent: work.sent, printed, flushes };
+      return { d, sent: work.sent, printed, flushes, statusSenders };
     },
   };
 }
@@ -221,7 +223,7 @@ describe("never in the way", () => {
   it("reads the key only from the keychain install saved it in, never from the environment, and never hands it to git", async () => {
     const { h, deps } = installed();
     const key = madeUpWorkKey();
-    writeConfig(h.paths, { v: 1, url: COPY, store: "keychain", account: "app.hearth.example", installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.0" });
+    writeConfig(h.paths, { v: 1, url: COPY, store: "keychain", account: "app.hearth.example", installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.1" });
     const runner = fakeRunner((c) => (c.file === "/usr/bin/security" ? { code: 0, stdout: `${key}\n` } : { code: 128, stdout: "" }));
     const r = deps({ input: { source: "startup" }, run: runner.run, env: {} });
     await runHookEvent("start", "installed", r.d);
@@ -239,7 +241,7 @@ describe("never in the way", () => {
 
   it("sends nothing when the saved key is gone, even with a whole key in the environment", async () => {
     const { h, deps } = installed();
-    writeConfig(h.paths, { v: 1, url: COPY, store: "keychain", account: "app.hearth.example", installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.0" });
+    writeConfig(h.paths, { v: 1, url: COPY, store: "keychain", account: "app.hearth.example", installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.1" });
     const runner = fakeRunner((c) => (c.file === "/usr/bin/security" ? { code: 44, stdout: "" } : { code: 128, stdout: "" }));
     const r = deps({ input: { source: "startup" }, run: runner.run, env: { YOUGROW_WORK_KEY: madeUpWorkKey() } });
     await runHookEvent("start", "installed", r.d);
@@ -294,5 +296,225 @@ describe("the chat's state", () => {
     expect(ids.map((id) => readState(h.paths, id)!.session)).toEqual(["a", "b", "c", "d", "e", "f"].map((c) => `ws_abcdefghijklmnopqrs${c}`));
     updateState(h.paths, ids[0]!, 1, (s) => ({ ...s, turns: 9 }));
     expect(readState(h.paths, ids[1]!)!.turns).toBe(0);
+  });
+});
+
+describe("the chat's name", () => {
+  const ai = (aiTitle: string) => `${JSON.stringify({ type: "ai-title", aiTitle, sessionId: SESSION_ID })}\n`;
+  const custom = (customTitle: string) => `${JSON.stringify({ type: "custom-title", customTitle, sessionId: SESSION_ID })}\n`;
+  const said = (text: string) => `${JSON.stringify({ type: "user", sessionId: SESSION_ID, message: { role: "user", content: text } })}\n`;
+  // Work keeps no transcript for this key: the name goes all the same.
+  const noTranscripts = () => started({ transcript: { on: false, why: "key", message: "" } });
+  const stops = (sent: Sent[]) => sent.filter((x) => x.json?.event === "stop").map((x) => x.json!);
+
+  it("goes with the first stop, not again while it is the same, and again once Claude Code renames the chat", async () => {
+    const { h, deps } = installed();
+    const file = join(h.home, "t.jsonl");
+    writeFileSync(file, said("Set the order cut-off time"));
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" }, answer: noTranscripts }).d);
+    appendFileSync(file, ai("Order cut-off time"));
+    const first = deps({ now: 1_010_000, answer: noTranscripts });
+    await runHookEvent("stop", "installed", first.d);
+    expect(stops(first.sent)).toEqual([expect.objectContaining({ title: "Order cut-off time" })]);
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ titleSent: "Order cut-off time", titleFrom: "ai" });
+    appendFileSync(file, said("and the email") + ai("Order cut-off time"));
+    const same = deps({ now: 1_080_000, answer: noTranscripts });
+    await runHookEvent("stop", "installed", same.d);
+    expect(stops(same.sent)).toHaveLength(1);
+    expect(stops(same.sent)[0]).not.toHaveProperty("title");
+    appendFileSync(file, ai("Order cut-off time and its email"));
+    const renamed = deps({ now: 1_150_000, answer: noTranscripts });
+    await runHookEvent("stop", "installed", renamed.d);
+    expect(stops(renamed.sent)[0]).toMatchObject({ title: "Order cut-off time and its email" });
+  });
+
+  it("keeps a name the person gave with /rename over Claude Code's later ones, until they rename it again", async () => {
+    const { h, deps } = installed();
+    const file = join(h.home, "t.jsonl");
+    writeFileSync(file, ai("Order cut-off time"));
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" } }).d);
+    appendFileSync(file, custom("Bakery cut-off") + ai("Order cut-off time and email"));
+    const renamed = deps({ now: 1_010_000 });
+    await runHookEvent("stop", "installed", renamed.d);
+    expect(stops(renamed.sent)[0]).toMatchObject({ title: "Bakery cut-off" });
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ titleSent: "Bakery cut-off", titleFrom: "custom" });
+    // The /rename line has gone past what the hook reads: Claude Code's newer name still doesn't replace it.
+    writeFileSync(file, ai("Checkout copy"));
+    const later = deps({ now: 1_080_000 });
+    await runHookEvent("stop", "installed", later.d);
+    expect(stops(later.sent)[0]).not.toHaveProperty("title");
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ titleSent: "Bakery cut-off", titleFrom: "custom" });
+    appendFileSync(file, custom("Bakery cut-off, take two"));
+    const again = deps({ now: 1_150_000 });
+    await runHookEvent("stop", "installed", again.d);
+    expect(stops(again.sent)[0]).toMatchObject({ title: "Bakery cut-off, take two" });
+  });
+
+  it("goes with a resume's start, and with a start sent from a later event", async () => {
+    const { h, deps } = installed();
+    writeFileSync(join(h.home, "t.jsonl"), said("Set the order cut-off time") + ai("Order cut-off time"));
+    const r = deps({ input: { source: "resume" }, answer: noTranscripts });
+    await runHookEvent("start", "installed", r.d);
+    expect(r.sent[0]!.json).toMatchObject({ event: "start", source: "resume", title: "Order cut-off time" });
+    const next = deps({ now: 1_010_000, answer: noTranscripts });
+    await runHookEvent("stop", "installed", next.d);
+    expect(stops(next.sent)[0]).not.toHaveProperty("title");
+    // A chat that was running when the hook was installed: its first stop starts the session, named.
+    const other = "7f3c2a10-5b9d-4e1f-8c6a-000000000003";
+    writeFileSync(join(h.home, "o.jsonl"), `${JSON.stringify({ type: "ai-title", aiTitle: "Checkout copy", sessionId: other })}\n`);
+    const late = deps({ input: { session_id: other, transcript_path: join(h.home, "o.jsonl") }, now: 1_020_000, answer: noTranscripts });
+    await runHookEvent("stop", "installed", late.d);
+    expect(late.sent.map((x) => x.json?.event)).toEqual(["start", "stop"]);
+    expect(late.sent[0]!.json).toMatchObject({ source: "resume", title: "Checkout copy" });
+    expect(late.sent[1]!.json).not.toHaveProperty("title");
+  });
+
+  it("leaves the computer scanned: an address in it goes as a label", async () => {
+    const { h, deps } = installed();
+    const file = join(h.home, "t.jsonl");
+    writeFileSync(file, "");
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" }, answer: noTranscripts }).d);
+    appendFileSync(file, ai(`Reply to jo@hearth.local about the cut-off\tand ${MADE_UP.stripe}`));
+    const r = deps({ now: 1_010_000, answer: noTranscripts });
+    await runHookEvent("stop", "installed", r.d);
+    expect(stops(r.sent)[0]).toMatchObject({ title: "Reply to [removed: email address] about the cut-off and [removed: API key]" });
+    const body = r.sent.map((x) => x.body!.toString("utf8")).join("");
+    expect(body).not.toContain("jo@hearth.local");
+    expect(body).not.toContain(MADE_UP.stripe);
+    expect(readState(h.paths, SESSION_ID)!.titleSent).toBe("Reply to [removed: email address] about the cut-off and [removed: API key]");
+  });
+
+  it("isn't kept as sent when Work doesn't take the stop, so the next stop sends it", async () => {
+    const { h, deps } = installed();
+    writeFileSync(join(h.home, "t.jsonl"), ai("Order cut-off time"));
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" }, answer: noTranscripts }).d);
+    expect(readState(h.paths, SESSION_ID)!.titleSent).toBe("Order cut-off time");
+    updateState(h.paths, SESSION_ID, 1_000_000, (x) => ({ ...x, titleSent: null, titleFrom: null }));
+    const down = deps({ now: 1_010_000, answer: () => answer(0, null) });
+    await runHookEvent("stop", "installed", down.d);
+    expect(stops(down.sent)[0]).toMatchObject({ title: "Order cut-off time" });
+    expect(readState(h.paths, SESSION_ID)!.titleSent).toBeNull();
+    const back = deps({ now: 1_080_000, answer: noTranscripts });
+    await runHookEvent("stop", "installed", back.d);
+    expect(stops(back.sent)[0]).toMatchObject({ title: "Order cut-off time" });
+  });
+});
+
+describe("what the chat is doing now", () => {
+  const statuses = (sent: Sent[]) => sent.map((x) => x.json).filter((j) => j?.event === "status" || (j?.event === "stop" && j.status));
+  const event = (j: Record<string, unknown> | null | undefined) => (j?.event === "stop" ? { stop: j.status } : { status: j?.status, why: j?.why });
+
+  /** An installed hook with a chat Work started, and a run of the status sender. */
+  async function chat() {
+    const s = installed();
+    await runHookEvent("start", "installed", s.deps({ input: { source: "startup" } }).d);
+    const send = async (now: number, answer?: (r: Sent) => ReturnType<typeof started>) => {
+      const r = s.deps({ now, answer });
+      await runHookEvent("status", "installed", r.d);
+      return r.sent;
+    };
+    return { ...s, send };
+  }
+
+  it("keeps working on a prompt, prints nothing, reads no key and sends nothing itself: a process of its own sends it", async () => {
+    const { h, deps, send } = await chat();
+    const runner = fakeRunner(() => ({ code: 128, stdout: "" }));
+    const r = deps({ input: { prompt: "Add the cut-off, mail jo@hearth.local" }, now: 1_005_000, run: runner.run });
+    await runHookEvent("prompt", "installed", r.d);
+    expect(r.printed).toEqual([]);
+    expect(r.sent).toEqual([]);
+    expect(runner.calls).toEqual([]);
+    expect(r.statusSenders).toEqual([1]);
+    expect(readState(h.paths, SESSION_ID)!.statusDue).toEqual({ status: "working", why: null, at: 1_005_000 });
+    const sent = await send(1_006_000);
+    expect(sent.map((x) => x.json)).toEqual([{ v: 1, event: "status", agentSessionId: SESSION_ID, status: "working" }]);
+    expect(sent[0]!.body!.toString("utf8")).not.toContain("cut-off");
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ statusDue: null, statusSent: { status: "working", why: null } });
+    // Nothing left to send: the sender sends nothing more.
+    expect(await send(1_007_000)).toEqual([]);
+  });
+
+  it("sends a notification's status by its type alone, never its words, and nothing for another type", async () => {
+    const { deps, send } = await chat();
+    const cases: Array<[string, Record<string, unknown> | null]> = [
+      ["permission_prompt", { status: "needs_you", why: "permission" }],
+      ["elicitation_dialog", { status: "needs_you", why: "question" }],
+      ["idle_prompt", { status: "waiting", why: "idle" }],
+      ["auth_success", null],
+    ];
+    let now = 1_010_000;
+    for (const [type, want] of cases) {
+      now += 1_000;
+      const r = deps({ input: { notification_type: type, message: "Claude needs your permission to use Bash" }, now });
+      await runHookEvent("notify", "installed", r.d);
+      expect(r.printed).toEqual([]);
+      expect(r.statusSenders, type).toEqual(want ? [1] : []);
+      const sent = await send(now + 500);
+      expect(sent.map((x) => x.json && { status: x.json.status, why: x.json.why }), type).toEqual(want ? [want] : []);
+      for (const x of sent) expect(x.body!.toString("utf8")).not.toContain("permission to use");
+    }
+  });
+
+  it("sends the same status only once in a row, and failed when a turn ends on an error", async () => {
+    const { deps, send } = await chat();
+    await runHookEvent("prompt", "installed", deps({ now: 1_010_000 }).d);
+    expect(statuses(await send(1_010_500)).map(event)).toEqual([{ status: "working", why: undefined }]);
+    await runHookEvent("prompt", "installed", deps({ now: 1_020_000 }).d);
+    expect(await send(1_020_500)).toEqual([]);
+    await runHookEvent("failure", "installed", deps({ input: { error: "rate_limit" }, now: 1_030_000 }).d);
+    expect(statuses(await send(1_030_500)).map(event)).toEqual([{ status: "failed", why: undefined }]);
+  });
+
+  it("carries waiting on the stop, and sends it on its own when the once a minute stop isn't due", async () => {
+    const { deps, send } = await chat();
+    await runHookEvent("prompt", "installed", deps({ now: 1_005_000 }).d);
+    await send(1_005_500);
+    const first = deps({ now: 1_010_000 });
+    await runHookEvent("stop", "installed", first.d);
+    expect(statuses(first.sent).map(event)).toEqual([{ stop: "waiting" }]);
+    await runHookEvent("prompt", "installed", deps({ now: 1_020_000 }).d);
+    await send(1_020_500);
+    // Within the minute: no stop, a status event instead.
+    const soon = deps({ now: 1_040_000 });
+    await runHookEvent("stop", "installed", soon.d);
+    expect(soon.sent.map((x) => x.json)).toEqual([{ v: 1, event: "status", agentSessionId: SESSION_ID, status: "waiting" }]);
+    // Waiting again, with nothing between: nothing goes, and a later stop carries no status.
+    const again = deps({ now: 1_045_000 });
+    await runHookEvent("stop", "installed", again.d);
+    expect(again.sent).toEqual([]);
+    const later = deps({ now: 1_100_000 });
+    await runHookEvent("stop", "installed", later.d);
+    expect(later.sent.find((x) => x.json?.event === "stop")!.json).not.toHaveProperty("status");
+  });
+
+  it("drops a status Work refuses or doesn't answer, and sends the next one", async () => {
+    const { h, deps, send } = await chat();
+    await runHookEvent("prompt", "installed", deps({ now: 1_005_000 }).d);
+    expect(statuses(await send(1_005_500, () => answer(429, { error: "hook_limited" }))).map(event)).toEqual([{ status: "working", why: undefined }]);
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ statusDue: null, statusSent: null });
+    expect(await send(1_006_000)).toEqual([]);
+    await runHookEvent("prompt", "installed", deps({ now: 1_007_000 }).d);
+    expect(statuses(await send(1_007_500, () => answer(0, null))).map(event)).toEqual([{ status: "working", why: undefined }]);
+    await runHookEvent("notify", "installed", deps({ input: { notification_type: "permission_prompt" }, now: 1_008_000 }).d);
+    expect(statuses(await send(1_008_500)).map(event)).toEqual([{ status: "needs_you", why: "permission" }]);
+    // One that waited too long to go is dropped too.
+    await runHookEvent("prompt", "installed", deps({ now: 1_009_000 }).d);
+    expect(await send(1_009_000 + 6 * 60_000)).toEqual([]);
+  });
+
+  it("keeps nothing for a chat Work never started, or without an install, and clears what waits when the chat ends", async () => {
+    const { h, deps } = installed();
+    const r = deps({ now: 1_005_000 });
+    await runHookEvent("prompt", "installed", r.d);
+    expect(r.statusSenders).toEqual([]);
+    expect(readState(h.paths, SESSION_ID)).toBeNull();
+    const bare = installed({ config: false });
+    const none = bare.deps({});
+    await runHookEvent("prompt", "installed", none.d);
+    expect(none.statusSenders).toEqual([]);
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" } }).d);
+    await runHookEvent("prompt", "installed", deps({ now: 1_010_000 }).d);
+    await runHookEvent("end", "installed", deps({ input: { reason: "prompt_input_exit" }, now: 1_011_000 }).d);
+    expect(readState(h.paths, SESSION_ID)).toMatchObject({ statusDue: null, statusSent: null });
   });
 });

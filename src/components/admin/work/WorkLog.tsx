@@ -440,7 +440,7 @@ function PlanLink({ plan, titles, pages }: { plan: { url?: string; planId?: stri
   );
 }
 
-/** A coding session's live line beside its workstream on Today (decision S17): who, the branch, the pull request, when; its newest summary's first line. */
+/** A coding session's live line beside its workstream on Today (decision S17): its chat's name, who, the branch, the pull request, when; its newest summary's first line. */
 function SessionLive({ live }: { live: InFlightSession }) {
   return (
     <div className="space-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
@@ -495,7 +495,7 @@ function NotLinkedRow({ row, openTasks }: { row: NonNullable<LogAgents["notLinke
     <li className="space-y-1.5 text-sm">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Bot size={14} aria-hidden className="shrink-0 text-neutral-500" />
-        <span className="font-medium">{row.who}</span>
+        <span className="font-medium">{row.name}</span>
         <span className="text-xs text-neutral-500">{row.line}</span>
       </p>
       <div className="flex flex-wrap items-center gap-2">

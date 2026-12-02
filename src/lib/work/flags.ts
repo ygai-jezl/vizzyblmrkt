@@ -61,3 +61,28 @@ export function isWorkKeysEnabled(): boolean {
 export function isWorkTranscriptsEnabled(): boolean {
   return isWorkKeysEnabled() && process.env.WORK_TRANSCRIPTS_ENABLED === "true";
 }
+
+/**
+ * Coding sessions named after their chat: the hook reads the chat's name from the end of its
+ * transcript (the one Claude Code gives it, or the person's own from /rename) and sends it with
+ * stop, on every key whether or not it keeps transcripts. Work keeps the scanned name on the
+ * session and shows it as the session's name on Today, the task's Sessions and the session page.
+ * Needs WORK_KEYS_ENABLED. Server only. Off, a stop's name is dropped and the screens show the
+ * who words as before; a start's name is kept for agents, as before.
+ */
+export function isWorkSessionTitlesEnabled(): boolean {
+  return isWorkKeysEnabled() && process.env.WORK_SESSION_TITLES_ENABLED === "true";
+}
+
+/**
+ * What a coding session's chat is doing now: the hook (from 0.6.1) sends working on a prompt,
+ * waiting when a turn ends or Claude Code idles, needs you for a permission or a question, and
+ * failed when a turn stops on an error, as its kind and why only. Work keeps the newest on the
+ * session and shows it in place of "last active" on Today, the task's Sessions and the session
+ * page while it is under 30 minutes old, and agents read it with its time. Needs
+ * WORK_KEYS_ENABLED. Server only. Off, status events are taken and dropped, so the hook never
+ * errors, and the screens show "last active" as before.
+ */
+export function isWorkSessionStatusEnabled(): boolean {
+  return isWorkKeysEnabled() && process.env.WORK_SESSION_STATUS_ENABLED === "true";
+}

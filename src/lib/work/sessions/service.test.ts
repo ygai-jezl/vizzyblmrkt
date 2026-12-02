@@ -143,6 +143,7 @@ describe("the hook's start", () => {
   });
 
   it("removes from a start's title and a stop's commit subjects what the hook missed, and tells the key's person", async () => {
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
     const mail = ["sam", "lumen.local"].join("@");
     const token = ["ghp", "_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
     const s = await startedSession(nina, { title: `Reply to ${mail} about the export` });
@@ -168,6 +169,99 @@ describe("the hook's start", () => {
     // Plain names are kept as sent.
     const plain = await startedSession(nina, { agentSessionId: agentId(2), folder: "orders-site", branch: `feat/work-${notes.ref}-export` });
     expect(plain).toMatchObject({ folder: "orders-site", branch: `feat/work-${notes.ref}-export` });
+  });
+});
+
+describe("the chat's name (WORK_SESSION_TITLES_ENABLED)", () => {
+  const stop = (over: Partial<Extract<HookEvent, { event: "stop" }>> = {}): HookEvent => ({ v: 1, event: "stop", agentSessionId: agentId(1), turns: 1, ...over });
+  const titleOf = async (id: string) => (await getWorkSession(ORG, id, "us", db(w)))!.title;
+
+  it("keeps the name a stop sends, in place of the one before, and keeps it through a stop with none", async () => {
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    const s = await startedSession(nina, { source: "resume", title: "Export notes" });
+    expect(s.title).toBe("Export notes");
+    expect((await sessionEvent(nina, stop({ title: "Export notes as Markdown" }))).ok).toBe(true);
+    expect(await titleOf(s.id)).toBe("Export notes as Markdown");
+    expect((await sessionEvent(nina, stop({ turns: 2 }))).ok).toBe(true);
+    expect(await titleOf(s.id)).toBe("Export notes as Markdown");
+    // A resume's start without a name leaves the one kept.
+    expect((await sessionEvent(nina, start({ source: "resume" }))).ok).toBe(true);
+    expect(await titleOf(s.id)).toBe("Export notes as Markdown");
+  });
+
+  it("removes from a stop's name what the hook missed, and tells the key's person", async () => {
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    const mail = ["sam", "lumen.local"].join("@");
+    const s = await startedSession(nina);
+    expect(s.title).toBeNull();
+    expect((await getWorkKey(nina.key.id, w.control))!.hook?.alert ?? null).toBeNull();
+    expect((await sessionEvent(nina, stop({ title: `Reply to ${mail} about the export` }))).ok).toBe(true);
+    const title = await titleOf(s.id);
+    expect(title).not.toContain(mail);
+    expect(title).toBe("Reply to [removed: email address] about the export");
+    expect((await getWorkKey(nina.key.id, w.control))!.hook).toMatchObject({ alert: "caught" });
+  });
+
+  it("keeps no name, from a start or a stop, while the switch is off, and scans none", async () => {
+    const mail = ["sam", "lumen.local"].join("@");
+    const s = await startedSession(nina, { source: "resume", title: `Reply to ${mail}` });
+    expect(s.title).toBeNull();
+    expect((await sessionEvent(nina, stop({ title: `Export notes for ${mail}` }))).ok).toBe(true);
+    expect(await titleOf(s.id)).toBeNull();
+    expect((await getWorkKey(nina.key.id, w.control))!.hook?.alert ?? null).toBeNull();
+    // Switched on later, the next name is kept.
+    vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
+    expect((await sessionEvent(nina, stop({ title: "Export notes" }))).ok).toBe(true);
+    expect(await titleOf(s.id)).toBe("Export notes");
+  });
+});
+
+describe("what the chat is doing now (WORK_SESSION_STATUS_ENABLED)", () => {
+  const status = (st: "working" | "waiting" | "needs_you" | "failed", why?: "idle" | "permission" | "question"): HookEvent => ({ v: 1, event: "status", agentSessionId: agentId(1), status: st, ...(why ? { why } : {}) });
+  const stored = async (id: string) => getWorkSession(ORG, id, "us", db(w));
+
+  it("keeps a status event's kind, why and time, with last active, and a stop's waiting", async () => {
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "true");
+    const s = await startedSession(nina);
+    expect(s.activity).toBeUndefined();
+    w.at("2026-11-26T09:05:00.000Z");
+    expect(await sessionEvent(nina, status("needs_you", "permission"))).toMatchObject({ ok: true, status: 200, value: { session: s.id } });
+    expect(await stored(s.id)).toMatchObject({ lastAt: "2026-11-26T09:05:00.000Z", activity: { status: "needs_you", why: "permission", at: "2026-11-26T09:05:00.000Z" } });
+    w.at("2026-11-26T09:06:00.000Z");
+    expect((await sessionEvent(nina, { v: 1, event: "stop", agentSessionId: agentId(1), turns: 1, status: "waiting" })).ok).toBe(true);
+    expect((await stored(s.id))!.activity).toEqual({ status: "waiting", why: null, at: "2026-11-26T09:06:00.000Z" });
+    // A stop without one leaves it.
+    expect((await sessionEvent(nina, { v: 1, event: "stop", agentSessionId: agentId(1), turns: 2 })).ok).toBe(true);
+    expect((await stored(s.id))!.activity).toMatchObject({ status: "waiting" });
+  });
+
+  it("clears it on a start or a resume, and keeps it through a compaction's start", async () => {
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "true");
+    const s = await startedSession(nina);
+    await sessionEvent(nina, status("working"));
+    expect((await sessionEvent(nina, start({ source: "compact" }))).ok).toBe(true);
+    expect((await stored(s.id))!.activity).toMatchObject({ status: "working" });
+    expect((await sessionEvent(nina, start({ source: "resume" }))).ok).toBe(true);
+    expect((await stored(s.id))!.activity).toBeNull();
+  });
+
+  it("takes a status and drops it while the switch is off, and answers a chat it never started that it has none", async () => {
+    const s = await startedSession(nina);
+    const before = await stored(s.id);
+    w.at("2026-11-26T09:05:00.000Z");
+    expect(await sessionEvent(nina, status("working"))).toMatchObject({ ok: true, status: 200, value: { session: s.id } });
+    expect((await sessionEvent(nina, { v: 1, event: "stop", agentSessionId: agentId(1), turns: 1, status: "waiting" })).ok).toBe(true);
+    const after = await stored(s.id);
+    expect(after!.activity).toBeUndefined();
+    expect(after!.lastAt).not.toBe(before!.lastAt);
+    expect(await sessionEvent(nina, { v: 1, event: "status", agentSessionId: agentId(9), status: "working" })).toMatchObject({ ok: false, status: 404, error: "session_not_started" });
+  });
+
+  it("reads a session kept before statuses, with no activity at all", async () => {
+    const s = await startedSession(nina);
+    const raw = w.us.raw(WORK_SESSIONS, s.id) as Record<string, unknown>;
+    expect(raw).not.toHaveProperty("activity");
+    expect(await stored(s.id)).toMatchObject({ id: s.id, state: "active" });
   });
 });
 

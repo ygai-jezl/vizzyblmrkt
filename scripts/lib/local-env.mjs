@@ -124,6 +124,7 @@ export const SWITCHES_KEPT_OFF = {
   CONNECTOR_GOOGLE_REVOKE_ENABLED:
     "Disconnect would revoke the Google grant for every brand that Google account connected, including the dev deployment that shares your dev client",
   ONBOARDING_VOICE_ENABLED: "talking with Vizzy by voice needs the Gemini Live API and a key; the emulators have neither",
+  BQ_ANONYMISE_DELETED_ENABLED: "rewrites rows of the BigQuery mirror, which needs a real Google Cloud project; the emulators have no BigQuery",
 };
 
 export function featureSwitchNames() {

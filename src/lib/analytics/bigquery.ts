@@ -99,6 +99,75 @@ function resolveTarget(region: Region): QueryTarget | null {
   return { region, project, dataset };
 }
 
+// --- the changelog mirror, for the deleted-rows sweep (./anonymise.ts) --------
+
+/** A region's mirror dataset: where the export extensions write `<collection>_raw_changelog`. */
+export interface MirrorTarget {
+  region: Region;
+  project: string;
+  dataset: string;
+  /** The BigQuery job location, matching the dataset's. */
+  location: string;
+}
+
+/**
+ * The region's mirror dataset, whatever ANALYTICS_BQ_ENABLED says (the extensions mirror every
+ * change either way). Null when the project or the region's dataset isn't configured. Both come
+ * from the server's env allowlist only, never from a request.
+ */
+export function mirrorTarget(region: Region): MirrorTarget | null {
+  const project = projectId();
+  const dataset = datasetForRegion(region);
+  if (!project || !dataset) return null;
+  return { region, project, dataset, location: BQ_LOCATION[region] };
+}
+
+/**
+ * A named project and dataset in a region's location, for the operator script
+ * (scripts/bq-anonymise.ts). Null when an id isn't a plain BigQuery id.
+ */
+export function mirrorTargetFor(region: Region, project: string, dataset: string): MirrorTarget | null {
+  if (!PROJECT_ID_RE.test(project) || !DATASET_ID_RE.test(dataset)) return null;
+  return { region, project, dataset, location: BQ_LOCATION[region] };
+}
+
+/** Fully qualified, quoted name of a table in a mirror dataset (identifiers are env-only). */
+export function mirrorTable(target: MirrorTarget, table: string): string {
+  if (!DATASET_ID_RE.test(table)) throw new Error("invalid_table_name");
+  return fqtn(target.project, target.dataset, table);
+}
+
+/** What a script job left: its last statement's rows, or nothing yet when the wait ran out. */
+export type MirrorScriptResult = { finished: true; rows: Record<string, unknown>[] } | { finished: false };
+
+/**
+ * Submit one multi-statement query to a mirror dataset and wait for it until `waitUntilMs`. It
+ * takes no query parameters: the script is built from constants only (./anonymise.ts), so a job's
+ * history holds no value. A job still running when the wait ends finishes in BigQuery; the caller
+ * learns nothing more about it. THROWS on any failure (unlike runQuery), so the sweep can tell a
+ * missing dataset from a streaming buffer clash or a real error.
+ */
+export async function runMirrorScript(target: MirrorTarget, script: string, opts: { waitUntilMs: number; label: string }): Promise<MirrorScriptResult> {
+  const client = await getClient(target.project);
+  if (!client) throw new Error("bigquery_client_unavailable");
+  const [job] = await client.createQueryJob({ query: script, location: target.location, labels: { yougrow_job: opts.label } });
+  const results = job.getQueryResults().then(([rows]) => rows as Record<string, unknown>[]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, opts.waitUntilMs - Date.now()));
+  });
+  try {
+    const rows = await Promise.race([results, timeout]);
+    if (rows === null) {
+      results.catch(() => {}); // the job goes on in BigQuery; its outcome is read on a later try
+      return { finished: false };
+    }
+    return { finished: true, rows };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /**
  * Run a parameterized query against a region's dataset. Returns the rows, or
  * `null` on any failure (missing table, auth, quota) — callers treat null as

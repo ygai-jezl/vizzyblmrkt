@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
  * the address this page was opened on, so they reach this copy. ?make=1, where a fresh sign in
  * for a key comes back to, opens the make dialog.
  */
-export default async function WorkKeysRoute({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+export default async function WorkKeysRoute({ searchParams }: { searchParams: Promise<{ make?: string | string[] }> }) {
   if (!isWorkKeysEnabled()) notFound();
   const ctx = await requireAdminContext();
   const gate = await screenScope(ctx);

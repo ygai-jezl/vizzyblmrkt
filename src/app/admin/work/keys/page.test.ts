@@ -48,7 +48,7 @@ const { default: KeysRoute } = await import("./page");
 
 let w: World;
 const as = (ctx: unknown) => requireAdminContext.mockResolvedValue(ctx);
-const keys = async () => renderToStaticMarkup((await KeysRoute()) as ReactElement);
+const keys = async () => renderToStaticMarkup((await KeysRoute({ searchParams: Promise.resolve({}) })) as ReactElement);
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -217,6 +217,53 @@ describe("publisher reads", () => {
     expect(generate).toHaveBeenCalledTimes(1);
   });
 
+  it("reads a post carried by two publishers once, under the first that is watched", async () => {
+    seedPublisher(A, "pub_bbbbbbbbbbbb", { name: "Health Desk Running" });
+    const url = `${W}/running/shared`;
+    web.set(url, { body: page("Shared") });
+    await writeDay(A, TODAY, { [postHash(url)]: { t: "Shared", ps: [PUB, "pub_bbbbbbbbbbbb"], s: ["sub_runs01"], u: url } }, new Date(t).toISOString(), { db });
+    expect(await run()).toMatchObject({ started: 1, read: 1 });
+    expect(await run()).toMatchObject({ started: 0 });
+    expect(db.dump("publisher_articles").map((d) => d.publisherId)).toEqual([PUB]);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("never reads a post again under another publisher once the one it was read under is paused, or gone", async () => {
+    seedPublisher(A, "pub_bbbbbbbbbbbb", { name: "Health Desk Running" });
+    const url = `${W}/running/shared`;
+    web.set(url, { body: page("Shared") });
+    await writeDay(A, TODAY, { [postHash(url)]: { t: "Shared", ps: [PUB, "pub_bbbbbbbbbbbb"], s: ["sub_runs01"], u: url } }, new Date(t).toISOString(), { db });
+    await run();
+    await forTenant(A, db).publishers.update(PUB, { status: "paused" });
+    expect(await run()).toMatchObject({ started: 0 });
+    await forTenant(A, db).publishers.update(PUB, { status: "needs_you" });
+    expect(await run()).toMatchObject({ started: 0 });
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(db.dump("publisher_articles")).toHaveLength(1);
+  });
+
+  it("reads a post with no date once, though two publishers counted it on two days", async () => {
+    seedPublisher(A, "pub_bbbbbbbbbbbb", { name: "Health Desk Running" });
+    const url = `${W}/running/undated`;
+    web.set(url, { body: page("Undated") });
+    await writeDay(A, daysBefore(NOW, 2), { [postHash(url)]: { t: "Undated", ps: ["pub_bbbbbbbbbbbb"], s: ["sub_runs01"], u: url } }, new Date(t).toISOString(), { db });
+    await writeDay(A, TODAY, { [postHash(url)]: { t: "Undated", ps: [PUB], s: ["sub_runs01"], u: url } }, new Date(t).toISOString(), { db });
+    // One run: the same post on two days is one post.
+    expect(await run()).toMatchObject({ started: 1 });
+    // Later runs: its record, made under the other publisher on the other day, holds it.
+    t += 3_600_000;
+    expect(await run()).toMatchObject({ started: 0 });
+    expect(generate).toHaveBeenCalledTimes(1);
+    // And when the first run saw only the older day, the newer copy finds its record by id.
+    const other = `${W}/running/undated-2`;
+    web.set(other, { body: page("Undated 2") });
+    await writeDay(A, daysBefore(NOW, 2), { [postHash(other)]: { t: "Undated 2", ps: ["pub_bbbbbbbbbbbb"], s: ["sub_runs01"], u: other } }, new Date(t).toISOString(), { db });
+    expect(await run()).toMatchObject({ started: 1 });
+    await writeDay(A, TODAY, { [postHash(other)]: { t: "Undated 2", ps: [PUB], s: ["sub_runs01"], u: other } }, new Date(t).toISOString(), { db });
+    expect(await run()).toMatchObject({ started: 0 });
+    expect(generate).toHaveBeenCalledTimes(2);
+  });
+
   it("stops at the brand's monthly cap: the plan's publisher reads with the watch limits on, else 80", async () => {
     vi.stubEnv("PLANS_ENABLED", "true");
     const seedRead = (n: number) => {

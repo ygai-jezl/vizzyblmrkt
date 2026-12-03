@@ -29,7 +29,7 @@ import {
 } from "@/lib/types/publisher";
 import type { Tenant } from "@/lib/types/tenant";
 import {
-  articleState,
+  articleStateOfPost,
   articleStatesOnDay,
   claimPublisherArticle,
   finishPublisherArticle,
@@ -115,26 +115,49 @@ function claimable(st: ArticleState, nowMs: number): boolean {
   return st.status === "reading" && (!st.leaseUntil || Date.parse(st.leaseUntil) <= nowMs);
 }
 
-/** A day's matched posts (subjects found, at least one) of the watched publishers, by title then hash. */
-function matchedOn(days: Awaited<ReturnType<typeof readDayPosts>>, watched: ReadonlySet<string>): Array<Omit<QueuedPost, "day">> {
-  const out = new Map<string, Omit<QueuedPost, "day">>();
+/** A matched post as the queue reads it: the publisher it would be read under, and every publisher that carried it. */
+interface Matched extends Omit<QueuedPost, "day"> {
+  carriers: string[];
+}
+
+/**
+ * A day's matched posts (subjects found, at least one) that a watched publisher carried, by title
+ * then hash, each once. A post is read under the first publisher in its own order of carriers that
+ * is watched, so the choice holds from one run to the next.
+ */
+function matchedOn(days: Awaited<ReturnType<typeof readDayPosts>>, watched: ReadonlySet<string>): Matched[] {
+  const out = new Map<string, Matched>();
   for (const d of days) {
     for (const [hash, post] of Object.entries(d.posts)) {
       if (!Array.isArray(post.s) || !post.s.length || !post.u) continue;
       const publisherId = post.ps.find((p) => watched.has(p));
       if (!publisherId) continue;
-      out.set(publisherArticleId(publisherId, hash), { publisherId, hash, url: post.u, title: post.t });
+      out.set(hash, { publisherId, hash, url: post.u, title: post.t, carriers: post.ps });
     }
   }
   return [...out.values()].sort((a, b) => a.title.localeCompare(b.title) || a.hash.localeCompare(b.hash));
 }
 
 /**
+ * A post's record, if one was made under any publisher: the day's records first (under any of its
+ * carriers), else by its hash (a record made on another day, or under a publisher that no longer
+ * carries it here). So a post is never read twice, whoever carries it now and whichever day it was
+ * counted on.
+ */
+async function recordOf(ctx: TenantContext, post: Matched, onDay: ReadonlyMap<string, ArticleState>, deps: PublisherReadDeps): Promise<ArticleState | null> {
+  for (const p of post.carriers) {
+    const st = onDay.get(publisherArticleId(p, post.hash));
+    if (st) return st;
+  }
+  return articleStateOfPost(ctx, post.hash, deps);
+}
+
+/**
  * The brand's matched posts waiting to be read, newest day first, at most `want`: from the last
  * QUEUE_DAYS days, of the watched publishers given. A day is read only when its counters hold posts
  * on the brand's subjects and its `readDone` count differs; a day whose every such post is read,
- * skipped or failed is marked done with that count. A post whose record was made on another day is
- * looked up by its id, so it is never claimed twice.
+ * skipped or failed is marked done with that count. A post with a record under any publisher that
+ * carried it, made on any day, is that record's: it is never claimed under a second id.
  */
 export async function queuedPosts(ctx: TenantContext, watching: readonly Publisher[], nowMs: number, want: number, deps: PublisherReadDeps = {}): Promise<QueuedPost[]> {
   const ids = new Set(watching.map((p) => p.id));
@@ -153,6 +176,7 @@ export async function queuedPosts(ctx: TenantContext, watching: readonly Publish
   const done: Record<string, number> = Object.fromEntries(Object.entries(before).filter(([d]) => inWindow.has(d)));
   let changed = Object.keys(done).length !== Object.keys(before).length;
   const out: QueuedPost[] = [];
+  // Posts looked at this run, by hash: an undated post may be counted on two days.
   const seen = new Set<string>();
   for (const day of days) {
     if (out.length >= want) break;
@@ -162,21 +186,27 @@ export async function queuedPosts(ctx: TenantContext, watching: readonly Publish
     const states = new Map((await articleStatesOnDay(ctx, day, deps)).map((s) => [s.id, s]));
     let left = false;
     for (const post of posts) {
-      const id = publisherArticleId(post.publisherId, post.hash);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      let st = states.get(id) ?? null;
-      if (!st) {
-        if (out.length >= want) {
-          left = true;
-          continue;
-        }
-        st = await articleState(ctx, id, deps);
+      // Already queued from a newer day this run: not settled until its record is made.
+      if (seen.has(post.hash)) {
+        left = true;
+        continue;
       }
+      seen.add(post.hash);
+      const onThisDay = post.carriers.some((p) => states.has(publisherArticleId(p, post.hash)));
+      if (!onThisDay && out.length >= want) {
+        left = true;
+        continue;
+      }
+      const st = await recordOf(ctx, post, states, deps);
       if (st && SETTLED.has(st.status)) continue;
+      // Another carrier's record waits for another try: it is read under that one, while it is watched.
+      if (st && !ids.has(st.publisherId)) continue;
       left = true;
       if (st && !claimable(st, nowMs)) continue;
-      if (out.length < want) out.push({ ...post, day });
+      if (out.length < want) {
+        const { carriers: _carriers, ...queued } = post;
+        out.push({ ...queued, publisherId: st?.publisherId ?? post.publisherId, day });
+      }
     }
     if (!left && done[day] !== on) {
       done[day] = on;

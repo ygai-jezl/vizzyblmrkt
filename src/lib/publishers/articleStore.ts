@@ -164,6 +164,20 @@ export async function articleStatesOnDay(ctx: TenantContext, day: string, deps: 
   });
 }
 
+/**
+ * A post's record under any publisher, by its hash (one equality query): a post counted on another
+ * day, or carried by another publisher, than the one its record was made for. A settled record
+ * (read, failed or skipped) comes first, should an older copy have made two. Null when there is none.
+ */
+export async function articleStateOfPost(ctx: TenantContext, hash: string, deps: ArticleStoreDeps = {}): Promise<ArticleState | null> {
+  const rows = await repoOf(ctx, deps).findFields(STATE_FIELDS, { where: [["hash", "==", hash]], limit: 10 });
+  const states = rows.flatMap((r) => {
+    const a = parsePublisherArticle({ ...r, tenantId: ctx.tenantId });
+    return a ? [{ id: a.id, publisherId: a.publisherId, hash: a.hash, status: a.status, attempts: a.attempts, leaseUntil: a.leaseUntil }] : [];
+  });
+  return states.find((st) => st.status !== "reading") ?? states[0] ?? null;
+}
+
 /** One record's state by id (a post counted on another day than the one its record was made on), or null. */
 export async function articleState(ctx: TenantContext, id: string, deps: ArticleStoreDeps = {}): Promise<ArticleState | null> {
   const a = parsePublisherArticle(await repoOf(ctx, deps).getById(id));

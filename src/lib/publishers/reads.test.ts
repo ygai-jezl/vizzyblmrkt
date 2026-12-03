@@ -240,6 +240,19 @@ describe("publisher reads", () => {
     expect(await run([tenant("ten_A", { orgPlan: "free" })])).toMatchObject({ started: 0 });
   });
 
+  it("reads 10 a month on Free and 20 on Pro with the watch limits on", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    for (let i = 0; i < 9; i += 1) {
+      const hash = (i + 100).toString(16).padStart(16, "0");
+      db.seed("publisher_articles", publisherArticleId(PUB, hash), { tenantId: "ten_A", publisherId: PUB, hash, status: "read", readMonth: "2026-12", day: daysBefore(NOW, 40) });
+    }
+    for (const slug of ["a", "b", "c", "d"]) await post(A, TODAY, slug, ["sub_runs01"]);
+    expect(await run([tenant("ten_A", { orgPlan: "free" })])).toMatchObject({ started: 1 });
+    expect(await run([tenant("ten_A", { orgPlan: "free" })])).toMatchObject({ started: 0 });
+    expect(await run([tenant("ten_A", { orgPlan: "pro" })])).toMatchObject({ started: 2 });
+  });
+
   it("tries a page it couldn't reach once more, then fails it, with no model call; a model that answers nothing counts against the month", async () => {
     const down = await post(A, TODAY, "down", ["sub_runs01"]);
     web.set(`${W}/running/down`, { status: 503, body: "busy" });

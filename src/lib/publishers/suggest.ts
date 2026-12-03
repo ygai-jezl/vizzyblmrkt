@@ -1,0 +1,315 @@
+import { createHash } from "node:crypto";
+import { readBrandStrategyDoc } from "@/lib/brandStrategy/store";
+import { readByUse, type UseDeps, type UseRead } from "@/lib/connectors/byUse";
+import { LIVE_LIMITS } from "@/lib/connectors/manifest";
+import { siteOf, tenantDomains } from "@/lib/knowledge/site";
+import type { MeaningKey } from "@/lib/metrics/meanings";
+import { ownHostsOf } from "@/lib/signals/collect";
+import { queryKey, readyFindings } from "@/lib/signals/store";
+import { forTenant } from "@/lib/tenant";
+import type { TenantContext } from "@/lib/tenant/types";
+import type { BrandSignal } from "@/lib/types/brandSignal";
+import type { Tenant } from "@/lib/types/tenant";
+import { isStoredSite, PRESS_SIGNAL_LIMITS as LIMITS, type PressSignals, type PublisherSuggestion, type SuggestionEvidence } from "@/lib/types/pressSignals";
+import { isPlatform } from "./platforms";
+import { readPressSignals, saveSuggestions, type PressSignalDeps } from "./pressSignals";
+import { listPublishers, nameFromAddress } from "./store";
+import { aiAnswersText, googleOverviewText, googleTopText, NOT_COMPETITOR_TEXT } from "./suggestWords";
+
+/**
+ * Suggested publishers (PUBLISHER_SUGGEST_ENABLED): once a week per brand, the independent sites it
+ * could watch, from three sources, all read only:
+ *
+ * 1. AI answers: the pages AI answers cite for the brand's monitored prompts, read through
+ *    readByUse("signals.ai_answers", by page) as the `publisher_suggest` job, so only connections
+ *    both members and Vizzy may read are read (none connected: nothing from here). Citations are
+ *    added up per site.
+ * 2. Google: the brand's ready lookups (`brand_signals`), the sites in each question's top 10 and in
+ *    its AI Overview's citations, kept when seen for at least 3 of its questions.
+ * 3. Not a competitor: the sites the brand marked Not a competitor on its strategy, read from the
+ *    record and never written (its writes bump its revision and drop fields it doesn't know).
+ *
+ * Left out: the brand's own sites (its brand map site, its origins and domains), the competitors it
+ * watches (their sites only, read from the competitors list and never written; no other competitor
+ * list is read), the publishers it watches, the sites it dismissed and big platforms
+ * (platforms.ts). Sites are compared by registrable domain, so www and subdomains count as the site.
+ * Ranked by AI answers citations, then Google questions, then Not a competitor; the top 10 are kept
+ * in `press_signals`, never on the brand strategy or the brand map. No model is called.
+ */
+
+/** A site must show up for this many of the brand's questions on Google to be suggested from Google. */
+export const MIN_GOOGLE_QUESTIONS = 3;
+/** Ready lookups read at most: their questions and results only. */
+export const GOOGLE_LOOKUPS = 300;
+/** Suggestions are worked out again this long after the last time. */
+export const SUGGEST_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+/** The numbers asked of AI answers, by page. */
+export const AI_MEASURES: readonly MeaningKey[] = ["aiCitations", "aiCitationShare"];
+/** Competitors a brand watches at most, read for their sites. */
+const COMPETITOR_SITES = 50;
+
+export interface SuggestDeps extends PressSignalDeps {
+  clock?: () => number;
+  /** The AI answers read's own deps (tests pass their manifests and live read); its job is always publisher_suggest. */
+  use?: Partial<Omit<UseDeps, "job" | "db">>;
+  /** The brand's own site hosts; read from its brand map and origins when left out. */
+  ownHosts?: string[];
+  /** When the work must be done: the AI answers read is given up past it (counted as none). */
+  deadlineMs?: number;
+}
+
+/** A host as cited ("www.health-desk.example"), from an address or a bare host, or "". */
+function hostOfRef(ref: string): string {
+  const raw = ref.trim();
+  if (!raw || raw.startsWith("/")) return "";
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.hostname.toLowerCase().replace(/\.+$/, "") : "";
+  } catch {
+    return "";
+  }
+}
+
+const bump = (hosts: Map<string, number>, host: string, by = 1) => {
+  if (host) hosts.set(host, (hosts.get(host) ?? 0) + by);
+};
+
+export interface GoogleSite {
+  /** Questions it showed up for, in the top 10 or the AI Overview. */
+  questions: number;
+  /** Questions it was in the top 10 for. */
+  top: number;
+  /** Questions whose AI Overview cited it. */
+  overview: number;
+  hosts: Map<string, number>;
+}
+
+/**
+ * The sites in Google's top 10 and AI Overview citations across the brand's ready lookups, each
+ * counted once per question (a question looked up in two markets is one question), kept when seen
+ * for at least MIN_GOOGLE_QUESTIONS. Pure.
+ */
+export function googleSites(lookups: ReadonlyArray<Pick<BrandSignal, "about" | "results">>): Map<string, GoogleSite> {
+  const tally = new Map<string, { questions: Set<string>; top: Set<string>; overview: Set<string>; hosts: Map<string, number> }>();
+  for (const l of lookups) {
+    const question = l.about?.questionId || queryKey(l.about?.query ?? "");
+    if (!question || !l.results) continue;
+    const add = (items: ReadonlyArray<{ url?: string; domain?: string }> | undefined, where: "top" | "overview") => {
+      for (const item of Array.isArray(items) ? items : []) {
+        const host = hostOfRef(item?.url ?? "") || hostOfRef(item?.domain ?? "");
+        const site = host ? siteOf(host) : "";
+        if (!site) continue;
+        const t = tally.get(site) ?? { questions: new Set<string>(), top: new Set<string>(), overview: new Set<string>(), hosts: new Map<string, number>() };
+        t.questions.add(question);
+        t[where].add(question);
+        bump(t.hosts, host);
+        tally.set(site, t);
+      }
+    };
+    add(l.results.top, "top");
+    add(l.results.aiOverview?.cites, "overview");
+  }
+  const out = new Map<string, GoogleSite>();
+  for (const [site, t] of tally) {
+    if (t.questions.size >= MIN_GOOGLE_QUESTIONS) out.set(site, { questions: t.questions.size, top: t.top.size, overview: t.overview.size, hosts: t.hosts });
+  }
+  return out;
+}
+
+export interface AiSite {
+  citations: number;
+  hosts: Map<string, number>;
+}
+
+/** The sites AI answers cite, with their citations added up across pages and connections. Pure. */
+export function aiAnswerSites(reads: readonly Pick<UseRead, "rows">[]): Map<string, AiSite> {
+  const out = new Map<string, AiSite>();
+  for (const read of reads) {
+    for (const row of read.rows) {
+      const n = row.m.aiCitations;
+      if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) continue;
+      // The page's full address, else its domain; a path alone (the brand's own page) names no site.
+      const host = [row.keys.url, row.keys.domain, row.keys.page].map((v) => (typeof v === "string" ? hostOfRef(v) : "")).find(Boolean) ?? "";
+      const site = host ? siteOf(host) : "";
+      if (!site) continue;
+      const s = out.get(site) ?? { citations: 0, hosts: new Map<string, number>() };
+      s.citations += Math.round(n);
+      bump(s.hosts, host, Math.round(n));
+      out.set(site, s);
+    }
+  }
+  return out;
+}
+
+export interface NotCompetitorSite {
+  name: string;
+  hosts: Map<string, number>;
+}
+
+/** The sites the brand marked Not a competitor (those with no site can't be watched, so are left out). Pure. */
+export function notCompetitorSites(list: ReadonlyArray<{ name: string; site: string | null }>): Map<string, NotCompetitorSite> {
+  const out = new Map<string, NotCompetitorSite>();
+  for (const n of list) {
+    const host = n.site ? hostOfRef(n.site) : "";
+    const site = host ? siteOf(host) : "";
+    if (!site || out.has(site)) continue;
+    const hosts = new Map<string, number>();
+    bump(hosts, host);
+    out.set(site, { name: n.name.replace(/\s+/g, " ").trim().slice(0, LIMITS.NAME), hosts });
+  }
+  return out;
+}
+
+/** The https origin to watch: the site itself or its www host when seen, else the host seen most. */
+export function homeAddress(site: string, hosts: ReadonlyMap<string, number>): string {
+  const seen = [...hosts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const home = seen.find(([h]) => h === site || h === `www.${site}`) ?? seen[0];
+  return `https://${home?.[0] ?? site}`;
+}
+
+/** Its rank: AI answers citations first, then Google questions, then Not a competitor. Pure. */
+export function scoreOf(citations: number, questions: number, notCompetitor: boolean): number {
+  return Math.min(citations, 999_999) * 1_000_000 + Math.min(questions, 999) * 1_000 + (notCompetitor ? 1 : 0);
+}
+
+export interface SuggestSources {
+  ai: ReadonlyMap<string, AiSite>;
+  google: ReadonlyMap<string, GoogleSite>;
+  notCompetitors: ReadonlyMap<string, NotCompetitorSite>;
+  /** Sites left out: the brand's own, its competitors', its publishers' and those it dismissed. */
+  leftOut: ReadonlySet<string>;
+}
+
+/** The three sources merged per site, the left out and platforms dropped, best first, the top 10. Pure. */
+export function rankSuggestions(s: SuggestSources): PublisherSuggestion[] {
+  const sites = new Set([...s.ai.keys(), ...s.google.keys(), ...s.notCompetitors.keys()]);
+  const out: PublisherSuggestion[] = [];
+  for (const site of sites) {
+    if (!isStoredSite(site) || s.leftOut.has(site) || isPlatform(site)) continue;
+    const ai = s.ai.get(site);
+    const google = s.google.get(site);
+    const nc = s.notCompetitors.get(site);
+    const hosts = new Map<string, number>();
+    for (const from of [ai?.hosts, google?.hosts, nc?.hosts]) for (const [h, n] of from ?? []) bump(hosts, h, n);
+    const evidence: SuggestionEvidence[] = [];
+    if (ai) evidence.push({ kind: "ai_answers", count: ai.citations, text: aiAnswersText(ai.citations) });
+    if (google?.top) evidence.push({ kind: "google", count: google.top, text: googleTopText(google.top) });
+    if (google?.overview) evidence.push({ kind: "google", count: google.overview, text: googleOverviewText(google.overview) });
+    if (nc) evidence.push({ kind: "not_competitor", count: 1, text: NOT_COMPETITOR_TEXT });
+    const address = homeAddress(site, hosts);
+    out.push({ site, name: nc?.name || nameFromAddress(address), address, evidence, score: scoreOf(ai?.citations ?? 0, google?.questions ?? 0, Boolean(nc)) });
+  }
+  return out.sort((a, b) => b.score - a.score || a.site.localeCompare(b.site)).slice(0, LIMITS.SUGGESTIONS);
+}
+
+/** The pages AI answers cite, as the publisher_suggest job; nothing when it fails or the time runs out. */
+async function readAiCited(ctx: TenantContext, deps: SuggestDeps): Promise<UseRead[]> {
+  const clock = deps.clock ?? Date.now;
+  const read = readByUse(ctx, "signals.ai_answers", { measures: AI_MEASURES, by: "page", period: "last_28_days", limit: LIVE_LIMITS.maxRows }, { ...deps.use, db: deps.db, job: "publisher_suggest" })
+    .then((r) => r.reads)
+    .catch(() => [] as UseRead[]);
+  if (deps.deadlineMs === undefined) return read;
+  const left = deps.deadlineMs - clock() - 2_000;
+  if (left <= 0) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<UseRead[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), left);
+  });
+  try {
+    return await Promise.race([read, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The sites of the competitors the brand watches: that one field of the list, never written. */
+async function competitorSites(ctx: TenantContext, deps: SuggestDeps): Promise<string[]> {
+  const rows = await forTenant(ctx, deps.db).competitors.findFields(["site", "website"], { limit: COMPETITOR_SITES });
+  return rows.map((r) => siteOf(r.site || r.website || ""));
+}
+
+/** The brand's own sites: its brand map site and origins (ownHostsOf), and the domains its record vouches for. */
+async function ownSites(ctx: TenantContext, tenant: Tenant | null, deps: SuggestDeps): Promise<string[]> {
+  const hosts = await ownHostsOf(ctx, tenant, { db: deps.db, ownHosts: deps.ownHosts }).catch(() => [] as string[]);
+  return [...hosts, ...tenantDomains(tenant)].map((h) => siteOf(h));
+}
+
+/**
+ * Work out the brand's suggestions now and keep them, replacing last week's. `record` is the brand's
+ * press signals as just read (its dismissed sites), when the caller has it.
+ */
+export async function computeSuggestions(ctx: TenantContext, tenant: Tenant | null, deps: SuggestDeps = {}, record?: PressSignals | null): Promise<PublisherSuggestion[]> {
+  const [lookups, ai, strategy, publishers, competitors, own, stored] = await Promise.all([
+    readyFindings(ctx, GOOGLE_LOOKUPS, deps),
+    readAiCited(ctx, deps),
+    readBrandStrategyDoc(ctx, { db: deps.db }).catch(() => null),
+    listPublishers(ctx, { db: deps.db }),
+    competitorSites(ctx, deps),
+    ownSites(ctx, tenant, deps),
+    record === undefined ? readPressSignals(ctx, deps) : Promise.resolve(record),
+  ]);
+  const leftOut = new Set([...own, ...competitors, ...publishers.map((p) => p.site), ...(stored?.dismissed ?? []).map((d) => d.site)].filter(Boolean));
+  const ranked = rankSuggestions({
+    ai: aiAnswerSites(ai),
+    google: googleSites(lookups),
+    notCompetitors: notCompetitorSites(strategy?.finder.notCompetitors ?? []),
+    leftOut,
+  });
+  return saveSuggestions(ctx, ranked, deps);
+}
+
+/** Due when never worked out, or last worked out a week ago or more. Pure. */
+export function suggestionsDue(record: Pick<PressSignals, "computedAt"> | null, nowMs: number): boolean {
+  const at = record?.computedAt ? Date.parse(record.computedAt) : NaN;
+  return !Number.isFinite(at) || nowMs - at >= SUGGEST_EVERY_MS;
+}
+
+/** The job's tick, and how many ticks pass before a brand's turn comes again: about every 30 minutes. */
+const TICK_MS = 120_000;
+const TURNS = 15;
+
+/** True on the brand's own tick of every 15 (its turn), so each brand's record is read about every 30 minutes, spread across ticks. */
+export function inSuggestTurn(tenantId: string, nowMs: number): boolean {
+  const turn = parseInt(createHash("sha256").update(`publisher_suggest\n${tenantId}`).digest("hex").slice(0, 8), 16) % TURNS;
+  return Math.floor(nowMs / TICK_MS) % TURNS === turn;
+}
+
+/** Below this, no brand's suggestions are started. */
+export const SUGGEST_MIN_LEFT_MS = 15_000;
+
+export interface SuggestRun {
+  /** Brands whose record was read to see whether they were due. */
+  looked: number;
+  /** Brands whose suggestions were worked out (one at most). */
+  suggested: number;
+  failed: number;
+}
+
+/**
+ * The publishers job's spare time (PUBLISHER_SUGGEST_ENABLED, checked by the caller): the brands in
+ * their turn, in the order given, each costing one small read, until one is due; that one's
+ * suggestions are worked out, and no other brand's this tick. Nothing starts with too little time left.
+ */
+export async function suggestInSpareTime(tenants: readonly Tenant[], deadlineMs: number, deps: SuggestDeps = {}): Promise<SuggestRun> {
+  const clock = deps.clock ?? Date.now;
+  const run: SuggestRun = { looked: 0, suggested: 0, failed: 0 };
+  const nowMs = clock();
+  for (const t of tenants) {
+    if (!inSuggestTurn(t.id, nowMs)) continue;
+    if (deadlineMs - clock() < SUGGEST_MIN_LEFT_MS) break;
+    const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
+    try {
+      run.looked += 1;
+      const record = await readPressSignals(ctx, deps);
+      if (!suggestionsDue(record, clock())) continue;
+      await computeSuggestions(ctx, t, { ...deps, deadlineMs }, record);
+      run.suggested += 1;
+    } catch (err) {
+      run.failed += 1;
+      console.warn(`[publishers] ${t.id} suggestions failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+    }
+    // One brand's suggestions a tick at most, worked out or failed.
+    return run;
+  }
+  return run;
+}

@@ -1,0 +1,392 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { createDataConnection, type TenantContext } from "@/lib/tenant";
+import type { LiveAnswer } from "@/lib/connectors/live";
+import { parseManifest } from "@/lib/connectors/manifest";
+import { vizzyblManifest } from "@/lib/connectors/manifests/vizzybl";
+import { healthyAt } from "@/lib/connectors/health";
+import { PLANNING } from "@/lib/connectors/testing/signals";
+import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
+import type { Tenant } from "@/lib/types/tenant";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { isPlatform } from "./platforms";
+import { dismissSuggestion, readPressSignals, saveSuggestions } from "./pressSignals";
+import { watchPublisher } from "./store";
+import {
+  aiAnswerSites,
+  computeSuggestions,
+  googleSites,
+  homeAddress,
+  inSuggestTurn,
+  notCompetitorSites,
+  rankSuggestions,
+  suggestInSpareTime,
+  suggestionsDue,
+  type SuggestDeps,
+} from "./suggest";
+import { runPublisherChecks } from "./tick";
+
+/**
+ * Suggested publishers: each source alone and together, every site left out, ranked AI answers
+ * first, then Google, then Not a competitor; the brand strategy and the competitor lists only read;
+ * AI answers read only from connections that feed planning; weekly, one brand a tick at most.
+ * Every site and number is made up.
+ */
+
+const A: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
+const B: TenantContext = { tenantId: "ten_B", region: "us", source: "system" };
+const NOW = Date.parse("2026-12-02T12:00:00.000Z");
+const DAY = 86_400_000;
+const TICK = 120_000;
+const brand = (id: string, extra: Partial<Tenant> = {}) => ({ id, region: "us", ...extra }) as Tenant;
+
+type Hit = { url: string; domain?: string };
+const lookup = (questionId: string, top: Hit[], cites: Hit[] = [], country = "US") => ({
+  about: { query: `question ${questionId}`, questionId, subjectId: null },
+  market: { country, language: "en" },
+  results: {
+    top: top.map((h, i) => ({ position: i + 1, domain: h.domain ?? new URL(h.url).hostname, url: h.url, title: "A page" })),
+    paa: [],
+    alsoSearched: [],
+    related: [],
+    aiOverview: cites.length ? { cites: cites.map((h) => ({ domain: h.domain ?? new URL(h.url).hostname, url: h.url, title: "A page" })) } : null,
+  },
+});
+const page = (url: string, aiCitations: number) => ({ keys: { page: url, url, domain: new URL(url).hostname }, m: { aiCitations, aiCitationShare: 0.1 } });
+
+describe("each source alone", () => {
+  it("Google: sites seen for at least 3 questions, each question once, top 10 and AI Overview apart", () => {
+    const desk = (p: string) => ({ url: `https://www.health-desk.example/${p}` });
+    const sites = googleSites([
+      lookup("q1", [desk("a"), { url: "https://two.example/a" }]),
+      // The same question in another market counts once.
+      lookup("q1", [desk("a2")], [], "GB"),
+      lookup("q2", [{ url: "https://two.example/b" }], [{ url: "https://news.health-desk.example/b" }]),
+      lookup("q3", [], [desk("c")]),
+      lookup("q4", [{ url: "https://three.example/x" }]),
+      lookup("q5", [{ url: "https://three.example/y" }]),
+      lookup("q6", [{ url: "https://three.example/z" }]),
+      { about: { query: "", questionId: null, subjectId: null }, results: null },
+    ] as never);
+    expect([...sites.keys()].sort()).toEqual(["health-desk.example", "three.example"]);
+    expect(sites.get("health-desk.example")).toMatchObject({ questions: 3, top: 1, overview: 2 });
+    expect(sites.get("three.example")).toMatchObject({ questions: 3, top: 3, overview: 0 });
+    // Fewer than 3 questions: left out.
+    expect(sites.has("two.example")).toBe(false);
+  });
+
+  it("AI answers: citations added up per site across pages and connections; a path alone names no site", () => {
+    const sites = aiAnswerSites([
+      { rows: [page("https://www.physio-today.example/a", 4), page("https://physio-today.example/b", 5), page("https://quiet.example/a", 0)] },
+      { rows: [page("https://blog.physio-today.example/c", 2), { keys: { page: "/our-own-page", url: null, domain: null }, m: { aiCitations: 7 } }] },
+    ]);
+    expect([...sites.keys()]).toEqual(["physio-today.example"]);
+    expect(sites.get("physio-today.example")!.citations).toBe(11);
+  });
+
+  it("Not a competitor: the sites marked, by registrable domain; one with no site can't be watched", () => {
+    const sites = notCompetitorSites([
+      { name: "Move Better Blog", site: "https://www.move-better.example/blog" },
+      { name: "No Site", site: null },
+      { name: "Move Better again", site: "move-better.example" },
+    ]);
+    expect([...sites]).toEqual([["move-better.example", { name: "Move Better Blog", hosts: new Map([["www.move-better.example", 1]]) }]]);
+  });
+});
+
+describe("merging and ranking", () => {
+  const none = new Map();
+  const google = (questions: number, top = questions, overview = 0) => ({ questions, top, overview, hosts: new Map() });
+
+  it("merges each site's evidence, ranks AI answers first, then Google questions, then Not a competitor, and keeps 10", () => {
+    const ranked = rankSuggestions({
+      ai: new Map([
+        ["physio-today.example", { citations: 9, hosts: new Map([["www.physio-today.example", 9]]) }],
+        ["run-times.example", { citations: 2, hosts: new Map([["run-times.example", 2]]) }],
+      ]),
+      google: new Map([
+        ["run-times.example", google(7, 7, 3)],
+        ["health-desk.example", google(12)],
+      ]),
+      notCompetitors: new Map([
+        ["move-better.example", { name: "Move Better Blog", hosts: new Map([["www.move-better.example", 1]]) }],
+        ["health-desk.example", { name: "The Health Desk", hosts: new Map() }],
+      ]),
+      leftOut: new Set(),
+    });
+    expect(ranked.map((s) => s.site)).toEqual(["physio-today.example", "run-times.example", "health-desk.example", "move-better.example"]);
+    expect(ranked[1]).toMatchObject({
+      name: "Run Times",
+      address: "https://run-times.example",
+      evidence: [
+        { kind: "ai_answers", count: 2, text: "AI answers cite it 2 times for your monitored prompts" },
+        { kind: "google", count: 7, text: "In Google's top 10 for 7 of your questions" },
+        { kind: "google", count: 3, text: "Cited in Google's AI Overview for 3 of your questions" },
+      ],
+    });
+    // A person's own name for it wins, and its evidence says they marked it.
+    expect(ranked[2]).toMatchObject({ name: "The Health Desk", evidence: [{ kind: "google", count: 12 }, { kind: "not_competitor", text: "You marked it Not a competitor" }] });
+    expect(ranked[3]).toMatchObject({ name: "Move Better Blog", address: "https://www.move-better.example" });
+    for (const s of ranked) for (const e of s.evidence) expect([...dashesIn(e.text), ...aiTellsIn(e.text)]).toEqual([]);
+    const many = rankSuggestions({ ai: new Map(Array.from({ length: 14 }, (_, i) => [`site${i}.example`, { citations: i + 1, hosts: new Map() }])), google: none, notCompetitors: none, leftOut: new Set() });
+    expect(many).toHaveLength(10);
+    expect(many[0]!.site).toBe("site13.example");
+    expect(rankSuggestions({ ai: new Map([["physio-today.example", { citations: 1, hosts: new Map() }]]), google: none, notCompetitors: none, leftOut: new Set() })[0]!.evidence[0]!.text).toBe(
+      "AI answers cite it 1 time for your monitored prompts",
+    );
+  });
+
+  it("leaves out platforms and the sites given, whatever the evidence", () => {
+    for (const site of ["wikipedia.org", "youtube.com", "reddit.com", "quora.com", "linkedin.com", "amazon.co.uk", "github.com", "google.de", "trustpilot.com", "apple.com"]) expect(isPlatform(site), site).toBe(true);
+    for (const site of ["health-desk.example", "author.substack.com", "author.medium.com"]) expect(isPlatform(site), site).toBe(false);
+    // Cited pages on a platform's subdomains or country sites are the platform, by registrable domain.
+    const ai = aiAnswerSites([
+      {
+        rows: ["https://en.wikipedia.org/wiki/Knee", "https://www.amazon.co.uk/dp/1", "https://m.youtube.com/watch", "https://www.reddit.com/r/running", "https://gone.example/a", "https://news.physio-today.example/a"].map((u) => page(u, 50)),
+      },
+    ]);
+    expect([...ai.keys()]).toEqual(["wikipedia.org", "amazon.co.uk", "youtube.com", "reddit.com", "gone.example", "physio-today.example"]);
+    expect(rankSuggestions({ ai, google: none, notCompetitors: none, leftOut: new Set(["gone.example"]) }).map((s) => s.site)).toEqual(["physio-today.example"]);
+  });
+
+  it("watches the site itself or its www host when seen, else the host seen most", () => {
+    expect(homeAddress("health-desk.example", new Map([["news.health-desk.example", 9], ["www.health-desk.example", 1]]))).toBe("https://www.health-desk.example");
+    expect(homeAddress("health-desk.example", new Map([["news.health-desk.example", 9], ["live.health-desk.example", 2]]))).toBe("https://news.health-desk.example");
+    expect(homeAddress("health-desk.example", new Map())).toBe("https://health-desk.example");
+  });
+});
+
+// ---- Worked out for a brand, end to end on the fake database ------------------------------------
+
+const vizzybl = parseManifest(vizzyblManifest);
+const manifestOf = (id: string) => (id === vizzybl.id ? vizzybl : null);
+
+async function seedConnection(db: FakeFirestore, ctx: TenantContext, id: string, grants: ConnectionGrant[]) {
+  const at = "2026-11-01T10:00:00.000Z";
+  await createDataConnection(
+    ctx,
+    {
+      id,
+      connectorId: vizzybl.id,
+      method: "token_fields",
+      label: "Vizzybl",
+      account: "acme-physio.example",
+      ownerUid: "usr_admin",
+      grants,
+      secrets: {},
+      health: healthyAt(new Date(at)),
+      pausedAt: null,
+      pausedBy: null,
+      status: "connected",
+      createdAt: at,
+      updatedAt: at,
+      disconnectedAt: null,
+      collect: freshCollect(at),
+    } as never,
+    [{ kind: "connected", by: "usr_admin", at }],
+    db,
+  );
+}
+
+const answer = (rows: LiveAnswer["rows"]): LiveAnswer => ({
+  connectorId: vizzybl.id,
+  connector: vizzybl.name,
+  stream: "cited_pages",
+  by: "page",
+  period: { from: "2026-11-04", to: "2026-12-01", timeZone: "UTC", finalThrough: "2026-12-01", words: "4 Nov to 1 Dec 2026, UTC" },
+  rows,
+  totals: null,
+  more: false,
+  meanings: {},
+  notes: [],
+  asOf: new Date(NOW).toISOString(),
+});
+const citedRow = (url: string, count: number) => ({ page: url, url, domain: new URL(url).hostname, aiCitations: count, aiCitationShare: 0.05 });
+
+const COMPETITOR_LISTS = ["competitors", "competitor_pages", "competitor_posts", "competitor_changes", "competitor_articles"];
+
+let db: FakeFirestore;
+let live: ReturnType<typeof vi.fn>;
+let deps: SuggestDeps;
+
+function seedBrand(ctx: TenantContext) {
+  const t = ctx.tenantId;
+  // Google: three questions each for the desk and the brand's own blog, two for the forum.
+  const desk = { url: "https://www.health-desk.example/knees" };
+  const own = { url: "https://blog.acme-physio.example/knees" };
+  const rival = { url: "https://heel-clinic.example/knees" };
+  const wiki = { url: "https://en.wikipedia.org/wiki/Knee" };
+  ["q1", "q2", "q3"].forEach((q, i) =>
+    db.seed("brand_signals", `sig_${t}_${q}`, { tenantId: t, status: "ready", readyAt: "2026-11-20T00:00:00.000Z", judged: { big: "x".repeat(100) }, ...lookup(q, [desk, own, rival, wiki], i === 0 ? [{ url: "https://stride-notes.example/a" }] : []) }),
+  );
+  db.seed("brand_signals", `sig_${t}_q4`, { tenantId: t, status: "posted", ...lookup("q4", [desk]) });
+  // Not a competitor, on the brand strategy.
+  db.seed("brand_strategy", `bst_${t}`, { tenantId: t, rev: 4, finder: { notCompetitors: [{ name: "Move Better Blog", site: "move-better.example" }, { name: "Heel Clinic", site: "heel-clinic.example" }], fullRuns: [], monitoredFinds: [] } });
+  // A competitor it watches.
+  db.seed("competitors", `cmp_${t}_heel`, { tenantId: t, name: "Heel Clinic", website: "https://www.heel-clinic.example", site: "heel-clinic.example", status: "watching" });
+}
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  live = vi.fn(async (_ctx: TenantContext, _actor: unknown, _id: string) => ({
+    ok: true as const,
+    status: 200 as const,
+    value: answer([
+      citedRow("https://www.physio-today.example/a", 6),
+      citedRow("https://physio-today.example/b", 3),
+      // A platform, the brand's own site, a publisher it watches and a site it dismissed.
+      citedRow("https://www.youtube.com/watch", 40),
+      citedRow("https://acme-physio.example/pricing", 8),
+      citedRow("https://stride-notes.example/knees", 4),
+      citedRow("https://gone.example/a", 5),
+    ]),
+  }));
+  deps = { db, now: () => new Date(NOW), clock: () => NOW, ownHosts: ["acme-physio.example"], use: { manifestOf, live: live as never } };
+  vi.stubEnv("COMPETITORS_ENABLED", "true");
+  vi.stubEnv("PUBLISHERS_ENABLED", "true");
+  vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("working out a brand's suggestions", () => {
+  it("joins the three sources, leaves out its own site, competitors, publishers, dismissed sites and platforms, and keeps them", async () => {
+    seedBrand(A);
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", PLANNING);
+    await watchPublisher(A, { address: "https://stride-notes.example/" }, { db, loadTenant: async () => null });
+    await dismissSuggestion(A, "gone.example", { db, now: () => new Date(NOW) });
+    const before = { strategy: db.raw("brand_strategy", "bst_ten_A"), competitors: db.dump("competitors") };
+    const calls = Object.fromEntries(COMPETITOR_LISTS.map((l) => [l, db.collectionCalls(l)]));
+
+    const kept = await computeSuggestions(A, brand("ten_A", { rootDomain: "acme-physio.example" } as Partial<Tenant>), deps);
+    expect(kept.map((s) => s.site)).toEqual(["physio-today.example", "health-desk.example", "move-better.example"]);
+    expect(kept[0]).toMatchObject({ name: "Physio Today", address: "https://www.physio-today.example", evidence: [{ kind: "ai_answers", count: 9 }] });
+    expect(kept[1]).toMatchObject({ address: "https://www.health-desk.example", evidence: [{ kind: "google", count: 3, text: "In Google's top 10 for 3 of your questions" }] });
+    expect(kept[2]).toMatchObject({ name: "Move Better Blog", evidence: [{ kind: "not_competitor", count: 1 }] });
+    expect(await readPressSignals(A, { db })).toMatchObject({ computedAt: new Date(NOW).toISOString(), suggestions: kept, dismissed: [{ site: "gone.example" }] });
+
+    // The AI answers read went out as the publisher_suggest job, by page, for the last 28 days.
+    expect(live).toHaveBeenCalledTimes(1);
+    expect(live.mock.calls[0]![1]).toEqual({ kind: "job", job: "publisher_suggest" });
+    expect(live.mock.calls[0]![3]).toEqual({ stream: "cited_pages", period: "last_28_days", by: "page", limit: 100 });
+    // The brand strategy was read once and never written: its revision and record are as they were.
+    expect(db.collectionCalls("brand_strategy")).toBe(1);
+    expect(db.writeCountFor("brand_strategy", "bst_ten_A")).toBe(0);
+    expect(db.raw("brand_strategy", "bst_ten_A")).toEqual(before.strategy);
+    // The competitors list was read for its sites only, never written; no other competitor list was touched.
+    expect(db.collectionCalls("competitors") - calls.competitors!).toBe(1);
+    expect(db.dump("competitors")).toEqual(before.competitors);
+    expect(db.writeCountFor("competitors", "cmp_ten_A_heel")).toBe(0);
+    for (const l of COMPETITOR_LISTS.slice(1)) expect(db.collectionCalls(l), l).toBe(0);
+  });
+
+  it("works with no AI answers tool connected: the other sources still suggest", async () => {
+    seedBrand(A);
+    const kept = await computeSuggestions(A, brand("ten_A"), deps);
+    expect(live).not.toHaveBeenCalled();
+    // The brand's blog (a subdomain of its own site), its competitor and the encyclopedia are left out.
+    expect(kept.map((s) => s.site)).toEqual(["health-desk.example", "move-better.example"]);
+  });
+
+  it("reads AI answers only from connections both members and Vizzy may read", async () => {
+    await seedConnection(db, A, "dcn_mmmmmmmmmmmmmmmmmmmm", [{ to: "members", can: "read" }]);
+    await seedConnection(db, A, "dcn_vvvvvvvvvvvvvvvvvvvv", [{ to: "agent:vizzy", can: "read" }]);
+    expect(await computeSuggestions(A, brand("ten_A"), deps)).toEqual([]);
+    expect(live).not.toHaveBeenCalled();
+    await seedConnection(db, A, "dcn_pppppppppppppppppppp", PLANNING);
+    const kept = await computeSuggestions(A, brand("ten_A"), deps);
+    expect(live.mock.calls.map((c) => c[2])).toEqual(["dcn_pppppppppppppppppppp"]);
+    expect(kept.map((s) => s.site)).toEqual(["physio-today.example", "gone.example", "stride-notes.example"]);
+  });
+
+  it("gives up the AI answers read when the time runs out, and keeps what the other sources found", async () => {
+    seedBrand(A);
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", PLANNING);
+    const slow = vi.fn(() => new Promise(() => undefined));
+    const kept = await computeSuggestions(A, brand("ten_A"), { ...deps, use: { manifestOf, live: slow as never }, clock: () => Date.now(), deadlineMs: Date.now() + 2_050 });
+    expect(slow).toHaveBeenCalled();
+    expect(kept.map((s) => s.site)).toEqual(["health-desk.example", "move-better.example"]);
+  });
+
+  it("never reads or writes another brand's records", async () => {
+    seedBrand(B);
+    await seedConnection(db, B, "dcn_bbbbbbbbbbbbbbbbbbbb", PLANNING);
+    expect(await computeSuggestions(A, brand("ten_A"), deps)).toEqual([]);
+    expect(live).not.toHaveBeenCalled();
+    expect(db.raw("press_signals", "ps_ten_B")).toBeUndefined();
+    expect(db.raw("press_signals", "ps_ten_A")).toMatchObject({ tenantId: "ten_A", suggestions: [] });
+  });
+});
+
+describe("weekly, in the publishers job's spare time", () => {
+  /** A time in the brand's own turn, a whole tick from the start of one. */
+  const turnOf = (id: string) => {
+    for (let i = 0; i < 15; i++) if (inSuggestTurn(id, NOW + i * TICK)) return NOW + i * TICK;
+    throw new Error("no turn");
+  };
+
+  it("is due with none worked out, or a week after the last time", () => {
+    expect(suggestionsDue(null, NOW)).toBe(true);
+    expect(suggestionsDue({ computedAt: null }, NOW)).toBe(true);
+    expect(suggestionsDue({ computedAt: new Date(NOW - 6 * DAY).toISOString() }, NOW)).toBe(false);
+    expect(suggestionsDue({ computedAt: new Date(NOW - 7 * DAY).toISOString() }, NOW)).toBe(true);
+  });
+
+  it("looks at each brand in its own turn, works out one brand a tick at most, and waits a week", async () => {
+    // Two brands sharing a turn: find one for ten_A, then a second brand id in the same turn.
+    const at = turnOf("ten_A");
+    const other = Array.from({ length: 200 }, (_, i) => `ten_x${i}`).find((id) => inSuggestTurn(id, at))!;
+    const ctxOther: TenantContext = { tenantId: other, region: "us", source: "system" };
+    seedBrand(A);
+    seedBrand(ctxOther);
+    const tenants = [brand("ten_A"), brand(other)];
+    const tickDeps = { ...deps, clock: () => at, now: () => new Date(at) };
+    const first = await suggestInSpareTime(tenants, at + 40_000, tickDeps);
+    expect(first).toEqual({ looked: 1, suggested: 1, failed: 0 });
+    expect(db.raw("press_signals", "ps_ten_A")).toBeDefined();
+    expect(db.raw("press_signals", `ps_${other}`)).toBeUndefined();
+    // The next look in the same turn finds ten_A done and works out the other.
+    expect(await suggestInSpareTime(tenants, at + 40_000, tickDeps)).toEqual({ looked: 2, suggested: 1, failed: 0 });
+    expect(db.raw("press_signals", `ps_${other}`)).toBeDefined();
+    // Both done: a look costs one small read each, and nothing more for a week.
+    expect(await suggestInSpareTime(tenants, at + 40_000, tickDeps)).toEqual({ looked: 2, suggested: 0, failed: 0 });
+    // Out of their turn: not even looked at.
+    expect(await suggestInSpareTime(tenants, at + TICK + 40_000, { ...tickDeps, clock: () => at + TICK })).toEqual({ looked: 0, suggested: 0, failed: 0 });
+    // A week on, in its turn again, it is worked out again.
+    const week = at + 7 * DAY;
+    expect(inSuggestTurn("ten_A", week)).toBe(true);
+    expect(await suggestInSpareTime([brand("ten_A")], week + 40_000, { ...tickDeps, clock: () => week, now: () => new Date(week) })).toEqual({ looked: 1, suggested: 1, failed: 0 });
+  });
+
+  it("starts nothing with too little time left", async () => {
+    const at = turnOf("ten_A");
+    seedBrand(A);
+    expect(await suggestInSpareTime([brand("ten_A")], at + 10_000, { ...deps, clock: () => at })).toEqual({ looked: 0, suggested: 0, failed: 0 });
+    expect(db.collectionCalls("press_signals")).toBe(0);
+  });
+
+  it("runs in the publishers job only with its switch on, for brands that may use Publishers", async () => {
+    const at = turnOf("ten_A");
+    seedBrand(A);
+    const tick = { db, clock: () => at, now: () => new Date(at), listTenants: async () => [brand("ten_A")], loadSubjects: async () => ({ subjects: [], stored: new Map() }), memory: () => ({ heapUsed: 0 }), suggest: { ownHosts: ["acme-physio.example"], use: { manifestOf, live: live as never } } };
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "");
+    expect(await runPublisherChecks({ deadlineMs: at + 40_000 }, tick)).toMatchObject({ suggested: 0 });
+    for (const list of ["press_signals", "brand_signals", "brand_strategy", "competitors", "data_connections"]) expect(db.collectionCalls(list), list).toBe(0);
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "true");
+    expect(await runPublisherChecks({ deadlineMs: at + 40_000 }, tick)).toMatchObject({ suggested: 1 });
+    expect((await readPressSignals(A, { db }))!.suggestions.map((s) => s.site)).toEqual(["health-desk.example", "move-better.example"]);
+    // A brand without the feature is never looked at.
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers");
+    db = new FakeFirestore();
+    seedBrand(A);
+    expect(await runPublisherChecks({ deadlineMs: at + 40_000 }, { ...tick, db })).toMatchObject({ suggested: 0 });
+    expect(db.collectionCalls("press_signals")).toBe(0);
+  });
+});
+
+describe("saving keeps a dismissed site out even when it is dismissed while the week is worked out", () => {
+  it("drops it inside the write", async () => {
+    await dismissSuggestion(A, "health-desk.example", { db, now: () => new Date(NOW) });
+    const kept = await saveSuggestions(A, [{ site: "health-desk.example", name: "Health Desk", address: "https://health-desk.example", evidence: [{ kind: "google", count: 3, text: "x" }], score: 3000 }], { db });
+    expect(kept).toEqual([]);
+  });
+});

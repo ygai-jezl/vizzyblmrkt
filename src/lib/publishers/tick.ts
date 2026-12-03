@@ -6,9 +6,10 @@ import { tenantMayUse } from "@/lib/plans/brandAccess";
 import type { Publisher } from "@/lib/types/publisher";
 import { duePublishers, dueOf, patchBrandState, readBrandState } from "./brandState";
 import { cleanOldDays, cleanUpOverdue } from "./days";
-import { isPublishersEnabled } from "./flags";
+import { isPublisherSuggestEnabled, isPublishersEnabled } from "./flags";
 import { subjectsReady, type SubjectVectors } from "./match";
 import { advancePublisherSteps, nextStep, type Step, type StepDeps } from "./steps";
+import { suggestInSpareTime, type SuggestDeps } from "./suggest";
 
 /**
  * The scheduled side of Publishers (`publishers`, a job of the lifecycle tick, every 2 minutes,
@@ -23,7 +24,10 @@ import { advancePublisherSteps, nextStep, type Step, type StepDeps } from "./ste
  *    puts a stale record right). Setups go first, then checks, the longest overdue first, so a tick
  *    carries on where the last stopped;
  * 3. on a scan tick, spare time matches posts still waiting, for brands that have subjects to
- *    match against (looked at once a tick).
+ *    match against (looked at once a tick);
+ * 4. with PUBLISHER_SUGGEST_ENABLED, spare time works out one brand's suggested publishers when a
+ *    week has passed (suggest.ts): each brand's record is looked at in its own turn, about every 30
+ *    minutes, and one brand at most is worked out a tick.
  *
  * Nothing is started with too little time left, and one publisher's failure never stops the rest.
  * A brand's subject vectors are made once a run and shared by its publishers. The run's line in the
@@ -34,6 +38,8 @@ export interface PublisherTickDeps extends StepDeps {
   listTenants?: () => Promise<Tenant[]>;
   /** The instance's memory, for the log line. */
   memory?: () => { heapUsed: number };
+  /** Suggested publishers' own deps (tests pass the AI answers read and the brand's own hosts). */
+  suggest?: Omit<SuggestDeps, "db" | "now" | "clock" | "deadlineMs">;
 }
 
 export interface PublisherTickResult {
@@ -49,6 +55,8 @@ export interface PublisherTickResult {
   drained: number;
   failed: number;
   cleaned: number;
+  /** Brands whose suggested publishers were worked out this run (one at most). */
+  suggested: number;
   scanned: boolean;
   heapDeltaMiB: number;
 }
@@ -114,7 +122,7 @@ interface Due {
 const ctxOf = (t: Tenant): TenantContext => ({ tenantId: t.id, region: t.region, source: "system" });
 
 export async function runPublisherChecks(opts: { deadlineMs: number }, deps: PublisherTickDeps = {}): Promise<PublisherTickResult> {
-  const result: PublisherTickResult = { brands: 0, read: 0, due: 0, setups: 0, checks: 0, drained: 0, failed: 0, cleaned: 0, scanned: false, heapDeltaMiB: 0 };
+  const result: PublisherTickResult = { brands: 0, read: 0, due: 0, setups: 0, checks: 0, drained: 0, failed: 0, cleaned: 0, suggested: 0, scanned: false, heapDeltaMiB: 0 };
   if (!isPublishersEnabled()) return result;
   const memory = deps.memory ?? (() => process.memoryUsage());
   const before = memory().heapUsed;
@@ -200,6 +208,13 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
         console.warn(`[publishers] ${ctx.tenantId}/${id} matching failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
       }
     }
+  }
+
+  // 4. Spare time: one brand's suggested publishers, worked out again once a week.
+  if (isPublisherSuggestEnabled()) {
+    const run = await suggestInSpareTime(granted, opts.deadlineMs, { ...deps.suggest, db: deps.db, now: deps.now ?? (() => new Date(clock())), clock });
+    result.suggested = run.suggested;
+    result.failed += run.failed;
   }
   result.heapDeltaMiB = Math.round(((memory().heapUsed - before) / MIB) * 10) / 10;
   return result;

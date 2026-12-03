@@ -162,6 +162,14 @@ export async function readySignals(ctx: TenantContext, limit: number, deps: Sign
   return rows.sort((a, b) => (b.readyAt ?? "").localeCompare(a.readyAt ?? ""));
 }
 
+/**
+ * Ready lookups' questions and what Google showed, nothing else (no judgement, queue or cost
+ * fields): for Suggested publishers (src/lib/publishers/suggest.ts), which counts the sites in them.
+ */
+export async function readyFindings(ctx: TenantContext, limit: number, deps: SignalStoreDeps = {}): Promise<Array<Pick<BrandSignal, "id" | "about" | "results">>> {
+  return repoOf(ctx, deps).findFields(["about", "results"], { where: [["status", "==", "ready"]], limit: Math.min(limit, 1000) });
+}
+
 /** Keep the judge's verdicts on a ready lookup, unless a newer judge already gave them. */
 export async function saveJudgement(ctx: TenantContext, id: string, judged: SerpJudgement, deps: SignalStoreDeps = {}): Promise<BrandSignal | null> {
   return repoOf(ctx, deps).claim(id, (cur) =>

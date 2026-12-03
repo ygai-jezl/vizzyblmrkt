@@ -16,6 +16,13 @@ import { baseSwitches } from "../selfhost/envfile.mjs";
 /** The file a deployment writes with the commit it built. */
 export const BUILD_COMMIT_FILE = ".build-commit";
 
+/**
+ * The line a `.build-commit` written by `npm run selfhost`'s local source deploy starts with, so a
+ * later upload knows the file is its own (an upload stopped with Ctrl-C leaves it behind) and
+ * replaces it. parseBuildCommit reads only the repo, commit and branch lines.
+ */
+export const SELFHOST_BUILD_COMMIT_MARK = "# npm run selfhost wrote this for one upload, and replaces or removes it";
+
 const SHA = /^[0-9a-f]{40}$/;
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;

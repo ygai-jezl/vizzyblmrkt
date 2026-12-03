@@ -78,7 +78,8 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    `.build-commit` is private only (`check:private-paths`): a deployment repo that merges this one
    writes it on every sync, naming the public repo and the upstream commit it merged, so the private
    repo never needs to be on any installation. `npm run selfhost`'s local source deploy writes one
-   only when none is there. A new commit or switch value counts once two lane runs see it, and the
+   only when none is there, marked as its own so an upload that was stopped leaves nothing the next
+   upload keeps. A new commit or switch value counts once two lane runs see it, and the
    first values ever are a baseline. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
    control database, holding no person data. One backend per database: two backends sharing one
    would each write the same tasks.

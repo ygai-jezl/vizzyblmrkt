@@ -780,7 +780,9 @@ the Firebase console: App Hosting, your backend, Rollouts.
   `acme/yougrow`, since the build's own repo is the deployment repo.
 - **`npm run selfhost`'s local source deploy** uploads the folder without `.git`. Before the upload
   it writes `.build-commit` from your git and removes it after, but only when there is none: one
-  already there is left as it is, and the step says which commit it names.
+  already there is left as it is, and the step says which commit it names. The file it writes starts
+  with a line saying `npm run selfhost` wrote it, so one left behind by an upload you stopped is
+  replaced by the next upload.
 - **A build that has the repo's `.git` folder** needs nothing more.
 
 ### Enterprise features

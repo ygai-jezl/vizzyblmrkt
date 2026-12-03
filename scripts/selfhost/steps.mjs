@@ -47,7 +47,7 @@ import {
   setEntries,
   valueEntry,
 } from "./envfile.mjs";
-import { BUILD_COMMIT_FILE, formatBuildCommit, fromGit, parseBuildCommit } from "../lib/build-values.mjs";
+import { BUILD_COMMIT_FILE, formatBuildCommit, fromGit, parseBuildCommit, SELFHOST_BUILD_COMMIT_MARK } from "../lib/build-values.mjs";
 import {
   CORE_SECRETS,
   DEFAULT_BRANCH,
@@ -897,15 +897,26 @@ export const CORE_STEPS = [
 /**
  * The upload leaves .git behind, so the build can't ask git which commit it is. Before a local source
  * deploy, name the commit in .build-commit (repo, commit, branch from this folder's git) for Work's
- * delivery line (ADR-0038), but only when there is none: one already there, such as a deployment
- * repo's own, is left byte for byte. Returns whether it wrote one, so the deploy removes only that.
+ * delivery line (ADR-0038), but only when there is none, or the one there is this step's own, left
+ * by an upload that was stopped: one without the mark, such as a deployment repo's own, is left byte
+ * for byte. Returns whether it wrote one, so the deploy removes only that.
  */
 function nameBuildCommit(ctx) {
   const path = join(ctx.repoRoot, BUILD_COMMIT_FILE);
-  if (existsSync(path)) {
+  let text = null;
+  try {
+    text = existsSync(path) ? readFileSync(path, "utf8") : null;
+  } catch {
+    text = null;
+  }
+  const leftover = text !== null && text.split(/\r?\n/).includes(SELFHOST_BUILD_COMMIT_MARK);
+  if (leftover) {
+    rmSync(path, { force: true });
+    ctx.say(`  ${BUILD_COMMIT_FILE} was left by an earlier upload that was stopped, so it goes`);
+  } else if (existsSync(path)) {
     let named = null;
     try {
-      named = parseBuildCommit(readFileSync(path, "utf8"));
+      named = parseBuildCommit(text ?? "");
     } catch {
       named = null;
     }
@@ -924,7 +935,7 @@ function nameBuildCommit(ctx) {
     ctx.say(`  git names no commit here, so this build won't know its commit (Work's delivery line then stops at Merged)`);
     return false;
   }
-  writeFileSync(path, formatBuildCommit(g));
+  writeFileSync(path, `${SELFHOST_BUILD_COMMIT_MARK}\n${formatBuildCommit(g)}`);
   ctx.say(`  ${BUILD_COMMIT_FILE} names commit ${g.commit.slice(0, 12)}${g.repo ? ` of ${g.repo}` : ""} for this upload, and goes after it`);
   return true;
 }

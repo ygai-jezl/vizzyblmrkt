@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parseBuildCommit, SELFHOST_BUILD_COMMIT_MARK } from "../lib/build-values.mjs";
 import { baseSwitches, entryMap } from "./envfile.mjs";
 import { CORE_SECRETS, KEPT_OFF, REQUIRED_APIS, switchesForAddon, transcriptBucketName, transcriptBucketProblems } from "./spec.mjs";
 
@@ -1294,7 +1295,8 @@ describe("Work's delivery line and npm run selfhost (ADR-0038)", { timeout: SLOW
     const head = gitCheckout();
     const r = await selfhost(["--apply", "rollout", "--yes", "--app-url", appUrl()]);
     expect(r.out).toContain(`.build-commit names commit ${head.slice(0, 12)} of acme/yougrow for this upload`);
-    expect((readState() as State & { uploadedBuildCommit?: string }).uploadedBuildCommit).toBe(`repo acme/yougrow\ncommit ${head}\nbranch feat/delivery\n`);
+    expect((readState() as State & { uploadedBuildCommit?: string }).uploadedBuildCommit).toBe(`${SELFHOST_BUILD_COMMIT_MARK}\nrepo acme/yougrow\ncommit ${head}\nbranch feat/delivery\n`);
+    expect(parseBuildCommit((readState() as State & { uploadedBuildCommit?: string }).uploadedBuildCommit!)).toEqual({ commit: head, repo: "acme/yougrow", branch: "feat/delivery" });
     expect(r.out).not.toContain("token");
     expect(existsSync(join(repo(), ".build-commit"))).toBe(false);
   });
@@ -1319,6 +1321,17 @@ describe("Work's delivery line and npm run selfhost (ADR-0038)", { timeout: SLOW
     expect(r.out).toContain(`.build-commit is already here, naming commit ${COMMIT.slice(0, 12)} of acme/platform: left as it is`);
     expect((readState() as State & { uploadedBuildCommit?: string }).uploadedBuildCommit).toBe(mine);
     expect(readFileSync(join(repo(), ".build-commit"), "utf8")).toBe(mine);
+  });
+
+  it("replaces a .build-commit an earlier upload left behind when it was stopped, and removes it after", async () => {
+    await readyForAddons();
+    const head = gitCheckout();
+    writeFileSync(join(repo(), ".build-commit"), `${SELFHOST_BUILD_COMMIT_MARK}\nrepo acme/yougrow\ncommit ${COMMIT}\nbranch old\n`);
+    const r = await selfhost(["--apply", "rollout", "--yes", "--app-url", appUrl()]);
+    expect(r.out).toContain(".build-commit was left by an earlier upload that was stopped, so it goes");
+    expect(r.out).toContain(`.build-commit names commit ${head.slice(0, 12)} of acme/yougrow for this upload`);
+    expect((readState() as State & { uploadedBuildCommit?: string }).uploadedBuildCommit).toContain(`commit ${head}\n`);
+    expect(existsSync(join(repo(), ".build-commit"))).toBe(false);
   });
 
   it("writes none outside a git checkout, and says the build won't know its commit", async () => {

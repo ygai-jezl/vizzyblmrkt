@@ -405,12 +405,37 @@ describe("this copy", () => {
     expect(noOwn.nextAt).toBe(dailyLook());
 
     const off = run(first(copyOf()), { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: { result: { state: "unknown", why: "compare_off" }, comparedWith: COPY } } });
-    expect(off.delivery?.prs[0]?.here).toEqual({ state: "unknown", since: null, comparedWith: COPY, why: "compare_off" });
+    expect(off.delivery?.prs[0]?.here).toEqual({ state: "unknown", since: null, comparedWith: null, why: "compare_off", triedWith: COPY, retryAt: at(HOUR).toISOString() });
     expect(off.delivery?.step).toBe("merged");
-    // Compared with this commit already: no compare until the commit changes.
+    // Tried with this commit: asked again after an hour, or at once with a new commit.
     const offTask = after(first(copyOf()), off);
-    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf(), T0, watchOf(offTask))).toBeNull();
+    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf(), at(15 * MIN), watchOf(offTask))).toBeNull();
+    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf(), at(HOUR), watchOf(offTask))).toEqual({ base: MERGE, head: COPY });
     expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf({ commit: COPY2 }), T0, watchOf(offTask))).toEqual({ base: MERGE, head: COPY2 });
+  });
+
+  it("asks a compare that couldn't say again after an hour, then once a day, and at once for Check now", () => {
+    let task = taskOf();
+    task = after(task, run(task, { [KEY]: { pull: pull() } }));
+    task = after(task, run(task, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: notYet(COPY) } }));
+    // This copy counts COPY2, and GitHub refuses the compare (a 403, such as a secondary rate limit).
+    const c2 = copyOf({ commit: COPY2 });
+    const refused: PrFetch = { here: { result: { state: "unknown", why: "compare_off" }, comparedWith: COPY2 } };
+    const first = run(task, { [KEY]: refused }, { copy: c2, now: at(HOUR) });
+    // Where the code was last placed stays apart from the commit the compare couldn't say about.
+    expect(first.delivery?.prs[0]?.here).toEqual({ state: "not_yet", since: T0.toISOString(), comparedWith: COPY, why: "compare_off", triedWith: COPY2, retryAt: at(2 * HOUR).toISOString() });
+    task = after(task, first);
+    const due = (now: Date, checkNow = false) => compareDue(PR as PrLink, task.delivery!.prs[0]!, c2, now, watchOf(task), { checkNow }) !== null;
+    expect([due(at(HOUR + 15 * MIN)), due(at(HOUR + 15 * MIN), true), due(at(2 * HOUR))]).toEqual([false, true, true]);
+    // Refused again: once a day after that.
+    const second = run(task, { [KEY]: refused }, { copy: c2, now: at(2 * HOUR) });
+    expect(second.delivery?.prs[0]?.here).toMatchObject({ comparedWith: COPY, triedWith: COPY2, retryAt: at(26 * HOUR).toISOString() });
+    task = after(task, second);
+    expect([due(at(25 * HOUR)), due(at(26 * HOUR))]).toEqual([false, true]);
+    // Answered at last: where the code is, with nothing left of the tries.
+    const answered = run(task, { [KEY]: { here: here(COPY2) } }, { copy: c2, now: at(26 * HOUR) });
+    expect(answered.delivery?.prs[0]?.here).toEqual({ state: "here", since: at(26 * HOUR).toISOString(), comparedWith: COPY2 });
+    expect(answered.rows.map((r) => r.moment)).toEqual(["in_this_copy", "on_for_users"]);
   });
 });
 
@@ -429,7 +454,7 @@ describe("rows only from evidence", () => {
     expect(unknown.delivery?.step).toBe("on_for_users");
     expect(unknown.rows).toEqual([]);
     const notOnGitHub = run(task, { [KEY]: { here: { result: { state: "unknown", why: "commit_not_on_github" }, comparedWith: COPY2 } } }, { copy: copyOf({ commit: COPY2 }), now: at(HOUR) });
-    expect(notOnGitHub.delivery?.prs[0]?.here).toEqual({ state: "here", since: T0.toISOString(), comparedWith: COPY2, why: "commit_not_on_github" });
+    expect(notOnGitHub.delivery?.prs[0]?.here).toEqual({ state: "here", since: T0.toISOString(), comparedWith: COPY, why: "commit_not_on_github", triedWith: COPY2, retryAt: at(2 * HOUR).toISOString() });
     expect(notOnGitHub.delivery?.step).toBe("on_for_users");
     expect(notOnGitHub.rows).toEqual([]);
     // A known commit again: the next compare says where it is, and the note goes.
@@ -442,7 +467,7 @@ describe("rows only from evidence", () => {
     const task = onLine();
     // A 403 on the compare, such as a secondary rate limit with no retry-after: the code was placed before.
     const refused = run(task, { [KEY]: { here: { result: { state: "unknown", why: "compare_off" }, comparedWith: COPY2 } } }, { copy: copyOf({ commit: COPY2 }), now: at(HOUR) });
-    expect(refused.delivery?.prs[0]?.here).toEqual({ state: "here", since: T0.toISOString(), comparedWith: COPY2, why: "compare_off" });
+    expect(refused.delivery?.prs[0]?.here).toEqual({ state: "here", since: T0.toISOString(), comparedWith: COPY, why: "compare_off", triedWith: COPY2, retryAt: at(2 * HOUR).toISOString() });
     expect(refused.delivery?.step).toBe("on_for_users");
     expect(refused.rows).toEqual([]);
     expect(refused.delivery?.prs[0]?.seenAt).toBe(T0.toISOString());
@@ -452,6 +477,20 @@ describe("rows only from evidence", () => {
     expect(next.delivery?.prs[0]?.here).toEqual({ state: "here", since: T0.toISOString(), comparedWith: COPY3 });
     expect(next.delivery?.step).toBe("on_for_users");
     expect(next.rows).toEqual([]);
+  });
+
+  it("names the commit a compare last placed the code in when it leaves, never one a compare couldn't say about", () => {
+    const COPY3 = "9".repeat(40);
+    // In this copy with COPY3; this copy rolls back to COPY2, and that compare can't say.
+    const task = onLine();
+    const c3 = copyOf({ commit: COPY3 });
+    const placed = after(task, run(task, { [KEY]: { here: here(COPY3) } }, { copy: c3, now: at(HOUR) }));
+    const unsaid = after(placed, run(placed, { [KEY]: { here: { result: { state: "unknown", why: "commit_not_on_github" }, comparedWith: COPY2 } } }, { copy: copyOf({ commit: COPY2 }), now: at(2 * HOUR) }));
+    expect(unsaid.delivery?.prs[0]?.here).toMatchObject({ state: "here", comparedWith: COPY3, triedWith: COPY2 });
+    // Then to COPY, which says not yet: the code left COPY3.
+    const left = run(unsaid, { [KEY]: { here: notYet(COPY) } }, { now: at(3 * HOUR) });
+    expect(left.rows[0]).toMatchObject({ moment: "left_this_copy", before: COPY3.slice(0, 12), after: COPY.slice(0, 12) });
+    expect(left.delivery?.prs[0]?.here).toEqual({ state: "left", since: at(3 * HOUR).toISOString(), comparedWith: COPY });
   });
 
   it("moves the step back for a pull request linked since, with no off_for_users row", () => {

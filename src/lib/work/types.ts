@@ -675,9 +675,13 @@ export type DeliveryChecks = z.infer<typeof DeliveryChecksSchema>;
 export const DeliveryHereSchema = z.object({
   state: z.enum(DELIVERY_HERE_STATES),
   since: Canonical.nullable(),
-  /** This copy's commit the merge commit was compared with. */
+  /** This copy's commit the last compare that said where the code is was made with: where it was placed. */
   comparedWith: Sha.nullable(),
   why: z.enum(DELIVERY_HERE_WHY).optional(),
+  /** The commit a compare that couldn't say was last made with, kept apart from where the code was placed. */
+  triedWith: Sha.optional(),
+  /** When that compare is asked again: an hour after the first, then a day (Check now asks at once). */
+  retryAt: Canonical.optional(),
 });
 export type DeliveryHere = z.infer<typeof DeliveryHereSchema>;
 

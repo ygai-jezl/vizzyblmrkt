@@ -645,7 +645,8 @@ interface Reads {
  * and the deadline cuts them. `whole` is what the read saw whole: all the line needs (an open
  * pull request's or a draft's pull, a merged one's due checks and compare), with where its code is
  * said. A compare GitHub can't answer didn't say where the code is, so it isn't, nor is a read with
- * nothing to ask after one, until a compare answers: the oracle's own `unsaid` mark keeps that.
+ * nothing to ask after one, until a compare answers: the oracle's own `unsaid` mark keeps that. The
+ * line asks such a compare again once its wait is over, and Check now asks it at once.
  */
 function readsFor(
   task: LineTask,
@@ -659,6 +660,7 @@ function readsFor(
   etags: boolean,
   lastSaidWith: ReadonlyArray<number | null> = [null, null],
   compared: ReadonlyArray<number | null> = [null, null],
+  checkNow = false,
 ): Reads {
   const nowIso = iso(now);
   const nowDate = new Date(now);
@@ -683,7 +685,7 @@ function readsFor(
     const prev = task.delivery?.prs.find((p) => p.key === key);
     const needPull = pullDue(prev);
     const needChecks = !needPull && prev !== undefined && checksDue(prev, nowDate) !== null;
-    const planned = !needPull && prev !== undefined ? compareDue(link, prev, copy, nowDate, watch) : null;
+    const planned = !needPull && prev !== undefined ? compareDue(link, prev, copy, nowDate, watch, { checkNow }) : null;
     const needCompare = planned !== null;
     const asks = needPull || needChecks || needCompare;
     // Where its code is was said for the commit this read runs: the oracle's own mark, never the
@@ -761,7 +763,7 @@ function readsFor(
       saw[i]!.push("checks");
     }
     // Planned from what the line holds, or from the pull just read.
-    const cmp = needPull ? compareDue(link, { ...pr, here: prev?.here ?? null }, copy, nowDate, watch) : planned;
+    const cmp = needPull ? compareDue(link, { ...pr, here: prev?.here ?? null }, copy, nowDate, watch, { checkNow }) : planned;
     let unknown = !cmp && pr.state === "merged" && !said;
     if (cmp) {
       const answer = f?.stage === "compare" ? UNSAID_ANSWER[f.kind] : undefined;
@@ -1440,10 +1442,17 @@ function recordedRead(s: State, at: number, build = s.world.deployed): ReadCopy 
  * checks, then the oracle's marks: what it saw whole after the lane came back is no longer a gap
  * change, and is clean.
  */
-function readWrite(s: State, rc: ReadCopy, now: number, fam: Family, problems: Problem[], opts: { fault?: Fault | null; etags?: boolean; given?: { reads: Reads; linked: number[]; world: World } } = {}): State | null {
+function readWrite(
+  s: State,
+  rc: ReadCopy,
+  now: number,
+  fam: Family,
+  problems: Problem[],
+  opts: { fault?: Fault | null; etags?: boolean; checkNow?: true; given?: { reads: Reads; linked: number[]; world: World } } = {},
+): State | null {
   const linked = opts.given?.linked ?? linkedOf(s.world, fam);
   const task = taskOf(s, fam);
-  const r = opts.given?.reads ?? readsFor(task, s.world, linked, rc.copy, now, opts.fault ?? null, s.unsaid, s.saidWith, opts.etags === true, s.lastSaidWith, s.compared);
+  const r = opts.given?.reads ?? readsFor(task, s.world, linked, rc.copy, now, opts.fault ?? null, s.unsaid, s.saidWith, opts.etags === true, s.lastSaidWith, s.compared, opts.checkNow === true);
   if (!opts.given && (opts.fault || opts.etags) && !r.hit) return null;
   const out = nextDelivery({ task, reads: r.reads, copy: rc.copy, timeZone: TZ, now: new Date(now) });
   problems.push(
@@ -1558,7 +1567,7 @@ function step(s0: State, e: Ev, fam: Family): Outcome | null {
     if (refused(st, tC)) return null;
     if (st.phase === "inGap") reach("(a) Check now overlapping the lane's first run back, reading this copy before the run records it");
     st = traced(st, "Check now as a lane run starts: it reads this copy before the run records it, and writes first");
-    const afterC = readWrite(st, copyRead(st, tC, st.copy, problems), tC, fam, problems)!;
+    const afterC = readWrite(st, copyRead(st, tC, st.copy, problems), tC, fam, problems, { checkNow: true })!;
     const rec = recordRun(traced(afterC, "that lane run records this copy and reads the line Check now wrote"), at, problems);
     const next = readWrite(rec, recordedRead(rec, at), at, fam, problems)!;
     return { next: { ...next, now: tC }, problems };
@@ -1578,7 +1587,7 @@ function step(s0: State, e: Ev, fam: Family): Outcome | null {
     if (refused(st, tC)) return null;
     if (e.x) reach("a lane run's write coming after Check now's, with a change between their reads");
     st = traced(st, "Check now reads this copy and GitHub, and writes first");
-    const afterC = readWrite(st, recordedRead(st, tC), tC, fam, problems)!;
+    const afterC = readWrite(st, recordedRead(st, tC), tC, fam, problems, { checkNow: true })!;
     // As recordWorkDelivery's plan in the lane: reads land only on the line they were planned from.
     const next = readsFit(afterC.task.delivery, rec.task.delivery)
       ? readWrite(traced(afterC, "the lane run's write lands, with what it read before"), rcR, at, fam, problems, { given: { reads: readsR, linked, world: worldR } })!
@@ -1618,7 +1627,7 @@ function step(s0: State, e: Ev, fam: Family): Outcome | null {
   if (e.t === "left") return { next: st, problems };
 
   const fault = e.t === "run" ? e.fault : e.t === "checkNow" || e.t === "copyFail" ? (e.fault ?? null) : null;
-  const next = readWrite(st, rc, at, fam, problems, { fault, etags: e.t === "run" && e.etags === true });
+  const next = readWrite(st, rc, at, fam, problems, { fault, etags: e.t === "run" && e.etags === true, ...(e.t === "checkNow" ? { checkNow: true as const } : {}) });
   if (!next) return null;
   if (fault && e.t === "checkNow") reach("a fault reaching Check now's read");
   if (fault && e.t === "copyFail") reach("a fault reaching the read of a run whose copy write fails");

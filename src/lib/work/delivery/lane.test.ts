@@ -1078,6 +1078,29 @@ describe("a read of one task now", () => {
     expect(control.dump("delivery_copy")).toEqual([]);
   });
 
+  it("asks a compare GitHub refused again at once, though the lane waits an hour for it", async () => {
+    const t = await addTask();
+    await lane();
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    // A 403 on the compare: a private repository, or a secondary rate limit with no retry time.
+    gh.compare = () => 403;
+    const second = new Date(NOW.getTime() + 10 * 60_000);
+    await lane({ now: () => second });
+    expect(stored(t).delivery).toMatchObject({ step: "merged", prs: [{ here: { state: "unknown", why: "compare_off", triedWith: COPY } }] });
+    // The lane's next run, within the hour, asks no compare.
+    gh.calls = [];
+    gh.compare = () => ({ status: "ahead", ahead_by: 3, behind_by: 0 });
+    const third = new Date(second.getTime() + 10 * 60_000);
+    await lane({ now: () => third });
+    expect(repoCalls().filter((c) => c.includes("/compare/"))).toEqual([]);
+    // Check now asks it at once, and GitHub answers this time.
+    const r = await readTaskNow({ ...stored(t), id: t.id }, { deadlineMs: Date.now() + 8_000, tool: "check_now" }, deps({ now: () => new Date(third.getTime() + 60_000) }));
+    expect(r.recorded).toMatchObject({ ok: true });
+    expect(repoCalls().filter((c) => c.includes("/compare/"))).toEqual([`GET /repos/acme/yougrow/compare/${MERGE}...${COPY}`]);
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", prs: [{ here: { state: "here", comparedWith: COPY } }] });
+  });
+
   it("reads as a baseline when the lane last ran more than a day ago, before its first run back", async () => {
     const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
     const t = await addTask({

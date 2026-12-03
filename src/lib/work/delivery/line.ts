@@ -338,13 +338,15 @@ function inWatch(pr: Pick<DeliveryPr, "mergedAt" | "here">, watch: LineWatch, no
 }
 
 /**
- * Whether to compare a merged pull request in this copy's own repo with this copy's commit: once for
- * each commit this copy counts, while the line watches it (inWatch), and whatever its age for code
- * last seen here. In this copy and On for users hold only for the commit this copy runs, so code
- * last seen here always waits on that compare: a hold always ends, a line past its watch never says
- * In this copy for a commit no compare placed the code in, and after a gap it is seen whole again.
- * Code not here past its watch waits no longer. A merge commit GitHub doesn't know, or a repository
- * it won't compare (private), waits for the next commit too.
+ * Whether to compare a merged pull request in this copy's own repo with this copy's commit: until a
+ * compare said where its code is for each commit this copy counts, while the line watches it
+ * (inWatch), and whatever its age for code last seen here. In this copy and On for users hold only
+ * for the commit this copy runs, so code last seen here always waits on that compare: a hold always
+ * ends, a line past its watch never says In this copy for a commit no compare placed the code in,
+ * and after a gap it is seen whole again. Code not here past its watch waits no longer. A compare
+ * that couldn't say for this commit (a merge commit or commit GitHub doesn't know, a refusal, an
+ * answer that couldn't be read) is asked again once its wait is over (hereAfter), and at once by
+ * Check now.
  */
 export function compareDue(
   link: Pick<PrLink, "provider" | "repo">,
@@ -352,10 +354,15 @@ export function compareDue(
   copy: Pick<LineCopy, "commit" | "ownRepo">,
   now: Date,
   watch: LineWatch,
+  opts: { checkNow?: boolean } = {},
 ): { base: string; head: string } | null {
   if (pr.state !== "merged" || !pr.mergeCommit || !copy.commit || !isOwnPr(link, copy)) return null;
-  if (pr.here?.comparedWith === copy.commit) return null;
-  if (pr.here?.state !== "here" && !inWatch(pr, watch, now)) return null;
+  const h = pr.here;
+  // Said for this commit already.
+  if (h && !h.why && h.comparedWith === copy.commit) return null;
+  // Tried with this commit and it couldn't say: not again until its wait is over, unless Check now asks.
+  if (h?.why && h.triedWith === copy.commit && !opts.checkNow && (h.retryAt ?? "") > now.toISOString()) return null;
+  if (h?.state !== "here" && !inWatch(pr, watch, now)) return null;
   return { base: pr.mergeCommit, head: copy.commit };
 }
 
@@ -402,10 +409,13 @@ function failedRead(prev: DeliveryPr["read"] | undefined, f: NonNullable<PrFetch
 /**
  * Where the code is after this run's compare (or without one): null for another repo's pull request.
  * A reading that can't say (this copy's commit unknown, or a compare GitHub couldn't answer, for any
- * reason) is no evidence: the code stays where it was last seen, always with why it can't be read
- * now, so it isn't seen whole until a compare answers. A refusal (compare_off) is one more: a
- * repository GitHub never compared reads unknown and stops at Merged, while code a compare placed
- * stays where it was, as a 403 may be a rate limit as well as a private repository.
+ * reason) is no evidence: the code stays where a compare last placed it, with that compare's commit
+ * (comparedWith), always with why it can't be read now, so it isn't seen whole until a compare
+ * answers. A compare that couldn't say keeps its own commit apart (triedWith), and is asked again an
+ * hour on, then once a day, while it can't say for that commit (Check now asks at once). A refusal
+ * (compare_off) is one more: a repository GitHub never compared reads unknown and stops at Merged,
+ * while code a compare placed stays where it was, as a 403 may be a rate limit as well as a private
+ * repository.
  */
 function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy: LineCopy, at: string): DeliveryHere | null {
   if (pr.state !== "merged") return null;
@@ -413,12 +423,14 @@ function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy:
   if (copy.ownRepo === null) return { state: "unknown", since: null, comparedWith: null, why: "no_own_repo" };
   if (!isOwnPr(link, copy)) return null;
   const prev = pr.here;
-  // The last place the code was seen, kept through a reading that can't say.
-  const kept = (comparedWith: string | null, why: DeliveryHere["why"]): DeliveryHere => ({
-    state: prev?.state === "here" || prev?.state === "left" || prev?.state === "not_yet" ? prev.state : "unknown",
-    since: prev?.state === "here" || prev?.state === "left" || prev?.state === "not_yet" ? prev.since : null,
-    comparedWith,
-    ...(why ? { why } : {}),
+  // Where a compare last placed the code, kept through a reading that can't say.
+  const placed = prev?.state === "here" || prev?.state === "left" || prev?.state === "not_yet" ? prev : null;
+  const kept = (why: NonNullable<DeliveryHere["why"]>, tried: Pick<DeliveryHere, "triedWith" | "retryAt"> = {}): DeliveryHere => ({
+    state: placed?.state ?? "unknown",
+    since: placed?.since ?? null,
+    comparedWith: placed?.comparedWith ?? null,
+    why,
+    ...tried,
   });
   if (fetched) {
     const r = fetched.result;
@@ -427,10 +439,12 @@ function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy:
       if (prev?.state === "here" || prev?.state === "left") return { state: "left", since: prev.state === "left" ? prev.since : at, comparedWith: fetched.comparedWith };
       return { state: "not_yet", since: prev?.state === "not_yet" ? prev.since : at, comparedWith: fetched.comparedWith };
     }
-    // A compare GitHub answered without saying where the code is: why (a refusal too), or its answer couldn't be read.
-    return kept(fetched.comparedWith, ("why" in r ? r.why : undefined) ?? "compare_unreadable");
+    // A compare GitHub answered without saying where the code is: why (a refusal too), or its answer
+    // couldn't be read. Tried again an hour on, then once a day while it can't say for that commit.
+    const wait = prev?.why !== undefined && prev.triedWith === fetched.comparedWith ? DELIVERY_CADENCE.accessRetryMs : DELIVERY_CADENCE.errorRetryMs;
+    return kept(("why" in r ? r.why : undefined) ?? "compare_unreadable", { triedWith: fetched.comparedWith, retryAt: iso(Date.parse(at) + wait) });
   }
-  if (!copy.commit) return kept(prev?.comparedWith ?? null, "commit_unknown");
+  if (!copy.commit) return kept("commit_unknown");
   return prev ?? null;
 }
 
@@ -597,8 +611,11 @@ function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch
     return iso(t + (slow ? DELIVERY_CADENCE.everyThirdRunMs : DELIVERY_CADENCE.everyRunMs));
   }
   // Past its watch, code last seen here waits on a compare with each commit this copy counts: the
-  // next run while one is due. A commit counted later is compared at the line's daily look.
+  // next run while one is due, or when a compare that couldn't say is asked again. A commit counted
+  // later is compared at the line's daily look.
   if (compareDue(link, pr, copy, now, watch)) return iso(t + DELIVERY_CADENCE.everyRunMs);
+  const h = pr.here;
+  if (h?.state === "here" && h.why && h.triedWith === copy.commit && h.retryAt) return h.retryAt;
   return null;
 }
 

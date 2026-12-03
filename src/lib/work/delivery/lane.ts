@@ -340,7 +340,7 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 function needsOf(link: PrLink, prev: DeliveryPr | undefined, run: ReadRun, watch: LineWatch): { pull: boolean; checks: boolean; compare: boolean } {
   const pull = pullDue(prev);
   const checks = !pull && prev !== undefined && checksDue(prev, run.now) !== null;
-  const compare = !pull && prev !== undefined && compareDue(link, prev, run.copy, run.now, watch) !== null;
+  const compare = !pull && prev !== undefined && compareDue(link, prev, run.copy, run.now, watch, { checkNow: run.tool === "check_now" }) !== null;
   return { pull, checks, compare };
 }
 
@@ -405,7 +405,7 @@ async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | und
   }
 
   // Whether this copy runs the merge commit: once for each commit this copy runs.
-  const cmp = compareDue(link, { ...pr, here: prev?.here ?? null }, run.copy, run.now, watch);
+  const cmp = compareDue(link, { ...pr, here: prev?.here ?? null }, run.copy, run.now, watch, { checkNow: run.tool === "check_now" });
   if (cmp) {
     const r = await compareCommits(owner, name, cmp.base, cmp.head, opts);
     if (r.kind === "slow_down") return stop("slow_down", r.until);

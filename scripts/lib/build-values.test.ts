@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { branchName, buildValues, formatBuildCommit, githubRepoOfRemote, parseBuildCommit } from "./build-values.mjs";
+import { branchName, buildValues, formatBuildCommit, githubRepoOfRemote, isSelfhostBuildCommit, parseBuildCommit, SELFHOST_BUILD_COMMIT_MARK } from "./build-values.mjs";
 
 const BASE = readFileSync(join(process.cwd(), "apphosting.yaml"), "utf8");
 const A = "a".repeat(40);
@@ -39,6 +39,17 @@ describe("this build's commit", () => {
     const f = folder({ "apphosting.yaml": BASE, ".build-commit": `repo acme/yougrow\ncommit ${A}\nbranch main\n` }, GIT, true);
     expect(buildValues(f.opts)).toMatchObject({ commit: A, repo: "acme/yougrow", branch: "main", from: "file", gitPresent: true });
     expect(f.gitCalls).toEqual([]);
+  });
+
+  it("never lets a file npm run selfhost left behind win over git, and reads it where there is no git", () => {
+    const left = `${SELFHOST_BUILD_COMMIT_MARK}\nrepo acme/yougrow\ncommit ${A}\nbranch old\n`;
+    expect(isSelfhostBuildCommit(left)).toBe(true);
+    expect(isSelfhostBuildCommit(`repo acme/yougrow\ncommit ${A}\n# written by the deployment's sync\n`)).toBe(false);
+    expect(parseBuildCommit(left)).toEqual({ commit: A, repo: "acme/yougrow", branch: "old" });
+    // A local build or npm run local, with .git: git's commit.
+    expect(buildValues(folder({ "apphosting.yaml": BASE, ".build-commit": left }, GIT, true).opts)).toMatchObject({ commit: B, branch: "dev", from: "git" });
+    // The upload's own build, without .git: the file's.
+    expect(buildValues(folder({ "apphosting.yaml": BASE, ".build-commit": left }, null, false).opts)).toMatchObject({ commit: A, from: "file", gitPresent: false });
   });
 
   it("then from git, with the repo from a GitHub origin", () => {

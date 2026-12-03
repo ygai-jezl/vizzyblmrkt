@@ -23,6 +23,11 @@ export const BUILD_COMMIT_FILE = ".build-commit";
  */
 export const SELFHOST_BUILD_COMMIT_MARK = "# npm run selfhost wrote this for one upload, and replaces or removes it";
 
+/** Whether a `.build-commit`'s text is one `npm run selfhost` wrote for an upload (its mark line). */
+export function isSelfhostBuildCommit(text) {
+  return typeof text === "string" && text.split(/\r?\n/).includes(SELFHOST_BUILD_COMMIT_MARK);
+}
+
 const SHA = /^[0-9a-f]{40}$/;
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
@@ -171,14 +176,20 @@ export function buildValues(opts = {}) {
   } catch {
     out.switches = [];
   }
+  let text = null;
   let file = null;
   try {
-    file = parseBuildCommit(readFile(BUILD_COMMIT_FILE));
+    text = readFile(BUILD_COMMIT_FILE);
+    file = parseBuildCommit(text);
   } catch {
     file = null;
   }
-  if (file) return { ...out, ...file, from: "file" };
+  // npm run selfhost's file is for an upload without .git. Where git is there, one an upload that
+  // was stopped left behind never wins over git.
+  const leftover = file !== null && out.gitPresent && isSelfhostBuildCommit(text);
+  if (file && !leftover) return { ...out, ...file, from: "file" };
   const fromRepo = fromGit(git);
   if (fromRepo) return { ...out, ...fromRepo, from: "git" };
+  if (file) return { ...out, ...file, from: "file" };
   return out;
 }

@@ -47,7 +47,7 @@ import {
   setEntries,
   valueEntry,
 } from "./envfile.mjs";
-import { BUILD_COMMIT_FILE, formatBuildCommit, fromGit, parseBuildCommit, SELFHOST_BUILD_COMMIT_MARK } from "../lib/build-values.mjs";
+import { BUILD_COMMIT_FILE, formatBuildCommit, fromGit, isSelfhostBuildCommit, parseBuildCommit, SELFHOST_BUILD_COMMIT_MARK } from "../lib/build-values.mjs";
 import {
   CORE_SECRETS,
   DEFAULT_BRANCH,
@@ -909,7 +909,7 @@ function nameBuildCommit(ctx) {
   } catch {
     text = null;
   }
-  const leftover = text !== null && text.split(/\r?\n/).includes(SELFHOST_BUILD_COMMIT_MARK);
+  const leftover = isSelfhostBuildCommit(text);
   if (leftover) {
     rmSync(path, { force: true });
     ctx.say(`  ${BUILD_COMMIT_FILE} was left by an earlier upload that was stopped, so it goes`);

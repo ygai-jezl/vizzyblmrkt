@@ -428,6 +428,23 @@ describe("fair shares", () => {
     expect(control.raw("tenants", "ten_shop0")).toMatchObject({ gitConnections: { github: { delivery: { accepted: false } } } });
   });
 
+  it("keeps what a read cut short by the run's deadline saw, records no error, and reads it next run", async () => {
+    const t = await addTask();
+    gh.pulls.set("acme/yougrow#118", openPull("Shared notebooks", t.ref));
+    // The pull request answers; its checks don't, and the run's 15 seconds end first.
+    const hangChecks = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      if (String(input).includes("/check-runs")) {
+        gh.calls.push(`GET ${new URL(String(input)).pathname}`);
+        return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "TimeoutError" }))));
+      }
+      return fakeFetch(input, init);
+    }) as typeof fetch;
+    const r = await runDeliveryLane({ deadlineMs: Date.now() + 3_000 }, deps({ fetch: hangChecks }));
+    expect(r).toMatchObject({ tasks: 1, failedReads: 0 });
+    expect(stored(t).delivery?.prs[0]).toMatchObject({ state: "open", title: "Shared notebooks", read: { ok: true }, checks: null });
+    expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 60_000).toISOString());
+  });
+
   it("reads at most 4 installations at once, one call at a time within each", async () => {
     for (let i = 0; i < 6; i += 1) {
       const id = `ten_cafe${i}`;

@@ -26,7 +26,7 @@ import {
   type DeliveryToken,
   type GitHubAppConfig,
 } from "@/lib/integrations/githubApp";
-import { compareCommits, compareHere, readCommitChecks, readPull, type DeliveryReadOpts } from "@/lib/integrations/githubDelivery";
+import { compareCommits, compareHere, isDeadlineCut, readCommitChecks, readPull, type DeliveryReadOpts } from "@/lib/integrations/githubDelivery";
 import { containerMemoryLimit, memoryTooHigh } from "@/lib/lifecycle/tickLog";
 import { featureOfSwitch, heldBackHere } from "@/lib/plans/brandAccess";
 import type { DeliveryCopy, SeedCursor } from "@/lib/types/deliveryCopy";
@@ -36,7 +36,7 @@ import { dayIn, zoneOf } from "../schedule";
 import { mapLimit } from "../scope";
 import { typedLinkKey, type DeliveryPr, type DeliveryReadWhy, type DeliveryTool, type TypedLink, type WorkTask } from "../types";
 import { buildFacts, copyDocId, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
-import { checksDue, compareDue, nextDelivery, pullDue, type LineCopy, type PrFetch } from "./line";
+import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, type LineCopy, type PrFetch } from "./line";
 
 /**
  * Work's delivery lane (ADR-0038), run by the lifecycle tick (src/app/api/admin/lifecycle/tick/
@@ -333,7 +333,7 @@ async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | und
   const tok = await cached(run.tokens, `${access.installationId}:${access.repoId}`, () =>
     deliveryToken(access.installationId, access.repoId, app, run.fetch, { deadline: run.deadlineMs, now: run.clock }),
   );
-  if (!tok.ok) return failed(tok.why === "not_installed" ? "not_installed" : "error");
+  if (!tok.ok) return isDeadlineCut(tok.code) ? { cut: true } : failed(tok.why === "not_installed" ? "not_installed" : "error");
   const [owner, name] = link.repo.split("/") as [string, string];
   const opts: DeliveryReadOpts = {
     token: tok.token,
@@ -348,6 +348,8 @@ async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | und
     if (why === "slow_down" && until) run.slowUntil.set(access.installationId, until);
     return { ...out, ...failed(why, until ? { until } : {}) };
   };
+  // The run's own deadline, not GitHub: keep what was read, and read the rest next run.
+  const cut = (): PrFetch => ({ ...out, ...(slow ? { slowDownUntil: slow } : {}), cut: true });
   run.result.prs += 1;
 
   // The pull request itself, while it is new or open.
@@ -356,7 +358,7 @@ async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | und
     const r = await readPull(owner, name, link.number, prev?.etag.pr, opts);
     if (r.kind === "not_found") return stop("not_found");
     if (r.kind === "slow_down") return stop("slow_down", r.until);
-    if (r.kind === "error") return stop("error");
+    if (r.kind === "error") return isDeadlineCut(r.code) ? cut() : stop("error");
     slow = r.slowDownUntil;
     if (r.kind === "ok") {
       out.pull = { value: r.value, etag: r.etag };
@@ -374,6 +376,7 @@ async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | und
     const etags = same ? { runs: prev!.etag.runs, suites: prev!.etag.suites, status: prev!.etag.status } : {};
     const r = await readCommitChecks(owner, name, target.sha, etags, opts);
     if (r.kind === "slow_down") return stop("slow_down", r.until);
+    if (r.kind === "error" && isDeadlineCut(r.code)) return cut();
     if (r.kind === "not_found" || r.kind === "error") return stop("error");
     slow = r.slowDownUntil ?? slow;
     out.checks = r.kind === "ok" ? { on: target.on, sha: target.sha, value: r.value, etags: r.etags } : same ? "unchanged" : undefined;
@@ -384,6 +387,7 @@ async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | und
   if (cmp) {
     const r = await compareCommits(owner, name, cmp.base, cmp.head, opts);
     if (r.kind === "slow_down") return stop("slow_down", r.until);
+    if (r.kind === "error" && isDeadlineCut(r.code)) return cut();
     const here = compareHere(r);
     if (here) out.here = { result: here, comparedWith: cmp.head };
     else return stop("error");
@@ -484,7 +488,7 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
     }
     const gate = await gateFor(run, p.access);
     if (!gate.ok) {
-      reads.set(p.key, failed(gate.why, { account: gate.account }));
+      reads.set(p.key, isDeadlineCut(gate.code) ? { cut: true } : failed(gate.why, { account: gate.account }));
       continue;
     }
     gated.push({ ...p, access: p.access });
@@ -492,7 +496,10 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
   const failedOnly = gated.length === 0 && [...reads.values()].some((r) => r.failed);
   if (shares && !shares.take(task.organisationId, gated.length, failedOnly)) return { done: false };
   for (const p of gated) {
-    if (timeLeft(run) < DELIVERY_LANE.MIN_LEFT_MS) break;
+    if (timeLeft(run) < DELIVERY_LANE.MIN_LEFT_MS) {
+      reads.set(p.key, { cut: true });
+      continue;
+    }
     const slowUntil = run.slowUntil.get(p.access.installationId);
     if (slowUntil && slowUntil > run.now.toISOString()) {
       reads.set(p.key, failed("slow_down", { until: slowUntil }));
@@ -505,6 +512,9 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
     run.result.failedReads += 1;
     if (r.failed.why === "slow_down") run.result.slowedDown += 1;
   }
+  // A read the run's deadline cut short is read again next run, whatever the line would wait for.
+  const cutShort = [...reads.values()].some((r) => r.cut);
+  const nextRun = new Date(run.now.getTime() + DELIVERY_CADENCE.everyRunMs).toISOString();
   const { write, timeZone } = await writeFor(run, task);
   const recorded = await recordWorkDelivery(
     task.organisationId,
@@ -512,7 +522,8 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
     task.region,
     (current) => {
       const out = nextDelivery({ task: current, reads, copy: run.copy, timeZone, now: run.now });
-      return { delivery: out.delivery, nextAt: out.nextAt, rows: out.rows, ...(out.moveCheck ? { check: out.moveCheck } : {}) };
+      const nextAt = cutShort && (out.nextAt === null || out.nextAt > nextRun) ? nextRun : out.nextAt;
+      return { delivery: out.delivery, nextAt, rows: out.rows, ...(out.moveCheck ? { check: out.moveCheck } : {}) };
     },
     write,
     run.stores,

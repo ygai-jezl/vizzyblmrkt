@@ -123,6 +123,11 @@ export interface PrFetch {
    * connection lists the repo; `accepted` is the connection's note on the installation's reads).
    */
   reached?: { accepted: boolean | null };
+  /**
+   * The run's own deadline stopped the read part way, which is no failure of GitHub's: what was read
+   * is kept, and the lane reads the task again on its next run.
+   */
+  cut?: true;
 }
 
 export type LineTask = Pick<WorkTask, "ref" | "typedLinks" | "status" | "closedAt" | "check" | "measure" | "delivery"> & Partial<Pick<WorkTask, "deliveryNextAt">>;

@@ -4,6 +4,7 @@ import {
   compareCommits,
   compareFields,
   compareHere,
+  isDeadlineCut,
   MAX_TITLE,
   oneLineTitle,
   readCommitChecks,
@@ -121,6 +122,23 @@ describe("reading a pull request", () => {
     const { f, calls } = github(() => ({ status: 200, body: PULL }));
     expect(await readPull("acme", "yougrow", 118, null, opts(f, { deadline: T }))).toEqual({ kind: "error", code: "github_pull_failed:deadline" });
     expect(calls).toHaveLength(0);
+  });
+
+  it("tells a call the caller's deadline cut short apart from GitHub not answering in 10 seconds", async () => {
+    const timedOut = (async () => {
+      throw Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    }) as unknown as typeof fetch;
+    // Given less than 10 seconds by the deadline: the deadline's.
+    const cut = await readPull("acme", "yougrow", 118, null, opts(timedOut, { deadline: T + 3_000 }));
+    expect(cut).toEqual({ kind: "error", code: "github_pull_failed:deadline" });
+    expect(isDeadlineCut((cut as { code: string }).code)).toBe(true);
+    // Given the full 10 seconds: GitHub's.
+    const slow = await readPull("acme", "yougrow", 118, null, opts(timedOut, { deadline: T + 60_000 }));
+    expect(slow).toEqual({ kind: "error", code: "github_pull_failed:timeout" });
+    expect(isDeadlineCut((slow as { code: string }).code)).toBe(false);
+    expect(await compareCommits("acme", "yougrow", SHA, HEAD, opts(timedOut, { deadline: T + 3_000 }))).toEqual({ kind: "error", code: "github_compare_failed:deadline" });
+    expect(isDeadlineCut("github_delivery_deadline")).toBe(true);
+    expect(isDeadlineCut("github_pull_failed:502")).toBe(false);
   });
 
   it("logs nothing, and its codes never carry a URL or a repository", async () => {

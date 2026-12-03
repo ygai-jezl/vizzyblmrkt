@@ -173,14 +173,18 @@ describe("Check now", () => {
     expect(r).toMatchObject({ ok: true, value: { ref: t.ref, delivery: { step: null, prs: [{ number: 118, state: null }] } } });
   });
 
-  it("stops at its deadline, and the read waits as an error", async () => {
+  it("stops at its deadline with no error recorded, and the lane reads it on its next run", async () => {
     expect(CHECK_NOW_DEADLINE_MS).toBe(8_000);
     const t = await addTask();
     hang = true;
     const started = Date.now();
     const r = await checkDeliveryNow(await w.scope(PEOPLE.nina), t.ref, deps({ deadlineMs: 2_500 }));
     expect(Date.now() - started).toBeLessThan(5_000);
-    expect(r).toMatchObject({ ok: true, value: { delivery: { prs: [{ waiting: { why: "error" } }] } } });
-    expect(w.us.raw(WORK_TASKS, t.id)).toMatchObject({ organisationId: ORG, delivery: { prs: [{ read: { ok: false, why: "error" } }] } });
+    // Its own deadline, not GitHub: nothing waits, and nothing was read.
+    expect(r).toMatchObject({ ok: true, value: { delivery: { prs: [{ waiting: null, state: null }] } } });
+    const stored = w.us.raw(WORK_TASKS, t.id) as unknown as WorkTask;
+    expect(stored.organisationId).toBe(ORG);
+    expect(stored.delivery?.prs.every((p) => p.read.ok)).toBe(true);
+    expect(stored.deliveryNextAt).toBe(new Date(Date.parse(NOW) + 60_000).toISOString());
   });
 });

@@ -427,11 +427,18 @@ describe("Work's delivery line (read only, never code)", () => {
     await expect(mintDeliveryToken(77, 0, cfg, f)).rejects.toThrow("github_delivery_token_refused");
   });
 
-  it("gives up after the time it is given", async () => {
+  it("gives up at the caller's deadline, and says so apart from GitHub not answering", async () => {
     const hang = (async (_u: string, init?: RequestInit) =>
       new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof fetch;
     const t0 = Date.now();
-    expect(await deliveryToken(77, 101, cfg, hang, { deadline: Date.now() + 30 })).toEqual({ ok: false, why: "error", code: "github_delivery_timeout" });
+    expect(await deliveryToken(77, 101, cfg, hang, { deadline: Date.now() + 30 })).toEqual({ ok: false, why: "error", code: "github_delivery_deadline" });
     expect(Date.now() - t0).toBeLessThan(2_000);
+    // GitHub's own 10 seconds ran out with the deadline still far off.
+    const slow = (async () => {
+      throw Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    }) as unknown as typeof fetch;
+    expect(await deliveryToken(77, 101, cfg, slow, { deadline: Date.now() + 60_000 })).toEqual({ ok: false, why: "error", code: "github_delivery_timeout" });
+    __resetDeliveryCaches();
+    expect(await installationDeliveryGate(77, cfg, slow, { deadline: Date.now() + 60_000 })).toMatchObject({ ok: false, why: "error", code: "github_delivery_timeout" });
   });
 });

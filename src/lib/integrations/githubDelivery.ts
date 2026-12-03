@@ -12,6 +12,8 @@ import { stampedRefs } from "@/lib/work/delivery/stamp";
  *   429 with a reset, reads as slow_down with the time to try again. An answer with under 100
  *   requests left still reads, and says when to slow down.
  * - Errors and their codes never carry a URL or a repository path, such as `github_pull_failed:404`.
+ *   A call the caller's own deadline cut short (or never started) ends `:deadline`, apart from
+ *   GitHub not answering within 10 seconds (`:timeout`): see isDeadlineCut.
  * - A commit compare (compareCommits) reads a public repository's history with the same token, which
  *   has no code permission: GitHub answers it for public repositories only. For a private one it
  *   refuses, and the line reads compare_off and stops at Merged. The compare's body is read as a
@@ -39,6 +41,11 @@ const MIN_WAIT_MS = 60_000;
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 const SHA = /^[0-9a-f]{40}$/;
+
+/** A failure's code says the caller's own deadline stopped the call, not GitHub. */
+export function isDeadlineCut(code: string): boolean {
+  return code.endsWith(":deadline") || code === "github_delivery_deadline";
+}
 
 export interface DeliveryReadOpts {
   /** A delivery token from mintDeliveryToken. */
@@ -176,8 +183,7 @@ async function get(path: string, etag: string | null | undefined, what: string, 
       signal: AbortSignal.timeout(left),
     });
   } catch (e) {
-    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-    return { kind: "error", code: `github_${what}_failed:${timedOut ? "timeout" : "network"}` };
+    return { kind: "error", code: `github_${what}_failed:${failureOf(e, left)}` };
   }
   if (res.status === 304) return { kind: "unchanged", res };
   const until = rateLimitedUntil(res, now());
@@ -188,6 +194,13 @@ async function get(path: string, etag: string | null | undefined, what: string, 
   const body = await res.json().catch(() => undefined);
   if (body === undefined) return { kind: "error", code: `github_${what}_failed:body` };
   return { kind: "ok", res, body };
+}
+
+/** Why a fetch threw: the caller's deadline (the call was given less than 10 s), GitHub's 10 s, or the network. */
+function failureOf(e: unknown, left: number): "deadline" | "timeout" | "network" {
+  const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+  if (!timedOut) return "network";
+  return left < 10_000 ? "deadline" : "timeout";
 }
 
 function repoPath(owner: string, repo: string): string | null {
@@ -441,8 +454,7 @@ export async function compareCommits(owner: string, repo: string, base: string, 
       signal: AbortSignal.timeout(left),
     });
   } catch (e) {
-    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-    return { kind: "error", code: `github_compare_failed:${timedOut ? "timeout" : "network"}` };
+    return { kind: "error", code: `github_compare_failed:${failureOf(e, left)}` };
   }
   const drop = () => res.body?.cancel().catch(() => {});
   if (!res.ok) {
@@ -475,8 +487,8 @@ export async function compareCommits(owner: string, repo: string, base: string, 
       if (value || bytes >= COMPARE_CAP_BYTES) break;
     }
   } catch (e) {
-    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-    return { kind: "error", code: `github_compare_failed:${timedOut ? "timeout" : "body"}` };
+    const why = failureOf(e, left);
+    return { kind: "error", code: `github_compare_failed:${why === "network" ? "body" : why}` };
   } finally {
     await reader.cancel().catch(() => {});
   }

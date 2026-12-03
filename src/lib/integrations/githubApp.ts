@@ -597,10 +597,18 @@ export type DeliveryGate =
   | { ok: true; account: string | null }
   | { ok: false; why: DeliveryAccessWhy; code: string; account: string | null };
 
-/** A code for any failure: never a URL or repository path. */
-function codeOf(e: unknown): string {
+/** A timeout this close to the caller's deadline is the deadline's, not GitHub's. */
+const DEADLINE_SLACK_MS = 250;
+
+/**
+ * A code for any failure: never a URL or repository path. A timeout at the caller's own deadline is
+ * `github_delivery_deadline`, apart from GitHub not answering within 10 s (`github_delivery_timeout`).
+ */
+function codeOf(e: unknown, deadline?: number, now: number = Date.now()): string {
   if (e instanceof GitHubDeliveryError) return e.code;
-  if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) return "github_delivery_timeout";
+  if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
+    return deadline !== undefined && deadline - now <= DEADLINE_SLACK_MS ? "github_delivery_deadline" : "github_delivery_timeout";
+  }
   if (e instanceof Error && /^github_[a-z_]+(?::\d{3})?$/.test(e.message)) return e.message;
   return "github_delivery_failed";
 }
@@ -630,7 +638,7 @@ export async function installationDeliveryGate(
     if (!hasDeliveryReads(inst.permissions)) return { ok: false, why: "permission", code: "github_installation_missing_reads", account };
     return { ok: true, account };
   } catch (e) {
-    return { ok: false, why: "error", code: codeOf(e), account: null };
+    return { ok: false, why: "error", code: codeOf(e, opts.deadline, now()), account: null };
   }
 }
 
@@ -653,6 +661,6 @@ export async function deliveryToken(
     return { ok: true, token };
   } catch (e) {
     const status = e instanceof GitHubDeliveryError ? e.status : null;
-    return { ok: false, why: status === 422 || status === 404 ? "not_installed" : "error", code: codeOf(e) };
+    return { ok: false, why: status === 422 || status === 404 ? "not_installed" : "error", code: codeOf(e, opts.deadline, (opts.now ?? Date.now)()) };
   }
 }

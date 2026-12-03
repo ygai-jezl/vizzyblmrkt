@@ -291,6 +291,25 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
     expect(featureOfSwitch("GEMINI_API_KEY")).toBeNull();
   });
 
+  it("finds the feature for a switch that turns on part of it, checked per brand by that feature", () => {
+    // Suggested publishers check publishers, planning from competitors' articles and what they cover
+    // check competitor_articles, pages in other languages check translations, and Vizzy's competitor
+    // tools check competitors.
+    expect(featureOfSwitch("PUBLISHER_SUGGEST_ENABLED")).toBe("publishers");
+    expect(featureOfSwitch("COMPETITOR_ARTICLES_PLANNING_ENABLED")).toBe("competitor_articles");
+    expect(featureOfSwitch("COMPETITOR_COVERAGE_ENABLED")).toBe("competitor_articles");
+    expect(featureOfSwitch("PAGE_LANGUAGES_ENABLED")).toBe("translations");
+    expect(featureOfSwitch("COMPETITORS_CHAT_ENABLED")).toBe("competitors");
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers");
+    expect(heldBackHere(featureOfSwitch("PUBLISHER_SUGGEST_ENABLED")!)).toBe(true);
+  });
+
+  it("lists each switch under one feature only", () => {
+    const all = Object.values(FEATURE_SWITCHES).flat();
+    expect(new Set(all).size).toBe(all.length);
+  });
+
   it("holds a feature back here when what it needs is held back, as brands reach it", () => {
     vi.stubEnv("PLANS_ENABLED", "");
     vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers,next_up");

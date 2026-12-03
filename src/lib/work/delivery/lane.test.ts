@@ -7,7 +7,7 @@ import type { Region } from "@/lib/types/tenant";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, taskId } from "../testing/fixtures";
 import type { TypedLink, WorkTask } from "../types";
 import type { BuildFacts } from "./copy";
-import { DELIVERY_LANE, isDeliveryTick, needsSeed, readTaskNow, runDeliveryLane, Shares, type DeliveryLaneDeps } from "./lane";
+import { DELIVERY_LANE, isDeliveryTick, needsSeed, readTaskNow, runDeliveryLane, Shares, switchHeldBack, type DeliveryLaneDeps } from "./lane";
 
 /**
  * Work's delivery lane (ADR-0038) against fake databases and a fake GitHub. Made up throughout:
@@ -745,6 +745,19 @@ describe("which connection reads a task", () => {
     expect(gh.calls.filter((c) => c.startsWith("GET /app/installations"))).toEqual([]);
     expect((control.raw("tenants", LUMEN_US) as { gitConnections: { github: Record<string, unknown> } }).gitConnections.github.delivery).toBeUndefined();
     expect(control.raw("delivery_copy", "local")).toMatchObject({ appReads: { ok: false } });
+  });
+});
+
+describe("a switch kept for some brands", () => {
+  it("is one whose feature this copy holds back, a part of it, or a feature that needs one held back", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    for (const name of ["PUBLISHERS_ENABLED", "PUBLISHER_SUGGEST_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "SHARED_NOTEBOOKS_ENABLED"]) expect(switchHeldBack(name), name).toBe(false);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers");
+    for (const name of ["PUBLISHERS_ENABLED", "PUBLISHER_SUGGEST_ENABLED", "PUBLISHER_ARTICLES_ENABLED"]) expect(switchHeldBack(name), name).toBe(true);
+    expect(switchHeldBack("SHARED_NOTEBOOKS_ENABLED")).toBe(false);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "next_up,translations");
+    for (const name of ["CREATE_ARTICLE_AUTOPILOT_ENABLED", "PAGE_LANGUAGES_ENABLED"]) expect(switchHeldBack(name), name).toBe(true);
   });
 });
 

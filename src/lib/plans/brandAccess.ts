@@ -85,16 +85,17 @@ export function meteredFeaturesInForce(
 }
 
 /**
- * The switches each metered feature sits behind (its own, and the browser copy when it has one), so
- * Work's delivery line can say a switch that is on here is still kept for some brands. The four
- * checked with AI credits have no switch of their own. Complete at compile time: a new metered
- * feature can't be added without its switches.
+ * The switches each metered feature sits behind (its own, the browser copy when it has one, and a
+ * switch for a part of it whose code checks the feature per brand), so Work's delivery line can say
+ * a switch that is on here is still kept for some brands. Each switch is listed under one feature.
+ * The four checked with AI credits have no switch of their own. Complete at compile time: a new
+ * metered feature can't be added without its switches.
  */
 export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditCheckedFeature>, readonly string[]>> = {
   edit_vizzy: ["NEXT_PUBLIC_EDIT_MODE_VIZZY_ENABLED"],
   edit_vizzy_learning: ["EDIT_MODE_VIZZY_LEARNING_ENABLED", "DISTRIBUTE_LEARN_FROM_EDITS_ENABLED"],
-  competitors: ["COMPETITORS_ENABLED", "NEXT_PUBLIC_COMPETITORS_ENABLED"],
-  competitor_articles: ["COMPETITOR_ARTICLES_ENABLED"],
+  competitors: ["COMPETITORS_ENABLED", "NEXT_PUBLIC_COMPETITORS_ENABLED", "COMPETITORS_CHAT_ENABLED"],
+  competitor_articles: ["COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"],
   competitor_finder: ["COMPETITOR_FINDER_ENABLED"],
   brand_search: ["SEARCH_ENABLED"],
   next_up: ["BRAND_MAP_NEXT_UP_ENABLED"],
@@ -102,10 +103,10 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
   article_refresh: ["BLOG_REFRESH_ENABLED", "NEXT_PUBLIC_BLOG_REFRESH_ENABLED"],
   onboarding_voice: ["ONBOARDING_VOICE_ENABLED"],
   raise_kit: ["RAISE_KIT_ENABLED"],
-  translations: ["ASSET_TRANSLATIONS_ENABLED"],
+  translations: ["ASSET_TRANSLATIONS_ENABLED", "PAGE_LANGUAGES_ENABLED"],
   voice_insights: ["VOICE_INSIGHTS_ENABLED"],
   work_keys_write: ["WORK_KEYS_ENABLED"],
-  publishers: ["PUBLISHERS_ENABLED"],
+  publishers: ["PUBLISHERS_ENABLED", "PUBLISHER_SUGGEST_ENABLED"],
   publisher_articles: ["PUBLISHER_ARTICLES_ENABLED"],
 };
 

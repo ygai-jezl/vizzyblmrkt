@@ -47,8 +47,11 @@ import {
  *   resumedAt itself, so it moves from no base, and it reads this copy as that return counts it:
  *   the build's commit and switches as they are, never the document's count from before the gap.
  *   Seen whole (seenAt): GitHub answered all the line needs, or there was nothing to ask, and where
- *   the code is was said. An open pull request or a draft needs only its pull; a merged one its
- *   merge commit's checks while due and a compare that said here or not yet.
+ *   the code is was said for the commit this copy runs. An open pull request or a draft needs only
+ *   its pull; a merged one its merge commit's checks while due and a compare with that commit that
+ *   said here or not yet. Code last compared with another commit isn't seen whole, even when
+ *   nothing asks for the new commit's compare (past the line's watch), so a gap's rollout or
+ *   rollback is never read as a base that way.
  *   - A pull request's rows need its own reading to be a base: until it is seen whole (for the
  *     first time, or for the first time since the gap) its readings write none, however many runs
  *     that takes (a read that failed, was cut short or was left, or a compare that couldn't say,
@@ -440,15 +443,30 @@ function isBase(prev: DeliveryPr | undefined, copy: Pick<LineCopy, "resumedAt">)
 }
 
 /**
- * Whether this run saw the pull request whole: GitHub answered all the line needs from it, or
- * there was nothing to ask, and where its code is was said. An open pull request or a draft needs
- * only its pull, as its head commit's checks only add to the push counter. A merged one needs its
- * merge commit's checks while they are due and a compare that answered: one that couldn't say
- * (this copy's commit unknown, a commit GitHub doesn't have, a compare GitHub won't make, an answer
- * that couldn't be read) keeps where the code was with why, which is no evidence of where it is.
+ * Whether where a pull request's code is was said for the commit this copy runs: always for one
+ * that isn't merged or is in another repo, and for a merged one in this copy's own repo only once
+ * a compare with that commit said here or not yet. Code last compared with another commit (past
+ * the line's watch nothing asks for a new commit's compare), or through a reading that can't say,
+ * wasn't.
  */
-function seenWhole(pr: DeliveryPr, fetched: PrFetch | undefined, asked: boolean): boolean {
+function codeSaid(link: PrLink, pr: DeliveryPr, copy: LineCopy): boolean {
   if (pr.here?.why) return false;
+  if (pr.state !== "merged" || !isOwnPr(link, copy)) return true;
+  return pr.here !== null && pr.here.comparedWith === copy.commit;
+}
+
+/**
+ * Whether this run saw the pull request whole: GitHub answered all the line needs from it, or
+ * there was nothing to ask, and where its code is was said for the commit this copy runs
+ * (codeSaid). An open pull request or a draft needs only its pull, as its head commit's checks only
+ * add to the push counter. A merged one needs its merge commit's checks while they are due and a
+ * compare with this copy's commit that answered: one that couldn't say (this copy's commit
+ * unknown, a commit GitHub doesn't have, a compare GitHub won't make, an answer that couldn't be
+ * read) keeps where the code was with why, which is no evidence of where it is, and none at all
+ * leaves where it was in another commit unsaid.
+ */
+function seenWhole(link: PrLink, pr: DeliveryPr, fetched: PrFetch | undefined, asked: boolean, copy: LineCopy): boolean {
+  if (!codeSaid(link, pr, copy)) return false;
   if (!asked) return true;
   if (!fetched) return false;
   if ((pr.state === "open" || pr.state === "draft") && fetched.pull !== undefined) return true;
@@ -474,7 +492,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
     // Not read this run: only what this copy says moves (where the code is when this copy's commit is unknown).
     const here = hereAfter(link, pr, undefined, input.copy, at);
     const next = here === pr.here ? pr : { ...pr, here };
-    if (seenWhole(next, undefined, asked)) next.seenAt = at;
+    if (seenWhole(link, next, undefined, asked, input.copy)) next.seenAt = at;
     return { pr: next, rows, base };
   }
   // Access is back, as far as YouGrow can tell without GitHub: the wait it named is over.
@@ -521,7 +539,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
 
   pr.here = hereAfter(link, pr, fetched.here, input.copy, at);
   if (got) pr.readAt = at;
-  if (seenWhole(pr, fetched, asked)) pr.seenAt = at;
+  if (seenWhole(link, pr, fetched, asked, input.copy)) pr.seenAt = at;
 
   if (fetched.failed) {
     pr.read = failedRead(prev?.read, fetched.failed, at);

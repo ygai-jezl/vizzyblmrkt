@@ -140,8 +140,11 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
 7. **Rows only from a base, and no Review kind.** One rule decides every row: a move is evidence
    only from a base, a pull request's reading seen whole since the lane last came back. Seen whole
    (`seenAt`) means GitHub answered all the line needs (an open pull request's or a draft's pull; a
-   merged one's merge commit checks while due and a compare that said here or not yet), or there was nothing
-   to ask, and where its code is was said. The lane comes back with any read whose copy can't
+   merged one's merge commit checks while due and a compare with the commit this copy runs that said
+   here or not yet), or there was nothing to ask, and where its code is was said for that commit.
+   Code last compared with another commit isn't seen whole, even when nothing asks for the new
+   commit's compare (past the line's watch, decision 3), so a rollout or rollback during a gap is
+   never read as a base that way. The lane comes back with any read whose copy can't
    show the lane ran within the last day: its first run after it stopped for more than a day (the
    switch off, or a rollback), a read with no copy document at all (the first run ever, a document
    lost, unreadable or under another backend's id, or a copy read that failed), and a Check now or
@@ -232,7 +235,10 @@ copy's own repo, with the build's repo as the fallback.
 - A private own repository stops at Merged, since the compare never asks for code access.
 - A merged pull request whose compare can't say (a private repository, a commit GitHub doesn't
   have, an answer that couldn't be read, a copy that doesn't know its commit) isn't seen whole, so
-  after a gap it writes no rows until a compare answers.
+  after a gap it writes no rows until a compare answers. Nor is one past its watch whose code was
+  last compared with another commit than this copy's: after a gap that changed the commit, its
+  line writes no row (an Off for users included) until its code holds the step and that compare
+  answers.
 - A read with no copy document (its copy read failed, or the document was lost and no run has
   written it again) writes no row and moves no check, even for a move made while the lane ran: it
   can't tell a gap from none. It reads this copy's commit and switches from the build as they are,

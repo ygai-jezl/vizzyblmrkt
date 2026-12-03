@@ -283,6 +283,9 @@ def build_op(
     elif kind == "typed_number":
         op["slide"] = int(slide)
         text("name", name, 60)
+        # Each month needs its own figure: a label or a figure left over would pair the rest wrongly.
+        if len(series_labels or []) != len(series_values or []):
+            op["_problem"] = "series_mismatch"
         run = _series(series_labels, series_values)
         # A run of months shows its last figure: the app checks every one against the person's words.
         op["value"] = run[-1]["value"] if len(run) >= 2 else value
@@ -292,7 +295,7 @@ def build_op(
         if _norm(per) in ("month", "year"):
             op["per"] = _norm(per)
         text("from", source_note, 60)
-        text("quote", quote, 200)
+        text("quote", quote, 400)
         # What it is, by its key as get_raise_doc names it ("mrr", "netBurn"): never lower cased.
         text("about", about, 40)
         if _PERIOD_MONTH.match((period or "").strip()):
@@ -314,6 +317,12 @@ def revise(state: "dict | None", op: "dict | None", note: str = "", version: int
             "status": "error",
             "code": "invalid_change",
             "message": "That change isn't one I can make. Use rewrite, notes, add, remove, move, layout, number, typed_number, refresh_numbers or tool_wanted.",
+        }
+    if op.pop("_problem", None) == "series_mismatch":
+        return {
+            "status": "error",
+            "code": "series_mismatch",
+            "message": "Each month needs its own figure: pass as many series_values as series_labels, in the same order.",
         }
     # A key pasted by mistake never leaves the chat: ask which tool instead.
     if op.get("change") == "tool_wanted" and looks_like_key(str(op.get("tool") or "")):

@@ -184,6 +184,18 @@ def test_a_run_of_months_goes_oldest_first_and_shows_the_last():
     assert len(rc.build_op("typed_number", slide=2, name="Sales", unit="money", series_labels=["A", "", "C"], series_values=[1, 2, 3])["series"]) == 2
 
 
+def test_months_and_figures_that_dont_pair_up_are_refused_before_anything_is_sent(monkeypatch):
+    calls = _capture(monkeypatch)
+    op = rc.build_op("typed_number", slide=2, name="Sales by month", unit="money", quote="4,100 then 5,200", series_labels=["Aug 2026", "Sep 2026", "Oct 2026"], series_values=[4100, 5200])
+    out = rc.revise({"ctxToken": "tok"}, op, "", 3)
+    assert out["code"] == "series_mismatch"
+    assert calls == []
+    # A quote of 12 months said in one message fits.
+    said = "Sales were " + ", ".join(f"£4,{i:03d} in month {i + 1} of 2026" for i in range(12))
+    assert len(said) > 200
+    assert rc.build_op("typed_number", slide=2, name="Sales", value=1, unit="money", quote=said)["quote"] == said
+
+
 def test_tool_wanted_keeps_the_persons_words_and_never_sends_a_key(monkeypatch):
     op = rc.build_op("tool_wanted", slide=5, evidence="Recurring revenue", tool=" Paddle ", value=3)
     assert op == {"change": "tool_wanted", "slide": 5, "evidence": "recurring_revenue", "tool": "Paddle"}

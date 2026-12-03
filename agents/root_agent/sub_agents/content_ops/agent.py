@@ -21,6 +21,7 @@ from .tools.content_tools import (
     get_content_plan,
     rewrite_content_nodes,
 )
+from ...harness.turn_stamp import note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 
 content_ops_agent = LlmAgent(
@@ -33,5 +34,8 @@ content_ops_agent = LlmAgent(
         "posts, newsletters or a programme's content."
     ),
     instruction=build_content_ops_instruction,
+    # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
+    before_model_callback=[note_model_call],
+    after_model_callback=stamp_model_response,
     tools=[get_content_context, draft_content_plan, get_content_plan, rewrite_content_nodes],
 )

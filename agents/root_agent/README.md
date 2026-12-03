@@ -14,7 +14,7 @@ passes tenant/user context and the reasoning mode as **message prefixes**:
 [ctx:{"tenantId":"...","userId":"...","region":"...","traceId":"...","ctxToken":"..."}] [mode:thinking] <user text>
 ```
 
-`before_model_callback` runs three callbacks in order. The first two strip their
+`before_model_callback` runs four callbacks in order. The first two strip their
 prefix before Gemini sees the text:
 1. `callbacks/context_envelope.py` writes the envelope keys into session `state`.
 2. `callbacks/chat_mode.py` sets `thinking_config` (fast = budget 0, thinking = dynamic).
@@ -26,6 +26,8 @@ prefix before Gemini sees the text:
    ONBOARDING_ENABLED is on: without it nothing is added. The block is fetched
    from `/api/agent/business-profile?view=chat` when it changes and cached in
    the process, never in session state. It fails soft: no block, never an error.
+4. `harness/turn_stamp.py` notes the model and the thinking setting the call
+   carries, for the version stamp (below). It does nothing while the stamp is off.
 
 Memory Bank is scoped per tenant per user by the composite `user_id`
 (`{tenantId}_{userId}`) the proxy sends (see `context/memory_config.py`).
@@ -53,7 +55,7 @@ answers with a plain "not switched on" message.
 
 ## Layout
 ```
-agent.py              root LlmAgent: instruction, 3 callbacks, tools, sub-agents
+agent.py              root LlmAgent: instruction, 4 callbacks, the stamp, tools, sub-agents
 __init__.py           exposes root_agent for `adk deploy`
 _project_fix.py       swaps the runtime's project number for AGENT_PROJECT_ID (ADK bug workaround)
 model_config.py       DEFAULT_MODEL (overridden by ROOT_AGENT_MODEL)
@@ -63,9 +65,59 @@ prompts/              base system instruction
 tools/                root FunctionTools (pure *_client.py + ADK wrappers)
 sub_agents/           campaign_ops, lifecycle_ops, content_ops, raise_ops (each with prompts/ and tools/)
 agent_logging/        structured logging
+harness/              Vizzy's version: the hashes (version.py) and the stamp callbacks (turn_stamp.py)
 tests/                unit tests (pure clients; the tool declaration tests need ADK)
 deploy.sh             renders .agent_engine_config.json (not committed), then runs `adk deploy agent_engine`
 ```
+
+## Version stamp and traces
+Each model reply can carry which version of Vizzy made it, so the app can count
+turns by version and compare a prompt, a model or a tool change (ADR-0037). It is
+off unless the engine runs with `VIZZY_STAMP_ENABLED=true`.
+
+At start, `harness/version.py` builds a manifest of 6 hex digit hashes, once:
+
+- `core`: the root's prompt and context texts (`prompts/system_instruction.py`,
+  `context/brand_context.py`, `context/language.py`, `context/business_profile.py`);
+- `code`: every .py file in this package except `tests/`, so a fix to a callback,
+  a tool's body, a client or the wiring is a new version too;
+- one per agent: the root's is `core`, and a sub-agent's covers its description,
+  its `instruction_builder.py` and its `prompts/instruction.py`;
+- one per tool: its name, docstring and parameters, which is what the model reads;
+- `vz`: one id over the ADK version, `core`, `code`, every agent and every tool.
+
+`harness/turn_stamp.py` runs on all 5 agents. Before each model call it notes the
+model and the thinking setting actually sent (last on the root, after `chat_mode.py`).
+After each finished reply it writes the stamp into `custom_metadata["vizzy"]`,
+which ADK copies into the event it streams:
+
+```
+{"s": 1, "vz": "3fa91c", "core": "f20114", "code": "b7e402",
+ "agent": "lifecycle_ops_agent#9c1d2e", "model": "gemini-3.8-flash",
+ "think": "thinking", "adk": "2.2.0", "tools": {"get_usage": "4e5f6a"}}
+```
+
+What moves each hash:
+- a prompt edit moves `core`, `code` and `vz`;
+- a tool's docstring or parameters move that tool, `code` and `vz`;
+- a callback, client or wiring edit, even a comment, moves `code` and `vz` only;
+- the model and the thinking setting never move `vz`: they ride in the stamp.
+
+Only hashes and names are sent: never message text, tool arguments, replies or any
+id of a person or chat. The full manifest is logged once per process as
+"Vizzy version", hashes and names only. Building it never raises: on any failure it
+logs one warning and stamps nothing, so Vizzy always starts and answers.
+
+The app reads the stamp in its chat route while `VIZZY_TRACE_ENABLED` is on
+(`src/lib/agents/vizzyTrace.ts`), and counts each turn into the brand's weekly
+`vw:` document in `loop_days`, in the brand's region, kept 400 days.
+`get_learning` reads the last 8 weeks back to Vizzy.
+
+**Traces** are separate and off by default. `VIZZY_TELEMETRY_ENABLED=true` sends
+spans to Cloud Trace, after `bash infra/agent/setup.sh traces <your-project>`.
+`deploy.sh` always sets both content capture settings to false, so spans hold no
+message text, but they still carry each chat's session and invocation ids, agent
+names, models and timings, outside the brand's region.
 
 ## Local test
 The callbacks keep ADK imports under `TYPE_CHECKING`, so most logic is tested
@@ -92,6 +144,7 @@ upload limit.
 # one time
 python3.12 -m venv agents/.venv
 agents/.venv/bin/pip install -r agents/requirements-deploy.txt
+npm ci                                           # the settings check after a deploy runs with npx tsx
 gcloud auth application-default login
 bash infra/agent/setup.sh all <your-project>     # the agent's service account and roles
 
@@ -106,21 +159,36 @@ PROJECT=<your-project> CANVAS_CALLBACK_URL=https://<your-app-origin> \
 # later deploys update that engine in place
 PROJECT=<your-project> CANVAS_CALLBACK_URL=https://<your-app-origin> AGENT_ENGINE_ID=<engine-id> \
   bash agents/root_agent/deploy.sh
+
+# read only: check the engine holds the settings this script sends
+PROJECT=<your-project> CANVAS_CALLBACK_URL=https://<your-app-origin> AGENT_ENGINE_ID=<engine-id> \
+  bash agents/root_agent/deploy.sh --check
 ```
 
 Keep your values in a file (for example `agent.env` with `PROJECT=`, `CANVAS_CALLBACK_URL=`
 and `AGENT_ENGINE_ID=`) and run `set -a; . ./agent.env; set +a` first. `REGION`,
-`DISPLAY_NAME`, `AGENT_SERVICE_ACCOUNT` and `ROOT_AGENT_MODEL` are optional; the top of
-`deploy.sh` lists them with their defaults. `npm run selfhost -- --project <id> --apply addon:vizzy`
-does all of this for you.
+`DISPLAY_NAME`, `AGENT_SERVICE_ACCOUNT`, `ROOT_AGENT_MODEL`, `VIZZY_STAMP_ENABLED` and
+`VIZZY_TELEMETRY_ENABLED` are optional; the top of `deploy.sh` lists them with their defaults.
+`npm run selfhost -- --project <id> --apply addon:vizzy` does all of this for you, with the stamp
+and traces off. Keep the file outside this folder: `deploy.sh` refuses to run while a .env file
+sits here, since the deploy would upload it and read it as the engine's settings.
 
 `deploy.sh` writes `.agent_engine_config.json` for the project (it is generated, so it is
 not committed): the agent runs as the service account
 `root-agent@<project>.iam.gserviceaccount.com` (`identity_type: SERVICE_ACCOUNT`), with
-`ROOT_AGENT_MODEL`, `CANVAS_CALLBACK_URL` and `AGENT_PROJECT_ID` as runtime env.
+the 9 settings in its `ENV_LINES` list as runtime env: Gemini on Vertex AI and its location,
+`ROOT_AGENT_MODEL`, `CANVAS_CALLBACK_URL`, `AGENT_PROJECT_ID`, `VIZZY_STAMP_ENABLED`, the
+telemetry setting, and both content capture settings, always false. The same list goes in an env file outside this folder, passed with
+`--env_file`. Every deploy replaces the engine's whole env with it, so a value set by hand in the
+console is lost.
 Copy the engine id the first deploy prints into `ROOT_AGENT_RESOURCE_ID` in your
 `apphosting.<env>.yaml`, then roll out the app. The query endpoint needs about 1 to 2
 minutes to warm up after "Deployed" (a 404 until then).
+
+After a deploy, `deploy.sh` prints the engine id first, then runs the read only check
+(`scripts/vizzy-engine-check.ts`): exit 0 means the settings match, and exit 3 means
+the engine was deployed but the check failed. The check reads settings, not answers:
+send one chat turn to see Vizzy answer.
 
 **requirements.txt gotchas:**
 - Pin `google-adk` to exactly the local `adk --version`. The container launcher

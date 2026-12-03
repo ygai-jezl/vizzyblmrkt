@@ -44,6 +44,16 @@ PROJECT=<id> CANVAS_CALLBACK_URL=https://<app-origin> bash agents/root_agent/dep
 - Without `AGENT_ENGINE_ID` it creates a new engine; with it, it updates that engine in place.
 - `infra/agent/setup.sh all <project>` makes the agent's service account first (ask first too).
   `npm run selfhost -- --project <id> --apply addon:vizzy` does both steps.
+- The engine's settings are one list in `deploy.sh` (`ENV_LINES`), and every deploy replaces the
+  engine's whole list with it. Never edit the engine's settings by hand: the next deploy drops them.
+- `VIZZY_STAMP_ENABLED` and `VIZZY_TELEMETRY_ENABLED` are `deploy.sh` inputs, `true` or `false`,
+  default `false`. The first stamps each model reply with Vizzy's version (`harness/`); the second
+  sends traces to Cloud Trace and needs `infra/agent/setup.sh traces <project>` first (ask first).
+  Message text is never captured either way.
+- After a deploy it prints the engine id, then runs a read only settings check
+  (`scripts/vizzy-engine-check.ts`). `deploy.sh --check` runs the check alone. Exit 3 means
+  deployed, but the check failed: the engine exists, so fix what the check says and never deploy
+  again without its `AGENT_ENGINE_ID`.
 
 ## Gotchas
 
@@ -51,3 +61,10 @@ PROJECT=<id> CANVAS_CALLBACK_URL=https://<app-origin> bash agents/root_agent/dep
 - `requirements.txt`: pin `google-adk` to the local `adk --version`, keep the `[a2a]` extra,
   and don't pin `google-genai` or `aiplatform`.
 - `DEFAULT_MODEL` in `model_config.py` and `ROOT_AGENT_MODEL` in `deploy.sh` move together.
+- Never leave a .env file in this folder. The deploy would upload it and read it as the engine's
+  settings, so `deploy.sh` refuses to run while one is here. Keep settings in a file outside it.
+- The version's code hash covers every .py file here except `tests/`, so any edit, even a comment,
+  makes a new version (vz). A new agent needs both stamp callbacks from `harness/turn_stamp.py`,
+  as the other agents have; `src/lib/agents/vizzyStampWiring.test.ts` checks them in CI.
+- The deployed image runs Python 3.11 while the local venv is 3.12. Tests never pin a hash: the
+  engine's "Vizzy version" log line is the deployed version.

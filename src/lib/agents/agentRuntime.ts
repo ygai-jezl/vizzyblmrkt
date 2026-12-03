@@ -454,7 +454,12 @@ type VertexPart = {
   functionResponse?: { name?: string; response?: Record<string, unknown> };
   function_response?: { name?: string; response?: Record<string, unknown> };
 };
-type VertexEvent = {
+/**
+ * One ADK event from the engine's stream. Every field may be missing or, from a stream we don't
+ * control, of another shape, so readers outside the ones here guard each read
+ * (src/lib/agents/vizzyTrace.ts).
+ */
+export type VertexEvent = {
   content?: { role?: string; parts?: VertexPart[] };
   partial?: boolean;
   /** One model call's tokens (Agent Engine sends ADK events as snake_case JSON). */
@@ -464,6 +469,17 @@ type VertexEvent = {
   modelVersion?: string;
   /** The agent that wrote the event (ADK): the root agent, or one of its helpers. */
   author?: string;
+  /** Vizzy's version stamp rides here under `vizzy` (VIZZY_STAMP_ENABLED; src/lib/types/vizzyTrace.ts). */
+  custom_metadata?: Record<string, unknown>;
+  customMetadata?: Record<string, unknown>;
+  /** What ADK puts here when a model call ended with no content: a finish or block reason, such as SAFETY. */
+  error_code?: string;
+  errorCode?: string;
+  /** The model's finish reason, such as STOP or MAX_TOKENS. */
+  finish_reason?: string;
+  finishReason?: string;
+  /** An error record in place of an event. Its words are never read. */
+  error?: unknown;
 };
 
 /** A stream event's token counts, under either spelling. */

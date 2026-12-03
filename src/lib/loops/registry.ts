@@ -451,6 +451,8 @@ export const LOOP_RULES = {
   shardDays: 70,
   /** A folded week is kept 2 years after it ends, so checks and results can reach back across seasons. */
   foldedKeepDays: 730,
+  /** Vizzy's weekly counts by version are kept 400 days after the week ends, so a week compares with the same week a year before. */
+  vizzyWeekDays: 400,
 
   // ----- Stamps (src/lib/loops/stamp.ts) -----
   /** A stamp handed to the browser is good for 7 days, time to save a draft later that week, and a copied one soon stops counting. */

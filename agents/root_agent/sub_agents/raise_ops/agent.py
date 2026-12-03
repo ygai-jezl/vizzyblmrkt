@@ -15,6 +15,7 @@ from google.adk.agents import LlmAgent
 
 from .instruction_builder import build_raise_ops_instruction
 from .tools.raise_tools import draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc
+from ...harness.turn_stamp import note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 
 raise_ops_agent = LlmAgent(
@@ -27,5 +28,8 @@ raise_ops_agent = LlmAgent(
         "show investors or lenders."
     ),
     instruction=build_raise_ops_instruction,
+    # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
+    before_model_callback=[note_model_call],
+    after_model_callback=stamp_model_response,
     tools=[draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc],
 )

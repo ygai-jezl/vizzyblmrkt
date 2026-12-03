@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chatDaysWords, DEFAULT_VIZZY_CHAT_DAYS, isVizzyChatExpiryEnabled, MAX_VIZZY_CHAT_DAYS, vizzyChatDays, vizzyChatExpiryDays } from "./flags";
+import { chatDaysWords, DEFAULT_VIZZY_CHAT_DAYS, isVizzyChatExpiryEnabled, isVizzyTraceEnabled, MAX_VIZZY_CHAT_DAYS, vizzyChatDays, vizzyChatExpiryDays } from "./flags";
 
 // VIZZY_CHAT_EXPIRY_ENABLED (ADR-0035): on only at exactly "true", and the days a chat is kept.
 
@@ -20,6 +20,18 @@ describe("the chat expiry switch", () => {
     expect(vizzyChatExpiryDays()).toBeNull();
     vi.stubEnv("VIZZY_CHAT_EXPIRY_ENABLED", "true");
     expect(vizzyChatExpiryDays()).toBe(30);
+  });
+});
+
+describe("the Vizzy trace switch", () => {
+  it("is on only at exactly \"true\", and off when unset", () => {
+    expect(isVizzyTraceEnabled()).toBe(false);
+    vi.stubEnv("VIZZY_TRACE_ENABLED", "true");
+    expect(isVizzyTraceEnabled()).toBe(true);
+    for (const v of ["", "TRUE", "1", "yes", "true "]) {
+      vi.stubEnv("VIZZY_TRACE_ENABLED", v);
+      expect(isVizzyTraceEnabled(), v).toBe(false);
+    }
   });
 });
 

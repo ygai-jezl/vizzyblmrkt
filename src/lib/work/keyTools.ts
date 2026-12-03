@@ -15,7 +15,7 @@ import { filtersOf, LogEntryBodySchema, LIST_STATUSES } from "./inputs";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { isExpiringWorkKey, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyDayCounter } from "./keys/types";
 import { reserveKeyDay } from "./keys/service";
-import { KEY_CALL_MESSAGES, KEY_CAN, KEY_NOTE, keyExpiresNotice, keySeesLine, keyWaitsLine, type KeyCallRefusal } from "./keys/words";
+import { KEY_CALL_MESSAGES, KEY_CAN, keyExpiresNotice, keyNote, keySeesLine, keyWaitsLine, type KeyCallRefusal } from "./keys/words";
 import { addLogEntry, logDay } from "./log";
 import { partsLeftWords, partWords, textPart } from "./parts";
 import { askPlanApproval, readPlan, SavePlanInputSchema, savePlan } from "./plans";
@@ -1218,5 +1218,5 @@ export async function runKeyTool(call: KeyToolCall, name: string, args: Record<s
   const now = nowOf(call.deps);
   const notice = isExpiringWorkKey(call.key, now) ? keyExpiresNotice(dayIn(call.key.expiresAt, call.scope.session.timeZone)) : null;
   const passSession = t.kind === "write" && cs.ambiguous ? { sessionNotice: SESSION_AGENT_LINES.passSession } : {};
-  return { ok: true, value: { ...r.value, ...passSession, ...(notice ? { notice } : {}), note: KEY_NOTE } };
+  return { ok: true, value: { ...r.value, ...passSession, ...(notice ? { notice } : {}), note: keyNote(isWorkDeliveryEnabled()) } };
 }

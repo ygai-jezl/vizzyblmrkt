@@ -231,7 +231,7 @@ export function taskLine(
   const t = v.task;
   const origin = originParts(t.origin, t.createdAt, o.timeZone, NOBODY, o.names ?? {}, null);
   const waitingFor = v.blockers.flatMap((b) => ("ref" in b && b.status !== "done" && b.status !== "dropped" ? [`#${b.ref} ${b.title}`] : "hidden" in b ? ["a task you can't see"] : []));
-  const titles = pullRequestTitles(v.delivery);
+  const titles = pullRequestTitles(v.delivery ?? null);
   return {
     id: t.id,
     ref: `#${t.ref}`,

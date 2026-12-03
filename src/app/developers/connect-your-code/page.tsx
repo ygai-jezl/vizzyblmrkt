@@ -14,9 +14,8 @@ export default function ConnectYourCodeDocs() {
   // Connecting authorises first and lists installs that already exist (GITHUB_APP_LINK_ENABLED).
   const linking = isGitHubAppLinkEnabled();
   // Work's delivery line (WORK_DELIVERY_ENABLED, ADR-0038): the app also reads pull requests, checks
-  // and commit statuses, and the rows below say what that reads and keeps. With it off, the two
-  // sentences on what the app asks for stay true either way: an app made from this version asks for
-  // the three reads too, one made before asks for code and metadata only.
+  // and commit statuses, and the rows below say what that reads and keeps. With it off, the page is
+  // word for word as it was before the line.
   const delivery = isWorkDeliveryEnabled();
   return (
     <article>
@@ -36,7 +35,7 @@ export default function ConnectYourCodeDocs() {
                 [
                   "Can",
                   "",
-                  "Read the number, title, state, branch, commit ids and check results of pull requests linked to a Work task, about every 10 minutes while they are open.",
+                  "Read the number, title, state, branch, commit ids and check results of pull requests linked to a Work task: about every 10 minutes while they are open, and after a merge its checks and whether this copy of YouGrow runs it, for up to 90 days.",
                 ],
               ] as Array<[string, string, string]>)
             : []),
@@ -86,8 +85,7 @@ export default function ConnectYourCodeDocs() {
             </>
           ) : (
             <>
-              asking for <strong>read access to code and metadata</strong>. An app made by a newer version of YouGrow also asks
-              to read pull requests, checks and commit statuses. It asks for nothing it could write with.
+              asking for <strong>read access to code and metadata</strong>, and nothing else.
             </>
           )}
         </li>
@@ -137,10 +135,8 @@ ${
     ? `It asks only for read access to code, metadata, pull requests, checks
 and commit statuses, and only for the repositories we choose. It can't
 push, open pull requests or change settings.`
-    : `It asks only for read access, and only for the repositories we choose:
-to code and metadata, and on an app made by a newer version of YouGrow
-to pull requests, checks and commit statuses too. It can't push, open
-pull requests or change settings.`
+    : `It asks only for read access to code and metadata, and only for the
+repositories we choose. It can't push, open pull requests or change settings.`
 }
 Details: ${origin}/developers/connect-your-code`}</Code>
 

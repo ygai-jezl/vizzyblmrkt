@@ -113,7 +113,7 @@ describe("the task page with the delivery line", () => {
     vi.stubEnv("WORK_DELIVERY_ENABLED", "false");
     const off = (await taskScreen(await w.scope(PEOPLE.nina), t.ref, w.deps))!;
     expect(off).toMatchObject({ workDelivery: false, delivery: null });
-    expect(off.page.delivery).toBeNull();
+    expect(off.page).not.toHaveProperty("delivery");
   });
 
   it("names this copy's repo and commit to owners and admins only", async () => {

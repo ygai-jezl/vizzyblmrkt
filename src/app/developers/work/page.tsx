@@ -9,12 +9,12 @@ import { HOOK_CLOUD_ENTRIES_LINE, TRANSCRIPT_LIMITS } from "@/lib/work/sessions/
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { AGENT_STEPS, SESSION_STEPS, SESSION_STEPS_INTRO } from "@/lib/work/agentGuide";
-import { isWorkKeysEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { KEY_TOOLS } from "@/lib/work/keyTools";
 import { connectLines, KEY_VARIABLE, keyBlock, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_CALL_LIMITS as LIMITS, WORK_KEY_EXPIRY_DAYS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
 import { WORK_KEY_LENGTH } from "@/lib/work/keys/token";
-import { KEY_NOTE } from "@/lib/work/keys/words";
+import { keyNote } from "@/lib/work/keys/words";
 import { WORK_LIMITS } from "@/lib/work/types";
 
 const n = (x: number) => x.toLocaleString("en-GB");
@@ -37,6 +37,8 @@ export default function WorkDocs() {
   const auth = `-H "Authorization: Bearer $${KEY_VARIABLE}"`;
   const day = WORK_KEY_LIMITS.day;
   const errorRow = (e: (typeof WORK_GATE_ERRORS)[number]): [string, string, string] => [e.code, String(e.status), e.where === "mcp" ? `${e.message} (MCP only)` : e.message];
+  // Work's delivery line (WORK_DELIVERY_ENABLED, ADR-0038): a pull request's title comes quoted too, by GitHub.
+  const delivery = isWorkDeliveryEnabled();
   return (
     <article>
       <H1>Work for coding agents</H1>
@@ -123,10 +125,19 @@ export default function WorkDocs() {
       />
       <UL>
         <li>
-          Every answer carries <C>note</C>: &quot;{KEY_NOTE}&quot;
+          Every answer carries <C>note</C>: &quot;{keyNote(delivery)}&quot;
         </li>
         <li>
-          Text a coding agent, Vizzy or an import wrote comes back in <C>quoted</C> blocks, each with <C>by</C>: who wrote it.
+          {delivery ? (
+            <>
+              Text a coding agent, Vizzy or an import wrote, and a pull request&apos;s title from GitHub (<C>by</C> kind{" "}
+              <C>github</C>), comes back in <C>quoted</C> blocks, each with <C>by</C>: who wrote it.
+            </>
+          ) : (
+            <>
+              Text a coding agent, Vizzy or an import wrote comes back in <C>quoted</C> blocks, each with <C>by</C>: who wrote it.
+            </>
+          )}
           A task&apos;s own words are what people wrote. <C>get_task</C> leaves out other keys&apos; log entries unless{" "}
           <C>include</C> is <C>other_keys</C>.
         </li>

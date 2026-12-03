@@ -6,7 +6,7 @@ import { MCP_SERVER_VERSIONS } from "@/lib/connectors/mcp/server";
 import { GATE_STATES } from "@/lib/work/buildGate";
 import { AGENT_STEPS, SESSION_STEPS, SESSION_STEPS_INTRO } from "@/lib/work/agentGuide";
 import { inputSchemaOf, KEY_READ_TOOLS, KEY_TOOLS } from "@/lib/work/keyTools";
-import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { KEY_CALL_MESSAGES, KEY_NOTE, KEY_NOTE_DELIVERY, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { invalidInput, refuse } from "@/lib/work/result";
 import { WORK_MESSAGES, type WorkRefusal } from "@/lib/work/words";
 import { REMOVED_KINDS, removedLabel } from "@/lib/work/sessions/scan";
@@ -171,5 +171,18 @@ describe("/developers/work (WORK_KEYS_ENABLED)", () => {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }
+  });
+
+  it("names GitHub's quoted titles, in the note and the quoted blocks, only while the delivery line is on", async () => {
+    const { pageMarkdown } = await load(true);
+    const off = pageMarkdown("work", ORIGIN)!;
+    expect(off).toContain(`Every answer carries \`note\`: "${KEY_NOTE}"`);
+    expect(off).toContain("Text a coding agent, Vizzy or an import wrote comes back in `quoted` blocks, each with `by`: who wrote it.");
+    expect(off).not.toContain("GitHub (`by`");
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+    const on = pageMarkdown("work", ORIGIN)!;
+    expect(on).toContain(`Every answer carries \`note\`: "${KEY_NOTE_DELIVERY}"`);
+    expect(on).toContain("Text a coding agent, Vizzy or an import wrote, and a pull request's title from GitHub (`by` kind `github`), comes back in `quoted` blocks, each with `by`: who wrote it.");
+    for (const line of on.split("\n")) expect(dashesIn(line), line).toEqual([]);
   });
 });

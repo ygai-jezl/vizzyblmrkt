@@ -121,11 +121,26 @@ describe("what Work answers", () => {
     });
   }
 
+  it("has no delivery key anywhere in a Work answer with the switch off", async () => {
+    const t = await add({ title: "Shared notebooks", brandId: LUMEN_US, typedLinks: [PR] });
+    await writeLine(t, aLine());
+    const nina = await w.scope(PEOPLE.nina);
+    const whole = [
+      value(await listTasks(nina, filtersOf(new URLSearchParams("")), w.deps)),
+      value(await taskPage(nina, t.ref, w.deps)),
+      value(await edit(t.ref, { notes: "Waiting on review" })),
+    ];
+    for (const a of whole) {
+      const keys = keysIn(a);
+      for (const k of ["delivery", "deliveryNextAt"]) expect(keys.has(k), k).toBe(false);
+    }
+  });
+
   it("gives each view the line's summary only while the switch is on, with the GitHub account for owners and admins only", async () => {
     const t = await add({ title: "Shared notebooks", brandId: LUMEN_US, typedLinks: [PR] });
     await writeLine(t, aLine());
     const page = async (who: TenantContext) => value(await taskPage(await w.scope(who), t.ref, w.deps));
-    expect((await page(PEOPLE.nina)).delivery).toBeNull();
+    expect(await page(PEOPLE.nina)).not.toHaveProperty("delivery");
     deliveryOn();
     const owner = (await page(PEOPLE.nina)).delivery!;
     expect(owner.prs[0]).toMatchObject({ number: 118, repo: REPO, waiting: { why: "permission" }, account: "lumen-example", step: null, title: "Shared notebooks" });

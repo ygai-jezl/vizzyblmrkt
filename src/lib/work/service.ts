@@ -311,10 +311,11 @@ export interface WorkTaskView {
   checkTask: TaskMention | null;
   fromVizzy: boolean;
   /**
-   * Where the task's pull requests are (ADR-0038), while WORK_DELIVERY_ENABLED is on and the task
-   * links one; null otherwise. The narrow summary, never the stored line.
+   * Where the task's pull requests are (ADR-0038): while WORK_DELIVERY_ENABLED is on, the narrow
+   * summary for a task that links one, else null; never the stored line. With the switch off the
+   * key isn't there at all, so a Work answer is as it was before the line.
    */
-  delivery: DeliverySummary | null;
+  delivery?: DeliverySummary | null;
 }
 
 /** The measure a task's check asks about, when a measure set the check. */
@@ -359,7 +360,7 @@ function viewOf(scope: WorkScope, task: WorkTask, map: ReadonlyMap<string, WorkT
     }),
     checkTask: task.check?.taskId ? mention(scope, map, task.check.taskId) : null,
     fromVizzy: task.origin.kind === "suggestion" && task.origin.agent === "vizzy",
-    delivery: isWorkDeliveryEnabled() ? deliverySummary(task, { admin: scope.owner || scope.canDelete }) : null,
+    ...(isWorkDeliveryEnabled() ? { delivery: deliverySummary(task, { admin: scope.owner || scope.canDelete }) } : {}),
   };
 }
 

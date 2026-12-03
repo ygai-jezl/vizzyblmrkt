@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DELIVERY_COPY, readDeliveryCopy, writeDeliveryCopy } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { buildFacts, copyDocId, isOwnRepoLink, nextCopy, observeCopy, ownRepo, readThisCopy, switchReading, type BuildFacts, type CopyReading } from "./copy";
+import { lineCopyOf } from "./lane";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -125,6 +126,44 @@ describe("the copy's commit and switches over lane runs", () => {
     expect(c.switches).toEqual({ WORK_ENABLED: { on: true, since: at(10).toISOString() } });
   });
 
+  it("counts a switch the build stops or starts listing on two readings, as the commit it comes with", () => {
+    const S = "SHARED_NOTEBOOKS_ENABLED";
+    const C = "c".repeat(40);
+    const D = "d".repeat(40);
+    const env = () => "true";
+    const listing = (commit: string, listed: boolean) => ({ facts: facts({ commit, switches: new Set(listed ? [S] : []) }), reading: reading({ commit, switches: { [S]: listed ? true : null } }) });
+    const view = (doc: ReturnType<typeof nextCopy>["copy"], commit: string, listed: boolean, t: Date) => {
+      const c = lineCopyOf(doc, listing(commit, listed).facts, t, env, () => false);
+      return `${({ [A]: "A", [B]: "B", [C]: "C", [D]: "D" } as Record<string, string>)[c.commit ?? ""] ?? "none"} ${c.switchOf(S).state}`;
+    };
+    // A lists S, on, counted on two readings.
+    let c = nextCopy(null, listing(A, true).reading, T0).copy;
+    c = nextCopy(c, listing(A, true).reading, at(10)).copy;
+    // One run on an instance whose build (B) doesn't list S, as during a rollout: S stays on, pending.
+    const blip = nextCopy(c, listing(B, false).reading, at(20)).copy;
+    expect(blip.switches[S]).toEqual({ on: true, since: null, pending: { on: null, firstSeenAt: at(20).toISOString() } });
+    expect(view(blip, B, false, at(20))).toBe("A on");
+    // Back on A: nothing moved.
+    expect(nextCopy(blip, listing(A, true).reading, at(30)).copy.switches[S]).toEqual({ on: true, since: null });
+    // B rolled out for good (S retired or renamed): it counts with B, on B's second reading.
+    const gone = nextCopy(blip, listing(B, false).reading, at(30)).copy;
+    expect(gone.switches[S]).toEqual({ on: null, since: at(20).toISOString() });
+    expect(view(gone, B, false, at(30))).toBe("B not_here");
+    // C lists S again: not here until C counts, then on with it, never paired with B.
+    const back = nextCopy(gone, listing(C, true).reading, at(40)).copy;
+    expect(view(back, C, true, at(40))).toBe("B not_here");
+    expect(view(nextCopy(back, listing(C, true).reading, at(50)).copy, C, true, at(50))).toBe("C on");
+    // Two rollouts that both list S before either counts: S waits for the commit it comes with.
+    const onC = nextCopy(back, listing(D, true).reading, at(50)).copy;
+    expect(view(onC, D, true, at(50))).toBe("B not_here");
+    expect(view(nextCopy(onC, listing(D, true).reading, at(60)).copy, D, true, at(60))).toBe("D on");
+    // On leaves once two readings in a row aren't on, whatever each says: an old instance, then the switch turned off.
+    const offRead = { ...listing(A, true).reading, switches: { [S]: false } };
+    const left = nextCopy(blip, offRead, at(30)).copy;
+    expect(left.switches[S]).toEqual({ on: false, since: at(30).toISOString() });
+    expect(lineCopyOf(left, listing(A, true).facts, at(30), () => "false", () => false).switchOf(S).state).toBe("off");
+  });
+
   it("restarts the seed when the lane last ran more than half an hour ago", () => {
     const c = { ...nextCopy(null, reading(), T0).copy, seed: { us: { after: "task_9", doneAt: null } } };
     expect(nextCopy(c, reading(), at(20)).seedRestarted).toBe(false);
@@ -191,8 +230,9 @@ describe("observing the copy", () => {
     const write: typeof writeDeliveryCopy = (id, plan) => writeDeliveryCopy(id, plan, db);
     const readEnv = vi.fn((n: string) => (n === "WORK_ENABLED" ? "true" : "false"));
     vi.stubEnv("K_SERVICE", "acme-dev");
-    const first = await observeCopy(T0, { facts: facts(), readEnv, write, switchNames: ["WORK_ENABLED", "GEMINI_API_KEY", "WORK_ENABLD"], appReads: true });
-    expect(first.copy.switches).toEqual({ WORK_ENABLED: { on: true, since: null } });
+    const first = await observeCopy(T0, { facts: facts(), readEnv, write, switchNames: ["WORK_ENABLED", "GEMINI_API_KEY", "WORK_ENABLD", "not a switch"], appReads: true });
+    // A name the build doesn't list is kept as not here, never read, so a build that lists it later counts it on two readings.
+    expect(first.copy.switches).toEqual({ WORK_ENABLED: { on: true, since: null }, GEMINI_API_KEY: { on: null, since: null }, WORK_ENABLD: { on: null, since: null } });
     expect(readEnv.mock.calls.map((c) => c[0])).toEqual(["WORK_ENABLED"]);
     expect(db.raw(DELIVERY_COPY, "acme-dev")).toMatchObject({ commit: A, repo: "acme/yougrow", appReads: { ok: true }, laneRanAt: T0.toISOString() });
     expect(db.raw(DELIVERY_COPY, "local")).toBeUndefined();

@@ -181,7 +181,7 @@ export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, now: Da
     ownRepo: ownRepo(facts),
     switchOf: (name) => {
       const s = counted?.switches[name];
-      if (s) return { state: s.on ? "on" : "off", since: s.since };
+      if (s) return { state: s.on === null ? "not_here" : s.on ? "on" : "off", since: s.since };
       return { state: switchReading(name, readEnv, facts), since: null };
     },
     heldBack,

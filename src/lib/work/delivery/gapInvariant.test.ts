@@ -30,12 +30,13 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  *
  * The oracle keeps its own marks, never the line's:
  * - Its own count of this copy: the commit and each switch a lane run records, counted on a second
- *   reading, at once when the lane comes back or for a switch read for the first time; a switch the
- *   document doesn't keep reads live, a switch the run's build doesn't list is no longer kept, and
- *   a read with no document, or one during a gap (the lane comes back with it, and its return
- *   counts the build at once), reads the build as it is. The
- *   line must read this copy as that count says, and the step the world says, the truth of every
- *   row and where an Off for users is asked for all come from it, never from lineCopyOf.
+ *   reading, at once when the lane comes back or for a switch read for the first time; a switch's
+ *   value is on, off or not here (the run's build doesn't list it), so a build that adds or drops
+ *   one moves it on two readings too; a switch the document doesn't keep reads live, and a read
+ *   with no document, or one during a gap (the lane comes back with it, and its return counts the
+ *   build at once), reads the build as it is. The line must read this copy as that count says, and
+ *   the step the world says, the truth of every row and where an Off for users is asked for all
+ *   come from it, never from lineCopyOf.
  * - A world change is a gap change when the next lane run that records this copy came more than
  *   BASELINE_GAP_MS after the last one, on the oracle's own clock: every change since that last
  *   run, and every change made during the gap, which starts as soon as an event comes later than
@@ -81,8 +82,8 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  *   never moves into In this copy or On for users for code the counted commit doesn't hold, or a
  *   switch it counts off. An off_for_users row that no code leaving explains needs a switch the
  *   line had on to have been off in the world since the line was last written (turned off, or the
- *   build deployed no longer lists it), unless that write had no copy document (ADR-0038 accepts
- *   the count catching up after one). A moved check comes only with an on_for_users row and only
+ *   build deployed, or one an instance still serving the lane runs, doesn't list it), unless that
+ *   write had no copy document (ADR-0038 accepts the count catching up after one). A moved check comes only with an on_for_users row and only
  *   the first time On for users is observed; a read that saw every pull request whole gives the
  *   step the world says; and the model's gap and seen whole agree with the copy's resumed, the
  *   line's resumedAt and its seenAt.
@@ -768,25 +769,29 @@ function readsFor(
 // ---------------------------------------------------------------- this copy, as the oracle counts it
 
 /**
- * The oracle's own count of this copy, as lane runs record it: a new commit or switch value counts
- * on its second reading, at once when the lane comes back (or the document starts afresh), and a
- * switch read for the first time counts at once.
+ * The oracle's own count of this copy, as lane runs record it: a new commit or switch value (on,
+ * off, or not here for a name the run's build doesn't list) counts on its second reading, at once
+ * when the lane comes back (or the document starts afresh), and a switch read for the first time
+ * counts at once. A switch counts on only on a reading of the commit counted with it, and on leaves
+ * once two readings in a row aren't on.
  */
+type SwValue = "on" | "off" | "not_here";
 interface Count {
   commit: number;
   pending: number | null;
-  sw: Readonly<Record<string, { on: boolean; pending: boolean }>>;
+  sw: Readonly<Record<string, { v: SwValue; pending: SwValue | null }>>;
 }
 
 function countNext(c: Count | null, resumed: boolean, w: World, names: readonly string[], build: number): Count {
   const d = build;
   const fresh = c === null || resumed;
   const commit = fresh || d === c.commit || c.pending === d ? d : c.commit;
-  const sw: Record<string, { on: boolean; pending: boolean }> = {};
+  const sw: Record<string, { v: SwValue; pending: SwValue | null }> = {};
   for (const n of names) {
-    const v = w.sw[n] === true;
+    const v = readIn(w, d, n);
     const p = c?.sw[n];
-    sw[n] = !p || fresh || p.on === v || p.pending ? { on: v, pending: false } : { on: p.on, pending: true };
+    const counts = !p || fresh || p.v === v || (p.pending !== null && (p.v === "on" ? v !== "on" && p.pending !== "on" : p.pending === v && (v !== "on" || commit === d)));
+    sw[n] = counts ? { v, pending: null } : p.pending === v ? p : { v: p.v, pending: v };
   }
   return { commit, pending: commit === d ? null : d, sw };
 }
@@ -802,7 +807,7 @@ interface View {
 function viewOf(w: World, cnt: Count | null, blind: boolean, build = w.deployed): View {
   const live = (n: string) => readIn(w, build, n);
   if (blind || !cnt) return { commit: COMMITS[build]!, sw: live, live: () => true };
-  return { commit: COMMITS[cnt.commit]!, sw: (n) => (cnt.sw[n] ? (cnt.sw[n].on ? "on" : "off") : live(n)), live: (n) => !cnt.sw[n] };
+  return { commit: COMMITS[cnt.commit]!, sw: (n) => cnt.sw[n]?.v ?? live(n), live: (n) => !cnt.sw[n] };
 }
 
 const NO_DOC = {};
@@ -825,12 +830,13 @@ function kept<T>(store: WeakMap<object, Map<number, T>>, doc: DeliveryCopy | nul
   return v;
 }
 
-/** nextCopy over the switches named, as observeCopy records them. Pure, so kept for siblings that ask the same. */
+/** nextCopy over the switches named, as observeCopy records them (not here, null, for one the build doesn't list). Pure, so kept for siblings that ask the same. */
 function copyStepOf(doc: DeliveryCopy | null, w: World, names: readonly string[], at: number, build: number): CopyStep {
   const key = ((at * 4 + build) * 4 + w.lists[build]!) * 16 + bits((n) => names.includes(n)) * 4 + bits((n) => names.includes(n) && w.sw[n] === true);
   return kept(COPY_STEPS, doc, key, () => {
     const f = factsOf(w, build);
-    return nextCopy(doc, { commit: f.commit, repo: f.repo, branch: f.branch, from: f.from, switches: Object.fromEntries(names.map((n) => [n, w.sw[n] === true])), appReads: true }, new Date(at));
+    const switches = Object.fromEntries(names.map((n) => [n, listedIn(w, build, n) ? w.sw[n] === true : null]));
+    return nextCopy(doc, { commit: f.commit, repo: f.repo, branch: f.branch, from: f.from, switches, appReads: true }, new Date(at));
   });
 }
 
@@ -1306,7 +1312,8 @@ function worldChange(s: State, e: WorldEv, at: number): State {
  * counts the copy itself.
  */
 function recordRun(s: State, at: number, problems: Problem[], build = s.world.deployed): State {
-  const names = [...new Set([...s.world.named, ...Object.keys(s.copy?.switches ?? {})])].filter((n) => listedIn(s.world, build, n));
+  // Every name the task asks about and the document keeps, listed by the build or not (observeCopy).
+  const names = [...new Set([...s.world.named, ...Object.keys(s.copy?.switches ?? {})])];
   const c = copyStepOf(s.copy, s.world, names, at, build);
   if (s.copy && c.resumed !== (s.phase === "inGap")) problems.push({ assertion: "model", what: "this copy's resumed differs from the model's gap", detail: `resumed ${c.resumed}` });
   const resumed = !s.copy || s.phase === "inGap";
@@ -1498,7 +1505,9 @@ function step(s0: State, e: Ev, fam: Family): Outcome | null {
     // and reads this copy with that build's commit and switch list.
     const build = st.world.before!;
     reach("a lane run on an instance still on the build before");
-    st = recordRun({ ...st, tags: plus(st.tags, TAG_BLIP) }, at, problems, build);
+    // That instance serves users too: a switch its build doesn't have on is off for them, since the line was last written.
+    const swOff = Object.fromEntries([S1, S2].map((n) => [n, st.swOff[n] === true || readIn(st.world, build, n) !== "on"]));
+    st = recordRun({ ...st, tags: plus(st.tags, TAG_BLIP), swOff }, at, problems, build);
     rc = recordedRead(st, at, build);
   } else if (e.t === "unsure") {
     // Its copy write went through but answered with an error: the lane's catch keeps the copy it
@@ -1749,7 +1758,7 @@ function githubEvents(s: State, fam: Family): Array<GitHubEv | null> {
 function recordMoves(s: State): boolean {
   if (!s.copy || !s.cnt || s.phase === "inGap" || s.now + RUN_MS - s.recordAt > BASELINE_GAP_MS) return true;
   if (s.cnt.commit !== s.world.deployed) return true;
-  return [...new Set([...s.world.named, ...Object.keys(s.cnt.sw)])].some((n) => !s.cnt!.sw[n] || s.cnt!.sw[n]!.on !== (s.world.sw[n] === true));
+  return [...new Set([...s.world.named, ...Object.keys(s.cnt.sw)])].some((n) => !s.cnt!.sw[n] || s.cnt!.sw[n]!.v !== readIn(s.world, s.world.deployed, n));
 }
 
 /**

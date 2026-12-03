@@ -8,12 +8,14 @@ import { z } from "zod";
  * lane's own cursors. Pure: shapes only.
  *
  * A new commit or switch value counts once two lane runs see it (`pending` holds the first), so a
- * rollout's old and new instances can't flip it back and forth; `since` is the first of the two.
- * The first values the copy ever reads are a baseline, with `since` null, and so are the values the
- * lane's first run after a gap of more than a day reads (`resumedAt`).
+ * rollout's old and new instances can't flip it back and forth; `since` is the first of the two. A
+ * switch's value is on, off, or not here (`on: null`) when the build doesn't list it, so a switch a
+ * build adds or drops counts on two readings too, with the commit it comes with. The first values
+ * the copy ever reads are a baseline, with `since` null, and so are the values the lane's first run
+ * after a gap of more than a day reads (`resumedAt`).
  */
 
-/** Switch readings the copy keeps, at most: only names that tasks ask about. */
+/** Switch readings the copy keeps, at most: only names that tasks ask about, listed by the build or not. */
 export const MAX_COPY_SWITCHES = 200;
 
 const At = z.string().max(40);
@@ -23,9 +25,10 @@ const Branch = z.string().max(200);
 export const COPY_FROM = ["file", "git", "none"] as const;
 
 export const CopySwitchSchema = z.object({
-  on: z.boolean(),
+  /** On or off, or null when the build doesn't list it (not here). */
+  on: z.boolean().nullable(),
   since: At.nullable().default(null),
-  pending: z.object({ on: z.boolean(), firstSeenAt: At }).optional(),
+  pending: z.object({ on: z.boolean().nullable(), firstSeenAt: At }).optional(),
 });
 export type CopySwitch = z.infer<typeof CopySwitchSchema>;
 

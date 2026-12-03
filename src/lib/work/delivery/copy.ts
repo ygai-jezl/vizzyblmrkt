@@ -9,7 +9,9 @@ import { COPY_FROM, MAX_COPY_SWITCHES, type CopySwitch, type DeliveryCopy } from
  * every "use client" module's imports to check).
  *
  * A switch is read by name only when the build's own apphosting.yaml lists it (BUILD_SWITCHES), so
- * a name a task gives, such as a secret's, is never looked up: it reads not_here.
+ * a name a task gives, such as a secret's, is never looked up: it reads not_here. The copy keeps a
+ * name its build doesn't list as not here (null), so a build that adds or drops a switch counts it
+ * on two readings, as the commit it comes with.
  */
 
 export type CopyFrom = (typeof COPY_FROM)[number];
@@ -126,8 +128,8 @@ export interface CopyReading {
   repo: string | null;
   branch: string | null;
   from: CopyFrom;
-  /** On or off for each switch to keep, every one listed by the build. */
-  switches: Readonly<Record<string, boolean>>;
+  /** On or off for each switch to keep, or null for one the build doesn't list (not here). */
+  switches: Readonly<Record<string, boolean | null>>;
   /** This run's reading of the App's delivery reads; undefined or null keeps the last one. */
   appReads?: boolean | null;
 }
@@ -142,12 +144,25 @@ export interface CopyStep {
   resumed: boolean;
 }
 
-function nextSwitch(prev: CopySwitch | undefined, on: boolean, at: string, resumed: boolean): CopySwitch {
+/**
+ * One switch after a reading: on, off, or null when the build doesn't list it. `withCommit` says the
+ * reading's commit is the one counted after it, so a switch counts on only from a build of the
+ * commit the copy counts, and so only from a build that lists it.
+ */
+function nextSwitch(prev: CopySwitch | undefined, on: boolean | null, at: string, resumed: boolean, withCommit: boolean): CopySwitch {
   if (!prev) return { on, since: null };
   if (prev.on === on) return { on, since: prev.since };
   // Changed while the lane was stopped: counted at once, with no time it changed.
   if (resumed) return { on, since: null };
-  if (prev.pending && prev.pending.on === on) return { on, since: prev.pending.firstSeenAt };
+  if (prev.pending) {
+    const same = prev.pending.on === on;
+    // On leaves once two readings in a row aren't on (off, or a build that doesn't list it), the
+    // latest counting; anything else counts on its second reading, and on only with its commit.
+    const counts = prev.on === true ? on !== true && prev.pending.on !== true : same && (on !== true || withCommit);
+    if (counts) return { on, since: same ? prev.pending.firstSeenAt : at };
+    // Seen on twice, from a build of a commit not counted yet: it waits for that commit.
+    if (same) return prev;
+  }
   return { on: prev.on, since: prev.since, pending: { on, firstSeenAt: at } };
 }
 
@@ -162,6 +177,10 @@ function nextSwitch(prev: CopySwitch | undefined, on: boolean, at: string, resum
  *   a move on a later run.
  * - Otherwise a different commit or switch value is held as pending; it counts when the next run
  *   sees it again, with since the first of the two. A value seen once and then not again is dropped.
+ *   A switch's value may be not here (null, its build doesn't list it), so a build that adds or
+ *   drops a switch moves it on two readings too, and an instance still on the build before never
+ *   flips it. A switch counts on only on a reading of the commit counted with it, so on always
+ *   comes from a build that lists it, and on leaves once two readings in a row aren't on.
  * - A switch read for the first time is its own baseline, since null.
  * - The seed pass starts again when the lane last ran more than half an hour ago, or never.
  */
@@ -183,7 +202,7 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
         pending: null,
         knownToGitHub: null,
         appReads,
-        switches: Object.fromEntries(names.map((n) => [n, { on: r.switches[n]!, since: null }])),
+        switches: Object.fromEntries(names.map((n) => [n, { on: r.switches[n] ?? null, since: null }])),
         seed: {},
         laneRanAt: at,
         resumedAt: at,
@@ -241,7 +260,7 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
       pending,
       knownToGitHub,
       appReads,
-      switches: Object.fromEntries(names.map((n) => [n, nextSwitch(current.switches[n], r.switches[n]!, at, resumed)])),
+      switches: Object.fromEntries(names.map((n) => [n, nextSwitch(current.switches[n], r.switches[n] ?? null, at, resumed, commit === r.commit)])),
       seed: seedRestarted ? {} : current.seed,
       laneRanAt: at,
       resumedAt: resumed ? at : current.resumedAt,
@@ -266,8 +285,8 @@ export interface ObserveDeps {
 
 /**
  * Read the copy once for a lane run and record it, in one transaction: the commit, the switches
- * tasks ask about (only names the build lists, at most 200, the asked ones first), the App's
- * delivery reads, and when the lane ran.
+ * tasks ask about and those it keeps (at most 200, the asked ones first; a name the build doesn't
+ * list is kept as not here, never read), the App's delivery reads, and when the lane ran.
  */
 export async function observeCopy(now: Date, deps: ObserveDeps = {}): Promise<CopyStep> {
   const facts = deps.facts ?? buildFacts();
@@ -276,8 +295,8 @@ export async function observeCopy(now: Date, deps: ObserveDeps = {}): Promise<Co
   const out: { step?: CopyStep } = {};
   await write(deps.id ?? copyDocId(), (current) => {
     const wanted = [...new Set([...(deps.switchNames ?? []), ...Object.keys(current?.switches ?? {})])];
-    const names = wanted.filter((n) => SWITCH.test(n) && facts.switches.has(n)).slice(0, MAX_COPY_SWITCHES);
-    const switches = Object.fromEntries(names.map((n) => [n, readEnv(n) === "true"]));
+    const names = wanted.filter((n) => SWITCH.test(n)).slice(0, MAX_COPY_SWITCHES);
+    const switches = Object.fromEntries(names.map((n) => [n, facts.switches.has(n) ? readEnv(n) === "true" : null]));
     out.step = nextCopy(current, { commit: facts.commit, repo: facts.repo, branch: facts.branch, from: facts.from, switches, appReads: deps.appReads }, now);
     return out.step.copy;
   });

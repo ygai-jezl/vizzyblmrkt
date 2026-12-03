@@ -83,7 +83,12 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    repo never needs to be on any installation. `npm run selfhost`'s local source deploy writes one
    only when none is there, marked as its own so an upload that was stopped leaves nothing the next
    upload keeps. A new commit or switch value counts once two lane runs see it, and the values a
-   run reads when the lane comes back (decision 7) are a baseline. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
+   run reads when the lane comes back (decision 7) are a baseline. A switch the build's
+   `apphosting.yaml` doesn't list reads not here, one more value: the copy keeps every switch
+   tasks name, listed or not and never read unlisted, so a build that adds or drops one moves it
+   on two readings too, and an instance still on the build before never flips it. A switch counts
+   on only on a reading of the commit counted with it, so on always comes from a build that lists
+   it, and on leaves once two readings in a row aren't on. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
    control database, holding no person data. One backend per database: two backends sharing one
    would each write the same tasks.
 3. **Polling in the tick; a webhook later.** A lane in the lifecycle tick, every 5th tick at offset
@@ -237,6 +242,10 @@ copy's own repo, with the build's repo as the fallback.
   and the help says so. With automatic rollouts off, Merged and not in this copy yet is common in
   prod.
 - A private own repository stops at Merged, since the compare never asks for code access.
+- A switch a build retires or renames (the add-a-switch guide, section 7) reads not here once this
+  copy counts that build, so a line On for users that names it writes `off_for_users` and stays at
+  In this copy until the task names the new switch, or none. The line can't tell a retired switch
+  from one a build dropped while its code still reads it, which does leave the feature off.
 - A merged pull request whose compare can't say (a private repository, a commit GitHub doesn't
   have, an answer that couldn't be read, a copy that doesn't know its commit) isn't seen whole, so
   after a gap it writes no rows until a compare answers. Nor is one past its watch whose code was

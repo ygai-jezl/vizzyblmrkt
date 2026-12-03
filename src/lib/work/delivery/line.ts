@@ -64,11 +64,12 @@ import {
  *     or not, a base), so its switch readings are too.
  * - Rows: one per move (merged, closed, the merge commit's checks settling, in or out of this copy,
  *   on or off for users), never one per push: pushes only add to a counter. Off for users needs
- *   evidence: a switch seen going off, or the code seen leaving this copy. A reading that can't say
- *   (this copy's commit unknown, a compare GitHub can't answer, refuses or whose answer couldn't be
- *   read) keeps where the code was, with why, until a compare answers, so a refusal stops at Merged
- *   only for code no compare placed; a compare due that wasn't read (the read failed, was cut short
- *   or was left) keeps it too, compared with the commit it was.
+ *   evidence: a switch seen going off (or gone, once the build this copy counts no longer lists
+ *   it), or the code seen leaving this copy. A reading that can't say (this copy's commit unknown,
+ *   a compare GitHub can't answer, refuses or whose answer couldn't be read) keeps where the code
+ *   was, with why, until a compare answers, so a refusal stops at Merged only for code no compare
+ *   placed; a compare due that wasn't read (the read failed, was cut short or was left) keeps it
+ *   too, compared with the commit it was.
  * - What the line watches (watchOf), planned from the task as stored by the lane and the line alike:
  *   open pull requests every run, a merged one's merge commit checks until they settle, and where
  *   its code is (a compare once for each commit this copy counts) for 90 days after the merge, or

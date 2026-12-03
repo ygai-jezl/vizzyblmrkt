@@ -317,6 +317,49 @@ describe("working out a brand's suggestions", () => {
     expect(db.writeCountFor("brand_strategy", "bst_ten_A")).toBe(0);
   });
 
+  it("finds the brand's own sites itself: its brand map site, its origins, its root and its verified sending domains", async () => {
+    db.seed("brand_maps", "bm_ten_A", { tenantId: "ten_A", rev: 1, identity: { name: "Acme Physio", site: "https://www.acme-physio.example" }, subjects: [], names: [] });
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", PLANNING);
+    const others = ["https://blog.acme-physio.example/a", "https://app.acme-portal.example/b", "https://mail.acme-news.example/c", "https://acme-root.example/d", "https://pending-mail.example/e", "https://www.physio-today.example/f"];
+    // Cited as another site's pages (no page key), so only the brand's own sites leave them out.
+    live.mockImplementation(async () => ({ ok: true as const, status: 200 as const, value: answer(others.map((u) => ({ ...citedRow(u, 5), page: null }))) }));
+    const tenant = brand("ten_A", {
+      rootDomain: "acme-root.example",
+      allowedOrigins: ["https://app.acme-portal.example"],
+      emailSenderConfig: { domains: [{ domain: "acme-news.example", status: "verified" }, { domain: "pending-mail.example", status: "pending" }] },
+    } as unknown as Partial<Tenant>);
+    const kept = await computeSuggestions(A, tenant, { ...deps, ownHosts: undefined });
+    // A sending domain still being verified proves nothing yet, so it may be suggested.
+    expect(kept.map((s) => s.site)).toEqual(["pending-mail.example", "physio-today.example"]);
+    expect(db.collectionCalls("brand_maps")).toBeGreaterThan(0);
+  });
+
+  it("takes a .co.uk site through the whole run: found, named, watched at its home address, then left out", async () => {
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", PLANNING);
+    live.mockImplementation(async () => ({ ok: true as const, status: 200 as const, value: answer([citedRow("https://news.example.co.uk/running/knees", 4)]) }));
+    ["q1", "q2", "q3"].forEach((q) => db.seed("brand_signals", `sig_ten_A_${q}`, { tenantId: "ten_A", status: "ready", readyAt: "2026-11-20T00:00:00.000Z", lookupMonth: "2026-11", ...lookup(q, [{ url: `https://www.example.co.uk/${q}` }]) }));
+    const kept = await computeSuggestions(A, brand("ten_A"), deps);
+    expect(kept).toEqual([
+      {
+        site: "example.co.uk",
+        name: "Example",
+        address: "https://www.example.co.uk",
+        evidence: [
+          { kind: "ai_answers", count: 4, text: "AI answers cite it 4 times for your monitored prompts" },
+          { kind: "google", count: 3, text: "In Google's top 10 for 3 of your questions" },
+        ],
+        score: 4_003_000,
+      },
+    ]);
+    const { suggestionsForScreen } = await import("./pressSignals");
+    expect((await suggestionsForScreen(A, { db })).map((s) => s.site)).toEqual(["example.co.uk"]);
+    // Watch, as the tab does, with its address and name: it leaves the list at once, and next week too.
+    const watched = await watchPublisher(A, { address: kept[0]!.address, name: kept[0]!.name }, { db, loadTenant: async () => null });
+    expect(watched).toMatchObject({ ok: true, value: { site: "example.co.uk", address: "https://www.example.co.uk/" } });
+    expect(await suggestionsForScreen(A, { db })).toEqual([]);
+    expect(await computeSuggestions(A, brand("ten_A"), { ...deps, now: () => new Date(NOW + 7 * DAY) })).toEqual([]);
+  });
+
   it("works with no AI answers tool connected: the other sources still suggest", async () => {
     seedBrand(A);
     const kept = await computeSuggestions(A, brand("ten_A"), deps);

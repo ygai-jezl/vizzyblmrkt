@@ -87,6 +87,8 @@ export type BlockMeaning = (typeof BLOCK_MEANINGS)[number];
 /** What a typed number can say it is: the registry's numbers a person can type (MRR, sales by month, burn...). */
 export const TYPED_ABOUT: readonly MeasureKey[] = MEASURE_KEYS.filter((k) => canType(measureOf(k)));
 export const isTypedAbout = (k: unknown): k is MeasureKey => isMeasureKey(k) && TYPED_ABOUT.includes(k);
+/** Amounts that are a month's, or 12 months' (profit): typed with no month, they are for the last full one. */
+export const MONTH_AMOUNTS: ReadonlySet<MeasureKey> = new Set(["mrr", "monthlyRevenue", "netBurn", "debtRepayments", "netProfit12m"]);
 /** A typed number's month: "2026-10". */
 export const PERIOD_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 

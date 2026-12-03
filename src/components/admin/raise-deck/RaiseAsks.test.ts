@@ -1,0 +1,199 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { withWanted, withoutAnsweredNeeds } from "@/lib/raise/docs/edit";
+import type { MenuLine } from "@/lib/raise/docs/evidence";
+import { acme, evidenceOf, FERNHILL } from "@/lib/raise/docs/testing/evidence";
+import { NOW, block } from "@/lib/raise/docs/testing/fixtures";
+import { THEME, acmeSlides } from "@/lib/raise/docs/testing/view";
+import type { Slide } from "@/lib/raise/docs/types";
+import { CHECKS_TAB, EVIDENCE_WORDS, NEW_DECK_WORDS, NUMBER_DIALOG, WHERE_WORDS } from "@/lib/raise/docs/words";
+
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
+}));
+const { WhatWeCanShow } = await import("./WhatWeCanShow");
+const { WhereTiles, toolRefusal } = await import("./WhereItLives");
+const { SlideView, needWords, rowForNeed } = await import("./SlideView");
+const { TabBody } = await import("./SideTabs");
+const { groupsOf, monthsFor, pasteRows, typedChoices, windowOptions } = await import("./InsertNumberMenu");
+
+const decode = (html: string) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+const words = (html: string) => decode(html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+describe("New deck's What we can show", () => {
+  it("lists what is ready and what to add for a seed deck, each with what to do, links in a new tab", () => {
+    const html = decode(renderToStaticMarkup(createElement(WhatWeCanShow, { view: evidenceOf(acme()), noProfile: false })));
+    const text = words(html);
+    expect(text).toContain(NEW_DECK_WORDS.title);
+    expect(text).toMatch(/For a seed deck, investors look for these\. \d+ ready, 4 to add\./);
+    expect(html).toContain('data-ready="search"');
+    expect(text).toContain("Monthly recurring revenue · Investors expect this");
+    expect(html).toMatch(/<a href="\/admin\/account\/connections\/stripe" target="_blank" rel="noopener noreferrer"[^>]*>Connect Stripe<\/a>/);
+    expect(text).toContain(NEW_DECK_WORDS.typeAfter);
+    expect(html).toContain('href="/admin/account/connections/connected?c=dcn_ga"');
+    expect(text).toContain(NEW_DECK_WORDS.after);
+    expect(text).not.toContain(NEW_DECK_WORDS.noProfile);
+  });
+
+  it("speaks to lenders, with the words to add after the draft and Where do they live?", () => {
+    const html = decode(renderToStaticMarkup(createElement(WhatWeCanShow, { view: evidenceOf(FERNHILL, "lender_loan", "shop"), noProfile: true, onWhere: () => {} })));
+    const text = words(html);
+    expect(text).toContain("For a lender pack, lenders look for these.");
+    expect(text).toContain("Sales by month · Lenders expect this");
+    expect(text).toContain(EVIDENCE_WORDS.lenderMonths);
+    expect(text).toContain("Where do they live?");
+    expect(text).toContain("When you started trading · Lenders expect this");
+    expect(text).toContain(NEW_DECK_WORDS.noProfile);
+    expect(text).not.toMatch(/investor/i);
+  });
+
+  it("says the numbers couldn't be read when there is no view, and a member reads who to ask", () => {
+    expect(words(renderToStaticMarkup(createElement(WhatWeCanShow, { view: undefined, noProfile: false })))).toContain(NEW_DECK_WORDS.unread);
+    const member = words(renderToStaticMarkup(createElement(WhatWeCanShow, { view: evidenceOf(acme(), "investor_seed", "app", false), noProfile: false })));
+    expect(member).toContain(EVIDENCE_WORDS.member.add);
+    expect(member).not.toMatch(/Connect Stripe\s*$|>Connect Stripe</);
+    expect(renderToStaticMarkup(createElement(WhatWeCanShow, { view: evidenceOf(acme(), "investor_seed", "app", false), noProfile: false }))).not.toContain('href="/admin/account/connections/stripe"');
+  });
+});
+
+describe("a slide's Needs with what to do", () => {
+  const ev = evidenceOf(acme());
+  const traction = (needs: Slide["needs"]): Slide => ({ ...acmeSlides().find((s) => s.section === "traction")!, needs });
+  const draw = (slide: Slide, over: Record<string, unknown> = {}) =>
+    decode(renderToStaticMarkup(createElement(SlideView, { slide, theme: THEME, n: 4, total: 10, title: "Acme seed", audience: "investor", stage: "seed", mode: "edit", now: NOW, evidence: ev.rows, onNeedAction: () => {}, onDismissNeed: () => {}, ...over })));
+
+  it("says investors expect it, with Connect Stripe as a link and Type it as a button, then Dismiss", () => {
+    const html = draw(traction([{ id: "nd_mrr00001", text: "monthly recurring revenue", evidence: "recurring_revenue" }]));
+    expect(words(html)).toContain("Needs: monthly recurring revenue. Investors at seed expect it.");
+    expect(html).toMatch(/<a href="\/admin\/account\/connections\/stripe" target="_blank" rel="noopener noreferrer" data-action="connect"/);
+    expect(html).toContain('data-action="type"');
+    expect(words(html)).toContain("Dismiss");
+  });
+
+  it("says nothing here reads revenue yet when no tool gives it, and leaves other Needs as they were", () => {
+    const off = evidenceOf(acme(false));
+    const html = draw(traction([{ id: "nd_mrr00001", text: "monthly recurring revenue", evidence: "recurring_revenue" }, { id: "nd_bios0001", text: "team bios" }]), { evidence: off.rows });
+    expect(words(html)).toContain("Needs: monthly recurring revenue. Nothing in YouGrow reads revenue yet.");
+    expect(html).toContain('data-action="where"');
+    expect(words(html)).toContain("Needs: team bios. Add it here.");
+  });
+
+  it("gives a member who to ask and no buttons", () => {
+    const member = evidenceOf(acme(), "investor_seed", "app", false);
+    const need = { id: "nd_mrr00001", text: "monthly recurring revenue", evidence: "recurring_revenue" };
+    const slide = traction([need]);
+    const row = rowForNeed(need, slide, member.rows);
+    expect(needWords(need, row, "investor", "seed", false)).toBe("Needs: monthly recurring revenue. Investors at seed expect it. Ask an admin to add it.");
+    const html = draw(slide, { evidence: member.rows, onNeedAction: undefined, onDismissNeed: undefined });
+    expect(html).not.toContain("data-action");
+  });
+
+  it("never shows Needs in Present or the PDF", () => {
+    expect(draw(traction([{ id: "nd_mrr00001", text: "monthly recurring revenue", evidence: "recurring_revenue" }]), { mode: "print" })).not.toContain("data-need");
+  });
+});
+
+describe("Where does it live?", () => {
+  it("puts the tools first, opening in a new tab, then Type it and Not yet", () => {
+    const visits = evidenceOf(acme()).rows.find((r) => r.key === "visits")!;
+    const html = decode(renderToStaticMarkup(createElement(WhereTiles, { row: visits, onNotYet: () => {} })));
+    expect(html.indexOf('data-tile="google_analytics"')).toBeLessThan(html.indexOf('data-tile="cloudflare"'));
+    expect(words(html)).toContain(WHERE_WORDS.connected);
+    expect(words(html)).toContain(WHERE_WORDS.notYet);
+    // Visits can't be typed.
+    expect(html).not.toContain('data-tile="type"');
+  });
+
+  it("offers Type them for months, typed after the draft on New deck", () => {
+    const sales = evidenceOf(FERNHILL, "lender_loan", "shop").rows.find((r) => r.key === "monthly_revenue")!;
+    const newDeck = words(renderToStaticMarkup(createElement(WhereTiles, { row: sales })));
+    expect(newDeck).toContain(WHERE_WORDS.typeThemTile);
+    expect(newDeck).toContain(NEW_DECK_WORDS.typeThemAfter);
+    const studio = words(renderToStaticMarkup(createElement(WhereTiles, { row: sales, onType: () => {} })));
+    expect(studio).toContain(WHERE_WORDS.typeMonthsLine);
+    expect(studio).toContain(WHERE_WORDS.paste);
+  });
+
+  it("refuses words that look like a key before they are sent", () => {
+    expect(toolRefusal("sk_live_abc")).toBe(WHERE_WORDS.key);
+    expect(toolRefusal("Paddle")).toBeNull();
+  });
+});
+
+describe("Insert a number, grouped", () => {
+  const line = (ref: string, key: MenuLine["key"], section: MenuLine["section"], over: Partial<MenuLine> = {}): MenuLine => ({ ref, key, section, item: "demand", band: "hundreds", ...over });
+
+  it("groups this slide's numbers first, then YouGrow's own, then a tool's", () => {
+    const menu = [line("N1", "waitlistSignups", "traction"), line("N2", "searchClicks", "go_to_market", { connectionId: "dcn_gsc" }), line("N3", "waitlistPeople", "go_to_market")];
+    const g = groupsOf(menu, "traction");
+    expect([g.forSlide, g.more, g.tools].map((x) => x.map((l) => l.ref))).toEqual([["N1"], ["N3"], ["N2"]]);
+  });
+
+  it("offers each number's windows from the registry, one figure first", () => {
+    expect(windowOptions("waitlistSignups").map((w) => w.label)).toEqual(["Last 4 weeks", "Last 8 weeks", "Last 12 weeks", "Last 3 months", "Last 6 months", "Last 12 months", NUMBER_DIALOG.byWeek, NUMBER_DIALOG.byMonth]);
+    expect(windowOptions("waitlistPeople")).toEqual([{ label: NUMBER_DIALOG.asOne, grain: "total" }]);
+  });
+
+  it("lists what a lender's typed number can be in the lender's words, and an investor's whole list", () => {
+    const lender = typedChoices(evidenceOf(FERNHILL, "lender_loan", "shop"));
+    expect(lender).toContain("monthlyRevenue");
+    expect(lender).toContain("debtRepayments");
+    expect(lender).not.toContain("mrr");
+    expect(typedChoices(null)).toContain("mrr");
+  });
+
+  it("types months over the last 12, or the next 12 for a forecast", () => {
+    expect(monthsFor("monthlyRevenue", NOW)).toEqual(["2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"]);
+    expect(monthsFor("cashFlowForecast", NOW)[0]).toBe("2026-11");
+  });
+
+  it("reads months pasted from a sheet, named or numbers only", () => {
+    expect(pasteRows("Aug 2026\t4,100\nSep 2026\t4,800\n\nOct 2026\t5,200", [])).toEqual([
+      { label: "Aug 2026", value: "4100" },
+      { label: "Sep 2026", value: "4800" },
+      { label: "Oct 2026", value: "5200" },
+    ]);
+    const months = monthsFor("monthlyRevenue", NOW);
+    expect(pasteRows("4100\n4800\nnot a number\n5200", months)).toEqual([
+      { label: "Aug 2026", value: "4100", month: "2026-08" },
+      { label: "Sep 2026", value: "4800", month: "2026-09" },
+      { label: "Oct 2026", value: "5200", month: "2026-10" },
+    ]);
+    expect(pasteRows("nothing here", months)).toEqual([]);
+    expect(pasteRows("Oct 2026,5200\nNov 2026, 5,900", [])).toEqual([
+      { label: "Oct 2026", value: "5200" },
+      { label: "Nov 2026", value: "5900" },
+    ]);
+  });
+});
+
+describe("Fix with Vizzy", () => {
+  it("sits beside a claim that says more than its number, only where Vizzy can change the deck", () => {
+    const slide = { ...acmeSlides()[3]!, id: "sl_claim001" };
+    const checks = [
+      { code: "claim_beyond_number" as const, slideId: slide.id, message: "This slide says teams, but the number counts people on one launch. Say people." },
+      { code: "headline_label" as const, slideId: slide.id, message: "Another check." },
+    ];
+    const props = { tab: "checks" as const, slide, audience: "investor" as const, checks, sources: [], talk: { slide: { words: 0, seconds: 0 }, deck: { words: 0, seconds: 0 } }, now: NOW };
+    const on = renderToStaticMarkup(createElement(TabBody, { ...props, onFix: () => {} }));
+    expect(on.match(new RegExp(CHECKS_TAB.fixWithVizzy, "g"))).toHaveLength(1);
+    expect(renderToStaticMarkup(createElement(TabBody, props))).not.toContain(CHECKS_TAB.fixWithVizzy);
+  });
+});
+
+describe("the studio's Need helpers", () => {
+  it("drops a Need once a number of its item is on the slide, typed as it or from YouGrow", () => {
+    const slide = { ...acmeSlides()[3]!, blocks: [], needs: [{ id: "nd_mrr00001", text: "monthly recurring revenue", evidence: "recurring_revenue" }, { id: "nd_bios0001", text: "team bios" }] };
+    expect(withoutAnsweredNeeds(slide)).toBe(slide);
+    const typed = { ...slide, blocks: [block({ id: "mb_mrr00001", meaning: "typed", about: "mrr", name: "MRR" })] };
+    expect(withoutAnsweredNeeds(typed).needs.map((n) => n.id)).toEqual(["nd_bios0001"]);
+  });
+
+  it("keeps the tool a person names on one Need, and clears it with nothing", () => {
+    const slide = { ...acmeSlides()[3]!, needs: [{ id: "nd_mrr00001", text: "monthly recurring revenue", evidence: "recurring_revenue" }] };
+    const named = withWanted(slide, "nd_mrr00001", "  Paddle  ");
+    expect(named.needs[0]).toEqual({ id: "nd_mrr00001", text: "monthly recurring revenue", evidence: "recurring_revenue", wanted: "Paddle" });
+    expect(withWanted(named, "nd_mrr00001", "").needs[0]).toEqual({ id: "nd_mrr00001", text: "monthly recurring revenue", evidence: "recurring_revenue" });
+  });
+});

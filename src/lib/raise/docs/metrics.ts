@@ -17,9 +17,12 @@ import { measureOf, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/
 import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
 import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult, type MenuLine } from "./evidence";
 import { isRaiseNumbersEnabled } from "./flags";
-import { asOfWords, dayWords, daysWordsFor, formatNumber, formatValue, monthLabel, monthsWordsFor, periodWordsFor, typedPeriodWords } from "./text";
-import { RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
-import { BASE_WHO, BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, EVIDENCE_WORDS, MISSING_WORDS, PERIOD_WORDS } from "./words";
+import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, periodWordsFor, typedPeriodWords } from "./text";
+import { MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
+import { blockName, measurePeriodWords } from "./numberWords";
+import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS } from "./words";
+
+export { blockName, heldWords, measurePeriodWords } from "./numberWords";
 
 /**
  * Metric blocks: the numbers on a slide. The server fills YouGrow's own numbers by meaning key
@@ -157,40 +160,12 @@ async function fillS1(reader: MetricReader, req: BlockRequest): Promise<Filled> 
   return { block, need: value === null ? MISSING_WORDS.demand : null, ...(warning ? { warning } : {}) };
 }
 
-/** A number's name on its slide: a launch's or a product's carries its name. */
-export function blockName(key: MeasureKey, grain: BlockRequest["grain"], subject?: string): string {
-  if (key === "waitlistSignups") return grain === "week" ? BLOCK_NAME.waitlistWeekly : grain === "month" ? BLOCK_NAME.waitlistMonthly : BLOCK_NAME.waitlistSignups;
-  if (key === "launchSignups") return BLOCK_NAME.launchSignups(subject ?? "a launch");
-  if (key === "activeProductUsers" || key === "productUsers" || key === "activationRate") return BLOCK_NAME[key](subject ?? "your product");
-  return BLOCK_NAME[key];
-}
-
 /** Where a filled number came from, for its label. */
 function sourceOf(e: MeasureEntry, v: MeasureValue): MetricBlock["source"] {
   if (v.source.kind === "connected") return { kind: "connected", connector: v.source.connector.slice(0, 60) };
   const own = ownSource(e)?.kind;
   if (own === "product") return { kind: "product" };
   return { kind: own === "signups" || own === undefined ? "insights" : "audience" };
-}
-
-/**
- * "12 weeks to 26 Nov", "3 months to Oct 2026", "28 days to 24 Nov, Cloudflare estimate", "in the
- * last 14 days", "as of 26 Nov"; a share says what it is out of first: "of 312 people, as of 26 Nov".
- */
-export function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date): string {
-  const words = periodOnly(e, v, now);
-  const who = BASE_WHO[e.key];
-  return e.unit === "share" && v.value !== null && v.base !== undefined && who ? `${PERIOD_WORDS.ofBase(formatNumber(v.base), who)}, ${words}` : words;
-}
-
-function periodOnly(e: MeasureEntry, v: MeasureValue, now: Date): string {
-  const to = v.period?.to;
-  if (v.weeks !== undefined && to) return periodWordsFor(v.weeks, to, now);
-  if (v.months !== undefined && to) return monthsWordsFor(v.months, to);
-  if (v.days !== undefined && to) return e.key === "cfVisits" ? `${daysWordsFor(v.days, to, now)}, ${PERIOD_WORDS.estimate}` : daysWordsFor(v.days, to, now);
-  if (e.key === "activeProductUsers" && v.clockDays) return PERIOD_WORDS.lastDays(v.clockDays);
-  if (e.key === "productUsers") return PERIOD_WORDS.allTime;
-  return asOfWords(to ?? v.asOf, now);
 }
 
 /** Any registry number, from the measure reader: its figure, noun, scope, period and source. */
@@ -303,14 +278,7 @@ export function aboutUnit(about: MeasureKey): MetricBlock["unit"] | null {
   return u === "change" ? null : u;
 }
 
-/** Amounts that are a month's, or 12 months' (profit): typed with no month, they are for the last full one. */
-const MONTH_AMOUNTS: ReadonlySet<MeasureKey> = new Set(["mrr", "monthlyRevenue", "netBurn", "debtRepayments", "netProfit12m"]);
-
-/** The last full calendar month before `now`, in UTC: "2026-10" on 26 Nov 2026. */
-export function lastFullMonth(now: Date): string {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-}
+export { lastFullMonth };
 
 /** A typed number's none: only loan repayments can be none. */
 const isNone = (input: Pick<TypedInput, "none" | "about">) => input.none === true && input.about === "debtRepayments";
@@ -437,22 +405,6 @@ export async function outlineMenus(reader: MetricReader, kind: BusinessKind, out
   return { measures, evidence: outlines.map((outline) => resolveEvidence({ outline, kind, measures })) };
 }
 
-/**
- * A number the brand holds, in words, for New deck and the Needs: "Active people on Acme app: 188,
- * in the last 14 days", "Clicks from Google Search: 2,140, 28 days to 26 Nov, from Search Console".
- * A shared tool with nothing kept yet says it gives it when the deck is made.
- */
-export function heldWords(a: AvailableMeasure, now: Date): string {
-  const e = measureOf(a.key);
-  const v = a.value;
-  const name = blockName(a.key, "total", v.subject?.name);
-  const tool = v.source.kind === "connected" ? v.source.connector : a.coverage?.state === "measured" ? a.coverage.connector : null;
-  if (v.value === null) return tool ? `${name}, ${EVIDENCE_WORDS.readLive(tool)}` : name;
-  const unit = e.unit === "change" ? ("percent" as const) : e.unit;
-  const period = measurePeriodWords(e, v, now);
-  const from = tool && !period.includes(tool) ? `, ${EVIDENCE_WORDS.from(tool)}` : "";
-  return `${name}: ${formatValue({ value: v.value, unit })}, ${period}${from}`;
-}
 
 /** What the deck's typed numbers say they are. */
 export const typedAbouts = (slides: readonly Slide[]): MeasureKey[] => [...new Set(slides.flatMap((s) => s.blocks.flatMap((b) => (b.meaning === "typed" && b.about ? [b.about] : []))))];

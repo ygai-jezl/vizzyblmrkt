@@ -197,3 +197,17 @@ export function labelWords(b: Pick<MetricBlock, "source" | "asOf">, now: Date = 
   if (b.source.kind !== "typed") return `${LABEL_WORDS.seen}, ${day}`;
   return b.source.from ? `${LABEL_WORDS.typed}, from ${b.source.from}, ${day}` : `${LABEL_WORDS.typed}, ${day}`;
 }
+
+/** The last full calendar month before `now`, in UTC: "2026-10" on 26 Nov 2026. */
+export function lastFullMonth(now: Date): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** The 12 whole months before `now`, oldest first, in UTC: "2025-11" to "2026-10" on 26 Nov 2026. */
+export function lastMonths(now: Date, n = 12): string[] {
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - n + i, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
+}

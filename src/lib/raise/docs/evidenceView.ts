@@ -1,7 +1,7 @@
 import type { AvailableMeasure, MeasureGap } from "@/lib/metrics/measureReader";
 import { connectedSource, measureOf, type MeasureKey } from "@/lib/metrics/measures";
 import { EVIDENCE_ITEMS, EVIDENCE_VERSION, type BusinessKind, type EvidenceKey, type EvidenceResult, type EvidenceRow, type EvidenceState } from "./evidence";
-import { heldWords } from "./metrics";
+import { heldWords } from "./numberWords";
 import { isTypedAbout, type OutlineId, type SectionKey } from "./types";
 import { EVIDENCE_TOPIC, EVIDENCE_WORDS, NEW_DECK_WORDS, WHERE_WORDS, orList } from "./words";
 

@@ -20,6 +20,8 @@ export interface SideTabsProps {
   now: Date;
   /** Opens Present with the notes and the timer on. */
   onRehearse?: () => void;
+  /** RAISE_NUMBERS_ENABLED, where Vizzy can change this deck: Fix with Vizzy beside a claim that says more than its number. */
+  onFix?: (message: string) => void;
   /** The tab open first. */
   initial?: SideTab;
 }
@@ -51,7 +53,7 @@ export function SideTabs({ initial = "slide", ...rest }: SideTabsProps) {
 }
 
 /** One tab's body. No hooks. */
-export function TabBody({ tab, slide, audience, checks, sources, talk, now, onRehearse }: Omit<SideTabsProps, "initial"> & { tab: SideTab }) {
+export function TabBody({ tab, slide, audience, checks, sources, talk, now, onRehearse, onFix }: Omit<SideTabsProps, "initial"> & { tab: SideTab }) {
   if (tab === "slide") {
     return (
       <ul className="space-y-2 text-sm">
@@ -103,6 +105,11 @@ export function TabBody({ tab, slide, audience, checks, sources, talk, now, onRe
             {own.map((c, i) => (
               <li key={`${c.code}${i}`} className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
                 {c.message}
+                {onFix && c.code === "claim_beyond_number" ? (
+                  <button type="button" onClick={() => onFix(c.message)} className="mt-1 block rounded-md border border-amber-400 px-2 py-0.5 text-xs font-medium hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900">
+                    {CHECKS_TAB.fixWithVizzy}
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>

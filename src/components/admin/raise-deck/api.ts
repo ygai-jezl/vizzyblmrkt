@@ -35,6 +35,9 @@ export const newDeck = (body: { audience: "investor" | "lender"; stage?: "pre_se
 
 export const readDeck = (id: string) => call<{ doc?: DeckView }>(one(id));
 
+/** What the deck's readers look for, rows only (RAISE_NUMBERS_ENABLED): when the tab gets focus back. */
+export const readEvidence = (id: string) => call<{ evidence?: DeckView["evidence"] }>(`${one(id)}?evidence=1`);
+
 export const saveDeck = (id: string, body: SaveBody) => call<{ doc?: DeckView; saved?: boolean }>(one(id), { method: "PUT", body: JSON.stringify(body) });
 
 export const deleteDeck = (id: string) => call<{ ok?: boolean }>(one(id), { method: "DELETE" });

@@ -249,7 +249,43 @@ export const NUMBER_DIALOG = {
   insert: "Insert",
   cancel: "Cancel",
   remove: "Remove",
+  // RAISE_NUMBERS_ENABLED: the numbers grouped, typing what a number is, and pasting months.
+  forSlide: "For this slide",
+  more: "More from YouGrow",
+  tools: "From your tools",
+  notConnected: "Not connected yet",
+  months: { 3: "Last 3 months", 6: "Last 6 months", 12: "Last 12 months" },
+  days: { 28: "Last 28 days", 90: "Last 90 days" },
+  asOne: "One figure",
+  byWeek: "As a chart, week by week",
+  byMonth: "As a chart, month by month",
+  whatItShows: "What it shows",
+  somethingElse: "Something else",
+  forMonth: "For which month?",
+  severalMonths: "Several, one per month",
+  paste: "Paste from a sheet",
+  pasteLine: "One a line: the month, then the number. Or the numbers only, oldest first.",
+  pasteUse: "Use these",
+  pasteNone: "No numbers found in what you pasted.",
+  fromAny: "Stripe, your till, your accounts, a spreadsheet",
+  typedLine: "Typed numbers show as Typed by you, with where they came from. YouGrow doesn't check them.",
 } as const;
+
+/** One line under each number a person can type, in "What it shows". */
+export const TYPED_LINES: Partial<Record<MeasureKey, string>> = {
+  mrr: "What active subscriptions bring in each month",
+  arr: "Monthly recurring revenue for a year",
+  monthlyRevenue: "What came in each month",
+  payingCustomers: "Customers paying now",
+  retainedShare: "The share still using it 3 months after they started",
+  grossMargin: "Revenue left after the cost of what you sold",
+  netBurn: "Money out less money in, last month",
+  runwayMonths: "How long the money in the bank lasts at this burn",
+  netProfit12m: "Profit over the last 12 months",
+  debtRepayments: "What you repay on loans each month",
+  cashFlowForecast: "Cash in and out, each of the next 12 months",
+  salesForecast: "Sales you expect, each of the next 12 months",
+};
 
 // ----- Change notes ----------------------------------------------------------------------------
 
@@ -332,6 +368,9 @@ export const CLAIM_WORDS = {
 } as const;
 
 export const CHECKS_TAB = {
+  /** RAISE_NUMBERS_ENABLED: beside a claim, sends Vizzy the slide and the message. */
+  fixWithVizzy: "Fix with Vizzy",
+  fixAsk: (message: string) => `Change the words to match the number. ${message}`,
   empty: "Nothing to fix on this slide.",
   line: "Checks are hints. They never stop you saving or presenting.",
   deck: "Whole deck",
@@ -614,6 +653,9 @@ export const EVIDENCE_WORDS = {
     check: (tool: string) => `Check ${tool}`,
   },
   member: { share: "Ask an admin to share it.", add: "Ask an admin to add it." },
+  /** A Needs callout's second sentence for an item the readers expect. */
+  expectsIt: (audience: "investor" | "lender", stage: "pre_seed" | "seed" | "loan") =>
+    audience === "lender" ? "Lenders expect it." : stage === "seed" ? "Investors at seed expect it." : "Investors at pre-seed expect it.",
 } as const;
 
 /** New deck's "What we can show" card. */
@@ -631,6 +673,7 @@ export const NEW_DECK_WORDS = {
   after: "Anything missing shows as Needs you can fill after.",
   noProfile: "Tell us what you run, so the deck uses your words.",
   settings: "Settings",
+  settingsHref: "/admin/account/settings",
   unread: "Your numbers couldn't be read just now. The draft still fills what it can.",
   opensNewTab: "Opens in a new tab",
   /** A lender pack's words no number gives, added after the draft. */

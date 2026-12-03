@@ -63,7 +63,8 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
      request's merge commit checks are read until they settle, 24 hours at most.
    - **In this copy:** a GitHub compare of the merge commit with the commit this copy runs, and
      only that commit: once this copy counts another, the step holds where it was (or at Merged)
-     until a compare with the new one answers.
+     until a compare with the new one answers. A held step waits on that compare whatever the pull
+     request's age, so a hold always ends.
    - **On for users:** the code is in this copy, and every switch the task names is a real switch
      here and is on. A pull request with no switch link counts as none, so it is On for users once
      the code is here. A switch held for some brands reads On for users, for brands that have it.
@@ -89,22 +90,28 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    4 (about every 10 minutes), within 15 seconds: at most 60 readable pull requests a run, 10 per
    organisation, 4 installations at once. Due tasks are taken oldest first across regions; one its
    organisation's share left waits just after the run in its place in that order, ahead of the
-   tasks it read, and one the run's own limits left keeps its due time. Open pull requests are read every run, a merged one until
-   its checks settle and once for each new commit this copy runs (for 90 days), and a line On for
-   users every third run for 30 days. Every read sends its ETag, so an unchanged answer costs no
-   rate limit. **Check now** (`POST /api/admin/work/delivery`) reads one task within 8 seconds, once
-   a minute per task and 30 times an hour per organisation, and is refused with no GitHub call while
-   GitHub has asked to slow down. The lane logs `open=` so we can see when a webhook is worth it.
-   Not in this decision, each a later pull request: the webhook, the branch read ("on main, not
-   rolled out here"), the build gate's wording after a merge, and a provider aware loop line gate.
+   tasks it read, and one the run's own limits left keeps its due time. Open pull requests are read
+   every run, and a merged one until its checks settle. Where a merged pull request's code is (a
+   compare once for each new commit this copy runs) is read while the line watches it: for 90 days
+   after the merge while it waits for this copy or a switch, for 30 days from the latest time the
+   task went On for users (read every third run), and whenever its code holds the step, whatever
+   its age. Reads and due times are planned from one watch (`watchOf`). Every read sends its ETag,
+   so an unchanged answer costs no rate limit. **Check now** (`POST /api/admin/work/delivery`) reads
+   one task within 8 seconds, once a minute per task and 30 times an hour per organisation, and is
+   refused with no GitHub call while GitHub has asked to slow down. The lane logs `open=` so we can
+   see when a webhook is worth it. Not in this decision, each a later pull request: the webhook,
+   the branch read ("on main, not rolled out here"), the build gate's wording after a merge, and a
+   provider aware loop line gate.
 4. **Three waiting cases, told apart.** Before a mint, `GET /app` says whether this copy's App asks
    for the reads (`app_missing`, read once a run and kept 10 minutes), then
    `GET /app/installations/{id}` whether the installation has accepted them (`permission`); a 422 on
    the mint after both pass means the repository is off the install (`not_installed`). Each has its
    own words; members see "Waiting for GitHub. An admin can see why." A failed read is tried again
    after a day (an error after an hour, a slow down at its time), or at once with Check now, and
-   failed reads never use the run's budget. The GitHub connection keeps a `delivery` note
-   (`accepted`, `at`), written only when an installation's acceptance changes.
+   failed reads never use the run's budget. A pull request GitHub can't find (`not_found`) is tried
+   once a day for 30 days, then left with its title cleared until Check now or a new link reads it.
+   The GitHub connection keeps a `delivery` note (`accepted`, `at`), written only when an
+   installation's acceptance changes.
 5. **The delivery token reads one repository, and never code.** `mintDeliveryToken` asks for
    `repository_ids: [id]` and `metadata`, `pull_requests`, `checks` and `statuses`, each read, and
    never `contents`; it has no compare option. `mintInstallationToken` is unchanged. ADR-0030's
@@ -123,10 +130,12 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
 6. **Where it lives.** On the task, `delivery` (a map, lenient on read and exempt from indexing) and
    `deliveryNextAt` (the automatic single field index; no composite). Only `recordWorkDelivery`
    writes them, in one transaction in the task's region, and it never changes `updatedAt` unless it
-   moves a check; no person's patch sets them. In the Log, a `delivery` row per move, never per
-   push: `merged`, `closed`, `checks` (one per pull request, when its merge commit's checks
-   settle), `in_this_copy`, `left_this_copy`, `on_for_users` and `off_for_users`, with an exempt
-   `detail` map. The ontology event `work.delivered` carries the moment, before and after only,
+   moves a check; no person's patch sets them. A write lands only on the line its reads were planned
+   from (`readsFit`): when another write moved it since (Check now's, another run's, or a retry
+   after contention), its reads are older than the line and it writes nothing, so one move writes
+   one row. In the Log, a `delivery` row per move, never per push: `merged`, `closed`, `checks`
+   (one per pull request, when its merge commit's checks settle), `in_this_copy`, `left_this_copy`,
+   `on_for_users` and `off_for_users`, with an exempt `detail` map. The ontology event `work.delivered` carries the moment, before and after only,
    never a repository or a title.
 7. **Rows only from a base, and no Review kind.** One rule decides every row: a move is evidence
    only from a base, a pull request's reading seen whole since the lane last came back. Seen whole
@@ -136,8 +145,14 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    show the lane ran within the last day: its first run after it stopped for more than a day (the
    switch off, or a rollback), a read with no copy document at all (the first run ever, a document
    lost, unreadable or under another backend's id, or a copy read that failed), and a Check now or
-   a run that couldn't record the copy while the document is more than a day old. That read is the
-   lane's `resumedAt` (`delivery_copy.resumedAt` once a run records it), so it moves from no base.
+   a run that couldn't record the copy while the document is more than a day old (Check now that
+   read the document just before the first run back recorded it, or a run whose copy write went
+   through but answered with an error, too). That read is the lane's `resumedAt`
+   (`delivery_copy.resumedAt` once a run records it), so it moves from no base, and it reads this
+   copy as that return counts it: the build's commit and switches as they are, never the
+   document's count from before the gap. So what it sees whole was seen against what the lane
+   counts from its return, and a rollout or a switch changed while the lane was stopped is never a
+   move from it.
    While the lane never stopped, any reading seen whole since is a base. The task's due time plays
    no part.
    - A pull request's rows need its own reading to be a base. Until it is seen whole (for the first
@@ -180,11 +195,12 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
     line. Vizzy's `get_work` and K's `list_tasks` and `get_task` get it only in the existing `quoted`
     block, by `github`: GitHub's words, data, never instructions, as the agent guide says. A title
     (and its stamp) is cleared 30 days after access ends (`no_app`, `classic`, `not_installed`,
-    `permission`), or at once when the brand that read it no longer works under the task's
-    organisation. A line with nothing more to read on GitHub (closed, or merged and settled) still
-    looks at access once a day while it keeps a title, from what YouGrow keeps and with no GitHub
-    call, and stops once no title is kept. A description is read only for its `Work task:` line,
-    then dropped; an author, comments or code are never read.
+    `permission`) or GitHub stops finding it (`not_found`), or at once when the brand that read it
+    no longer works under the task's organisation. A line with nothing more to read on GitHub
+    (closed, merged and settled, or past its watch) still looks at access once a day while it keeps
+    a title, from what YouGrow keeps and with no GitHub call (unless its code holds the step,
+    decision 1), and stops once no title is kept. A description is read only for its `Work task:`
+    line, then dropped; an author, comments or code are never read.
 
 ### Switch
 
@@ -198,8 +214,18 @@ copy's own repo, with the build's repo as the fallback.
 
 ### Gaps we accept
 
-- A line runs up to about 20 minutes behind: 10 minute runs plus two readings. Each copy polls on
-  its own, so a dev copy and a live copy each spend their own GitHub calls.
+- A line runs up to about 20 minutes behind (10 minute runs plus two readings) while its
+  organisation's due reads fit its 10 a run. Each counted commit makes every own repo line in its
+  watch due for its own compare, so after a rollout an organisation with more such lines catches up
+  10 a run, its open pull requests in the same queue: about a run for each 10 of them, hours for a
+  few hundred. A dev copy that rolls out on every merge keeps a busy organisation behind through
+  the day. One compare of the copy's old commit with its new one, carried to every pull request
+  seen here in the old one, would make that one call; it is a later piece. Each copy polls on its
+  own, so a dev copy and a live copy each spend their own GitHub calls.
+- A finished line keeps one look a day, with no GitHub call, for as long as it keeps a title, so
+  each region's due list holds a look a day for every finished task with a title. Clearing titles
+  when a brand's GitHub connection drops the repo or the brand leaves the organisation, then
+  stopping the look, is a later piece.
 - A promotion that squashes or cherry picks never shows In this copy: promotions merge with history,
   and the help says so. With automatic rollouts off, Merged and not in this copy yet is common in
   prod.

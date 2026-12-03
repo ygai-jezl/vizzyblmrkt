@@ -20,7 +20,9 @@ import {
 /**
  * Work's delivery line (ADR-0038), worked out from what one lane run (or one Check now) read. Pure:
  * no clock, no network and no store. The lane (lane.ts) reads GitHub and this copy, and
- * recordWorkDelivery writes what nextDelivery returns, in one transaction on the freshest task.
+ * recordWorkDelivery writes what nextDelivery returns, in one transaction on the freshest task,
+ * only while that task's line is still the one the reads were planned from (readsFit): reads older
+ * than a line another write moved since would take it back, and write a move a second time.
  *
  * - Rungs: Building (a draft), In review (open), Merged, In this copy (this copy's commit has the
  *   merge commit, own repo only) and On for users (every pull request in this copy and every switch
@@ -34,12 +36,16 @@ import {
  *   the build's), or through a reading that can't say, holds the step where it was, or at Merged,
  *   until a compare with this copy's commit answers. It never moves the task into In this copy or On
  *   for users, so an on_for_users row always names a commit a compare said holds every pull request.
+ *   A held step waits on that compare whatever the pull request's age, so a hold always ends.
  * - Evidence, one rule: a move is evidence only from a base, a reading seen whole since the lane
  *   last came back. The lane comes back (resumedAt) with any read whose copy can't show the lane ran
  *   within the last day (copy.ts laneStopped): its first run after it stopped for more than a day
  *   (the switch off, or a rollback), a run or Check now with no copy document (never written, lost,
  *   unreadable, or its read failed), and Check now or a run that couldn't record the copy while the
- *   document is more than a day old. Such a read is resumedAt itself, so it moves from no base.
+ *   document is more than a day old (Check now that read it just before the first run back recorded
+ *   it, or a run whose copy write went through but answered with an error, too). Such a read is
+ *   resumedAt itself, so it moves from no base, and it reads this copy as that return counts it:
+ *   the build's commit and switches as they are, never the document's count from before the gap.
  *   Seen whole (seenAt): GitHub answered all the line needs, or there was nothing to ask, and where
  *   the code is was said. An open pull request or a draft needs only its pull; a merged one its
  *   merge commit's checks while due and a compare that said here or not yet.
@@ -59,11 +65,18 @@ import {
  *   (this copy's commit unknown, a compare GitHub can't answer or whose answer couldn't be read)
  *   keeps where the code was, with why, until a compare answers; a compare due that wasn't read
  *   (the read failed, was cut short or was left) keeps it too, compared with the commit it was.
+ * - What the line watches (watchOf), planned from the task as stored by the lane and the line alike:
+ *   open pull requests every run, a merged one's merge commit checks until they settle, and where
+ *   its code is (a compare once for each commit this copy counts) for 90 days after the merge, or
+ *   for 30 days from the latest time the task went On for users for code here on a task On for
+ *   users, and whenever it holds the step, whatever its age. A pull request GitHub can't find is
+ *   tried once a day for 30 days, then left until Check now or a new link reads it.
  * - A measure's check that isn't due moves to look from On for users, once, in the same write as the
  *   on_for_users row, and only ever later.
- * - A pull request's title (and its stamp) is cleared 30 days after access to it ends, or at once
- *   when the brand that read it no longer works under the task's organisation. A line with nothing
- *   more to read on GitHub still looks at access once a day while it keeps a title.
+ * - A pull request's title (and its stamp) is cleared 30 days after access to it ends or GitHub
+ *   stops finding it, or at once when the brand that read it no longer works under the task's
+ *   organisation. A line with nothing more to read on GitHub still looks at access once a day while
+ *   it keeps a title, with no GitHub call.
  */
 
 const MINUTE = 60_000;
@@ -78,9 +91,9 @@ export const DELIVERY_CADENCE = {
   everyThirdRunMs: 25 * MINUTE,
   /** A merged pull request's merge commit checks are read until they settle, at most this long. */
   mergeChecksMs: DAY,
-  /** Own repo: waiting for this copy, or for a switch, at most this long after the merge. */
+  /** Own repo: waiting for this copy, or for a switch, at most this long after the merge (a held step's compare comes whatever the age). */
   waitHereMs: 90 * DAY,
-  /** On for users: watched for a switch going off or the code leaving, this long. */
+  /** On for users: watched for a switch going off or the code leaving, this long, with a compare for each new commit. */
   onWatchMs: 30 * DAY,
   /** A read GitHub or the brand won't allow is tried again after this. */
   accessRetryMs: DAY,

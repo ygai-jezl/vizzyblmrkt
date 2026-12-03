@@ -61,7 +61,9 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    - **Planned:** Work's own plan approvals.
    - **Building, In review, Merged:** one pull request read (a draft, open, merged). A merged pull
      request's merge commit checks are read until they settle, 24 hours at most.
-   - **In this copy:** a GitHub compare of the merge commit with the commit this copy runs.
+   - **In this copy:** a GitHub compare of the merge commit with the commit this copy runs, and
+     only that commit: once this copy counts another, the step holds where it was (or at Merged)
+     until a compare with the new one answers.
    - **On for users:** the code is in this copy, and every switch the task names is a real switch
      here and is on. A pull request with no switch link counts as none, so it is On for users once
      the code is here. A switch held for some brands reads On for users, for brands that have it.
@@ -152,7 +154,12 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
 
    A reading that can't say (this copy's commit unknown, a compare GitHub couldn't answer or whose
    answer couldn't be read, `compare_unreadable`) keeps where the code was with why, and the pull
-   request isn't seen whole again until a compare answers. The 30
+   request isn't seen whole again until a compare answers. Nor does it move the step: code last
+   seen here in another commit (this copy counted a new one and no compare with it answered: the
+   read failed, was cut short or left, or couldn't say), or through a reading that can't say,
+   holds the task's step where it was, or at Merged, until a compare with the commit this copy runs
+   answers. It never moves the task into In this copy or On for users, so an `on_for_users` row
+   always names a commit a compare said holds every linked pull request. The 30
    day watch counts from the latest time the line went On for users (`lastOnAt`). The line adds no
    Review kind: it lives on the task, its list chip ("PR 118 · In review") and the Log, and owners
    and admins see one line on the list when the App or an installation blocks reads.
@@ -204,7 +211,8 @@ copy's own repo, with the build's repo as the fallback.
   written it again) writes no row and moves no check, even for a move made while the lane ran: it
   can't tell a gap from none. It reads this copy's commit and switches from the build as they are,
   not counted on two readings, so during a rollout the runs after it may write the code leaving
-  this copy and coming back as the count catches up.
+  this copy and coming back as the count catches up. What it compared holds for the build's commit
+  only, so it never makes On for users for the commit the count names.
 - A copy document lost while the lane runs (deleted, unreadable, or a new backend id) starts the
   lane afresh: the run that writes it again moves from no base, as after a gap.
 - A stale or missing `.build-commit` stops the line at Merged or shows an old commit; each build

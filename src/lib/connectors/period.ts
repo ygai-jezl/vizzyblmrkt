@@ -91,6 +91,27 @@ export function todayIn(now: Date, timeZone: string): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+/** How far a zone's clocks are ahead of UTC at a moment, in minutes. */
+function zoneOffsetMinutes(at: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(at);
+  const n = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return Math.round((Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second")) - at.getTime()) / 60_000);
+}
+
+/** The moment a day starts in a zone, as a UTC instant with no fraction (2026-11-01T00:00:00Z in UTC). */
+export function dayStartInstant(day: string, timeZone: string): string {
+  const midnight = Date.parse(`${day}T00:00:00Z`);
+  let t = midnight;
+  // Twice, so a day that starts just after a clock change lands on the right side of it.
+  for (let i = 0; i < 2; i++) t = midnight - zoneOffsetMinutes(new Date(t), timeZone) * 60_000;
+  return new Date(t).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** The last second of a day in a zone, as a UTC instant (2026-11-30T23:59:59Z in UTC). */
+export function dayEndInstant(day: string, timeZone: string): string {
+  return new Date(Date.parse(dayStartInstant(addDays(day, 1), timeZone)) - 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 const UTC_ZONES: ReadonlySet<string> = new Set(["UTC", "Etc/UTC", "Etc/GMT", "GMT", "Etc/UCT", "UCT", "Etc/Universal", "Universal", "Etc/Zulu", "Zulu"]);
 
 /** A time zone as people say it: "Pacific time", "UTC", "Central European time". */

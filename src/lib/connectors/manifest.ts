@@ -261,25 +261,43 @@ export const MCP_HOOKS = { verify: "mcp.verify", live: "mcp.live", collect: "mcp
 
 /** A tool's name, as MCP allows it: letters, digits, underscore, dot and hyphen. */
 const ToolName = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/, "an MCP tool name");
-/** An argument's name. */
-const ArgName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/, "an argument name");
+/**
+ * An argument's name, or a place inside an argument that is an object, names joined by dots
+ * (`params.name` sends `{ params: { name } }`), at most three deep.
+ */
+const ArgName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}){0,2}$/, "an argument name, such as limit or params.name");
 /**
  * Where a value is in a tool's result: `$` for the value itself, or names joined by dots
- * (`data`, `pagination.hasMore`, `metrics.totalCitations`). No indexes, no wildcards.
+ * (`data`, `pagination.hasMore`, `metrics.totalCitations`). A number after the first name picks
+ * that place in a list, counting from 0 (`results.0.value`). No wildcards.
  */
-export const JsonPath = z.string().regex(/^(?:\$|[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}){0,5})$/, "a path such as data or metrics.totalCitations");
+export const JsonPath = z.string().regex(/^(?:\$|[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.(?:[A-Za-z_][A-Za-z0-9_]{0,63}|\d{1,3})){0,5})$/, "a path such as data, metrics.totalCitations or results.0.value");
 /** A fixed argument: a short string, a number, true or false, or a short list of strings. */
 const ArgValue = z.union([z.string().max(200), z.number().finite(), z.boolean(), z.array(z.string().max(100)).max(10)]);
-const McpArgs = z.record(ArgName, ArgValue).refine((a) => Object.keys(a).length <= 10, "at most 10 arguments");
+const McpArgs = z
+  .record(ArgName, ArgValue)
+  .refine((a) => Object.keys(a).length <= 10, "at most 10 arguments")
+  .refine((a) => argsNest(Object.keys(a)), "an argument is both a value and holds another (params and params.name)");
+
+/** True when no argument name is also the object another one sits in (params beside params.name). */
+export function argsNest(names: readonly string[]): boolean {
+  const all = new Set(names);
+  return names.every((n) => {
+    const parts = n.split(".");
+    for (let i = 1; i < parts.length; i++) if (all.has(parts.slice(0, i).join("."))) return false;
+    return true;
+  });
+}
 
 /**
  * What an argument can be filled with on each read: the first and last day of the read (from, to,
- * YYYY-MM-DD in the stream's zone), the rows asked for (limit, at most LIVE_LIMITS.maxRows), the
- * connection's account, the page path asked for (page) or that page on the account's host
- * (pageUrl, https://<account><page>). A stream whose fills name page or pageUrl is read for one
- * page only.
+ * YYYY-MM-DD in the stream's zone), the first and last moments of those days as UTC instants
+ * (fromTime, toTime: 2026-11-01T00:00:00Z and 2026-11-30T23:59:59Z for a read in UTC), the rows
+ * asked for (limit, at most LIVE_LIMITS.maxRows), the connection's account, the page path asked
+ * for (page) or that page on the account's host (pageUrl, https://<account><page>). A stream whose
+ * fills name page or pageUrl is read for one page only.
  */
-export const MCP_FILLS = ["from", "to", "limit", "account", "page", "pageUrl"] as const;
+export const MCP_FILLS = ["from", "to", "fromTime", "toTime", "limit", "account", "page", "pageUrl"] as const;
 export type McpFill = (typeof MCP_FILLS)[number];
 
 /**
@@ -294,7 +312,12 @@ const McpMethodSchema = z
     method: z.literal("mcp"),
     url: HttpsUrl,
     auth: z.object({ kind: z.literal("bearer"), field: TokenFieldSchema }).strict(),
-    verify: z.object({ tool: ToolName, args: McpArgs.optional(), account: JsonPath, label: JsonPath.optional() }).strict(),
+    /**
+     * The tool that proves a key works, and where its result names the account the key reads, that
+     * account's name (label) and, for a connector with money, the account's own currency: the one a
+     * stream's row is in when the row names none.
+     */
+    verify: z.object({ tool: ToolName, args: McpArgs.optional(), account: JsonPath, label: JsonPath.optional(), currency: JsonPath.optional() }).strict(),
     /** What the key must be allowed to do, in the provider's own words. */
     permissions: z.array(Copy(80)).min(1).max(10),
     tokenLink: HttpsUrl.optional(),
@@ -318,9 +341,21 @@ export const McpStreamSchema = z
     more: JsonPath.optional(),
     keys: z.record(z.string(), JsonPath),
     measures: z.record(z.string(), JsonPath),
+    /** The tool sends its numbers as text ("1250000"): a plain decimal is read as a number, anything else as no number. */
+    numbersAsText: z.boolean().optional(),
+    /**
+     * For a stream with money: the key that names each row's currency. A row that names none is in
+     * the account's own currency (the verify tool's `currency`), and with neither its money is no
+     * number, never a guess.
+     */
+    currency: z.string().optional(),
+    /** Amounts are in the currency's smallest unit (cents, pence): each is divided by its minor unit, as ISO 4217 sets it (100 for GBP, 1 for JPY). */
+    minorUnits: z.boolean().optional(),
   })
   .strict()
   .superRefine((s, ctx) => {
+    if (s.minorUnits && !s.currency) ctx.addIssue({ code: "custom", message: "minorUnits needs the currency key, to know each amount's minor unit" });
+    if (!argsNest([...Object.keys(s.args ?? {}), ...Object.keys(s.fill ?? {})])) ctx.addIssue({ code: "custom", message: "an argument is both a value and holds another (params and params.name)" });
     for (const name of Object.keys(s.fill ?? {})) if (s.args && name in s.args) ctx.addIssue({ code: "custom", message: `the argument ${name} is both fixed and filled` });
     const fills = Object.values(s.fill ?? {});
     if (new Set(fills).size !== fills.length) ctx.addIssue({ code: "custom", message: "a fill is used twice" });
@@ -457,7 +492,12 @@ export const ProduceSchema = z
       if (!same(Object.keys(p.mcp.measures), p.measures)) ctx.addIssue({ code: "custom", message: "mcp.measures must name each of the stream's measures, and only those" });
       // The engine collects a day's totals, one row a day, as Cloudflare's zone totals are kept.
       if (p.collect && (p.collect.by.length !== 1 || p.collect.by[0] !== "day")) ctx.addIssue({ code: "custom", message: "an MCP stream is collected by day only" });
+      if (p.mcp.currency && !p.keys.includes(p.mcp.currency)) ctx.addIssue({ code: "custom", message: "mcp.currency must be one of the stream's keys" });
     }
+    // Money is always read with its currency, and kept docs add numbers up, so money is read live only.
+    const money = p.measures.filter((k) => MEANINGS[k as keyof typeof MEANINGS]?.unit === "money");
+    if (money.length && !p.mcp?.currency) ctx.addIssue({ code: "custom", message: "a stream with money names the key its currency is in (mcp.currency)" });
+    if (money.length && p.collect) ctx.addIssue({ code: "custom", message: "a stream with money is read live only" });
   });
 
 export const ConnectorManifestSchema = z

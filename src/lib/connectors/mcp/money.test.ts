@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+import { ConnectorManifestSchema, parseManifest, type ConnectorManifestInput } from "../manifest";
+import { dayEndInstant, dayStartInstant } from "../period";
+import { fakeMcpServer, toolCalls } from "../testing/mcpServer";
+import { mcpLive } from "./hooks";
+import { callArgs, currencyCode, minorUnit, numberAt, valueAt } from "./result";
+
+/**
+ * The MCP engine reading a metrics style tool (ADR-0019): arguments that sit inside an object,
+ * days given as instants, numbers sent as text inside a list, and money in minor units with its
+ * currency, the row's own or the account's. A made-up vendor, server and numbers.
+ */
+
+const URL_ = "https://mcp.example.test/v1/mcp";
+const metricBlock = (name: string, measure: string) => ({
+  tool: "metrics",
+  args: { intent: "run_metric", "params.name": name, "params.granularity": "day", "params.timezone": "UTC" },
+  fill: { "params.starts_at": "fromTime", "params.ends_at": "toTime" },
+  rows: "result.data",
+  keys: { day: "timestamp", currency: "results.0.currency" },
+  measures: { [measure]: "results.0.value" },
+  numbersAsText: true,
+});
+const stream = (name: string, measure: string, money: boolean) => ({
+  stream: name,
+  description: "Made-up numbers by day.",
+  shape: "numbers" as const,
+  keys: ["day", "currency"],
+  measures: [measure],
+  joins: { day: "day" as const },
+  lagDays: 1,
+  timeZone: "UTC",
+  personal: false,
+  liveBy: ["day" as const],
+  mcp: { ...metricBlock(name, measure), ...(money ? { currency: "currency", minorUnits: true } : {}) },
+});
+
+const acmePay = {
+  schema: 1,
+  id: "acme-pay",
+  name: "Acme Pay",
+  summary: "Made-up payments numbers from a made-up MCP server.",
+  category: "shop",
+  publisher: "yougrow",
+  switch: "CONNECTOR_ACME_PAY_ENABLED",
+  connect: [
+    {
+      method: "mcp",
+      url: URL_,
+      auth: { kind: "bearer", field: { key: "apiKey", label: "API key", secret: true, pattern: "^[A-Za-z0-9_]+$", minLength: 10, maxLength: 200 } },
+      verify: { tool: "account", args: { op: "who" }, account: "id", label: "name", currency: "default_currency" },
+      permissions: ["Metrics Read"],
+      steps: ["Make a key that can only read, then paste it here."],
+    },
+  ],
+  api: { hosts: ["mcp.example.test"], limits: { connection: { perMinute: 30, perHour: 300 }, brand: { perMinute: 30, perHour: 300 } }, timeoutMs: 10_000, maxBytes: 512 * 1024 },
+  verify: { method: "POST", url: URL_, hook: "mcp.verify" },
+  shares: [
+    { what: "Daily totals", direction: "read", where: "Read live when you ask.", needs: ["Metrics Read"] },
+    { what: "Anything else", direction: "never", where: "Nothing is ever written." },
+  ],
+  produces: [stream("mrr_daily", "mrr", true), stream("payments_daily", "monthlyRevenue", true), stream("subscribers_daily", "payingCustomers", false)],
+  uses: ["vizzy.read", "signals.revenue"],
+  hooks: { live: "mcp.live" },
+  disconnect: "Disconnecting deletes the key YouGrow keeps.",
+} satisfies ConnectorManifestInput;
+
+const manifest = parseManifest(acmePay);
+const KEY = "made_up_key_0000000000";
+const NOW = new Date("2026-11-21T10:00:00.000Z");
+const health = { state: "ok" as const, lastOkAt: null, lastCheckedAt: null, lastErrorCode: null, failures: 0, pausedUntil: null };
+const connection = { id: "dcn_aaaaaaaaaaaaaaaaaaaa", tenantId: "ten_a", pausedAt: null, health };
+const depsOf = (transport: ReturnType<typeof fakeMcpServer>["transport"]) => ({ transport, limit: async () => false, log: () => {}, now: NOW });
+const read = (server: ReturnType<typeof fakeMcpServer>, name: string, m = manifest) =>
+  mcpLive({ manifest: m, connection, account: "acct_made_up", token: KEY, query: { stream: name, period: "last_7_days", by: "day", limit: 100 }, today: "2026-11-21" }, depsOf(server.transport));
+
+/** A metrics answer as such a tool sends it: one row a day, the value as text inside a list. */
+const series = (values: Array<[string, string, string | null]>) => ({
+  tooltip: "Made-up words around the data.",
+  result: { data: values.map(([day, value, currency]) => ({ timestamp: `${day}T00:00:00.000Z`, dimensions: {}, results: [{ name: "made.up", value, currency }] })), next_page_url: null },
+});
+
+describe("a metrics style MCP tool", () => {
+  it("sends arguments inside their object, with the read's first and last moments as instants", async () => {
+    const server = fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "100", "gbp"]]), account: () => ({ id: "acct_made_up", name: "Acme", default_currency: "gbp" }) } });
+    expect((await read(server, "mrr_daily")).ok).toBe(true);
+    expect(toolCalls(server.requests)).toEqual([
+      { name: "metrics", args: { intent: "run_metric", params: { name: "mrr_daily", granularity: "day", timezone: "UTC", starts_at: "2026-11-14T00:00:00Z", ends_at: "2026-11-20T23:59:59Z" } } },
+    ]);
+  });
+
+  it("reads numbers sent as text in a list, and money in minor units with the row's own currency", async () => {
+    const server = fakeMcpServer({
+      tools: {
+        metrics: () =>
+          series([
+            ["2026-11-19", "1250000", "gbp"],
+            ["2026-11-20", "1250050", "jpy"],
+          ]),
+      },
+    });
+    const r = await read(server, "mrr_daily");
+    expect(r).toMatchObject({ ok: true, rows: [{ day: "2026-11-19", currency: "GBP", mrr: 12500 }, { day: "2026-11-20", currency: "JPY", mrr: 1250050 }] });
+    // Every row named its currency, so the account was never asked.
+    expect(toolCalls(server.requests).map((c) => c.name)).toEqual(["metrics"]);
+  });
+
+  it("gives a row that names no currency the account's own, read once in the same session", async () => {
+    const server = fakeMcpServer({
+      tools: {
+        metrics: () =>
+          series([
+            ["2026-11-19", "4500", null],
+            ["2026-11-20", "0", null],
+          ]),
+        account: () => ({ id: "acct_made_up", name: "Acme", default_currency: "usd" }),
+      },
+    });
+    const r = await read(server, "payments_daily");
+    expect(r).toMatchObject({ ok: true, rows: [{ day: "2026-11-19", currency: "USD", monthlyRevenue: 45 }, { day: "2026-11-20", currency: "USD", monthlyRevenue: 0 }] });
+    expect(toolCalls(server.requests)).toEqual([
+      { name: "metrics", args: expect.objectContaining({ intent: "run_metric" }) },
+      { name: "account", args: { op: "who" } },
+    ]);
+  });
+
+  it("never guesses: money with no currency anywhere is no number, and a count needs none", async () => {
+    const noCurrency = fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "4500", null]]), account: () => ({ id: "acct_made_up", name: "Acme" }) } });
+    expect(await read(noCurrency, "payments_daily")).toMatchObject({ ok: true, rows: [{ day: "2026-11-20", currency: null, monthlyRevenue: null }] });
+    const counts = fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "7", null]]) } });
+    expect(await read(counts, "subscribers_daily")).toMatchObject({ ok: true, rows: [{ day: "2026-11-20", currency: null, payingCustomers: 7 }] });
+    expect(toolCalls(counts.requests).map((c) => c.name)).toEqual(["metrics"]);
+  });
+
+  it("reads only plain decimals as numbers, and only when the stream says its tool sends text", () => {
+    for (const ok of ["0", "1250000", "-12", "3.5", " 42 "]) expect(numberAt(ok, true), ok).not.toBeNull();
+    for (const bad of ["1,250", "12%", "1e5", "£4", "", "0x10", "1.2.3"]) expect(numberAt(bad, true), bad).toBeNull();
+    expect(numberAt("1250000")).toBeNull();
+  });
+});
+
+describe("the pieces", () => {
+  it("follows a place in a list, and nothing past its end", () => {
+    const row = { results: [{ value: "5", currency: "gbp" }] };
+    expect(valueAt(row, "results.0.value")).toBe("5");
+    expect(valueAt(row, "results.1.value")).toBeUndefined();
+    expect(valueAt(row, "results.value")).toBeUndefined();
+  });
+
+  it("places a dotted argument inside its object, filled ones after the fixed", () => {
+    expect(callArgs({ args: { intent: "x", "params.name": "made.up", "params.tags": ["a"] }, fill: { "params.starts_at": "fromTime" } }, { fromTime: "2026-11-14T00:00:00Z" })).toEqual({
+      intent: "x",
+      params: { name: "made.up", tags: ["a"], starts_at: "2026-11-14T00:00:00Z" },
+    });
+  });
+
+  it("knows a currency by its ISO code, and its minor unit from ISO 4217", () => {
+    expect(currencyCode("gbp")).toBe("GBP");
+    for (const bad of ["ZZZ", "pounds", "", null, 826]) expect(currencyCode(bad), String(bad)).toBeNull();
+    expect([minorUnit("GBP"), minorUnit("JPY"), minorUnit("KWD"), minorUnit("HUF")]).toEqual([100, 1, 1000, 100]);
+  });
+
+  it("gives a day's first and last moments in its own zone, across a clock change", () => {
+    expect([dayStartInstant("2026-11-14", "UTC"), dayEndInstant("2026-11-20", "UTC")]).toEqual(["2026-11-14T00:00:00Z", "2026-11-20T23:59:59Z"]);
+    expect([dayStartInstant("2026-11-20", "America/Los_Angeles"), dayEndInstant("2026-11-20", "America/Los_Angeles")]).toEqual(["2026-11-20T08:00:00Z", "2026-11-21T07:59:59Z"]);
+    // Clocks go forward in London at 01:00 on 29 March 2026: the day is 23 hours long.
+    expect([dayStartInstant("2026-03-29", "Europe/London"), dayEndInstant("2026-03-29", "Europe/London")]).toEqual(["2026-03-29T00:00:00Z", "2026-03-29T22:59:59Z"]);
+  });
+});
+
+describe("the manifest schema", () => {
+  const withStream = (over: Record<string, unknown>, mcp: Record<string, unknown> = {}) => ({
+    ...acmePay,
+    produces: [{ ...stream("payments_daily", "monthlyRevenue", true), ...over, mcp: { ...stream("payments_daily", "monthlyRevenue", true).mcp, ...mcp } }],
+  });
+  const issues = (m: unknown) => {
+    const r = ConnectorManifestSchema.safeParse(m);
+    return r.success ? [] : r.error.issues.map((i) => i.message);
+  };
+
+  it("takes the metrics connector as written", () => {
+    expect(issues(acmePay)).toEqual([]);
+  });
+
+  it("refuses money with no currency key, minor units with nothing to count them in, and money kept to add up", () => {
+    const noCurrency = withStream({}, { currency: undefined, minorUnits: undefined });
+    expect(issues(noCurrency)).toContain("a stream with money names the key its currency is in (mcp.currency)");
+    expect(issues(withStream({}, { currency: undefined }))).toContain("minorUnits needs the currency key, to know each amount's minor unit");
+    expect(issues(withStream({}, { currency: "day2" }))).toContain("mcp.currency must be one of the stream's keys");
+    const kept = withStream({ collect: { by: ["day"], rowsPerDay: 1, keepDays: 30, where: "Kept 30 days.", lag: "A day later." } });
+    expect(issues(kept)).toContain("a stream with money is read live only");
+  });
+
+  it("refuses an argument that is both a value and holds another, and a path that starts with a place", () => {
+    expect(issues(withStream({}, { args: { intent: "x", params: "y", "params.name": "z" } }))).toContain("an argument is both a value and holds another (params and params.name)");
+    expect(issues(withStream({}, { args: { intent: "x", params: "y" } }))).toContain("an argument is both a value and holds another (params and params.name)");
+    expect(issues(withStream({}, { rows: "0.data" })).length).toBeGreaterThan(0);
+  });
+});

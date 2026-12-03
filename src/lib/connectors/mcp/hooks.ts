@@ -2,9 +2,11 @@ import { newestDue, nextAt, planDays } from "../collect/schedule";
 import type { CollectHook, CollectResult, HookFailure, LiveHook, LiveRow, VerifyHook } from "../handlers/types";
 import { LIVE_LIMITS, mcpMethod, streamOf, type ConnectorManifest, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
-import { addDays, cappedNote, daysIn, nothingYetNote, resolveWindow } from "../period";
+import { MEANINGS } from "@/lib/metrics/meanings";
+import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, nothingYetNote, resolveWindow } from "../period";
 import { withMcpSession, type McpTarget } from "./client";
-import { callArgs, keyText, needsPage, pageUrlOf, resultData, streamRows, valueAt, type FillValues, type RowRules } from "./result";
+import { callArgs, currencyCode, keyText, needsPage, pageUrlOf, resultData, rowsLackCurrency, streamRows, valueAt, type FillValues, type RowRules } from "./result";
+import type { McpSession } from "./client";
 
 /**
  * The one MCP engine's hooks (ADR-0019), named by every MCP connector's manifest (MCP_HOOKS): no
@@ -61,7 +63,7 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
     if (!listed.ok) return listed;
     const wanted = [method.verify.tool, ...input.manifest.produces.flatMap((p) => (p.mcp ? [p.mcp.tool] : []))];
     if (wanted.some((t) => !listed.tools.includes(t))) return failed("tool_missing");
-    const r = await session.callTool(method.verify.tool, method.verify.args ?? {});
+    const r = await session.callTool(method.verify.tool, method.verify.args ? (callArgs({ args: method.verify.args }, {}) ?? {}) : {});
     if (!r.ok) return r;
     const data = resultData(r.result);
     const account = accountOf(valueAt(data, method.verify.account));
@@ -76,16 +78,41 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
 /** The stream's key that joins on day, when it has one. */
 const dayKeyOf = (stream: ProducedStream) => Object.entries(stream.joins).find(([, shared]) => shared === "day")?.[0] ?? null;
 
-/** What the stream's joins say about its keys' values, for this connection's account. */
-function rulesOf(stream: ProducedStream, account: string): RowRules {
+/**
+ * What the stream's joins say about its keys' values, for this connection's account, how its tool
+ * writes numbers, and, for a stream with money, where each row's currency is (the account's own
+ * for a row that names none).
+ */
+function rulesOf(stream: ProducedStream, account: string, accountCurrency: string | null = null): RowRules {
   const joined = (key: string) => new Set(Object.entries(stream.joins).filter(([, shared]) => shared === key).map(([k]) => k));
-  return { pageKeys: joined("page"), dayKeys: joined("day"), account, timeZone: stream.timeZone ?? "UTC" };
+  const block = stream.mcp;
+  const money = new Set(stream.measures.filter((k) => MEANINGS[k as keyof typeof MEANINGS]?.unit === "money"));
+  return {
+    pageKeys: joined("page"),
+    dayKeys: joined("day"),
+    account,
+    timeZone: stream.timeZone ?? "UTC",
+    ...(block?.numbersAsText ? { numbersAsText: true } : {}),
+    ...(block?.currency ? { money: { currencyKey: block.currency, measures: money, minorUnits: block.minorUnits === true, accountCurrency } } : {}),
+  };
 }
 
-/** The fills a read offers: its days, its rows, the account and the page. */
-function fillsFor(account: string, from: string, to: string, limit: number, page: string | undefined): FillValues {
+/** The fills a read offers: its days and their first and last moments, its rows, the account and the page. */
+function fillsFor(account: string, from: string, to: string, limit: number, page: string | undefined, timeZone = "UTC"): FillValues {
   const pageUrl = pageUrlOf(account, page);
-  return { from, to, limit: Math.min(limit, LIVE_LIMITS.maxRows), account, ...(page ? { page } : {}), ...(pageUrl ? { pageUrl } : {}) };
+  return { from, to, fromTime: dayStartInstant(from, timeZone), toTime: dayEndInstant(to, timeZone), limit: Math.min(limit, LIVE_LIMITS.maxRows), account, ...(page ? { page } : {}), ...(pageUrl ? { pageUrl } : {}) };
+}
+
+/**
+ * The account's own currency, read with the verify tool in the same session, for a stream whose
+ * rows name none (a payments total in the account's default currency). Null when the manifest
+ * says nowhere to find it or the tool doesn't give one.
+ */
+async function accountCurrencyOf(session: McpSession, manifest: ConnectorManifest): Promise<string | null> {
+  const method = mcpMethod(manifest);
+  if (!method?.verify.currency) return null;
+  const r = await session.callTool(method.verify.tool, method.verify.args ? (callArgs({ args: method.verify.args }, {}) ?? {}) : {});
+  return r.ok ? currencyCode(valueAt(resultData(r.result), method.verify.currency)) : null;
 }
 
 /** Takes the days of a call: whether a stream's numbers are for the days read or as they stand. */
@@ -103,12 +130,19 @@ export const mcpLive: LiveHook = async (input, deps) => {
   const period = { from: window.from, to: window.to, timeZone: stream.timeZone ?? "UTC", finalThrough: window.empty ? null : window.to };
   const dated = takesDays(block);
   if (window.empty && dated) return { ok: true, rows: [], notes: [nothingYetNote(manifest.name, window.from, window.to, lastComplete)], period, more: false };
-  const args = callArgs(block, fillsFor(input.account, window.from, window.to, query.limit, query.page));
+  const args = callArgs(block, fillsFor(input.account, window.from, window.to, query.limit, query.page, stream.timeZone ?? "UTC"));
   if (!args) return failed("query_refused");
 
-  const r = await withMcpSession(target, deps, (session) => session.callTool(block.tool, args));
+  // One session: the stream's call, then the account's currency only when a row names none.
+  const r = await withMcpSession(target, deps, async (session) => {
+    const called = await session.callTool(block.tool, args);
+    if (!called.ok) return called;
+    const data = resultData(called.result);
+    const accountCurrency = rowsLackCurrency(data, block) ? await accountCurrencyOf(session, manifest) : null;
+    return { ok: true as const, data, accountCurrency };
+  });
   if (!r.ok) return r;
-  const mapped = streamRows(resultData(r.result), block, rulesOf(stream, input.account));
+  const mapped = streamRows(r.data, block, rulesOf(stream, input.account, r.accountCurrency));
   const notes: string[] = [];
   if (dated && window.capped) notes.push(cappedNote(manifest.name, lastComplete));
   if (!dated) notes.push(asTheyStandNote(manifest.name));
@@ -140,7 +174,7 @@ export const mcpCollect: CollectHook = async (input, deps) => {
   const sorted = plan.map((p) => p.day).sort();
   const from = sorted[0]!;
   const to = sorted.at(-1)!;
-  const args = callArgs(block, fillsFor(input.account, from, to, daysIn(from, to), undefined));
+  const args = callArgs(block, fillsFor(input.account, from, to, daysIn(from, to), undefined, zone));
   if (!args) return { ...base, failure: failed("query_refused") };
 
   const r = await withMcpSession(target, deps, (session) => session.callTool(block.tool, args));

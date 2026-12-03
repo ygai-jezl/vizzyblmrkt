@@ -416,6 +416,24 @@ describe("after the lane stopped for more than a day", () => {
     expect(out.rows).toEqual([]);
   });
 
+  it("writes no off_for_users for a switch that went off during the gap, though every pull request on the line was unlinked meanwhile", () => {
+    const sw = (state: "on" | "off", resumedAt: string | null = null) => copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: state }, resumedAt });
+    let task = taskOf({ typedLinks: [PR, SWITCH] });
+    task = after(task, run(task, { [KEY]: { pull: pull() } }, { copy: sw("on"), now: at(-3 * DAY) }));
+    task = after(task, run(task, { [KEY]: { ...mergedHereNow, pull: merged(at(-3 * DAY)) } }, { copy: sw("on"), now: at(-3 * DAY) }));
+    expect(task.delivery?.step).toBe("on_for_users");
+    // During the gap 118 was unlinked, 119 linked, and the switch turned off. The first run back:
+    const relinked = { ...task, typedLinks: [PR2, SWITCH] };
+    const out = run(relinked, { [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, { copy: sw("off", T0.toISOString()) });
+    expect(out.delivery?.step).toBe("in_review");
+    expect(out.rows).toEqual([]);
+    expect(out.delivery?.offForUsersAt).toBeNull();
+    // The same moves after a line written since the lane came back: the switch going off is a row.
+    const usual = run(relinked, { [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, { copy: sw("off", at(-4 * DAY).toISOString()) });
+    expect(usual.rows.map((r) => r.moment)).toEqual(["off_for_users"]);
+    expect(usual.delivery?.offForUsersAt).toBe(T0.toISOString());
+  });
+
   it("keeps On for users a baseline while one pull request isn't seen whole since the gap, though another was", () => {
     const links = [PR, PR2];
     const back = copyOf({ commit: COPY2, resumedAt: T0.toISOString() });

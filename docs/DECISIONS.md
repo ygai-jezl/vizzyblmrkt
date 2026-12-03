@@ -133,8 +133,9 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    now before that run, or a run that couldn't record the copy, reads as it), and a
    pull request not seen whole since then (its `seenAt`: GitHub answered all it was asked, or there
    was nothing to ask) reads as a baseline, whatever the task's due time says: a read that failed,
-   was cut short or was left for a later run keeps it one, and while any pull request is one a
-   switch going off writes no row and On for users is kept as not observed. Off for users needs evidence, a switch seen going off or the
+   was cut short or was left for a later run keeps it one, and while any pull request is one, or
+   the line was last written before the gap (no pull request it held, linked still or not, seen
+   since), a switch going off writes no row and On for users is kept as not observed. Off for users needs evidence, a switch seen going off or the
    code seen leaving this copy; a reading that can't say (this copy's commit unknown, a
    compare GitHub couldn't answer) keeps where the code was. The 30 day watch counts from the latest
    time the line went On for users (`lastOnAt`). The line adds no Review kind: it lives on the task, its

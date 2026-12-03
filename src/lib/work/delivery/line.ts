@@ -34,8 +34,9 @@ import {
  *   the Log. After the lane stopped for more than a day (the switch off, or a rollback), a pull
  *   request not seen whole since (seenAt: GitHub answered all it was asked, or there was nothing to
  *   ask) is read as a baseline once more. A read that failed, was cut short or was left for a later
- *   run keeps it a baseline, and while any pull request is, a switch going off writes no row and On
- *   for users is kept as not observed, even when another pull request was seen whole.
+ *   run keeps it a baseline, and while any pull request is, or the line was last written before the
+ *   gap (every pull request it held, linked still or not, not seen since), a switch going off writes
+ *   no row and On for users is kept as not observed, even when another pull request was seen whole.
  * - Rows: one per move (merged, closed, the merge commit's checks settling, in or out of this copy,
  *   on or off for users), never one per push: pushes only add to a counter. Off for users needs
  *   evidence: a switch seen going off, or the code seen leaving this copy. A reading that can't say
@@ -303,6 +304,17 @@ function seenBeforeGap(prev: DeliveryPr | undefined, copy: Pick<LineCopy, "resum
   return (prev.seenAt ?? prev.readAt) < copy.resumedAt;
 }
 
+/**
+ * Whether the stored line was last written before the lane came back: none of the pull requests it
+ * holds, including ones no longer linked, was seen whole since.
+ */
+function lineBeforeGap(current: WorkDelivery | null, copy: Pick<LineCopy, "resumedAt">): boolean {
+  const resumedAt = copy.resumedAt;
+  if (resumedAt === null || !current) return false;
+  const held = current.prs.filter((p) => p.state !== null);
+  return held.length > 0 && held.every((p) => (p.seenAt ?? p.readAt) < resumedAt);
+}
+
 /** Whether a pull request needs anything from GitHub this run, from what the line holds: the lane's own test. */
 function asksGitHub(link: PrLink, prev: DeliveryPr | undefined, copy: LineCopy, now: Date): boolean {
   return !prev || pullDue(prev) || checksDue(prev, now) !== null || compareDue(link, prev, copy, now) !== null;
@@ -482,6 +494,9 @@ export function nextDelivery(input: LineInput): LineOutcome {
     rows.push(...n.rows);
     if (prev || fetched) prs.push(n.pr);
   }
+  // The line itself last written before the gap: every pull request it held, linked still or not,
+  // was last seen before the lane came back, so the switches it holds are from before the gap too.
+  if (!afterGap && lineBeforeGap(current, copy)) afterGap = true;
 
   // This copy's own repo counts only once the brand read the pull request through its own App (a
   // token for a repo its install lists): a name alone never shows how this copy's switches stand.

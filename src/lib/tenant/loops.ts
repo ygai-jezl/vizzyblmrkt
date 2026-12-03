@@ -131,6 +131,15 @@ export async function addToVizzyWeek(ctx: TenantContext, isoWeek: string, deltas
 }
 
 /**
+ * The brand's own Vizzy weeks (`vw:`) for these ISO weeks, in the order asked; a week with none is
+ * null. One batched read by ids built from the server's tenant id, so another brand's weeks are
+ * never read. get_learning reads them (src/lib/loops/agentApi.ts).
+ */
+export async function readVizzyWeeks(ctx: TenantContext, isoWeeks: readonly string[], db?: FirestoreLike): Promise<Array<LoopDayDoc | null>> {
+  return readLoopDays(ctx, isoWeeks.map((w) => loopDayId.vizzyWeek(ctx.tenantId, w)), db);
+}
+
+/**
  * Merge fields into a loop document's `d`, in one write with no read: the verdict run keeps a
  * version's check and reads on its `lv:` this way (learning loops step 4, 3.8).
  */

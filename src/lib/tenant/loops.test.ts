@@ -12,6 +12,7 @@ import {
   readBrandPointersTx,
   readLaneState,
   readLoopDays,
+  readVizzyWeeks,
   runLoopsTransaction,
   stampKeyFor,
   writeBrandPointersTx,
@@ -119,6 +120,20 @@ describe("Vizzy's week", () => {
     await expect(readLoopDays(hearth, [theirs], db)).rejects.toBeInstanceOf(TenantIsolationError);
     expect(db.raw(LOOP_DAYS, theirs)?.d).toEqual({ turns: 3 });
     expect(db.raw(LOOP_DAYS, "vw:ten_hearth:2026-W49")?.d).toEqual({ turns: 1 });
+  });
+
+  it("reads the brand's own weeks in the order asked, a week with none as null, never another brand's", async () => {
+    const db = new FakeFirestore();
+    await addToVizzyWeek(hearth, "2026-W49", { turns: 2 }, db);
+    await addToVizzyWeek(hearth, "2026-W47", { turns: 5 }, db);
+    await addToVizzyWeek(lumen, "2026-W48", { turns: 9 }, db);
+    const weeks = await readVizzyWeeks(hearth, ["2026-W49", "2026-W48", "2026-W47"], db);
+    expect(weeks.map((w) => w?.d ?? null)).toEqual([{ turns: 2 }, null, { turns: 5 }]);
+    expect(weeks.map((w) => w?.id ?? null)).toEqual(["vw:ten_hearth:2026-W49", null, "vw:ten_hearth:2026-W47"]);
+    // A document under Hearth's id that another brand wrote reads as missing.
+    db.seed(LOOP_DAYS, "vw:ten_hearth:2026-W46", { tenantId: "ten_lumen", d: { turns: 4 } });
+    expect(await readVizzyWeeks(hearth, ["2026-W46"], db)).toEqual([null]);
+    await expect(readVizzyWeeks(hearth, ["last week"], db)).rejects.toBeInstanceOf(TenantValidationError);
   });
 });
 

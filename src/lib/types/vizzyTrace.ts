@@ -5,7 +5,7 @@ import type { ModelTokens } from "./usageMeter";
  * Vizzy's version stamp and one chat turn's trace (VIZZY_TRACE_ENABLED, src/lib/agents/vizzyTrace.ts).
  *
  * Vizzy writes the stamp into each model response's `custom_metadata.vizzy` while it is deployed
- * with VIZZY_STAMP_ENABLED=true (agents/root_agent/harness). It holds short hashes and names only:
+ * with VIZZY_STAMP_ENABLED=true (agents/root_agent). It holds short hashes and names only:
  * which version of Vizzy answered (vz, and its prompt and code parts), the agent and its hash, the
  * model actually sent, the thinking setting actually applied, the ADK version and the tools the
  * response called. Never words. The app reads it only through VizzyStampSchema.safeParse, which is

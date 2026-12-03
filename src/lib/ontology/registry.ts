@@ -1615,7 +1615,9 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { none: "counts with no one's data, gone 400 days after their week" },
     export: { none: NOT_PERSONAL },
     search: { none: "counts, not text" },
-    numbers: { gap: "counted by the chat while VIZZY_TRACE_ENABLED is on, and no agent reads them yet" },
+    // get_learning's `vizzy` section reads the brand's own last 8 weeks while VIZZY_TRACE_ENABLED is
+    // on: turns and how they ended, the top versions, tools and models, with each model's tokens.
+    numbers: { meanings: ["turns", "tokens"], tool: "get_learning" },
   },
   {
     id: "loop_lane",

@@ -205,7 +205,8 @@ export function vizzyWeekTree(trace: TurnTrace, outcome: TurnOutcome, mode: "thi
     sent: { [mode]: 1 },
     core: { [s?.core ?? "none"]: turn() },
     code: { [s?.code ?? "none"]: turn() },
-    vz: { [s?.vz ?? "none"]: turn() },
+    // Each version also names its core and code, so a reader can say which prompt and code it ran.
+    vz: { [s?.vz ?? "none"]: s ? { ...turn(), core: { [s.core]: 1 }, code: { [s.code]: 1 } } : turn() },
     model,
     agent,
     tool,

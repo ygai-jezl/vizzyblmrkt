@@ -1,11 +1,13 @@
+import { isVizzyTraceEnabled } from "@/lib/agents/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
-import { isoWeekStart, loopDayId, readLoopDays } from "@/lib/tenant/loops";
+import { isoWeekStart, loopDayId, readLoopDays, readVizzyWeeks } from "@/lib/tenant/loops";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { BrandPointersSchema, LOOP_SIGNALS, type BrandPointers, type LoopDayDoc, type LoopSignal, type ScopePointer } from "@/lib/types/loopDay";
 import type { VersionSetBy } from "@/lib/types/learnedPatternVersion";
+import { AGENT_RE, HASH_RE, MODEL_RE, NAME_RE, TURN_OUTCOMES } from "@/lib/types/vizzyTrace";
 import { loopWeekOf } from "./count";
 import { isLoopsEnabled } from "./flags";
 import { addTree, oldestKeptWeek, weekBefore } from "./fold";
@@ -27,9 +29,10 @@ import { shortDay } from "./verdictWords";
  *
  * It reads only the brand's own `loop_days` documents by id (src/lib/tenant/loops.ts): `lb:` (its
  * pointers), `lt:` (its folded weeks), `lw:` (the shards of the open week, and of a closed week not
- * yet folded) and `lv:` (the totals of the looks in use). Never `ls:`, never `lk:`, and never the
- * counts across brands (`fleet_cells`), which no brand's agent reads. At most two batched reads of
- * small counter documents, bounded by the weeks asked for. By default the last 90 days, with the
+ * yet folded) and `lv:` (the totals of the looks in use), and while VIZZY_TRACE_ENABLED is on `vw:`
+ * (Vizzy's weeks by version, the `vizzy` section). Never `ls:`, never `lk:`, and never the counts
+ * across brands (`fleet_cells`), which no brand's agent reads. At most two batched reads of small
+ * counter documents, bounded by the weeks asked for, and one more of VIZZY_WEEKS for Vizzy's weeks. By default the last 90 days, with the
  * kinds the brand made something with, learning kinds first; the rest come by name or all at once.
  * Raw keys stay here, beside their plain words. Read only; the brand comes from the signed canvas
  * token, never from the request. Server only.
@@ -289,6 +292,86 @@ const parsePointers = (d: unknown): BrandPointers => {
   return p.success ? p.data : BrandPointersSchema.parse({});
 };
 
+// ----- Vizzy's weeks (VIZZY_TRACE_ENABLED) -----
+
+/** The weeks of Vizzy's counts an answer gives: the open week and the 7 before it. */
+export const VIZZY_WEEKS = 8;
+
+/** The most of each list a week of Vizzy's counts gives. */
+export const VIZZY_TOP = { versions: 5, tools: 8, models: 8 } as const;
+
+/** What each part of the `vizzy` section means. */
+export const VIZZY_WORDS = {
+  weeks: "Vizzy's weeks for this brand, newest first, from the open week back 8 weeks; a week with no turn counted is left out.",
+  turns: "Chat turns: messages a person sent Vizzy, each with Vizzy's whole reply.",
+  out:
+    "How the turns ended: done; engine, when the model stopped with an error such as a safety block; broke, when the reply broke off; start, when it failed before Vizzy answered; " +
+    "upstream_429, upstream_4xx and upstream_5xx, when Vizzy's engine turned the turn away with that status; ended, when the chat had ended; no_session, when no chat could be made. One not listed is 0.",
+  versions:
+    "The versions of Vizzy that answered the most turns: vz is the hash of the whole version, core of its prompt and code of its code, so a new core means its prompt changed. " +
+    "done, engine and broke count its turns by how they ended. none holds the turns with no version stamp.",
+  tools: "The tools Vizzy called most, as name#hash, where a new hash means the tool's description changed, with its calls and the replies that said error.",
+  models: "The models Vizzy's calls went to, with the turns they answered, their calls and the tokens they used. none holds turns that never reached a model, and other a model the stream didn't name.",
+} as const;
+
+export const VIZZY_NOTE =
+  "This brand's own counts of how each version of Vizzy did, by week: hashes, names and counts only, never what was said. " +
+  "Use it to compare versions of Vizzy, models and tools over the weeks. Counts start when this copy turned them on.";
+
+const isVz = (k: string) => k === "none" || HASH_RE.test(k);
+const isToolKey = (k: string) => AGENT_RE.test(k) && NAME_RE.test(k.split("#")[0]!);
+const isModelKey = (k: string) => k === "none" || k === "other" || MODEL_RE.test(k);
+
+/** The key a counter map names most, or null. */
+function topKey(v: unknown): string | null {
+  if (!isObj(v)) return null;
+  const best = Object.entries(v)
+    .filter(([k, n]) => HASH_RE.test(k) && num(n) > 0)
+    .sort((a, b) => num(b[1]) - num(a[1]) || a[0].localeCompare(b[0]))[0];
+  return best ? best[0] : null;
+}
+
+/** One week of Vizzy's counts, as get_learning gives it: the turns, how they ended, and the top versions, tools and models. */
+export function vizzyWeekOf(week: string, d: unknown) {
+  const t = isObj(d) ? d : {};
+  const entries = (v: unknown, keep: (k: string) => boolean): Array<[string, Tree]> =>
+    isObj(v) ? Object.entries(v).filter((e): e is [string, Tree] => keep(e[0]) && isObj(e[1])) : [];
+  const out: Counts = {};
+  if (isObj(t.out)) for (const o of TURN_OUTCOMES) if (num(t.out[o]) > 0) out[o] = num(t.out[o]);
+  const versions = entries(t.vz, isVz)
+    .map(([vz, v]) => {
+      const o = isObj(v.out) ? v.out : {};
+      return { vz, core: topKey(v.core), code: topKey(v.code), turns: num(v.turns), done: num(o.done), engine: num(o.engine), broke: num(o.broke) };
+    })
+    .sort((a, b) => b.turns - a.turns || a.vz.localeCompare(b.vz))
+    .slice(0, VIZZY_TOP.versions);
+  const tools = entries(t.tool, isToolKey)
+    .map(([tool, v]) => ({ tool, calls: num(v.calls), error: num(v.error) }))
+    .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool))
+    .slice(0, VIZZY_TOP.tools);
+  const models = entries(t.model, isModelKey)
+    .map(([model, v]) => ({ model, turns: num(v.turns), calls: num(v.calls), tokens: isObj(v.tok) ? num(v.tok.total) : 0 }))
+    .sort((a, b) => b.turns - a.turns || b.calls - a.calls || a.model.localeCompare(b.model))
+    .slice(0, VIZZY_TOP.models);
+  return { week, turns: num(t.turns), out, versions, tools, models };
+}
+
+/**
+ * The `vizzy` section: the brand's own last VIZZY_WEEKS weeks of Vizzy's counts by version, read in
+ * one batch through forTenant. A read that fails says so and leaves the rest of the answer as it is.
+ */
+async function vizzySection(ctx: TenantContext, now: Date, db?: FirestoreLike) {
+  const weeks: string[] = [];
+  for (let w = loopWeekOf(now), i = 0; i < VIZZY_WEEKS; i++, w = weekBefore(w)) weeks.push(w);
+  try {
+    const docs = await readVizzyWeeks(ctx, weeks, db);
+    return { weeks: weeks.flatMap((w, i) => (docs[i] ? [vizzyWeekOf(w, docs[i]!.d)] : [])), note: VIZZY_NOTE, words: VIZZY_WORDS };
+  } catch (err) {
+    console.warn("[loops] reading Vizzy's weeks failed", err instanceof Error ? err.message.slice(0, 200) : "error");
+    return { weeks: [], unavailable: "Vizzy's weekly counts couldn't be read just now. Try again later.", note: VIZZY_NOTE, words: VIZZY_WORDS };
+  }
+}
+
 // ----- The answer -----
 
 export interface LearningDeps {
@@ -460,6 +543,7 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     moreKinds: Math.max(0, ROW_KINDS.length - entries.length),
     note: NOTE,
     countWords: COUNT_WORDS,
+    ...(isVizzyTraceEnabled() ? { vizzy: await vizzySection(ctx, now, deps.db) } : {}),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
 }

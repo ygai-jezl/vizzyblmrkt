@@ -93,7 +93,7 @@ describe("reading the stamp", () => {
     expect(t.stamp?.vz).toBe("3fa91c");
     expect(t.mixed).toBe(true);
     const tree = vizzyWeekTree(t, "done", "thinking");
-    expect(tree.vz).toEqual({ "3fa91c": { turns: 1, out: { done: 1 } } });
+    expect(tree.vz).toEqual({ "3fa91c": { turns: 1, out: { done: 1 }, core: { f20114: 1 }, code: { b7e402: 1 } } });
     expect((tree.u as Record<string, number>).mixed).toBe(1);
   });
 
@@ -262,7 +262,7 @@ describe("the week's counters", () => {
       sent: { thinking: 1 },
       core: { f20114: { turns: 1, out: { done: 1 } } },
       code: { b7e402: { turns: 1, out: { done: 1 } } },
-      vz: { "3fa91c": { turns: 1, out: { done: 1 } } },
+      vz: { "3fa91c": { turns: 1, out: { done: 1 }, core: { f20114: 1 }, code: { b7e402: 1 } } },
       model: {
         "gemini-3.8-flash": { turns: 1, out: { done: 1 }, calls: 4, think: { thinking: 3, fast: 0, default: 1, other: 0 }, tok: { total: 300, input: 260, output: 40, thinking: 0, cached: 0 } },
       },
@@ -331,7 +331,7 @@ describe("countVizzyTurn", () => {
     expect(d.turns).toBe(2);
     expect(d.out).toEqual({ done: 1, engine: 1 });
     expect(d.sent).toEqual({ thinking: 1, fast: 1 });
-    expect(d.vz).toEqual({ "3fa91c": { turns: 1, out: { done: 1 } }, none: { turns: 1, out: { engine: 1 } } });
+    expect(d.vz).toEqual({ "3fa91c": { turns: 1, out: { done: 1 }, core: { f20114: 1 }, code: { b7e402: 1 } }, none: { turns: 1, out: { engine: 1 } } });
     expect(d.eng).toEqual({ safety: 1 });
     expect(Object.keys(doc ?? {}).sort()).toEqual(["d", "tenantId", "ttlAt"]);
     expect(db.raw(LOOP_DAYS, `vw:ten_lumen:${WEEK}`)).toEqual(lumenBefore);

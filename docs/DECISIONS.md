@@ -152,16 +152,17 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    here or not yet), or there was nothing to ask, and where its code is was said for that commit.
    Code last compared with another commit isn't seen whole, even when nothing asks for the new
    commit's compare (past the line's watch, decision 3), so a rollout or rollback during a gap is
-   never read as a base that way. The lane comes back with any read whose copy can't
-   show the lane ran within the last day: its first run after it stopped for more than a day (the
-   switch off, or a rollback), a read with no copy document at all (the first run ever, a document
-   lost, unreadable or under another backend's id, or a copy read that failed), and a Check now or
-   a run that couldn't record the copy while the document is more than a day old (Check now that
-   read the document just before the first run back recorded it, or a run whose copy write went
-   through but answered with an error, too). That read is the lane's `resumedAt`
-   (`delivery_copy.resumedAt` once a run records it), so it moves from no base, and it reads this
-   copy as that return counts it: the build's commit and switches as they are, never the
-   document's count from before the gap. So what it sees whole was seen against what the lane
+   never read as a base that way. The lane comes back with any read whose copy can't show the lane
+   ran within the last day: its first run after it stopped for more than a day (the switch off, or
+   a rollback), a read with no copy document at all (the first run ever, a document lost,
+   unreadable or under another backend's id, or a copy read that failed), and a Check now or a run
+   that couldn't record the copy while the document is more than a day old (Check now that read the
+   document just before the first run back recorded it, too). A run whose copy write answered with
+   an error reads the document again, as the write left it or found it (none, if that read fails
+   too), so it never reads a count its own record moved on from. A read the lane comes back with is
+   its `resumedAt` (`delivery_copy.resumedAt` once a run records it), so it moves from no base, and
+   it reads this copy as that return counts it: the build's commit and switches as they are, never
+   the document's count from before the gap. So what it sees whole was seen against what the lane
    counts from its return, and a rollout or a switch changed while the lane was stopped is never a
    move from it.
    While the lane never stopped, any reading seen whole since is a base. The task's due time plays

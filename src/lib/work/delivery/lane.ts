@@ -53,6 +53,8 @@ import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, readsFi
  * 4. The due tasks: 100 a page, at most 3 pages a region, oldest first. A stored task that doesn't
  *    parse is put off a day by id, so it never holds the front of the queue.
  * 5. This copy, read once and recorded (copy.ts): its commit, and the switches the due tasks name.
+ *    A record that answers with an error may have gone through, so the run reads the document
+ *    again and reads this copy as it holds it then.
  * 6. Each pull request's connection: the task's brand, or for a whole business task the brand it was
  *    added from, then its organisation's brands. A brand is used only when its Work is kept under
  *    the task's organisation (brandWorkHome), it isn't suspended, and its GitHub App connection's
@@ -167,12 +169,13 @@ export function switchHeldBack(name: string): boolean {
  * for anything not counted yet. A read whose copy can't show the lane ran within the day
  * (laneStopped: no document, as when the copy read and its write both failed or the document was
  * lost, or one the lane last wrote more than a day ago, as for Check now before the lane's first run
- * back, Check now that read the document just before that run recorded it, or a run whose copy write
- * failed or went through but answered with an error) reads as that first run back: its resumedAt is
- * now, so every pull request not seen whole since reads as a baseline, and it reads this copy as
- * that run counts it, the build's commit and switches as they are, never the document's older count.
- * So what it sees whole was seen against the commit and switches the lane counts from its return,
- * and a rollout or a switch changed while the lane was stopped is never a move from it.
+ * back, Check now that read the document just before that run recorded it, or a run whose copy
+ * write failed and whose second read finds the document as it was) reads as that first run back:
+ * its resumedAt is now, so every pull request not seen whole since reads as a baseline, and it reads
+ * this copy as that run counts it, the build's commit and switches as they are, never the
+ * document's older count. So what it sees whole was seen against the commit and switches the lane
+ * counts from its return, and a rollout or a switch changed while the lane was stopped is never a
+ * move from it.
  */
 export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, now: Date, readEnv?: EnvReader, heldBack: (name: string) => boolean = switchHeldBack): LineCopy {
   const counted = laneStopped(copy, now) ? null : copy;
@@ -707,6 +710,9 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
     run.copy = lineCopyOf(step.copy, facts, now, deps.readEnv, deps.heldBack);
   } catch (err) {
     console.warn(`[delivery] copy not recorded: ${err instanceof Error ? err.message.slice(0, 120) : "error"}`);
+    // A write that answered with an error may have gone through: read the document again, so the run
+    // reads this copy as the document holds it (none, if that read fails too, is the lane coming back).
+    run.copy = lineCopyOf(await readDeliveryCopy(copyId, deps.controlDb).catch(() => null), facts, now, deps.readEnv, deps.heldBack);
   }
 
   // Plan every due task, then read them by installation: 4 at once, one call at a time within each.

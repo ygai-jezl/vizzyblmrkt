@@ -469,6 +469,29 @@ describe("a run", () => {
     expect(stored(t).check).toEqual(check);
   });
 
+  it("reads this copy as its own record left it when the copy write went through but answered with an error", async () => {
+    const t = await addTask();
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", prs: [{ here: { state: "here", comparedWith: COPY } }] });
+    // COPY2 rolls out: the first run sees it once, and the second counts it, though its copy write answers with an error.
+    // On for users is read every third run, so each of these reads the task.
+    const rolled = { ...FACTS, commit: "d".repeat(40) };
+    await lane({ now: () => new Date(NOW.getTime() + 30 * 60_000), facts: rolled });
+    expect(stored(t).delivery).toMatchObject({ prs: [{ here: { comparedWith: COPY } }] });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const real = control.runTransaction.bind(control);
+    vi.spyOn(control, "runTransaction").mockImplementationOnce((async (fn: Parameters<typeof real>[0]) => {
+      await real(fn);
+      throw new Error("deadline exceeded");
+    }) as typeof real);
+    await lane({ now: () => new Date(NOW.getTime() + 60 * 60_000), facts: rolled });
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ commit: rolled.commit });
+    // The run reads the document again, so it compares the commit the copy now counts, never the one before.
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", prs: [{ here: { state: "here", comparedWith: rolled.commit } }] });
+  });
+
   it("writes nothing from reads whose line another write moved since, so one move writes one row", async () => {
     const t = await addTask();
     await lane();

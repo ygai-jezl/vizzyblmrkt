@@ -43,9 +43,11 @@ import {
  *   (the switch off, or a rollback), a run or Check now with no copy document (never written, lost,
  *   unreadable, or its read failed), and Check now or a run that couldn't record the copy while the
  *   document is more than a day old (Check now that read it just before the first run back recorded
- *   it, or a run whose copy write went through but answered with an error, too). Such a read is
- *   resumedAt itself, so it moves from no base, and it reads this copy as that return counts it:
- *   the build's commit and switches as they are, never the document's count from before the gap.
+ *   it, too). A run whose copy write answered with an error reads the document again, as the write
+ *   left it or found it, so it never reads a count its own record moved on from. A read the lane
+ *   comes back with is resumedAt itself, so it moves from no base, and it reads this copy as that
+ *   return counts it: the build's commit and switches as they are, never the document's count from
+ *   before the gap.
  *   Seen whole (seenAt): GitHub answered all the line needs, or there was nothing to ask, and where
  *   the code is was said for the commit this copy runs. An open pull request or a draft needs only
  *   its pull; a merged one its merge commit's checks while due and a compare with that commit that

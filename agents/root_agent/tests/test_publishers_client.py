@@ -56,4 +56,22 @@ def test_the_tool_says_posts_waiting_to_be_sorted_count_in_no_share():
 
     doc = tool.get_publishers.__doc__ or ""
     assert "notSortedYet" in doc
-    assert "never a post's words" in doc
+    assert "Never a post's text" in doc
+
+
+def test_the_tool_explains_the_articles_read_where_publisher_reads_are_on():
+    from root_agent_pkg.tools import publishers as tool
+
+    doc = tool.get_publishers.__doc__ or ""
+    for field in ("articlesReadThisMonth", "latestRead", "question", "namesYou", "names"):
+        assert field in doc
+    assert "main points in our own words" in doc
+
+
+def test_relays_the_latest_articles_read_as_the_app_sends_them(monkeypatch):
+    latest = [{"title": "Running after 50", "question": "Is running bad for my knees after 50?", "points": ["Start slowly on soft ground"], "namesYou": True, "names": ["Heel Clinic"]}]
+    body = {"total": 1, "publishers": [{"name": "The Health Desk", "articlesReadThisMonth": 1, "latestRead": latest}]}
+    _capture(monkeypatch, 200, body)
+    got = pc.get_publishers(STATE)
+    assert got["status"] == "success"
+    assert got["publishers"][0]["latestRead"] == latest

@@ -2,17 +2,23 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { BRAND_KIT_PUBLISHERS_ROUTE, BRAND_KIT_PUBLISHERS_TAB } from "@/lib/content/brandKit";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { TenantContext } from "@/lib/tenant/types";
+import { monthsBack, readArticlesIn, type ShownArticle } from "./articleStore";
 import { countsFromCounters, readCounters, topSubjects, type DaysDeps } from "./days";
-import { isPublishersEnabled } from "./flags";
+import { isPublisherArticlesEnabled, isPublishersEnabled } from "./flags";
 import { subjectNames } from "./match";
+import { publisherArticlesOn } from "./read";
 import { listPublishers, type StoreDeps } from "./store";
 import { learningText, PROBLEM_TEXT, STATUS_LABEL } from "./words";
 
 /**
  * What Vizzy may do with Publishers (PUBLISHERS_ENABLED): read the publishers a brand watches and
  * this month's numbers. Read only: Vizzy never starts or stops watching one, and never reads their
- * posts' words here (only how many there were, and on which of the brand's subjects). Auth is the
+ * posts' text here (only how many there were, and on which of the brand's subjects). Auth is the
  * signed canvas capability token (the tenant comes from it).
+ *
+ * With publisher reads (PUBLISHER_ARTICLES_ENABLED, for a brand that may use them), each publisher
+ * also carries its latest articles read (this month and last): each one's title, the question it
+ * answers, its main points in our words and the names it gives. Never an article's text.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -20,6 +26,13 @@ export type ApiResult = { status: number; body: unknown };
 const NOTE = `Vizzy can't start or stop watching a publisher: an admin presses Watch on Brand › Who we watch › Publishers (${BRAND_KIT_PUBLISHERS_TAB}). Publishers are kept apart from competitors.`;
 /** Subjects named per publisher at most. */
 const TOP = 5;
+/** Latest articles read per publisher at most (PUBLISHER_ARTICLES_ENABLED). */
+const LATEST_READ = 5;
+
+/** One article read, as Vizzy reads it: never its text, links or figures' quotes. */
+function readLine(a: ShownArticle) {
+  return { title: a.title, day: a.day, question: a.question, points: a.points, namesYou: a.mentions.you.length > 0, names: a.mentions.others };
+}
 
 export async function publishersAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
   if (!isPublishersEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
@@ -43,6 +56,8 @@ export async function agentReadPublishers(ctx: TenantContext, deps: StoreDeps & 
   const [rows, names] = publishers.length ? await Promise.all([readCounters(ctx, [month], deps), subjectNames(ctx, deps)]) : [[], new Map<string, string>()];
   const counts = countsFromCounters(rows, publishers.map((p) => p.id));
   const name = (id: string) => names.get(id) ?? "A removed subject";
+  // Publisher reads: only with their switch on, for a brand that may use them.
+  const read = publishers.length && isPublisherArticlesEnabled() && (await publisherArticlesOn(ctx, deps)) ? await readArticlesIn(ctx, monthsBack(nowMs, 2), deps) : null;
   return {
     status: 200,
     body: {
@@ -62,6 +77,15 @@ export async function agentReadPublishers(ctx: TenantContext, deps: StoreDeps & 
           postsOnYourSubjects: c.onSubjects,
           notSortedYet: c.pending,
           topSubjects: topSubjects(c.bySubject, TOP).map((t) => ({ subject: name(t.id), posts: t.posts })),
+          ...(read
+            ? {
+                articlesReadThisMonth: read.filter((a) => a.publisherId === p.id && a.readMonth === month).length,
+                latestRead: read
+                  .filter((a) => a.publisherId === p.id)
+                  .slice(0, LATEST_READ)
+                  .map(readLine),
+              }
+            : {}),
           page: `${BRAND_KIT_PUBLISHERS_ROUTE}/${p.id}`,
         };
       }),

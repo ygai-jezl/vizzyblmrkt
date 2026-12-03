@@ -65,6 +65,23 @@ describe("the How to drawer's help bodies", () => {
     expect(renderToStaticMarkup(createElement(Review, off))).not.toContain("Checks due today");
   });
 
+  it("passes on Work's delivery line from the shell, so Work's help and Connected accounts say what /help says", async () => {
+    // As in the browser: the server switches read off.
+    vi.stubEnv("WORK_ENABLED", "");
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "");
+    const { drawerBodyProps } = await import("./HowToDrawer");
+    expect(drawerBodyProps(null)).toMatchObject({ workDelivery: false });
+    const props = drawerBodyProps({ work: true, workDelivery: true } as never);
+    expect(props).toMatchObject({ workDelivery: true });
+    const Work = (await import("./pages/work")).default as ComponentType<HelpBodyProps>;
+    const Accounts = (await import("./pages/connected-accounts")).default as ComponentType<HelpBodyProps>;
+    expect(renderToStaticMarkup(createElement(Work, props))).toContain('id="delivery"');
+    expect(renderToStaticMarkup(createElement(Accounts, props))).toContain("three more reads: pull requests, checks and commit statuses");
+    const off = drawerBodyProps(null);
+    expect(renderToStaticMarkup(createElement(Work, off))).not.toContain('id="delivery"');
+    expect(renderToStaticMarkup(createElement(Accounts, off))).not.toContain("commit statuses");
+  });
+
   it("shows the shared connection sections of Connected data and Brands in your organisation with the shell's values on", async () => {
     // As in the browser: the server switches read off.
     vi.stubEnv("CONNECTORS_SHARING_ENABLED", "");

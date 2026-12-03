@@ -2,6 +2,7 @@ import { C, Code, Fields, H1, H2, H3, Lead, Note, OL, P, UL } from "@/components
 import { docsOrigin, githubAppPublicUrl } from "@/lib/developers/flags";
 import { isGitRepoSelectionEnabled } from "@/lib/integrations/repos";
 import { isConnectorRevokeEnabled, isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
+import { isWorkDeliveryEnabled } from "@/lib/work/flags";
 
 export default function ConnectYourCodeDocs() {
   const app = githubAppPublicUrl();
@@ -12,6 +13,11 @@ export default function ConnectYourCodeDocs() {
   const revoke = isConnectorRevokeEnabled();
   // Connecting authorises first and lists installs that already exist (GITHUB_APP_LINK_ENABLED).
   const linking = isGitHubAppLinkEnabled();
+  // Work's delivery line (WORK_DELIVERY_ENABLED, ADR-0038): the app also reads pull requests, checks
+  // and commit statuses, and the rows below say what that reads and keeps. With it off, the two
+  // sentences on what the app asks for stay true either way: an app made from this version asks for
+  // the three reads too, one made before asks for code and metadata only.
+  const delivery = isWorkDeliveryEnabled();
   return (
     <article>
       <H1>Connecting your code</H1>
@@ -25,10 +31,33 @@ export default function ConnectYourCodeDocs() {
       <Fields
         rows={[
           ["Can", "", "Read the code in the repositories you choose, when you ask it to learn from them."],
+          ...(delivery
+            ? ([
+                [
+                  "Can",
+                  "",
+                  "Read the number, title, state, branch, commit ids and check results of pull requests linked to a Work task, about every 10 minutes while they are open.",
+                ],
+              ] as Array<[string, string, string]>)
+            : []),
           ["Can't", "", "Change anything: no pushing code, no pull requests, issues, comments or settings. GitHub enforces this: the app is only granted read access."],
           ["Can't", "", "See any repository you haven't chosen."],
-          ["Keeps", "", "A short list of findings, each with a few lines of code as evidence. Secrets and keys are removed before anything is read or stored. The copy of your code is deleted as soon as the analysis finishes."],
-          ["Tokens", "", "We store no password or long-lived token for GitHub. Each analysis uses a read-only access token that expires within an hour."],
+          [
+            "Keeps",
+            "",
+            `A short list of findings, each with a few lines of code as evidence. Secrets and keys are removed before anything is read or stored. The copy of your code is deleted as soon as the analysis finishes.${
+              delivery
+                ? " For a pull request linked to a Work task: its number, title, state, branch, commit ids and check counts, never its description, comments, author or code. Its title is cleared 30 days after YouGrow can no longer read it."
+                : ""
+            }`,
+          ],
+          [
+            "Tokens",
+            "",
+            `We store no password or long-lived token for GitHub. Each analysis uses a read-only access token that expires within an hour.${
+              delivery ? " Reading a pull request uses its own read-only token, narrowed to that one repository, which can read pull requests, checks and commit statuses but not code." : ""
+            }`,
+          ],
         ]}
       />
 
@@ -50,7 +79,17 @@ export default function ConnectYourCodeDocs() {
               (<a className="underline" href={app} target="_blank" rel="noreferrer">{app.replace("https://", "")}</a>)
             </>
           ) : null}{" "}
-          asking for <strong>read access to code and metadata</strong>, and nothing else.
+          {delivery ? (
+            <>
+              asking for <strong>read access to code, metadata, pull requests, checks and commit statuses</strong>, and nothing
+              else.
+            </>
+          ) : (
+            <>
+              asking for <strong>read access to code and metadata</strong>. An app made by a newer version of YouGrow also asks
+              to read pull requests, checks and commit statuses. It asks for nothing it could write with.
+            </>
+          )}
         </li>
         <li>Choose where to install it: your personal account, or the organisation that owns your product&apos;s code.</li>
         <li>
@@ -93,8 +132,16 @@ export default function ConnectYourCodeDocs() {
 to our product's code so it can learn our sign-up and onboarding steps.
 
 Please approve the "YouGrow" GitHub app request${app ? ` (${app})` : ""}.
-It asks only for read access to code and metadata, and only for the
-repositories we choose. It can't push, open pull requests or change settings.
+${
+  delivery
+    ? `It asks only for read access to code, metadata, pull requests, checks
+and commit statuses, and only for the repositories we choose. It can't
+push, open pull requests or change settings.`
+    : `It asks only for read access, and only for the repositories we choose:
+to code and metadata, and on an app made by a newer version of YouGrow
+to pull requests, checks and commit statuses too. It can't push, open
+pull requests or change settings.`
+}
 Details: ${origin}/developers/connect-your-code`}</Code>
 
       <H3>Change which repositories YouGrow can read</H3>

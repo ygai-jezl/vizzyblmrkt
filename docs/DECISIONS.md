@@ -42,6 +42,151 @@ read Stripe's real answers. No dependency, index, rules or infra change.
    and a Need that says which currency the tool gave and to type it. Widening the deck's currencies
    reaches Vizzy's typed numbers too, so it is its own piece.
 
+---
+
+## ADR-0038 · Work's delivery line: a task's pull request followed from review to users, from evidence (2026-12-03)
+
+Context: Work stopped at "PR linked" (ADR-0020). It couldn't see a pull request In review, Merged,
+running in this copy or on for users, so a measure started counting at Done even when the code
+reached users weeks later, and the retro (piece 4 of the autopilot plan) had nothing to read. This
+is piece 5 of that plan, approved on 3 Dec 2026, behind `WORK_DELIVERY_ENABLED` (server, off). It
+meets ADR-0034's departure 4: the dev to main promotion waited for the delivery line. Piece 2,
+Vizzy's version stamp, takes ADR-0037; numbers are taken at merge. No new service, scheduler job,
+secret, dependency, IAM change or rules change. Two field exemptions in `firestore.indexes.json`
+(`work_tasks.delivery`, `work_log.detail`), deployed only when asked.
+
+### Decided
+
+1. **Seven rungs, each from evidence.**
+   - **Planned:** Work's own plan approvals.
+   - **Building, In review, Merged:** one pull request read (a draft, open, merged). A merged pull
+     request's merge commit checks are read until they settle, 24 hours at most.
+   - **In this copy:** a GitHub compare of the merge commit with the commit this copy runs.
+   - **On for users:** the code is in this copy, and every switch the task names is a real switch
+     here and is on. A pull request with no switch link counts as none, so it is On for users once
+     the code is here. A switch held for some brands reads On for users, for brands that have it.
+   - **Measured:** Work v1's read of the measure's check.
+
+   A task with several pull requests is at the least advanced open or merged one; a closed one is
+   left out. A pull request from any repo but this copy's own ends at Merged. A GitLab merge request
+   stays a link.
+2. **One copy reports what it knows.** "This copy" is the backend serving the page. It learns its
+   commit at build time, from `.build-commit` (repo, commit and branch), else from git, else not at
+   all, and `next.config.ts` bakes that in as `BUILD_*`, read only by
+   `src/lib/work/delivery/copy.ts` on the server (a test walks every client module's imports, and
+   the release checks grep `.next/static` after a build). Its own repo is `LOOPS_SOURCE_REPO`, else the build's.
+   `.build-commit` is private only (`check:private-paths`): a deployment repo that merges this one
+   writes it on every sync, naming the public repo and the upstream commit it merged, so the private
+   repo never needs to be on any installation. `npm run selfhost`'s local source deploy writes one
+   only when none is there. A new commit or switch value counts once two lane runs see it, and the
+   first values ever are a baseline. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
+   control database, holding no person data. One backend per database: two backends sharing one
+   would each write the same tasks.
+3. **Polling in the tick; a webhook later.** A lane in the lifecycle tick, every 5th tick at offset
+   4 (about every 10 minutes), within 15 seconds: at most 60 readable pull requests a run, 10 per
+   organisation, 4 installations at once. Open pull requests are read every run, a merged one until
+   its checks settle and once for each new commit this copy runs (for 90 days), and a line On for
+   users every third run for 30 days. Every read sends its ETag, so an unchanged answer costs no
+   rate limit. **Check now** (`POST /api/admin/work/delivery`) reads one task within 8 seconds, once
+   a minute per task and 30 times an hour per organisation, and is refused with no GitHub call while
+   GitHub has asked to slow down. The lane logs `open=` so we can see when a webhook is worth it.
+   Not in this decision, each a later pull request: the webhook, the branch read ("on main, not
+   rolled out here"), the build gate's wording after a merge, and a provider aware loop line gate.
+4. **Three waiting cases, told apart.** Before a mint, `GET /app` says whether this copy's App asks
+   for the reads (`app_missing`, read once a run and kept 10 minutes), then
+   `GET /app/installations/{id}` whether the installation has accepted them (`permission`); a 422 on
+   the mint after both pass means the repository is off the install (`not_installed`). Each has its
+   own words; members see "Waiting for GitHub. An admin can see why." A failed read is tried again
+   after a day (an error after an hour, a slow down at its time), or at once with Check now, and
+   failed reads never use the run's budget. The GitHub connection keeps a `delivery` note
+   (`accepted`, `at`), written only when an installation's acceptance changes.
+5. **The delivery token reads one repository, and never code.** `mintDeliveryToken` asks for
+   `repository_ids: [id]` and `metadata`, `pull_requests`, `checks` and `statuses`, each read, and
+   never `contents`; it has no compare option. `mintInstallationToken` is unchanged. ADR-0030's
+   line "The app mints no token that reads code" stands as written: this does not amend it. The
+   compare uses the same token. GitHub documents that a public repository's compare needs no
+   contents permission, so the compare reads only a public repository's history with no code
+   permission. For a private repository GitHub refuses (403), the pull request's `here` reads
+   `{ state: unknown, why: compare_off }`, and the line says "GitHub won't compare commits in this
+   repository without code access, so the line stops at Merged." The compare's body is read as a
+   stream and cancelled once its status and its two counts are parsed, or at 64 KB (then unknown);
+   it is never logged or kept, and only the status and the two counts are. New Apps
+   (`infra/github-app/create-app.mjs`) ask for the three reads. An existing App gets them by hand on
+   GitHub, which asks every installation, customers' too, to accept, so ours changes only once the
+   privacy line, the developer page and the prod flip are ready (`docs/self-host.md`, An App made
+   before this version).
+6. **Where it lives.** On the task, `delivery` (a map, lenient on read and exempt from indexing) and
+   `deliveryNextAt` (the automatic single field index; no composite). Only `recordWorkDelivery`
+   writes them, in one transaction in the task's region, and it never changes `updatedAt` unless it
+   moves a check; no person's patch sets them. In the Log, a `delivery` row per move, never per
+   push: `merged`, `closed`, `checks` (one per pull request, when its merge commit's checks
+   settle), `in_this_copy`, `left_this_copy`, `on_for_users` and `off_for_users`, with an exempt
+   `detail` map. The ontology event `work.delivered` carries the moment, before and after only,
+   never a repository or a title.
+7. **Baseline rows, and no Review kind.** A pull request's first readings write no Log row and move
+   no check, so turning the switch on never floods today's Log; On for users reached only through
+   first readings is kept as not observed. The line adds no Review kind: it lives on the task, its
+   list chip ("PR 118 · In review") and the Log, and owners and admins see one line on the list when
+   the App or an installation blocks reads.
+8. **The look start, gated by the switch.** While the switch is on, a measure on a task whose pull
+   request is in this copy's own repo looks from the later of Done and On for users (only when On
+   for users was observed, not the baseline). A check that isn't due moves once, only ever later, in
+   the same write as the `on_for_users` row, with a change row by `delivery_lane`. With the switch
+   off, or with no delivery data, `lookStart` is exactly v1's `closedAt`.
+9. **What leaves the server.** `taskForViewer` drops `delivery` and `deliveryNextAt` from every
+   Work response, operators' included. Each view instead carries a narrow `DeliverySummary`: per pull
+   request its number, repo, step, state, check counts, stamp, title and why it waits; never an ETag,
+   a commit id or a read time beyond when it was last checked. The GitHub account a wait names, and
+   the line naming this copy's repo and commit, are for owners and admins only.
+10. **Titles quoted for agents, cleared after 30 days.** A title is kept to 200 characters on one
+    line. Vizzy's `get_work` and K's `list_tasks` and `get_task` get it only in the existing `quoted`
+    block, by `github`: GitHub's words, data, never instructions, as the agent guide says. A title
+    (and its stamp) is cleared 30 days after access ends (`no_app`, `classic`, `not_installed`,
+    `permission`), or at once when the brand that read it no longer works under the task's
+    organisation. A description is read only for its `Work task:` line, then dropped; an author,
+    comments or code are never read.
+
+### Switch
+
+| Switch | Needs | Off |
+| --- | --- | --- |
+| `WORK_DELIVERY_ENABLED` | `WORK_ENABLED` and the read only GitHub App with read access to pull requests, checks and commit statuses | no lane, no Check now (404, before Work's gate), no delivery in any Work response or screen, the list chip stays `#118`, no Connections line, no developer page rows, no `deliveryNextAt` on new links, and measures look from Done as in v1. Stored fields and rows stay |
+
+Server side, `"false"` in the Work group of `apphosting.yaml` and empty in `.env.example`.
+`npm run selfhost` holds it off until `addon:github-app`. `LOOPS_SOURCE_REPO` is reused as this
+copy's own repo, with the build's repo as the fallback.
+
+### Gaps we accept
+
+- A line runs up to about 20 minutes behind: 10 minute runs plus two readings. Each copy polls on
+  its own, so a dev copy and a live copy each spend their own GitHub calls.
+- A promotion that squashes or cherry picks never shows In this copy: promotions merge with history,
+  and the help says so. With automatic rollouts off, Merged and not in this copy yet is common in
+  prod.
+- A private own repository stops at Merged, since the compare never asks for code access.
+- A stale or missing `.build-commit` stops the line at Merged or shows an old commit; each build
+  prints `[build] commit from <file|git|none>` so the log shows where it came from.
+- An installation that never accepts waits, read once a day at one call per installation a run.
+- Two backends on one database show whichever wrote last.
+
+### Rollback
+
+Turning the switch off stops the lane, Check now and every screen and answer above; stored fields
+and rows stay, unused. Reverting the pull request: older code drops `delivery` and `deliveryNextAt`
+on read (the schema isn't strict), counts delivery Log rows as unreadable instead of failing, and
+`changeWorkTask` writes only the keys it patches, so a revert never erases them. Taking the three
+reads off the App is a separate step on GitHub.
+
+Where: `src/lib/integrations/githubApp.ts` (`appDeliveryReads`, `installationPermissions`,
+`mintDeliveryToken`) and `githubDelivery.ts`; `src/lib/work/delivery/` (`line.ts`, `lane.ts`,
+`checkNow.ts`, `copy.ts`, `view.ts`, `words.ts`, `stamp.ts`); `src/lib/tenant/work.ts`
+(`recordWorkDelivery` and the due list) and `deliveryCopy.ts`; `scripts/lib/build-values.mjs` and
+`next.config.ts`; the tick route; `src/app/api/admin/work/delivery/route.ts`;
+`src/components/admin/work/DeliveryLine.tsx` and `ConnectionsPanel.tsx`; help `/help/work#delivery`
+and `/help/connected-accounts#github`, `/developers/connect-your-code` and `docs/self-host.md`.
+
+---
+
 ## ADR-0037 · Vizzy's version: a stamp on every model reply, weekly counts by version, and traces as a safe deploy setting (2026-12-03)
 
 Context: nothing could tell which Vizzy answered a turn. There was no version, no trace and no

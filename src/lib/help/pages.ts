@@ -101,6 +101,8 @@ export interface HelpBodyProps {
   workQuickEdit?: boolean;
   /** Work keys for coding agents and scripts, with From your coding agents in Review (isWorkKeysEnabled(), a server switch, from the shell too). */
   workKeys?: boolean;
+  /** Work's delivery line: where a task's pull requests are, from Building to On for users (isWorkDeliveryEnabled(), ADR-0038, a server switch, from the shell too). */
+  workDelivery?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */

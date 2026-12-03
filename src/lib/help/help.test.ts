@@ -51,7 +51,7 @@ import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEEDS, THEIR_OWN_RESEARCH, namesLine, readsMonthText } from "@/lib/publishers/words";
 import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
 import { watchByPlanText } from "@/lib/plans/catalog";
-import { WORK_COPY } from "@/lib/work/screenWords";
+import { changeWords, lookWords, WORK_COPY } from "@/lib/work/screenWords";
 import { alreadyAddedLine } from "@/lib/work/suggestion";
 import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages";
 import { SUGGEST_WORDS, basedOnLine, cantSeeLine } from "@/lib/brandStrategy/suggestRules";
@@ -63,6 +63,8 @@ import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work
 import { agentSuggestionOtherRegion } from "@/lib/work/screenWords";
 import { WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
+import { DELIVERY_WORDS, permissionLine, slowDownLine, stampLine } from "@/lib/work/delivery/words";
+import { DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
@@ -168,6 +170,8 @@ vi.hoisted(() => {
   process.env.WORK_QUICK_EDIT_ENABLED = "true";
   // Work keys (K's Work slice): From your coding agents on Review and approvals.
   process.env.WORK_KEYS_ENABLED = "true";
+  // Work's delivery line (ADR-0038): Work's #delivery, its messages and Connected accounts' GitHub lines.
+  process.env.WORK_DELIVERY_ENABLED = "true";
   // Tell Vizzy about your business, on the hub (the switch folds in no nav switch), with Talk with
   // Vizzy by voice, so its lines and the messages it quotes are checked too.
   process.env.ONBOARDING_ENABLED = "true";
@@ -289,6 +293,8 @@ function isAppMessage(message: string): boolean {
   if (appSource.includes(message)) return true;
   // Built from a made-up task, as the app builds it from the real one.
   if (message === alreadyAddedLine(12, "Check the test accounts")) return true;
+  // The delivery line's lines built from a made-up GitHub account, task and time (ADR-0038).
+  if ([permissionLine("acme"), stampLine(76), slowDownLine("14:20")].includes(message)) return true;
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
   if (RAISE_CLAIMS.includes(message)) return true;
   if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov")) return true;
@@ -2277,6 +2283,161 @@ describe("Work with coding agents on Work's help (WORK_KEYS_ENABLED)", () => {
     const build = section(keys, "## Agent can build", "## In Review");
     expect(build).toContain(`"${copyForAgentLine(76)}"`);
     expect(build).toContain(`**${WORK_COPY.planWaiting}**`);
+  });
+});
+
+describe("Delivery on Work's help (WORK_DELIVERY_ENABLED, ADR-0038)", () => {
+  const md = (workDelivery: boolean, workKeys = true) => docToMarkdown(HELP_BODIES.work!({ workDelivery, workKeys }), "https://app.example.com");
+  const section = (text: string, from: string, to: string) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
+  const ids = (workDelivery: boolean, workKeys = true) =>
+    elements(HELP_BODIES.work!({ workDelivery, workKeys }))
+      .filter((e) => e.type === H2)
+      .map((e) => String(e.props.id));
+  const hrefs = (workDelivery: boolean) =>
+    elements(HELP_BODIES.work!({ workDelivery }))
+      .map((e) => e.props.href)
+      .filter((h): h is string => typeof h === "string");
+
+  it("has #delivery only while it is on, after Work in Review and coding agents, before Check it worked", () => {
+    expect(ids(true)).toContain("delivery");
+    expect(ids(true).indexOf("delivery")).toBe(ids(true).indexOf("agents") + 1);
+    expect(ids(true, false).indexOf("delivery")).toBe(ids(true, false).indexOf("vizzy") + 1);
+    expect(ids(true).indexOf("check")).toBe(ids(true).indexOf("delivery") + 1);
+    expect(ids(false)).not.toContain("delivery");
+    expect(hrefs(false)).not.toContain("/help/work#delivery");
+    expect(md(false)).not.toContain(DELIVERY_WORDS.checkNow);
+  });
+
+  it("links to it from Connected to and from How we'll know it worked, and to Connected accounts' GitHub section", () => {
+    // Links in the Markdown copy drop their anchors, so the elements are read.
+    const before = (id: string) => {
+      const els = elements(HELP_BODIES.work!({ workDelivery: true }));
+      const from = els.findIndex((e) => e.type === H2 && e.props.id === id);
+      const to = els.findIndex((e, i) => i > from && e.type === H2);
+      return els.slice(from, to).map((e) => e.props.href);
+    };
+    expect(before("links")).toContain("/help/work#delivery");
+    expect(before("measure")).toContain("/help/work#delivery");
+    expect(hrefs(true)).toEqual(expect.arrayContaining(["/help/work#delivery", "/help/connected-accounts#github", "/admin/account/connections"]));
+  });
+
+  it("names the seven steps in order, with what each reads, and where a measure looks from", () => {
+    const part = section(md(true), "## Delivery", "## Check it worked");
+    const rungs = ["planned", "building", "in_review", "merged", "in_this_copy", "on_for_users", "measured"] as const;
+    const at = rungs.map((k) => part.indexOf(`**${DELIVERY_RUNG_WORDS[k]}**:`));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    for (const words of [
+      "PR 118 · In review",
+      '"3 of 5 checks passed, 2 running."',
+      "This copy is the YouGrow you're signed in to",
+      "each with its own database",
+      "`LOOPS_SOURCE_REPO`",
+      "ends at Merged",
+      '"This copy runs acme/yougrow at commit 1a2b3c4 on main. It read that from git when it was built."',
+      "merge or fast forward. Never squash or cherry pick",
+      "GitHub compares commits without it only in a public repo",
+      `**${DELIVERY_WORDS.onForSome}**`,
+      `**${DELIVERY_WORDS.notASwitch}**`,
+      `"${DELIVERY_WORDS.waitingForGitHub}"`,
+      `"${DELIVERY_WORDS.appMissing}"`,
+      `"${permissionLine("acme")}"`,
+      `"${DELIVERY_WORDS.notInstalled}"`,
+      "tried again after a day",
+      "once a minute on each task, and 30 times an hour across your organisation",
+      "never keeps the description, comments, author or code",
+      "A title is cleared 30 days after Work can no longer read the pull request",
+      "get each title as GitHub's words, quoted",
+      `"${lookWords({ days: 14 }, "on_for_users")}"`,
+      `"${changeWords("check", null, { at: "2026-12-09T08:00:00.000Z" }, { tool: "delivery_lane", timeZone: "Europe/London" })}"`,
+      "beside Work saw it go on for users",
+      "A push adds no row",
+      "without adding to the Log or moving a check",
+      "`Work task: 76`",
+      `"${stampLine(76)}"`,
+    ]) {
+      expect(part, words).toContain(words);
+    }
+    const measure = section(md(true), "## How we'll know it worked", "## Checks");
+    expect(measure).toContain(`"${lookWords({ days: 14 }, "on_for_users")}"`);
+    expect(section(md(false), "## How we'll know it worked", "## Checks")).not.toContain("On for users");
+  });
+
+  it("lists every line Delivery, the list and Check now can show, each with what to do, only while it is on", () => {
+    const messages = section(md(true), "## If you see this", "Next: ");
+    const W = DELIVERY_WORDS;
+    for (const m of [
+      W.waitingForGitHub,
+      W.appMissing,
+      permissionLine("acme"),
+      W.notInstalled,
+      W.classic,
+      W.noApp,
+      W.gitlab,
+      W.notFound,
+      W.error,
+      stampLine(76),
+      W.commitUnknown,
+      W.commitNotOnGitHub,
+      W.noOwnRepo,
+      W.compareOff,
+      W.otherRepo,
+      W.notYet,
+      W.notASwitch,
+      slowDownLine("14:20"),
+      W.checksWaiting,
+      W.left,
+      // The Check now refusals.
+      WORK_MESSAGES.delivery_too_soon,
+      WORK_MESSAGES.delivery_org_busy,
+      WORK_MESSAGES.delivery_slow_down,
+    ]) {
+      expect(messages, m).toContain(`"${m}"`);
+    }
+    // The compare without code access: GitHub refuses it in a private repo, and the line says so.
+    expect(DELIVERY_WORDS.compareOff).toBe("GitHub won't compare commits in this repository without code access, so the line stops at Merged.");
+    expect(messages).toContain(`"${DELIVERY_WORDS.compareOff}"`);
+    const off = section(md(false), "## If you see this", "Next: ");
+    for (const m of [DELIVERY_WORDS.appMissing, DELIVERY_WORDS.compareOff, WORK_MESSAGES.delivery_too_soon]) expect(off, m).not.toContain(m);
+  });
+
+  it("keeps to house style", () => {
+    for (const line of md(true).split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("says on Connected accounts what the app's three reads are and how an owner accepts them, only while it is on", () => {
+    const page = (workDelivery: boolean) => section(docToMarkdown(HELP_BODIES["connected-accounts"]!({ workDelivery }), "https://app.example.com"), "## Connect GitHub or GitLab", "## Disconnect an account");
+    const on = page(true);
+    for (const words of [
+      "three more reads: pull requests, checks and commit statuses",
+      "Knowledge and Learn from repo keep working without them",
+      `**${DELIVERY_WORDS.reviewOnGitHub}**`,
+      `"${permissionLine("acme")}"`,
+      `"${DELIVERY_WORDS.accepted}"`,
+      `"${DELIVERY_WORDS.appMissing}"`,
+    ]) {
+      expect(on, words).toContain(words);
+    }
+    const links = (workDelivery: boolean) => elements(HELP_BODIES["connected-accounts"]!({ workDelivery })).map((e) => e.props.href);
+    expect(links(true)).toContain("/help/work#delivery");
+    expect(links(false)).not.toContain("/help/work#delivery");
+    const off = page(false);
+    expect(off).not.toContain("pull requests, checks and commit statuses");
+    const messages = section(docToMarkdown(HELP_BODIES["connected-accounts"]!({ workDelivery: true }), "https://app.example.com"), "## If you see this", "Next: ");
+    expect(messages).toContain(`"${permissionLine("acme")}"`);
+    expect(messages).toContain(`"${DELIVERY_WORDS.appMissing}"`);
+    for (const line of docToMarkdown(HELP_BODIES["connected-accounts"]!({ workDelivery: true }), "https://app.example.com").split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("follows what the How to drawer is told", () => {
+    expect(drawerBodyProps({ workDelivery: true } as never).workDelivery).toBe(true);
+    expect(drawerBodyProps(null as never).workDelivery).toBe(false);
   });
 });
 

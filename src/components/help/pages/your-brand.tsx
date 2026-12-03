@@ -8,7 +8,7 @@ import { isCompetitorCoverageEnabled, isCompetitorsUiEnabled } from "@/lib/compe
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
 import { watchByPlanText } from "@/lib/plans/catalog";
-import { DEFAULT_MONTHLY_LIMITS } from "@/lib/plans/limits";
+import { PUBLISHER_ARTICLE_LIMITS } from "@/lib/types/publisher";
 import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
 import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
 import {
@@ -489,7 +489,7 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
                 twice.{" "}
                 {watchLimits
                   ? `Each month we read up to the number your plan allows: ${watchByPlanText("publishers", "reads")}.`
-                  : `Each month we read up to ${DEFAULT_MONTHLY_LIMITS.publisher_articles}, unless whoever runs your copy of YouGrow sets another number for your brand.`}{" "}
+                  : `Each month we read up to ${PUBLISHER_ARTICLE_LIMITS.DEFAULT_MONTHLY_READS}, unless whoever runs your copy of YouGrow sets another number for your brand.`}{" "}
                 The Publishers tab says how many reads you have used, for example <strong>{readsMonthText(14, 20)}</strong>.
                 Every page we read uses one, including a page that turns out to only list other posts, so it can be more than the
                 articles a publisher&apos;s line says were read. Stopping watching a publisher doesn&apos;t give its reads back.

@@ -444,6 +444,12 @@ export const PUBLISHER_ARTICLE_PROBLEMS = ["blocked", "turned_away", "unreachabl
 export type PublisherArticleProblem = (typeof PUBLISHER_ARTICLE_PROBLEMS)[number];
 
 export const PUBLISHER_ARTICLE_LIMITS = {
+  /**
+   * Articles read a month when neither the brand, its plan's watch limits nor the copy set another
+   * (src/lib/plans/limits.ts DEFAULT_MONTHLY_LIMITS.publisher_articles): Ultra's 80. Here, client
+   * safe, so help pages can say it.
+   */
+  DEFAULT_MONTHLY_READS: 80,
   /** Tries at an article before it is failed. */
   ATTEMPTS: 2,
   /** How long one read may hold an article before another run may take it again. */

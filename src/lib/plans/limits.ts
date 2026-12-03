@@ -2,7 +2,7 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
-import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
+import { PUBLISHER_ARTICLE_LIMITS, PUBLISHER_LIMITS } from "@/lib/types/publisher";
 import { activePlanOf, planWatch, type WatchList } from "./catalog";
 import { isPlansEnabled, watchLimitsSwitch } from "./flags";
 import { RESOURCE_IDS, RESOURCES, type ResourceId } from "./resources";
@@ -45,7 +45,7 @@ export const DEFAULT_MONTHLY_LIMITS: Record<CapKey, number> = {
   /** Refresh reviews of live articles (counted when one starts). */
   article_refresh: 20,
   /** Publisher articles read by Gemini (PUBLISHER_ARTICLES_ENABLED): the most any plan reads, Ultra's 80. */
-  publisher_articles: 80,
+  publisher_articles: PUBLISHER_ARTICLE_LIMITS.DEFAULT_MONTHLY_READS,
   /** Google searches Gemini runs for research: counted, but in practice uncapped unless a plan or this copy sets one. */
   web_searches: 100_000,
   /** Images a model draws: counted, and in practice uncapped until a plan or this copy sets a cap. */

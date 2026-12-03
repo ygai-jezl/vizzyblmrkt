@@ -266,6 +266,28 @@ describe("a run", () => {
     expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toContain("off_for_users");
   });
 
+  it("reads what changed while the lane was stopped for days as a baseline: no rows and no moved check", async () => {
+    const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
+    const t = await addTask({
+      typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }],
+      status: "done",
+      closedAt: "2026-12-01T11:30:00.000Z",
+      measure: { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: NINA, setAt: T_CREATE },
+      check,
+    });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "in_review" });
+    // The switch is off for three days (the lane doesn't run); the pull request merges and rolls out meanwhile.
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    const back = new Date(NOW.getTime() + 3 * 24 * 3_600_000);
+    await lane({ now: () => back });
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ resumedAt: back.toISOString() });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery")).toEqual([]);
+    expect(stored(t).check).toEqual(check);
+  });
+
   it("marks old tasks that link a pull request in the seed pass, and reads them in the same run", async () => {
     const old = await addTask({}, false);
     const noPr = await addTask({ typedLinks: [] }, false);

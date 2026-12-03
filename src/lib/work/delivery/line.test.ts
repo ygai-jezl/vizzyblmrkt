@@ -40,13 +40,14 @@ const OTHER: TypedLink = { kind: "pull_request", provider: "github", repo: "hear
 const OTHER_KEY = "pr:github:hearth/ovens#7";
 const SWITCH: TypedLink = { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" };
 
-function copyOf(over: { commit?: string | null; ownRepo?: string | null; switches?: Record<string, "on" | "off">; held?: string[] } = {}): LineCopy {
+function copyOf(over: { commit?: string | null; ownRepo?: string | null; switches?: Record<string, "on" | "off">; held?: string[]; resumedAt?: string | null } = {}): LineCopy {
   const switches = over.switches ?? {};
   return {
     commit: over.commit === undefined ? COPY : over.commit,
     ownRepo: over.ownRepo === undefined ? "acme/yougrow" : over.ownRepo,
     switchOf: (name) => (switches[name] ? { state: switches[name]!, since: null } : { state: "not_here", since: null }),
     heldBack: (name) => (over.held ?? []).includes(name),
+    resumedAt: over.resumedAt ?? null,
   };
 }
 
@@ -266,6 +267,87 @@ describe("this copy", () => {
   });
 });
 
+describe("rows only from evidence", () => {
+  const onLine = (links: TypedLink[] = [PR]) => {
+    const task = taskOf({ typedLinks: links });
+    const first = after(task, run(task, { [KEY]: { pull: pull() } }));
+    return after(first, run(first, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } }));
+  };
+
+  it("keeps where the code was when this copy's commit is unknown or GitHub can't compare, with no row", () => {
+    const task = onLine();
+    expect(task.delivery?.step).toBe("on_for_users");
+    const unknown = run(task, {}, { copy: copyOf({ commit: null }), now: at(HOUR) });
+    expect(unknown.delivery?.prs[0]?.here).toEqual({ state: "here", since: T0.toISOString(), comparedWith: COPY, why: "commit_unknown" });
+    expect(unknown.delivery?.step).toBe("on_for_users");
+    expect(unknown.rows).toEqual([]);
+    const notOnGitHub = run(task, { [KEY]: { here: { result: { state: "unknown", why: "commit_not_on_github" }, comparedWith: COPY2 } } }, { copy: copyOf({ commit: COPY2 }), now: at(HOUR) });
+    expect(notOnGitHub.delivery?.prs[0]?.here).toEqual({ state: "here", since: T0.toISOString(), comparedWith: COPY2, why: "commit_not_on_github" });
+    expect(notOnGitHub.delivery?.step).toBe("on_for_users");
+    expect(notOnGitHub.rows).toEqual([]);
+    // A known commit again: the next compare says where it is, and the note goes.
+    const back = run(after(task, unknown), { [KEY]: { here: here(COPY2) } }, { copy: copyOf({ commit: COPY2 }), now: at(2 * HOUR) });
+    expect(back.delivery?.prs[0]?.here).toEqual({ state: "here", since: T0.toISOString(), comparedWith: COPY2 });
+    expect(back.rows).toEqual([]);
+  });
+
+  it("moves the step back for a pull request linked since, with no off_for_users row", () => {
+    const task = onLine();
+    const more = { ...task, typedLinks: [PR, PR2] };
+    const out = run(more, { [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, { now: at(HOUR) });
+    expect(out.delivery?.step).toBe("in_review");
+    expect(out.rows).toEqual([]);
+    expect(out.delivery?.offForUsersAt).toBeNull();
+    // Both in this copy: On for users again, a row now that it was seen.
+    const second = after(more, out);
+    const merged2 = run(second, { [KEY2]: { pull: pull({ state: "merged", merged: true, mergedAt: at(2 * HOUR).toISOString(), mergeCommit: MERGE, headSha: HEAD2 }), checks: checks("merge", MERGE, "passing"), here: here() } }, { now: at(2 * HOUR) });
+    expect(merged2.delivery?.step).toBe("on_for_users");
+    expect(merged2.rows.map((r) => r.moment)).toEqual(["merged", "checks", "in_this_copy", "on_for_users"]);
+    // It went on for users before: where the measure looks from stays, and no check moves again.
+    expect(merged2.delivery).toMatchObject({ onForUsersAt: T0.toISOString(), onForUsersObserved: true, lastOnAt: at(2 * HOUR).toISOString() });
+    expect(merged2.moveCheck).toBeNull();
+  });
+
+  it("forgets the step when no pull request is left, so one linked later writes no off_for_users", () => {
+    const task = onLine();
+    const none = run({ ...task, typedLinks: [] }, {});
+    expect(none.delivery).toMatchObject({ prs: [], step: null });
+    const relinked = run({ ...task, typedLinks: [PR2], delivery: none.delivery }, { [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, { now: at(HOUR) });
+    expect(relinked.rows).toEqual([]);
+    expect(relinked.delivery?.step).toBe("in_review");
+  });
+
+  it("writes off_for_users for a newly named switch only once it had been on", () => {
+    const task = onLine([PR]);
+    const named = { ...task, typedLinks: [PR, SWITCH] };
+    const off = run(named, {}, { copy: copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "off" } }), now: at(HOUR) });
+    expect(off.delivery?.step).toBe("in_this_copy");
+    expect(off.rows).toEqual([]);
+  });
+});
+
+describe("after the lane stopped for more than a day", () => {
+  it("reads a task not read since as a baseline: no rows and no moved check", () => {
+    const runs7: Measure = { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: "uid_nina", setAt: "2026-11-01T00:00:00.000Z" };
+    const check: WorkCheck = { kind: "date", at: "2026-12-06T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: "2026-11-29T12:00:00.000Z", which: "first", counted: null };
+    let task = taskOf({ status: "done", closedAt: "2026-11-29T12:00:00.000Z", measure: runs7, check });
+    const first = run(task, { [KEY]: { pull: pull() } }, { now: at(-3 * DAY) });
+    // Due a minute later, but the lane stopped for three days and came back now.
+    task = { ...after(task, first), deliveryNextAt: first.nextAt };
+    const resumed = copyOf({ resumedAt: T0.toISOString() });
+    const out = run(task, { [KEY]: { pull: merged(at(-2 * DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: resumed });
+    expect(out.delivery?.step).toBe("on_for_users");
+    expect(out.rows).toEqual([]);
+    expect(out.moveCheck).toBeNull();
+    expect(out.delivery).toMatchObject({ onForUsersObserved: false });
+    // A task read since the lane came back reads as usual.
+    const readSince = { ...after(task, run(task, { [KEY]: { pull: pull() } }, { copy: resumed })), deliveryNextAt: at(MIN).toISOString() };
+    const usual = run(readSince, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: resumed, now: at(10 * MIN) });
+    expect(usual.rows.map((r) => r.moment)).toEqual(["merged", "checks", "in_this_copy", "on_for_users"]);
+    expect(usual.moveCheck).not.toBeNull();
+  });
+});
+
 describe("pushes", () => {
   it("only add to the counter: never a row", () => {
     let task = taskOf();
@@ -384,6 +466,21 @@ describe("cadence", () => {
     const first = after(task, run(task, { [KEY]: { pull: pull() } }));
     return after(first, run(first, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } }));
   };
+
+  it("watches from the latest time it went On for users, so an off and on again is watched afresh", () => {
+    const task = taskOf({ typedLinks: [PR, SWITCH] });
+    const on = copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "on" } });
+    let t = after(task, run(task, { [KEY]: { pull: pull() } }, { copy: on }));
+    t = after(t, run(t, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: on }));
+    expect(t.delivery?.step).toBe("on_for_users");
+    t = after(t, run(t, {}, { copy: copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "off" } }), now: at(10 * DAY) }));
+    const again = run(t, {}, { copy: on, now: at(40 * DAY) });
+    expect(again.rows.map((r) => r.moment)).toEqual(["on_for_users"]);
+    expect(again.delivery).toMatchObject({ onForUsersAt: T0.toISOString(), lastOnAt: at(40 * DAY).toISOString() });
+    expect(again.nextAt).toBe(at(40 * DAY + DELIVERY_CADENCE.everyThirdRunMs).toISOString());
+    // The first time it went on still sets where the measure looks from.
+    expect(run(after(t, again), {}, { copy: on, now: at(69 * DAY) }).nextAt).toBe(at(69 * DAY + DELIVERY_CADENCE.everyThirdRunMs).toISOString());
+  });
 
   it("watches On for users every 3rd run for 30 days, then only looks at access daily while it keeps a title", () => {
     const task = onLine();

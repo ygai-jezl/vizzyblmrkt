@@ -860,8 +860,9 @@ export default function WorkHelp({
           <P>
             Tasks that moved, on the Log, shows each step once, as it happens, such as Work saw pull request 118 merged, saw the
             checks on pull request 118&apos;s merge pass, and saw pull request 118 in this copy. A push adds no row. When the
-            delivery line is first turned on, Work reads each task once without adding to the Log or moving a check, so turning
-            it on doesn&apos;t fill today&apos;s Log.
+            delivery line is first turned on, or on again after more than a day off, Work reads each task once without adding
+            to the Log or moving a check, so turning it on doesn&apos;t fill today&apos;s Log. Work says it went off for users
+            only when it sees a switch go off or the code leave this copy.
           </P>
 
           <H3>Name the task in the pull request</H3>

@@ -31,6 +31,9 @@ const SWITCH = /^[A-Z][A-Z0-9_]{0,99}$/;
 const COPY_ID = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const DAY_MS = 24 * 60 * 60_000;
 
+/** The lane stopped this long reads its next readings as a baseline (resumedAt). */
+export const BASELINE_GAP_MS = DAY_MS;
+
 /** A GitHub repo as owner/name, lower cased, or null. */
 export function githubRepoName(value: string | null | undefined): string | null {
   const parts = (value ?? "").trim().split("/");
@@ -118,6 +121,8 @@ export interface CopyStep {
   commitChanged: boolean;
   /** The seed pass starts again: the first run ever, or the lane hadn't run for a day. */
   seedRestarted: boolean;
+  /** The lane hadn't run for more than a day: this run is its new resumedAt. */
+  resumed: boolean;
 }
 
 function nextSwitch(prev: CopySwitch | undefined, on: boolean, at: string): CopySwitch {
@@ -135,6 +140,8 @@ function nextSwitch(prev: CopySwitch | undefined, on: boolean, at: string): Copy
  *   it again, with since the first of the two. A value seen once and then not again is dropped.
  * - A switch read for the first time is its own baseline, since null.
  * - The seed pass starts again when the lane last ran more than a day ago, or never.
+ * - A lane that last ran more than a day ago resumes: this run is resumedAt, so tasks not read since
+ *   read as a baseline.
  */
 export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date): CopyStep {
   const at = now.toISOString();
@@ -156,10 +163,12 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
         switches: Object.fromEntries(names.map((n) => [n, { on: r.switches[n]!, since: null }])),
         seed: {},
         laneRanAt: at,
+        resumedAt: null,
         updatedAt: at,
       },
       commitChanged: false,
       seedRestarted: true,
+      resumed: false,
     };
   }
 
@@ -185,6 +194,7 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
 
   const ranAt = current.laneRanAt ? Date.parse(current.laneRanAt) : NaN;
   const seedRestarted = !Number.isFinite(ranAt) || now.getTime() - ranAt > DAY_MS;
+  const resumed = Number.isFinite(ranAt) && now.getTime() - ranAt > BASELINE_GAP_MS;
   return {
     copy: {
       ...current,
@@ -201,10 +211,12 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
       switches: Object.fromEntries(names.map((n) => [n, nextSwitch(current.switches[n], r.switches[n]!, at)])),
       seed: seedRestarted ? {} : current.seed,
       laneRanAt: at,
+      resumedAt: resumed ? at : current.resumedAt,
       updatedAt: at,
     },
     commitChanged,
     seedRestarted,
+    resumed,
   };
 }
 

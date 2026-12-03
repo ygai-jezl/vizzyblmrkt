@@ -61,6 +61,11 @@ export const DeliveryCopySchema = z.object({
   /** The seed pass's cursor per region. */
   seed: z.object({ us: SeedCursorSchema.optional(), eu: SeedCursorSchema.optional(), asia: SeedCursorSchema.optional() }).default({}),
   laneRanAt: At.nullable().default(null),
+  /**
+   * The lane's first run after it last stopped for more than a day (the switch off, or the lane
+   * down): a task due before then is read as a baseline, so what changed meanwhile writes no row.
+   */
+  resumedAt: At.nullable().default(null),
   updatedAt: At.nullable().default(null),
 });
 export type DeliveryCopy = z.infer<typeof DeliveryCopySchema>;

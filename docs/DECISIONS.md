@@ -125,7 +125,12 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    never a repository or a title.
 7. **Baseline rows, and no Review kind.** A pull request's first readings write no Log row and move
    no check, so turning the switch on never floods today's Log; On for users reached only through
-   first readings is kept as not observed. The line adds no Review kind: it lives on the task, its
+   first readings is kept as not observed. The same holds after the lane stopped for more than a
+   day (the switch off, or a rollback): `delivery_copy.resumedAt` marks its first run back, and a
+   task due before then reads as a baseline. Off for users needs evidence, a switch seen going off
+   or the code seen leaving this copy; a reading that can't say (this copy's commit unknown, a
+   compare GitHub couldn't answer) keeps where the code was. The 30 day watch counts from the latest
+   time the line went On for users (`lastOnAt`). The line adds no Review kind: it lives on the task, its
    list chip ("PR 118 · In review") and the Log, and owners and admins see one line on the list when
    the App or an installation blocks reads.
 8. **The look start, gated by the switch.** While the switch is on, a measure on a task whose pull

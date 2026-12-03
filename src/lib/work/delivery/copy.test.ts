@@ -135,6 +135,17 @@ describe("the copy's commit and switches over lane runs", () => {
     expect(nextCopy({ ...c, laneRanAt: null }, reading(), at(1)).seedRestarted).toBe(true);
   });
 
+  it("marks the run after a gap of more than a day as resumed, and keeps that time through later runs", () => {
+    const c = nextCopy(null, reading(), T0);
+    expect(c).toMatchObject({ resumed: false, copy: { resumedAt: null } });
+    const soon = nextCopy(c.copy, reading(), at(23 * 60));
+    expect(soon).toMatchObject({ resumed: false, copy: { resumedAt: null } });
+    const back = nextCopy(soon.copy, reading(), at(23 * 60 + 25 * 60));
+    expect(back).toMatchObject({ resumed: true, copy: { resumedAt: at(23 * 60 + 25 * 60).toISOString() } });
+    const next = nextCopy(back.copy, reading(), at(23 * 60 + 25 * 60 + 10));
+    expect(next).toMatchObject({ resumed: false, copy: { resumedAt: at(23 * 60 + 25 * 60).toISOString() } });
+  });
+
   it("keeps the App's reading until a run reads it again", () => {
     const c = nextCopy(null, reading({ appReads: false }), T0).copy;
     expect(c.appReads).toEqual({ ok: false, at: T0.toISOString() });

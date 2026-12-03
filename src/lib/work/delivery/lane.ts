@@ -164,6 +164,7 @@ export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, readEnv
       return { state: switchReading(name, readEnv, facts), since: null };
     },
     heldBack,
+    resumedAt: copy?.resumedAt ?? null,
   };
 }
 

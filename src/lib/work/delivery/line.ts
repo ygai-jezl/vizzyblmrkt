@@ -30,9 +30,12 @@ import {
  *   left out, and one never read keeps the task short of In this copy.
  * - Baseline: a pull request's first reading writes no row, and On for users reached only through
  *   first readings is kept as not observed, so it moves no check. Turning the switch on never floods
- *   the Log.
+ *   the Log. After the lane stopped for more than a day (the switch off, or a rollback), a task not
+ *   read since is read as a baseline once more.
  * - Rows: one per move (merged, closed, the merge commit's checks settling, in or out of this copy,
- *   on or off for users), never one per push: pushes only add to a counter.
+ *   on or off for users), never one per push: pushes only add to a counter. Off for users needs
+ *   evidence: a switch seen going off, or the code seen leaving this copy. A reading that can't say
+ *   (this copy's commit unknown, a compare GitHub can't answer) keeps where the code was.
  * - A measure's check that isn't due moves to look from On for users, once, in the same write as the
  *   on_for_users row, and only ever later.
  * - A pull request's title (and its stamp) is cleared 30 days after access to it ends, or at once
@@ -96,6 +99,11 @@ export interface LineCopy {
   switchOf(name: string): { state: "on" | "off" | "not_here"; since: string | null };
   /** On here, but its feature is kept for some brands. */
   heldBack(name: string): boolean;
+  /**
+   * The lane's first run after it last stopped for more than a day, or null: a task due before then
+   * hasn't been read since, so what it reads next is a baseline.
+   */
+  resumedAt: string | null;
 }
 
 /**
@@ -117,7 +125,7 @@ export interface PrFetch {
   reached?: { accepted: boolean | null };
 }
 
-export type LineTask = Pick<WorkTask, "ref" | "typedLinks" | "status" | "closedAt" | "check" | "measure" | "delivery">;
+export type LineTask = Pick<WorkTask, "ref" | "typedLinks" | "status" | "closedAt" | "check" | "measure" | "delivery"> & Partial<Pick<WorkTask, "deliveryNextAt">>;
 
 export interface LineInput {
   task: LineTask;
@@ -242,13 +250,25 @@ function failedRead(prev: DeliveryPr["read"] | undefined, f: NonNullable<PrFetch
   };
 }
 
-/** Where the code is after this run's compare (or without one): null for another repo's pull request. */
+/**
+ * Where the code is after this run's compare (or without one): null for another repo's pull request.
+ * A reading that can't say (this copy's commit unknown, or a compare GitHub couldn't answer) is no
+ * evidence: the code stays where it was last seen, with why it can't be read now. A repository GitHub
+ * won't compare without code access (compare_off) stops at Merged.
+ */
 function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy: LineCopy, at: string): DeliveryHere | null {
   if (pr.state !== "merged") return null;
   if (link.provider !== "github") return null;
   if (copy.ownRepo === null) return { state: "unknown", since: null, comparedWith: null, why: "no_own_repo" };
   if (!isOwnPr(link, copy)) return null;
   const prev = pr.here;
+  // The last place the code was seen, kept through a reading that can't say.
+  const kept = (comparedWith: string | null, why: DeliveryHere["why"]): DeliveryHere => ({
+    state: prev?.state === "here" || prev?.state === "left" || prev?.state === "not_yet" ? prev.state : "unknown",
+    since: prev?.state === "here" || prev?.state === "left" || prev?.state === "not_yet" ? prev.since : null,
+    comparedWith,
+    ...(why ? { why } : {}),
+  });
   if (fetched) {
     const r = fetched.result;
     if (r.state === "here") return { state: "here", since: prev?.state === "here" ? prev.since : at, comparedWith: fetched.comparedWith };
@@ -257,17 +277,19 @@ function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy:
       return { state: "not_yet", since: prev?.state === "not_yet" ? prev.since : at, comparedWith: fetched.comparedWith };
     }
     const why = "why" in r ? r.why : undefined;
-    return { state: "unknown", since: null, comparedWith: fetched.comparedWith, ...(why ? { why } : {}) };
+    if (why === "compare_off") return { state: "unknown", since: null, comparedWith: fetched.comparedWith, why };
+    return kept(fetched.comparedWith, why);
   }
-  if (!copy.commit) return { state: "unknown", since: null, comparedWith: prev?.comparedWith ?? null, why: "commit_unknown" };
+  if (!copy.commit) return kept(prev?.comparedWith ?? null, "commit_unknown");
   return prev ?? null;
 }
 
 /** One pull request after this run, with the rows its moves write. */
-function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput): { pr: DeliveryPr; rows: NewDeliveryRow[]; firstRead: boolean } {
+function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput, afterGap: boolean): { pr: DeliveryPr; rows: NewDeliveryRow[]; firstRead: boolean } {
   const at = input.now.toISOString();
   const key = typedLinkKey(link);
-  const firstRead = !prev || prev.state === null;
+  // A first reading, or the first since the lane stopped for more than a day: a baseline, with no rows.
+  const firstRead = !prev || prev.state === null || afterGap;
   let pr: DeliveryPr = prev ? { ...prev, pushes: { ...prev.pushes }, etag: { ...prev.etag } } : blank(key, at);
   const rows: NewDeliveryRow[] = [];
   if (!fetched) {
@@ -354,7 +376,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
 }
 
 /** When a pull request would be read next from where it is, as if its last read worked; null when there is nothing more to read. */
-function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, taskStep: DeliveryStep | null, onForUsersAt: string | null, copy: LineCopy, now: Date): string | null {
+function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, taskStep: DeliveryStep | null, lastOnAt: string | null, copy: LineCopy, now: Date): string | null {
   const t = now.getTime();
   if (!pr || pr.state === null || pr.state === "open" || pr.state === "draft") return iso(t + DELIVERY_CADENCE.everyRunMs);
   if (pr.state === "closed") return null;
@@ -362,7 +384,8 @@ function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, taskStep: Delive
   if (checksDue(pr, now)) return iso(t + DELIVERY_CADENCE.everyRunMs);
   if (!isOwnPr(link, copy)) return null;
   if (taskStep === "on_for_users") {
-    const on = onForUsersAt ? Date.parse(onForUsersAt) : NaN;
+    // Watched from the latest time it went On for users, so a switch going off after an off and on is seen.
+    const on = lastOnAt ? Date.parse(lastOnAt) : NaN;
     return Number.isFinite(on) && t - on < DELIVERY_CADENCE.onWatchMs ? iso(t + DELIVERY_CADENCE.everyThirdRunMs) : null;
   }
   const mergedAt = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
@@ -373,8 +396,8 @@ function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, taskStep: Delive
 }
 
 /** When one pull request is read next, or null to stop: a failed read waits as its reason says, while there is still something to read. */
-function prNextAt(link: PrLink, pr: DeliveryPr | undefined, taskStep: DeliveryStep | null, onForUsersAt: string | null, copy: LineCopy, now: Date): string | null {
-  const wanted = wantedNextAt(link, pr, taskStep, onForUsersAt, copy, now);
+function prNextAt(link: PrLink, pr: DeliveryPr | undefined, taskStep: DeliveryStep | null, lastOnAt: string | null, copy: LineCopy, now: Date): string | null {
+  const wanted = wantedNextAt(link, pr, taskStep, lastOnAt, copy, now);
   if (wanted === null || !pr || pr.read.ok) return wanted;
   const t = now.getTime();
   if (pr.read.why === "slow_down") return later(wanted, pr.read.until ?? iso(t + DELIVERY_CADENCE.errorRetryMs));
@@ -406,18 +429,23 @@ export function nextDelivery(input: LineInput): LineOutcome {
   const at = now.toISOString();
   const current = task.delivery ?? null;
   const links = prLinksOf(task.typedLinks);
-  if (!links.length) return { delivery: current ? { ...current, prs: [], switches: [] } : null, rows: [], nextAt: null, moveCheck: null };
+  // No pull request left: no step either, so one linked later starts from where it is.
+  if (!links.length) return { delivery: current ? { ...current, prs: [], switches: [], step: null, forSomeBrands: false } : null, rows: [], nextAt: null, moveCheck: null };
 
+  // Due before the lane's first run after it stopped for more than a day: not read since, so a baseline.
+  const afterGap = copy.resumedAt !== null && typeof task.deliveryNextAt === "string" && task.deliveryNextAt < copy.resumedAt;
   const rows: NewDeliveryRow[] = [];
   const prs: DeliveryPr[] = [];
   let observedBefore = false;
+  let codeLeft = false;
   for (const link of links) {
     const key = typedLinkKey(link);
     if (prs.some((p) => p.key === key)) continue;
     const prev = current?.prs.find((p) => p.key === key);
-    if (prev && prev.state !== null) observedBefore = true;
+    if (prev && prev.state !== null && !afterGap) observedBefore = true;
     const fetched = input.reads.get(key);
-    const n = nextPr(link, prev, fetched, input);
+    const n = nextPr(link, prev, fetched, input, afterGap);
+    if (prev?.here?.state === "here" && n.pr.here?.state === "left") codeLeft = true;
     rows.push(...n.rows);
     if (prev || fetched) prs.push(n.pr);
   }
@@ -442,11 +470,13 @@ export function nextDelivery(input: LineInput): LineOutcome {
   let onForUsersAt = current?.onForUsersAt ?? null;
   let onForUsersObserved = current?.onForUsersObserved ?? false;
   let offForUsersAt = current?.offForUsersAt ?? null;
+  let lastOnAt = current?.lastOnAt ?? onForUsersAt;
   const forSomeBrands = isOn && switches.some((s) => s.heldBack);
   const names = switches.map((s) => s.name);
   let moveCheck: WorkCheck | null = null;
   if (isOn && !wasOn) {
     const baseline = !observedBefore;
+    lastOnAt = at;
     if (!onForUsersObserved) {
       onForUsersAt = at;
       onForUsersObserved = !baseline;
@@ -463,15 +493,20 @@ export function nextDelivery(input: LineInput): LineOutcome {
       });
     }
   } else if (wasOn && !isOn) {
-    offForUsersAt = at;
-    rows.push({ moment: "off_for_users", before: "on", after: "off", detail: { pr: null, ...(names.length ? { switches: names } : {}) } });
+    // Off for users only on evidence: a switch it had on is now off (or gone), or its code left this
+    // copy. A pull request linked since, or a reading that can't say, moves the step and writes no row.
+    const switchWentOff = (current?.switches ?? []).some((was) => was.state === "on" && switches.some((s) => s.name === was.name && s.state !== "on"));
+    if ((switchWentOff || codeLeft) && !afterGap) {
+      offForUsersAt = at;
+      rows.push({ moment: "off_for_users", before: "on", after: "off", detail: { pr: null, ...(names.length ? { switches: names } : {}) } });
+    }
   }
 
-  const delivery: WorkDelivery = { prs, switches, onForUsersAt, onForUsersObserved, offForUsersAt, forSomeBrands, step };
+  const delivery: WorkDelivery = { prs, switches, onForUsersAt, onForUsersObserved, offForUsersAt, forSomeBrands, step, lastOnAt };
   let nextAt: string | null = null;
   for (const link of links) {
     const pr = prs.find((p) => p.key === typedLinkKey(link));
-    let n = prNextAt(link, pr, step, onForUsersAt, copy, now);
+    let n = prNextAt(link, pr, step, lastOnAt, copy, now);
     const slow = input.reads.get(typedLinkKey(link))?.slowDownUntil ?? null;
     if (n !== null && slow !== null) n = later(n, slow);
     if (n !== null && (nextAt === null || n < nextAt)) nextAt = n;

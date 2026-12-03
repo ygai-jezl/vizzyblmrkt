@@ -719,6 +719,8 @@ export const DeliverySchema = z
     offForUsersAt: Canonical.nullable(),
     forSomeBrands: z.boolean(),
     step: z.enum(DELIVERY_STEPS).nullable(),
+    /** The latest time the line went On for users, observed or not: the 30 day watch counts from it. */
+    lastOnAt: Canonical.nullable().optional(),
   })
   .superRefine((d, c) => {
     if (new Set(d.prs.map((p) => p.key)).size !== d.prs.length) c.addIssue({ code: "custom", path: ["prs"], message: "each pull request once" });

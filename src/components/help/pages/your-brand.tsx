@@ -9,7 +9,8 @@ import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
-import { isPublishersEnabled } from "@/lib/publishers/flags";
+import { isPublisherSuggestEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
+import { aiAnswersText, NO_SUGGESTIONS, SUGGESTED_HEADING, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
 import { ALREADY_WATCHING, NO_FEED_MESSAGE, NOT_SORTED, PROBLEM_TEXT, SIGNAL_NEEDS } from "@/lib/publishers/words";
 
 /**
@@ -18,7 +19,8 @@ import { ALREADY_WATCHING, NO_FEED_MESSAGE, NOT_SORTED, PROBLEM_TEXT, SIGNAL_NEE
  * `searchNoteReads` (SEARCH_NOTE_READS_ENABLED, ADR-0025) a note that names a customer reaches an
  * article only through its subject. With the watch limits per plan (WATCH_LIMITS_ENABLED), how many
  * competitors a brand watches follows its plan. With Publishers (PUBLISHERS_ENABLED) the card is Who
- * we watch, with a Publishers tab beside Competitors, and its own section.
+ * we watch, with a Publishers tab beside Competitors, and its own section; with Suggested publishers
+ * (PUBLISHER_SUGGEST_ENABLED) that section says where suggestions come from, and Dismiss.
  */
 export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), searchNoteReads = isSearchNoteReadsEnabled() }: HelpBodyProps = {}) {
   const imageStyle = isBrandImageStyleUiEnabled();
@@ -27,6 +29,7 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
   const coverage = isCompetitorCoverageEnabled();
   const watchLimits = isWatchLimitsEnabled();
   const publishers = competitors && isPublishersEnabled();
+  const suggest = publishers && isPublisherSuggestEnabled();
   // With Publishers on, the card and its page are Who we watch, with a Competitors tab.
   const watchPage = publishers ? "Brand › Who we watch" : "Brand › Competitors";
   return (
@@ -467,6 +470,19 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             A publisher whose feed we couldn&apos;t find or keep reading shows in <Open href="/admin/approvals">Review</Open>{" "}
             until you fix it or press <strong>Try again</strong>.
           </P>
+          {suggest ? (
+            <P>
+              Under <strong>{SUGGESTED_HEADING}</strong> we suggest up to 10 publishers you could watch, worked out again once a
+              week. They come from the pages AI answers cite for your monitored prompts (from an AI answers tool your team and
+              Vizzy may both read, see <Open href="/help/connected-data#who-can-read">Who can read it</Open>), the sites in
+              Google&apos;s top 10 or its AI Overview for at least 3 of your questions, and the sites you marked Not a
+              competitor. Each says why, for example <strong>{aiAnswersText(9)}</strong>. Your own site, your competitors, the
+              publishers you watch and big platforms such as encyclopedias, video sites, forums, social networks and
+              marketplaces are left out. Admins press <strong>Watch</strong>, or <strong>{WATCH_AS_PUBLISHER}</strong> on a
+              site you marked Not a competitor, to start watching it. Press <strong>Dismiss</strong> and it is never suggested
+              again. Until there are some, the section says <strong>{NO_SUGGESTIONS}</strong>
+            </P>
+          ) : null}
         </>
       ) : null}
 
@@ -519,6 +535,14 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
                 [NO_FEED_MESSAGE, "Find the page's feed (its address often ends in /feed or /rss) and paste it under Change the address on the publisher's page."],
                 [ALREADY_WATCHING, "Open it from the Publishers tab instead of adding it again."],
                 [PROBLEM_TEXT.check_failed, "Nothing to do: we try again by ourselves, waiting a little longer each time. Its posts are counted once a check works."],
+              ] as [string, string][])
+            : []),
+          ...(suggest
+            ? ([
+                [
+                  NO_SUGGESTIONS,
+                  "Connect an AI answers tool that your team and Vizzy may both read, look your questions up on Google from your brand map, or wait for next week's suggestions.",
+                ],
               ] as [string, string][])
             : []),
           ...(imageStyle

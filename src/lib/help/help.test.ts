@@ -49,6 +49,7 @@ import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { NO_FEED_MESSAGE, NOT_SORTED, SIGNAL_NEEDS } from "@/lib/publishers/words";
+import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { WORK_COPY } from "@/lib/work/screenWords";
 import { alreadyAddedLine } from "@/lib/work/suggestion";
@@ -125,8 +126,9 @@ vi.hoisted(() => {
   process.env.COMPETITOR_ARTICLES_ENABLED = "true";
   process.env.COMPETITOR_ARTICLES_PLANNING_ENABLED = "true";
   process.env.COMPETITOR_COVERAGE_ENABLED = "true";
-  // Publishers: Brand › Who we watch and its section on Your brand.
+  // Publishers: Brand › Who we watch and its section on Your brand, with Suggested publishers.
   process.env.PUBLISHERS_ENABLED = "true";
+  process.env.PUBLISHER_SUGGEST_ENABLED = "true";
   process.env.BLOG_DATES_ENABLED = "true";
   process.env.BLOG_FRESHNESS_ENABLED = "true";
   process.env.BLOG_REFRESH_ENABLED = "true";
@@ -1178,6 +1180,23 @@ describe("Search", () => {
     expect(off).not.toContain("publishers");
     expect(off).not.toContain("Who we watch");
     expect(off).toContain("Brand › Competitors");
+    vi.unstubAllEnvs();
+  });
+
+  it("says where suggested publishers come from, and Dismiss, only with PUBLISHER_SUGGEST_ENABLED on", () => {
+    const md = () => docToMarkdown(HELP_BODIES["your-brand"]!({}), "https://app.example.com");
+    const on = md();
+    expect(on).toContain("Under **Suggested** we suggest up to 10 publishers you could watch");
+    expect(on).toContain("**AI answers cite it 9 times for your monitored prompts**");
+    expect(on).toContain(`**${WATCH_AS_PUBLISHER}**`);
+    expect(on).toContain("Press **Dismiss** and it is never suggested again.");
+    expect(on).toContain(`**${NO_SUGGESTIONS}**`);
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "");
+    const off = md();
+    expect(off).toContain("## Watch publishers in your field");
+    expect(off).not.toContain("we suggest up to 10 publishers");
+    expect(off).not.toContain(WATCH_AS_PUBLISHER);
+    expect(off).not.toContain(NO_SUGGESTIONS);
     vi.unstubAllEnvs();
   });
 

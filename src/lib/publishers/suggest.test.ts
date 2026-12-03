@@ -20,6 +20,7 @@ import {
   inSuggestTurn,
   notCompetitorSites,
   rankSuggestions,
+  strategyCompetitorSites,
   suggestInSpareTime,
   suggestionsDue,
   type SuggestDeps,
@@ -277,6 +278,30 @@ describe("working out a brand's suggestions", () => {
     expect(db.dump("competitors")).toEqual(before.competitors);
     expect(db.writeCountFor("competitors", "cmp_ten_A_heel")).toBe(0);
     for (const l of COMPETITOR_LISTS.slice(1)) expect(db.collectionCalls(l), l).toBe(0);
+  });
+
+  it("leaves out competitors the brand strategy knows but doesn't watch, unless marked Not a competitor", async () => {
+    const at = "2026-11-01T00:00:00.000Z";
+    const rival = (name: string, site: string | null, from: "finder" | "watched" | "person" = "finder") => ({ name, site, from });
+    const strategy = {
+      tenantId: "ten_A",
+      rev: 2,
+      draft: { at, competitorGroups: [{ kind: "most", competitors: [rival("Rival Finds", "www.rival-finds.example"), rival("Move Better", "move-better.example"), rival("A spreadsheet", null)] }] },
+      approved: { at, competitorGroups: [{ kind: "big", competitors: [rival("Big Rival", "https://big-rival.example/", "person")] }], ungrouped: [rival("Old Rival", "old-rival.example", "watched")] },
+      finder: { notCompetitors: [{ name: "Move Better Blog", site: "move-better.example" }], monitoredFinds: [{ name: "Monitored", site: "monitored.example" }], fullRuns: [] },
+    };
+    db.seed("brand_strategy", "bst_ten_A", strategy);
+    // Each of them shows up in Google's top 10 for 3 questions.
+    const sites = ["rival-finds.example", "big-rival.example", "old-rival.example", "monitored.example", "move-better.example", "health-desk.example"];
+    ["q1", "q2", "q3"].forEach((q) => db.seed("brand_signals", `sig_ten_A_${q}`, { tenantId: "ten_A", status: "ready", readyAt: "2026-11-20T00:00:00.000Z", lookupMonth: "2026-11", ...lookup(q, sites.map((x) => ({ url: `https://${x}/a` }))) }));
+    const parsed = (await import("@/lib/brandStrategy/store")).parseBrandStrategy({ id: "bst_ten_A", ...strategy });
+    expect(parsed?.draft).not.toBeNull();
+    expect(strategyCompetitorSites(parsed).sort()).toEqual(["big-rival.example", "monitored.example", "old-rival.example", "rival-finds.example"]);
+    expect(strategyCompetitorSites(null)).toEqual([]);
+    const kept = await computeSuggestions(A, brand("ten_A"), deps);
+    // Same Google count: the one marked Not a competitor comes first.
+    expect(kept.map((s) => s.site)).toEqual(["move-better.example", "health-desk.example"]);
+    expect(db.writeCountFor("brand_strategy", "bst_ten_A")).toBe(0);
   });
 
   it("works with no AI answers tool connected: the other sources still suggest", async () => {

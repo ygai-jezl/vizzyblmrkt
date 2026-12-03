@@ -86,11 +86,14 @@ export function meteredFeaturesInForce(
 
 /**
  * The switches each metered feature sits behind (its own, the browser copy when it has one, and a
- * switch for a part of it whose code checks the feature per brand), so Work's delivery line can say
- * a switch that is on here is still kept for some brands. Each switch is listed under one feature
- * (a part that checks two is in TWO_FEATURE_SWITCHES). The four checked with AI credits have no
- * switch of their own. Complete at compile time: a new
- * metered feature can't be added without its switches.
+ * switch for a part of it whose code checks the feature per brand, or that runs only inside what
+ * does: Stop repeats inside Next up, themes inside voice chat summaries, session names inside the
+ * sessions only keys that write back record), so Work's delivery line can say a switch that is on
+ * here is still kept for some brands. Each switch is listed under one feature (a part that checks
+ * two is in TWO_FEATURE_SWITCHES). A switch whose code reaches brands through either of two
+ * features, such as COMPETITORS_GOOGLE_READER_ENABLED (competitors' and publishers' sites), is
+ * listed under neither. The four checked with AI credits have no switch of their own. Complete at
+ * compile time: a new metered feature can't be added without its switches.
  */
 export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditCheckedFeature>, readonly string[]>> = {
   edit_vizzy: ["NEXT_PUBLIC_EDIT_MODE_VIZZY_ENABLED", "EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED"],
@@ -98,15 +101,15 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
   competitors: ["COMPETITORS_ENABLED", "NEXT_PUBLIC_COMPETITORS_ENABLED", "COMPETITORS_CHAT_ENABLED"],
   competitor_articles: ["COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"],
   competitor_finder: ["COMPETITOR_FINDER_ENABLED"],
-  brand_search: ["SEARCH_ENABLED", "NEXT_PUBLIC_SEARCH_ENABLED", "VIZZY_SEARCH_ENABLED"],
-  next_up: ["BRAND_MAP_NEXT_UP_ENABLED", "SIGNALS_DATAFORSEO_ENABLED"],
+  brand_search: ["SEARCH_ENABLED", "NEXT_PUBLIC_SEARCH_ENABLED", "VIZZY_SEARCH_ENABLED", "SEARCH_RERANK_ENABLED"],
+  next_up: ["BRAND_MAP_NEXT_UP_ENABLED", "SIGNALS_DATAFORSEO_ENABLED", "NEXT_UP_REPEATS_ENABLED", "NEXT_UP_KEEP_UP_ENABLED", "CONTENT_STRATEGY_NEXT_UP_ENABLED"],
   article_autopilot: ["CREATE_ARTICLE_AUTOPILOT_ENABLED"],
-  article_refresh: ["BLOG_REFRESH_ENABLED", "NEXT_PUBLIC_BLOG_REFRESH_ENABLED"],
+  article_refresh: ["BLOG_REFRESH_ENABLED", "NEXT_PUBLIC_BLOG_REFRESH_ENABLED", "BLOG_REFRESH_CHAT_ENABLED"],
   onboarding_voice: ["ONBOARDING_VOICE_ENABLED"],
-  raise_kit: ["RAISE_KIT_ENABLED"],
+  raise_kit: ["RAISE_KIT_ENABLED", "VIZZY_RAISE_ENABLED", "RAISE_NUMBERS_ENABLED"],
   translations: ["ASSET_TRANSLATIONS_ENABLED", "PAGE_LANGUAGES_ENABLED"],
-  voice_insights: ["VOICE_INSIGHTS_ENABLED"],
-  work_keys_write: ["WORK_KEYS_ENABLED"],
+  voice_insights: ["VOICE_INSIGHTS_ENABLED", "VOICE_INSIGHTS_THEMES_ENABLED"],
+  work_keys_write: ["WORK_KEYS_ENABLED", "WORK_SESSION_TITLES_ENABLED", "WORK_SESSION_STATUS_ENABLED", "WORK_TRANSCRIPTS_ENABLED"],
   publishers: ["PUBLISHERS_ENABLED", "PUBLISHER_SUGGEST_ENABLED"],
   publisher_articles: ["PUBLISHER_ARTICLES_ENABLED"],
 };

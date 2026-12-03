@@ -810,6 +810,17 @@ describe("a switch kept for some brands", () => {
       ["NEXT_PUBLIC_SEARCH_ENABLED", "brand_search"],
       ["SIGNALS_DATAFORSEO_ENABLED", "next_up"],
       ["EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED", "edit_vizzy"],
+      ["BLOG_REFRESH_CHAT_ENABLED", "article_refresh"],
+      ["VIZZY_RAISE_ENABLED", "raise_kit"],
+      ["RAISE_NUMBERS_ENABLED", "raise_kit"],
+      ["NEXT_UP_REPEATS_ENABLED", "next_up"],
+      ["NEXT_UP_KEEP_UP_ENABLED", "next_up"],
+      ["CONTENT_STRATEGY_NEXT_UP_ENABLED", "next_up"],
+      ["SEARCH_RERANK_ENABLED", "brand_search"],
+      ["VOICE_INSIGHTS_THEMES_ENABLED", "voice_insights"],
+      ["WORK_SESSION_TITLES_ENABLED", "work_keys_write"],
+      ["WORK_SESSION_STATUS_ENABLED", "work_keys_write"],
+      ["WORK_TRANSCRIPTS_ENABLED", "work_keys_write"],
     ];
     for (const [name, feature] of parts) {
       vi.stubEnv("GRANTED_ONLY_FEATURES", "");

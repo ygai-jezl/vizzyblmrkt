@@ -319,13 +319,17 @@ export function suggestionsDue(record: Pick<PressSignals, "computedAt"> & Partia
   return weekly && !waiting;
 }
 
-/** The job's tick, and how many ticks pass before a brand's turn comes again: about every 30 minutes. */
+/** The job's tick, and how many ticks pass before a brand's turn comes again: about every 30 minutes, as the scan ticks (tick.ts). */
 const TICK_MS = 120_000;
 const TURNS = 15;
 
-/** True on the brand's own tick of every 15 (its turn), so each brand's record is read about every 30 minutes, spread across ticks. */
+/**
+ * True on the brand's own tick of every 15 (its turn), so each brand's record is read about every 30
+ * minutes, spread across ticks. Turns are 1 to 14, never 0, the scan tick (tick.ts isScanTick), which
+ * already reads every brand's publishers and matches what waits, so suggestions never wait on it.
+ */
 export function inSuggestTurn(tenantId: string, nowMs: number): boolean {
-  const turn = parseInt(createHash("sha256").update(`publisher_suggest\n${tenantId}`).digest("hex").slice(0, 8), 16) % TURNS;
+  const turn = 1 + (parseInt(createHash("sha256").update(`publisher_suggest\n${tenantId}`).digest("hex").slice(0, 8), 16) % (TURNS - 1));
   return Math.floor(nowMs / TICK_MS) % TURNS === turn;
 }
 

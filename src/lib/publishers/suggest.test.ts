@@ -25,7 +25,7 @@ import {
   suggestionsDue,
   type SuggestDeps,
 } from "./suggest";
-import { runPublisherChecks } from "./tick";
+import { isScanTick, runPublisherChecks } from "./tick";
 
 /**
  * Suggested publishers: each source alone and together, every site left out, ranked AI answers
@@ -380,6 +380,21 @@ describe("weekly, in the publishers job's spare time", () => {
     for (let i = 0; i < 15; i++) if (inSuggestTurn(id, NOW + i * TICK)) return NOW + i * TICK;
     throw new Error("no turn");
   };
+
+  it("gives each brand one turn every 15 ticks, never the scan tick", () => {
+    const scan = Math.floor(NOW / (15 * TICK)) * 15 * TICK;
+    expect(isScanTick(scan)).toBe(true);
+    const ids = Array.from({ length: 300 }, (_, i) => `ten_brand${i}`);
+    const turns = new Set<number>();
+    for (const id of ids) {
+      const mine = Array.from({ length: 15 }, (_, i) => i).filter((i) => inSuggestTurn(id, scan + i * TICK));
+      expect(mine, id).toHaveLength(1);
+      expect(isScanTick(scan + mine[0]! * TICK), id).toBe(false);
+      turns.add(mine[0]!);
+    }
+    // Spread over all 14 other ticks.
+    expect([...turns].sort((a, b) => a - b)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+  });
 
   it("is due with none worked out, or a week after the last time", () => {
     expect(suggestionsDue(null, NOW)).toBe(true);

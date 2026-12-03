@@ -59,6 +59,7 @@ describe("the switches npm run selfhost leaves off", () => {
       for (const name of switchesForAddon(addon)) expect(switches.has(name), `${addon}: ${name}`).toBe(true);
     }
     expect(switchesForAddon("linkedin")).toContain("DISTRIBUTE_CAROUSEL_ENABLED");
+    expect(switchesForAddon("vizzy")).toContain("VIZZY_TRACE_ENABLED");
     expect(switchesForAddon("x")).not.toContain("DISTRIBUTE_CAROUSEL_ENABLED");
     expect(Object.entries(KEPT_OFF).filter(([, k]) => k.addon === null).map(([n]) => n)).toEqual(
       expect.arrayContaining(["SITE_HOME_ENABLED", "NEXT_PUBLIC_GA_ENABLED", "AI_CREDITS_ENABLED", "NEXT_PUBLIC_AI_CREDITS_ENABLED"]),

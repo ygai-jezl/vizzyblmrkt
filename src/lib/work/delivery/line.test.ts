@@ -143,14 +143,57 @@ describe("each rung, read from evidence", () => {
     out = run(task, { [KEY]: { pull: pull() }, [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) } });
     expect(out.delivery?.step).toBe("in_review");
     expect(out.rows).toEqual([{ moment: "closed", before: "draft", after: "closed", detail: { pr: { provider: "github", repo: "acme/yougrow", number: 119 } } }]);
-    // A closed pull request is never read again; the open one still is.
-    expect(pullDue(out.delivery!.prs.find((p) => p.key === KEY2))).toBe(false);
+    // A closed pull request is read with every read of its task, since GitHub lets it be reopened.
+    expect(pullDue(out.delivery!.prs.find((p) => p.key === KEY2))).toBe(true);
     expect(out.nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
     task = after(task, { ...out });
+    // On its own, once a day while it keeps its title.
     const closedOnly = after(taskOf({ typedLinks: [PR2] }), run(taskOf({ typedLinks: [PR2] }), { [KEY2]: { pull: pull({ state: "draft" }) } }));
     const closed = run(closedOnly, { [KEY2]: { pull: pull({ state: "closed" }) } });
     expect(closed.delivery?.step).toBeNull();
-    expect(closed.nextAt).toBe(dailyLook());
+    expect(closed.nextAt).toBe(at(DELIVERY_CADENCE.closedMs).toISOString());
+  });
+
+  it("reads a closed pull request again, so one reopened on GitHub is back in the step, and its merge is a move", () => {
+    // 118 closed, 119 merged and in this copy: On for users through 119 alone.
+    let task = taskOf({ typedLinks: [PR, PR2] });
+    task = after(task, run(task, { [KEY]: { pull: pull() }, [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, { now: at(-DAY) }));
+    const merged119 = pull({ state: "merged", merged: true, mergedAt: at(-HOUR).toISOString(), mergeCommit: MERGE, headSha: HEAD2 });
+    task = after(task, run(task, { [KEY]: { pull: pull({ state: "closed" }) }, [KEY2]: { pull: merged119, checks: checks("merge", MERGE, "passing"), here: here() } }, { now: at(-HOUR) }));
+    expect(task.delivery?.step).toBe("on_for_users");
+    // Reopened on GitHub: its pull is read again, and the task is back In review, with no row (nothing went off).
+    const reopened = run(task, { [KEY]: { pull: pull() } });
+    expect(reopened.delivery?.step).toBe("in_review");
+    expect(reopened.rows).toEqual([]);
+    expect(reopened.delivery?.prs.find((p) => p.key === KEY)?.seenAt).toBe(T0.toISOString());
+    // Reopened and merged between two reads: the merge is a move from the closed reading.
+    const mergedAfter = run(task, { [KEY]: { pull: merged(at(-MIN)), checks: checks("merge", MERGE, "passing"), here: here() } });
+    expect(mergedAfter.rows.map((r) => [r.moment, r.before])).toEqual([
+      ["merged", "closed"],
+      ["checks", null],
+      ["in_this_copy", null],
+    ]);
+    expect(mergedAfter.delivery?.step).toBe("on_for_users");
+  });
+
+  it("holds the step below In this copy while a closed pull request isn't seen closed this run, as it may have been reopened", () => {
+    // 118 closed, 119 merged and not in this copy yet.
+    let task = taskOf({ typedLinks: [PR, PR2] });
+    task = after(task, run(task, { [KEY]: { pull: pull() }, [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, { now: at(-DAY) }));
+    const merged119 = pull({ state: "merged", merged: true, mergedAt: at(-HOUR).toISOString(), mergeCommit: MERGE, headSha: HEAD2 });
+    task = after(task, run(task, { [KEY]: { pull: pull({ state: "closed" }) }, [KEY2]: { pull: merged119, checks: checks("merge", MERGE, "passing"), here: notYet() } }, { now: at(-HOUR) }));
+    expect(task.delivery?.step).toBe("merged");
+    // This copy counts COPY2, which has 119; 118's read fails: it may be open again, so the step holds at Merged.
+    const c2 = copyOf({ commit: COPY2 });
+    for (const failed of [{ failed: { why: "error" as const } }, { cut: true as const }, { failed: { why: "slow_down" as const, until: at(HOUR).toISOString() } }]) {
+      const out = run(task, { [KEY]: failed, [KEY2]: { here: here(COPY2) } }, { copy: c2 });
+      expect(out.delivery?.step).toBe("merged");
+      expect(out.rows.map((r) => r.moment)).toEqual(["in_this_copy"]);
+      // Seen closed at the next run: On for users, observed.
+      const next = run(after(task, out), { [KEY]: { pull: pull({ state: "closed" }) } }, { copy: c2, now: at(HOUR + MIN) });
+      expect(next.delivery?.step).toBe("on_for_users");
+      expect(next.rows.map((r) => r.moment)).toEqual(["on_for_users"]);
+    }
   });
 
   it("takes the least advanced pull request for the task, and one never read keeps it short of In this copy", () => {
@@ -259,7 +302,7 @@ describe("the baseline", () => {
     expect(task.delivery?.step).toBeNull();
     // A person links 119, merged 30 days ago and in this copy since: its first reading is all that moved the step.
     const linked = { ...task, typedLinks: [PR, PR2] };
-    const out = run(linked, { [KEY2]: { pull: pull({ state: "merged", merged: true, mergedAt: at(-30 * DAY).toISOString(), mergeCommit: MERGE, headSha: HEAD2 }), checks: checks("merge", MERGE, "passing"), here: here() } });
+    const out = run(linked, { [KEY]: { pull: pull({ state: "closed" }) }, [KEY2]: { pull: pull({ state: "merged", merged: true, mergedAt: at(-30 * DAY).toISOString(), mergeCommit: MERGE, headSha: HEAD2 }), checks: checks("merge", MERGE, "passing"), here: here() } });
     expect(out.delivery?.step).toBe("on_for_users");
     expect(out.rows).toEqual([]);
     expect(out.moveCheck).toBeNull();
@@ -936,12 +979,12 @@ describe("cadence", () => {
     expect(run(taskOf({ status: "dropped", closedAt: at(-200 * DAY).toISOString() }), {}).nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
   });
 
-  it("reads open pull requests every run, never merged or closed ones, and stops with no pull request", () => {
+  it("reads a pull request's pull until it merges, a closed one too, and stops with no pull request", () => {
     expect(pullDue(undefined)).toBe(true);
     expect(pullDue({ state: null })).toBe(true);
     expect(pullDue({ state: "draft" })).toBe(true);
     expect(pullDue({ state: "merged" })).toBe(false);
-    expect(pullDue({ state: "closed" })).toBe(false);
+    expect(pullDue({ state: "closed" })).toBe(true);
     expect(run(taskOf(), {}).nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
     expect(run(taskOf({ typedLinks: [SWITCH] }), {})).toEqual({ delivery: null, rows: [], nextAt: null, moveCheck: null });
   });

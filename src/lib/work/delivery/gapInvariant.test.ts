@@ -1026,7 +1026,8 @@ const ONCE_MOMENTS = new Set(["merged", "closed", "checks"]);
 /** The moves the line made on one pull request this read, as rows would name them. */
 function prMoves(prev: DeliveryPr, next: DeliveryPr): string[] {
   const out: string[] = [];
-  if ((prev.state === "open" || prev.state === "draft") && next.state === "merged") out.push("merged");
+  // A closed reading too: reopened on GitHub and merged since.
+  if (prev.state !== null && prev.state !== "merged" && next.state === "merged") out.push("merged");
   if (prev.state !== null && prev.state !== "closed" && next.state === "closed") out.push("closed");
   const c = next.checks;
   if (c?.on === "merge" && c.settledAt && !(prev.checks?.on === "merge" && prev.checks.sha === c.sha && prev.checks.settledAt)) out.push("checks");
@@ -1377,6 +1378,8 @@ function worldChange(s: State, e: WorldEv, at: number): State {
     sinceRun: [...s.sinceRun, touch],
     prTaint: t.pr,
     taskTaint: t.task,
+    // A pull request reopened on GitHub may close again: a move the world makes once more.
+    ledger: e.t === "reopenPr" ? s.ledger.filter((x) => x !== `closed:${NUMS[e.pr]}`) : s.ledger,
     trace: [...s.trace, { label: { e, w: s.world }, world: true, gap: inGap }],
     last: e,
   };

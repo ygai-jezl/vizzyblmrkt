@@ -99,6 +99,8 @@ export const DELIVERY_CADENCE = {
   everyRunMs: MINUTE,
   /** An open pull request or a draft on a task Done or Dropped longer ago than this is read once a day. */
   finishedOpenMs: 30 * DAY,
+  /** A closed pull request is read this often on its own while it keeps its title, as GitHub lets it be reopened. */
+  closedMs: DAY,
   /** About every 3rd run: watching a line that is On for users. */
   everyThirdRunMs: 25 * MINUTE,
   /** A merged pull request's merge commit checks are read until they settle, at most this long. */
@@ -254,9 +256,12 @@ export function prStepOf(pr: Pick<DeliveryPr, "state" | "here">): DeliveryStep |
   }
 }
 
-/** Whether the pull request needs its own read (a new one, or one still open). Merged and closed ones never do. */
+/**
+ * Whether the pull request needs its own read: until it merges. A closed one is read too, as GitHub
+ * lets it be reopened, so the step never leaves out a pull request that is open again.
+ */
 export function pullDue(prev: Pick<DeliveryPr, "state"> | null | undefined): boolean {
-  return !prev || prev.state === null || prev.state === "open" || prev.state === "draft";
+  return !prev || prev.state !== "merged";
 }
 
 /**
@@ -278,9 +283,13 @@ export function checksDue(
   return Number.isFinite(mergedAt) && now.getTime() - mergedAt < DELIVERY_CADENCE.mergeChecksMs ? { on: "merge", sha: pr.mergeCommit } : null;
 }
 
-/** Code last seen here in another commit than the one this copy runs, or through a reading that can't say: it holds the task's step. */
-const holdsStep = (pr: Pick<DeliveryPr, "here">, copy: Pick<LineCopy, "commit">): boolean =>
-  pr.here?.state === "here" && (pr.here.why !== undefined || pr.here.comparedWith !== copy.commit);
+/**
+ * A reading that can't move the task's step up, so it holds the step: code last seen here in another
+ * commit than the one this copy runs, or through a reading that can't say, and a closed pull request
+ * not seen closed this run (`at`), as GitHub lets it be reopened.
+ */
+const holdsStep = (pr: Pick<DeliveryPr, "here" | "state" | "seenAt">, copy: Pick<LineCopy, "commit">, at: string): boolean =>
+  (pr.here?.state === "here" && (pr.here.why !== undefined || pr.here.comparedWith !== copy.commit)) || (pr.state === "closed" && pr.seenAt !== at);
 
 /** Where a hold keeps the task's step: where it was, or Merged. */
 const heldAt = (was: DeliveryStep | null): DeliveryStep => (rankOf(was) > rankOf("merged") ? was! : "merged");
@@ -297,14 +306,14 @@ function switchesOf(task: Pick<LineTask, "typedLinks">, links: readonly PrLink[]
 }
 
 /** The task's step from its pull requests' readings and the switches, before any hold, with its open or merged pull requests. */
-function freeStepOf(links: readonly PrLink[], prs: readonly DeliveryPr[], switches: readonly DeliverySwitch[]): { step: DeliveryStep | null; live: Array<DeliveryPr | undefined>; known: DeliveryPr[] } {
+function freeStepOf(links: readonly PrLink[], prs: readonly DeliveryPr[], switches: readonly DeliverySwitch[]): { step: DeliveryStep | null; live: Array<DeliveryPr | undefined> } {
   // The least advanced open or merged pull request; one never read keeps it short of In this copy.
   const live = links.map((l) => prs.find((p) => p.key === typedLinkKey(l))).filter((p) => p?.state !== "closed");
   const known = live.filter((p): p is DeliveryPr => p !== undefined && p.state !== null);
   let step: DeliveryStep | null = known.length ? known.map(prStepOf).reduce<DeliveryStep | null>((a, s) => (a === null || (s !== null && STEP_ORDER.indexOf(s) < STEP_ORDER.indexOf(a)) ? s : a), null) : null;
   if (step === "in_this_copy" && known.length !== live.length) step = "merged";
   if (step === "in_this_copy" && switches.every((s) => s.state === "on")) step = "on_for_users";
-  return { step, live, known };
+  return { step, live };
 }
 
 /**
@@ -462,8 +471,8 @@ function isBase(prev: DeliveryPr | undefined, copy: Pick<LineCopy, "resumedAt">)
  * Whether where a pull request's code is was said for the commit this copy runs: always for one
  * that isn't merged or is in another repo, and for a merged one in this copy's own repo only once
  * a compare with that commit said here or not yet. Code last compared with another commit (past
- * the line's watch nothing asks for a new commit's compare), or through a reading that can't say,
- * wasn't.
+ * the line's watch nothing asks a new commit's compare of code not here), or through a reading
+ * that can't say, wasn't.
  */
 function codeSaid(link: PrLink, pr: DeliveryPr, copy: LineCopy): boolean {
   if (pr.here?.why) return false;
@@ -474,18 +483,18 @@ function codeSaid(link: PrLink, pr: DeliveryPr, copy: LineCopy): boolean {
 /**
  * Whether this run saw the pull request whole: GitHub answered all the line needs from it, or
  * there was nothing to ask, and where its code is was said for the commit this copy runs
- * (codeSaid). An open pull request or a draft needs only its pull, as its head commit's checks only
- * add to the push counter. A merged one needs its merge commit's checks while they are due and a
- * compare with this copy's commit that answered: one that couldn't say (this copy's commit
- * unknown, a commit GitHub doesn't have, a compare GitHub won't make, an answer that couldn't be
- * read) keeps where the code was with why, which is no evidence of where it is, and none at all
- * leaves where it was in another commit unsaid.
+ * (codeSaid). One not merged (open, a draft, or closed and maybe reopened) needs only its pull, as
+ * an open one's head commit's checks only add to the push counter. A merged one needs its merge
+ * commit's checks while they are due and a compare with this copy's commit that answered: one that
+ * couldn't say (this copy's commit unknown, a commit GitHub doesn't have, a compare GitHub won't
+ * make, an answer that couldn't be read) keeps where the code was with why, which is no evidence of
+ * where it is, and none at all leaves where it was in another commit unsaid.
  */
 function seenWhole(link: PrLink, pr: DeliveryPr, fetched: PrFetch | undefined, asked: boolean, copy: LineCopy): boolean {
   if (!codeSaid(link, pr, copy)) return false;
   if (!asked) return true;
   if (!fetched) return false;
-  if ((pr.state === "open" || pr.state === "draft") && fetched.pull !== undefined) return true;
+  if (pr.state !== "merged" && fetched.pull !== undefined) return true;
   const got = fetched.pull !== undefined || fetched.checks !== undefined || fetched.here !== undefined;
   return got && !fetched.failed && !fetched.cut;
 }
@@ -599,7 +608,8 @@ function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch
   const t = now.getTime();
   if (!pr || pr.state === null) return iso(t + DELIVERY_CADENCE.everyRunMs);
   if (pr.state === "open" || pr.state === "draft") return iso(t + (finished ? DELIVERY_CADENCE.accessRetryMs : DELIVERY_CADENCE.everyRunMs));
-  if (pr.state === "closed") return null;
+  // Closed: once a day on its own while it keeps its title (and with every read of its task), as GitHub lets it be reopened.
+  if (pr.state === "closed") return pr.title !== null ? iso(t + DELIVERY_CADENCE.closedMs) : null;
   // Merged: its merge commit's checks until they settle, then only this copy's own repo goes on.
   if (checksDue(pr, now)) return iso(t + DELIVERY_CADENCE.everyRunMs);
   if (!isOwnPr(link, copy)) return null;
@@ -693,8 +703,9 @@ export function nextDelivery(input: LineInput): LineOutcome {
   // Code is in this copy only where a compare with the commit this copy runs said so. Code last seen
   // here for another commit, or through a reading that can't say, holds the step where it was (or
   // at Merged) until a compare answers: never a move into In this copy or On for users. Code last
-  // seen here waits on that compare, whatever the pull request's age (compareDue).
-  const held = rankOf(step) > rankOf(heldAt(current?.step ?? null)) && free.known.some((p) => holdsStep(p, copy));
+  // seen here waits on that compare, whatever the pull request's age (compareDue). A closed pull
+  // request not seen closed this run holds it too: it may be open again.
+  const held = rankOf(step) > rankOf(heldAt(current?.step ?? null)) && prs.some((p) => holdsStep(p, copy, at));
   if (held) step = heldAt(current?.step ?? null);
 
   const wasOn = current?.step === "on_for_users";

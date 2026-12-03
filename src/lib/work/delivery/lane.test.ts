@@ -266,6 +266,21 @@ describe("a run", () => {
     expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toContain("off_for_users");
   });
 
+  it("reads a closed pull request's pull again, once a day on its own, so a reopen on GitHub shows", async () => {
+    const t = await addTask();
+    gh.pulls.set("acme/yougrow#118", { ...openPull(), state: "closed" });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: null, prs: [{ state: "closed" }] });
+    const day = new Date(NOW.getTime() + 24 * 3_600_000);
+    expect(stored(t).deliveryNextAt).toBe(day.toISOString());
+    // Reopened on GitHub: the next read sees it, and the task is In review again.
+    gh.pulls.set("acme/yougrow#118", openPull());
+    gh.calls = [];
+    await lane({ now: () => day });
+    expect(repoCalls()).toContain("GET /repos/acme/yougrow/pulls/118");
+    expect(stored(t).delivery).toMatchObject({ step: "in_review", prs: [{ state: "open" }] });
+  });
+
   it("makes no GitHub call on a line On for users past its 30 day watch until this copy counts a new commit, then compares it at the daily look", async () => {
     const t = await addTask();
     await lane();

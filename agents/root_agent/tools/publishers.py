@@ -35,8 +35,10 @@ def get_publishers(tool_context: ToolContext) -> dict:
 
     When Suggested publishers is on, `suggestions` lists the sites the brand could watch next (site,
     name and evidence: why, in words, such as how often AI answers cite it or how many of its
-    questions it ranks for on Google), worked out once a week, with none it dismissed or already
-    watches. Never present a suggestion as watched. You can't watch or dismiss one either: tell the
-    person an admin presses Watch or Dismiss under Suggested on the Publishers tab.
+    questions it ranks for on Google), worked out once a week (again soon after the brand connects
+    an AI answers tool or marks a site Not a competitor, and every day while none are found), with
+    none it dismissed or already watches. Never present a suggestion as watched.
+    You can't watch or dismiss one either: tell the person an admin presses Watch or Dismiss under
+    Suggested on the Publishers tab.
     """
     return client.get_publishers(_state(tool_context))

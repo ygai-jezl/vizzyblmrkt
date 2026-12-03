@@ -15,7 +15,7 @@ import { LOOK_REFUSED_MESSAGE, NOTE_REFUSED_MESSAGE } from "@/lib/loops/textChec
 import { VOTE_REASONS } from "@/lib/loops/reasons";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
-import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
+import { chatDaysWords, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -31,12 +31,15 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * false: the drawer passes the server's switch), it says only what is counted across brands and
  * how a brand leaves the counts, since no image look is learned. With chat expiry on
  * (VIZZY_CHAT_EXPIRY_ENABLED, `vizzyChatDays`: the drawer passes the server's), Where it is kept
- * says when a chat is deleted.
+ * says when a chat is deleted. With Vizzy's weekly counts on (VIZZY_TRACE_ENABLED, `vizzyTrace`: the
+ * drawer passes the server's), it also says what they count, where, and that they go 400 days after
+ * their week (LOOP_RULES.vizzyWeekDays).
  */
 export default function WhatYouGrowLearnedHelp({
   loops = isLoopsEnabled(),
   imageVersions = isImageStyleVersionsOn(),
   vizzyChatDays = vizzyChatExpiryDays(),
+  vizzyTrace = isVizzyTraceEnabled(),
 }: HelpBodyProps = {}) {
   if (!imageVersions && loops) return <CountsOnly />;
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
@@ -197,6 +200,13 @@ export default function WhatYouGrowLearnedHelp({
           Vizzy&apos;s chats are kept where Vizzy runs, with any note Vizzy read in one
           {vizzyChatDays ? `, and each chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts.` : "."}
         </li>
+        {vizzyTrace ? (
+          <li>
+            How each version of Vizzy did for your brand is counted each week, in your brand&apos;s region: its replies, errors,
+            the tools and helpers it used and the tokens, with no words and no names. Vizzy can read these counts. They go 400
+            days after their week.
+          </li>
+        ) : null}
       </UL>
 
       <H2 id="vizzy">Ask Vizzy</H2>

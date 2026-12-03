@@ -139,6 +139,8 @@ export interface HelpBodyProps {
    * VIZZY_CHAT_EXPIRY_ENABLED is off; a server switch: the drawer gets it from the admin shell).
    */
   vizzyChatDays?: number | null;
+  /** Each Vizzy chat turn is counted by Vizzy's version (isVizzyTraceEnabled(), a server switch: the drawer gets it from the admin shell). */
+  vizzyTrace?: boolean;
 }
 
 /** Navigation headings, matching Home's stages, in the words used while launches are called launches. */

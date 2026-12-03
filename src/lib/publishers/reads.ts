@@ -202,17 +202,24 @@ function matchedOn(days: Awaited<ReturnType<typeof readDayPosts>>, watched: Read
 }
 
 /**
- * A post's record, if one was made under any publisher: the day's records first (under any of its
- * carriers), else by its hash (a record made on another day, or under a publisher that no longer
- * carries it here). So a post is never read twice, whoever carries it now and whichever day it was
- * counted on.
+ * A post's record, if one was made under any publisher that still exists: the day's records first
+ * (under any of its carriers), else by its hash (a record made on another day, or under a publisher
+ * that no longer carries it here). So a post is never read twice, whoever carries it now and
+ * whichever day it was counted on. A record left under a publisher since stopped (its clean up
+ * still to come) doesn't count, so it never keeps a watched publisher from reading the post.
  */
-async function recordOf(ctx: TenantContext, post: Matched, onDay: ReadonlyMap<string, ArticleState>, deps: PublisherReadDeps): Promise<ArticleState | null> {
+async function recordOf(
+  ctx: TenantContext,
+  post: Matched,
+  onDay: ReadonlyMap<string, ArticleState>,
+  exists: (publisherId: string) => boolean,
+  deps: PublisherReadDeps,
+): Promise<ArticleState | null> {
   for (const p of post.carriers) {
     const st = onDay.get(publisherArticleId(p, post.hash));
-    if (st) return st;
+    if (st && exists(st.publisherId)) return st;
   }
-  return articleStateOfPost(ctx, post.hash, deps);
+  return articleStateOfPost(ctx, post.hash, deps, (st) => exists(st.publisherId));
 }
 
 /**
@@ -237,9 +244,11 @@ export async function queueOf(
   nowMs: number,
   want: number,
   deps: PublisherReadDeps = {},
-  opts: { state?: PublisherBrandState | null } = {},
+  opts: { state?: PublisherBrandState | null; existing?: ReadonlySet<string> } = {},
 ): Promise<{ posts: QueuedPost[]; settled: boolean }> {
   const ids = new Set(watching.map((p) => p.id));
+  // The brand's publishers, any status: a record under one no longer here doesn't count. Unset: every record counts.
+  const exists = (publisherId: string) => !opts.existing || opts.existing.has(publisherId);
   if (!ids.size || want <= 0) return { posts: [], settled: !ids.size };
   const days = lastDays(nowMs, QUEUE_DAYS).reverse();
   const inWindow = new Set(days);
@@ -273,21 +282,22 @@ export async function queueOf(
     const states = new Map((await articleStatesOnDay(ctx, day, deps)).map((s) => [s.id, s]));
     let left = false;
     for (const post of posts) {
-      // Already queued from a newer day this run: not settled until its record is made.
+      // Already queued or waiting from a newer day this run: not settled until its record is.
       if (seen.has(post.hash)) {
         left = true;
         continue;
       }
-      seen.add(post.hash);
       const onThisDay = post.carriers.some((p) => states.has(publisherArticleId(p, post.hash)));
       if (!onThisDay && out.length >= want) {
         left = true;
         continue;
       }
-      const st = await recordOf(ctx, post, states, deps);
+      const st = await recordOf(ctx, post, states, exists, deps);
+      // Settled (on this day or a newer one): an older day's copy finds the same record and stays done.
       if (st && SETTLED.has(st.status)) continue;
       // Another carrier's record waits for another try: it is read under that one, while it is watched.
       if (st && !ids.has(st.publisherId)) continue;
+      seen.add(post.hash);
       left = true;
       if (st && !claimable(st, nowMs)) continue;
       if (out.length < want) {
@@ -521,11 +531,12 @@ export async function runPublisherReads(tenants: readonly Tenant[], opts: { dead
       const used = Math.max(await publisherReadsThisMonth(ctx, store), state?.readsByMonth[monthOf(nowMs)] ?? 0);
       const capLeft = monthlyLimit(t, "publisher_articles") - used;
       if (capLeft <= 0) return markIdle();
-      const watching = readablePublishers(await readersOf(ctx, deps), deps);
+      const all = await readersOf(ctx, deps);
+      const watching = readablePublishers(all, deps);
       if (!watching.length) return markIdle();
       const want = Math.min(READS_PER_TICK, capLeft);
       // A little more than there is room for: one taken by another run meanwhile leaves the next.
-      const { posts: queue, settled } = await queueOf(ctx, watching, nowMs, want + 2, deps, { state });
+      const { posts: queue, settled } = await queueOf(ctx, watching, nowMs, want + 2, deps, { state, existing: new Set(all.map((p) => p.id)) });
       result.queued += queue.length;
       if (settled) return markIdle();
       const run: { competitors?: Promise<string[]> } = {};

@@ -143,9 +143,12 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
     try {
       // A brand that lost the grant, or this copy's Publishers, is cleaned only when it has old days.
       if (!grantedIds.has(t.id) && !(await cleanUpOverdue(ctx, clock(), deps))) continue;
+      // Articles of publishers stopped while they couldn't be removed, whatever the reads' switch
+      // says: first, and on their own, so a failure of the days' clean up never skips them.
+      await cleanArticlesLeft(ctx, { db: deps.db, search: deps.search, embedSearch: deps.embed }).catch((err: unknown) =>
+        console.warn(`[publishers] ${t.id} articles left not cleaned: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`),
+      );
       result.cleaned += await cleanOldDays(ctx, clock(), deps);
-      // Articles of publishers stopped while they couldn't be removed, whatever the reads' switch says.
-      await cleanArticlesLeft(ctx, { db: deps.db, search: deps.search, embedSearch: deps.embed }).catch(() => 0);
     } catch (err) {
       console.warn(`[publishers] ${t.id} clean up failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     }

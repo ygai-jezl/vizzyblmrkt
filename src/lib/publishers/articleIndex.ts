@@ -1,6 +1,7 @@
 import { publisherArticleRef, publisherArticleSource } from "@/lib/search/family";
 import { indexFamily, removeFamily, type FamilyDeps } from "@/lib/search/familyIndex";
 import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
+import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Publisher, PublisherArticle } from "@/lib/types/publisher";
 import { deletePublisherArticles, publisherArticleIds, type ArticleStoreDeps } from "./articleStore";
@@ -57,19 +58,27 @@ export async function removePublisherArticlesOrLater(ctx: TenantContext, publish
 /**
  * The daily clean up's part for publisher articles: the articles of publishers stopped while they
  * couldn't be removed (articlesLeft) go now, with their entries in brand search, whatever any switch
- * says. Returns how many publishers' articles went.
+ * says. A publisher that still exists (Stop watching failed after it was listed) keeps its articles
+ * and leaves the list. Returns how many publishers' articles went.
  */
 export async function cleanArticlesLeft(ctx: TenantContext, deps: ArticleStoreDeps & FamilyDeps = {}): Promise<number> {
   const left = (await readBrandState(ctx, deps))?.articlesLeft ?? [];
   const done: string[] = [];
+  let removed = 0;
   for (const id of left) {
     try {
+      // Still watched: its articles stay. A look that fails throws, so the id stays for next time.
+      if (await forTenant(ctx, deps.db).publishers.getById(id)) {
+        done.push(id);
+        continue;
+      }
       await removePublisherArticles(ctx, id, deps);
       done.push(id);
+      removed += 1;
     } catch (err) {
       console.warn(`[publishers] ${ctx.tenantId}/${id} articles still not removed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     }
   }
   await dropArticlesLeft(ctx, done, deps);
-  return done.length;
+  return removed;
 }

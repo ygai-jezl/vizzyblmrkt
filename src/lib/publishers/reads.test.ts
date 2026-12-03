@@ -437,6 +437,60 @@ describe("publisher reads", () => {
     expect((await readBrandState(A, { db }))?.articlesLeft).toEqual([]);
   });
 
+  it("leaves a publisher that still exists, and its articles, out of the clean up, and takes it off the list", async () => {
+    const { addArticlesLeft } = await import("./brandState");
+    const { cleanArticlesLeft } = await import("./articleIndex");
+    const knees = await post(A, TODAY, "knees", ["sub_runs01"]);
+    await run();
+    // Stop watching listed it, then failed before the publisher went: it is still watched.
+    await addArticlesLeft(A, PUB, { db });
+    expect(await cleanArticlesLeft(A, { db })).toBe(0);
+    expect((await article(knees))?.status).toBe("read");
+    expect((await readBrandState(A, { db }))?.articlesLeft).toEqual([]);
+  });
+
+  it("stops watching by removing the publisher first, then its articles", async () => {
+    const { removePublisher } = await import("./store");
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    await run();
+    const open = db.collection.bind(db);
+    const seen: Array<boolean> = [];
+    db.collection = ((name: string) => {
+      if (name === "publisher_articles") seen.push(db.raw("publishers", PUB) !== undefined);
+      return open(name);
+    }) as typeof db.collection;
+    expect((await removePublisher(A, PUB, { db })).ok).toBe(true);
+    db.collection = open as typeof db.collection;
+    // Every look at its articles came after the publisher had gone.
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((there) => !there)).toBe(true);
+    expect(db.dump("publisher_articles")).toEqual([]);
+  });
+
+  it("never lets a record left under a publisher since stopped keep a watched publisher from reading the post", async () => {
+    seedPublisher(A, "pub_bbbbbbbbbbbb", { name: "Health Desk Running" });
+    const url = `${W}/running/shared`;
+    web.set(url, { body: page("Shared") });
+    await writeDay(A, TODAY, { [postHash(url)]: { t: "Shared", ps: [PUB, "pub_bbbbbbbbbbbb"], s: ["sub_runs01"], u: url } }, new Date(t).toISOString(), { db });
+    expect(await run()).toMatchObject({ started: 1 });
+    // Its publisher went, and its articles' clean up hasn't run yet: the record is left behind.
+    await forTenant(A, db).publishers.delete(PUB);
+    expect(await run()).toMatchObject({ started: 1, read: 1 });
+    expect(db.dump("publisher_articles").map((d) => d.publisherId).sort()).toEqual([PUB, "pub_bbbbbbbbbbbb"]);
+    expect(await run()).toMatchObject({ started: 0 });
+  });
+
+  it("marks an older day done once a post it shares with a newer day is settled", async () => {
+    const url = `${W}/running/twice`;
+    web.set(url, { body: page("Twice") });
+    const older = daysBefore(NOW, 3);
+    await writeDay(A, TODAY, { [postHash(url)]: { t: "Twice", ps: [PUB], s: ["sub_runs01"], u: url } }, new Date(t).toISOString(), { db });
+    await writeDay(A, older, { [postHash(url)]: { t: "Twice", ps: [PUB], s: ["sub_runs01"], u: url } }, new Date(t).toISOString(), { db });
+    expect(await run()).toMatchObject({ started: 1 });
+    expect(await run()).toMatchObject({ started: 0 });
+    expect((await readBrandState(A, { db }))?.readDone).toEqual({ [TODAY]: `${PUB}:1`, [older]: `${PUB}:1` });
+  });
+
   it("tries a page it couldn't reach once more, then fails it, with no model call; a model that answers nothing counts against the month", async () => {
     const down = await post(A, TODAY, "down", ["sub_runs01"]);
     web.set(`${W}/running/down`, { status: 503, body: "busy" });

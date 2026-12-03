@@ -587,6 +587,14 @@ describe("weekly, in the publishers job's spare time", () => {
     vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "true");
     expect(await runPublisherChecks({ deadlineMs: at + 40_000 }, tick)).toMatchObject({ suggested: 1 });
     expect((await readPressSignals(A, { db }))!.suggestions.map((s) => s.site)).toEqual(["health-desk.example", "move-better.example"]);
+    // With publisher reads on too, the run carries both: the reads beside, the suggestions in spare time.
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "true");
+    db = new FakeFirestore();
+    seedBrand(A);
+    const both = await runPublisherChecks({ deadlineMs: at + 40_000 }, { ...tick, db });
+    expect(both).toMatchObject({ suggested: 1, suggestFailed: 0 });
+    expect(both.articles).toBeDefined();
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "");
     // A brand without the feature is never looked at.
     vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers");
     db = new FakeFirestore();

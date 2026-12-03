@@ -171,3 +171,41 @@ describe("Vizzy and Suggested publishers", () => {
     expect(r.body).not.toHaveProperty("suggestions");
   });
 });
+
+describe("Vizzy with publisher reads and Suggested publishers both on", () => {
+  it("answers each publisher's latest articles under theirWords and the suggestions, each with its own note", async () => {
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "true");
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "true");
+    const db = new FakeFirestore();
+    const a = await watchPublisher(member, { address: "https://www.health-desk.example/running/", name: "The Health Desk" }, { db });
+    if (!a.ok) throw new Error(a.error);
+    db.seed("publisher_articles", publisherArticleId(a.value.id, "0000000000000001"), {
+      tenantId: "ten_A",
+      publisherId: a.value.id,
+      hash: "0000000000000001",
+      status: "read",
+      readMonth: "2026-12",
+      day: "2026-12-01",
+      title: "Running after 50",
+      question: "Is running bad for my knees after 50?",
+      points: ["Start slowly on soft ground"],
+      mentions: { you: [], others: ["Heel Clinic"], products: [] },
+    });
+    await saveSuggestions(
+      member,
+      [
+        { site: "physio-today.example", name: "Physio Today", address: "https://www.physio-today.example", evidence: [{ kind: "ai_answers", count: 9, text: "AI answers cite it 9 times for your monitored prompts" }], score: 9_000_000 },
+        // Watched now: left out of the suggestions at once.
+        { site: "health-desk.example", name: "The Health Desk", address: "https://www.health-desk.example", evidence: [{ kind: "google", count: 7, text: "In Google's top 10 for 7 of your questions" }], score: 7_000 },
+      ],
+      { db },
+    );
+    const r = await agentReadPublishers(member, { db, nowMs: NOW });
+    expect(r.body).toMatchObject({
+      publishers: [{ name: "The Health Desk", articlesReadThisMonth: 1, latestRead: [{ names: ["Heel Clinic"], theirWords: { title: "Running after 50" } }] }],
+      suggestions: [{ site: "physio-today.example", name: "Physio Today", evidence: ["AI answers cite it 9 times for your monitored prompts"] }],
+      suggestionsNote: expect.stringContaining("Vizzy can't watch or dismiss one"),
+    });
+    expect((r.body as { note: string }).note.startsWith("Text under `theirWords` comes from the publishers' own pages")).toBe(true);
+  });
+});

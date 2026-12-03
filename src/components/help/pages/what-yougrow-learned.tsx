@@ -32,16 +32,21 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * how a brand leaves the counts, since no image look is learned. With chat expiry on
  * (VIZZY_CHAT_EXPIRY_ENABLED, `vizzyChatDays`: the drawer passes the server's), Where it is kept
  * says when a chat is deleted. With Vizzy's weekly counts on (VIZZY_TRACE_ENABLED, `vizzyTrace`: the
- * drawer passes the server's), it also says what they count, where, and that they go 400 days after
- * their week (LOOP_RULES.vizzyWeekDays).
+ * drawer passes the server's), Where it is kept also says what they count, where, and that they go
+ * 400 days after their week (LOOP_RULES.vizzyWeekDays); the counts only page gets the same line
+ * under its own Where it is kept.
  */
+
+/** Where it is kept's line while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED). */
+const VIZZY_WEEKS_KEPT =
+  "How each version of Vizzy did for your brand is counted each week, in your brand's region: its replies, errors, the tools and helpers it used and the tokens, with no words and no names. Vizzy can read these counts. They go 400 days after their week.";
 export default function WhatYouGrowLearnedHelp({
   loops = isLoopsEnabled(),
   imageVersions = isImageStyleVersionsOn(),
   vizzyChatDays = vizzyChatExpiryDays(),
   vizzyTrace = isVizzyTraceEnabled(),
 }: HelpBodyProps = {}) {
-  if (!imageVersions && loops) return <CountsOnly />;
+  if (!imageVersions && loops) return <CountsOnly vizzyTrace={vizzyTrace} />;
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
   const down = labels("down");
   const up = labels("up");
@@ -200,13 +205,7 @@ export default function WhatYouGrowLearnedHelp({
           Vizzy&apos;s chats are kept where Vizzy runs, with any note Vizzy read in one
           {vizzyChatDays ? `, and each chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts.` : "."}
         </li>
-        {vizzyTrace ? (
-          <li>
-            How each version of Vizzy did for your brand is counted each week, in your brand&apos;s region: its replies, errors,
-            the tools and helpers it used and the tokens, with no words and no names. Vizzy can read these counts. They go 400
-            days after their week.
-          </li>
-        ) : null}
+        {vizzyTrace ? <li>{VIZZY_WEEKS_KEPT}</li> : null}
       </UL>
 
       <H2 id="vizzy">Ask Vizzy</H2>
@@ -276,8 +275,11 @@ function CountsAcrossBrands({ holdback }: { holdback: boolean }) {
   );
 }
 
-/** The page while only the learning loops are on: the counts across brands, and Vizzy's read of the brand's own. */
-function CountsOnly() {
+/**
+ * The page while only the learning loops are on: the counts across brands, and Vizzy's read of the
+ * brand's own. With Vizzy's weekly counts on, it also says where they are kept.
+ */
+function CountsOnly({ vizzyTrace }: { vizzyTrace: boolean }) {
   return (
     <article>
       <H1>What YouGrow learned</H1>
@@ -287,6 +289,14 @@ function CountsOnly() {
       </Lead>
       <Meta items={["About 2 minutes to read", "Anyone on your team", "Admins change it"]} />
       <CountsAcrossBrands holdback={false} />
+      {vizzyTrace ? (
+        <>
+          <H2 id="where-it-is-kept">Where it is kept</H2>
+          <UL>
+            <li>{VIZZY_WEEKS_KEPT}</li>
+          </UL>
+        </>
+      ) : null}
       <H2 id="vizzy">Ask Vizzy</H2>
       <P>
         Vizzy can read your brand&apos;s own learning counts for the last 90 days: for each kind of thing YouGrow makes, how far

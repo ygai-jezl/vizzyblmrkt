@@ -125,6 +125,10 @@ privacy and latency sign off.
 - With telemetry on, each turn's end waits for the trace export. The dev timings decide whether it
   goes further.
 - A turn that ends with an engine error is still charged as a message, as before.
+- The help line about these counts lives on What YouGrow learned, under Where it is kept on its
+  full page and on its counts only page. With image style versions and the learning loops both off
+  that page isn't listed, so no help page says the counts are kept. `npm run selfhost` turns image
+  style versions on, so a copy gets there only by turning them off by hand.
 
 ### Rollback
 

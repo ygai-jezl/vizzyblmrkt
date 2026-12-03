@@ -99,6 +99,8 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "competitors.read_posts": READS,
   "competitors.read_article": READS,
   "competitors.read_article_google": READS,
+  "publishers.read_article": READS,
+  "publishers.read_article_google": READS,
   "onboarding.learn": "the welcome's own questions, in the words people answer with",
   "onboarding.voice": "the welcome's own voice call",
   "voice_chat.insight": "sums up a sign-up's voice chat in the language the person spoke",

@@ -3,21 +3,24 @@ import { BRAND_KIT_PUBLISHERS_ROUTE, BRAND_KIT_PUBLISHERS_TAB } from "@/lib/cont
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { TenantContext } from "@/lib/tenant/types";
 import { countsFromCounters, readCounters, topSubjects, type DaysDeps } from "./days";
-import { isPublishersEnabled } from "./flags";
+import { isPublisherSuggestEnabled, isPublishersEnabled } from "./flags";
 import { subjectNames } from "./match";
+import { readPressSignals, visibleSuggestions } from "./pressSignals";
 import { listPublishers, type StoreDeps } from "./store";
 import { learningText, PROBLEM_TEXT, STATUS_LABEL } from "./words";
 
 /**
  * What Vizzy may do with Publishers (PUBLISHERS_ENABLED): read the publishers a brand watches and
  * this month's numbers. Read only: Vizzy never starts or stops watching one, and never reads their
- * posts' words here (only how many there were, and on which of the brand's subjects). Auth is the
- * signed canvas capability token (the tenant comes from it).
+ * posts' words here (only how many there were, and on which of the brand's subjects). With
+ * PUBLISHER_SUGGEST_ENABLED it also reads the suggested publishers, each with why in words; Vizzy never
+ * watches or dismisses one. Auth is the signed canvas capability token (the tenant comes from it).
  */
 
 export type ApiResult = { status: number; body: unknown };
 
 const NOTE = `Vizzy can't start or stop watching a publisher: an admin presses Watch on Brand › Who we watch › Publishers (${BRAND_KIT_PUBLISHERS_TAB}). Publishers are kept apart from competitors.`;
+const SUGGESTIONS_NOTE = `Suggested publishers are worked out once a week from the pages AI answers cite, Google's top 10 for the brand's questions and sites it marked Not a competitor. Vizzy can't watch or dismiss one: an admin presses Watch or Dismiss under Suggested on Brand › Who we watch › Publishers (${BRAND_KIT_PUBLISHERS_TAB}).`;
 /** Subjects named per publisher at most. */
 const TOP = 5;
 
@@ -43,6 +46,10 @@ export async function agentReadPublishers(ctx: TenantContext, deps: StoreDeps & 
   const [rows, names] = publishers.length ? await Promise.all([readCounters(ctx, [month], deps), subjectNames(ctx, deps)]) : [[], new Map<string, string>()];
   const counts = countsFromCounters(rows, publishers.map((p) => p.id));
   const name = (id: string) => names.get(id) ?? "A removed subject";
+  // Suggested publishers, only with their switch on: none dismissed and none watched now.
+  const suggestions = isPublisherSuggestEnabled()
+    ? visibleSuggestions(await readPressSignals(ctx, deps), publishers.map((p) => p.site)).map((s) => ({ site: s.site, name: s.name, evidence: s.evidence.map((e) => e.text) }))
+    : null;
   return {
     status: 200,
     body: {
@@ -66,6 +73,7 @@ export async function agentReadPublishers(ctx: TenantContext, deps: StoreDeps & 
         };
       }),
       note: NOTE,
+      ...(suggestions ? { suggestions, suggestionsNote: SUGGESTIONS_NOTE } : {}),
     },
   };
 }

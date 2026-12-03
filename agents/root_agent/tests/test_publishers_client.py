@@ -57,3 +57,25 @@ def test_the_tool_says_posts_waiting_to_be_sorted_count_in_no_share():
     doc = tool.get_publishers.__doc__ or ""
     assert "notSortedYet" in doc
     assert "never a post's words" in doc
+
+
+def test_passes_on_suggested_publishers_and_still_only_reads(monkeypatch):
+    body = {
+        "total": 0,
+        "publishers": [],
+        "suggestions": [{"site": "physio-today.example", "name": "Physio Today", "evidence": ["AI answers cite it 9 times for your monitored prompts"]}],
+        "suggestionsNote": "Vizzy can't watch or dismiss one.",
+    }
+    calls = _capture(monkeypatch, 200, body)
+    result = pc.get_publishers(STATE)
+    assert result["suggestions"] == body["suggestions"]
+    assert result["suggestionsNote"] == body["suggestionsNote"]
+    assert [c["method"] for c in calls] == ["GET"]
+
+
+def test_the_tool_says_suggestions_are_never_watched_or_dismissed_by_vizzy():
+    from root_agent_pkg.tools import publishers as tool
+
+    doc = tool.get_publishers.__doc__ or ""
+    assert "suggestions" in doc
+    assert "You can't watch or dismiss one" in doc

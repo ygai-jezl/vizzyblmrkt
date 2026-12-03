@@ -8,6 +8,7 @@ import { signCanvasContext } from "@/lib/canvas/auth";
 import { agentReadPublishers, publishersAgentGate } from "./agentApi";
 import { writeDay } from "./days";
 import { watchPublisher } from "./store";
+import { dismissSuggestion, saveSuggestions } from "./pressSignals";
 
 const member: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "usr_m", role: "member" };
 const other: TenantContext = { tenantId: "ten_B", region: "us", source: "system" };
@@ -78,5 +79,42 @@ describe("Vizzy and Publishers", () => {
     expect(JSON.stringify(r.body)).not.toContain("Running after 50");
     expect(JSON.stringify(r.body)).not.toContain("Waiting one");
     expect(JSON.stringify(r.body)).not.toContain("Theirs");
+  });
+});
+
+describe("Vizzy and Suggested publishers", () => {
+  const seed = async (db: FakeFirestore) => {
+    await saveSuggestions(
+      member,
+      [
+        { site: "physio-today.example", name: "Physio Today", address: "https://www.physio-today.example", evidence: [{ kind: "ai_answers", count: 9, text: "AI answers cite it 9 times for your monitored prompts" }], score: 9_000_000 },
+        { site: "health-desk.example", name: "The Health Desk", address: "https://www.health-desk.example", evidence: [{ kind: "google", count: 7, text: "In Google's top 10 for 7 of your questions" }], score: 7_000 },
+        { site: "move-better.example", name: "Move Better Blog", address: "https://www.move-better.example", evidence: [{ kind: "not_competitor", count: 1, text: "You marked it Not a competitor" }], score: 1 },
+      ],
+      { db },
+    );
+    await dismissSuggestion(member, "move-better.example", { db });
+    await watchPublisher(member, { address: "https://www.health-desk.example/running/" }, { db });
+    await saveSuggestions(other, [{ site: "theirs.example", name: "Theirs", address: "https://theirs.example", evidence: [{ kind: "google", count: 3, text: "x" }], score: 3_000 }], { db });
+  };
+
+  it("reads the suggestions, each with why in words, none dismissed or watched, only with the switch on", async () => {
+    const db = new FakeFirestore();
+    await seed(db);
+    const calls = db.collectionCalls("press_signals");
+    expect(await agentReadPublishers(member, { db, nowMs: NOW })).not.toHaveProperty("body.suggestions");
+    // Off: not even read.
+    expect(db.collectionCalls("press_signals")).toBe(calls);
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "true");
+    const r = await agentReadPublishers(member, { db, nowMs: NOW });
+    expect(r.body).toMatchObject({
+      suggestions: [{ site: "physio-today.example", name: "Physio Today", evidence: ["AI answers cite it 9 times for your monitored prompts"] }],
+      suggestionsNote: expect.stringContaining("Vizzy can't watch or dismiss one"),
+    });
+    expect(JSON.stringify(r.body)).not.toContain("Theirs");
+    // Reading never writes.
+    const before = db.raw("press_signals", "ps_ten_A");
+    await agentReadPublishers(member, { db, nowMs: NOW });
+    expect(db.raw("press_signals", "ps_ten_A")).toEqual(before);
   });
 });

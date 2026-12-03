@@ -24,5 +24,11 @@ def get_publishers(tool_context: ToolContext) -> dict:
     brand's subjects (notSortedYet waits to be sorted; say a share only of the sorted ones), its top
     subjects with how many posts each, and the link to its page. Counts and the brand's own subject
     names only, never a post's words. Read only: you can't start or stop watching a publisher.
+
+    When Suggested publishers is on, `suggestions` lists the sites the brand could watch next (site,
+    name and evidence: why, in words, such as how often AI answers cite it or how many of its
+    questions it ranks for on Google), worked out once a week, with none it dismissed or already
+    watches. Never present a suggestion as watched. You can't watch or dismiss one either: tell the
+    person an admin presses Watch or Dismiss under Suggested on the Publishers tab.
     """
     return client.get_publishers(_state(tool_context))

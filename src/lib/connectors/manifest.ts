@@ -60,9 +60,9 @@ export type ConnectMethodName = (typeof CONNECT_METHODS)[number];
 /**
  * What a connector is about, kept fine grained in the manifest. Browse groups them only for display
  * (src/components/admin/connectors/words.ts, CATEGORY_GROUPS): analytics and search under "Search
- * and analytics", traffic under "Website and traffic".
+ * and analytics", traffic under "Website and traffic", payments under "Payments and sales".
  */
-export const CONNECTOR_CATEGORIES = ["analytics", "search", "traffic", "social", "email", "code", "crm", "shop"] as const;
+export const CONNECTOR_CATEGORIES = ["analytics", "search", "traffic", "social", "email", "code", "crm", "shop", "payments"] as const;
 export type ConnectorCategory = (typeof CONNECTOR_CATEGORIES)[number];
 export const STREAM_SHAPES = ["numbers", "events", "records", "text"] as const;
 /** The shared keys a stream may join on (ontology rule: one way of writing each). */

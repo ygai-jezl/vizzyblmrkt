@@ -5,6 +5,7 @@ Every file under `public/marks/` is a logo, icon or button that belongs to anoth
 - Google Analytics, Google Search Console and the Sign in with Google button belong to Google LLC.
 - Cloudflare and the Cloudflare logo are trademarks and/or registered trademarks of Cloudflare, Inc. in the United States and other jurisdictions.
 - Vizzybl and its name belong to Vizzybl.
+- Stripe and the Stripe logo belong to Stripe, Inc.
 
 The Accounts tab (Settings › Connections › Accounts) also draws the GitHub, GitLab, LinkedIn and X marks, from the Simple Icons paths in `src/components/site/BrandIcons.tsx`. They belong to GitHub, Inc., GitLab Inc., LinkedIn Corporation and X Corp.
 
@@ -18,6 +19,7 @@ These marks are not covered by the GNU AGPL version 3, the YouGrow Enterprise Li
 - Google brand features: https://partnermarketinghub.withgoogle.com/brands/google/
 - Sign in with Google branding: https://developers.google.com/identity/branding-guidelines
 - Cloudflare trademarks: https://www.cloudflare.com/trademark/
+- Stripe brand assets: https://stripe.com/newsroom/brand-assets
 
 To stop showing a connector's marks, delete the `icon` field from its manifest in `src/lib/connectors/manifests/` and its folder here; its screens then show its two letters.
 
@@ -29,7 +31,7 @@ To stop showing a connector's marks, delete the `icon` field from its manifest i
 
 ## Files
 
-Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
+Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, and the Stripe icon, on 3 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
 
 | File | What | Owner | Source | SHA-256 |
 | --- | --- | --- | --- | --- |
@@ -39,6 +41,7 @@ Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon
 | `connectors/google-analytics/lockup-dark.png` | Google Analytics logo with its name, for dark backgrounds | Google LLC | https://developers.google.com/static/analytics/images/terms/lockup_ic_Analytics_horiz_272px_wht.png | `4ca3e35eaddac99d7c4d4457579655e14e6863f903d35a6bebfde6905e40e621` |
 | `connectors/cloudflare/icon.png` | The cloud from the Cloudflare logo ("CF-Logo 1.png" in the press kit's Logos.zip), cropped to the cloud with its colours unchanged | Cloudflare, Inc. | https://cf-assets.www.cloudflare.com/dzlvafdwdttg/2Twekn3xyYyd94qDYAl0ed/9ab649caa40958f195166e0d9f5d9a04/Logos.zip | `c3ed0d2bb4e9de7a6c49518d59aa6305235755cd90e80206ea93242f272b5ef2` |
 | `connectors/vizzybl/icon.png` | Vizzybl's eye mark, the icon its own site names in its pages, 1024 by 1024 scaled to 128 by 128, colours unchanged | Vizzybl | https://storage.googleapis.com/vizstor-public/web-assets/Vizzybl.ai-logo-black.png | `5750e4317fedcd2688d4cd474a5655af78d2c3bc4b4f9a68c624210569f9d17a` |
+| `connectors/stripe/icon.svg` | Stripe's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | Stripe, Inc. | https://images.stripeassets.com/fzn2n1nzq965/1hgcBNd12BfT9VLgbId7By/01d91920114b124fb4cf6d448f9f06eb/favicon.svg | `7253e3eb4657773723a696a1f4ad9c8f62794191b9f09c1359db74a51d2d3ae5` |
 | `google/signin-light.png` | Sign in with Google button, light theme, pill, 3x ("Android + Web/PNG @3x/Light" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `1785e04475553fcec1b63524af33ebfde36ff422008c371589a014c03bf224a4` |
 | `google/signin-dark.png` | Sign in with Google button, dark theme, pill, 3x ("Android + Web/PNG @3x/Dark" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `c2170246da7db96313062aba5e8e39b15431b2e2fd202c563a81c498f8b2b1f8` |
 

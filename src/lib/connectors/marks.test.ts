@@ -124,7 +124,7 @@ describe("the connector marks", () => {
       expect(row, file).toBeTruthy();
       const cells = row!.split("|").map((c) => c.trim());
       const [, , , owner, source, sha] = cells;
-      expect(owner, file).toMatch(/^(?:Google LLC|Cloudflare, Inc\.|Vizzybl)$/);
+      expect(owner, file).toMatch(/^(?:Google LLC|Cloudflare, Inc\.|Vizzybl|Stripe, Inc\.)$/);
       // Downloaded from its owner's own server: a connector shows its owner's real mark, never one drawn here.
       expect(source, file).toMatch(/^https:\/\/[a-z0-9.-]+\//);
       expect(sha, file).toBe(`\`${createHash("sha256").update(bytesOf(file)).digest("hex")}\``);

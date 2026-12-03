@@ -75,9 +75,15 @@ describe("connector manifests", () => {
   it("collects at most one stream, through its own collect hook, by groupings it can read, for at most 90 days", () => {
     for (const m of MANIFESTS) {
       const parsed = parseManifest(m);
-      const stream = collectedStream(parsed)!;
-      expect(stream.collect.keepDays).toBe(90);
-      expect(stream.collect.rowsPerDay).toBe(500);
+      const stream = collectedStream(parsed);
+      // Stripe is read live only: its money never adds up in kept totals, and paying customers is a level.
+      if (parsed.id === "stripe") {
+        expect(stream).toBeNull();
+        expect(parsed.hooks.collect).toBeUndefined();
+        continue;
+      }
+      expect(stream!.collect.keepDays).toBe(90);
+      expect(stream!.collect.rowsPerDay).toBe(500);
       expect(parsed.hooks.collect).toBeDefined();
     }
     const m = base();
@@ -171,13 +177,14 @@ describe("connector manifests", () => {
     expect(issues({ ...base(), icon: { ...icon, svg: "<svg onload=alert(1)>" } }).length).toBeGreaterThan(0);
   });
 
-  it("gives every built-in connector its marks, owned by Google, Cloudflare or Vizzybl, and keeps the letters as the fallback", () => {
+  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl or Stripe, and keeps the letters as the fallback", () => {
     const icons = MANIFESTS.map((m) => parseManifest(m)).map((m) => [m.id, m.icon?.owner, m.icon?.light]);
     expect(icons).toEqual([
       ["search-console", "Google LLC", "/marks/connectors/search-console/icon.png"],
       ["google-analytics", "Google LLC", "/marks/connectors/google-analytics/icon.svg"],
       ["cloudflare", "Cloudflare, Inc.", "/marks/connectors/cloudflare/icon.png"],
       ["vizzybl", "Vizzybl", "/marks/connectors/vizzybl/icon.png"],
+      ["stripe", "Stripe, Inc.", "/marks/connectors/stripe/icon.svg"],
     ]);
     expect(parseManifest(cloudflareManifest).initials).toBe("CF");
     // Only Google Analytics asks for its wide logo beside its data, linked to it, at least 154 by 50.

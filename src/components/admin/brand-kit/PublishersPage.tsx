@@ -8,7 +8,9 @@ import { BRAND_KIT_PUBLISHERS_ROUTE } from "@/lib/content/brandKit";
 import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
 import type { WatchSource } from "@/lib/plans/limits";
 import type { PublisherDetail, PublisherSummary } from "@/lib/publishers/view";
+import type { SuggestionView } from "@/lib/types/pressSignals";
 import { monthLine, publisherErrorText, unsortableText, watchedCountText, watchFullText } from "@/lib/publishers/words";
+import { SuggestedPublishers } from "./SuggestedPublishers";
 
 export { monthLine };
 
@@ -16,7 +18,8 @@ export { monthLine };
  * Brand › Who we watch › Publishers (PUBLISHERS_ENABLED): Watch a big independent site in your
  * field by its address (a site, a section or a feed), and the publishers already watched, each
  * with this month's posts and how many are on your subjects. Kept apart from competitors: nothing
- * here goes on the brand map. Members read; admins watch, try again and open one to change it.
+ * here goes on the brand map. Members read; admins watch, try again and open one to change it. With
+ * PUBLISHER_SUGGEST_ENABLED (`suggest`), the Suggested section below the list (SuggestedPublishers).
  */
 
 const LIST = "/api/admin/brand-kit/publishers";
@@ -39,6 +42,8 @@ export function PublishersPage({
   canEdit,
   watchLimit = { limit: PUBLISHER_LIMITS.MAX_PER_BRAND, from: "default" },
   signalLine = null,
+  suggest = false,
+  initialSuggestions = null,
 }: {
   /** The list as the server read it; null to read it here (the page opened on another tab). */
   initial: PublisherSummary[] | null;
@@ -46,6 +51,10 @@ export function PublishersPage({
   watchLimit?: { limit: number; from: WatchSource };
   /** With watch limits, on a plan that watches fewer than the press signals need: the one line that says so. */
   signalLine?: string | null;
+  /** Suggested publishers are on (isPublisherSuggestEnabled(), from the server). */
+  suggest?: boolean;
+  /** The suggestions as the server read them; null to read them here. */
+  initialSuggestions?: SuggestionView[] | null;
 }) {
   const [loaded, setLoaded] = useState<PublisherSummary[] | null>(initial);
   const list = loaded ?? [];
@@ -220,6 +229,18 @@ export function PublishersPage({
           ))}
         </ul>
       )}
+
+      {suggest ? (
+        <SuggestedPublishers
+          initial={initialSuggestions}
+          canEdit={canEdit}
+          onWatched={(added) => {
+            setList((all) => [...all, added]);
+            // A new one may be finding its feed: look again for the full few minutes.
+            polls.current = 0;
+          }}
+        />
+      ) : null}
     </div>
   );
 }

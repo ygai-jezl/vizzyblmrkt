@@ -1,3 +1,5 @@
+import { publisherErrorText } from "./words";
+
 /**
  * The words Suggested publishers shows (PUBLISHER_SUGGEST_ENABLED), in one place so the help page can
  * quote them word for word. Pure and client safe.
@@ -31,3 +33,9 @@ export const SUGGEST_ERRORS: Record<string, string> = {
   publisher_suggest_disabled: "Suggested publishers isn't switched on in this environment.",
   site_invalid: "That doesn't look like a site's address.",
 };
+
+/** A suggestions API error as words; Watch's errors are the Publishers API's own (too_many says the plan's number). */
+export function suggestErrorText(data: unknown): string {
+  const error = ((data ?? {}) as { error?: string }).error;
+  return (error && SUGGEST_ERRORS[error]) || publisherErrorText(data);
+}

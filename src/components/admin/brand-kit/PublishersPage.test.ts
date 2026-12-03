@@ -121,17 +121,17 @@ describe("publisher reads on the screens (PUBLISHER_ARTICLES_ENABLED)", () => {
 
   it("the tab says the brand's reads against its plan's, and each publisher's reads, how often it names you and the competitors it names", () => {
     const on = text(renderToStaticMarkup(createElement(PublishersPage, { initial: [READ_ONE], canEdit: true, watchLimit: { limit: 2, from: "plan" }, reads: { used: 14, limit: 20 } })));
-    expect(on).toContain("Read this month: 14 of 20");
-    expect(on).toContain("This month: 212 posts, 14 on your subjects, 9 read");
+    expect(on).toContain("Reads used this month: 14 of 20");
+    expect(on).toContain("This month: 212 posts, 14 on your subjects, 9 articles read");
     expect(on).toContain("Names you 0 times · Heel Clinic 3");
     expect(dashesIn(on)).toEqual([]);
     expect(aiTellsIn(on)).toEqual([]);
     // Off: the summaries carry no articles and no reads, so the tab reads exactly as before.
     const off = text(renderToStaticMarkup(createElement(PublishersPage, { initial: [{ ...READ_ONE, articles: undefined }], canEdit: true, watchLimit: { limit: 2, from: "plan" } })));
-    expect(off).not.toContain("Read this month");
+    expect(off).not.toContain("Reads used this month");
     expect(off).not.toContain("Names you");
     expect(off).toContain("This month: 212 posts, 14 on your subjects");
-    expect(off).not.toContain("subjects, 9 read");
+    expect(off).not.toContain("9 articles read");
   });
 
   it("a publisher's page shows What they wrote: each article linked, its question, its points, its figures and where each comes from, and who it names", () => {

@@ -1190,19 +1190,25 @@ describe("Search", () => {
     // The screens' own words, quoted exactly.
     expect(on).toContain(`**${readsMonthText(14, 20)}**`);
     expect(on).toContain(`**${namesLine(0, [{ name: "Heel Clinic", times: 3 }])}**`);
-    expect(on).toContain("**This month: 212 posts, 14 on your subjects, 14 read**");
+    expect(on).toContain("**This month: 212 posts, 14 on your subjects, 14 articles read**");
     expect(on).toContain(`**${THEIR_OWN_RESEARCH}**`);
     expect(on).toContain(`**${NO_SOURCE_NAMED}**`);
     expect(on).toContain(`**${NONE_READ_YET}**`);
     expect(on).toContain("**What they wrote**");
     expect(on).toContain("never its text");
-    expect(on).toContain(`(${watchByPlanText("publishers", "reads")})`);
+    expect(on).toContain(`Each month we read up to the number your plan allows: ${watchByPlanText("publishers", "reads")}.`);
+    expect(on).toContain("Stopping watching a publisher doesn't give its reads back.");
+    // Without the watch limits, the number every brand gets.
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    expect(md()).toContain("Each month we read up to 80, unless whoever runs your copy of YouGrow sets another number for your brand.");
+    expect(md()).not.toContain("your plan allows");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
     expect(plan()).toContain("publisher articles read");
     expect(plan()).toContain(`And how many of their articles are read each month: ${watchByPlanText("publishers", "reads")}, shown as Publisher articles read.`);
     vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "");
     const off = md();
     expect(off).toContain("## Watch publishers in your field");
-    for (const gone of ["What they wrote", "Read this month", THEIR_OWN_RESEARCH]) expect(off).not.toContain(gone);
+    for (const gone of ["What they wrote", "Reads used this month", THEIR_OWN_RESEARCH]) expect(off).not.toContain(gone);
     expect(plan()).not.toContain("publisher articles read");
     expect(plan()).not.toContain("And how many of their articles are read each month");
     vi.unstubAllEnvs();

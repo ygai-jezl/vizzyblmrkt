@@ -44,7 +44,7 @@ export async function publisherArticlesOn(ctx: TenantContext, deps: ReadDeps = {
   return isPublisherArticlesEnabled() && (await brandCanUse(ctx, "publisher_articles", loadOf(deps)).catch(() => false));
 }
 
-/** The brand's publisher reads this month against its cap (PUBLISHER_ARTICLES_ENABLED): "Read this month: 14 of 20". */
+/** The brand's publisher reads used this month against its cap (PUBLISHER_ARTICLES_ENABLED): "Reads used this month: 14 of 20". */
 export async function publisherReadsMonth(ctx: TenantContext, deps: ReadDeps = {}): Promise<{ used: number; limit: number }> {
   const [used, limit] = await Promise.all([publisherReadsUsed(ctx, { db: deps.db, clock: () => nowOf(deps) }), brandMonthlyLimit(ctx, "publisher_articles", loadOf(deps))]);
   return { used, limit };

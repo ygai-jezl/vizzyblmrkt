@@ -135,20 +135,20 @@ describe("Brand › Competitors and Who we watch", () => {
   it("with publisher reads on, says the brand's reads this month against its plan's, and each publisher's reads", async () => {
     vi.stubEnv("PUBLISHERS_ENABLED", "true");
     const off = await render("publishers");
-    expect(off).not.toContain("Read this month");
+    expect(off).not.toContain("Reads used this month");
     expect(read.publisherArticlesOn).not.toHaveBeenCalled();
     expect(read.publisherReadsMonth).not.toHaveBeenCalled();
     vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "true");
     read.publisherSummaries.mockResolvedValue([{ ...SUMMARY, articles: { read: 9, namesYou: 1, competitors: [{ name: "Heel Clinic", times: 3 }] } }]);
     const on = await render("publishers");
-    expect(on).toContain("Read this month: 14 of 20");
-    expect(on).toContain("This month: 212 posts, 14 on your subjects, 9 read");
+    expect(on).toContain("Reads used this month: 14 of 20");
+    expect(on).toContain("This month: 212 posts, 14 on your subjects, 9 articles read");
     expect(on).toContain("Names you 1 time · Heel Clinic 3");
     expect(read.publisherSummaries).toHaveBeenLastCalledWith(CTX, {}, { articles: true });
     // A brand that can't use them: as before.
     read.publisherArticlesOn.mockResolvedValueOnce(false);
     read.publisherSummaries.mockResolvedValue([SUMMARY]);
-    expect(await render("publishers")).not.toContain("Read this month");
+    expect(await render("publishers")).not.toContain("Reads used this month");
   });
 
   it("says Publishers isn't included for a brand without it, and keeps Competitors", async () => {

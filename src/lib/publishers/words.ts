@@ -29,19 +29,24 @@ export const PROBLEM_TEXT: Record<PublisherProblem, string> = {
 export const NOT_SORTED = "Not sorted by subject yet.";
 
 /**
- * "This month: 212 posts, 14 on your subjects", ", 9 read" with publisher reads on
- * (PUBLISHER_ARTICLES_ENABLED), and ", 30 not sorted by subject yet" while some wait.
+ * "This month: 212 posts, 14 on your subjects", ", 9 articles read" with publisher reads on
+ * (PUBLISHER_ARTICLES_ENABLED: the articles read and kept), and ", 30 not sorted by subject yet"
+ * while some wait.
  */
 export function monthLine(c: { postsThisMonth: number; onSubjectsThisMonth: number; pendingThisMonth?: number; readThisMonth?: number }): string {
   const posts = `${c.postsThisMonth.toLocaleString("en-US")} ${c.postsThisMonth === 1 ? "post" : "posts"}`;
-  const read = c.readThisMonth !== undefined ? `, ${c.readThisMonth.toLocaleString("en-US")} read` : "";
+  const read = c.readThisMonth !== undefined ? `, ${c.readThisMonth.toLocaleString("en-US")} ${c.readThisMonth === 1 ? "article" : "articles"} read` : "";
   const waiting = c.pendingThisMonth ? `, ${c.pendingThisMonth.toLocaleString("en-US")} not sorted by subject yet` : "";
   return `This month: ${posts}, ${c.onSubjectsThisMonth.toLocaleString("en-US")} on your subjects${read}${waiting}`;
 }
 
-/** The brand's publisher reads this month against its plan's (PUBLISHER_ARTICLES_ENABLED): "Read this month: 14 of 20". */
+/**
+ * The brand's publisher reads used this month against its limit (PUBLISHER_ARTICLES_ENABLED):
+ * "Reads used this month: 14 of 20". Every page we asked about uses one, a page that turned out to
+ * list posts too, so it can be more than the articles read.
+ */
 export function readsMonthText(used: number, limit: number): string {
-  return `Read this month: ${used.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")}`;
+  return `Reads used this month: ${used.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")}`;
 }
 
 /** From a publisher's articles read this month: "Names you 2 times · Heel Clinic 3 · Knee Co 1", the competitors named most first. */

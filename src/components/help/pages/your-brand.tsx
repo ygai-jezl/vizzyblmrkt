@@ -8,6 +8,7 @@ import { isCompetitorCoverageEnabled, isCompetitorsUiEnabled } from "@/lib/compe
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
 import { watchByPlanText } from "@/lib/plans/catalog";
+import { DEFAULT_MONTHLY_LIMITS } from "@/lib/plans/limits";
 import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
 import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
 import {
@@ -485,11 +486,15 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             <>
               <P>
                 We also read in full the posts on your subjects, newest first, up to 2 at a time, and never the same post
-                twice. Each month your plan sets how many we read
-                {watchLimits ? ` (${watchByPlanText("publishers", "reads")})` : ""}, and the Publishers tab says how many so
-                far, for example <strong>{readsMonthText(14, 20)}</strong>. A post we haven&apos;t read within 30 days of it
-                coming out isn&apos;t read. We follow each site&apos;s robots.txt, and skip a page that is too short to be an
-                article.
+                twice.{" "}
+                {watchLimits
+                  ? `Each month we read up to the number your plan allows: ${watchByPlanText("publishers", "reads")}.`
+                  : `Each month we read up to ${DEFAULT_MONTHLY_LIMITS.publisher_articles}, unless whoever runs your copy of YouGrow sets another number for your brand.`}{" "}
+                The Publishers tab says how many reads you have used, for example <strong>{readsMonthText(14, 20)}</strong>.
+                Every page we read uses one, including a page that turns out to only list other posts, so it can be more than the
+                articles a publisher&apos;s line says were read. Stopping watching a publisher doesn&apos;t give its reads back.
+                A post we haven&apos;t read within 30 days of it coming out isn&apos;t read. We follow each site&apos;s
+                robots.txt, and skip a page that is too short to be an article.
               </P>
               <P>
                 From each article we keep what it says, never its text: the question it answers, up to 8 of its main points

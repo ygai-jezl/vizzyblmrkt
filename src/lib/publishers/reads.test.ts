@@ -136,7 +136,7 @@ describe("publisher reads", () => {
   it("does nothing with the switch off, and the publishers job reads as before", async () => {
     await post(A, TODAY, "knees", ["sub_runs01"]);
     vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "");
-    expect(await run()).toEqual({ brands: 0, queued: 0, started: 0, read: 0, again: 0, skipped: 0, failed: 0 });
+    expect(await run()).toEqual({ brands: 0, idle: 0, queued: 0, started: 0, read: 0, again: 0, skipped: 0, failed: 0 });
     const job = await runPublisherChecks({ deadlineMs: t + 40_000 }, { ...deps, listTenants: async () => [tenant("ten_A")], memory: () => ({ heapUsed: 0 }) });
     expect(job).not.toHaveProperty("articles");
     expect(db.collectionCalls("publisher_articles")).toBe(0);
@@ -215,6 +215,49 @@ describe("publisher reads", () => {
     t += 5 * 86_400_000;
     expect((await run()).started).toBe(0);
     expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes over an idle brand for one small read a run until its publishers move, and looks anyway on its own tick", async () => {
+    const { refreshBrandDue } = await import("./brandState");
+    const { isReadLookTick, IDLE_LOOK_EVERY } = await import("./reads");
+    // A tick that isn't the brand's own look.
+    while (isReadLookTick("ten_A", t)) t += 120_000;
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    await refreshBrandDue(A, { db });
+    await run();
+    // The next look finds nothing left: the brand is idle at its publishers' mark.
+    expect(await run()).toMatchObject({ brands: 1, started: 0 });
+    const state = (await readBrandState(A, { db }))!;
+    expect(state.readIdle).toBe(state.postsMark);
+    const calls = () => ["publisher_days", "publisher_articles", "publishers"].map((c) => db.collectionCalls(c));
+    const [days, articles, publishers] = calls();
+    expect(await run()).toMatchObject({ brands: 0, idle: 1, started: 0 });
+    // One small read: its state record, and nothing else.
+    expect(calls()).toEqual([days! + 1, articles, publishers]);
+    // A check moves its publisher (its next check, a new post): looked at, and read.
+    await post(A, TODAY, "hips", ["sub_runs01"]);
+    await forTenant(A, db).publishers.update(PUB, { nextCheckAt: new Date(t + 2 * 86_400_000).toISOString() });
+    await refreshBrandDue(A, { db });
+    expect(await run()).toMatchObject({ brands: 1, idle: 0, started: 1 });
+    // Idle again, it is looked at anyway on its own tick, once in IDLE_LOOK_EVERY.
+    await run();
+    expect(await run()).toMatchObject({ idle: 1 });
+    while (!isReadLookTick("ten_A", t)) t += 120_000;
+    expect(await run()).toMatchObject({ brands: 1, idle: 0 });
+    expect(IDLE_LOOK_EVERY).toBe(15);
+  });
+
+  it("never starts more than two reads a run, with brands looked at side by side", async () => {
+    for (const id of ["ten_B", "ten_C", "ten_D"]) {
+      const ctx = { tenantId: id, region: "us", source: "system" } as TenantContext;
+      const pub = `pub_${id.slice(-1).toLowerCase().repeat(12)}`;
+      seedPublisher(ctx, pub);
+      await post(ctx, TODAY, `${id}-a`, ["sub_runs01"], pub);
+      await post(ctx, TODAY, `${id}-b`, ["sub_runs01"], pub);
+    }
+    const r = await run([tenant("ten_B"), tenant("ten_C"), tenant("ten_D")]);
+    expect(r.started).toBe(READS_PER_TICK);
+    expect(generate).toHaveBeenCalledTimes(READS_PER_TICK);
   });
 
   it("reads a day again when one publisher's posts on your subjects move, even if the day's total doesn't", async () => {

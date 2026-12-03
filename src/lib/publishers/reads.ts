@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isGeminiConfigured, type AiUsage } from "@/lib/agents/gemini";
 import { articleMapAtScale } from "@/lib/brandMap/articleScale";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
@@ -21,8 +21,10 @@ import {
   PUBLISHER_ARTICLE_LIMITS as ARTICLE,
   PUBLISHER_LIMITS as LIMITS,
   PUBLISHER_READER_VERSION,
+  parsePublisher,
   publisherArticleId,
   type Publisher,
+  type PublisherBrandState,
   type PublisherArticle,
   type PublisherArticleProblem,
   type PublisherReader,
@@ -34,7 +36,7 @@ import {
   claimPublisherArticle,
   finishPublisherArticle,
   monthOf,
-  publisherReadsUsed,
+  publisherReadsThisMonth,
   tryAgain,
   type ArticleState,
   type QueuedPost,
@@ -46,7 +48,6 @@ import { indexPublisherArticle } from "./articleIndex";
 import { isPublisherArticlesEnabled } from "./flags";
 import { lastDays } from "./posts";
 import type { StepDeps } from "./steps";
-import { listPublishers } from "./store";
 
 /**
  * Publisher reads (PUBLISHER_ARTICLES_ENABLED): the posts Publishers matched to the brand's
@@ -83,6 +84,8 @@ export interface PublisherReadDeps extends StepDeps, ReadDeps {
 export interface PublisherReadsResult {
   /** Brands looked at for posts to read. */
   brands: number;
+  /** Brands passed over as idle: nothing to read since they last looked, at the cost of one small read each. */
+  idle: number;
   /** Posts found waiting, across them. */
   queued: number;
   /** Reads claimed and started. */
@@ -105,7 +108,42 @@ const READ_MS = 30_000;
 /** Kept back from a read's time for checking and saving. */
 const SAVE_MS = 3_000;
 /** Brands looked at for posts to read in one run, at most; the run's order starts somewhere new each time. */
-const BRANDS_PER_RUN = 12;
+const BRANDS_PER_RUN = 40;
+/** Brands looked at side by side. */
+const LOOKS_AT_ONCE = 4;
+/** An idle brand is looked at anyway once in this many ticks (about every 30 minutes), in its own slot. */
+export const IDLE_LOOK_EVERY = 15;
+const TICK_MS = 120_000;
+/** A publisher as a read needs it: a few small fields, never its ring or its pending list. */
+const READ_FIELDS = ["name", "site", "reader", "status", "nextCheckAt", "waiting", "createdAt"] as const;
+
+/** The tick, of every IDLE_LOOK_EVERY, on which an idle brand is looked at anyway: from its id. */
+export function readLookSlotOf(tenantId: string): number {
+  return parseInt(createHash("sha256").update(`publisher-reads\n${tenantId}`).digest("hex").slice(0, 8), 16) % IDLE_LOOK_EVERY;
+}
+
+/** Whether this tick is the brand's look at its reads though it is idle. */
+export function isReadLookTick(tenantId: string, nowMs: number): boolean {
+  return Math.floor(nowMs / TICK_MS) % IDLE_LOOK_EVERY === readLookSlotOf(tenantId);
+}
+
+/** Run `work` over `items`, `limit` at a time, in order. */
+async function eachLimited<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await work(items[next++]!);
+  });
+  await Promise.all(lanes);
+}
+
+/** The brand's publishers as a read needs them (a projection of a few fields), oldest first. */
+async function readersOf(ctx: TenantContext, deps: PublisherReadDeps): Promise<Publisher[]> {
+  const rows = await forTenant(ctx, deps.db).publishers.findFields(READ_FIELDS, { limit: LIMITS.MAX_PER_BRAND + 10 });
+  return rows
+    .map((r) => parsePublisher({ ...r, tenantId: ctx.tenantId, address: "", ring: "", pending: "" }))
+    .filter((p): p is Publisher => p !== null)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
 
 const ctxOf = (t: Tenant): TenantContext => ({ tenantId: t.id, region: t.region, source: "system" });
 const SETTLED: ReadonlySet<string> = new Set(["read", "failed", "skipped"]);
@@ -183,12 +221,31 @@ async function recordOf(ctx: TenantContext, post: Matched, onDay: ReadonlyMap<st
  * day whose every such post is read, skipped or failed is marked done with that mark. A post with a record under any publisher that
  * carried it, made on any day, is that record's: it is never claimed under a second id.
  */
-export async function queuedPosts(ctx: TenantContext, watching: readonly Publisher[], nowMs: number, want: number, deps: PublisherReadDeps = {}): Promise<QueuedPost[]> {
+export async function queuedPosts(ctx: TenantContext, watching: readonly Pick<Publisher, "id">[], nowMs: number, want: number, deps: PublisherReadDeps = {}): Promise<QueuedPost[]> {
+  return (await queueOf(ctx, watching, nowMs, want, deps)).posts;
+}
+
+/**
+ * queuedPosts, saying too whether every matched post of the window is settled (read, failed or
+ * skipped, none waiting for another try or held by a read now), so the brand can be marked idle.
+ * `state`: the brand's state, when the caller read it already.
+ */
+export async function queueOf(
+  ctx: TenantContext,
+  watching: readonly Pick<Publisher, "id">[],
+  nowMs: number,
+  want: number,
+  deps: PublisherReadDeps = {},
+  opts: { state?: PublisherBrandState | null } = {},
+): Promise<{ posts: QueuedPost[]; settled: boolean }> {
   const ids = new Set(watching.map((p) => p.id));
-  if (!ids.size || want <= 0) return [];
+  if (!ids.size || want <= 0) return { posts: [], settled: !ids.size };
   const days = lastDays(nowMs, QUEUE_DAYS).reverse();
   const inWindow = new Set(days);
-  const [rows, state] = await Promise.all([readCounters(ctx, [...new Set(days.map((d) => d.slice(0, 7)))], deps), readBrandState(ctx, deps).catch(() => null)]);
+  const [rows, state] = await Promise.all([
+    readCounters(ctx, [...new Set(days.map((d) => d.slice(0, 7)))], deps),
+    opts.state !== undefined ? Promise.resolve(opts.state) : readBrandState(ctx, deps).catch(() => null),
+  ]);
   // Each day's posts on the brand's subjects, per watched publisher (every document of the day).
   const onByDay = new Map<string, Map<string, number>>();
   for (const r of rows) {
@@ -203,8 +260,12 @@ export async function queuedPosts(ctx: TenantContext, watching: readonly Publish
   const out: QueuedPost[] = [];
   // Posts looked at this run, by hash: an undated post may be counted on two days.
   const seen = new Set<string>();
+  let open = false;
   for (const day of days) {
-    if (out.length >= want) break;
+    if (out.length >= want) {
+      open = true;
+      break;
+    }
     const on = readDoneMark(onByDay.get(day));
     if (!on || done[day] === on) continue;
     const posts = matchedOn(await readDayPosts(ctx, [day], deps), ids);
@@ -233,13 +294,14 @@ export async function queuedPosts(ctx: TenantContext, watching: readonly Publish
         out.push({ ...queued, publisherId: st?.publisherId ?? post.publisherId, day });
       }
     }
-    if (!left && done[day] !== on) {
+    if (left) open = true;
+    else if (done[day] !== on) {
       done[day] = on;
       changed = true;
     }
   }
   if (changed) await patchBrandState(ctx, { readDone: done }, deps).catch(() => undefined);
-  return out;
+  return { posts: out, settled: !open && out.length === 0 };
 }
 
 /** The brand map, as one article sees it: the subjects and situations near it on a moved map, else all of it. */
@@ -410,35 +472,59 @@ export async function readOnePublisherArticle(
 
 /**
  * One run's reads, across the brands given (those that may use Publishers and Publisher articles,
- * in the run's order): each brand's waiting posts while it has reads left this month, claimed and
- * started side by side, READS_PER_TICK at most, each only with MIN_LEFT_MS of the run to go. Never
- * throws: one brand's failure never stops the rest.
+ * in the run's order), LOOKS_AT_ONCE brands at a time: each brand's waiting posts while it has reads
+ * left this month, claimed and started side by side, READS_PER_TICK at most, each only with
+ * MIN_LEFT_MS of the run to go. A brand that had nothing to read when it last looked, and whose
+ * publishers haven't moved since (its state's readIdle is its postsMark), costs one small read and
+ * is passed over, but for one tick in IDLE_LOOK_EVERY of its own. Never throws: one brand's failure
+ * never stops the rest.
  */
 export async function runPublisherReads(tenants: readonly Tenant[], opts: { deadlineMs: number }, deps: PublisherReadDeps = {}): Promise<PublisherReadsResult> {
-  const result: PublisherReadsResult = { brands: 0, queued: 0, started: 0, read: 0, again: 0, skipped: 0, failed: 0 };
+  const result: PublisherReadsResult = { brands: 0, idle: 0, queued: 0, started: 0, read: 0, again: 0, skipped: 0, failed: 0 };
   if (!isPublisherArticlesEnabled()) return result;
   const clock = deps.clock ?? Date.now;
+  const store = { db: deps.db, clock };
   const reads: Array<Promise<void>> = [];
-  const full = () => reads.length >= READS_PER_TICK || opts.deadlineMs - clock() < MIN_LEFT_MS;
-  for (const t of tenants.slice(0, BRANDS_PER_RUN)) {
-    if (full()) break;
+  // Reads claimed or being claimed: taken before each claim, so brands looked at side by side never start more than READS_PER_TICK.
+  let slots = 0;
+  const full = () => slots >= READS_PER_TICK || opts.deadlineMs - clock() < MIN_LEFT_MS;
+
+  const look = async (t: Tenant) => {
+    if (full()) return;
     const ctx = ctxOf(t);
     try {
+      const nowMs = clock();
+      // One small read: a brand whose publishers haven't moved since it last had nothing to read is idle.
+      const state = await readBrandState(ctx, deps).catch(() => null);
+      if (state?.postsMark && state.readIdle === state.postsMark && !isReadLookTick(t.id, nowMs)) {
+        result.idle += 1;
+        return;
+      }
       result.brands += 1;
-      const room = Math.min(READS_PER_TICK - reads.length, monthlyLimit(t, "publisher_articles") - (await publisherReadsUsed(ctx, { db: deps.db, clock })));
-      if (room <= 0) continue;
-      const watching = readablePublishers(await listPublishers(ctx, deps), deps);
-      if (!watching.length) continue;
+      const markIdle = async () => {
+        if (state?.postsMark && state.readIdle !== state.postsMark) await patchBrandState(ctx, { readIdle: state.postsMark }, deps).catch(() => undefined);
+      };
+      const used = Math.max(await publisherReadsThisMonth(ctx, store), state?.readsByMonth[monthOf(nowMs)] ?? 0);
+      const capLeft = monthlyLimit(t, "publisher_articles") - used;
+      if (capLeft <= 0) return markIdle();
+      const watching = readablePublishers(await readersOf(ctx, deps), deps);
+      if (!watching.length) return markIdle();
+      const want = Math.min(READS_PER_TICK, capLeft);
       // A little more than there is room for: one taken by another run meanwhile leaves the next.
-      const queue = await queuedPosts(ctx, watching, clock(), room + 2, deps);
+      const { posts: queue, settled } = await queueOf(ctx, watching, nowMs, want + 2, deps, { state });
       result.queued += queue.length;
+      if (settled) return markIdle();
       const run: { competitors?: Promise<string[]> } = {};
       let here = 0;
       for (const post of queue) {
-        if (full() || here >= room) break;
+        if (full() || here >= want) break;
+        slots += 1;
         const leaseId = randomUUID();
-        const mine = await claimPublisherArticle(ctx, post, leaseId, { db: deps.db, clock });
-        if (!mine) continue;
+        const mine = await claimPublisherArticle(ctx, post, leaseId, store).catch(() => null);
+        if (!mine) {
+          slots -= 1;
+          continue;
+        }
         here += 1;
         result.started += 1;
         const p = watching.find((x) => x.id === post.publisherId)!;
@@ -457,7 +543,9 @@ export async function runPublisherReads(tenants: readonly Tenant[], opts: { dead
     } catch (err) {
       console.warn(`[publishers] tenant ${t.id} (${t.region}) reads failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     }
-  }
+  };
+
+  await eachLimited(tenants.slice(0, BRANDS_PER_RUN), LOOKS_AT_ONCE, look);
   await Promise.all(reads);
   return result;
 }

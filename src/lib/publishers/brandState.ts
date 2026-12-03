@@ -1,6 +1,7 @@
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { parseBrandState, parsePublisher, PUBLISHER_LIMITS as LIMITS, type Publisher, type PublisherBrandState } from "@/lib/types/publisher";
+import { isPublisherArticlesEnabled } from "./flags";
 import { dayStateId } from "./posts";
 
 /**
@@ -22,7 +23,7 @@ export async function readBrandState(ctx: TenantContext, deps: StateDeps = {}): 
 
 /** Set these fields on the brand's state (made when it has none). The reads' own fields are written only by the reads. */
 export async function patchBrandState(ctx: TenantContext, patch: Partial<PublisherBrandState>, deps: StateDeps = {}): Promise<void> {
-  const blank: Omit<PublisherBrandState, "readDone" | "readsByMonth"> = { cleanedThrough: null, cleanedAt: null, nextDueAt: null, finding: 0, waiting: 0, subjectFails: {}, subjectSetAsideAt: {} };
+  const blank: Omit<PublisherBrandState, "readDone" | "readsByMonth" | "postsMark" | "readIdle"> = { cleanedThrough: null, cleanedAt: null, nextDueAt: null, finding: 0, waiting: 0, subjectFails: {}, subjectSetAsideAt: {} };
   await forTenant(ctx, deps.db).publisherDays.upsert(
     dayStateId(ctx.tenantId),
     () => ({ ...blank, ...patch }) as never,
@@ -52,6 +53,25 @@ export function dueOf(publishers: ReadonlyArray<Pick<Publisher, "status" | "next
   return { nextDueAt: next, finding, waiting };
 }
 
+/**
+ * Where the brand's watched publishers stand, for publisher reads (PUBLISHER_ARTICLES_ENABLED): each
+ * one's id, reader, next check and posts waiting, in id order. A check moves its next check, and
+ * matching what waited moves its posts waiting, so the mark moves whenever the day counters could
+ * have; pausing, resuming or removing one moves it too. Pure.
+ */
+export function postsMarkOf(publishers: ReadonlyArray<Pick<Publisher, "id" | "status" | "reader" | "nextCheckAt" | "waiting">>): string {
+  return publishers
+    .filter((p) => p.status === "watching")
+    .map((p) => `${p.id}:${p.reader}:${p.nextCheckAt ?? ""}:${p.waiting}`)
+    .sort()
+    .join(",");
+}
+
+/** The due record kept on the brand's state, with the posts mark while publisher reads are on (off: exactly dueOf). */
+export function dueRecordOf(publishers: ReadonlyArray<Pick<Publisher, "id" | "status" | "reader" | "nextCheckAt" | "waiting">>): Partial<PublisherBrandState> {
+  return { ...dueOf(publishers), ...(isPublisherArticlesEnabled() ? { postsMark: postsMarkOf(publishers) } : {}) };
+}
+
 /** The brand's publishers, as the due record reads them (a few small fields each). */
 export async function duePublishers(ctx: TenantContext, deps: StateDeps = {}): Promise<Publisher[]> {
   const rows = await forTenant(ctx, deps.db).publishers.findFields(DUE_FIELDS, { limit: LIMITS.MAX_PER_BRAND + 10 });
@@ -66,7 +86,7 @@ export async function duePublishers(ctx: TenantContext, deps: StateDeps = {}): P
 export async function refreshBrandDue(ctx: TenantContext, deps: StateDeps = {}, known?: Publisher[]): Promise<void> {
   try {
     const publishers = known ?? (await duePublishers(ctx, deps));
-    await patchBrandState(ctx, dueOf(publishers), deps);
+    await patchBrandState(ctx, dueRecordOf(publishers), deps);
   } catch (err) {
     console.warn(`[publishers] ${ctx.tenantId} due record not kept: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
   }

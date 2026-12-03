@@ -224,6 +224,14 @@ export interface PublisherBrandState {
    * gives the month's reads back. The cap counts the larger of this and the month's records.
    */
   readsByMonth: Record<string, number>;
+  /**
+   * Publisher reads: where the brand's watched publishers stand (postsMarkOf: each one's id, reader,
+   * next check and posts waiting), kept up to date as they are saved, so it moves whenever a check
+   * or matching could have changed the day counters, or one is paused, resumed or removed.
+   */
+  postsMark: string | null;
+  /** The postsMark at which the reads last found nothing to read: while the two are the same, the brand is idle. */
+  readIdle: string | null;
 }
 
 /** A subject that failed to embed on this many separate runs is set aside, so matching goes on without it. */
@@ -263,6 +271,8 @@ export function parseBrandState(raw: unknown): PublisherBrandState | null {
     subjectSetAsideAt: asideAt,
     readDone,
     readsByMonth,
+    postsMark: strOrNull(r.postsMark, 4_000),
+    readIdle: strOrNull(r.readIdle, 4_000),
   };
 }
 

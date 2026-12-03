@@ -4,7 +4,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import type { Publisher } from "@/lib/types/publisher";
-import { duePublishers, dueOf, patchBrandState, readBrandState } from "./brandState";
+import { duePublishers, dueRecordOf, patchBrandState, readBrandState } from "./brandState";
 import { cleanOldDays, cleanUpOverdue } from "./days";
 import { isPublisherArticlesEnabled, isPublishersEnabled } from "./flags";
 import { subjectsReady, type SubjectVectors } from "./match";
@@ -173,7 +173,7 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
       const rows: Publisher[] = await duePublishers(ctx, deps);
       result.read += 1;
       // A scan, or a brand with no record yet, puts the brand's due record right.
-      if (scan || !state) await patchBrandState(ctx, dueOf(rows), deps).catch(() => undefined);
+      if (scan || !state) await patchBrandState(ctx, dueRecordOf(rows), deps).catch(() => undefined);
       for (const p of rows) {
         const step = nextStep(p, nowMs);
         if (step) due.push({ ctx, id: p.id, step, at: p.nextCheckAt ?? p.createdAt });

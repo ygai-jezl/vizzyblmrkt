@@ -291,6 +291,24 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
     expect(featureOfSwitch("GEMINI_API_KEY")).toBeNull();
   });
 
+  it("holds a feature back here when what it needs is held back, as brands reach it", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers,next_up");
+    expect(heldBackHere("publisher_articles")).toBe(true);
+    expect(heldBackHere("article_autopilot")).toBe(true);
+    // A plain brand can't reach either, so a switch for them is on only for brands that have them.
+    expect(mayReachWith({}, "publisher_articles", false)).toBe(false);
+    expect(mayReachWith({}, "article_autopilot", false)).toBe(false);
+    for (const f of METERED_FEATURES) {
+      const needs = FEATURE_NEEDS[f];
+      if (!needs) continue;
+      vi.stubEnv("GRANTED_ONLY_FEATURES", needs);
+      expect(heldBackHere(f), f).toBe(true);
+      vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+      expect(heldBackHere(f), f).toBe(false);
+    }
+  });
+
   it("holds a feature back here when GRANTED_ONLY_FEATURES names it, or plans are on and not every plan has it", () => {
     vi.stubEnv("PLANS_ENABLED", "");
     vi.stubEnv("GRANTED_ONLY_FEATURES", "");

@@ -119,10 +119,13 @@ export function featureOfSwitch(name: string): Exclude<MeteredFeature, CreditChe
 
 /**
  * Whether this copy keeps the feature from some brands: GRANTED_ONLY_FEATURES names it, or plans
- * are on and not every plan includes it. The same test brandCanUse makes before it reads a brand.
+ * are on and not every plan includes it (the same test brandCanUse makes before it reads a brand),
+ * or what it needs (FEATURE_NEEDS) is kept, since a brand reaches it only with that too.
  */
 export function heldBackHere(feature: MeteredFeature): boolean {
-  return grantedOnlyFeatures().has(feature) || (isPlansEnabled() && !INCLUDED_IN_EVERY_PLAN.includes(feature));
+  if (grantedOnlyFeatures().has(feature) || (isPlansEnabled() && !INCLUDED_IN_EVERY_PLAN.includes(feature))) return true;
+  const needs = FEATURE_NEEDS[feature];
+  return needs ? heldBackHere(needs) : false;
 }
 
 /** The features this deployment keeps for granted brands. */

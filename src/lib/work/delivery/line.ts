@@ -31,7 +31,9 @@ import {
  *   left out, and one never read keeps the task short of In this copy.
  * - Baseline: a pull request's first reading writes no row, and On for users reached only through
  *   first readings is kept as not observed, so it moves no check. Turning the switch on never floods
- *   the Log. After the lane stopped for more than a day (the switch off, or a rollback), a pull
+ *   the Log. One first read merged stays a first reading until it is seen whole (its checks and
+ *   where its code is too), so a read that stopped after the pull request writes no row the next
+ *   time either. After the lane stopped for more than a day (the switch off, or a rollback), a pull
  *   request not seen whole since (seenAt: GitHub answered all it was asked, or there was nothing to
  *   ask) is read as a baseline once more. A read that failed, was cut short or was left for a later
  *   run keeps it a baseline, and while any pull request is, or the line was last written before the
@@ -315,6 +317,16 @@ function lineBeforeGap(current: WorkDelivery | null, copy: Pick<LineCopy, "resum
   return held.length > 0 && held.every((p) => (p.seenAt ?? p.readAt) < resumedAt);
 }
 
+/**
+ * Whether a pull request first read merged was never seen whole: its pull request was read, then
+ * its checks or where its code is failed, were cut short or were left. Those parts are still first
+ * readings, so it stays a baseline until a read answers all it asks. One read open or draft keeps
+ * its state as evidence: the head commit's checks it missed only add to the push counter.
+ */
+function partMerged(prev: Pick<DeliveryPr, "state" | "seenAt">): boolean {
+  return prev.state === "merged" && prev.seenAt === undefined;
+}
+
 /** Whether a pull request needs anything from GitHub this run, from what the line holds: the lane's own test. */
 function asksGitHub(link: PrLink, prev: DeliveryPr | undefined, copy: LineCopy, now: Date): boolean {
   return !prev || pullDue(prev) || checksDue(prev, now) !== null || compareDue(link, prev, copy, now) !== null;
@@ -326,7 +338,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
   const key = typedLinkKey(link);
   // A first reading, or the first since the lane stopped for more than a day: a baseline, with no rows.
   const afterGap = seenBeforeGap(prev, input.copy);
-  const firstRead = !prev || prev.state === null || afterGap;
+  const firstRead = !prev || prev.state === null || partMerged(prev) || afterGap;
   const asked = asksGitHub(link, prev, input.copy, input.now);
   let pr: DeliveryPr = prev ? { ...prev, pushes: { ...prev.pushes }, etag: { ...prev.etag } } : blank(key, at);
   const rows: NewDeliveryRow[] = [];
@@ -477,6 +489,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
 
   const rows: NewDeliveryRow[] = [];
   const prs: DeliveryPr[] = [];
+  // A pull request read before this run that isn't a first reading now: what moved the step is evidence.
   let observedBefore = false;
   let codeLeft = false;
   // A pull request not seen whole since the lane came back after more than a day: the switches it
@@ -489,7 +502,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
     const fetched = input.reads.get(key);
     const n = nextPr(link, prev, fetched, input);
     if (n.afterGap) afterGap = true;
-    else if (prev && prev.state !== null) observedBefore = true;
+    else if (!n.firstRead) observedBefore = true;
     if (!n.afterGap && prev?.here?.state === "here" && n.pr.here?.state === "left") codeLeft = true;
     rows.push(...n.rows);
     if (prev || fetched) prs.push(n.pr);

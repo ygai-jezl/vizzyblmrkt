@@ -170,6 +170,43 @@ describe("the baseline", () => {
     expect(out.moveCheck).toBeNull();
     expect(out.delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false, onForUsersAt: T0.toISOString() });
   });
+
+  const runs7: Measure = { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: "uid_nina", setAt: "2026-11-01T00:00:00.000Z" };
+  const check: WorkCheck = { kind: "date", at: "2026-12-06T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: "2026-11-29T12:00:00.000Z", which: "first", counted: null };
+  const doneTask = (links: TypedLink[] = [PR]) => taskOf({ typedLinks: links, status: "done", closedAt: "2026-11-29T12:00:00.000Z", measure: runs7, check });
+
+  it("keeps a merged pull request first read only in part a first reading until it is seen whole", () => {
+    // Merged 60 days ago and in this copy long since: the first read got the pull request and stopped.
+    const mergedLongAgo = merged(at(-60 * DAY));
+    for (const first of [{ failed: { why: "error" as const } }, { failed: { why: "slow_down" as const, until: at(5 * MIN).toISOString() } }, { cut: true as const }]) {
+      const task = doneTask();
+      const part = run(task, { [KEY]: { pull: mergedLongAgo, ...first } });
+      expect(part.rows).toEqual([]);
+      expect(part.delivery?.prs[0]).toMatchObject({ state: "merged" });
+      expect(part.delivery?.prs[0]?.seenAt).toBeUndefined();
+      const rest = run(after(task, part), { [KEY]: { checks: checks("merge", MERGE, "passing"), here: here() } }, { now: at(HOUR + MIN) });
+      expect(rest.delivery?.step).toBe("on_for_users");
+      expect(rest.rows).toEqual([]);
+      expect(rest.moveCheck).toBeNull();
+      expect(rest.delivery?.onForUsersObserved).toBe(false);
+      expect(rest.delivery?.prs[0]?.seenAt).toBe(at(HOUR + MIN).toISOString());
+    }
+    // Read whole the first time: the same.
+    const whole = run(doneTask(), { [KEY]: { pull: mergedLongAgo, checks: checks("merge", MERGE, "passing"), here: here() } });
+    expect(whole.rows).toEqual([]);
+    expect(whole.delivery?.onForUsersObserved).toBe(false);
+  });
+
+  it("reads an open pull request whose checks failed on its first read as observed once it moves", () => {
+    // Its own state was read whole: open. Merging and reaching this copy after that is evidence.
+    const task = doneTask();
+    const part = run(task, { [KEY]: { pull: pull(), failed: { why: "error" } } }, { now: at(-HOUR) });
+    expect(part.delivery?.prs[0]?.seenAt).toBeUndefined();
+    const out = run(after(task, part), { [KEY]: { pull: merged(at(-10 * MIN)), checks: checks("merge", MERGE, "passing"), here: here() } });
+    expect(out.rows.map((r) => r.moment)).toEqual(["merged", "checks", "in_this_copy", "on_for_users"]);
+    expect(out.delivery?.onForUsersObserved).toBe(true);
+    expect(out.moveCheck).not.toBeNull();
+  });
 });
 
 describe("switches", () => {

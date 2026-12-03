@@ -61,8 +61,11 @@ import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, type Li
  *    installation accepted them (else permission), then a token for the one repository (a 422 is
  *    not_installed). An installation that fails makes no other call this run.
  * 8. Fair shares: 60 pull requests read from GitHub a run, 10 per organisation; failed reads don't
- *    count, and at most 200 of them are written a run. The rest keep their due time, so the next
- *    run reads them before the tasks this one read.
+ *    count, and at most 200 of them are written a run. The due tasks of every region are taken
+ *    oldest first. A task its organisation's share left waits just after the run: ahead of the
+ *    tasks this run read, behind every task due before it, so one busy organisation never holds a
+ *    region's window. A task the run's own limits left keeps its due time, so the next run reads it
+ *    first.
  * 9. At most 4 installations at once, one call at a time within each, inside the deadline.
  * 10. recordWorkDelivery per task, and the connection's note when an installation's acceptance
  *    changed (never for app_missing).
@@ -321,6 +324,7 @@ async function gateFor(run: ReadRun, access: Extract<RepoAccess, { ok: true }>):
 }
 
 const timeLeft = (run: ReadRun): number => run.deadlineMs - run.clock();
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** What one pull request needs from GitHub this run, from what the line holds. */
 function needsOf(link: PrLink, prev: DeliveryPr | undefined, run: ReadRun): { pull: boolean; checks: boolean; compare: boolean } {
@@ -475,12 +479,13 @@ export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> 
 }
 
 /**
- * Read one planned task from GitHub and write its line. Returns false when it was left for later
- * (the deadline, or the run's fair shares said no), true when it was written or found unchanged.
+ * Read one planned task from GitHub and write its line. Returns done false when it was left for
+ * later, with what left it (the deadline, or which fair share said no), and true when it was
+ * written or found unchanged.
  */
-export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Shares): Promise<{ done: boolean; recorded?: DeliveryRecorded }> {
+export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Shares): Promise<{ done: boolean; left?: ShareRefusal | "deadline"; recorded?: DeliveryRecorded }> {
   const { task } = plan;
-  if (timeLeft(run) < DELIVERY_LANE.MIN_LEFT_MS) return { done: false };
+  if (timeLeft(run) < DELIVERY_LANE.MIN_LEFT_MS) return { done: false, left: "deadline" };
   const reads = new Map<string, PrFetch>();
   const gated: Array<TaskPlan["prs"][number] & { access: Extract<RepoAccess, { ok: true }> }> = [];
   for (const p of plan.prs) {
@@ -502,7 +507,8 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
     gated.push({ ...p, access: p.access });
   }
   const failedOnly = gated.length === 0 && [...reads.values()].some((r) => r.failed);
-  if (shares && !shares.take(task.organisationId, gated.length, failedOnly)) return { done: false };
+  const refused = shares ? shares.claim(task.organisationId, gated.length, failedOnly) : null;
+  if (refused) return { done: false, left: refused };
   for (const p of gated) {
     if (timeLeft(run) < DELIVERY_LANE.MIN_LEFT_MS) {
       reads.set(p.key, { cut: true });
@@ -540,6 +546,9 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
   return { done: true, recorded };
 }
 
+/** What a fair share refused: the run's reads, the organisation's, or the run's failed-read writes. */
+export type ShareRefusal = "run" | "org" | "failed";
+
 /** The run's fair shares: readable pull requests a run and per organisation, and failed-read writes. */
 export class Shares {
   private run = 0;
@@ -553,17 +562,23 @@ export class Shares {
 
   /** Take `prs` reads for an organisation, or a failed-read write; false when the run or the organisation is full. */
   take(organisationId: string, prs: number, failedOnly: boolean): boolean {
+    return this.claim(organisationId, prs, failedOnly) === null;
+  }
+
+  /** As take, saying which share refused, or null when it took them. */
+  claim(organisationId: string, prs: number, failedOnly: boolean): ShareRefusal | null {
     if (prs === 0) {
-      if (!failedOnly) return true;
-      if (this.failedWrites >= this.failedMax) return false;
+      if (!failedOnly) return null;
+      if (this.failedWrites >= this.failedMax) return "failed";
       this.failedWrites += 1;
-      return true;
+      return null;
     }
     const org = this.orgs.get(organisationId) ?? 0;
-    if (this.run + prs > this.runMax || org + prs > this.orgMax) return false;
+    if (org + prs > this.orgMax) return "org";
+    if (this.run + prs > this.runMax) return "run";
     this.run += prs;
     this.orgs.set(organisationId, org + prs);
-    return true;
+    return null;
   }
 }
 
@@ -654,6 +669,9 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
     }
   }
 
+  // Oldest first across regions, so a task left for later is ahead of everything just read wherever it is.
+  due.sort((a, b) => cmp(a.deliveryNextAt ?? "", b.deliveryNextAt ?? "") || cmp(a.id, b.id));
+
   // This copy, recorded once: the switches the due tasks name, and the seed cursors with it.
   const switchNames = due.flatMap((t) => t.typedLinks.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])));
   try {
@@ -696,15 +714,20 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
     const key = p.installationId === null ? "local" : String(p.installationId);
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
-  // Left for a later run by fair shares or the deadline: their due time stays as it was, older than
-  // a minute from now, so the next run reads them before the tasks this run just read.
+  // Left for a later run by the run's own limits (its 60 reads, failed-read writes, the deadline):
+  // their due time stays as it was, older than a minute from now, so the next run reads them before
+  // the tasks this run just read. Left by their organisation's share: just after this run, still
+  // ahead of the tasks just read, but behind every task due before it, so one organisation with
+  // hundreds due never fills the region's window and holds the others back.
   let left = 0;
+  const orgLeft: Array<{ region: Region; id: string }> = [];
   const retry: Array<{ region: Region; id: string }> = [];
   await mapLimit([...groups.values()], DELIVERY_LANE.AT_ONCE, async (group) => {
     for (const p of group) {
       try {
         const r = await readPlannedTask(run, p, shares);
         if (!r.done) left += 1;
+        if (r.left === "org") orgLeft.push({ region: p.task.region, id: p.task.id });
       } catch (err) {
         // A line the store won't keep fails the same way next run: it waits a day, not a minute.
         if (err instanceof TenantValidationError) skippedIds.set(p.task.region, [...(skippedIds.get(p.task.region) ?? []), p.task.id]);
@@ -717,8 +740,12 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   // A write that failed is tried at the next run, beside the tasks just read, so it never holds the front.
   const nextRun = new Date(now.getTime() + MINUTE).toISOString();
   const dayLater = new Date(now.getTime() + DAY).toISOString();
+  const justAfter = new Date(now.getTime() + 1).toISOString();
   for (const region of new Set(retry.map((l) => l.region))) {
     await deferWorkDeliveries(region, retry.filter((l) => l.region === region).map((l) => l.id), nextRun, stores).catch(() => 0);
+  }
+  for (const region of new Set(orgLeft.map((l) => l.region))) {
+    await deferWorkDeliveries(region, orgLeft.filter((l) => l.region === region).map((l) => l.id), justAfter, stores).catch(() => 0);
   }
   for (const [region, ids] of skippedIds) await deferWorkDeliveries(region, ids, dayLater, stores).catch(() => 0);
   result.deferred = left + retry.length;

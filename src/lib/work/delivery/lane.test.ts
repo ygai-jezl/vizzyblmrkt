@@ -488,20 +488,57 @@ describe("a run", () => {
 });
 
 describe("fair shares", () => {
-  it("reads at most 10 pull requests for one organisation a run, and the rest keep their place ahead of those just read", async () => {
+  it("reads at most 10 pull requests for one organisation a run, and the rest wait just after the run, ahead of those just read", async () => {
     const tasks = [];
     for (let i = 0; i < 12; i += 1) {
       gh.pulls.set(`acme/yougrow#${200 + i}`, openPull());
       tasks.push(await addTask({ typedLinks: [PR(200 + i)] }));
     }
-    const due = stored(tasks[0]!).deliveryNextAt;
     const r = await lane();
     expect(r.prs).toBe(10);
     expect(r.deferred).toBe(2);
     const waiting = tasks.filter((t) => !stored(t).delivery);
     expect(waiting).toHaveLength(2);
-    // Left as they were, so they sort before the tasks just read (due a minute from now).
-    for (const t of waiting) expect(stored(t).deliveryNextAt).toBe(due);
+    // Behind every task that was due before the run, so one busy organisation never holds the
+    // region's window, and ahead of the tasks just read (due a minute from now).
+    for (const t of waiting) expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 1).toISOString());
+    for (const t of tasks.filter((x) => stored(x).delivery)) expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 60_000).toISOString());
+  });
+
+  it("keeps the due time of tasks the run's 60 reads left, so the next run reads them first", async () => {
+    const due = T_CREATE;
+    for (let i = 0; i < 7; i += 1) {
+      const id = `ten_deli${i}`;
+      const orgId = `org_ten_deli${i}`;
+      gh.installs.set(600 + i, { login: `deli-${i}`, perms: ALL_READS, repos: [700 + i] });
+      tenant(id, "us", orgId, app(600 + i, [{ id: 700 + i, fullPath: `deli${i}/menu` }]));
+      org(orgId, [id]);
+      for (let k = 0; k < 10; k += 1) {
+        gh.pulls.set(`deli${i}/menu#${k + 1}`, openPull());
+        await addTask({ organisationId: orgId, brandId: id, addedFrom: id, typedLinks: [PR(k + 1, `deli${i}/menu`)] });
+      }
+    }
+    const r = await lane();
+    expect(r).toMatchObject({ prs: 60, deferred: 10 });
+    const waiting = dbs.us.dump(WORK_TASKS).filter((x) => !x.delivery);
+    expect(waiting).toHaveLength(10);
+    for (const t of waiting) expect(t.deliveryNextAt).toBe(due);
+  });
+
+  it("reads a task another region's tasks left for later on the next run, whatever its region", async () => {
+    // Lumen's brands share one installation: 10 open pull requests in the US every run, and one in the EU.
+    tenant(LUMEN_EU, "eu", ORG, app(7, [{ id: 101, fullPath: "acme/yougrow" }]));
+    for (let i = 0; i < 10; i += 1) {
+      gh.pulls.set(`acme/yougrow#${300 + i}`, openPull());
+      await addTask({ typedLinks: [PR(300 + i)] });
+    }
+    gh.pulls.set("acme/yougrow#400", openPull());
+    const eu = await addTask({ brandId: LUMEN_EU, addedFrom: LUMEN_EU, region: "eu", typedLinks: [PR(400)] });
+    for (let k = 0; k < 2; k += 1) {
+      const r = await lane({ now: () => new Date(NOW.getTime() + k * 10 * 60_000) });
+      expect(r).toMatchObject({ prs: 10, deferred: 1 });
+    }
+    expect(stored(eu).delivery).toMatchObject({ step: "in_review" });
   });
 
   it("reads every open pull request of an organisation with 11 of them within two runs, and none waits for ever", async () => {

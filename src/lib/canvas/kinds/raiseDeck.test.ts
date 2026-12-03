@@ -4,7 +4,9 @@ import { createRaiseDoc, readRaiseDoc } from "@/lib/raise/docs/store";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides, weeksOf } from "@/lib/raise/docs/testing/fixtures";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
 import type { TenantContext } from "@/lib/tenant/types";
-import { authorRaiseDeck, type RaiseDeckDeps } from "./raiseDeck";
+import { authorRaiseDeck, statusLine, type RaiseDeckDeps } from "./raiseDeck";
+import { resolveEvidence } from "@/lib/raise/docs/evidence";
+import type { AvailableMeasure } from "@/lib/metrics/measureReader";
 import { getCanvasKind } from "../registry";
 
 let db: FakeFirestore;
@@ -240,5 +242,25 @@ describe("what the deck canvas saved, for the canvas route's count (learning loo
     const doc = await deck();
     await author({ mode: "revise", scope: { docId: doc.id }, ops: [{ change: "refresh_numbers" }] });
     expect(await author({ mode: "revise", scope: { docId: doc.id }, ops: [{ change: "refresh_numbers" }] })).toMatchObject({ ok: true, saved: "none" });
+  });
+});
+
+describe("the summary after a draft (RAISE_NUMBERS_ENABLED)", () => {
+  it("names each missing item the readers expect, what to do and its link, at most 4", async () => {
+    const doc = await deck();
+    const stripe = (key: "mrr" | "monthlyRevenue" | "payingCustomers"): AvailableMeasure => ({
+      key,
+      state: "not_connected",
+      value: { key, value: null, grain: "total", band: null, period: null, source: { kind: "own" }, asOf: NOW.toISOString(), why: "not_connected" },
+      coverage: { kind: key, state: "not_connected", could: [{ connectorId: "stripe", name: "Stripe", href: "/admin/account/connections/stripe", siteOnly: false }] },
+    });
+    const measures = [stripe("mrr"), stripe("monthlyRevenue"), stripe("payingCustomers")];
+    const evidence = resolveEvidence({ outline: "investor_seed", kind: "app", measures });
+    const line = statusLine(doc, { evidence, lines: [], measures }, NOW);
+    expect(line).toContain("Missing: Monthly recurring revenue. Connect Stripe to show monthly recurring revenue. (/admin/account/connections/stripe)");
+    expect(line.match(/Missing: /g)!.length).toBeLessThanOrEqual(4);
+    expect(line).toMatch(/It's a draft: nothing is sent or shared\.$/);
+    // Without the menu, the summary is as before.
+    expect(statusLine(doc)).not.toContain("Missing:");
   });
 });

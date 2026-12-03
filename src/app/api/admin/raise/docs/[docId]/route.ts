@@ -5,11 +5,15 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ docId: string }> };
 
-/** One deck, with its checks, talk time, versions and look. Any member. */
+/**
+ * One deck, with its checks, talk time, versions and look. Any member. `?evidence=1`: only what its
+ * readers look for (RAISE_NUMBERS_ENABLED), for when the deck's tab gets focus back.
+ */
 export async function GET(req: Request, { params }: Params) {
   const g = await raiseReader(req);
   if (!g.ok) return g.response;
-  return readFromRequest(g.ctx, (await params).docId);
+  const evidenceOnly = new URL(req.url).searchParams.get("evidence") === "1";
+  return readFromRequest(g.ctx, (await params).docId, {}, { evidenceOnly });
 }
 
 /** Save a change as a new version, from the version it was made on. Admins. */

@@ -776,6 +776,50 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     }
   });
 
+  it("types a run of months from chat, each figure in the person's words, showing the last", async () => {
+    const said = "Sales were 4,100 in August, 4,800 in September and 5,200 in October, from our till";
+    const months: Op = {
+      change: "typed_number",
+      slide: 4,
+      name: "Sales by month",
+      value: 5200,
+      unit: "money",
+      currency: "GBP",
+      about: "monthlyRevenue",
+      from: "our till",
+      quote: said,
+      series: [
+        { label: "Aug 2026", value: 4100 },
+        { label: "Sep 2026", value: 4800 },
+        { label: "Oct 2026", value: 5200 },
+      ],
+    };
+    const r = await revise(await deck(), [months], {}, on());
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[3]!.blocks.at(-1)).toMatchObject({ meaning: "typed", grain: "month", value: 5200, display: "£5,200", about: "monthlyRevenue", series: months.series, source: { quote: said } });
+    const off = { ...months, series: [...months.series!.slice(0, 2), { label: "Oct 2026", value: 5900 }] } as Op;
+    expect(await revise(await deck(), [off], {}, on())).toMatchObject({ ok: false, status: 422, error: "quote_mismatch", issues: ["ops.0.series: the number 5900 in the months isn't in what the person said"] });
+  });
+
+  it("records the tool a person names on the slide's Need for it, logs its slug, and refuses a key", async () => {
+    const doc = await deck((s) => s.map((x, i) => (i === 3 ? { ...x, needs: [{ id: "nd_mrrmrr01", text: "monthly recurring revenue", evidence: "recurring_revenue" }] } : x)));
+    const lines: Record<string, unknown>[] = [];
+    const d = { ...on(), log: (l: Record<string, unknown>) => lines.push(l) };
+    const r = await revise(doc, [{ change: "tool_wanted", slide: 4, evidence: "recurring_revenue", tool: "Paddle" }], {}, d);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[3]!.needs).toEqual([{ id: "nd_mrrmrr01", text: "monthly recurring revenue", evidence: "recurring_revenue", wanted: "Paddle" }]);
+    expect(lines).toEqual([expect.objectContaining({ event: "raise_tool_wanted", evidence: "recurring_revenue", tool: "paddle" })]);
+    expect(generate).not.toHaveBeenCalled();
+
+    const key = await revise(r.value.doc, [{ change: "tool_wanted", slide: 4, evidence: "recurring_revenue", tool: "rk_live_abc123" }], {}, d);
+    expect(key).toMatchObject({ ok: false, error: "invalid_ops", issues: ["ops.0.tool: that looks like a key: never record keys, ask which tool instead"] });
+    const elsewhere = await revise(r.value.doc, [{ change: "tool_wanted", slide: 2, evidence: "recurring_revenue", tool: "Paddle" }], {}, d);
+    expect(elsewhere).toMatchObject({ ok: false, error: "invalid_ops", issues: [expect.stringContaining("ops.0.evidence: slide 2 has no Needs for monthly recurring revenue")] });
+    expect(lines).toHaveLength(1);
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
+    expect(await revise(r.value.doc, [{ change: "tool_wanted", slide: 4, evidence: "recurring_revenue", tool: "Xero" }], {}, d)).toMatchObject({ ok: false, error: "invalid_ops", issues: ["ops.0: that change isn't on here"] });
+  });
+
   it("keeps a number outside S1's three frozen when the switch is off", async () => {
     const people = block({ id: "mb_people01", meaning: "waitlistPeople", name: "People on your list", value: 40, display: "40", periodWords: "as of 26 Nov", noun: "people", weeks: undefined, source: { kind: "audience" } });
     const doc = await deck((s) => s.map((x, i) => (i === 5 ? { ...x, layout: "big_number", blocks: [people] } : x)));

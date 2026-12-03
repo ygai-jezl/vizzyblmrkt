@@ -12,6 +12,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { deckChecks, type Check } from "./checks";
 import { draftDeck, type DraftDeps } from "./draft";
 import type { MenuLine } from "./evidence";
+import { evidenceView, type EvidenceView } from "./evidenceView";
 import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
 import {
   aboutUnit,
@@ -21,6 +22,7 @@ import {
   metricReader,
   numberMenu,
   numberOptions,
+  outlineMenus,
   refreshBlocks,
   sameRequest,
   sameTyped,
@@ -31,6 +33,7 @@ import {
   type NumberOptions,
 } from "./metrics";
 import { kindLabel } from "./outlines";
+import { logToolWanted, looksLikeKey, type WantedLog } from "./wanted";
 import { countRaiseDocs, deckTotals, deleteRaiseDoc, exportRaiseDoc, listRaiseDocs, readRaiseDoc, restoreRaiseVersion, saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
 import { keepTokens, talkSeconds, wordsOf } from "./text";
 import { loadDeckTheme, type DeckTheme, type ThemeDeps } from "./theme";
@@ -59,7 +62,7 @@ import {
   type Slide,
   type SlideNeed,
 } from "./types";
-import { NOTE_WORDS, OP_ISSUES } from "./words";
+import { NOTE_WORDS, OP_ISSUES, WHERE_WORDS } from "./words";
 
 /**
  * The Raise kit's admin APIs (Content › Raise kit): origin, switch, sign-in and role, in that order,
@@ -104,6 +107,8 @@ export interface ApiDeps extends StoreDeps {
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
   /** The brand's record, for its kind of business (tests pass their own). */
   loadTenant?: (id: string) => Promise<Tenant | null>;
+  /** Where the raise_tool_wanted line goes (tests pass their own). */
+  log?: WantedLog;
 }
 
 export const canUseRaiseKit = (ctx: TenantContext, deps: Pick<ApiDeps, "granted"> = {}) => (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx);
@@ -143,6 +148,11 @@ export interface DeckView {
    * a refresh or a restore, or when it couldn't be read.
    */
   menu: MenuLine[] | null;
+  /**
+   * RAISE_NUMBERS_ENABLED: every item this deck's readers look for, slide by slide, with its state,
+   * its words and, for an admin, what to do (evidenceView.ts). Worked out with `menu`; null when it is.
+   */
+  evidence: EvidenceView | null;
   theme: DeckTheme;
   canEdit: boolean;
   /** Ask Vizzy to change a slide: an admin, Vizzy's switch, and the brand's plan. */
@@ -155,12 +165,16 @@ export function byLabel(by: string, ctx: Pick<TenantContext, "userId">): "Vizzy"
   return ctx.userId && by === ctx.userId ? "You" : "A teammate";
 }
 
-/** What this deck's readers look for that the brand holds, by N ref, or null when it can't be read. */
-async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps: ApiDeps): Promise<MenuLine[] | null> {
+/**
+ * What this deck's readers look for and what the brand holds of it: the numbers by N ref, and every
+ * item with its state and actions. Null when it can't be read.
+ */
+async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps: ApiDeps): Promise<{ lines: MenuLine[]; evidence: EvidenceView } | null> {
   try {
     const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
     const kind = await businessKind(r, tenant?.businessProfile?.answers?.run);
-    return (await numberMenu(r, { outline: doc.outline.id, kind, typed: typedAbouts(doc.current.slides) })).lines;
+    const menu = await numberMenu(r, { outline: doc.outline.id, kind, typed: typedAbouts(doc.current.slides) });
+    return { lines: menu.lines, evidence: evidenceView(menu.evidence, menu.measures, { now: r.now, canEdit: ctx.role === "admin" }) };
   } catch {
     return null;
   }
@@ -198,7 +212,8 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     versions: doc.changes.map((c) => ({ n: c.n, note: c.note, by: byLabel(c.by, ctx), at: c.at, kept: kept.has(c.n) })),
     sources: doc.sources,
     numberOptions: options,
-    menu,
+    menu: menu?.lines ?? null,
+    evidence: menu?.evidence ?? null,
     theme,
     canEdit,
     canDraft: canEdit && granted && isVizzyRaiseEnabled(),
@@ -234,10 +249,40 @@ export async function createFromRequest(ctx: TenantContext, body: unknown, deps:
 
 // ----- One deck --------------------------------------------------------------------------------
 
-export async function readFromRequest(ctx: TenantContext, docId: string, deps: ApiDeps = {}): Promise<Response> {
+export async function readFromRequest(ctx: TenantContext, docId: string, deps: ApiDeps = {}, opts: { evidenceOnly?: boolean } = {}): Promise<Response> {
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);
+  // ?evidence=1: the rows only, when the deck's tab gets focus back after a tool was connected or
+  // shared, so the person's unsaved changes stay as they are.
+  if (opts.evidenceOnly) {
+    if (!isRaiseNumbersEnabled()) return json({ evidence: null });
+    const r = metricReader(ctx, { db: deps.db, ...deps.metrics });
+    return json({ evidence: (await deckMenu(ctx, doc, r, deps))?.evidence ?? null });
+  }
   return json({ doc: await deckView(ctx, doc, deps, undefined, { withMenu: true }) });
+}
+
+/** New deck's "What we can show" (RAISE_NUMBERS_ENABLED): each outline's items, from one read. */
+export interface NewDeckEvidence {
+  byOutline: Partial<Record<RaiseDoc["outline"]["id"], EvidenceView>>;
+  /** The brand hasn't said what it runs, so the words are general ones. */
+  noProfile: boolean;
+}
+
+export async function newDeckEvidence(ctx: TenantContext, deps: ApiDeps = {}): Promise<NewDeckEvidence | null> {
+  if (!isRaiseNumbersEnabled()) return null;
+  try {
+    const r = metricReader(ctx, { db: deps.db, ...deps.metrics });
+    const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+    const run = tenant?.businessProfile?.answers?.run;
+    const kind = await businessKind(r, run);
+    const outlines = ["investor_pre_seed", "investor_seed", "lender_loan"] as const;
+    const { measures, evidence } = await outlineMenus(r, kind, outlines);
+    const opts = { now: r.now, canEdit: ctx.role === "admin" };
+    return { byOutline: Object.fromEntries(outlines.map((o, i) => [o, evidenceView(evidence[i]!, measures, opts)])), noProfile: !run };
+  } catch {
+    return null;
+  }
 }
 
 const Text = (max: number) => z.string().max(max);
@@ -279,7 +324,17 @@ const SlideInput = z.object({
   people: z.array(SlidePersonSchema).max(L.people).optional(),
   blocks: z.array(z.union([ServerBlockInput, TypedBlockInput])).max(L.blocks),
   notes: Text(L.notes),
-  needs: z.array(z.object({ id: z.string().regex(NEED_ID).optional(), text: z.string().trim().min(1).max(L.need) })).max(L.needs).default([]),
+  needs: z
+    .array(
+      z.object({
+        id: z.string().regex(NEED_ID).optional(),
+        text: z.string().trim().min(1).max(L.need),
+        /** RAISE_NUMBERS_ENABLED: the tool the person says it lives in ("" clears it). Never a key. */
+        wanted: z.string().trim().max(L.wanted).refine((t) => !looksLikeKey(t), WHERE_WORDS.key).optional(),
+      }),
+    )
+    .max(L.needs)
+    .default([]),
   sources: z.array(z.string().max(8)).max(L.sources).default([]),
 });
 type SlideInput = z.infer<typeof SlideInput>;
@@ -297,14 +352,18 @@ const SaveBody = z.object({
  * evidence it asks for, the tool the person named) from the stored Need with its id. Vizzy's
  * originals and a Need's server fields are never taken from the client.
  */
-export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: SlideInput[], reader: MetricReader): Promise<Slide[]> {
+export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: SlideInput[], reader: MetricReader, deps: Pick<ApiDeps, "log"> = {}): Promise<Slide[]> {
   const numbersOn = isRaiseNumbersEnabled();
   const stored = new Map<string, MetricBlock>(doc.current.slides.flatMap((s) => s.blocks.map((b) => [b.id, b] as const)));
   const storedNeeds = new Map<string, SlideNeed>();
   for (const n of doc.current.slides.flatMap((s) => s.needs)) if (!storedNeeds.has(n.id)) storedNeeds.set(n.id, n);
+  // A Need's evidence is the server's; the tool a person names (RAISE_NUMBERS_ENABLED) is theirs,
+  // logged once as a slug when it changes. Off, the stored one is kept as it was.
   const needOf = (n: SlideInput["needs"][number]): SlideNeed => {
     const old = n.id ? storedNeeds.get(n.id) : undefined;
-    return { id: n.id ?? newId("nd"), text: n.text, ...(old?.evidence ? { evidence: old.evidence } : {}), ...(old?.wanted ? { wanted: old.wanted } : {}) };
+    const wanted = numbersOn && n.wanted !== undefined ? n.wanted : old?.wanted;
+    if (numbersOn && wanted && wanted !== old?.wanted) logToolWanted(old?.evidence ?? "none", wanted, deps.log);
+    return { id: n.id ?? newId("nd"), text: n.text, ...(old?.evidence ? { evidence: old.evidence } : {}), ...(wanted ? { wanted } : {}) };
   };
   const sourceIds = new Set(doc.sources.map((s) => s.id));
   const slideIds = new Set<string>();
@@ -385,7 +444,7 @@ export async function saveFromRequest(ctx: TenantContext, docId: string, body: u
     }
   }
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics });
-  const slides = await slidesFromInput(ctx, doc, parsed.data.slides, reader);
+  const slides = await slidesFromInput(ctx, doc, parsed.data.slides, reader, deps);
   const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: parsed.data.baseVersion, title: parsed.data.title, slides, note: parsed.data.note, by: ctx.userId ?? "unknown" }, deps);
   if (!saved.ok) return failed(saved);
   return json({ doc: await deckView(ctx, saved.value.doc, deps, reader), saved: saved.value.saved });

@@ -4,8 +4,8 @@ const auth = vi.hoisted(() => ({ isCanvasAuthConfigured: vi.fn(() => true), veri
 vi.mock("@/lib/canvas/auth", () => auth);
 const limits = vi.hoisted(() => ({ isRateLimited: vi.fn(async () => false) }));
 vi.mock("@/lib/tenant", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant")>()), isRateLimited: limits.isRateLimited }));
-const read = vi.hoisted(() => ({ agentRaiseDocs: vi.fn(async () => ({ status: 200, body: { docs: [] } })) }));
-vi.mock("@/lib/raise/docs/agentApi", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/raise/docs/agentApi")>()), agentRaiseDocs: read.agentRaiseDocs }));
+const read = vi.hoisted(() => ({ agentRaiseDocs: vi.fn(async () => ({ status: 200, body: { docs: [] } })), agentRaiseEvidence: vi.fn(async () => ({ status: 200, body: { toAdd: [] } })) }));
+vi.mock("@/lib/raise/docs/agentApi", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/raise/docs/agentApi")>()), agentRaiseDocs: read.agentRaiseDocs, agentRaiseEvidence: read.agentRaiseEvidence }));
 
 const { GET } = await import("./route");
 const ctx = { tenantId: "ten_acme", region: "us", source: "agent", userId: "usr_member", role: "member" };
@@ -45,6 +45,13 @@ describe("/api/agent/raise/docs", () => {
     expect(read.agentRaiseDocs).toHaveBeenCalledWith(ctx, "rd_abcdefghijkl");
     await GET(get("?docId="));
     expect(read.agentRaiseDocs).toHaveBeenLastCalledWith(ctx, null);
+  });
+
+  it("answers get_raise_evidence for the outline the query names, for the token's brand", async () => {
+    const res = await GET(get("?evidence=investor_seed&tenantId=ten_other"));
+    expect([res.status, await res.json()]).toEqual([200, { toAdd: [] }]);
+    expect(read.agentRaiseEvidence).toHaveBeenCalledWith(ctx, "investor_seed");
+    expect(read.agentRaiseDocs).not.toHaveBeenCalled();
   });
 
   it("passes a not found straight through", async () => {

@@ -4,7 +4,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 
-const { byLabel, deckView, raiseAdmin, raiseReader, readFromRequest, saveFromRequest, slidesFromInput } = await import("./adminApi");
+const { byLabel, deckView, newDeckEvidence, raiseAdmin, raiseReader, readFromRequest, saveFromRequest, slidesFromInput } = await import("./adminApi");
+const { WHERE_WORDS } = await import("./words");
 const { saveBody } = await import("./edit");
 const { metricReader, typedBlock } = await import("./metrics");
 const { createRaiseDoc, readRaiseDoc, saveRaiseVersion } = await import("./store");
@@ -215,7 +216,75 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     ]);
     expect((await deckView(ACME, doc, { db, theme, metrics: onMetrics, granted: async () => true })).menu).toBeNull();
     vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
-    const off = (await (await readFromRequest(ACME, doc.id, { db, theme, metrics: onMetrics, granted: async () => true })).json()) as { doc: { menu: unknown } };
+    const off = (await (await readFromRequest(ACME, doc.id, { db, theme, metrics: onMetrics, granted: async () => true })).json()) as { doc: { menu: unknown; evidence: unknown } };
     expect(off.doc.menu).toBeNull();
+    expect(off.doc.evidence).toBeNull();
+  });
+
+  type Ev = { rows: Array<{ key: string; section: string; state: string; actions: unknown[]; member?: string }> } | null;
+
+  it("opens a deck with what its readers look for, and answers ?evidence=1 with the rows only", async () => {
+    const doc = await deck();
+    const deps = { db, theme, metrics: onMetrics, granted: async () => true, loadTenant: async () => null };
+    const opened = (await (await readFromRequest(ACME, doc.id, deps)).json()) as { doc: { evidence: Ev } };
+    const demand = opened.doc.evidence!.rows.find((r) => r.key === "demand")!;
+    expect(demand).toMatchObject({ section: "traction", state: "held", actions: [] });
+    // Burn and runway can only be typed: an admin gets Type it.
+    expect(opened.doc.evidence!.rows.find((r) => r.key === "burn_runway")!.actions).toEqual([{ kind: "type", label: "Type it" }]);
+
+    const only = (await (await readFromRequest(ACME, doc.id, deps, { evidenceOnly: true })).json()) as Record<string, unknown>;
+    expect(Object.keys(only)).toEqual(["evidence"]);
+    expect((only.evidence as Ev)!.rows).toEqual(opened.doc.evidence!.rows);
+
+    // A member reads who to ask, never the buttons.
+    const member = (await (await readFromRequest(ACME_MEMBER, doc.id, deps, { evidenceOnly: true })).json()) as { evidence: Ev };
+    expect(member.evidence!.rows.every((r) => r.actions.length === 0)).toBe(true);
+    expect(member.evidence!.rows.find((r) => r.key === "burn_runway")!.member).toBe("Ask an admin to add it.");
+
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
+    expect(await (await readFromRequest(ACME, doc.id, deps, { evidenceOnly: true })).json()).toEqual({ evidence: null });
+  });
+
+  it("works out New deck's card for all three outlines from one read", async () => {
+    const out = (await newDeckEvidence(ACME, { db, metrics: onMetrics, loadTenant: async () => null }))!;
+    expect(Object.keys(out.byOutline).sort()).toEqual(["investor_pre_seed", "investor_seed", "lender_loan"]);
+    expect(out.noProfile).toBe(true);
+    expect(out.byOutline.lender_loan!.words.map((w) => w.label)).toEqual(["When you started trading", "Your own money going in"]);
+    expect(out.byOutline.lender_loan!.rows.some((r) => r.key === "demand")).toBe(false);
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
+    expect(await newDeckEvidence(ACME, { db, metrics: onMetrics, loadTenant: async () => null })).toBeNull();
+  });
+
+  it("keeps the tool a person names on a Need, logs its slug once, refuses a key, and never takes evidence from the client", async () => {
+    const doc = await deck();
+    const slides = doc.current.slides.map((s, i) => (i === 3 ? { ...s, needs: [{ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "recurring_revenue" }] } : s));
+    const stored = await saveRaiseVersion(ACME, doc.id, { baseVersion: 1, slides, by: "vizzy" }, { db });
+    if (!stored.ok) throw new Error(stored.error);
+    const lines: Record<string, unknown>[] = [];
+    const opts = { db, theme, metrics: onMetrics, granted: async () => true, limited: async () => false, log: (l: Record<string, unknown>) => lines.push(l) };
+    const send = async (needs: unknown[]) => {
+      const now = (await readRaiseDoc(ACME, doc.id, { db }))!;
+      const body = saveBody(now.version, doc.title, now.current.slides) as unknown as { slides: Array<{ needs: unknown[] }> };
+      body.slides[3]!.needs = needs;
+      return saveFromRequest(ACME, doc.id, { ...body, note: "Named the tool." }, opts);
+    };
+
+    expect((await send([{ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "retention", wanted: "We use Chargebee" }])).status).toBe(200);
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[3]!.needs[0]).toEqual({ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "recurring_revenue", wanted: "We use Chargebee" });
+    expect(lines).toEqual([{ severity: "INFO", message: "[raise] a tool someone wants", event: "raise_tool_wanted", evidence: "recurring_revenue", tool: "chargebee" }]);
+
+    // Sent back unchanged, or with no tool field, it is kept and not logged again.
+    expect((await send([{ id: "nd_aaaaaaaa", text: "monthly recurring revenue" }])).status).toBe(200);
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[3]!.needs[0]!.wanted).toBe("We use Chargebee");
+    expect(lines).toHaveLength(1);
+
+    const key = await send([{ id: "nd_aaaaaaaa", text: "monthly recurring revenue", wanted: "sk_live_51Hxyz" }]);
+    expect(key.status).toBe(400);
+    expect(await key.json()).toEqual({ error: "invalid_input", issues: [{ path: "slides.3.needs.0.wanted", message: WHERE_WORDS.key }] });
+    expect(lines).toHaveLength(1);
+
+    // An empty tool clears it.
+    expect((await send([{ id: "nd_aaaaaaaa", text: "monthly recurring revenue", wanted: "" }])).status).toBe(200);
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[3]!.needs[0]).toEqual({ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "recurring_revenue" });
   });
 });

@@ -82,6 +82,8 @@ export interface Drafted {
   /** False when the outline was saved without the model's words. */
   drafted: boolean;
   warnings: string[];
+  /** RAISE_NUMBERS_ENABLED: what the deck's readers look for, as read for the draft (Vizzy's summary names what is missing). */
+  menu?: RaisePack["menu"];
 }
 
 /** Text on one line, cut to `n` characters; "" for anything that isn't text. */
@@ -717,5 +719,5 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   if (made) await countMade(ctx, "raise_write", made, { type: "raise_doc", db: deps.db, now });
   // AI credits: a deck saved with the model's words counts once; an outline alone costs nothing.
   if (answer) await countAction(ctx, "deck_draft", 1, { db: deps.db, now: () => now });
-  return { ok: true, value: { doc: saved.value, drafted: Boolean(answer), warnings: [...new Set(warnings)] } };
+  return { ok: true, value: { doc: saved.value, drafted: Boolean(answer), warnings: [...new Set(warnings)], ...(pack.menu ? { menu: pack.menu } : {}) } };
 }

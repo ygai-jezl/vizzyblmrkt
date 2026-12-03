@@ -7,6 +7,7 @@ import {
   measureReader,
   readMeasure,
   signupWeeks,
+  type AvailableMeasure,
   type LaunchCount,
   type MeasureDeps,
   type MeasureReader,
@@ -18,7 +19,7 @@ import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult
 import { isRaiseNumbersEnabled } from "./flags";
 import { asOfWords, dayWords, daysWordsFor, formatNumber, formatValue, monthLabel, monthsWordsFor, periodWordsFor, typedPeriodWords } from "./text";
 import { RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
-import { BASE_WHO, BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, PERIOD_WORDS } from "./words";
+import { BASE_WHO, BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, EVIDENCE_WORDS, MISSING_WORDS, PERIOD_WORDS } from "./words";
 
 /**
  * Metric blocks: the numbers on a slide. The server fills YouGrow's own numbers by meaning key
@@ -176,7 +177,7 @@ function sourceOf(e: MeasureEntry, v: MeasureValue): MetricBlock["source"] {
  * "12 weeks to 26 Nov", "3 months to Oct 2026", "28 days to 24 Nov, Cloudflare estimate", "in the
  * last 14 days", "as of 26 Nov"; a share says what it is out of first: "of 312 people, as of 26 Nov".
  */
-function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date): string {
+export function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date): string {
   const words = periodOnly(e, v, now);
   const who = BASE_WHO[e.key];
   return e.unit === "share" && v.value !== null && v.base !== undefined && who ? `${PERIOD_WORDS.ofBase(formatNumber(v.base), who)}, ${words}` : words;
@@ -408,6 +409,8 @@ export interface NumberMenu {
   evidence: EvidenceResult;
   /** The numbers a draft may ask for, by N ref, slide by slide: at most 16. */
   lines: MenuLine[];
+  /** Everything the brand holds or could, as read: the pick card's tools come from it. */
+  measures: AvailableMeasure[];
 }
 
 /** The brand's kind of business: its profile's answer, else app with a live production product, else any. */
@@ -425,7 +428,30 @@ export async function businessKind(reader: MetricReader, run: string | null | un
 export async function numberMenu(reader: MetricReader, ask: { outline: OutlineId; kind: BusinessKind; typed?: readonly MeasureKey[] }): Promise<NumberMenu> {
   const measures = await availableMeasures(reader.measures);
   const evidence = resolveEvidence({ outline: ask.outline, kind: ask.kind, measures, typed: ask.typed });
-  return { evidence, lines: menuOf(evidence) };
+  return { evidence, lines: menuOf(evidence), measures };
+}
+
+/** New deck: what each outline's readers look for, from one read of what the brand holds. */
+export async function outlineMenus(reader: MetricReader, kind: BusinessKind, outlines: readonly OutlineId[]): Promise<{ measures: AvailableMeasure[]; evidence: EvidenceResult[] }> {
+  const measures = await availableMeasures(reader.measures);
+  return { measures, evidence: outlines.map((outline) => resolveEvidence({ outline, kind, measures })) };
+}
+
+/**
+ * A number the brand holds, in words, for New deck and the Needs: "Active people on Acme app: 188,
+ * in the last 14 days", "Clicks from Google Search: 2,140, 28 days to 26 Nov, from Search Console".
+ * A shared tool with nothing kept yet says it gives it when the deck is made.
+ */
+export function heldWords(a: AvailableMeasure, now: Date): string {
+  const e = measureOf(a.key);
+  const v = a.value;
+  const name = blockName(a.key, "total", v.subject?.name);
+  const tool = v.source.kind === "connected" ? v.source.connector : a.coverage?.state === "measured" ? a.coverage.connector : null;
+  if (v.value === null) return tool ? `${name}, ${EVIDENCE_WORDS.readLive(tool)}` : name;
+  const unit = e.unit === "change" ? ("percent" as const) : e.unit;
+  const period = measurePeriodWords(e, v, now);
+  const from = tool && !period.includes(tool) ? `, ${EVIDENCE_WORDS.from(tool)}` : "";
+  return `${name}: ${formatValue({ value: v.value, unit })}, ${period}${from}`;
 }
 
 /** What the deck's typed numbers say they are. */

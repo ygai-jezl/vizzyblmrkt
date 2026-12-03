@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_TITLE, oneLineTitle, readCommitChecks, readPull, type DeliveryReadOpts } from "./githubDelivery";
+import {
+  COMPARE_CAP_BYTES,
+  compareCommits,
+  compareFields,
+  compareHere,
+  MAX_TITLE,
+  oneLineTitle,
+  readCommitChecks,
+  readPull,
+  type DeliveryReadOpts,
+} from "./githubDelivery";
 
 const T = Date.parse("2026-12-03T11:00:00Z");
 const SHA = "a".repeat(40);
@@ -36,7 +46,7 @@ const PULL = {
   body: "Adds the line.\n\nWork task: 41\n\nSecret plans in the description.",
   user: { login: "sam-example" },
   head: { sha: HEAD, ref: "feat/work-delivery" },
-  base: { ref: "dev" },
+  base: { ref: "dev", repo: { full_name: "acme/yougrow", private: false } },
 };
 
 describe("reading a pull request", () => {
@@ -49,7 +59,7 @@ describe("reading a pull request", () => {
       kind: "ok",
       etag: 'W/"pr1"',
       slowDownUntil: null,
-      value: { state: "open", merged: false, mergedAt: null, mergeCommit: null, headSha: HEAD, base: "dev", title: "Work: the delivery line", stampedRefs: [41] },
+      value: { state: "open", merged: false, mergedAt: null, mergeCommit: null, headSha: HEAD, base: "dev", repoPrivate: false, title: "Work: the delivery line", stampedRefs: [41] },
     });
     expect(calls[0]!.url).toBe("https://api.github.com/repos/acme/yougrow/pulls/118");
     expect(calls[0]!.headers.get("authorization")).toBe("Bearer ghs_delivery");
@@ -218,5 +228,109 @@ describe("reading a commit's checks", () => {
     const { f, calls } = commit({});
     expect(await readCommitChecks("acme", "yougrow", "main", {}, opts(f))).toEqual({ kind: "error", code: "github_checks_refused" });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("comparing a merge commit with this copy's commit", () => {
+  const COPY = "e".repeat(40);
+  /** GitHub's compare answer, in its own order: the commits before the status, the files after. */
+  const answer = (status: string, ahead: number, behind: number, padding = 0) =>
+    JSON.stringify({
+      url: "https://api.github.com/repos/acme/yougrow/compare/x...y",
+      base_commit: { sha: MERGE, commit: { message: `A long message ${"x".repeat(padding)} with "status": "diverged" in it`, author: { name: "Sam Example", email: "sam@example.com" } } },
+      merge_base_commit: { sha: MERGE, commit: { message: "status" } },
+      status,
+      ahead_by: ahead,
+      behind_by: behind,
+      total_commits: ahead,
+      commits: [{ sha: COPY, commit: { message: "secret commit words" } }],
+      files: [{ filename: "src/secret.ts", status: "modified", patch: "+ const key = 1;" }],
+    });
+
+  /** A response whose body streams in chunks, counting what was read and whether it was cancelled. */
+  function streamed(text: string, chunk = 1024, status = 200, headers: Record<string, string> = {}) {
+    const bytes = new TextEncoder().encode(text);
+    const seen = { read: 0, cancelled: false, url: "", headers: new Headers() };
+    let at = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (at >= bytes.length) return controller.close();
+        const part = bytes.subarray(at, at + chunk);
+        at += part.length;
+        seen.read += part.length;
+        controller.enqueue(part);
+      },
+      cancel() {
+        seen.cancelled = true;
+      },
+    });
+    const f = (async (url: string, init?: RequestInit) => {
+      seen.url = url;
+      seen.headers = new Headers(init?.headers);
+      return new Response(body, { status, headers: { "x-ratelimit-remaining": "4000", ...headers } });
+    }) as unknown as typeof fetch;
+    return { f, seen };
+  }
+
+  it("keeps only the status and the two counts, and stops reading once it has them", async () => {
+    const { f, seen } = streamed(answer("ahead", 3, 0) + " ".repeat(200_000), 512);
+    const r = await compareCommits("acme", "yougrow", MERGE, COPY, opts(f));
+    expect(r).toEqual({ kind: "ok", value: { status: "ahead", aheadBy: 3, behindBy: 0 }, slowDownUntil: null });
+    expect(seen.url).toBe(`https://api.github.com/repos/acme/yougrow/compare/${MERGE}...${COPY}?per_page=1`);
+    expect(seen.headers.get("authorization")).toBe("Bearer ghs_delivery");
+    expect(seen.cancelled).toBe(true);
+    expect(seen.read).toBeLessThan(4_096);
+    const text = JSON.stringify(r);
+    for (const word of ["secret", "Sam Example", "sam@example.com", "src/", "patch", "message"]) expect(text).not.toContain(word);
+  });
+
+  it("reads unknown when the status is past 64 KB, and cancels the stream at the cap", async () => {
+    const { f, seen } = streamed(answer("ahead", 3, 0, 80_000), 4_096);
+    const r = await compareCommits("acme", "yougrow", MERGE, COPY, opts(f));
+    expect(r).toEqual({ kind: "unknown", why: "unreadable", code: "github_compare_failed:cap" });
+    expect(seen.cancelled).toBe(true);
+    expect(seen.read).toBeLessThanOrEqual(COMPARE_CAP_BYTES + 4_096);
+  });
+
+  it("reads a commit GitHub doesn't know as unknown, and a refusal without code access as compare off", async () => {
+    const missing = streamed(JSON.stringify({ message: "Not Found" }), 1024, 404);
+    expect(await compareCommits("acme", "yougrow", MERGE, COPY, opts(missing.f))).toEqual({ kind: "unknown", why: "commit_not_on_github", code: "github_compare_failed:404" });
+    const privateRepo = streamed(JSON.stringify({ message: "Resource not accessible by integration" }), 1024, 403);
+    const off = await compareCommits("acme", "yougrow", MERGE, COPY, opts(privateRepo.f));
+    expect(off).toEqual({ kind: "compare_off", code: "github_compare_failed:403" });
+    expect(compareHere(off)).toEqual({ state: "unknown", why: "compare_off" });
+    // A 403 that is a rate limit slows down instead.
+    const limited = streamed("{}", 1024, 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(T / 1000 + 600) });
+    expect(await compareCommits("acme", "yougrow", MERGE, COPY, opts(limited.f))).toMatchObject({ kind: "slow_down", until: "2026-12-03T11:10:00.000Z" });
+  });
+
+  it("refuses anything but two full commits, without calling GitHub", async () => {
+    const { f, seen } = streamed("{}");
+    expect(await compareCommits("acme", "yougrow", "main", COPY, opts(f))).toEqual({ kind: "error", code: "github_compare_refused" });
+    expect(await compareCommits("acme", "../x", MERGE, COPY, opts(f))).toEqual({ kind: "error", code: "github_compare_refused" });
+    expect(seen.url).toBe("");
+  });
+
+  it("says here when the copy's commit has the merge commit, and not yet when it doesn't", () => {
+    const ok = (status: "ahead" | "identical" | "behind" | "diverged") => ({ kind: "ok" as const, value: { status, aheadBy: 1, behindBy: 0 }, slowDownUntil: null });
+    expect(compareHere(ok("ahead"))).toEqual({ state: "here" });
+    expect(compareHere(ok("identical"))).toEqual({ state: "here" });
+    expect(compareHere(ok("behind"))).toEqual({ state: "not_yet" });
+    expect(compareHere(ok("diverged"))).toEqual({ state: "not_yet" });
+    expect(compareHere({ kind: "unknown", why: "unreadable", code: "x" })).toEqual({ state: "unknown" });
+    expect(compareHere({ kind: "error", code: "x" })).toBeNull();
+    expect(compareHere({ kind: "slow_down", until: "2026-12-03T12:00:00.000Z", code: "x" })).toBeNull();
+  });
+
+  it("reads only the outermost object's fields, and never a value cut off at the end", () => {
+    expect(compareFields('{"base_commit":{"status":"ahead","ahead_by":9},"status":"behind","ahead_by":0,"behind_by":2,')).toEqual({ status: "behind", ahead_by: 0, behind_by: 2 });
+    expect(compareFields('{"status":"ahead","ahead_by":12')).toEqual({ status: "ahead" });
+    expect(compareFields('{"status":"ahe')).toEqual({});
+    expect(compareFields('{"x":"a \\"status\\": \\"ahead\\"","files":[{"status":"modified"}]}')).toEqual({});
+  });
+
+  it("tells the repository is private from the pull request", async () => {
+    const { f } = github(() => ({ status: 200, body: { ...PULL, base: { ref: "main", repo: { private: true } } } }));
+    expect(await readPull("acme", "yougrow", 118, null, opts(f))).toMatchObject({ value: { repoPrivate: true } });
   });
 });

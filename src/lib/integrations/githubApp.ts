@@ -32,7 +32,9 @@ import { createSign } from "node:crypto";
  *    reads, or metadata alone for listing and counting a whole install.
  *  - mintDeliveryToken: Work's delivery line (ADR-0038). Pull requests, checks,
  *    commit statuses and metadata (read), narrowed to ONE repository, and never
- *    contents.
+ *    contents. A commit compare uses the same token: GitHub answers it for a
+ *    public repository, and refuses it for a private one, where the line stops
+ *    at Merged (githubDelivery.ts).
  */
 
 export interface GitHubAppConfig {

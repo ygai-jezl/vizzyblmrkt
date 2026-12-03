@@ -12,6 +12,11 @@ import { stampedRefs } from "@/lib/work/delivery/stamp";
  *   429 with a reset, reads as slow_down with the time to try again. An answer with under 100
  *   requests left still reads, and says when to slow down.
  * - Errors and their codes never carry a URL or a repository path, such as `github_pull_failed:404`.
+ * - A commit compare (compareCommits) reads a public repository's history with the same token, which
+ *   has no code permission: GitHub answers it for public repositories only. For a private one it
+ *   refuses, and the line reads compare_off and stops at Merged. The compare's body is read as a
+ *   stream, at most 64 KB, until its status and two counts are found, then cancelled; it is never
+ *   logged or kept.
  */
 
 type Fetch = typeof fetch;
@@ -69,6 +74,8 @@ export interface PullReading {
   mergeCommit: string | null;
   headSha: string | null;
   base: string | null;
+  /** Whether the repository is private, as the pull request's base says; null when it doesn't. */
+  repoPrivate: boolean | null;
   /** At most MAX_TITLE characters on one line, with control characters taken out. */
   title: string;
   /** The task refs the description's `Work task:` lines name (stamp.ts). */
@@ -205,7 +212,7 @@ export async function readPull(owner: string, repo: string, number: number, etag
     title?: unknown;
     body?: unknown;
     head?: { sha?: unknown } | null;
-    base?: { ref?: unknown } | null;
+    base?: { ref?: unknown; repo?: { private?: unknown } | null } | null;
   };
   const state = pullStateOf(b);
   if (!state) return { kind: "error", code: "github_pull_failed:shape" };
@@ -218,6 +225,7 @@ export async function readPull(owner: string, repo: string, number: number, etag
     mergeCommit: merged ? shaOf(b.merge_commit_sha) : null,
     headSha: shaOf(b.head?.sha),
     base: baseRef,
+    repoPrivate: typeof b.base?.repo?.private === "boolean" ? b.base.repo.private : null,
     title: oneLineTitle(b.title),
     stampedRefs: stampedRefs(typeof b.body === "string" ? b.body : null),
   };
@@ -316,4 +324,178 @@ export async function readCommitChecks(owner: string, repo: string, sha: string,
   }
   const value = checksOf(countRuns(bodies[0]), countStatus(bodies[2]), suitesWaiting(bodies[1]));
   return { kind: "ok", value, etags: next, slowDownUntil: lowRateUntil(latest, (opts.now ?? Date.now)()) };
+}
+
+// ---------------------------------------------------------------------------
+// Comparing two commits: is a merge commit in the commit this copy runs?
+// ---------------------------------------------------------------------------
+
+/** How much of a compare's body is read, at most. */
+export const COMPARE_CAP_BYTES = 64 * 1024;
+
+export type CompareStatus = "ahead" | "identical" | "behind" | "diverged";
+const COMPARE_STATUSES: readonly string[] = ["ahead", "identical", "behind", "diverged"];
+
+/** All the line keeps from a compare: its status and the two counts. */
+export interface CompareReading {
+  status: CompareStatus;
+  aheadBy: number;
+  behindBy: number;
+}
+
+export type CompareRead =
+  | { kind: "ok"; value: CompareReading; slowDownUntil: string | null }
+  /** GitHub doesn't know a commit (404), or the status wasn't found within the cap. */
+  | { kind: "unknown"; why: "commit_not_on_github" | "unreadable"; code: string }
+  /** GitHub refused the compare without code access: a private repository. */
+  | { kind: "compare_off"; code: string }
+  | { kind: "slow_down"; until: string; code: string }
+  | { kind: "error"; code: string };
+
+const WANTED = new Set(["status", "ahead_by", "behind_by"]);
+
+/**
+ * The top-level `status`, `ahead_by` and `behind_by` of a JSON text that may be cut short: only keys
+ * of the outermost object count, so the same names inside a commit or a file never do, and a value
+ * cut off at the end is left out. Exported for tests.
+ */
+export function compareFields(text: string): Partial<Record<"status" | "ahead_by" | "behind_by", string | number>> {
+  const out: Partial<Record<"status" | "ahead_by" | "behind_by", string | number>> = {};
+  let depth = 0;
+  let i = 0;
+  const n = text.length;
+  /** The index just past the string that starts at `at` (a quote), or -1 when it is cut off. */
+  const stringEnd = (at: number): number => {
+    for (let j = at + 1; j < n; j += 1) {
+      if (text[j] === "\\") j += 1;
+      else if (text[j] === '"') return j + 1;
+    }
+    return -1;
+  };
+  const skipSpace = (at: number): number => {
+    let j = at;
+    while (j < n && /\s/.test(text[j]!)) j += 1;
+    return j;
+  };
+  while (i < n) {
+    const c = text[i]!;
+    if (c === '"') {
+      const end = stringEnd(i);
+      if (end < 0) break;
+      const key = text.slice(i + 1, end - 1);
+      i = end;
+      if (depth !== 1 || !WANTED.has(key)) continue;
+      let k = skipSpace(i);
+      if (text[k] !== ":") continue;
+      k = skipSpace(k + 1);
+      if (text[k] === '"') {
+        const vEnd = stringEnd(k);
+        if (vEnd < 0) break;
+        out[key as "status"] = text.slice(k + 1, vEnd - 1);
+        i = vEnd;
+      } else {
+        const m = /^\d{1,9}/.exec(text.slice(k, k + 12));
+        // A number at the very end may be cut off: it counts only once something follows it.
+        if (m && k + m[0].length < n) out[key as "ahead_by"] = Number(m[0]);
+        i = k + (m ? m[0].length : 0);
+      }
+      continue;
+    }
+    if (c === "{" || c === "[") depth += 1;
+    else if (c === "}" || c === "]") depth -= 1;
+    i += 1;
+  }
+  return out;
+}
+
+const complete = (f: ReturnType<typeof compareFields>): CompareReading | null =>
+  typeof f.status === "string" && COMPARE_STATUSES.includes(f.status) && typeof f.ahead_by === "number" && typeof f.behind_by === "number"
+    ? { status: f.status as CompareStatus, aheadBy: f.ahead_by, behindBy: f.behind_by }
+    : null;
+
+/**
+ * Compare `base` with `head` (GET /repos/{owner}/{repo}/compare/{base}...{head}, one commit a page)
+ * with a delivery token, which has no code permission. GitHub answers for a public repository; for
+ * a private one it refuses (403) and this reads compare_off. The body is read as a stream and
+ * cancelled as soon as the status and both counts are found, or at 64 KB, whichever comes first:
+ * not found within the cap reads unknown. Only the status and the two counts leave here.
+ */
+export async function compareCommits(owner: string, repo: string, base: string, head: string, opts: DeliveryReadOpts): Promise<CompareRead> {
+  const path = repoPath(owner, repo);
+  if (!path || !SHA.test(base) || !SHA.test(head)) return { kind: "error", code: "github_compare_refused" };
+  const now = opts.now ?? Date.now;
+  const left = opts.deadline === undefined ? 10_000 : Math.min(10_000, opts.deadline - now());
+  if (left <= 0) return { kind: "error", code: "github_compare_failed:deadline" };
+  let res: Response;
+  try {
+    res = await (opts.fetch ?? fetch)(`${API}${path}/compare/${base}...${head}?per_page=1`, {
+      headers: { ...HEADERS, Authorization: `Bearer ${opts.token}` },
+      signal: AbortSignal.timeout(left),
+    });
+  } catch (e) {
+    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+    return { kind: "error", code: `github_compare_failed:${timedOut ? "timeout" : "network"}` };
+  }
+  const drop = () => res.body?.cancel().catch(() => {});
+  if (!res.ok) {
+    await drop();
+    const until = rateLimitedUntil(res, now());
+    if (until) return { kind: "slow_down", until, code: `github_compare_failed:${res.status}` };
+    if (res.status === 401) {
+      opts.onUnauthorized?.();
+      return { kind: "error", code: "github_compare_failed:401" };
+    }
+    if (res.status === 403) return { kind: "compare_off", code: "github_compare_failed:403" };
+    if (res.status === 404 || res.status === 422) return { kind: "unknown", why: "commit_not_on_github", code: `github_compare_failed:${res.status}` };
+    return { kind: "error", code: `github_compare_failed:${res.status}` };
+  }
+  const reader = res.body?.getReader();
+  if (!reader) return { kind: "unknown", why: "unreadable", code: "github_compare_failed:body" };
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  let value: CompareReading | null = null;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      const room = COMPARE_CAP_BYTES - bytes;
+      const part = chunk.value.byteLength > room ? chunk.value.subarray(0, room) : chunk.value;
+      bytes += part.byteLength;
+      text += decoder.decode(part, { stream: true });
+      value = complete(compareFields(text));
+      if (value || bytes >= COMPARE_CAP_BYTES) break;
+    }
+  } catch (e) {
+    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+    return { kind: "error", code: `github_compare_failed:${timedOut ? "timeout" : "body"}` };
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  if (!value) return { kind: "unknown", why: "unreadable", code: "github_compare_failed:cap" };
+  return { kind: "ok", value, slowDownUntil: lowRateUntil(res, now()) };
+}
+
+/** Where a merge commit stands against this copy's commit, from a compare of the two. */
+export type CompareHere =
+  | { state: "here" | "not_yet" }
+  | { state: "unknown"; why?: "commit_not_on_github" | "compare_off" };
+
+/**
+ * A compare of the merge commit (base) with this copy's commit (head) as the line reads it: here when
+ * the copy's commit has the merge commit (ahead or identical), not yet when it doesn't, and unknown
+ * when GitHub can't say, with compare_off for a private repository. null for a read to try again
+ * (slow down, or an error), which keeps what the line had.
+ */
+export function compareHere(read: CompareRead): CompareHere | null {
+  switch (read.kind) {
+    case "ok":
+      return { state: read.value.status === "ahead" || read.value.status === "identical" ? "here" : "not_yet" };
+    case "compare_off":
+      return { state: "unknown", why: "compare_off" };
+    case "unknown":
+      return read.why === "commit_not_on_github" ? { state: "unknown", why: "commit_not_on_github" } : { state: "unknown" };
+    default:
+      return null;
+  }
 }

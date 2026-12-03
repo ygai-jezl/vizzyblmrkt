@@ -20,6 +20,12 @@
 #   and lets firebase-app-hosting-compute@ read and write only memories scoped to a brand
 #   (roles/aiplatform.memoryUser with an IAM condition on the memory's scope).
 #
+# Optional: Vizzy's traces in Cloud Trace (VIZZY_TELEMETRY_ENABLED in deploy.sh).
+#   The traces step turns on the Telemetry API (telemetry.googleapis.com) and lets
+#   root-agent@ write traces (roles/telemetry.tracesWriter). Spans hold no message text,
+#   but carry each chat's session id, agent names and timings: say so in your privacy
+#   policy before you turn it on.
+#
 # Usage:
 #   ./setup.sh sa     <project>   # enable the Vertex AI API, create root-agent@<project> (idempotent)
 #   ./setup.sh roles  <project>   # create/update the reasoningEngineInvoker custom role
@@ -28,6 +34,8 @@
 #   ./setup.sh all    <project>   # sa, roles, iam, verify
 #   ./setup.sh memory <project>   # optional: the Memory Bank for learning, and its grant
 #                                 # (DRY_RUN=1 shows what it would do and changes nothing)
+#   ./setup.sh traces <project>   # optional: the Telemetry API and the agent's trace writer role
+#                                 # (DRY_RUN=1 too); not part of all
 #
 #   <project> is your Google Cloud project id.
 #
@@ -37,7 +45,8 @@
 #
 # Then deploy the agent (agents/root_agent/deploy.sh) and set ROOT_AGENT_RESOURCE_ID
 # in apphosting.<env>.yaml to the engine id it prints. After the memory step, set
-# VIZZY_MEMORY_BANK_ID to the id it prints.
+# VIZZY_MEMORY_BANK_ID to the id it prints. After the traces step, set
+# VIZZY_TELEMETRY_ENABLED=true in your agent settings and deploy the agent again.
 
 set -euo pipefail
 
@@ -45,8 +54,8 @@ CMD="${1:-help}"
 PROJECT="${2:-}"
 
 case "${CMD}" in
-  sa|roles|iam|verify|all|memory) ;;
-  *) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  sa|roles|iam|verify|all|memory|traces) ;;
+  *) sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 if [ -z "${PROJECT}" ]; then
   echo "Usage: $0 ${CMD} <project>" >&2
@@ -66,6 +75,8 @@ REGION="${REGION:-us-central1}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 MEMORY_CONFIG="${SCRIPT_DIR}/memory-bank.json"
 MEMORY_ROLE="roles/aiplatform.memoryUser"
+TRACES_API="telemetry.googleapis.com"
+TRACES_ROLE="roles/telemetry.tracesWriter"
 
 # The identity running this script needs actAs on the agent SA to attach it to the engine.
 DEPLOYER="$(gcloud config get-value account 2>/dev/null || true)"
@@ -127,6 +138,7 @@ iam() {
 
 verify() {
   echo "==> Agent (${AGENT_SA}) project roles"
+  echo "    (want roles/aiplatform.user and roles/logging.logWriter, plus ${TRACES_ROLE} after the traces step)"
   gcloud projects get-iam-policy "${PROJECT}" --flatten="bindings[].members" \
     --filter="bindings.members:serviceAccount:${AGENT_SA}" \
     --format="value(bindings.role)" 2>/dev/null || true
@@ -209,12 +221,45 @@ JSON
   echo "==> Set VIZZY_MEMORY_BANK_ID to ${existing} in apphosting.<env>.yaml, then EDIT_MODE_VIZZY_LEARNING_ENABLED."
 }
 
+# Optional: Vizzy's traces (VIZZY_TELEMETRY_ENABLED). Turns on the Telemetry API and grants
+# the agent's own account the trace writer role. Both are safe to repeat.
+traces() {
+  local enabled
+  enabled="$(gcloud services list --enabled --project="${PROJECT}" \
+    --filter="config.name=${TRACES_API}" --format="value(config.name)" 2>/dev/null || true)"
+  if [ "${DRY_RUN:-}" = "1" ]; then
+    echo "==> Dry run, nothing changes in ${PROJECT}"
+    if [ -n "${enabled}" ]; then
+      echo "    The Telemetry API (${TRACES_API}) is already on"
+    else
+      echo "    The Telemetry API (${TRACES_API}) would be turned on"
+    fi
+    echo "    ${AGENT_SA} would get ${TRACES_ROLE}"
+    return
+  fi
+  if [ -n "${enabled}" ]; then
+    echo "==> The Telemetry API (${TRACES_API}) is already on in ${PROJECT}"
+  else
+    echo "==> Turning on the Telemetry API (${TRACES_API}) in ${PROJECT}"
+    gcloud services enable "${TRACES_API}" --project="${PROJECT}"
+  fi
+  echo "==> Agent (${AGENT_SA}) may write traces"
+  gcloud projects add-iam-policy-binding "${PROJECT}" \
+    --member="serviceAccount:${AGENT_SA}" --role="${TRACES_ROLE}" --condition=None >/dev/null
+  echo "    + ${TRACES_ROLE}"
+  echo
+  echo "==> Next: set VIZZY_TELEMETRY_ENABLED=true in your agent settings and deploy the agent again."
+  echo "    Its settings check confirms the API is on. Spans hold no message text, but carry each"
+  echo "    chat's session id and timings: say so in your privacy policy."
+}
+
 case "${CMD}" in
   sa)     sa ;;
   roles)  roles ;;
   iam)    iam ;;
   verify) verify ;;
   memory) memory ;;
+  traces) traces ;;
   all)    sa; roles; iam; verify
           echo
           echo "==> Next: deploy the agent, e.g."

@@ -808,7 +808,6 @@ describe("a switch kept for some brands", () => {
     const parts: Array<[string, string]> = [
       ["VIZZY_SEARCH_ENABLED", "brand_search"],
       ["SIGNALS_DATAFORSEO_ENABLED", "next_up"],
-      ["SEARCH_KIND_VOICE_CHAT_ENABLED", "voice_insights"],
       ["EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED", "edit_vizzy"],
     ];
     for (const [name, feature] of parts) {
@@ -824,6 +823,7 @@ describe("a switch kept for some brands", () => {
     const both: Array<[string, string[]]> = [
       ["REFRESH_THEIR_POINTS_ENABLED", ["article_refresh", "competitor_articles"]],
       ["STRATEGY_CHECK_ENABLED", ["competitors", "competitor_articles"]],
+      ["SEARCH_KIND_VOICE_CHAT_ENABLED", ["voice_insights", "brand_search"]],
     ];
     for (const [name, features] of both) {
       vi.stubEnv("GRANTED_ONLY_FEATURES", "");

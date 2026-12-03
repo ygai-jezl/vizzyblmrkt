@@ -105,7 +105,7 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
   onboarding_voice: ["ONBOARDING_VOICE_ENABLED"],
   raise_kit: ["RAISE_KIT_ENABLED"],
   translations: ["ASSET_TRANSLATIONS_ENABLED", "PAGE_LANGUAGES_ENABLED"],
-  voice_insights: ["VOICE_INSIGHTS_ENABLED", "SEARCH_KIND_VOICE_CHAT_ENABLED"],
+  voice_insights: ["VOICE_INSIGHTS_ENABLED"],
   work_keys_write: ["WORK_KEYS_ENABLED"],
   publishers: ["PUBLISHERS_ENABLED", "PUBLISHER_SUGGEST_ENABLED"],
   publisher_articles: ["PUBLISHER_ARTICLES_ENABLED"],
@@ -114,12 +114,15 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
 /**
  * Switches for a part whose code checks two metered features per brand, so it reaches only brands
  * that may use both: Keep up with them (the refresh and competitors' articles,
- * src/lib/content/blog/freshnessWatch.ts) and the weekly strategy check (competitors and their
- * articles, src/lib/brandStrategy/check.ts). Listed here, not in FEATURE_SWITCHES.
+ * src/lib/content/blog/freshnessWatch.ts), the weekly strategy check (competitors and their
+ * articles, src/lib/brandStrategy/check.ts), and voice chats in brand search (summed up only with
+ * voice_insights, src/lib/search/feeders.ts, then indexed and found only with brand_search,
+ * src/lib/search/sweep.ts and query.ts). Listed here, not in FEATURE_SWITCHES.
  */
 export const TWO_FEATURE_SWITCHES: Readonly<Record<string, readonly [MeteredFeature, MeteredFeature]>> = {
   REFRESH_THEIR_POINTS_ENABLED: ["article_refresh", "competitor_articles"],
   STRATEGY_CHECK_ENABLED: ["competitors", "competitor_articles"],
+  SEARCH_KIND_VOICE_CHAT_ENABLED: ["voice_insights", "brand_search"],
 };
 
 /** The metered feature a switch turns on, or null for a switch no metered feature sits behind. */

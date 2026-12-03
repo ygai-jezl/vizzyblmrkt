@@ -302,11 +302,10 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
     expect(featureOfSwitch("COMPETITOR_COVERAGE_ENABLED")).toBe("competitor_articles");
     expect(featureOfSwitch("PAGE_LANGUAGES_ENABLED")).toBe("translations");
     expect(featureOfSwitch("COMPETITORS_CHAT_ENABLED")).toBe("competitors");
-    // Vizzy's brand search checks brand_search, Google lookups next_up, voice chats in search
-    // voice_insights, and Edit mode learning that follows Vizzy edit_vizzy.
+    // Vizzy's brand search checks brand_search, Google lookups next_up, and Edit mode learning
+    // that follows Vizzy edit_vizzy.
     expect(featureOfSwitch("VIZZY_SEARCH_ENABLED")).toBe("brand_search");
     expect(featureOfSwitch("SIGNALS_DATAFORSEO_ENABLED")).toBe("next_up");
-    expect(featureOfSwitch("SEARCH_KIND_VOICE_CHAT_ENABLED")).toBe("voice_insights");
     expect(featureOfSwitch("EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED")).toBe("edit_vizzy");
     vi.stubEnv("PLANS_ENABLED", "");
     vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers");
@@ -321,6 +320,10 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
   it("finds both features for a part that checks two, each switch one apphosting.yaml lists and no other list names", () => {
     expect(featuresOfSwitch("REFRESH_THEIR_POINTS_ENABLED")).toEqual(["article_refresh", "competitor_articles"]);
     expect(featuresOfSwitch("STRATEGY_CHECK_ENABLED")).toEqual(["competitors", "competitor_articles"]);
+    // Voice chats in search: summed up only for brands with voice_insights, then indexed and found
+    // only for brands with brand_search.
+    expect(featureOfSwitch("SEARCH_KIND_VOICE_CHAT_ENABLED")).toBeNull();
+    expect(featuresOfSwitch("SEARCH_KIND_VOICE_CHAT_ENABLED")).toEqual(["voice_insights", "brand_search"]);
     expect(featuresOfSwitch("COMPETITORS_ENABLED")).toEqual(["competitors"]);
     expect(featuresOfSwitch("WORK_DELIVERY_ENABLED")).toEqual([]);
     const single = new Set(Object.values(FEATURE_SWITCHES).flat());

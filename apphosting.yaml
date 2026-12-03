@@ -1206,6 +1206,12 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Suggested publishers: once a week per brand, sites it could watch from the pages AI answers
+  # cite, Google's top 10 for its questions and sites marked Not a competitor (needs PUBLISHERS_ENABLED).
+  - variable: PUBLISHER_SUGGEST_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Brand search: one index per brand that finds what it wrote by words and by meaning, in its
   # own Firestore Enterprise database per region (npm run selfhost -- --apply addon:search).
   # Embeds with Gemini. Per brand: the brand_search feature. Keep the index (write on save, the

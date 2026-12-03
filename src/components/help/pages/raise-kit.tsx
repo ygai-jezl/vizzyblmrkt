@@ -1,6 +1,7 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { listConnectors } from "@/lib/connectors/registry";
 import { MEASURES, canType, connectedSource, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
 import { CLAIMS_SHOWN, SMALL_BASE } from "@/lib/raise/docs/claims";
 import { EVIDENCE_ITEMS, EVIDENCE_WANTS, evidenceLabel, type BusinessKind } from "@/lib/raise/docs/evidence";
@@ -42,8 +43,13 @@ const GROUP_WORDS: Record<NumberGroup, string> = {
   typed: "Typed by you: nothing in YouGrow reads these yet",
 };
 
-/** A number's group: anything a person can type is typed for now, since no connector gives revenue yet. */
-function groupOf(e: MeasureEntry): NumberGroup {
+/** The kinds of data the connectors this copy offers give (signals.revenue once a payments tool is on). */
+const offeredUses = (): ReadonlySet<string> => new Set(listConnectors().flatMap((m) => m.uses));
+
+/** A number's group: from a tool when one this copy offers gives it, else typed when a person can type it. */
+function groupOf(e: MeasureEntry, uses: ReadonlySet<string>): NumberGroup {
+  const src = connectedSource(e);
+  if (src && uses.has(src.use)) return "tools";
   if (canType(e)) return "typed";
   if (connectedSource(e)) return "tools";
   return ownSource(e)?.kind === "product" ? "product" : "own";
@@ -54,8 +60,9 @@ const SHORT_HERE: Partial<Record<MeasureKey, string>> = { launchSignups: "people
 
 /** Every number in the measure registry, by where it comes from, in its short words, each once. */
 function numberRows(): Array<[string, string]> {
+  const uses = offeredUses();
   return (Object.keys(GROUP_WORDS) as NumberGroup[]).map((g) => {
-    const names = [...new Set(MEASURES.filter((e) => groupOf(e) === g).map((e) => SHORT_HERE[e.key] ?? BLOCK_SHORT[e.key]))].join(", ");
+    const names = [...new Set(MEASURES.filter((e) => groupOf(e, uses) === g).map((e) => SHORT_HERE[e.key] ?? BLOCK_SHORT[e.key]))].join(", ");
     return [GROUP_WORDS[g], `${names.charAt(0).toUpperCase()}${names.slice(1)}.`];
   });
 }
@@ -265,7 +272,7 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
               ["The tool that gives it couldn't be read", EVIDENCE_WORDS.checkTo("Search Console", "clicks from Google Search")],
               ["A tool you haven't connected gives it", EVIDENCE_WORDS.connectTo("Stripe", "monthly recurring revenue")],
               ["There is nothing to count yet", EVIDENCE_WORDS.setUp.no_product],
-              ["Nothing in YouGrow reads it", `${EVIDENCE_WORDS.nothingReads("revenue")} ${NEW_DECK_WORDS.typeAfter}`],
+              ["Nothing in YouGrow reads it", `${EVIDENCE_WORDS.nothingReads(offeredUses().has("signals.revenue") ? "it" : "revenue")} ${NEW_DECK_WORDS.typeAfter}`],
             ]}
           />
 

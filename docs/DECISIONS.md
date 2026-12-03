@@ -80,7 +80,7 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    repo never needs to be on any installation. `npm run selfhost`'s local source deploy writes one
    only when none is there, marked as its own so an upload that was stopped leaves nothing the next
    upload keeps. A new commit or switch value counts once two lane runs see it, and the
-   first values ever are a baseline. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
+   first values ever are a baseline, as are those the first run after a gap of more than a day reads. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
    control database, holding no person data. One backend per database: two backends sharing one
    would each write the same tasks.
 3. **Polling in the tick; a webhook later.** A lane in the lifecycle tick, every 5th tick at offset

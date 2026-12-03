@@ -316,6 +316,58 @@ describe("a run", () => {
     expect(stored(t).check).toEqual(check);
   });
 
+  it("counts a commit that rolled out while the lane was stopped in the baseline, on the first run back and the next", async () => {
+    const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
+    const t = await addTask({
+      typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }],
+      status: "done",
+      closedAt: "2026-12-01T11:30:00.000Z",
+      measure: { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: NINA, setAt: T_CREATE },
+      check,
+    });
+    // Only the commit that rolled out during the gap holds the merge.
+    const COPY2 = "d".repeat(40);
+    gh.compare = (_base, head) => (head === COPY2 ? { status: "ahead", ahead_by: 3, behind_by: 0 } : { status: "behind", ahead_by: 0, behind_by: 2 });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "in_review" });
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    const rolled = { ...FACTS, commit: COPY2 };
+    const back = new Date(NOW.getTime() + 3 * 24 * 3_600_000);
+    await lane({ now: () => back, facts: rolled });
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ commit: COPY2, since: null, pending: null, resumedAt: back.toISOString() });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false, prs: [{ here: { state: "here", comparedWith: COPY2 } }] });
+    await lane({ now: () => new Date(back.getTime() + 10 * 60_000), facts: rolled });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery")).toEqual([]);
+    expect(stored(t).check).toEqual(check);
+  });
+
+  it("counts a switch turned on or off while the lane was stopped in the baseline", async () => {
+    const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
+    const links: TypedLink[] = [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }];
+    const measure = { kind: "runs_better" as const, what: "crashes" as const, look: { days: 7 }, setBy: NINA, setAt: T_CREATE };
+    const t = await addTask({ typedLinks: links, status: "done", closedAt: "2026-12-01T11:30:00.000Z", measure, check });
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    const off = (name: string) => (name === "SHARED_NOTEBOOKS_ENABLED" ? "false" : undefined);
+    await lane({ readEnv: off });
+    expect(stored(t).delivery).toMatchObject({ step: "in_this_copy" });
+    // Turned on during three days with the lane stopped: no row and no moved check, then or on the next run.
+    const back = new Date(NOW.getTime() + 3 * 24 * 3_600_000);
+    await lane({ now: () => back });
+    await lane({ now: () => new Date(back.getTime() + 30 * 60_000) });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery")).toEqual([]);
+    expect(stored(t).check).toEqual(check);
+    // Turned off during another three days with the lane stopped: no off_for_users row either.
+    const again = new Date(back.getTime() + 4 * 24 * 3_600_000);
+    await lane({ now: () => again, readEnv: off });
+    await lane({ now: () => new Date(again.getTime() + 30 * 60_000), readEnv: off });
+    expect(stored(t).delivery).toMatchObject({ step: "in_this_copy", switches: [{ name: "SHARED_NOTEBOOKS_ENABLED", state: "off" }] });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery")).toEqual([]);
+  });
+
   it("marks old tasks that link a pull request in the seed pass, and reads them in the same run", async () => {
     const old = await addTask({}, false);
     const noPr = await addTask({ typedLinks: [] }, false);

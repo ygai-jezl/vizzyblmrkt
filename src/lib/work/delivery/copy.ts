@@ -124,7 +124,7 @@ export interface CopyReading {
 
 export interface CopyStep {
   copy: DeliveryCopy;
-  /** The counted commit moved this run (its second reading). */
+  /** The counted commit moved this run (its second reading, or the first run after a gap). */
   commitChanged: boolean;
   /** The seed pass starts again: the first run ever, or the lane hadn't run for half an hour. */
   seedRestarted: boolean;
@@ -132,9 +132,11 @@ export interface CopyStep {
   resumed: boolean;
 }
 
-function nextSwitch(prev: CopySwitch | undefined, on: boolean, at: string): CopySwitch {
+function nextSwitch(prev: CopySwitch | undefined, on: boolean, at: string, resumed: boolean): CopySwitch {
   if (!prev) return { on, since: null };
   if (prev.on === on) return { on, since: prev.since };
+  // Changed while the lane was stopped: counted at once, with no time it changed.
+  if (resumed) return { on, since: null };
   if (prev.pending && prev.pending.on === on) return { on, since: prev.pending.firstSeenAt };
   return { on: prev.on, since: prev.since, pending: { on, firstSeenAt: at } };
 }
@@ -148,7 +150,9 @@ function nextSwitch(prev: CopySwitch | undefined, on: boolean, at: string): Copy
  * - A switch read for the first time is its own baseline, since null.
  * - The seed pass starts again when the lane last ran more than half an hour ago, or never.
  * - A lane that last ran more than a day ago resumes: this run is resumedAt, so pull requests not
- *   seen whole since read as a baseline.
+ *   seen whole since read as a baseline. Its readings are a new baseline too: a commit or switch
+ *   value that changed during the gap counts at once, since null, so what rolled out or was
+ *   switched meanwhile is read with the pull requests' baseline and never as a move on a later run.
  */
 export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date): CopyStep {
   const at = now.toISOString();
@@ -179,6 +183,10 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
     };
   }
 
+  const ranAt = current.laneRanAt ? Date.parse(current.laneRanAt) : NaN;
+  const seedRestarted = !Number.isFinite(ranAt) || now.getTime() - ranAt > SEED_RESTART_MS;
+  const resumed = Number.isFinite(ranAt) && now.getTime() - ranAt > BASELINE_GAP_MS;
+
   let { commit, repo, branch, from, since, pending, knownToGitHub } = current;
   let commitChanged = false;
   if (r.commit === current.commit) {
@@ -186,6 +194,16 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
     repo = r.repo;
     branch = r.branch;
     from = r.from;
+  } else if (resumed) {
+    // Rolled out while the lane was stopped: counted at once, with no time it arrived.
+    commit = r.commit;
+    repo = r.repo;
+    branch = r.branch;
+    from = r.from;
+    since = null;
+    pending = null;
+    knownToGitHub = null;
+    commitChanged = true;
   } else if (current.pending && current.pending.commit === r.commit) {
     commit = r.commit;
     repo = r.repo;
@@ -199,9 +217,6 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
     pending = { commit: r.commit, repo: r.repo, branch: r.branch, firstSeenAt: at };
   }
 
-  const ranAt = current.laneRanAt ? Date.parse(current.laneRanAt) : NaN;
-  const seedRestarted = !Number.isFinite(ranAt) || now.getTime() - ranAt > SEED_RESTART_MS;
-  const resumed = Number.isFinite(ranAt) && now.getTime() - ranAt > BASELINE_GAP_MS;
   return {
     copy: {
       ...current,
@@ -215,7 +230,7 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
       pending,
       knownToGitHub,
       appReads,
-      switches: Object.fromEntries(names.map((n) => [n, nextSwitch(current.switches[n], r.switches[n]!, at)])),
+      switches: Object.fromEntries(names.map((n) => [n, nextSwitch(current.switches[n], r.switches[n]!, at, resumed)])),
       seed: seedRestarted ? {} : current.seed,
       laneRanAt: at,
       resumedAt: resumed ? at : current.resumedAt,

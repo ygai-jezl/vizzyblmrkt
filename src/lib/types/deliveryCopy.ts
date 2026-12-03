@@ -9,7 +9,8 @@ import { z } from "zod";
  *
  * A new commit or switch value counts once two lane runs see it (`pending` holds the first), so a
  * rollout's old and new instances can't flip it back and forth; `since` is the first of the two.
- * The first values the copy ever reads are a baseline, with `since` null.
+ * The first values the copy ever reads are a baseline, with `since` null, and so are the values the
+ * lane's first run after a gap of more than a day reads (`resumedAt`).
  */
 
 /** Switch readings the copy keeps, at most: only names that tasks ask about. */

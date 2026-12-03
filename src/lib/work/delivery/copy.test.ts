@@ -146,6 +146,24 @@ describe("the copy's commit and switches over lane runs", () => {
     expect(next).toMatchObject({ resumed: false, copy: { resumedAt: at(23 * 60 + 25 * 60).toISOString() } });
   });
 
+  it("counts the commit and switch values the first run after a gap reads at once, since null, as a new baseline", () => {
+    let c = nextCopy(null, reading({ switches: { WORK_ENABLED: false, WORK_DELIVERY_ENABLED: true } }), T0).copy;
+    // A value seen once just before the gap is dropped with the rest of what was pending.
+    c = nextCopy(c, reading({ commit: B, switches: { WORK_ENABLED: true, WORK_DELIVERY_ENABLED: true } }), at(10)).copy;
+    const C = "f".repeat(40);
+    const back = nextCopy(c, reading({ commit: C, branch: "release", switches: { WORK_ENABLED: true, WORK_DELIVERY_ENABLED: false } }), at(10 + 25 * 60));
+    expect(back).toMatchObject({ resumed: true, commitChanged: true });
+    expect(back.copy).toMatchObject({ commit: C, branch: "release", since: null, pending: null, knownToGitHub: null, resumedAt: at(10 + 25 * 60).toISOString() });
+    expect(back.copy.switches).toEqual({ WORK_ENABLED: { on: true, since: null }, WORK_DELIVERY_ENABLED: { on: false, since: null } });
+    // Unchanged values keep their since; later runs count changes on two readings again.
+    const same = nextCopy(c, reading({ commit: A, switches: { WORK_ENABLED: false, WORK_DELIVERY_ENABLED: true } }), at(10 + 25 * 60));
+    expect(same).toMatchObject({ resumed: true, commitChanged: false, copy: { commit: A, pending: null } });
+    expect(same.copy.switches).toEqual({ WORK_ENABLED: { on: false, since: null }, WORK_DELIVERY_ENABLED: { on: true, since: null } });
+    const next = nextCopy(back.copy, reading({ commit: A, switches: { WORK_ENABLED: false } }), at(10 + 25 * 60 + 10));
+    expect(next).toMatchObject({ resumed: false, commitChanged: false, copy: { commit: C, pending: { commit: A } } });
+    expect(next.copy.switches.WORK_ENABLED).toMatchObject({ on: true, pending: { on: false } });
+  });
+
   it("keeps the App's reading until a run reads it again", () => {
     const c = nextCopy(null, reading({ appReads: false }), T0).copy;
     expect(c.appReads).toEqual({ ok: false, at: T0.toISOString() });

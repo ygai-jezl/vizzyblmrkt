@@ -12,8 +12,3 @@ export async function watchedCompetitorNames(ctx: TenantContext, deps: { db?: Fi
   return [...new Set(list.map((c) => (typeof c.name === "string" ? c.name.trim() : "")).filter((n) => n.length >= 3))];
 }
 
-/** The names among `names` that are watched competitors, compared as written apart from case. Pure. */
-export function competitorsAmong(names: readonly string[], competitors: readonly string[]): string[] {
-  const watched = new Map(competitors.map((c) => [c.trim().toLowerCase(), c.trim()]));
-  return [...new Set(names.flatMap((n) => (watched.has(n.trim().toLowerCase()) ? [watched.get(n.trim().toLowerCase())!] : [])))];
-}

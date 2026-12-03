@@ -71,7 +71,10 @@ one opt in step in `infra/agent/setup.sh`.
    versions (`vz`, `core`, `code`, turns, done, engine, broke), the top 8 tools by calls with their
    errors, and the models with turns, calls and tokens, plus words saying what each part means.
    Vizzy's Python client passes the answer through, so there is no new tool. Counts across brands
-   stay out of it.
+   stay out of it. The counts don't wait for the learning loops: with `VIZZY_TRACE_ENABLED` on and
+   `LOOPS_ENABLED` off (a new self hosted copy's default), `/api/agent/learning` still opens and
+   answers with no kinds and only the `vizzy` section, so Vizzy can read the counts whenever they
+   are written.
 8. **Traces go through `deploy.sh`'s env file, with capture off.** Setting the telemetry key in the
    config's `env_vars` alone does nothing; ADK turns on export only for a value from an env file,
    and an env file replaces the engine's whole env. So `deploy.sh` keeps the engine's 9 settings in
@@ -126,7 +129,8 @@ privacy and latency sign off.
 ### Rollback
 
 Turn `VIZZY_TRACE_ENABLED` off: the chat counts nothing and `get_learning` drops its `vizzy`
-section; the `vw:` documents go at their time to live. Deploy Vizzy with `VIZZY_STAMP_ENABLED=false`
+section (with `LOOPS_ENABLED` off too, it is unavailable again, as before); the `vw:` documents go
+at their time to live. Deploy Vizzy with `VIZZY_STAMP_ENABLED=false`
 to stop the stamp, and with `VIZZY_TELEMETRY_ENABLED=false` to stop traces. Or revert.
 
 ---

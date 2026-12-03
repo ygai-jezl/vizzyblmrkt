@@ -32,10 +32,12 @@ import { shortDay } from "./verdictWords";
  * yet folded) and `lv:` (the totals of the looks in use), and while VIZZY_TRACE_ENABLED is on `vw:`
  * (Vizzy's weeks by version, the `vizzy` section). Never `ls:`, never `lk:`, and never the counts
  * across brands (`fleet_cells`), which no brand's agent reads. At most two batched reads of small
- * counter documents, bounded by the weeks asked for, and one more of VIZZY_WEEKS for Vizzy's weeks. By default the last 90 days, with the
- * kinds the brand made something with, learning kinds first; the rest come by name or all at once.
- * Raw keys stay here, beside their plain words. Read only; the brand comes from the signed canvas
- * token, never from the request. Server only.
+ * counter documents, bounded by the weeks asked for, and one more of VIZZY_WEEKS for Vizzy's weeks.
+ * By default the last 90 days, with the kinds the brand made something with, learning kinds first;
+ * the rest come by name or all at once. With VIZZY_TRACE_ENABLED on and LOOPS_ENABLED off, the
+ * answer is only the `vizzy` section (agentVizzyOnly), so Vizzy can read its weekly counts whenever
+ * they are written. Raw keys stay here, beside their plain words. Read only; the brand comes from
+ * the signed canvas token, never from the request. Server only.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -128,14 +130,20 @@ export const NOTE =
 
 // ----- The gate and the query -----
 
-export async function learningAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
-  if (!isLoopsEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
+/**
+ * Open while the learning loops or Vizzy's weekly counts are on. `loops` says which answer to give:
+ * the whole answer (agentLearning), or with only Vizzy's weekly counts on, just their `vizzy`
+ * section (agentVizzyOnly), so the counts are readable whenever they are written.
+ */
+export async function learningAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext; loops: boolean } | { ok: false; result: ApiResult }> {
+  const loops = isLoopsEnabled();
+  if (!loops && !isVizzyTraceEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
   if (!isCanvasAuthConfigured()) return { ok: false, result: { status: 503, body: { error: "canvas_auth_unconfigured" } } };
   const verified = verifyCanvasContext(req.headers.get("x-canvas-context") ?? "");
   if (!verified.ok) return { ok: false, result: { status: 401, body: { error: "unauthorized", reason: verified.error } } };
   const ctx = tenantContextFromCanvasToken(verified.claims);
   if (await isRateLimited(`tenant:${ctx.tenantId}`, LIMIT)) return { ok: false, result: { status: 429, body: { error: "rate_limited" } } };
-  return { ok: true, ctx };
+  return { ok: true, ctx, loops };
 }
 
 export interface LearningQuery {
@@ -545,5 +553,19 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     countWords: COUNT_WORDS,
     ...(isVizzyTraceEnabled() ? { vizzy: await vizzySection(ctx, now, deps.db) } : {}),
   };
+  return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
+}
+
+/** The note while Vizzy's weekly counts are on and the learning loops are off. */
+export const LEARNING_OFF_NOTE =
+  "Learning counts aren't switched on in this copy, so there are no kinds. This answer holds only Vizzy's own weeks, in `vizzy`.";
+
+/**
+ * get_learning while Vizzy's weekly counts are on and the learning loops are off: no kinds, and the
+ * `vizzy` section, so the counts are readable whenever they are written. Reads only the brand's own
+ * `vw:` documents, as agentLearning does. Read only; the brand comes from the signed canvas token.
+ */
+export async function agentVizzyOnly(ctx: TenantContext, deps: Pick<LearningDeps, "db" | "now"> = {}): Promise<ApiResult> {
+  const body = { kinds: [], note: LEARNING_OFF_NOTE, vizzy: await vizzySection(ctx, deps.now ?? new Date(), deps.db) };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
 }

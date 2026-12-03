@@ -34,7 +34,8 @@ def get_learning(tool_context: ToolContext, kinds: Optional[List[str]] = None, a
     the brand's last 8 weeks of your chat turns by version: each week's `turns`, `out` (how they
     ended), `versions` (vz, core and code hashes with done, engine and broke), `tools` (name#hash
     with calls and errors) and `models` (turns, calls and tokens), hashes and names only, with
-    `words` saying what each part means. Use it for "what has YouGrow learned for us?", "is
+    `words` saying what each part means. When this copy counts Vizzy's weeks but not learning,
+    `kinds` is empty, `note` says so, and only `vizzy` is given. Use it for "what has YouGrow learned for us?", "is
     learning working?", "why isn't Edit mode learning?" or "did the new Vizzy do better?". Counts
     only, never another brand's. Read only: people undo, pause or forget looks on Brand › Image
     style, and turn the counts across brands off in Settings › General.
@@ -48,6 +49,7 @@ def get_learning(tool_context: ToolContext, kinds: Optional[List[str]] = None, a
     Returns:
         {"status": "success", "kinds": [...], "notFound": [...], "moreKinds": n, "note": "...",
         "vizzy": {"weeks": [...], "note": "...", "words": {...}}}, `vizzy` only when this copy
-        counts Vizzy's weeks; or a status dict to relay.
+        counts Vizzy's weeks; {"status": "success", "kinds": [], "note": "...", "vizzy": {...}}
+        when it counts Vizzy's weeks but not learning; or a status dict to relay.
     """
     return client.get_learning(_state(tool_context), kinds=kinds, all_kinds=all_kinds, days=days)

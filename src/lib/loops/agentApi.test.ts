@@ -7,9 +7,11 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { TurnOutcome } from "@/lib/types/vizzyTrace";
 import {
   agentLearning,
+  agentVizzyOnly,
   COUNT_WORDS,
   daysOf,
   KINDS_ASKED_MAX,
+  LEARNING_OFF_NOTE,
   LEARNING_READS_MAX,
   NOTE,
   parseLearningQuery,
@@ -512,8 +514,24 @@ describe("Vizzy's weeks (VIZZY_TRACE_ENABLED)", () => {
     expect(b.vizzy?.unavailable).toMatch(/couldn't be read/);
   });
 
+  it("with the learning loops off, gives only the brand's own Vizzy weeks, with no kinds and nothing of the loops read", async () => {
+    folded(1, words("next_up", { made: 2 }));
+    const full = (await ask()) as Body & VizzyBody;
+    const r = await agentVizzyOnly(hearth, { db: db as unknown as FirestoreLike, now: NOW });
+    expect(r.status).toBe(200);
+    const b = r.body as { kinds: unknown[]; note: string; meanings: Record<string, unknown> } & VizzyBody;
+    expect(Object.keys(b).sort()).toEqual(["kinds", "meanings", "note", "vizzy"]);
+    expect(b.kinds).toEqual([]);
+    expect(b.note).toBe(LEARNING_OFF_NOTE);
+    expect(b.vizzy).toEqual(full.vizzy);
+    expect(b.vizzy?.weeks.map((w) => w.week)).toEqual([week(0), week(2)]);
+    expect(b.meanings).toEqual(expect.objectContaining({ turns: expect.objectContaining({ name: "Chat turns" }), tokens: expect.objectContaining({ name: "Model tokens" }) }));
+    const lumenOnly = (await agentVizzyOnly(lumen, { db: db as unknown as FirestoreLike, now: NOW })).body as VizzyBody;
+    expect(lumenOnly.vizzy?.weeks).toEqual([expect.objectContaining({ week: week(0), turns: 1 })]);
+  });
+
   it("keeps its words in house style", () => {
-    const strings = [VIZZY_NOTE, ...Object.values(VIZZY_WORDS)];
+    const strings = [VIZZY_NOTE, LEARNING_OFF_NOTE, ...Object.values(VIZZY_WORDS)];
     for (const text of strings) expect([...dashesIn(text), ...aiTellsIn(text)], text).toEqual([]);
   });
 });

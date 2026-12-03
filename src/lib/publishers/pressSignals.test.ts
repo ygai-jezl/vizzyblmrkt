@@ -107,6 +107,30 @@ describe("the record's writes", () => {
     await expect(dismissSuggestion(A, "Not a site", { db, now })).rejects.toThrow("site_invalid");
   });
 
+  it("a dismiss keeps what a later copy wrote on the other items, kinds of evidence it doesn't know included", async () => {
+    const db = new FakeFirestore();
+    const later = { ...suggestion("health-desk.example", 5), pitch: "Pitch them in spring", evidence: [{ kind: "press_rise", count: 4, text: "Moving fast in the press" }, { kind: "google", count: 3, text: "In Google's top 10 for 3 of your questions" }] };
+    db.seed("press_signals", "ps_ten_A", {
+      tenantId: "ten_A",
+      suggestions: [later, suggestion("stride-notes.example", 9)],
+      dismissed: [{ site: "gone.example", at: "2026-11-01T00:00:00.000Z", why: "not_relevant" }],
+      computedAt: "2026-12-01T00:00:00.000Z",
+      rising: [{ subject: "sub_runs01" }],
+    });
+    await dismissSuggestion(A, "stride-notes.example", { db, now });
+    expect(db.raw("press_signals", "ps_ten_A")).toEqual({
+      tenantId: "ten_A",
+      suggestions: [later],
+      dismissed: [
+        { site: "stride-notes.example", at: AT.toISOString() },
+        { site: "gone.example", at: "2026-11-01T00:00:00.000Z", why: "not_relevant" },
+      ],
+      computedAt: "2026-12-01T00:00:00.000Z",
+      rising: [{ subject: "sub_runs01" }],
+      updatedAt: AT.toISOString(),
+    });
+  });
+
   it("a dismiss before the first week makes a record that is still due", async () => {
     const db = new FakeFirestore();
     await dismissSuggestion(B, "gone.example", { db, now });

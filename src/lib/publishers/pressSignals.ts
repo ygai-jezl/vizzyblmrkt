@@ -69,18 +69,25 @@ export async function noteFailedRun(ctx: TenantContext, deps: PressSignalDeps = 
 
 /**
  * Dismiss a site: it leaves the suggestions and goes first on the dismissed list (its newest 50), so
- * it is never suggested again. `site` is a registrable domain ("example.com"). Returns the record.
+ * it is never suggested again. `site` is a registrable domain ("example.com"). The stored lists are
+ * changed as they are, item for item, never rewritten through the lenient reader, so fields and
+ * kinds of evidence a later copy wrote on other items are kept. Returns the record.
  */
 export async function dismissSuggestion(ctx: TenantContext, site: string, deps: PressSignalDeps = {}): Promise<PressSignals> {
   if (!isStoredSite(site)) throw new Error("site_invalid");
   const at = nowIso(deps);
-  const dismissed = (stored: unknown) => dismissedOf([{ site, at }, ...dismissedOf(stored)]).slice(0, LIMITS.DISMISSED);
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const isThisSite = (item: unknown) => Boolean(item) && typeof item === "object" && (item as { site?: unknown }).site === site;
   const { doc } = await repoOf(ctx, deps).upsert(
     pressSignalsId(ctx.tenantId),
-    () => ({ suggestions: [], dismissed: dismissed([]), computedAt: null, updatedAt: at }) as never,
+    () => ({ suggestions: [], dismissed: [{ site, at }], computedAt: null, updatedAt: at }) as never,
     (cur) => {
       const raw = cur as unknown as Record<string, unknown>;
-      return { suggestions: suggestionsOf(raw.suggestions).filter((s) => s.site !== site), dismissed: dismissed(raw.dismissed), updatedAt: at } as never;
+      return {
+        suggestions: list(raw.suggestions).filter((x) => !isThisSite(x)),
+        dismissed: [{ site, at }, ...list(raw.dismissed).filter((x) => !isThisSite(x))].slice(0, LIMITS.DISMISSED),
+        updatedAt: at,
+      } as never;
     },
   );
   return parsePressSignals(doc)!;

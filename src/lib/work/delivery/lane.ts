@@ -61,7 +61,8 @@ import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, type Li
  *    installation accepted them (else permission), then a token for the one repository (a 422 is
  *    not_installed). An installation that fails makes no other call this run.
  * 8. Fair shares: 60 pull requests read from GitHub a run, 10 per organisation; failed reads don't
- *    count, and at most 200 of them are written a run. The rest wait for the next run.
+ *    count, and at most 200 of them are written a run. The rest keep their due time, so the next
+ *    run reads them before the tasks this one read.
  * 9. At most 4 installations at once, one call at a time within each, inside the deadline.
  * 10. recordWorkDelivery per task, and the connection's note when an installation's acceptance
  *    changed (never for app_missing).
@@ -688,29 +689,32 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
     const key = p.installationId === null ? "local" : String(p.installationId);
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
-  const later: Array<{ region: Region; id: string }> = [];
+  // Left for a later run by fair shares or the deadline: their due time stays as it was, older than
+  // a minute from now, so the next run reads them before the tasks this run just read.
+  let left = 0;
+  const retry: Array<{ region: Region; id: string }> = [];
   await mapLimit([...groups.values()], DELIVERY_LANE.AT_ONCE, async (group) => {
     for (const p of group) {
       try {
         const r = await readPlannedTask(run, p, shares);
-        if (!r.done) later.push({ region: p.task.region, id: p.task.id });
+        if (!r.done) left += 1;
       } catch (err) {
         // A line the store won't keep fails the same way next run: it waits a day, not a minute.
         if (err instanceof TenantValidationError) skippedIds.set(p.task.region, [...(skippedIds.get(p.task.region) ?? []), p.task.id]);
-        else later.push({ region: p.task.region, id: p.task.id });
+        else retry.push({ region: p.task.region, id: p.task.id });
         console.warn(`[delivery] task not written: ${err instanceof Error ? err.message.slice(0, 120) : "error"}`);
       }
     }
   });
 
-  // Left for a later run: behind every task due before now, so the next run reads the others first.
+  // A write that failed is tried at the next run, beside the tasks just read, so it never holds the front.
   const nextRun = new Date(now.getTime() + MINUTE).toISOString();
   const dayLater = new Date(now.getTime() + DAY).toISOString();
-  for (const region of new Set(later.map((l) => l.region))) {
-    await deferWorkDeliveries(region, later.filter((l) => l.region === region).map((l) => l.id), nextRun, stores).catch(() => 0);
+  for (const region of new Set(retry.map((l) => l.region))) {
+    await deferWorkDeliveries(region, retry.filter((l) => l.region === region).map((l) => l.id), nextRun, stores).catch(() => 0);
   }
   for (const [region, ids] of skippedIds) await deferWorkDeliveries(region, ids, dayLater, stores).catch(() => 0);
-  result.deferred = later.length;
+  result.deferred = left + retry.length;
   return result;
 }
 

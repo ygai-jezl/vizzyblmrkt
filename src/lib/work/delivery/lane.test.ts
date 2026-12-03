@@ -411,18 +411,45 @@ describe("a run", () => {
 });
 
 describe("fair shares", () => {
-  it("reads at most 10 pull requests for one organisation a run, and the rest wait behind the others", async () => {
+  it("reads at most 10 pull requests for one organisation a run, and the rest keep their place ahead of those just read", async () => {
     const tasks = [];
     for (let i = 0; i < 12; i += 1) {
       gh.pulls.set(`acme/yougrow#${200 + i}`, openPull());
       tasks.push(await addTask({ typedLinks: [PR(200 + i)] }));
     }
+    const due = stored(tasks[0]!).deliveryNextAt;
     const r = await lane();
     expect(r.prs).toBe(10);
     expect(r.deferred).toBe(2);
     const waiting = tasks.filter((t) => !stored(t).delivery);
     expect(waiting).toHaveLength(2);
-    for (const t of waiting) expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 60_000).toISOString());
+    // Left as they were, so they sort before the tasks just read (due a minute from now).
+    for (const t of waiting) expect(stored(t).deliveryNextAt).toBe(due);
+  });
+
+  it("reads every open pull request of an organisation with 11 of them within two runs, and none waits for ever", async () => {
+    const tasks: WorkTask[] = [];
+    for (let i = 0; i < 11; i += 1) {
+      gh.pulls.set(`acme/yougrow#${300 + i}`, openPull());
+      tasks.push(await addTask({ typedLinks: [PR(300 + i)] }));
+    }
+    const readIn = (from: number) => {
+      const counts = new Map<string, number>();
+      for (const c of gh.calls.slice(from)) {
+        const m = /\/pulls\/(\d+)$/.exec(c);
+        if (m) counts.set(m[1]!, (counts.get(m[1]!) ?? 0) + 1);
+      }
+      return counts;
+    };
+    // An hour of runs, 10 minutes apart: 10 read each run, and no pull request misses two runs in a row.
+    const runs: Array<Set<string>> = [];
+    for (let k = 0; k < 7; k += 1) {
+      const from = gh.calls.length;
+      const r = await lane({ now: () => new Date(NOW.getTime() + k * 10 * 60_000) });
+      expect(r).toMatchObject({ prs: 10, deferred: 1 });
+      runs.push(new Set(readIn(from).keys()));
+    }
+    for (let k = 1; k < runs.length; k += 1) expect(new Set([...runs[k - 1]!, ...runs[k]!]).size).toBe(11);
   });
 
   it("counts 60 a run, 10 per organisation, and failed reads apart", () => {

@@ -84,6 +84,7 @@ const MONTHLY_LABELS: Partial<Record<CapKey, string>> = {
   next_up: "Google lookups for Next up",
   competitor_articles: "Competitor articles read",
   article_autopilot: "Autopilot drafts",
+  publisher_articles: "Publisher articles read",
 };
 
 /** "12,345 tokens", "2,940 seconds": a resource's count, in its own unit where the label doesn't already say it. */

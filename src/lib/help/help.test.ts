@@ -48,7 +48,7 @@ import { PERSON_ONLY_HEADERS } from "@/lib/crm/paste/columns";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
-import { NO_FEED_MESSAGE, NOT_SORTED, SIGNAL_NEEDS } from "@/lib/publishers/words";
+import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEEDS, THEIR_OWN_RESEARCH, namesLine, readsMonthText } from "@/lib/publishers/words";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { WORK_COPY } from "@/lib/work/screenWords";
 import { alreadyAddedLine } from "@/lib/work/suggestion";
@@ -127,6 +127,8 @@ vi.hoisted(() => {
   process.env.COMPETITOR_COVERAGE_ENABLED = "true";
   // Publishers: Brand › Who we watch and its section on Your brand.
   process.env.PUBLISHERS_ENABLED = "true";
+  // Publisher reads: the articles on your subjects read in full, in the same section.
+  process.env.PUBLISHER_ARTICLES_ENABLED = "true";
   process.env.BLOG_DATES_ENABLED = "true";
   process.env.BLOG_FRESHNESS_ENABLED = "true";
   process.env.BLOG_REFRESH_ENABLED = "true";
@@ -1178,6 +1180,38 @@ describe("Search", () => {
     expect(off).not.toContain("publishers");
     expect(off).not.toContain("Who we watch");
     expect(off).toContain("Brand › Competitors");
+    vi.unstubAllEnvs();
+  });
+
+  it("explains publisher reads on Your brand and Plan and usage, only with PUBLISHER_ARTICLES_ENABLED on", () => {
+    const md = () => docToMarkdown(HELP_BODIES["your-brand"]!({}), "https://app.example.com");
+    const plan = () => docToMarkdown(HELP_BODIES["plan-and-usage"]!({}), "https://app.example.com");
+    const on = md();
+    // The screens' own words, quoted exactly.
+    expect(on).toContain(`**${readsMonthText(14, 20)}**`);
+    expect(on).toContain(`**${namesLine(0, [{ name: "Heel Clinic", times: 3 }])}**`);
+    expect(on).toContain("**This month: 212 posts, 14 on your subjects, 14 articles read**");
+    expect(on).toContain(`**${THEIR_OWN_RESEARCH}**`);
+    expect(on).toContain(`**${NO_SOURCE_NAMED}**`);
+    expect(on).toContain(`**${NONE_READ_YET}**`);
+    expect(on).toContain("**What they wrote**");
+    expect(on).toContain("never its text");
+    expect(on).toContain(`Each month we read up to the number your plan allows: ${watchByPlanText("publishers", "reads")}.`);
+    expect(on).toContain("Stopping watching a publisher doesn't give its reads back.");
+    expect(on).toContain("a page we have to read again uses another");
+    // Without the watch limits, the number every brand gets.
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    expect(md()).toContain("Each month we read up to 80, unless whoever runs your copy of YouGrow sets another number for your brand.");
+    expect(md()).not.toContain("your plan allows");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    expect(plan()).toContain("publisher articles read");
+    expect(plan()).toContain(`And how many of their articles are read each month: ${watchByPlanText("publishers", "reads")}, shown as Publisher articles read.`);
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "");
+    const off = md();
+    expect(off).toContain("## Watch publishers in your field");
+    for (const gone of ["What they wrote", "Reads used this month", THEIR_OWN_RESEARCH]) expect(off).not.toContain(gone);
+    expect(plan()).not.toContain("publisher articles read");
+    expect(plan()).not.toContain("And how many of their articles are read each month");
     vi.unstubAllEnvs();
   });
 

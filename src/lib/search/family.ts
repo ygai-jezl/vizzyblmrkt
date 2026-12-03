@@ -1,5 +1,6 @@
 import type { BrandNote } from "@/lib/types/brandNote";
 import type { Competitor, CompetitorArticle } from "@/lib/types/competitor";
+import type { Publisher, PublisherArticle } from "@/lib/types/publisher";
 import { CHUNK_CHARS } from "./text";
 import type { IndexKind, SearchKind, SearchSource, SearchStatus } from "./types";
 
@@ -37,11 +38,19 @@ export function articleIdOfRef(ref: string): string | null {
   return at > 0 && at < ref.length - 1 ? ref.slice(at + 1) : null;
 }
 
-/** Whether a record is one of the family every brand keeps (not a brand map question or a competitor's summary). */
+/** A publisher article's ref in the index (PUBLISHER_ARTICLES_ENABLED): its publisher's id, a slash, its own. */
+export const publisherArticleRef = (publisherId: string, articleId: string): string => `${publisherId}/${articleId}`;
+
+/**
+ * Whether a record is one every brand keeps while SEARCH_FAMILY_INDEX_ENABLED is on, with or without
+ * brand_search: the brand map family (not a brand map question or a competitor's summary), and a
+ * publisher article, which is kept beside it under its own kind, found only when named, and never
+ * in brand_map_vectors.
+ */
 export function isFamilyRecord(kind: IndexKind, ref: string): boolean {
   if (kind === "subject" || kind === "situation" || kind === "note") return true;
   if (kind === "question") return noteIdOfQuestionRef(ref) !== null;
-  if (kind === "competitor") return articleIdOfRef(ref) !== null;
+  if (kind === "competitor" || kind === "publisher") return articleIdOfRef(ref) !== null;
   return false;
 }
 
@@ -160,3 +169,15 @@ export function competitorArticleSource(
   return { kind: "competitor", ref: competitorArticleRef(c.id, a.id), title: `${c.name}: ${a.title}`, body, url: `/admin/brand-kit/competitors/${c.id}`, ...(opts.family ? { status: "kept" as const } : {}) };
 }
 
+
+/**
+ * What one publisher article says, as brand search keeps it (PUBLISHER_ARTICLES_ENABLED): its
+ * summary, the question it answers and its angle, never its quotes. Under the `publisher` kind, found
+ * only when a reader names it, never under `competitor`. `kept`, so a reader that names it finds it.
+ * Null when there's nothing to say.
+ */
+export function publisherArticleSource(p: Pick<Publisher, "id" | "name">, a: Pick<PublisherArticle, "id" | "title" | "summary" | "question" | "angle">): SearchSource | null {
+  const body = lines(s(a.summary), s(a.question) && `Answers: ${s(a.question)}`, s(a.angle) && `Angle: ${s(a.angle)}`);
+  if (!body) return null;
+  return { kind: "publisher", ref: publisherArticleRef(p.id, a.id), title: `${p.name}: ${a.title}`, body, url: `/admin/brand-kit/publishers/${p.id}`, status: "kept" };
+}

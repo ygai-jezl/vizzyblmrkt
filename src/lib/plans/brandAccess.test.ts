@@ -120,7 +120,7 @@ describe("brand access with plans on", () => {
   });
 
   it("reaches the autopilot only with the Next up it needs, and leaves the autopilot's own check alone", () => {
-    expect(FEATURE_NEEDS).toEqual({ article_autopilot: "next_up" });
+    expect(FEATURE_NEEDS).toEqual({ article_autopilot: "next_up", publisher_articles: "publishers" });
     // No plan has the autopilot without Next up, but a brand's own grant can give it alone.
     expect(tenantMayUse(on("pro", ["article_autopilot"]), "article_autopilot")).toBe(true);
     expect(mayReachWith(on("pro", ["article_autopilot"]), "article_autopilot", true)).toBe(false);
@@ -132,6 +132,13 @@ describe("brand access with plans on", () => {
     vi.stubEnv("GRANTED_ONLY_FEATURES", "next_up");
     expect(mayReachWith(on("ultra"), "article_autopilot", true)).toBe(false);
     expect(mayReachWith(on("ultra", ["next_up"]), "article_autopilot", true)).toBe(true);
+  });
+
+  it("reaches Publisher articles only with the Publishers they read from", () => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers,publisher_articles");
+    expect(mayReachWith(on("ultra", ["publisher_articles"]), "publisher_articles", true)).toBe(false);
+    expect(mayReachWith(on("ultra", ["publishers", "publisher_articles"]), "publisher_articles", true)).toBe(true);
+    expect(mayReachWith(on("ultra", ["publishers"]), "publisher_articles", true)).toBe(false);
   });
 
   it("answers a failed read as no for a held back feature and yes otherwise", async () => {

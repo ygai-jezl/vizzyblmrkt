@@ -8,8 +8,8 @@ import { isRateLimited } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import { forgetReviewCount } from "@/lib/review/summary";
 import { PublisherPatchSchema, WatchPublisherSchema } from "@/lib/types/publisher";
-import { isPublishersEnabled } from "./flags";
-import { publisherDetail, publisherStatuses, publisherSummaries, type ReadDeps } from "./read";
+import { isPublisherArticlesEnabled, isPublishersEnabled } from "./flags";
+import { publisherArticlesOn, publisherDetail, publisherReadsMonth, publisherStatuses, publisherSummaries, type ReadDeps } from "./read";
 import { advancePublisher, type StepDeps } from "./steps";
 import { checkPublisherNow, publishersWatchedLimit, removePublisher, retryPublisher, updatePublisher, watchPublisher, type Result } from "./store";
 
@@ -59,12 +59,19 @@ function invalid(issues: { path: PropertyKey[]; message: string }[]): Response {
 
 /**
  * The list, with this month's numbers (day counters only) and how many the brand may watch. `light`
- * (the tab's look while one finds its feed) reads the publishers alone, no day at all.
+ * (the tab's look while one finds its feed) reads the publishers alone, no day at all. With
+ * publisher reads on (PUBLISHER_ARTICLES_ENABLED), each publisher's articles read this month and
+ * the brand's reads this month against its plan's (`reads`).
  */
 export async function listFromRequest(ctx: TenantContext, deps: ApiDeps = {}, opts: { light?: boolean } = {}): Promise<Response> {
   if (opts.light) return NextResponse.json({ publishers: await publisherStatuses(ctx, deps), light: true }, { headers: noStore });
-  const [publishers, watchLimit] = await Promise.all([publisherSummaries(ctx, deps), publishersWatchedLimit(ctx, deps)]);
-  return NextResponse.json({ publishers, watchLimit }, { headers: noStore });
+  const articles = isPublisherArticlesEnabled() && (await publisherArticlesOn(ctx, deps));
+  const [publishers, watchLimit, reads] = await Promise.all([
+    articles ? publisherSummaries(ctx, deps, { articles }) : publisherSummaries(ctx, deps),
+    publishersWatchedLimit(ctx, deps),
+    articles ? publisherReadsMonth(ctx, deps) : Promise.resolve(null),
+  ]);
+  return NextResponse.json({ publishers, watchLimit, ...(reads ? { reads } : {}) }, { headers: noStore });
 }
 
 export async function detailFromRequest(ctx: TenantContext, id: string, deps: ApiDeps = {}): Promise<Response> {

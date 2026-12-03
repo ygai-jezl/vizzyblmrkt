@@ -127,6 +127,8 @@ describe("plan catalog", () => {
       ["edit_vizzy_learning", "edit_vizzy"],
       // The autopilot drafts the top of Next up, so it is on Ultra only (2026-11-20).
       ["article_autopilot", "next_up"],
+      // Publisher articles are read only from the publishers a brand watches.
+      ["publisher_articles", "publishers"],
     ];
     for (const [f, base] of Object.entries(FEATURE_NEEDS)) expect(needs).toContainEqual([f, base]);
     for (const p of PLANS) for (const [f, base] of needs) if (p.features.includes(f)) expect(p.features, `${p.id}: ${f}`).toContain(base);

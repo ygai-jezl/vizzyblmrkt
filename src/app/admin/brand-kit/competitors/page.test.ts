@@ -23,7 +23,12 @@ vi.mock("@/lib/competitors/store", () => ({
   competitorsWatchedLimit: vi.fn(async () => ({ limit: 10, from: "default" })),
 }));
 vi.mock("@/lib/brandStrategy/adminApi", () => ({ competitorsDoor: vi.fn(async () => null) }));
-const read = vi.hoisted(() => ({ publisherSummaries: vi.fn(async (): Promise<unknown[]> => []) }));
+const read = vi.hoisted(() => ({
+  publisherSummaries: vi.fn(async (): Promise<unknown[]> => []),
+  // Publisher reads (PUBLISHER_ARTICLES_ENABLED): read only with their switch on.
+  publisherArticlesOn: vi.fn(async () => true),
+  publisherReadsMonth: vi.fn(async () => ({ used: 14, limit: 20 })),
+}));
 vi.mock("@/lib/publishers/read", () => read);
 const pubStore = vi.hoisted(() => ({ publishersWatchedLimit: vi.fn(async () => ({ limit: 10, from: "default" })), listPublishers: vi.fn(async (): Promise<unknown[]> => [{ id: "pub_abcdef123456" }]) }));
 vi.mock("@/lib/publishers/store", () => pubStore);
@@ -125,6 +130,25 @@ describe("Brand › Competitors and Who we watch", () => {
     pubStore.publishersWatchedLimit.mockResolvedValueOnce({ limit: 5, from: "plan" });
     html = await render("publishers");
     expect(html).not.toContain("Your plan watches");
+  });
+
+  it("with publisher reads on, says the brand's reads this month against its plan's, and each publisher's reads", async () => {
+    vi.stubEnv("PUBLISHERS_ENABLED", "true");
+    const off = await render("publishers");
+    expect(off).not.toContain("Reads used this month");
+    expect(read.publisherArticlesOn).not.toHaveBeenCalled();
+    expect(read.publisherReadsMonth).not.toHaveBeenCalled();
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "true");
+    read.publisherSummaries.mockResolvedValue([{ ...SUMMARY, articles: { read: 9, namesYou: 1, competitors: [{ name: "Heel Clinic", times: 3 }] } }]);
+    const on = await render("publishers");
+    expect(on).toContain("Reads used this month: 14 of 20");
+    expect(on).toContain("This month: 212 posts, 14 on your subjects, 9 articles read");
+    expect(on).toContain("Names you 1 time · Heel Clinic 3");
+    expect(read.publisherSummaries).toHaveBeenLastCalledWith(CTX, {}, { articles: true });
+    // A brand that can't use them: as before.
+    read.publisherArticlesOn.mockResolvedValueOnce(false);
+    read.publisherSummaries.mockResolvedValue([SUMMARY]);
+    expect(await render("publishers")).not.toContain("Reads used this month");
   });
 
   it("says Publishers isn't included for a brand without it, and keeps Competitors", async () => {

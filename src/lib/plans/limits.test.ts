@@ -214,11 +214,30 @@ describe("monthly caps and the watch limits (WATCH_LIMITS_ENABLED)", () => {
     vi.stubEnv("FEATURE_MONTHLY_LIMITS", "");
     expect(monthlyLimitOf(on("enterprise"), "competitor_articles")).toEqual({ limit: DEFAULT_MONTHLY_LIMITS.competitor_articles, from: "default" });
     for (const orgPlan of PLAN_COPIES) {
-      for (const key of ALL_KEYS.filter((k) => k !== "competitor_articles")) {
+      for (const key of ALL_KEYS.filter((k) => k !== "competitor_articles" && k !== "publisher_articles")) {
         expect(monthlyLimitOf(on(orgPlan), key), `${orgPlan} ${key}`).toEqual(beforeWatchLimits(on(orgPlan), key, true));
       }
     }
-    expect(WATCH_READS).toEqual({ competitor_articles: "competitors" });
+    expect(WATCH_READS).toEqual({ competitor_articles: "competitors", publisher_articles: "publishers" });
+  });
+
+  it("caps publisher articles at the plan's publisher reads with the switch on, and at 80 by default off", () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("FEATURE_MONTHLY_LIMITS", "");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    for (const orgPlan of PLAN_COPIES) expect(monthlyLimitOf(on(orgPlan), "publisher_articles"), String(orgPlan)).toEqual({ limit: 80, from: "default" });
+    expect(DEFAULT_MONTHLY_LIMITS.publisher_articles).toBe(80);
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    expect(monthlyLimitOf(on("free"), "publisher_articles")).toEqual({ limit: 10, from: "plan" });
+    expect(monthlyLimitOf(on("pro"), "publisher_articles")).toEqual({ limit: 20, from: "plan" });
+    expect(monthlyLimitOf(on("ultra"), "publisher_articles")).toEqual({ limit: 80, from: "plan" });
+    expect(monthlyLimitOf(on("enterprise"), "publisher_articles")).toEqual({ limit: 80, from: "default" });
+    // The brand's own cap and the copy's setting come where they always do; the two lists' caps never mix.
+    expect(monthlyLimitOf(on("free", { publisher_articles: 3, competitor_articles: 50 }), "publisher_articles")).toEqual({ limit: 3, from: "brand" });
+    expect(monthlyLimitOf(on("free", { publisher_articles: 3 }), "competitor_articles")).toEqual({ limit: 10, from: "plan" });
+    vi.stubEnv("FEATURE_MONTHLY_LIMITS", "publisher_articles=40");
+    expect(monthlyLimitOf(on("self_hosted"), "publisher_articles")).toEqual({ limit: 40, from: "copy" });
+    expect(monthlyLimitOf(on(undefined), "competitor_articles")).toEqual({ limit: DEFAULT_MONTHLY_LIMITS.competitor_articles, from: "default" });
   });
 
   it("lets the brand's own cap win over the plan's reads, a cap of 0 included", () => {

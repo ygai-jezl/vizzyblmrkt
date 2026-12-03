@@ -8,7 +8,7 @@ import { BRAND_KIT_PUBLISHERS_ROUTE } from "@/lib/content/brandKit";
 import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
 import type { WatchSource } from "@/lib/plans/limits";
 import type { PublisherDetail, PublisherSummary } from "@/lib/publishers/view";
-import { monthLine, publisherErrorText, unsortableText, watchedCountText, watchFullText } from "@/lib/publishers/words";
+import { monthLine, namesLine, publisherErrorText, readsMonthText, unsortableText, watchedCountText, watchFullText } from "@/lib/publishers/words";
 
 export { monthLine };
 
@@ -17,6 +17,8 @@ export { monthLine };
  * field by its address (a site, a section or a feed), and the publishers already watched, each
  * with this month's posts and how many are on your subjects. Kept apart from competitors: nothing
  * here goes on the brand map. Members read; admins watch, try again and open one to change it.
+ * With publisher reads (PUBLISHER_ARTICLES_ENABLED): the brand's reads this month against its plan's,
+ * and each publisher's articles read, how often they name you and the competitors they name most.
  */
 
 const LIST = "/api/admin/brand-kit/publishers";
@@ -39,6 +41,7 @@ export function PublishersPage({
   canEdit,
   watchLimit = { limit: PUBLISHER_LIMITS.MAX_PER_BRAND, from: "default" },
   signalLine = null,
+  reads: initialReads = null,
 }: {
   /** The list as the server read it; null to read it here (the page opened on another tab). */
   initial: PublisherSummary[] | null;
@@ -46,8 +49,11 @@ export function PublishersPage({
   watchLimit?: { limit: number; from: WatchSource };
   /** With watch limits, on a plan that watches fewer than the press signals need: the one line that says so. */
   signalLine?: string | null;
+  /** With publisher reads on: the brand's reads this month against its plan's. */
+  reads?: { used: number; limit: number } | null;
 }) {
   const [loaded, setLoaded] = useState<PublisherSummary[] | null>(initial);
+  const [reads, setReads] = useState(initialReads);
   const list = loaded ?? [];
   const setList = (next: (all: PublisherSummary[]) => PublisherSummary[]) => setLoaded((all) => next(all ?? []));
   const [address, setAddress] = useState("");
@@ -60,10 +66,12 @@ export function PublishersPage({
   useEffect(() => {
     if (initial !== null) return;
     let cancelled = false;
-    void api<{ publishers?: PublisherSummary[] }>(LIST).then((r) => {
+    void api<{ publishers?: PublisherSummary[]; reads?: { used: number; limit: number } }>(LIST).then((r) => {
       if (cancelled) return;
-      if (r.ok && r.data.publishers) setLoaded(r.data.publishers);
-      else setError(publisherErrorText(r.data));
+      if (r.ok && r.data.publishers) {
+        setLoaded(r.data.publishers);
+        setReads(r.data.reads ?? null);
+      } else setError(publisherErrorText(r.data));
     });
     return () => {
       cancelled = true;
@@ -88,7 +96,11 @@ export function PublishersPage({
         return;
       }
       // Keep this month's numbers as they were read; take the rest as it stands.
-      setLoaded((all) => (all ?? []).map((p) => (now.has(p.id) ? { ...now.get(p.id)!, postsThisMonth: p.postsThisMonth, onSubjectsThisMonth: p.onSubjectsThisMonth, pendingThisMonth: p.pendingThisMonth } : p)));
+      setLoaded((all) =>
+        (all ?? []).map((p) =>
+          now.has(p.id) ? { ...now.get(p.id)!, postsThisMonth: p.postsThisMonth, onSubjectsThisMonth: p.onSubjectsThisMonth, pendingThisMonth: p.pendingThisMonth, articles: p.articles } : p,
+        ),
+      );
     }, 15_000);
     return () => {
       cancelled = true;
@@ -164,9 +176,10 @@ export function PublishersPage({
       ) : null}
       {error ? <Banner tone="err">{error}</Banner> : null}
 
-      {counted || signalLine ? (
+      {counted || signalLine || reads ? (
         <div className="space-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
           {counted ? <p>{counted}</p> : null}
+          {reads ? <p>{readsMonthText(reads.used, reads.limit)}</p> : null}
           {signalLine ? <p>{signalLine}</p> : null}
         </div>
       ) : null}
@@ -191,7 +204,8 @@ export function PublishersPage({
                   <Badge tone={statusTone(p)}>{p.statusText}</Badge>
                 </span>
               </div>
-              {p.status === "watching" || p.postsThisMonth ? <p className="mt-2 text-sm">{monthLine(p)}</p> : null}
+              {p.status === "watching" || p.postsThisMonth ? <p className="mt-2 text-sm">{monthLine({ ...p, readThisMonth: p.articles?.read })}</p> : null}
+              {p.articles?.read ? <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-300">{namesLine(p.articles.namesYou, p.articles.competitors)}</p> : null}
               {unsortableText(p.unsortable) ? <p className="mt-1 text-xs text-neutral-500">{unsortableText(p.unsortable)}</p> : null}
               {p.problem === "check_failed" && p.problemText ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{p.problemText}</p> : null}
               {p.status === "needs_you" && p.problemText ? (

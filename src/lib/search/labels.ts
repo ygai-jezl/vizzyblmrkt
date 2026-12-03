@@ -24,6 +24,8 @@ export const KIND_LABEL: Record<IndexKind, string> = {
   raise_doc: "Deck",
   // People's words (ADR-0032): admins only, while SEARCH_KIND_VOICE_CHAT_ENABLED is on.
   voice_chat: "Voice chat",
+  // What the press wrote (PUBLISHER_ARTICLES_ENABLED): found only by a reader that names it, so in no group below.
+  publisher: "Publisher article",
 };
 
 /** The groups the panel's filters and the card's counts use, in order. */

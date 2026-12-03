@@ -4,11 +4,13 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import type { Publisher } from "@/lib/types/publisher";
-import { duePublishers, dueOf, patchBrandState, readBrandState } from "./brandState";
+import { cleanArticlesLeft } from "./articleIndex";
+import { duePublishers, dueRecordOf, patchBrandState, readBrandState } from "./brandState";
 import { cleanOldDays, cleanUpOverdue } from "./days";
-import { isPublishersEnabled } from "./flags";
+import { isPublisherArticlesEnabled, isPublishersEnabled } from "./flags";
 import { subjectsReady, type SubjectVectors } from "./match";
-import { advancePublisherSteps, nextStep, type Step, type StepDeps } from "./steps";
+import type { PublisherReadDeps, PublisherReadsResult } from "./reads";
+import { advancePublisherSteps, nextStep, type Step } from "./steps";
 
 /**
  * The scheduled side of Publishers (`publishers`, a job of the lifecycle tick, every 2 minutes,
@@ -25,12 +27,16 @@ import { advancePublisherSteps, nextStep, type Step, type StepDeps } from "./ste
  * 3. on a scan tick, spare time matches posts still waiting, for brands that have subjects to
  *    match against (looked at once a tick).
  *
+ * With PUBLISHER_ARTICLES_ENABLED, publisher reads (src/lib/publishers/reads.ts) start right after
+ * the clean up, for the brands that may use Publishers and Publisher articles, and run beside the
+ * checks: a run with many checks due never leaves them waiting, and they never hold the checks up.
+ *
  * Nothing is started with too little time left, and one publisher's failure never stops the rest.
  * A brand's subject vectors are made once a run and shared by its publishers. The run's line in the
  * log says how many were due and how many ran, and how much the heap grew, as the loops lane's does.
  */
 
-export interface PublisherTickDeps extends StepDeps {
+export interface PublisherTickDeps extends PublisherReadDeps {
   listTenants?: () => Promise<Tenant[]>;
   /** The instance's memory, for the log line. */
   memory?: () => { heapUsed: number };
@@ -51,6 +57,8 @@ export interface PublisherTickResult {
   cleaned: number;
   scanned: boolean;
   heapDeltaMiB: number;
+  /** Publisher reads this run (PUBLISHER_ARTICLES_ENABLED); absent with the switch off. */
+  articles?: PublisherReadsResult;
 }
 
 const TICK_MS = 120_000;
@@ -135,11 +143,26 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
     try {
       // A brand that lost the grant, or this copy's Publishers, is cleaned only when it has old days.
       if (!grantedIds.has(t.id) && !(await cleanUpOverdue(ctx, clock(), deps))) continue;
+      // Articles of publishers stopped while they couldn't be removed, whatever the reads' switch
+      // says: first, and on their own, so a failure of the days' clean up never skips them.
+      await cleanArticlesLeft(ctx, { db: deps.db, search: deps.search, embedSearch: deps.embed }).catch((err: unknown) =>
+        console.warn(`[publishers] ${t.id} articles left not cleaned: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`),
+      );
       result.cleaned += await cleanOldDays(ctx, clock(), deps);
     } catch (err) {
       console.warn(`[publishers] ${t.id} clean up failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     }
   }
+
+  // Publisher reads start now, beside everything below, for brands that may use them too.
+  const reading = isPublisherArticlesEnabled()
+    ? import("./reads")
+        .then(({ runPublisherReads }) => runPublisherReads(granted.filter((t) => tenantMayUse(t, "publisher_articles")), opts, deps))
+        .catch((err: unknown) => {
+          console.warn(`[publishers] reads failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+          return null;
+        })
+    : null;
 
   // 2. What is due, across brands, 8 at once: one small read each, its publishers only when due.
   const due: Due[] = [];
@@ -156,7 +179,7 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
       const rows: Publisher[] = await duePublishers(ctx, deps);
       result.read += 1;
       // A scan, or a brand with no record yet, puts the brand's due record right.
-      if (scan || !state) await patchBrandState(ctx, dueOf(rows), deps).catch(() => undefined);
+      if (scan || !state) await patchBrandState(ctx, dueRecordOf(rows), deps).catch(() => undefined);
       for (const p of rows) {
         const step = nextStep(p, nowMs);
         if (step) due.push({ ctx, id: p.id, step, at: p.nextCheckAt ?? p.createdAt });
@@ -200,6 +223,10 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
         console.warn(`[publishers] ${ctx.tenantId}/${id} matching failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
       }
     }
+  }
+  if (reading) {
+    const articles = await reading;
+    if (articles) result.articles = articles;
   }
   result.heapDeltaMiB = Math.round(((memory().heapUsed - before) / MIB) * 10) / 10;
   return result;

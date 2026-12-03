@@ -7,14 +7,17 @@ import { Badge, Banner, Button, Field, Section, inputClass } from "@/components/
 import { BRAND_KIT_PUBLISHERS_TAB } from "@/lib/content/brandKit";
 import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
 import type { PublisherDetail as Detail } from "@/lib/publishers/view";
-import { NOT_SORTED, publisherErrorText, unsortableText } from "@/lib/publishers/words";
+import { namesLine, NONE_READ_YET, NOT_SORTED, publisherErrorText, unsortableText } from "@/lib/publishers/words";
 import { monthLine, shortDay } from "./PublishersPage";
 
 /**
  * Brand › Who we watch › one publisher: its status and feed, this month's posts and the subjects
  * they were on, its latest posts (each title linked to the post, with the subjects it is about),
  * and its settings: rename, change the address (its feed is found again), check now, pause or
- * resume, stop watching. Members read; admins change it.
+ * resume, stop watching. Members read; admins change it. With publisher reads
+ * (PUBLISHER_ARTICLES_ENABLED), What they wrote: the articles read, newest first, each with the
+ * question it answers, its main points in our words, its figures and where each comes from, and
+ * who it names.
  */
 
 const FEED_KIND: Record<Detail["feedKind"], string> = { feed: "Feed", news_sitemap: "News sitemap" };
@@ -79,7 +82,8 @@ export function PublisherDetail({ initial, canEdit }: { initial: Detail; canEdit
       ) : null}
 
       <Section title="This month">
-        <p className="text-sm">{monthLine(p)}</p>
+        <p className="text-sm">{monthLine({ ...p, readThisMonth: p.articles?.read })}</p>
+        {p.articles?.read ? <p className="text-xs text-neutral-600 dark:text-neutral-300">{namesLine(p.articles.namesYou, p.articles.competitors)}</p> : null}
         {unsortableText(p.unsortable) ? <p className="text-xs text-neutral-500">{unsortableText(p.unsortable)}</p> : null}
         {p.topSubjects.length ? (
           <ul className="space-y-0.5 text-sm text-neutral-600 dark:text-neutral-300">
@@ -130,6 +134,47 @@ export function PublisherDetail({ initial, canEdit }: { initial: Detail; canEdit
           <p className="text-sm text-neutral-500">No posts counted yet.</p>
         )}
       </Section>
+
+      {p.wrote ? (
+        <Section title="What they wrote" description="The articles we read in full, newest first: what each answers, its main points in our words, its figures and who it names. We keep these, never the article's text.">
+          {p.wrote.length ? (
+            <ul className="space-y-4">
+              {p.wrote.map((a) => (
+                <li key={a.id} className="space-y-1 text-sm">
+                  <p>
+                    <a href={a.url} target="_blank" rel="noopener noreferrer nofollow" className="font-medium underline decoration-neutral-300 hover:decoration-neutral-600">
+                      {a.title || a.url}
+                    </a>
+                    <span className="text-xs text-neutral-500"> · {shortDay(`${a.day}T12:00:00Z`)}</span>
+                  </p>
+                  {a.question ? <p className="text-neutral-700 dark:text-neutral-300">Answers: {a.question}</p> : null}
+                  {a.points.length ? (
+                    <ul className="list-disc space-y-0.5 pl-5 text-neutral-600 dark:text-neutral-300">
+                      {a.points.map((pt) => (
+                        <li key={pt}>{pt}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {a.figures.length ? (
+                    <ul className="space-y-0.5 text-xs text-neutral-600 dark:text-neutral-300">
+                      {a.figures.map((f, i) => (
+                        <li key={`${f.figure}-${i}`}>
+                          <strong>{f.figure}</strong> {f.about} <span className="text-neutral-500">· {f.from}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {a.namesYou || a.names.length ? (
+                    <p className="text-xs text-neutral-500">Names: {[...(a.namesYou ? ["you"] : []), ...a.names].join(", ")}</p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-neutral-500">{NONE_READ_YET}</p>
+          )}
+        </Section>
+      ) : null}
 
       {canEdit ? (
         <div className="space-y-4">

@@ -23,10 +23,10 @@ describe("plan change previews", () => {
     const lost = c.features.filter((f) => f.before && !f.after).map((f) => f.feature);
     expect(lost).toEqual(expect.arrayContaining(["next_up", "competitors"]));
     // Every metered feature but Talk with Vizzy by voice, which every plan includes, the four
-    // checked with AI credits, which no plan takes while those are off, and Publishers, listed only
-    // while PUBLISHERS_ENABLED is on (off, a move reads as it did before Publishers).
+    // checked with AI credits, which no plan takes while those are off, and Publishers and Publisher
+    // articles, listed only while their switches are on (off, a move reads as it did before them).
     const checked = ["company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"];
-    expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice" && f !== "publishers" && !checked.includes(f)).sort());
+    expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice" && f !== "publishers" && f !== "publisher_articles" && !checked.includes(f)).sort());
     // With AI credits on, Free also leaves out company lookups and learning an app again.
     vi.stubEnv("USAGE_METER_ENABLED", "true");
     vi.stubEnv("PLANS_ENABLED", "true");
@@ -278,6 +278,28 @@ describe("plan change previews with the watch limits (WATCH_LIMITS_ENABLED)", ()
     // Free to Pro: one more publisher; a brand's own number holds on both.
     expect(accessChanges(brand({ orgPlan: "free" }), "pro").watched).toContainEqual({ list: "publishers", before: 1, after: 2, beforeFrom: "plan", afterFrom: "plan" });
     expect(accessChanges(brand({ orgPlan: "ultra", featureLimits: { publishers_watched: 4 } }), "pro").watched?.map((w) => w.list)).toEqual(["competitors"]);
+  });
+
+  it("lists Publisher articles and their reads cap only with PUBLISHER_ARTICLES_ENABLED on (off, every move reads as before)", () => {
+    vi.stubEnv("COMPETITORS_ENABLED", "true");
+    vi.stubEnv("PUBLISHERS_ENABLED", "true");
+    const off = accessChanges(brand({ orgPlan: "ultra" }), "pro");
+    expect(off.features.map((f) => f.feature)).not.toContain("publisher_articles");
+    expect(off.caps.map((c) => c.feature)).not.toContain("publisher_articles");
+    expect(accessChanges(brand({ orgPlan: "pro" }), "free").caps.map((c) => c.feature)).not.toContain("publisher_articles");
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "true");
+    const on = accessChanges(brand({ orgPlan: "ultra" }), "pro");
+    // Pro watches publishers, so it keeps reading them, at its own reads.
+    expect(on.features.map((f) => f.feature)).not.toContain("publisher_articles");
+    expect(on.caps).toContainEqual({ feature: "publisher_articles", before: 80, after: 20, beforeFrom: "plan", afterFrom: "plan" });
+    expect(accessChangeLines(on)).toContain("publisher_articles cap lowered from 80 to 20 a month (from the plan's cap)");
+    // Without the watch limits, Pro has no Publishers, so it loses both, each saying what stops.
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    const lost = accessChanges(brand({ orgPlan: "ultra" }), "pro");
+    expect(lost.features.find((f) => f.feature === "publisher_articles")).toEqual({ feature: "publisher_articles", before: true, after: false, hidden: EXCLUDED_EFFECT.publisher_articles });
+    // Granted Publisher articles alone: lost with the Publishers they need.
+    const alone = accessChanges(brand({ orgPlan: "ultra", grantedFeatures: ["publisher_articles"] }), "pro");
+    expect(alone.features.find((f) => f.feature === "publisher_articles")?.hidden).toBe("It needs Publishers (publishers), which is lost too.");
   });
 
   it("prints the switch it read with the other settings", () => {

@@ -110,6 +110,15 @@ const ctxOf = (t: Tenant): TenantContext => ({ tenantId: t.id, region: t.region,
 const SETTLED: ReadonlySet<string> = new Set(["read", "failed", "skipped"]);
 const lower = (s: string) => s.trim().toLowerCase();
 
+/** A day's posts on the brand's subjects per watched publisher, as `readDone` keeps them: "pub_a:3,pub_b:1", or "" for none. Pure. */
+export function readDoneMark(byPublisher: ReadonlyMap<string, number> | undefined): string {
+  return [...(byPublisher ?? new Map<string, number>())]
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([pid, n]) => `${pid}:${n}`)
+    .join(",");
+}
+
 /** Whether a record's post may be claimed now: waiting for another try, or held by a read that stopped. */
 function claimable(st: ArticleState, nowMs: number): boolean {
   return st.status === "reading" && (!st.leaseUntil || Date.parse(st.leaseUntil) <= nowMs);
@@ -155,8 +164,8 @@ async function recordOf(ctx: TenantContext, post: Matched, onDay: ReadonlyMap<st
 /**
  * The brand's matched posts waiting to be read, newest day first, at most `want`: from the last
  * QUEUE_DAYS days, of the watched publishers given. A day is read only when its counters hold posts
- * on the brand's subjects and its `readDone` count differs; a day whose every such post is read,
- * skipped or failed is marked done with that count. A post with a record under any publisher that
+ * on the brand's subjects and its `readDone` mark (those counts per watched publisher) differs; a
+ * day whose every such post is read, skipped or failed is marked done with that mark. A post with a record under any publisher that
  * carried it, made on any day, is that record's: it is never claimed under a second id.
  */
 export async function queuedPosts(ctx: TenantContext, watching: readonly Publisher[], nowMs: number, want: number, deps: PublisherReadDeps = {}): Promise<QueuedPost[]> {
@@ -165,22 +174,23 @@ export async function queuedPosts(ctx: TenantContext, watching: readonly Publish
   const days = lastDays(nowMs, QUEUE_DAYS).reverse();
   const inWindow = new Set(days);
   const [rows, state] = await Promise.all([readCounters(ctx, [...new Set(days.map((d) => d.slice(0, 7)))], deps), readBrandState(ctx, deps).catch(() => null)]);
-  const onByDay = new Map<string, number>();
+  // Each day's posts on the brand's subjects, per watched publisher (every document of the day).
+  const onByDay = new Map<string, Map<string, number>>();
   for (const r of rows) {
     if (!inWindow.has(r.day)) continue;
-    let n = 0;
-    for (const [pid, c] of Object.entries(r.c)) if (ids.has(pid)) n += c.o;
-    onByDay.set(r.day, (onByDay.get(r.day) ?? 0) + n);
+    const day = onByDay.get(r.day) ?? new Map<string, number>();
+    for (const [pid, c] of Object.entries(r.c)) if (ids.has(pid) && c.o) day.set(pid, (day.get(pid) ?? 0) + c.o);
+    onByDay.set(r.day, day);
   }
   const before = state?.readDone ?? {};
-  const done: Record<string, number> = Object.fromEntries(Object.entries(before).filter(([d]) => inWindow.has(d)));
+  const done: Record<string, string> = Object.fromEntries(Object.entries(before).filter(([d]) => inWindow.has(d)));
   let changed = Object.keys(done).length !== Object.keys(before).length;
   const out: QueuedPost[] = [];
   // Posts looked at this run, by hash: an undated post may be counted on two days.
   const seen = new Set<string>();
   for (const day of days) {
     if (out.length >= want) break;
-    const on = onByDay.get(day) ?? 0;
+    const on = readDoneMark(onByDay.get(day));
     if (!on || done[day] === on) continue;
     const posts = matchedOn(await readDayPosts(ctx, [day], deps), ids);
     const states = new Map((await articleStatesOnDay(ctx, day, deps)).map((s) => [s.id, s]));

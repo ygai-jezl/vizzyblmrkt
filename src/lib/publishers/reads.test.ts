@@ -205,7 +205,7 @@ describe("publisher reads", () => {
     await post(A, TODAY, "knees", ["sub_runs01"]);
     await run();
     expect(await run()).toMatchObject({ queued: 0, started: 0 });
-    expect((await readBrandState(A, { db }))?.readDone).toEqual({ [TODAY]: 1 });
+    expect((await readBrandState(A, { db }))?.readDone).toEqual({ [TODAY]: `${PUB}:1` });
     // A done day isn't read again: its posts stay unread by the queue.
     const reads = db.collectionCalls("publisher_days");
     expect(await queuedPosts(A, [{ id: PUB } as never], t, 5, deps)).toEqual([]);
@@ -215,6 +215,22 @@ describe("publisher reads", () => {
     t += 5 * 86_400_000;
     expect((await run()).started).toBe(0);
     expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a day again when one publisher's posts on your subjects move, even if the day's total doesn't", async () => {
+    seedPublisher(A, "pub_bbbbbbbbbbbb", { name: "Health Desk Running" });
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    await run();
+    // The next look finds nothing left that day, and marks it done.
+    await run();
+    expect((await readBrandState(A, { db }))?.readDone[TODAY]).toBe(`${PUB}:1`);
+    // The first publisher is paused, and the other has a new post on your subjects that day: one each way.
+    await forTenant(A, db).publishers.update(PUB, { status: "paused" });
+    const hips = await post(A, TODAY, "hips", ["sub_runs01"], "pub_bbbbbbbbbbbb");
+    expect(await run()).toMatchObject({ started: 1, read: 1 });
+    expect((await article(hips))?.status).toBe("read");
+    await run();
+    expect((await readBrandState(A, { db }))?.readDone[TODAY]).toBe("pub_bbbbbbbbbbbb:1");
   });
 
   it("reads a post carried by two publishers once, under the first that is watched", async () => {

@@ -57,6 +57,8 @@ export interface PublisherTickResult {
   cleaned: number;
   /** Brands whose suggested publishers were worked out this run (one at most). */
   suggested: number;
+  /** Brands whose suggestions failed this run (apart from `failed`, which counts the checks). */
+  suggestFailed: number;
   scanned: boolean;
   heapDeltaMiB: number;
 }
@@ -122,7 +124,7 @@ interface Due {
 const ctxOf = (t: Tenant): TenantContext => ({ tenantId: t.id, region: t.region, source: "system" });
 
 export async function runPublisherChecks(opts: { deadlineMs: number }, deps: PublisherTickDeps = {}): Promise<PublisherTickResult> {
-  const result: PublisherTickResult = { brands: 0, read: 0, due: 0, setups: 0, checks: 0, drained: 0, failed: 0, cleaned: 0, suggested: 0, scanned: false, heapDeltaMiB: 0 };
+  const result: PublisherTickResult = { brands: 0, read: 0, due: 0, setups: 0, checks: 0, drained: 0, failed: 0, cleaned: 0, suggested: 0, suggestFailed: 0, scanned: false, heapDeltaMiB: 0 };
   if (!isPublishersEnabled()) return result;
   const memory = deps.memory ?? (() => process.memoryUsage());
   const before = memory().heapUsed;
@@ -214,7 +216,7 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
   if (isPublisherSuggestEnabled()) {
     const run = await suggestInSpareTime(granted, opts.deadlineMs, { ...deps.suggest, db: deps.db, now: deps.now ?? (() => new Date(clock())), clock });
     result.suggested = run.suggested;
-    result.failed += run.failed;
+    result.suggestFailed = run.failed;
   }
   result.heapDeltaMiB = Math.round(((memory().heapUsed - before) / MIB) * 10) / 10;
   return result;

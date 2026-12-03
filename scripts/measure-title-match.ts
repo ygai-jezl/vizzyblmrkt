@@ -93,7 +93,7 @@ const short = (s: string) => s.slice(0, 60);
 
 async function main() {
   const [yes, no] = await Promise.all([sims(ABOUT), sims(NOT_ABOUT)]);
-  console.log(`\nTITLE_MATCH: a post title against a subject it is about, and one it isn't (today ${TITLE_MATCH}, provisional)`);
+  console.log(`\nTITLE_MATCH: a post title against a subject it is about, and one it isn't (today ${TITLE_MATCH}, measured 3 Dec 2026)`);
   console.log(`  must match: ${Math.min(...yes)} to ${Math.max(...yes)}`);
   ABOUT.forEach(([title, subject], i) => console.log(`    ${yes[i]!.toFixed(3)} ${yes[i]! >= TITLE_MATCH ? "match" : "MISS "} ${short(title)} | ${subject.name}`));
   console.log(`  must stay apart: ${Math.min(...no)} to ${Math.max(...no)}`);

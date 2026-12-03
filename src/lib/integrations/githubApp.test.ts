@@ -1,10 +1,19 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { generateKeyPairSync, createVerify } from "node:crypto";
 import {
+  __resetDeliveryCaches,
+  appDeliveryReads,
   appJwt,
   authorizeUrl,
   canSeeWholeInstall,
+  DELIVERY_TOKEN_PERMISSIONS,
+  deliveryToken,
+  forgetDeliveryToken,
   getInstallationAccount,
+  hasDeliveryReads,
+  installationDeliveryGate,
+  installationPermissions,
+  mintDeliveryToken,
   githubAppConfig,
   installRepoCounts,
   installUrl,
@@ -283,5 +292,146 @@ describe("linking an install that already exists (GITHUB_APP_LINK_ENABLED)", () 
       expect(manageUrlFor({ kind: "app" }, cfg)).toBe(picker);
       expect(storedSettingsUrl({ kind: "oauth", installationId: 77, accountType: "User" })).toBeNull();
     });
+  });
+});
+
+describe("Work's delivery line (read only, never code)", () => {
+  afterEach(() => __resetDeliveryCaches());
+
+  const ALL = { contents: "read", metadata: "read", pull_requests: "read", checks: "read", statuses: "read" };
+  const OLD = { contents: "read", metadata: "read" };
+  const HOUR = "2026-12-03T12:00:00Z";
+  const T = Date.parse("2026-12-03T11:00:00Z");
+
+  /** GitHub as the app: GET /app, GET the install, and the mint. */
+  const github = (o: { app?: Record<string, string>; install?: Record<string, string>; installStatus?: number; mintStatus?: number; suspended?: boolean } = {}) =>
+    fakeFetch((url) => {
+      if (url === "https://api.github.com/app") return { status: 200, body: { slug: "yougrow-connect", permissions: o.app ?? ALL } };
+      if (url.endsWith("/access_tokens")) {
+        return o.mintStatus ? { status: o.mintStatus, body: { message: "There is at least one repository that does not exist or is not accessible to the parent installation." } } : { status: 201, body: { token: "ghs_delivery", expires_at: HOUR } };
+      }
+      if (url.startsWith("https://api.github.com/app/installations/")) {
+        if (o.installStatus) return { status: o.installStatus, body: {} };
+        return { status: 200, body: { account: { login: "acme", type: "Organization" }, permissions: o.install ?? ALL, ...(o.suspended ? { suspended_at: "2026-12-01T00:00:00Z" } : {}) } };
+      }
+      return { status: 500, body: {} };
+    });
+
+  it("mints a token for one repository that reads pull requests, checks, commit statuses and metadata, and never contents", async () => {
+    const { f, calls } = github();
+    expect(await mintDeliveryToken(77, 101, cfg, f, { now: () => T })).toEqual({ token: "ghs_delivery", expiresAt: HOUR });
+    expect(calls[0]!.url).toBe("https://api.github.com/app/installations/77/access_tokens");
+    const body = JSON.parse(String(calls[0]!.init?.body));
+    expect(body).toEqual({ repository_ids: [101], permissions: { metadata: "read", pull_requests: "read", checks: "read", statuses: "read" } });
+    expect(body.permissions).not.toHaveProperty("contents");
+    expect(Object.values(DELIVERY_TOKEN_PERMISSIONS).every((v) => v === "read")).toBe(true);
+  });
+
+  it("keeps the token until 10 minutes before it expires, per repository, and drops it on a 401", async () => {
+    const { f, calls } = github();
+    await mintDeliveryToken(77, 101, cfg, f, { now: () => T });
+    await mintDeliveryToken(77, 101, cfg, f, { now: () => T + 49 * 60_000 });
+    expect(calls).toHaveLength(1);
+    await mintDeliveryToken(77, 102, cfg, f, { now: () => T });
+    expect(calls).toHaveLength(2);
+    await mintDeliveryToken(77, 101, cfg, f, { now: () => T + 50 * 60_000 });
+    expect(calls).toHaveLength(3);
+    forgetDeliveryToken(77, 101);
+    await mintDeliveryToken(77, 101, cfg, f, { now: () => T });
+    expect(calls).toHaveLength(4);
+  });
+
+  it("leaves the knowledge token as it was: contents and metadata, or metadata alone", async () => {
+    const { f, calls } = fakeFetch(() => ({ status: 201, body: { token: "ghs_x" } }));
+    await mintInstallationToken(77, cfg, f);
+    await mintInstallationToken(77, cfg, f, { metadataOnly: true });
+    expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({ permissions: { contents: "read", metadata: "read" } });
+    expect(JSON.parse(String(calls[1]!.init?.body))).toEqual({ permissions: { metadata: "read" } });
+  });
+
+  it("asks GitHub, as the app, whether the App itself has the three reads, and keeps the answer 10 minutes", async () => {
+    const yes = github();
+    expect(await appDeliveryReads(cfg, yes.f, { now: () => T })).toBe(true);
+    expect(yes.calls[0]!.url).toBe("https://api.github.com/app");
+    expect(new Headers(yes.calls[0]!.init?.headers).get("authorization")).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+    __resetDeliveryCaches();
+    const no = github({ app: OLD });
+    expect(await appDeliveryReads(cfg, no.f, { now: () => T })).toBe(false);
+    expect(await appDeliveryReads(cfg, no.f, { now: () => T + 9 * 60_000 })).toBe(false);
+    expect(no.calls).toHaveLength(1);
+    await appDeliveryReads(cfg, no.f, { now: () => T + 11 * 60_000 });
+    expect(no.calls).toHaveLength(2);
+    __resetDeliveryCaches();
+    await expect(appDeliveryReads(cfg, fakeFetch(() => ({ status: 502, body: {} })).f)).rejects.toThrow("github_app_read_failed:502");
+  });
+
+  it("reads an install's permissions with the same call as its account", async () => {
+    const { f, calls } = github({ install: OLD });
+    expect(await installationPermissions(77, cfg, f)).toEqual({
+      ok: true,
+      account: { accountLogin: "acme", accountType: "Organization" },
+      permissions: OLD,
+      suspended: false,
+    });
+    expect(await getInstallationAccount(77, cfg, f)).toEqual({ accountLogin: "acme", accountType: "Organization" });
+    expect(calls.map((c) => c.url)).toEqual(["https://api.github.com/app/installations/77", "https://api.github.com/app/installations/77"]);
+    expect(await installationPermissions(77, cfg, github({ installStatus: 404 }).f)).toEqual({ ok: false, status: 404 });
+  });
+
+  it("needs every one of the three reads", () => {
+    expect(hasDeliveryReads(ALL)).toBe(true);
+    expect(hasDeliveryReads(OLD)).toBe(false);
+    expect(hasDeliveryReads({ ...ALL, statuses: "none" } as Record<string, string>)).toBe(false);
+    expect(hasDeliveryReads(null)).toBe(false);
+  });
+
+  it("tells the three cases apart: the App, the install, then the repository", async () => {
+    // The App doesn't ask for the reads: no install call and no mint.
+    const app = github({ app: OLD });
+    expect(await installationDeliveryGate(77, cfg, app.f)).toEqual({ ok: false, why: "app_missing", code: "github_app_missing_reads", account: null });
+    expect(app.calls.map((c) => c.url)).toEqual(["https://api.github.com/app"]);
+    __resetDeliveryCaches();
+
+    // The install hasn't accepted them: no mint.
+    const install = github({ install: OLD });
+    expect(await installationDeliveryGate(77, cfg, install.f)).toEqual({ ok: false, why: "permission", code: "github_installation_missing_reads", account: "acme" });
+    expect(install.calls.some((c) => c.url.endsWith("/access_tokens"))).toBe(false);
+    __resetDeliveryCaches();
+
+    // Both pass, and the mint answers 422: the repository is off the install.
+    const off = github({ mintStatus: 422 });
+    expect(await installationDeliveryGate(77, cfg, off.f)).toEqual({ ok: true, account: "acme" });
+    expect(await deliveryToken(77, 101, cfg, off.f)).toEqual({ ok: false, why: "not_installed", code: "github_delivery_token_failed:422" });
+    __resetDeliveryCaches();
+
+    expect(await deliveryToken(77, 101, cfg, github().f, { now: () => T })).toEqual({ ok: true, token: "ghs_delivery" });
+    expect(await deliveryToken(77, 101, cfg, github({ mintStatus: 500 }).f, { now: () => T + 3_600_000 })).toEqual({ ok: false, why: "error", code: "github_delivery_token_failed:500" });
+  });
+
+  it("reads an install that is gone as not installed, and a suspended one or an outage as an error", async () => {
+    expect(await installationDeliveryGate(77, cfg, github({ installStatus: 404 }).f)).toMatchObject({ ok: false, why: "not_installed" });
+    expect(await installationDeliveryGate(77, cfg, github({ installStatus: 502 }).f)).toEqual({ ok: false, why: "error", code: "github_installation_failed:502", account: null });
+    expect(await installationDeliveryGate(77, cfg, github({ suspended: true }).f)).toEqual({ ok: false, why: "error", code: "github_installation_suspended", account: "acme" });
+    __resetDeliveryCaches();
+    expect(await installationDeliveryGate(77, cfg, fakeFetch(() => ({ status: 503, body: {} })).f)).toEqual({ ok: false, why: "error", code: "github_app_read_failed:503", account: null });
+  });
+
+  it("starts no call past the deadline, and gives codes only, never a URL or a repository", async () => {
+    const { f, calls } = github();
+    expect(await installationDeliveryGate(77, cfg, f, { deadline: T - 1, now: () => T })).toEqual({ ok: false, why: "error", code: "github_delivery_deadline", account: null });
+    expect(await deliveryToken(77, 101, cfg, f, { deadline: T, now: () => T })).toEqual({ ok: false, why: "error", code: "github_delivery_deadline" });
+    expect(calls).toHaveLength(0);
+    const err = await mintDeliveryToken(77, 101, cfg, github({ mintStatus: 403 }).f).catch((e: Error) => e);
+    expect((err as Error).message).toBe("github_delivery_token_failed:403");
+    expect((err as Error).message).not.toMatch(/https?:|\/|acme/);
+    await expect(mintDeliveryToken(77, 0, cfg, f)).rejects.toThrow("github_delivery_token_refused");
+  });
+
+  it("gives up after the time it is given", async () => {
+    const hang = (async (_u: string, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof fetch;
+    const t0 = Date.now();
+    expect(await deliveryToken(77, 101, cfg, hang, { deadline: Date.now() + 30 })).toEqual({ ok: false, why: "error", code: "github_delivery_timeout" });
+    expect(Date.now() - t0).toBeLessThan(2_000);
   });
 });

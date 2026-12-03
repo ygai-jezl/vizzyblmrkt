@@ -1,0 +1,319 @@
+import { stampedRefs } from "@/lib/work/delivery/stamp";
+
+/**
+ * Work's delivery line (ADR-0038): the GitHub reads, with a delivery token from mintDeliveryToken
+ * (githubApp.ts), which reads pull requests, checks, commit statuses and metadata for one repository
+ * and never code. Pure: fetch, the clock and the deadline are injected, and nothing is kept here.
+ *
+ * - Every request sends If-None-Match with the caller's ETag, and a 304 reads as unchanged.
+ * - A pull request's description is read only for its `Work task:` refs and then dropped; its
+ *   author, comments and files are never read.
+ * - Rate limits: a 403 or 429 that GitHub marks as one (no requests left, or Retry-After), or a
+ *   429 with a reset, reads as slow_down with the time to try again. An answer with under 100
+ *   requests left still reads, and says when to slow down.
+ * - Errors and their codes never carry a URL or a repository path, such as `github_pull_failed:404`.
+ */
+
+type Fetch = typeof fetch;
+
+const API = "https://api.github.com";
+const HEADERS = {
+  Accept: "application/vnd.github+json",
+  "X-GitHub-Api-Version": "2022-11-28",
+  "User-Agent": "YouGrow-Delivery",
+};
+
+/** Requests left below which the reader says to slow down. */
+export const SLOW_DOWN_BELOW = 100;
+/** A pull request title is kept to this many characters, on one line. */
+export const MAX_TITLE = 200;
+const MAX_BASE = 100;
+const MAX_ETAG = 200;
+const MIN_WAIT_MS = 60_000;
+
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const NAME = /^[A-Za-z0-9._-]{1,100}$/;
+const SHA = /^[0-9a-f]{40}$/;
+
+export interface DeliveryReadOpts {
+  /** A delivery token from mintDeliveryToken. */
+  token: string;
+  fetch?: Fetch;
+  /** Milliseconds since the epoch past which no call starts or runs on. */
+  deadline?: number;
+  now?: () => number;
+  /** Called on any 401, so the caller drops the token it keeps (forgetDeliveryToken). */
+  onUnauthorized?: () => void;
+}
+
+/** A read that didn't give a value. */
+export type DeliveryReadFailure =
+  | { kind: "not_found"; code: string }
+  | { kind: "slow_down"; until: string; code: string }
+  | { kind: "error"; code: string };
+
+/** A read: its value with the ETag to send next time, unchanged since that ETag, or why not. */
+export type DeliveryRead<T> =
+  | { kind: "ok"; value: T; etag: string | null; slowDownUntil: string | null }
+  | { kind: "unchanged"; slowDownUntil: string | null }
+  | DeliveryReadFailure;
+
+export type PullState = "draft" | "open" | "merged" | "closed";
+
+/** What the line keeps from one pull request read. Never the description, author or files. */
+export interface PullReading {
+  state: PullState;
+  merged: boolean;
+  mergedAt: string | null;
+  /** The merge commit, only once merged. */
+  mergeCommit: string | null;
+  headSha: string | null;
+  base: string | null;
+  /** At most MAX_TITLE characters on one line, with control characters taken out. */
+  title: string;
+  /** The task refs the description's `Work task:` lines name (stamp.ts). */
+  stampedRefs: number[];
+}
+
+export type ChecksState = "none" | "running" | "waiting" | "passing" | "failing";
+
+/** One commit's checks, counted: check runs, plus the combined status when it has any. */
+export interface ChecksReading {
+  state: ChecksState;
+  passed: number;
+  failed: number;
+  running: number;
+  total: number;
+  /** A check suite whose workflows wait for someone to approve them on GitHub. */
+  waiting: boolean;
+}
+
+export interface ChecksEtags {
+  runs?: string | null;
+  suites?: string | null;
+  status?: string | null;
+}
+
+/** A checks read: the counts with the ETags to send next time, unchanged, or why not. */
+export type ChecksRead =
+  | { kind: "ok"; value: ChecksReading; etags: ChecksEtags; slowDownUntil: string | null }
+  | { kind: "unchanged"; slowDownUntil: string | null }
+  | DeliveryReadFailure;
+
+/** One line, no control or separator characters, cut to `max` characters (whole code points). */
+export function oneLineTitle(v: unknown, max = MAX_TITLE): string {
+  if (typeof v !== "string") return "";
+  const clean = v
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const points = Array.from(clean);
+  return points.length > max ? points.slice(0, max).join("").trimEnd() : clean;
+}
+
+const etagOf = (res: Response): string | null => {
+  const e = res.headers.get("etag");
+  return e && e.length <= MAX_ETAG ? e : null;
+};
+
+const isoOf = (v: unknown): string | null => {
+  if (typeof v !== "string") return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
+
+const shaOf = (v: unknown): string | null => (typeof v === "string" && SHA.test(v) ? v : null);
+
+/** When to try again from GitHub's rate headers, or null when the answer isn't a rate limit. */
+function rateLimitedUntil(res: Response, now: number): string | null {
+  if (res.status !== 403 && res.status !== 429) return null;
+  const retryAfter = Number(res.headers.get("retry-after"));
+  const remaining = res.headers.get("x-ratelimit-remaining");
+  const reset = Number(res.headers.get("x-ratelimit-reset"));
+  let at: number | null = null;
+  if (Number.isFinite(retryAfter) && retryAfter > 0) at = now + retryAfter * 1000;
+  else if ((remaining === "0" || res.status === 429) && Number.isFinite(reset) && reset > 0) at = reset * 1000;
+  else if (res.status === 429) at = now;
+  if (at === null) return null;
+  return new Date(Math.max(at, now + MIN_WAIT_MS)).toISOString();
+}
+
+/** When to slow down from an answer that went through with few requests left, or null. */
+function lowRateUntil(res: Response, now: number): string | null {
+  const remaining = Number(res.headers.get("x-ratelimit-remaining") ?? NaN);
+  if (!Number.isFinite(remaining) || remaining >= SLOW_DOWN_BELOW) return null;
+  const reset = Number(res.headers.get("x-ratelimit-reset"));
+  const at = Number.isFinite(reset) && reset > 0 ? reset * 1000 : now + 15 * 60_000;
+  return new Date(Math.max(at, now + MIN_WAIT_MS)).toISOString();
+}
+
+type Raw = { kind: "ok"; res: Response; body: unknown } | { kind: "unchanged"; res: Response } | DeliveryReadFailure;
+
+/** One GET, classified. `what` names the read in codes, such as `pull`. */
+async function get(path: string, etag: string | null | undefined, what: string, opts: DeliveryReadOpts): Promise<Raw> {
+  const now = opts.now ?? Date.now;
+  const left = opts.deadline === undefined ? 10_000 : Math.min(10_000, opts.deadline - now());
+  if (left <= 0) return { kind: "error", code: `github_${what}_failed:deadline` };
+  let res: Response;
+  try {
+    res = await (opts.fetch ?? fetch)(`${API}${path}`, {
+      headers: { ...HEADERS, Authorization: `Bearer ${opts.token}`, ...(etag ? { "If-None-Match": etag } : {}) },
+      signal: AbortSignal.timeout(left),
+    });
+  } catch (e) {
+    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+    return { kind: "error", code: `github_${what}_failed:${timedOut ? "timeout" : "network"}` };
+  }
+  if (res.status === 304) return { kind: "unchanged", res };
+  const until = rateLimitedUntil(res, now());
+  if (until) return { kind: "slow_down", until, code: `github_${what}_failed:${res.status}` };
+  if (res.status === 401) opts.onUnauthorized?.();
+  if (res.status === 404) return { kind: "not_found", code: `github_${what}_failed:404` };
+  if (!res.ok) return { kind: "error", code: `github_${what}_failed:${res.status}` };
+  const body = await res.json().catch(() => undefined);
+  if (body === undefined) return { kind: "error", code: `github_${what}_failed:body` };
+  return { kind: "ok", res, body };
+}
+
+function repoPath(owner: string, repo: string): string | null {
+  if (!OWNER.test(owner) || !NAME.test(repo) || repo === "." || repo === "..") return null;
+  return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+}
+
+/** The pull request's state from GitHub's state, merged_at and draft. */
+function pullStateOf(b: { state?: unknown; merged?: unknown; merged_at?: unknown; draft?: unknown }): PullState | null {
+  const merged = b.merged === true || (typeof b.merged_at === "string" && b.merged_at !== "");
+  if (b.state === "closed") return merged ? "merged" : "closed";
+  if (b.state === "open") return b.draft === true ? "draft" : "open";
+  return null;
+}
+
+/** Read one pull request. The description is read for its `Work task:` refs, then dropped. */
+export async function readPull(owner: string, repo: string, number: number, etag: string | null | undefined, opts: DeliveryReadOpts): Promise<DeliveryRead<PullReading>> {
+  const base = repoPath(owner, repo);
+  if (!base || !Number.isInteger(number) || number <= 0) return { kind: "error", code: "github_pull_refused" };
+  const r = await get(`${base}/pulls/${number}`, etag, "pull", opts);
+  const now = (opts.now ?? Date.now)();
+  if (r.kind === "unchanged") return { kind: "unchanged", slowDownUntil: lowRateUntil(r.res, now) };
+  if (r.kind !== "ok") return r;
+  const b = (r.body ?? {}) as {
+    state?: unknown;
+    draft?: unknown;
+    merged?: unknown;
+    merged_at?: unknown;
+    merge_commit_sha?: unknown;
+    title?: unknown;
+    body?: unknown;
+    head?: { sha?: unknown } | null;
+    base?: { ref?: unknown } | null;
+  };
+  const state = pullStateOf(b);
+  if (!state) return { kind: "error", code: "github_pull_failed:shape" };
+  const merged = state === "merged";
+  const baseRef = typeof b.base?.ref === "string" && b.base.ref.length <= MAX_BASE ? b.base.ref : null;
+  const value: PullReading = {
+    state,
+    merged,
+    mergedAt: merged ? isoOf(b.merged_at) : null,
+    mergeCommit: merged ? shaOf(b.merge_commit_sha) : null,
+    headSha: shaOf(b.head?.sha),
+    base: baseRef,
+    title: oneLineTitle(b.title),
+    stampedRefs: stampedRefs(typeof b.body === "string" ? b.body : null),
+  };
+  return { kind: "ok", value, etag: etagOf(r.res), slowDownUntil: lowRateUntil(r.res, now) };
+}
+
+type RunCounts = { passed: number; failed: number; running: number; waiting: number; total: number };
+type StatusCounts = { passed: number; failed: number; running: number; total: number };
+
+const PASSED = new Set(["success", "neutral", "skipped"]);
+const FAILED = new Set(["failure", "timed_out", "cancelled", "startup_failure"]);
+
+function countRuns(body: unknown): RunCounts {
+  const b = (body ?? {}) as { total_count?: unknown; check_runs?: Array<{ status?: unknown; conclusion?: unknown }> };
+  const runs = Array.isArray(b.check_runs) ? b.check_runs : [];
+  const c: RunCounts = { passed: 0, failed: 0, running: 0, waiting: 0, total: 0 };
+  for (const run of runs) {
+    if (run.status === "completed") {
+      if (typeof run.conclusion === "string" && PASSED.has(run.conclusion)) c.passed += 1;
+      else if (typeof run.conclusion === "string" && FAILED.has(run.conclusion)) c.failed += 1;
+      else if (run.conclusion === "action_required") c.waiting += 1;
+    } else if (run.status === "waiting") c.waiting += 1;
+    else c.running += 1;
+  }
+  // Past the first 100 runs GitHub lists, the total still counts them; the state reads the first 100.
+  c.total = typeof b.total_count === "number" && b.total_count >= runs.length ? b.total_count : runs.length;
+  return c;
+}
+
+/** Whether any suite waits for someone to approve its workflows. Suites with no runs are ignored. */
+function suitesWaiting(body: unknown): boolean {
+  const b = (body ?? {}) as { check_suites?: Array<{ conclusion?: unknown }> };
+  return (Array.isArray(b.check_suites) ? b.check_suites : []).some((s) => s.conclusion === "action_required");
+}
+
+function countStatus(body: unknown): StatusCounts {
+  const b = (body ?? {}) as { total_count?: unknown; statuses?: Array<{ state?: unknown }> };
+  const statuses = Array.isArray(b.statuses) ? b.statuses : [];
+  // GitHub answers `pending` for a commit with no statuses at all: those count for nothing.
+  if (typeof b.total_count !== "number" || b.total_count <= 0) return { passed: 0, failed: 0, running: 0, total: 0 };
+  const c: StatusCounts = { passed: 0, failed: 0, running: 0, total: statuses.length };
+  for (const s of statuses) {
+    if (s.state === "success") c.passed += 1;
+    else if (s.state === "failure" || s.state === "error") c.failed += 1;
+    else c.running += 1;
+  }
+  return c;
+}
+
+/** The commit's checks from the counted parts. */
+export function checksOf(runs: RunCounts, status: StatusCounts, suitesWait: boolean): ChecksReading {
+  const passed = runs.passed + status.passed;
+  const failed = runs.failed + status.failed;
+  const running = runs.running + status.running;
+  const waiting = suitesWait || runs.waiting > 0;
+  const total = runs.total + status.total;
+  const state: ChecksState = failed > 0 ? "failing" : running > 0 ? "running" : waiting ? "waiting" : passed > 0 ? "passing" : "none";
+  return { state, passed, failed, running, total, waiting };
+}
+
+/**
+ * Read one commit's checks: its check runs (100 a page, counted through total_count), its combined
+ * status (counted only when it has any), and its check suites, read only to find workflows waiting
+ * for someone to approve them. Unchanged when every part answers 304; a part that answers 304 while
+ * another changed is read again without its ETag, so the counts are whole.
+ */
+export async function readCommitChecks(owner: string, repo: string, sha: string, etags: ChecksEtags, opts: DeliveryReadOpts): Promise<ChecksRead> {
+  const base = repoPath(owner, repo);
+  if (!base || !SHA.test(sha)) return { kind: "error", code: "github_checks_refused" };
+  const parts = [
+    { name: "runs", what: "check_runs", path: `${base}/commits/${sha}/check-runs?per_page=100` },
+    { name: "suites", what: "check_suites", path: `${base}/commits/${sha}/check-suites?per_page=100` },
+    { name: "status", what: "status", path: `${base}/commits/${sha}/status?per_page=100` },
+  ] as const;
+  const first: Array<Extract<Raw, { kind: "ok" | "unchanged" }>> = [];
+  for (const part of parts) {
+    const r = await get(part.path, etags[part.name], part.what, opts);
+    if (r.kind !== "ok" && r.kind !== "unchanged") return r;
+    first.push(r);
+  }
+  let latest = first[first.length - 1]!.res;
+  if (first.every((r) => r.kind === "unchanged")) return { kind: "unchanged", slowDownUntil: lowRateUntil(latest, (opts.now ?? Date.now)()) };
+  const bodies: unknown[] = [];
+  const next: ChecksEtags = {};
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]!;
+    let r: Raw = first[i]!;
+    if (r.kind === "unchanged") {
+      r = await get(part.path, null, part.what, opts);
+      if (r.kind === "unchanged") return { kind: "error", code: `github_${part.what}_failed:304` };
+      if (r.kind !== "ok") return r;
+      latest = r.res;
+    }
+    bodies.push(r.body);
+    next[part.name] = etagOf(r.res);
+  }
+  const value = checksOf(countRuns(bodies[0]), countStatus(bodies[2]), suitesWaiting(bodies[1]));
+  return { kind: "ok", value, etags: next, slowDownUntil: lowRateUntil(latest, (opts.now ?? Date.now)()) };
+}

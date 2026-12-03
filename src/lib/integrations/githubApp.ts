@@ -26,6 +26,13 @@ import { createSign } from "node:crypto";
  * those, which never returns a code. The person's token lists the installs they
  * can use (listUserInstallations), and only an install whose every repository
  * they can see is offered (canSeeWholeInstall). See ADR-0030.
+ *
+ * Which token reads what:
+ *  - mintInstallationToken: contents and metadata (read) for the knowledge
+ *    reads, or metadata alone for listing and counting a whole install.
+ *  - mintDeliveryToken: Work's delivery line (ADR-0038). Pull requests, checks,
+ *    commit statuses and metadata (read), narrowed to ONE repository, and never
+ *    contents.
  */
 
 export interface GitHubAppConfig {
@@ -313,6 +320,35 @@ export function installationSettingsUrl(i: {
 
 export type InstallAccount = { accountLogin: string | null; accountType: GitHubAccountType | null };
 
+/** What GET /app/installations/{id} says, read once for the account and the permissions. */
+export type InstallationReading =
+  | { ok: true; account: InstallAccount; permissions: Record<string, string>; suspended: boolean }
+  | { ok: false; status: number };
+
+async function readInstallation(
+  installationId: number,
+  cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
+  fetchImpl: Fetch,
+  timeoutMs: number,
+): Promise<InstallationReading> {
+  const res = await fetchImpl(`${API}/app/installations/${installationId}`, {
+    headers: { ...API_HEADERS, Authorization: `Bearer ${appJwt(cfg)}` },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) return { ok: false, status: res.status };
+  const d = (await res.json().catch(() => ({}))) as {
+    account?: { login?: unknown; type?: unknown } | null;
+    permissions?: unknown;
+    suspended_at?: unknown;
+  };
+  return {
+    ok: true,
+    account: { accountLogin: typeof d.account?.login === "string" ? d.account.login : null, accountType: accountTypeOf(d.account?.type) },
+    permissions: permissionsOf(d.permissions),
+    suspended: d.suspended_at != null,
+  };
+}
+
 /** Which account an install is on, asked as the app: its login now (an organisation can be renamed)
  *  and its kind. `timeoutMs` keeps a lookup short where a page waits on it. */
 export async function getInstallationAccount(
@@ -321,13 +357,8 @@ export async function getInstallationAccount(
   fetchImpl: Fetch = fetch,
   timeoutMs = 10_000,
 ): Promise<InstallAccount | null> {
-  const res = await fetchImpl(`${API}/app/installations/${installationId}`, {
-    headers: { ...API_HEADERS, Authorization: `Bearer ${appJwt(cfg)}` },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) return null;
-  const d = (await res.json().catch(() => ({}))) as { account?: { login?: unknown; type?: unknown } | null };
-  return { accountLogin: typeof d.account?.login === "string" ? d.account.login : null, accountType: accountTypeOf(d.account?.type) };
+  const r = await readInstallation(installationId, cfg, fetchImpl, timeoutMs);
+  return r.ok ? r.account : null;
 }
 
 /** The install's own settings page from what the connection stores, or null when it can't say. */
@@ -407,4 +438,219 @@ export async function listInstallationRepos(
   }
   repos.sort((a, b) => a.fullName.localeCompare(b.fullName));
   return { repos, truncated, total: Math.max(total, repos.length) };
+}
+
+// ---------------------------------------------------------------------------
+// Work's delivery line (ADR-0038): pull requests, checks and commit statuses, read only
+// ---------------------------------------------------------------------------
+
+/** The reads Work's delivery line needs, beyond metadata. Never contents. */
+export const DELIVERY_READS = ["pull_requests", "checks", "statuses"] as const;
+
+/** The permissions a delivery token asks for: every one read, and no contents, ever. */
+export const DELIVERY_TOKEN_PERMISSIONS: Readonly<Record<string, "read">> = Object.freeze({
+  metadata: "read",
+  pull_requests: "read",
+  checks: "read",
+  statuses: "read",
+});
+
+const GRANTED_LEVELS = new Set(["read", "write", "admin"]);
+
+function permissionsOf(v: unknown): Record<string, string> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, level] of Object.entries(v as Record<string, unknown>)) if (typeof level === "string") out[k] = level;
+  return out;
+}
+
+/** Whether a set of GitHub permissions grants every read the delivery line needs. */
+export function hasDeliveryReads(permissions: Record<string, string> | null | undefined): boolean {
+  return DELIVERY_READS.every((k) => GRANTED_LEVELS.has(permissions?.[k] ?? ""));
+}
+
+/** Why GitHub won't give the delivery line a reading, in the order it is told apart. */
+export type DeliveryAccessWhy = "app_missing" | "permission" | "not_installed" | "error";
+
+/** The time a GitHub call may take: at most 10 s, and never past the caller's deadline. */
+function timeoutFor(deadline: number | undefined, now: number): number {
+  const left = deadline === undefined ? 10_000 : Math.min(10_000, deadline - now);
+  if (left <= 0) throw new GitHubDeliveryError("github_delivery_deadline");
+  return left;
+}
+
+/** An Error whose message is a code only (never a URL or repository path), with GitHub's status. */
+export class GitHubDeliveryError extends Error {
+  constructor(
+    readonly code: string,
+    readonly status: number | null = null,
+  ) {
+    super(code);
+    this.name = "GitHubDeliveryError";
+  }
+}
+
+const CACHE_MAX = 500;
+const APP_READS_TTL_MS = 10 * 60_000;
+const TOKEN_SPARE_MS = 10 * 60_000;
+const appReadsCache = new Map<string, { reads: boolean; until: number }>();
+const deliveryTokenCache = new Map<string, { token: string; expiresAt: string; until: number }>();
+
+function remember<V>(cache: Map<string, V>, key: string, value: V): void {
+  if (!cache.has(key) && cache.size >= CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
+
+/** Tests only: forget every cached App reading and delivery token. */
+export function __resetDeliveryCaches(): void {
+  appReadsCache.clear();
+  deliveryTokenCache.clear();
+}
+
+/**
+ * Whether this copy's GitHub App itself asks for the delivery reads (GET /app, as the app). An App
+ * made before this version doesn't, until its owner adds them on GitHub. Kept for 10 minutes per
+ * instance. Throws a code only error when GitHub doesn't answer, so callers can tell unknown from no.
+ */
+export async function appDeliveryReads(
+  cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
+  fetchImpl: Fetch = fetch,
+  opts: { deadline?: number; now?: () => number } = {},
+): Promise<boolean> {
+  const now = opts.now ?? Date.now;
+  const cached = appReadsCache.get(cfg.appId);
+  if (cached && cached.until > now()) return cached.reads;
+  const res = await fetchImpl(`${API}/app`, {
+    headers: { ...API_HEADERS, Authorization: `Bearer ${appJwt(cfg)}` },
+    signal: AbortSignal.timeout(timeoutFor(opts.deadline, now())),
+  });
+  if (!res.ok) throw new GitHubDeliveryError(`github_app_read_failed:${res.status}`, res.status);
+  const d = (await res.json().catch(() => ({}))) as { permissions?: unknown };
+  const reads = hasDeliveryReads(permissionsOf(d.permissions));
+  remember(appReadsCache, cfg.appId, { reads, until: now() + APP_READS_TTL_MS });
+  return reads;
+}
+
+/**
+ * What one installation has accepted (GET /app/installations/{id}, the call getInstallationAccount
+ * makes), with its account. `{ ok: false, status }` when GitHub doesn't answer with it.
+ */
+export async function installationPermissions(
+  installationId: number,
+  cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
+  fetchImpl: Fetch = fetch,
+  timeoutMs = 10_000,
+): Promise<InstallationReading> {
+  return readInstallation(installationId, cfg, fetchImpl, timeoutMs);
+}
+
+/**
+ * A one-hour token for ONE repository on ONE installation, for the delivery line: pull requests,
+ * checks, commit statuses and metadata, all read, and never contents (ADR-0038). Kept per instance
+ * until 10 minutes before it expires; forgetDeliveryToken drops it on a 401. Throws a
+ * GitHubDeliveryError with GitHub's status when GitHub refuses (a 422 is a repository off the install).
+ */
+export async function mintDeliveryToken(
+  installationId: number,
+  repoId: number,
+  cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
+  fetchImpl: Fetch = fetch,
+  opts: { deadline?: number; now?: () => number } = {},
+): Promise<{ token: string; expiresAt: string }> {
+  if (!Number.isInteger(installationId) || installationId <= 0 || !Number.isInteger(repoId) || repoId <= 0) {
+    throw new GitHubDeliveryError("github_delivery_token_refused");
+  }
+  const now = opts.now ?? Date.now;
+  const key = `${installationId}:${repoId}`;
+  const cached = deliveryTokenCache.get(key);
+  if (cached && cached.until > now()) return { token: cached.token, expiresAt: cached.expiresAt };
+  deliveryTokenCache.delete(key);
+  const res = await fetchImpl(`${API}/app/installations/${installationId}/access_tokens`, {
+    method: "POST",
+    headers: { ...API_HEADERS, Authorization: `Bearer ${appJwt(cfg)}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ repository_ids: [repoId], permissions: DELIVERY_TOKEN_PERMISSIONS }),
+    signal: AbortSignal.timeout(timeoutFor(opts.deadline, now())),
+  });
+  const data = (await res.json().catch(() => ({}))) as { token?: string; expires_at?: string };
+  if (!res.ok || !data.token) throw new GitHubDeliveryError(`github_delivery_token_failed:${res.status}`, res.status);
+  const expiresAt = data.expires_at ?? "";
+  const expires = Date.parse(expiresAt);
+  // A token without a readable expiry is used once and not kept.
+  if (Number.isFinite(expires) && expires - TOKEN_SPARE_MS > now()) {
+    remember(deliveryTokenCache, key, { token: data.token, expiresAt, until: expires - TOKEN_SPARE_MS });
+  }
+  return { token: data.token, expiresAt };
+}
+
+/** Drop a kept delivery token, after GitHub answered 401 to it. */
+export function forgetDeliveryToken(installationId: number, repoId: number): void {
+  deliveryTokenCache.delete(`${installationId}:${repoId}`);
+}
+
+/** Whether an installation may give the delivery line a reading, and the account it is on. */
+export type DeliveryGate =
+  | { ok: true; account: string | null }
+  | { ok: false; why: DeliveryAccessWhy; code: string; account: string | null };
+
+/** A code for any failure: never a URL or repository path. */
+function codeOf(e: unknown): string {
+  if (e instanceof GitHubDeliveryError) return e.code;
+  if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) return "github_delivery_timeout";
+  if (e instanceof Error && /^github_[a-z_]+(?::\d{3})?$/.test(e.message)) return e.message;
+  return "github_delivery_failed";
+}
+
+/**
+ * The first two checks, once per installation: the App asks for the reads (else app_missing, and
+ * nothing else is called), then the installation has accepted them (else permission). An install
+ * that is gone reads not_installed. Never throws.
+ */
+export async function installationDeliveryGate(
+  installationId: number,
+  cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
+  fetchImpl: Fetch = fetch,
+  opts: { deadline?: number; now?: () => number } = {},
+): Promise<DeliveryGate> {
+  const now = opts.now ?? Date.now;
+  try {
+    if (!(await appDeliveryReads(cfg, fetchImpl, opts))) return { ok: false, why: "app_missing", code: "github_app_missing_reads", account: null };
+    const inst = await installationPermissions(installationId, cfg, fetchImpl, timeoutFor(opts.deadline, now()));
+    if (!inst.ok) {
+      return inst.status === 404
+        ? { ok: false, why: "not_installed", code: "github_installation_failed:404", account: null }
+        : { ok: false, why: "error", code: `github_installation_failed:${inst.status}`, account: null };
+    }
+    const account = inst.account.accountLogin;
+    if (inst.suspended) return { ok: false, why: "error", code: "github_installation_suspended", account };
+    if (!hasDeliveryReads(inst.permissions)) return { ok: false, why: "permission", code: "github_installation_missing_reads", account };
+    return { ok: true, account };
+  } catch (e) {
+    return { ok: false, why: "error", code: codeOf(e), account: null };
+  }
+}
+
+/** A delivery token for one repository, or why there is none. Never throws. */
+export type DeliveryToken = { ok: true; token: string } | { ok: false; why: DeliveryAccessWhy; code: string };
+
+/**
+ * The third check: the mint itself, after both gate checks passed. A 422 (or a 404) then means the
+ * repository is off the install: not_installed. Anything else is an error.
+ */
+export async function deliveryToken(
+  installationId: number,
+  repoId: number,
+  cfg: Pick<GitHubAppConfig, "appId" | "privateKey">,
+  fetchImpl: Fetch = fetch,
+  opts: { deadline?: number; now?: () => number } = {},
+): Promise<DeliveryToken> {
+  try {
+    const { token } = await mintDeliveryToken(installationId, repoId, cfg, fetchImpl, opts);
+    return { ok: true, token };
+  } catch (e) {
+    const status = e instanceof GitHubDeliveryError ? e.status : null;
+    return { ok: false, why: status === 422 || status === 404 ? "not_installed" : "error", code: codeOf(e) };
+  }
 }

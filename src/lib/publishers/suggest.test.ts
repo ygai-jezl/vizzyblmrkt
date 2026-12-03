@@ -231,9 +231,9 @@ function seedBrand(ctx: TenantContext) {
   const rival = { url: "https://heel-clinic.example/knees" };
   const wiki = { url: "https://en.wikipedia.org/wiki/Knee" };
   ["q1", "q2", "q3"].forEach((q, i) =>
-    db.seed("brand_signals", `sig_${t}_${q}`, { tenantId: t, status: "ready", readyAt: "2026-11-20T00:00:00.000Z", judged: { big: "x".repeat(100) }, ...lookup(q, [desk, own, rival, wiki], i === 0 ? [{ url: "https://stride-notes.example/a" }] : []) }),
+    db.seed("brand_signals", `sig_${t}_${q}`, { tenantId: t, status: "ready", readyAt: "2026-11-20T00:00:00.000Z", lookupMonth: "2026-11", judged: { big: "x".repeat(100) }, ...lookup(q, [desk, own, rival, wiki], i === 0 ? [{ url: "https://stride-notes.example/a" }] : []) }),
   );
-  db.seed("brand_signals", `sig_${t}_q4`, { tenantId: t, status: "posted", ...lookup("q4", [desk]) });
+  db.seed("brand_signals", `sig_${t}_q4`, { tenantId: t, status: "posted", lookupMonth: "2026-12", ...lookup("q4", [desk]) });
   // Not a competitor, on the brand strategy.
   db.seed("brand_strategy", `bst_${t}`, { tenantId: t, rev: 4, finder: { notCompetitors: [{ name: "Move Better Blog", site: "move-better.example" }, { name: "Heel Clinic", site: "heel-clinic.example" }], fullRuns: [], monitoredFinds: [] } });
   // A competitor it watches.

@@ -14,6 +14,7 @@ import {
   isFresh,
   isPending,
   lookupsThisMonth,
+  readyFindings,
   readySignals,
   recordPosted,
   SIGNAL_LEASE_MS,
@@ -121,6 +122,27 @@ describe("the signals store", () => {
     expect((await dueSignals(A, 10, d)).map((s) => s.about.query)).toEqual(["Question two", "Question one"]);
     d.clock.t = Date.parse("2026-12-01T00:00:00.000Z");
     expect(await lookupsThisMonth(A, d)).toBe(0);
+  });
+});
+
+describe("ready findings for Suggested publishers", () => {
+  it("reads the newest ready lookups of the last 90 days, questions and results only, at most the limit", async () => {
+    const db = new FakeFirestore();
+    const NOW = new Date("2026-12-02T12:00:00.000Z");
+    const seed = (id: string, readyAt: string | null, status = "ready", tenantId = "ten_A") =>
+      db.seed("brand_signals", id, { tenantId, status, readyAt, lookupMonth: (readyAt ?? "2026-12-01").slice(0, 7), about: { query: id, questionId: null, subjectId: null }, results: RESULTS, judged: { big: true } });
+    seed("sig_new", "2026-12-01T10:00:00.000Z");
+    seed("sig_nov", "2026-11-15T10:00:00.000Z");
+    seed("sig_sep_in", "2026-09-05T10:00:00.000Z");
+    seed("sig_sep_out", "2026-09-01T10:00:00.000Z");
+    seed("sig_old", "2026-06-01T10:00:00.000Z");
+    seed("sig_posted", null, "posted");
+    seed("sig_failed", "2026-11-20T10:00:00.000Z", "failed");
+    seed("sig_theirs", "2026-12-01T11:00:00.000Z", "ready", "ten_B");
+    const rows = await readyFindings(A, 300, { db, now: () => NOW });
+    expect(rows.map((r) => r.id)).toEqual(["sig_new", "sig_nov", "sig_sep_in"]);
+    expect(rows[0]).toEqual({ id: "sig_new", about: { query: "sig_new", questionId: null, subjectId: null }, results: RESULTS });
+    expect((await readyFindings(A, 2, { db, now: () => NOW })).map((r) => r.id)).toEqual(["sig_new", "sig_nov"]);
   });
 });
 

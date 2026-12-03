@@ -35,7 +35,7 @@ import { isWorkDeliveryEnabled } from "../flags";
 import { dayIn, zoneOf } from "../schedule";
 import { mapLimit } from "../scope";
 import { typedLinkKey, type DeliveryPr, type DeliveryReadWhy, type DeliveryTool, type TypedLink, type WorkTask } from "../types";
-import { buildFacts, copyDocId, observeCopy, ownRepo, switchReading, type BuildFacts, type EnvReader } from "./copy";
+import { buildFacts, copyDocId, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
 import { checksDue, compareDue, nextDelivery, pullDue, type LineCopy, type PrFetch } from "./line";
 
 /**
@@ -48,7 +48,8 @@ import { checksDue, compareDue, nextDelivery, pullDue, type LineCopy, type PrFet
  * 2. Whether this copy's GitHub App asks for the delivery reads (GET /app), once a run.
  * 3. The seed pass, per provisioned region until its cursor completes: tasks that link a pull request
  *    the line never read (linked while the switch was off) are marked due. It starts again when the
- *    lane hadn't run for a day.
+ *    lane hadn't run for half an hour, and in a region whose pass finished more than a day ago (a
+ *    link made on an instance that still had the switch off during a rollout).
  * 4. The due tasks: 100 a page, at most 3 pages a region, oldest first. A stored task that doesn't
  *    parse is put off a day by id, so it never holds the front of the queue.
  * 5. This copy, read once and recorded (copy.ts): its commit, and the switches the due tasks name.
@@ -92,7 +93,9 @@ export const DELIVERY_LANE = {
   RSS_MAX_MIB: 600,
   LIMIT_SHARE: 0.6,
   /** The seed pass starts again when the lane last ran longer ago than this. */
-  SEED_RESTART_MS: 24 * 60 * 60_000,
+  SEED_RESTART_MS,
+  /** A region's seed pass runs again once it finished longer ago than this. */
+  SEED_SWEEP_MS,
 } as const;
 
 const MINUTE = 60_000;
@@ -619,7 +622,10 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   const due: WorkTask[] = [];
   for (const region of deps.regions ?? provisionedRegions()) {
     try {
-      const from = restart ? { after: null, doneAt: null } : (before?.seed[region] ?? { after: null, doneAt: null });
+      const kept = restart ? null : (before?.seed[region] ?? null);
+      // A pass that finished more than a day ago runs again, so no link is left unmarked for long.
+      const swept = kept?.doneAt ? now.getTime() - Date.parse(kept.doneAt) > DELIVERY_LANE.SEED_SWEEP_MS : false;
+      const from = kept && !swept ? kept : { after: null, doneAt: null };
       seed[region] = from.doneAt ? from : await seedRegion(region, from, run);
       due.push(...(await dueIn(region, run)));
       result.regions += 1;

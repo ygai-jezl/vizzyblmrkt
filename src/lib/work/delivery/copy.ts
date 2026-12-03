@@ -33,6 +33,13 @@ const DAY_MS = 24 * 60 * 60_000;
 
 /** The lane stopped this long reads its next readings as a baseline (resumedAt). */
 export const BASELINE_GAP_MS = DAY_MS;
+/**
+ * The seed pass starts again when the lane last ran longer ago than this: about three runs, so a
+ * pull request linked while the switch was off, even briefly, is found.
+ */
+export const SEED_RESTART_MS = 30 * 60_000;
+/** A region's seed pass that finished longer ago than this runs again, for links made during a rollout. */
+export const SEED_SWEEP_MS = DAY_MS;
 
 /** A GitHub repo as owner/name, lower cased, or null. */
 export function githubRepoName(value: string | null | undefined): string | null {
@@ -119,7 +126,7 @@ export interface CopyStep {
   copy: DeliveryCopy;
   /** The counted commit moved this run (its second reading). */
   commitChanged: boolean;
-  /** The seed pass starts again: the first run ever, or the lane hadn't run for a day. */
+  /** The seed pass starts again: the first run ever, or the lane hadn't run for half an hour. */
   seedRestarted: boolean;
   /** The lane hadn't run for more than a day: this run is its new resumedAt. */
   resumed: boolean;
@@ -139,7 +146,7 @@ function nextSwitch(prev: CopySwitch | undefined, on: boolean, at: string): Copy
  * - Later, a different commit or switch value is held as pending; it counts when the next run sees
  *   it again, with since the first of the two. A value seen once and then not again is dropped.
  * - A switch read for the first time is its own baseline, since null.
- * - The seed pass starts again when the lane last ran more than a day ago, or never.
+ * - The seed pass starts again when the lane last ran more than half an hour ago, or never.
  * - A lane that last ran more than a day ago resumes: this run is resumedAt, so tasks not read since
  *   read as a baseline.
  */
@@ -193,7 +200,7 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
   }
 
   const ranAt = current.laneRanAt ? Date.parse(current.laneRanAt) : NaN;
-  const seedRestarted = !Number.isFinite(ranAt) || now.getTime() - ranAt > DAY_MS;
+  const seedRestarted = !Number.isFinite(ranAt) || now.getTime() - ranAt > SEED_RESTART_MS;
   const resumed = Number.isFinite(ranAt) && now.getTime() - ranAt > BASELINE_GAP_MS;
   return {
     copy: {

@@ -326,6 +326,29 @@ describe("a run", () => {
     expect(warn.mock.calls.some(([l]) => String(l).startsWith("[delivery] task not written: bad_work:delivery"))).toBe(true);
   });
 
+  it("finds a pull request linked while the switch was off for under an hour, and one linked during a rollout within a day", async () => {
+    await addTask();
+    await lane();
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ seed: { us: { doneAt: NOW.toISOString() } } });
+    // Off for 45 minutes: a pull request linked meanwhile sets no due time.
+    const offWhile = await addTask({}, false);
+    const back = new Date(NOW.getTime() + 45 * 60_000);
+    const r = await lane({ now: () => back });
+    expect(r.seeded).toBe(1);
+    expect(stored(offWhile).delivery).toMatchObject({ step: "in_review" });
+
+    // The lane runs on, but an instance that still has the switch off links one: the daily pass finds it.
+    const rollout = await addTask({}, false);
+    const soon = new Date(back.getTime() + 10 * 60_000);
+    expect((await lane({ now: () => soon })).seeded).toBe(0);
+    expect(stored(rollout).deliveryNextAt).toBeUndefined();
+    const nextDay = new Date(back.getTime() + 25 * 3_600_000);
+    // Runs every 10 minutes in between, so the lane never stopped.
+    control.seed("delivery_copy", "local", { ...control.raw("delivery_copy", "local")!, laneRanAt: new Date(nextDay.getTime() - 10 * 60_000).toISOString() });
+    expect((await lane({ now: () => nextDay })).seeded).toBe(1);
+    expect(stored(rollout).delivery).toMatchObject({ step: "in_review" });
+  });
+
   it("puts off a stored task that doesn't parse by a day, so 300 of them never block the region", async () => {
     const bad: string[] = [];
     for (let i = 0; i < 300; i += 1) {

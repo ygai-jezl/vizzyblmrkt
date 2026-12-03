@@ -125,11 +125,11 @@ describe("the copy's commit and switches over lane runs", () => {
     expect(c.switches).toEqual({ WORK_ENABLED: { on: true, since: at(10).toISOString() } });
   });
 
-  it("restarts the seed when the lane last ran more than a day ago", () => {
+  it("restarts the seed when the lane last ran more than half an hour ago", () => {
     const c = { ...nextCopy(null, reading(), T0).copy, seed: { us: { after: "task_9", doneAt: null } } };
-    expect(nextCopy(c, reading(), at(23 * 60)).seedRestarted).toBe(false);
-    expect(nextCopy(c, reading(), at(23 * 60)).copy.seed).toEqual({ us: { after: "task_9", doneAt: null } });
-    const late = nextCopy(c, reading(), at(25 * 60));
+    expect(nextCopy(c, reading(), at(20)).seedRestarted).toBe(false);
+    expect(nextCopy(c, reading(), at(20)).copy.seed).toEqual({ us: { after: "task_9", doneAt: null } });
+    const late = nextCopy(c, reading(), at(31));
     expect(late.seedRestarted).toBe(true);
     expect(late.copy.seed).toEqual({});
     expect(nextCopy({ ...c, laneRanAt: null }, reading(), at(1)).seedRestarted).toBe(true);

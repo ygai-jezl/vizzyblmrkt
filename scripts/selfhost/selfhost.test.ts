@@ -1340,3 +1340,52 @@ describe("addon:work-transcripts", { timeout: SLOW }, () => {
     expect(off.out).not.toContain("ranscript");
   });
 });
+
+describe("addon:vizzy", { timeout: SLOW }, () => {
+  /** Stand-ins for the agent's tools: setup.sh works, and deploy.sh prints an engine id and exits with `code`. */
+  function stubAgent(code: number) {
+    const repo = join(dir, "repo");
+    mkdirSync(join(repo, "agents", ".venv", "bin"), { recursive: true });
+    mkdirSync(join(repo, "agents", "root_agent"), { recursive: true });
+    mkdirSync(join(repo, "infra", "agent"), { recursive: true });
+    writeFileSync(join(repo, "agents", ".venv", "bin", "python"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(repo, "agents", ".venv", "bin", "python"), 0o755);
+    writeFileSync(join(repo, "infra", "agent", "setup.sh"), "exit 0\n");
+    writeFileSync(
+      join(repo, "agents", "root_agent", "deploy.sh"),
+      `echo "deploy PROJECT=$PROJECT REGION=$REGION AGENT_ENGINE_ID=\${AGENT_ENGINE_ID:-none}"\necho "  AGENT_ENGINE_ID=4242              (for this script)"\nexit ${code}\n`,
+    );
+  }
+  const vizzy = () => selfhost(["--apply", "addon:vizzy", "--yes", "--app-url", appUrl()]);
+
+  it("saves the engine id when deploy.sh deployed but its settings check failed (exit 3), and says how to check again", async () => {
+    await readyForAddons();
+    stubAgent(3);
+    const r = await vizzy();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("deploy PROJECT=acme-growth-test REGION=us-central1 AGENT_ENGINE_ID=none");
+    const env = entryMap(readFileSync(join(dir, "repo", "apphosting.live.yaml"), "utf8"));
+    expect(env.get("ROOT_AGENT_RESOURCE_ID")?.value).toBe("4242");
+    expect(env.get("ROOT_AGENT_LOCATION")?.value).toBe("us-central1");
+    expect(env.get("VIZZY_TRACE_ENABLED")?.value).toBe("true");
+    expect(r.out).toContain("warn Engine 4242 is deployed and saved, but its settings check failed (see above).");
+    expect(r.out).toContain(`AGENT_ENGINE_ID=4242 PROJECT=${PROJECT} REGION=us-central1 CANVAS_CALLBACK_URL=${appUrl()} bash agents/root_agent/deploy.sh --check`);
+
+    // Run again: it updates the saved engine, never makes a second one.
+    const again = await vizzy();
+    expect(again.out).toContain("AGENT_ENGINE_ID=4242");
+    expect(again.out).toContain("deploy PROJECT=acme-growth-test REGION=us-central1 AGENT_ENGINE_ID=4242");
+  });
+
+  it("saves nothing when the deploy itself failed", async () => {
+    await readyForAddons();
+    stubAgent(1);
+    const r = await vizzy();
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("The agent deploy failed (see above).");
+    expect(r.out).not.toContain("deploy.sh --check");
+    const env = entryMap(readFileSync(join(dir, "repo", "apphosting.live.yaml"), "utf8"));
+    expect(env.has("ROOT_AGENT_RESOURCE_ID")).toBe(false);
+    expect(env.has("VIZZY_TRACE_ENABLED")).toBe(false);
+  });
+});

@@ -134,6 +134,8 @@ export type MeasureGap =
   | "not_found"
   /** Only the brand can type it. */
   | "typed_only"
+  /** Money the tool gave in no currency, or in more than one across the days asked for. */
+  | "currency"
   /** A tool gives it, but not one members and Vizzy can both read. */
   | "not_shared"
   /** The tool that gives it is broken, or its read failed. */
@@ -162,6 +164,8 @@ export interface MeasureValue {
   base?: number;
   /** How big the figure is; for a share or a change, how big its base is. */
   band: Band | null;
+  /** Money's currency, as ISO 4217 writes it (GBP), from the tool that gave it. */
+  currency?: string;
   /** Which way a run of days, weeks or months goes. */
   trend?: Trend;
   /** The days it covers, both included; null for a level as of now. */
@@ -480,18 +484,31 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   if (!read) return none(keptOnly ? "not_kept" : "nothing");
   const source: MeasureSource = { kind: "connected", connectionId: id, connectorId: read.connectorId, connector: read.connector, from: read.from, more: read.more };
   const days = read.rows
-    .map((row) => ({ day: row.keys.day ?? "", v: row.m[e.key] }))
-    .filter((d): d is { day: string; v: number } => /^\d{4}-\d{2}-\d{2}$/.test(d.day) && typeof d.v === "number" && Number.isFinite(d.v))
+    .map((row) => ({ day: row.keys.day ?? "", v: row.m[e.key], currency: row.keys.currency ?? null }))
+    .filter((d): d is { day: string; v: number; currency: string | null } => /^\d{4}-\d{2}-\d{2}$/.test(d.day) && typeof d.v === "number" && Number.isFinite(d.v))
     .sort((a, b) => a.day.localeCompare(b.day));
   if (!days.length || !read.period) return none("nothing", { source });
-  const held = (value: number, more: Partial<MeasureValue>): MeasureValue => (value === 0 ? none("nothing", { source, ...more }) : make.held(value, { source, ...more }));
+  // Money is a figure only in one currency, the tool's own: amounts in two never add up.
+  const money = e.unit === "money";
+  const currencyOf = (used: ReadonlyArray<{ currency: string | null }>): string | null => {
+    const all = new Set(used.map((d) => d.currency));
+    const only = all.size === 1 ? [...all][0]! : null;
+    return only && /^[A-Z]{3}$/.test(only) ? only : null;
+  };
+  const held = (value: number, more: Partial<MeasureValue>, used: ReadonlyArray<{ currency: string | null }> = days): MeasureValue => {
+    if (!money) return value === 0 ? none("nothing", { source, ...more }) : make.held(value, { source, ...more });
+    const currency = currencyOf(used);
+    if (!currency) return none("currency", { source });
+    return value === 0 ? none("nothing", { source, ...more, currency }) : make.held(value, { source, ...more, currency });
+  };
 
   // A level stands as of its latest day.
   if (e.kind === "level") {
     const last = days[days.length - 1]!;
-    return held(last.v, { period: { from: last.day, to: last.day } });
+    return held(last.v, { period: { from: last.day, to: last.day } }, [last]);
   }
-  const between = (from: string, to: string) => sum(days.filter((d) => d.day >= from && d.day <= to).map((d) => d.v));
+  const inside = (from: string, to: string) => days.filter((d) => d.day >= from && d.day <= to);
+  const between = (from: string, to: string) => sum(inside(from, to).map((d) => d.v));
   const { from, to } = read.period;
   // 12 weeks of 7 days, ending on the read's last day.
   if (win.weeks !== undefined) {
@@ -499,7 +516,7 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
     if (starts[0]! < from) return none("short", { source });
     const series = starts.map((s) => ({ start: s, value: between(s, addDays(s, 6)) }));
     const total = sum(series.map((p) => p.value));
-    return held(total, { period: { from: starts[0]!, to }, trend: trendOf(series.map((p) => p.value)), ...(win.grain === "week" ? { series } : {}) });
+    return held(total, { period: { from: starts[0]!, to }, trend: trendOf(series.map((p) => p.value)), ...(win.grain === "week" ? { series } : {}) }, inside(starts[0]!, to));
   }
   // Whole calendar months inside the read, the latest ones.
   if (win.months !== undefined) {
@@ -509,7 +526,8 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
     if (last.length < win.months) return none("short", { source });
     const series = last.map((m) => ({ start: m, value: between(m, addDays(nextMonth(m), -1)) }));
     const total = sum(series.map((p) => p.value));
-    return held(total, { period: { from: last[0]!, to: addDays(nextMonth(last[last.length - 1]!), -1) }, trend: trendOf(series.map((p) => p.value)), ...(win.grain === "month" ? { series } : {}) });
+    const span = { from: last[0]!, to: addDays(nextMonth(last[last.length - 1]!), -1) };
+    return held(total, { period: span, trend: trendOf(series.map((p) => p.value)), ...(win.grain === "month" ? { series } : {}) }, inside(span.from, span.to));
   }
   // A flow over its days sums them.
   const values = days.map((d) => d.v);

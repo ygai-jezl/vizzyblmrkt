@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { TenantCollection } from "@/lib/tenant";
+import { TenantCollection, createDataConnection } from "@/lib/tenant";
+import { healthyAt } from "@/lib/connectors/health";
+import type { LiveAnswer } from "@/lib/connectors/live";
+import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest";
+import { testMcpManifest } from "@/lib/connectors/testing/mcpServer";
+import { PLANNING } from "@/lib/connectors/testing/signals";
+import { resetMeasureCache } from "@/lib/metrics/measureReader";
+import { freshCollect } from "@/lib/types/dataConnection";
+import { BLOCK_SHORT, MONEY_WORDS } from "./words";
 import { agentInsightsSummary } from "@/lib/insights/agentApi";
 import { deckCurrency, fillBlock, metricReader, numberOptions, refreshBlocks, requestOf, sameRequest, sameTyped, typedBlock } from "./metrics";
 import { ACME, NOW, block, slide, weeksOf } from "./testing/fixtures";
@@ -225,5 +233,56 @@ describe("real numbers (RAISE_NUMBERS_ENABLED)", () => {
     const usd = typedBlock({ name: "Raising", value: 250000, unit: "money", currency: "USD" }, { typedBy: "usr_admin" }, NOW);
     const eur = typedBlock({ name: "Burn", value: 18000, unit: "money", currency: "EUR" }, { typedBy: "usr_admin" }, NOW);
     expect(deckCurrency([slide({ blocks: [usd] }), slide({ blocks: [eur, block()] })])).toBe("EUR");
+  });
+});
+
+describe("money from a tool (RAISE_NUMBERS_ENABLED)", () => {
+  const made = parseManifest(testMcpManifest);
+  const daily = made.produces.find((p) => p.stream === "daily")!;
+  /** A made-up payments tool declaring revenue, its rows naming their currency. */
+  const pay: ConnectorManifest = { ...made, id: "acme-pay", name: "Acme Pay", uses: ["vizzy.read", "signals.revenue"], produces: [{ ...daily, stream: "revenue", keys: ["day", "currency"], measures: ["mrr"] }] };
+  const answer = (currency: string): LiveAnswer => ({
+    connectorId: "acme-pay",
+    connector: "Acme Pay",
+    stream: "revenue",
+    by: "day",
+    period: { from: "2026-11-24", to: "2026-11-25", timeZone: "UTC", finalThrough: "2026-11-25", words: "made up" },
+    rows: [{ day: "2026-11-24", mrr: 6000, currency }, { day: "2026-11-25", mrr: 6200, currency }],
+    totals: null,
+    more: false,
+    meanings: {},
+    notes: [],
+    asOf: NOW.toISOString(),
+  });
+  let db: FakeFirestore;
+  beforeEach(async () => {
+    db = new FakeFirestore();
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    const at = "2026-11-01T10:00:00.000Z";
+    await createDataConnection(
+      ACME,
+      { id: "dcn_paypaypaypaypaypaypa", connectorId: pay.id, method: "token_fields", label: "Acme", account: "acct_made_up", ownerUid: "usr_admin", grants: PLANNING, secrets: {}, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "connected", createdAt: at, updatedAt: at, disconnectedAt: null, collect: freshCollect(at) },
+      [{ kind: "connected", by: "usr_admin", at }],
+      db,
+    );
+  });
+  afterEach(() => resetMeasureCache());
+  const fill = (currency: string) => {
+    const live = vi.fn(async () => ({ ok: true as const, status: 200 as const, value: answer(currency) }));
+    return fillBlock(metricReader(ACME, { db, now: () => NOW, catalog: () => [pay], live }), { meaning: "mrr", grain: "total" });
+  };
+
+  it("keeps the currency the tool gave, and shows the figure in it", async () => {
+    const f = await fill("USD");
+    expect(f.block).toMatchObject({ meaning: "mrr", value: 6200, currency: "USD", display: "$6,200", source: { kind: "connected", connector: "Acme Pay" } });
+    expect(f.need).toBeNull();
+  });
+
+  it("gives no figure in a currency decks don't show, and says which and what to do", async () => {
+    const f = await fill("AUD");
+    expect(f.block).toMatchObject({ value: null, display: "" });
+    expect(f.block.currency).toBeUndefined();
+    expect(f.need).toBe(BLOCK_SHORT.mrr);
+    expect(f.warning).toBe(MONEY_WORDS.otherCurrency("Acme Pay", BLOCK_SHORT.mrr, "AUD"));
   });
 });

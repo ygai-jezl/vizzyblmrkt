@@ -123,6 +123,12 @@ export const MISSING_WORDS = {
 } as const;
 export type MissingKey = keyof typeof MISSING_WORDS;
 
+/** Money a tool gave that a deck can't show: in another currency, or in no one currency. */
+export const MONEY_WORDS = {
+  otherCurrency: (tool: string, what: string, code: string) => `${tool} gives ${what} in ${code}. Decks show pounds, dollars and euros for now, so type it in one of those.`,
+  noCurrency: (tool: string, what: string) => `${tool} gave ${what} without one currency, so type it.`,
+} as const;
+
 /** An outline slide's need when nothing else is missing there. */
 export const OUTLINE_NEED = "the point of this slide";
 

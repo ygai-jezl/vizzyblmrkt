@@ -1,0 +1,355 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Brand search: an in-memory index stands in (publisher articles are indexed under their own kind).
+vi.mock("@/lib/tenant/searchIndex", async (original) => (await import("@/lib/search/testing/memorySearch")).withMemorySearch(await original<object>()));
+import { forTenant } from "@/lib/tenant";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant/types";
+import type { BrandMap } from "@/lib/types/brandMap";
+import type { Tenant } from "@/lib/types/tenant";
+import type { UrlReadResult } from "@/lib/agents/gemini";
+import { meterMonth, usageMeterId, usageThisMonth } from "@/lib/plans/meter";
+import { parsePublisherArticle, publisherArticleId, type PublisherArticle, type PublisherDayPost } from "@/lib/types/publisher";
+import { readBrandState } from "./brandState";
+import { writeDay } from "./days";
+import { daysBefore, postHash } from "./posts";
+import { queuedPosts, READS_PER_TICK, runPublisherReads, type PublisherReadDeps } from "./reads";
+import { runPublisherChecks } from "./tick";
+
+/**
+ * Publisher reads against made-up publishers: the posts matched to the brand's subjects are read
+ * newest first, two a run, each once, within the brand's monthly reads, and kept apart.
+ */
+
+const A: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
+const B: TenantContext = { tenantId: "ten_B", region: "us", source: "system" };
+const NOW = Date.parse("2026-12-02T12:00:00Z");
+const TODAY = "2026-12-02";
+const W = "https://www.health-desk.example";
+const G = "https://www.stride-notes.example";
+const PUB = "pub_aaaaaaaaaaaa";
+const PAUSED = "pub_pppppppppppp";
+const GOOGLE = "pub_gggggggggggg";
+
+const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i % 7}`).join(" ");
+const page = (title: string, extra = "") =>
+  `<html><head><title>${title}</title></head><body><article><h2>Why</h2><p>1 in 3 runners over 50 reported knee pain in our reader survey. ${extra} ${words(200)}</p><p>Heel Clinic says rest days help, and so does Acme Physio.</p></article></body></html>`;
+
+const ANSWER = {
+  summary: "Older runners can keep running with care.",
+  question: "Is running bad for my knees after 50?",
+  angle: "Running is fine with rest days.",
+  newTopic: "",
+  format: "research",
+  stage: "awareness",
+  subjectIds: ["sub_runs01", "sub_made_up"],
+  reader: { roles: ["Runners"], companies: "Club runners", pains: ["Knee pain"] },
+  stats: [{ figure: "1 in 3", about: "Runners over 50 with knee pain", quote: "1 in 3 runners over 50 reported knee pain in our reader survey.", kind: "result", theirOwn: true, sourceLink: 0 }],
+  links: [],
+  ctas: [],
+  productsPushed: [],
+  points: ["Start slowly on soft ground", "Rest days help knees", "1 in 3 runners hurt"],
+};
+
+const MAP = {
+  rev: 1,
+  identity: { name: "Acme Physio", category: "", statement: "", isNot: [], avoid: [], site: "", profiles: [], categorySameAs: [] },
+  subjects: [{ id: "sub_runs01", name: "Running", home: null, questions: [] }],
+  names: [],
+} as unknown as BrandMap;
+
+const tenant = (id: string, extra: Partial<Tenant> = {}) => ({ id, tenantName: "Acme Physio", region: "us", grantedFeatures: [], ...extra }) as unknown as Tenant;
+
+type Page = { status?: number; body: string; type?: string };
+let web: Map<string, Page>;
+let db: FakeFirestore;
+let t: number;
+let generate: ReturnType<typeof vi.fn>;
+let deps: PublisherReadDeps;
+
+const fetch = (async (url: string) => {
+  const p = web.get(url);
+  const res = p ? new Response(p.body, { status: p.status ?? 200, headers: { "content-type": p.type ?? "text/html" } }) : new Response("no", { status: 404 });
+  Object.defineProperty(res, "url", { value: url });
+  return res;
+}) as unknown as PublisherReadDeps["fetch"];
+
+function seedPublisher(ctx: TenantContext, id: string, extra: Record<string, unknown> = {}) {
+  db.seed("publishers", id, {
+    tenantId: ctx.tenantId,
+    name: "The Health Desk",
+    address: `${W}/`,
+    site: "health-desk.example",
+    feedUrl: `${W}/feed/`,
+    feedKind: "feed",
+    reader: "direct",
+    status: "watching",
+    nextCheckAt: new Date(NOW + 86_400_000).toISOString(),
+    lastCheckAt: new Date(NOW - 3_600_000).toISOString(),
+    createdAt: "2026-11-01T00:00:00Z",
+    updatedAt: "2026-11-01T00:00:00Z",
+    ...extra,
+  });
+}
+
+/** A post on a day, carried by a publisher, matched to `s` (null: waiting to be matched). */
+async function post(ctx: TenantContext, day: string, slug: string, s: string[] | null, publisher = PUB, site = W) {
+  const url = `${site}/running/${slug}`;
+  const p: PublisherDayPost = { t: `About ${slug}`, ps: [publisher], s, u: url };
+  await writeDay(ctx, day, { [postHash(url)]: p }, new Date(t).toISOString(), { db });
+  web.set(url, { body: page(`About ${slug}`) });
+  return publisherArticleId(publisher, postHash(url));
+}
+
+const article = async (id: string, ctx: TenantContext = A): Promise<PublisherArticle | null> => parsePublisherArticle(await forTenant(ctx, db).publisherArticles.getById(id));
+const run = (tenants: Tenant[] = [tenant("ten_A")], extra: Partial<PublisherReadDeps> = {}) => runPublisherReads(tenants, { deadlineMs: t + 40_000 }, { ...deps, ...extra });
+
+beforeEach(() => {
+  t = NOW;
+  db = new FakeFirestore();
+  web = new Map([
+    [`${W}/robots.txt`, { body: "User-agent: *\nDisallow: /private\n", type: "text/plain" }],
+    [`${G}/robots.txt`, { body: "User-agent: *\n", type: "text/plain" }],
+  ]);
+  generate = vi.fn(async () => JSON.stringify(ANSWER));
+  deps = {
+    db,
+    fetch,
+    clock: () => t,
+    now: () => new Date(t),
+    generate,
+    loadMap: async () => MAP,
+    competitorNames: async () => ["Heel Clinic"],
+    embed: vi.fn(async (items: Array<{ content: string }>) => items.map(() => [1, 0])),
+  };
+  seedPublisher(A, PUB);
+  vi.stubEnv("COMPETITORS_ENABLED", "true");
+  vi.stubEnv("PUBLISHERS_ENABLED", "true");
+  vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "true");
+  vi.spyOn(console, "info").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("publisher reads", () => {
+  it("does nothing with the switch off, and the publishers job reads as before", async () => {
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "");
+    expect(await run()).toEqual({ brands: 0, queued: 0, started: 0, read: 0, again: 0, skipped: 0, failed: 0 });
+    const job = await runPublisherChecks({ deadlineMs: t + 40_000 }, { ...deps, listTenants: async () => [tenant("ten_A")], memory: () => ({ heapUsed: 0 }) });
+    expect(job).not.toHaveProperty("articles");
+    expect(db.collectionCalls("publisher_articles")).toBe(0);
+    expect(generate).not.toHaveBeenCalled();
+    // Needs Publishers too.
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "true");
+    vi.stubEnv("PUBLISHERS_ENABLED", "");
+    expect((await run()).started).toBe(0);
+  });
+
+  it("reads the newest matched posts first, two a run, and keeps what they say", async () => {
+    const older = await post(A, daysBefore(NOW, 3), "older", ["sub_runs01"]);
+    const knees = await post(A, TODAY, "knees", ["sub_runs01"]);
+    const hips = await post(A, daysBefore(NOW, 1), "hips", ["sub_runs01"]);
+    expect(await run()).toMatchObject({ brands: 1, started: READS_PER_TICK, read: 2 });
+    expect((await article(older))).toBeNull();
+    const a = (await article(knees))!;
+    expect(a).toMatchObject({
+      status: "read",
+      publisherId: PUB,
+      day: TODAY,
+      title: "About knees",
+      readBy: "direct",
+      readMonth: "2026-12",
+      version: 1,
+      attempts: 1,
+      question: "Is running bad for my knees after 50?",
+      subjectIds: ["sub_runs01"],
+      // Our words only: never a figure.
+      points: ["Start slowly on soft ground", "Rest days help knees"],
+      stats: [{ figure: "1 in 3", about: "Runners over 50 with knee pain", quote: "1 in 3 runners over 50 reported knee pain in our reader survey.", theirOwn: true, source: null }],
+      mentions: { you: ["Acme Physio"], others: ["Heel Clinic"], products: [] },
+      leaseId: null,
+    });
+    expect(a.words).toBeGreaterThan(150);
+    expect((await article(hips))?.status).toBe("read");
+    // The publishers' own prompt, with its points, whatever COMPETITOR_COVERAGE_ENABLED says.
+    const prompt = String((generate.mock.calls[0] as unknown[])[0]);
+    expect(prompt).toContain("Publication: The Health Desk");
+    expect(prompt).toContain("- points: up to 8 of the main points");
+    // The next run takes the older one, and then there is nothing left.
+    expect(await run()).toMatchObject({ started: 1, read: 1 });
+    expect((await article(older))?.status).toBe("read");
+    expect(await run()).toMatchObject({ queued: 0, started: 0 });
+    expect(generate).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads only posts matched to a subject, of publishers still watching, and lets a post older than 30 days age out", async () => {
+    seedPublisher(A, PAUSED, { status: "paused" });
+    const none = await post(A, TODAY, "none", []);
+    const waiting = await post(A, TODAY, "waiting", null);
+    const paused = await post(A, TODAY, "paused", ["sub_runs01"], PAUSED);
+    const old = await post(A, daysBefore(NOW, 30), "old", ["sub_runs01"]);
+    const kept = await post(A, daysBefore(NOW, 29), "kept", ["sub_runs01"]);
+    const r = await run();
+    expect(r).toMatchObject({ queued: 1, started: 1, read: 1 });
+    expect((await article(kept))?.status).toBe("read");
+    for (const id of [none, waiting, paused, old]) expect(await article(id), id).toBeNull();
+    // A post matched later is read then.
+    await writeDay(A, TODAY, { [waiting.slice(-16)]: { t: "About waiting", ps: [PUB], s: ["sub_runs01"], u: `${W}/running/waiting` } }, new Date(t).toISOString(), { db });
+    expect(await run()).toMatchObject({ started: 1, read: 1 });
+    expect((await article(waiting))?.status).toBe("read");
+  });
+
+  it("never reads a post twice, and marks a day done so its posts aren't read again until a new one is matched", async () => {
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    await run();
+    expect(await run()).toMatchObject({ queued: 0, started: 0 });
+    expect((await readBrandState(A, { db }))?.readDone).toEqual({ [TODAY]: 1 });
+    // A done day isn't read again: its posts stay unread by the queue.
+    const reads = db.collectionCalls("publisher_days");
+    expect(await queuedPosts(A, [{ id: PUB } as never], t, 5, deps)).toEqual([]);
+    // The counters of the two months the 30 days span, and the state record: no day's posts.
+    expect(db.collectionCalls("publisher_days") - reads).toBe(3);
+    // Days later, its lease long gone: still never read again.
+    t += 5 * 86_400_000;
+    expect((await run()).started).toBe(0);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops at the brand's monthly cap: the plan's publisher reads with the watch limits on, else 80", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    const seedRead = (n: number) => {
+      for (let i = 0; i < n; i += 1) {
+        const hash = i.toString(16).padStart(16, "0");
+        db.seed("publisher_articles", publisherArticleId(PUB, hash), { tenantId: "ten_A", publisherId: PUB, hash, status: "read", readMonth: "2026-12", day: daysBefore(NOW, 40) });
+      }
+    };
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    await post(A, TODAY, "hips", ["sub_runs01"]);
+    seedRead(79);
+    // No watch limits: the default 80, so one read is left.
+    expect(await run([tenant("ten_A", { orgPlan: "ultra" })])).toMatchObject({ started: 1 });
+    expect(await run([tenant("ten_A", { orgPlan: "ultra" })])).toMatchObject({ started: 0 });
+    // With the watch limits, Ultra reads 80 too; a brand's own cap comes first.
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    expect(await run([tenant("ten_A", { orgPlan: "ultra" })])).toMatchObject({ started: 0 });
+    expect(await run([tenant("ten_A", { orgPlan: "ultra", featureLimits: { publisher_articles: 81 } })])).toMatchObject({ started: 1 });
+    // Free reads 10 a month: far past it, nothing.
+    await post(A, TODAY, "ankles", ["sub_runs01"]);
+    expect(await run([tenant("ten_A", { orgPlan: "free" })])).toMatchObject({ started: 0 });
+  });
+
+  it("tries a page it couldn't reach once more, then fails it, with no model call; a model that answers nothing counts against the month", async () => {
+    const down = await post(A, TODAY, "down", ["sub_runs01"]);
+    web.set(`${W}/running/down`, { status: 503, body: "busy" });
+    expect(await run()).toMatchObject({ again: 1 });
+    expect(await article(down)).toMatchObject({ status: "reading", problem: "unreachable", attempts: 1, leaseId: null, readMonth: null });
+    expect(await run()).toMatchObject({ failed: 1 });
+    expect(await article(down)).toMatchObject({ status: "failed", problem: "unreachable", attempts: 2 });
+    expect(await run()).toMatchObject({ started: 0 });
+    expect(generate).not.toHaveBeenCalled();
+    const quiet = await post(A, TODAY, "quiet", ["sub_runs01"]);
+    generate.mockImplementation(async () => null);
+    await run();
+    expect(await article(quiet)).toMatchObject({ status: "reading", problem: "no_answer", readMonth: "2026-12" });
+    await run();
+    expect(await article(quiet)).toMatchObject({ status: "failed", problem: "no_answer", attempts: 2 });
+  });
+
+  it("follows robots.txt, and skips a page that is gone or too short to be an article, never asking the model", async () => {
+    const blocked = await post(A, TODAY, "x", ["sub_runs01"]);
+    web.set(`${W}/robots.txt`, { body: "User-agent: *\nDisallow: /running/x\n", type: "text/plain" });
+    const gone = await post(A, TODAY, "gone", ["sub_runs01"]);
+    web.delete(`${W}/running/gone`);
+    const short = await post(A, daysBefore(NOW, 1), "short", ["sub_runs01"]);
+    web.set(`${W}/running/short`, { body: "<html><body><article><p>Just a few words here.</p></article></body></html>" });
+    await run();
+    await run();
+    expect(await article(blocked)).toMatchObject({ status: "skipped", problem: "blocked" });
+    expect(await article(gone)).toMatchObject({ status: "skipped", problem: "removed" });
+    expect(await article(short)).toMatchObject({ status: "skipped", problem: "not_an_article" });
+    expect(generate).not.toHaveBeenCalled();
+    expect(await (await import("./articleStore")).publisherReadsThisMonth(A, { db, clock: () => t })).toBe(0);
+  });
+
+  it("reads through Google only for a publisher read that way, and only with the Google reader on", async () => {
+    seedPublisher(A, GOOGLE, { reader: "google", site: "stride-notes.example", address: `${G}/`, name: "Stride Notes" });
+    const id = await post(A, TODAY, "knee-pain", ["sub_runs01"], GOOGLE, G);
+    const readWithGoogle = vi.fn(
+      async (_prompt: string): Promise<UrlReadResult> => ({ text: JSON.stringify(ANSWER), retrieved: [{ url: `${G}/running/knee-pain`, status: "URL_RETRIEVAL_STATUS_SUCCESS" }], model: "m" }) as unknown as UrlReadResult,
+    );
+    expect(await run([tenant("ten_A")], { readWithGoogle })).toMatchObject({ failed: 1 });
+    expect(await article(id)).toMatchObject({ status: "failed", problem: "turned_away" });
+    expect(readWithGoogle).not.toHaveBeenCalled();
+    const again = await post(A, TODAY, "hip-pain", ["sub_runs01"], GOOGLE, G);
+    vi.stubEnv("COMPETITORS_GOOGLE_READER_ENABLED", "true");
+    readWithGoogle.mockImplementation(async () => ({ text: JSON.stringify(ANSWER), retrieved: [{ url: `${G}/running/hip-pain`, status: "URL_RETRIEVAL_STATUS_SUCCESS" }], model: "m" }) as unknown as UrlReadResult);
+    expect(await run([tenant("ten_A")], { readWithGoogle })).toMatchObject({ read: 1 });
+    expect(String(readWithGoogle.mock.calls[0]![0])).toContain("an independent publication (Stride Notes) published");
+    // Topic and reader only: nothing of ours to check a figure, a link or a point against.
+    expect(await article(again)).toMatchObject({ status: "read", readBy: "google", stats: [], links: [], points: [], question: ANSWER.question });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("reads each post once when two runs claim at once", async () => {
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    const [x, y] = await Promise.all([run(), run()]);
+    expect(x.started + y.started).toBe(1);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("meters each model call as a publisher read, apart from competitor reads", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    await post(A, TODAY, "hips", ["sub_runs01"]);
+    await run();
+    const meters = await usageThisMonth(A, { db, now: () => new Date(t) });
+    expect(meters.publisher_reads).toMatchObject({ total: 2, byPurpose: { publisher_articles: 2 } });
+    expect(meters.competitor_reads).toBeUndefined();
+  });
+
+  it("counts adding a publisher once, at its first read, only with AI credits on", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    const actions = async () => (await forTenant(A, db).usageMeters.getById(usageMeterId("ten_A", meterMonth(new Date(t)))))?.actions;
+    for (const slug of ["a", "b", "c"]) await post(A, TODAY, slug, ["sub_runs01"]);
+    await run();
+    await run();
+    expect(await actions()).toEqual({ add_publisher: 1 });
+    expect((await forTenant(A, db).publishers.getById(PUB))?.firstArticleReadAt).toBeTruthy();
+    // A publisher first read while credits were off is stamped, and never counted later.
+    vi.stubEnv("AI_CREDITS_ENABLED", "");
+    seedPublisher(A, "pub_cccccccccccc", { name: "Run Weekly" });
+    await post(A, TODAY, "d", ["sub_runs01"], "pub_cccccccccccc");
+    await run();
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    await post(A, TODAY, "e", ["sub_runs01"], "pub_cccccccccccc");
+    await run();
+    expect(await actions()).toEqual({ add_publisher: 1 });
+  });
+
+  it("leaves another brand's posts and articles alone, and reads each brand's own", async () => {
+    seedPublisher(B, "pub_bbbbbbbbbbbb");
+    const theirs = await post(B, TODAY, "theirs", ["sub_runs01"], "pub_bbbbbbbbbbbb");
+    const mine = await post(A, TODAY, "mine", ["sub_runs01"]);
+    await run([tenant("ten_A")]);
+    expect((await article(mine))?.status).toBe("read");
+    expect(await article(theirs, B)).toBeNull();
+    expect(db.dump("publisher_articles").map((d) => d.tenantId)).toEqual(["ten_A"]);
+    await run([tenant("ten_B")]);
+    expect((await article(theirs, B))?.status).toBe("read");
+  });
+
+  it("runs in the publishers job for brands that may use Publisher articles, beside the checks", async () => {
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    seedPublisher(B, "pub_bbbbbbbbbbbb");
+    await post(B, TODAY, "theirs", ["sub_runs01"], "pub_bbbbbbbbbbbb");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers,publisher_articles");
+    const listTenants = async () => [tenant("ten_A", { grantedFeatures: ["publishers", "publisher_articles"] }), tenant("ten_B", { grantedFeatures: ["publishers"] })];
+    const job = await runPublisherChecks({ deadlineMs: t + 40_000 }, { ...deps, listTenants, memory: () => ({ heapUsed: 0 }), loadSubjects: async () => ({ subjects: [], stored: new Map() }) });
+    expect(job.articles).toMatchObject({ brands: 1, started: 1, read: 1 });
+    expect(db.dump("publisher_articles").map((d) => d.tenantId)).toEqual(["ten_A"]);
+  });
+});

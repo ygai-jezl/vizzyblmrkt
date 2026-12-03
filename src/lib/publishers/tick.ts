@@ -6,9 +6,10 @@ import { tenantMayUse } from "@/lib/plans/brandAccess";
 import type { Publisher } from "@/lib/types/publisher";
 import { duePublishers, dueOf, patchBrandState, readBrandState } from "./brandState";
 import { cleanOldDays, cleanUpOverdue } from "./days";
-import { isPublishersEnabled } from "./flags";
+import { isPublisherArticlesEnabled, isPublishersEnabled } from "./flags";
 import { subjectsReady, type SubjectVectors } from "./match";
-import { advancePublisherSteps, nextStep, type Step, type StepDeps } from "./steps";
+import type { PublisherReadDeps, PublisherReadsResult } from "./reads";
+import { advancePublisherSteps, nextStep, type Step } from "./steps";
 
 /**
  * The scheduled side of Publishers (`publishers`, a job of the lifecycle tick, every 2 minutes,
@@ -25,12 +26,16 @@ import { advancePublisherSteps, nextStep, type Step, type StepDeps } from "./ste
  * 3. on a scan tick, spare time matches posts still waiting, for brands that have subjects to
  *    match against (looked at once a tick).
  *
+ * With PUBLISHER_ARTICLES_ENABLED, publisher reads (src/lib/publishers/reads.ts) start right after
+ * the clean up, for the brands that may use Publishers and Publisher articles, and run beside the
+ * checks: a run with many checks due never leaves them waiting, and they never hold the checks up.
+ *
  * Nothing is started with too little time left, and one publisher's failure never stops the rest.
  * A brand's subject vectors are made once a run and shared by its publishers. The run's line in the
  * log says how many were due and how many ran, and how much the heap grew, as the loops lane's does.
  */
 
-export interface PublisherTickDeps extends StepDeps {
+export interface PublisherTickDeps extends PublisherReadDeps {
   listTenants?: () => Promise<Tenant[]>;
   /** The instance's memory, for the log line. */
   memory?: () => { heapUsed: number };
@@ -51,6 +56,8 @@ export interface PublisherTickResult {
   cleaned: number;
   scanned: boolean;
   heapDeltaMiB: number;
+  /** Publisher reads this run (PUBLISHER_ARTICLES_ENABLED); absent with the switch off. */
+  articles?: PublisherReadsResult;
 }
 
 const TICK_MS = 120_000;
@@ -141,6 +148,16 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
     }
   }
 
+  // Publisher reads start now, beside everything below, for brands that may use them too.
+  const reading = isPublisherArticlesEnabled()
+    ? import("./reads")
+        .then(({ runPublisherReads }) => runPublisherReads(granted.filter((t) => tenantMayUse(t, "publisher_articles")), opts, deps))
+        .catch((err: unknown) => {
+          console.warn(`[publishers] reads failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+          return null;
+        })
+    : null;
+
   // 2. What is due, across brands, 8 at once: one small read each, its publishers only when due.
   const due: Due[] = [];
   const waiting: Array<{ ctx: TenantContext; id: string }> = [];
@@ -200,6 +217,10 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
         console.warn(`[publishers] ${ctx.tenantId}/${id} matching failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
       }
     }
+  }
+  if (reading) {
+    const articles = await reading;
+    if (articles) result.articles = articles;
   }
   result.heapDeltaMiB = Math.round(((memory().heapUsed - before) / MIB) * 10) / 10;
   return result;

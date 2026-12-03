@@ -51,8 +51,8 @@ export const dynamic = "force-dynamic";
  *
  * Publishers (PUBLISHERS_ENABLED) ride beside the competitors' checks in a job of their own, the
  * `publishers` job, within 40 seconds: setups, the daily checks that are due, and each brand's
- * clean-up of old days, logging how much the heap grew as the loops lane does
- * (src/lib/publishers/tick.ts).
+ * clean-up of old days, and with PUBLISHER_ARTICLES_ENABLED up to 2 publisher article reads beside
+ * them, logging how much the heap grew as the loops lane does (src/lib/publishers/tick.ts).
  *
  * The weekly strategy check (STRATEGY_CHECK_ENABLED) rides beside the competitors' checks, about every
  * 30 minutes at a tick of its own, a few brands a run (src/lib/brandStrategy/check.ts).
@@ -388,7 +388,8 @@ export async function POST(req: Request) {
                   return runPublisherChecks({ deadlineMs });
                 },
                 Date.now,
-                (r) => `brands=${r.brands} read=${r.read} due=${r.due} setups=${r.setups} checks=${r.checks} drained=${r.drained} cleaned=${r.cleaned} heapDeltaMiB=${r.heapDeltaMiB}`,
+                (r) =>
+                  `brands=${r.brands} read=${r.read} due=${r.due} setups=${r.setups} checks=${r.checks} drained=${r.drained} cleaned=${r.cleaned}${r.articles ? ` articles=${r.articles.started} articlesRead=${r.articles.read}` : ""} heapDeltaMiB=${r.heapDeltaMiB}`,
               ).catch((err: unknown) => {
                 console.warn(`[publishers] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
                 return null;

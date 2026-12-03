@@ -20,9 +20,9 @@ export async function readBrandState(ctx: TenantContext, deps: StateDeps = {}): 
   return parseBrandState(await forTenant(ctx, deps.db).publisherDays.getById(dayStateId(ctx.tenantId)));
 }
 
-/** Set these fields on the brand's state (made when it has none). */
+/** Set these fields on the brand's state (made when it has none). `readDone` is written only by the reads that keep it. */
 export async function patchBrandState(ctx: TenantContext, patch: Partial<PublisherBrandState>, deps: StateDeps = {}): Promise<void> {
-  const blank: PublisherBrandState = { cleanedThrough: null, cleanedAt: null, nextDueAt: null, finding: 0, waiting: 0, subjectFails: {}, subjectSetAsideAt: {} };
+  const blank: Omit<PublisherBrandState, "readDone"> = { cleanedThrough: null, cleanedAt: null, nextDueAt: null, finding: 0, waiting: 0, subjectFails: {}, subjectSetAsideAt: {} };
   await forTenant(ctx, deps.db).publisherDays.upsert(
     dayStateId(ctx.tenantId),
     () => ({ ...blank, ...patch }) as never,

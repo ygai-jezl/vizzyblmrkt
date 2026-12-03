@@ -210,6 +210,13 @@ export interface PublisherBrandState {
   subjectFails: Record<string, number>;
   /** When each subject was set aside, by id: tried again SUBJECT_RETRY_AFTER_MS on, its count started over. */
   subjectSetAsideAt: Record<string, string>;
+  /**
+   * Publisher reads (PUBLISHER_ARTICLES_ENABLED): the days of the last 30 whose posts on the brand's
+   * subjects were all read, skipped or failed, each with how many such posts its counters held then,
+   * so the queue reads a day's posts again only once that number moves (a post matched later). Only
+   * written by the reads; empty until then.
+   */
+  readDone: Record<string, number>;
 }
 
 /** A subject that failed to embed on this many separate runs is set aside, so matching goes on without it. */
@@ -231,6 +238,10 @@ export function parseBrandState(raw: unknown): PublisherBrandState | null {
       if (typeof at === "string" && Number.isFinite(Date.parse(at))) asideAt[id.slice(0, 64)] = at.slice(0, 40);
     }
   }
+  const readDone: Record<string, number> = {};
+  if (r.readDone && typeof r.readDone === "object" && !Array.isArray(r.readDone)) {
+    for (const [day, n] of Object.entries(r.readDone as Record<string, unknown>)) if (DAY.test(day) && count(n)) readDone[day] = count(n);
+  }
   return {
     cleanedThrough: typeof r.cleanedThrough === "string" && DAY.test(r.cleanedThrough) ? r.cleanedThrough : null,
     cleanedAt: strOrNull(r.cleanedAt, 40),
@@ -239,6 +250,7 @@ export function parseBrandState(raw: unknown): PublisherBrandState | null {
     waiting: count(r.waiting),
     subjectFails: fails,
     subjectSetAsideAt: asideAt,
+    readDone,
   };
 }
 

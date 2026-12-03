@@ -45,14 +45,19 @@ import { patchBrandState, readBrandState } from "./brandState";
  */
 
 /**
- * A title is about a subject at this closeness or more. PROVISIONAL, not measured yet: it starts
- * where a search's words sit against a subject on brand search (NEAR_SUBJECT's 0.7 in
- * src/lib/connectors/signals/detect.ts, where a search about the subject scored 0.870 to 0.916 and
- * one about something else 0.599 to 0.662), since a post title is a short line like a search.
- * Measure it with scripts/measure-title-match.ts before relying on the counts, and again once dev
- * has real publisher titles.
+ * A title is about a subject at this closeness or more. Measured on 3 Dec 2026, with titles
+ * embedded as questions and subjects as titled documents, as matchTitles does:
+ * - scripts/measure-title-match.ts (made-up titles from four kinds of business): a title about
+ *   its subject scored 0.583 to 0.710, one about another subject 0.442 to 0.570;
+ * - 20 real titles from one trade publisher against a brand's 4 decided subjects, with their stored
+ *   brand search vectors: titles plainly about a subject scored 0.605 to 0.678, the closest title
+ *   about something else 0.616, then 0.590 and below.
+ * Set just above the closest unrelated real title, so a post is rarely counted on a subject it
+ * isn't about (a wrong match inflates a subject's count and uses a read); a few borderline titles
+ * stay unmatched. The first guess, 0.7, matched almost nothing. Measure again once more brands have
+ * a month of publisher titles.
  */
-export const TITLE_MATCH = 0.7;
+export const TITLE_MATCH = 0.62;
 
 /** How a title is embedded: as a question, with no title of its own. */
 export const TITLE_TASK: EmbeddingTaskType = "RETRIEVAL_QUERY";

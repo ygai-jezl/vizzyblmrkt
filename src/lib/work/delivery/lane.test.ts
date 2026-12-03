@@ -384,10 +384,62 @@ describe("a run", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(control, "runTransaction").mockRejectedValueOnce(new Error("contention"));
     await lane({ now: () => back });
-    expect(control.raw("delivery_copy", "local")).toMatchObject({ laneRanAt: NOW.toISOString(), resumedAt: null });
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ laneRanAt: NOW.toISOString(), resumedAt: NOW.toISOString() });
     expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
     // The next run records the copy as resumed, and its readings are a baseline too.
     await lane({ now: () => new Date(back.getTime() + 10 * 60_000) });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery")).toEqual([]);
+    expect(stored(t).check).toEqual(check);
+  });
+
+  it("reads as a baseline when it can neither read nor record the copy, and when Check now can't read it", async () => {
+    const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
+    const t = await addTask({
+      typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }],
+      status: "done",
+      closedAt: "2026-12-01T11:30:00.000Z",
+      measure: { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: NINA, setAt: T_CREATE },
+      check,
+    });
+    await lane();
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    // Back after three days, with the copy's document read failing and its write failing too (an
+    // id the store refuses fails both, as an outage would).
+    const back = new Date(NOW.getTime() + 3 * 24 * 3_600_000);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failing = "Not a backend id";
+    const r = await readTaskNow({ ...stored(t), id: t.id }, { deadlineMs: Date.now() + 8_000, tool: "check_now" }, deps({ now: () => back, copyId: failing }));
+    expect(r.recorded).toMatchObject({ ok: true });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    await lane({ now: () => new Date(back.getTime() + 5 * 60_000), copyId: failing });
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ laneRanAt: NOW.toISOString() });
+    // The lane's first run back it records, and the next, keep it a baseline.
+    await lane({ now: () => new Date(back.getTime() + 15 * 60_000) });
+    await lane({ now: () => new Date(back.getTime() + 25 * 60_000) });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery")).toEqual([]);
+    expect(stored(t).check).toEqual(check);
+  });
+
+  it("starts afresh as the lane's first run back when this copy's document was lost", async () => {
+    const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
+    const t = await addTask({
+      typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }],
+      status: "done",
+      closedAt: "2026-12-01T11:30:00.000Z",
+      measure: { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: NINA, setAt: T_CREATE },
+      check,
+    });
+    await lane();
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    // Back after three days on a backend whose document isn't there (another id, deleted or unreadable).
+    const back = new Date(NOW.getTime() + 3 * 24 * 3_600_000);
+    await lane({ now: () => back, copyId: "acme-next" });
+    expect(control.raw("delivery_copy", "acme-next")).toMatchObject({ resumedAt: back.toISOString() });
+    await lane({ now: () => new Date(back.getTime() + 10 * 60_000), copyId: "acme-next" });
     expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
     expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery")).toEqual([]);
     expect(stored(t).check).toEqual(check);
@@ -908,7 +960,7 @@ describe("a read of one task now", () => {
     const back = new Date(NOW.getTime() + 3 * 24 * 3_600_000);
     const r = await readTaskNow({ ...stored(t), id: t.id }, { deadlineMs: Date.now() + 8_000, tool: "check_now" }, deps({ now: () => back }));
     expect(r.recorded).toMatchObject({ ok: true });
-    expect(control.raw("delivery_copy", "local")).toMatchObject({ resumedAt: null });
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ laneRanAt: NOW.toISOString(), resumedAt: NOW.toISOString() });
     expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
     // The lane's first run back and the next keep it so.
     await lane({ now: () => new Date(back.getTime() + 5 * 60_000) });

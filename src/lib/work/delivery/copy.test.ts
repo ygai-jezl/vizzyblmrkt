@@ -136,10 +136,11 @@ describe("the copy's commit and switches over lane runs", () => {
   });
 
   it("marks the run after a gap of more than a day as resumed, and keeps that time through later runs", () => {
+    // A run with no document can't show the lane ran within the day: the lane comes back with it.
     const c = nextCopy(null, reading(), T0);
-    expect(c).toMatchObject({ resumed: false, copy: { resumedAt: null } });
+    expect(c).toMatchObject({ resumed: true, copy: { resumedAt: T0.toISOString() } });
     const soon = nextCopy(c.copy, reading(), at(23 * 60));
-    expect(soon).toMatchObject({ resumed: false, copy: { resumedAt: null } });
+    expect(soon).toMatchObject({ resumed: false, copy: { resumedAt: T0.toISOString() } });
     const back = nextCopy(soon.copy, reading(), at(23 * 60 + 25 * 60));
     expect(back).toMatchObject({ resumed: true, copy: { resumedAt: at(23 * 60 + 25 * 60).toISOString() } });
     const next = nextCopy(back.copy, reading(), at(23 * 60 + 25 * 60 + 10));
@@ -162,6 +163,18 @@ describe("the copy's commit and switches over lane runs", () => {
     const next = nextCopy(back.copy, reading({ commit: A, switches: { WORK_ENABLED: false } }), at(10 + 25 * 60 + 10));
     expect(next).toMatchObject({ resumed: false, commitChanged: false, copy: { commit: C, pending: { commit: A } } });
     expect(next.copy.switches.WORK_ENABLED).toMatchObject({ on: true, pending: { on: false } });
+  });
+
+  it("starts afresh as the lane's first run back when the document was lost, whenever the lane last ran", () => {
+    const before = nextCopy(nextCopy(null, reading(), T0).copy, reading(), at(10)).copy;
+    // Deleted, unreadable or another backend's id: the next run reads no document.
+    const afresh = nextCopy(null, reading({ commit: B, switches: { WORK_ENABLED: true } }), at(20));
+    expect(afresh).toMatchObject({ resumed: true, commitChanged: false });
+    expect(afresh.copy).toMatchObject({ commit: B, since: null, pending: null, resumedAt: at(20).toISOString(), laneRanAt: at(20).toISOString() });
+    expect(afresh.copy.switches).toEqual({ WORK_ENABLED: { on: true, since: null } });
+    expect(before.resumedAt).toBe(T0.toISOString());
+    // A document that never recorded a run can't show one either.
+    expect(nextCopy({ ...before, laneRanAt: null }, reading(), at(20))).toMatchObject({ resumed: true, copy: { resumedAt: at(20).toISOString() } });
   });
 
   it("keeps the App's reading until a run reads it again", () => {

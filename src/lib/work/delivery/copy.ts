@@ -33,6 +33,16 @@ const DAY_MS = 24 * 60 * 60_000;
 
 /** The lane stopped this long reads its next readings as a baseline (resumedAt). */
 export const BASELINE_GAP_MS = DAY_MS;
+
+/**
+ * Whether the lane comes back with this read: the copy's document can't show the lane ran within
+ * BASELINE_GAP_MS, because there is none (never written, lost, unreadable, another backend's id, or
+ * a read that failed) or the lane last wrote it longer ago than that. The one rule for resumedAt.
+ */
+export function laneStopped(copy: Pick<DeliveryCopy, "laneRanAt"> | null, now: Date): boolean {
+  const ranAt = copy?.laneRanAt ? Date.parse(copy.laneRanAt) : NaN;
+  return !(Number.isFinite(ranAt) && now.getTime() - ranAt <= BASELINE_GAP_MS);
+}
 /**
  * The seed pass starts again when the lane last ran longer ago than this: about three runs, so a
  * pull request linked while the switch was off, even briefly, is found.
@@ -128,7 +138,7 @@ export interface CopyStep {
   commitChanged: boolean;
   /** The seed pass starts again: the first run ever, or the lane hadn't run for half an hour. */
   seedRestarted: boolean;
-  /** The lane hadn't run for more than a day: this run is its new resumedAt. */
+  /** The lane comes back with this run (laneStopped): it is the copy's new resumedAt. */
   resumed: boolean;
 }
 
@@ -144,20 +154,22 @@ function nextSwitch(prev: CopySwitch | undefined, on: boolean, at: string, resum
 /**
  * The copy's next document from what it holds and one reading. Pure.
  *
- * - The first reading ever is the baseline: its commit and switch values count at once, since null.
- * - Later, a different commit or switch value is held as pending; it counts when the next run sees
- *   it again, with since the first of the two. A value seen once and then not again is dropped.
+ * - The lane comes back with a run whose copy can't show it ran within the day (laneStopped): no
+ *   document (the first run ever, or one lost or unreadable), or one last written more than a day
+ *   ago. That run is resumedAt, so pull requests not seen whole since read as a baseline, and its
+ *   readings are a new baseline too: its commit and switch values count at once, since null, so
+ *   what rolled out or was switched meanwhile is read with the pull requests' baseline and never as
+ *   a move on a later run.
+ * - Otherwise a different commit or switch value is held as pending; it counts when the next run
+ *   sees it again, with since the first of the two. A value seen once and then not again is dropped.
  * - A switch read for the first time is its own baseline, since null.
  * - The seed pass starts again when the lane last ran more than half an hour ago, or never.
- * - A lane that last ran more than a day ago resumes: this run is resumedAt, so pull requests not
- *   seen whole since read as a baseline. Its readings are a new baseline too: a commit or switch
- *   value that changed during the gap counts at once, since null, so what rolled out or was
- *   switched meanwhile is read with the pull requests' baseline and never as a move on a later run.
  */
 export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date): CopyStep {
   const at = now.toISOString();
   const names = Object.keys(r.switches).filter((n) => SWITCH.test(n)).slice(0, MAX_COPY_SWITCHES);
   const appReads = r.appReads === undefined || r.appReads === null ? (current?.appReads ?? null) : { ok: r.appReads, at };
+  const resumed = laneStopped(current, now);
   if (!current) {
     return {
       copy: {
@@ -174,18 +186,17 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
         switches: Object.fromEntries(names.map((n) => [n, { on: r.switches[n]!, since: null }])),
         seed: {},
         laneRanAt: at,
-        resumedAt: null,
+        resumedAt: at,
         updatedAt: at,
       },
       commitChanged: false,
       seedRestarted: true,
-      resumed: false,
+      resumed,
     };
   }
 
   const ranAt = current.laneRanAt ? Date.parse(current.laneRanAt) : NaN;
   const seedRestarted = !Number.isFinite(ranAt) || now.getTime() - ranAt > SEED_RESTART_MS;
-  const resumed = Number.isFinite(ranAt) && now.getTime() - ranAt > BASELINE_GAP_MS;
 
   let { commit, repo, branch, from, since, pending, knownToGitHub } = current;
   let commitChanged = false;

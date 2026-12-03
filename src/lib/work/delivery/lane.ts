@@ -35,7 +35,7 @@ import { isWorkDeliveryEnabled } from "../flags";
 import { dayIn, zoneOf } from "../schedule";
 import { mapLimit } from "../scope";
 import { typedLinkKey, type DeliveryPr, type DeliveryReadWhy, type DeliveryTool, type TypedLink, type WorkTask } from "../types";
-import { BASELINE_GAP_MS, buildFacts, copyDocId, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
+import { buildFacts, copyDocId, laneStopped, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
 import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, type LineCopy, type PrFetch } from "./line";
 
 /**
@@ -163,13 +163,14 @@ export function switchHeldBack(name: string): boolean {
 
 /**
  * This copy as the line reads it: the counted commit and switch readings, and the live build values
- * for anything not counted yet. A copy the lane last wrote more than a day ago (Check now before the
- * lane's first run back, or a run whose copy write failed) reads as that first run back: its
- * resumedAt is now, so every pull request not seen whole since reads as a baseline.
+ * for anything not counted yet. A read whose copy can't show the lane ran within the day
+ * (laneStopped: no document, as when the copy read and its write both failed or the document was
+ * lost, or one the lane last wrote more than a day ago, as for Check now before the lane's first run
+ * back or a run whose copy write failed) reads as that first run back: its resumedAt is now, so
+ * every pull request not seen whole since reads as a baseline.
  */
 export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, now: Date, readEnv?: EnvReader, heldBack: (name: string) => boolean = switchHeldBack): LineCopy {
-  const ranAt = copy?.laneRanAt ? Date.parse(copy.laneRanAt) : NaN;
-  const stopped = Number.isFinite(ranAt) && now.getTime() - ranAt > BASELINE_GAP_MS;
+  const stopped = laneStopped(copy, now);
   return {
     commit: copy ? copy.commit : facts.commit,
     ownRepo: ownRepo(facts),

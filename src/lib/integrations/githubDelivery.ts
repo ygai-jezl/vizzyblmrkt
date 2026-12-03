@@ -107,15 +107,23 @@ export type ChecksRead =
   | { kind: "unchanged"; slowDownUntil: string | null }
   | DeliveryReadFailure;
 
-/** One line, no control or separator characters, cut to `max` characters (whole code points). */
+/**
+ * One line, no control or separator characters, cut to `max` characters as the store counts them
+ * (UTF-16 units, as a string's length), without splitting a character: an emoji counts two.
+ */
 export function oneLineTitle(v: unknown, max = MAX_TITLE): string {
   if (typeof v !== "string") return "";
   const clean = v
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const points = Array.from(clean);
-  return points.length > max ? points.slice(0, max).join("").trimEnd() : clean;
+  if (clean.length <= max) return clean;
+  let out = "";
+  for (const point of clean) {
+    if (out.length + point.length > max) break;
+    out += point;
+  }
+  return out.trimEnd();
 }
 
 const etagOf = (res: Response): string | null => {

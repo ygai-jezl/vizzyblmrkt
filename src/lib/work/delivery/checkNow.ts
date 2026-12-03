@@ -60,7 +60,14 @@ export async function checkDeliveryNow(scope: WorkScope, ref: number, deps: Chec
   if (!task.typedLinks.some((l) => l.kind === "pull_request")) return ok({ ref: task.ref, delivery: null });
 
   const clock = deps.clock ?? Date.now;
-  const { recorded } = await readTaskNow(task, { deadlineMs: clock() + (deps.deadlineMs ?? CHECK_NOW_DEADLINE_MS), tool: "check_now" }, { ...deps, now: () => now, clock });
+  // A read that fails to write answers with the line as it was: the lane tries again on its own.
+  const recorded = await readTaskNow(task, { deadlineMs: clock() + (deps.deadlineMs ?? CHECK_NOW_DEADLINE_MS), tool: "check_now" }, { ...deps, now: () => now, clock }).then(
+    (r) => r.recorded,
+    (err: unknown) => {
+      console.warn(`[delivery] check now not written: ${err instanceof Error ? err.message.slice(0, 120) : "error"}`);
+      return null;
+    },
+  );
   const latest = recorded && recorded.ok ? recorded.task : recorded && recorded.why === "unchanged" ? recorded.task : task;
   return ok({ ref: task.ref, delivery: deliverySummary(latest, { admin }) });
 }

@@ -9,6 +9,7 @@ import {
   provisionedRegions,
   readDeliveryCopy,
   recordWorkDelivery,
+  TenantValidationError,
   writeDeliveryCopy,
   type DeliveryRecorded,
   type DueCursor,
@@ -667,7 +668,9 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
         const r = await readPlannedTask(run, p, shares);
         if (!r.done) later.push({ region: p.task.region, id: p.task.id });
       } catch (err) {
-        later.push({ region: p.task.region, id: p.task.id });
+        // A line the store won't keep fails the same way next run: it waits a day, not a minute.
+        if (err instanceof TenantValidationError) skippedIds.set(p.task.region, [...(skippedIds.get(p.task.region) ?? []), p.task.id]);
+        else later.push({ region: p.task.region, id: p.task.id });
         console.warn(`[delivery] task not written: ${err instanceof Error ? err.message.slice(0, 120) : "error"}`);
       }
     }

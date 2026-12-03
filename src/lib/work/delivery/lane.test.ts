@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createWorkTask, WORK_LOG, WORK_TASKS, type WorkStores } from "@/lib/tenant";
+import { createWorkTask, TenantValidationError, WORK_LOG, WORK_TASKS, type WorkStores } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetDeliveryCaches } from "@/lib/integrations/githubApp";
 import type { Region } from "@/lib/types/tenant";
@@ -279,6 +279,29 @@ describe("a run", () => {
     expect(stored(old).delivery).toMatchObject({ step: "in_review" });
     expect(stored(noPr).deliveryNextAt).toBeUndefined();
     expect(control.raw("delivery_copy", "local")).toMatchObject({ seed: { us: { doneAt: NOW.toISOString() } } });
+  });
+
+  it("keeps a long title with an emoji in it, cut as the store counts it", async () => {
+    const t = await addTask();
+    const title = `${"x".repeat(160)} \u{1F680} ${"y".repeat(80)}`;
+    gh.pulls.set("acme/yougrow#118", openPull(title, t.ref));
+    const r = await lane();
+    expect(r.tasks).toBe(1);
+    const kept = stored(t).delivery?.prs[0]?.title ?? "";
+    expect(kept.length).toBeLessThanOrEqual(200);
+    expect(kept.startsWith(`${"x".repeat(160)} \u{1F680} y`)).toBe(true);
+    // Written once: the next run reads it as unchanged, never again from scratch.
+    expect(stored(t).delivery?.prs[0]?.etag.pr).toBe('W/"118"');
+  });
+
+  it("puts off a task whose line the store refuses by a day, not a minute", async () => {
+    const t = await addTask();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(dbs.us, "runTransaction").mockRejectedValue(new TenantValidationError("bad_work:delivery:prs.0.title"));
+    const r = await lane();
+    expect(r.tasks).toBe(0);
+    expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 24 * 3_600_000).toISOString());
+    expect(warn.mock.calls.some(([l]) => String(l).startsWith("[delivery] task not written: bad_work:delivery"))).toBe(true);
   });
 
   it("puts off a stored task that doesn't parse by a day, so 300 of them never block the region", async () => {

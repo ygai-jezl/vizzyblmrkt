@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createWorkTask, WORK_TASKS, type NewWorkTask } from "@/lib/tenant";
+import { createWorkTask, TenantValidationError, WORK_TASKS, type NewWorkTask } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { __resetDeliveryCaches } from "@/lib/integrations/githubApp";
 import { WORK_MESSAGES } from "../words";
@@ -163,6 +163,14 @@ describe("Check now", () => {
     const sam = await checkDeliveryNow(await w.scope(PEOPLE.sam), t.ref, deps());
     expect(sam).toMatchObject({ ok: true, value: { delivery: { prs: [{ waiting: { why: "permission" } }] } } });
     expect(JSON.stringify(sam)).not.toContain("lumen-example");
+  });
+
+  it("answers with the line as it was when its write fails", async () => {
+    const t = await addTask();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(w.us, "runTransaction").mockRejectedValue(new TenantValidationError("bad_work:delivery:prs.0.title"));
+    const r = await checkDeliveryNow(await w.scope(PEOPLE.nina), t.ref, deps());
+    expect(r).toMatchObject({ ok: true, value: { ref: t.ref, delivery: { step: null, prs: [{ number: 118, state: null }] } } });
   });
 
   it("stops at its deadline, and the read waits as an error", async () => {

@@ -144,6 +144,19 @@ describe("a pull request title", () => {
     expect(Array.from(oneLineTitle("é".repeat(300)))).toHaveLength(MAX_TITLE);
     expect(oneLineTitle(42)).toBe("");
   });
+
+  it("is cut as the store counts it, an emoji as two, never splitting one", () => {
+    // 150 rockets then 50 letters: 200 characters as people count them, 350 as the store does.
+    const cut = oneLineTitle(`${"\u{1F680}".repeat(150)}${"x".repeat(50)}`);
+    expect(cut.length).toBe(MAX_TITLE);
+    expect(cut).toBe("\u{1F680}".repeat(100));
+    // An emoji that would end one unit past the cap is left out whole.
+    const edge = oneLineTitle(`${"x".repeat(199)}\u{1F680} feat: shared notebooks`);
+    expect(edge).toBe("x".repeat(199));
+    expect(/[\uD800-\uDBFF]$/.test(edge)).toBe(false);
+    // A title that fits is kept as it is.
+    expect(oneLineTitle(`\u{1F680} ${"y".repeat(197)}`)).toBe(`\u{1F680} ${"y".repeat(197)}`);
+  });
 });
 
 describe("reading a commit's checks", () => {

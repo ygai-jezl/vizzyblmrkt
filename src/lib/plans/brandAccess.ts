@@ -84,6 +84,46 @@ export function meteredFeaturesInForce(
   return METERED_FEATURES.filter((f) => (creditsOn || !isCreditChecked(f)) && (publishersOn || f !== "publishers") && (publisherArticlesOn || f !== "publisher_articles"));
 }
 
+/**
+ * The switches each metered feature sits behind (its own, and the browser copy when it has one), so
+ * Work's delivery line can say a switch that is on here is still kept for some brands. The four
+ * checked with AI credits have no switch of their own. Complete at compile time: a new metered
+ * feature can't be added without its switches.
+ */
+export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditCheckedFeature>, readonly string[]>> = {
+  edit_vizzy: ["NEXT_PUBLIC_EDIT_MODE_VIZZY_ENABLED"],
+  edit_vizzy_learning: ["EDIT_MODE_VIZZY_LEARNING_ENABLED", "DISTRIBUTE_LEARN_FROM_EDITS_ENABLED"],
+  competitors: ["COMPETITORS_ENABLED", "NEXT_PUBLIC_COMPETITORS_ENABLED"],
+  competitor_articles: ["COMPETITOR_ARTICLES_ENABLED"],
+  competitor_finder: ["COMPETITOR_FINDER_ENABLED"],
+  brand_search: ["SEARCH_ENABLED"],
+  next_up: ["BRAND_MAP_NEXT_UP_ENABLED"],
+  article_autopilot: ["CREATE_ARTICLE_AUTOPILOT_ENABLED"],
+  article_refresh: ["BLOG_REFRESH_ENABLED", "NEXT_PUBLIC_BLOG_REFRESH_ENABLED"],
+  onboarding_voice: ["ONBOARDING_VOICE_ENABLED"],
+  raise_kit: ["RAISE_KIT_ENABLED"],
+  translations: ["ASSET_TRANSLATIONS_ENABLED"],
+  voice_insights: ["VOICE_INSIGHTS_ENABLED"],
+  work_keys_write: ["WORK_KEYS_ENABLED"],
+  publishers: ["PUBLISHERS_ENABLED"],
+};
+
+/** The metered feature a switch turns on, or null for a switch no metered feature sits behind. */
+export function featureOfSwitch(name: string): Exclude<MeteredFeature, CreditCheckedFeature> | null {
+  for (const [feature, names] of Object.entries(FEATURE_SWITCHES) as Array<[Exclude<MeteredFeature, CreditCheckedFeature>, readonly string[]]>) {
+    if (names.includes(name)) return feature;
+  }
+  return null;
+}
+
+/**
+ * Whether this copy keeps the feature from some brands: GRANTED_ONLY_FEATURES names it, or plans
+ * are on and not every plan includes it. The same test brandCanUse makes before it reads a brand.
+ */
+export function heldBackHere(feature: MeteredFeature): boolean {
+  return grantedOnlyFeatures().has(feature) || (isPlansEnabled() && !INCLUDED_IN_EVERY_PLAN.includes(feature));
+}
+
 /** The features this deployment keeps for granted brands. */
 export function grantedOnlyFeatures(): Set<string> {
   return new Set(

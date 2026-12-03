@@ -280,6 +280,14 @@ export const GitConnectionSchema = z.object({
    * The knowledge scraper reads the raw value and refuses on one it can't read.
    */
   seenRepos: GitSeenReposSchema.optional().catch(undefined),
+  /**
+   * GitHub App only, written by Work's delivery lane (ADR-0038): whether the installation has
+   * accepted the delivery reads (pull requests, checks and commit statuses), and when the lane saw
+   * that change. Written only when acceptance changes and while the connection is still that
+   * installation; never when the App itself doesn't ask for the reads. Goes with the connection.
+   * Lenient on read.
+   */
+  delivery: z.object({ accepted: z.boolean(), at: z.string() }).optional().catch(undefined),
   scope: z.string().optional(),
   /** Firebase UID of the admin who connected. */
   connectedBy: z.string().optional(),

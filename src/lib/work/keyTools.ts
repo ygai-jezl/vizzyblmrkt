@@ -3,7 +3,7 @@ import { changeWorkTask, findWorkTaskByRef, getWorkTask, isRateLimited, listTask
 import { countOpenAgentActions, listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { forgetReviewCount } from "@/lib/review/summary";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isWorkTranscriptsEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkTranscriptsEnabled } from "./flags";
 import type { Tenant } from "@/lib/types/tenant";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { brandFrom, namesFor, refOf, STAGE_UNKNOWN, statusFrom, STATUS_UNKNOWN, SuggestFields, suggestionInput, type SuggestInput } from "./agentApi";
@@ -41,7 +41,7 @@ import {
   type WorkWho,
 } from "./types";
 import { dayOf, PLAN_STATE_LABEL, WORK_MESSAGES, WORK_STATUS_LABEL } from "./words";
-import { typedLinkKey } from "./validate";
+import { typedLinkKey } from "./types";
 import { callSession, keySessionWords, linkByTool, linkSessionByRef, markNoTask, notePullRequest, readSession, saveSessionNote, sessionsOfTask, withSession, type CallSession } from "./sessions/service";
 import { WORK_SESSION_ID, WORK_SESSION_LIMITS, type WorkSession } from "./sessions/types";
 import { notePartWords, notesInParts, SESSION_AGENT_LINES, SESSION_COPY, sessionAgentLine, transcriptOpenersLine, type SessionQuotedBy } from "./sessions/view";
@@ -769,6 +769,7 @@ async function linkPull(call: KeyToolCall, input: z.output<typeof PullInput>): P
     },
     writeOf(scope, nowOf(deps), "link_pull_request"),
     deps,
+    { watchDelivery: isWorkDeliveryEnabled() },
   );
   if (full) return { ok: false, status: 409, error: "links_full", message: WORK_MESSAGES.links_full };
   if (!r.ok && r.why === "not_found") return { ok: false, status: 404, error: "not_found", message: WORK_MESSAGES.not_found };

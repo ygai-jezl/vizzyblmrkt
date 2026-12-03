@@ -1728,6 +1728,11 @@
       "indexes": []
     },
     {
+      "collectionGroup": "work_tasks",
+      "fieldPath": "delivery",
+      "indexes": []
+    },
+    {
       "collectionGroup": "work_log",
       "fieldPath": "note",
       "indexes": []
@@ -1755,6 +1760,11 @@
     {
       "collectionGroup": "work_log",
       "fieldPath": "check",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "work_log",
+      "fieldPath": "detail",
       "indexes": []
     },
     {

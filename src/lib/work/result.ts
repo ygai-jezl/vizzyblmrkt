@@ -6,7 +6,7 @@ import { WORK_MESSAGES, type WorkRefusal } from "./words";
  * The routes turn it into a response (src/lib/work/http.ts). Pure.
  */
 
-export type WorkStatusCode = 400 | 403 | 404 | 409;
+export type WorkStatusCode = 400 | 403 | 404 | 409 | 429;
 
 export interface WorkIssue {
   path: string;
@@ -116,6 +116,10 @@ const STATUS: Record<WorkRefusal, WorkStatusCode> = {
   transcript_part_missing: 404,
   transcripts_owners: 403,
   transcripts_no_organisation: 409,
+  // Work's delivery line (ADR-0038): Check now's limits, and the line while its switch is off.
+  delivery_too_soon: 429,
+  delivery_org_busy: 429,
+  delivery_off: 404,
 };
 
 export function ok<T>(value: T, status: 200 | 201 = 200): WorkResult<T> {

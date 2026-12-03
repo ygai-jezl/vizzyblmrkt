@@ -5,6 +5,7 @@ import {
   clearTenantGitReconnect,
   markTenantGitReconnect,
   refreshTenantGitAppAccount,
+  noteTenantGitDelivery,
   pruneTenantGitSeenRepos,
   setTenantGitRepos,
   setTenantGitSeenRepos,
@@ -295,6 +296,55 @@ describe("refreshTenantGitAppAccount", () => {
     expect(await refreshTenantGitAppAccount("ten_A", 77, { accountLogin: "fernhill-studio", accountType: "Organization" }, gone)).toBe(false);
     expect(stored(gone).github).toBeUndefined();
     expect(await getTenantById("ten_A", gone)).not.toBeNull();
+  });
+});
+
+describe("noteTenantGitDelivery", () => {
+  // Whether the install accepted Work's delivery reads (ADR-0038): written only when it changes, and
+  // only while the brand still holds that install.
+  const app = (over: Record<string, unknown> = {}) => ({
+    provider: "github",
+    kind: "app",
+    installationId: 77,
+    accountLogin: "fernhill-web",
+    connectedAt: "2026-11-01T00:00:00.000Z",
+    ...over,
+  });
+  const appDb = (conn: Record<string, unknown> = app()) => {
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_A", tenantDoc({ github: conn }));
+    return db;
+  };
+  const AT = new Date("2026-11-21T10:00:00.000Z");
+
+  it("notes acceptance once, then only when it changes, and the tenant still reads", async () => {
+    const db = appDb();
+    expect(await noteTenantGitDelivery("ten_A", 77, false, db, AT)).toBe(true);
+    expect(stored(db).github).toEqual(app({ delivery: { accepted: false, at: AT.toISOString() } }));
+    expect(await noteTenantGitDelivery("ten_A", 77, false, db, new Date("2026-11-22T10:00:00.000Z"))).toBe(false);
+    expect(stored(db).github?.delivery).toEqual({ accepted: false, at: AT.toISOString() });
+    expect(await noteTenantGitDelivery("ten_A", 77, true, db, new Date("2026-11-22T10:00:00.000Z"))).toBe(true);
+    expect((await getTenantById("ten_A", db))?.gitConnections?.github?.delivery).toEqual({ accepted: true, at: "2026-11-22T10:00:00.000Z" });
+  });
+
+  it("writes nothing once the brand holds another install, a classic token, or none", async () => {
+    const relinked = appDb(app({ installationId: 88 }));
+    expect(await noteTenantGitDelivery("ten_A", 77, true, relinked, AT)).toBe(false);
+    expect(stored(relinked).github).not.toHaveProperty("delivery");
+    const classic = appDb(github());
+    expect(await noteTenantGitDelivery("ten_A", 77, true, classic, AT)).toBe(false);
+    expect(stored(classic).github).toEqual(github());
+    const gone = new FakeFirestore();
+    gone.seed("tenants", "ten_A", tenantDoc({}));
+    expect(await noteTenantGitDelivery("ten_A", 77, true, gone, AT)).toBe(false);
+    expect(stored(gone).github).toBeUndefined();
+  });
+
+  it("reads a note this code can't read as none, never a brand it can't read", async () => {
+    const db = appDb(app({ delivery: { accepted: "maybe" } }));
+    const t = await getTenantById("ten_A", db);
+    expect(t?.gitConnections?.github).toMatchObject({ kind: "app", installationId: 77 });
+    expect(t?.gitConnections?.github?.delivery).toBeUndefined();
   });
 });
 

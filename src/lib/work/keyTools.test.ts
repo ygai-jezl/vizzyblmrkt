@@ -329,6 +329,15 @@ describe("writing back", () => {
     expect(await run(call, "link_pull_request", { ref: eu.ref, repo: REPO, number: 3 })).toMatchObject({ ok: false, error: "no_repo" });
   });
 
+  it("marks the task for the delivery line when it links a pull request with the line on, and only then (ADR-0038)", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    ok(await run(call, "link_pull_request", { ref: t.ref, repo: REPO, number: 251 }));
+    expect(w.us.raw("work_tasks", t.id)).not.toHaveProperty("deliveryNextAt");
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+    ok(await run(call, "link_pull_request", { ref: t.ref, repo: REPO, number: 252 }));
+    expect(w.us.raw("work_tasks", t.id)).toMatchObject({ deliveryNextAt: w.deps.now!().toISOString() });
+  });
+
   it("drafts a decision with its pick, and never Approve the plan", async () => {
     const call = await keyCall(w, PEOPLE.nina);
     for (const question of ["Approve the plan", "approve the plan?"]) expect(await run(call, "draft_decision", { ref: t.ref, question, options: ["Approve", "Change it"] })).toMatchObject({ ok: false, error: "plan_drafted_agent" });

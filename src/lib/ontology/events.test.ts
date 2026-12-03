@@ -395,17 +395,34 @@ describe("fromWorkLog", () => {
         plan: { url: "https://docs.example.com/plan", version: "v2" },
       },
     },
+    {
+      ...base,
+      kind: "delivery",
+      taskId: TASK,
+      source: { who: { kind: "system", id: null }, tool: "delivery_lane", session: null },
+      moment: "merged",
+      before: "open",
+      after: "merged",
+      detail: { pr: { provider: "github", repo: "acme/yougrow", number: 118 }, sha: "f".repeat(40), githubAt: base.at },
+    },
   ];
 
   it("maps every kind of row, each one a valid row, to a work kind the envelope has and never stores", () => {
     for (const r of rows) expect(WorkLogRowSchema.safeParse(r).success, r.kind).toBe(true);
     expect(new Set(rows.map((r) => r.kind))).toEqual(new Set(WORK_LOG_KINDS));
     const kinds = rows.map((r) => fromWorkLog(r).kind);
-    expect(kinds).toEqual(["work.logged", "work.task_added", "work.task_changed", "work.checked", "work.decided"]);
+    expect(kinds).toEqual(["work.logged", "work.task_added", "work.task_changed", "work.checked", "work.decided", "work.delivered"]);
     for (const k of kinds) {
       expect(EVENT_KINDS).toContain(k);
       expect(isStoredEventKind(k)).toBe(false);
     }
+  });
+
+  it("says a delivery move by its moment, before and after only: never the repo, the number or a commit", () => {
+    const e = fromWorkLog(rows[5]!);
+    expect(e).toMatchObject({ kind: "work.delivered", source: { system: "app" }, refs: { organisationId: "org_ten_lumen", brandId: "ten_lumen", taskId: TASK } });
+    expect(e.properties).toEqual({ moment: "merged", before: "open", after: "merged" });
+    expect(JSON.stringify(e)).not.toMatch(/acme|yougrow|118|ffffffff/);
   });
 
   it("names no person, keeps the task, brand and organisation in refs, and says who did it", () => {

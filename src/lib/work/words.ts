@@ -132,6 +132,10 @@ export const WORK_MESSAGES = {
   transcript_part_missing: "That part of the transcript isn't there. Ask for a part from 1 to the number the session names.",
   transcripts_owners: "Only the organisation's owners can turn full transcripts of coding sessions on or off.",
   transcripts_no_organisation: "Transcripts are kept only for an organisation with owners, and this brand has no organisation yet.",
+  // Work's delivery line (ADR-0038).
+  delivery_too_soon: "This task was checked on GitHub less than a minute ago. Try again in a minute.",
+  delivery_org_busy: "Your team has pressed Check now 30 times in the last hour, the most Work takes. Work checks every open pull request about every 10 minutes on its own.",
+  delivery_off: "The delivery line is off on this copy of YouGrow.",
 } as const;
 
 export type WorkRefusal = Exclude<keyof typeof WORK_MESSAGES, "invalid_input">;

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { isAlreadyExists } from "./firestore";
+import { isAlreadyExists, isNotFound } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import { provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
 import { allocateWorkRefs, deleteWorkRefs } from "./workRefs";
@@ -10,13 +10,17 @@ import { retryOnceOnExists } from "./ontologyEvents";
 import { changeWorkSession, eraseWorkSessionsIn, listWorkSessionsOfTask, repointBrandSessions, unlinkTaskSessions, type DroppedStream } from "./workSessions";
 import { deleteSessionTranscript, transcriptStoreOf, type TranscriptStores } from "./workTranscripts";
 import type { CollectionLike, DocRefLike, FirestoreLike, QueryLike, TenantContext, TransactionLike } from "./types";
-import type { EventActor } from "@/lib/ontology/events";
+import { isCanonicalInstant, type EventActor } from "@/lib/ontology/events";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import { STREAM_NOTES, streamRow } from "@/lib/work/sessions/link";
 import {
+  DELIVERY_TOOLS,
+  DeliverySchema,
   isClosedStatus,
   PLAN_STEPS,
+  SET_BY_MEASURE,
+  typedLinkKey,
   WORK_CHANGE_FIELDS,
   WORK_LIMITS,
   WORK_LOG_ID,
@@ -30,8 +34,12 @@ import {
   type PlanLink,
   type PlanStep,
   type TypedLink,
+  type DeliveryDetail,
+  type DeliveryMoment,
   type WorkChangeField,
+  type WorkCheck,
   type WorkCheckRow,
+  type WorkDelivery,
   type WorkKeyApp,
   type WorkLogRow,
   type WorkLogRowOf,
@@ -63,6 +71,13 @@ import {
  * Queries: (organisationId, open, closedAt desc) for the list across brands, (organisationId, at
  * desc) for the Log; every other read is by id or by equality alone (in document id order), so it
  * needs no composite index. Refs come from src/lib/tenant/workRefs.ts, in the control plane.
+ *
+ * The delivery line (ADR-0038) adds two system reads across organisations in one region, for the
+ * delivery lane only: the due list (deliveryNextAt <= now, in deliveryNextAt then document id
+ * order, which the automatic single field index serves) and the seed pass (every task, in document
+ * id order). `delivery` and `deliveryNextAt` are written only by recordWorkDelivery and the lane's
+ * blind defer, never by a person's change, and the task writers set deliveryNextAt only when their
+ * caller watches delivery (the switch is on).
  */
 
 export const WORK_TASKS = "work_tasks";
@@ -120,11 +135,22 @@ export interface WorkWrite {
   viaKey?: string;
 }
 
-/** A new task: the store works out open, hasCheck and recent, and stamps createdAt and updatedAt. */
-export type NewWorkTask = Omit<WorkTask, "open" | "hasCheck" | "recent" | "createdAt" | "updatedAt">;
+/** A new task: the store works out open, hasCheck and recent, and stamps createdAt and updatedAt. The delivery fields are the lane's. */
+export type NewWorkTask = Omit<WorkTask, "open" | "hasCheck" | "recent" | "createdAt" | "updatedAt" | "delivery" | "deliveryNextAt">;
 
-/** What a change may set: never the identity fields, which are stripped whatever a plan returns. */
-export type WorkTaskPatch = Partial<Omit<WorkTask, "id" | "organisationId" | "region" | "addedFrom" | "ref" | "origin" | "recent" | "open" | "hasCheck" | "createdAt" | "updatedAt">>;
+/** What a change may set: never the identity fields or the delivery line's, which are stripped whatever a plan returns. */
+export type WorkTaskPatch = Partial<
+  Omit<WorkTask, "id" | "organisationId" | "region" | "addedFrom" | "ref" | "origin" | "recent" | "open" | "hasCheck" | "createdAt" | "updatedAt" | "delivery" | "deliveryNextAt">
+>;
+
+/**
+ * What a task writer's caller says: watchDelivery (WORK_DELIVERY_ENABLED is on) marks the task for
+ * the delivery lane when it gains a pull request link, or when a task with one gains, loses or
+ * changes a switch link.
+ */
+export interface WorkWriteOpts {
+  watchDelivery?: boolean;
+}
 
 export interface WorkChangePlan {
   patch: WorkTaskPatch;
@@ -137,7 +163,7 @@ export type WorkChangeResult =
   | { ok: false; why: "not_found" }
   | { ok: false; why: "unchanged"; task: WorkTask };
 
-const FIXED = ["id", ORG_FIELD, "region", "addedFrom", "ref", "origin", "recent", "open", "hasCheck", "createdAt", "updatedAt"] as const;
+const FIXED = ["id", ORG_FIELD, "region", "addedFrom", "ref", "origin", "recent", "open", "hasCheck", "createdAt", "updatedAt", "delivery", "deliveryNextAt"] as const;
 /** Fields that change with another and write no row of their own (closedAt goes with status). */
 const QUIET = new Set<string>(["closedAt"]);
 /** The task's own fields a change may set: "sessions" names coding sessions linked to it, which the task doesn't hold. */
@@ -237,6 +263,26 @@ function parseStored(organisationId: string | null, id: string, data: Record<str
 
 const taskRef = (store: FirestoreLike, id: string): DocRefLike => store.collection(WORK_TASKS).doc(id);
 
+const prKeysOf = (links: readonly TypedLink[]): Set<string> => new Set(links.filter((l) => l.kind === "pull_request").map(typedLinkKey));
+const switchKeysOf = (links: readonly TypedLink[]): string => links.filter((l) => l.kind === "switch").map(typedLinkKey).sort().join("\n");
+
+/**
+ * Whether a change of typed links wakes the delivery line: the links gain a pull request, or, on a
+ * task with a pull request, a switch link is added or removed or its "none" reason changes.
+ */
+export function wakesDelivery(before: readonly TypedLink[], after: readonly TypedLink[]): boolean {
+  const had = prKeysOf(before);
+  const has = prKeysOf(after);
+  for (const k of has) if (!had.has(k)) return true;
+  return has.size > 0 && switchKeysOf(before) !== switchKeysOf(after);
+}
+
+/** A new task's input without the delivery fields, which only the lane writes. */
+function withoutDelivery(input: NewWorkTask): NewWorkTask {
+  const { delivery: _delivery, deliveryNextAt: _next, ...rest } = input as NewWorkTask & Partial<Pick<WorkTask, "delivery" | "deliveryNextAt">>;
+  return rest;
+}
+
 /** The "added" row's after: what the loops count a task by when it is added. */
 function addedSnapshot(t: WorkTask): Record<string, unknown> {
   return { ref: t.ref, title: t.title, origin: t.origin.kind, status: t.status, stage: t.stage, brandId: t.brandId, mustHave: t.mustHave, measure: t.measure?.kind ?? null };
@@ -247,10 +293,11 @@ function addedSnapshot(t: WorkTask): Record<string, unknown> {
  * caller's (newWorkTaskId, allocateWorkRefs); an id that exists already is refused
  * (TenantIsolationError), never overwritten. A coding agent's origin waits for piece K.
  */
-export async function createWorkTask(input: NewWorkTask, write: WorkWrite, stores: WorkStores = {}): Promise<{ task: WorkTask; rows: WorkLogRow[] }> {
+export async function createWorkTask(input: NewWorkTask, write: WorkWrite, stores: WorkStores = {}, opts: WorkWriteOpts = {}): Promise<{ task: WorkTask; rows: WorkLogRow[] }> {
   if (!WORK_TASK_ID.test(input.id)) invalid("id");
   if (input.origin?.kind === "coding_agent") invalid("origin:coding agents add tasks after piece K");
   checkSource(write.source);
+  input = withoutDelivery(input);
   const candidate = {
     ...input,
     open: workTaskOpen(input),
@@ -258,6 +305,7 @@ export async function createWorkTask(input: NewWorkTask, write: WorkWrite, store
     recent: [] as WorkRecent[],
     createdAt: write.at,
     updatedAt: write.at,
+    ...(opts.watchDelivery && wakesDelivery([], input.typedLinks ?? []) ? { deliveryNextAt: write.at } : {}),
   };
   const first = WorkTaskSchema.safeParse(candidate);
   if (!first.success) invalid(firstIssue(first.error));
@@ -302,12 +350,28 @@ export type SuggestedTaskResult =
  * against the suggestion's stamp (learning loops step 5): kept for Add to Work, edited when Edit
  * then add changed a field (src/lib/loops/decisions.ts).
  */
-export async function createSuggestedWorkTask(ctx: TenantContext, input: NewWorkTask, write: WorkWrite, accept: SuggestionAccept, stores: WorkStores = {}): Promise<SuggestedTaskResult> {
+export async function createSuggestedWorkTask(
+  ctx: TenantContext,
+  input: NewWorkTask,
+  write: WorkWrite,
+  accept: SuggestionAccept,
+  stores: WorkStores = {},
+  opts: WorkWriteOpts = {},
+): Promise<SuggestedTaskResult> {
   if (!WORK_TASK_ID.test(input.id)) invalid("id");
   if (input.origin?.kind !== "suggestion" || input.origin.agentActionId !== accept.id) invalid("origin:a suggested task's origin names its suggestion");
   checkSource(write.source);
   if (input.region !== ctx.region) return { ok: false, error: "other_region" };
-  const candidate = { ...input, open: workTaskOpen(input), hasCheck: input.check != null, recent: [] as WorkRecent[], createdAt: write.at, updatedAt: write.at };
+  input = withoutDelivery(input);
+  const candidate = {
+    ...input,
+    open: workTaskOpen(input),
+    hasCheck: input.check != null,
+    recent: [] as WorkRecent[],
+    createdAt: write.at,
+    updatedAt: write.at,
+    ...(opts.watchDelivery && wakesDelivery([], input.typedLinks ?? []) ? { deliveryNextAt: write.at } : {}),
+  };
   const first = WorkTaskSchema.safeParse(candidate);
   if (!first.success) invalid(firstIssue(first.error));
   const added = changeRow(first.data, write, "added", null, addedSnapshot(first.data));
@@ -348,6 +412,8 @@ async function countSavedMove(ctx: TenantContext, moved: AgentTransitionOk | nul
  * freshest task and returns the fields to set (and a check row, for a check marked, moved or
  * read); the store writes one change row per field whose value changed, with its value before and
  * after. A plan that changes nothing writes nothing. Another organisation's task reads as not found.
+ * With opts.watchDelivery, a change of typed links that wakes the delivery line (wakesDelivery)
+ * also sets deliveryNextAt to now, so the lane reads the task on its next run.
  */
 export async function changeWorkTask(
   organisationId: string,
@@ -356,6 +422,7 @@ export async function changeWorkTask(
   plan: (current: WorkTask) => WorkChangePlan | null,
   write: WorkWrite,
   stores: WorkStores = {},
+  opts: WorkWriteOpts = {},
 ): Promise<WorkChangeResult> {
   if (!WORK_TASK_ID.test(id) || !organisationId) return { ok: false, why: "not_found" };
   checkSource(write.source, write.viaKey);
@@ -393,6 +460,10 @@ export async function changeWorkTask(
     const next: WorkTask = { ...read.data, recent: withRecent(current.recent, rows) };
     const update: Record<string, unknown> = Object.fromEntries(Object.keys(patch).map((k) => [k, parsed[k] ?? null]));
     Object.assign(update, { open: next.open, hasCheck: next.hasCheck, recent: next.recent, updatedAt: write.at });
+    if (opts.watchDelivery && "typedLinks" in patch && wakesDelivery(current.typedLinks, read.data.typedLinks)) {
+      next.deliveryNextAt = write.at;
+      update.deliveryNextAt = write.at;
+    }
     txn.update(taskRef(store, id), update);
     for (const r of rows) stageRow(txn, store, r);
     return { ok: true, task: next, rows };
@@ -905,6 +976,204 @@ export async function countWorkLog(
     return { rows: [snap.data().count], unreadable: 0 };
   });
   return { count: r.rows.reduce((a, b) => a + b, 0), unanswered: r.unanswered };
+}
+
+// --- The delivery line (ADR-0038) --------------------------------------------------------------
+
+/** A delivery row as the lane plans it: the store adds its id, who wrote it, when, the task and the day. */
+export interface NewDeliveryRow {
+  moment: DeliveryMoment;
+  before: string | null;
+  after: string;
+  detail: DeliveryDetail;
+}
+
+/** What the lane writes for one task, planned on the freshest task. */
+export interface DeliveryPlan {
+  delivery: WorkDelivery | null;
+  /** When the lane reads the task next; null stops it. */
+  nextAt: string | null;
+  rows?: NewDeliveryRow[];
+  /**
+   * A measure's check that isn't due yet, moved to look from On for users: written with its change
+   * row and only beside an on_for_users row, the one delivery write that moves updatedAt.
+   */
+  check?: WorkCheck;
+}
+
+export type DeliveryRecorded = { ok: true; task: WorkTask; rows: WorkLogRow[] } | { ok: false; why: "not_found" } | { ok: false; why: "unchanged"; task: WorkTask };
+
+const isDeliveryTool = (tool: string): boolean => (DELIVERY_TOOLS as readonly string[]).includes(tool);
+
+/** The line kept only for the links still on the task: a pull request or switch taken off is dropped from it. */
+function deliveryForLinks(delivery: WorkDelivery, links: readonly TypedLink[]): WorkDelivery {
+  const prs = prKeysOf(links);
+  const switches = new Set(links.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])));
+  return { ...delivery, prs: delivery.prs.filter((p) => prs.has(p.key)), switches: delivery.switches.filter((s) => switches.has(s.name)) };
+}
+
+/**
+ * Write a task's delivery line, in one transaction in its region: `delivery`, `deliveryNextAt` and
+ * the delivery rows `plan` returns, by the system (tool delivery_lane or check_now). The task's
+ * updatedAt and recent stay as they are, so a person's open edit is never refused for it, unless
+ * the plan moves a measure's check that isn't due yet: that writes the check with an ordinary change
+ * row on `check`, and only beside an on_for_users row. Entries for links no longer on the task are
+ * dropped. A plan that changes nothing writes nothing; another organisation's task reads as not found.
+ */
+export async function recordWorkDelivery(
+  organisationId: string,
+  id: string,
+  region: Region,
+  plan: (current: WorkTask) => DeliveryPlan | null,
+  write: WorkWrite,
+  stores: WorkStores = {},
+): Promise<DeliveryRecorded> {
+  if (!WORK_TASK_ID.test(id) || !organisationId) return { ok: false, why: "not_found" };
+  if (write.source.who.kind !== "system" || !isDeliveryTool(write.source.tool)) invalid("source:the delivery line is written by the system, as delivery_lane or check_now");
+  const store = regionStore(region, stores);
+  return store.runTransaction(async (txn): Promise<DeliveryRecorded> => {
+    const snap = await txn.get(taskRef(store, id));
+    const current = snap.exists ? parseStored(organisationId, id, snap.data()) : null;
+    if (!current) return { ok: false, why: "not_found" };
+    const planned = plan(current);
+    if (!planned) return { ok: false, why: "unchanged", task: current };
+    let delivery: WorkDelivery | null = null;
+    if (planned.delivery) {
+      const read = DeliverySchema.safeParse(deliveryForLinks(planned.delivery, current.typedLinks));
+      if (!read.success) invalid(`delivery:${firstIssue(read.error)}`);
+      delivery = read.data;
+    }
+    if (planned.nextAt !== null && !isCanonicalInstant(planned.nextAt)) invalid("deliveryNextAt");
+    const rows: WorkLogRow[] = (planned.rows ?? []).map((r) =>
+      parsedRow({
+        id: newWorkLogId(),
+        organisationId,
+        brandId: current.brandId,
+        region: current.region,
+        day: write.day,
+        at: write.at,
+        source: write.source,
+        kind: "delivery",
+        taskId: id,
+        moment: r.moment,
+        before: r.before,
+        after: r.after,
+        detail: r.detail,
+      }),
+    );
+    let next: WorkTask = { ...current, delivery, deliveryNextAt: planned.nextAt };
+    const update: Record<string, unknown> = { delivery, deliveryNextAt: planned.nextAt };
+    if (planned.check && stable(planned.check) !== stable(current.check)) {
+      const was = current.check;
+      if (was?.setBy !== SET_BY_MEASURE || planned.check.setBy !== SET_BY_MEASURE || planned.check.which !== was.which) invalid("check:the delivery line moves only a measure's own check");
+      if (was.at === null || was.at <= write.at) invalid("check:a check that is due stays where it is");
+      if (!rows.some((r) => r.kind === "delivery" && r.moment === "on_for_users")) invalid("check:a check moves only with On for users");
+      const read = WorkTaskSchema.safeParse({ ...next, check: planned.check, open: workTaskOpen({ ...next, check: planned.check }), hasCheck: true, updatedAt: write.at });
+      if (!read.success) invalid(firstIssue(read.error));
+      const change = changeRow(current, write, "check", was, read.data.check);
+      rows.push(change);
+      next = { ...read.data, delivery, deliveryNextAt: planned.nextAt, recent: withRecent(current.recent, [change]) };
+      Object.assign(update, { check: read.data.check, open: next.open, hasCheck: next.hasCheck, recent: next.recent, updatedAt: write.at });
+    }
+    if (rows.length === 0 && stable(delivery) === stable(current.delivery ?? null) && planned.nextAt === (current.deliveryNextAt ?? null)) {
+      return { ok: false, why: "unchanged", task: current };
+    }
+    txn.update(taskRef(store, id), update);
+    for (const r of rows) stageRow(txn, store, r);
+    return { ok: true, task: next, rows };
+  });
+}
+
+/** Where a page of the due list stopped: the last task's deliveryNextAt and id. */
+export interface DueCursor {
+  at: string;
+  id: string;
+}
+
+/**
+ * The tasks whose delivery line is due in one region, across organisations (the delivery lane's
+ * system read): deliveryNextAt <= now, oldest first, up to `limit`. A stored task that doesn't
+ * parse is returned by id as unreadable, never thrown, so the lane can defer it and it never holds
+ * the front of the queue. `next` carries on after this page.
+ */
+export async function listDueWorkDeliveries(
+  region: Region,
+  now: Date,
+  opts: { limit?: number; after?: DueCursor | null } = {},
+  stores: WorkStores = {},
+): Promise<{ tasks: WorkTask[]; unreadable: string[]; next: DueCursor | null; full: boolean }> {
+  const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? 100)), PAGE);
+  let q: QueryLike = regionStore(region, stores).collection(WORK_TASKS).where("deliveryNextAt", "<=", now.toISOString()).orderBy("deliveryNextAt", "asc").orderBy("__name__", "asc");
+  if (opts.after) q = q.startAfter(opts.after.at, opts.after.id);
+  const snap = await q.limit(limit).get();
+  const tasks: WorkTask[] = [];
+  const unreadable: string[] = [];
+  for (const d of snap.docs) {
+    try {
+      const t = parseStored(null, d.id, d.data());
+      if (t) tasks.push(t);
+    } catch {
+      unreadable.push(d.id);
+    }
+  }
+  const last = snap.docs[snap.docs.length - 1];
+  const lastAt = last?.data().deliveryNextAt;
+  return { tasks, unreadable, next: last && typeof lastAt === "string" ? { at: lastAt, id: last.id } : null, full: snap.docs.length >= limit };
+}
+
+/**
+ * Move tasks' deliveryNextAt, and nothing else, without reading them: the lane's turn for tasks it
+ * left for a later run, and for due tasks that don't parse. A task that is gone is passed over.
+ * Returns how many it moved.
+ */
+export async function deferWorkDeliveries(region: Region, ids: readonly string[], nextAt: string | null, stores: WorkStores = {}): Promise<number> {
+  if (nextAt !== null && !isCanonicalInstant(nextAt)) invalid("deliveryNextAt");
+  const store = regionStore(region, stores);
+  const wanted = [...new Set(ids)].filter((id) => WORK_TASK_ID.test(id));
+  let moved = 0;
+  for (let i = 0; i < wanted.length; i += ROW_READS_AT_ONCE) {
+    const done = await Promise.all(
+      wanted.slice(i, i + ROW_READS_AT_ONCE).map(async (id) => {
+        try {
+          await taskRef(store, id).update({ deliveryNextAt: nextAt });
+          return true;
+        } catch (err) {
+          if (isNotFound(err)) return false;
+          throw err;
+        }
+      }),
+    );
+    moved += done.filter(Boolean).length;
+  }
+  return moved;
+}
+
+/**
+ * One page of every task in a region, across organisations, in document id order (the delivery
+ * lane's seed pass, which marks tasks linked to a pull request before the switch was on). Tasks
+ * that don't parse are returned by id as unreadable.
+ */
+export async function pageWorkTasksForDeliverySeed(
+  region: Region,
+  after: string | null,
+  limit: number = PAGE,
+  stores: WorkStores = {},
+): Promise<{ tasks: WorkTask[]; unreadable: string[]; last: string | null; full: boolean }> {
+  const n = Math.min(Math.max(1, Math.floor(limit)), PAGE);
+  let q: QueryLike = regionStore(region, stores).collection(WORK_TASKS).orderBy("__name__", "asc");
+  if (after) q = q.startAfter(after);
+  const snap = await q.limit(n).get();
+  const tasks: WorkTask[] = [];
+  const unreadable: string[] = [];
+  for (const d of snap.docs) {
+    try {
+      const t = parseStored(null, d.id, d.data());
+      if (t) tasks.push(t);
+    } catch {
+      unreadable.push(d.id);
+    }
+  }
+  return { tasks, unreadable, last: snap.docs.length ? snap.docs[snap.docs.length - 1]!.id : null, full: snap.docs.length >= n };
 }
 
 // --- Plan versions -----------------------------------------------------------------------------

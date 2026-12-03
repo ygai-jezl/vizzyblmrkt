@@ -1116,6 +1116,34 @@ export async function refreshTenantGitAppAccount(
 }
 
 /**
+ * Note whether a GitHub App connection's installation has accepted Work's delivery reads (pull
+ * requests, checks and commit statuses, ADR-0038), as the delivery lane read it. A transaction that
+ * writes only while the brand's connection is still that installation, and only when the value
+ * changes, so a relink, another install or a Disconnect in between wins. The lane calls it for an
+ * installation's own acceptance only, never when the App itself doesn't ask for the reads. Returns
+ * whether it wrote.
+ */
+export async function noteTenantGitDelivery(
+  id: string,
+  installationId: number,
+  accepted: boolean,
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const ref = db.collection("tenants").doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const conn = snap.exists ? (storedGitConnection(snap.data(), "github") as Record<string, unknown> | null) : null;
+    if (!conn || conn.kind !== "app" || conn.installationId !== installationId) return false;
+    const was = conn.delivery as { accepted?: unknown } | undefined;
+    if (was && was.accepted === accepted) return false;
+    const at = now.toISOString();
+    tx.update(ref, { "gitConnections.github.delivery": { accepted, at }, updatedAt: at });
+    return true;
+  });
+}
+
+/**
  * Replace the repositories a GitHub App connection may read (ADR-0030, addendum of 2026-11-30), after an
  * admin who sees the whole install came back from changing it on GitHub. A transaction that writes only
  * while the brand's connection is still that install, so a relink, another install or a Disconnect in

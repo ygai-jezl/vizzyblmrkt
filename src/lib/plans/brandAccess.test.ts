@@ -1,6 +1,19 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tenant } from "@/lib/types/tenant";
-import { brandCanUse, FEATURE_NEEDS, grantedOnlyFeatures, mayReachWith, METERED_FEATURES, tenantMayUse } from "./brandAccess";
+import {
+  brandCanUse,
+  CREDIT_CHECKED_FEATURES,
+  FEATURE_NEEDS,
+  FEATURE_SWITCHES,
+  featureOfSwitch,
+  grantedOnlyFeatures,
+  heldBackHere,
+  mayReachWith,
+  METERED_FEATURES,
+  tenantMayUse,
+} from "./brandAccess";
 import { INCLUDED_IN_EVERY_PLAN } from "./catalog";
 
 const ctx = { tenantId: "ten_test" };
@@ -253,5 +266,39 @@ describe("brand access with the watch limits (WATCH_LIMITS_ENABLED)", () => {
     expect(await brandCanUse(ctx, "competitors", async () => on("free", ["competitors"]) as Tenant)).toBe(true);
     // Articles aren't held back here, so the plan's watch block opens them.
     expect(tenantMayUse(on("free"), "competitor_articles")).toBe(true);
+  });
+});
+
+describe("the switches each metered feature sits behind (Work's delivery line, ADR-0038)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const listed = new Set([...readFileSync(join(process.cwd(), "apphosting.yaml"), "utf8").matchAll(/- variable: ([A-Z0-9_]+)/g)].map((m) => m[1]!));
+
+  it("names at least one switch for every metered feature but the four checked with AI credits, each one apphosting.yaml lists", () => {
+    const withSwitches = METERED_FEATURES.filter((f) => !(CREDIT_CHECKED_FEATURES as readonly string[]).includes(f));
+    expect(Object.keys(FEATURE_SWITCHES).sort()).toEqual([...withSwitches].sort());
+    for (const [feature, names] of Object.entries(FEATURE_SWITCHES)) {
+      expect(names.length, feature).toBeGreaterThan(0);
+      for (const n of names) expect(listed.has(n), `${feature}: ${n}`).toBe(true);
+    }
+  });
+
+  it("finds a switch's feature, and none for a switch no metered feature sits behind", () => {
+    expect(featureOfSwitch("COMPETITORS_ENABLED")).toBe("competitors");
+    expect(featureOfSwitch("NEXT_PUBLIC_COMPETITORS_ENABLED")).toBe("competitors");
+    expect(featureOfSwitch("RAISE_KIT_ENABLED")).toBe("raise_kit");
+    expect(featureOfSwitch("WORK_DELIVERY_ENABLED")).toBeNull();
+    expect(featureOfSwitch("GEMINI_API_KEY")).toBeNull();
+  });
+
+  it("holds a feature back here when GRANTED_ONLY_FEATURES names it, or plans are on and not every plan has it", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    for (const f of METERED_FEATURES) expect(heldBackHere(f), f).toBe(false);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "raise_kit");
+    expect(heldBackHere("raise_kit")).toBe(true);
+    expect(heldBackHere("competitors")).toBe(false);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    for (const f of METERED_FEATURES) expect(heldBackHere(f), f).toBe(!INCLUDED_IN_EVERY_PLAN.includes(f));
   });
 });

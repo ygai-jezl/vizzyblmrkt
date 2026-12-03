@@ -111,6 +111,7 @@ export const PLAIN: TaskScreen = {
     waiting: false,
     checkTask: null,
     fromVizzy: false,
+    delivery: null,
     decisions: [],
     plans: [],
     planLinks: [],
@@ -254,6 +255,7 @@ export const DUE: TaskScreen = {
     waiting: true,
     checkTask: null,
     fromVizzy: true,
+    delivery: null,
     decisions: [
       decision({}, "2026-11-12T16:00:00.000Z", "a"),
       decision(
@@ -353,6 +355,7 @@ export const MEMBER: TaskScreen = {
     waiting: true,
     checkTask: { id: id("d"), ref: 18, title: "Template gallery page", status: "in_progress" },
     fromVizzy: false,
+    delivery: null,
     decisions: [],
     plans: [],
     planLinks: [],
@@ -534,6 +537,7 @@ export const BUILD: TaskScreen = {
     waiting: false,
     checkTask: null,
     fromVizzy: false,
+    delivery: null,
     decisions: [CHANGE_IT],
     plans: planLinkStates(BUILD_LINKS, [CHANGE_IT]).filter((p): p is OutsidePlanState => p.url !== null),
     planLinks: planLinkStates(BUILD_LINKS, [CHANGE_IT]),

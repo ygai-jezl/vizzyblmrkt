@@ -82,6 +82,7 @@ export {
   deleteTenantGitConnection,
   setTenantGitRepos,
   refreshTenantGitAppAccount,
+  noteTenantGitDelivery,
   setTenantGitSeenRepos,
   pruneTenantGitSeenRepos,
   swapTenantGitToken,
@@ -325,8 +326,36 @@ export {
   createSuggestedWorkTask,
   saveDraftedWorkLog,
   findWorkLogRow,
+  // Work's delivery line (ADR-0038): written only by the delivery lane, read across organisations by it alone.
+  wakesDelivery,
+  recordWorkDelivery,
+  listDueWorkDeliveries,
+  deferWorkDeliveries,
+  pageWorkTasksForDeliverySeed,
 } from "./work";
-export type { WorkStores, WorkWrite, NewWorkTask, WorkTaskPatch, WorkChangePlan, WorkChangeResult, NewWorkLogRow, WorkRead, WorkEraseCounts, SuggestionAccept, SuggestedTaskResult, DraftAccept, DraftedRowResult, NewWorkPlanVersion, WorkPlanSaved, WorkPlanTextRemoved } from "./work";
+export type {
+  WorkStores,
+  WorkWrite,
+  WorkWriteOpts,
+  NewWorkTask,
+  WorkTaskPatch,
+  WorkChangePlan,
+  WorkChangeResult,
+  NewWorkLogRow,
+  WorkRead,
+  WorkEraseCounts,
+  SuggestionAccept,
+  SuggestedTaskResult,
+  DraftAccept,
+  DraftedRowResult,
+  NewWorkPlanVersion,
+  WorkPlanSaved,
+  WorkPlanTextRemoved,
+  NewDeliveryRow,
+  DeliveryPlan,
+  DeliveryRecorded,
+  DueCursor,
+} from "./work";
 // Coding sessions (K's Work slice): one Claude Code chat recorded through a person's Work key, and
 // its summaries and notes, in the regional database of the key's brand.
 export {

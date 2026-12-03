@@ -2138,7 +2138,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "member", via: "source.who and a decision's chosen.by, as user ids", many: true },
       { to: "agent_action", via: "the draft a person saved it from (draft_work_log, draft_work_decision): the draft's target is the row's id", many: false },
     ],
-    events: ["work.task_added", "work.task_changed", "work.logged", "work.checked", "work.decided"],
+    events: ["work.task_added", "work.task_changed", "work.logged", "work.checked", "work.decided", "work.delivered"],
     erase: {
       paths: [brandPath("eraseOrganisationWork", WORK, "rows are kept until the organisation's Work is erased, with no time to live: an empty organisation id taken up again starts with no log")],
       gaps: [

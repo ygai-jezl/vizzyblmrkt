@@ -35,7 +35,7 @@ import { isWorkDeliveryEnabled } from "../flags";
 import { dayIn, zoneOf } from "../schedule";
 import { mapLimit } from "../scope";
 import { typedLinkKey, type DeliveryPr, type DeliveryReadWhy, type DeliveryTool, type TypedLink, type WorkTask } from "../types";
-import { buildFacts, copyDocId, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
+import { BASELINE_GAP_MS, buildFacts, copyDocId, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
 import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, type LineCopy, type PrFetch } from "./line";
 
 /**
@@ -157,8 +157,15 @@ export function switchHeldBack(name: string): boolean {
   return feature !== null && heldBackHere(feature);
 }
 
-/** This copy as the line reads it: the counted commit and switch readings, and the live build values for anything not counted yet. */
-export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, readEnv?: EnvReader, heldBack: (name: string) => boolean = switchHeldBack): LineCopy {
+/**
+ * This copy as the line reads it: the counted commit and switch readings, and the live build values
+ * for anything not counted yet. A copy the lane last wrote more than a day ago (Check now before the
+ * lane's first run back, or a run whose copy write failed) reads as that first run back: its
+ * resumedAt is now, so every pull request not seen whole since reads as a baseline.
+ */
+export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, now: Date, readEnv?: EnvReader, heldBack: (name: string) => boolean = switchHeldBack): LineCopy {
+  const ranAt = copy?.laneRanAt ? Date.parse(copy.laneRanAt) : NaN;
+  const stopped = Number.isFinite(ranAt) && now.getTime() - ranAt > BASELINE_GAP_MS;
   return {
     commit: copy ? copy.commit : facts.commit,
     ownRepo: ownRepo(facts),
@@ -168,7 +175,7 @@ export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, readEnv
       return { state: switchReading(name, readEnv, facts), since: null };
     },
     heldBack,
-    resumedAt: copy?.resumedAt ?? null,
+    resumedAt: stopped ? now.toISOString() : (copy?.resumedAt ?? null),
   };
 }
 
@@ -619,7 +626,7 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   // The copy as it was, for the seed cursors: the run that writes it comes once the due tasks are known.
   const before = await readDeliveryCopy(copyId, deps.controlDb).catch(() => null);
   const restart = !before?.laneRanAt || now.getTime() - Date.parse(before.laneRanAt) > DELIVERY_LANE.SEED_RESTART_MS;
-  const run = newReadRun({ stores, app, fetch: deps.fetch, clock, now, deadlineMs: opts.deadlineMs, copy: lineCopyOf(before, facts, deps.readEnv, deps.heldBack), tool: "delivery_lane", result });
+  const run = newReadRun({ stores, app, fetch: deps.fetch, clock, now, deadlineMs: opts.deadlineMs, copy: lineCopyOf(before, facts, now, deps.readEnv, deps.heldBack), tool: "delivery_lane", result });
 
   // Whether the App asks for the reads, once a run (kept 10 minutes per instance).
   let appReads: boolean | null = null;
@@ -666,7 +673,7 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
           deps.controlDb,
         ),
     });
-    run.copy = lineCopyOf(step.copy, facts, deps.readEnv, deps.heldBack);
+    run.copy = lineCopyOf(step.copy, facts, now, deps.readEnv, deps.heldBack);
   } catch (err) {
     console.warn(`[delivery] copy not recorded: ${err instanceof Error ? err.message.slice(0, 120) : "error"}`);
   }
@@ -732,7 +739,7 @@ export async function readTaskNow(task: WorkTask, opts: { deadlineMs: number; to
     clock,
     now,
     deadlineMs: opts.deadlineMs,
-    copy: lineCopyOf(copy, facts, deps.readEnv, deps.heldBack),
+    copy: lineCopyOf(copy, facts, now, deps.readEnv, deps.heldBack),
     tool: opts.tool,
   });
   const plan = await planTask(run, task);

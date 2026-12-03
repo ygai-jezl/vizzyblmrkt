@@ -127,7 +127,8 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
 7. **Baseline rows, and no Review kind.** A pull request's first readings write no Log row and move
    no check, so turning the switch on never floods today's Log; On for users reached only through
    first readings is kept as not observed. The same holds after the lane stopped for more than a
-   day (the switch off, or a rollback): `delivery_copy.resumedAt` marks its first run back, and a
+   day (the switch off, or a rollback): `delivery_copy.resumedAt` marks its first run back (a Check
+   now before that run, or a run that couldn't record the copy, reads as it), and a
    pull request not seen whole since then (its `seenAt`: GitHub answered all it was asked, or there
    was nothing to ask) reads as a baseline, whatever the task's due time says: a read that failed,
    was cut short or was left for a later run keeps it one, and while any pull request is one a

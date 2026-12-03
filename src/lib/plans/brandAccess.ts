@@ -92,8 +92,10 @@ export function meteredFeaturesInForce(
  * here is still kept for some brands. Each switch is listed under one feature (a part that checks
  * two is in TWO_FEATURE_SWITCHES). A switch whose code reaches brands through either of two
  * features, such as COMPETITORS_GOOGLE_READER_ENABLED (competitors' and publishers' sites), is
- * listed under neither. The four checked with AI credits have no switch of their own. Complete at
- * compile time: a new metered feature can't be added without its switches.
+ * listed under neither, and so is one with a path to every brand: RAISE_NUMBERS_ENABLED, whose
+ * numbers Vizzy's get_raise_evidence reads for any brand without asking for raise_kit. The four
+ * checked with AI credits have no switch of their own. Complete at compile time: a new metered
+ * feature can't be added without its switches.
  */
 export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditCheckedFeature>, readonly string[]>> = {
   edit_vizzy: ["NEXT_PUBLIC_EDIT_MODE_VIZZY_ENABLED", "EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED"],
@@ -106,7 +108,7 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
   article_autopilot: ["CREATE_ARTICLE_AUTOPILOT_ENABLED"],
   article_refresh: ["BLOG_REFRESH_ENABLED", "NEXT_PUBLIC_BLOG_REFRESH_ENABLED", "BLOG_REFRESH_CHAT_ENABLED"],
   onboarding_voice: ["ONBOARDING_VOICE_ENABLED"],
-  raise_kit: ["RAISE_KIT_ENABLED", "VIZZY_RAISE_ENABLED", "RAISE_NUMBERS_ENABLED"],
+  raise_kit: ["RAISE_KIT_ENABLED", "VIZZY_RAISE_ENABLED"],
   translations: ["ASSET_TRANSLATIONS_ENABLED", "PAGE_LANGUAGES_ENABLED"],
   voice_insights: ["VOICE_INSIGHTS_ENABLED", "VOICE_INSIGHTS_THEMES_ENABLED"],
   work_keys_write: ["WORK_KEYS_ENABLED", "WORK_SESSION_TITLES_ENABLED", "WORK_SESSION_STATUS_ENABLED", "WORK_TRANSCRIPTS_ENABLED"],

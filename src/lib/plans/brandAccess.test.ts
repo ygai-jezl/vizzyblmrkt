@@ -310,13 +310,12 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
     expect(featureOfSwitch("SIGNALS_DATAFORSEO_ENABLED")).toBe("next_up");
     expect(featureOfSwitch("EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED")).toBe("edit_vizzy");
     // Parts that run only inside their feature: Vizzy's article review starts a refresh, Vizzy's
-    // deck drafting and real numbers live in Raise kit decks, Stop repeats, Keep up and the content
-    // plan's picks live in Next up, reranking in brand search, themes in voice chat summaries, and
-    // session names, status and transcripts in sessions only keys that write back record.
+    // deck drafting lives in Raise kit decks, Stop repeats, Keep up and the content plan's picks
+    // live in Next up, reranking in brand search, themes in voice chat summaries, and session
+    // names, status and transcripts in sessions only keys that write back record.
     const parts: Array<[string, string]> = [
       ["BLOG_REFRESH_CHAT_ENABLED", "article_refresh"],
       ["VIZZY_RAISE_ENABLED", "raise_kit"],
-      ["RAISE_NUMBERS_ENABLED", "raise_kit"],
       ["NEXT_UP_REPEATS_ENABLED", "next_up"],
       ["NEXT_UP_KEEP_UP_ENABLED", "next_up"],
       ["CONTENT_STRATEGY_NEXT_UP_ENABLED", "next_up"],
@@ -327,6 +326,8 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
       ["WORK_TRANSCRIPTS_ENABLED", "work_keys_write"],
     ];
     for (const [name, feature] of parts) expect(featureOfSwitch(name), name).toBe(feature);
+    // Real numbers reach every brand through Vizzy's get_raise_evidence, which never asks for raise_kit.
+    expect(featureOfSwitch("RAISE_NUMBERS_ENABLED")).toBeNull();
     vi.stubEnv("PLANS_ENABLED", "");
     vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers");
     expect(heldBackHere(featureOfSwitch("PUBLISHER_SUGGEST_ENABLED")!)).toBe(true);

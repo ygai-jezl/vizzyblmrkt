@@ -830,7 +830,6 @@ describe("a switch kept for some brands", () => {
       ["EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED", "edit_vizzy"],
       ["BLOG_REFRESH_CHAT_ENABLED", "article_refresh"],
       ["VIZZY_RAISE_ENABLED", "raise_kit"],
-      ["RAISE_NUMBERS_ENABLED", "raise_kit"],
       ["NEXT_UP_REPEATS_ENABLED", "next_up"],
       ["NEXT_UP_KEEP_UP_ENABLED", "next_up"],
       ["CONTENT_STRATEGY_NEXT_UP_ENABLED", "next_up"],
@@ -863,6 +862,14 @@ describe("a switch kept for some brands", () => {
         expect(switchHeldBack(name), `${name} with ${f}`).toBe(true);
       }
     }
+  });
+
+  it("never holds back a switch with a path to every brand", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "raise_kit");
+    expect(switchHeldBack("RAISE_KIT_ENABLED")).toBe(true);
+    // Vizzy's get_raise_evidence reads real numbers for any brand.
+    expect(switchHeldBack("RAISE_NUMBERS_ENABLED")).toBe(false);
   });
 
   it("holds competitors' articles back with competitors, as brands read them only with both", () => {

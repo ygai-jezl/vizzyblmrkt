@@ -1220,8 +1220,9 @@ env:
     value: "false"
     availability:
       - RUNTIME
-  # Suggested publishers: once a week per brand, sites it could watch from the pages AI answers
-  # cite, Google's top 10 for its questions and sites marked Not a competitor (needs PUBLISHERS_ENABLED).
+  # Suggested publishers: once a week per brand (sooner when its sources change, daily while none
+  # are found), sites it could watch from the pages AI answers cite, Google's top 10 for its
+  # questions and sites marked Not a competitor (needs PUBLISHERS_ENABLED).
   - variable: PUBLISHER_SUGGEST_ENABLED
     value: "false"
     availability:

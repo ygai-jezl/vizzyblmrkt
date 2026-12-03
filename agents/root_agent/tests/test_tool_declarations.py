@@ -399,8 +399,9 @@ def test_the_root_agent_carries_the_profile_tools_and_its_callback():
 
     for fn in (get_business_profile, read_onboarding_conversation, suggest_business_fact):
         assert fn in root_agent.tools
-    # Third: the envelope (which writes profileRev) and the mode run first.
-    assert [c.__name__ for c in root_agent.before_model_callback] == ["apply_context_envelope", "apply_chat_mode", "apply_business_profile"]
+    # Third: the envelope (which writes profileRev) and the mode run first. The version stamp's
+    # note of the call comes last (harness/turn_stamp.py).
+    assert [c.__name__ for c in root_agent.before_model_callback] == ["apply_context_envelope", "apply_chat_mode", "apply_business_profile", "note_model_call"]
     assert root_agent.before_model_callback[2] is apply_business_profile
     # The brand comes from the session token only: no tenant, brand or token parameter.
     props, required = _params(FunctionTool(get_business_profile)._get_declaration())

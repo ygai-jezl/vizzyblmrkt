@@ -63,7 +63,8 @@ export const DeliveryCopySchema = z.object({
   laneRanAt: At.nullable().default(null),
   /**
    * The lane's first run after it last stopped for more than a day (the switch off, or the lane
-   * down): a task due before then is read as a baseline, so what changed meanwhile writes no row.
+   * down): a pull request not seen whole since then is read as a baseline, so what changed
+   * meanwhile writes no row.
    */
   resumedAt: At.nullable().default(null),
   updatedAt: At.nullable().default(null),

@@ -147,8 +147,8 @@ function nextSwitch(prev: CopySwitch | undefined, on: boolean, at: string): Copy
  *   it again, with since the first of the two. A value seen once and then not again is dropped.
  * - A switch read for the first time is its own baseline, since null.
  * - The seed pass starts again when the lane last ran more than half an hour ago, or never.
- * - A lane that last ran more than a day ago resumes: this run is resumedAt, so tasks not read since
- *   read as a baseline.
+ * - A lane that last ran more than a day ago resumes: this run is resumedAt, so pull requests not
+ *   seen whole since read as a baseline.
  */
 export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date): CopyStep {
   const at = now.toISOString();

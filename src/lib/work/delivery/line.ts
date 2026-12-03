@@ -31,8 +31,10 @@ import {
  *   left out, and one never read keeps the task short of In this copy.
  * - Baseline: a pull request's first reading writes no row, and On for users reached only through
  *   first readings is kept as not observed, so it moves no check. Turning the switch on never floods
- *   the Log. After the lane stopped for more than a day (the switch off, or a rollback), a task not
- *   read since is read as a baseline once more.
+ *   the Log. After the lane stopped for more than a day (the switch off, or a rollback), a pull
+ *   request not seen whole since (seenAt: GitHub answered all it was asked, or there was nothing to
+ *   ask) is read as a baseline once more. A read that failed, was cut short or was left for a later
+ *   run keeps it a baseline, and while any pull request is, a switch going off writes no row.
  * - Rows: one per move (merged, closed, the merge commit's checks settling, in or out of this copy,
  *   on or off for users), never one per push: pushes only add to a counter. Off for users needs
  *   evidence: a switch seen going off, or the code seen leaving this copy. A reading that can't say
@@ -101,8 +103,8 @@ export interface LineCopy {
   /** On here, but its feature is kept for some brands. */
   heldBack(name: string): boolean;
   /**
-   * The lane's first run after it last stopped for more than a day, or null: a task due before then
-   * hasn't been read since, so what it reads next is a baseline.
+   * The lane's first run after it last stopped for more than a day, or null: a pull request not seen
+   * whole since then reads as a baseline.
    */
   resumedAt: string | null;
 }
@@ -131,7 +133,7 @@ export interface PrFetch {
   cut?: true;
 }
 
-export type LineTask = Pick<WorkTask, "ref" | "typedLinks" | "status" | "closedAt" | "check" | "measure" | "delivery"> & Partial<Pick<WorkTask, "deliveryNextAt">>;
+export type LineTask = Pick<WorkTask, "ref" | "typedLinks" | "status" | "closedAt" | "check" | "measure" | "delivery">;
 
 export interface LineInput {
   task: LineTask;
@@ -290,18 +292,38 @@ function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy:
   return prev ?? null;
 }
 
+/**
+ * Whether a pull request the line already read wasn't seen whole since the lane's first run after
+ * it stopped for more than a day: what it reads next is a baseline. Its own mark, never the task's
+ * due time, which a failed, cut or deferred read moves on with nothing read.
+ */
+function seenBeforeGap(prev: DeliveryPr | undefined, copy: Pick<LineCopy, "resumedAt">): boolean {
+  if (copy.resumedAt === null || !prev || prev.state === null) return false;
+  return (prev.seenAt ?? prev.readAt) < copy.resumedAt;
+}
+
+/** Whether a pull request needs anything from GitHub this run, from what the line holds: the lane's own test. */
+function asksGitHub(link: PrLink, prev: DeliveryPr | undefined, copy: LineCopy, now: Date): boolean {
+  return !prev || pullDue(prev) || checksDue(prev, now) !== null || compareDue(link, prev, copy, now) !== null;
+}
+
 /** One pull request after this run, with the rows its moves write. */
-function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput, afterGap: boolean): { pr: DeliveryPr; rows: NewDeliveryRow[]; firstRead: boolean } {
+function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput): { pr: DeliveryPr; rows: NewDeliveryRow[]; firstRead: boolean; afterGap: boolean } {
   const at = input.now.toISOString();
   const key = typedLinkKey(link);
   // A first reading, or the first since the lane stopped for more than a day: a baseline, with no rows.
+  const afterGap = seenBeforeGap(prev, input.copy);
   const firstRead = !prev || prev.state === null || afterGap;
+  const asked = asksGitHub(link, prev, input.copy, input.now);
   let pr: DeliveryPr = prev ? { ...prev, pushes: { ...prev.pushes }, etag: { ...prev.etag } } : blank(key, at);
   const rows: NewDeliveryRow[] = [];
   if (!fetched) {
     // Not read this run: only what this copy says moves (where the code is when this copy's commit is unknown).
     const here = hereAfter(link, pr, undefined, input.copy, at);
-    return { pr: here === pr.here ? pr : { ...pr, here }, rows, firstRead };
+    const next = here === pr.here ? pr : { ...pr, here };
+    // Seen whole when there was nothing to ask GitHub; one waiting for GitHub's slow down wasn't.
+    if (!asked) next.seenAt = at;
+    return { pr: next, rows, firstRead, afterGap };
   }
   // Access is back, as far as YouGrow can tell without GitHub: the wait it named is over.
   if (fetched.reached && !pr.read.ok && (ENDS_WITHOUT_GITHUB.has(pr.read.why) || (pr.read.why === "permission" && fetched.reached.accepted === true))) {
@@ -347,6 +369,8 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
 
   pr.here = hereAfter(link, pr, fetched.here, input.copy, at);
   if (got) pr.readAt = at;
+  // Seen whole: GitHub answered everything it was asked (no failure, not cut short), or nothing was asked.
+  if (!asked || (got && !fetched.failed && !fetched.cut)) pr.seenAt = at;
 
   if (fetched.failed) {
     pr.read = failedRead(prev?.read, fetched.failed, at);
@@ -378,7 +402,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
       });
     }
   }
-  return { pr, rows, firstRead };
+  return { pr, rows, firstRead, afterGap };
 }
 
 /** When a pull request would be read next from where it is, as if its last read worked; null when there is nothing more to read. */
@@ -438,20 +462,22 @@ export function nextDelivery(input: LineInput): LineOutcome {
   // No pull request left: no step either, so one linked later starts from where it is.
   if (!links.length) return { delivery: current ? { ...current, prs: [], switches: [], step: null, forSomeBrands: false } : null, rows: [], nextAt: null, moveCheck: null };
 
-  // Due before the lane's first run after it stopped for more than a day: not read since, so a baseline.
-  const afterGap = copy.resumedAt !== null && typeof task.deliveryNextAt === "string" && task.deliveryNextAt < copy.resumedAt;
   const rows: NewDeliveryRow[] = [];
   const prs: DeliveryPr[] = [];
   let observedBefore = false;
   let codeLeft = false;
+  // A pull request not seen whole since the lane came back after more than a day: the switches it
+  // was last written with may be from before the gap too.
+  let afterGap = false;
   for (const link of links) {
     const key = typedLinkKey(link);
     if (prs.some((p) => p.key === key)) continue;
     const prev = current?.prs.find((p) => p.key === key);
-    if (prev && prev.state !== null && !afterGap) observedBefore = true;
     const fetched = input.reads.get(key);
-    const n = nextPr(link, prev, fetched, input, afterGap);
-    if (prev?.here?.state === "here" && n.pr.here?.state === "left") codeLeft = true;
+    const n = nextPr(link, prev, fetched, input);
+    if (n.afterGap) afterGap = true;
+    else if (prev && prev.state !== null) observedBefore = true;
+    if (!n.afterGap && prev?.here?.state === "here" && n.pr.here?.state === "left") codeLeft = true;
     rows.push(...n.rows);
     if (prev || fetched) prs.push(n.pr);
   }
@@ -504,7 +530,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
     // Off for users only on evidence: a switch it had on is now off (or gone), or its code left this
     // copy. A pull request linked since, or a reading that can't say, moves the step and writes no row.
     const switchWentOff = (current?.switches ?? []).some((was) => was.state === "on" && switches.some((s) => s.name === was.name && s.state !== "on"));
-    if ((switchWentOff || codeLeft) && !afterGap) {
+    if ((switchWentOff && !afterGap) || codeLeft) {
       offForUsersAt = at;
       rows.push({ moment: "off_for_users", before: "on", after: "off", detail: { pr: null, ...(names.length ? { switches: names } : {}) } });
     }

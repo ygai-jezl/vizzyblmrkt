@@ -327,24 +327,93 @@ describe("rows only from evidence", () => {
 });
 
 describe("after the lane stopped for more than a day", () => {
-  it("reads a task not read since as a baseline: no rows and no moved check", () => {
-    const runs7: Measure = { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: "uid_nina", setAt: "2026-11-01T00:00:00.000Z" };
-    const check: WorkCheck = { kind: "date", at: "2026-12-06T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: "2026-11-29T12:00:00.000Z", which: "first", counted: null };
-    let task = taskOf({ status: "done", closedAt: "2026-11-29T12:00:00.000Z", measure: runs7, check });
-    const first = run(task, { [KEY]: { pull: pull() } }, { now: at(-3 * DAY) });
-    // Due a minute later, but the lane stopped for three days and came back now.
-    task = { ...after(task, first), deliveryNextAt: first.nextAt };
-    const resumed = copyOf({ resumedAt: T0.toISOString() });
-    const out = run(task, { [KEY]: { pull: merged(at(-2 * DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: resumed });
+  const runs7: Measure = { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: "uid_nina", setAt: "2026-11-01T00:00:00.000Z" };
+  const check: WorkCheck = { kind: "date", at: "2026-12-06T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: "2026-11-29T12:00:00.000Z", which: "first", counted: null };
+  const resumed = copyOf({ resumedAt: T0.toISOString() });
+  /** Read open three days ago, before the lane stopped; it merged and rolled out meanwhile. */
+  const readBefore = (): LineTask => {
+    const task = taskOf({ status: "done", closedAt: "2026-11-29T12:00:00.000Z", measure: runs7, check });
+    return after(task, run(task, { [KEY]: { pull: pull() } }, { now: at(-3 * DAY) }));
+  };
+  const mergedHereNow: PrFetch = { pull: merged(at(-2 * DAY)), checks: checks("merge", MERGE, "passing"), here: here() };
+
+  it("reads a pull request not seen since as a baseline: no rows and no moved check", () => {
+    const task = readBefore();
+    const out = run(task, { [KEY]: mergedHereNow }, { copy: resumed });
     expect(out.delivery?.step).toBe("on_for_users");
     expect(out.rows).toEqual([]);
     expect(out.moveCheck).toBeNull();
-    expect(out.delivery).toMatchObject({ onForUsersObserved: false });
-    // A task read since the lane came back reads as usual.
-    const readSince = { ...after(task, run(task, { [KEY]: { pull: pull() } }, { copy: resumed })), deliveryNextAt: at(MIN).toISOString() };
-    const usual = run(readSince, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: resumed, now: at(10 * MIN) });
+    expect(out.delivery).toMatchObject({ onForUsersObserved: false, prs: [{ seenAt: T0.toISOString() }] });
+    // A pull request seen since the lane came back reads as usual.
+    const seenSince = after(task, run(task, { [KEY]: { pull: pull() } }, { copy: resumed }));
+    const usual = run(seenSince, { [KEY]: mergedHereNow }, { copy: resumed, now: at(10 * MIN) });
     expect(usual.rows.map((r) => r.moment)).toEqual(["merged", "checks", "in_this_copy", "on_for_users"]);
     expect(usual.moveCheck).not.toBeNull();
+  });
+
+  it("stays a baseline through a first run back whose read failed or was cut short", () => {
+    for (const first of [{ failed: { why: "error" as const } }, { failed: { why: "slow_down" as const, until: at(5 * MIN).toISOString() } }, { cut: true as const }]) {
+      const task = readBefore();
+      const failedRun = run(task, { [KEY]: first }, { copy: resumed });
+      expect(failedRun.rows).toEqual([]);
+      // Its due time moved past the lane's return with nothing read: still a baseline next time.
+      const out = run(after(task, failedRun), { [KEY]: mergedHereNow }, { copy: resumed, now: at(HOUR + MIN) });
+      expect(out.delivery?.step).toBe("on_for_users");
+      expect(out.rows).toEqual([]);
+      expect(out.moveCheck).toBeNull();
+      expect(out.delivery?.onForUsersObserved).toBe(false);
+    }
+    // A pull request read but whose checks were cut short isn't seen whole either.
+    const task = readBefore();
+    const part = run(task, { [KEY]: { pull: merged(at(-2 * DAY)), cut: true } }, { copy: resumed });
+    expect(part.delivery?.prs[0]?.seenAt).toBe(at(-3 * DAY).toISOString());
+    const rest = run(after(task, part), { [KEY]: { checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: resumed, now: at(10 * MIN) });
+    expect(rest.rows).toEqual([]);
+    expect(rest.delivery?.onForUsersObserved).toBe(false);
+  });
+
+  it("stays a baseline for a task left for a later run, whatever its due time", () => {
+    // Fair shares or the deadline left it: never written, so its line is as before the gap.
+    const task = readBefore();
+    const out = run(task, { [KEY]: mergedHereNow }, { copy: resumed, now: at(20 * MIN) });
+    expect(out.rows).toEqual([]);
+    expect(out.delivery?.onForUsersObserved).toBe(false);
+  });
+
+  it("sees a line with nothing to ask GitHub whole on its first run back, then writes rows as usual", () => {
+    // Merged, in this copy, waiting for a switch: no GitHub call while this copy's commit stays.
+    const links = [PR, SWITCH];
+    let task = taskOf({ typedLinks: links });
+    task = after(task, run(task, { [KEY]: { pull: pull() } }, { now: at(-3 * DAY) }));
+    task = after(task, run(task, { [KEY]: { pull: merged(at(-3 * DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { now: at(-3 * DAY) }));
+    expect(task.delivery?.step).toBe("in_this_copy");
+    const on = copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "on" }, resumedAt: T0.toISOString() });
+    const off = copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "off" }, resumedAt: T0.toISOString() });
+    // The switch went on during the gap: a baseline.
+    const back = run(task, {}, { copy: on });
+    expect(back.delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false, prs: [{ seenAt: T0.toISOString(), readAt: at(-3 * DAY).toISOString() }] });
+    expect(back.rows).toEqual([]);
+    // Seen whole since: the switch going off is a row, and on again is observed.
+    const wentOff = run(after(task, back), {}, { copy: off, now: at(HOUR) });
+    expect(wentOff.rows.map((r) => r.moment)).toEqual(["off_for_users"]);
+    const onAgain = run(after(task, wentOff), {}, { copy: on, now: at(2 * HOUR) });
+    expect(onAgain.rows.map((r) => r.moment)).toEqual(["on_for_users"]);
+    expect(onAgain.delivery?.onForUsersObserved).toBe(true);
+  });
+
+  it("writes no off_for_users for a switch while a pull request isn't seen whole since the gap", () => {
+    const links = [PR, PR2, SWITCH];
+    const sw = (state: "on" | "off", resumedAt: string | null = null) => copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: state }, resumedAt });
+    let task = taskOf({ typedLinks: links });
+    const both = (p: PrFetch["pull"]) => ({ [KEY]: { pull: p }, [KEY2]: { pull: p } });
+    task = after(task, run(task, both(pull()), { copy: sw("on"), now: at(-3 * DAY) }));
+    task = after(task, run(task, { [KEY]: { ...mergedHereNow, pull: merged(at(-3 * DAY)) }, [KEY2]: { ...mergedHereNow, pull: merged(at(-3 * DAY)) } }, { copy: sw("on"), now: at(-3 * DAY) }));
+    expect(task.delivery?.step).toBe("on_for_users");
+    // Back after the gap with the switch off: this copy's commit changed, so both ask GitHub; one fails.
+    const copy2 = copyOf({ commit: COPY2, switches: { SHARED_NOTEBOOKS_ENABLED: "off" }, resumedAt: T0.toISOString() });
+    const out = run(task, { [KEY]: { here: here(COPY2) }, [KEY2]: { failed: { why: "error" } } }, { copy: copy2 });
+    expect(out.delivery?.step).toBe("in_this_copy");
+    expect(out.rows).toEqual([]);
   });
 });
 

@@ -695,7 +695,13 @@ export const DeliveryPrSchema = z.object({
   stamped: z.boolean().nullable(),
   here: DeliveryHereSchema.nullable(),
   etag: z.object({ pr: Etag.optional(), runs: Etag.optional(), suites: Etag.optional(), status: Etag.optional() }),
+  /** When GitHub last answered a read of it. */
   readAt: Canonical,
+  /**
+   * The last run that saw it whole: GitHub answered everything it was asked, or there was nothing
+   * to ask. One seen before the lane's first run after a gap (resumedAt) reads as a baseline.
+   */
+  seenAt: Canonical.optional(),
 });
 export type DeliveryPr = z.infer<typeof DeliveryPrSchema>;
 

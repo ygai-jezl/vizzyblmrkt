@@ -128,8 +128,11 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    no check, so turning the switch on never floods today's Log; On for users reached only through
    first readings is kept as not observed. The same holds after the lane stopped for more than a
    day (the switch off, or a rollback): `delivery_copy.resumedAt` marks its first run back, and a
-   task due before then reads as a baseline. Off for users needs evidence, a switch seen going off
-   or the code seen leaving this copy; a reading that can't say (this copy's commit unknown, a
+   pull request not seen whole since then (its `seenAt`: GitHub answered all it was asked, or there
+   was nothing to ask) reads as a baseline, whatever the task's due time says: a read that failed,
+   was cut short or was left for a later run keeps it one, and while any pull request is one a
+   switch going off writes no row. Off for users needs evidence, a switch seen going off or the
+   code seen leaving this copy; a reading that can't say (this copy's commit unknown, a
    compare GitHub couldn't answer) keeps where the code was. The 30 day watch counts from the latest
    time the line went On for users (`lastOnAt`). The line adds no Review kind: it lives on the task, its
    list chip ("PR 118 · In review") and the Log, and owners and admins see one line on the list when

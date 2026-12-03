@@ -288,6 +288,34 @@ describe("a run", () => {
     expect(stored(t).check).toEqual(check);
   });
 
+  it("keeps the baseline through a first run back whose read GitHub didn't answer", async () => {
+    const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
+    const t = await addTask({
+      typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }],
+      status: "done",
+      closedAt: "2026-12-01T11:30:00.000Z",
+      measure: { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: NINA, setAt: T_CREATE },
+      check,
+    });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "in_review" });
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    // Back after three days, but GitHub answers the pull request read with a 502.
+    const back = new Date(NOW.getTime() + 3 * 24 * 3_600_000);
+    const badGateway = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
+      String(input).includes("/pulls/") ? json({ message: "Bad Gateway" }, 502) : fakeFetch(input, init)) as typeof fetch;
+    await lane({ now: () => back, fetch: badGateway });
+    expect(stored(t).delivery?.prs[0]?.read).toMatchObject({ ok: false, why: "error" });
+    expect(stored(t).deliveryNextAt! > back.toISOString()).toBe(true);
+    // The next run reads it: still a baseline, with no rows and no moved check.
+    const next = new Date(back.getTime() + 61 * 60_000);
+    await lane({ now: () => next });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery")).toEqual([]);
+    expect(stored(t).check).toEqual(check);
+  });
+
   it("marks old tasks that link a pull request in the seed pass, and reads them in the same run", async () => {
     const old = await addTask({}, false);
     const noPr = await addTask({ typedLinks: [] }, false);

@@ -324,6 +324,9 @@ function prView(p: DeliveryPrSummary, s: DeliverySummary, o: { admin: boolean; t
   };
 }
 
+/** What On for users adds while a switch the task names is held for some brands. */
+export const FOR_SOME_BRANDS = ", for brands that have it";
+
 /** A switch the task names, as this copy reads it, in words. */
 function switchWords(sw: DeliverySummary["switches"][number], codeHere: boolean): DeliveryView["switches"][number] {
   if (sw.state === "on") return { name: sw.name, words: sw.heldBack ? DELIVERY_WORDS.onForSome : DELIVERY_WORDS.onHere, tone: "on" };
@@ -355,7 +358,8 @@ export function deliveryView(
     else line = copyLine({ repo: copy.repo, commit: copy.commit, branch: copy.branch, from: copy.from });
   }
   return {
-    step: summary.step ? DELIVERY_STEP_WORDS[summary.step] : null,
+    // "On for users, for brands that have it" while a switch the task names is held for some brands.
+    step: summary.step ? `${DELIVERY_STEP_WORDS[summary.step]}${summary.step === "on_for_users" && summary.forSomeBrands ? FOR_SOME_BRANDS : ""}` : null,
     prs: summary.prs.map((p) => prView(p, summary, o)),
     switches: summary.switches.map((sw) => switchWords(sw, codeHere)),
     copyLine: line,

@@ -820,7 +820,7 @@ npm run doctor -- --cloud --project <your-project-id>
 | Emails go to the log, not to people | No provider yet (`addon:email`). Product journeys also need `LIFECYCLE_MODE_CEILING` set to `"live"` |
 | Scheduled jobs fail with 401 | The job's secret doesn't match the app's: `--apply scheduler`, then roll out |
 | The backend doesn't read your settings file | Its environment name must match the file: App Hosting, your backend, Settings, Environment |
-| Work's delivery line stops at Merged on your own repo's pull requests | The build log's `[build] commit from` line says where the build found its commit: with `none`, see [Building from another repo](#building-from-another-repo). Owners and admins see under the line which repo the copy counts as its own: set `LOOPS_SOURCE_REPO` if it's wrong. A private repo stops at Merged, because GitHub compares its commits only with code access, which the line never asks for |
+| Work's delivery line stops at Merged on your own repo's pull requests | The build log's `[build] commit from` line says where the build found its commit: with `none`, see [Building from another repo](#building-from-another-repo). When the pull request says "This pull request is in another repository, not the one this copy runs, so its line ends at Merged.", the copy counts another repo as its own: set `LOOPS_SOURCE_REPO` to the repo your pull requests are in, as owner/name. Owners and admins see which repo and commit the copy runs under the line only on a pull request in the repo it counts as its own. A private repo stops at Merged, because GitHub compares its commits only with code access, which the line never asks for |
 
 The build log for each rollout is in the Firebase console: App Hosting, your backend,
 Rollouts.

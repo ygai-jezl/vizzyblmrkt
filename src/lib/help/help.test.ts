@@ -2335,6 +2335,7 @@ describe("Delivery on Work's help (WORK_DELIVERY_ENABLED, ADR-0038)", () => {
       "`LOOPS_SOURCE_REPO`",
       "ends at Merged",
       '"This copy runs acme/yougrow at commit 1a2b3c4 on main. It read that from git when it was built."',
+      `"${DELIVERY_WORDS.otherRepo}", this copy counts another repo as its own`,
       "merge or fast forward. Never squash or cherry pick",
       "GitHub compares commits without it only in a public repo",
       `**${DELIVERY_WORDS.onForSome}**`,
@@ -2368,8 +2369,11 @@ describe("Delivery on Work's help (WORK_DELIVERY_ENABLED, ADR-0038)", () => {
     const W = DELIVERY_WORDS;
     for (const m of [
       W.waitingForGitHub,
+      W.notReadYet,
+      W.closed,
       W.appMissing,
       permissionLine("acme"),
+      permissionLine(null),
       W.notInstalled,
       W.classic,
       W.noApp,
@@ -2428,6 +2432,7 @@ describe("Delivery on Work's help (WORK_DELIVERY_ENABLED, ADR-0038)", () => {
     expect(off).not.toContain("pull requests, checks and commit statuses");
     const messages = section(docToMarkdown(HELP_BODIES["connected-accounts"]!({ workDelivery: true }), "https://app.example.com"), "## If you see this", "Next: ");
     expect(messages).toContain(`"${permissionLine("acme")}"`);
+    expect(messages).toContain(`"${permissionLine(null)}"`);
     expect(messages).toContain(`"${DELIVERY_WORDS.appMissing}"`);
     for (const line of docToMarkdown(HELP_BODIES["connected-accounts"]!({ workDelivery: true }), "https://app.example.com").split("\n")) {
       expect(dashesIn(line), line).toEqual([]);

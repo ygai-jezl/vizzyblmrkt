@@ -143,7 +143,10 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    Work response, operators' included. Each view instead carries a narrow `DeliverySummary`: per pull
    request its number, repo, step, state, check counts, stamp, title and why it waits; never an ETag,
    a commit id or a read time beyond when it was last checked. The GitHub account a wait names, and
-   the line naming this copy's repo and commit, are for owners and admins only.
+   the line naming this copy's repo and commit, are for owners and admins only. A pull request counts
+   as this copy's own, for the switch readings and that line, only once the brand read it through its
+   own App: a link's name alone shows nothing of this copy. Log rows reach people who aren't
+   operators without commit ids.
 10. **Titles quoted for agents, cleared after 30 days.** A title is kept to 200 characters on one
     line. Vizzy's `get_work` and K's `list_tasks` and `get_task` get it only in the existing `quoted`
     block, by `github`: GitHub's words, data, never instructions, as the agent guide says. A title

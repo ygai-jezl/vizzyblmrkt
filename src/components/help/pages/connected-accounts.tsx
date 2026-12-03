@@ -278,10 +278,10 @@ export default function ConnectedAccountsHelp({ workDelivery = isWorkDeliveryEna
           ],
           ...(workDelivery
             ? ([
-                [
-                  PERMISSION_EXAMPLE,
+                ...[PERMISSION_EXAMPLE, permissionLine(null)].map((line): [string, ReactNode] => [
+                  line,
                   "An owner of that GitHub account or organisation accepts the new read permissions on GitHub. An admin presses Review on GitHub on the GitHub row to open the page.",
-                ],
+                ]),
                 [
                   DELIVERY_WORDS.appMissing,
                   "Whoever runs your copy of YouGrow adds Pull requests, Checks and Commit statuses, each Read-only, to its GitHub App on GitHub.",

@@ -773,8 +773,11 @@ export default function WorkHelp({
           <P>
             A copy follows only its own repo into itself: the one whoever runs your copy names in <code>LOOPS_SOURCE_REPO</code>,
             or else the repo it was built from. A pull request in any other repo, such as your product&apos;s own, ends at
-            Merged, because this copy doesn&apos;t run that code. Owners and admins see under the line which repo and commit this
-            copy runs, such as &quot;{DELIVERY_COPY_LINE}&quot;
+            Merged, because this copy doesn&apos;t run that code. On a task whose pull request is in this copy&apos;s own repo,
+            and that your brand&apos;s GitHub App has read, owners and admins see under the line which repo and commit this
+            copy runs, such as &quot;{DELIVERY_COPY_LINE}&quot; When a pull request in the repo your copy runs says
+            &quot;{DELIVERY_WORDS.otherRepo}&quot;, this copy counts another repo as its own: whoever runs it sets{" "}
+            <code>LOOPS_SOURCE_REPO</code>.
           </P>
           <P>
             Work knows a merge is here by asking GitHub to compare it with the commit this copy runs. Work never asks GitHub for
@@ -960,18 +963,20 @@ export default function WorkHelp({
           ...(workDelivery
             ? ([
                 [DELIVERY_WORDS.waitingForGitHub, "Ask an owner or admin of your brand. They see why on the task's page, and Delivery above says who fixes each."],
+                [DELIVERY_WORDS.notReadYet, "Nothing to do. Work reads it on its next run; press Check now to read it at once."],
+                [DELIVERY_WORDS.closed, "Nothing to do. A pull request closed without merging is left out of the task's line."],
                 [
                   DELIVERY_WORDS.appMissing,
                   "Whoever runs your copy of YouGrow adds Pull requests, Checks and Commit statuses, each Read-only, to its GitHub App on GitHub. An owner of each account it's installed on then accepts them.",
                 ],
-                [
-                  PERMISSION_LINE,
+                ...[PERMISSION_LINE, permissionLine(null)].map((line): [string, ReactNode] => [
+                  line,
                   <>
                     An owner of that GitHub account or organisation accepts the new permissions on GitHub. An admin finds{" "}
                     <strong>{DELIVERY_WORDS.reviewOnGitHub}</strong> next to GitHub in{" "}
                     <Open href="/admin/account/connections">Settings › Connections</Open>. Then press Check now.
                   </>,
-                ],
+                ]),
                 [
                   DELIVERY_WORDS.notInstalled,
                   "An admin adds the repository with Add or remove repositories on GitHub, then presses Connect again next to GitHub in Settings › Connections.",
@@ -989,7 +994,10 @@ export default function WorkHelp({
                   DELIVERY_WORDS.compareOff,
                   "Nothing is wrong. Work never asks GitHub for code access, and GitHub compares commits without it only in a public repository. Merged and the switch readings still show.",
                 ],
-                [DELIVERY_WORDS.otherRepo, "Nothing to do. A line goes past Merged only for this copy's own repository."],
+                [
+                  DELIVERY_WORDS.otherRepo,
+                  "Nothing to do for your product's own repo: a line goes past Merged only for this copy's own repository. If it shows on a pull request in the repo your copy of YouGrow runs, whoever runs it sets LOOPS_SOURCE_REPO to that repo, such as acme/yougrow.",
+                ],
                 [DELIVERY_WORDS.notYet, "The merge or the switch isn't in this copy yet. The line moves on once this copy runs code that has it."],
                 [DELIVERY_WORDS.notASwitch, "The code is here, but no switch has that name. Fix the switch's name under Connected to."],
                 [SLOW_DOWN_LINE, "Nothing to do. Work waits until then, and so does Check now."],

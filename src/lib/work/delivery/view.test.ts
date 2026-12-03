@@ -239,6 +239,13 @@ describe("deliveryView", () => {
     expect(view(summaryOf(line()), { ownRepo: "acme/other" }).measureFrom).toBe("done");
   });
 
+  it("says On for users, for brands that have it, while a switch the task names is held for some brands", () => {
+    const here = entry({ state: "merged", mergeCommit: SHA, mergedAt: T1, here: { state: "here", since: T1, comparedWith: SHA } });
+    expect(view(summaryOf(line({ prs: [here], step: "on_for_users", onForUsersAt: T1, forSomeBrands: true }))).step).toBe("On for users, for brands that have it");
+    expect(view(summaryOf(line({ prs: [here], step: "on_for_users", onForUsersAt: T1 }))).step).toBe("On for users");
+    expect(view(summaryOf(line({ forSomeBrands: true }))).step).toBe("In review");
+  });
+
   it("puts Work's own rungs at either end: an approved plan, and the measure's read or its day", () => {
     const work: DeliveryWorkFacts = { planned: { state: "approved", at: "2026-11-18T10:00:00.000Z" }, measured: { state: "set", at: "2026-12-05T08:00:00.000Z" } };
     const v = view(summaryOf(line()), { work });

@@ -286,6 +286,7 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
     expect(featureOfSwitch("COMPETITORS_ENABLED")).toBe("competitors");
     expect(featureOfSwitch("NEXT_PUBLIC_COMPETITORS_ENABLED")).toBe("competitors");
     expect(featureOfSwitch("RAISE_KIT_ENABLED")).toBe("raise_kit");
+    expect(featureOfSwitch("PUBLISHER_ARTICLES_ENABLED")).toBe("publisher_articles");
     expect(featureOfSwitch("WORK_DELIVERY_ENABLED")).toBeNull();
     expect(featureOfSwitch("GEMINI_API_KEY")).toBeNull();
   });

@@ -106,6 +106,7 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
   voice_insights: ["VOICE_INSIGHTS_ENABLED"],
   work_keys_write: ["WORK_KEYS_ENABLED"],
   publishers: ["PUBLISHERS_ENABLED"],
+  publisher_articles: ["PUBLISHER_ARTICLES_ENABLED"],
 };
 
 /** The metered feature a switch turns on, or null for a switch no metered feature sits behind. */

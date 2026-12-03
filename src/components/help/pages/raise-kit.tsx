@@ -1,7 +1,7 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { listConnectors } from "@/lib/connectors/registry";
+import { allConnectors } from "@/lib/connectors/catalog";
 import { MEASURES, canType, connectedSource, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
 import { CLAIMS_SHOWN, SMALL_BASE } from "@/lib/raise/docs/claims";
 import { EVIDENCE_ITEMS, EVIDENCE_WANTS, evidenceLabel, type BusinessKind } from "@/lib/raise/docs/evidence";
@@ -43,10 +43,10 @@ const GROUP_WORDS: Record<NumberGroup, string> = {
   typed: "Typed by you: nothing in YouGrow reads these yet",
 };
 
-/** The kinds of data the connectors this copy offers give (signals.revenue once a payments tool is on). */
-const offeredUses = (): ReadonlySet<string> => new Set(listConnectors().flatMap((m) => m.uses));
+/** The kinds of data this build's connectors give (signals.revenue with a payments tool), as Connected data lists them. Client safe. */
+const offeredUses = (): ReadonlySet<string> => new Set(allConnectors().flatMap((m) => m.uses));
 
-/** A number's group: from a tool when one this copy offers gives it, else typed when a person can type it. */
+/** A number's group: from a tool when one of this build's connectors gives it, else typed when a person can type it. */
 function groupOf(e: MeasureEntry, uses: ReadonlySet<string>): NumberGroup {
   const src = connectedSource(e);
   if (src && uses.has(src.use)) return "tools";

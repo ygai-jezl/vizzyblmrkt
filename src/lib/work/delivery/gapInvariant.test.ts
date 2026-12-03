@@ -73,16 +73,19 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  * - Also checked: every row matches a move the line made, once, and the world's truth; merged,
  *   closed and merge checks rows come once a pull request, as the world makes each move once. A
  *   pull request's row holds what the world holds, and an in or out of this copy row names the
- *   commit the oracle counts. An on_for_users row names that commit, which holds every linked pull
- *   request not closed, each merged, and whose build lists every switch the task names; every such
- *   switch reads on in the count, and was on at one of this copy's last two readings (or now, for
- *   one read live), and its for some brands is the world's. The step never moves into In this copy or On for users for code the counted commit
- *   doesn't hold, or a switch it counts off. An off_for_users row that no code leaving explains
- *   needs a switch the line had on to have been off in the world since the line was last written
- *   (turned off, or the build deployed no longer lists it), unless that write had no copy document (ADR-0038 accepts the count catching up after one). A
- *   moved check comes only with an on_for_users row and only the first time On for users is
- *   observed; a read that saw every pull request whole gives the step the world says; and the
- *   model's gap and seen whole agree with the copy's resumed, the line's resumedAt and its seenAt.
+ *   commit the oracle counts and moves from where the last compare that said put the code (one
+ *   that couldn't say in between moves nothing). An on_for_users row names that commit, which
+ *   holds every linked pull request not closed, each merged, and whose build lists every switch
+ *   the task names; every such switch reads on in the count, and was on at one of this copy's last
+ *   two readings (or now, for one read live), and its for some brands is the world's. The step
+ *   never moves into In this copy or On for users for code the counted commit doesn't hold, or a
+ *   switch it counts off. An off_for_users row that no code leaving explains needs a switch the
+ *   line had on to have been off in the world since the line was last written (turned off, or the
+ *   build deployed no longer lists it), unless that write had no copy document (ADR-0038 accepts
+ *   the count catching up after one). A moved check comes only with an on_for_users row and only
+ *   the first time On for users is observed; a read that saw every pull request whole gives the
+ *   step the world says; and the model's gap and seen whole agree with the copy's resumed, the
+ *   line's resumedAt and its seenAt.
  *
  * What is covered (each setup below, then every sequence of events up to its depth, 4 to 6):
  * - World changes: #118 or #119 merges (merge checks passing or still running), closes, its merge
@@ -881,6 +884,8 @@ interface State {
   unsaid: readonly boolean[];
   /** The commit (by index) each pull request's last compare that said was made with. */
   saidWith: ReadonlyArray<number | null>;
+  /** Where each pull request's last compare that said put its code: a compare that couldn't say leaves it. */
+  lastSaid: ReadonlyArray<"here" | "not_yet" | null>;
   /** The merged, closed and merge checks rows written so far, by moment and pull request: each world move makes one. */
   ledger: readonly string[];
   gaps: number;
@@ -931,6 +936,7 @@ function initial(world: World, check: WorkCheck | null): State {
     lastClean: [null, null],
     unsaid: [false, false],
     saidWith: [null, null],
+    lastSaid: [null, null],
     ledger: [],
     gaps: 0,
     months: 0,
@@ -1128,6 +1134,9 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
         x.moment === "merged" ? p.state === "merged" : x.moment === "closed" ? p.state === "closed" : x.moment === "checks" ? p.state === "merged" && p.checks === "passing" : x.moment === "in_this_copy" ? commit !== null && commitHas(s.world, commit, i) : commit !== null && !commitHas(s.world, commit, i);
       if (!truth) fail("truth", `${x.moment} row the world doesn't hold`, `#${NUMS[i]}`);
       if ((x.moment === "in_this_copy" || x.moment === "left_this_copy") && commit !== view.commit) fail("truth", `${x.moment} row naming a commit other than the one this copy runs, as counted`, `#${NUMS[i]} names ${commitName(commit)}, this copy counts ${commitName(view.commit)}`);
+      // A move into or out of this copy is one from where the last compare that said put the code: a compare that couldn't say in between moves nothing.
+      if (x.moment === "in_this_copy" && s.lastSaid[i] === "here") fail("consistency", "in_this_copy row for code the last compare that said put here", `#${NUMS[i]}`);
+      if (x.moment === "left_this_copy" && s.lastSaid[i] !== "here") fail("consistency", "left_this_copy row for code the last compare that said didn't put here", `#${NUMS[i]}`);
     }
   }
   if (onRows.length && !(stepWas !== "on_for_users" && stepNow === "on_for_users")) fail("consistency", "on_for_users row without the step moving to On for users");
@@ -1364,6 +1373,7 @@ function readWrite(s: State, rc: ReadCopy, now: number, fam: Family, problems: P
   const lastClean = [...s.lastClean];
   const unsaid = [...r.unsaid];
   const saidWith = [...r.saidWith];
+  const lastSaid = s.lastSaid.map((x, i) => (linked.includes(i) ? (r.said[i] ?? x) : null));
   const countedAt = COMMITS.indexOf(rc.counted.commit);
   for (let i = 0; i < 2; i += 1) {
     if (!linked.includes(i)) {
@@ -1399,6 +1409,7 @@ function readWrite(s: State, rc: ReadCopy, now: number, fam: Family, problems: P
     lastClean,
     unsaid,
     saidWith,
+    lastSaid,
     ledger,
     swOff,
     prevBlind: rc.blind,

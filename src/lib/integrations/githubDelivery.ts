@@ -16,7 +16,8 @@ import { stampedRefs } from "@/lib/work/delivery/stamp";
  *   GitHub not answering within 10 seconds (`:timeout`): see isDeadlineCut.
  * - A commit compare (compareCommits) reads a public repository's history with the same token, which
  *   has no code permission: GitHub answers it for public repositories only. For a private one it
- *   refuses, and the line reads compare_off and stops at Merged. The compare's body is read as a
+ *   refuses, and the line reads compare_off, a compare that can't say: a repository never compared
+ *   stops at Merged, and code a compare placed keeps where it was. The compare's body is read as a
  *   stream, at most 64 KB, until its status and two counts are found, then cancelled; it is never
  *   logged or kept.
  */

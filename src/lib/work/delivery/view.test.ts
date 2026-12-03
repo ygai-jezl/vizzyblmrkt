@@ -148,6 +148,10 @@ describe("deliveryView", () => {
     expect(left.prs[0]!.rungs[4]!.state).toBe("waiting");
     expect(left.prs[0]!.notes).toContainEqual({ text: DELIVERY_WORDS.left, tone: "warn" });
     expect(at({ state: "unknown", since: null, comparedWith: null, why: "compare_off" }, "merged").prs[0]!.notes).toContainEqual({ text: DELIVERY_WORDS.compareOff, tone: "info" });
+    // A refusal for code a compare placed before keeps where it was: the line doesn't stop at Merged, so the note doesn't say it does.
+    const kept = at({ state: "here", since: T1, comparedWith: SHA, why: "compare_off" }, "on_for_users", { onForUsersAt: T1, onForUsersObserved: true });
+    expect(kept.step).toBe("On for users");
+    expect(kept.prs[0]!.notes).not.toContainEqual({ text: DELIVERY_WORDS.compareOff, tone: "info" });
   });
 
   it("ends another repo's line at Merged, and says why once it merges", () => {

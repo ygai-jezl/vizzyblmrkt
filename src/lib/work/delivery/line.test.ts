@@ -438,6 +438,22 @@ describe("rows only from evidence", () => {
     expect(back.rows).toEqual([]);
   });
 
+  it("keeps where the code was when GitHub refuses a compare it made before, so the next commit's compare writes no row for code that never left", () => {
+    const task = onLine();
+    // A 403 on the compare, such as a secondary rate limit with no retry-after: the code was placed before.
+    const refused = run(task, { [KEY]: { here: { result: { state: "unknown", why: "compare_off" }, comparedWith: COPY2 } } }, { copy: copyOf({ commit: COPY2 }), now: at(HOUR) });
+    expect(refused.delivery?.prs[0]?.here).toEqual({ state: "here", since: T0.toISOString(), comparedWith: COPY2, why: "compare_off" });
+    expect(refused.delivery?.step).toBe("on_for_users");
+    expect(refused.rows).toEqual([]);
+    expect(refused.delivery?.prs[0]?.seenAt).toBe(T0.toISOString());
+    // The next commit's compare answers: still here, so no row.
+    const COPY3 = "9".repeat(40);
+    const next = run(after(task, refused), { [KEY]: { here: here(COPY3) } }, { copy: copyOf({ commit: COPY3 }), now: at(2 * HOUR) });
+    expect(next.delivery?.prs[0]?.here).toEqual({ state: "here", since: T0.toISOString(), comparedWith: COPY3 });
+    expect(next.delivery?.step).toBe("on_for_users");
+    expect(next.rows).toEqual([]);
+  });
+
   it("moves the step back for a pull request linked since, with no off_for_users row", () => {
     const task = onLine();
     const more = { ...task, typedLinks: [PR, PR2] };

@@ -118,9 +118,12 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    line "The app mints no token that reads code" stands as written: this does not amend it. The
    compare uses the same token. GitHub documents that a public repository's compare needs no
    contents permission, so the compare reads only a public repository's history with no code
-   permission. For a private repository GitHub refuses (403), the pull request's `here` reads
+   permission. For a private repository GitHub refuses (403), and the compare reads `compare_off`,
+   one more compare that can't say (decision 7): code no compare placed reads
    `{ state: unknown, why: compare_off }`, and the line says "GitHub won't compare commits in this
-   repository without code access, so the line stops at Merged." The compare's body is read as a
+   repository without code access, so the line stops at Merged." Code a compare placed keeps where
+   it was, with that why, since a 403 can also be a rate limit GitHub sends without a retry time.
+   The compare's body is read as a
    stream and cancelled once its status and its two counts are parsed, or at 64 KB (then unknown);
    it is never logged or kept, and only the status and the two counts are. New Apps
    (`infra/github-app/create-app.mjs`) ask for the three reads. An existing App gets them by hand on
@@ -170,8 +173,9 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
      a base, and the line written since then (a pull request on it, linked or not, a base), so its
      switch readings are too.
 
-   A reading that can't say (this copy's commit unknown, a compare GitHub couldn't answer or whose
-   answer couldn't be read, `compare_unreadable`) keeps where the code was with why, and the pull
+   A reading that can't say (this copy's commit unknown, a compare GitHub couldn't answer, refused,
+   `compare_off`, or whose answer couldn't be read, `compare_unreadable`) keeps where the code was
+   with why, and the pull
    request isn't seen whole again until a compare answers. Nor does it move the step: code last
    seen here in another commit (this copy counted a new one and no compare with it answered: the
    read failed, was cut short or left, or couldn't say), or through a reading that can't say,

@@ -65,9 +65,10 @@ import {
  * - Rows: one per move (merged, closed, the merge commit's checks settling, in or out of this copy,
  *   on or off for users), never one per push: pushes only add to a counter. Off for users needs
  *   evidence: a switch seen going off, or the code seen leaving this copy. A reading that can't say
- *   (this copy's commit unknown, a compare GitHub can't answer or whose answer couldn't be read)
- *   keeps where the code was, with why, until a compare answers; a compare due that wasn't read
- *   (the read failed, was cut short or was left) keeps it too, compared with the commit it was.
+ *   (this copy's commit unknown, a compare GitHub can't answer, refuses or whose answer couldn't be
+ *   read) keeps where the code was, with why, until a compare answers, so a refusal stops at Merged
+ *   only for code no compare placed; a compare due that wasn't read (the read failed, was cut short
+ *   or was left) keeps it too, compared with the commit it was.
  * - What the line watches (watchOf), planned from the task as stored by the lane and the line alike:
  *   open pull requests every run, a merged one's merge commit checks until they settle, and where
  *   its code is (a compare once for each commit this copy counts) for 90 days after the merge, or
@@ -400,8 +401,9 @@ function failedRead(prev: DeliveryPr["read"] | undefined, f: NonNullable<PrFetch
  * Where the code is after this run's compare (or without one): null for another repo's pull request.
  * A reading that can't say (this copy's commit unknown, or a compare GitHub couldn't answer, for any
  * reason) is no evidence: the code stays where it was last seen, always with why it can't be read
- * now, so it isn't seen whole until a compare answers. A repository GitHub won't compare without code
- * access (compare_off) stops at Merged.
+ * now, so it isn't seen whole until a compare answers. A refusal (compare_off) is one more: a
+ * repository GitHub never compared reads unknown and stops at Merged, while code a compare placed
+ * stays where it was, as a 403 may be a rate limit as well as a private repository.
  */
 function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy: LineCopy, at: string): DeliveryHere | null {
   if (pr.state !== "merged") return null;
@@ -423,10 +425,8 @@ function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy:
       if (prev?.state === "here" || prev?.state === "left") return { state: "left", since: prev.state === "left" ? prev.since : at, comparedWith: fetched.comparedWith };
       return { state: "not_yet", since: prev?.state === "not_yet" ? prev.since : at, comparedWith: fetched.comparedWith };
     }
-    // A compare GitHub answered without saying where the code is: why, or its answer couldn't be read.
-    const why = ("why" in r ? r.why : undefined) ?? "compare_unreadable";
-    if (why === "compare_off") return { state: "unknown", since: null, comparedWith: fetched.comparedWith, why };
-    return kept(fetched.comparedWith, why);
+    // A compare GitHub answered without saying where the code is: why (a refusal too), or its answer couldn't be read.
+    return kept(fetched.comparedWith, ("why" in r ? r.why : undefined) ?? "compare_unreadable");
   }
   if (!copy.commit) return kept(prev?.comparedWith ?? null, "commit_unknown");
   return prev ?? null;

@@ -309,7 +309,8 @@ function prView(p: DeliveryPrSummary, s: DeliverySummary, o: { admin: boolean; t
   if (merged && !closed) {
     const why = p.here?.why ?? null;
     if (here === "left") notes.push({ text: DELIVERY_WORDS.left, tone: "warn" });
-    else if (why === "compare_off") notes.push({ text: DELIVERY_WORDS.compareOff, tone: "info" });
+    // A refusal keeps where the code was: the note says the line stops at Merged only where it does.
+    else if (why === "compare_off" && here !== "here") notes.push({ text: DELIVERY_WORDS.compareOff, tone: "info" });
     else if (why === "commit_unknown" && o.admin) notes.push({ text: DELIVERY_WORDS.commitUnknown, tone: "info" });
     else if (why === "commit_not_on_github" && o.admin) notes.push({ text: DELIVERY_WORDS.commitNotOnGitHub, tone: "info" });
     // No own repo (no_own_repo): the copy line says how to name it, to owners and admins.

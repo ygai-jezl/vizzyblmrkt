@@ -3,8 +3,8 @@ import type { Firestore } from "@google-cloud/firestore";
 import type { PipelineResult, PipelineSource } from "@google-cloud/firestore/pipelines";
 import type { Region } from "@/lib/types/tenant";
 import { localWordsScore } from "@/lib/search/text";
-import type { IndexKind, NearestHit, RankedChunk, SearchKind, SearchManifest, SearchStatus, SearchStore } from "@/lib/search/types";
-import { isSearchStatus, PEOPLE_STATUSES, readIndexKind, readSearchKind, SEARCH_KINDS, shownToPeople, storedKindsFor } from "@/lib/search/types";
+import type { IndexKind, NearestHit, RankedChunk, ReaderKind, SearchManifest, SearchStatus, SearchStore } from "@/lib/search/types";
+import { isSearchStatus, PEOPLE_STATUSES, readIndexKind, readReaderKind, SEARCH_KINDS, shownToPeople, storedKindsFor } from "@/lib/search/types";
 import { searchDatabaseIdForRegion } from "./region";
 import type { TenantContext } from "./types";
 
@@ -29,6 +29,8 @@ import type { TenantContext } from "./types";
  * People kinds (PEOPLE_SEARCH_KINDS, ADR-0032): words and meaning filter by kind before the search
  * every time, and with no kinds asked the filter is SEARCH_KINDS, so a voice chat's chunk comes
  * back only when its kind is named. The query names it only for an admin (src/lib/search/query.ts).
+ * Named kinds (NAMED_SEARCH_KINDS, the publisher articles a brand had read) are filtered the same
+ * way: the readers' nearest returns one only when its kind is asked for.
  *
  * Statuses (ADR-0025): the brand map family's chunks carry a status. People's search (words and
  * meaning) keeps chunks with no status or a status people may see (PEOPLE_STATUSES), and the
@@ -150,7 +152,8 @@ export function rankedFrom(id: string, data: Record<string, unknown> | undefined
 
 /** A stored chunk as a reader's nearest hit, or null when it isn't this brand's or isn't one of these statuses. */
 export function nearestFrom(data: Record<string, unknown> | undefined, tenantId: string, statuses: readonly SearchStatus[], scoreField = SCORE_FIELD): NearestHit | null {
-  const kind = data ? readSearchKind(data.kind) : null;
+  // A named kind reads as itself: the kind filter decides whether one was asked for.
+  const kind = data ? readReaderKind(data.kind) : null;
   if (!data || data.tenantId !== tenantId || !kind || typeof data.ref !== "string" || typeof data.sourceKey !== "string") return null;
   if (!isSearchStatus(data.status) || !statuses.includes(data.status)) return null;
   const raw = typeof data[scoreField] === "number" ? (data[scoreField] as number) : 0;
@@ -387,7 +390,7 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
  */
 async function runNearest(
   ctx: Pick<TenantContext, "tenantId" | "region">,
-  kinds: SearchKind[],
+  kinds: ReaderKind[],
   vector: number[],
   opts: { statuses: SearchStatus[]; limit: number },
   explain: boolean,
@@ -424,7 +427,7 @@ async function runNearest(
  */
 export function explainNearest(
   ctx: Pick<TenantContext, "tenantId" | "region">,
-  kinds: SearchKind[],
+  kinds: ReaderKind[],
   vector: number[],
   opts: { statuses: SearchStatus[]; limit: number },
 ): Promise<NearestRun> {

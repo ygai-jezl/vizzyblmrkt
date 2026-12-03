@@ -81,6 +81,7 @@ export const RESOURCES = {
       "raise_write",
       "voice_insights",
       "publisher_site",
+      "publisher_articles",
       "other",
     ],
   },
@@ -121,6 +122,14 @@ export const RESOURCES = {
     capped: false,
     shownAs: "competitor_articles",
     purposes: ["competitor_articles"],
+  },
+  /** Publisher articles a model read (PUBLISHER_ARTICLES_ENABLED): shown, and capped, on the Publisher articles row. */
+  publisher_reads: {
+    label: "Publisher articles read",
+    unit: "reads",
+    capped: false,
+    shownAs: "publisher_articles",
+    purposes: ["publisher_articles"],
   },
   /** Workflows the autopilot drafted: shown, and capped, on the Article autopilot row. */
   autopilot_drafts: {
@@ -203,6 +212,7 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   raise_write: "Writing decks",
   voice_insights: "Voice chat insights",
   publisher_site: "Reading a publisher's feed through Google",
+  publisher_articles: "Publisher articles",
   other: "Other",
   blog_hero: "Blog hero images",
   post_image: "Post images",

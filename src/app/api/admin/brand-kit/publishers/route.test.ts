@@ -17,6 +17,9 @@ const read = vi.hoisted(() => ({
   publisherSummaries: vi.fn(async (): Promise<unknown[]> => []),
   publisherStatuses: vi.fn(async (): Promise<unknown[]> => []),
   publisherDetail: vi.fn(async (): Promise<unknown> => null),
+  // Publisher reads (PUBLISHER_ARTICLES_ENABLED): read only with their switch on.
+  publisherArticlesOn: vi.fn(async () => true),
+  publisherReadsMonth: vi.fn(async () => ({ used: 14, limit: 20 })),
 }));
 vi.mock("@/lib/publishers/read", () => read);
 const store = vi.hoisted(() => ({
@@ -120,6 +123,17 @@ describe("the Publishers APIs", () => {
     expect(await (await item.GET(req("GET"), params)).json()).toEqual({ publisher: DETAIL });
     read.publisherDetail.mockResolvedValue(null);
     expect((await item.GET(req("GET"), params)).status).toBe(404);
+  });
+
+  it("lists the brand's publisher reads this month with publisher reads on, and only for a brand that may use them", async () => {
+    read.publisherSummaries.mockResolvedValue([{ id: "pub_abcdef123456", name: "The Health Desk" }]);
+    expect(await (await GET(req("GET"))).json()).not.toHaveProperty("reads");
+    expect(read.publisherArticlesOn).not.toHaveBeenCalled();
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "true");
+    expect(await (await GET(req("GET"))).json()).toMatchObject({ reads: { used: 14, limit: 20 } });
+    expect(read.publisherSummaries).toHaveBeenLastCalledWith(admin, {}, { articles: true });
+    read.publisherArticlesOn.mockResolvedValueOnce(false);
+    expect(await (await GET(req("GET"))).json()).not.toHaveProperty("reads");
   });
 
   it("watches, finding its feed while the admin waits, and says why it couldn't", async () => {

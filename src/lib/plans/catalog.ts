@@ -79,7 +79,7 @@ export type PlanWatch = Record<WatchList, WatchLimits>;
 /** The features a list's watch limits open on a plan that leaves them out, while WATCH_LIMITS_ENABLED is on. */
 export const WATCH_FEATURES: Record<WatchList, readonly MeteredFeature[]> = {
   competitors: ["competitors", "competitor_articles"],
-  publishers: ["publishers"],
+  publishers: ["publishers", "publisher_articles"],
 };
 
 /** What people read for each list's watched count, on Plan and usage. */
@@ -137,6 +137,7 @@ const ALL_METERED: readonly MeteredFeature[] = [
   "voice_insights",
   "work_keys_write",
   "publishers",
+  "publisher_articles",
 ];
 
 const NO_LIMITS: Record<Allowance, null> = {
@@ -249,6 +250,7 @@ export const FEATURE_LABELS: Record<PlanFeature, string> = {
   voice_insights: "Voice chat insights",
   work_keys_write: "Work keys that write back",
   publishers: "Publishers",
+  publisher_articles: "Publisher articles",
   ...(Object.fromEntries(ENTERPRISE_FEATURES.map((f) => [f.id, f.label])) as Record<EnterpriseFeature, string>),
 };
 

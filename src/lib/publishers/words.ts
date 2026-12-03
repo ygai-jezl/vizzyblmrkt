@@ -28,12 +28,45 @@ export const PROBLEM_TEXT: Record<PublisherProblem, string> = {
 /** A post not matched to subjects yet (it counts once it is). */
 export const NOT_SORTED = "Not sorted by subject yet.";
 
-/** "This month: 212 posts, 14 on your subjects", and ", 30 not sorted by subject yet" while some wait. */
-export function monthLine(c: { postsThisMonth: number; onSubjectsThisMonth: number; pendingThisMonth?: number }): string {
+/**
+ * "This month: 212 posts, 14 on your subjects", ", 9 articles read" with publisher reads on
+ * (PUBLISHER_ARTICLES_ENABLED: the articles read and kept), and ", 30 not sorted by subject yet"
+ * while some wait.
+ */
+export function monthLine(c: { postsThisMonth: number; onSubjectsThisMonth: number; pendingThisMonth?: number; readThisMonth?: number }): string {
   const posts = `${c.postsThisMonth.toLocaleString("en-US")} ${c.postsThisMonth === 1 ? "post" : "posts"}`;
+  const read = c.readThisMonth !== undefined ? `, ${c.readThisMonth.toLocaleString("en-US")} ${c.readThisMonth === 1 ? "article" : "articles"} read` : "";
   const waiting = c.pendingThisMonth ? `, ${c.pendingThisMonth.toLocaleString("en-US")} not sorted by subject yet` : "";
-  return `This month: ${posts}, ${c.onSubjectsThisMonth.toLocaleString("en-US")} on your subjects${waiting}`;
+  return `This month: ${posts}, ${c.onSubjectsThisMonth.toLocaleString("en-US")} on your subjects${read}${waiting}`;
 }
+
+/**
+ * The brand's publisher reads used this month against its limit (PUBLISHER_ARTICLES_ENABLED):
+ * "Reads used this month: 14 of 20". Every page we asked the model about uses one, a page that
+ * turned out to list posts too, and a page asked about again uses another, so it can be more than
+ * the articles read.
+ */
+export function readsMonthText(used: number, limit: number): string {
+  return `Reads used this month: ${used.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")}`;
+}
+
+/** From a publisher's articles read this month: "Names you 2 times · Heel Clinic 3 · Knee Co 1", the competitors named most first. */
+export function namesLine(namesYou: number, competitors: ReadonlyArray<{ name: string; times: number }>): string {
+  return [`Names you ${namesYou} ${namesYou === 1 ? "time" : "times"}`, ...competitors.map((c) => `${c.name} ${c.times}`)].join(" · ");
+}
+
+/** A figure from the publication's own survey, study or data. */
+export const THEIR_OWN_RESEARCH = "their own research";
+/** A figure it quotes from someone else, with no page named. */
+export const NO_SOURCE_NAMED = "no source named";
+/** Where a figure comes from: "their own research", "from example.org", or "no source named". */
+export function figureFrom(stat: { theirOwn: boolean; source: { domain: string } | null }): string {
+  if (stat.theirOwn) return THEIR_OWN_RESEARCH;
+  return stat.source?.domain ? `from ${stat.source.domain}` : NO_SOURCE_NAMED;
+}
+
+/** What a publisher's page says before any of its articles is read. */
+export const NONE_READ_YET = "No articles read yet. We read its posts on your subjects, newest first, within your plan's reads.";
 
 /** Posts that waited past the pending list's size: said once any did, so a count that stays unsorted is explained. */
 export function unsortableText(n: number): string | null {

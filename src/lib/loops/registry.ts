@@ -259,6 +259,7 @@ export const LOOPS = {
   raise_write: gap("Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.", LATER),
   voice_insights: none("It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary."),
   publisher_site: none("It copies a publisher's feed file through Google when its site turns our reader away, the same addresses in and nothing chosen."),
+  publisher_articles: none("It records what each publisher article on your subjects says and who it names, a fact about their page rather than a choice made for you."),
   other: none("Not a choice: no code spends under this name today, and every new call should name its real purpose."),
   blog_hero: learns("IMAGE_STYLE_VERSIONS_ENABLED", "votes", IMAGE_STYLE_SCOPES, { pool: "image_style" }),
   post_image: learns("IMAGE_STYLE_VERSIONS_ENABLED", "votes", IMAGE_STYLE_SCOPES, { pool: "image_style" }),

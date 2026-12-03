@@ -52,13 +52,14 @@ const FIRESTORE_IMPORT_PATTERNS = [{ group: ["@google-cloud/firestore/*"], messa
  * Publishers and Competitors stay apart (PUBLISHERS_ENABLED). Publishers have their own small
  * watcher, so nothing that reads competitors ever sees a publisher: src/lib/publishers may use only
  * the pure helpers in src/lib/competitors (fetching, feeds, sitemaps, reading through Google,
- * titles, hosts, meaning and the switches), never its store, steps or articles; and
- * src/lib/competitors never imports src/lib/publishers. src/lib/publishers/isolation.test.ts runs
- * both watchers and checks neither touches the other's lists.
+ * titles, hosts, meaning, reading one article page and the switches), never its steps or articles;
+ * of its store only listCompetitors, read only, for the names a publisher article may give
+ * (PUBLISHER_ARTICLES_ENABLED); and src/lib/competitors never imports src/lib/publishers.
+ * src/lib/publishers/isolation.test.ts runs both and checks neither writes the other's lists.
  */
-const PUBLISHER_HELPERS = ["fetch", "feed", "sitemap", "google", "titles", "hosts", "points", "flags"];
+const PUBLISHER_HELPERS = ["fetch", "feed", "sitemap", "google", "titles", "hosts", "points", "flags", "article", "articleRead"];
 const PUBLISHERS_MESSAGE =
-  "Publishers may use only the pure helpers in src/lib/competitors (fetch, feed, sitemap, google, titles, hosts, points, flags), so no competitor list is ever read or written for a publisher.";
+  "Publishers may use only the pure helpers in src/lib/competitors (fetch, feed, sitemap, google, titles, hosts, points, flags, article, articleRead) and listCompetitors, so no competitor list is ever written for a publisher.";
 const COMPETITORS_MESSAGE = "Competitors never import Publishers: the two lists are kept apart, so nothing that reads competitors sees a publisher.";
 
 const eslintConfig = [
@@ -118,12 +119,16 @@ const eslintConfig = [
       "no-restricted-imports": [
         "error",
         {
-          paths: FIRESTORE_IMPORT_PATHS,
+          paths: [
+            ...FIRESTORE_IMPORT_PATHS,
+            // The competitors' store: its list of names only, read only.
+            { name: "@/lib/competitors/store", allowImportNames: ["listCompetitors"], message: PUBLISHERS_MESSAGE },
+          ],
           patterns: [
             ...FIRESTORE_IMPORT_PATTERNS,
             {
               // A folder pattern can't be re-included from (gitignore rules), so only its files are listed.
-              group: ["@/lib/competitors/*", ...PUBLISHER_HELPERS.map((h) => `!@/lib/competitors/${h}`)],
+              group: ["@/lib/competitors/*", ...PUBLISHER_HELPERS.map((h) => `!@/lib/competitors/${h}`), "!@/lib/competitors/store"],
               message: PUBLISHERS_MESSAGE,
             },
             {

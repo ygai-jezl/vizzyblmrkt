@@ -368,3 +368,52 @@ describe("reader version 4: the article's main points (COMPETITOR_COVERAGE_ENABL
     expect(String((read.mock.calls[0] as unknown[])[0])).not.toContain("points");
   });
 });
+
+describe("a read's options: another prompt, and points asked whatever the switch (the publishers' reader)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const HEEL: ArticlePage = { ...PAGE, title: "Running after 50", text: `${PAGE.text}\nStart with short runs on soft ground.`, headings: ["Why"] };
+  const answer = { ...ANSWER, points: ["Start slowly on soft ground", "Forms convert 3x better", "Rest days help knees"] };
+  const promptOf = (generate: ReturnType<typeof vi.fn>) => String((generate.mock.calls[0] as unknown[])[0]);
+
+  it("given no options, asks with the competitors' prompt and keeps points only as COMPETITOR_COVERAGE_ENABLED says", async () => {
+    const generate = vi.fn(async () => JSON.stringify(answer));
+    const off = await readArticle(HEEL, CAND, { name: "Heel Clinic", timeoutMs: 20_000, usage: NO_USAGE }, { generate, clock: () => 0 });
+    expect(promptOf(generate)).toContain("You read one article a competitor published");
+    expect(promptOf(generate)).toContain("Competitor: Heel Clinic");
+    expect(promptOf(generate)).not.toContain("- points:");
+    expect(off).not.toHaveProperty("points");
+    expect(checkFindings(answer, HEEL, CAND)).not.toHaveProperty("points");
+    for (const k of ["COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"]) vi.stubEnv(k, "true");
+    const on = vi.fn(async () => JSON.stringify(answer));
+    expect((await readArticle(HEEL, CAND, { name: "Heel Clinic", timeoutMs: 20_000, usage: NO_USAGE }, { generate: on, clock: () => 0 }))?.points).toEqual(["Start slowly on soft ground", "Rest days help knees"]);
+    expect(promptOf(on)).toContain("Competitor: Heel Clinic");
+  });
+
+  it("asks with the prompt it is given and keeps points when asked, the coverage switch off; or none when told not to, the switch on", async () => {
+    const generate = vi.fn(async () => JSON.stringify(answer));
+    const f = await readArticle(HEEL, CAND, { name: "The Health Desk", timeoutMs: 20_000, usage: NO_USAGE, promptId: "publishers.read_article", points: true }, { generate, clock: () => 0 });
+    const prompt = promptOf(generate);
+    expect(prompt).toContain("an independent publication published");
+    expect(prompt).toContain("Publication: The Health Desk");
+    expect(prompt).toContain("theirOwn is true only when the number comes from the publication's own survey, study or data");
+    expect(prompt).toContain("- points: up to 8 of the main points");
+    expect(prompt).not.toContain("Competitor:");
+    // The same guard as ever: no figures, no names, nothing copied.
+    expect(f?.points).toEqual(["Start slowly on soft ground", "Rest days help knees"]);
+    expect(checkFindings({ ...answer, points: ["Start with short runs on soft ground."] }, HEEL, CAND, { points: true })?.points).toEqual([]);
+    for (const k of ["COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"]) vi.stubEnv(k, "true");
+    expect(checkFindings(answer, HEEL, CAND, { points: false })).not.toHaveProperty("points");
+  });
+
+  it("reads through Google with the prompt it is given, and still keeps no points there", async () => {
+    const url = "https://www.health-desk.example/running/knees";
+    const read = vi.fn(async () => ({ text: JSON.stringify(answer), retrieved: [{ url, status: "URL_RETRIEVAL_STATUS_SUCCESS" }], model: "m" }));
+    const viaGoogle = await readArticleWithGoogle(url, CAND, { name: "The Health Desk", timeoutMs: 20_000, usage: NO_USAGE, promptId: "publishers.read_article_google", points: true }, { readWithGoogle: read });
+    expect(String((read.mock.calls[0] as unknown[])[0])).toContain("an independent publication (The Health Desk) published");
+    expect(viaGoogle).toMatchObject({ stats: [], links: [], asks: [] });
+    expect(viaGoogle).not.toHaveProperty("points");
+    const plain = vi.fn(async () => ({ text: JSON.stringify(answer), retrieved: [{ url, status: "URL_RETRIEVAL_STATUS_SUCCESS" }], model: "m" }));
+    await readArticleWithGoogle(url, CAND, { name: "Rival", timeoutMs: 20_000, usage: NO_USAGE }, { readWithGoogle: plain });
+    expect(String((plain.mock.calls[0] as unknown[])[0])).toContain("It is an article a competitor (Rival) published.");
+  });
+});

@@ -1,6 +1,7 @@
 import type { PlanId } from "@/lib/types/organisation";
 import type { Tenant } from "@/lib/types/tenant";
 import { FEATURE_NEEDS, mayReachWith, mayUseWith, meteredFeaturesInForce, type MeteredFeature } from "./brandAccess";
+import { isPublisherArticlesEnabled } from "@/lib/publishers/flags";
 import { FEATURE_LABELS, WATCH_FEATURES, WATCH_LISTS_IN_FORCE, allowanceText, type Plan, type WatchList } from "./catalog";
 import { watchLimitsSwitch, watchListOn } from "./flags";
 import { LIMITED_FEATURES, monthlyLimitWith, watchedLimit, type CapSource, type CapKey, LIMITED_RESOURCES, type WatchSource } from "./limits";
@@ -62,6 +63,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   work_keys_write: "Work keys read only: their writes are refused and new keys are made read only. Keys and what they wrote are kept.",
   // src/app/admin/brand-kit/competitors/page.tsx (the Publishers tab), src/lib/publishers/tick.ts (checks)
   publishers: "Publishers already watched are kept, but the Publishers tab shows none and their daily checks stop.",
+  // src/lib/publishers/reads.ts (reads), src/lib/publishers/read.ts (What they wrote)
+  publisher_articles: "Publisher articles already read are kept, and no new ones are read.",
 };
 
 export interface FeatureChange {
@@ -132,7 +135,8 @@ export function accessChanges(tenant: PreviewFields | null, nextPlan: PlanId | n
   }
 
   const caps: CapChange[] = [];
-  for (const feature of LIMITED_FEATURES) {
+  // Publisher articles' cap only where they are switched on (PUBLISHER_ARTICLES_ENABLED), so a copy without them reads as before.
+  for (const feature of LIMITED_FEATURES.filter((f) => f !== "publisher_articles" || isPublisherArticlesEnabled())) {
     // A lost or gained feature is already counted above; its cap matters only while it is usable.
     if (!reach(before, feature) || !reach(after, feature)) continue;
     const was = monthlyLimitWith(before, feature, layers);

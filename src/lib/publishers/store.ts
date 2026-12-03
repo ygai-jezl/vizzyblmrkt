@@ -6,6 +6,7 @@ import { siteOf } from "@/lib/knowledge/site";
 import { normalizeUrl } from "@/lib/content/blog/brief";
 import { MAX_WATCHED, watchedLimit, type WatchSource } from "@/lib/plans/limits";
 import { assertSafeHttpsUrl } from "@/lib/security/ssrf";
+import { removePublisherArticlesOrLater } from "./articleIndex";
 import { refreshBrandDue } from "./brandState";
 import {
   isPublisherId,
@@ -253,13 +254,19 @@ export async function checkPublisherNow(ctx: TenantContext, id: string, deps: St
 }
 
 /**
- * Stop watching: the publisher goes. Its posts stay in their days, never counted again (counts are
- * only for publishers still watched), until those days go at KEEP_DAYS.
+ * Stop watching: the publisher goes first, then the articles read from it (PUBLISHER_ARTICLES_ENABLED)
+ * with their entries in brand search, whatever any switch says. Should removing those fail for a
+ * moment, the publisher has still gone, and the daily clean up removes them later (articlesLeft). Its posts stay in their days, never counted again (counts
+ * are only for publishers still watched), until those days go at KEEP_DAYS.
  */
 export async function removePublisher(ctx: TenantContext, id: string, deps: StoreDeps = {}): Promise<Result<null>> {
   const p = await getPublisher(ctx, id, deps);
   if (!p) return { ok: false, status: 404, error: "not_found" };
+  // The publisher goes first, so a read that claims, saves or indexes after this sees it gone and
+  // cleans up after itself; then its articles and their entries (a passing failure leaves them for
+  // the daily clean up, and never stops Stop watching).
   await repoOf(ctx, deps).delete(id);
+  await removePublisherArticlesOrLater(ctx, id, deps);
   await refreshBrandDue(ctx, deps);
   return { ok: true, value: null };
 }

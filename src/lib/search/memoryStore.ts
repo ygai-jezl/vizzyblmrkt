@@ -1,6 +1,6 @@
 import { localWordsScore } from "./text";
-import type { IndexKind, NearestHit, RankedChunk, SearchChunkDoc, SearchKind, SearchManifest, SearchStore, StoredSearchManifest } from "./types";
-import { readIndexKind, readSearchKind, SEARCH_KINDS, shownToPeople, storedKindsFor } from "./types";
+import type { IndexKind, NearestHit, RankedChunk, ReaderKind, SearchChunkDoc, SearchManifest, SearchStore, StoredSearchManifest } from "./types";
+import { readIndexKind, readReaderKind, SEARCH_KINDS, shownToPeople, storedKindsFor } from "./types";
 
 /**
  * An in-memory search index for tests (the fake Firestore has no pipelines). One shared map of
@@ -36,7 +36,7 @@ export class MemorySearchIndex {
       const kind = readIndexKind(m.kind);
       return kind ? { ...m, kind } : null;
     };
-    // No kinds: every one of SEARCH_KINDS, never a people kind, which comes only when named.
+    // No kinds: every one of SEARCH_KINDS, never a people kind or a named kind, which come only when named.
     const kindMatches = (c: SearchChunkDoc, kinds?: IndexKind[]) => storedKindsFor(kinds?.length ? kinds : SEARCH_KINDS).includes(c.kind) && readIndexKind(c.kind) !== null;
     // Only called on chunks kindMatches kept, whose kind reads as one of today's.
     const ranked = (id: string, c: SearchChunkDoc): RankedChunk => ({
@@ -112,7 +112,7 @@ export class MemorySearchIndex {
         for (const c of chunks().values()) {
           if (!c.embedding || !kinds.length || !kindMatches(c, kinds) || !c.status || !opts.statuses.includes(c.status)) continue;
           const score = Math.max(0, Math.min(1, dot(c, vector)));
-          if ((best.get(c.sourceKey)?.score ?? -1) < score) best.set(c.sourceKey, { sourceKey: c.sourceKey, kind: readSearchKind(c.kind) as SearchKind, ref: c.ref, status: c.status, score });
+          if ((best.get(c.sourceKey)?.score ?? -1) < score) best.set(c.sourceKey, { sourceKey: c.sourceKey, kind: readReaderKind(c.kind) as ReaderKind, ref: c.ref, status: c.status, score });
         }
         return [...best.values()].sort((a, b) => b.score - a.score || a.sourceKey.localeCompare(b.sourceKey)).slice(0, Math.max(1, Math.min(opts.limit, 50)));
       },

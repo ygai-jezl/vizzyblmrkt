@@ -7,10 +7,11 @@ stays unit-testable without ADK; the only side effect, the HTTP call, is isolate
 
 Publishers are the big independent sites writing about a brand's field that it watches, kept
 apart from its competitors: each one's posts this month, how many are on the brand's subjects
-and which subjects. Read only: Vizzy never starts or stops watching one, and the tool carries
-counts and the brand's own subject names, never a post's words. With Suggested publishers on, the
-app adds `suggestions` (site, name, evidence in words); the client passes them on and never
-watches or dismisses one.
+and which subjects, and, where publisher reads are on, its latest articles read (title,
+question, our points and the names it gives). Read only: Vizzy never starts or stops watching
+one, and the tool never carries a post's text.
+With Suggested publishers on, the app adds `suggestions` (site, name, evidence in our own words);
+the client passes them on and never watches or dismisses one.
 """
 
 from __future__ import annotations

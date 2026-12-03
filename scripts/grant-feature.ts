@@ -10,7 +10,8 @@
  * Optional:  --remove  (take the feature away)
  *
  * A brand's monthly cap (src/lib/plans/limits.ts), for a feature that has one (next_up,
- * competitor_articles). It says the cap in force and where it comes from; --apply writes:
+ * competitor_articles, publisher_articles). It says the cap in force and where it comes from;
+ * --apply writes:
  *
  *   ... scripts/grant-feature.ts --tenant <tenantId> --feature next_up --limit 150
  *   ... scripts/grant-feature.ts --tenant <tenantId> --feature next_up --limit default   (the copy's cap again)

@@ -40,6 +40,8 @@ export const UNANSWERED: Partial<Record<LoopKind, string>> = {
   competitor_site: "It finds a competitor's sitemap, and nothing a person does answers it.",
   competitor_analysis: "It sums up a competitor's own pages, and nothing a person does answers it.",
   competitor_articles: "It records what each competitor article says, and nothing a person does answers it.",
+  publisher_site: "It copies a publisher's feed through Google, and nothing a person does answers it.",
+  publisher_articles: "It records what each publisher article on your subjects says, and nothing a person does answers it.",
   next_action: "The card keeps what happened to each step, but those outcomes aren't counted as answers.",
   email_copy: "Its words go back to the editor with no stamp token, so the save can't say they were these.",
   email_layout: "Its layout goes back to the editor with no stamp token, so the save can't say it was this one.",

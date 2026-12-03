@@ -560,23 +560,29 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "publisher",
     name: "Publisher",
     description:
-      "A big independent site writing about the brand's field that the brand watches (PUBLISHERS_ENABLED), kept apart from its competitors and never put on the brand map: the address a person gave, the feed we read every day, the addresses of the posts already counted (one string) and those still waiting to be matched, and for each day the title and address of every new post, the publishers that carried it and up to 3 of the brand map's subjects it is about (none yet while it waits), with counters per publisher kept in the same write. A busy day spills into up to 3 more documents. Never a post's text. Each day document carries an expireAt, 121 days on, for a later time to live policy as a backstop, and the brand's state (its clean up marker, when its publishers next need work, and the subjects that keep failing to embed) is kept beside its days.",
+      "A big independent site writing about the brand's field that the brand watches (PUBLISHERS_ENABLED), kept apart from its competitors and never put on the brand map: the address a person gave, the feed we read every day, the addresses of the posts already counted (one string) and those still waiting to be matched, and for each day the title and address of every new post, the publishers that carried it and up to 3 of the brand map's subjects it is about (none yet while it waits), with counters per publisher kept in the same write. A busy day spills into up to 3 more documents. Never a post's text. Each day document carries an expireAt, 121 days on, for a later time to live policy as a backstop, and the brand's state (its clean up marker, when its publishers next need work, and the subjects that keep failing to embed) is kept beside its days. With PUBLISHER_ARTICLES_ENABLED, the posts on the brand's subjects are read in full within the plan's reads, and for each we keep the question it answers, up to 8 of its main points in our words, its figures (its own research or quoted, with the page it names), its links and who it names: never its text, never under competitors, and in brand search only under its own kind, found when named.",
     place: "signals",
     status: "built",
-    madeBy: ["publisher_titles", "publisher_site"],
+    madeBy: ["publisher_titles", "publisher_site", "publisher_articles"],
     home: "brand",
     personal: "none",
-    stores: [regional("publishers"), regional("publisher_days", "titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, and the subjects that keep failing to embed")],
+    stores: [
+      regional("publishers"),
+      regional("publisher_days", "titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, the days whose posts on your subjects were all read, the publisher reads made each month, whether the reads have anything to do, and the publishers whose articles are still to remove"),
+      regional("publisher_articles", "the posts on your subjects read in full (PUBLISHER_ARTICLES_ENABLED): findings and short quotes, never the article's text"),
+    ],
     links: [],
     events: [],
     erase: {
       paths: [
         brandPath("removePublisher", "src/lib/publishers/store.ts", "the publisher goes; its posts stay in their days, never counted again"),
+        brandPath("removePublisherArticles", "src/lib/publishers/articleIndex.ts", "with the publisher: the articles read from it, and their entries in brand search"),
+        brandPath("cleanArticlesLeft", "src/lib/publishers/articleIndex.ts", "the daily clean up, for a publisher whose articles couldn't be removed when it was stopped"),
         retention("cleanOldDays", "src/lib/publishers/days.ts", "each day's documents go once the day is 120 days old, from the brand's clean up marker, also for a brand that lost the grant"),
       ],
     },
     export: { none: "public posts by another site" },
-    search: { none: "nothing is indexed yet: titles are read from the day documents" },
+    search: { kinds: ["publisher"] },
     numbers: { gap: "posts per publisher and per subject reach Vizzy through get_publishers with no meanings yet (semantic layer)" },
   },
   {

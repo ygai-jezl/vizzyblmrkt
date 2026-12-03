@@ -13,6 +13,17 @@ export function isPublishersEnabled(): boolean {
 }
 
 /**
+ * Publisher reads: the posts a publisher wrote on the brand's subjects (those Publishers matched)
+ * are read in full, within each plan's monthly publisher reads, and what they say is kept apart
+ * from competitors: the question each answers, its main points in our words, its figures and who
+ * it names. Off unless "true": listed "false" in apphosting.yaml. Needs PUBLISHERS_ENABLED. Off: no
+ * article is read, no row or line about them shows anywhere, and Vizzy's tool reads as before.
+ */
+export function isPublisherArticlesEnabled(): boolean {
+  return isPublishersEnabled() && process.env.PUBLISHER_ARTICLES_ENABLED === "true";
+}
+
+/**
  * Suggested publishers (Brand › Who we watch › Publishers › Suggested): once a week per brand, the
  * independent sites it could watch, from the pages AI answers cite for its monitored prompts,
  * Google's top 10 and AI Overview for its questions, and the sites it marked Not a competitor,

@@ -115,3 +115,60 @@ describe("a publisher's page", () => {
     expect(dashesIn(text(admin))).toEqual([]);
   });
 });
+
+describe("publisher reads on the screens (PUBLISHER_ARTICLES_ENABLED)", () => {
+  const READ_ONE: PublisherSummary = { ...ONE, postsThisMonth: 212, onSubjectsThisMonth: 14, articles: { read: 9, namesYou: 0, competitors: [{ name: "Heel Clinic", times: 3 }] } };
+
+  it("the tab says the brand's reads against its plan's, and each publisher's reads, how often it names you and the competitors it names", () => {
+    const on = text(renderToStaticMarkup(createElement(PublishersPage, { initial: [READ_ONE], canEdit: true, watchLimit: { limit: 2, from: "plan" }, reads: { used: 14, limit: 20 } })));
+    expect(on).toContain("Reads used this month: 14 of 20");
+    expect(on).toContain("This month: 212 posts, 14 on your subjects, 9 articles read");
+    expect(on).toContain("Names you 0 times · Heel Clinic 3");
+    expect(dashesIn(on)).toEqual([]);
+    expect(aiTellsIn(on)).toEqual([]);
+    // Off: the summaries carry no articles and no reads, so the tab reads exactly as before.
+    const off = text(renderToStaticMarkup(createElement(PublishersPage, { initial: [{ ...READ_ONE, articles: undefined }], canEdit: true, watchLimit: { limit: 2, from: "plan" } })));
+    expect(off).not.toContain("Reads used this month");
+    expect(off).not.toContain("Names you");
+    expect(off).toContain("This month: 212 posts, 14 on your subjects");
+    expect(off).not.toContain("9 articles read");
+  });
+
+  it("a publisher's page shows What they wrote: each article linked, its question, its points, its figures and where each comes from, and who it names", () => {
+    const DETAIL: Detail = {
+      ...READ_ONE,
+      topSubjects: [],
+      latest: [],
+      wrote: [
+        {
+          id: "pa_pub_abcdef123456_0123456789abcdef",
+          title: "Running after 50: what the research says",
+          url: "https://www.health-desk.example/running/knees",
+          day: "2026-12-01",
+          question: "Is running bad for my knees after 50?",
+          points: ["Start slowly on soft ground", "Rest days help knees"],
+          figures: [
+            { figure: "1 in 3", about: "club runners over 50 with knee pain", from: "their own research" },
+            { figure: "6 weeks", about: "most runners back to running", from: "from uni-study.example.org" },
+          ],
+          namesYou: true,
+          names: ["Heel Clinic"],
+        },
+      ],
+    };
+    const raw = renderToStaticMarkup(createElement(PublisherDetail, { initial: DETAIL, canEdit: false }));
+    const html = text(raw);
+    expect(html).toContain("What they wrote");
+    expect(html).toContain("Answers: Is running bad for my knees after 50?");
+    expect(html).toContain("Start slowly on soft ground");
+    expect(html).toContain("1 in 3 club runners over 50 with knee pain · their own research");
+    expect(html).toContain("6 weeks most runners back to running · from uni-study.example.org");
+    expect(html).toContain("Names: you, Heel Clinic");
+    expect(html).toContain("Names you 0 times · Heel Clinic 3");
+    expect(raw).toContain('href="https://www.health-desk.example/running/knees"');
+    expect(dashesIn(html)).toEqual([]);
+    expect(text(renderToStaticMarkup(createElement(PublisherDetail, { initial: { ...DETAIL, wrote: [] }, canEdit: false })))).toContain("No articles read yet.");
+    // Off: no What they wrote at all.
+    expect(text(renderToStaticMarkup(createElement(PublisherDetail, { initial: { ...DETAIL, wrote: undefined, articles: undefined }, canEdit: false })))).not.toContain("What they wrote");
+  });
+});

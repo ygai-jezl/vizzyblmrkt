@@ -1,7 +1,7 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open } from "@/components/help/blocks";
 import { allowanceLabels, PLANS, planSummary, planWatch, WATCH_LABELS, watchByPlanText } from "@/lib/plans/catalog";
-import { isPublishersEnabled } from "@/lib/publishers/flags";
+import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
 import { isEditModeLearningFollowsVizzyEnabled } from "@/lib/content/editor/flags";
 import { isAiCreditsUiEnabled, isOrganisationJoinEnabled, isUsageMeterUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
 import { CREDIT_ACTIONS, FREE_SUMMARY, PROVISIONAL_NOTE, PRICES_PROVISIONAL } from "@/lib/plans/credits";
@@ -39,6 +39,8 @@ export default function PlanAndUsageHelp({
   // Watch limits per plan (WATCH_LIMITS_ENABLED): competitors watched and their articles read follow the plan.
   const watch = isWatchLimitsEnabled();
   const publishers = isPublishersEnabled();
+  // Publisher reads (PUBLISHER_ARTICLES_ENABLED): their own row under This month, and their reads on each plan.
+  const publisherReads = publishers && isPublisherArticlesEnabled();
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -140,8 +142,9 @@ export default function PlanAndUsageHelp({
       </P>
       <UL>
         <li>
-          Per brand, the monthly allowances its features use: Google lookups for Next up, competitor articles read and
-          autopilot drafts. See <Open href="/help/brand-map">Brand map</Open> for what each one does.
+          Per brand, the monthly allowances its features use: Google lookups for Next up, competitor articles read
+          {publisherReads ? ", publisher articles read" : ""} and autopilot drafts. See <Open href="/help/brand-map">Brand map</Open>{" "}
+          for what each one does{publisherReads ? <>, and <Open href="/help/your-brand#publishers">Your brand</Open> for publisher articles</> : null}.
           {watch ? " Your plan sets how many competitor articles are read, as Watching competitors below says." : null}
         </li>
         {meter ? (
@@ -290,6 +293,7 @@ export default function PlanAndUsageHelp({
           {publishers ? (
             <P>
               Your plan also sets how many publishers each brand watches at once: {watchByPlanText("publishers", "watched")}.
+              {publisherReads ? ` And how many of their articles are read each month: ${watchByPlanText("publishers", "reads")}, shown as Publisher articles read.` : null}{" "}
               Plan and usage shows them as <strong>{WATCH_LABELS.publishers}</strong>, and the Publishers tab on{" "}
               <Open href="/admin/brand-kit/competitors?tab=publishers">Brand › Who we watch</Open> says how many you watch. See{" "}
               <Open href="/help/your-brand#publishers">Your brand</Open>.

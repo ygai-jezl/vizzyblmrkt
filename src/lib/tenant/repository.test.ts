@@ -606,6 +606,24 @@ describe("publishers and publisher_days (Publishers)", () => {
     await expect(a.delete("pd_ten_B_2026-12-01")).rejects.toBeInstanceOf(TenantIsolationError);
     expect(db.raw("publisher_days", "pd_ten_B_2026-12-01")).toMatchObject({ tenantId: "ten_B", posts: { "0123456789abcdef": post } });
   });
+
+  it("never lets one brand read, claim, take over or delete another's publisher article (Publisher reads)", async () => {
+    const db = new FakeFirestore();
+    const id = "pa_pub_bbbbbbbbbbbb_0123456789abcdef";
+    await forTenant(ctxB, db).publisherArticles.create(id, { publisherId: "pub_bbbbbbbbbbbb", hash: "0123456789abcdef", day: "2026-12-01", status: "read", readMonth: "2026-12", summary: "B's read" } as never);
+    const a = forTenant(ctxA, db).publisherArticles;
+    expect(await a.getById(id)).toBeNull();
+    expect(await a.find({ where: [["readMonth", "==", "2026-12"]] })).toEqual([]);
+    expect(await a.findFields(["publisherId", "status"], { where: [["day", "==", "2026-12-01"]] })).toEqual([]);
+    expect(await a.count([["readMonth", "==", "2026-12"]])).toBe(0);
+    expect(await a.claim(id, () => ({ leaseId: "a" }) as never)).toBeNull();
+    // Claiming the same post's id as a new read is refused, never re-homed.
+    await expect(a.upsert(id, () => ({ publisherId: "pub_bbbbbbbbbbbb", status: "reading" }) as never, () => ({ leaseId: "a" }) as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.update(id, { summary: "A's now" } as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.delete(id)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(await a.deleteWhere([["publisherId", "==", "pub_bbbbbbbbbbbb"]])).toBe(0);
+    expect(db.raw("publisher_articles", id)).toMatchObject({ tenantId: "ten_B", status: "read", summary: "B's read" });
+  });
 });
 
 describe("press_signals (Suggested publishers)", () => {

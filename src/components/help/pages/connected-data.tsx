@@ -3,6 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { CONNECTED_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords } from "@/components/admin/connectors/words";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
+import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { COLLECT_HELP, connectedDataHelp, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
 import { CONNECTOR_ERRORS, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -125,6 +126,7 @@ export default function ConnectedDataHelp({
   connectorsSearchText = isConnectorsSearchTextEnabled(),
   connectorSignals = isConnectorSignalsEnabled(),
   sharing = isConnectorsSharingEnabled(),
+  raiseNumbers = isRaiseNumbersEnabled(),
 }: HelpBodyProps = {}) {
   const help = connectedDataHelp();
   const google = help.connectors.filter((c) => c.signIn || c.share);
@@ -326,6 +328,12 @@ export default function ConnectedDataHelp({
         ) : null}
         . A new connection starts with only admins.
       </P>
+      {raiseNumbers ? (
+        <P>
+          A deck in the <Open href="/help/raise-kit#connect">Raise kit</Open> uses a tool&apos;s numbers only when your team and Vizzy
+          can both read it.
+        </P>
+      ) : null}
 
       {connectorsChat ? (
         <>

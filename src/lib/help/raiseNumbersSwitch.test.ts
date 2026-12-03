@@ -49,6 +49,11 @@ describe("the real numbers help switch", () => {
     const product = md("connect-your-product");
     expect(product).not.toContain("Counting active people");
     expect(product).not.toContain("raise-kit");
+    // PR 2: what investors look for, filling in a slide's Needs, and the deck line on Connected data.
+    expect(kit).not.toContain("## What investors and lenders look for");
+    expect(kit).not.toContain("## Fill in what a slide needs");
+    expect(kit).not.toContain("What we can show");
+    expect(md("connected-data")).not.toContain("A deck in the [Raise kit]");
   });
 
   it("on: lists every number in the measure registry, the Needs words, the fix pass and its messages", async () => {
@@ -67,6 +72,30 @@ describe("the real numbers help switch", () => {
     expect(kit).toContain(CHANGE_WARNINGS.claimsFixed(5));
     expect(kit).toContain(CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov"));
     expect(kit).toContain(`[Counting active people](${ORIGIN}/help/connect-your-product.md)`);
+  });
+
+  it("on: says what investors and lenders look for, each state's words, and how to fill in a slide's Needs", async () => {
+    const { md, EVIDENCE_WORDS, NEW_DECK_WORDS, WHERE_WORDS, NUMBER_DIALOG, CHECKS_TAB, KIND_LABEL } = await load(true, true);
+    const kit = md("raise-kit");
+    expect(kit).toContain("## What investors and lenders look for");
+    expect(kit).toContain("## Fill in what a slide needs: connect a tool or type it");
+    for (const o of ["investor_pre_seed", "investor_seed", "lender_loan"] as const) expect(kit).toContain(`| ${KIND_LABEL[o]} | What its readers look for |`);
+    expect(kit).toContain("| Traction | Expected: monthly recurring revenue, still using it after 3 months.");
+    expect(kit).toContain("| How it repays | Expected: profit, last 12 months, loan repayments each month, cash flow forecast, next 12 months. |");
+    expect(kit).toContain(EVIDENCE_WORDS.shareTo("Google Analytics", "visits to your website"));
+    expect(kit).toContain(EVIDENCE_WORDS.connectTo("Stripe", "monthly recurring revenue"));
+    expect(kit).toContain(EVIDENCE_WORDS.expectsIt("investor", "seed"));
+    expect(kit).toContain(NEW_DECK_WORDS.title);
+    expect(kit).toContain(WHERE_WORDS.notListed);
+    expect(kit).toContain(WHERE_WORDS.key);
+    expect(kit).toContain(NUMBER_DIALOG.pasteLine);
+    expect(kit).toContain(CHECKS_TAB.fixWithVizzy);
+    expect(kit).toContain(`[who can read it](${ORIGIN}/help/connected-data.md)`);
+    expect(md("connected-data")).toContain(`A deck in the [Raise kit](${ORIGIN}/help/raise-kit.md) uses a tool's numbers only when your team and Vizzy can both read it.`);
+    for (const line of kit.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
   });
 
   it("on: Connect your product says how a deck counts active people, by last_active_at and the product's clock", async () => {

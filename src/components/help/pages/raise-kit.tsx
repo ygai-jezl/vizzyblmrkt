@@ -3,24 +3,31 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { MEASURES, canType, connectedSource, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
 import { CLAIMS_SHOWN, SMALL_BASE } from "@/lib/raise/docs/claims";
-import { EVIDENCE_ITEMS } from "@/lib/raise/docs/evidence";
+import { EVIDENCE_ITEMS, EVIDENCE_WANTS, evidenceLabel, type BusinessKind } from "@/lib/raise/docs/evidence";
+import type { OutlineId } from "@/lib/raise/docs/types";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import {
   PRESENT_WORDS,
   BLOCK_SHORT,
   CHANGE_WARNINGS,
   CHECK_WORDS,
+  CHECKS_TAB,
   CLAIM_WORDS,
   EDITOR_WORDS,
+  EVIDENCE_WORDS,
+  KIND_LABEL,
   LABEL_WORDS,
   LIST_WORDS,
+  NEW_DECK_WORDS,
   NUMBER_DIALOG,
   PDF_WORDS,
   PERIOD_WORDS,
   RAISE_MESSAGES,
   SLIDE_RULES,
+  SECTION_LABEL,
   STUDIO_WORDS,
   UK_PROMOTION_REMINDER,
+  WHERE_WORDS,
   needCallout,
   needCalloutOnly,
 } from "@/lib/raise/docs/words";
@@ -50,6 +57,23 @@ function numberRows(): Array<[string, string]> {
   return (Object.keys(GROUP_WORDS) as NumberGroup[]).map((g) => {
     const names = [...new Set(MEASURES.filter((e) => groupOf(e) === g).map((e) => SHORT_HERE[e.key] ?? BLOCK_SHORT[e.key]))].join(", ");
     return [GROUP_WORDS[g], `${names.charAt(0).toUpperCase()}${names.slice(1)}.`];
+  });
+}
+
+/** Investors read an app's words; a lender pack a shop's. A shop's investor deck asks for sales in place of recurring revenue. */
+const KIND_FOR: Record<OutlineId, BusinessKind> = { investor_pre_seed: "app", investor_seed: "app", lender_loan: "shop" };
+
+/** What each deck's readers look for, slide by slide: expected first, then what helps, from EVIDENCE_WANTS. */
+function evidenceRows(outline: OutlineId): Array<[string, string]> {
+  const kind = KIND_FOR[outline];
+  return Object.entries(EVIDENCE_WANTS[outline]).flatMap(([section, wants]) => {
+    const fits = (wants ?? []).filter((w) => !w.for || w.for.includes(kind));
+    const named = (expected: boolean) => [
+      ...new Set(fits.filter((w) => (w.expected !== undefined) === expected).flatMap((w) => evidenceLabel(w.item, outline, kind) ?? [])),
+    ];
+    const lower = (xs: string[]) => xs.map((x) => x.charAt(0).toLowerCase() + x.slice(1)).join(", ");
+    const parts = [named(true).length ? `Expected: ${lower(named(true))}.` : "", named(false).length ? `Helps: ${lower(named(false))}.` : ""].filter(Boolean);
+    return parts.length ? [[SECTION_LABEL[section as keyof typeof SECTION_LABEL], parts.join(" ")] as [string, string]] : [];
   });
 }
 
@@ -112,6 +136,12 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
         <li>
           Add anything Vizzy should know in <strong>{LIST_WORDS.brief}</strong>, such as what the money is for.
         </li>
+        {raiseNumbers ? (
+          <li>
+            Read <strong>{NEW_DECK_WORDS.title}</strong> under the choices: what that kind of deck&apos;s readers look for, what is
+            ready and what to add. See <Open href="/help/raise-kit#evidence">What investors and lenders look for</Open>.
+          </li>
+        ) : null}
         <li>
           Choose <strong>{LIST_WORDS.make}</strong>. The deck opens when the draft is ready.
         </li>
@@ -209,6 +239,81 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
         </>
       ) : null}
 
+      {raiseNumbers ? (
+        <>
+          <H2 id="evidence">What investors and lenders look for</H2>
+          <P>
+            Each kind of deck has a list of what its readers look for, slide by slide. An expected one that the draft can&apos;t show
+            becomes the slide&apos;s first Needs. One that helps goes on the slide when YouGrow holds it. The lists come from what
+            investors and lenders publish about what they read: a16z, Y Combinator, SaaStr, Maveron, NatWest, the US Small Business
+            Administration and Start Up Loans.
+          </P>
+          {(["investor_pre_seed", "investor_seed", "lender_loan"] as const).map((o) => (
+            <Pairs key={o} head={[KIND_LABEL[o], "What its readers look for"]} rows={evidenceRows(o)} />
+          ))}
+          <P>
+            A shop&apos;s investor deck asks for sales by month in place of monthly recurring revenue. When you haven&apos;t said what
+            you run in <Open href={NEW_DECK_WORDS.settingsHref}>Settings</Open>, YouGrow goes by whether you have a product connected.
+          </P>
+          <P>Each item has one state, and says what to do:</P>
+          <Pairs
+            head={["State", "What it says"]}
+            rows={[
+              [EVIDENCE_WORDS.state.held, "The number, what it counts and when, such as \"Clicks from Google Search: 2,140, 28 days to 26 Nov, from Search Console\"."],
+              [EVIDENCE_WORDS.state.typed, EVIDENCE_WORDS.typed],
+              [EVIDENCE_WORDS.state.not_shared, EVIDENCE_WORDS.shareTo("Google Analytics", "visits to your website")],
+              [EVIDENCE_WORDS.state.failed, EVIDENCE_WORDS.checkTo("Search Console", "clicks from Google Search")],
+              [EVIDENCE_WORDS.state.not_connected, EVIDENCE_WORDS.connectTo("Stripe", "monthly recurring revenue")],
+              [EVIDENCE_WORDS.state.not_set_up, EVIDENCE_WORDS.setUp.no_product],
+              [EVIDENCE_WORDS.state.type_only, `${EVIDENCE_WORDS.nothingReads("revenue")} ${NEW_DECK_WORDS.typeAfter}`],
+            ]}
+          />
+
+          <H2 id="connect">Fill in what a slide needs: connect a tool or type it</H2>
+          <P>
+            A Needs for a number says why it matters, such as &quot;Needs: monthly recurring revenue.{" "}
+            {EVIDENCE_WORDS.expectsIt("investor", "seed")}&quot;, with what to do beside it.
+          </P>
+          <UL>
+            <li>
+              <strong>{EVIDENCE_WORDS.action.connect("Stripe")}</strong>, <strong>{EVIDENCE_WORDS.action.share("Google Analytics")}</strong> or{" "}
+              <strong>{EVIDENCE_WORDS.action.check("Search Console")}</strong> opens Connected in a new tab. When you come back to the
+              deck, it reads what YouGrow holds again, and your unsaved changes stay.
+            </li>
+            <li>
+              A new connection starts with only admins. Share it with your team and Vizzy, or the deck can&apos;t use it: see{" "}
+              <Open href="/help/connected-data#who-can-read">who can read it</Open>.
+            </li>
+            <li>
+              <strong>{EVIDENCE_WORDS.action.where}</strong> shows the tools that could give it, ones you have connected first, then{" "}
+              <strong>{WHERE_WORDS.typeTile}</strong> and <strong>{WHERE_WORDS.notYet}</strong>, which leaves it off this deck.
+            </li>
+            <li>
+              <strong>{EVIDENCE_WORDS.action.typeIt}</strong> opens <strong>{NUMBER_DIALOG.title}</strong> with{" "}
+              <strong>{NUMBER_DIALOG.whatItShows}</strong> set, such as monthly recurring revenue. Choose{" "}
+              <strong>{NUMBER_DIALOG.forMonth}</strong> and the currency, and say where it&apos;s from. For sales by month, tick{" "}
+              <strong>{NUMBER_DIALOG.severalMonths}</strong>, or choose <strong>{NUMBER_DIALOG.paste}</strong>: {NUMBER_DIALOG.pasteLine}
+            </li>
+            <li>
+              For loan repayments, <strong>{EVIDENCE_WORDS.action.none}</strong> puts None on the slide when you have no loans.
+            </li>
+            <li>
+              Not on the list? Type its name under <strong>{WHERE_WORDS.notListed}</strong>. It is kept on the deck&apos;s Needs, and
+              the team that runs your copy of YouGrow sees which tools people ask for, never your words. Never paste a key there.
+            </li>
+            <li>
+              <strong>{NUMBER_DIALOG.title}</strong> groups the numbers: {NUMBER_DIALOG.forSlide}, {NUMBER_DIALOG.more},{" "}
+              {NUMBER_DIALOG.tools} and {NUMBER_DIALOG.notConnected}, with where to connect or share each.
+            </li>
+            <li>
+              In the chat, ask Vizzy &quot;What can I show investors for a seed round?&quot;. Vizzy says what is ready, links to what
+              to connect, and asks for anything nothing reads, such as your MRR, its month, currency and where it&apos;s from.
+            </li>
+          </UL>
+          <P>{NUMBER_DIALOG.typedLine}</P>
+        </>
+      ) : null}
+
       <H2 id="edit">Change it slide by slide</H2>
       <UL>
         <li>Pick a slide on the left, then change its headline, points, columns, people or speaker notes under it.</li>
@@ -266,7 +371,8 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
       {raiseNumbers ? (
         <P>
           When a first draft has words like these, Vizzy rewrites those slides once before the deck opens, when there is time. Any
-          it couldn&apos;t fix stay here as hints.
+          it couldn&apos;t fix stay here as hints. Where Vizzy can work on decks, <strong>{CHECKS_TAB.fixWithVizzy}</strong> beside
+          one asks Vizzy to change that slide&apos;s words.
         </P>
       ) : null}
 
@@ -324,6 +430,15 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
       <UL>
         <li>On the sales slide, the owner types the till&apos;s monthly sales: &quot;£14,200 a month, Typed by you, from the shop&apos;s till&quot;.</li>
         <li>The people on its newsletter list come from YouGrow: &quot;2,300, Seen by YouGrow, 26 Nov&quot;.</li>
+        {raiseNumbers ? (
+          <>
+            <li>
+              Lenders want 12 months of sales, so the owner chooses <strong>{EVIDENCE_WORDS.action.typeThem}</strong> and pastes the
+              till&apos;s months from a sheet.
+            </li>
+            <li>On how it repays, they type profit for the last 12 months, choose None for loan repayments, and type a cash flow forecast for the next 12 months.</li>
+          </>
+        ) : null}
         <li>Both figures are made up for this example.</li>
       </UL>
 
@@ -365,6 +480,9 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
                   CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov"),
                   "Check the connection on Connected, and that your team and Vizzy can both read it, then refresh the numbers again.",
                 ],
+                [WHERE_WORDS.key, "Type only the tool's name, such as Paddle. If you pasted a key anywhere, make a new one in that tool."],
+                [NEW_DECK_WORDS.unread, "Make the draft anyway, or come back to New deck in a few minutes."],
+                [NUMBER_DIALOG.pasteNone, "Paste one month a line, with its number last."],
               ] as Array<[string, string]>)
             : []),
         ]}

@@ -388,7 +388,7 @@ export async function POST(req: Request) {
                   return runPublisherChecks({ deadlineMs });
                 },
                 Date.now,
-                (r) => `brands=${r.brands} read=${r.read} due=${r.due} setups=${r.setups} checks=${r.checks} drained=${r.drained} cleaned=${r.cleaned} heapDeltaMiB=${r.heapDeltaMiB}`,
+                (r) => `brands=${r.brands} read=${r.read} due=${r.due} setups=${r.setups} checks=${r.checks} drained=${r.drained} cleaned=${r.cleaned} suggested=${r.suggested} failed=${r.failed} heapDeltaMiB=${r.heapDeltaMiB}`,
               ).catch((err: unknown) => {
                 console.warn(`[publishers] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
                 return null;

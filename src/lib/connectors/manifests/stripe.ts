@@ -25,7 +25,9 @@ import type { ConnectorManifestInput } from "../manifest";
  *   active or past due paid subscription once (trials and free plans left out); and
  *   payments.payment_volume is payments that succeeded, before refunds.
  * - Days are whole days in UTC (the metric's timezone argument). A daily read reaches 92 days at
- *   most (Stripe's cap for a daily grain), so a deck reads the last 3 whole months of payments.
+ *   most (Stripe's cap for a daily grain, each stream's maxDays), so a deck reads the last 3 whole
+ *   months of payments. Amounts are in Stripe's minor units, which follow ISO 4217 but for ISK and
+ *   UGX (sent with 2 decimal places) and MGA (with none).
  * - Limits: Stripe publishes none for MCP, and reads count against the account's API rate (100
  *   requests a second live, 25 in a sandbox). A read is three requests (initialize, initialized,
  *   the call), four for payments (the account's currency too), plus a close when a session is
@@ -41,6 +43,9 @@ const metric = (name: string) => ({
   rows: "result.data",
   numbersAsText: true,
 });
+
+/** Stripe's own decimal places where they differ from ISO 4217 (docs.stripe.com/currencies: ISK and UGX are sent with 2, MGA with none). */
+const STRIPE_DIGITS = { ISK: 2, UGX: 2, MGA: 0 };
 
 const DAYS = "Days are whole days in UTC, ending yesterday. Stripe's own reports use your account's time zone, so a day's total can differ from its dashboard.";
 
@@ -86,10 +91,11 @@ export const stripeManifest: ConnectorManifestInput = {
   ],
   api: {
     hosts: ["mcp.stripe.com"],
-    // Stripe counts every request against the account's API rate; a deck reads three streams at most.
+    // Every request counts: a read is 3 to 5 (initialize, initialized, the call, the account's
+    // currency, a close), so a deck's three numbers take about 15. Far under Stripe's own rate.
     limits: {
-      connection: { perMinute: 20, perHour: 300 },
-      brand: { perMinute: 30, perHour: 600 },
+      connection: { perMinute: 60, perHour: 900 },
+      brand: { perMinute: 90, perHour: 1800 },
     },
     timeoutMs: 15_000,
     maxBytes: 512 * 1024,
@@ -128,7 +134,8 @@ export const stripeManifest: ConnectorManifestInput = {
       days: DAYS,
       personal: false,
       liveBy: ["day"],
-      mcp: { ...metric("revenue.mrr"), keys: { day: "timestamp", currency: "results.0.currency" }, measures: { mrr: "results.0.value" }, currency: "currency", minorUnits: true },
+      maxDays: 92,
+      mcp: { ...metric("revenue.mrr"), keys: { day: "timestamp", currency: "results.0.currency" }, measures: { mrr: "results.0.value" }, currency: "currency", minorUnits: true, currencyDigits: STRIPE_DIGITS },
     },
     {
       stream: "subscribers_daily",
@@ -142,6 +149,7 @@ export const stripeManifest: ConnectorManifestInput = {
       days: DAYS,
       personal: false,
       liveBy: ["day"],
+      maxDays: 92,
       mcp: { ...metric("active_subscribers.count"), keys: { day: "timestamp" }, measures: { payingCustomers: "results.0.value" } },
     },
     {
@@ -156,7 +164,8 @@ export const stripeManifest: ConnectorManifestInput = {
       days: DAYS,
       personal: false,
       liveBy: ["day"],
-      mcp: { ...metric("payments.payment_volume"), keys: { day: "timestamp", currency: "results.0.currency" }, measures: { monthlyRevenue: "results.0.value" }, currency: "currency", minorUnits: true },
+      maxDays: 92,
+      mcp: { ...metric("payments.payment_volume"), keys: { day: "timestamp", currency: "results.0.currency" }, measures: { monthlyRevenue: "results.0.value" }, currency: "currency", minorUnits: true, currencyDigits: STRIPE_DIGITS },
     },
   ],
   uses: ["vizzy.read", "signals.revenue"],

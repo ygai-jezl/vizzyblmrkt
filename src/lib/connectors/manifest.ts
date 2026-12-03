@@ -265,7 +265,10 @@ const ToolName = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/, "an MCP tool name")
  * An argument's name, or a place inside an argument that is an object, names joined by dots
  * (`params.name` sends `{ params: { name } }`), at most three deep.
  */
-const ArgName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}){0,2}$/, "an argument name, such as limit or params.name");
+const ArgName = z
+  .string()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}){0,2}$/, "an argument name, such as limit or params.name")
+  .refine((n) => n.split(".").every((part) => !UNSAFE_NAMES.has(part)), "an argument name that isn't __proto__, constructor or prototype");
 /**
  * Where a value is in a tool's result: `$` for the value itself, or names joined by dots
  * (`data`, `pagination.hasMore`, `metrics.totalCitations`). A number after the first name picks
@@ -278,6 +281,9 @@ const McpArgs = z
   .record(ArgName, ArgValue)
   .refine((a) => Object.keys(a).length <= 10, "at most 10 arguments")
   .refine((a) => argsNest(Object.keys(a)), "an argument is both a value and holds another (params and params.name)");
+
+/** Names that would reach a shared object's own prototype when an argument is placed. */
+export const UNSAFE_NAMES: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 /** True when no argument name is also the object another one sits in (params beside params.name). */
 export function argsNest(names: readonly string[]): boolean {
@@ -344,17 +350,20 @@ export const McpStreamSchema = z
     /** The tool sends its numbers as text ("1250000"): a plain decimal is read as a number, anything else as no number. */
     numbersAsText: z.boolean().optional(),
     /**
-     * For a stream with money: the key that names each row's currency. A row that names none is in
-     * the account's own currency (the verify tool's `currency`), and with neither its money is no
-     * number, never a guess.
+     * For a stream with money: its key `currency`, where each row names its currency. A row that
+     * names none is in the account's own currency (the verify tool's `currency`); one that names a
+     * code nobody knows, or with neither, has no number, never a guess. Features read it by this name.
      */
-    currency: z.string().optional(),
+    currency: z.literal("currency").optional(),
     /** Amounts are in the currency's smallest unit (cents, pence): each is divided by its minor unit, as ISO 4217 sets it (100 for GBP, 1 for JPY). */
     minorUnits: z.boolean().optional(),
+    /** The tool's own decimal places for a currency where they differ from ISO 4217 (Stripe writes ISK and UGX with 2, MGA with none). */
+    currencyDigits: z.record(z.string().regex(/^[A-Z]{3}$/), z.number().int().min(0).max(4)).optional(),
   })
   .strict()
   .superRefine((s, ctx) => {
     if (s.minorUnits && !s.currency) ctx.addIssue({ code: "custom", message: "minorUnits needs the currency key, to know each amount's minor unit" });
+    if (s.currencyDigits && !s.minorUnits) ctx.addIssue({ code: "custom", message: "currencyDigits is for amounts in minor units" });
     if (!argsNest([...Object.keys(s.args ?? {}), ...Object.keys(s.fill ?? {})])) ctx.addIssue({ code: "custom", message: "an argument is both a value and holds another (params and params.name)" });
     for (const name of Object.keys(s.fill ?? {})) if (s.args && name in s.args) ctx.addIssue({ code: "custom", message: `the argument ${name} is both fixed and filled` });
     const fills = Object.values(s.fill ?? {});
@@ -460,6 +469,8 @@ export const ProduceSchema = z
     liveFilters: z.array(z.enum(LIVE_FILTERS)).max(LIVE_FILTERS.length).optional(),
     /** Collected once a day and kept (Connectors 2); without it the stream is read live only. */
     collect: CollectSchema.optional(),
+    /** The most days one read may ask for, where the provider allows fewer than LIVE_LIMITS.maxDays (Stripe's daily metrics: 92). */
+    maxDays: z.number().int().min(1).max(LIVE_LIMITS.maxDays).optional(),
     /** How an MCP connector reads it (ADR-0019): its tool, arguments and where its rows are. */
     mcp: McpStreamSchema.optional(),
   })

@@ -95,7 +95,7 @@ function rulesOf(stream: ProducedStream, account: string, accountCurrency: strin
     account,
     timeZone: stream.timeZone ?? "UTC",
     ...(block?.numbersAsText ? { numbersAsText: true } : {}),
-    ...(block?.currency ? { money: { currencyKey: block.currency, measures: money, minorUnits: block.minorUnits === true, accountCurrency } } : {}),
+    ...(block?.currency ? { money: { currencyKey: block.currency, measures: money, minorUnits: block.minorUnits === true, ...(block.currencyDigits ? { digits: block.currencyDigits } : {}), accountCurrency } } : {}),
   };
 }
 

@@ -4,7 +4,7 @@ import type { TenantContext } from "@/lib/tenant";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { readByUse } from "../byUse";
 import type { ConnectorActor } from "../grants";
-import { readLive } from "../live";
+import { checkLiveRequest, readLive } from "../live";
 import { collectedStream, mcpMethod, parseManifest, MCP_HOOKS } from "../manifest";
 import { keyCheckRefusedMessage } from "../messages";
 import { mcpVerify, noCurrencyNote, noRowsNote } from "../mcp/hooks";
@@ -264,6 +264,21 @@ describe("the engine against answers shaped like Stripe's", () => {
     ]);
     const mrr = await live(server, "mrr_daily");
     expect(mrr.ok && mrr.answer.rows[0]).toEqual({ day: "2026-11-26", currency: "JPY", mrr: 1250000 });
+  });
+
+  it("divides by Stripe's own decimal places where they differ from ISO 4217: krona are sent with 2", async () => {
+    const server = fakeMcpServer({ tools: tools({ stripe_api_read: () => account({ default_currency: "isk" }), stripe_analytics: analytics({ currencies: { ...CURRENCIES, "revenue.mrr": "isk" } }) }) });
+    const mrr = await live(server, "mrr_daily");
+    // "1250000" from Stripe is 12,500 krona, as Stripe writes 5 ISK as 500.
+    expect(mrr.ok && mrr.answer.rows[0]).toEqual({ day: "2026-11-26", currency: "ISK", mrr: 12500 });
+  });
+
+  it("never asks Stripe for more than 92 days a read, its own cap for a daily grain", () => {
+    const now = new Date("2026-12-03T10:00:00.000Z");
+    for (const s of manifest.produces) {
+      expect(checkLiveRequest(manifest, { stream: s.stream, from: "2026-09-02", to: "2026-12-02", by: "day" }, now), s.stream).toMatchObject({ ok: true });
+      expect(checkLiveRequest(manifest, { stream: s.stream, from: "2026-09-01", to: "2026-12-02", by: "day" }, now), s.stream).toEqual({ ok: false, error: "too_many_days" });
+    }
   });
 
   it("never prices money it can't name a currency for: payments when GetAccount is refused have no number", async () => {

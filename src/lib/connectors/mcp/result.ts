@@ -138,10 +138,13 @@ const ISO_DIGITS: Readonly<Record<string, number>> = {
   CLF: 4, UYW: 4,
 };
 
-/** How many of a currency's smallest unit make one (100 for GBP, 1 for JPY, 1000 for KWD), as ISO 4217 sets it. */
-export function minorUnit(code: string): number {
-  return 10 ** (ISO_DIGITS[code] ?? 2);
+/** How many of a currency's smallest unit make one (100 for GBP, 1 for JPY, 1000 for KWD), as ISO 4217 sets it unless the tool says otherwise. */
+export function minorUnit(code: string, toolDigits?: Readonly<Record<string, number>>): number {
+  return 10 ** (toolDigits?.[code] ?? ISO_DIGITS[code] ?? 2);
 }
+
+/** A currency's place in a row is empty: no value at all, as against a code nobody knows. */
+const noCurrencyGiven = (v: unknown) => v === null || v === undefined || (typeof v === "string" && v.trim() === "");
 
 /**
  * What a key's place in the stream means for its value: a key that joins on page is one of the
@@ -158,7 +161,7 @@ export interface RowRules {
   /** The tool sends numbers as text: plain decimals are read as numbers. */
   numbersAsText?: boolean;
   /** For money: the key naming each row's currency, the stream's money measures, whether amounts are in minor units, and the account's own currency for a row that names none. */
-  money?: { currencyKey: string; measures: ReadonlySet<string>; minorUnits: boolean; accountCurrency: string | null };
+  money?: { currencyKey: string; measures: ReadonlySet<string>; minorUnits: boolean; digits?: Readonly<Record<string, number>>; accountCurrency: string | null };
 }
 
 /**
@@ -198,7 +201,9 @@ export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more"
     const row: LiveRow = {};
     for (const [key, path] of Object.entries(block.keys)) {
       if (money && key === money.currencyKey) {
-        row[key] = currencyCode(valueAt(item, path)) ?? money.accountCurrency;
+        // Only a row that names no currency takes the account's; a code nobody knows stays unknown.
+        const given = valueAt(item, path);
+        row[key] = currencyCode(given) ?? (noCurrencyGiven(given) ? money.accountCurrency : null);
         continue;
       }
       const text = keyText(valueAt(item, path));
@@ -212,7 +217,7 @@ export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more"
       }
       // Money is a number only with its currency, never a guess.
       const currency = row[money.currencyKey];
-      row[measure] = n === null || typeof currency !== "string" ? null : money.minorUnits ? n / minorUnit(currency) : n;
+      row[measure] = n === null || typeof currency !== "string" ? null : money.minorUnits ? n / minorUnit(currency, money.digits) : n;
     }
     return row;
   });
@@ -225,6 +230,8 @@ export type FillValues = Partial<Record<McpFill, string | number>>;
 /** Puts a value at an argument's name, a dotted name inside the objects it names (params.name). */
 function placeArg(out: Record<string, unknown>, name: string, value: unknown): void {
   const parts = name.split(".");
+  // The schema refuses these names; placing never reaches a shared prototype even so.
+  if (parts.some((p) => p === "__proto__" || p === "constructor" || p === "prototype")) return;
   let cur = out;
   for (const part of parts.slice(0, -1)) {
     const next = cur[part];
@@ -254,7 +261,7 @@ export function rowsLackCurrency(data: unknown, block: Pick<McpStream, "rows" | 
   if (!block.currency) return false;
   const path = block.keys[block.currency];
   const list = valueAt(data, block.rows);
-  return Array.isArray(list) && !!path && list.some((item) => currencyCode(valueAt(item, path)) === null);
+  return Array.isArray(list) && !!path && list.some((item) => noCurrencyGiven(valueAt(item, path)));
 }
 
 /** True when a stream's call needs a page: it is read for one page only. */

@@ -374,6 +374,13 @@ describe("a tool's numbers", () => {
     // Euros from October: August to October add up pounds and euros, so no figure.
     const two = await readMeasure(reader({ catalog, live: months((day) => (day >= "2026-10-01" ? "EUR" : "GBP")) }), { key: "monthlyRevenue", grain: "month" });
     expect(two).toMatchObject({ value: null, why: "currency" });
+    // As the engine gives it: a day it had no currency for has no amount either. A level never falls back to an older day.
+    const lastDayUnknown = vi.fn(async () => ({
+      ok: true as const,
+      status: 200 as const,
+      value: answer("revenue", "2026-11-23", "2026-11-24", [{ day: "2026-11-23", mrr: 6000, currency: "GBP" }, { day: "2026-11-24", mrr: null, currency: null }]),
+    }));
+    expect(await readMeasure(reader({ catalog, live: lastDayUnknown }), { key: "mrr" })).toMatchObject({ value: null, why: "currency" });
     // A level reads its latest day alone, so the day's own currency stands.
     expect(await readMeasure(reader({ catalog, live: months((day) => (day >= "2026-10-01" ? "EUR" : "GBP")) }), { key: "mrr" })).toMatchObject({ value: 50, currency: "EUR" });
   });
@@ -397,7 +404,7 @@ describe("a tool's numbers", () => {
 
   it("never count a tool's number as held when its days fall short or it counted nothing", async () => {
     // The tool gives fewer days than the months asked for: short, so a deck still asks for it.
-    const shortRead = vi.fn(async () => ({ ok: true as const, status: 200 as const, value: answer("revenue", "2026-10-01", "2026-10-31", rows("2026-10-01", "2026-10-31", () => ({ monthlyRevenue: 100 }))) }));
+    const shortRead = vi.fn(async () => ({ ok: true as const, status: 200 as const, value: answer("revenue", "2026-10-01", "2026-10-31", inPounds(rows("2026-10-01", "2026-10-31", () => ({ monthlyRevenue: 100 })))) }));
     const short = await readMeasure(reader({ catalog, live: shortRead }), { key: "monthlyRevenue" });
     expect(short).toMatchObject({ value: null, why: "short", source: { kind: "connected" } });
     vi.stubEnv("CONNECTORS_COLLECT_ENABLED", "true");

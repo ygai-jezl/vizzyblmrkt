@@ -483,13 +483,16 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   const read = result.reads.find((x) => x.connectionId === id);
   if (!read) return none(keptOnly ? "not_kept" : "nothing");
   const source: MeasureSource = { kind: "connected", connectionId: id, connectorId: read.connectorId, connector: read.connector, from: read.from, more: read.more };
-  const days = read.rows
+  const dated = read.rows
     .map((row) => ({ day: row.keys.day ?? "", v: row.m[e.key], currency: row.keys.currency ?? null }))
-    .filter((d): d is { day: string; v: number; currency: string | null } => /^\d{4}-\d{2}-\d{2}$/.test(d.day) && typeof d.v === "number" && Number.isFinite(d.v))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.day))
     .sort((a, b) => a.day.localeCompare(b.day));
-  if (!days.length || !read.period) return none("nothing", { source });
-  // Money is a figure only in one currency, the tool's own: amounts in two never add up.
+  // Money is a figure only in one currency, the tool's own: a day the tool gave none for (its
+  // amount is no number then) leaves no figure, never an older day's or a total of the rest.
   const money = e.unit === "money";
+  if (money && dated.some((d) => d.currency === null)) return none("currency", { source });
+  const days = dated.filter((d): d is { day: string; v: number; currency: string | null } => typeof d.v === "number" && Number.isFinite(d.v));
+  if (!days.length || !read.period) return none("nothing", { source });
   const currencyOf = (used: ReadonlyArray<{ currency: string | null }>): string | null => {
     const all = new Set(used.map((d) => d.currency));
     const only = all.size === 1 ? [...all][0]! : null;

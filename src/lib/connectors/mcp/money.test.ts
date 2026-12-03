@@ -32,7 +32,7 @@ const stream = (name: string, measure: string, money: boolean) => ({
   timeZone: "UTC",
   personal: false,
   liveBy: ["day" as const],
-  mcp: { ...metricBlock(name, measure), ...(money ? { currency: "currency", minorUnits: true } : {}) },
+  mcp: { ...metricBlock(name, measure), ...(money ? { currency: "currency" as const, minorUnits: true } : {}) },
 });
 
 const acmePay = {
@@ -124,6 +124,13 @@ describe("a metrics style MCP tool", () => {
     ]);
   });
 
+  it("gives a code nobody knows no number, never the account's currency in its place", async () => {
+    const server = fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "4500", "zzz"]]), account: () => ({ id: "acct_made_up", name: "Acme", default_currency: "usd" }) } });
+    expect(await read(server, "payments_daily")).toMatchObject({ ok: true, rows: [{ day: "2026-11-20", currency: null, monthlyRevenue: null }] });
+    // The row named a currency, so the account was never asked.
+    expect(toolCalls(server.requests).map((c) => c.name)).toEqual(["metrics"]);
+  });
+
   it("never guesses: money with no currency anywhere is no number, and a count needs none", async () => {
     const noCurrency = fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "4500", null]]), account: () => ({ id: "acct_made_up", name: "Acme" }) } });
     expect(await read(noCurrency, "payments_daily")).toMatchObject({ ok: true, rows: [{ day: "2026-11-20", currency: null, monthlyRevenue: null }] });
@@ -158,6 +165,8 @@ describe("the pieces", () => {
     expect(currencyCode("gbp")).toBe("GBP");
     for (const bad of ["ZZZ", "pounds", "", null, 826]) expect(currencyCode(bad), String(bad)).toBeNull();
     expect([minorUnit("GBP"), minorUnit("JPY"), minorUnit("KWD"), minorUnit("HUF")]).toEqual([100, 1, 1000, 100]);
+    // A tool's own decimal places win where they differ from ISO 4217.
+    expect([minorUnit("ISK"), minorUnit("ISK", { ISK: 2 }), minorUnit("GBP", { ISK: 2 })]).toEqual([1, 100, 100]);
   });
 
   it("gives a day's first and last moments in its own zone, across a clock change", () => {
@@ -165,6 +174,10 @@ describe("the pieces", () => {
     expect([dayStartInstant("2026-11-20", "America/Los_Angeles"), dayEndInstant("2026-11-20", "America/Los_Angeles")]).toEqual(["2026-11-20T08:00:00Z", "2026-11-21T07:59:59Z"]);
     // Clocks go forward in London at 01:00 on 29 March 2026: the day is 23 hours long.
     expect([dayStartInstant("2026-03-29", "Europe/London"), dayEndInstant("2026-03-29", "Europe/London")]).toEqual(["2026-03-29T00:00:00Z", "2026-03-29T22:59:59Z"]);
+    // In Santiago clocks go from midnight to 01:00 on 6 September 2026, so the day starts at 01:00, and the day before ends just before it.
+    expect([dayEndInstant("2026-09-05", "America/Santiago"), dayStartInstant("2026-09-06", "America/Santiago")]).toEqual(["2026-09-06T03:59:59Z", "2026-09-06T04:00:00Z"]);
+    // A zone a quarter hour off the hour.
+    expect(dayStartInstant("2026-11-20", "Asia/Kathmandu")).toBe("2026-11-19T18:15:00Z");
   });
 });
 
@@ -186,9 +199,18 @@ describe("the manifest schema", () => {
     const noCurrency = withStream({}, { currency: undefined, minorUnits: undefined });
     expect(issues(noCurrency)).toContain("a stream with money names the key its currency is in (mcp.currency)");
     expect(issues(withStream({}, { currency: undefined }))).toContain("minorUnits needs the currency key, to know each amount's minor unit");
-    expect(issues(withStream({}, { currency: "day2" }))).toContain("mcp.currency must be one of the stream's keys");
+    // Features read a row's currency by the name currency, so a stream's currency key is always called that.
+    expect(issues(withStream({}, { currency: "day2" })).length).toBeGreaterThan(0);
+    expect(issues(withStream({ keys: ["day"] }, { keys: { day: "timestamp" } }))).toContain("mcp.currency must be one of the stream's keys");
+    expect(issues(withStream({}, { minorUnits: undefined, currencyDigits: { ISK: 2 } }))).toContain("currencyDigits is for amounts in minor units");
     const kept = withStream({ collect: { by: ["day"], rowsPerDay: 1, keepDays: 30, where: "Kept 30 days.", lag: "A day later." } });
     expect(issues(kept)).toContain("a stream with money is read live only");
+  });
+
+  it("refuses an argument name that would reach a shared prototype, and never places one", () => {
+    for (const name of ["__proto__.polluted", "params.constructor", "prototype"]) expect(issues(withStream({}, { args: { intent: "x", [name]: "y" } })).length, name).toBeGreaterThan(0);
+    callArgs({ args: { "__proto__.polluted": "yes" } }, {});
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
   it("refuses an argument that is both a value and holds another, and a path that starts with a place", () => {

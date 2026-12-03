@@ -589,7 +589,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "press_signals",
     name: "Press signals",
     description:
-      "What the press tells the brand (PUBLISHERS_ENABLED), one record per brand: the independent sites we suggest it watch (PUBLISHER_SUGGEST_ENABLED), at most 10, worked out again once a week from the pages AI answers cite for its monitored prompts, the sites in Google's top 10 or AI Overview for at least 3 of its questions, and the sites it marked Not a competitor, each with its name, the address to watch and its evidence lines with their counts; and the newest 50 sites a person dismissed, with when, never suggested again. Its own site, its competitors (watched, or kept by a person on its strategy), the publishers it watches and big platforms are left out. A week whose AI answers couldn't be read keeps the AI answers evidence of the last full run, for up to 3 weeks, and is tried again a day later (3 times in a row, then weekly); one whose brand strategy couldn't be read keeps last week's suggestions and is tried again the same way; and a run that failed waits a day. Public sites and counts only.",
+      "What the press tells the brand (PUBLISHERS_ENABLED), one record per brand: the independent sites we suggest it watch (PUBLISHER_SUGGEST_ENABLED), at most 10, worked out again once a week, soon after its sources change and every day while none are found, from the pages AI answers cite for its monitored prompts, the sites in Google's top 10 or AI Overview for at least 3 of its questions, and the sites it marked Not a competitor, each with its name, the address to watch and its evidence lines with their counts; the newest 50 sites a person dismissed, with when, never suggested again; and a short key of its sources at the last save (a hash of the ids of the connections AI answers are read from and the sites marked Not a competitor), so a change is noticed in the brand's next turn. Its own site, its competitors (watched, or kept by a person on its strategy), the publishers it watches and big platforms are left out. A week whose AI answers couldn't be read keeps the AI answers evidence of the last full run, for up to 3 weeks, and is tried again a day later (3 times in a row, then weekly); one whose brand strategy couldn't be read keeps last week's suggestions and is tried again the same way; and a run that failed waits a day. Public sites and counts only.",
     place: "signals",
     status: "built",
     madeBy: ["publisher_suggest"],
@@ -601,7 +601,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: {
       paths: [
         brandPath("dismissSuggestion", "src/lib/publishers/pressSignals.ts", "a dismissed site leaves the suggestions and stays on the dismissed list, its newest 50"),
-        retention("saveSuggestions", "src/lib/publishers/pressSignals.ts", "each week's suggestions replace the last week's"),
+        retention("saveSuggestions", "src/lib/publishers/pressSignals.ts", "each run's suggestions replace the last run's"),
       ],
     },
     export: { none: "public sites and counts" },

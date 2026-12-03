@@ -98,6 +98,28 @@ export interface UseDeps extends ServiceDeps {
 
 /** The most connections a brand's read looks at. */
 const MAX_CONNECTIONS = 50;
+
+/** Whether a connected connection gives this use: it has an account, feeds planning and its tool's manifest declares the use. Pure. */
+export function givesUse(c: Pick<DataConnection, "account" | "grants" | "connectorId">, use: ConnectorUse, manifestOf: (connectorId: string) => ConnectorManifest | null = getConnector): boolean {
+  return Boolean(c.account) && feedsPlanning(c.grants) && (manifestOf(c.connectorId)?.uses ?? []).includes(use);
+}
+
+/**
+ * The ids of the brand's connections readByUse reads for this use, sorted, before a brand's part of
+ * its organisation's connection is checked: for a feature that only needs to know whether they
+ * changed. One read, of only the fields that decide it (never a secret), through forTenant.
+ */
+export async function connectionIdsForUse(ctx: TenantContext, use: ConnectorUse, deps: Pick<UseDeps, "db" | "manifestOf"> = {}): Promise<string[]> {
+  const rows = await forTenant(ctx, deps.db).dataConnections.find({
+    where: [["status", "==", "connected"]],
+    limit: MAX_CONNECTIONS,
+    select: ["tenantId", "connectorId", "account", "grants"],
+  });
+  return rows
+    .filter((c) => givesUse(c, use, deps.manifestOf ?? getConnector))
+    .map((c) => c.id)
+    .sort();
+}
 const ROLLED: Partial<Record<LivePeriod, RolledSpan>> = { last_28_days: "r28", last_90_days: "r90" };
 
 /** The stream of a manifest that gives every number asked for, grouped as asked, and is read for the whole account. */
@@ -137,7 +159,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
   const manifestOf = deps.manifestOf ?? getConnector;
   const all = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS });
   const only = ask.connectionIds ? new Set(ask.connectionIds) : null;
-  const declared = all.filter((c) => (!only || only.has(c.id)) && c.account && feedsPlanning(c.grants) && (manifestOf(c.connectorId)?.uses ?? []).includes(use));
+  const declared = all.filter((c) => (!only || only.has(c.id)) && givesUse(c, use, manifestOf));
   const conns = await readableOnly(ctx, declared, deps);
   const live = deps.live ?? readLiveFor;
   /** One connection's read: its rows, its failure, or nothing when no stream gives what is asked (or, kept only, nothing is kept). */

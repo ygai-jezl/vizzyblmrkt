@@ -10,9 +10,10 @@ import type { SuggestionView } from "@/lib/types/pressSignals";
 /**
  * Suggested on Brand › Who we watch › Publishers (PUBLISHER_SUGGEST_ENABLED): the independent sites
  * the brand could watch, each with why (the pages AI answers cite, Google's top 10 and AI Overview
- * for its questions, a site it marked Not a competitor), worked out once a week. Admins press Watch
- * (Watch as a publisher on a site they marked Not a competitor), through the Publishers API with its
- * limits and messages, or Dismiss, which keeps it out for good. Members see the list alone.
+ * for its questions, a site it marked Not a competitor), worked out once a week, again soon after its
+ * sources change and every day while none are found. Admins press Watch (Watch as a publisher on a
+ * site they marked Not a competitor), through the Publishers API with its limits and messages, or
+ * Dismiss, which keeps it out for good. Members see the list alone.
  */
 
 const LIST = "/api/admin/brand-kit/publishers";

@@ -28,8 +28,9 @@ import { suggestInSpareTime, type SuggestDeps } from "./suggest";
  * 3. on a scan tick, spare time matches posts still waiting, for brands that have subjects to
  *    match against (looked at once a tick);
  * 4. with PUBLISHER_SUGGEST_ENABLED, spare time works out one brand's suggested publishers when a
- *    week has passed (suggest.ts): each brand's record is looked at in its own turn, about every 30
- *    minutes, and one brand at most is worked out a tick.
+ *    week has passed, its sources changed, or a day after a run that found none (suggest.ts): each
+ *    brand's record is looked at in its own turn, about every 30 minutes, and one brand at most is
+ *    worked out a tick.
  *
  * With PUBLISHER_ARTICLES_ENABLED, publisher reads (src/lib/publishers/reads.ts) start right after
  * the clean up, for the brands that may use Publishers and Publisher articles, and run beside the
@@ -236,8 +237,9 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
     }
   }
 
-  // 4. Spare time: one brand's suggested publishers, worked out again once a week, while the reads
-  // (started after the clean up) go on beside it.
+  // 4. Spare time: one brand's suggested publishers, worked out again once a week (sooner when its
+  // sources change, daily while none are found), while the reads (started after the clean up) go on
+  // beside it.
   if (isPublisherSuggestEnabled()) {
     const run = await suggestInSpareTime(granted, opts.deadlineMs, { ...deps.suggest, db: deps.db, now: deps.now ?? (() => new Date(clock())), clock });
     result.suggested = run.suggested;

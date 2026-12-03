@@ -11,6 +11,7 @@ import { writeDay } from "./days";
 import { publisherArticleId } from "@/lib/types/publisher";
 import { watchPublisher } from "./store";
 import { dismissSuggestion, saveSuggestions } from "./pressSignals";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 const member: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "usr_m", role: "member" };
 const other: TenantContext = { tenantId: "ten_B", region: "us", source: "system" };
@@ -155,6 +156,10 @@ describe("Vizzy and Suggested publishers", () => {
       suggestionsNote: expect.stringContaining("Vizzy can't watch or dismiss one"),
     });
     expect(JSON.stringify(r.body)).not.toContain("Theirs");
+    // When they are worked out, as the help page says.
+    const note = (r.body as { suggestionsNote: string }).suggestionsNote;
+    for (const when of ["once a week", "soon after the brand connects an AI answers tool or marks a site Not a competitor", "every day while none are found"]) expect(note).toContain(when);
+    expect([...dashesIn(note), ...aiTellsIn(note)]).toEqual([]);
     // Reading never writes.
     const before = db.raw("press_signals", "ps_ten_A");
     await agentReadPublishers(member, { db, nowMs: NOW });

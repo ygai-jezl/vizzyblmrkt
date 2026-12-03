@@ -251,21 +251,90 @@ export function checksDue(
   return Number.isFinite(mergedAt) && now.getTime() - mergedAt < DELIVERY_CADENCE.mergeChecksMs ? { on: "merge", sha: pr.mergeCommit } : null;
 }
 
+/** Code last seen here in another commit than the one this copy runs, or through a reading that can't say: it holds the task's step. */
+const holdsStep = (pr: Pick<DeliveryPr, "here">, copy: Pick<LineCopy, "commit">): boolean =>
+  pr.here?.state === "here" && (pr.here.why !== undefined || pr.here.comparedWith !== copy.commit);
+
+/** Where a hold keeps the task's step: where it was, or Merged. */
+const heldAt = (was: DeliveryStep | null): DeliveryStep => (rankOf(was) > rankOf("merged") ? was! : "merged");
+
+/** The switches the task names as this copy reads them, once a pull request in this copy's own repo was read through the brand's own App. */
+function switchesOf(task: Pick<LineTask, "typedLinks">, links: readonly PrLink[], prs: readonly DeliveryPr[], copy: LineCopy): DeliverySwitch[] {
+  // A name alone never shows how this copy's switches stand.
+  const own = links.some((l) => isOwnPr(l, copy) && (prs.find((p) => p.key === typedLinkKey(l))?.state ?? null) !== null);
+  if (!own) return [];
+  return [...new Set(task.typedLinks.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])))].map((name) => {
+    const s = copy.switchOf(name);
+    return { name, state: s.state, heldBack: s.state === "on" && copy.heldBack(name), since: s.since };
+  });
+}
+
+/** The task's step from its pull requests' readings and the switches, before any hold, with its open or merged pull requests. */
+function freeStepOf(links: readonly PrLink[], prs: readonly DeliveryPr[], switches: readonly DeliverySwitch[]): { step: DeliveryStep | null; live: Array<DeliveryPr | undefined>; known: DeliveryPr[] } {
+  // The least advanced open or merged pull request; one never read keeps it short of In this copy.
+  const live = links.map((l) => prs.find((p) => p.key === typedLinkKey(l))).filter((p) => p?.state !== "closed");
+  const known = live.filter((p): p is DeliveryPr => p !== undefined && p.state !== null);
+  let step: DeliveryStep | null = known.length ? known.map(prStepOf).reduce<DeliveryStep | null>((a, s) => (a === null || (s !== null && STEP_ORDER.indexOf(s) < STEP_ORDER.indexOf(a)) ? s : a), null) : null;
+  if (step === "in_this_copy" && known.length !== live.length) step = "merged";
+  if (step === "in_this_copy" && switches.every((s) => s.state === "on")) step = "on_for_users";
+  return { step, live, known };
+}
+
+/**
+ * What the line watches, from a task's line and this copy: its step, the latest time it went On for
+ * users, and whether its step is held for want of a compare (code last seen here in another commit,
+ * or through a reading that can't say, keeps it below where its readings and switches would put
+ * it). A run's reads are planned from the task as stored, by the lane and the line alike.
+ */
+export interface LineWatch {
+  step: DeliveryStep | null;
+  lastOnAt: string | null;
+  held: boolean;
+}
+
+/** The watch of the task's line as stored, read with this copy. */
+export function watchOf(task: Pick<LineTask, "typedLinks" | "delivery">, copy: LineCopy): LineWatch {
+  const d = task.delivery ?? null;
+  const links = prLinksOf(task.typedLinks);
+  const prs = d?.prs ?? [];
+  const { step, known } = freeStepOf(links, prs, switchesOf(task, links, prs, copy));
+  return { step: d?.step ?? null, lastOnAt: d?.lastOnAt ?? d?.onForUsersAt ?? null, held: rankOf(step) > rankOf(heldAt(d?.step ?? null)) && known.some((p) => holdsStep(p, copy)) };
+}
+
+/**
+ * Whether a merged pull request is within its watch: code here on a task On for users for 30 days
+ * from the latest time it went on, anything else (waiting for this copy or a switch) for 90 days
+ * after the merge.
+ */
+function inWatch(pr: Pick<DeliveryPr, "mergedAt" | "here">, watch: LineWatch, now: Date): boolean {
+  const t = now.getTime();
+  if (watch.step === "on_for_users" && pr.here?.state === "here") {
+    const on = watch.lastOnAt ? Date.parse(watch.lastOnAt) : NaN;
+    return Number.isFinite(on) && t - on < DELIVERY_CADENCE.onWatchMs;
+  }
+  const mergedAt = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
+  return !(Number.isFinite(mergedAt) && t - mergedAt > DELIVERY_CADENCE.waitHereMs);
+}
+
+/** Code that holds the task's step waits on its compare whatever its age, so a hold always ends once one answers. */
+const heldBy = (pr: Pick<DeliveryPr, "here">, watch: LineWatch, copy: Pick<LineCopy, "commit">): boolean => watch.held && holdsStep(pr, copy);
+
 /**
  * Whether to compare a merged pull request in this copy's own repo with this copy's commit: once for
- * each commit this copy runs, within 90 days of the merge. A merge commit GitHub doesn't know, or a
- * repository it won't compare (private), waits for the next commit too.
+ * each commit this copy runs, while the line watches it (inWatch), or while it holds the task's step,
+ * whatever its age. A merge commit GitHub doesn't know, or a repository it won't compare (private),
+ * waits for the next commit too.
  */
 export function compareDue(
   link: Pick<PrLink, "provider" | "repo">,
   pr: Pick<DeliveryPr, "state" | "mergeCommit" | "mergedAt" | "here">,
   copy: Pick<LineCopy, "commit" | "ownRepo">,
   now: Date,
+  watch: LineWatch,
 ): { base: string; head: string } | null {
   if (pr.state !== "merged" || !pr.mergeCommit || !copy.commit || !isOwnPr(link, copy)) return null;
-  const mergedAt = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
-  if (Number.isFinite(mergedAt) && now.getTime() - mergedAt > DELIVERY_CADENCE.waitHereMs) return null;
   if (pr.here?.comparedWith === copy.commit) return null;
+  if (!inWatch(pr, watch, now) && !heldBy(pr, watch, copy)) return null;
   return { base: pr.mergeCommit, head: copy.commit };
 }
 
@@ -373,17 +442,17 @@ function seenWhole(pr: DeliveryPr, fetched: PrFetch | undefined, asked: boolean)
 }
 
 /** Whether a pull request needs anything from GitHub this run, from what the line holds: the lane's own test. */
-function asksGitHub(link: PrLink, prev: DeliveryPr | undefined, copy: LineCopy, now: Date): boolean {
-  return !prev || pullDue(prev) || checksDue(prev, now) !== null || compareDue(link, prev, copy, now) !== null;
+function asksGitHub(link: PrLink, prev: DeliveryPr | undefined, copy: LineCopy, now: Date, watch: LineWatch): boolean {
+  return !prev || pullDue(prev) || checksDue(prev, now) !== null || compareDue(link, prev, copy, now, watch) !== null;
 }
 
 /** One pull request after this run, with the rows its moves write, and whether it was read from a base. */
-function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput): { pr: DeliveryPr; rows: NewDeliveryRow[]; base: boolean } {
+function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput, planned: LineWatch): { pr: DeliveryPr; rows: NewDeliveryRow[]; base: boolean } {
   const at = input.now.toISOString();
   const key = typedLinkKey(link);
   // Rows only for a move from a base: none until it is seen whole, for the first time or the first time since the gap.
   const base = isBase(prev, input.copy);
-  const asked = asksGitHub(link, prev, input.copy, input.now);
+  const asked = asksGitHub(link, prev, input.copy, input.now, planned);
   let pr: DeliveryPr = prev ? { ...prev, pushes: { ...prev.pushes }, etag: { ...prev.etag } } : blank(key, at);
   const rows: NewDeliveryRow[] = [];
   if (!fetched) {
@@ -473,28 +542,29 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
 }
 
 /** When a pull request would be read next from where it is, as if its last read worked; null when there is nothing more to read. */
-function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, taskStep: DeliveryStep | null, lastOnAt: string | null, copy: LineCopy, now: Date): string | null {
+function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, copy: LineCopy, now: Date): string | null {
   const t = now.getTime();
   if (!pr || pr.state === null || pr.state === "open" || pr.state === "draft") return iso(t + DELIVERY_CADENCE.everyRunMs);
   if (pr.state === "closed") return null;
   // Merged: its merge commit's checks until they settle, then only this copy's own repo goes on.
   if (checksDue(pr, now)) return iso(t + DELIVERY_CADENCE.everyRunMs);
   if (!isOwnPr(link, copy)) return null;
-  if (taskStep === "on_for_users") {
-    // Watched from the latest time it went On for users, so a switch going off after an off and on is seen.
-    const on = lastOnAt ? Date.parse(lastOnAt) : NaN;
-    return Number.isFinite(on) && t - on < DELIVERY_CADENCE.onWatchMs ? iso(t + DELIVERY_CADENCE.everyThirdRunMs) : null;
+  if (inWatch(pr, watch, now)) {
+    // On for users every 3rd run, watched from the latest time it went on, so a switch going off
+    // after an off and on is seen. Waiting for this copy or a switch: every run, with no GitHub call
+    // until this copy's commit changes; a copy that doesn't know its commit every 3rd run.
+    const slow = watch.step === "on_for_users" || pr.here?.why === "commit_unknown";
+    return iso(t + (slow ? DELIVERY_CADENCE.everyThirdRunMs : DELIVERY_CADENCE.everyRunMs));
   }
-  const mergedAt = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
-  if (Number.isFinite(mergedAt) && t - mergedAt > DELIVERY_CADENCE.waitHereMs) return null;
-  // Waiting for this copy or a switch: every run, with no GitHub call until this copy's commit
-  // changes; a copy that doesn't know its commit is looked at every 3rd run.
-  return iso(t + (pr.here?.why === "commit_unknown" ? DELIVERY_CADENCE.everyThirdRunMs : DELIVERY_CADENCE.everyRunMs));
+  // Past its watch, code that holds the step waits on its compare: the next run while one with this
+  // copy's commit is due, else a day, so the next commit's comes.
+  if (heldBy(pr, watch, copy)) return iso(t + (compareDue(link, pr, copy, now, watch) ? DELIVERY_CADENCE.everyRunMs : DELIVERY_CADENCE.accessRetryMs));
+  return null;
 }
 
 /** When one pull request is read next, or null to stop: a failed read waits as its reason says, while there is still something to read. */
-function prNextAt(link: PrLink, pr: DeliveryPr | undefined, taskStep: DeliveryStep | null, lastOnAt: string | null, copy: LineCopy, now: Date): string | null {
-  const wanted = wantedNextAt(link, pr, taskStep, lastOnAt, copy, now);
+function prNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, copy: LineCopy, now: Date): string | null {
+  const wanted = wantedNextAt(link, pr, watch, copy, now);
   if (wanted === null || !pr || pr.read.ok) return wanted;
   const t = now.getTime();
   if (pr.read.why === "slow_down") return later(wanted, pr.read.until ?? iso(t + DELIVERY_CADENCE.errorRetryMs));
@@ -531,6 +601,8 @@ export function nextDelivery(input: LineInput): LineOutcome {
 
   const rows: NewDeliveryRow[] = [];
   const prs: DeliveryPr[] = [];
+  // What the reads were planned from: the task's line as stored, read with this copy.
+  const planned = watchOf(task, copy);
   // Every linked pull request was a base: the line this run moves from was read whole since the lane came back.
   let everyBase = true;
   // A linked pull request the stored line holds that isn't a base.
@@ -540,7 +612,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
     if (prs.some((p) => p.key === key)) continue;
     const prev = current?.prs.find((p) => p.key === key);
     const fetched = input.reads.get(key);
-    const n = nextPr(link, prev, fetched, input);
+    const n = nextPr(link, prev, fetched, input, planned);
     if (!n.base) {
       everyBase = false;
       if (prev) heldNotBase = true;
@@ -553,27 +625,18 @@ export function nextDelivery(input: LineInput): LineOutcome {
 
   // This copy's own repo counts only once the brand read the pull request through its own App (a
   // token for a repo its install lists): a name alone never shows how this copy's switches stand.
-  const own = links.some((l) => isOwnPr(l, copy) && (prs.find((p) => p.key === typedLinkKey(l))?.state ?? null) !== null);
-  const switches: DeliverySwitch[] = own
-    ? [...new Set(task.typedLinks.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])))].map((name) => {
-        const s = copy.switchOf(name);
-        return { name, state: s.state, heldBack: s.state === "on" && copy.heldBack(name), since: s.since };
-      })
-    : [];
+  const switches = switchesOf(task, links, prs, copy);
 
   // The task's step: the least advanced open or merged pull request; one never read keeps it short of In this copy.
-  const live = links.map((l) => prs.find((p) => p.key === typedLinkKey(l))).filter((p) => p?.state !== "closed");
-  const known = live.filter((p): p is DeliveryPr => p !== undefined && p.state !== null);
-  let step: DeliveryStep | null = known.length ? known.map(prStepOf).reduce<DeliveryStep | null>((a, s) => (a === null || (s !== null && STEP_ORDER.indexOf(s) < STEP_ORDER.indexOf(a)) ? s : a), null) : null;
-  if (step === "in_this_copy" && known.length !== live.length) step = "merged";
-  if (step === "in_this_copy" && switches.every((s) => s.state === "on")) step = "on_for_users";
+  const free = freeStepOf(links, prs, switches);
+  const { live } = free;
+  let step = free.step;
   // Code is in this copy only where a compare with the commit this copy runs said so. Code last seen
   // here for another commit, or through a reading that can't say, holds the step where it was (or
-  // at Merged) until a compare answers: never a move into In this copy or On for users.
-  if (known.some((p) => p.here?.state === "here" && (p.here.why !== undefined || p.here.comparedWith !== copy.commit))) {
-    const held = rankOf(current?.step ?? null) > rankOf("merged") ? current!.step : "merged";
-    if (rankOf(step) > rankOf(held)) step = held;
-  }
+  // at Merged) until a compare answers: never a move into In this copy or On for users. A held step
+  // waits on that compare, whatever the pull request's age (compareDue).
+  const held = rankOf(step) > rankOf(heldAt(current?.step ?? null)) && free.known.some((p) => holdsStep(p, copy));
+  if (held) step = heldAt(current?.step ?? null);
 
   const wasOn = current?.step === "on_for_users";
   const isOn = step === "on_for_users";
@@ -619,10 +682,12 @@ export function nextDelivery(input: LineInput): LineOutcome {
   }
 
   const delivery: WorkDelivery = { prs, switches, onForUsersAt, onForUsersObserved, offForUsersAt, forSomeBrands, step, lastOnAt };
+  // What the next run watches: this run's line, held where this run held it.
+  const watch: LineWatch = { step, lastOnAt, held };
   let nextAt: string | null = null;
   for (const link of links) {
     const pr = prs.find((p) => p.key === typedLinkKey(link));
-    let n = prNextAt(link, pr, step, lastOnAt, copy, now);
+    let n = prNextAt(link, pr, watch, copy, now);
     const slow = input.reads.get(typedLinkKey(link))?.slowDownUntil ?? null;
     if (n !== null && slow !== null) n = later(n, slow);
     if (n !== null && (nextAt === null || n < nextAt)) nextAt = n;

@@ -10,6 +10,7 @@ import {
   pullDue,
   readsFit,
   stepWords,
+  watchOf,
   type LineCopy,
   type LineOutcome,
   type LineTask,
@@ -40,6 +41,7 @@ const KEY2 = "pr:github:acme/yougrow#119";
 const OTHER: TypedLink = { kind: "pull_request", provider: "github", repo: "hearth/ovens", number: 7 };
 const OTHER_KEY = "pr:github:hearth/ovens#7";
 const SWITCH: TypedLink = { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" };
+type PrLink = Extract<TypedLink, { kind: "pull_request" }>;
 
 function copyOf(over: { commit?: string | null; ownRepo?: string | null; switches?: Record<string, "on" | "off">; held?: string[]; resumedAt?: string | null } = {}): LineCopy {
   const switches = over.switches ?? {};
@@ -406,8 +408,9 @@ describe("this copy", () => {
     expect(off.delivery?.prs[0]?.here).toEqual({ state: "unknown", since: null, comparedWith: COPY, why: "compare_off" });
     expect(off.delivery?.step).toBe("merged");
     // Compared with this commit already: no compare until the commit changes.
-    expect(compareDue(PR as Extract<TypedLink, { kind: "pull_request" }>, off.delivery!.prs[0]!, copyOf(), T0)).toBeNull();
-    expect(compareDue(PR as Extract<TypedLink, { kind: "pull_request" }>, off.delivery!.prs[0]!, copyOf({ commit: COPY2 }), T0)).toEqual({ base: MERGE, head: COPY2 });
+    const offTask = after(first(copyOf()), off);
+    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf(), T0, watchOf(offTask, copyOf()))).toBeNull();
+    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf({ commit: COPY2 }), T0, watchOf(offTask, copyOf({ commit: COPY2 })))).toEqual({ base: MERGE, head: COPY2 });
   });
 });
 
@@ -815,6 +818,81 @@ describe("cadence", () => {
     expect(pullDue({ state: "closed" })).toBe(false);
     expect(run(taskOf(), {}).nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
     expect(run(taskOf({ typedLinks: [SWITCH] }), {})).toEqual({ delivery: null, rows: [], nextAt: null, moveCheck: null });
+  });
+});
+
+describe("what the line watches", () => {
+  const PR_KEYS: Record<string, PrLink> = { [KEY]: PR as PrLink, [KEY2]: PR2 as PrLink };
+  /** One read as the lane makes it: GitHub is asked for a compare only where compareDue says, from the task as stored. */
+  function laneRun(task: LineTask, reads: Record<string, PrFetch>, copy: LineCopy, now: Date): { out: LineOutcome; compared: string[] } {
+    const watch = watchOf(task, copy);
+    const compared = Object.keys(PR_KEYS).filter((k) => {
+      const prev = task.delivery?.prs.find((p) => p.key === k);
+      return prev !== undefined && compareDue(PR_KEYS[k]!, prev, copy, now, watch) !== null;
+    });
+    for (const k of Object.keys(reads)) if (reads[k]!.here && !compared.includes(k) && reads[k]!.pull === undefined) throw new Error(`the lane wouldn't compare ${k}`);
+    return { out: run(task, reads, { copy, now }), compared };
+  }
+  const onAt = (copy: LineCopy, links: TypedLink[] = [PR]): LineTask => {
+    const task = taskOf({ typedLinks: links });
+    const first = after(task, run(task, { [KEY]: { pull: pull() } }, { copy }));
+    const on = after(first, run(first, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here(copy.commit!) } }, { copy, now: at(HOUR) }));
+    expect(on.delivery?.step).toBe("on_for_users");
+    return on;
+  };
+
+  it("compares code last seen here past its 90 days when the step is held for want of it, so a follow-up pull request reaches On for users", () => {
+    const c1 = copyOf();
+    const c2 = copyOf({ commit: COPY2 });
+    let t = onAt(c1);
+    // Day 100: this copy counts COPY2, and #119 is linked.
+    t = { ...t, typedLinks: [PR, PR2] };
+    let r = laneRun(t, { [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, c2, at(100 * DAY));
+    expect(r.compared).toEqual([]);
+    t = after(t, r.out);
+    // Day 101: #119 merges and is in COPY2. #118 was last seen in COPY, so the step holds at Merged.
+    const merged2 = pull({ state: "merged", merged: true, mergedAt: at(101 * DAY).toISOString(), mergeCommit: "f".repeat(40), headSha: HEAD2 });
+    r = laneRun(t, { [KEY2]: { pull: merged2, checks: checks("merge", "f".repeat(40), "passing"), here: here(COPY2) } }, c2, at(101 * DAY));
+    expect(r.out.delivery?.step).toBe("merged");
+    expect(r.out.nextAt).toBe(at(101 * DAY + DELIVERY_CADENCE.everyRunMs).toISOString());
+    t = after(t, r.out);
+    // The next run compares #118 with COPY2, whatever its age, and the task reaches On for users.
+    r = laneRun(t, { [KEY]: { here: here(COPY2) } }, c2, at(101 * DAY + 10 * MIN));
+    expect(r.compared).toEqual([KEY]);
+    expect(r.out.delivery?.step).toBe("on_for_users");
+    expect(r.out.rows.map((x) => x.moment)).toEqual(["on_for_users"]);
+  });
+
+  it("compares code last seen here past its 90 days when a switch on again finds the step held, on the daily look itself", () => {
+    const on = (commit: string) => copyOf({ commit, switches: { SHARED_NOTEBOOKS_ENABLED: "on" } });
+    const off = copyOf({ commit: COPY2, switches: { SHARED_NOTEBOOKS_ENABLED: "off" } });
+    let t = onAt(on(COPY), [PR, SWITCH]);
+    // Day 95, the daily look: the switch is off, and this copy runs COPY2. Nothing to compare: the step only goes down.
+    let r = laneRun(t, { [KEY]: { reached: { accepted: true } } }, off, at(95 * DAY));
+    expect(r.compared).toEqual([]);
+    expect(r.out.delivery?.step).toBe("in_this_copy");
+    expect(r.out.rows.map((x) => x.moment)).toEqual(["off_for_users"]);
+    t = after(t, r.out);
+    // Day 96: the switch is on again. Code last seen in COPY holds the step, so the look compares it with COPY2.
+    r = laneRun(t, { [KEY]: { here: here(COPY2) } }, on(COPY2), at(96 * DAY));
+    expect(r.compared).toEqual([KEY]);
+    expect(r.out.delivery?.step).toBe("on_for_users");
+    expect(r.out.rows.map((x) => x.moment)).toEqual(["on_for_users"]);
+  });
+
+  it("stops comparing On for users once its 30 day watch ends, so its daily look makes no GitHub call, and the step stays", () => {
+    const t = onAt(copyOf());
+    const c2 = copyOf({ commit: COPY2 });
+    expect(laneRun(t, {}, c2, at(29 * DAY)).compared).toEqual([KEY]);
+    const r = laneRun(t, { [KEY]: { reached: { accepted: true } } }, c2, at(31 * DAY));
+    expect(r.compared).toEqual([]);
+    expect(r.out.delivery?.step).toBe("on_for_users");
+    expect(r.out.rows).toEqual([]);
+    expect(r.out.nextAt).toBe(dailyLook(at(31 * DAY)));
+    // Code not yet here waits 90 days after the merge, whatever the task's step was.
+    const waiting = { ...t.delivery!.prs[0]!, here: { state: "not_yet" as const, since: T0.toISOString(), comparedWith: COPY } };
+    expect(compareDue(PR as PrLink, waiting, c2, at(89 * DAY), watchOf(t, c2))).not.toBeNull();
+    expect(compareDue(PR as PrLink, waiting, c2, at(91 * DAY), watchOf(t, c2))).toBeNull();
   });
 });
 

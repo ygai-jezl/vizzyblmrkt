@@ -4,7 +4,7 @@ import type { DeliveryCopy } from "@/lib/types/deliveryCopy";
 import { typedLinkKey, type DeliveryPr, type DeliveryStep, type Measure, type TypedLink, type WorkCheck, type WorkDelivery } from "../types";
 import { BASELINE_GAP_MS, nextCopy, type BuildFacts, type CopyStep } from "./copy";
 import { lineCopyOf } from "./lane";
-import { checksDue, compareDue, nextDelivery, pullDue, readsFit, type LineCopy, type LineOutcome, type LineTask, type PrFetch } from "./line";
+import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type LineCopy, type LineOutcome, type LineTask, type PrFetch } from "./line";
 
 /**
  * The gap baseline invariant of Work's delivery line (ADR-0038), checked over every short sequence
@@ -584,6 +584,8 @@ function readsFor(
   const nowIso = iso(now);
   const nowDate = new Date(now);
   const reads = new Map<string, PrFetch>();
+  // What the line watches, as planTask reads it from the task as stored.
+  const watch = watchOf(task, copy);
   const whole: boolean[] = [false, false];
   const saw: Aspect[][] = [[], []];
   const saidNow: Reads["said"] = [null, null];
@@ -599,7 +601,7 @@ function readsFor(
     const prev = task.delivery?.prs.find((p) => p.key === key);
     const needPull = pullDue(prev);
     const needChecks = !needPull && prev !== undefined && checksDue(prev, nowDate) !== null;
-    const planned = !needPull && prev !== undefined ? compareDue(link, prev, copy, nowDate) : null;
+    const planned = !needPull && prev !== undefined ? compareDue(link, prev, copy, nowDate, watch) : null;
     const needCompare = planned !== null;
     const asks = needPull || needChecks || needCompare;
     const said = !unsaid[i];
@@ -671,7 +673,7 @@ function readsFor(
       saw[i]!.push("checks");
     }
     // Planned from what the line holds, or from the pull just read.
-    const cmp = needPull ? compareDue(link, { ...pr, here: prev?.here ?? null }, copy, nowDate) : planned;
+    const cmp = needPull ? compareDue(link, { ...pr, here: prev?.here ?? null }, copy, nowDate, watch) : planned;
     let unknown = !cmp && pr.state === "merged" && !said;
     if (cmp) {
       const answer = f?.stage === "compare" ? UNSAID_ANSWER[f.kind] : undefined;

@@ -36,7 +36,7 @@ import { dayIn, zoneOf } from "../schedule";
 import { mapLimit } from "../scope";
 import { typedLinkKey, type DeliveryPr, type DeliveryReadWhy, type DeliveryTool, type TypedLink, type WorkTask } from "../types";
 import { buildFacts, copyDocId, laneStopped, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
-import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, readsFit, type LineCopy, type PrFetch } from "./line";
+import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, readsFit, watchOf, type LineCopy, type LineWatch, type PrFetch } from "./line";
 
 /**
  * Work's delivery lane (ADR-0038), run by the lifecycle tick (src/app/api/admin/lifecycle/tick/
@@ -333,11 +333,11 @@ async function gateFor(run: ReadRun, access: Extract<RepoAccess, { ok: true }>):
 const timeLeft = (run: ReadRun): number => run.deadlineMs - run.clock();
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** What one pull request needs from GitHub this run, from what the line holds. */
-function needsOf(link: PrLink, prev: DeliveryPr | undefined, run: ReadRun): { pull: boolean; checks: boolean; compare: boolean } {
+/** What one pull request needs from GitHub this run, from what the line holds and what it watches. */
+function needsOf(link: PrLink, prev: DeliveryPr | undefined, run: ReadRun, watch: LineWatch): { pull: boolean; checks: boolean; compare: boolean } {
   const pull = pullDue(prev);
   const checks = !pull && prev !== undefined && checksDue(prev, run.now) !== null;
-  const compare = !pull && prev !== undefined && compareDue(link, prev, run.copy, run.now) !== null;
+  const compare = !pull && prev !== undefined && compareDue(link, prev, run.copy, run.now, watch) !== null;
   return { pull, checks, compare };
 }
 
@@ -347,7 +347,7 @@ function failed(why: DeliveryReadWhy, extra: { until?: string | null; account?: 
 }
 
 /** The pull request's reads from GitHub, with a token for its one repository. Every call checks the deadline. */
-async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | undefined, access: Extract<RepoAccess, { ok: true }>): Promise<PrFetch> {
+async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | undefined, access: Extract<RepoAccess, { ok: true }>, watch: LineWatch): Promise<PrFetch> {
   const app = run.app!;
   const tok = await cached(run.tokens, `${access.installationId}:${access.repoId}`, () =>
     deliveryToken(access.installationId, access.repoId, app, run.fetch, { deadline: run.deadlineMs, now: run.clock }),
@@ -402,7 +402,7 @@ async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | und
   }
 
   // Whether this copy runs the merge commit: once for each commit this copy runs.
-  const cmp = compareDue(link, { ...pr, here: prev?.here ?? null }, run.copy, run.now);
+  const cmp = compareDue(link, { ...pr, here: prev?.here ?? null }, run.copy, run.now, watch);
   if (cmp) {
     const r = await compareCommits(owner, name, cmp.base, cmp.head, opts);
     if (r.kind === "slow_down") return stop("slow_down", r.until);
@@ -435,20 +435,24 @@ export interface TaskPlan {
   installationId: number | null;
   /** The task's brand is suspended: not read at all, and looked at again in a day. */
   skip: boolean;
+  /** What the line watches, from the task as listed: its reads are planned from it. */
+  watch: LineWatch;
 }
 
 /**
  * Plan one task's reads: for each pull request that needs GitHub (new or open, merge checks not
- * settled, or this copy's commit changed), where it is read from, or why it can't be. A pull request
+ * settled, or this copy's commit changed while the line watches it), where it is read from, or why
+ * it can't be. A pull request
  * that needs nothing from GitHub is worked out from what the line holds; while it keeps a title, its
  * access is looked at from what YouGrow keeps, with no GitHub call, so the title can be cleared.
  */
 export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> {
   const prs: TaskPlan["prs"] = [];
   let installationId: number | null = null;
+  const watch = watchOf(task, run.copy);
   if (task.brandId) {
     const t = await tenantOf(run, task.brandId);
-    if (t?.status === "suspended") return { task, prs, installationId, skip: true };
+    if (t?.status === "suspended") return { task, prs, installationId, skip: true, watch };
   }
   const seen = new Set<string>();
   for (const l of task.typedLinks) {
@@ -462,7 +466,7 @@ export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> 
       prs.push({ key, link: l, prev, local: null, access: null });
       continue;
     }
-    const needs = needsOf(l, prev, run);
+    const needs = needsOf(l, prev, run, watch);
     if (!needs.pull && !needs.checks && !needs.compare) {
       // Nothing to read on GitHub. A kept title still needs access, looked at from what YouGrow
       // keeps with no GitHub call, so it is cleared 30 days after access ends.
@@ -482,7 +486,7 @@ export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> 
     installationId ??= access.installationId;
     prs.push({ key, link: l, prev, local: null, access });
   }
-  return { task, prs, installationId, skip: false };
+  return { task, prs, installationId, skip: false, watch };
 }
 
 /**
@@ -526,7 +530,7 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
       reads.set(p.key, failed("slow_down", { until: slowUntil }));
       continue;
     }
-    reads.set(p.key, await readFromGitHub(run, p.link, p.prev, p.access));
+    reads.set(p.key, await readFromGitHub(run, p.link, p.prev, p.access, plan.watch));
   }
   for (const r of reads.values()) {
     if (!r.failed) continue;
@@ -710,7 +714,7 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   const plans = await mapLimit(due, 8, (t) =>
     planTask(run, t).catch((err: unknown): TaskPlan => {
       console.warn(`[delivery] task not planned: ${err instanceof Error ? err.message.slice(0, 120) : "error"}`);
-      return { task: t, prs: [], installationId: null, skip: true };
+      return { task: t, prs: [], installationId: null, skip: true, watch: { step: null, lastOnAt: null, held: false } };
     }),
   );
   const groups = new Map<string, TaskPlan[]>();

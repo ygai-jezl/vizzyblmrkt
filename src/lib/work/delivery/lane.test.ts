@@ -266,6 +266,22 @@ describe("a run", () => {
     expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toContain("off_for_users");
   });
 
+  it("compares a line On for users with a new commit only for its 30 day watch, so its daily look after makes no GitHub call", async () => {
+    const t = await addTask();
+    await lane();
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    await lane({ now: () => new Date(NOW.getTime() + 10 * 60_000) });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users" });
+    // A new commit 31 days on: the line is past its watch, so it stays On for users with no compare.
+    const COPY2 = "d".repeat(40);
+    gh.calls = [];
+    const later = new Date(NOW.getTime() + 31 * 24 * 3_600_000);
+    await lane({ now: () => later, facts: { ...FACTS, commit: COPY2 } });
+    expect(repoCalls()).toEqual([]);
+    expect(stored(t)).toMatchObject({ delivery: { step: "on_for_users" }, deliveryNextAt: new Date(later.getTime() + 24 * 3_600_000).toISOString() });
+  });
+
   it("reads what changed while the lane was stopped for days as a baseline: no rows and no moved check", async () => {
     const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
     const t = await addTask({

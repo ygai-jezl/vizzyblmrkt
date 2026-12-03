@@ -1,9 +1,9 @@
 import type { AvailableMeasure, MeasureGap } from "@/lib/metrics/measureReader";
 import { connectedSource, measureOf, type MeasureKey } from "@/lib/metrics/measures";
-import { EVIDENCE_ITEMS, EVIDENCE_VERSION, type BusinessKind, type EvidenceKey, type EvidenceResult, type EvidenceRow, type EvidenceState } from "./evidence";
+import { EVIDENCE_ITEMS, EVIDENCE_VERSION, reachesMonths, type BusinessKind, type EvidenceKey, type EvidenceResult, type EvidenceRow, type EvidenceState } from "./evidence";
 import { heldWords } from "./numberWords";
 import { isTypedAbout, type OutlineId, type SectionKey } from "./types";
-import { EVIDENCE_TOPIC, EVIDENCE_WORDS, NEW_DECK_WORDS, WHERE_WORDS, orList } from "./words";
+import { BLOCK_NAME, EVIDENCE_TOPIC, EVIDENCE_WORDS, NEW_DECK_WORDS, WHERE_WORDS, orList } from "./words";
 
 /**
  * What a deck's readers look for, as a person sees it (RAISE_NUMBERS_ENABLED): New deck's "What we
@@ -27,6 +27,10 @@ export interface EvidenceTile {
   name: string;
   href: string;
   state: "not_shared" | "failed" | "could";
+  /** How it connects ("API token", "Sign in with Google"), when the server knows. */
+  method?: string;
+  /** What it would show a deck: "Monthly recurring revenue, revenue by month and paying customers". */
+  shows: string;
 }
 
 /** What Type it fills in: which registry number it is, its unit, and whether it is a run of months. */
@@ -76,6 +80,8 @@ export interface EvidenceView {
   words: WordNeed[];
   /** Numbers held that no slide leads with, in words, at most 4. */
   alsoHeld: string[];
+  /** Every number held that a slide can ask for, in words, by key and launch or product: Insert a number shows them. */
+  held: Array<{ key: MeasureKey; subjectId?: string; words: string }>;
 }
 
 /** A tool already connected that only needs sharing or checking: New deck lists it even when it only helps. */
@@ -120,11 +126,27 @@ export function whereTitle(key: EvidenceKey, outline: OutlineId, kind: BusinessK
   return WHERE_WORDS.title[key] ?? null;
 }
 
-/** Tools for the pick card: connected but not shared or broken first, then those this copy offers. At most 3. */
-function tilesOf(key: EvidenceKey, measures: readonly AvailableMeasure[]): EvidenceTile[] {
-  const wanted = new Set<MeasureKey>(EVIDENCE_ITEMS[key].measures);
-  const mine: EvidenceTile[] = [];
-  const could: EvidenceTile[] = [];
+/** The numbers a tool would give a deck, from every measure it could read: "Monthly recurring revenue and paying customers". */
+function toolShows(connectorId: string, measures: readonly AvailableMeasure[]): string {
+  const names = new Set<string>();
+  for (const a of measures) {
+    const c = a.coverage;
+    const gives = c && (c.state === "not_connected" ? c.could.some((t) => t.connectorId === connectorId) : c.state !== "measured" && c.connectorId === connectorId);
+    const n = BLOCK_NAME[a.key];
+    if (gives && typeof n === "string") names.add(n);
+  }
+  const list = [...names].map((n, i) => (i ? n.charAt(0).toLowerCase() + n.slice(1) : n));
+  return list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+}
+
+/**
+ * Tools for the pick card: connected but not shared or broken first, then those this copy offers,
+ * at most 3. A tool counts only when its number reaches the months the slide needs (a lender's 12).
+ */
+function tilesOf(row: Pick<EvidenceRow, "key" | "months">, measures: readonly AvailableMeasure[], methodOf?: (connectorId: string) => string | null): EvidenceTile[] {
+  const wanted = new Set<MeasureKey>(EVIDENCE_ITEMS[row.key].measures.filter((m) => reachesMonths(m, row.months)));
+  const mine: Array<Omit<EvidenceTile, "shows">> = [];
+  const could: Array<Omit<EvidenceTile, "shows">> = [];
   for (const a of measures) {
     if (!wanted.has(a.key) || !a.coverage) continue;
     const c = a.coverage;
@@ -132,7 +154,11 @@ function tilesOf(key: EvidenceKey, measures: readonly AvailableMeasure[]): Evide
     else if (c.state === "not_connected") for (const t of c.could) could.push({ connectorId: t.connectorId, name: t.name, href: t.href, state: "could" });
   }
   const out: EvidenceTile[] = [];
-  for (const t of [...mine, ...could]) if (!out.some((x) => x.connectorId === t.connectorId) && out.length < 3) out.push(t);
+  for (const t of [...mine, ...could]) {
+    if (out.some((x) => x.connectorId === t.connectorId) || out.length >= 3) continue;
+    const method = methodOf?.(t.connectorId);
+    out.push({ ...t, ...(method ? { method } : {}), shows: toolShows(t.connectorId, measures) });
+  }
   return out;
 }
 
@@ -191,6 +217,8 @@ export interface ViewOptions {
   now: Date;
   /** An admin: the buttons. A member reads who to ask instead. */
   canEdit: boolean;
+  /** How a connector connects, in words (the server looks it up in the offered connectors). */
+  methodOf?: (connectorId: string) => string | null;
 }
 
 /** Every row a deck wants, with its words and actions, and the counts New deck shows. */
@@ -209,9 +237,11 @@ export function evidenceView(result: EvidenceResult, measures: readonly Availabl
       state: row.state,
       says: saysOf(row, result.outline, result.kind, opts.now),
       actions: opts.canEdit ? actions : [],
-      ...(!opts.canEdit && missing && actions.length ? { member: row.state === "not_shared" || row.state === "failed" ? EVIDENCE_WORDS.member.share : EVIDENCE_WORDS.member.add } : {}),
+      ...(!opts.canEdit && missing && actions.length
+        ? { member: row.state === "not_shared" ? EVIDENCE_WORDS.member.share : row.state === "failed" ? EVIDENCE_WORDS.member.check : EVIDENCE_WORDS.member.add }
+        : {}),
       where,
-      tiles: where ? tilesOf(row.key, measures) : [],
+      tiles: where ? tilesOf(row, measures, opts.methodOf) : [],
       typeAs,
       toAdd: missing && (row.priority === "expected" || NOW_STATES.has(row.state)),
     };
@@ -228,7 +258,21 @@ export function evidenceView(result: EvidenceResult, measures: readonly Availabl
     toAdd: toAdd.size + words.length,
     words,
     alsoHeld: result.alsoHeld.slice(0, 4).map((a) => heldWords(a, opts.now)),
+    held: heldNumbers(result, opts.now),
   };
+}
+
+/** Each number a slide can ask for that the brand holds now, once, in words. */
+function heldNumbers(result: EvidenceResult, now: Date): EvidenceView["held"] {
+  const out: EvidenceView["held"] = [];
+  const seen = new Set<string>();
+  for (const a of [...result.rows.flatMap((r) => r.offered), ...result.alsoHeld]) {
+    const k = `${a.key}|${a.value.subject?.id ?? ""}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ key: a.key, ...(a.value.subject ? { subjectId: a.value.subject.id } : {}), words: heldWords(a, now) });
+  }
+  return out;
 }
 
 /** One row per item, its first place in the outline: what New deck lists. */

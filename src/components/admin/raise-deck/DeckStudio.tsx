@@ -181,18 +181,18 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
    * The tool a person names on the pick card, kept on the Need. With nothing else changed it is
    * saved now; otherwise it joins the changes and goes with Save.
    */
-  async function noteTool(needId: string, tool: string): Promise<string | null> {
+  async function noteTool(needId: string, tool: string): Promise<{ error: string } | { staged: boolean }> {
     const next = slides.map((s, i) => (i === index ? withWanted(s, needId, tool) : s));
     if (dirty) {
       setSlides(next);
-      return null;
+      return { staged: true };
     }
     const r = await saveDeck(view.id, saveBody(view.version, title, next));
     if (r.ok && r.data.doc) {
       adopt(r.data.doc);
-      return null;
+      return { staged: false };
     }
-    return saveMessageFor(r.data.error);
+    return { error: saveMessageFor(r.data.error) };
   }
 
   function needAction(needId: string, row: EvidenceViewRow, action: EvidenceAction) {

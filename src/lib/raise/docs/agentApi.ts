@@ -4,7 +4,7 @@ import { measureOf } from "@/lib/metrics/measures";
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { AGENT_LIMIT, byLabel, overLimit } from "./adminApi";
+import { AGENT_LIMIT, byLabel, connectorMethods, overLimit } from "./adminApi";
 import { deckChecks } from "./checks";
 import type { MenuLine } from "./evidence";
 import { evidenceView, uniqueRows, type EvidenceView, type EvidenceViewRow } from "./evidenceView";
@@ -76,7 +76,8 @@ export function evidenceOut(r: EvidenceViewRow) {
     state: r.state,
     says: r.says,
     ...(link ? { link } : {}),
-    ...(r.tiles.length > 1 || (!link && r.tiles.length) ? { tools: r.tiles.map((t) => ({ name: t.name, link: t.href })) } : {}),
+    // The tools that could give it, only where the person can act on them (an admin's Where does it live?).
+    ...(r.actions.some((a) => a.kind === "where") && r.tiles.length ? { tools: r.tiles.map((t) => ({ name: t.name, link: t.href, ...(t.shows ? { shows: t.shows } : {}) })) } : {}),
     ...(r.typeAs ? { typeAs: r.typeAs.about, ...(r.typeAs.series ? { byMonth: true } : {}) } : {}),
     ...(r.member ? { member: r.member } : {}),
   };
@@ -108,7 +109,7 @@ async function kindFor(ctx: TenantContext, r: MetricReader, deps: AgentDeps) {
 async function deckEvidence(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps: AgentDeps): Promise<{ numbers: ReturnType<typeof numberOut>[]; evidence: EvidenceView } | null> {
   try {
     const menu = await numberMenu(r, { outline: doc.outline.id, kind: await kindFor(ctx, r, deps), typed: typedAbouts(doc.current.slides) });
-    return { numbers: menu.lines.map(numberOut), evidence: evidenceView(menu.evidence, menu.measures, { now: r.now, canEdit: ctx.role === "admin" }) };
+    return { numbers: menu.lines.map(numberOut), evidence: evidenceView(menu.evidence, menu.measures, { now: r.now, canEdit: ctx.role === "admin", methodOf: connectorMethods() }) };
   } catch {
     return null;
   }
@@ -221,7 +222,7 @@ export async function agentRaiseEvidence(ctx: TenantContext, outline: string, de
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
   try {
     const { measures, evidence } = await outlineMenus(reader, await kindFor(ctx, reader, deps), [outline as OutlineId]);
-    const view = evidenceView(evidence[0]!, measures, { now, canEdit: ctx.role === "admin" });
+    const view = evidenceView(evidence[0]!, measures, { now, canEdit: ctx.role === "admin", methodOf: connectorMethods() });
     const rows = uniqueRows(view);
     return {
       status: 200,

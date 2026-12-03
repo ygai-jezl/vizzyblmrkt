@@ -16,7 +16,8 @@ const { WhatWeCanShow } = await import("./WhatWeCanShow");
 const { WhereTiles, toolRefusal } = await import("./WhereItLives");
 const { SlideView, needWords, rowForNeed } = await import("./SlideView");
 const { TabBody } = await import("./SideTabs");
-const { groupsOf, monthsFor, pasteRows, typedChoices, windowOptions } = await import("./InsertNumberMenu");
+const { groupsOf, monthsFor, pasteRows, splitLine, typedChoices, windowOptions } = await import("./InsertNumberMenu");
+const { monthOfLabel } = await import("@/lib/raise/docs/text");
 
 const decode = (html: string) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const words = (html: string) => decode(html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -156,15 +157,28 @@ describe("Insert a number, grouped", () => {
     ]);
     const months = monthsFor("monthlyRevenue", NOW);
     expect(pasteRows("4100\n4800\nnot a number\n5200", months)).toEqual([
-      { label: "Aug 2026", value: "4100", month: "2026-08" },
-      { label: "Sep 2026", value: "4800", month: "2026-09" },
-      { label: "Oct 2026", value: "5200", month: "2026-10" },
+      { label: "Aug 2026", value: "4100" },
+      { label: "Sep 2026", value: "4800" },
+      { label: "Oct 2026", value: "5200" },
     ]);
+    // A month and a figure with a comma between, three digit figures and quoted ones.
+    expect(pasteRows('Jan 2026,450\nFeb 2026,"4,100"', months)).toEqual([
+      { label: "Jan 2026", value: "450" },
+      { label: "Feb 2026", value: "4100" },
+    ]);
+    expect(splitLine("Week 3 4,100")).toEqual({ label: "Week 3", value: 4100 });
+    expect(splitLine("Q1,450")).toEqual({ label: "Q1", value: 450 });
     expect(pasteRows("nothing here", months)).toEqual([]);
     expect(pasteRows("Oct 2026,5200\nNov 2026, 5,900", [])).toEqual([
       { label: "Oct 2026", value: "5200" },
       { label: "Nov 2026", value: "5900" },
     ]);
+  });
+});
+
+describe("a month's label", () => {
+  it("names the month a run of months is for: its last label's", () => {
+    expect(["Oct 2026", "October 2026", "Sept 2026", "2026-6", "6/2026", "Junk 2026", "Oct", "Week 3"].map(monthOfLabel)).toEqual(["2026-10", "2026-10", "2026-09", "2026-06", "2026-06", null, null, null]);
   });
 });
 

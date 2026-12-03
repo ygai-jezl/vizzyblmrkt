@@ -205,6 +205,8 @@ export interface EvidenceRow {
   tools?: EvidenceTool[];
   /** not_set_up: why there is nothing yet (no launch, no product, no last_active_at...). */
   why?: MeasureGap;
+  /** A source must reach this many whole months to count (a lender's 12 months of sales). */
+  months?: MeasureMonths;
 }
 
 export interface EvidenceInput {
@@ -244,12 +246,12 @@ function askOf(item: EvidenceItem, voice: Voice, label: string): string {
 const subjectKey = (a: AvailableMeasure) => `${a.key}|${a.value.subject?.id ?? ""}`;
 const isHeld = (a: AvailableMeasure) => a.state === "held" || a.state === "readable";
 
-/** Whether a measure can reach the window a want needs: a lender's 12 months of sales. */
-function reaches(key: MeasureKey, want: Want): boolean {
-  if (!want.months) return true;
-  const e = measureOf(key);
-  return (e.windows?.months ?? []).some((m) => m >= want.months!);
+/** Whether a measure can reach the months a want needs: a lender's 12 months of sales. */
+export function reachesMonths(key: MeasureKey, months: MeasureMonths | undefined): boolean {
+  if (!months) return true;
+  return (measureOf(key).windows?.months ?? []).some((m) => m >= months);
 }
+const reaches = (key: MeasureKey, want: Want) => reachesMonths(key, want.months);
 
 /** A number a connected tool gives, not YouGrow's own records. */
 const fromTool = (key: MeasureKey) => connectedSource(measureOf(key)) !== null && ownSource(measureOf(key)) === null;
@@ -318,7 +320,7 @@ export function resolveEvidence(input: EvidenceInput): EvidenceResult {
       if (label === null) continue;
       const item = EVIDENCE_ITEMS[want.item];
       const got = stateOf(item, want, item.measures.flatMap((k) => byKey.get(k) ?? []), typed, shadowed);
-      found.push({ want, row: { key: want.item, section, label, ask: askOf(item, voice, label), priority: want.expected === true ? "expected" : "helps", ...got } });
+      found.push({ want, row: { key: want.item, section, label, ask: askOf(item, voice, label), priority: want.expected === true ? "expected" : "helps", ...(want.months ? { months: want.months } : {}), ...got } });
     }
     // Demand on a pre-seed traction slide is expected only when nothing else there is held or typed.
     const other = found.some(({ want, row }) => want.expected !== "alone" && (row.state === "held" || row.state === "typed"));

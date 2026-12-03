@@ -759,7 +759,8 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           break;
         }
         update(id, (x) => ({ ...x, needs: x.needs.map((n) => (n.id === need.id ? { ...n, wanted: op.tool } : n)) }));
-        wanted.push({ evidence: op.evidence, tool: op.tool });
+        // Logged only when it changes, as a save from the pick card is.
+        if (need.wanted !== op.tool) wanted.push({ evidence: op.evidence, tool: op.tool });
         break;
       }
     }

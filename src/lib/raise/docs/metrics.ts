@@ -17,7 +17,7 @@ import { measureOf, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/
 import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
 import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult, type MenuLine } from "./evidence";
 import { isRaiseNumbersEnabled } from "./flags";
-import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, periodWordsFor, typedPeriodWords } from "./text";
+import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, monthOfLabel, periodWordsFor, typedPeriodWords } from "./text";
 import { MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
 import { blockName, measurePeriodWords } from "./numberWords";
 import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS } from "./words";
@@ -301,7 +301,14 @@ export function typedBlock(
   const about = input.about ? measureOf(input.about) : null;
   // RAISE_NUMBERS_ENABLED: an amount that is a month's, typed with no month, is for the last full one,
   // so the day it was typed never reads as its month.
-  const period = input.period ?? (isRaiseNumbersEnabled() && !none && input.about && MONTH_AMOUNTS.has(input.about) ? lastFullMonth(now) : undefined);
+  // A run of months is for its last label's month ("Jun 2026"), never the last full month by default.
+  const period =
+    input.period ??
+    (series.length
+      ? (monthOfLabel(series[series.length - 1]!.label) ?? undefined)
+      : isRaiseNumbersEnabled() && !none && input.about && MONTH_AMOUNTS.has(input.about)
+        ? lastFullMonth(now)
+        : undefined);
   return compact({
     id: input.id ?? newId("mb"),
     meaning: "typed" as const,
@@ -393,15 +400,15 @@ export async function businessKind(reader: MetricReader, run: string | null | un
  * so it never calls one), with the numbers a draft may ask for. `typed`: what the deck's typed
  * numbers say they are.
  */
-export async function numberMenu(reader: MetricReader, ask: { outline: OutlineId; kind: BusinessKind; typed?: readonly MeasureKey[] }): Promise<NumberMenu> {
-  const measures = await availableMeasures(reader.measures);
+export async function numberMenu(reader: MetricReader, ask: { outline: OutlineId; kind: BusinessKind; typed?: readonly MeasureKey[]; fresh?: boolean }): Promise<NumberMenu> {
+  const measures = await availableMeasures(reader.measures, { fresh: ask.fresh });
   const evidence = resolveEvidence({ outline: ask.outline, kind: ask.kind, measures, typed: ask.typed });
   return { evidence, lines: menuOf(evidence), measures };
 }
 
 /** New deck: what each outline's readers look for, from one read of what the brand holds. */
-export async function outlineMenus(reader: MetricReader, kind: BusinessKind, outlines: readonly OutlineId[]): Promise<{ measures: AvailableMeasure[]; evidence: EvidenceResult[] }> {
-  const measures = await availableMeasures(reader.measures);
+export async function outlineMenus(reader: MetricReader, kind: BusinessKind, outlines: readonly OutlineId[], opts: { fresh?: boolean } = {}): Promise<{ measures: AvailableMeasure[]; evidence: EvidenceResult[] }> {
+  const measures = await availableMeasures(reader.measures, { fresh: opts.fresh });
   return { measures, evidence: outlines.map((outline) => resolveEvidence({ outline, kind, measures })) };
 }
 

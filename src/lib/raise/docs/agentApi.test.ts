@@ -154,6 +154,6 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     const body = (await agentRaiseEvidence(ACME_MEMBER, "investor_seed", on())).body as { toAdd: Array<Record<string, unknown>> };
     const burn = body.toAdd.find((r) => r.key === "burn_runway")!;
     expect(burn.member).toBe("Ask an admin to add it.");
-    expect(body.toAdd.every((r) => r.link === undefined)).toBe(true);
+    expect(body.toAdd.every((r) => r.link === undefined && r.tools === undefined)).toBe(true);
   });
 });

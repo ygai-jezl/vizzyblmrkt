@@ -6,7 +6,7 @@ import { measureOf, type MeasureKey } from "@/lib/metrics/measures";
 import { pendingServerBlock, typedLocalBlock, type PendingRequest } from "@/lib/raise/docs/edit";
 import type { MenuLine } from "@/lib/raise/docs/evidence";
 import { uniqueRows, type EvidenceView, type TypeAs } from "@/lib/raise/docs/evidenceView";
-import { lastFullMonth, lastMonths, typedPeriodWords } from "@/lib/raise/docs/text";
+import { lastFullMonth, lastMonths, monthOfLabel, typedPeriodWords } from "@/lib/raise/docs/text";
 import { CURRENCIES, MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, TYPED_ABOUT, type MetricBlock, type SectionKey } from "@/lib/raise/docs/types";
 import { BLOCK_NAME, EDITOR_WORDS, NUMBER_DIALOG, TYPED_LINES } from "@/lib/raise/docs/words";
 import { typedValue } from "./InsertNumberDialog";
@@ -15,7 +15,7 @@ const FIELD = "w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm d
 const GROUP = "text-xs font-medium uppercase tracking-wide text-neutral-500";
 
 type Currency = (typeof CURRENCIES)[number];
-type Row = { label: string; value: string; month?: string };
+type Row = { label: string; value: string };
 
 /** One way to read a number: one figure over a window, or a chart by week or month. */
 export interface WindowOption {
@@ -69,27 +69,46 @@ export function monthsFor(about: MeasureKey | null, now: Date): string[] {
 }
 
 /**
- * Rows pasted from a sheet: "Oct 2026<tab>5,200", "Oct 2026, 5200" or just "5200" a line. Numbers
- * only take the months in order. Lines with no number are left out.
+ * One pasted line as a label and a figure. A tab or a semicolon splits columns. Otherwise a month
+ * first ("Jan 2026,450", "Oct 2026, 5,900"), else a label up to where the rest is one figure ("Week
+ * 3 4,100", "Q1,450"), or a figure on its own ("4,100").
+ */
+export function splitLine(line: string): { label: string; value: number | null } {
+  const cols = line.includes("\t") ? line.split("\t") : line.includes(";") ? line.split(";") : null;
+  if (cols) {
+    const parts = cols.map((p) => p.trim()).filter(Boolean);
+    return { label: parts.slice(0, -1).join(" ").slice(0, 24), value: typedValue(parts[parts.length - 1] ?? "") };
+  }
+  if (!/[A-Za-z]/.test(line)) return { label: "", value: typedValue(line) };
+  // A month first ("Jan 2026", "2026-01", "01/2026"), then its figure.
+  const month = /^([A-Za-z]{3,9}\.?\s+\d{4}|\d{4}-\d{1,2}|\d{1,2}\/\d{4})[\s,:]+(.+)$/.exec(line.trim());
+  if (month && monthOfLabel(month[1]!)) return { label: month[1]!.slice(0, 24), value: typedValue(month[2]!) };
+  // Any other label: up to the first comma or space after which the rest is one figure with no spaces.
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] !== "," && line[i] !== " ") continue;
+    const label = line.slice(0, i).trim().replace(/,$/, "");
+    const rest = line.slice(i + 1).trim();
+    const value = typedValue(rest);
+    if (/[A-Za-z]/.test(label) && value !== null && !/\s/.test(rest.replace(/^["£$€]\s*/, ""))) return { label: label.slice(0, 24), value };
+  }
+  return { label: line.trim().slice(0, 24), value: null };
+}
+
+/**
+ * Rows pasted from a sheet: "Oct 2026<tab>5,200", "Oct 2026,5200" or just "5200" a line. Figures on
+ * their own take the months in order. Lines with no figure are left out; at most the last 12 stay.
  */
 export function pasteRows(text: string, months: readonly string[]): Row[] {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const out: Row[] = [];
-  for (const line of lines) {
-    // A tab or a semicolon splits columns; else a comma that isn't a thousands one ("4,100").
-    const parts = (line.includes("\t") ? line.split("\t") : line.includes(";") ? line.split(";") : line.split(/,(?!\d{3}(?:\D|$))/)).map((p) => p.trim()).filter(Boolean);
-    const value = typedValue(parts[parts.length - 1] ?? "");
-    if (value === null) continue;
-    const label = parts.length > 1 ? parts.slice(0, -1).join(" ").slice(0, 24) : "";
-    out.push({ label, value: String(value) });
-  }
-  // Numbers only, oldest first: they take the last months in order.
-  const named = out.every((r) => r.label);
-  if (!named) {
-    const last = months.slice(-out.length);
-    return out.slice(-L.series).map((r, i) => ({ label: typedPeriodWords(last[i] ?? months[months.length - 1]!, false), value: r.value, month: last[i] }));
-  }
-  return out.slice(-L.series);
+  const got = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map(splitLine)
+    .filter((r): r is { label: string; value: number } => r.value !== null);
+  if (got.every((r) => r.label)) return got.slice(-L.series).map((r) => ({ label: r.label, value: String(r.value) }));
+  // Figures only, oldest first: they take the last months in order.
+  const last = months.slice(-Math.min(got.length, L.series));
+  return got.slice(-L.series).map((r, i) => ({ label: typedPeriodWords(last[i] ?? months[months.length - 1]!, false), value: String(r.value) }));
 }
 
 export interface InsertNumberMenuProps {
@@ -127,7 +146,7 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
   const [from, setFrom] = useState("");
   const [several, setSeveral] = useState(preset?.series === true);
   const months = monthsFor(preset?.about ?? null, now);
-  const [rows, setRows] = useState<Row[]>(() => months.map((m) => ({ label: typedPeriodWords(m, false), value: "", month: m })));
+  const [rows, setRows] = useState<Row[]>(() => months.map((m) => ({ label: typedPeriodWords(m, false), value: "" })));
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +165,7 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
     if (k) {
       setName(BLOCK_NAME[k] as string);
       const next = monthsFor(k, now);
-      setRows(next.map((m) => ({ label: typedPeriodWords(m, false), value: "", month: m })));
+      setRows(next.map((m) => ({ label: typedPeriodWords(m, false), value: "" })));
     }
   }
 
@@ -165,10 +184,11 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
       };
       return onInsert(pendingServerBlock(req));
     }
-    const series = several ? rows.map((r) => ({ label: r.label.trim(), value: typedValue(r.value), month: r.month })).filter((r) => r.label && r.value !== null) : [];
+    const series = several ? rows.map((r) => ({ label: r.label.trim(), value: typedValue(r.value) })).filter((r) => r.label && r.value !== null) : [];
     const figure = several ? (series.at(-1)?.value ?? null) : typedValue(value);
     if (!name.trim() || figure === null) return setError(EDITOR_WORDS.typedMissing);
-    const lastMonth = several ? series.at(-1)?.month : monthly ? period : undefined;
+    // A run of months is for its last label's month, as typed or pasted ("Jun 2026"); one amount for the month chosen.
+    const lastMonth = several ? (monthOfLabel(series.at(-1)?.label ?? "") ?? undefined) : monthly ? period : undefined;
     onInsert(
       typedLocalBlock({
         name,
@@ -202,9 +222,10 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
       </span>
     </label>
   );
+  const heldWordsOf = (l: MenuLine) => evidence?.held.find((h) => h.key === l.key && (h.subjectId ?? null) === (l.launchId ?? l.productId ?? null))?.words;
   const lineRadio = (l: MenuLine) => (
     <div key={l.ref} className="space-y-1">
-      {radio(l.ref, lineName(l))}
+      {radio(l.ref, lineName(l), heldWordsOf(l))}
       {pick === l.ref && windows.length > 1 ? (
         <select aria-label={lineName(l)} value={win} onChange={(e) => setWin(Number(e.target.value))} className={`${FIELD} ml-6 w-auto`}>
           {windows.map((w, i) => (

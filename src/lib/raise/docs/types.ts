@@ -32,7 +32,8 @@ export const RAISE_DOC_LIMITS = {
   typedName: 60,
   typedFrom: 60,
   wanted: 60,
-  quote: 200,
+  /** Room for 12 months said in one message. */
+  quote: 400,
   note: 200,
   series: 12,
   sources: 30,

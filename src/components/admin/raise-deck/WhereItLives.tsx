@@ -14,8 +14,8 @@ export interface WhereItLivesProps {
   onType?: () => void;
   /** The studio: Not yet dismisses the Need on this deck. */
   onNotYet?: () => void;
-  /** The studio: keeps the tool on the Need. Answers an error to show, or null when it was kept. */
-  onSend?: (tool: string) => Promise<string | null>;
+  /** The studio: keeps the tool on the Need. Answers an error to show, or whether it waits for Save. */
+  onSend?: (tool: string) => Promise<{ error: string } | { staged: boolean }>;
 }
 
 const TILE = "flex w-full flex-col items-start gap-0.5 rounded-md border border-neutral-300 p-3 text-left text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
@@ -33,7 +33,10 @@ export function WhereTiles({ row, onType, onNotYet }: { row: EvidenceViewRow; on
       {row.tiles.map((t) => (
         <a key={t.connectorId} href={t.href} target="_blank" rel="noopener noreferrer" className={TILE} data-tile={t.connectorId}>
           <span className="font-medium">{t.name}</span>
-          <span className="text-xs text-neutral-500">{t.state === "not_shared" ? WHERE_WORDS.connected : t.state === "failed" ? WHERE_WORDS.failed : WHERE_WORDS.could}</span>
+          <span className="text-xs text-neutral-500">
+            {t.state === "not_shared" ? WHERE_WORDS.connected : t.state === "failed" ? WHERE_WORDS.failed : t.method ? `${t.method} · ${WHERE_WORDS.could}` : WHERE_WORDS.could}
+          </span>
+          {t.shows ? <span className="text-xs text-neutral-600 dark:text-neutral-400">{t.shows}</span> : null}
         </a>
       ))}
       {row.typeAs ? (
@@ -69,7 +72,7 @@ export function WhereTiles({ row, onType, onNotYet }: { row: EvidenceViewRow; on
 export function WhereItLives({ row, onClose, onType, onNotYet, onSend }: WhereItLivesProps) {
   const [tool, setTool] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [noted, setNoted] = useState<string | null>(null);
+  const [noted, setNoted] = useState<{ tool: string; staged: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   if (!row) return null;
   const sales = row.where === WHERE_WORDS.sales;
@@ -82,10 +85,10 @@ export function WhereItLives({ row, onClose, onType, onNotYet, onSend }: WhereIt
     if (refused) return setError(refused);
     setBusy(true);
     setError(null);
-    const failed = await onSend(t);
+    const got = await onSend(t);
     setBusy(false);
-    if (failed) return setError(failed);
-    setNoted(t);
+    if ("error" in got) return setError(got.error);
+    setNoted({ tool: t, staged: got.staged });
     setTool("");
   }
 
@@ -122,7 +125,7 @@ export function WhereItLives({ row, onClose, onType, onNotYet, onSend }: WhereIt
             ) : null}
             {noted ? (
               <p role="status" className="text-xs text-green-700 dark:text-green-400">
-                {WHERE_WORDS.noted(noted)}
+                {noted.staged ? WHERE_WORDS.notedUnsaved(noted.tool) : WHERE_WORDS.noted(noted.tool)}
               </p>
             ) : null}
           </form>

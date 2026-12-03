@@ -244,7 +244,7 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
           <H2 id="evidence">What investors and lenders look for</H2>
           <P>
             Each kind of deck has a list of what its readers look for, slide by slide. An expected one that the draft can&apos;t show
-            becomes the slide&apos;s first Needs. One that helps goes on the slide when YouGrow holds it. The lists come from what
+            becomes the slide&apos;s first Needs. One that helps can go on the slide when YouGrow holds it. The lists come from what
             investors and lenders publish about what they read: a16z, Y Combinator, SaaStr, Maveron, NatWest, the US Small Business
             Administration and Start Up Loans.
           </P>
@@ -255,17 +255,17 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
             A shop&apos;s investor deck asks for sales by month in place of monthly recurring revenue. When you haven&apos;t said what
             you run in <Open href={NEW_DECK_WORDS.settingsHref}>Settings</Open>, YouGrow goes by whether you have a product connected.
           </P>
-          <P>Each item has one state, and says what to do:</P>
+          <P>Each item says where it stands and what to do:</P>
           <Pairs
-            head={["State", "What it says"]}
+            head={["When", "What it says"]}
             rows={[
-              [EVIDENCE_WORDS.state.held, "The number, what it counts and when, such as \"Clicks from Google Search: 2,140, 28 days to 26 Nov, from Search Console\"."],
-              [EVIDENCE_WORDS.state.typed, EVIDENCE_WORDS.typed],
-              [EVIDENCE_WORDS.state.not_shared, EVIDENCE_WORDS.shareTo("Google Analytics", "visits to your website")],
-              [EVIDENCE_WORDS.state.failed, EVIDENCE_WORDS.checkTo("Search Console", "clicks from Google Search")],
-              [EVIDENCE_WORDS.state.not_connected, EVIDENCE_WORDS.connectTo("Stripe", "monthly recurring revenue")],
-              [EVIDENCE_WORDS.state.not_set_up, EVIDENCE_WORDS.setUp.no_product],
-              [EVIDENCE_WORDS.state.type_only, `${EVIDENCE_WORDS.nothingReads("revenue")} ${NEW_DECK_WORDS.typeAfter}`],
+              ["YouGrow holds it", "The number, what it counts and when, such as \"Clicks from Google Search: 2,140, 28 days to 26 Nov, from Search Console\"."],
+              ["You typed it on this deck", EVIDENCE_WORDS.typed],
+              ["A tool gives it, but only admins can read it", EVIDENCE_WORDS.shareTo("Google Analytics", "visits to your website")],
+              ["The tool that gives it couldn't be read", EVIDENCE_WORDS.checkTo("Search Console", "clicks from Google Search")],
+              ["A tool you haven't connected gives it", EVIDENCE_WORDS.connectTo("Stripe", "monthly recurring revenue")],
+              ["There is nothing to count yet", EVIDENCE_WORDS.setUp.no_product],
+              ["Nothing in YouGrow reads it", `${EVIDENCE_WORDS.nothingReads("revenue")} ${NEW_DECK_WORDS.typeAfter}`],
             ]}
           />
 
@@ -277,16 +277,19 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
           <UL>
             <li>
               <strong>{EVIDENCE_WORDS.action.connect("Stripe")}</strong>, <strong>{EVIDENCE_WORDS.action.share("Google Analytics")}</strong> or{" "}
-              <strong>{EVIDENCE_WORDS.action.check("Search Console")}</strong> opens Connected in a new tab. When you come back to the
-              deck, it reads what YouGrow holds again, and your unsaved changes stay.
+              <strong>{EVIDENCE_WORDS.action.check("Search Console")}</strong> opens in a new tab: the tool&apos;s page to connect it,
+              or your connection on Connected to share or check it. When you come back to the deck, it reads what YouGrow holds again,
+              and your unsaved changes stay.
             </li>
             <li>
               A new connection starts with only admins. Share it with your team and Vizzy, or the deck can&apos;t use it: see{" "}
               <Open href="/help/connected-data#who-can-read">who can read it</Open>.
             </li>
             <li>
-              <strong>{EVIDENCE_WORDS.action.where}</strong> shows the tools that could give it, ones you have connected first, then{" "}
-              <strong>{WHERE_WORDS.typeTile}</strong> and <strong>{WHERE_WORDS.notYet}</strong>, which leaves it off this deck.
+              <strong>{EVIDENCE_WORDS.action.where}</strong> shows the tools that could give it, ones you have connected first, each
+              with how it connects and what it would show, then <strong>{WHERE_WORDS.typeTile}</strong> and{" "}
+              <strong>{WHERE_WORDS.notYet}</strong>, which leaves it off this deck. Lenders want 12 months, so a tool that reads fewer
+              isn&apos;t offered for sales by month.
             </li>
             <li>
               <strong>{EVIDENCE_WORDS.action.typeIt}</strong> opens <strong>{NUMBER_DIALOG.title}</strong> with{" "}
@@ -298,8 +301,9 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
               For loan repayments, <strong>{EVIDENCE_WORDS.action.none}</strong> puts None on the slide when you have no loans.
             </li>
             <li>
-              Not on the list? Type its name under <strong>{WHERE_WORDS.notListed}</strong>. It is kept on the deck&apos;s Needs, and
-              the team that runs your copy of YouGrow sees which tools people ask for, never your words. Never paste a key there.
+              Not on the list? Type its name under <strong>{WHERE_WORDS.notListed}</strong>. It is kept on the deck&apos;s Needs (with
+              other unsaved changes, it goes with <strong>{STUDIO_WORDS.save}</strong>), and the team that runs your copy of YouGrow
+              sees which tools people ask for, never your words. Never paste a key there.
             </li>
             <li>
               <strong>{NUMBER_DIALOG.title}</strong> groups the numbers: {NUMBER_DIALOG.forSlide}, {NUMBER_DIALOG.more},{" "}

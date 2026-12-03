@@ -274,7 +274,7 @@ export const NUMBER_DIALOG = {
 /** One line under each number a person can type, in "What it shows". */
 export const TYPED_LINES: Partial<Record<MeasureKey, string>> = {
   mrr: "What active subscriptions bring in each month",
-  arr: "Monthly recurring revenue for a year",
+  arr: "Recurring revenue you have contracted for a year",
   monthlyRevenue: "What came in each month",
   payingCustomers: "Customers paying now",
   retainedShare: "The share still using it 3 months after they started",
@@ -612,15 +612,6 @@ export const EVIDENCE_TOPIC: Readonly<Record<string, { any: string; sales?: stri
 
 /** Each item's state, its sentence and its actions: on New deck, on a slide's Needs and in Vizzy's answers. */
 export const EVIDENCE_WORDS = {
-  state: {
-    held: "Ready",
-    typed: "Typed on this deck",
-    failed: "Couldn't be read",
-    not_shared: "Connected, not shared yet",
-    not_connected: "Not connected",
-    not_set_up: "Nothing yet",
-    type_only: "Type it",
-  },
   expected: { investor: "Investors expect this", lender: "Lenders expect this" },
   helps: "Helps",
   connectTo: (tools: string, what: string) => `Connect ${tools} to show ${what}.`,
@@ -652,7 +643,7 @@ export const EVIDENCE_WORDS = {
     share: (tool: string) => `Share ${tool}`,
     check: (tool: string) => `Check ${tool}`,
   },
-  member: { share: "Ask an admin to share it.", add: "Ask an admin to add it." },
+  member: { share: "Ask an admin to share it.", check: "Ask an admin to check it.", add: "Ask an admin to add it." },
   /** A Needs callout's second sentence for an item the readers expect. */
   expectsIt: (audience: "investor" | "lender", stage: "pre_seed" | "seed" | "loan") =>
     audience === "lender" ? "Lenders expect it." : stage === "seed" ? "Investors at seed expect it." : "Investors at pre-seed expect it.",
@@ -709,6 +700,8 @@ export const WHERE_WORDS = {
   placeholderSales: "Such as your till, Square or Xero",
   send: "Send",
   noted: (tool: string) => `Thanks. We noted ${tool} for this deck.`,
+  /** The deck has other unsaved changes: the tool goes with them on Save. */
+  notedUnsaved: (tool: string) => `Noted ${tool}. Save your changes to keep it.`,
   key: "That looks like a key. Never paste keys here.",
   close: "Close",
 } as const;

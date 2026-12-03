@@ -25,7 +25,7 @@ describe("what a deck can show, as a person sees it", () => {
       { kind: "type", label: "Type it" },
     ]);
     expect(mrr.where).toBe("Where do your revenue numbers live?");
-    expect(mrr.tiles).toEqual([{ connectorId: "stripe", name: "Stripe", href: "/admin/account/connections/stripe", state: "could" }]);
+    expect(mrr.tiles).toEqual([{ connectorId: "stripe", name: "Stripe", href: "/admin/account/connections/stripe", state: "could", shows: "Monthly recurring revenue, revenue by month and paying customers" }]);
     expect(mrr.typeAs).toEqual({ about: "mrr", unit: "money", series: false });
     expect(mrr.toAdd).toBe(true);
   });
@@ -73,12 +73,33 @@ describe("what a deck can show, as a person sees it", () => {
     expect(uniqueRows(v).filter((r) => r.key === "active_users")).toHaveLength(1);
   });
 
+  it("says how a tool connects when the server knows, and offers a lender no tool that can't reach 12 months", () => {
+    const measures = acme();
+    const v = evidenceView(resolveEvidence({ outline: "investor_seed", kind: "app", measures }), measures, { now: NOW, canEdit: true, methodOf: (id) => (id === "stripe" ? "API token" : null) });
+    expect(at(v, "recurring_revenue").tiles[0]).toMatchObject({ name: "Stripe", method: "API token" });
+    expect(at(v, "visits").tiles[1]).not.toHaveProperty("method");
+    // Stripe is offered, but revenue by month reaches 3 months and lenders want 12.
+    const fernhill = FERNHILL.map((a) => (a.key === "monthlyRevenue" ? { ...a, coverage: { kind: a.key, state: "not_connected" as const, could: [{ connectorId: "stripe", name: "Stripe", href: "/admin/account/connections/stripe", siteOnly: false }] } } : a));
+    const sales = at(view(fernhill, "lender_loan", "shop"), "monthly_revenue");
+    expect(sales.tiles).toEqual([]);
+    expect(sales.says).toBe(EVIDENCE_WORDS.lenderMonths);
+  });
+
+  it("lists every number held, in words, by key and launch or product, for Insert a number", () => {
+    const v = view(acme());
+    expect(v.held.find((h) => h.key === "activeProductUsers")).toEqual({ key: "activeProductUsers", subjectId: "pc_acme", words: expect.stringMatching(/^Active people on Acme app: 188, /) });
+    expect(new Set(v.held.map((h) => `${h.key}|${h.subjectId ?? ""}`)).size).toBe(v.held.length);
+  });
+
   it("gives a member who to ask in place of the buttons", () => {
     const v = view(acme(), "investor_seed", "app", false);
     expect(at(v, "recurring_revenue").actions).toEqual([]);
     expect(at(v, "recurring_revenue").member).toBe(EVIDENCE_WORDS.member.add);
     expect(at(v, "visits").member).toBe(EVIDENCE_WORDS.member.share);
     expect(at(v, "search").member).toBeUndefined();
+    // A tool that couldn't be read needs checking, not sharing.
+    const broken = acme().map((a) => (a.key === "ga4Sessions" && a.coverage?.state === "not_shared" ? { ...a, state: "failed" as const, coverage: { ...a.coverage, state: "failed" as const } } : a));
+    expect(at(view(broken, "investor_seed", "app", false), "visits").member).toBe(EVIDENCE_WORDS.member.check);
   });
 
   it("speaks to lenders about 12 months of sales, typed or pasted, with None for loan repayments and the words to add", () => {

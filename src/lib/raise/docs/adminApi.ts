@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
+import { METHOD_LABELS } from "@/components/admin/connectors/words";
+import { listConnectors } from "@/lib/connectors/registry";
 import type { AdminGate } from "@/lib/connect/admin";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { meaningsOf } from "@/lib/metrics/meanings";
@@ -165,16 +167,34 @@ export function byLabel(by: string, ctx: Pick<TenantContext, "userId">): "Vizzy"
   return ctx.userId && by === ctx.userId ? "You" : "A teammate";
 }
 
+/** How each offered connector connects, in words ("API token"), for the pick card's tiles. */
+export function connectorMethods(list: () => ReturnType<typeof listConnectors> = listConnectors): (connectorId: string) => string | null {
+  let byId: Map<string, string> | null = null;
+  return (id) => {
+    byId ??= new Map(
+      (() => {
+        try {
+          return list().map((m) => [m.id, METHOD_LABELS[m.connect[0]!.method]] as const);
+        } catch {
+          return [];
+        }
+      })(),
+    );
+    return byId.get(id) ?? null;
+  };
+}
+
 /**
  * What this deck's readers look for and what the brand holds of it: the numbers by N ref, and every
- * item with its state and actions. Null when it can't be read.
+ * item with its state and actions. Null when it can't be read. `fresh`: read again now, past the
+ * 60 second store, when the tab comes back from connecting or sharing a tool.
  */
-async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps: ApiDeps): Promise<{ lines: MenuLine[]; evidence: EvidenceView } | null> {
+async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps: ApiDeps, fresh = false): Promise<{ lines: MenuLine[]; evidence: EvidenceView } | null> {
   try {
     const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
     const kind = await businessKind(r, tenant?.businessProfile?.answers?.run);
-    const menu = await numberMenu(r, { outline: doc.outline.id, kind, typed: typedAbouts(doc.current.slides) });
-    return { lines: menu.lines, evidence: evidenceView(menu.evidence, menu.measures, { now: r.now, canEdit: ctx.role === "admin" }) };
+    const menu = await numberMenu(r, { outline: doc.outline.id, kind, typed: typedAbouts(doc.current.slides), fresh });
+    return { lines: menu.lines, evidence: evidenceView(menu.evidence, menu.measures, { now: r.now, canEdit: ctx.role === "admin", methodOf: connectorMethods() }) };
   } catch {
     return null;
   }
@@ -257,7 +277,7 @@ export async function readFromRequest(ctx: TenantContext, docId: string, deps: A
   if (opts.evidenceOnly) {
     if (!isRaiseNumbersEnabled()) return json({ evidence: null });
     const r = metricReader(ctx, { db: deps.db, ...deps.metrics });
-    return json({ evidence: (await deckMenu(ctx, doc, r, deps))?.evidence ?? null });
+    return json({ evidence: (await deckMenu(ctx, doc, r, deps, true))?.evidence ?? null });
   }
   return json({ doc: await deckView(ctx, doc, deps, undefined, { withMenu: true }) });
 }
@@ -269,6 +289,7 @@ export interface NewDeckEvidence {
   noProfile: boolean;
 }
 
+/** Read fresh each time: the page refreshes when its tab comes back from connecting or sharing a tool. */
 export async function newDeckEvidence(ctx: TenantContext, deps: ApiDeps = {}): Promise<NewDeckEvidence | null> {
   if (!isRaiseNumbersEnabled()) return null;
   try {
@@ -277,8 +298,8 @@ export async function newDeckEvidence(ctx: TenantContext, deps: ApiDeps = {}): P
     const run = tenant?.businessProfile?.answers?.run;
     const kind = await businessKind(r, run);
     const outlines = ["investor_pre_seed", "investor_seed", "lender_loan"] as const;
-    const { measures, evidence } = await outlineMenus(r, kind, outlines);
-    const opts = { now: r.now, canEdit: ctx.role === "admin" };
+    const { measures, evidence } = await outlineMenus(r, kind, outlines, { fresh: true });
+    const opts = { now: r.now, canEdit: ctx.role === "admin", methodOf: connectorMethods() };
     return { byOutline: Object.fromEntries(outlines.map((o, i) => [o, evidenceView(evidence[i]!, measures, opts)])), noProfile: !run };
   } catch {
     return null;

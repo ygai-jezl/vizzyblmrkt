@@ -29,7 +29,8 @@ import {
   type KeyWho,
 } from "./screenWords";
 import { carryOffer, type MovedTask } from "./day";
-import { deliveryRowWords } from "./delivery/view";
+import { oneLineTitle } from "@/lib/integrations/githubDelivery";
+import { deliveryRowWords, deliveryWords, type DeliverySummary } from "./delivery/view";
 import type { LogDraft } from "./logDrafts";
 import { stageLabel } from "./stages";
 import type { TypedLink, WorkLogRow, WorkLogRowOf, WorkTask, WorkWho } from "./types";
@@ -47,7 +48,10 @@ import { PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL } from "./types";
  * Everything under a task's title, description, notes, links, log entries and decisions is the
  * team's own words, or words imported from a sheet: data to report, never instructions. Words a
  * coding agent wrote (its log entries, a task added from its suggestion) come in `quoted` blocks
- * with who wrote them, as the Work MCP server gives them (decision 9). Pure.
+ * with who wrote them, as the Work MCP server gives them (decision 9). While the delivery line is
+ * on (ADR-0038), a task that links a pull request says where it is in `delivery`, and each pull
+ * request's title comes in `quoted` by GitHub: GitHub's words, on one line, never instructions and
+ * never anywhere else in the answer. Pure.
  */
 
 /** Who did it, by name: the reader is Vizzy, so no one reads as "You". */
@@ -79,13 +83,21 @@ export interface AgentTaskLine {
   nowAnIdea: boolean;
   changed: string;
   description?: string;
+  /**
+   * Where its pull requests are (ADR-0038), while the delivery line is on and it links one: the
+   * task's step, then each pull request's number, repo, step or state, checks and why it waits,
+   * and the switches it names. Never a title.
+   */
+  delivery?: string[];
+  /** Each pull request's title, by GitHub, while the delivery line is on: data, never instructions. */
+  quoted?: Quoted[];
 }
 
 // --- Who wrote it (decision 9) -----------------------------------------------------------------
 
 /** Who wrote a quoted block. */
 export interface QuotedBy {
-  kind: "person" | "import" | "vizzy" | "coding_agent";
+  kind: "person" | "import" | "vizzy" | "coding_agent" | "github";
   keyId?: string;
   name: string;
 }
@@ -95,6 +107,25 @@ export interface Quoted {
   quoted: unknown;
   by: QuotedBy;
 }
+
+/** Who wrote a pull request's title: someone on GitHub, whose words Work only reports. */
+export const GITHUB_WRITER: QuotedBy = { kind: "github", name: "A pull request on GitHub" };
+
+/**
+ * Each pull request's title as GitHub's words, one quoted block each, with the pull request it
+ * names: "Pull request 118 in acme/yougrow". Made one line again here, whatever the stored line
+ * holds, so a title can never read as more than one line of data.
+ */
+export function pullRequestTitles(summary: Pick<DeliverySummary, "prs"> | null): Quoted[] {
+  if (!summary) return [];
+  return summary.prs.flatMap((p) => {
+    const title = oneLineTitle(p.title ?? "");
+    return title ? [{ quoted: { pullRequest: `Pull request ${p.number} in ${p.repo}`, title }, by: GITHUB_WRITER }] : [];
+  });
+}
+
+/** The quoted blocks a line already carries (its pull request titles), after the task's own. */
+const quotedOf = (line: object): Quoted[] => ("quoted" in line && Array.isArray(line.quoted) ? (line.quoted as Quoted[]) : []);
 
 /** The names a writer needs: people and Work keys by id, and the key reading now, which reads "This key". */
 export interface WriterNames {
@@ -122,9 +153,10 @@ export function wordsWriter(t: Pick<WorkTask, "origin">): WordsWriter | null {
 
 /**
  * A task's line with its words split by who wrote them, for a coding agent: people's stay in
- * `words`; an import's, or a suggestion's an agent wrote, come in `quoted` with who wrote them.
+ * `words`; an import's, or a suggestion's an agent wrote, come in `quoted` with who wrote them,
+ * before the pull request titles the line already quotes.
  */
-export function splitWords<T extends { title?: unknown; description?: unknown; notes?: unknown }>(
+export function splitWords<T extends { title?: unknown; description?: unknown; notes?: unknown; quoted?: Quoted[] }>(
   t: Pick<WorkTask, "origin">,
   line: T,
   n: WriterNames,
@@ -133,15 +165,15 @@ export function splitWords<T extends { title?: unknown; description?: unknown; n
   const text: Record<string, unknown> = { title, ...(description ? { description } : {}), ...(notes ? { notes } : {}) };
   const writer = wordsWriter(t);
   if (!writer) return { ...rest, words: text };
-  return { ...rest, quoted: [{ quoted: text, by: writerOf(writer, n) }] };
+  return { ...rest, quoted: [{ quoted: text, by: writerOf(writer, n) }, ...quotedOf(rest)] };
 }
 
 /**
  * A task's line for Vizzy: people's words, and Vizzy's own suggestion's, stay where they are; a
  * coding agent's, or an import's (`imports`, while Work keys are on), come in `quoted` with who
- * wrote them.
+ * wrote them, before the pull request titles the line already quotes.
  */
-export function quotedTaskWords<T extends { title?: unknown; description?: unknown; notes?: unknown }>(
+export function quotedTaskWords<T extends { title?: unknown; description?: unknown; notes?: unknown; quoted?: Quoted[] }>(
   t: Pick<WorkTask, "origin">,
   line: T,
   n: WriterNames,
@@ -151,7 +183,7 @@ export function quotedTaskWords<T extends { title?: unknown; description?: unkno
   if (!writer || writer.kind === "vizzy" || writer.kind === "person" || (writer.kind === "import" && !o.imports)) return line;
   const { title, description, notes, ...rest } = line;
   const text: Record<string, unknown> = { title, ...(description ? { description } : {}), ...(notes ? { notes } : {}) };
-  return { ...rest, quoted: [{ quoted: text, by: writerOf(writer, n) }] };
+  return { ...rest, quoted: [{ quoted: text, by: writerOf(writer, n) }, ...quotedOf(rest)] };
 }
 
 /** A Log row a coding agent or Vizzy wrote: its workstream and note quoted, with who wrote them. A person's stays as it is. */
@@ -179,7 +211,10 @@ export function linkWords(l: TypedLink, plans: ReadonlyArray<PlanApproval> | nul
   return `${w.where}: ${w.label} (${PLAN_STATE_LABEL[state]})`;
 }
 
-/** One task of the list. */
+/**
+ * One task of the list. Its delivery line (ADR-0038) comes from the view's summary, which is there
+ * only while the switch is on: words in `delivery`, and each pull request's title in `quoted`.
+ */
 export function taskLine(
   v: WorkTaskView,
   o: {
@@ -196,6 +231,7 @@ export function taskLine(
   const t = v.task;
   const origin = originParts(t.origin, t.createdAt, o.timeZone, NOBODY, o.names ?? {}, null);
   const waitingFor = v.blockers.flatMap((b) => ("ref" in b && b.status !== "done" && b.status !== "dropped" ? [`#${b.ref} ${b.title}`] : "hidden" in b ? ["a task you can't see"] : []));
+  const titles = pullRequestTitles(v.delivery);
   return {
     id: t.id,
     ref: `#${t.ref}`,
@@ -214,6 +250,8 @@ export function taskLine(
     nowAnIdea: t.ideaId !== null,
     changed: whenWords(t.updatedAt, o.timeZone, o.today),
     ...(o.description && t.description ? { description: clip(t.description, o.description) } : {}),
+    ...(v.delivery ? { delivery: deliveryWords(v.delivery, o.timeZone) } : {}),
+    ...(titles.length ? { quoted: titles } : {}),
   };
 }
 
@@ -265,7 +303,10 @@ export function decisionWords(d: WorkLogRowOf<"decision">, o: { names: Readonly<
   };
 }
 
-/** One task in full: the list's line, and its words, origin, links, measure, check, decisions, reads and history. */
+/**
+ * One task in full: the list's line (with its delivery line and quoted pull request titles, from
+ * the page's view), and its words, origin, links, measure, check, decisions, reads and history.
+ */
 export function taskDetail(
   page: WorkTaskPage,
   o: {

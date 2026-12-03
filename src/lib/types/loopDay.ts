@@ -4,7 +4,7 @@ import { VERSION_SET_BY } from "./learnedPatternVersion";
 /**
  * What the learning loops keep per brand in `loop_days` (regional, src/lib/tenant/loops.ts), as
  * counts and pointers with no words and no person. Each document is `{tenantId, d, ttlAt?}`, with
- * all its data under the one map `d`, so one field exemption covers it. Six kinds of document,
+ * all its data under the one map `d`, so one field exemption covers it. Seven kinds of document,
  * told apart by the prefix of the id:
  *
  * - `lw:<tenant>:<isoWeek>:<shard>`: a week's counters, in one of LOOP_RULES.shards shards picked
@@ -14,11 +14,14 @@ import { VERSION_SET_BY } from "./learnedPatternVersion";
  * - `lb:<tenant>`: which version each scope uses, the pause and the opt out (BrandPointers).
  * - `ls:<tenant>`: the lane's own state (LaneState), so the lane never contends with a person's Undo.
  * - `lk:<tenant>`: the stamp key (StampKey), read only by src/lib/loops/stamp.ts.
+ * - `vw:<tenant>:<isoWeek>`: Vizzy's week, each chat turn counted by the version of Vizzy that
+ *   answered it (src/lib/agents/vizzyTrace.ts), hashes and names only; gone
+ *   LOOP_RULES.vizzyWeekDays after the week ends.
  *
  * Pure: shapes only.
  */
 
-export const LOOP_DOC_PREFIXES = { week: "lw", folded: "lt", version: "lv", brand: "lb", lane: "ls", key: "lk" } as const;
+export const LOOP_DOC_PREFIXES = { week: "lw", folded: "lt", version: "lv", brand: "lb", lane: "ls", key: "lk", vizzy: "vw" } as const;
 export type LoopDocKind = keyof typeof LOOP_DOC_PREFIXES;
 
 /**
@@ -49,7 +52,7 @@ export interface LoopDayDoc {
   id: string;
   tenantId: string;
   d: Record<string, unknown>;
-  /** For the time to live policy on lw: and lt: documents; the others never expire. */
+  /** For the time to live policy on lw:, lt: and vw: documents; the others never expire. */
   ttlAt?: Date | { toDate(): Date };
 }
 

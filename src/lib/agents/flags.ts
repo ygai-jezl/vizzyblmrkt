@@ -21,6 +21,16 @@ export function isVizzyChatExpiryEnabled(): boolean {
   return process.env.VIZZY_CHAT_EXPIRY_ENABLED === "true";
 }
 
+/**
+ * Each Vizzy chat turn is counted for its brand by the version of Vizzy that answered it, in the
+ * brand's own `vw:` week in loop_days (src/lib/agents/vizzyTrace.ts): its outcome, the hashes of
+ * Vizzy's prompt and code, the models, helpers and tools it used and the tokens, with no words and
+ * no person. Off = the chat counts nothing of this, as before.
+ */
+export function isVizzyTraceEnabled(): boolean {
+  return process.env.VIZZY_TRACE_ENABLED === "true";
+}
+
 /** VIZZY_CHAT_DAYS as whole days from 1 to 365: 180 when unset or not a number, and 365 above that. */
 export function vizzyChatDays(raw: string | undefined = process.env.VIZZY_CHAT_DAYS): number {
   const n = Number(raw?.trim());

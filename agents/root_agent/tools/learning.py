@@ -30,10 +30,15 @@ def get_learning(tool_context: ToolContext, kinds: Optional[List[str]] = None, a
     `looks`, each look in use with its version, who set it and its votes. For a look's words and its
     checks in words, call get_image_style. `countsAcrossBrands` says whether the brand is in the
     counts across brands, and `imageLearning` whether image learning is paused. `meanings` and
-    `countWords` say what every number means. Use it for "what has YouGrow learned for us?", "is
-    learning working?" or "why isn't Edit mode learning?". Counts only, never another brand's. Read
-    only: people undo, pause or forget looks on Brand › Image style, and turn the counts across
-    brands off in Settings › General.
+    `countWords` say what every number means. When this copy counts Vizzy's own weeks, `vizzy` holds
+    the brand's last 8 weeks of your chat turns by version: each week's `turns`, `out` (how they
+    ended), `versions` (vz, core and code hashes with done, engine and broke), `tools` (name#hash
+    with calls and errors) and `models` (turns, calls and tokens), hashes and names only, with
+    `words` saying what each part means. When this copy counts Vizzy's weeks but not learning,
+    `kinds` is empty, `note` says so, and only `vizzy` is given. Use it for "what has YouGrow learned for us?", "is
+    learning working?", "why isn't Edit mode learning?" or "did the new Vizzy do better?". Counts
+    only, never another brand's. Read only: people undo, pause or forget looks on Brand › Image
+    style, and turn the counts across brands off in Settings › General.
 
     Args:
         kinds: kinds to read even if nothing was made, by key or label as `kinds` or a person names
@@ -42,7 +47,9 @@ def get_learning(tool_context: ToolContext, kinds: Optional[List[str]] = None, a
         days: how far back, from 7 to 182; leave it out for 90.
 
     Returns:
-        {"status": "success", "kinds": [...], "notFound": [...], "moreKinds": n, "note": "..."},
-        or a status dict to relay.
+        {"status": "success", "kinds": [...], "notFound": [...], "moreKinds": n, "note": "...",
+        "vizzy": {"weeks": [...], "note": "...", "words": {...}}}, `vizzy` only when this copy
+        counts Vizzy's weeks; {"status": "success", "kinds": [], "note": "...", "vizzy": {...}}
+        when it counts Vizzy's weeks but not learning; or a status dict to relay.
     """
     return client.get_learning(_state(tool_context), kinds=kinds, all_kinds=all_kinds, days=days)

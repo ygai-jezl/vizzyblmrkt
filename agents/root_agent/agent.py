@@ -24,8 +24,13 @@ from google.adk.agents import LlmAgent
 from .callbacks.business_profile import apply_business_profile
 from .callbacks.chat_mode import apply_chat_mode
 from .callbacks.context_envelope import apply_context_envelope
+from .context import brand_context as _core_brand_context
+from .context import business_profile as _core_business_profile
+from .context import language as _core_language
 from .context.brand_context import build_dynamic_instruction
+from .harness.turn_stamp import note_model_call, setup_stamp, stamp_model_response
 from .model_config import DEFAULT_MODEL
+from .prompts import system_instruction as _core_system_instruction
 from .sub_agents.campaign_ops.agent import campaign_ops_agent
 from .sub_agents.lifecycle_ops.agent import lifecycle_ops_agent
 from .sub_agents.content_ops.agent import content_ops_agent
@@ -71,7 +76,10 @@ root_agent = LlmAgent(
     instruction=build_dynamic_instruction,
     # Order matters: strip the [ctx:] envelope first, then the [mode:] directive, then append
     # what the brand told Vizzy (it needs the envelope's profileRev; see callbacks/business_profile.py).
-    before_model_callback=[apply_context_envelope, apply_chat_mode, apply_business_profile],
+    # note_model_call stays last, so the version stamp records the thinking setting actually applied.
+    before_model_callback=[apply_context_envelope, apply_chat_mode, apply_business_profile, note_model_call],
+    # Writes Vizzy's version stamp into each finished model response (harness/turn_stamp.py).
+    after_model_callback=stamp_model_response,
     # retrieve_knowledge grounds answers on the launch's ingested docs/site/repos
     # (RAG); get_insights_summary answers "how are we doing?" from the Insights
     # numbers (aggregates only); get_audience_counts counts the audience by launch,
@@ -165,3 +173,10 @@ root_agent = LlmAgent(
     # drafts and revises decks for investors and packs for lenders. All save drafts only.
     sub_agents=[campaign_ops_agent, lifecycle_ops_agent, content_ops_agent, raise_ops_agent],
 )
+
+# The texts whose hash is core in Vizzy's version: the root's prompt and its context.
+STAMP_CORE_MODULES = (_core_system_instruction, _core_brand_context, _core_language, _core_business_profile)
+
+# Vizzy's version stamp (harness/turn_stamp.py): off unless the engine runs with
+# VIZZY_STAMP_ENABLED=true. It never raises, so the engine always starts.
+setup_stamp(root_agent, core_modules=STAMP_CORE_MODULES)

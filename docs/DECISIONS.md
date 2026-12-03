@@ -4,6 +4,141 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0037 · Vizzy's version: a stamp on every model reply, weekly counts by version, and traces as a safe deploy setting (2026-12-03)
+
+Context: nothing could tell which Vizzy answered a turn. There was no version, no trace and no
+count by version, so a prompt change, a new model or a thinking setting couldn't be compared, and
+the model drill and the retro both need that first. The owner approved the plan on 3 Dec 2026
+(autopilot piece 2). Three gates, all off: the app switch `VIZZY_TRACE_ENABLED` (server), and two
+`deploy.sh` inputs for Vizzy, `VIZZY_STAMP_ENABLED` and `VIZZY_TELEMETRY_ENABLED`. No new service,
+dependency, index or rules change, and no screen change; one help line while the switch is on, and
+one opt in step in `infra/agent/setup.sh`.
+
+### Decided
+
+1. **The stamp rides in `custom_metadata`.** With `VIZZY_STAMP_ENABLED=true`, Vizzy builds a
+   manifest of 6 hex digit hashes once at start (`agents/root_agent/harness/version.py`):
+   - `core`, the root's prompt and context texts;
+   - `code`, every shipped .py file except `tests/`, path and raw bytes;
+   - one per agent (the root's is `core`; a sub-agent's covers its description, instruction
+     builder and prompt) and one per tool (its name, docstring and parameters without
+     `tool_context`, which is what the model reads);
+   - `vz`, one id over the ADK version, `core`, `code`, every agent and every tool.
+
+   A before model callback, last on the root so it sees the thinking setting `chat_mode.py`
+   applied, notes the model and thinking setting actually sent in `temp:` state, which ADK never
+   saves. The after model callback writes `custom_metadata["vizzy"]` on each finished reply: `s`,
+   `vz`, `core`, `code`, the agent as `name#hash`, the model, the thinking setting, the ADK version
+   and the tools the reply called. ADK merges `custom_metadata` into the event it streams. About
+   200 bytes, hashes and names only. Both callbacks are on all 5 agents. `pack` is reserved for a
+   later piece and not sent.
+2. **A tool's client code is covered by `code`, not by the tool's hash.** A tool's hash moves only
+   when what the model reads of it moves, so the count says whether a tool's description changed.
+   A fix to a tool's body, its `*_client.py`, a callback or the wiring moves `code` and `vz` only.
+   Even a comment is a new `code`: by design, since `core`, the agent hashes and the tool hashes say
+   which model facing text changed and `code` says something shipped. The model and the thinking
+   setting never move `vz`; they ride in the stamp beside it.
+3. **Building the manifest never stops Vizzy.** A part that fails (a tool whose signature can't be
+   read, a sub-agent with no prompts module, two tools with one name) is recorded in `problems` and
+   left out; any other failure installs nothing and logs one warning. Both callbacks catch
+   everything and return nothing, so a stamp can never block a reply. The manifest is logged once
+   per process as "Vizzy version", hashes and names only.
+4. **The deploy is the gate for the stamp.** `deploy.sh` uploads the whole package, so once this
+   code is on main any Vizzy deploy would ship it. `VIZZY_STAMP_ENABLED` (exactly `true`, default
+   `false`, never empty) makes each deploy opt in. `npm run selfhost`'s `addon:vizzy` doesn't pass
+   it, so a new copy has the stamp off, as every new feature ships.
+5. **The app counts each turn by version.** With `VIZZY_TRACE_ENABLED` on, the chat route reads
+   each stream event into the turn's trace (`src/lib/agents/vizzyTrace.ts`) and sets how the turn
+   ended on every branch: `done`, `engine` (an `error_code` or an `error` record), `broke`,
+   `start`, `upstream_429`, `upstream_4xx`, `upstream_5xx`, `ended` and `no_session`. The stamp is
+   read only through a closed zod schema (`src/lib/types/vizzyTrace.ts`); a bad one counts in
+   `u.bad_stamp` and as no stamp. Reading an event never throws, and a throw anyway is caught and
+   counted as `u.trace_error`, so the browser gets the same turn with the switch on or off. The
+   count runs in `Promise.allSettled` beside the meter's token write and never throws.
+6. **The counts are their own kind, `vw:`, in `loop_days`.** One document per brand per ISO week,
+   `vw:<tenantId>:<isoWeek>`, in the brand's region, through `forTenant`: turns and outcomes, split
+   by `core`, `code` and `vz`, model calls by model with the thinking setting and tokens, calls by
+   agent, calls and reply statuses by tool, engine error classes, hand offs, and the unknowns. Never
+   message text, error messages, tool arguments or replies, or any id of a person, chat or trace.
+   It sets its own `ttlAt`, the end of the week plus `LOOP_RULES.vizzyWeekDays` (400 days), so a
+   week compares with the same week a year before. The existing time to live on `loop_days.ttlAt`
+   and the index exemptions on `d` and `ttlAt` already cover it. It is not a learning loop and
+   skips `LOOPS_ENABLED`, `countsFor` and the fold. The ontology has it as its own type,
+   `vizzy_week`, so `loop_day`'s claims stay true.
+7. **Agent readable from the start.** While the switch is on, `get_learning`'s answer gains a
+   `vizzy` section: the brand's own last 8 weeks of `vw:` documents, read in one batch through
+   `forTenant` with the brand from the signed token. Each week gives its turns, outcomes, the top 5
+   versions (`vz`, `core`, `code`, turns, done, engine, broke), the top 8 tools by calls with their
+   errors, and the models with turns, calls and tokens, plus words saying what each part means.
+   Vizzy's Python client passes the answer through, so there is no new tool. Counts across brands
+   stay out of it. The counts don't wait for the learning loops: with `VIZZY_TRACE_ENABLED` on and
+   `LOOPS_ENABLED` off (a new self hosted copy's default), `/api/agent/learning` still opens and
+   answers with no kinds and only the `vizzy` section, so Vizzy can read the counts whenever they
+   are written.
+8. **Traces go through `deploy.sh`'s env file, with capture off.** Setting the telemetry key in the
+   config's `env_vars` alone does nothing; ADK turns on export only for a value from an env file,
+   and an env file replaces the engine's whole env. So `deploy.sh` keeps the engine's 9 settings in
+   one list (`ENV_LINES`) that feeds both the config and an env file written outside the package
+   (`--env_file`), with `VIZZY_TELEMETRY_ENABLED` deciding the telemetry key and both content
+   capture keys always `false`. It never passes `--otel_to_cloud`. Even so, spans carry each chat's
+   session and invocation ids, agent names, models and timings, in Cloud Trace rather than the
+   brand's region, so prod telemetry waits for a privacy and latency sign off. `infra/agent/setup.sh
+   traces` (opt in, not part of `all`) turns on the Telemetry API and grants
+   `roles/telemetry.tracesWriter` to the agent's account. `deploy.sh` refuses to run while a .env
+   file sits in Vizzy's folder, since the deploy would upload it and read it as the engine's env.
+9. **Exit 3: deployed, but the check failed.** After a deploy, `deploy.sh` prints the engine id
+   first, then runs a read only check (`scripts/vizzy-engine-check.ts`) of the engine's env and
+   service account, and with telemetry on, that the Telemetry API is on. A failed check exits 3.
+   `npm run selfhost`'s `addon:vizzy` saves the engine id on 3 as on 0 and says how to check again,
+   so a rerun updates that engine instead of making a second one. `deploy.sh --check` runs the check
+   alone.
+10. **Why not an ADK plugin, and why not hash code objects.** A plugin would mean exporting an ADK
+    `App` beside `root_agent`, which changes what the engine loads at start, on a path we can't
+    test without a live engine. Per agent callbacks are what Vizzy already uses for its envelope and
+    mode, are unit tested without ADK, and a Vitest guard (`src/lib/agents/vizzyStampWiring.test.ts`)
+    reads them in CI, which runs no pytest. Hashing compiled code objects would give a different
+    hash on the engine's Python 3.11 than on the local 3.12 for the same source; raw source bytes,
+    docstrings and signature text are the same on both.
+
+### Order
+
+Dev first, each step asked first: deploy Vizzy with `VIZZY_STAMP_ENABLED=true` and telemetry off
+(dry run shown, then the deploy, its check printing OK), send one turn and confirm the stamp reaches
+the stream and a `vw:` document appears in the brand's region, and time 10 turns. Then the traces
+step as a dry run and for real, a deploy with telemetry on, its check, one turn, and the same 10
+turns timed again. Prod follows the promotion and its own switch flip, with telemetry only after the
+privacy and latency sign off.
+
+### Gaps we accept
+
+- That Agent Runtime's stream passes `custom_metadata` through isn't verified on a live engine. If
+  it is dropped, every turn counts under `none` and `u.no_stamp`, and nothing breaks.
+- The `[ctx:]` and `[mode:]` strip applies to the root's first model call of a turn only, and
+  sub-agents get no thinking setting, so most calls count as `default`. That fix is its own pull
+  request and will show as a new `code` and `vz`.
+- The `vw:` document is one per brand week, not sharded: a very busy brand can lose counts to write
+  contention. Writes never throw, so the chat is unaffected.
+- Untracked local .py files make a local `code` differ from the engine's; the engine's log line is
+  the deployed version.
+- `--env_file` is deprecated in ADK 2.2.0 but still passed through. An ADK that drops it fails the
+  deploy or its check (exit 3), never silently.
+- With telemetry on, each turn's end waits for the trace export. The dev timings decide whether it
+  goes further.
+- A turn that ends with an engine error is still charged as a message, as before.
+- The help line about these counts lives on What YouGrow learned, under Where it is kept on its
+  full page and on its counts only page. With image style versions and the learning loops both off
+  that page isn't listed, so no help page says the counts are kept. `npm run selfhost` turns image
+  style versions on, so a copy gets there only by turning them off by hand.
+
+### Rollback
+
+Turn `VIZZY_TRACE_ENABLED` off: the chat counts nothing and `get_learning` drops its `vizzy`
+section (with `LOOPS_ENABLED` off too, it is unavailable again, as before); the `vw:` documents go
+at their time to live. Deploy Vizzy with `VIZZY_STAMP_ENABLED=false`
+to stop the stamp, and with `VIZZY_TELEMETRY_ENABLED=false` to stop traces. Or revert.
+
+---
+
 ## ADR-0036 · Anything deleted is anonymised in the BigQuery mirror (2026-12-01)
 
 Context: the firestore-bigquery-export extension (0.3.2) mirrors `signups` and `email_events` into

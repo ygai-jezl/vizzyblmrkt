@@ -1347,10 +1347,17 @@ export const ADDONS = [
         envShown: Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" "),
         show: "bash agents/root_agent/deploy.sh",
       });
-      if (r.code !== 0) return fail("The agent deploy failed (see above).");
+      // deploy.sh exits 3 when the engine was deployed but its settings check failed: the id is
+      // still saved, so running this again updates that engine instead of making a second one.
+      if (r.code !== 0 && r.code !== 3) return fail("The agent deploy failed (see above).");
       const id = engine || (r.out.match(/AGENT_ENGINE_ID=(\d+)/) ?? r.out.match(/reasoningEngines\/(\d+)/) ?? [])[1];
       if (!id) return fail("The deploy finished but its engine id wasn't found in the output. Put it in ROOT_AGENT_RESOURCE_ID by hand.");
-      return setForAddon(ctx, "vizzy", [valueEntry("ROOT_AGENT_RESOURCE_ID", id), valueEntry("ROOT_AGENT_LOCATION", ctx.region)]);
+      const saved = setForAddon(ctx, "vizzy", [valueEntry("ROOT_AGENT_RESOURCE_ID", id), valueEntry("ROOT_AGENT_LOCATION", ctx.region)]);
+      if (r.code === 3) {
+        ctx.say(`  warn Engine ${id} is deployed${saved.ok ? " and saved" : ""}, but its settings check failed (see above).`);
+        ctx.say(`  warn Fix what it says, then check again: AGENT_ENGINE_ID=${id} PROJECT=${ctx.project} REGION=${ctx.region} CANVAS_CALLBACK_URL=${appUrl(ctx)} bash agents/root_agent/deploy.sh --check`);
+      }
+      return saved;
     },
   },
   {

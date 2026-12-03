@@ -18,6 +18,7 @@ from google.adk.agents import LlmAgent
 from .instruction_builder import build_campaign_ops_instruction
 from .tools.build_journey import build_email_journey
 from .tools.invite_wave import draft_invite_wave
+from ...harness.turn_stamp import note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 from ...tools.retrieve_knowledge import retrieve_knowledge
 
@@ -33,6 +34,9 @@ campaign_ops_agent = LlmAgent(
     ),
     # Callable instruction: prepends the operator language directive each turn.
     instruction=build_campaign_ops_instruction,
+    # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
+    before_model_callback=[note_model_call],
+    after_model_callback=stamp_model_response,
     # retrieve_knowledge grounds copy on the launch's ingested docs/site/repos
     # before authoring; build_email_journey persists the draft.
     tools=[build_email_journey, draft_invite_wave, retrieve_knowledge],

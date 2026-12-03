@@ -31,6 +31,13 @@ vi.mock("@/lib/plans/meter", () => ({
   }),
 }));
 
+// VIZZY_TRACE_ENABLED: the turn's count by Vizzy's version, with how it ended.
+const traced = vi.hoisted(() => ({ countVizzyTurn: vi.fn(async (..._args: unknown[]) => undefined) }));
+vi.mock("@/lib/agents/vizzyTrace", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agents/vizzyTrace")>()),
+  countVizzyTurn: traced.countVizzyTurn,
+}));
+
 const { POST } = await import("./route");
 
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
@@ -60,6 +67,7 @@ const streamInputs = () => fetchMock.mock.calls.map((c) => (JSON.parse(String((c
 
 beforeEach(() => {
   meter.writes = 0;
+  traced.countVizzyTurn.mockClear();
   session.getAdminContext.mockResolvedValue(admin);
   runtime.createAgentSession.mockReset();
   runtime.agentSessionOpen.mockReset();
@@ -151,5 +159,34 @@ describe("with the switch off", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(streamInputs()[0]).not.toHaveProperty("session_id");
     expect(got.at(-1)).toEqual({ type: "done" });
+  });
+});
+
+describe("the turn's count by Vizzy's version, with the switch on", () => {
+  beforeEach(() => {
+    vi.stubEnv("VIZZY_CHAT_EXPIRY_ENABLED", "true");
+    vi.stubEnv("VIZZY_TRACE_ENABLED", "true");
+  });
+  const outcomes = () => traced.countVizzyTurn.mock.calls.map((c) => c[2]);
+
+  it("counts a turn in a chat that has ended as ended", async () => {
+    runtime.agentSessionOpen.mockResolvedValue(false);
+    await events(await POST(req("6000")));
+    expect(traced.countVizzyTurn).toHaveBeenCalledTimes(1);
+    expect(outcomes()).toEqual(["ended"]);
+    expect(traced.countVizzyTurn.mock.calls[0]![0]).toBe(admin);
+  });
+
+  it("counts a turn with no chat of our own as no_session", async () => {
+    runtime.createAgentSession.mockRejectedValue(new Error("agent_session_expiry_unset"));
+    await events(await POST(req()));
+    expect(traced.countVizzyTurn).toHaveBeenCalledTimes(1);
+    expect(outcomes()).toEqual(["no_session"]);
+  });
+
+  it("counts a turn in a chat it made as done", async () => {
+    runtime.createAgentSession.mockResolvedValue("7001");
+    await events(await POST(req()));
+    expect(outcomes()).toEqual(["done"]);
   });
 });

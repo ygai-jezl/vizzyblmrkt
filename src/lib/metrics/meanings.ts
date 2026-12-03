@@ -480,6 +480,23 @@ export const MEANINGS = {
     source: "the usage meter, from each model call's own usage report",
     caveat: "Already inside tokens read: never add the two together.",
   },
+  // Vizzy's weeks by version (VIZZY_TRACE_ENABLED): get_learning's `vizzy` section.
+  turns: {
+    name: "Chat turns",
+    definition: "Messages a person sent Vizzy in the chat, each counted once with Vizzy's whole reply to it, however it ended.",
+    grain: "one chat turn, for one brand, in one ISO week",
+    unit: "count",
+    source: "the app's own count of each Vizzy chat turn, by the version of Vizzy that answered it",
+    caveat: "Counted only while Vizzy's weekly counts are on for this copy. A turn Vizzy answered with no version stamp counts under none.",
+  },
+  tokens: {
+    name: "Model tokens",
+    definition: "Tokens a model read, wrote and thought in its calls, cached ones included.",
+    grain: "one model, for one brand, in one ISO week",
+    unit: "count",
+    source: "each model call's own usage report",
+    caveat: "All kinds together: Plan and usage splits AI model use into tokens read, written, thinking and cached.",
+  },
   creditsUsedThisMonth: {
     name: "AI credits used this month",
     definition: "The AI credits the paid actions that finished this month cost, each priced with the table in force on the 1st: for the organisation (all its brands), one brand, one brand of it or one kind of action, as its place in the answer says.",

@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { countVizzyTurn, newTurnTrace, traceEvent } from "@/lib/agents/vizzyTrace";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { LOOP_DAYS, loopDayId, readLoopDays } from "@/lib/tenant/loops";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import type { TenantContext } from "@/lib/tenant/types";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { TurnOutcome } from "@/lib/types/vizzyTrace";
 import {
   agentLearning,
+  agentVizzyOnly,
   COUNT_WORDS,
   daysOf,
   KINDS_ASKED_MAX,
+  LEARNING_OFF_NOTE,
   LEARNING_READS_MAX,
   NOTE,
   parseLearningQuery,
@@ -16,6 +20,10 @@ import {
   SET_BY_WORDS,
   STATUS_WORDS,
   stuckWords,
+  VIZZY_NOTE,
+  VIZZY_TOP,
+  VIZZY_WEEKS,
+  VIZZY_WORDS,
 } from "./agentApi";
 import { loopWeekOf } from "./count";
 import { weekBefore } from "./fold";
@@ -380,5 +388,150 @@ describe("the query and the words", () => {
     walk([NOTE, POOL_HOW, STATUS_WORDS, COUNT_WORDS, SET_BY_WORDS, stuckWords("stamped", null), stuckWords("signalled", "error")]);
     expect(strings.length).toBeGreaterThan(100);
     for (const s of strings) expect([...dashesIn(s), ...aiTellsIn(s)], s).toEqual([]);
+  });
+});
+
+describe("Vizzy's weeks (VIZZY_TRACE_ENABLED)", () => {
+  const DAY = 86_400_000;
+  const lumen: TenantContext = { tenantId: "ten_lumen", region: "us", source: "agent", userId: "usr_ana" };
+  const stamp = (vz: string, over: Record<string, unknown> = {}) => ({
+    s: 1,
+    vz,
+    core: "c0ffee",
+    code: vz === "3fa91c" ? "b7e402" : "d00d00",
+    agent: "vizzy_root#c0ffee",
+    model: "gemini-3.8-flash",
+    think: "thinking",
+    adk: "2.2.0",
+    ...over,
+  });
+  const reply = (vz: string, total: number) => ({ content: { role: "model", parts: [{ text: "Hearth Bakery's plan" }] }, usage_metadata: { total_token_count: total }, custom_metadata: { vizzy: stamp(vz) } });
+  const call = (vz: string) => ({ content: { role: "model", parts: [{ function_call: { name: "get_usage", args: {} } }] }, custom_metadata: { vizzy: stamp(vz, { tools: { get_usage: "4e5f6a" } }) } });
+  const toolReply = (status: string) => ({ content: { role: "user", parts: [{ function_response: { name: "get_usage", response: { status } } }] } });
+  /** One turn, read and counted as the chat route does, at a moment. */
+  const turn = async (at: Date, events: unknown[], outcome: TurnOutcome, ctx: TenantContext = hearth) => {
+    const t = newTurnTrace();
+    for (const e of events) traceEvent(e, t);
+    await countVizzyTurn(ctx, t, outcome, "thinking", { db: db as unknown as FirestoreLike, now: at });
+  };
+  const ago = (days: number) => new Date(NOW.getTime() - days * DAY);
+
+  beforeEach(async () => {
+    vi.stubEnv("VIZZY_TRACE_ENABLED", "true");
+    // The open week: Hearth's turns by two versions, and one that never reached Vizzy.
+    await turn(NOW, [reply("3fa91c", 100)], "done");
+    await turn(NOW, [call("3fa91c"), toolReply("success"), reply("3fa91c", 200)], "done");
+    await turn(NOW, [call("3fa91c"), toolReply("error"), { error_code: "SAFETY", error_message: "Blocked" }], "engine");
+    await turn(NOW, [reply("000aaa", 50)], "broke");
+    await turn(NOW, [], "upstream_5xx");
+    // Two weeks back, and one week past the 8 weeks given.
+    await turn(ago(14), [reply("000aaa", 10)], "done");
+    await turn(ago(7 * VIZZY_WEEKS), [reply("3fa91c", 10)], "done");
+    // Another brand's turns in the same week.
+    await turn(NOW, [reply("ffffff", 999)], "done", lumen);
+  });
+
+  type VizzyBody = { vizzy?: { weeks: Array<Record<string, unknown>>; note: string; words: Record<string, string>; unavailable?: string } };
+
+  it("gives nothing of Vizzy's weeks while the switch is off", async () => {
+    vi.stubEnv("VIZZY_TRACE_ENABLED", "");
+    const b = (await ask()) as Body & VizzyBody;
+    expect(b).not.toHaveProperty("vizzy");
+    expect(Object.keys(b.meanings)).not.toContain("turns");
+  });
+
+  it("gives the brand's own last 8 weeks, newest first, by version, tool and model, with no words", async () => {
+    const b = (await ask()) as Body & VizzyBody;
+    expect(b.vizzy?.weeks).toEqual([
+      {
+        week: week(0),
+        turns: 5,
+        out: { done: 2, engine: 1, broke: 1, upstream_5xx: 1 },
+        versions: [
+          { vz: "3fa91c", core: "c0ffee", code: "b7e402", turns: 3, done: 2, engine: 1, broke: 0 },
+          { vz: "000aaa", core: "c0ffee", code: "d00d00", turns: 1, done: 0, engine: 0, broke: 1 },
+          { vz: "none", core: null, code: null, turns: 1, done: 0, engine: 0, broke: 0 },
+        ],
+        tools: [{ tool: "get_usage#4e5f6a", calls: 2, error: 1 }],
+        models: [
+          { model: "gemini-3.8-flash", turns: 4, calls: 5, tokens: 350 },
+          { model: "none", turns: 1, calls: 0, tokens: 0 },
+        ],
+      },
+      {
+        week: week(2),
+        turns: 1,
+        out: { done: 1 },
+        versions: [{ vz: "000aaa", core: "c0ffee", code: "d00d00", turns: 1, done: 1, engine: 0, broke: 0 }],
+        tools: [],
+        models: [{ model: "gemini-3.8-flash", turns: 1, calls: 1, tokens: 10 }],
+      },
+    ]);
+    expect(b.vizzy?.note).toBe(VIZZY_NOTE);
+    expect(b.vizzy?.words).toEqual(VIZZY_WORDS);
+    expect(b.meanings).toEqual(expect.objectContaining({ turns: expect.objectContaining({ name: "Chat turns" }), tokens: expect.objectContaining({ name: "Model tokens" }) }));
+    const json = JSON.stringify(b.vizzy);
+    for (const word of ["Hearth Bakery", "Blocked", "ffffff", "ten_lumen", "999"]) expect(json, word).not.toContain(word);
+    // The rest of the answer is as before.
+    expect(b.kinds).toBeDefined();
+  });
+
+  it("gives at most the top versions, tools and models of a week, and drops keys that are not hashes or names", async () => {
+    const many = (n: number, key: (i: number) => string, v: (i: number) => Record<string, unknown>) => Object.fromEntries(Array.from({ length: n }, (_, i) => [key(i), v(i)]));
+    db.seed(LOOP_DAYS, loopDayId.vizzyWeek(hearth.tenantId, week(1)), {
+      tenantId: hearth.tenantId,
+      d: {
+        turns: 40,
+        out: { done: 40, words: 3 },
+        vz: { ...many(8, (i) => `00000${i}`, (i) => ({ turns: i + 1 })), "Hearth secret": { turns: 99 } },
+        tool: { ...many(12, (i) => `tool_${i}#4e5f6a`, (i) => ({ calls: i + 1 })), "a note#4e5f6a": { calls: 99 } },
+        model: { ...many(10, (i) => `model-${i}`, (i) => ({ turns: i + 1, calls: 1 })), "a b": { turns: 99 } },
+      },
+    });
+    const w = (((await ask()) as Body & VizzyBody).vizzy?.weeks ?? []).find((x) => x.week === week(1))!;
+    expect(w.out).toEqual({ done: 40 });
+    expect((w.versions as Array<{ vz: string }>).map((v) => v.vz)).toEqual(["000007", "000006", "000005", "000004", "000003"]);
+    expect(w.versions).toHaveLength(VIZZY_TOP.versions);
+    expect((w.tools as Array<{ tool: string }>).map((t) => t.tool)[0]).toBe("tool_11#4e5f6a");
+    expect(w.tools).toHaveLength(VIZZY_TOP.tools);
+    expect(w.models).toHaveLength(VIZZY_TOP.models);
+    expect(JSON.stringify(w)).not.toMatch(/Hearth secret|a note|"a b"/);
+  });
+
+  it("says Vizzy's weeks couldn't be read when the read fails, and gives the rest of the answer", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const down = {
+      collection: () => {
+        throw new Error("unavailable");
+      },
+    } as unknown as FirestoreLike;
+    folded(1, words("next_up", { made: 2 }));
+    const r = await agentLearning(hearth, {}, { db: down, now: NOW, read: (ids) => readLoopDays(hearth, ids, db) });
+    const b = r.body as Body & VizzyBody;
+    expect(r.status).toBe(200);
+    expect(entry(b, "next_up")?.counts.made).toBe(2);
+    expect(b.vizzy?.weeks).toEqual([]);
+    expect(b.vizzy?.unavailable).toMatch(/couldn't be read/);
+  });
+
+  it("with the learning loops off, gives only the brand's own Vizzy weeks, with no kinds and nothing of the loops read", async () => {
+    folded(1, words("next_up", { made: 2 }));
+    const full = (await ask()) as Body & VizzyBody;
+    const r = await agentVizzyOnly(hearth, { db: db as unknown as FirestoreLike, now: NOW });
+    expect(r.status).toBe(200);
+    const b = r.body as { kinds: unknown[]; note: string; meanings: Record<string, unknown> } & VizzyBody;
+    expect(Object.keys(b).sort()).toEqual(["kinds", "meanings", "note", "vizzy"]);
+    expect(b.kinds).toEqual([]);
+    expect(b.note).toBe(LEARNING_OFF_NOTE);
+    expect(b.vizzy).toEqual(full.vizzy);
+    expect(b.vizzy?.weeks.map((w) => w.week)).toEqual([week(0), week(2)]);
+    expect(b.meanings).toEqual(expect.objectContaining({ turns: expect.objectContaining({ name: "Chat turns" }), tokens: expect.objectContaining({ name: "Model tokens" }) }));
+    const lumenOnly = (await agentVizzyOnly(lumen, { db: db as unknown as FirestoreLike, now: NOW })).body as VizzyBody;
+    expect(lumenOnly.vizzy?.weeks).toEqual([expect.objectContaining({ week: week(0), turns: 1 })]);
+  });
+
+  it("keeps its words in house style", () => {
+    const strings = [VIZZY_NOTE, LEARNING_OFF_NOTE, ...Object.values(VIZZY_WORDS)];
+    for (const text of strings) expect([...dashesIn(text), ...aiTellsIn(text)], text).toEqual([]);
   });
 });

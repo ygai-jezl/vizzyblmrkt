@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-118 types: 98 built and 20 planned.
+119 types: 99 built and 20 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -1828,6 +1828,21 @@ What the learning loops keep for a brand, as counts and pointers with no words a
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Counts and pointers, read by the learning loops.
 - Numbers: `keptShare`, `editShare`, `declineShare`, `unusedShare`, through `get_learning`
+
+### Vizzy's week by version (`vizzy_week`)
+
+How each version of Vizzy did for a brand in one week: its chat turns and how each ended, by the hashes of its prompt, its code and the whole version, by model with its tokens, and by each helper and tool it used. Hashes, names and counts only, with no words, no person and no chat.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `vw:` documents only, one per brand per ISO week under the one map `d`, counted through forTenant.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after its week ends, by the time to live on ttlAt; written only while VIZZY_TRACE_ENABLED is on.
+- Erase: none. Counts with no one's data, gone 400 days after their week.
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Counts, not text.
+- Numbers: `turns`, `tokens`, through `get_learning`
 
 ### Learning lane bookkeeping (`loop_lane`)
 

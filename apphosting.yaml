@@ -303,6 +303,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Each Vizzy chat turn is counted by the version of Vizzy that answered it, in the brand's region
+  # (loop_days vw:, kept 400 days): counts and hashes only, no words and no person. Turns read as
+  # "none" until Vizzy is deployed with VIZZY_STAMP_ENABLED=true (agents/root_agent/deploy.sh).
+  - variable: VIZZY_TRACE_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Organisations and plans ==
   # Organisations and plans (src/lib/plans): an organisation above brands with a plan. Off, a

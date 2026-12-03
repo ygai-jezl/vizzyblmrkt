@@ -1,0 +1,165 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DELIVERY_COPY, readDeliveryCopy, writeDeliveryCopy } from "@/lib/tenant";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { buildFacts, copyDocId, isOwnRepoLink, nextCopy, observeCopy, ownRepo, readThisCopy, switchReading, type BuildFacts, type CopyReading } from "./copy";
+
+const A = "a".repeat(40);
+const B = "b".repeat(40);
+const T0 = new Date("2026-12-03T10:00:00Z");
+const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
+
+const facts = (over: Partial<BuildFacts> = {}): BuildFacts => ({
+  commit: A,
+  repo: "acme/yougrow",
+  branch: "main",
+  from: "file",
+  switches: new Set(["WORK_DELIVERY_ENABLED", "WORK_ENABLED", "LIFECYCLE_PERSON_BRIEF"]),
+  ...over,
+});
+
+const reading = (over: Partial<CopyReading> = {}): CopyReading => ({ commit: A, repo: "acme/yougrow", branch: "main", from: "file", switches: {}, ...over });
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("the build's values", () => {
+  it("are read from BUILD_*, strictly, and empty without them", () => {
+    vi.stubEnv("BUILD_COMMIT", A.toUpperCase());
+    vi.stubEnv("BUILD_REPO", "Acme/YouGrow");
+    vi.stubEnv("BUILD_BRANCH", "main");
+    vi.stubEnv("BUILD_FROM", "git");
+    vi.stubEnv("BUILD_SWITCHES", "WORK_ENABLED,not a switch,LIFECYCLE_PERSON_BRIEF");
+    const f = buildFacts();
+    expect(f).toMatchObject({ commit: A, repo: "acme/yougrow", branch: "main", from: "git" });
+    expect([...f.switches]).toEqual(["WORK_ENABLED", "LIFECYCLE_PERSON_BRIEF"]);
+    vi.stubEnv("BUILD_COMMIT", "abc");
+    vi.stubEnv("BUILD_REPO", "https://github.com/acme/yougrow");
+    vi.stubEnv("BUILD_FROM", "somewhere");
+    expect(buildFacts()).toMatchObject({ commit: null, repo: null, from: "none" });
+  });
+
+  it("keep the document under the backend's K_SERVICE, else local", () => {
+    vi.stubEnv("K_SERVICE", "acme-prod");
+    expect(copyDocId()).toBe("acme-prod");
+    vi.stubEnv("K_SERVICE", "");
+    expect(copyDocId()).toBe("local");
+    vi.stubEnv("K_SERVICE", "../other");
+    expect(copyDocId()).toBe("local");
+  });
+});
+
+describe("this copy's own repo", () => {
+  it("prefers LOOPS_SOURCE_REPO, lower cased, then the build's repo", () => {
+    vi.stubEnv("LOOPS_SOURCE_REPO", " Acme/Platform ");
+    expect(ownRepo(facts())).toBe("acme/platform");
+    vi.stubEnv("LOOPS_SOURCE_REPO", "");
+    expect(ownRepo(facts())).toBe("acme/yougrow");
+    expect(ownRepo(facts({ repo: null }))).toBeNull();
+    // A GitLab group path names no GitHub repo: the build's repo isn't used instead.
+    vi.stubEnv("LOOPS_SOURCE_REPO", "acme/group/yougrow");
+    expect(ownRepo(facts())).toBeNull();
+  });
+
+  it("matches GitHub links only, so a GitLab link at the same path never does", () => {
+    vi.stubEnv("LOOPS_SOURCE_REPO", "");
+    expect(isOwnRepoLink({ provider: "github", repo: "Acme/YouGrow" }, facts())).toBe(true);
+    expect(isOwnRepoLink({ provider: "gitlab", repo: "acme/yougrow" }, facts())).toBe(false);
+    expect(isOwnRepoLink({ provider: "github", repo: "acme/other" }, facts())).toBe(false);
+    expect(isOwnRepoLink({ provider: "github", repo: "acme/yougrow" }, facts({ repo: null }))).toBe(false);
+  });
+});
+
+describe("a switch here", () => {
+  it("reads on or off only when the build lists it", () => {
+    const env: Record<string, string> = { WORK_ENABLED: "true", WORK_DELIVERY_ENABLED: "false" };
+    const readEnv = vi.fn((n: string) => env[n]);
+    expect(switchReading("WORK_ENABLED", readEnv, facts())).toBe("on");
+    expect(switchReading("WORK_DELIVERY_ENABLED", readEnv, facts())).toBe("off");
+    expect(switchReading("LIFECYCLE_PERSON_BRIEF", readEnv, facts())).toBe("off");
+    expect(switchReading("WORK_DELIVERY_ENABLD", readEnv, facts())).toBe("not_here");
+    expect(readEnv.mock.calls.map((c) => c[0])).toEqual(["WORK_ENABLED", "WORK_DELIVERY_ENABLED", "LIFECYCLE_PERSON_BRIEF"]);
+  });
+
+  it("never reads a secret's value: GEMINI_API_KEY, LIFECYCLE_WORKER_SECRET and GITHUB_APP_PRIVATE_KEY are not here", () => {
+    const readEnv = vi.fn(() => "true");
+    for (const name of ["GEMINI_API_KEY", "LIFECYCLE_WORKER_SECRET", "GITHUB_APP_PRIVATE_KEY", "gemini_api_key", ""]) {
+      expect(switchReading(name, readEnv, facts()), name).toBe("not_here");
+    }
+    expect(readEnv).not.toHaveBeenCalled();
+  });
+});
+
+describe("the copy's commit and switches over lane runs", () => {
+  it("takes the first values ever as a baseline, since null, and restarts the seed", () => {
+    const s = nextCopy(null, reading({ switches: { WORK_ENABLED: true } }), T0);
+    expect(s).toMatchObject({ commitChanged: false, seedRestarted: true });
+    expect(s.copy).toMatchObject({ commit: A, since: null, pending: null, switches: { WORK_ENABLED: { on: true, since: null } }, laneRanAt: T0.toISOString() });
+  });
+
+  it("counts a new commit after two runs see it, since the first", () => {
+    let c = nextCopy(null, reading(), T0).copy;
+    const once = nextCopy(c, reading({ commit: B, branch: "main" }), at(10));
+    expect(once.commitChanged).toBe(false);
+    expect(once.copy).toMatchObject({ commit: A, since: null, pending: { commit: B, firstSeenAt: at(10).toISOString() } });
+    c = once.copy;
+    const twice = nextCopy(c, reading({ commit: B }), at(20));
+    expect(twice.commitChanged).toBe(true);
+    expect(twice.copy).toMatchObject({ commit: B, since: at(10).toISOString(), pending: null, knownToGitHub: null });
+  });
+
+  it("drops a commit seen once between two readings of the counted one, as an old instance in a rollout gives", () => {
+    const c = nextCopy(null, reading(), T0).copy;
+    const flick = nextCopy(c, reading({ commit: B }), at(10)).copy;
+    const back = nextCopy(flick, reading({ commit: A }), at(20));
+    expect(back.copy).toMatchObject({ commit: A, since: null, pending: null });
+    expect(back.commitChanged).toBe(false);
+  });
+
+  it("counts a switch change after two runs, keeps a new name's first reading as its baseline, and drops names no longer read", () => {
+    let c = nextCopy(null, reading({ switches: { WORK_ENABLED: false } }), T0).copy;
+    c = nextCopy(c, reading({ switches: { WORK_ENABLED: true, WORK_DELIVERY_ENABLED: true } }), at(10)).copy;
+    expect(c.switches).toEqual({
+      WORK_ENABLED: { on: false, since: null, pending: { on: true, firstSeenAt: at(10).toISOString() } },
+      WORK_DELIVERY_ENABLED: { on: true, since: null },
+    });
+    c = nextCopy(c, reading({ switches: { WORK_ENABLED: true } }), at(20)).copy;
+    expect(c.switches).toEqual({ WORK_ENABLED: { on: true, since: at(10).toISOString() } });
+  });
+
+  it("restarts the seed when the lane last ran more than a day ago", () => {
+    const c = { ...nextCopy(null, reading(), T0).copy, seed: { us: { after: "task_9", doneAt: null } } };
+    expect(nextCopy(c, reading(), at(23 * 60)).seedRestarted).toBe(false);
+    expect(nextCopy(c, reading(), at(23 * 60)).copy.seed).toEqual({ us: { after: "task_9", doneAt: null } });
+    const late = nextCopy(c, reading(), at(25 * 60));
+    expect(late.seedRestarted).toBe(true);
+    expect(late.copy.seed).toEqual({});
+    expect(nextCopy({ ...c, laneRanAt: null }, reading(), at(1)).seedRestarted).toBe(true);
+  });
+
+  it("keeps the App's reading until a run reads it again", () => {
+    const c = nextCopy(null, reading({ appReads: false }), T0).copy;
+    expect(c.appReads).toEqual({ ok: false, at: T0.toISOString() });
+    expect(nextCopy(c, reading({ appReads: null }), at(10)).copy.appReads).toEqual({ ok: false, at: T0.toISOString() });
+    expect(nextCopy(c, reading({ appReads: true }), at(20)).copy.appReads).toEqual({ ok: true, at: at(20).toISOString() });
+  });
+});
+
+describe("observing the copy", () => {
+  it("writes the reading in one transaction, keyed by the backend, reading only switches the build lists", async () => {
+    const db = new FakeFirestore();
+    const write: typeof writeDeliveryCopy = (id, plan) => writeDeliveryCopy(id, plan, db);
+    const readEnv = vi.fn((n: string) => (n === "WORK_ENABLED" ? "true" : "false"));
+    vi.stubEnv("K_SERVICE", "acme-dev");
+    const first = await observeCopy(T0, { facts: facts(), readEnv, write, switchNames: ["WORK_ENABLED", "GEMINI_API_KEY", "WORK_ENABLD"], appReads: true });
+    expect(first.copy.switches).toEqual({ WORK_ENABLED: { on: true, since: null } });
+    expect(readEnv.mock.calls.map((c) => c[0])).toEqual(["WORK_ENABLED"]);
+    expect(db.raw(DELIVERY_COPY, "acme-dev")).toMatchObject({ commit: A, repo: "acme/yougrow", appReads: { ok: true }, laneRanAt: T0.toISOString() });
+    expect(db.raw(DELIVERY_COPY, "local")).toBeUndefined();
+
+    // A later run that names no switches still reads the ones the copy keeps.
+    const second = await observeCopy(at(10), { facts: facts({ commit: B }), readEnv, write });
+    expect(second.copy).toMatchObject({ commit: A, pending: { commit: B }, switches: { WORK_ENABLED: { on: true } } });
+    const third = await observeCopy(at(20), { facts: facts({ commit: B }), readEnv, write });
+    expect(third).toMatchObject({ commitChanged: true, copy: { commit: B, since: at(10).toISOString() } });
+    expect(await readThisCopy((id) => readDeliveryCopy(id, db))).toMatchObject({ commit: B });
+  });
+});

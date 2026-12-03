@@ -47,6 +47,7 @@ import {
   setEntries,
   valueEntry,
 } from "./envfile.mjs";
+import { BUILD_COMMIT_FILE, formatBuildCommit, fromGit, parseBuildCommit } from "../lib/build-values.mjs";
 import {
   CORE_SECRETS,
   DEFAULT_BRANCH,
@@ -844,6 +845,7 @@ export const CORE_STEPS = [
         b && b.repository
           ? `Start a rollout of backend ${ctx.backendId} from the ${ctx.branch} branch on GitHub`
           : `Upload this folder and roll it out to backend ${ctx.backendId} (local source deploy; .gitignore'd files stay here)`,
+        ...(b && b.repository ? [] : [`Name your git commit in ${BUILD_COMMIT_FILE} for the build when there is none, and remove it after`]),
         `Then check ${appUrl(ctx) || "the app"}/api/health`,
       ];
     },
@@ -869,10 +871,12 @@ export const CORE_STEPS = [
           ],
         };
         writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
+        const wroteBuildCommit = nameBuildCommit(ctx);
         try {
           code = await runLive(ctx, "firebase", ["deploy", "--only", `apphosting:${ctx.backendId}`, "--config", "firebase.selfhost.json", "--project", ctx.project, "--non-interactive"]);
         } finally {
           rmSync(file, { force: true });
+          if (wroteBuildCommit) rmSync(join(ctx.repoRoot, BUILD_COMMIT_FILE), { force: true });
         }
       }
       if (code !== 0) return fail("The rollout failed (see above). The build log is in the Firebase console, App Hosting, your backend, Rollouts.");
@@ -889,6 +893,41 @@ export const CORE_STEPS = [
     },
   },
 ];
+
+/**
+ * The upload leaves .git behind, so the build can't ask git which commit it is. Before a local source
+ * deploy, name the commit in .build-commit (repo, commit, branch from this folder's git) for Work's
+ * delivery line (ADR-0038), but only when there is none: one already there, such as a deployment
+ * repo's own, is left byte for byte. Returns whether it wrote one, so the deploy removes only that.
+ */
+function nameBuildCommit(ctx) {
+  const path = join(ctx.repoRoot, BUILD_COMMIT_FILE);
+  if (existsSync(path)) {
+    let named = null;
+    try {
+      named = parseBuildCommit(readFileSync(path, "utf8"));
+    } catch {
+      named = null;
+    }
+    ctx.say(
+      named
+        ? `  ${BUILD_COMMIT_FILE} is already here, naming commit ${named.commit.slice(0, 12)}${named.repo ? ` of ${named.repo}` : ""}: left as it is`
+        : `  ${BUILD_COMMIT_FILE} is already here but names no commit the build can read: left as it is`,
+    );
+    return false;
+  }
+  const g = fromGit((args) => {
+    const r = capture("git", ["-c", "core.fsmonitor=false", ...args], { cwd: ctx.repoRoot, env: { GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" }, timeoutMs: 10_000 });
+    return r.ok ? r.stdout : null;
+  });
+  if (!g) {
+    ctx.say(`  git names no commit here, so this build won't know its commit (Work's delivery line then stops at Merged)`);
+    return false;
+  }
+  writeFileSync(path, formatBuildCommit(g));
+  ctx.say(`  ${BUILD_COMMIT_FILE} names commit ${g.commit.slice(0, 12)}${g.repo ? ` of ${g.repo}` : ""} for this upload, and goes after it`);
+  return true;
+}
 
 /** Values for the env file, from what this run knows. */
 function sectionValues(ctx) {
@@ -1394,7 +1433,7 @@ export const ADDONS = [
     changes: (ctx) => [
       `Open GitHub to create a read-only app "${ctx.flags.githubAppName || "YouGrow"}" with callback ${appUrl(ctx)}/api/admin/integrations/github/callback`,
       "Store its private key and client secret in Secret Manager (never shown) and give the backend access",
-      `Set the app's public ids in apphosting.${ctx.envName}.yaml and turn on GIT_REPO_SELECTION_ENABLED and GITHUB_APP_LINK_ENABLED`,
+      `Set the app's public ids in apphosting.${ctx.envName}.yaml and turn on ${andList(switchesForAddon("github-app"))}`,
     ],
     async apply(ctx) {
       const args = [join(ctx.repoRoot, "infra", "github-app", "create-app.mjs"), "--project", ctx.project, "--backend", ctx.backendId, "--origin", appUrl(ctx), "--name", ctx.flags.githubAppName || "YouGrow"];

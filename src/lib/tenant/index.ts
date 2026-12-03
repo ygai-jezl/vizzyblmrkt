@@ -356,6 +356,8 @@ export { WORK_KEYS, createWorkKey, getWorkKey, listWorkKeysByUser, listWorkKeysB
 export { TRANSCRIPT_BUCKET_ENV, transcriptBucketFor, transcriptPartName, transcriptStoreOf, gcsTranscriptStore, localTranscriptStore, deleteSessionTranscript } from "./workTranscripts";
 export type { TranscriptStore, TranscriptStores, TranscriptPartInfo, TranscriptPartMeta } from "./workTranscripts";
 export type { WorkKeyRevoke, WorkKeyReservation } from "./workKeys";
+// Work's delivery line (ADR-0038): what this copy knows about itself, one control plane document per backend.
+export { DELIVERY_COPY, readDeliveryCopy, writeDeliveryCopy } from "./deliveryCopy";
 export { WORK_REFS, IMPORT_HOLD_MS, allocateWorkRefs, raiseWorkRefs, peekWorkRefs, peekImportRefs, claimImportRefs, releaseImportRefs, deleteWorkRefs } from "./workRefs";
 export type { ImportRefsPeek } from "./workRefs";
 // Who may act for an organisation, read live.

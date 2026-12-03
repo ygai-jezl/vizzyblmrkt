@@ -98,7 +98,8 @@ env:
   #     FEATURE_MONTHLY_LIMITS                                      next_up=100,competitor_articles=200
   #     PLANS_NEW_ORGANISATION_PLAN                                 free (unset: self_hosted, everything open)
   #     LOOPS_OPERATOR_EMAILS                                       who sees this copy's own learning loop
-  #     LOOPS_SOURCE_REPO                                           this copy's own repo, as owner/name
+  #     LOOPS_SOURCE_REPO                                           this copy's own repo, as owner/name; also
+  #                                                                 the repo Work's delivery line follows here
   #     DATAFORSEO_USERNAME, DATAFORSEO_PASSWORD                    secrets, with SIGNALS_DATAFORSEO_ENABLED
   #   Connections
   #     GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_APP_CLIENT_ID        your read only GitHub App

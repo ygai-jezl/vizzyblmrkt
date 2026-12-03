@@ -9,7 +9,7 @@
 //   node fake-cloud.mjs firebase <args...>
 //   node fake-cloud.mjs workspace <args...>    (stands in for scripts/selfhost/create-workspace.ts)
 
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const [tool, ...args] = process.argv.slice(2);
 const STATE = process.env.FAKE_CLOUD_STATE;
@@ -167,6 +167,15 @@ function firebase() {
       state.deployConfigs = [...(state.deployConfigs ?? []), state.lastDeployConfig];
     }
     if (flag("only") === "firestore") state.indexesDeployed = true;
+    // What a local source upload would carry as the build's commit (Work's delivery line).
+    if (String(flag("only") ?? "").startsWith("apphosting:")) {
+      const file = `${process.cwd()}/.build-commit`;
+      state.uploadedBuildCommit = existsSync(file) ? readFileSync(file, "utf8") : null;
+      if (state.apphostingDeployFails) {
+        save();
+        return err("Failed to upload the source.");
+      }
+    }
     return save();
   }
 }

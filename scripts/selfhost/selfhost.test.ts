@@ -2,7 +2,7 @@
 // (scripts/selfhost/testing/fake-cloud.mjs). Each test copies the scripts into a temp folder,
 // so the env file and temporary configs are written there, never into this checkout.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -1263,6 +1263,72 @@ const GOOD_BUCKET = {
   lifecycle_config: { rule: [{ action: { type: "Delete" }, condition: { age: 180 } }] },
 };
 const GOOD_POLICY = { bindings: [{ role: "roles/storage.objectUser", members: [`serviceAccount:${SA}`] }] };
+
+describe("Work's delivery line and npm run selfhost (ADR-0038)", { timeout: SLOW }, () => {
+  const repo = () => join(dir, "repo");
+  const COMMIT = "c".repeat(40);
+  /** Make the copied folder a git checkout of acme/yougrow on a branch, with one commit. */
+  function gitCheckout(): string {
+    const git = (...args: string[]) => {
+      const r = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo(), encoding: "utf8" });
+      expect(r.status, r.stderr).toBe(0);
+      return r.stdout.trim();
+    };
+    git("init", "-q", "-b", "feat/delivery");
+    git("remote", "add", "origin", "https://user:token@github.com/Acme/YouGrow.git");
+    git("commit", "-q", "--allow-empty", "-m", "a commit");
+    return git("rev-parse", "HEAD");
+  }
+
+  it("turns the delivery line on with addon:github-app, and its changes name every switch it turns on", async () => {
+    expect(switchesForAddon("github-app")).toEqual(expect.arrayContaining(["GIT_REPO_SELECTION_ENABLED", "GITHUB_APP_LINK_ENABLED", "WORK_DELIVERY_ENABLED"]));
+    await readyForAddons();
+    const r = await selfhost(["--apply", "addon:github-app", "--app-url", appUrl()], "n\n");
+    expect(r.out).toContain("It will:");
+    const line = r.out.split("\n").find((l) => l.includes("Set the app's public ids")) ?? "";
+    for (const name of switchesForAddon("github-app")) expect(line, name).toContain(name);
+  });
+
+  it("names the commit in .build-commit for a local source upload when there is none, and removes it after", async () => {
+    await readyForAddons();
+    const head = gitCheckout();
+    const r = await selfhost(["--apply", "rollout", "--yes", "--app-url", appUrl()]);
+    expect(r.out).toContain(`.build-commit names commit ${head.slice(0, 12)} of acme/yougrow for this upload`);
+    expect((readState() as State & { uploadedBuildCommit?: string }).uploadedBuildCommit).toBe(`repo acme/yougrow\ncommit ${head}\nbranch feat/delivery\n`);
+    expect(r.out).not.toContain("token");
+    expect(existsSync(join(repo(), ".build-commit"))).toBe(false);
+  });
+
+  it("removes the .build-commit it wrote even when the upload fails", async () => {
+    await readyForAddons();
+    gitCheckout();
+    writeState({ apphostingDeployFails: true } as Partial<State>);
+    const r = await selfhost(["--apply", "rollout", "--yes", "--app-url", appUrl()]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("The rollout failed");
+    expect((readState() as State & { uploadedBuildCommit?: string }).uploadedBuildCommit).toContain("commit ");
+    expect(existsSync(join(repo(), ".build-commit"))).toBe(false);
+  });
+
+  it("leaves a .build-commit that is already there byte for byte, and says which commit it names", async () => {
+    await readyForAddons();
+    gitCheckout();
+    const mine = `repo acme/platform\ncommit ${COMMIT}\nbranch main\n# written by the deployment's sync\n`;
+    writeFileSync(join(repo(), ".build-commit"), mine);
+    const r = await selfhost(["--apply", "rollout", "--yes", "--app-url", appUrl()]);
+    expect(r.out).toContain(`.build-commit is already here, naming commit ${COMMIT.slice(0, 12)} of acme/platform: left as it is`);
+    expect((readState() as State & { uploadedBuildCommit?: string }).uploadedBuildCommit).toBe(mine);
+    expect(readFileSync(join(repo(), ".build-commit"), "utf8")).toBe(mine);
+  });
+
+  it("writes none outside a git checkout, and says the build won't know its commit", async () => {
+    await readyForAddons();
+    const r = await selfhost(["--apply", "rollout", "--yes", "--app-url", appUrl()]);
+    expect(r.out).toContain("git names no commit here");
+    expect((readState() as State & { uploadedBuildCommit?: string | null }).uploadedBuildCommit).toBeNull();
+    expect(existsSync(join(repo(), ".build-commit"))).toBe(false);
+  });
+});
 
 describe("addon:work-transcripts", { timeout: SLOW }, () => {
   it("keeps WORK_TRANSCRIPTS_ENABLED off until the add-on runs, and the add-on turns only it on", () => {

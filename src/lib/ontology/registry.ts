@@ -568,7 +568,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     personal: "none",
     stores: [
       regional("publishers"),
-      regional("publisher_days", "titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, the days whose posts on your subjects were all read, and the publisher reads made each month"),
+      regional("publisher_days", "titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, the days whose posts on your subjects were all read, the publisher reads made each month, whether the reads have anything to do, and the publishers whose articles are still to remove"),
       regional("publisher_articles", "the posts on your subjects read in full (PUBLISHER_ARTICLES_ENABLED): findings and short quotes, never the article's text"),
     ],
     links: [],
@@ -577,6 +577,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       paths: [
         brandPath("removePublisher", "src/lib/publishers/store.ts", "the publisher goes; its posts stay in their days, never counted again"),
         brandPath("removePublisherArticles", "src/lib/publishers/articleIndex.ts", "with the publisher: the articles read from it, and their entries in brand search"),
+        brandPath("cleanArticlesLeft", "src/lib/publishers/articleIndex.ts", "the daily clean up, for a publisher whose articles couldn't be removed when it was stopped"),
         retention("cleanOldDays", "src/lib/publishers/days.ts", "each day's documents go once the day is 120 days old, from the brand's clean up marker, also for a brand that lost the grant"),
       ],
     },

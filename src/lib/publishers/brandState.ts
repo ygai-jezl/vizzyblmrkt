@@ -23,7 +23,7 @@ export async function readBrandState(ctx: TenantContext, deps: StateDeps = {}): 
 
 /** Set these fields on the brand's state (made when it has none). The reads' own fields are written only by the reads. */
 export async function patchBrandState(ctx: TenantContext, patch: Partial<PublisherBrandState>, deps: StateDeps = {}): Promise<void> {
-  const blank: Omit<PublisherBrandState, "readDone" | "readsByMonth" | "postsMark" | "readIdle"> = { cleanedThrough: null, cleanedAt: null, nextDueAt: null, finding: 0, waiting: 0, subjectFails: {}, subjectSetAsideAt: {} };
+  const blank: Omit<PublisherBrandState, "readDone" | "readsByMonth" | "postsMark" | "readIdle" | "articlesLeft"> = { cleanedThrough: null, cleanedAt: null, nextDueAt: null, finding: 0, waiting: 0, subjectFails: {}, subjectSetAsideAt: {} };
   await forTenant(ctx, deps.db).publisherDays.upsert(
     dayStateId(ctx.tenantId),
     () => ({ ...blank, ...patch }) as never,
@@ -100,4 +100,24 @@ export async function refreshBrandDue(ctx: TenantContext, deps: StateDeps = {}, 
  */
 export async function countBrandRead(ctx: TenantContext, month: string, deps: StateDeps = {}): Promise<void> {
   await forTenant(ctx, deps.db).publisherDays.increment(dayStateId(ctx.tenantId), { readsByMonth: { [month]: 1 } });
+}
+
+/** A publisher stopped while its articles couldn't be removed: kept on the brand's state for the daily clean up. */
+export async function addArticlesLeft(ctx: TenantContext, publisherId: string, deps: StateDeps = {}): Promise<void> {
+  await forTenant(ctx, deps.db).publisherDays.upsert(
+    dayStateId(ctx.tenantId),
+    () => ({ articlesLeft: [publisherId] }) as never,
+    (cur) => ({ articlesLeft: [...new Set([...(parseBrandState(cur)?.articlesLeft ?? []), publisherId])].slice(-20) }) as never,
+  );
+}
+
+/** Publishers whose articles the clean up removed: taken off the brand's state. */
+export async function dropArticlesLeft(ctx: TenantContext, publisherIds: readonly string[], deps: StateDeps = {}): Promise<void> {
+  if (!publisherIds.length) return;
+  const gone = new Set(publisherIds);
+  await forTenant(ctx, deps.db).publisherDays.upsert(
+    dayStateId(ctx.tenantId),
+    () => ({ articlesLeft: [] }) as never,
+    (cur) => ({ articlesLeft: (parseBrandState(cur)?.articlesLeft ?? []).filter((id) => !gone.has(id)) }) as never,
+  );
 }

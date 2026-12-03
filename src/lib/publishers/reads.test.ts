@@ -383,6 +383,60 @@ describe("publisher reads", () => {
     expect(await run(capped)).toMatchObject({ started: 1 });
   });
 
+  it("keeps nothing, and puts nothing in brand search, for a read whose publisher was stopped meanwhile", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
+    const { testSearchIndex } = await import("@/lib/search/testing/memorySearch");
+    const { removePublisher } = await import("./store");
+    const entries = async () => (await testSearchIndex.storeFor({ tenantId: "ten_A" }).listManifests()).map((m) => m.ref);
+    // Stopped while the model read the page.
+    const knees = await post(A, TODAY, "knees", ["sub_runs01"]);
+    generate.mockImplementationOnce(async () => {
+      await removePublisher(A, PUB, { db });
+      return JSON.stringify(ANSWER);
+    });
+    expect(await run()).toMatchObject({ started: 1, skipped: 1, read: 0 });
+    expect(await article(knees)).toBeNull();
+    expect(await entries()).toEqual([]);
+    // Stopped while its meaning went into brand search: its record and entry go at the end.
+    seedPublisher(A, "pub_eeeeeeeeeeee");
+    const hips = await post(A, TODAY, "hips", ["sub_runs01"], "pub_eeeeeeeeeeee");
+    const embed = deps.embed as ReturnType<typeof vi.fn>;
+    embed.mockImplementationOnce(async (items: Array<{ content: string }>) => {
+      await forTenant(A, db).publishers.delete("pub_eeeeeeeeeeee");
+      return items.map(() => [1, 0]);
+    });
+    expect(await run()).toMatchObject({ started: 1, skipped: 1 });
+    expect(await article(hips)).toBeNull();
+    expect(await entries()).toEqual([]);
+    expect(db.dump("publisher_articles")).toEqual([]);
+  });
+
+  it("stops watching even when its articles can't be removed for a moment, and the daily clean up removes them", async () => {
+    const { removePublisher } = await import("./store");
+    const { cleanArticlesLeft } = await import("./articleIndex");
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    await run();
+    expect(db.dump("publisher_articles")).toHaveLength(1);
+    const open = db.collection.bind(db);
+    let down = true;
+    db.collection = ((name: string) => {
+      if (down && name === "publisher_articles") throw new Error("unavailable");
+      return open(name);
+    }) as typeof db.collection;
+    expect(await removePublisher(A, PUB, { db })).toEqual({ ok: true, value: null });
+    expect(db.raw("publishers", PUB)).toBeUndefined();
+    expect((await readBrandState(A, { db }))?.articlesLeft).toEqual([PUB]);
+    expect(db.dump("publisher_articles")).toHaveLength(1);
+    // Still down at the first clean up: kept for the next.
+    expect(await cleanArticlesLeft(A, { db })).toBe(0);
+    expect((await readBrandState(A, { db }))?.articlesLeft).toEqual([PUB]);
+    down = false;
+    expect(await cleanArticlesLeft(A, { db })).toBe(1);
+    expect(db.dump("publisher_articles")).toEqual([]);
+    expect((await readBrandState(A, { db }))?.articlesLeft).toEqual([]);
+  });
+
   it("tries a page it couldn't reach once more, then fails it, with no model call; a model that answers nothing counts against the month", async () => {
     const down = await post(A, TODAY, "down", ["sub_runs01"]);
     web.set(`${W}/running/down`, { status: 503, body: "busy" });

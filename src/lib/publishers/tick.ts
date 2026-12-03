@@ -4,6 +4,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import type { Publisher } from "@/lib/types/publisher";
+import { cleanArticlesLeft } from "./articleIndex";
 import { duePublishers, dueRecordOf, patchBrandState, readBrandState } from "./brandState";
 import { cleanOldDays, cleanUpOverdue } from "./days";
 import { isPublisherArticlesEnabled, isPublishersEnabled } from "./flags";
@@ -143,6 +144,8 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
       // A brand that lost the grant, or this copy's Publishers, is cleaned only when it has old days.
       if (!grantedIds.has(t.id) && !(await cleanUpOverdue(ctx, clock(), deps))) continue;
       result.cleaned += await cleanOldDays(ctx, clock(), deps);
+      // Articles of publishers stopped while they couldn't be removed, whatever the reads' switch says.
+      await cleanArticlesLeft(ctx, { db: deps.db, search: deps.search, embedSearch: deps.embed }).catch(() => 0);
     } catch (err) {
       console.warn(`[publishers] ${t.id} clean up failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     }

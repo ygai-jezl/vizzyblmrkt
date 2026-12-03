@@ -34,6 +34,7 @@ import {
   articleStateOfPost,
   articleStatesOnDay,
   claimPublisherArticle,
+  deletePublisherArticle,
   finishPublisherArticle,
   monthOf,
   publisherReadsThisMonth,
@@ -44,7 +45,7 @@ import {
 import { countBrandRead, patchBrandState, readBrandState } from "./brandState";
 import { watchedCompetitorNames } from "./competitorNames";
 import { readCounters, readDayPosts } from "./days";
-import { indexPublisherArticle } from "./articleIndex";
+import { indexPublisherArticle, removePublisherArticlesOrLater } from "./articleIndex";
 import { isPublisherArticlesEnabled } from "./flags";
 import { lastDays } from "./posts";
 import type { StepDeps } from "./steps";
@@ -409,7 +410,15 @@ export async function readOnePublisherArticle(
   };
   // A page that only lists other posts (a category or tag page) is no article: skipped.
   const listing = (readBy: PublisherReader) => stop({ status: "skipped", problem: "listing", readBy, readMonth: month, version: PUBLISHER_READER_VERSION }, "skipped");
+  // Stopped watching while this read ran: its record goes, and nothing goes into brand search.
+  // A failed look counts as still there, so a passing failure never deletes a read.
+  const stillThere = async () => Boolean(await forTenant(ctx, deps.db).publishers.getById(p.id).catch(() => true));
   const save = async (readBy: PublisherReader, found: ArticleFindings, extra: Partial<PublisherArticle>): Promise<ReadOutcome> => {
+    if (!(await stillThere())) {
+      await finishPublisherArticle(ctx, a.id, leaseId, { status: "skipped", problem: "removed" }, store);
+      await deletePublisherArticle(ctx, a.id, store);
+      return "skipped";
+    }
     const done = await finishPublisherArticle(
       ctx,
       a.id,
@@ -419,6 +428,11 @@ export async function readOnePublisherArticle(
     );
     if (!done) return "failed";
     await afterRead(ctx, p, done, deps, now.toISOString());
+    // Stopped watching while it was saved or indexed: its articles and their entries go now.
+    if (!(await stillThere())) {
+      await removePublisherArticlesOrLater(ctx, p.id, { db: deps.db, search: deps.search, embedSearch: deps.embed });
+      return "skipped";
+    }
     return "read";
   };
   const title = (fallback: string) => (a.title || cleanTitle(fallback, [p.name, p.site])).slice(0, LIMITS.TITLE);
@@ -520,7 +534,9 @@ export async function runPublisherReads(tenants: readonly Tenant[], opts: { dead
         if (full() || here >= want) break;
         slots += 1;
         const leaseId = randomUUID();
-        const mine = await claimPublisherArticle(ctx, post, leaseId, store).catch(() => null);
+        // Its publisher may have been stopped since the list was read: no record is made for one that is gone.
+        const there = await forTenant(ctx, deps.db).publishers.getById(post.publisherId).catch(() => null);
+        const mine = there ? await claimPublisherArticle(ctx, post, leaseId, store).catch(() => null) : null;
         if (!mine) {
           slots -= 1;
           continue;

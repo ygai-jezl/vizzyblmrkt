@@ -244,6 +244,11 @@ export async function publisherArticleIds(ctx: TenantContext, publisherId: strin
   return { all: rows.map((r) => r.id), read: rows.filter((r) => r.status === "read").map((r) => r.id) };
 }
 
+/** One record goes (a read whose publisher was stopped meanwhile). */
+export async function deletePublisherArticle(ctx: TenantContext, id: string, deps: ArticleStoreDeps = {}): Promise<void> {
+  await repoOf(ctx, deps).delete(id).catch(() => undefined);
+}
+
 /** Stop watching: every record of a publisher goes. Returns how many went. */
 export async function deletePublisherArticles(ctx: TenantContext, publisherId: string, deps: ArticleStoreDeps = {}): Promise<number> {
   return repoOf(ctx, deps).deleteWhere([["publisherId", "==", publisherId]]);

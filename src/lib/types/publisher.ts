@@ -232,6 +232,11 @@ export interface PublisherBrandState {
   postsMark: string | null;
   /** The postsMark at which the reads last found nothing to read: while the two are the same, the brand is idle. */
   readIdle: string | null;
+  /**
+   * Publishers stopped while their articles couldn't be removed (a passing failure): the daily
+   * clean up removes their articles and entries in brand search, then takes them off. 20 at most.
+   */
+  articlesLeft: string[];
 }
 
 /** A subject that failed to embed on this many separate runs is set aside, so matching goes on without it. */
@@ -273,6 +278,7 @@ export function parseBrandState(raw: unknown): PublisherBrandState | null {
     readsByMonth,
     postsMark: strOrNull(r.postsMark, 4_000),
     readIdle: strOrNull(r.readIdle, 4_000),
+    articlesLeft: Array.isArray(r.articlesLeft) ? [...new Set(r.articlesLeft.filter((id): id is string => typeof id === "string" && PUBLISHER_ID.test(id)))].slice(0, 20) : [],
   };
 }
 

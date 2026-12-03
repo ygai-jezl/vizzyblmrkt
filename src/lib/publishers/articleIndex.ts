@@ -4,6 +4,7 @@ import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Publisher, PublisherArticle } from "@/lib/types/publisher";
 import { deletePublisherArticles, publisherArticleIds, type ArticleStoreDeps } from "./articleStore";
+import { addArticlesLeft, dropArticlesLeft, readBrandState } from "./brandState";
 
 /**
  * Publisher articles in brand search (PUBLISHER_ARTICLES_ENABLED): each one read is kept under its
@@ -36,4 +37,39 @@ export async function removePublisherArticles(ctx: TenantContext, publisherId: s
   // Their entries first, while the records still say which were read.
   await removeFamily(ctx, "publisher", read.map((id) => publisherArticleRef(publisherId, id)), deps);
   return deletePublisherArticles(ctx, publisherId, deps);
+}
+
+/**
+ * removePublisherArticles that never throws: when it fails (a passing failure of the database or
+ * the search index), the publisher is kept on the brand's state (articlesLeft) and the daily clean
+ * up removes its articles later. Its records are the brand's own and keyed by the publisher's id,
+ * so nothing else ever shows them meanwhile.
+ */
+export async function removePublisherArticlesOrLater(ctx: TenantContext, publisherId: string, deps: ArticleStoreDeps & FamilyDeps = {}): Promise<void> {
+  try {
+    await removePublisherArticles(ctx, publisherId, deps);
+  } catch (err) {
+    console.warn(`[publishers] ${ctx.tenantId}/${publisherId} articles not removed yet: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+    await addArticlesLeft(ctx, publisherId, deps).catch(() => undefined);
+  }
+}
+
+/**
+ * The daily clean up's part for publisher articles: the articles of publishers stopped while they
+ * couldn't be removed (articlesLeft) go now, with their entries in brand search, whatever any switch
+ * says. Returns how many publishers' articles went.
+ */
+export async function cleanArticlesLeft(ctx: TenantContext, deps: ArticleStoreDeps & FamilyDeps = {}): Promise<number> {
+  const left = (await readBrandState(ctx, deps))?.articlesLeft ?? [];
+  const done: string[] = [];
+  for (const id of left) {
+    try {
+      await removePublisherArticles(ctx, id, deps);
+      done.push(id);
+    } catch (err) {
+      console.warn(`[publishers] ${ctx.tenantId}/${id} articles still not removed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+    }
+  }
+  await dropArticlesLeft(ctx, done, deps);
+  return done.length;
 }

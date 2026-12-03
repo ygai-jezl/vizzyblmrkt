@@ -4,7 +4,7 @@ import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { TenantContext } from "@/lib/tenant/types";
 import { isSearchFamilyIndexEnabled } from "./flags";
 import { indexSources, removeFromIndex, type IndexResult } from "./indexer";
-import type { NearestHit, SearchKind, SearchSource, SearchStatus, SearchStore } from "./types";
+import type { IndexKind, NearestHit, ReaderKind, SearchSource, SearchStatus, SearchStore } from "./types";
 
 /**
  * The brand map family's write-through and reads (ADR-0025). Writers call these beside their
@@ -34,7 +34,7 @@ export async function indexFamily(ctx: Ctx, sources: SearchSource[], deps: Famil
  * Family records removed, or no longer to be found: their entries go at once, forced, whatever
  * SEARCH_INDEX_ENABLED says (as erasing a connection's searches does, src/lib/connectors/erase.ts).
  */
-export async function removeFamily(ctx: Ctx, kind: SearchKind, refs: string[], deps: FamilyDeps = {}): Promise<void> {
+export async function removeFamily(ctx: Ctx, kind: IndexKind, refs: string[], deps: FamilyDeps = {}): Promise<void> {
   for (const ref of new Set(refs.filter(Boolean))) {
     await removeFromIndex(ctx, kind, ref, { force: true, ...(deps.search ? { store: deps.search } : {}) }).catch(() => undefined);
   }
@@ -65,11 +65,12 @@ export async function embedForFamily(
 /**
  * The family records of these kinds and statuses nearest a vector made by embedForFamily, each once,
  * nearest first, at least `minScore` when given. Throws when the index can't be read, so a reader
- * can tell "nothing near" from "couldn't look".
+ * can tell "nothing near" from "couldn't look". A kind found only when named (NAMED_SEARCH_KINDS)
+ * comes back only from a reader that names it here.
  */
 export async function nearestFamily(
   ctx: Ctx,
-  kinds: SearchKind[],
+  kinds: ReaderKind[],
   vector: number[],
   opts: { statuses: SearchStatus[]; limit: number; minScore?: number; keep?: (hit: NearestHit) => boolean },
   deps: FamilyDeps = {},

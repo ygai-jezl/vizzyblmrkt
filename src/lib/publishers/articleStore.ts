@@ -213,14 +213,13 @@ export async function publisherReadArticlesIn(ctx: TenantContext, publisherId: s
   return shown(ctx, rows.flat() as Array<Record<string, unknown>>).sort(newestRead);
 }
 
-/**
- * Stop watching: a publisher's articles go too. Returns the ids of those that were read (their
- * entries in brand search go with them) and how many records went.
- */
-export async function deletePublisherArticles(ctx: TenantContext, publisherId: string, deps: ArticleStoreDeps = {}): Promise<{ read: string[]; deleted: number }> {
-  const repo = repoOf(ctx, deps);
-  const rows = await repo.findFields(["status"], { where: [["publisherId", "==", publisherId]], limit: PUBLISHER_ROWS });
-  const read = rows.filter((r) => r.status === "read").map((r) => r.id);
-  const deleted = rows.length ? await repo.deleteWhere([["publisherId", "==", publisherId]]) : 0;
-  return { read, deleted };
+/** The ids of a publisher's records, and of those read (each has an entry in brand search): one equality query. */
+export async function publisherArticleIds(ctx: TenantContext, publisherId: string, deps: ArticleStoreDeps = {}): Promise<{ all: string[]; read: string[] }> {
+  const rows = await repoOf(ctx, deps).findFields(["status"], { where: [["publisherId", "==", publisherId]], limit: PUBLISHER_ROWS });
+  return { all: rows.map((r) => r.id), read: rows.filter((r) => r.status === "read").map((r) => r.id) };
+}
+
+/** Stop watching: every record of a publisher goes. Returns how many went. */
+export async function deletePublisherArticles(ctx: TenantContext, publisherId: string, deps: ArticleStoreDeps = {}): Promise<number> {
+  return repoOf(ctx, deps).deleteWhere([["publisherId", "==", publisherId]]);
 }

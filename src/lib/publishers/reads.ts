@@ -42,6 +42,7 @@ import {
 import { patchBrandState, readBrandState } from "./brandState";
 import { watchedCompetitorNames } from "./competitorNames";
 import { readCounters, readDayPosts } from "./days";
+import { indexPublisherArticle } from "./articleIndex";
 import { isPublisherArticlesEnabled } from "./flags";
 import { lastDays } from "./posts";
 import type { StepDeps } from "./steps";
@@ -243,12 +244,14 @@ function keptOf(found: ArticleFindings): Partial<PublisherArticle> {
 }
 
 /**
- * After a read is kept: adding the publisher is counted once (AI credits), at its first article
- * read, by a stamp on the publisher made whatever the credits switch says, so a publisher read
- * before credits were on is never counted later. And the read is counted made (LOOPS_ENABLED,
- * learning loops step 5). Never throws: the read is kept whatever happens here.
+ * After a read is kept: its meaning goes into brand search under the `publisher` kind, found only
+ * when named (src/lib/publishers/articleIndex.ts). Adding the publisher is counted once (AI
+ * credits), at its first article read, by a stamp on the publisher made whatever the credits switch
+ * says, so a publisher read before credits were on is never counted later. And the read is counted
+ * made (LOOPS_ENABLED, learning loops step 5). Never throws: the read is kept whatever happens here.
  */
-async function afterRead(ctx: TenantContext, p: Publisher, deps: PublisherReadDeps, nowIso: string): Promise<void> {
+async function afterRead(ctx: TenantContext, p: Publisher, done: PublisherArticle, deps: PublisherReadDeps, nowIso: string): Promise<void> {
+  await indexPublisherArticle(ctx, p, done, { search: deps.search, embedSearch: deps.embed }).catch(() => false);
   try {
     const stamped = await forTenant(ctx, deps.db).publishers.claim(p.id, (cur) => (cur.firstArticleReadAt ? null : { firstArticleReadAt: nowIso }));
     if (stamped && isAiCreditsEnabled()) await countAction(ctx, "add_publisher", 1, { db: deps.db, now: () => new Date(nowIso) });
@@ -298,7 +301,7 @@ export async function readOnePublisherArticle(
       store,
     );
     if (!done) return "failed";
-    await afterRead(ctx, p, deps, now.toISOString());
+    await afterRead(ctx, p, done, deps, now.toISOString());
     return "read";
   };
   const title = (fallback: string) => (a.title || cleanTitle(fallback, [p.name, p.site])).slice(0, LIMITS.TITLE);

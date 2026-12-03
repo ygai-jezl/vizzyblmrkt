@@ -7,6 +7,7 @@ import {
   articleStatesOnDay,
   claimPublisherArticle,
   deletePublisherArticles,
+  publisherArticleIds,
   finishPublisherArticle,
   monthsBack,
   publisherReadArticlesIn,
@@ -87,7 +88,8 @@ describe("publisher articles, stored", () => {
     await finishPublisherArticle(A, ID, "a", { status: "read", readMonth: "2026-12" }, { db, clock: () => T });
     await claimPublisherArticle(A, { ...POST, hash: "fedcba9876543210" }, "b", { db, clock: () => T });
     await claimPublisherArticle(B, { ...POST, publisherId: "pub_bbbbbbbbbbbb" }, "c", { db, clock: () => T });
-    expect(await deletePublisherArticles(A, "pub_aaaaaaaaaaaa", { db })).toEqual({ read: [ID], deleted: 2 });
+    expect((await publisherArticleIds(A, "pub_aaaaaaaaaaaa", { db })).read).toEqual([ID]);
+    expect(await deletePublisherArticles(A, "pub_aaaaaaaaaaaa", { db })).toBe(2);
     expect(db.dump("publisher_articles").map((d) => d.tenantId)).toEqual(["ten_B"]);
   });
 });

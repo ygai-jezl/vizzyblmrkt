@@ -7,7 +7,8 @@ import { z } from "zod";
  * People's words (sign-up answers, AI conversations, comments, contacts) are NOT one of
  * SEARCH_KINDS: they wait for the data processing agreement to cover a new store of personal data.
  * The one exception is PEOPLE_SEARCH_KINDS, kept apart from SEARCH_KINDS so nothing that reads
- * SEARCH_KINDS (Vizzy's search, the readers by meaning) ever sees it.
+ * SEARCH_KINDS (Vizzy's search, the readers by meaning) ever sees it. NAMED_SEARCH_KINDS (what the
+ * press wrote) are kept apart the same way, for the readers that name them.
  */
 
 /** What a brand wrote, by kind. The order is the order the Search panel lists them in. */
@@ -52,8 +53,25 @@ export function isPeopleSearchKind(value: unknown): value is PeopleSearchKind {
   return typeof value === "string" && (PEOPLE_SEARCH_KINDS as readonly string[]).includes(value);
 }
 
-/** Any kind the index holds: what a brand wrote (SEARCH_KINDS) or people's words (PEOPLE_SEARCH_KINDS). */
-export type IndexKind = SearchKind | PeopleSearchKind;
+/**
+ * Kinds found only when a search names them (PUBLISHER_ARTICLES_ENABLED): what the press wrote, the
+ * publisher articles a brand had read (`publisher`, ref `{publisherId}/{articleId}`). Never in the
+ * default kinds, so people's search, Vizzy's search, Next up, planning and the competitor readers
+ * (questionsNobodyCovers, competitorArticlesNear) never see one; only a reader that asks for it by
+ * name does. Never in brand_map_vectors.
+ */
+export const NAMED_SEARCH_KINDS = ["publisher"] as const;
+export type NamedSearchKind = (typeof NAMED_SEARCH_KINDS)[number];
+
+export function isNamedSearchKind(value: unknown): value is NamedSearchKind {
+  return typeof value === "string" && (NAMED_SEARCH_KINDS as readonly string[]).includes(value);
+}
+
+/** A kind the readers that match by meaning may ask for: what a brand wrote, or a kind found only when named. */
+export type ReaderKind = SearchKind | NamedSearchKind;
+
+/** Any kind the index holds: what a brand wrote (SEARCH_KINDS), people's words (PEOPLE_SEARCH_KINDS) or a kind found only when named (NAMED_SEARCH_KINDS). */
+export type IndexKind = SearchKind | PeopleSearchKind | NamedSearchKind;
 
 /**
  * Older kind names that may be stored or asked for, read as one of today's kinds. An Idea Board
@@ -67,8 +85,8 @@ export const SEARCH_KIND_ALIASES = { idea: "idea_board" } as const satisfies Rea
 /** An older kind name (SEARCH_KIND_ALIASES). */
 export type SearchKindAlias = keyof typeof SEARCH_KIND_ALIASES;
 
-/** A kind name as the index stores it: one of today's kinds, an older name read as one, or a people kind. */
-export type StoredSearchKind = SearchKind | SearchKindAlias | PeopleSearchKind;
+/** A kind name as the index stores it: one of today's kinds, an older name read as one, a people kind or a named kind. */
+export type StoredSearchKind = SearchKind | SearchKindAlias | PeopleSearchKind | NamedSearchKind;
 
 /** How many alias names there are, for limits on lists of kinds. */
 export const SEARCH_KIND_ALIAS_COUNT = Object.keys(SEARCH_KIND_ALIASES).length;
@@ -80,9 +98,14 @@ export function readSearchKind(value: unknown): SearchKind | null {
   return null;
 }
 
-/** A stored or requested kind of either list: a brand kind (aliases read as today's), a people kind, or null. */
+/** A stored or requested kind of any list: a brand kind (aliases read as today's), a people kind, a named kind, or null. */
 export function readIndexKind(value: unknown): IndexKind | null {
-  return readSearchKind(value) ?? (isPeopleSearchKind(value) ? value : null);
+  return readSearchKind(value) ?? (isPeopleSearchKind(value) || isNamedSearchKind(value) ? value : null);
+}
+
+/** A stored kind as a reader by meaning reads it: a brand kind (aliases read as today's), or a named kind; never a people kind. */
+export function readReaderKind(value: unknown): ReaderKind | null {
+  return readSearchKind(value) ?? (isNamedSearchKind(value) ? value : null);
 }
 
 /** The kind values to look for in the index: the kinds, plus every alias stored for one of them. */
@@ -218,7 +241,7 @@ export interface RankedChunk {
 /** A record a reader found by meaning (SearchStore.nearest): once, by its best chunk. */
 export interface NearestHit {
   sourceKey: string;
-  kind: SearchKind;
+  kind: ReaderKind;
   ref: string;
   status: SearchStatus;
   /** The dot product of unit vectors (cosine), clamped to 0 to 1. */
@@ -252,9 +275,10 @@ export interface SearchStore {
   /**
    * For the readers that match by meaning (ADR-0025): the records of these kinds and statuses
    * nearest a vector, filtered before the nearest are taken, each record once (its best chunk),
-   * nearest first. A chunk with no status never matches.
+   * nearest first. A chunk with no status never matches. A named kind (NAMED_SEARCH_KINDS) comes back
+   * only when it is one of `kinds`.
    */
-  nearest(kinds: SearchKind[], vector: number[], opts: { statuses: SearchStatus[]; limit: number }): Promise<NearestHit[]>;
+  nearest(kinds: ReaderKind[], vector: number[], opts: { statuses: SearchStatus[]; limit: number }): Promise<NearestHit[]>;
   /** Delete everything this brand has in the index; returns how many chunks went. */
   clear(): Promise<number>;
 }

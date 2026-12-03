@@ -576,12 +576,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: {
       paths: [
         brandPath("removePublisher", "src/lib/publishers/store.ts", "the publisher goes; its posts stay in their days, never counted again"),
-        brandPath("deletePublisherArticles", "src/lib/publishers/articleStore.ts", "with the publisher: the articles read from it"),
+        brandPath("removePublisherArticles", "src/lib/publishers/articleIndex.ts", "with the publisher: the articles read from it, and their entries in brand search"),
         retention("cleanOldDays", "src/lib/publishers/days.ts", "each day's documents go once the day is 120 days old, from the brand's clean up marker, also for a brand that lost the grant"),
       ],
     },
     export: { none: "public posts by another site" },
-    search: { none: "nothing is indexed yet: titles are read from the day documents" },
+    search: { kinds: ["publisher"] },
     numbers: { gap: "posts per publisher and per subject reach Vizzy through get_publishers with no meanings yet (semantic layer)" },
   },
 

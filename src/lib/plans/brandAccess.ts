@@ -137,14 +137,22 @@ export function featuresOfSwitch(name: string): MeteredFeature[] {
 }
 
 /**
+ * What a feature needs besides FEATURE_NEEDS, for heldBackHere only: competitors' articles are read
+ * only for brands that may use competitors too (src/lib/competitors/articleTick.ts,
+ * src/lib/brandStrategy/competitorsView.ts). Kept out of FEATURE_NEEDS, which Plan and usage and
+ * the plan dry runs read, so they report exactly as before.
+ */
+const HELD_BACK_NEEDS: Partial<Record<MeteredFeature, MeteredFeature>> = { competitor_articles: "competitors" };
+
+/**
  * Whether this copy keeps the feature from some brands: GRANTED_ONLY_FEATURES names it, or plans
  * are on and not every plan includes it (the same test brandCanUse makes before it reads a brand),
- * or what it needs (FEATURE_NEEDS) is kept, since a brand reaches it only with that too.
+ * or what it needs (FEATURE_NEEDS, HELD_BACK_NEEDS) is kept, since a brand reaches it only with
+ * that too.
  */
 export function heldBackHere(feature: MeteredFeature): boolean {
   if (grantedOnlyFeatures().has(feature) || (isPlansEnabled() && !INCLUDED_IN_EVERY_PLAN.includes(feature))) return true;
-  const needs = FEATURE_NEEDS[feature];
-  return needs ? heldBackHere(needs) : false;
+  return [FEATURE_NEEDS[feature], HELD_BACK_NEEDS[feature]].some((needs) => needs !== undefined && heldBackHere(needs));
 }
 
 /** The features this deployment keeps for granted brands. */

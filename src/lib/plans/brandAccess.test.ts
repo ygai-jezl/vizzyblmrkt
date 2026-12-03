@@ -350,6 +350,17 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
     }
   });
 
+  it("holds competitors' articles back with competitors, leaving Plan and usage as they were", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "competitors");
+    expect(heldBackHere("competitor_articles")).toBe(true);
+    // Brands read their articles only with competitors too; what Plan and usage reports stays.
+    expect(FEATURE_NEEDS.competitor_articles).toBeUndefined();
+    expect(mayReachWith({}, "competitor_articles", false)).toBe(true);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "competitor_articles");
+    expect(heldBackHere("competitors")).toBe(false);
+  });
+
   it("holds a feature back here when GRANTED_ONLY_FEATURES names it, or plans are on and not every plan has it", () => {
     vi.stubEnv("PLANS_ENABLED", "");
     vi.stubEnv("GRANTED_ONLY_FEATURES", "");

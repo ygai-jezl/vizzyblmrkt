@@ -834,6 +834,14 @@ describe("a switch kept for some brands", () => {
       }
     }
   });
+
+  it("holds competitors' articles back with competitors, as brands read them only with both", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "competitors");
+    for (const name of ["COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED", "REFRESH_THEIR_POINTS_ENABLED"]) expect(switchHeldBack(name), name).toBe(true);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "competitor_articles");
+    expect(switchHeldBack("COMPETITORS_ENABLED")).toBe(false);
+  });
 });
 
 describe("a read of one task now", () => {

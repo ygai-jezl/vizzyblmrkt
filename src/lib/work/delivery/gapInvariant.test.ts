@@ -31,7 +31,8 @@ import { checksDue, compareDue, nextDelivery, pullDue, type LineCopy, type LineO
  * The oracle keeps its own marks, never the line's:
  * - Its own count of this copy: the commit and each switch a lane run records, counted on a second
  *   reading, at once when the lane comes back or for a switch read for the first time; a switch the
- *   document doesn't keep reads live, and a read with no document reads the build as it is. The
+ *   document doesn't keep reads live, and a read with no document, or one during a gap (the lane
+ *   comes back with it, and its return counts the build at once), reads the build as it is. The
  *   line must read this copy as that count says, and the step the world says, the truth of every
  *   row and where an Off for users is asked for all come from it, never from lineCopyOf.
  * - A world change is a gap change when the next lane run that records this copy came more than
@@ -731,7 +732,7 @@ function countNext(c: Count | null, resumed: boolean, w: World, names: readonly 
   return { commit, pending: commit === d ? null : d, sw };
 }
 
-/** How the line should read this copy: the counted commit and switches, a switch the document doesn't keep live, and the build as it is for no document. */
+/** How the line should read this copy: the counted commit and switches, a switch the document doesn't keep live, and the build as it is for no document or a read during a gap. */
 interface View {
   commit: string;
   sw: (name: string) => "on" | "off";
@@ -1260,7 +1261,8 @@ function copyRead(s: State, at: number, doc: DeliveryCopy | null, problems: Prob
   const copy = lineCopyFor(doc, s.world, at);
   // A read that records no copy but has its document moves from the copy's resumedAt while the lane runs, and from now in a gap.
   if (!blind && (copy.resumedAt === iso(at)) !== (s.phase === "inGap")) problems.push({ assertion: "model", what: "the line's resumedAt differs from the model's gap", detail: `resumedAt ${copy.resumedAt}` });
-  const view = viewOf(s.world, s.cnt, blind);
+  // During a gap the read is the lane coming back, so it reads the build as the lane's return counts it.
+  const view = viewOf(s.world, s.cnt, blind || s.phase === "inGap");
   return { copy, view, recSw: s.recSw, counted: view, blind };
 }
 

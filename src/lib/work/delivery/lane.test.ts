@@ -393,6 +393,66 @@ describe("a run", () => {
     expect(stored(t).check).toEqual(check);
   });
 
+  /** A task On for users once its pull request is in the commit that rolls out while the lane is stopped: merged and read whole against COPY, which doesn't hold it. */
+  async function mergedNotHere(): Promise<{ t: WorkTask; check: WorkTask["check"]; rolled: BuildFacts; back: Date }> {
+    const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
+    const t = await addTask({
+      typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }],
+      status: "done",
+      closedAt: "2026-12-01T11:30:00.000Z",
+      measure: { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: NINA, setAt: T_CREATE },
+      check,
+    });
+    const COPY2 = "d".repeat(40);
+    gh.compare = (_base, head) => (head === COPY2 ? { status: "ahead", ahead_by: 3, behind_by: 0 } : { status: "behind", ahead_by: 0, behind_by: 2 });
+    await lane();
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    await lane({ now: () => new Date(NOW.getTime() + 10 * 60_000) });
+    expect(stored(t).delivery).toMatchObject({ step: "merged", prs: [{ here: { state: "not_yet", comparedWith: COPY } }] });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toEqual(["merged", "checks"]);
+    // Three days with the lane stopped, and COPY2 rolls out meanwhile.
+    return { t, check, rolled: { ...FACTS, commit: COPY2 }, back: new Date(NOW.getTime() + 3 * 24 * 3_600_000) };
+  }
+
+  it("reads a rollout made while the lane was stopped as a baseline when Check now reads this copy just before the first run back records it", async () => {
+    const { t, check, rolled, back } = await mergedNotHere();
+    // Check now reads this copy 5 seconds after the lane's first run back starts, before the run records it, and writes first.
+    __resetDeliveryCaches();
+    let checked = false;
+    const overlapping = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      if (!checked && new URL(String(input)).pathname === "/app") {
+        checked = true;
+        await readTaskNow({ ...stored(t), id: t.id }, { deadlineMs: Date.now() + 8_000, tool: "check_now" }, deps({ now: () => new Date(back.getTime() + 5_000), facts: rolled }));
+      }
+      return fakeFetch(input, init);
+    }) as typeof fetch;
+    await lane({ now: () => back, facts: rolled, fetch: overlapping });
+    expect(checked).toBe(true);
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ commit: rolled.commit, resumedAt: back.toISOString() });
+    await lane({ now: () => new Date(back.getTime() + 10 * 60_000), facts: rolled });
+    await lane({ now: () => new Date(back.getTime() + 20 * 60_000), facts: rolled });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false, prs: [{ here: { state: "here", comparedWith: rolled.commit } }] });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toEqual(["merged", "checks"]);
+    expect(stored(t).check).toEqual(check);
+  });
+
+  it("reads a rollout made while the lane was stopped as a baseline after a first run back whose copy write went through but answered with an error", async () => {
+    const { t, check, rolled, back } = await mergedNotHere();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const real = control.runTransaction.bind(control);
+    vi.spyOn(control, "runTransaction").mockImplementationOnce((async (fn: Parameters<typeof real>[0]) => {
+      await real(fn);
+      throw new Error("deadline exceeded");
+    }) as typeof real);
+    await lane({ now: () => back, facts: rolled });
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ commit: rolled.commit, resumedAt: back.toISOString() });
+    await lane({ now: () => new Date(back.getTime() + 10 * 60_000), facts: rolled });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false, prs: [{ here: { state: "here", comparedWith: rolled.commit } }] });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toEqual(["merged", "checks"]);
+    expect(stored(t).check).toEqual(check);
+  });
+
   it("reads as a baseline when it can neither read nor record the copy, and when Check now can't read it", async () => {
     const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
     const t = await addTask({
@@ -649,15 +709,18 @@ describe("fair shares", () => {
 
   it("reads each of three tasks with 6 open pull requests in turn, none left for ever", async () => {
     const tasks: number[][] = [];
+    const ids: string[] = [];
     for (let i = 0; i < 3; i += 1) {
       const nums = Array.from({ length: 6 }, (_, k) => 500 + i * 10 + k);
       for (const n of nums) gh.pulls.set(`acme/yougrow#${n}`, openPull());
-      await addTask({ typedLinks: nums.map((n) => PR(n)) });
+      ids.push((await addTask({ typedLinks: nums.map((n) => PR(n)) })).id);
       tasks.push(nums);
     }
     const runs = await pullsReadIn(6);
     const order = runs.map((r) => tasks.findIndex((nums) => nums.every((n) => r.has(n))));
-    expect(order).toEqual([0, 1, 2, 0, 1, 2]);
+    // Due at the same time, so taken in id order, then each in turn.
+    const byId = [0, 1, 2].sort((a, b) => (ids[a]! < ids[b]! ? -1 : 1));
+    expect(order).toEqual([...byId, ...byId]);
   });
 
   it("reads another organisation's task after a run for each 300 of a busy organisation's due before it, never leaving it", async () => {

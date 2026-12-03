@@ -166,21 +166,25 @@ export function switchHeldBack(name: string): boolean {
  * for anything not counted yet. A read whose copy can't show the lane ran within the day
  * (laneStopped: no document, as when the copy read and its write both failed or the document was
  * lost, or one the lane last wrote more than a day ago, as for Check now before the lane's first run
- * back or a run whose copy write failed) reads as that first run back: its resumedAt is now, so
- * every pull request not seen whole since reads as a baseline.
+ * back, Check now that read the document just before that run recorded it, or a run whose copy write
+ * failed or went through but answered with an error) reads as that first run back: its resumedAt is
+ * now, so every pull request not seen whole since reads as a baseline, and it reads this copy as
+ * that run counts it, the build's commit and switches as they are, never the document's older count.
+ * So what it sees whole was seen against the commit and switches the lane counts from its return,
+ * and a rollout or a switch changed while the lane was stopped is never a move from it.
  */
 export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, now: Date, readEnv?: EnvReader, heldBack: (name: string) => boolean = switchHeldBack): LineCopy {
-  const stopped = laneStopped(copy, now);
+  const counted = laneStopped(copy, now) ? null : copy;
   return {
-    commit: copy ? copy.commit : facts.commit,
+    commit: counted ? counted.commit : facts.commit,
     ownRepo: ownRepo(facts),
     switchOf: (name) => {
-      const s = copy?.switches[name];
+      const s = counted?.switches[name];
       if (s) return { state: s.on ? "on" : "off", since: s.since };
       return { state: switchReading(name, readEnv, facts), since: null };
     },
     heldBack,
-    resumedAt: stopped ? now.toISOString() : (copy?.resumedAt ?? null),
+    resumedAt: counted ? (counted.resumedAt ?? null) : now.toISOString(),
   };
 }
 

@@ -28,7 +28,8 @@ import {
  *   another repo stops at Merged. Switches are read only once a pull request in this copy's own
  *   repo was read through the brand's own App, never from a link's name alone.
  * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
- *   left out, and one never read keeps the task short of In this copy.
+ *   left out, of the step and of whether On for users was observed, and one never read keeps the
+ *   task short of In this copy.
  * - Baseline: a pull request's first reading writes no row, and On for users reached only through
  *   first readings is kept as not observed, so it moves no check. Turning the switch on never floods
  *   the Log. One first read merged stays a first reading until it is seen whole (its checks and
@@ -489,7 +490,8 @@ export function nextDelivery(input: LineInput): LineOutcome {
 
   const rows: NewDeliveryRow[] = [];
   const prs: DeliveryPr[] = [];
-  // A pull request read before this run that isn't a first reading now: what moved the step is evidence.
+  // A pull request read before this run that isn't a first reading now, and still counts toward the
+  // step (not closed): what moved the step is evidence.
   let observedBefore = false;
   let codeLeft = false;
   // A pull request not seen whole since the lane came back after more than a day: the switches it
@@ -502,7 +504,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
     const fetched = input.reads.get(key);
     const n = nextPr(link, prev, fetched, input);
     if (n.afterGap) afterGap = true;
-    else if (!n.firstRead) observedBefore = true;
+    else if (!n.firstRead && n.pr.state !== "closed") observedBefore = true;
     if (!n.afterGap && prev?.here?.state === "here" && n.pr.here?.state === "left") codeLeft = true;
     rows.push(...n.rows);
     if (prev || fetched) prs.push(n.pr);

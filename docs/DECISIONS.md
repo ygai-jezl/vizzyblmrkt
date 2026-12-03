@@ -68,7 +68,7 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    - **Measured:** Work v1's read of the measure's check.
 
    A task with several pull requests is at the least advanced open or merged one; a closed one is
-   left out. A pull request from any repo but this copy's own ends at Merged. A GitLab merge request
+   left out, and never makes On for users observed. A pull request from any repo but this copy's own ends at Merged. A GitLab merge request
    stays a link.
 2. **One copy reports what it knows.** "This copy" is the backend serving the page. It learns its
    commit at build time, from `.build-commit` (repo, commit and branch), else from git, else not at

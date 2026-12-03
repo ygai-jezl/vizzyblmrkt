@@ -207,6 +207,28 @@ describe("the baseline", () => {
     expect(out.delivery?.onForUsersObserved).toBe(true);
     expect(out.moveCheck).not.toBeNull();
   });
+
+  it("never counts a closed pull request toward On for users being observed", () => {
+    // 118 read open, then closed: it plays no part in the step.
+    let task = doneTask();
+    task = after(task, run(task, { [KEY]: { pull: pull() } }, { now: at(-2 * DAY) }));
+    task = after(task, run(task, { [KEY]: { pull: pull({ state: "closed" }) } }, { now: at(-DAY) }));
+    expect(task.delivery?.step).toBeNull();
+    // A person links 119, merged 30 days ago and in this copy since: its first reading is all that moved the step.
+    const linked = { ...task, typedLinks: [PR, PR2] };
+    const out = run(linked, { [KEY2]: { pull: pull({ state: "merged", merged: true, mergedAt: at(-30 * DAY).toISOString(), mergeCommit: MERGE, headSha: HEAD2 }), checks: checks("merge", MERGE, "passing"), here: here() } });
+    expect(out.delivery?.step).toBe("on_for_users");
+    expect(out.rows).toEqual([]);
+    expect(out.moveCheck).toBeNull();
+    expect(out.delivery?.onForUsersObserved).toBe(false);
+    // 118 closing while 119 waits in this copy is evidence that moved the step.
+    let both = doneTask([PR, PR2]);
+    both = after(both, run(both, { [KEY]: { pull: pull() }, [KEY2]: { pull: merged(at(-30 * DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { now: at(-DAY) }));
+    expect(both.delivery?.step).toBe("in_review");
+    const closes = run(both, { [KEY]: { pull: pull({ state: "closed" }) } });
+    expect(closes.rows.map((r) => r.moment)).toEqual(["closed", "on_for_users"]);
+    expect(closes.delivery?.onForUsersObserved).toBe(true);
+  });
 });
 
 describe("switches", () => {

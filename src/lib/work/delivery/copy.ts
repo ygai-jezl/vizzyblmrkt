@@ -1,5 +1,5 @@
 import { readDeliveryCopy, writeDeliveryCopy } from "@/lib/tenant";
-import { COPY_FROM, MAX_COPY_SWITCHES, type CopySwitch, type DeliveryCopy } from "@/lib/types/deliveryCopy";
+import { COPY_FROM, COPY_SWITCH_KEEP_MS, MAX_COPY_SWITCHES, type CopySwitch, type DeliveryCopy } from "@/lib/types/deliveryCopy";
 
 /**
  * This copy of YouGrow, as Work's delivery line sees it (ADR-0038): the commit it was built from,
@@ -130,6 +130,8 @@ export interface CopyReading {
   from: CopyFrom;
   /** On or off for each switch to keep, or null for one the build doesn't list (not here). */
   switches: Readonly<Record<string, boolean | null>>;
+  /** The names tasks asked about this run: kept 30 days from now (askedAt). */
+  asked?: readonly string[];
   /** This run's reading of the App's delivery reads; undefined or null keeps the last one. */
   appReads?: boolean | null;
 }
@@ -187,6 +189,11 @@ function nextSwitch(prev: CopySwitch | undefined, on: boolean | null, at: string
 export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date): CopyStep {
   const at = now.toISOString();
   const names = Object.keys(r.switches).filter((n) => SWITCH.test(n)).slice(0, MAX_COPY_SWITCHES);
+  // When a task last asked about each name: now for those asked this run.
+  const asked = (n: string, s: CopySwitch): CopySwitch => {
+    const a = r.asked?.includes(n) ? at : current?.switches[n]?.askedAt;
+    return a ? { ...s, askedAt: a } : s;
+  };
   const appReads = r.appReads === undefined || r.appReads === null ? (current?.appReads ?? null) : { ok: r.appReads, at };
   const resumed = laneStopped(current, now);
   if (!current) {
@@ -202,7 +209,7 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
         pending: null,
         knownToGitHub: null,
         appReads,
-        switches: Object.fromEntries(names.map((n) => [n, { on: r.switches[n] ?? null, since: null }])),
+        switches: Object.fromEntries(names.map((n) => [n, asked(n, { on: r.switches[n] ?? null, since: null })])),
         seed: {},
         laneRanAt: at,
         resumedAt: at,
@@ -260,7 +267,7 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
       pending,
       knownToGitHub,
       appReads,
-      switches: Object.fromEntries(names.map((n) => [n, nextSwitch(current.switches[n], r.switches[n] ?? null, at, resumed, commit === r.commit)])),
+      switches: Object.fromEntries(names.map((n) => [n, asked(n, nextSwitch(current.switches[n], r.switches[n] ?? null, at, resumed, commit === r.commit))])),
       seed: seedRestarted ? {} : current.seed,
       laneRanAt: at,
       resumedAt: resumed ? at : current.resumedAt,
@@ -285,8 +292,10 @@ export interface ObserveDeps {
 
 /**
  * Read the copy once for a lane run and record it, in one transaction: the commit, the switches
- * tasks ask about and those it keeps (at most 200, the asked ones first; a name the build doesn't
- * list is kept as not here, never read), the App's delivery reads, and when the lane ran.
+ * tasks ask about and those it keeps (a name the build doesn't list is kept as not here, never
+ * read), the App's delivery reads, and when the lane ran. A name is kept 30 days from the last run
+ * a task asked about it, and at most 200 are: the asked ones first, then those asked latest, so a
+ * name a line still reads is never dropped for one no task needs.
  */
 export async function observeCopy(now: Date, deps: ObserveDeps = {}): Promise<CopyStep> {
   const facts = deps.facts ?? buildFacts();
@@ -294,10 +303,15 @@ export async function observeCopy(now: Date, deps: ObserveDeps = {}): Promise<Co
   const write = deps.write ?? writeDeliveryCopy;
   const out: { step?: CopyStep } = {};
   await write(deps.id ?? copyDocId(), (current) => {
-    const wanted = [...new Set([...(deps.switchNames ?? []), ...Object.keys(current?.switches ?? {})])];
-    const names = wanted.filter((n) => SWITCH.test(n)).slice(0, MAX_COPY_SWITCHES);
+    const asked = [...new Set(deps.switchNames ?? [])].filter((n) => SWITCH.test(n));
+    const since = new Date(now.getTime() - COPY_SWITCH_KEEP_MS).toISOString();
+    const kept = Object.entries(current?.switches ?? {})
+      .filter(([n, s]) => SWITCH.test(n) && !asked.includes(n) && (s.askedAt === undefined || s.askedAt >= since))
+      .sort(([, a], [, b]) => (b.askedAt ?? "").localeCompare(a.askedAt ?? ""))
+      .map(([n]) => n);
+    const names = [...asked, ...kept].slice(0, MAX_COPY_SWITCHES);
     const switches = Object.fromEntries(names.map((n) => [n, facts.switches.has(n) ? readEnv(n) === "true" : null]));
-    out.step = nextCopy(current, { commit: facts.commit, repo: facts.repo, branch: facts.branch, from: facts.from, switches, appReads: deps.appReads }, now);
+    out.step = nextCopy(current, { commit: facts.commit, repo: facts.repo, branch: facts.branch, from: facts.from, switches, asked, appReads: deps.appReads }, now);
     return out.step.copy;
   });
   if (!out.step) throw new Error("delivery_copy_not_written");

@@ -1391,8 +1391,9 @@ function worldChange(s: State, e: WorldEv, at: number): State {
  * counts the copy itself.
  */
 function recordRun(s: State, at: number, problems: Problem[], build = s.world.deployed): State {
-  // Every name the task asks about and the document keeps, listed by the build or not (observeCopy).
-  const names = [...new Set([...s.world.named, ...Object.keys(s.copy?.switches ?? {})])];
+  // Every name the task asks about (only while it links a pull request, all in this copy's own repo)
+  // and the document keeps, listed by the build or not (observeCopy).
+  const names = [...new Set([...(s.world.order.length ? s.world.named : []), ...Object.keys(s.copy?.switches ?? {})])];
   const c = copyStepOf(s.copy, s.world, names, at, build);
   if (s.copy && c.resumed !== (s.phase === "inGap")) problems.push({ assertion: "model", what: "this copy's resumed differs from the model's gap", detail: `resumed ${c.resumed}` });
   const resumed = !s.copy || s.phase === "inGap";

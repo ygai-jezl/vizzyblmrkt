@@ -36,7 +36,7 @@ import { dayIn, zoneOf } from "../schedule";
 import { mapLimit } from "../scope";
 import { typedLinkKey, type DeliveryPr, type DeliveryReadWhy, type DeliveryTool, type TypedLink, type WorkTask } from "../types";
 import { buildFacts, copyDocId, laneStopped, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
-import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, readsFit, watchOf, type LineCopy, type LineWatch, type PrFetch } from "./line";
+import { checksDue, compareDue, DELIVERY_CADENCE, isOwnPr, nextDelivery, pullDue, readsFit, watchOf, type LineCopy, type LineWatch, type PrFetch } from "./line";
 
 /**
  * Work's delivery lane (ADR-0038), run by the lifecycle tick (src/app/api/admin/lifecycle/tick/
@@ -688,8 +688,12 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   // Oldest first across regions, so a task left for later is ahead of everything just read wherever it is.
   due.sort((a, b) => cmp(a.deliveryNextAt ?? "", b.deliveryNextAt ?? "") || cmp(a.id, b.id));
 
-  // This copy, recorded once: the switches the due tasks name, and the seed cursors with it.
-  const switchNames = due.flatMap((t) => t.typedLinks.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])));
+  // This copy, recorded once: the switches the due tasks name, and the seed cursors with it. Only a
+  // task that links a pull request in this copy's own repo has its switches read here (switchesOf),
+  // so another product's switch names are never kept.
+  const switchNames = due
+    .filter((t) => t.typedLinks.some((l) => l.kind === "pull_request" && isOwnPr(l, run.copy)))
+    .flatMap((t) => t.typedLinks.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])));
   try {
     const step = await observeCopy(now, {
       facts,

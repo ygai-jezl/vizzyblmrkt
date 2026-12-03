@@ -266,6 +266,15 @@ describe("a run", () => {
     expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toContain("off_for_users");
   });
 
+  it("keeps switch readings in this copy only for names that tasks linking this copy's own repo ask about", async () => {
+    gh.pulls.set("hearth/ovens#5", openPull("Oven timers"));
+    await addTask({ typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }] });
+    // Another brand's own product names its own switch: the line never reads it here, so the copy doesn't keep it.
+    await addTask({ organisationId: HEARTH_ORG, brandId: HEARTH, addedFrom: HEARTH, region: "asia", typedLinks: [PR(5, "hearth/ovens"), { kind: "switch", name: "OVEN_TIMERS_ENABLED" }] });
+    await lane();
+    expect(Object.keys((control.raw("delivery_copy", "local") as { switches: Record<string, unknown> }).switches)).toEqual(["SHARED_NOTEBOOKS_ENABLED"]);
+  });
+
   it("reads a closed pull request's pull again, once a day on its own, so a reopen on GitHub shows", async () => {
     const t = await addTask();
     gh.pulls.set("acme/yougrow#118", { ...openPull(), state: "closed" });

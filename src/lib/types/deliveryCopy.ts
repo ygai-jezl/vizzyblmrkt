@@ -17,6 +17,8 @@ import { z } from "zod";
 
 /** Switch readings the copy keeps, at most: only names that tasks ask about, listed by the build or not. */
 export const MAX_COPY_SWITCHES = 200;
+/** A switch name no task has asked about for longer than this is no longer kept. */
+export const COPY_SWITCH_KEEP_MS = 30 * 24 * 60 * 60_000;
 
 const At = z.string().max(40);
 const Sha = z.string().regex(/^[0-9a-f]{40}$/);
@@ -29,6 +31,8 @@ export const CopySwitchSchema = z.object({
   on: z.boolean().nullable(),
   since: At.nullable().default(null),
   pending: z.object({ on: z.boolean().nullable(), firstSeenAt: At }).optional(),
+  /** When a task the lane read last asked about it: kept 30 days from then. */
+  askedAt: At.optional(),
 });
 export type CopySwitch = z.infer<typeof CopySwitchSchema>;
 

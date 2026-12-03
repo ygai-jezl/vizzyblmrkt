@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DELIVERY_COPY, readDeliveryCopy, writeDeliveryCopy } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { MAX_COPY_SWITCHES } from "@/lib/types/deliveryCopy";
 import { buildFacts, copyDocId, isOwnRepoLink, nextCopy, observeCopy, ownRepo, readThisCopy, switchReading, type BuildFacts, type CopyReading } from "./copy";
 import { lineCopyOf } from "./lane";
 
@@ -232,7 +233,8 @@ describe("observing the copy", () => {
     vi.stubEnv("K_SERVICE", "acme-dev");
     const first = await observeCopy(T0, { facts: facts(), readEnv, write, switchNames: ["WORK_ENABLED", "GEMINI_API_KEY", "WORK_ENABLD", "not a switch"], appReads: true });
     // A name the build doesn't list is kept as not here, never read, so a build that lists it later counts it on two readings.
-    expect(first.copy.switches).toEqual({ WORK_ENABLED: { on: true, since: null }, GEMINI_API_KEY: { on: null, since: null }, WORK_ENABLD: { on: null, since: null } });
+    const askedAt = T0.toISOString();
+    expect(first.copy.switches).toEqual({ WORK_ENABLED: { on: true, since: null, askedAt }, GEMINI_API_KEY: { on: null, since: null, askedAt }, WORK_ENABLD: { on: null, since: null, askedAt } });
     expect(readEnv.mock.calls.map((c) => c[0])).toEqual(["WORK_ENABLED"]);
     expect(db.raw(DELIVERY_COPY, "acme-dev")).toMatchObject({ commit: A, repo: "acme/yougrow", appReads: { ok: true }, laneRanAt: T0.toISOString() });
     expect(db.raw(DELIVERY_COPY, "local")).toBeUndefined();
@@ -243,5 +245,32 @@ describe("observing the copy", () => {
     const third = await observeCopy(at(20), { facts: facts({ commit: B }), readEnv, write });
     expect(third).toMatchObject({ commitChanged: true, copy: { commit: B, since: at(10).toISOString() } });
     expect(await readThisCopy((id) => readDeliveryCopy(id, db))).toMatchObject({ commit: B });
+  });
+
+  it("keeps a switch name while a task asked about it within 30 days, and drops those asked longest ago first", async () => {
+    const db = new FakeFirestore();
+    const write: typeof writeDeliveryCopy = (id, plan) => writeDeliveryCopy(id, plan, db);
+    const readEnv = () => "true";
+    const day = (n: number) => new Date(T0.getTime() + n * 24 * 60 * 60_000);
+    await observeCopy(T0, { facts: facts(), readEnv, write, switchNames: ["WORK_ENABLED", "WORK_DELIVERY_ENABLED"] });
+    // Ten days on, no task asks: both are kept, read as before.
+    const kept = await observeCopy(day(10), { facts: facts(), readEnv, write, switchNames: ["WORK_ENABLED"] });
+    expect(Object.keys(kept.copy.switches).sort()).toEqual(["WORK_DELIVERY_ENABLED", "WORK_ENABLED"]);
+    expect(kept.copy.switches.WORK_ENABLED).toMatchObject({ on: true, askedAt: day(10).toISOString() });
+    expect(kept.copy.switches.WORK_DELIVERY_ENABLED).toMatchObject({ on: true, askedAt: T0.toISOString() });
+    // Thirty one days after a task last asked about it: dropped.
+    const later = await observeCopy(day(31), { facts: facts(), readEnv, write, switchNames: ["WORK_ENABLED"] });
+    expect(Object.keys(later.copy.switches)).toEqual(["WORK_ENABLED"]);
+
+    // Full: the name asked longest ago goes first, never one a task asked about lately.
+    const many = Array.from({ length: MAX_COPY_SWITCHES }, (_, i) => `FEATURE_${i}_ENABLED`);
+    const full = new FakeFirestore();
+    const fullWrite: typeof writeDeliveryCopy = (id, plan) => writeDeliveryCopy(id, plan, full);
+    await observeCopy(T0, { facts: facts(), readEnv, write: fullWrite, switchNames: many.slice(0, 1) });
+    await observeCopy(day(5), { facts: facts(), readEnv, write: fullWrite, switchNames: many.slice(1) });
+    const one = await observeCopy(day(6), { facts: facts(), readEnv, write: fullWrite, switchNames: ["WORK_ENABLED"] });
+    expect(Object.keys(one.copy.switches)).toHaveLength(MAX_COPY_SWITCHES);
+    expect(one.copy.switches[many[0]!]).toBeUndefined();
+    expect(many.slice(1).every((n) => one.copy.switches[n])).toBe(true);
   });
 });

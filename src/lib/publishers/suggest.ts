@@ -13,7 +13,7 @@ import type { BrandStrategyDoc } from "@/lib/types/brandStrategy";
 import type { Tenant } from "@/lib/types/tenant";
 import { isStoredSite, PRESS_SIGNAL_LIMITS as LIMITS, type PressSignals, type PublisherSuggestion, type SuggestionEvidence } from "@/lib/types/pressSignals";
 import { isPlatform } from "./platforms";
-import { readPressSignals, saveSuggestions, type PressSignalDeps } from "./pressSignals";
+import { readPressSignals, RETRY_MS, saveSuggestions, type PressSignalDeps } from "./pressSignals";
 import { listPublishers, nameFromAddress } from "./store";
 import { aiAnswersText, googleOverviewText, googleTopText, NOT_COMPETITOR_TEXT } from "./suggestWords";
 
@@ -204,24 +204,51 @@ export function rankSuggestions(s: SuggestSources): PublisherSuggestion[] {
   return out.sort((a, b) => b.score - a.score || a.site.localeCompare(b.site)).slice(0, LIMITS.SUGGESTIONS);
 }
 
-/** The pages AI answers cite, as the publisher_suggest job; nothing when it fails or the time runs out. */
-async function readAiCited(ctx: TenantContext, deps: SuggestDeps): Promise<UseRead[]> {
+/** Kept back from the deadline for saving after the AI answers read. */
+const AI_MARGIN_MS = 2_000;
+
+export interface AiRead {
+  reads: UseRead[];
+  /** A connection that feeds planning was read and failed (or the read threw). */
+  failed: boolean;
+  /** The time ran out before, or while, it was read. */
+  timedOut: boolean;
+}
+
+/**
+ * The pages AI answers cite, as the publisher_suggest job. With no connection it is simply empty;
+ * a failed read or too little time says so, so last week's evidence is kept and the run retried.
+ */
+export async function readAiCited(ctx: TenantContext, deps: SuggestDeps): Promise<AiRead> {
   const clock = deps.clock ?? Date.now;
-  const read = readByUse(ctx, "signals.ai_answers", { measures: AI_MEASURES, by: "page", period: "last_28_days", limit: LIVE_LIMITS.maxRows }, { ...deps.use, db: deps.db, job: "publisher_suggest" })
-    .then((r) => r.reads)
-    .catch(() => [] as UseRead[]);
-  if (deps.deadlineMs === undefined) return read;
-  const left = deps.deadlineMs - clock() - 2_000;
-  if (left <= 0) return [];
+  const left = deps.deadlineMs === undefined ? Infinity : deps.deadlineMs - clock() - AI_MARGIN_MS;
+  // Not started with no time left for it.
+  if (left <= 0) return { reads: [], failed: false, timedOut: true };
+  const read = readByUse(ctx, "signals.ai_answers", { measures: AI_MEASURES, by: "page", period: "last_28_days", limit: LIVE_LIMITS.maxRows }, { ...deps.use, db: deps.db, job: "publisher_suggest" }).then(
+    (r): AiRead => ({ reads: r.reads, failed: r.failed.length > 0, timedOut: false }),
+    (): AiRead => ({ reads: [], failed: true, timedOut: false }),
+  );
+  if (!Number.isFinite(left)) return read;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<UseRead[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), left);
+  const late = new Promise<AiRead>((resolve) => {
+    timer = setTimeout(() => resolve({ reads: [], failed: false, timedOut: true }), left);
   });
   try {
     return await Promise.race([read, late]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Last week's AI answers evidence, by site, from the suggestions kept: carried while AI answers can't be read. Pure. */
+export function carriedAiSites(record: Pick<PressSignals, "suggestions"> | null): Map<string, AiSite> {
+  const out = new Map<string, AiSite>();
+  for (const s of record?.suggestions ?? []) {
+    const e = s.evidence.find((x) => x.kind === "ai_answers");
+    const host = hostOfRef(s.address);
+    if (e && e.count > 0) out.set(s.site, { citations: e.count, hosts: new Map(host ? [[host, e.count]] : []) });
+  }
+  return out;
 }
 
 /** The sites of the competitors the brand watches: that one field of the list, never written. */
@@ -251,7 +278,10 @@ async function ownSites(ctx: TenantContext, tenant: Tenant | null, deps: Suggest
 
 /**
  * Work out the brand's suggestions now and keep them, replacing last week's. `record` is the brand's
- * press signals as just read (its dismissed sites), when the caller has it.
+ * press signals as just read (its dismissed sites and last week's suggestions), when the caller has
+ * it. When AI answers couldn't be read (a connection that feeds planning failed, or the time ran
+ * out), the sites last week's suggestions had AI answers evidence for keep it, and the run is saved
+ * as a retry a day on rather than a full week.
  */
 export async function computeSuggestions(ctx: TenantContext, tenant: Tenant | null, deps: SuggestDeps = {}, record?: PressSignals | null): Promise<PublisherSuggestion[]> {
   const [lookups, ai, strategy, publishers, competitors, own, stored] = await Promise.all([
@@ -264,19 +294,29 @@ export async function computeSuggestions(ctx: TenantContext, tenant: Tenant | nu
     record === undefined ? readPressSignals(ctx, deps) : Promise.resolve(record),
   ]);
   const leftOut = new Set([...own, ...competitors, ...strategyCompetitorSites(strategy), ...publishers.map((p) => p.site), ...(stored?.dismissed ?? []).map((d) => d.site)].filter(Boolean));
+  const aiSites = aiAnswerSites(ai.reads);
+  const aiShort = ai.failed || ai.timedOut;
+  if (aiShort) for (const [site, carried] of carriedAiSites(stored)) if (!aiSites.has(site)) aiSites.set(site, carried);
   const ranked = rankSuggestions({
-    ai: aiAnswerSites(ai),
+    ai: aiSites,
     google: googleSites(lookups),
     notCompetitors: notCompetitorSites(strategy?.finder.notCompetitors ?? []),
     leftOut,
   });
-  return saveSuggestions(ctx, ranked, deps);
+  return saveSuggestions(ctx, ranked, deps, { retry: aiShort });
 }
 
-/** Due when never worked out, or last worked out a week ago or more. Pure. */
-export function suggestionsDue(record: Pick<PressSignals, "computedAt"> | null, nowMs: number): boolean {
+/**
+ * Due when never worked out in full, last worked out a week ago or more, or with a time in the future
+ * (a clock that was wrong); but not before a retry's time comes (one more than a day away is
+ * ignored as wrong). Pure.
+ */
+export function suggestionsDue(record: Pick<PressSignals, "computedAt"> & Partial<Pick<PressSignals, "retryAt">> | null, nowMs: number): boolean {
   const at = record?.computedAt ? Date.parse(record.computedAt) : NaN;
-  return !Number.isFinite(at) || nowMs - at >= SUGGEST_EVERY_MS;
+  const weekly = !Number.isFinite(at) || at > nowMs || nowMs - at >= SUGGEST_EVERY_MS;
+  const retry = record?.retryAt ? Date.parse(record.retryAt) : NaN;
+  const waiting = Number.isFinite(retry) && retry > nowMs && retry - nowMs <= RETRY_MS;
+  return weekly && !waiting;
 }
 
 /** The job's tick, and how many ticks pass before a brand's turn comes again: about every 30 minutes. */

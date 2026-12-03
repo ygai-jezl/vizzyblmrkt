@@ -25,6 +25,9 @@ export interface PressSignalDeps {
   now?: () => Date;
 }
 
+/** A run that couldn't read AI answers is tried again this much later. */
+export const RETRY_MS = 24 * 60 * 60 * 1000;
+
 const repoOf = (ctx: TenantContext, deps: PressSignalDeps) => forTenant(ctx, deps.db).pressSignals;
 const nowIso = (deps: PressSignalDeps) => (deps.now ?? (() => new Date()))().toISOString();
 
@@ -35,18 +38,21 @@ export async function readPressSignals(ctx: TenantContext, deps: PressSignalDeps
 
 /**
  * Keep the week's suggestions, replacing the last week's: highest score first, at most 10, never a
- * site dismissed (read again inside the write). Returns what was kept.
+ * site dismissed (read again inside the write). A full run sets computedAt; with `retry` (AI answers
+ * couldn't be read) computedAt stays as it was and retryAt is a day on. Returns what was kept.
  */
-export async function saveSuggestions(ctx: TenantContext, suggestions: readonly PublisherSuggestion[], deps: PressSignalDeps = {}): Promise<PublisherSuggestion[]> {
-  const at = nowIso(deps);
+export async function saveSuggestions(ctx: TenantContext, suggestions: readonly PublisherSuggestion[], deps: PressSignalDeps = {}, opts: { retry?: boolean } = {}): Promise<PublisherSuggestion[]> {
+  const now = (deps.now ?? (() => new Date()))();
+  const at = now.toISOString();
   const keep = (dismissed: unknown) => {
     const gone = new Set(dismissedOf(dismissed).map((d) => d.site));
     return suggestionsOf(suggestions).filter((s) => !gone.has(s.site));
   };
+  const when = opts.retry ? { retryAt: new Date(now.getTime() + RETRY_MS).toISOString() } : { computedAt: at, retryAt: null };
   const { doc } = await repoOf(ctx, deps).upsert(
     pressSignalsId(ctx.tenantId),
-    () => ({ suggestions: keep([]), dismissed: [], computedAt: at, updatedAt: at }) as never,
-    (cur) => ({ suggestions: keep((cur as unknown as Record<string, unknown>).dismissed), computedAt: at, updatedAt: at }) as never,
+    () => ({ suggestions: keep([]), dismissed: [], computedAt: null, ...when, updatedAt: at }) as never,
+    (cur) => ({ suggestions: keep((cur as unknown as Record<string, unknown>).dismissed), ...when, updatedAt: at }) as never,
   );
   return suggestionsOf((doc as unknown as Record<string, unknown>).suggestions);
 }

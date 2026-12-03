@@ -65,8 +65,14 @@ export interface PressSignals {
   suggestions: PublisherSuggestion[];
   /** Newest first, at most DISMISSED, each site once. */
   dismissed: DismissedSite[];
-  /** When the suggestions were last worked out; null before the first time. */
+  /** When the suggestions were last worked out in full; null before the first time. */
   computedAt: string | null;
+  /**
+   * Set when the last run couldn't read AI answers (a connection that feeds planning failed, or the
+   * time ran out): its suggestions kept last week's AI answers evidence, and it is tried again then
+   * instead of a week on. Null after a full run.
+   */
+  retryAt: string | null;
   updatedAt: string;
 }
 
@@ -150,6 +156,7 @@ export function parsePressSignals(raw: unknown): PressSignals | null {
     suggestions: suggestionsOf(r.suggestions),
     dismissed: dismissedOf(r.dismissed),
     computedAt: isTime(r.computedAt) ? r.computedAt : null,
+    retryAt: isTime(r.retryAt) ? r.retryAt : null,
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt.slice(0, 40) : "",
   };
 }

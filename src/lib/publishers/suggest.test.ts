@@ -330,6 +330,38 @@ describe("working out a brand's suggestions", () => {
     const kept = await computeSuggestions(A, brand("ten_A"), { ...deps, use: { manifestOf, live: slow as never }, clock: () => Date.now(), deadlineMs: Date.now() + 2_050 });
     expect(slow).toHaveBeenCalled();
     expect(kept.map((s) => s.site)).toEqual(["health-desk.example", "move-better.example"]);
+    // Saved as a retry a day on, not a full week.
+    expect(await readPressSignals(A, { db })).toMatchObject({ computedAt: null, retryAt: new Date(NOW + DAY).toISOString() });
+    // With no time left at all, the read isn't even started.
+    const unstarted = vi.fn();
+    await computeSuggestions(A, brand("ten_A"), { ...deps, use: { manifestOf, live: unstarted as never }, deadlineMs: NOW + 1_000 });
+    expect(unstarted).not.toHaveBeenCalled();
+  });
+
+  it("a failed AI answers read keeps last week's AI evidence and retries in a day; no tool connected is a full week", async () => {
+    seedBrand(A);
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", PLANNING);
+    await computeSuggestions(A, brand("ten_A"), deps);
+    expect((await readPressSignals(A, { db }))!.suggestions[0]).toMatchObject({ site: "physio-today.example", evidence: [{ kind: "ai_answers", count: 9 }] });
+    // A week on, the connection fails: its sites keep last week's AI answers evidence and rank.
+    const later = NOW + 7 * DAY;
+    live.mockImplementation(async () => ({ ok: false as const, status: 409 as const, error: "token_refused" }));
+    const kept = await computeSuggestions(A, brand("ten_A"), { ...deps, now: () => new Date(later), clock: () => later });
+    expect(kept[0]).toMatchObject({ site: "physio-today.example", address: "https://www.physio-today.example", evidence: [{ kind: "ai_answers", count: 9, text: "AI answers cite it 9 times for your monitored prompts" }] });
+    const record = (await readPressSignals(A, { db }))!;
+    expect(record).toMatchObject({ computedAt: new Date(NOW).toISOString(), retryAt: new Date(later + DAY).toISOString() });
+    expect(suggestionsDue(record, later + DAY - 60_000)).toBe(false);
+    expect(suggestionsDue(record, later + DAY)).toBe(true);
+    // Read again a day later: a full week, the retry cleared.
+    live.mockImplementation(async () => ({ ok: true as const, status: 200 as const, value: answer([citedRow("https://www.physio-today.example/a", 2)]) }));
+    await computeSuggestions(A, brand("ten_A"), { ...deps, now: () => new Date(later + DAY), clock: () => later + DAY });
+    const full = (await readPressSignals(A, { db }))!;
+    expect(full).toMatchObject({ computedAt: new Date(later + DAY).toISOString(), retryAt: null });
+    expect(full.suggestions[0]).toMatchObject({ site: "physio-today.example", evidence: [{ kind: "ai_answers", count: 2 }] });
+    // Another brand with no AI answers tool connected: a full week straight away.
+    seedBrand(B);
+    await computeSuggestions(B, brand("ten_B"), deps);
+    expect(await readPressSignals(B, { db })).toMatchObject({ computedAt: new Date(NOW).toISOString(), retryAt: null });
   });
 
   it("never reads or writes another brand's records", async () => {
@@ -354,6 +386,13 @@ describe("weekly, in the publishers job's spare time", () => {
     expect(suggestionsDue({ computedAt: null }, NOW)).toBe(true);
     expect(suggestionsDue({ computedAt: new Date(NOW - 6 * DAY).toISOString() }, NOW)).toBe(false);
     expect(suggestionsDue({ computedAt: new Date(NOW - 7 * DAY).toISOString() }, NOW)).toBe(true);
+    // A time in the future is a wrong clock: due.
+    expect(suggestionsDue({ computedAt: new Date(NOW + DAY).toISOString() }, NOW)).toBe(true);
+    // A retry waits for its time, unless that is more than a day away.
+    const old = new Date(NOW - 8 * DAY).toISOString();
+    expect(suggestionsDue({ computedAt: old, retryAt: new Date(NOW + DAY / 2).toISOString() }, NOW)).toBe(false);
+    expect(suggestionsDue({ computedAt: old, retryAt: new Date(NOW).toISOString() }, NOW)).toBe(true);
+    expect(suggestionsDue({ computedAt: old, retryAt: new Date(NOW + 3 * DAY).toISOString() }, NOW)).toBe(true);
   });
 
   it("looks at each brand in its own turn, works out one brand a tick at most, and waits a week", async () => {

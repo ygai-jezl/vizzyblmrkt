@@ -128,17 +128,19 @@ export interface AiSite {
 }
 
 /**
- * The sites AI answers cite, with their citations added up across pages and connections. A row
- * whose `page` is set is one of the connection's own pages (the connector keeps a page key only for
- * those, src/lib/connectors/mcp/result.ts ownPage), so it is skipped. Pure.
+ * The sites AI answers cite, with their citations added up across pages and connections. In a live
+ * read a row whose `page` is set is one of the connection's own pages (the connector keeps a page
+ * key only for those, src/lib/connectors/mcp/result.ts ownPage), so it is skipped. A collected row
+ * always carries its page and host (byUse collectedRows), so it is read by its host, and the brand's
+ * own sites are left out later with the rest. Pure.
  */
-export function aiAnswerSites(reads: readonly Pick<UseRead, "rows">[]): Map<string, AiSite> {
+export function aiAnswerSites(reads: readonly Pick<UseRead, "rows" | "from">[]): Map<string, AiSite> {
   const out = new Map<string, AiSite>();
   for (const read of reads) {
     for (const row of read.rows) {
       const n = row.m.aiCitations;
       if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) continue;
-      if (row.keys.page) continue;
+      if (read.from === "live" && row.keys.page) continue;
       // The page's full address, else its domain, else the host a collected row carries.
       const host = [row.keys.url, row.keys.domain, row.keys.host].map((v) => (typeof v === "string" ? hostOfRef(v) : "")).find(Boolean) ?? "";
       const site = host ? siteOf(host) : "";

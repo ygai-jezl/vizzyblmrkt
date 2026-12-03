@@ -79,23 +79,26 @@ describe("each source alone", () => {
     expect(sites.has("two.example")).toBe(false);
   });
 
-  it("AI answers: citations added up per site across pages and connections; the connection's own pages skipped", () => {
+  it("AI answers: citations added up per site across pages and connections; a live read's own pages skipped", () => {
     const sites = aiAnswerSites([
-      { rows: [page("https://www.physio-today.example/a", 4), page("https://physio-today.example/b", 5), page("https://quiet.example/a", 0)] },
+      { from: "live", rows: [page("https://www.physio-today.example/a", 4), page("https://physio-today.example/b", 5), page("https://quiet.example/a", 0)] },
       {
+        from: "live",
         rows: [
           page("https://blog.physio-today.example/c", 2),
-          // The connection's own pages: a path, or an address on its own site, kept as the page key.
-          { keys: { page: "/our-own-page", url: null, domain: null }, m: { aiCitations: 7 } },
+          // The connection's own page: the connector keeps its page key (an address on the account's site).
           { keys: { page: "https://acme-physio.example/pricing", url: "https://acme-physio.example/pricing", domain: "acme-physio.example" }, m: { aiCitations: 8 } },
-          // A collected row with no address: its host.
-          { keys: { page: null, host: "news.run-times.example" }, m: { aiCitations: 3 } },
         ],
       },
+      // A collected read keeps every row's page and host (byUse collectedRows): read by its host, never skipped for its page.
+      { from: "collected", rows: [{ keys: { page: "/running/knees", host: "news.run-times.example" }, m: { aiCitations: 3 } }] },
     ]);
     expect([...sites.keys()]).toEqual(["physio-today.example", "run-times.example"]);
     expect(sites.get("physio-today.example")!.citations).toBe(11);
     expect(sites.get("run-times.example")!.hosts).toEqual(new Map([["news.run-times.example", 3]]));
+    // A collected row on the brand's own site is left out with its other own sites, not by its page key.
+    const own = aiAnswerSites([{ from: "collected", rows: [{ keys: { page: "/pricing", host: "www.acme-physio.example" }, m: { aiCitations: 5 } }] }]);
+    expect(rankSuggestions({ ai: own, google: new Map(), notCompetitors: new Map(), leftOut: new Set(["acme-physio.example"]) })).toEqual([]);
   });
 
   it("Not a competitor: the sites marked, by registrable domain; one with no site can't be watched", () => {
@@ -156,6 +159,7 @@ describe("merging and ranking", () => {
     // Cited pages on a platform's subdomains or country sites are the platform, by registrable domain.
     const ai = aiAnswerSites([
       {
+        from: "live",
         rows: ["https://en.wikipedia.org/wiki/Knee", "https://www.amazon.co.uk/dp/1", "https://m.youtube.com/watch", "https://www.reddit.com/r/running", "https://gone.example/a", "https://news.physio-today.example/a"].map((u) => page(u, 50)),
       },
     ]);

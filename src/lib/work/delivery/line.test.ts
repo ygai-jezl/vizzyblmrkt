@@ -665,7 +665,7 @@ describe("pushes", () => {
 });
 
 describe("reads that fail", () => {
-  const failing = (why: "app_missing" | "permission" | "not_installed" | "no_app" | "classic" | "gitlab" | "error" | "slow_down", extra: Partial<NonNullable<PrFetch["failed"]>> = {}) => ({ [KEY]: { failed: { why, ...extra } } });
+  const failing = (why: "app_missing" | "permission" | "not_installed" | "no_app" | "classic" | "gitlab" | "error" | "slow_down" | "not_found", extra: Partial<NonNullable<PrFetch["failed"]>> = {}) => ({ [KEY]: { failed: { why, ...extra } } });
 
   it("keeps why, with the account for owners, and waits a day for access", () => {
     for (const why of ["app_missing", "permission", "not_installed", "no_app", "classic", "gitlab"] as const) {
@@ -674,6 +674,26 @@ describe("reads that fail", () => {
       expect(out.nextAt).toBe(at(DAY).toISOString());
       expect(out.rows).toEqual([]);
     }
+  });
+
+  it("tries a pull request GitHub can't find once a day for 30 days, then stops, its title cleared", () => {
+    // A number typed wrong, never read.
+    let task = taskOf();
+    task = after(task, run(task, failing("not_found")));
+    expect(task.delivery?.prs[0]?.read).toEqual({ ok: false, why: "not_found", since: T0.toISOString() });
+    const day29 = run(task, failing("not_found"), { now: at(29 * DAY) });
+    expect(day29.nextAt).toBe(dailyLook(at(29 * DAY)));
+    expect(run(after(task, day29), failing("not_found"), { now: at(30 * DAY) }).nextAt).toBeNull();
+    // Read once, then gone (its repository deleted, or made private): its title goes with it, and nothing is left to look at.
+    let seen = taskOf();
+    seen = after(seen, run(seen, { [KEY]: { pull: pull() } }));
+    seen = after(seen, run(seen, failing("not_found"), { now: at(DAY) }));
+    expect(seen.delivery?.prs[0]).toMatchObject({ state: "open", title: "Shared notebooks" });
+    const gone = run(seen, failing("not_found"), { now: at(31 * DAY) });
+    expect(gone.delivery?.prs[0]).toMatchObject({ state: "open", title: null, stamped: null, read: { ok: false, why: "not_found" } });
+    expect(gone.nextAt).toBeNull();
+    // Found again before then: read as usual.
+    expect(run(seen, { [KEY]: { pull: pull() } }, { now: at(5 * DAY) }).nextAt).toBe(at(5 * DAY + DELIVERY_CADENCE.everyRunMs).toISOString());
   });
 
   it("waits for GitHub's time after slow_down, and an hour after an error", () => {

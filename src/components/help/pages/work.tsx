@@ -835,6 +835,11 @@ export default function WorkHelp({
             A read that fails for one of these is tried again after a day. Once it&apos;s fixed, press{" "}
             <strong>{DELIVERY_WORDS.checkNow}</strong> to see the line straight away.
           </P>
+          <P>
+            When GitHub can&apos;t find a pull request, the line says &quot;{DELIVERY_WORDS.notFound}&quot; Work looks for it
+            once a day for 30 days, then stops and clears its title. Fix the link on the task, or press{" "}
+            <strong>{DELIVERY_WORDS.checkNow}</strong> once GitHub can find it again.
+          </P>
 
           <H3>Check now</H3>
           <P>

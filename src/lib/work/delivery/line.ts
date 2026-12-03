@@ -92,6 +92,8 @@ export const DELIVERY_CADENCE = {
 
 /** Reads that fail because of access, whose titles are cleared once access has been gone 30 days. */
 const ACCESS_ENDED: ReadonlySet<DeliveryReadWhy> = new Set(["no_app", "classic", "not_installed", "permission"]);
+/** A pull request GitHub can't find (a number typed wrong, or a repository gone or out of reach): tried daily, and left 30 days on. */
+const GONE: DeliveryReadWhy = "not_found";
 /** Access failures YouGrow can see have ended from what it keeps, with no GitHub call. */
 const ENDS_WITHOUT_GITHUB: ReadonlySet<DeliveryReadWhy> = new Set(["no_app", "classic", "not_installed"]);
 /** Reads that fail because of access or setup, tried again after a day. */
@@ -510,7 +512,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
 
   if (fetched.failed) {
     pr.read = failedRead(prev?.read, fetched.failed, at);
-    const gone = pr.read.ok === false && ACCESS_ENDED.has(pr.read.why) && input.now.getTime() - Date.parse(pr.read.since) >= DELIVERY_CADENCE.titleKeepMs;
+    const gone = pr.read.ok === false && (ACCESS_ENDED.has(pr.read.why) || pr.read.why === GONE) && input.now.getTime() - Date.parse(pr.read.since) >= DELIVERY_CADENCE.titleKeepMs;
     if (fetched.failed.brandLeft || gone) pr = { ...pr, title: null, stamped: null };
   }
 
@@ -567,6 +569,8 @@ function prNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, co
   const wanted = wantedNextAt(link, pr, watch, copy, now);
   if (wanted === null || !pr || pr.read.ok) return wanted;
   const t = now.getTime();
+  // Not found for 30 days: left, with its title cleared, until Check now or a new link reads it.
+  if (pr.read.why === GONE && t - Date.parse(pr.read.since) >= DELIVERY_CADENCE.titleKeepMs) return null;
   if (pr.read.why === "slow_down") return later(wanted, pr.read.until ?? iso(t + DELIVERY_CADENCE.errorRetryMs));
   if (DAILY_RETRY.has(pr.read.why)) return later(wanted, iso(t + DELIVERY_CADENCE.accessRetryMs));
   return later(wanted, iso(t + DELIVERY_CADENCE.errorRetryMs));

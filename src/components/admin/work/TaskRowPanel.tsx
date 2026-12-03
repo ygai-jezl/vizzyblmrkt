@@ -14,6 +14,7 @@ import type { WorkTaskPage } from "@/lib/work/service";
 import { WORK_LIMITS } from "@/lib/work/types";
 import { workCall, workErrorText } from "./api";
 import { Decisions } from "./Decisions";
+import { DeliveryLine } from "./DeliveryLine";
 import { InlineArea, InlineTitle } from "./InlineText";
 import { RowEditorsContext, type RowEditor, type RowEditors } from "./rowEditors";
 import {
@@ -324,6 +325,8 @@ export function TaskRowPanel({
       {err("links")}
     </div>
   );
+  // Where its pull requests are (Work's delivery line), right after its links.
+  const delivery = screen.workDelivery && screen.delivery ? <DeliveryLine view={screen.delivery} taskRef={ref} /> : null;
   const agent = screen.agents.buildsSoftware ? (
     <div className="space-y-1">
       <AgentSection screen={screen} task={task} page={page} disabled={false} onTick={(v) => q.tick(v)} />
@@ -491,6 +494,7 @@ export function TaskRowPanel({
               {description}
               {notes}
               {links}
+              {delivery}
               {sessions}
               {decisions}
             </div>
@@ -508,6 +512,7 @@ export function TaskRowPanel({
             {agent}
             {measure}
             {links}
+            {delivery}
             {sessions}
             {decisions}
             {history}

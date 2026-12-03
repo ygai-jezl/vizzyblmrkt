@@ -409,3 +409,24 @@ describe("the words for Vizzy's drafts on the Log", () => {
     expect([WORK_COPY.draftsTitle, WORK_COPY.noDraftsToday, WORK_COPY.noDraftsPast]).toEqual(["Drafts from Vizzy", "Nothing drafted yet today.", "Nothing drafted that day."]);
   });
 });
+
+describe("the delivery line's words in a measure and History (ADR-0038)", () => {
+  it("say where a measure looks from", () => {
+    expect(lookWords({ days: 14 }, "done")).toBe("14 days after it's done");
+    expect(lookWords({ days: 14 }, "on_for_users")).toBe("14 days after it's done and on for users");
+    expect(lookWords({ days: 1 }, "on_here")).toBe("1 day after it's done and on here");
+    expect(lookWords({ outputs: 20 }, "on_for_users")).toBe("after 20 outputs");
+  });
+
+  it("say the line moved a measure's check to look from On for users, with the day in the brand's zone", () => {
+    const after = { kind: "date", at: "2026-12-05T13:00:00.000Z", setBy: "measure", which: "first" };
+    expect(changeWords("check", null, after, { tool: "delivery_lane", timeZone: "America/New_York" })).toBe("moved the check to 5 Dec: it looks from On for users");
+    expect(changeWords("check", null, after, { tool: "check_now", timeZone: "America/New_York" })).toBe("moved the check to 5 Dec: it looks from On for users");
+    expect(changeWords("check", null, after, { tool: "delivery_lane" })).toBe("moved the check: it looks from On for users");
+    expect(changeWords("check", null, after, { tool: "work_page" })).toBe("set the check");
+    for (const s of [lookWords({ days: 14 }, "on_for_users"), lookWords({ days: 1 }, "on_here"), changeWords("check", null, after, { tool: "delivery_lane", timeZone: "Europe/London" })]) {
+      expect(dashesIn(s), s).toEqual([]);
+      expect(aiTellsIn(s), s).toEqual([]);
+    }
+  });
+});

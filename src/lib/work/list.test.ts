@@ -77,3 +77,37 @@ describe("a row", () => {
     expect(r).toMatchObject({ closed: true, madeIdea: true, ideas: ["Offline mode"] });
   });
 });
+
+describe("a row's pull requests with the delivery line (ADR-0038)", () => {
+  const PR = { kind: "pull_request" as const, provider: "github" as const, repo: "Lumen-Example/notes-app", number: 118 };
+  const PR2 = { ...PR, number: 119 };
+  const t = aStoredTask({ ref: 76, typedLinks: [PR, PR2] });
+  const pr = (number: number, over: Partial<NonNullable<RowView["delivery"]>["prs"][number]> = {}): NonNullable<RowView["delivery"]>["prs"][number] => ({
+    number,
+    repo: "lumen-example/notes-app",
+    provider: "github",
+    step: null,
+    state: null,
+    mergedAt: null,
+    checks: null,
+    stamped: null,
+    title: null,
+    here: null,
+    waiting: null,
+    checkedAt: null,
+    ...over,
+  });
+  const delivery = (prs: NonNullable<RowView["delivery"]>["prs"]): RowView["delivery"] => ({ prs, step: null, switches: [], forSomeBrands: false, onForUsersAt: null });
+
+  it("says where each one is while the line is on, and #118 while it is off", () => {
+    expect(row(view({ task: t })).prs).toEqual(["#118", "#119"]);
+    expect(row(view({ task: t, delivery: null })).prs).toEqual(["#118", "#119"]);
+    const on = row(view({ task: t, delivery: delivery([pr(118, { step: "in_review", state: "open" }), pr(119)]) }));
+    expect(on.prs).toEqual(["PR 118 · In review", "PR 119"]);
+  });
+
+  it("says Closed, or Waiting while GitHub can't be read", () => {
+    const r = row(view({ task: t, delivery: delivery([pr(118, { state: "closed" }), pr(119, { waiting: { why: "permission", until: null } })]) }));
+    expect(r.prs).toEqual(["PR 118 · Closed", "PR 119 · Waiting"]);
+  });
+});

@@ -83,6 +83,7 @@ const chrome = {
   canDelete: true,
   workVizzy: false,
   ideaWords: true,
+  workDelivery: false,
 };
 
 export const PLAIN: TaskScreen = {
@@ -138,6 +139,8 @@ export const PLAIN: TaskScreen = {
   suggested: null,
   draftedDecision: null,
   agents: NO_AGENTS,
+  delivery: null,
+  deliveryCopy: null,
 };
 
 const decision = (over: Partial<WorkLogRowOf<"decision">["decision"]>, at: string, n: string): WorkLogRowOf<"decision"> => ({
@@ -317,6 +320,8 @@ export const DUE: TaskScreen = {
   suggested: { from: "from your numbers", edited: [{ label: "Title", was: "Templates for notes" }], log: null },
   draftedDecision: null,
   agents: NO_AGENTS,
+  delivery: null,
+  deliveryCopy: null,
 };
 
 export const MEMBER: TaskScreen = {
@@ -395,6 +400,8 @@ export const MEMBER: TaskScreen = {
   suggested: null,
   draftedDecision: null,
   agents: NO_AGENTS,
+  delivery: null,
+  deliveryCopy: null,
 };
 
 /** The three tasks as list rows, in the list's order: the due check first, then Must have. */
@@ -594,6 +601,8 @@ export const BUILD: TaskScreen = {
       more: 0,
     },
   },
+  delivery: null,
+  deliveryCopy: null,
 };
 
 /** BUILD as a list row: its plan waits for Nina. */

@@ -11,8 +11,11 @@ import type { EntryState, WorkLink, WorkLogRow, WorkLogRowOf, WorkWho } from "./
  *   counted from the first entry since it was last Done. The Log reads a year back for it, so a
  *   workstream left Waiting for weeks stays; one nobody has logged for a year drops off, and when
  *   the year holds more rows than one read takes, the Log says the oldest may be missing.
- * - Moved: the tasks that changed that day (change and check rows), each with its rows. Work's own
- *   counting is not a move.
+ * - Moved: the tasks that changed that day (change and check rows, and the delivery line's moves),
+ *   each with its rows. Work's own counting is not a move. The delivery line (ADR-0038) writes at
+ *   most one row per move of a pull request (merged, closed, its merge checks settled, in or out of
+ *   this copy, on or off for users), never one per push; a measure's check it moves to look from On
+ *   for users is an ordinary change row, always written beside its on_for_users row.
  * - Decisions: the decisions recorded that day, plan approvals among them.
  * - The day rail: for each of the last 14 days, how many entries, tasks moved and decisions.
  * - Carry over, on Today: what was in flight at the end of yesterday and has no entry today, so one
@@ -54,7 +57,7 @@ export interface InFlight {
 
 export interface MovedTask {
   taskId: string;
-  rows: Array<WorkLogRowOf<"change"> | WorkLogRowOf<"check">>;
+  rows: Array<WorkLogRowOf<"change"> | WorkLogRowOf<"check"> | WorkLogRowOf<"delivery">>;
   /** The newest row's time. */
   at: string;
 }
@@ -77,6 +80,11 @@ export interface LogDay {
 
 /** Work's own writes that aren't a person's or Vizzy's move: the count kept on a check. */
 const NOT_A_MOVE = new Set(["work_count"]);
+
+/** A row that moves its task: a change, a check, or a move on the delivery line. */
+function isMove(r: WorkLogRow): r is MovedTask["rows"][number] {
+  return (r.kind === "change" || r.kind === "check" || r.kind === "delivery") && !NOT_A_MOVE.has(r.source.tool);
+}
 
 const keyOf = (r: Pick<WorkLogRowOf<"entry">, "brandId" | "workstream">) => `${r.brandId ?? ""}|${r.workstream.trim().toLowerCase().replace(/\s+/g, " ")}`;
 
@@ -154,7 +162,7 @@ export function deriveDay(rows: readonly WorkLogRow[], day: string, timeZone: st
   const decisions = rows.filter((r): r is WorkLogRowOf<"decision"> => r.kind === "decision" && on(r)).sort((a, b) => b.at.localeCompare(a.at));
   const movedBy = new Map<string, MovedTask>();
   for (const r of rows) {
-    if ((r.kind !== "change" && r.kind !== "check") || !on(r) || NOT_A_MOVE.has(r.source.tool)) continue;
+    if (!isMove(r) || !on(r)) continue;
     const m = movedBy.get(r.taskId) ?? { taskId: r.taskId, rows: [], at: r.at };
     m.rows.push(r);
     if (r.at > m.at) m.at = r.at;
@@ -177,7 +185,7 @@ export function railDays(rows: readonly WorkLogRow[], end: string, timeZone: str
     rail.push({
       day: d,
       entries: of.filter((r) => r.kind === "entry").length,
-      moved: new Set(of.filter((r) => (r.kind === "change" || r.kind === "check") && !NOT_A_MOVE.has(r.source.tool)).map((r) => r.taskId)).size,
+      moved: new Set(of.filter(isMove).map((r) => r.taskId)).size,
       decisions: of.filter((r) => r.kind === "decision").length,
     });
   }

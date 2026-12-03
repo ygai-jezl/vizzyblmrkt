@@ -28,7 +28,8 @@ import {
   WORK_COPY,
   type KeyWho,
 } from "./screenWords";
-import { carryOffer } from "./day";
+import { carryOffer, type MovedTask } from "./day";
+import { deliveryRowWords } from "./delivery/view";
 import type { LogDraft } from "./logDrafts";
 import { stageLabel } from "./stages";
 import type { TypedLink, WorkLogRow, WorkLogRowOf, WorkTask, WorkWho } from "./types";
@@ -320,12 +321,24 @@ const rowTask = (day: LogDayView, id: string | null) => {
   return t ? `#${t.ref} ${t.title}` : null;
 };
 
-/** What a moved task's rows did, in words. The idea's brand, which changes with the idea, goes unsaid, as in History. */
-function movedLine(rows: ReadonlyArray<WorkLogRowOf<"change"> | WorkLogRowOf<"check">>, names: Readonly<Record<string, string>>, ideaWords = false, keys: Readonly<Record<string, KeyWho>> = {}): string {
+/**
+ * What a moved task's rows did, in words. The idea's brand, which changes with the idea, goes
+ * unsaid, as in History. A move on the delivery line (ADR-0038) names its pull request by number,
+ * never by title: "Work saw pull request 118 merged".
+ */
+function movedLine(rows: MovedTask["rows"], names: Readonly<Record<string, string>>, ideaWords = false, keys: Readonly<Record<string, KeyWho>> = {}, timeZone?: string): string {
   return rows
-    .filter((r) => r.kind === "check" || r.field !== "ideaBrandId")
+    .filter((r) => r.kind !== "change" || r.field !== "ideaBrandId")
     .slice(-3)
-    .map((r) => `${whoWords(r.source.who, NOBODY, names, keys)} ${r.kind === "check" ? changeWords("check", null, r.check.read ?? r.check.action) : changeWords(r.field, r.before, r.after, { tool: r.source.tool, ideaWords })}`)
+    .map((r) => {
+      const what =
+        r.kind === "check"
+          ? changeWords("check", null, r.check.read ?? r.check.action)
+          : r.kind === "delivery"
+            ? deliveryRowWords(r)
+            : changeWords(r.field, r.before, r.after, { tool: r.source.tool, ideaWords, timeZone });
+      return `${whoWords(r.source.who, NOBODY, names, keys)} ${what}`;
+    })
     .join("; ");
 }
 
@@ -400,7 +413,7 @@ export function logWords(
     })),
     // Nothing logged yet on Today: what Carry over would log, as the screen offers it.
     ...(carryOffer(day) ? { carryOver: carryOverLine(carryOffer(day)) } : {}),
-    moved: day.moved.map((m) => ({ task: rowTask(day, m.taskId) ?? "a task you can't see", what: movedLine(m.rows, o.names, o.ideaWords === true, keys) })),
+    moved: day.moved.map((m) => ({ task: rowTask(day, m.taskId) ?? "a task you can't see", what: movedLine(m.rows, o.names, o.ideaWords === true, keys, day.timeZone) })),
     decisions: day.decisions.map((d) => ({
       id: d.id,
       task: rowTask(day, d.taskId),

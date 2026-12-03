@@ -8,6 +8,8 @@ import { onOpenList, SET_BY_MEASURE, type WorkStatus, type WorkTask } from "./ty
 import { WORK_STATUS_LABEL } from "./words";
 import type { TaskMention } from "./service";
 import type { AgentChip } from "./taskAgents";
+import { DELIVERY_STEP_WORDS } from "./delivery/line";
+import type { DeliverySummary } from "./delivery/view";
 
 /**
  * Work's one list as the screen draws it (ADR-0020): the filters kept in the address, and each
@@ -93,7 +95,10 @@ export interface WorkRow {
   closed: boolean;
   mustHave: boolean;
   fromVizzy: boolean;
-  /** The pull requests it links, as "#84". */
+  /**
+   * The pull requests it links, as "#84"; with Work's delivery line on (ADR-0038), each with where
+   * it is: "PR 84 · In review".
+   */
   prs: string[];
   stage: { n: number; label: string } | null;
   /** The brand's name, or null for the whole business. */
@@ -117,6 +122,8 @@ export interface RowView {
   waiting: boolean;
   checkTask: TaskMention | null;
   fromVizzy: boolean;
+  /** The delivery line's summary, while WORK_DELIVERY_ENABLED is on; null or missing otherwise. */
+  delivery?: DeliverySummary | null;
 }
 
 const isOpenStatus = (s: WorkStatus) => s !== "done" && s !== "dropped";
@@ -148,6 +155,17 @@ export function rowCheck(v: RowView, timeZone: string, now: Date): RowCheck | nu
   return null;
 }
 
+/**
+ * A pull request's chip: "#118", or with the delivery line on "PR 118 · In review" (its rung, or
+ * Closed, or Waiting while GitHub can't be read), and "PR 118" before its first read.
+ */
+export function prChip(l: { provider: string; repo: string; number: number }, delivery: DeliverySummary | null): string {
+  if (!delivery) return `#${l.number}`;
+  const p = delivery.prs.find((x) => x.number === l.number && x.provider === l.provider && x.repo.toLowerCase() === l.repo.toLowerCase());
+  const where = p?.step ? DELIVERY_STEP_WORDS[p.step] : p?.state === "closed" ? "Closed" : p?.waiting ? "Waiting" : null;
+  return where ? `PR ${l.number} · ${where}` : `PR ${l.number}`;
+}
+
 /** A task as a row: names of ideas come from `ideaName` (brand and idea id), when the screen read them. */
 export function rowOf(v: RowView, o: { timeZone: string; now: Date; ideaName?: (brandId: string, ideaId: string) => string | undefined; ideaWords?: boolean }): WorkRow {
   const t = v.task;
@@ -165,7 +183,7 @@ export function rowOf(v: RowView, o: { timeZone: string; now: Date; ideaName?: (
     closed: !onOpenList(t, o.now),
     mustHave: t.mustHave,
     fromVizzy: v.fromVizzy,
-    prs: t.typedLinks.flatMap((l) => (l.kind === "pull_request" ? [`#${l.number}`] : [])),
+    prs: t.typedLinks.flatMap((l) => (l.kind === "pull_request" ? [prChip(l, v.delivery ?? null)] : [])),
     stage: stage ? { n: stage.n, label: stage.label } : null,
     brand: v.brandName,
     madeIdea: t.ideaId !== null,

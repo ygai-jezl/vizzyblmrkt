@@ -664,7 +664,7 @@ function readsFor(
   const nowDate = new Date(now);
   const reads = new Map<string, PrFetch>();
   // What the line watches, as planTask reads it from the task as stored.
-  const watch = watchOf(task, copy);
+  const watch = watchOf(task);
   const whole: boolean[] = [false, false];
   const saw: Aspect[][] = [[], []];
   const saidNow: Reads["said"] = [null, null];

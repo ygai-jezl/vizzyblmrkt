@@ -266,20 +266,28 @@ describe("a run", () => {
     expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toContain("off_for_users");
   });
 
-  it("compares a line On for users with a new commit only for its 30 day watch, so its daily look after makes no GitHub call", async () => {
+  it("makes no GitHub call on a line On for users past its 30 day watch until this copy counts a new commit, then compares it at the daily look", async () => {
     const t = await addTask();
     await lane();
     gh.pulls.set("acme/yougrow#118", mergedPull());
     gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
     await lane({ now: () => new Date(NOW.getTime() + 10 * 60_000) });
     expect(stored(t).delivery).toMatchObject({ step: "on_for_users" });
-    // A new commit 31 days on: the line is past its watch, so it stays On for users with no compare.
-    const COPY2 = "d".repeat(40);
+    // 31 days on, the same commit: past its watch, the daily look makes no GitHub call.
     gh.calls = [];
     const later = new Date(NOW.getTime() + 31 * 24 * 3_600_000);
-    await lane({ now: () => later, facts: { ...FACTS, commit: COPY2 } });
+    await lane({ now: () => later });
     expect(repoCalls()).toEqual([]);
     expect(stored(t)).toMatchObject({ delivery: { step: "on_for_users" }, deliveryNextAt: new Date(later.getTime() + 24 * 3_600_000).toISOString() });
+    // A rollback to a commit without the code while the lane was stopped for more than a day, so the
+    // run back counts it at once: compared at the look, and the line leaves On for users.
+    const COPY2 = "d".repeat(40);
+    gh.compare = (_base, head) => (head === COPY2 ? { status: "diverged", ahead_by: 2, behind_by: 3 } : { status: "ahead", ahead_by: 3, behind_by: 0 });
+    gh.calls = [];
+    const look = new Date(later.getTime() + 24 * 3_600_000 + 10 * 60_000);
+    await lane({ now: () => look, facts: { ...FACTS, commit: COPY2 } });
+    expect(repoCalls().filter((c) => c.includes("/compare/"))).toEqual([`GET /repos/acme/yougrow/compare/${MERGE}...${COPY2}`]);
+    expect(stored(t).delivery).toMatchObject({ step: "merged", prs: [{ here: { state: "left", comparedWith: COPY2 } }] });
   });
 
   it("reads what changed while the lane was stopped for days as a baseline: no rows and no moved check", async () => {

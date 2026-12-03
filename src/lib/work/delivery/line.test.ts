@@ -409,8 +409,8 @@ describe("this copy", () => {
     expect(off.delivery?.step).toBe("merged");
     // Compared with this commit already: no compare until the commit changes.
     const offTask = after(first(copyOf()), off);
-    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf(), T0, watchOf(offTask, copyOf()))).toBeNull();
-    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf({ commit: COPY2 }), T0, watchOf(offTask, copyOf({ commit: COPY2 })))).toEqual({ base: MERGE, head: COPY2 });
+    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf(), T0, watchOf(offTask))).toBeNull();
+    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf({ commit: COPY2 }), T0, watchOf(offTask))).toEqual({ base: MERGE, head: COPY2 });
   });
 });
 
@@ -663,49 +663,41 @@ describe("after the lane stopped for more than a day", () => {
     expect(o2.delivery?.onForUsersObserved).toBe(false);
   });
 
-  it("never sees code last compared with another commit whole past its watch, so a rollback during the gap writes no row", () => {
+  it("compares code last seen here past its watch on the first run back, so a rollback during the gap is read as a baseline, with no row", () => {
     // Merged 88 days ago and in this copy (COPY2), waiting for its switch.
     const off = (commit: string, resumedAt: string | null = null) => copyOf({ commit, switches: { SHARED_NOTEBOOKS_ENABLED: "off" }, resumedAt });
     let task = taskOf({ typedLinks: [PR, SWITCH] });
     task = after(task, run(task, { [KEY]: { pull: merged(at(-88 * DAY)), checks: checks("merge", MERGE, "passing"), here: here(COPY2) } }, { copy: off(COPY2) }));
     task = after(task, run(task, {}, { copy: off(COPY2), now: at(10 * MIN) }));
     expect(task.delivery).toMatchObject({ step: "in_this_copy", prs: [{ seenAt: at(10 * MIN).toISOString() }] });
-    // Rolled back to COPY (without #118) during a gap of three days. Past its 90 days, the first run back asks nothing.
+    // Rolled back to COPY (without #118) during a gap of three days. Past its 90 days, the first run back still compares it.
     const back = at(3 * DAY);
     const resumed = off(COPY, back.toISOString());
-    expect(compareDue(PR as PrLink, task.delivery!.prs[0]!, resumed, back, watchOf(task, resumed))).toBeNull();
-    const r1 = run(task, {}, { copy: resumed, now: back });
+    expect(compareDue(PR as PrLink, task.delivery!.prs[0]!, resumed, back, watchOf(task))).toEqual({ base: MERGE, head: COPY });
+    // Not yet: the step leaves In this copy, and nothing since the lane came back said where the code was, so no row.
+    const r1 = run(task, { [KEY]: { here: notYet(COPY) } }, { copy: resumed, now: back });
+    expect(r1.delivery?.step).toBe("merged");
     expect(r1.rows).toEqual([]);
-    expect(r1.delivery?.prs[0]?.seenAt).toBe(at(10 * MIN).toISOString());
-    // The switch is no longer named: the step would rise, so the compare comes. It says not yet, and
-    // nothing since the lane came back said where the code was: no row.
-    task = { ...after(task, r1), typedLinks: [PR] };
-    const now = at(3 * DAY + 10 * MIN);
-    const copy = copyOf({ commit: COPY, resumedAt: back.toISOString() });
-    expect(compareDue(PR as PrLink, task.delivery!.prs[0]!, copy, now, watchOf(task, copy))).toEqual({ base: MERGE, head: COPY });
-    const r2 = run(task, { [KEY]: { here: notYet(COPY) } }, { copy, now });
-    expect(r2.rows).toEqual([]);
-    expect(r2.delivery?.prs[0]).toMatchObject({ here: { state: "left", comparedWith: COPY }, seenAt: now.toISOString() });
+    expect(r1.delivery?.prs[0]).toMatchObject({ here: { state: "left", comparedWith: COPY }, seenAt: back.toISOString() });
   });
 
-  it("keeps On for users past its 30 days from a base when the commit changed during the gap, so a switch going off writes no row", () => {
+  it("reads On for users past its 30 days whole on the first run back after a gap that changed the commit, so a switch going off after writes its row", () => {
     const sw = (state: "on" | "off", commit = COPY, resumedAt: string | null = null) => copyOf({ commit, switches: { SHARED_NOTEBOOKS_ENABLED: state }, resumedAt });
     let task = taskOf({ typedLinks: [PR, SWITCH] });
     task = after(task, run(task, { [KEY]: { pull: pull() } }, { copy: sw("on") }));
     task = after(task, run(task, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: sw("on"), now: at(HOUR) }));
     expect(task.delivery?.step).toBe("on_for_users");
-    // Forty days on, after a gap in which COPY2 rolled out: past its 30 days, the first run back asks nothing.
+    // Forty days on, after a gap in which COPY2 rolled out: past its 30 days, the first run back compares the code with COPY2.
     const back = at(40 * DAY);
-    const r1 = run(task, {}, { copy: sw("on", COPY2, back.toISOString()), now: back });
-    expect(r1.delivery?.prs[0]?.seenAt).toBe(at(HOUR).toISOString());
-    // The switch goes off once the lane is back: the On it leaves wasn't read whole since, so no row.
+    const resumed = sw("on", COPY2, back.toISOString());
+    expect(compareDue(PR as PrLink, task.delivery!.prs[0]!, resumed, back, watchOf(task))).toEqual({ base: MERGE, head: COPY2 });
+    const r1 = run(task, { [KEY]: { here: here(COPY2) } }, { copy: resumed, now: back });
+    expect(r1.rows).toEqual([]);
+    expect(r1.delivery?.prs[0]?.seenAt).toBe(back.toISOString());
+    // The switch goes off once the lane is back: the On it leaves was read whole since, so its row.
     const r2 = run(after(task, r1), {}, { copy: sw("off", COPY2, back.toISOString()), now: at(40 * DAY + 10 * MIN) });
     expect(r2.delivery?.step).toBe("in_this_copy");
-    expect(r2.rows).toEqual([]);
-    // With no change of commit, the first run back sees it whole, and the switch going off is a row.
-    const same = run(task, {}, { copy: sw("on", COPY, back.toISOString()), now: back });
-    expect(same.delivery?.prs[0]?.seenAt).toBe(back.toISOString());
-    expect(run(after(task, same), {}, { copy: sw("off", COPY, back.toISOString()), now: at(40 * DAY + 10 * MIN) }).rows.map((r) => r.moment)).toEqual(["off_for_users"]);
+    expect(r2.rows.map((r) => r.moment)).toEqual(["off_for_users"]);
   });
 });
 
@@ -920,7 +912,7 @@ describe("what the line watches", () => {
   const PR_KEYS: Record<string, PrLink> = { [KEY]: PR as PrLink, [KEY2]: PR2 as PrLink };
   /** One read as the lane makes it: GitHub is asked for a compare only where compareDue says, from the task as stored. */
   function laneRun(task: LineTask, reads: Record<string, PrFetch>, copy: LineCopy, now: Date): { out: LineOutcome; compared: string[] } {
-    const watch = watchOf(task, copy);
+    const watch = watchOf(task);
     const compared = Object.keys(PR_KEYS).filter((k) => {
       const prev = task.delivery?.prs.find((p) => p.key === k);
       return prev !== undefined && compareDue(PR_KEYS[k]!, prev, copy, now, watch) !== null;
@@ -936,58 +928,63 @@ describe("what the line watches", () => {
     return on;
   };
 
-  it("compares code last seen here past its 90 days when the step is held for want of it, so a follow-up pull request reaches On for users", () => {
+  it("compares code last seen here with each commit this copy counts past its 90 days, so a follow-up pull request reaches On for users with its row", () => {
     const c1 = copyOf();
     const c2 = copyOf({ commit: COPY2 });
     let t = onAt(c1);
-    // Day 100: this copy counts COPY2, and #119 is linked.
+    // Day 100: this copy counts COPY2, and #119 is linked. #118, last seen in COPY, is compared with COPY2 whatever its age.
     t = { ...t, typedLinks: [PR, PR2] };
-    let r = laneRun(t, { [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, c2, at(100 * DAY));
-    expect(r.compared).toEqual([]);
+    let r = laneRun(t, { [KEY]: { here: here(COPY2) }, [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, c2, at(100 * DAY));
+    expect(r.compared).toEqual([KEY]);
+    expect(r.out.delivery?.step).toBe("in_review");
     t = after(t, r.out);
-    // Day 101: #119 merges and is in COPY2. #118 was last seen in COPY, so the step holds at Merged.
+    // Day 101: #119 merges and is in COPY2. Nothing holds the step: On for users, with its row.
     const merged2 = pull({ state: "merged", merged: true, mergedAt: at(101 * DAY).toISOString(), mergeCommit: "f".repeat(40), headSha: HEAD2 });
     r = laneRun(t, { [KEY2]: { pull: merged2, checks: checks("merge", "f".repeat(40), "passing"), here: here(COPY2) } }, c2, at(101 * DAY));
-    expect(r.out.delivery?.step).toBe("merged");
-    expect(r.out.nextAt).toBe(at(101 * DAY + DELIVERY_CADENCE.everyRunMs).toISOString());
-    t = after(t, r.out);
-    // The next run compares #118 with COPY2, whatever its age, and the task reaches On for users.
-    r = laneRun(t, { [KEY]: { here: here(COPY2) } }, c2, at(101 * DAY + 10 * MIN));
-    expect(r.compared).toEqual([KEY]);
+    expect(r.compared).toEqual([]);
     expect(r.out.delivery?.step).toBe("on_for_users");
-    expect(r.out.rows.map((x) => x.moment)).toEqual(["on_for_users"]);
+    expect(r.out.rows.map((x) => x.moment)).toEqual(["merged", "checks", "in_this_copy", "on_for_users"]);
   });
 
-  it("compares code last seen here past its 90 days when a switch on again finds the step held, on the daily look itself", () => {
+  it("compares code last seen here past its 90 days on the daily look, so a switch off and on again each write their row", () => {
     const on = (commit: string) => copyOf({ commit, switches: { SHARED_NOTEBOOKS_ENABLED: "on" } });
     const off = copyOf({ commit: COPY2, switches: { SHARED_NOTEBOOKS_ENABLED: "off" } });
     let t = onAt(on(COPY), [PR, SWITCH]);
-    // Day 95, the daily look: the switch is off, and this copy runs COPY2. Nothing to compare: the step only goes down.
-    let r = laneRun(t, { [KEY]: { reached: { accepted: true } } }, off, at(95 * DAY));
-    expect(r.compared).toEqual([]);
+    // Day 95, the daily look: the switch is off, and this copy runs COPY2, so the look compares the code with it.
+    let r = laneRun(t, { [KEY]: { here: here(COPY2) } }, off, at(95 * DAY));
+    expect(r.compared).toEqual([KEY]);
     expect(r.out.delivery?.step).toBe("in_this_copy");
     expect(r.out.rows.map((x) => x.moment)).toEqual(["off_for_users"]);
     t = after(t, r.out);
-    // Day 96: the switch is on again. Code last seen in COPY holds the step, so the look compares it with COPY2.
-    r = laneRun(t, { [KEY]: { here: here(COPY2) } }, on(COPY2), at(96 * DAY));
-    expect(r.compared).toEqual([KEY]);
+    // Day 96: the switch is on again. Said for COPY2 already: no compare.
+    r = laneRun(t, { [KEY]: { reached: { accepted: true } } }, on(COPY2), at(96 * DAY));
+    expect(r.compared).toEqual([]);
     expect(r.out.delivery?.step).toBe("on_for_users");
     expect(r.out.rows.map((x) => x.moment)).toEqual(["on_for_users"]);
   });
 
-  it("stops comparing On for users once its 30 day watch ends, so its daily look makes no GitHub call, and the step stays", () => {
+  it("compares On for users with each commit this copy counts after its 30 day watch too, at its daily look, so a rollback takes it off", () => {
     const t = onAt(copyOf());
     const c2 = copyOf({ commit: COPY2 });
     expect(laneRun(t, {}, c2, at(29 * DAY)).compared).toEqual([KEY]);
-    const r = laneRun(t, { [KEY]: { reached: { accepted: true } } }, c2, at(31 * DAY));
-    expect(r.compared).toEqual([]);
-    expect(r.out.delivery?.step).toBe("on_for_users");
-    expect(r.out.rows).toEqual([]);
-    expect(r.out.nextAt).toBe(dailyLook(at(31 * DAY)));
+    // Day 31, with the same commit: nothing to compare, and the daily look.
+    const same = laneRun(t, { [KEY]: { reached: { accepted: true } } }, copyOf(), at(31 * DAY));
+    expect(same.compared).toEqual([]);
+    expect(same.out.delivery?.step).toBe("on_for_users");
+    expect(same.out.nextAt).toBe(dailyLook(at(31 * DAY)));
+    // Day 40: this copy counts COPY2, rolled back to a commit without the code. In this copy holds only for the commit this copy runs.
+    const r = laneRun(t, { [KEY]: { here: notYet(COPY2) } }, c2, at(40 * DAY));
+    expect(r.compared).toEqual([KEY]);
+    expect(r.out.delivery?.step).toBe("merged");
+    expect(r.out.rows.map((x) => x.moment)).toEqual(["left_this_copy", "off_for_users"]);
+    // Asked and not answered (the read failed): read again at the next run, never left saying On for users for COPY2.
+    const failed = run(t, { [KEY]: { failed: { why: "error" } } }, { copy: c2, now: at(40 * DAY) });
+    expect(failed.delivery?.step).toBe("on_for_users");
+    expect(failed.nextAt).toBe(at(40 * DAY + HOUR).toISOString());
     // Code not yet here waits 90 days after the merge, whatever the task's step was.
     const waiting = { ...t.delivery!.prs[0]!, here: { state: "not_yet" as const, since: T0.toISOString(), comparedWith: COPY } };
-    expect(compareDue(PR as PrLink, waiting, c2, at(89 * DAY), watchOf(t, c2))).not.toBeNull();
-    expect(compareDue(PR as PrLink, waiting, c2, at(91 * DAY), watchOf(t, c2))).toBeNull();
+    expect(compareDue(PR as PrLink, waiting, c2, at(89 * DAY), watchOf(t))).not.toBeNull();
+    expect(compareDue(PR as PrLink, waiting, c2, at(91 * DAY), watchOf(t))).toBeNull();
   });
 });
 

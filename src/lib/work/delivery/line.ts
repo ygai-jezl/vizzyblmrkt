@@ -103,7 +103,7 @@ export const DELIVERY_CADENCE = {
   everyThirdRunMs: 25 * MINUTE,
   /** A merged pull request's merge commit checks are read until they settle, at most this long. */
   mergeChecksMs: DAY,
-  /** Own repo: waiting for this copy, or for a switch, at most this long after the merge (a held step's compare comes whatever the age). */
+  /** Own repo: waiting for this copy, or for a switch, at most this long after the merge (code last seen here is compared with each new commit whatever its age). */
   waitHereMs: 90 * DAY,
   /** On for users: watched for a switch going off or the code leaving, this long, with a compare for each new commit. */
   onWatchMs: 30 * DAY,
@@ -308,24 +308,18 @@ function freeStepOf(links: readonly PrLink[], prs: readonly DeliveryPr[], switch
 }
 
 /**
- * What the line watches, from a task's line and this copy: its step, the latest time it went On for
- * users, and whether its step is held for want of a compare (code last seen here in another commit,
- * or through a reading that can't say, keeps it below where its readings and switches would put
- * it). A run's reads are planned from the task as stored, by the lane and the line alike.
+ * What the line watches, from a task's line: its step and the latest time it went On for users. A
+ * run's reads are planned from the task as stored, by the lane and the line alike.
  */
 export interface LineWatch {
   step: DeliveryStep | null;
   lastOnAt: string | null;
-  held: boolean;
 }
 
-/** The watch of the task's line as stored, read with this copy. */
-export function watchOf(task: Pick<LineTask, "typedLinks" | "delivery">, copy: LineCopy): LineWatch {
+/** The watch of the task's line as stored. */
+export function watchOf(task: Pick<LineTask, "delivery">): LineWatch {
   const d = task.delivery ?? null;
-  const links = prLinksOf(task.typedLinks);
-  const prs = d?.prs ?? [];
-  const { step, known } = freeStepOf(links, prs, switchesOf(task, links, prs, copy));
-  return { step: d?.step ?? null, lastOnAt: d?.lastOnAt ?? d?.onForUsersAt ?? null, held: rankOf(step) > rankOf(heldAt(d?.step ?? null)) && known.some((p) => holdsStep(p, copy)) };
+  return { step: d?.step ?? null, lastOnAt: d?.lastOnAt ?? d?.onForUsersAt ?? null };
 }
 
 /**
@@ -343,14 +337,14 @@ function inWatch(pr: Pick<DeliveryPr, "mergedAt" | "here">, watch: LineWatch, no
   return !(Number.isFinite(mergedAt) && t - mergedAt > DELIVERY_CADENCE.waitHereMs);
 }
 
-/** Code that holds the task's step waits on its compare whatever its age, so a hold always ends once one answers. */
-const heldBy = (pr: Pick<DeliveryPr, "here">, watch: LineWatch, copy: Pick<LineCopy, "commit">): boolean => watch.held && holdsStep(pr, copy);
-
 /**
  * Whether to compare a merged pull request in this copy's own repo with this copy's commit: once for
- * each commit this copy runs, while the line watches it (inWatch), or while it holds the task's step,
- * whatever its age. A merge commit GitHub doesn't know, or a repository it won't compare (private),
- * waits for the next commit too.
+ * each commit this copy counts, while the line watches it (inWatch), and whatever its age for code
+ * last seen here. In this copy and On for users hold only for the commit this copy runs, so code
+ * last seen here always waits on that compare: a hold always ends, a line past its watch never says
+ * In this copy for a commit no compare placed the code in, and after a gap it is seen whole again.
+ * Code not here past its watch waits no longer. A merge commit GitHub doesn't know, or a repository
+ * it won't compare (private), waits for the next commit too.
  */
 export function compareDue(
   link: Pick<PrLink, "provider" | "repo">,
@@ -361,7 +355,7 @@ export function compareDue(
 ): { base: string; head: string } | null {
   if (pr.state !== "merged" || !pr.mergeCommit || !copy.commit || !isOwnPr(link, copy)) return null;
   if (pr.here?.comparedWith === copy.commit) return null;
-  if (!inWatch(pr, watch, now) && !heldBy(pr, watch, copy)) return null;
+  if (pr.here?.state !== "here" && !inWatch(pr, watch, now)) return null;
   return { base: pr.mergeCommit, head: copy.commit };
 }
 
@@ -602,9 +596,9 @@ function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch
     const slow = watch.step === "on_for_users" || pr.here?.why === "commit_unknown";
     return iso(t + (slow ? DELIVERY_CADENCE.everyThirdRunMs : DELIVERY_CADENCE.everyRunMs));
   }
-  // Past its watch, code that holds the step waits on its compare: the next run while one with this
-  // copy's commit is due, else a day, so the next commit's comes.
-  if (heldBy(pr, watch, copy)) return iso(t + (compareDue(link, pr, copy, now, watch) ? DELIVERY_CADENCE.everyRunMs : DELIVERY_CADENCE.accessRetryMs));
+  // Past its watch, code last seen here waits on a compare with each commit this copy counts: the
+  // next run while one is due. A commit counted later is compared at the line's daily look.
+  if (compareDue(link, pr, copy, now, watch)) return iso(t + DELIVERY_CADENCE.everyRunMs);
   return null;
 }
 
@@ -649,8 +643,8 @@ export function nextDelivery(input: LineInput): LineOutcome {
 
   const rows: NewDeliveryRow[] = [];
   const prs: DeliveryPr[] = [];
-  // What the reads were planned from: the task's line as stored, read with this copy.
-  const planned = watchOf(task, copy);
+  // What the reads were planned from: the task's line as stored.
+  const planned = watchOf(task);
   // Every linked pull request was a base: the line this run moves from was read whole since the lane came back.
   let everyBase = true;
   // A linked pull request the stored line holds that isn't a base.
@@ -681,8 +675,8 @@ export function nextDelivery(input: LineInput): LineOutcome {
   let step = free.step;
   // Code is in this copy only where a compare with the commit this copy runs said so. Code last seen
   // here for another commit, or through a reading that can't say, holds the step where it was (or
-  // at Merged) until a compare answers: never a move into In this copy or On for users. A held step
-  // waits on that compare, whatever the pull request's age (compareDue).
+  // at Merged) until a compare answers: never a move into In this copy or On for users. Code last
+  // seen here waits on that compare, whatever the pull request's age (compareDue).
   const held = rankOf(step) > rankOf(heldAt(current?.step ?? null)) && free.known.some((p) => holdsStep(p, copy));
   if (held) step = heldAt(current?.step ?? null);
 
@@ -730,8 +724,8 @@ export function nextDelivery(input: LineInput): LineOutcome {
   }
 
   const delivery: WorkDelivery = { prs, switches, onForUsersAt, onForUsersObserved, offForUsersAt, forSomeBrands, step, lastOnAt };
-  // What the next run watches: this run's line, held where this run held it.
-  const watch: LineWatch = { step, lastOnAt, held };
+  // What the next run watches: this run's line.
+  const watch: LineWatch = { step, lastOnAt };
   // A task Done or Dropped more than 30 days ago: an open pull request or a draft left on it is read once a day.
   const closedAt = task.closedAt ? Date.parse(task.closedAt) : NaN;
   const finished = isClosedStatus(task.status) && Number.isFinite(closedAt) && now.getTime() - closedAt > DELIVERY_CADENCE.finishedOpenMs;

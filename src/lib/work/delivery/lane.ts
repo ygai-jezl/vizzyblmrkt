@@ -452,7 +452,7 @@ export interface TaskPlan {
 export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> {
   const prs: TaskPlan["prs"] = [];
   let installationId: number | null = null;
-  const watch = watchOf(task, run.copy);
+  const watch = watchOf(task);
   if (task.brandId) {
     const t = await tenantOf(run, task.brandId);
     if (t?.status === "suspended") return { task, prs, installationId, skip: true, watch };
@@ -720,7 +720,7 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   const plans = await mapLimit(due, 8, (t) =>
     planTask(run, t).catch((err: unknown): TaskPlan => {
       console.warn(`[delivery] task not planned: ${err instanceof Error ? err.message.slice(0, 120) : "error"}`);
-      return { task: t, prs: [], installationId: null, skip: true, watch: { step: null, lastOnAt: null, held: false } };
+      return { task: t, prs: [], installationId: null, skip: true, watch: { step: null, lastOnAt: null } };
     }),
   );
   const groups = new Map<string, TaskPlan[]>();

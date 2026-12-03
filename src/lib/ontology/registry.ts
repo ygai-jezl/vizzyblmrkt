@@ -583,7 +583,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "press_signals",
     name: "Press signals",
     description:
-      "What the press tells the brand (PUBLISHERS_ENABLED), one record per brand: the independent sites we suggest it watch (PUBLISHER_SUGGEST_ENABLED), at most 10, worked out again once a week from the pages AI answers cite for its monitored prompts, the sites in Google's top 10 or AI Overview for at least 3 of its questions, and the sites it marked Not a competitor, each with its name, the address to watch and its evidence lines with their counts; and the newest 50 sites a person dismissed, with when, never suggested again. Its own site, its competitors, the publishers it watches and big platforms are left out. Public sites and counts only.",
+      "What the press tells the brand (PUBLISHERS_ENABLED), one record per brand: the independent sites we suggest it watch (PUBLISHER_SUGGEST_ENABLED), at most 10, worked out again once a week from the pages AI answers cite for its monitored prompts, the sites in Google's top 10 or AI Overview for at least 3 of its questions, and the sites it marked Not a competitor, each with its name, the address to watch and its evidence lines with their counts; and the newest 50 sites a person dismissed, with when, never suggested again. Its own site, its competitors (watched, or known to its strategy), the publishers it watches and big platforms are left out. A week whose AI answers couldn't be read keeps the last week's AI answers evidence and is tried again a day later, and a run that failed waits a day. Public sites and counts only.",
     place: "signals",
     status: "built",
     madeBy: ["publisher_suggest"],

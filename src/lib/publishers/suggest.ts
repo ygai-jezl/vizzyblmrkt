@@ -23,8 +23,10 @@ import { aiAnswersText, googleOverviewText, googleTopText, NOT_COMPETITOR_TEXT }
  *
  * 1. AI answers: the pages AI answers cite for the brand's monitored prompts, read through
  *    readByUse("signals.ai_answers", by page) as the `publisher_suggest` job, so only connections
- *    both members and Vizzy may read are read (none connected: nothing from here). Citations are
- *    added up per site.
+ *    both members and Vizzy may read are read (none connected: nothing from here, a full week).
+ *    Citations are added up per site, the connection's own pages left out. When a connection fails
+ *    or the time runs out, last week's AI answers evidence is kept and the run is tried again a day
+ *    later instead of a week.
  * 2. Google: the brand's ready lookups (`brand_signals`), the sites in each question's top 10 and in
  *    its AI Overview's citations, kept when seen for at least 3 of its questions.
  * 3. Not a competitor: the sites the brand marked Not a competitor on its strategy, read from the

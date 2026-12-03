@@ -1198,6 +1198,7 @@ describe("Search", () => {
     expect(on).toContain("never its text");
     expect(on).toContain(`Each month we read up to the number your plan allows: ${watchByPlanText("publishers", "reads")}.`);
     expect(on).toContain("Stopping watching a publisher doesn't give its reads back.");
+    expect(on).toContain("a page we have to read again uses another");
     // Without the watch limits, the number every brand gets.
     vi.stubEnv("WATCH_LIMITS_ENABLED", "");
     expect(md()).toContain("Each month we read up to 80, unless whoever runs your copy of YouGrow sets another number for your brand.");

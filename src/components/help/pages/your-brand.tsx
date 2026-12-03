@@ -491,8 +491,9 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
                   ? `Each month we read up to the number your plan allows: ${watchByPlanText("publishers", "reads")}.`
                   : `Each month we read up to ${PUBLISHER_ARTICLE_LIMITS.DEFAULT_MONTHLY_READS}, unless whoever runs your copy of YouGrow sets another number for your brand.`}{" "}
                 The Publishers tab says how many reads you have used, for example <strong>{readsMonthText(14, 20)}</strong>.
-                Every page we read uses one, including a page that turns out to only list other posts, so it can be more than the
-                articles a publisher&apos;s line says were read. Stopping watching a publisher doesn&apos;t give its reads back.
+                Every page we read uses one, including a page that turns out to only list other posts, and a page we have to read
+                again uses another, so it can be more than the articles a publisher&apos;s line says were read. Stopping
+                watching a publisher doesn&apos;t give its reads back.
                 A post we haven&apos;t read within 30 days of it coming out isn&apos;t read. We follow each site&apos;s
                 robots.txt, and skip a page that is too short to be an article.
               </P>

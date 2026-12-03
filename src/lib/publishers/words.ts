@@ -42,8 +42,9 @@ export function monthLine(c: { postsThisMonth: number; onSubjectsThisMonth: numb
 
 /**
  * The brand's publisher reads used this month against its limit (PUBLISHER_ARTICLES_ENABLED):
- * "Reads used this month: 14 of 20". Every page we asked about uses one, a page that turned out to
- * list posts too, so it can be more than the articles read.
+ * "Reads used this month: 14 of 20". Every page we asked the model about uses one, a page that
+ * turned out to list posts too, and a page asked about again uses another, so it can be more than
+ * the articles read.
  */
 export function readsMonthText(used: number, limit: number): string {
   return `Reads used this month: ${used.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")}`;

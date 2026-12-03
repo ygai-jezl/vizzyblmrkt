@@ -698,8 +698,10 @@ export const DeliveryPrSchema = z.object({
   /** When GitHub last answered a read of it. */
   readAt: Canonical,
   /**
-   * The last run that saw it whole: GitHub answered everything it was asked, or there was nothing
-   * to ask. One seen before the lane's first run after a gap (resumedAt) reads as a baseline.
+   * The last run that saw it whole: GitHub answered all the line needs (an open pull request's
+   * pull, a merged one's due checks and a compare), or there was nothing to ask, and where its code
+   * is was said. Only a reading seen whole since the lane's first run after a gap (resumedAt) is a
+   * base that rows move from.
    */
   seenAt: Canonical.optional(),
 });

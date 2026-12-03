@@ -198,14 +198,54 @@ describe("the baseline", () => {
   });
 
   it("reads an open pull request whose checks failed on its first read as observed once it moves", () => {
-    // Its own state was read whole: open. Merging and reaching this copy after that is evidence.
+    // Its pull was read: open, all the line needs from it. Merging and reaching this copy after that is evidence.
     const task = doneTask();
     const part = run(task, { [KEY]: { pull: pull(), failed: { why: "error" } } }, { now: at(-HOUR) });
-    expect(part.delivery?.prs[0]?.seenAt).toBeUndefined();
+    expect(part.delivery?.prs[0]?.seenAt).toBe(at(-HOUR).toISOString());
     const out = run(after(task, part), { [KEY]: { pull: merged(at(-10 * MIN)), checks: checks("merge", MERGE, "passing"), here: here() } });
     expect(out.rows.map((r) => r.moment)).toEqual(["merged", "checks", "in_this_copy", "on_for_users"]);
     expect(out.delivery?.onForUsersObserved).toBe(true);
     expect(out.moveCheck).not.toBeNull();
+  });
+
+  it("moves from an open reading through a merged one read in parts, once the rest is read", () => {
+    let task = doneTask();
+    // Open, its head commit's checks asked to slow down: its pull is all the line needs.
+    task = after(task, run(task, { [KEY]: { pull: pull(), failed: { why: "slow_down", until: at(-50 * MIN).toISOString() } } }, { now: at(-HOUR) }));
+    // Merged, its merge commit's checks failed: the merge was seen.
+    const part = run(task, { [KEY]: { pull: merged(at(-30 * MIN)), failed: { why: "error" } } }, { now: at(-20 * MIN) });
+    expect(part.rows.map((r) => r.moment)).toEqual(["merged"]);
+    // The rest moved after the open reading too.
+    const rest = run(after(task, part), { [KEY]: { checks: checks("merge", MERGE, "passing"), here: here() } });
+    expect(rest.rows.map((r) => r.moment)).toEqual(["checks", "in_this_copy", "on_for_users"]);
+    expect(rest.delivery?.onForUsersObserved).toBe(true);
+    expect(rest.moveCheck).toMatchObject({ at: "2026-12-08T08:00:00.000Z" });
+  });
+
+  it("keeps On for users a baseline when a newly linked pull request's first reading comes in parts", () => {
+    const merged119 = pull({ state: "merged", merged: true, mergedAt: at(-30 * DAY).toISOString(), mergeCommit: MERGE, headSha: HEAD2 });
+    // 118 On for users as a baseline (first read merged and in this copy), or observed (read open first).
+    const onAsBaseline = (task: LineTask) => after(task, run(task, { [KEY]: { pull: merged(at(-30 * DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { now: at(-2 * DAY) }));
+    const onObserved = (task: LineTask) => {
+      const open = after(task, run(task, { [KEY]: { pull: pull() } }, { now: at(-3 * DAY) }));
+      return after(open, run(open, { [KEY]: { pull: merged(at(-2 * DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { now: at(-2 * DAY) }));
+    };
+    for (const resumedAt of [null, T0.toISOString()]) {
+      for (const on of [onAsBaseline, onObserved]) {
+        const copy = copyOf({ resumedAt });
+        const task = { ...on(doneTask()), typedLinks: [PR, PR2] };
+        expect(task.delivery?.step).toBe("on_for_users");
+        // 119, merged 30 days ago and in this copy since, is linked: its first read stops after the pull request.
+        const part = run(task, { [KEY2]: { pull: merged119, failed: { why: "error" } } }, { copy });
+        expect(part.delivery?.step).toBe("merged");
+        expect(part.rows).toEqual([]);
+        const rest = run(after(task, part), { [KEY2]: { checks: checks("merge", MERGE, "passing"), here: here() } }, { copy, now: at(10 * MIN) });
+        expect(rest.delivery?.step).toBe("on_for_users");
+        expect(rest.rows).toEqual([]);
+        expect(rest.moveCheck).toBeNull();
+        expect(rest.delivery?.onForUsersObserved).toBe(on === onObserved);
+      }
+    }
   });
 
   it("never counts a closed pull request toward On for users being observed", () => {
@@ -429,6 +469,37 @@ describe("after the lane stopped for more than a day", () => {
     const rest = run(after(task, part), { [KEY]: { checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: resumed, now: at(10 * MIN) });
     expect(rest.rows).toEqual([]);
     expect(rest.delivery?.onForUsersObserved).toBe(false);
+  });
+
+  it("writes no row for code that reached this copy during the gap when the first compare back couldn't say", () => {
+    const COPY3 = "9".repeat(40);
+    // Merged and not in this copy (C1) before the gap; C2, rolled out meanwhile, holds it.
+    let task = taskOf({ status: "done", closedAt: "2026-11-29T12:00:00.000Z", measure: runs7, check });
+    task = after(task, run(task, { [KEY]: { pull: pull() } }, { now: at(-4 * DAY) }));
+    task = after(task, run(task, { [KEY]: { pull: merged(at(-4 * DAY)), checks: checks("merge", MERGE, "passing"), here: notYet() } }, { now: at(-3 * DAY) }));
+    expect(task.delivery?.step).toBe("merged");
+    for (const resumedAt of [T0.toISOString(), null]) {
+      // C2 isn't on GitHub: where the code is stays not yet, and unsaid.
+      const c2 = copyOf({ commit: COPY2, resumedAt });
+      const unknown = run(task, { [KEY]: { here: { result: { state: "unknown", why: "commit_not_on_github" }, comparedWith: COPY2 } } }, { copy: c2 });
+      expect(unknown.delivery?.prs[0]?.here).toMatchObject({ state: "not_yet", why: "commit_not_on_github" });
+      // Nothing to ask until this copy's commit changes: still not seen whole.
+      const waiting = run(after(task, unknown), {}, { copy: c2, now: at(10 * MIN) });
+      expect(waiting.delivery?.prs[0]?.seenAt).toBe(at(-3 * DAY).toISOString());
+      // C3 compares: here. It may have come with C2, during the gap.
+      const back = run(after(task, waiting), { [KEY]: { here: here(COPY3) } }, { copy: copyOf({ commit: COPY3, resumedAt }), now: at(20 * MIN) });
+      expect(back.delivery?.step).toBe("on_for_users");
+      expect(back.delivery?.prs[0]?.seenAt).toBe(at(20 * MIN).toISOString());
+      if (resumedAt) {
+        expect(back.rows).toEqual([]);
+        expect(back.moveCheck).toBeNull();
+        expect(back.delivery?.onForUsersObserved).toBe(false);
+      } else {
+        // With the lane running all along it came while the lane watched: moves, as usual.
+        expect(back.rows.map((r) => r.moment)).toEqual(["in_this_copy", "on_for_users"]);
+        expect(back.moveCheck).not.toBeNull();
+      }
+    }
   });
 
   it("stays a baseline for a task left for a later run, whatever its due time", () => {

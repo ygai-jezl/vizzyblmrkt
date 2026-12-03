@@ -30,11 +30,12 @@ import { checksDue, compareDue, movedCheck, nextDelivery, pullDue, type LineCopy
  *   during the gap. It taints what it touched on the line: a pull request's state (merged,
  *   closed), its merge checks, or where its code is (a rollout or rollback that brings it in or
  *   takes it out), all three for a pull request linked, and the task for a switch or a link. A read
- *   after the lane came back that sees a pull request whole clears its taints (where its code is
- *   only when a compare said so); any read after it clears the task's. A row about a tainted part
- *   of a pull request, or On or Off for users, a moved check or On for users kept as observed while
- *   the task or a linked pull request holds a taint, fails (a). A pull request the line drops (no
- *   longer linked) starts again when linked again.
+ *   after the lane came back that sees a pull request whole (all the line needs: an open one's pull,
+ *   a merged one's due checks and a compare that said where its code is) clears its taints; any
+ *   read after it clears the task's. A row about a tainted part of a pull request, or On or Off for
+ *   users, a moved check or On for users kept as observed while the task or a linked pull request
+ *   holds a taint, fails (a). A pull request the line drops (no longer linked) starts again when
+ *   linked again.
  * - A pull request is clean once a read after the lane last came back saw it whole. A move the line
  *   makes on a clean pull request (merged, closed, merge checks settling, in or out of this copy),
  *   or On or Off for users on evidence while every linked pull request is clean, must write its
@@ -48,8 +49,9 @@ import { checksDue, compareDue, movedCheck, nextDelivery, pullDue, type LineCopy
  * What is covered (each setup below, then every sequence of events up to its depth, 4 to 6):
  * - World changes: #118 or #119 merges (merge checks passing or still running), closes, its merge
  *   checks settle, a rollout of a new commit holding every merged pull request (up to C3), a
- *   rollback to the previous commit, S1 or S2 turned on or off, and #119 (or #118 where the setup
- *   says) linked or unlinked. Adjacent world changes that commute are taken in one order only.
+ *   rollback to the previous commit (a setup may start with commits of its own), S1 or S2 turned
+ *   on or off, and #119 (or #118 where the setup says) linked or unlinked. Adjacent world changes
+ *   that commute are taken in one order only.
  * - Lane events: a run that reads everything; a run where one pull request's read stops at its
  *   first call, at its checks or at its compare (a 5xx error, slow_down, which holds the next
  *   reads, or the run's deadline, which cuts the pull requests read after it); a run that leaves
@@ -57,8 +59,8 @@ import { checksDue, compareDue, movedCheck, nextDelivery, pullDue, type LineCopy
  *   Check now (no copy write, refused while GitHub asked to slow down); and a gap of three days
  *   with no lane run (one or two a sequence, never last). A fault no read reaches is the same as a
  *   full run and is pruned. Every sequence ends in a read.
- * - A compare GitHub can't answer (the commit not on GitHub) reads as an answer to the line, so
- *   its setups are kept apart and their failures say so.
+ * - A compare GitHub can't answer (the commit not on GitHub) keeps where the code was, unsaid: its
+ *   setups are kept apart and their failures say so.
  * - A seeded random walk then runs 12,000 longer sequences (12 events) over every fault.
  * About 1.7 million sequences in all, in about 12 seconds.
  */
@@ -301,16 +303,17 @@ const EMPTY_PR = { state: null, headSha: null, mergeCommit: null, mergedAt: null
  * slow_down isn't read; one with nothing to ask is worked out from the line (its access looked at
  * while it keeps a title); the rest read the pull request while it is new or open, its checks while
  * due, and the compare when this copy's commit changed. A fault stops one pull request's read at
- * the call it names; slow_down holds the installation's later reads, and the deadline cuts them. A
- * compare GitHub can't answer (the commit not on GitHub) is an answer to the line, so `whole` (the
- * line's own seenAt) holds, but it didn't see where the code is, so `observed` doesn't.
+ * the call it names; slow_down holds the installation's later reads, and the deadline cuts them.
+ * `whole` is what the read saw whole: all the line needs (an open pull request's pull, a merged
+ * one's due checks and compare), with where its code is said. A compare GitHub can't answer (the
+ * commit not on GitHub) didn't say where the code is, so it isn't, nor is a read with nothing to
+ * ask after one.
  */
 function readsFor(task: LineTask, w: World, linked: number[], copy: LineCopy, now: number, fault: Fault | null) {
   const nowIso = iso(now);
   const nowDate = new Date(now);
   const reads = new Map<string, PrFetch>();
   const whole: boolean[] = [false, false];
-  const observed: boolean[] = [false, false];
   let hit = false;
   // What one pull request's fault leaves for the ones read after it: GitHub's slow_down, or the deadline.
   const after: { slow: string | null; cut: boolean } = { slow: null, cut: false };
@@ -322,18 +325,16 @@ function readsFor(task: LineTask, w: World, linked: number[], copy: LineCopy, no
     const needChecks = !needPull && prev !== undefined && checksDue(prev, nowDate) !== null;
     const needCompare = !needPull && prev !== undefined && compareDue(link, prev, copy, nowDate) !== null;
     const asks = needPull || needChecks || needCompare;
-    // Nothing to ask: seen whole from what the line holds, though where the code is stays unsaid after a compare GitHub couldn't answer.
+    // Nothing to ask: seen whole from what the line holds, unless where the code is stays unsaid after a compare GitHub couldn't answer.
     const said = prev?.here?.why !== "commit_not_on_github";
     if (prev && !prev.read.ok && prev.read.why === "slow_down" && prev.read.until && prev.read.until > nowIso) {
       // Left unread while GitHub's slow_down lasts.
-      whole[i] = !asks;
-      observed[i] = !asks && said;
+      whole[i] = !asks && said;
       continue;
     }
     if (!asks) {
       if (prev && prev.title !== null) reads.set(key, { reached: { accepted: true } });
-      whole[i] = true;
-      observed[i] = said;
+      whole[i] = said;
       continue;
     }
     if (after.slow !== null && after.slow > nowIso) {
@@ -370,6 +371,8 @@ function readsFor(task: LineTask, w: World, linked: number[], copy: LineCopy, no
     if (target) {
       if (f?.stage === "checks") {
         reads.set(key, stop(out));
+        // An open pull request's pull is all the line needs: its head commit's checks only count pushes.
+        whole[i] = pr.state === "open";
         continue;
       }
       out.checks = { on: target.on, sha: target.sha, value: checksOf(target.on === "head" ? "passing" : w.prs[i]!.checks), etags: { runs: 'W/"r"', suites: 'W/"s"', status: null } };
@@ -388,10 +391,9 @@ function readsFor(task: LineTask, w: World, linked: number[], copy: LineCopy, no
       }
     }
     reads.set(key, out);
-    whole[i] = true;
-    observed[i] = !unknown;
+    whole[i] = !unknown;
   }
-  return { reads, whole, observed, hit };
+  return { reads, whole, hit };
 }
 
 // ---------------------------------------------------------------- the run
@@ -485,8 +487,8 @@ function prMoves(prev: DeliveryPr, next: DeliveryPr): string[] {
   return out;
 }
 
-function checkRead(s: State, fam: Family, task: LineTask, linked: number[], copy: LineCopy, out: LineOutcome, r: { whole: boolean[]; observed: boolean[] }, phase: State["phase"], now: number): Problem[] {
-  const { whole, observed } = r;
+function checkRead(s: State, fam: Family, task: LineTask, linked: number[], copy: LineCopy, out: LineOutcome, r: { whole: boolean[] }, phase: State["phase"], now: number): Problem[] {
+  const { whole } = r;
   const problems: Problem[] = [];
   const fail = (assertion: string, what: string, detail = "") => problems.push({ assertion, what, detail });
   const prevD: WorkDelivery | null = task.delivery ?? null;
@@ -518,7 +520,8 @@ function checkRead(s: State, fam: Family, task: LineTask, linked: number[], copy
 
   // (c) With no gap at all, On for users reached only through first readings writes no row and moves no check.
   if (!s.everGap && stepWas !== "on_for_users" && stepNow === "on_for_users" && (rowsOf("on_for_users").length || out.moveCheck)) {
-    const firstReading = (p: DeliveryPr | undefined) => !p || p.state === null || (p.state === "merged" && p.seenAt === undefined);
+    // A first reading: a pull request never seen whole.
+    const firstReading = (p: DeliveryPr | undefined) => !p || p.state === null || p.seenAt === undefined;
     const switchOn = (prevD?.switches ?? []).some((w) => w.state !== "on" && (nextD?.switches ?? []).some((x) => x.name === w.name && x.state === "on"));
     const unlinked = (prevD?.prs ?? []).some((p) => !linked.some((i) => KEYS[i] === p.key));
     const moved = linked.some((i) => !firstReading(prOf(prevD, i)) && prOf(nextD, i) && prMoves(prOf(prevD, i)!, prOf(nextD, i)!).some((m) => m !== "checks"));
@@ -548,7 +551,7 @@ function checkRead(s: State, fam: Family, task: LineTask, linked: number[], copy
   if (out.moveCheck && !rowsOf("on_for_users").length) fail("consistency", "measure check moved without an on_for_users row");
 
   // A read that saw every linked pull request whole gives the step the world says.
-  if (linked.every((i) => observed[i])) {
+  if (linked.every((i) => whole[i])) {
     const want = truthStep(s.world, linked, copy, fam);
     if (stepNow !== want) fail("state", "step differs from the world after a whole read", `line ${stepNow}, world ${want}`);
   }
@@ -655,12 +658,9 @@ function step(s: State, e: Ev, fam: Family): Outcome | null {
       // The write drops it from the line: linking it again starts a new line for it.
       lastClean[i] = null;
       prTaint[i] = [];
-    } else if (phase === "normal" && r.observed[i]) {
+    } else if (phase === "normal" && r.whole[i]) {
       prTaint[i] = [];
       lastClean[i] = s.epoch;
-    } else if (phase === "normal" && r.whole[i]) {
-      // Read whole but where its code is wasn't said: its state and checks were seen.
-      prTaint[i] = ofAspect(prTaint[i]!, "here");
     }
   }
   if (phase === "normal") taskTaint = [];
@@ -719,6 +719,10 @@ const SETUPS: Setup[] = [
   { name: "#118 On for users observed, #119 merged in this copy and not linked, S1 on", family: two([S1]), world: world([open(), mergedBefore()], [true, false], { [S1]: true }, [[1]]), events: [RUN, { t: "merge", pr: 0, checks: "passing" }, { t: "deploy" }, RUN, RUN], depth: 5, maxGaps: 1, faults: SOME_FAULTS },
   { name: "#118 On for users as a baseline, #119 merged in this copy and not linked, S1 on", family: two([S1]), world: world([mergedBefore(), mergedBefore()], [true, false], { [S1]: true }, [[0, 1]]), events: [RUN, RUN], depth: 5, maxGaps: 1, faults: SOME_FAULTS },
   { name: "#118 open, #119 merged not in this copy, no switch", family: two([], [0, 1]), world: world([open(), mergedBefore()], [true, true], {}), events: [RUN, RUN], depth: 5, maxGaps: 1, faults: SOME_FAULTS },
+  // #118 unlinked and #119 linked during a gap: the line was written before it, though no pull request it holds is linked.
+  { name: "#118 On for users observed and unlinkable, #119 merged in this copy and not linked, S1 on", family: two([S1], [0, 1]), world: world([open(), mergedBefore()], [true, false], { [S1]: true }, [[1]]), events: [RUN, { t: "merge", pr: 0, checks: "passing" }, { t: "deploy" }, RUN, RUN], depth: 5, maxGaps: 1, faults: [{ stage: "first", kind: "error" }] },
+  // Rollbacks that take #119 out during a gap and #118 out after it: code seen leaving while another pull request is still a baseline.
+  { name: "#118 and #119 in this copy (C3), C2 holds #118 only, C1 neither, no switch", family: two([], []), world: world([mergedBefore(), mergedBefore()], [true, true], {}, [[], [0], [0, 1]]), events: [RUN, RUN], depth: 6, maxGaps: 1, faults: [{ stage: "compare", kind: "error" }] },
 ];
 
 const UNKNOWN = "after a compare GitHub couldn't answer";

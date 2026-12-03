@@ -28,18 +28,22 @@ import {
  *   another repo stops at Merged. Switches are read only once a pull request in this copy's own
  *   repo was read through the brand's own App, never from a link's name alone.
  * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
- *   left out, of the step and of whether On for users was observed, and one never read keeps the
- *   task short of In this copy.
- * - Baseline: a pull request's first reading writes no row, and On for users reached only through
- *   first readings is kept as not observed, so it moves no check. Turning the switch on never floods
- *   the Log. One first read merged stays a first reading until it is seen whole (its checks and
- *   where its code is too), so a read that stopped after the pull request writes no row the next
- *   time either. After the lane stopped for more than a day (the switch off, or a rollback), a pull
- *   request not seen whole since (seenAt: GitHub answered all it was asked, or there was nothing to
- *   ask) is read as a baseline once more. A read that failed, was cut short or was left for a later
- *   run keeps it a baseline, and while any pull request is, or the line was last written before the
- *   gap (every pull request it held, linked still or not, not seen since), a switch going off writes
- *   no row and On for users is kept as not observed, even when another pull request was seen whole.
+ *   left out of the step, and one never read keeps the task short of In this copy.
+ * - Evidence, one rule: a move is evidence only from a base, a reading seen whole since the lane
+ *   last came back (resumedAt, its first run after it stopped for more than a day: the switch off,
+ *   or a rollback; any reading, when it never stopped). Seen whole (seenAt): GitHub answered all
+ *   the line needs, or there was nothing to ask, and where the code is was said. An open pull
+ *   request or a draft needs only its pull; a merged one its merge commit's checks while due and a
+ *   compare that answered.
+ *   - A pull request's rows need its own reading to be a base: until it is seen whole (for the
+ *     first time, or for the first time since the gap) its readings write none, however many runs
+ *     that takes (a read that failed, was cut short or was left, or a compare that couldn't say).
+ *   - On for users is observed (its row, a moved check) only when every linked pull request was a
+ *     base before this run. Otherwise it is a baseline, kept as not observed, so turning the switch
+ *     on never floods the Log.
+ *   - Off for users needs the On it leaves read whole since the lane came back: every linked pull
+ *     request the line held a base, and the line written since then (a pull request on it, linked
+ *     or not, a base), so its switch readings are too.
  * - Rows: one per move (merged, closed, the merge commit's checks settling, in or out of this copy,
  *   on or off for users), never one per push: pushes only add to a counter. Off for users needs
  *   evidence: a switch seen going off, or the code seen leaving this copy. A reading that can't say
@@ -298,34 +302,30 @@ function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy:
 }
 
 /**
- * Whether a pull request the line already read wasn't seen whole since the lane's first run after
- * it stopped for more than a day: what it reads next is a baseline. Its own mark, never the task's
- * due time, which a failed, cut or deferred read moves on with nothing read.
+ * Whether a pull request's stored reading is a base: one seen whole since the lane last came back
+ * (any time, when it never stopped). Only a move from a base is evidence. None before its first
+ * read, none until it is seen whole, and none for one last seen whole before the gap.
  */
-function seenBeforeGap(prev: DeliveryPr | undefined, copy: Pick<LineCopy, "resumedAt">): boolean {
-  if (copy.resumedAt === null || !prev || prev.state === null) return false;
-  return (prev.seenAt ?? prev.readAt) < copy.resumedAt;
+function isBase(prev: DeliveryPr | undefined, copy: Pick<LineCopy, "resumedAt">): boolean {
+  if (prev?.seenAt === undefined) return false;
+  return copy.resumedAt === null || prev.seenAt >= copy.resumedAt;
 }
 
 /**
- * Whether the stored line was last written before the lane came back: none of the pull requests it
- * holds, including ones no longer linked, was seen whole since.
+ * Whether this run saw the pull request whole: GitHub answered all the line needs from it, or
+ * there was nothing to ask, and where its code is was said. An open pull request or a draft needs
+ * only its pull, as its head commit's checks only add to the push counter. A merged one needs its
+ * merge commit's checks while they are due and a compare that answered: one that couldn't say
+ * (this copy's commit unknown, a commit GitHub doesn't have, a compare GitHub won't make) keeps
+ * where the code was, which is no evidence of where it is.
  */
-function lineBeforeGap(current: WorkDelivery | null, copy: Pick<LineCopy, "resumedAt">): boolean {
-  const resumedAt = copy.resumedAt;
-  if (resumedAt === null || !current) return false;
-  const held = current.prs.filter((p) => p.state !== null);
-  return held.length > 0 && held.every((p) => (p.seenAt ?? p.readAt) < resumedAt);
-}
-
-/**
- * Whether a pull request first read merged was never seen whole: its pull request was read, then
- * its checks or where its code is failed, were cut short or were left. Those parts are still first
- * readings, so it stays a baseline until a read answers all it asks. One read open or draft keeps
- * its state as evidence: the head commit's checks it missed only add to the push counter.
- */
-function partMerged(prev: Pick<DeliveryPr, "state" | "seenAt">): boolean {
-  return prev.state === "merged" && prev.seenAt === undefined;
+function seenWhole(pr: DeliveryPr, fetched: PrFetch | undefined, asked: boolean): boolean {
+  if (pr.here?.why) return false;
+  if (!asked) return true;
+  if (!fetched) return false;
+  if ((pr.state === "open" || pr.state === "draft") && fetched.pull !== undefined) return true;
+  const got = fetched.pull !== undefined || fetched.checks !== undefined || fetched.here !== undefined;
+  return got && !fetched.failed && !fetched.cut;
 }
 
 /** Whether a pull request needs anything from GitHub this run, from what the line holds: the lane's own test. */
@@ -333,13 +333,12 @@ function asksGitHub(link: PrLink, prev: DeliveryPr | undefined, copy: LineCopy, 
   return !prev || pullDue(prev) || checksDue(prev, now) !== null || compareDue(link, prev, copy, now) !== null;
 }
 
-/** One pull request after this run, with the rows its moves write. */
-function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput): { pr: DeliveryPr; rows: NewDeliveryRow[]; firstRead: boolean; afterGap: boolean } {
+/** One pull request after this run, with the rows its moves write, and whether it was read from a base. */
+function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput): { pr: DeliveryPr; rows: NewDeliveryRow[]; base: boolean } {
   const at = input.now.toISOString();
   const key = typedLinkKey(link);
-  // A first reading, or the first since the lane stopped for more than a day: a baseline, with no rows.
-  const afterGap = seenBeforeGap(prev, input.copy);
-  const firstRead = !prev || prev.state === null || partMerged(prev) || afterGap;
+  // Rows only for a move from a base: none until it is seen whole, for the first time or the first time since the gap.
+  const base = isBase(prev, input.copy);
   const asked = asksGitHub(link, prev, input.copy, input.now);
   let pr: DeliveryPr = prev ? { ...prev, pushes: { ...prev.pushes }, etag: { ...prev.etag } } : blank(key, at);
   const rows: NewDeliveryRow[] = [];
@@ -347,9 +346,8 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
     // Not read this run: only what this copy says moves (where the code is when this copy's commit is unknown).
     const here = hereAfter(link, pr, undefined, input.copy, at);
     const next = here === pr.here ? pr : { ...pr, here };
-    // Seen whole when there was nothing to ask GitHub; one waiting for GitHub's slow down wasn't.
-    if (!asked) next.seenAt = at;
-    return { pr: next, rows, firstRead, afterGap };
+    if (seenWhole(next, undefined, asked)) next.seenAt = at;
+    return { pr: next, rows, base };
   }
   // Access is back, as far as YouGrow can tell without GitHub: the wait it named is over.
   if (fetched.reached && !pr.read.ok && (ENDS_WITHOUT_GITHUB.has(pr.read.why) || (pr.read.why === "permission" && fetched.reached.accepted === true))) {
@@ -386,7 +384,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
     const newlySettled = settledNow && !(same && was.settledAt);
     // A push's checks only add to the counter: never a row.
     if (c.on === "head" && newlySettled) pr.pushes = { checked: pr.pushes.checked + 1, failing: pr.pushes.failing + (c.value.state === "failing" ? 1 : 0) };
-    if (c.on === "merge" && newlySettled && !firstRead) {
+    if (c.on === "merge" && newlySettled && base) {
       rows.push({ moment: "checks", before: null, after: c.value.state, detail: { pr: detailOf(link), sha: c.sha, passed: c.value.passed, failed: c.value.failed } });
     }
   } else if (fetched.checks === "unchanged" && pr.checks) {
@@ -395,8 +393,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
 
   pr.here = hereAfter(link, pr, fetched.here, input.copy, at);
   if (got) pr.readAt = at;
-  // Seen whole: GitHub answered everything it was asked (no failure, not cut short), or nothing was asked.
-  if (!asked || (got && !fetched.failed && !fetched.cut)) pr.seenAt = at;
+  if (seenWhole(pr, fetched, asked)) pr.seenAt = at;
 
   if (fetched.failed) {
     pr.read = failedRead(prev?.read, fetched.failed, at);
@@ -404,7 +401,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
     if (fetched.failed.brandLeft || gone) pr = { ...pr, title: null, stamped: null };
   }
 
-  if (!firstRead && prev) {
+  if (base && prev) {
     if (prev.state !== "merged" && pr.state === "merged") {
       rows.unshift({
         moment: "merged",
@@ -428,7 +425,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
       });
     }
   }
-  return { pr, rows, firstRead, afterGap };
+  return { pr, rows, base };
 }
 
 /** When a pull request would be read next from where it is, as if its last read worked; null when there is nothing more to read. */
@@ -490,28 +487,25 @@ export function nextDelivery(input: LineInput): LineOutcome {
 
   const rows: NewDeliveryRow[] = [];
   const prs: DeliveryPr[] = [];
-  // A pull request read before this run that isn't a first reading now, and still counts toward the
-  // step (not closed): what moved the step is evidence.
-  let observedBefore = false;
-  let codeLeft = false;
-  // A pull request not seen whole since the lane came back after more than a day: the switches it
-  // was last written with may be from before the gap too.
-  let afterGap = false;
+  // Every linked pull request was a base: the line this run moves from was read whole since the lane came back.
+  let everyBase = true;
+  // A linked pull request the stored line holds that isn't a base.
+  let heldNotBase = false;
   for (const link of links) {
     const key = typedLinkKey(link);
     if (prs.some((p) => p.key === key)) continue;
     const prev = current?.prs.find((p) => p.key === key);
     const fetched = input.reads.get(key);
     const n = nextPr(link, prev, fetched, input);
-    if (n.afterGap) afterGap = true;
-    else if (!n.firstRead && n.pr.state !== "closed") observedBefore = true;
-    if (!n.afterGap && prev?.here?.state === "here" && n.pr.here?.state === "left") codeLeft = true;
+    if (!n.base) {
+      everyBase = false;
+      if (prev) heldNotBase = true;
+    }
     rows.push(...n.rows);
     if (prev || fetched) prs.push(n.pr);
   }
-  // The line itself last written before the gap: every pull request it held, linked still or not,
-  // was last seen before the lane came back, so the switches it holds are from before the gap too.
-  if (!afterGap && lineBeforeGap(current, copy)) afterGap = true;
+  // Code seen leaving this copy: a left_this_copy row, written only from a base.
+  const codeLeft = rows.some((r) => r.moment === "left_this_copy");
 
   // This copy's own repo counts only once the brand read the pull request through its own App (a
   // token for a repo its install lists): a name alone never shows how this copy's switches stand.
@@ -540,17 +534,17 @@ export function nextDelivery(input: LineInput): LineOutcome {
   const names = switches.map((s) => s.name);
   let moveCheck: WorkCheck | null = null;
   if (isOn && !wasOn) {
-    // A baseline while any pull request is one after the gap, even when another was seen whole:
-    // what moved the step may be that pull request's reading of the gap.
-    const baseline = !observedBefore || afterGap;
+    // Observed only when every linked pull request was a base: otherwise a first reading, or a
+    // reading of the gap, may be all that moved the step, and it stays a baseline.
+    const observed = everyBase;
     lastOnAt = at;
     if (!onForUsersObserved) {
       onForUsersAt = at;
-      onForUsersObserved = !baseline;
-      if (!baseline) moveCheck = movedCheck(task, at, input.timeZone, now);
+      onForUsersObserved = observed;
+      if (observed) moveCheck = movedCheck(task, at, input.timeZone, now);
     }
     offForUsersAt = null;
-    if (!baseline) {
+    if (observed) {
       const single = live.length === 1 ? links.find((l) => typedLinkKey(l) === live[0]!.key) : undefined;
       rows.push({
         moment: "on_for_users",
@@ -562,8 +556,12 @@ export function nextDelivery(input: LineInput): LineOutcome {
   } else if (wasOn && !isOn) {
     // Off for users only on evidence: a switch it had on is now off (or gone), or its code left this
     // copy. A pull request linked since, or a reading that can't say, moves the step and writes no row.
+    // The On it leaves must be read whole since the lane came back: every linked pull request the
+    // line held a base, and the line written since then (a pull request on it, linked or not, a
+    // base), so its switch readings are too.
     const switchWentOff = (current?.switches ?? []).some((was) => was.state === "on" && switches.some((s) => s.name === was.name && s.state !== "on"));
-    if ((switchWentOff && !afterGap) || codeLeft) {
+    const onSeen = !heldNotBase && (current?.prs ?? []).some((p) => isBase(p, copy));
+    if ((switchWentOff || codeLeft) && onSeen) {
       offForUsersAt = at;
       rows.push({ moment: "off_for_users", before: "on", after: "off", detail: { pr: null, ...(names.length ? { switches: names } : {}) } });
     }

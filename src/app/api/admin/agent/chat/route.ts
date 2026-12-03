@@ -22,7 +22,9 @@ import {
   agentSessionOpen,
 } from "@/lib/agents/agentRuntime";
 import { CHAT_ENDED_MESSAGE } from "@/lib/agents/chatExpiry";
-import { isVizzyChatExpiryEnabled } from "@/lib/agents/flags";
+import { isVizzyChatExpiryEnabled, isVizzyTraceEnabled } from "@/lib/agents/flags";
+import { countVizzyTurn, newTurnTrace, traceEvent, upstreamOutcome } from "@/lib/agents/vizzyTrace";
+import type { TurnOutcome } from "@/lib/types/vizzyTrace";
 import { mintCanvasContextOrNull } from "@/lib/canvas/auth";
 import { getTenantById } from "@/lib/tenant/registry";
 import { normalizeLocale } from "@/lib/i18n/locale";
@@ -138,6 +140,19 @@ export async function POST(req: Request) {
       // one of Vizzy's helpers finished building something in it. A turn that failed or broke counts none.
       let finished = false;
       let built = false;
+      // VIZZY_TRACE_ENABLED: the turn counted for the brand by the version of Vizzy that answered
+      // it, with how it ended. Reading an event never breaks the turn: a throw is only counted.
+      const tracing = isVizzyTraceEnabled();
+      const trace = newTurnTrace();
+      let outcome: TurnOutcome = "start";
+      const traceSafe = (evt: unknown) => {
+        if (!tracing) return;
+        try {
+          traceEvent(evt, trace);
+        } catch {
+          trace.u.trace_error += 1;
+        }
+      };
       try {
         // VIZZY_CHAT_EXPIRY_ENABLED (ADR-0035): a chat the browser still holds may have been deleted,
         // and the engine would make it again by itself with Google's 365 day default and nothing
@@ -148,6 +163,7 @@ export async function POST(req: Request) {
             return null;
           });
           if (open === false) {
+            outcome = "ended";
             emit({ type: "error", message: CHAT_ENDED_MESSAGE });
             emit({ type: "done" });
             return;
@@ -167,6 +183,7 @@ export async function POST(req: Request) {
           // the engine made by itself would keep Google's 365 day default. The browser shows its
           // own retry message for an error with no words, and nothing is counted.
           if (!resolvedSession && chatExpiry) {
+            outcome = "no_session";
             emit({ type: "error" });
             emit({ type: "done" });
             return;
@@ -187,6 +204,7 @@ export async function POST(req: Request) {
         });
 
         if (!upstream.ok || !upstream.body) {
+          outcome = upstreamOutcome(upstream.status);
           const detail = await upstream.text().catch(() => "");
           emit({ type: "error", message: `Agent error (${upstream.status}).` });
           console.error("[agent-chat] upstream not ok:", upstream.status, detail);
@@ -207,6 +225,7 @@ export async function POST(req: Request) {
           const lines = buffer.split("\n");
           buffer = lines.pop() ?? "";
           for (const evt of parseUpstreamRecords(lines)) {
+            traceSafe(evt);
             addChatUsage(evt, tokens);
             built ||= subAgentBuilt(evt);
             for (const normalized of mapVertexEvent(evt, dedup)) emit(normalized);
@@ -215,22 +234,29 @@ export async function POST(req: Request) {
         // flush any trailing buffered record
         if (buffer.trim()) {
           for (const evt of parseUpstreamRecords([buffer])) {
+            traceSafe(evt);
             addChatUsage(evt, tokens);
             built ||= subAgentBuilt(evt);
             for (const normalized of mapVertexEvent(evt, dedup)) emit(normalized);
           }
         }
         finished = true;
+        outcome = trace.engineErrors > 0 ? "engine" : "done";
 
         emit({ type: "done", sessionId: resolvedSession ?? undefined });
       } catch (err) {
         broke = streaming;
+        outcome = streaming ? "broke" : "start";
         console.error("[agent-chat] stream error:", err);
         emit({ type: "error", message: "Sorry — I hit an error. Please try again." });
         emit({ type: "done", sessionId: resolvedSession ?? undefined });
       } finally {
-        // What the turn used is counted even when its stream broke halfway.
-        await recordChatTokens(ctx, tokens, broke, finished ? chatTurnActions(mode, built) : null);
+        // What the turn used is counted even when its stream broke halfway. Neither count ever
+        // throws, and one failing never stops the other.
+        await Promise.allSettled([
+          recordChatTokens(ctx, tokens, broke, finished ? chatTurnActions(mode, built) : null),
+          tracing ? countVizzyTurn(ctx, trace, outcome, mode) : Promise.resolve(),
+        ]);
         try {
           controller.close();
         } catch {

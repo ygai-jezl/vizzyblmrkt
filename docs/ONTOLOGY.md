@@ -325,21 +325,23 @@ A competitor the brand watches: their sitemap's pages, their news posts, monthly
 
 ### Publisher (`publisher`)
 
-A big independent site writing about the brand's field that the brand watches (PUBLISHERS_ENABLED), kept apart from its competitors and never put on the brand map: the address a person gave, the feed we read every day, the addresses of the posts already counted (one string) and those still waiting to be matched, and for each day the title and address of every new post, the publishers that carried it and up to 3 of the brand map's subjects it is about (none yet while it waits), with counters per publisher kept in the same write. A busy day spills into up to 3 more documents. Never a post's text. Each day document carries an expireAt, 121 days on, for a later time to live policy as a backstop, and the brand's state (its clean up marker, when its publishers next need work, and the subjects that keep failing to embed) is kept beside its days.
+A big independent site writing about the brand's field that the brand watches (PUBLISHERS_ENABLED), kept apart from its competitors and never put on the brand map: the address a person gave, the feed we read every day, the addresses of the posts already counted (one string) and those still waiting to be matched, and for each day the title and address of every new post, the publishers that carried it and up to 3 of the brand map's subjects it is about (none yet while it waits), with counters per publisher kept in the same write. A busy day spills into up to 3 more documents. Never a post's text. Each day document carries an expireAt, 121 days on, for a later time to live policy as a backstop, and the brand's state (its clean up marker, when its publishers next need work, and the subjects that keep failing to embed) is kept beside its days. With PUBLISHER_ARTICLES_ENABLED, the posts on the brand's subjects are read in full within the plan's reads, and for each we keep the question it answers, up to 8 of its main points in our words, its figures (its own research or quoted, with the page it names), its links and who it names: never its text, never under competitors, and in brand search only under its own kind, found when named.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
   - `publishers`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `publisher_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, and the subjects that keep failing to embed.
+  - `publisher_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, and the days whose posts on your subjects were all read.
+  - `publisher_articles`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. The posts on your subjects read in full (PUBLISHER_ARTICLES_ENABLED): findings and short quotes, never the article's text.
 - Erase:
   - `removePublisher` in `src/lib/publishers/store.ts`, on removing the record (the publisher goes; its posts stay in their days, never counted again)
+  - `removePublisherArticles` in `src/lib/publishers/articleIndex.ts`, on removing the record (with the publisher: the articles read from it, and their entries in brand search)
   - `cleanOldDays` in `src/lib/publishers/days.ts`, on retention (each day's documents go once the day is 120 days old, from the brand's clean up marker, also for a brand that lost the grant)
 - Export: none. Public posts by another site.
-- Search: none. Nothing is indexed yet: titles are read from the day documents.
+- Search: `publisher`
 - Numbers: gap. Posts per publisher and per subject reach Vizzy through get_publishers with no meanings yet (semantic layer).
-- Made by: `publisher_titles`, `publisher_site` (see Learning)
+- Made by: `publisher_titles`, `publisher_site`, `publisher_articles` (see Learning)
 
 ### Data connection (`data_connection`)
 
@@ -2345,11 +2347,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-117 kinds: 5 learn, 0 fleet only, 23 own, 39 gap and 50 none.
+118 kinds: 5 learn, 0 fleet only, 23 own, 39 gap and 51 none.
 
-164 call sites: 8 learn, 0 fleet only, 33 own, 46 gap and 77 none.
+165 call sites: 8 learn, 0 fleet only, 33 own, 46 gap and 78 none.
 
-Not learning: 123 of 164 call sites, under gap and none lines.
+Not learning: 124 of 165 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2579,6 +2581,8 @@ No line says this yet.
   - `src/lib/voiceInsights/themes.ts`
 - `publisher_site` (AI purpose, Reading a publisher's feed through Google). It copies a publisher's feed file through Google when its site turns our reader away, the same addresses in and nothing chosen.
   - `src/lib/publishers/steps.ts`
+- `publisher_articles` (AI purpose, Publisher articles). It records what each publisher article on your subjects says and who it names, a fact about their page rather than a choice made for you.
+  - `src/lib/publishers/reads.ts`
 - `other` (AI purpose, Other). Not a choice: no code spends under this name today, and every new call should name its real purpose.
   - No call site in the code.
 - `customize_image` (AI purpose, Customised images). It edits a photo your team supplied the way they asked, and a learned look would restage their real product.

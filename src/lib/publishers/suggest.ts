@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readBrandStrategyDoc } from "@/lib/brandStrategy/store";
-import { readByUse, type UseDeps, type UseRead } from "@/lib/connectors/byUse";
+import { connectionIdsForUse, readByUse, type UseDeps, type UseRead } from "@/lib/connectors/byUse";
 import { LIVE_LIMITS } from "@/lib/connectors/manifest";
 import { siteOf, tenantDomains } from "@/lib/knowledge/site";
 import type { MeaningKey } from "@/lib/metrics/meanings";
@@ -19,7 +19,9 @@ import { aiAnswersText, googleOverviewText, googleTopText, NOT_COMPETITOR_TEXT }
 
 /**
  * Suggested publishers (PUBLISHER_SUGGEST_ENABLED): once a week per brand, the independent sites it
- * could watch, from three sources, all read only:
+ * could watch, from three sources, all read only. Sooner when the brand's sources change (it connects
+ * AI answers, gives a connection the grants that feed planning, or marks a site Not a competitor:
+ * sourcesKeyOf), and a day after a full run that found none (EMPTY_RETRY_MS):
  *
  * 1. AI answers: the pages AI answers cite for the brand's monitored prompts, read through
  *    readByUse("signals.ai_answers", by page) as the `publisher_suggest` job, so only connections
@@ -49,6 +51,10 @@ export const MIN_GOOGLE_QUESTIONS = 3;
 export const GOOGLE_LOOKUPS = 300;
 /** Suggestions are worked out again this long after the last time. */
 export const SUGGEST_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+/** A full run that found none is worked out again this long after, not a week. */
+export const EMPTY_RETRY_MS = 24 * 60 * 60 * 1000;
+/** The kind of data AI answers are read as. */
+const AI_USE = "signals.ai_answers" as const;
 /** The numbers asked of AI answers, by page. */
 export const AI_MEASURES: readonly MeaningKey[] = ["aiCitations", "aiCitationShare"];
 /** Competitors a brand watches at most, read for their sites. */
@@ -235,7 +241,7 @@ export async function readAiCited(ctx: TenantContext, deps: SuggestDeps): Promis
   const left = deps.deadlineMs === undefined ? Infinity : deps.deadlineMs - clock() - AI_MARGIN_MS;
   // Not started with no time left for it.
   if (left <= 0) return { reads: [], failed: false, timedOut: true };
-  const read = readByUse(ctx, "signals.ai_answers", { measures: AI_MEASURES, by: "page", period: "last_28_days", limit: LIVE_LIMITS.maxRows }, { ...deps.use, db: deps.db, job: "publisher_suggest" }).then(
+  const read = readByUse(ctx, AI_USE, { measures: AI_MEASURES, by: "page", period: "last_28_days", limit: LIVE_LIMITS.maxRows }, { ...deps.use, db: deps.db, job: "publisher_suggest" }).then(
     (r): AiRead => ({ reads: r.reads, failed: r.failed.length > 0, timedOut: false }),
     (): AiRead => ({ reads: [], failed: true, timedOut: false }),
   );
@@ -309,15 +315,42 @@ export function shortRunPlan(record: (Pick<PressSignals, "computedAt"> & Partial
 }
 
 /**
+ * A short key of the brand's sources that can change mid-week: the connections AI answers are read
+ * from (connectionIdsForUse, as readByUse finds them) and the sites it marked Not a competitor, each
+ * sorted, so the order they were read or marked in never matters. Pure.
+ */
+export function sourcesKeyOf(connectionIds: readonly string[], notCompetitors: ReadonlyArray<{ name: string; site: string | null }>): string {
+  const ids = [...new Set(connectionIds)].sort();
+  const sites = [...notCompetitorSites(notCompetitors).keys()].sort();
+  return createHash("sha256").update(JSON.stringify({ ids, sites })).digest("hex").slice(0, 16);
+}
+
+/** The ids of the connections AI answers are read from, as readByUse finds them. Reads only. */
+function aiConnectionIds(ctx: TenantContext, deps: SuggestDeps): Promise<string[]> {
+  return connectionIdsForUse(ctx, AI_USE, { db: deps.db, manifestOf: deps.use?.manifestOf });
+}
+
+/**
+ * The brand's sources key as things stand: one small read of its connections and one of its brand
+ * strategy, neither ever written. Throws when either read fails.
+ */
+export async function readSourcesKey(ctx: TenantContext, deps: SuggestDeps = {}): Promise<string> {
+  const [ids, strategy] = await Promise.all([aiConnectionIds(ctx, deps), readBrandStrategyDoc(ctx, { db: deps.db })]);
+  return sourcesKeyOf(ids, strategy?.finder.notCompetitors ?? []);
+}
+
+/**
  * Work out the brand's suggestions now and keep them, replacing last week's. `record` is the brand's
  * press signals as just read (its dismissed sites and last week's suggestions), when the caller has
  * it. When AI answers couldn't be read (a connection that feeds planning failed, or the time ran
  * out), the run is short (shortRunPlan). When the brand strategy couldn't be read, which competitors
  * to leave out isn't known, so last week's suggestions stay as they are and the run is short too.
+ * Whenever suggestions are saved, full or short, the sources key as this run read them is kept with
+ * them (sourcesKeyOf); when the connections couldn't be read for it, the stored key is left alone.
  */
 export async function computeSuggestions(ctx: TenantContext, tenant: Tenant | null, deps: SuggestDeps = {}, record?: PressSignals | null): Promise<PublisherSuggestion[]> {
   const nowMs = (deps.now ?? (() => new Date()))().getTime();
-  const [lookups, ai, strategyRead, publishers, competitors, own, stored] = await Promise.all([
+  const [lookups, ai, strategyRead, publishers, competitors, own, stored, aiIds] = await Promise.all([
     readyFindings(ctx, GOOGLE_LOOKUPS, deps),
     readAiCited(ctx, deps),
     readBrandStrategyDoc(ctx, { db: deps.db }).then(
@@ -328,6 +361,7 @@ export async function computeSuggestions(ctx: TenantContext, tenant: Tenant | nu
     competitorSites(ctx, deps),
     ownSites(ctx, tenant, deps),
     record === undefined ? readPressSignals(ctx, deps) : Promise.resolve(record),
+    aiConnectionIds(ctx, deps).catch(() => null),
   ]);
   const plan = shortRunPlan(stored, nowMs);
   if (!strategyRead.ok) {
@@ -345,23 +379,61 @@ export async function computeSuggestions(ctx: TenantContext, tenant: Tenant | nu
     notCompetitors: notCompetitorSites(strategy?.finder.notCompetitors ?? []),
     leftOut,
   });
-  return saveSuggestions(ctx, ranked, deps, aiShort && plan.retryInMs !== null ? { retryInMs: plan.retryInMs } : {});
+  return saveSuggestions(ctx, ranked, deps, {
+    ...(aiShort && plan.retryInMs !== null ? { retryInMs: plan.retryInMs } : {}),
+    ...(aiIds ? { sourcesKey: sourcesKeyOf(aiIds, strategy?.finder.notCompetitors ?? []) } : {}),
+  });
 }
 
+/** The record's fields that say when its suggestions are due. */
+export type DueRecord = (Pick<PressSignals, "computedAt"> & Partial<Pick<PressSignals, "retryAt" | "attemptedAt" | "suggestions" | "sourcesKey">>) | null;
+
 /**
- * Due when never worked out in full, last worked out a week ago or more, or with a time in the future
- * (a clock that was wrong); but not before a retry's time comes (one more than a week away is
- * ignored as wrong), nor within a day of a run that failed (one in the future is ignored too). Pure.
+ * What the record's own times say. Due (`timely`) when never worked out in full, last worked out a
+ * week ago or more, or with a time in the future (a clock that was wrong); a day after a full run
+ * that found none; or once a short run's retry time has come (a short run started mid-week keeps
+ * its retry). Held (`held`) before a retry's time comes (one more than a week away is ignored as
+ * wrong), and within a day of a run that failed (one in the future is ignored too). Pure.
  */
-export function suggestionsDue(record: (Pick<PressSignals, "computedAt"> & Partial<Pick<PressSignals, "retryAt" | "attemptedAt">>) | null, nowMs: number): boolean {
+function dueByTimes(record: DueRecord, nowMs: number): { timely: boolean; held: boolean } {
   const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
   const at = ms(record?.computedAt);
-  const weekly = !Number.isFinite(at) || at > nowMs || nowMs - at >= SUGGEST_EVERY_MS;
+  const known = Number.isFinite(at) && at <= nowMs;
+  const weekly = !known || nowMs - at >= SUGGEST_EVERY_MS;
+  const empty = known && Array.isArray(record?.suggestions) && record.suggestions.length === 0 && nowMs - at >= EMPTY_RETRY_MS;
   const retry = ms(record?.retryAt);
+  const retryCame = Number.isFinite(retry) && retry <= nowMs;
   const waiting = Number.isFinite(retry) && retry > nowMs && retry - nowMs <= SUGGEST_EVERY_MS;
   const failed = ms(record?.attemptedAt);
   const backingOff = Number.isFinite(failed) && failed <= nowMs && nowMs - failed < RETRY_MS;
-  return weekly && !waiting && !backingOff;
+  return { timely: weekly || empty || retryCame, held: waiting || backingOff };
+}
+
+/**
+ * The brand's sources changed since its suggestions were last saved: the key stored then differs
+ * from `sourcesKey`, as read now. A record with no key stored is never taken as changed. Pure.
+ */
+export function sourcesChanged(record: Partial<Pick<PressSignals, "sourcesKey">> | null, sourcesKey: string | undefined): boolean {
+  const stored = record?.sourcesKey;
+  return Boolean(stored) && sourcesKey !== undefined && sourcesKey !== stored;
+}
+
+/**
+ * Due when the record's times say so (dueByTimes), or when `sourcesKey` is given and differs from the
+ * stored one; never while a retry waits for its time or within a day of a run that failed. Pure.
+ */
+export function suggestionsDue(record: DueRecord, nowMs: number, sourcesKey?: string): boolean {
+  const t = dueByTimes(record, nowMs);
+  return !t.held && (t.timely || sourcesChanged(record, sourcesKey));
+}
+
+/**
+ * Whether the brand's sources are worth reading in its turn: only a record with a key stored, that
+ * nothing holds and that its times alone don't make due. Pure.
+ */
+export function sourcesWorthReading(record: DueRecord, nowMs: number): boolean {
+  const t = dueByTimes(record, nowMs);
+  return Boolean(record?.sourcesKey) && !t.held && !t.timely;
 }
 
 /** The job's tick, and how many ticks pass before a brand's turn comes again: about every 30 minutes, as the scan ticks (tick.ts). */
@@ -382,7 +454,7 @@ export function inSuggestTurn(tenantId: string, nowMs: number): boolean {
 export const SUGGEST_MIN_LEFT_MS = 15_000;
 
 export interface SuggestRun {
-  /** Brands whose record was read to see whether they were due. */
+  /** Brands whose record was read to see whether they were due (and, when worth it, their sources). */
   looked: number;
   /** Brands whose suggestions were worked out (one at most). */
   suggested: number;
@@ -392,9 +464,12 @@ export interface SuggestRun {
 /**
  * The publishers job's spare time (PUBLISHER_SUGGEST_ENABLED, checked by the caller): the brands in
  * their turn, in the order given, each costing one small read, until one is due; that one's
- * suggestions are worked out, and no other brand's this tick. A run that fails is noted, so that
- * brand waits a day, and the next brand in the turn is tried while time allows. Nothing starts with
- * too little time left.
+ * suggestions are worked out, and no other brand's this tick. A brand that isn't due by its times
+ * but has a sources key stored costs two more small reads (its connections and its brand strategy,
+ * readSourcesKey), and is due when they changed. When those reads fail, the brand is skipped this
+ * turn with a warning, never noted as failed. A run that fails is noted, so that brand waits a day,
+ * and the next brand in the turn is tried while time allows. Nothing starts with too little time
+ * left.
  */
 export async function suggestInSpareTime(tenants: readonly Tenant[], deadlineMs: number, deps: SuggestDeps = {}): Promise<SuggestRun> {
   const clock = deps.clock ?? Date.now;
@@ -407,7 +482,18 @@ export async function suggestInSpareTime(tenants: readonly Tenant[], deadlineMs:
     try {
       run.looked += 1;
       const record = await readPressSignals(ctx, deps);
-      if (!suggestionsDue(record, clock())) continue;
+      let due = suggestionsDue(record, clock());
+      if (!due && sourcesWorthReading(record, clock())) {
+        const key = await readSourcesKey(ctx, deps).catch((err: unknown) => {
+          console.warn(`[publishers] ${t.id} suggestion sources not read: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+          return null;
+        });
+        if (key === null) continue;
+        due = suggestionsDue(record, clock(), key);
+        // The look took time: nothing starts with too little left, and it is still due next turn.
+        if (due && deadlineMs - clock() < SUGGEST_MIN_LEFT_MS) break;
+      }
+      if (!due) continue;
       await computeSuggestions(ctx, t, { ...deps, deadlineMs }, record);
       run.suggested += 1;
       // One brand's suggestions a tick at most.

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createDataConnection, type TenantContext } from "@/lib/tenant";
 import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
-import { readByUse, streamForUse, type UseDeps } from "./byUse";
+import { connectionIdsForUse, readByUse, streamForUse, type UseDeps } from "./byUse";
 import { healthyAt } from "./health";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
@@ -107,6 +107,25 @@ describe("readByUse", () => {
     expect(await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, d)).toEqual({ reads: [], failed: [] });
     expect(live).not.toHaveBeenCalled();
     expect((await readByUse(B, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, d)).reads.map((x) => x.connectionId)).toEqual(["dcn_bbbbbbbbbbbbbbbbbbbb"]);
+  });
+
+  it("names the same connections by id alone, sorted, from one read of a few fields, and only the brand's own", async () => {
+    await seed(A, "dcn_zzzzzzzzzzzzzzzzzzzz");
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb", { grants: [{ to: "members", can: "read" }] });
+    await seed(A, "dcn_cccccccccccccccccccc", { connectorId: other.id });
+    await seed(A, "dcn_dddddddddddddddddddd", { status: "disconnected" });
+    await seed(A, "dcn_eeeeeeeeeeeeeeeeeeee", { account: "" });
+    await seed(B, "dcn_ffffffffffffffffffff");
+    const before = db.collectionCalls("data_connections");
+    expect(await connectionIdsForUse(A, "signals.ai_answers", { db, manifestOf })).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa", "dcn_zzzzzzzzzzzzzzzzzzzz"]);
+    expect(db.collectionCalls("data_connections") - before).toBe(1);
+    // The same ones readByUse reads.
+    const { deps: d } = deps();
+    const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, d);
+    expect(r.reads.map((x) => x.connectionId).sort()).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa", "dcn_zzzzzzzzzzzzzzzzzzzz"]);
+    expect(await connectionIdsForUse(A, "signals.bots", { db, manifestOf })).toEqual([]);
+    expect(await connectionIdsForUse(B, "signals.ai_answers", { db, manifestOf })).toEqual(["dcn_ffffffffffffffffffff"]);
   });
 
   it("reads nothing for a use no manifest declares, or numbers no stream gives", async () => {

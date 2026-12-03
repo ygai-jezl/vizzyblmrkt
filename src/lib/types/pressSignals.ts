@@ -2,8 +2,9 @@
  * What the press tells a brand (PUBLISHERS_ENABLED), one record per brand in `press_signals`
  * (`ps_<tenantId>`, regional, beside its publishers). Today it holds Suggested publishers
  * (PUBLISHER_SUGGEST_ENABLED): up to 10 independent sites the brand could watch, each with the
- * evidence for it, worked out again once a week, and the newest 50 sites a person dismissed, which
- * are never suggested again. Later pieces add their own fields to the same record.
+ * evidence for it, worked out again once a week (sooner when its sources change, and daily while
+ * none are found), and the newest 50 sites a person dismissed, which are never suggested again.
+ * Later pieces add their own fields to the same record.
  *
  * Every field is read leniently (parsePressSignals): an item that doesn't read is dropped, never the
  * whole record, and fields this copy doesn't know are left alone, since every write names only the
@@ -25,6 +26,8 @@ export const PRESS_SIGNAL_LIMITS = {
   ADDRESS: 300,
   /** An evidence line's words at most. */
   TEXT: 200,
+  /** The sources key's length at most. */
+  SOURCES_KEY: 64,
 } as const;
 
 /** Where a suggestion's evidence came from. */
@@ -76,6 +79,13 @@ export interface PressSignals {
   retries: number;
   /** When a run last failed before saving anything: the next waits a day. Null after a run saves. */
   attemptedAt: string | null;
+  /**
+   * A short key of the sources that can change mid-week, as they were when the suggestions were
+   * last saved (suggest.ts sourcesKeyOf): the connections AI answers are read from and the sites
+   * marked Not a competitor. One that differs now makes the brand due. Null on a record saved
+   * before it was kept, which is never taken as changed (its next run keeps one).
+   */
+  sourcesKey: string | null;
   updatedAt: string;
 }
 
@@ -162,6 +172,7 @@ export function parsePressSignals(raw: unknown): PressSignals | null {
     retryAt: isTime(r.retryAt) ? r.retryAt : null,
     retries: count(r.retries),
     attemptedAt: isTime(r.attemptedAt) ? r.attemptedAt : null,
+    sourcesKey: typeof r.sourcesKey === "string" && r.sourcesKey.length > 0 && r.sourcesKey.length <= PRESS_SIGNAL_LIMITS.SOURCES_KEY ? r.sourcesKey : null,
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt.slice(0, 40) : "",
   };
 }

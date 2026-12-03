@@ -16,13 +16,20 @@ import { watchPublisher } from "./store";
 import {
   aiAnswerSites,
   computeSuggestions,
+  EMPTY_RETRY_MS,
   googleSites,
   homeAddress,
   inSuggestTurn,
   notCompetitorSites,
   rankSuggestions,
+  readSourcesKey,
   shortRunPlan,
+  sourcesChanged,
+  sourcesKeyOf,
+  sourcesWorthReading,
   strategyCompetitorSites,
+  SUGGEST_EVERY_MS,
+  SUGGEST_MIN_LEFT_MS,
   suggestInSpareTime,
   suggestionsDue,
   type SuggestDeps,
@@ -32,8 +39,8 @@ import { isScanTick, runPublisherChecks } from "./tick";
 /**
  * Suggested publishers: each source alone and together, every site left out, ranked AI answers
  * first, then Google, then Not a competitor; the brand strategy and the competitor lists only read;
- * AI answers read only from connections that feed planning; weekly, one brand a tick at most.
- * Every site and number is made up.
+ * AI answers read only from connections that feed planning; weekly, one brand a tick at most, sooner
+ * when the brand's sources change and daily while none are found. Every site and number is made up.
  */
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
@@ -601,6 +608,270 @@ describe("weekly, in the publishers job's spare time", () => {
     seedBrand(A);
     expect(await runPublisherChecks({ deadlineMs: at + 40_000 }, { ...tick, db })).toMatchObject({ suggested: 0 });
     expect(db.collectionCalls("press_signals")).toBe(0);
+  });
+});
+
+describe("sooner when the sources change, and daily while none are found", () => {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const found = [{ site: "health-desk.example", name: "Health Desk", address: "https://www.health-desk.example", evidence: [{ kind: "google" as const, count: 3, text: "In Google's top 10 for 3 of your questions" }], score: 3000 }];
+  const turnOf = (id: string) => {
+    for (let i = 0; i < 15; i++) if (inSuggestTurn(id, NOW + i * TICK)) return NOW + i * TICK;
+    throw new Error("no turn");
+  };
+  const tickAt = (ms: number, over: Partial<SuggestDeps> = {}): SuggestDeps => ({ ...deps, clock: () => ms, now: () => new Date(ms), ...over });
+  /** Another brand id in ten_A's turn. */
+  const otherIn = (at: number) => Array.from({ length: 200 }, (_, i) => `ten_x${i}`).find((id) => inSuggestTurn(id, at))!;
+  const ctxOf = (tenantId: string): TenantContext => ({ tenantId, region: "us", source: "system" });
+  /** A person marks a site Not a competitor on the brand's strategy (the strategy's own write; the job only reads it). */
+  const markNotCompetitor = (tenantId: string, name: string, site: string) => {
+    const raw = db.raw("brand_strategy", `bst_${tenantId}`)!;
+    const finder = raw.finder as { notCompetitors: unknown[] };
+    db.seed("brand_strategy", `bst_${tenantId}`, { ...raw, rev: (raw.rev as number) + 1, finder: { ...finder, notCompetitors: [...finder.notCompetitors, { name, site }] } });
+  };
+  const failLive = async () => ({ ok: false as const, status: 502 as const, error: "network" });
+
+  it("is due when the stored key differs, never by key on a record without one, and a retry's wait or a failed run's day still wins", () => {
+    const fresh = { computedAt: iso(NOW - 2 * DAY), suggestions: found, sourcesKey: "aaaaaaaaaaaaaaaa" };
+    expect(suggestionsDue(fresh, NOW)).toBe(false);
+    expect(suggestionsDue(fresh, NOW, "aaaaaaaaaaaaaaaa")).toBe(false);
+    expect(suggestionsDue(fresh, NOW, "bbbbbbbbbbbbbbbb")).toBe(true);
+    // Saved before the key was kept: never taken as changed; its next run keeps one.
+    expect(suggestionsDue({ ...fresh, sourcesKey: null }, NOW, "bbbbbbbbbbbbbbbb")).toBe(false);
+    expect(suggestionsDue({ computedAt: fresh.computedAt, suggestions: found }, NOW, "bbbbbbbbbbbbbbbb")).toBe(false);
+    expect(sourcesChanged(fresh, undefined)).toBe(false);
+    expect(sourcesChanged(null, "bbbbbbbbbbbbbbbb")).toBe(false);
+    // A retry waiting for its time, and the day after a run that failed, win over a change.
+    expect(suggestionsDue({ ...fresh, retryAt: iso(NOW + DAY / 2) }, NOW, "bbbbbbbbbbbbbbbb")).toBe(false);
+    expect(suggestionsDue({ ...fresh, attemptedAt: iso(NOW - DAY / 2) }, NOW, "bbbbbbbbbbbbbbbb")).toBe(false);
+    expect(suggestionsDue({ ...fresh, attemptedAt: iso(NOW - DAY) }, NOW, "bbbbbbbbbbbbbbbb")).toBe(true);
+  });
+
+  it("works a full run that found none out again a day on, one that found some a week on, and the waits still win", () => {
+    const none = (ago: number) => ({ computedAt: iso(NOW - ago), suggestions: [] });
+    expect(EMPTY_RETRY_MS).toBe(DAY);
+    expect(suggestionsDue(none(DAY - 60_000), NOW)).toBe(false);
+    expect(suggestionsDue(none(DAY), NOW)).toBe(true);
+    expect(suggestionsDue({ computedAt: iso(NOW - DAY), suggestions: found }, NOW)).toBe(false);
+    expect(suggestionsDue({ computedAt: iso(NOW - 6 * DAY), suggestions: found }, NOW)).toBe(false);
+    expect(suggestionsDue({ computedAt: iso(NOW - SUGGEST_EVERY_MS), suggestions: found }, NOW)).toBe(true);
+    expect(suggestionsDue({ ...none(2 * DAY), retryAt: iso(NOW + DAY / 2) }, NOW)).toBe(false);
+    expect(suggestionsDue({ ...none(2 * DAY), attemptedAt: iso(NOW - DAY / 2) }, NOW)).toBe(false);
+    // A short run started mid-week keeps its retry: due once its time comes.
+    const short = { computedAt: iso(NOW - 2 * DAY), suggestions: found, retryAt: iso(NOW) };
+    expect(suggestionsDue(short, NOW - 60_000)).toBe(false);
+    expect(suggestionsDue(short, NOW)).toBe(true);
+  });
+
+  it("reads the sources only for a record with a key that nothing else decides", () => {
+    const fresh = { computedAt: iso(NOW - 2 * DAY), suggestions: found, sourcesKey: "aaaaaaaaaaaaaaaa" };
+    expect(sourcesWorthReading(fresh, NOW)).toBe(true);
+    expect(sourcesWorthReading({ ...fresh, sourcesKey: null }, NOW)).toBe(false);
+    expect(sourcesWorthReading(null, NOW)).toBe(false);
+    // Due by its times already, or held: not read.
+    expect(sourcesWorthReading({ ...fresh, computedAt: iso(NOW - SUGGEST_EVERY_MS) }, NOW)).toBe(false);
+    expect(sourcesWorthReading({ ...fresh, suggestions: [] }, NOW)).toBe(false);
+    expect(sourcesWorthReading({ ...fresh, retryAt: iso(NOW + DAY / 2) }, NOW)).toBe(false);
+    expect(sourcesWorthReading({ ...fresh, attemptedAt: iso(NOW - 60_000) }, NOW)).toBe(false);
+  });
+
+  it("keys the connections and the Not a competitor sites, in any order, by registrable domain", () => {
+    const nc = (name: string, site: string | null) => ({ name, site });
+    const key = sourcesKeyOf(["dcn_b", "dcn_a"], [nc("Move Better", "https://www.move-better.example/blog"), nc("Health Desk", "health-desk.example")]);
+    expect(key).toMatch(/^[0-9a-f]{16}$/);
+    // Order, repeats, names, subdomains and a mark with no site don't change it.
+    expect(sourcesKeyOf(["dcn_a", "dcn_b", "dcn_a"], [nc("The Health Desk", "https://news.health-desk.example"), nc("Move", "move-better.example"), nc("No site", null)])).toBe(key);
+    expect(sourcesKeyOf(["dcn_a"], [nc("Move Better", "move-better.example"), nc("Health Desk", "health-desk.example")])).not.toBe(key);
+    expect(sourcesKeyOf(["dcn_a", "dcn_b"], [nc("Move Better", "move-better.example")])).not.toBe(key);
+    expect(sourcesKeyOf([], [])).not.toBe(sourcesKeyOf(["dcn_a"], []));
+  });
+
+  it("keeps the key with every save, full or short, as a turn reads it, and leaves it when the strategy can't be read", async () => {
+    seedBrand(A);
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", PLANNING);
+    const marked = [
+      { name: "Move Better Blog", site: "move-better.example" },
+      { name: "Heel Clinic", site: "heel-clinic.example" },
+    ];
+    await computeSuggestions(A, brand("ten_A"), deps);
+    const full = (await readPressSignals(A, { db }))!;
+    expect(full.sourcesKey).toBe(sourcesKeyOf(["dcn_aaaaaaaaaaaaaaaaaaaa"], marked));
+    expect(await readSourcesKey(A, deps)).toBe(full.sourcesKey);
+    // A week on a second connection feeds planning and AI answers fail: the short run keeps the key as read.
+    await seedConnection(db, A, "dcn_bbbbbbbbbbbbbbbbbbbb", PLANNING);
+    live.mockImplementation(failLive);
+    const later = NOW + 7 * DAY;
+    await computeSuggestions(A, brand("ten_A"), tickAt(later));
+    const both = sourcesKeyOf(["dcn_aaaaaaaaaaaaaaaaaaaa", "dcn_bbbbbbbbbbbbbbbbbbbb"], marked);
+    expect(await readPressSignals(A, { db })).toMatchObject({ computedAt: full.computedAt, retries: 1, sourcesKey: both });
+    // The strategy can't be read: nothing is saved but the retry, and the key stays.
+    markNotCompetitor("ten_A", "Knee Weekly", "knee-weekly.example");
+    await computeSuggestions(A, brand("ten_A"), tickAt(later + DAY, { db: failingFirestore(db, { collections: ["brand_strategy"] }) }));
+    expect(await readPressSignals(A, { db })).toMatchObject({ retries: 2, sourcesKey: both });
+  });
+
+  it("works a brand out on its next turn once a connection feeds planning, not while nothing changed, and leaves another brand alone", async () => {
+    const at = turnOf("ten_A");
+    const other = otherIn(at);
+    seedBrand(A);
+    seedBrand(ctxOf(other));
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", [{ to: "members", can: "read" }]);
+    await seedConnection(db, ctxOf(other), "dcn_oooooooooooooooooooo", [{ to: "members", can: "read" }]);
+    const tenants = [brand("ten_A"), brand(other)];
+    expect(await suggestInSpareTime(tenants, at + 40_000, tickAt(at))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+    expect(await suggestInSpareTime(tenants, at + 40_000, tickAt(at))).toEqual({ looked: 2, suggested: 1, failed: 0 });
+    expect(live).not.toHaveBeenCalled();
+    const first = (await readPressSignals(A, { db }))!;
+    expect(first.sourcesKey).toMatch(/^[0-9a-f]{16}$/);
+
+    // Their next turn, nothing changed: each costs its record, its connections and its strategy, and nothing is worked out.
+    const next = at + 15 * TICK;
+    const calls = () => ({ connections: db.collectionCalls("data_connections"), strategy: db.collectionCalls("brand_strategy") });
+    const before = calls();
+    expect(await suggestInSpareTime(tenants, next + 40_000, tickAt(next))).toEqual({ looked: 2, suggested: 0, failed: 0 });
+    expect(calls()).toEqual({ connections: before.connections + 2, strategy: before.strategy + 2 });
+
+    // Mid-week an admin lets Vizzy read ten_A's connection too, so it feeds planning: its next turn works it out.
+    db.seed("data_connections", "dcn_aaaaaaaaaaaaaaaaaaaa", { ...db.raw("data_connections", "dcn_aaaaaaaaaaaaaaaaaaaa")!, grants: PLANNING });
+    const kept = { strategy: db.raw("brand_strategy", "bst_ten_A"), connection: db.raw("data_connections", "dcn_aaaaaaaaaaaaaaaaaaaa"), other: db.raw("press_signals", `ps_${other}`) };
+    const third = next + 15 * TICK;
+    expect(await suggestInSpareTime(tenants, third + 40_000, tickAt(third))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+    const after = (await readPressSignals(A, { db }))!;
+    expect(after.computedAt).toBe(iso(third));
+    expect(after.sourcesKey).not.toBe(first.sourcesKey);
+    expect(after.suggestions[0]).toMatchObject({ site: "physio-today.example", evidence: [{ kind: "ai_answers", count: 9 }] });
+    expect(live.mock.calls.map((c) => c[2])).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa"]);
+    // The other brand, read the same way, has nothing changed and is left as it was.
+    expect(await suggestInSpareTime(tenants, third + 40_000, tickAt(third))).toEqual({ looked: 2, suggested: 0, failed: 0 });
+    expect(db.raw("press_signals", `ps_${other}`)).toEqual(kept.other);
+    // The strategy and the connection were only read.
+    expect(db.raw("brand_strategy", "bst_ten_A")).toEqual(kept.strategy);
+    expect(db.raw("data_connections", "dcn_aaaaaaaaaaaaaaaaaaaa")).toEqual(kept.connection);
+  });
+
+  it("works a brand out on its next turn once it marks a site Not a competitor, one brand a tick at most", async () => {
+    const at = turnOf("ten_A");
+    const other = otherIn(at);
+    seedBrand(A);
+    seedBrand(ctxOf(other));
+    const tenants = [brand("ten_A"), brand(other)];
+    await suggestInSpareTime(tenants, at + 40_000, tickAt(at));
+    await suggestInSpareTime(tenants, at + 40_000, tickAt(at));
+    const sites = async (tenantId: string) => (await readPressSignals(ctxOf(tenantId), { db }))!.suggestions.map((s) => s.site);
+    expect(await sites("ten_A")).toEqual(["health-desk.example", "move-better.example"]);
+    // Both mark the same site Not a competitor mid-week.
+    markNotCompetitor("ten_A", "Knee Weekly", "https://www.knee-weekly.example");
+    markNotCompetitor(other, "Knee Weekly", "https://www.knee-weekly.example");
+    const next = at + 2 * DAY;
+    expect(inSuggestTurn("ten_A", next)).toBe(true);
+    expect(await suggestInSpareTime(tenants, next + 40_000, tickAt(next))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+    expect(await sites("ten_A")).toEqual(["health-desk.example", "knee-weekly.example", "move-better.example"]);
+    expect(await sites(other)).not.toContain("knee-weekly.example");
+    // The other brand's comes with the next look, and then nothing more.
+    expect(await suggestInSpareTime(tenants, next + 40_000, tickAt(next))).toEqual({ looked: 2, suggested: 1, failed: 0 });
+    expect(await sites(other)).toContain("knee-weekly.example");
+    expect(await suggestInSpareTime(tenants, next + 40_000, tickAt(next))).toEqual({ looked: 2, suggested: 0, failed: 0 });
+  });
+
+  it("skips a brand whose sources can't be read this turn, with a warning, never noted as failed, and goes on", async () => {
+    const at = turnOf("ten_A");
+    const other = otherIn(at);
+    seedBrand(A);
+    seedBrand(ctxOf(other));
+    const tenants = [brand("ten_A"), brand(other)];
+    await suggestInSpareTime(tenants, at + 40_000, tickAt(at));
+    await suggestInSpareTime(tenants, at + 40_000, tickAt(at));
+    markNotCompetitor(other, "Knee Weekly", "knee-weekly.example");
+    const before = db.raw("press_signals", "ps_ten_A");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const next = at + 15 * TICK;
+    // ten_A's connections can't be read; the other brand's can.
+    const flaky = failingFirestore(db, { collections: ["data_connections"], tenants: ["ten_A"] });
+    expect(await suggestInSpareTime(tenants, next + 40_000, tickAt(next, { db: flaky }))).toEqual({ looked: 2, suggested: 1, failed: 0 });
+    expect(db.raw("press_signals", "ps_ten_A")).toEqual(before);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("ten_A suggestion sources not read"));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("suggestions failed"));
+    // Its next turn, readable again and nothing changed: no failure to wait out, nothing worked out.
+    const later = next + 15 * TICK;
+    expect(await suggestInSpareTime(tenants, later + 40_000, tickAt(later))).toEqual({ looked: 2, suggested: 0, failed: 0 });
+    warn.mockRestore();
+  });
+
+  it("starts no run when reading the sources left too little time", async () => {
+    const at = turnOf("ten_A");
+    seedBrand(A);
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", PLANNING);
+    await suggestInSpareTime([brand("ten_A")], at + 40_000, tickAt(at));
+    markNotCompetitor("ten_A", "Knee Weekly", "knee-weekly.example");
+    const before = db.raw("press_signals", "ps_ten_A");
+    // The clock moves on while the connections are read (each is looked up by its tool's manifest).
+    let ms = at + 15 * TICK;
+    const deadline = ms + SUGGEST_MIN_LEFT_MS + 5_000;
+    const slowManifests = (id: string) => {
+      ms += 10_000;
+      return manifestOf(id);
+    };
+    const slow = { ...deps, use: { manifestOf: slowManifests, live: live as never }, clock: () => ms, now: () => new Date(ms) };
+    expect(await suggestInSpareTime([brand("ten_A")], deadline, slow)).toEqual({ looked: 1, suggested: 0, failed: 0 });
+    expect(db.raw("press_signals", "ps_ten_A")).toEqual(before);
+    // With time enough, the same change is worked out.
+    const roomy = at + 30 * TICK;
+    expect(await suggestInSpareTime([brand("ten_A")], roomy + 40_000, tickAt(roomy))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+  });
+
+  it("works a brand whose first run found none out again a day later, then weekly once it finds some", async () => {
+    const at = turnOf("ten_A");
+    expect(await suggestInSpareTime([brand("ten_A")], at + 40_000, tickAt(at))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+    expect(await readPressSignals(A, { db })).toMatchObject({ suggestions: [], computedAt: iso(at) });
+    // Its other turns that day: nothing.
+    for (const ms of [at + 15 * TICK, at + DAY - 15 * TICK]) expect(await suggestInSpareTime([brand("ten_A")], ms + 40_000, tickAt(ms)), iso(ms)).toEqual({ looked: 1, suggested: 0, failed: 0 });
+    // A day on it looks again, and now finds some (its questions were looked up, sites marked).
+    seedBrand(A);
+    const day = at + DAY;
+    expect(await suggestInSpareTime([brand("ten_A")], day + 40_000, tickAt(day))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+    expect((await readPressSignals(A, { db }))!.suggestions.map((s) => s.site)).toEqual(["health-desk.example", "move-better.example"]);
+    // With some found, a day is no reason any more: a week.
+    const twoDays = at + 2 * DAY;
+    expect(await suggestInSpareTime([brand("ten_A")], twoDays + 40_000, tickAt(twoDays))).toEqual({ looked: 1, suggested: 0, failed: 0 });
+    const week = day + 7 * DAY;
+    expect(await suggestInSpareTime([brand("ten_A")], week + 40_000, tickAt(week))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+  });
+
+  it("keeps the retry of a short run a change started mid-week", async () => {
+    const at = turnOf("ten_A");
+    seedBrand(A);
+    await suggestInSpareTime([brand("ten_A")], at + 40_000, tickAt(at));
+    // Two days on it connects AI answers, and the first read fails.
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", PLANNING);
+    live.mockImplementation(failLive);
+    const next = at + 2 * DAY;
+    expect(await suggestInSpareTime([brand("ten_A")], next + 40_000, tickAt(next))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+    const short = (await readPressSignals(A, { db }))!;
+    expect(short).toMatchObject({ computedAt: iso(at), retryAt: iso(next + DAY), retries: 1 });
+    expect(short.sourcesKey).toBe(await readSourcesKey(A, deps));
+    // Its turns before the retry's time: nothing, and no sources read.
+    const waiting = next + DAY - 15 * TICK;
+    const calls = db.collectionCalls("data_connections");
+    expect(await suggestInSpareTime([brand("ten_A")], waiting + 40_000, tickAt(waiting))).toEqual({ looked: 1, suggested: 0, failed: 0 });
+    expect(db.collectionCalls("data_connections")).toBe(calls);
+    // At the retry's time it is read in full.
+    live.mockImplementation(async () => ({ ok: true as const, status: 200 as const, value: answer([citedRow("https://www.physio-today.example/a", 6)]) }));
+    const retry = next + DAY;
+    expect(await suggestInSpareTime([brand("ten_A")], retry + 40_000, tickAt(retry))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+    expect(await readPressSignals(A, { db })).toMatchObject({ computedAt: iso(retry), retryAt: null, retries: 0, suggestions: [{ site: "physio-today.example" }, {}, {}] });
+  });
+
+  it("reads no sources for a record saved before the key was kept, then keeps one from its next run", async () => {
+    const at = turnOf("ten_A");
+    seedBrand(A);
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", PLANNING);
+    db.seed("press_signals", "ps_ten_A", { tenantId: "ten_A", suggestions: found, dismissed: [], computedAt: iso(at - 2 * DAY), retries: 0, updatedAt: iso(at - 2 * DAY) });
+    const calls = { connections: db.collectionCalls("data_connections"), strategy: db.collectionCalls("brand_strategy") };
+    expect(await suggestInSpareTime([brand("ten_A")], at + 40_000, tickAt(at))).toEqual({ looked: 1, suggested: 0, failed: 0 });
+    expect({ connections: db.collectionCalls("data_connections"), strategy: db.collectionCalls("brand_strategy") }).toEqual(calls);
+    // Its weekly run keeps a key, and from then on a change is noticed.
+    const week = at + 5 * DAY;
+    expect(await suggestInSpareTime([brand("ten_A")], week + 40_000, tickAt(week))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+    expect((await readPressSignals(A, { db }))!.sourcesKey).toBe(await readSourcesKey(A, deps));
   });
 });
 

@@ -520,8 +520,9 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
           ) : null}
           {suggest ? (
             <P>
-              Under <strong>{SUGGESTED_HEADING}</strong> we suggest up to 10 publishers you could watch, worked out again once a
-              week. They come from the pages AI answers cite for your monitored prompts (from an AI answers tool your team and
+              Under <strong>{SUGGESTED_HEADING}</strong> we suggest up to 10 publishers you could watch. We work them out once a
+              week, again soon after you connect an AI answers tool or mark a site Not a competitor, and every day while we find
+              none. They come from the pages AI answers cite for your monitored prompts (from an AI answers tool your team and
               Vizzy may both read, see <Open href="/help/connected-data#who-can-read">Who can read it</Open>), the sites in
               Google&apos;s top 10 or its AI Overview for at least 3 of your questions, and the sites you marked Not a
               competitor. If we couldn&apos;t read your AI answers tool, we try again the next day, and keep its last numbers
@@ -590,7 +591,7 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             ? ([
                 [
                   NO_SUGGESTIONS,
-                  "Connect an AI answers tool that your team and Vizzy may both read, look your questions up on Google from your brand map, or wait for next week's suggestions.",
+                  "Connect an AI answers tool that your team and Vizzy may both read, or look your questions up on Google from your brand map. While there are none, we look again every day.",
                 ],
               ] as [string, string][])
             : []),

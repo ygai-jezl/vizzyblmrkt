@@ -47,21 +47,28 @@ function scheduleOf(now: Date, retryInMs: number | undefined, stored: Record<str
  * Keep the week's suggestions, replacing the last week's: highest score first, at most 10, never a
  * site dismissed (read again inside the write). A full run sets computedAt; a short one (`retryInMs`,
  * AI answers couldn't be read) leaves computedAt as it was, sets retryAt that much later and counts
- * one more retry in a row. Returns what was kept.
+ * one more retry in a row. Either keeps `sourcesKey` when given (the sources as this run read them);
+ * without it the stored key is left as it was. Returns what was kept.
  */
-export async function saveSuggestions(ctx: TenantContext, suggestions: readonly PublisherSuggestion[], deps: PressSignalDeps = {}, opts: { retryInMs?: number } = {}): Promise<PublisherSuggestion[]> {
+export async function saveSuggestions(
+  ctx: TenantContext,
+  suggestions: readonly PublisherSuggestion[],
+  deps: PressSignalDeps = {},
+  opts: { retryInMs?: number; sourcesKey?: string } = {},
+): Promise<PublisherSuggestion[]> {
   const now = (deps.now ?? (() => new Date()))();
   const at = now.toISOString();
   const keep = (dismissed: unknown) => {
     const gone = new Set(dismissedOf(dismissed).map((d) => d.site));
     return suggestionsOf(suggestions).filter((s) => !gone.has(s.site));
   };
+  const key = opts.sourcesKey ? { sourcesKey: opts.sourcesKey.slice(0, LIMITS.SOURCES_KEY) } : {};
   const { doc } = await repoOf(ctx, deps).upsert(
     pressSignalsId(ctx.tenantId),
-    () => ({ suggestions: keep([]), dismissed: [], computedAt: null, ...scheduleOf(now, opts.retryInMs, null), updatedAt: at }) as never,
+    () => ({ suggestions: keep([]), dismissed: [], computedAt: null, ...scheduleOf(now, opts.retryInMs, null), ...key, updatedAt: at }) as never,
     (cur) => {
       const raw = cur as unknown as Record<string, unknown>;
-      return { suggestions: keep(raw.dismissed), ...scheduleOf(now, opts.retryInMs, raw), updatedAt: at } as never;
+      return { suggestions: keep(raw.dismissed), ...scheduleOf(now, opts.retryInMs, raw), ...key, updatedAt: at } as never;
     },
   );
   return suggestionsOf((doc as unknown as Record<string, unknown>).suggestions);

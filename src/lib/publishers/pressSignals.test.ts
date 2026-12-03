@@ -57,10 +57,21 @@ describe("reading the record leniently", () => {
       retryAt: null,
       retries: 0,
       attemptedAt: null,
+      sourcesKey: null,
       updatedAt: "",
     });
     expect(parsePressSignals({ suggestions: [] })).toBeNull();
     expect(parsePressSignals(null)).toBeNull();
+  });
+
+  it("reads the sources key when it is a short string, and a record without one as before (rollback safe)", () => {
+    const base = { id: "ps_ten_A", tenantId: "ten_A", computedAt: "2026-12-01T00:00:00.000Z", suggestions: [suggestion("health-desk.example", 5)] };
+    expect(parsePressSignals({ ...base, sourcesKey: "3f2a9c01d4e5b6a7" })).toMatchObject({ sourcesKey: "3f2a9c01d4e5b6a7", computedAt: base.computedAt });
+    // Saved before the key was kept: everything else reads the same, the key is null.
+    const without = parsePressSignals(base)!;
+    expect(without.sourcesKey).toBeNull();
+    expect(without).toEqual({ ...parsePressSignals({ ...base, sourcesKey: "3f2a9c01d4e5b6a7" })!, sourcesKey: null });
+    for (const bad of ["", "x".repeat(65), 42, null, ["a"]]) expect(parsePressSignals({ ...base, sourcesKey: bad })!.sourcesKey, String(bad)).toBeNull();
   });
 
   it("keeps 10 suggestions and 50 dismissed sites at most", () => {
@@ -87,6 +98,22 @@ describe("the record's writes", () => {
     await saveSuggestions(A, [suggestion("run-times.example", 1)], { db, now });
     expect(db.raw("press_signals", "ps_ten_A")).toMatchObject({ tenantId: "ten_A", suggestions: [{ site: "run-times.example" }], rising: [{ subject: "sub_runs01" }] });
     expect(db.raw("press_signals", "ps_ten_B")).toBeUndefined();
+  });
+
+  it("keeps the sources key on a full run and on a short one, and leaves it alone when none is given", async () => {
+    const db = new FakeFirestore();
+    await saveSuggestions(A, [suggestion("health-desk.example", 2)], { db, now }, { sourcesKey: "aaaaaaaaaaaaaaaa" });
+    expect(await readPressSignals(A, { db })).toMatchObject({ sourcesKey: "aaaaaaaaaaaaaaaa", computedAt: AT.toISOString(), retryAt: null });
+    // A short run keeps the key as it read the sources too.
+    await saveSuggestions(A, [suggestion("health-desk.example", 2)], { db, now }, { retryInMs: 86_400_000, sourcesKey: "bbbbbbbbbbbbbbbb" });
+    expect(await readPressSignals(A, { db })).toMatchObject({ sourcesKey: "bbbbbbbbbbbbbbbb", retries: 1 });
+    // No key given (its sources couldn't be read): the stored one stays.
+    await saveSuggestions(A, [suggestion("run-times.example", 1)], { db, now });
+    expect(await readPressSignals(A, { db })).toMatchObject({ sourcesKey: "bbbbbbbbbbbbbbbb", suggestions: [{ site: "run-times.example" }] });
+    // A first save with no key makes a record without one.
+    await saveSuggestions(B, [], { db, now });
+    expect(db.raw("press_signals", "ps_ten_B")).not.toHaveProperty("sourcesKey");
+    expect((await readPressSignals(B, { db }))!.sourcesKey).toBeNull();
   });
 
   it("dismisses a site for good: it leaves the list, stays out of later weeks, newest first, 50 at most", async () => {

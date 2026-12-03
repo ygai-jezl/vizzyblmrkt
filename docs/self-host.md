@@ -170,6 +170,37 @@ a dry run that counts them, and then the same with `--apply`. It runs with your 
 which need `aiplatform.sessions.list` and `aiplatform.sessions.update`, and prints counts only.
 Say how long you keep chats in your privacy policy.
 
+**Vizzy's version and traces.** Three parts, each off until you turn it on (ADR-0037).
+
+- `VIZZY_TRACE_ENABLED` counts each chat turn for its brand by the version of Vizzy that answered
+  it: how the turn ended, the tools and helpers Vizzy used, and the tokens each model used. Counts
+  and short hashes only, never words, people or chat ids. A brand's counts are one document a week
+  in its own region (`loop_days`, ids starting `vw:`), deleted 400 days after their week by the
+  time to live on `loop_days.ttlAt` that `infra/lifecycle/setup.sh ttl` sets and `npm run selfhost`
+  runs. Vizzy reads a brand's last 8 weeks with `get_learning`. `npm run selfhost` keeps the switch
+  off until `addon:vizzy` turns it on with Vizzy's other switches.
+- The version comes from Vizzy itself. With `VIZZY_STAMP_ENABLED=true` in your agent settings (the
+  file you load before `deploy.sh`), Vizzy stamps each model reply with short hashes of its prompt,
+  its code, each helper and each tool. It is off by default and `addon:vizzy` doesn't set it, so add
+  it to your agent settings and deploy the agent again. Until then every turn counts under `none`.
+- After a deploy, `deploy.sh` prints the engine id first, then checks, read only, that the engine
+  holds the settings it sent. Exit 3 means Vizzy was deployed but the check failed: fix what it
+  says, then run `bash agents/root_agent/deploy.sh --check` with the same settings and
+  `AGENT_ENGINE_ID`. `addon:vizzy` still saves the engine id on exit 3, so running it again updates
+  that engine rather than making a second one. The check runs with `npx tsx`, so run `npm ci` first.
+- Traces in Cloud Trace are their own step. Run `DRY_RUN=1 bash infra/agent/setup.sh traces <your-project-id>`
+  to see what it does, then run it without `DRY_RUN`: it turns on the Telemetry API and lets the
+  agent's account write traces. Then set `VIZZY_TELEMETRY_ENABLED=true` in your agent settings and
+  deploy the agent again; its check also confirms the API is on. Message text is never captured, but
+  spans still carry each chat's session and invocation ids, agent names, models and timings, kept in
+  Cloud Trace rather than the brand's region. Say so in your privacy policy before you turn it on.
+  Traces add a short wait at the end of each turn, and Google charges for the traces and logs it
+  takes in. To stop, set it back to `false` and deploy again.
+- Every deploy replaces the engine's whole settings list with the one in `deploy.sh`, so keep your
+  values in your agent settings file: a value set by hand in the console is lost. `deploy.sh`
+  refuses to run while a .env file sits in agents/root_agent, since the deploy would upload it and
+  read it as the engine's settings.
+
 **Competitors.** `COMPETITORS_ENABLED` and `NEXT_PUBLIC_COMPETITORS_ENABLED` add Brand › Competitors:
 a person types a competitor's website and presses Monitor, and the app reads that site's sitemap, then
 checks its news page every week and its sitemap every month. That means your copy fetches other

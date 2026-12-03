@@ -1,5 +1,6 @@
 import { forTenant } from "@/lib/tenant";
 import { TenantIsolationError } from "@/lib/tenant/errors";
+import { readBrandState } from "./brandState";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import {
   parsePublisherArticle,
@@ -145,9 +146,19 @@ export function tryAgain(problem: PublisherArticleProblem): Pick<PublisherArticl
   return { status: "reading", problem };
 }
 
-/** Reads this calendar month (each was a model call), against the brand's cap (src/lib/plans/limits.ts publisher_articles). */
+/** The records read this calendar month (each was a model call). */
 export async function publisherReadsThisMonth(ctx: TenantContext, deps: ArticleStoreDeps = {}): Promise<number> {
   return repoOf(ctx, deps).count([["readMonth", "==", monthOf(nowMsOf(deps))]]);
+}
+
+/**
+ * The reads used this calendar month, against the brand's cap (src/lib/plans/limits.ts
+ * publisher_articles): the larger of this month's records and the count kept on the brand's state,
+ * which stopping watching a publisher (deleting its records) never takes back.
+ */
+export async function publisherReadsUsed(ctx: TenantContext, deps: ArticleStoreDeps = {}): Promise<number> {
+  const [records, state] = await Promise.all([publisherReadsThisMonth(ctx, deps), readBrandState(ctx, deps).catch(() => null)]);
+  return Math.max(records, state?.readsByMonth[monthOf(nowMsOf(deps))] ?? 0);
 }
 
 /** Where one record stands, as the queue reads it. */

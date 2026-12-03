@@ -316,6 +316,30 @@ describe("publisher reads", () => {
     expect(await run([tenant("ten_A", { orgPlan: "pro" })])).toMatchObject({ started: 2 });
   });
 
+  it("never gives the month's reads back when a publisher is stopped and watched again", async () => {
+    const { removePublisher } = await import("./store");
+    const { publisherReadsUsed } = await import("./articleStore");
+    const capped = [tenant("ten_A", { featureLimits: { publisher_articles: 2 } })];
+    await post(A, TODAY, "knees", ["sub_runs01"]);
+    await post(A, TODAY, "hips", ["sub_runs01"]);
+    expect(await run(capped)).toMatchObject({ started: 2 });
+    expect(await publisherReadsUsed(A, { db, clock: () => t })).toBe(2);
+    // Stop watching: its articles go, but the month's two reads stay counted.
+    expect((await removePublisher(A, PUB, { db })).ok).toBe(true);
+    expect(db.dump("publisher_articles")).toEqual([]);
+    expect(await publisherReadsUsed(A, { db, clock: () => t })).toBe(2);
+    expect((await readBrandState(A, { db }))?.readsByMonth).toEqual({ "2026-12": 2 });
+    // Watched again (a new publisher, the same posts): nothing more is read this month.
+    seedPublisher(A, "pub_dddddddddddd");
+    await post(A, TODAY, "ankles", ["sub_runs01"], "pub_dddddddddddd");
+    expect(await run(capped)).toMatchObject({ started: 0 });
+    expect(generate).toHaveBeenCalledTimes(2);
+    // Next month the count starts again.
+    t = Date.parse("2027-01-02T12:00:00Z");
+    await post(A, "2027-01-02", "january", ["sub_runs01"], "pub_dddddddddddd");
+    expect(await run(capped)).toMatchObject({ started: 1 });
+  });
+
   it("tries a page it couldn't reach once more, then fails it, with no model call; a model that answers nothing counts against the month", async () => {
     const down = await post(A, TODAY, "down", ["sub_runs01"]);
     web.set(`${W}/running/down`, { status: 503, body: "busy" });

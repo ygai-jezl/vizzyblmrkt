@@ -2,7 +2,7 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { brandMonthlyLimit } from "@/lib/plans/limits";
-import { monthsBack, publisherReadArticlesIn, publisherReadsThisMonth, readArticlesIn } from "./articleStore";
+import { monthsBack, publisherReadArticlesIn, publisherReadsUsed, readArticlesIn } from "./articleStore";
 import { watchedCompetitorNames } from "./competitorNames";
 import { countsFromCounters, latestPosts, readCounters, readDayPosts, topSubjects, type DaysDeps } from "./days";
 import { isPublisherArticlesEnabled } from "./flags";
@@ -46,7 +46,7 @@ export async function publisherArticlesOn(ctx: TenantContext, deps: ReadDeps = {
 
 /** The brand's publisher reads this month against its cap (PUBLISHER_ARTICLES_ENABLED): "Read this month: 14 of 20". */
 export async function publisherReadsMonth(ctx: TenantContext, deps: ReadDeps = {}): Promise<{ used: number; limit: number }> {
-  const [used, limit] = await Promise.all([publisherReadsThisMonth(ctx, { db: deps.db, clock: () => nowOf(deps) }), brandMonthlyLimit(ctx, "publisher_articles", loadOf(deps))]);
+  const [used, limit] = await Promise.all([publisherReadsUsed(ctx, { db: deps.db, clock: () => nowOf(deps) }), brandMonthlyLimit(ctx, "publisher_articles", loadOf(deps))]);
   return { used, limit };
 }
 

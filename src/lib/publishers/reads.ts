@@ -34,12 +34,12 @@ import {
   claimPublisherArticle,
   finishPublisherArticle,
   monthOf,
-  publisherReadsThisMonth,
+  publisherReadsUsed,
   tryAgain,
   type ArticleState,
   type QueuedPost,
 } from "./articleStore";
-import { patchBrandState, readBrandState } from "./brandState";
+import { countBrandRead, patchBrandState, readBrandState } from "./brandState";
 import { watchedCompetitorNames } from "./competitorNames";
 import { readCounters, readDayPosts } from "./days";
 import { indexPublisherArticle } from "./articleIndex";
@@ -61,8 +61,8 @@ import { listPublishers } from "./store";
  * a day's posts again only once its counters move.
  *
  * At most READS_PER_TICK reads a run, across brands, each started only with time to finish, claimed
- * first (the record is its own lease), each a brand's under its monthly cap (publisher_articles,
- * counted from the records read this month). A read follows the page's robots.txt, fetches it with
+ * first (the record is its own lease), each a brand's under its monthly cap (publisher_articles:
+ * the larger of the records read this month and the month's count on the brand's state). A read follows the page's robots.txt, fetches it with
  * the shared safe fetch, skips a page too short to be an article, and reads through Google only for
  * a publisher read that way and only with COMPETITORS_GOOGLE_READER_ENABLED (while it is off, such a
  * publisher's posts wait in the queue). A read that finds nothing is tried once more, then failed.
@@ -361,8 +361,11 @@ export async function readOnePublisherArticle(
   };
   const title = (fallback: string) => (a.title || cleanTitle(fallback, [p.name, p.site])).slice(0, LIMITS.TITLE);
   const usage = deps.articleUsage ?? aiUsage(ctx, "publisher_articles", { db: deps.db });
-  // Each model call is one read on the meter, found or not.
-  const counted = () => usageMeter(ctx, "publisher_reads", "publisher_articles", { db: deps.db, now: () => new Date(clock()) }).record(1);
+  // Each model call is one read on the meter, found or not, and on the brand's own count for its cap.
+  const counted = async () => {
+    await countBrandRead(ctx, month, deps).catch((err: unknown) => console.warn(`[publishers] ${ctx.tenantId} read not counted on its state: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`));
+    await usageMeter(ctx, "publisher_reads", "publisher_articles", { db: deps.db, now: () => new Date(clock()) }).record(1);
+  };
   const names = () => (run.competitors ??= (deps.competitorNames ?? ((c) => watchedCompetitorNames(c, { db: deps.db })))(ctx).catch(() => []));
 
   if (p.reader === "google") {
@@ -422,7 +425,7 @@ export async function runPublisherReads(tenants: readonly Tenant[], opts: { dead
     const ctx = ctxOf(t);
     try {
       result.brands += 1;
-      const room = Math.min(READS_PER_TICK - reads.length, monthlyLimit(t, "publisher_articles") - (await publisherReadsThisMonth(ctx, { db: deps.db, clock })));
+      const room = Math.min(READS_PER_TICK - reads.length, monthlyLimit(t, "publisher_articles") - (await publisherReadsUsed(ctx, { db: deps.db, clock })));
       if (room <= 0) continue;
       const watching = readablePublishers(await listPublishers(ctx, deps), deps);
       if (!watching.length) continue;

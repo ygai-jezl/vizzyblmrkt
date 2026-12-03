@@ -7,7 +7,7 @@ import { isAutopilotEnabled, isNextUpEnabled } from "@/lib/autopilot/flags";
 import { draftsThisMonth } from "@/lib/autopilot/runs";
 import { isCompetitorArticlesEnabled } from "@/lib/competitors/flags";
 import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
-import { publisherReadsThisMonth } from "@/lib/publishers/articleStore";
+import { publisherReadsUsed } from "@/lib/publishers/articleStore";
 import { readsThisMonth } from "@/lib/competitors/articles";
 import { lookupsThisMonth } from "@/lib/signals/store";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
@@ -376,7 +376,7 @@ async function monthlyRows(ctx: TenantContext, tenant: Tenant | null, plansOn: b
     { feature: "competitor_finder", on: isCompetitorFinderEnabled(), count: () => finderRunsThisMonth(ctx, counters) },
     { feature: "article_autopilot", on: isAutopilotEnabled(), count: () => draftsThisMonth(ctx, counters) },
     { feature: "article_refresh", on: isBlogRefreshEnabled(), count: () => reviewsThisMonth(ctx, counters) },
-    { feature: "publisher_articles", on: isPublisherArticlesEnabled(), count: () => publisherReadsThisMonth(ctx, counters) },
+    { feature: "publisher_articles", on: isPublisherArticlesEnabled(), count: () => publisherReadsUsed(ctx, counters) },
   ];
   const features = Promise.all(
     rows

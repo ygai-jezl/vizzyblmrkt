@@ -218,6 +218,12 @@ export interface PublisherBrandState {
    * came in). Only written by the reads; empty until then.
    */
   readDone: Record<string, string>;
+  /**
+   * Publisher reads (PUBLISHER_ARTICLES_ENABLED): the model calls made each month ("YYYY-MM"),
+   * added to as each is made, so stopping watching a publisher (which deletes its articles) never
+   * gives the month's reads back. The cap counts the larger of this and the month's records.
+   */
+  readsByMonth: Record<string, number>;
 }
 
 /** A subject that failed to embed on this many separate runs is set aside, so matching goes on without it. */
@@ -243,6 +249,10 @@ export function parseBrandState(raw: unknown): PublisherBrandState | null {
   if (r.readDone && typeof r.readDone === "object" && !Array.isArray(r.readDone)) {
     for (const [day, mark] of Object.entries(r.readDone as Record<string, unknown>)) if (DAY.test(day) && typeof mark === "string" && mark) readDone[day] = mark.slice(0, 1_000);
   }
+  const readsByMonth: Record<string, number> = {};
+  if (r.readsByMonth && typeof r.readsByMonth === "object" && !Array.isArray(r.readsByMonth)) {
+    for (const [month, n] of Object.entries(r.readsByMonth as Record<string, unknown>)) if (/^\d{4}-\d{2}$/.test(month) && count(n)) readsByMonth[month] = count(n);
+  }
   return {
     cleanedThrough: typeof r.cleanedThrough === "string" && DAY.test(r.cleanedThrough) ? r.cleanedThrough : null,
     cleanedAt: strOrNull(r.cleanedAt, 40),
@@ -252,6 +262,7 @@ export function parseBrandState(raw: unknown): PublisherBrandState | null {
     subjectFails: fails,
     subjectSetAsideAt: asideAt,
     readDone,
+    readsByMonth,
   };
 }
 

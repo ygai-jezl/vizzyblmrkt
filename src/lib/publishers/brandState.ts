@@ -20,9 +20,9 @@ export async function readBrandState(ctx: TenantContext, deps: StateDeps = {}): 
   return parseBrandState(await forTenant(ctx, deps.db).publisherDays.getById(dayStateId(ctx.tenantId)));
 }
 
-/** Set these fields on the brand's state (made when it has none). `readDone` is written only by the reads that keep it. */
+/** Set these fields on the brand's state (made when it has none). The reads' own fields are written only by the reads. */
 export async function patchBrandState(ctx: TenantContext, patch: Partial<PublisherBrandState>, deps: StateDeps = {}): Promise<void> {
-  const blank: Omit<PublisherBrandState, "readDone"> = { cleanedThrough: null, cleanedAt: null, nextDueAt: null, finding: 0, waiting: 0, subjectFails: {}, subjectSetAsideAt: {} };
+  const blank: Omit<PublisherBrandState, "readDone" | "readsByMonth"> = { cleanedThrough: null, cleanedAt: null, nextDueAt: null, finding: 0, waiting: 0, subjectFails: {}, subjectSetAsideAt: {} };
   await forTenant(ctx, deps.db).publisherDays.upsert(
     dayStateId(ctx.tenantId),
     () => ({ ...blank, ...patch }) as never,
@@ -70,4 +70,14 @@ export async function refreshBrandDue(ctx: TenantContext, deps: StateDeps = {}, 
   } catch (err) {
     console.warn(`[publishers] ${ctx.tenantId} due record not kept: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
   }
+}
+
+/**
+ * One publisher read's model call, added to the month's count on the brand's state (one merged
+ * increment, so reads at once never lose a count). Made with the call, before its record is saved,
+ * so a read never goes uncounted; and it outlives the records, so stopping watching a publisher
+ * never gives the month's reads back.
+ */
+export async function countBrandRead(ctx: TenantContext, month: string, deps: StateDeps = {}): Promise<void> {
+  await forTenant(ctx, deps.db).publisherDays.increment(dayStateId(ctx.tenantId), { readsByMonth: { [month]: 1 } });
 }

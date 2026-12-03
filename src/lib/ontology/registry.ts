@@ -568,7 +568,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     personal: "none",
     stores: [
       regional("publishers"),
-      regional("publisher_days", "titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, and the days whose posts on your subjects were all read"),
+      regional("publisher_days", "titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, the days whose posts on your subjects were all read, and the publisher reads made each month"),
       regional("publisher_articles", "the posts on your subjects read in full (PUBLISHER_ARTICLES_ENABLED): findings and short quotes, never the article's text"),
     ],
     links: [],

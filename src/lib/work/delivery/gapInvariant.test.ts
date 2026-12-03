@@ -31,8 +31,9 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  * The oracle keeps its own marks, never the line's:
  * - Its own count of this copy: the commit and each switch a lane run records, counted on a second
  *   reading, at once when the lane comes back or for a switch read for the first time; a switch the
- *   document doesn't keep reads live, and a read with no document, or one during a gap (the lane
- *   comes back with it, and its return counts the build at once), reads the build as it is. The
+ *   document doesn't keep reads live, a switch the run's build doesn't list is no longer kept, and
+ *   a read with no document, or one during a gap (the lane comes back with it, and its return
+ *   counts the build at once), reads the build as it is. The
  *   line must read this copy as that count says, and the step the world says, the truth of every
  *   row and where an Off for users is asked for all come from it, never from lineCopyOf.
  * - A world change is a gap change when the next lane run that records this copy came more than
@@ -49,7 +50,9 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  *   counts, and the task's only for a read of the switches as the oracle counts them: a run that
  *   reads this copy as it was before its own record (its copy write went through but answered with
  *   an error) leaves them. Whether a compare said where the code is is the oracle's own mark, never
- *   the line's note of why it couldn't. Any row about a tainted part of a pull request, any On or
+ *   the line's note of why it couldn't, and it holds only for the commit it compared with: a merged
+ *   pull request whose last compare that said was with another commit than the one the read runs
+ *   (past the line's watch, where it asks nothing) isn't seen whole, whatever the line asks. Any row about a tainted part of a pull request, any On or
  *   Off for users row, a moved check or On for users kept as observed while the task or a linked
  *   pull request holds a taint, fails (a). A pull request the line drops (no longer linked) starts
  *   again when linked again.
@@ -71,12 +74,12 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  *   closed and merge checks rows come once a pull request, as the world makes each move once. A
  *   pull request's row holds what the world holds, and an in or out of this copy row names the
  *   commit the oracle counts. An on_for_users row names that commit, which holds every linked pull
- *   request not closed, each merged; every switch the task names reads on in the count, and was on
- *   at one of this copy's last two readings (or now, for one read live), and its for some brands is
- *   the world's. The step never moves into In this copy or On for users for code the counted commit
+ *   request not closed, each merged, and whose build lists every switch the task names; every such
+ *   switch reads on in the count, and was on at one of this copy's last two readings (or now, for
+ *   one read live), and its for some brands is the world's. The step never moves into In this copy or On for users for code the counted commit
  *   doesn't hold, or a switch it counts off. An off_for_users row that no code leaving explains
- *   needs a switch the line had on to have been off in the world since the line was last written,
- *   unless that write had no copy document (ADR-0038 accepts the count catching up after one). A
+ *   needs a switch the line had on to have been off in the world since the line was last written
+ *   (turned off, or the build deployed no longer lists it), unless that write had no copy document (ADR-0038 accepts the count catching up after one). A
  *   moved check comes only with an on_for_users row and only the first time On for users is
  *   observed; a read that saw every pull request whole gives the step the world says; and the
  *   model's gap and seen whole agree with the copy's resumed, the line's resumedAt and its seenAt.
@@ -92,6 +95,13 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  *   check from that day). Setups also start from a measure's check due within hours, one a person
  *   set, and one later than On for users plus its days. Adjacent world changes that commute are
  *   taken in one order only.
+ * - Past the line's watch (ADR-0038 decision 3): a merge 88 days old that a gap or the sequence
+ *   takes past 90 days, and a month passing with the lane running throughout (this copy recorded,
+ *   the task not read, as for a brand suspended meanwhile), which takes On for users past its 30
+ *   days. A merged pull request then asks no compare for a new commit until its code holds the step.
+ * - Builds whose apphosting.yaml lists different switches: a rollout that adds S2 (a feature's
+ *   switch arriving with its code), a rollback that drops it, and a lane run served by an instance
+ *   still on the build before the last rollout or rollback, as during any rollout.
  * - Lane events: a run that reads everything; one where GitHub answers 304 for what didn't change;
  *   a run where one pull request's read stops at its first call, at its checks or at its compare (a
  *   5xx error, slow_down, which holds the next reads, the run's deadline, which cuts the pull
@@ -121,8 +131,9 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  *   repository it won't compare. Its setups are kept apart, and every failure names the kinds of
  *   read that came before it in its sequence.
  * - A seeded random walk then runs 16,000 longer sequences (14 events) over every fault and event
- *   above in every setup (drafts, holds, the task's Done, racing writes included), the pause just
- *   under BASELINE_GAP_MS, faults on Check now and on a run whose copy write fails, and Check now
+ *   above in every setup (drafts, holds, the task's Done, racing writes included, a month in the
+ *   watch setups and a run on the build before in the switch list setups), the pause just under
+ *   BASELINE_GAP_MS, faults on Check now and on a run whose copy write fails, and Check now
  *   whose copy read fails, taking a kind of event first so faults don't crowd out the rest.
  * - Every case above that the assertions ask about is counted, and the last test fails for any the
  *   run never reached, so no case is skipped without notice.
@@ -141,6 +152,10 @@ const SHORT_MS = BASELINE_GAP_MS - 15 * MIN;
 const SLOW_MS = 15 * MIN;
 /** How long after a lane run starts an overlapping Check now reads this copy, before the run records it. */
 const OVERLAP_MS = 5_000;
+/** A month with the lane running throughout: past the line's 30 day watch of an On for users line. */
+const MONTH_MS = 31 * DAY;
+/** How often the oracle records this copy through that month: the lane runs every 10 minutes, and nothing changes. */
+const MONTH_STEP_MS = 20 * 60 * MIN;
 const TZ = "Europe/London";
 
 const ISO = new Map<number, string>();
@@ -169,7 +184,6 @@ const HEADS = ["b".repeat(40), "e".repeat(40)];
 const MERGES = ["a".repeat(40), "f".repeat(40)];
 const COMMITS = ["c".repeat(40), "d".repeat(40), "9".repeat(40)];
 const COMMIT_NAMES = ["C1", "C2", "C3"];
-const BUILD_SWITCHES: ReadonlySet<string> = new Set([S1, S2]);
 
 const MEASURE_DAYS = 30;
 const MEASURE: Measure = { kind: "runs_better", what: "crashes", look: { days: MEASURE_DAYS }, setBy: "uid_acme", setAt: "2026-11-01T00:00:00.000Z" };
@@ -225,6 +239,10 @@ interface World {
   /** The pull requests (by index) each built commit holds. */
   commits: ReadonlyArray<readonly number[]>;
   deployed: number;
+  /** The switches each commit's build lists in its apphosting.yaml (1 for S1, 2 for S2), by commit, built or not yet. */
+  lists: readonly number[];
+  /** The build deployed before the last rollout or rollback: an instance still on it may run the lane. */
+  before: number | null;
   /** The switches kept for some brands, read live as switchHeldBack does. */
   held: Readonly<Record<string, boolean>>;
   /** The task: Done since closedAt, or back in progress. */
@@ -249,6 +267,10 @@ interface Family {
   drafts?: true;
   /** A lane run's write may land after Check now's, with a change on GitHub between their reads. */
   races?: true;
+  /** A month may pass with the lane running throughout (once a sequence), so the line's watch ends. */
+  months?: true;
+  /** A lane run may be served by an instance still on the build before the last rollout or rollback. */
+  blips?: true;
 }
 
 type Stage = "first" | "checks" | "compare";
@@ -286,8 +308,10 @@ type Ev =
   | { t: "reopen" }
   | { t: "done" }
   | { t: "gap"; short?: true }
+  | { t: "month" }
   | { t: "copyGone" }
   | { t: "run"; fault: Fault | null; etags?: true }
+  | { t: "blip" }
   | { t: "left" }
   | { t: "copyFail"; fault?: Fault }
   | { t: "unsure" }
@@ -326,9 +350,9 @@ function label(e: Ev, w: World): string {
     case "ready":
       return `#${NUMS[e.pr]} ready for review`;
     case "deploy":
-      return `rollout ${COMMIT_NAMES[w.deployed]} to ${COMMIT_NAMES[w.commits.length]}`;
+      return `rollout ${COMMIT_NAMES[w.deployed]} to ${COMMIT_NAMES[w.commits.length]}${listWords(w, w.deployed, w.commits.length)}`;
     case "rollback":
-      return `rollback ${COMMIT_NAMES[w.deployed]} to ${COMMIT_NAMES[w.deployed - 1]}`;
+      return `rollback ${COMMIT_NAMES[w.deployed]} to ${COMMIT_NAMES[w.deployed - 1]}${listWords(w, w.deployed, w.deployed - 1)}`;
     case "toggle":
       return `${SW_SHORT[e.sw]} ${w.sw[e.sw] ? "off" : "on"}`;
     case "link":
@@ -347,8 +371,12 @@ function label(e: Ev, w: World): string {
       return "the task is Done again (Work sets its measure's check from today)";
     case "gap":
       return e.short ? `pause (no lane run for ${SHORT_WORDS}, just under BASELINE_GAP_MS)` : "gap (no lane run for 3 days)";
+    case "month":
+      return "a month passes, the lane running throughout (this copy recorded, the task not read)";
     case "copyGone":
       return "this copy's document lost (the next run starts afresh)";
+    case "blip":
+      return `lane run served by an instance still on ${COMMIT_NAMES[w.before ?? 0]} (the build before the last rollout or rollback)`;
     case "run":
       if (e.etags) return "lane run, GitHub answers 304 for what didn't change";
       return `lane run${faultWords(e.fault)}`;
@@ -367,6 +395,16 @@ function label(e: Ev, w: World): string {
     case "race":
       return `a lane run's write lands after Check now's${e.x ? `, ${label(e.x, w)} between their reads` : ""}`;
   }
+}
+
+const bitOf = (n: string) => (n === S1 ? 1 : 2);
+/** Whether a build lists the switch in its apphosting.yaml: otherwise it reads not_here. */
+const listedIn = (w: World, build: number, n: string) => (w.lists[build]! & bitOf(n)) !== 0;
+/** A switch as a build reads it. */
+const readIn = (w: World, build: number, n: string): "on" | "off" | "not_here" => (!listedIn(w, build, n) ? "not_here" : w.sw[n] === true ? "on" : "off");
+function listWords(w: World, from: number, to: number): string {
+  const words = [S1, S2].flatMap((n) => (listedIn(w, from, n) === listedIn(w, to, n) ? [] : [`${listedIn(w, to, n) ? "adds" : "drops"} ${SW_SHORT[n]}`]));
+  return words.length ? ` (its build ${words.join(" and ")})` : "";
 }
 
 const SHORT_WORDS = `${Math.floor(SHORT_MS / (60 * MIN))} h ${Math.round((SHORT_MS % (60 * MIN)) / MIN)} min`;
@@ -392,9 +430,9 @@ function applyWorld(w: World, e: WorldEv, at: number): World {
     case "ready":
       return { ...w, prs: pr(e.pr, (p) => ({ ...p, state: "open" })) };
     case "deploy":
-      return { ...w, commits: [...w.commits, w.prs.flatMap((p, i) => (p.state === "merged" ? [i] : []))], deployed: w.commits.length };
+      return { ...w, commits: [...w.commits, w.prs.flatMap((p, i) => (p.state === "merged" ? [i] : []))], deployed: w.commits.length, before: w.deployed };
     case "rollback":
-      return { ...w, deployed: w.deployed - 1 };
+      return { ...w, deployed: w.deployed - 1, before: w.deployed };
     case "toggle":
       return { ...w, sw: { ...w.sw, [e.sw]: !w.sw[e.sw] } };
     case "link":
@@ -451,6 +489,8 @@ interface Touch {
  */
 function touches(e: WorldEv, w: World, held: readonly string[]): Touch {
   const onLine = (i: number) => w.order.includes(i) || held.includes(KEYS[i]!);
+  // A build that adds or drops a switch the task names changes the task's switches, as a toggle does.
+  const relists = (to: number) => w.named.some((n) => listedIn(w, w.deployed, n) !== listedIn(w, to, n));
   const moves = (to: readonly number[]) => (i: number) => w.prs[i]!.state === "merged" && w.commits[w.deployed]!.includes(i) !== to.includes(i);
   switch (e.t) {
     case "merge":
@@ -472,9 +512,9 @@ function touches(e: WorldEv, w: World, held: readonly string[]): Touch {
     case "done":
       return { kind: e.t, prs: [], aspects: [], task: true };
     case "deploy":
-      return { kind: e.t, prs: [0, 1].filter(onLine).filter(moves(w.prs.flatMap((p, i) => (p.state === "merged" ? [i] : [])))), aspects: ["here"], task: false };
+      return { kind: e.t, prs: [0, 1].filter(onLine).filter(moves(w.prs.flatMap((p, i) => (p.state === "merged" ? [i] : [])))), aspects: ["here"], task: relists(w.commits.length) };
     case "rollback":
-      return { kind: e.t, prs: [0, 1].filter(onLine).filter(moves(w.commits[w.deployed - 1]!)), aspects: ["here"], task: false };
+      return { kind: e.t, prs: [0, 1].filter(onLine).filter(moves(w.commits[w.deployed - 1]!)), aspects: ["here"], task: relists(w.deployed - 1) };
   }
 }
 
@@ -502,8 +542,17 @@ function commute(a: WorldEv, b: WorldEv): boolean {
   return true;
 }
 
-const FACTS: BuildFacts[] = COMMITS.map((commit) => ({ commit, repo: "acme/yougrow", branch: "main", from: "file", switches: BUILD_SWITCHES }));
-const factsOf = (w: World): BuildFacts => FACTS[w.deployed]!;
+const FACTS = new Map<number, BuildFacts>();
+/** A build's values: its commit, and the switches its apphosting.yaml lists. */
+function factsOf(w: World, build = w.deployed): BuildFacts {
+  const mask = w.lists[build]!;
+  let f = FACTS.get(build * 4 + mask);
+  if (!f) {
+    f = { commit: COMMITS[build]!, repo: "acme/yougrow", branch: "main", from: "file", switches: new Set([S1, S2].filter((n) => (mask & bitOf(n)) !== 0)) };
+    FACTS.set(build * 4 + mask, f);
+  }
+  return f;
+}
 const envOf = (w: World) => (name: string) => (name in w.sw ? (w.sw[name] ? "true" : "false") : undefined);
 
 function commitHas(w: World, sha: string, i: number): boolean {
@@ -561,7 +610,8 @@ interface Reads {
 /**
  * One task's reads, as planTask and readFromGitHub make them: a pull request waiting out GitHub's
  * slow_down isn't read; one with nothing to ask is worked out from the line (its access looked at
- * while it keeps a title); the rest read the pull request while it is new, open or a draft, its
+ * while it keeps a title), and is whole only when where its code is was said for the commit this
+ * read runs; the rest read the pull request while it is new, open or a draft, its
  * checks while due, and the compare when this copy's commit changed, in the order the task links
  * them. A fault stops one pull request's read at the call it names (every one's, for a token that
  * failed); slow_down, or an answer with few requests left, holds the installation's later reads,
@@ -604,7 +654,11 @@ function readsFor(
     const planned = !needPull && prev !== undefined ? compareDue(link, prev, copy, nowDate, watch) : null;
     const needCompare = planned !== null;
     const asks = needPull || needChecks || needCompare;
-    const said = !unsaid[i];
+    // Where its code is was said for the commit this read runs: the oracle's own mark, never the
+    // line's. A merged pull request with no compare for that commit (past the line's watch, its
+    // code last compared with another) hasn't said, whatever the line asks.
+    const said = !unsaid[i] && (prev?.state !== "merged" || saidWith[i] === COMMITS.indexOf(copy.commit ?? ""));
+    if (!needCompare && !unsaid[i] && !said) reach("a merged pull request asked no compare for a new commit (past the line's watch)");
     if (prev && !prev.read.ok && prev.read.why === "slow_down" && prev.read.until && prev.read.until > nowIso) {
       // Left unread while GitHub's slow_down lasts.
       whole[i] = !asks && said;
@@ -721,8 +775,8 @@ interface Count {
   sw: Readonly<Record<string, { on: boolean; pending: boolean }>>;
 }
 
-function countNext(c: Count | null, resumed: boolean, w: World, names: readonly string[]): Count {
-  const d = w.deployed;
+function countNext(c: Count | null, resumed: boolean, w: World, names: readonly string[], build: number): Count {
+  const d = build;
   const fresh = c === null || resumed;
   const commit = fresh || d === c.commit || c.pending === d ? d : c.commit;
   const sw: Record<string, { on: boolean; pending: boolean }> = {};
@@ -737,14 +791,14 @@ function countNext(c: Count | null, resumed: boolean, w: World, names: readonly 
 /** How the line should read this copy: the counted commit and switches, a switch the document doesn't keep live, and the build as it is for no document or a read during a gap. */
 interface View {
   commit: string;
-  sw: (name: string) => "on" | "off";
+  sw: (name: string) => "on" | "off" | "not_here";
   /** Read live: the document doesn't keep it, or there is none. */
   live: (name: string) => boolean;
 }
 
-function viewOf(w: World, cnt: Count | null, blind: boolean): View {
-  const live = (n: string): "on" | "off" => (w.sw[n] === true ? "on" : "off");
-  if (blind || !cnt) return { commit: COMMITS[w.deployed]!, sw: live, live: () => true };
+function viewOf(w: World, cnt: Count | null, blind: boolean, build = w.deployed): View {
+  const live = (n: string) => readIn(w, build, n);
+  if (blind || !cnt) return { commit: COMMITS[build]!, sw: live, live: () => true };
   return { commit: COMMITS[cnt.commit]!, sw: (n) => (cnt.sw[n] ? (cnt.sw[n].on ? "on" : "off") : live(n)), live: (n) => !cnt.sw[n] };
 }
 
@@ -769,18 +823,18 @@ function kept<T>(store: WeakMap<object, Map<number, T>>, doc: DeliveryCopy | nul
 }
 
 /** nextCopy over the switches named, as observeCopy records them. Pure, so kept for siblings that ask the same. */
-function copyStepOf(doc: DeliveryCopy | null, w: World, names: readonly string[], at: number): CopyStep {
-  const key = (at * 4 + w.deployed) * 16 + bits((n) => names.includes(n)) * 4 + bits((n) => names.includes(n) && w.sw[n] === true);
+function copyStepOf(doc: DeliveryCopy | null, w: World, names: readonly string[], at: number, build: number): CopyStep {
+  const key = ((at * 4 + build) * 4 + w.lists[build]!) * 16 + bits((n) => names.includes(n)) * 4 + bits((n) => names.includes(n) && w.sw[n] === true);
   return kept(COPY_STEPS, doc, key, () => {
-    const f = factsOf(w);
+    const f = factsOf(w, build);
     return nextCopy(doc, { commit: f.commit, repo: f.repo, branch: f.branch, from: f.from, switches: Object.fromEntries(names.map((n) => [n, w.sw[n] === true])), appReads: true }, new Date(at));
   });
 }
 
 /** lineCopyOf for one read, with the world's switches and holds as the lane reads them live. Pure, so kept likewise. */
-function lineCopyFor(doc: DeliveryCopy | null, w: World, at: number): LineCopy {
-  const key = (at * 4 + w.deployed) * 16 + bits((n) => w.sw[n] === true) * 4 + bits((n) => w.held[n] === true);
-  return kept(LINE_COPIES, doc, key, () => lineCopyOf(doc, factsOf(w), new Date(at), envOf(w), (n) => w.held[n] === true));
+function lineCopyFor(doc: DeliveryCopy | null, w: World, at: number, build = w.deployed): LineCopy {
+  const key = ((at * 4 + build) * 4 + w.lists[build]!) * 16 + bits((n) => w.sw[n] === true) * 4 + bits((n) => w.held[n] === true);
+  return kept(LINE_COPIES, doc, key, () => lineCopyOf(doc, factsOf(w, build), new Date(at), envOf(w), (n) => w.held[n] === true));
 }
 
 // ---------------------------------------------------------------- the run
@@ -830,6 +884,8 @@ interface State {
   /** The merged, closed and merge checks rows written so far, by moment and pull request: each world move makes one. */
   ledger: readonly string[];
   gaps: number;
+  /** Months passed with the lane running. */
+  months: number;
   everGap: boolean;
   /** This copy's document was lost once already. */
   docLost: boolean;
@@ -864,7 +920,7 @@ function initial(world: World, check: WorkCheck | null): State {
     runIdx: 0,
     recordAt: T0,
     recSw: [],
-    swOff: { [S1]: !world.sw[S1], [S2]: !world.sw[S2] },
+    swOff: { [S1]: readIn(world, world.deployed, S1) !== "on", [S2]: readIn(world, world.deployed, S2) !== "on" },
     prevBlind: false,
     viewP: {},
     pausedUnder: false,
@@ -877,6 +933,7 @@ function initial(world: World, check: WorkCheck | null): State {
     saidWith: [null, null],
     ledger: [],
     gaps: 0,
+    months: 0,
     everGap: false,
     docLost: false,
     tags: [],
@@ -980,6 +1037,10 @@ const COVERS = [
   "truth: an on_for_users row for some brands",
   "truth: an off_for_users row held to the switches",
   "truth: the step moving into In this copy or On for users",
+  "a read after a month with the lane running",
+  "a merged pull request asked no compare for a new commit (past the line's watch)",
+  "a lane run on an instance still on the build before",
+  "a switch the task names that the build doesn't list",
 ] as const;
 type Cover = (typeof COVERS)[number];
 const cover = new Map<Cover, number>();
@@ -1007,6 +1068,7 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
   const clean = (i: number) => i >= 0 && s.lastClean[i] === s.epoch && prOf(prevD, i) !== undefined;
   if (linked.some((i) => s.world.prs[i]!.state === "draft")) reach("a draft on the line");
   if (s.world.status !== "done") reach("the task read while it isn't Done");
+  if (s.months > 0) reach("a read after a month with the lane running");
 
   // The line reads this copy as the oracle counts it.
   if (copy.commit !== view.commit) fail("model", "this copy's commit differs from the oracle's own count", `line ${commitName(copy.commit)}, oracle ${commitName(view.commit)}`);
@@ -1014,6 +1076,7 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
     const got = copy.switchOf(n).state;
     if (got !== view.sw(n)) fail("model", "a switch reads differently from the oracle's own count", `${SW_SHORT[n]}: line ${got}, oracle ${view.sw(n)}`);
     if (!blind && view.live(n)) reach("a switch read live, before this copy keeps it");
+    if (view.sw(n) === "not_here") reach("a switch the task names that the build doesn't list");
   }
 
   // (a) Nothing a gap change did writes a row or moves the check.
@@ -1094,6 +1157,9 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
     if (commit !== view.commit) fail("truth", "on_for_users row naming a commit other than the one this copy runs, as counted", `names ${commitName(commit)}, this copy counts ${commitName(view.commit)}`);
     const offSw = s.world.named.filter((n) => view.sw(n) !== "on" || !(view.live(n) ? s.world.sw[n] === true : recSw.some((sw) => sw[n] === true)));
     if (offSw.length) fail("truth", "on_for_users row though a switch the task names was off at this copy's last two readings", offSw.map((n) => SW_SHORT[n]).join(", "));
+    const k = commit === null ? -1 : COMMITS.indexOf(commit);
+    const unlisted = s.world.named.filter((n) => k < 0 || !listedIn(s.world, k, n));
+    if (unlisted.length) fail("truth", "on_for_users row naming a commit whose build doesn't list a switch the task names", `${unlisted.map((n) => SW_SHORT[n]).join(", ")} not in ${commitName(commit)}'s apphosting.yaml`);
     if (heldNow) reach("truth: an on_for_users row for some brands");
     if (x.detail.forSomeBrands !== heldNow) fail("truth", "on_for_users row whose for some brands isn't the world's", `row ${String(x.detail.forSomeBrands)}, world ${heldNow}`);
   }
@@ -1174,6 +1240,7 @@ const COMPARE_TAGS: Partial<Record<Kind, string>> = { unknown: "a commit not on 
 const TAG_OVERLAP = "Check now overlapping a lane run";
 const TAG_UNSURE = "a copy write that answered with an error";
 const TAG_RACE = "a lane run's write after Check now's";
+const TAG_BLIP = "a lane run on an instance still on the build before";
 
 /**
  * The lane didn't run for more than BASELINE_GAP_MS: every change since its last run that recorded
@@ -1191,6 +1258,7 @@ function timeOf(s: State, e: Ev): number {
   if (isWorld(e)) return s.now + CHANGE_MS;
   if (e.t === "gap") return s.now + (e.short ? SHORT_MS : GAP_MS);
   if (e.t === "copyGone") return s.now;
+  // A month's first lane run comes as any run does.
   return s.now + RUN_MS;
 }
 
@@ -1205,7 +1273,9 @@ function worldChange(s: State, e: WorldEv, at: number): State {
   const touch = touches(e, s.world, (s.task.delivery?.prs ?? []).map((p) => p.key));
   const t = inGap ? taint(s.prTaint, s.taskTaint, touch) : { pr: s.prTaint, task: s.taskTaint };
   const world = applyWorld(s.world, e, at);
-  const swOff = e.t === "toggle" && !world.sw[e.sw] ? { ...s.swOff, [e.sw]: true } : s.swOff;
+  const swOff = { ...s.swOff };
+  // A switch is off in the world once it is turned off, or the build now deployed doesn't list it.
+  for (const n of [S1, S2]) if (readIn(world, world.deployed, n) !== "on") swOff[n] = true;
   const check = e.t === "reopen" ? (s.task.check?.setBy === "measure" ? null : s.task.check) : e.t === "done" ? checkOnDone(at) : s.task.check;
   return {
     ...s,
@@ -1226,20 +1296,20 @@ function worldChange(s: State, e: WorldEv, at: number): State {
  * document keeps. The lane is back: its run is the oracle's new mark for a gap, and the oracle
  * counts the copy itself.
  */
-function recordRun(s: State, at: number, problems: Problem[]): State {
-  const names = [...new Set([...s.world.named, ...Object.keys(s.copy?.switches ?? {})])].filter((n) => BUILD_SWITCHES.has(n));
-  const c = copyStepOf(s.copy, s.world, names, at);
+function recordRun(s: State, at: number, problems: Problem[], build = s.world.deployed): State {
+  const names = [...new Set([...s.world.named, ...Object.keys(s.copy?.switches ?? {})])].filter((n) => listedIn(s.world, build, n));
+  const c = copyStepOf(s.copy, s.world, names, at, build);
   if (s.copy && c.resumed !== (s.phase === "inGap")) problems.push({ assertion: "model", what: "this copy's resumed differs from the model's gap", detail: `resumed ${c.resumed}` });
   const resumed = !s.copy || s.phase === "inGap";
   return {
     ...s,
     copy: c.copy,
-    cnt: countNext(s.cnt, resumed, s.world, names),
+    cnt: countNext(s.cnt, resumed, s.world, names, build),
     phase: "normal",
     sinceRun: [],
     runIdx: s.trace.length,
     recordAt: at,
-    recSw: [...s.recSw.slice(-1), s.world.sw],
+    recSw: [...s.recSw.slice(-1), { [S1]: readIn(s.world, build, S1) === "on", [S2]: readIn(s.world, build, S2) === "on" }],
     // A copy that starts afresh can't tell a gap from none: the lane comes back with it, so no state read before counts for (b).
     epoch: !s.copy && s.docLost ? s.epoch + 1 : s.epoch,
   };
@@ -1269,9 +1339,9 @@ function copyRead(s: State, at: number, doc: DeliveryCopy | null, problems: Prob
 }
 
 /** A run that has just recorded this copy reads it as recorded. */
-function recordedRead(s: State, at: number): ReadCopy {
-  const view = viewOf(s.world, s.cnt, false);
-  return { copy: lineCopyFor(s.copy, s.world, at), view, recSw: s.recSw, counted: view, blind: false };
+function recordedRead(s: State, at: number, build = s.world.deployed): ReadCopy {
+  const view = viewOf(s.world, s.cnt, false, build);
+  return { copy: lineCopyFor(s.copy, s.world, at, build), view, recSw: s.recSw, counted: view, blind: false };
 }
 
 /**
@@ -1319,7 +1389,7 @@ function readWrite(s: State, rc: ReadCopy, now: number, fam: Family, problems: P
   const taskTaint = s.phase === "normal" && s.world.named.every((n) => rc.view.sw(n) === rc.counted.sw(n)) ? [] : s.taskTaint;
   const ledger = out.rows.filter((x) => ONCE_MOMENTS.has(x.moment)).reduce((acc, x) => plus(acc, `${x.moment}:${x.detail.pr?.number ?? "-"}`), s.ledger);
   // What the next read's Off for users is held to: the switches off since this write, and how the line read them now.
-  const swOff = { [S1]: s.world.sw[S1] !== true, [S2]: s.world.sw[S2] !== true };
+  const swOff = { [S1]: readIn(s.world, s.world.deployed, S1) !== "on", [S2]: readIn(s.world, s.world.deployed, S2) !== "on" };
   const viewP = Object.fromEntries(s.world.named.map((n) => [n, rc.view.sw(n)]));
   return {
     ...s,
@@ -1349,6 +1419,17 @@ function step(s0: State, e: Ev, fam: Family): Outcome | null {
   if (isWorld(e)) return { next: worldChange(s, e, at), problems: [] };
   if (e.t === "gap") {
     return { next: { ...traced(s, { e, w: s.world }), now: at, gaps: s.gaps + 1, pausedUnder: s.phase === "normal" && e.short === true, last: e }, problems: [] };
+  }
+  if (e.t === "month") {
+    // The lane runs all month and records this copy each time (taken here every 20 hours, the same
+    // reading), nothing changes in the world, and the task isn't read: its line ends the month past
+    // its 30 day watch of On for users, and a merge 90 days old leaves its watch too.
+    const problems: Problem[] = [];
+    let st = traced({ ...s, last: e }, { e, w: s.world });
+    const end = s.now + MONTH_MS;
+    for (let t = at; t < end; t += MONTH_STEP_MS) st = recordRun(st, t, problems);
+    st = recordRun(st, end, problems);
+    return { next: { ...st, now: end, pausedUnder: false, months: s.months + 1 }, problems };
   }
   if (e.t === "copyGone") {
     if (!s.everGap) reach("this copy's document lost before any gap");
@@ -1401,6 +1482,13 @@ function step(s0: State, e: Ev, fam: Family): Outcome | null {
   if (e.t === "run" || e.t === "left") {
     st = recordRun(st, at, problems);
     rc = recordedRead(st, at);
+  } else if (e.t === "blip") {
+    // A lane run on an instance still on the build before the last rollout or rollback: it records
+    // and reads this copy with that build's commit and switch list.
+    const build = st.world.before!;
+    reach("a lane run on an instance still on the build before");
+    st = recordRun({ ...st, tags: plus(st.tags, TAG_BLIP) }, at, problems, build);
+    rc = recordedRead(st, at, build);
   } else if (e.t === "unsure") {
     // Its copy write went through but answered with an error: the lane's catch keeps the copy it
     // read before the write, while the document now holds what the run recorded.
@@ -1489,13 +1577,15 @@ const mergedBefore = (): PrWorld => ({ state: "merged", mergedAt: T0 - 5 * DAY, 
 const one = (switches: string[], linkable: number[] = [], nameable?: string[]): Family => ({ prs: 1, switches, linkable, ...(nameable ? { nameable } : {}) });
 const two = (switches: string[], linkable: number[] = [1]): Family => ({ prs: 2, switches, linkable });
 /** The task names every switch in `sw` unless `named` says otherwise; `order` is the link order, linked ones in index order by default. */
-const world = (prs: PrWorld[], linked: boolean[], sw: Record<string, boolean>, commits: number[][] = [[]], opts: { named?: string[]; order?: number[] } = {}): World => ({
+const world = (prs: PrWorld[], linked: boolean[], sw: Record<string, boolean>, commits: number[][] = [[]], opts: { named?: string[]; order?: number[]; lists?: number[] } = {}): World => ({
   prs: [...prs, open()].slice(0, 2),
   order: opts.order ?? [0, 1].filter((i) => linked[i] === true),
   sw,
   named: opts.named ?? Object.keys(sw),
   commits,
   deployed: commits.length - 1,
+  lists: opts.lists ?? [3, 3, 3],
+  before: null,
   held: {},
   status: "done",
   closedAt: T0 - 2 * DAY,
@@ -1552,6 +1642,31 @@ const UNSAID_SETUPS: Setup[] = [
   { name: "#118 On for users observed, S1 on", family: one([S1]), world: world([open()], [true], { [S1]: true }), events: [RUN, { t: "merge", pr: 0, checks: "passing" }, { t: "deploy" }, RUN, RUN], depth: 6, maxGaps: 1, faults: UNSAID_FAULTS },
   { name: "#118 open, S1 on", family: one([S1]), world: world([open()], [true], { [S1]: true }), events: [RUN, RUN], depth: 5, maxGaps: 1, faults: UNSAID_FAULTS },
   { name: "#118 in this copy (C2), C1 without it, S1 on", family: one([S1]), world: world([mergedBefore()], [true], { [S1]: true }, [[], [0]]), events: [RUN, RUN], depth: 6, maxGaps: 1, faults: UNSAID_FAULTS },
+];
+
+/**
+ * Past the line's watch (ADR-0038 decision 3): a merge 90 days old, and On for users 30 days from
+ * the latest time it went on, ask no compare for a new commit unless the code holds the step. No
+ * other setup lives long enough to reach either.
+ */
+const MERGED_88_DAYS = (): PrWorld => ({ state: "merged", mergedAt: T0 - 88 * DAY, checks: "passing" });
+const ON_THEN_MONTH: Ev[] = [RUN, { t: "merge", pr: 0, checks: "passing" }, { t: "deploy" }, RUN, RUN, { t: "month" }];
+/**
+ * Builds whose apphosting.yaml lists different switches: a rollout that adds S2 (a feature's switch
+ * arriving with its code) or a rollback that drops it, and a lane run on an instance still on the
+ * build before, as during any rollout.
+ */
+const LIST_SETUPS: Setup[] = [
+  { name: "#118 in this copy (C1, its build lists S1 only), S1 and S2 on and named, C2 adds S2", family: { ...one([S1, S2]), blips: true }, world: world([mergedBefore()], [true], { [S1]: true, [S2]: true }, [[0]], { lists: [1, 3, 3] }), events: [RUN, RUN], depth: 4, maxGaps: 1, faults: ONE_FAULT },
+  { name: "#118 On for users in C2 (its build lists S1 and S2), C1 lists S1 only, S1 and S2 on and named", family: { ...one([S1, S2]), blips: true }, world: world([mergedBefore()], [true], { [S1]: true, [S2]: true }, [[0], [0]], { lists: [1, 3, 3] }), events: [RUN, RUN], depth: 4, maxGaps: 1, faults: ONE_FAULT },
+];
+
+const WATCH_SETUPS: Setup[] = [
+  { name: "#118 in this copy (C2), C1 without it, S1 off and may be unnamed, merged 88 days ago", family: one([S1], [], [S1]), world: world([MERGED_88_DAYS()], [true], { [S1]: false }, [[], [0]]), events: [RUN, RUN], depth: 5, maxGaps: 1, faults: ONE_FAULT },
+  { name: "#118 in this copy (C2), C1 without it, S1 off, merged 88 days ago, #119 may be linked", family: two([S1]), world: world([MERGED_88_DAYS(), open()], [true, false], { [S1]: false }, [[], [0]]), events: [RUN, RUN], depth: 4, maxGaps: 1, faults: ONE_FAULT },
+  { name: "#118 On for users observed, S1 on, S2 off and may be named, a month may pass", family: { ...one([S1], [], [S2]), months: true }, world: world([open()], [true], { [S1]: true, [S2]: false }, [[]], { named: [S1] }), events: [RUN, { t: "merge", pr: 0, checks: "passing" }, { t: "deploy" }, RUN, RUN], depth: 5, maxGaps: 1, faults: ONE_FAULT },
+  { name: "#118 On for users observed (C2, C1 without it) a month ago, S1 on, S2 off and may be named", family: one([S1], [], [S2]), world: world([open()], [true], { [S1]: true, [S2]: false }, [[]], { named: [S1] }), events: ON_THEN_MONTH, depth: 5, maxGaps: 1, faults: ONE_FAULT },
+  { name: "#118 On for users observed (C2) a month ago, rolled back to C1 without it during a gap, the lane back, S1 on, S2 off and may be named", family: one([S1], [], [S2]), world: world([open()], [true], { [S1]: true, [S2]: false }, [[]], { named: [S1] }), events: [...ON_THEN_MONTH, { t: "gap" }, { t: "rollback" }, RUN], depth: 4, maxGaps: 1, faults: ONE_FAULT },
 ];
 
 // ---------------------------------------------------------------- enumeration
@@ -1658,6 +1773,7 @@ function eventsFor(s: State, setup: Setup, left: number): Ev[] {
   if (recordMoves(s)) reads.push({ t: "overlap" }, ...(leaf ? [] : [{ t: "unsure" as const }]));
   if (setup.walk) reads.push({ t: "checkNow", lost: true });
   if (fam.races) for (const x of githubEvents(s, fam)) reads.push({ t: "race", x });
+  if (fam.blips && s.world.before !== null && s.world.before !== s.world.deployed) reads.push({ t: "blip" });
   const faults = leaf && linked.length === 1 ? leafFaults(setup.faults) : setup.faults;
   const nowFaults = leaf && linked.length === 1 ? leafFaults(setup.nowFaults ?? []) : (setup.nowFaults ?? []);
   for (const i of linked) for (const f of faults) reads.push({ t: "run", fault: { pr: i, ...f } });
@@ -1669,6 +1785,7 @@ function eventsFor(s: State, setup: Setup, left: number): Ev[] {
     // A gap of 3 days, or a pause just under BASELINE_GAP_MS that the events after it may take over.
     if (s.gaps < setup.maxGaps && s.last?.t !== "gap") out.push({ t: "gap" }, ...(setup.short ? [{ t: "gap" as const, short: true as const }] : []));
     if (!s.docLost && s.copy) out.push({ t: "copyGone" });
+    if (fam.months && s.months < 1 && s.last?.t !== "gap") out.push({ t: "month" });
     out.push({ t: "left" });
   }
   return [...out, ...reads];
@@ -1707,7 +1824,7 @@ function walk(setup: Setup, seed: number, length: number) {
   };
   let s = warm(setup);
   const setupLen = s.trace.length;
-  const family: Family = { ...setup.family, status: true, holdable: setup.family.switches, drafts: true, races: true };
+  const family: Family = { ...setup.family, status: true, holdable: setup.family.switches, drafts: true, races: true, ...(LIST_SETUPS.includes(setup) ? { blips: true as const } : {}), ...(WATCH_SETUPS.includes(setup) ? { months: true as const } : {}) };
   const roomy: Setup = { ...setup, family, maxGaps: 2, faults: ALL_FAULTS, nowFaults: ALL_FAULTS, short: true, walk: true };
   for (let n = length; n > 0; n -= 1) {
     // A kind of event first (a world change, a gap, a read, a read that fails...), then one of that kind, so faults don't crowd out the rest.
@@ -1774,9 +1891,28 @@ describe("the gap baseline invariant over every short sequence", () => {
     }, 120_000);
   }
 
+  for (const setup of LIST_SETUPS) {
+    it(`holds through builds that list different switches, from: ${setup.name}`, () => {
+      met = new Map();
+      const s = warm(setup);
+      explore(s, setup, s.trace.length, setup.depth);
+      expect(metList()).toEqual([]);
+    }, 120_000);
+  }
+
+  for (const setup of WATCH_SETUPS) {
+    it(`holds past the line's watch, from: ${setup.name}`, () => {
+      met = new Map();
+      const s = warm(setup);
+      explore(s, setup, s.trace.length, setup.depth);
+      expect(metList()).toEqual([]);
+    }, 120_000);
+  }
+
   it("holds over longer seeded walks", () => {
     met = new Map();
-    for (let n = 0; n < WALKS; n += 1) walk(SETUPS[n % SETUPS.length]!, n + 1, WALK_LENGTH);
+    const all = [...SETUPS, ...WATCH_SETUPS, ...LIST_SETUPS];
+    for (let n = 0; n < WALKS; n += 1) walk(all[n % all.length]!, n + 1, WALK_LENGTH);
     expect(metList()).toEqual([]);
   }, 120_000);
 

@@ -294,27 +294,35 @@ describe("working out a brand's suggestions", () => {
     for (const l of COMPETITOR_LISTS.slice(1)) expect(db.collectionCalls(l), l).toBe(0);
   });
 
-  it("leaves out competitors the brand strategy knows but doesn't watch, unless marked Not a competitor", async () => {
+  it("leaves out competitors a person kept on the strategy, never a finder suggestion nobody kept", async () => {
     const at = "2026-11-01T00:00:00.000Z";
-    const rival = (name: string, site: string | null, from: "finder" | "watched" | "person" = "finder") => ({ name, site, from });
+    const rival = (name: string, site: string | null, from: "finder" | "watched" | "person" = "finder", ticked = false) => ({ name, site, from, ticked });
     const strategy = {
       tenantId: "ten_A",
       rev: 2,
-      draft: { at, competitorGroups: [{ kind: "most", competitors: [rival("Rival Finds", "www.rival-finds.example"), rival("Move Better", "move-better.example"), rival("A spreadsheet", null)] }] },
-      approved: { at, competitorGroups: [{ kind: "big", competitors: [rival("Big Rival", "https://big-rival.example/", "person")] }], ungrouped: [rival("Old Rival", "old-rival.example", "watched")] },
+      draft: {
+        at,
+        competitorGroups: [
+          // The finder listed a big publisher nobody kept: still a publisher to suggest.
+          { kind: "big", competitors: [rival("Health Weekly", "www.health-weekly.example")] },
+          { kind: "most", competitors: [rival("Rival Finds", "www.rival-finds.example", "finder", true), rival("Move Better", "move-better.example", "finder", true), rival("A spreadsheet", null, "person")] },
+        ],
+      },
+      approved: { at, competitorGroups: [{ kind: "big", competitors: [rival("Big Rival", "https://big-rival.example/", "person"), rival("Old Finder Pick", "old-pick.example")] }], ungrouped: [rival("Old Rival", "old-rival.example", "watched")] },
       finder: { notCompetitors: [{ name: "Move Better Blog", site: "move-better.example" }], monitoredFinds: [{ name: "Monitored", site: "monitored.example" }], fullRuns: [] },
     };
     db.seed("brand_strategy", "bst_ten_A", strategy);
     // Each of them shows up in Google's top 10 for 3 questions.
-    const sites = ["rival-finds.example", "big-rival.example", "old-rival.example", "monitored.example", "move-better.example", "health-desk.example"];
+    const sites = ["health-weekly.example", "rival-finds.example", "big-rival.example", "old-pick.example", "old-rival.example", "monitored.example", "move-better.example"];
     ["q1", "q2", "q3"].forEach((q) => db.seed("brand_signals", `sig_ten_A_${q}`, { tenantId: "ten_A", status: "ready", readyAt: "2026-11-20T00:00:00.000Z", lookupMonth: "2026-11", ...lookup(q, sites.map((x) => ({ url: `https://${x}/a` }))) }));
     const parsed = (await import("@/lib/brandStrategy/store")).parseBrandStrategy({ id: "bst_ten_A", ...strategy });
     expect(parsed?.draft).not.toBeNull();
+    // Kept: ticked, added by a person, watched, or pressed Monitor on; Not a competitor wins over a tick.
     expect(strategyCompetitorSites(parsed).sort()).toEqual(["big-rival.example", "monitored.example", "old-rival.example", "rival-finds.example"]);
     expect(strategyCompetitorSites(null)).toEqual([]);
     const kept = await computeSuggestions(A, brand("ten_A"), deps);
-    // Same Google count: the one marked Not a competitor comes first.
-    expect(kept.map((s) => s.site)).toEqual(["move-better.example", "health-desk.example"]);
+    // Same Google count: the one marked Not a competitor comes first, then by site.
+    expect(kept.map((s) => s.site)).toEqual(["move-better.example", "health-weekly.example", "old-pick.example"]);
     expect(db.writeCountFor("brand_strategy", "bst_ten_A")).toBe(0);
   });
 

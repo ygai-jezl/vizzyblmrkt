@@ -9,7 +9,7 @@ import { queryKey, readyFindings } from "@/lib/signals/store";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandSignal } from "@/lib/types/brandSignal";
-import type { BrandStrategyDoc } from "@/lib/types/brandStrategy";
+import { isKeptCompetitor, type BrandStrategyDoc } from "@/lib/types/brandStrategy";
 import type { Tenant } from "@/lib/types/tenant";
 import { isStoredSite, PRESS_SIGNAL_LIMITS as LIMITS, type PressSignals, type PublisherSuggestion, type SuggestionEvidence } from "@/lib/types/pressSignals";
 import { isPlatform } from "./platforms";
@@ -36,8 +36,8 @@ import { aiAnswersText, googleOverviewText, googleTopText, NOT_COMPETITOR_TEXT }
  *
  * Left out: the brand's own sites (its brand map site, its origins and domains), the competitors it
  * watches (their sites only, read from the competitors list and never written; no other competitor
- * list is read), the competitors its strategy knows though it doesn't watch them (unless marked Not a
- * competitor since), the publishers it watches, the sites it dismissed and big platforms
+ * list is read), the competitors a person kept on its strategy though it doesn't watch them (never a
+ * finder suggestion nobody kept, and never one marked Not a competitor), the publishers it watches, the sites it dismissed and big platforms
  * (platforms.ts). Sites are compared by registrable domain, so www and subdomains count as the site.
  * Ranked by AI answers citations, then Google questions, then Not a competitor; the top 10 are kept
  * in `press_signals`, never on the brand strategy or the brand map. No model is called.
@@ -267,16 +267,17 @@ async function competitorSites(ctx: TenantContext, deps: SuggestDeps): Promise<s
 }
 
 /**
- * The sites of the competitors the brand strategy knows, watched or not: in its draft and its
- * approved copy (in their groups and ungrouped, the finder's suggestions among them), and those a
- * person pressed Monitor on, less any marked Not a competitor. Pure.
+ * The sites of the competitors a person kept on the brand strategy, watched or not: in its draft and
+ * its approved copy, those ticked, added by a person or already watched (isKeptCompetitor), and those
+ * a person pressed Monitor on; never a finder suggestion nobody kept (the finder may list a big
+ * publisher), and never one marked Not a competitor. Pure.
  */
 export function strategyCompetitorSites(doc: Pick<BrandStrategyDoc, "draft" | "approved" | "finder"> | null): string[] {
   if (!doc) return [];
   const siteOfEntry = (c: { site: string | null }) => (c.site ? siteOf(c.site) : "");
   const notCompetitors = new Set(doc.finder.notCompetitors.map(siteOfEntry).filter(Boolean));
-  const known = [doc.draft, doc.approved].flatMap((s) => (s ? [...s.competitorGroups.flatMap((g) => g.competitors), ...s.ungrouped] : []));
-  return [...new Set([...known, ...doc.finder.monitoredFinds].map(siteOfEntry))].filter((site) => site && !notCompetitors.has(site));
+  const kept = [doc.draft, doc.approved].flatMap((s) => (s ? [...s.competitorGroups.flatMap((g) => g.competitors), ...s.ungrouped] : [])).filter(isKeptCompetitor);
+  return [...new Set([...kept, ...doc.finder.monitoredFinds].map(siteOfEntry))].filter((site) => site && !notCompetitors.has(site));
 }
 
 /** The brand's own sites: its brand map site and origins (ownHostsOf), and the domains its record vouches for. */

@@ -152,6 +152,10 @@ describe("deliveryView", () => {
     const kept = at({ state: "here", since: T1, comparedWith: SHA, why: "compare_off" }, "on_for_users", { onForUsersAt: T1, onForUsersObserved: true });
     expect(kept.step).toBe("On for users");
     expect(kept.prs[0]!.notes).not.toContainEqual({ text: DELIVERY_WORDS.compareOff, tone: "info" });
+    // Nor for code a compare placed as not yet: a public repository GitHub only rate limited still waits for this copy.
+    const waiting = at({ state: "not_yet", since: T1, comparedWith: SHA, why: "compare_off", triedWith: SHA, retryAt: T1 }, "merged");
+    expect(waiting.prs[0]!.notes).not.toContainEqual({ text: DELIVERY_WORDS.compareOff, tone: "info" });
+    expect(waiting.prs[0]!.rungs[4]).toMatchObject({ state: "now", note: DELIVERY_WORDS.notYet });
   });
 
   it("ends another repo's line at Merged, and says why once it merges", () => {

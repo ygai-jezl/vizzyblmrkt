@@ -36,7 +36,8 @@ import {
  * - A measure's check that isn't due moves to look from On for users, once, in the same write as the
  *   on_for_users row, and only ever later.
  * - A pull request's title (and its stamp) is cleared 30 days after access to it ends, or at once
- *   when the brand that read it no longer works under the task's organisation.
+ *   when the brand that read it no longer works under the task's organisation. A line with nothing
+ *   more to read on GitHub still looks at access once a day while it keeps a title.
  */
 
 const MINUTE = 60_000;
@@ -65,6 +66,8 @@ export const DELIVERY_CADENCE = {
 
 /** Reads that fail because of access, whose titles are cleared once access has been gone 30 days. */
 const ACCESS_ENDED: ReadonlySet<DeliveryReadWhy> = new Set(["no_app", "classic", "not_installed", "permission"]);
+/** Access failures YouGrow can see have ended from what it keeps, with no GitHub call. */
+const ENDS_WITHOUT_GITHUB: ReadonlySet<DeliveryReadWhy> = new Set(["no_app", "classic", "not_installed"]);
 /** Reads that fail because of access or setup, tried again after a day. */
 const DAILY_RETRY: ReadonlySet<DeliveryReadWhy> = new Set(["no_app", "classic", "gitlab", "app_missing", "permission", "not_installed", "not_found"]);
 const STEP_ORDER: readonly DeliveryStep[] = ["building", "in_review", "merged", "in_this_copy", "on_for_users"];
@@ -107,6 +110,11 @@ export interface PrFetch {
   here?: { result: CompareHere; comparedWith: string };
   /** An answer that went through with few requests left: no read before this time. */
   slowDownUntil?: string | null;
+  /**
+   * Nothing to read on GitHub, and access looked fine from what YouGrow keeps (the brand's App
+   * connection lists the repo; `accepted` is the connection's note on the installation's reads).
+   */
+  reached?: { accepted: boolean | null };
 }
 
 export type LineTask = Pick<WorkTask, "ref" | "typedLinks" | "status" | "closedAt" | "check" | "measure" | "delivery">;
@@ -266,6 +274,10 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
     // Not read this run: only what this copy says moves (where the code is when this copy's commit is unknown).
     const here = hereAfter(link, pr, undefined, input.copy, at);
     return { pr: here === pr.here ? pr : { ...pr, here }, rows, firstRead };
+  }
+  // Access is back, as far as YouGrow can tell without GitHub: the wait it named is over.
+  if (fetched.reached && !pr.read.ok && (ENDS_WITHOUT_GITHUB.has(pr.read.why) || (pr.read.why === "permission" && fetched.reached.accepted === true))) {
+    pr.read = { ok: true };
   }
   const got = fetched.pull !== undefined || fetched.checks !== undefined || fetched.here !== undefined;
   if (got) pr.read = { ok: true };
@@ -464,5 +476,8 @@ export function nextDelivery(input: LineInput): LineOutcome {
     if (n !== null && slow !== null) n = later(n, slow);
     if (n !== null && (nextAt === null || n < nextAt)) nextAt = n;
   }
+  // Nothing more to read, but a title is kept: access is looked at once a day, with no GitHub
+  // call, so the title is cleared 30 days after access ends. The line stops once none is kept.
+  if (nextAt === null && prs.some((p) => p.title !== null)) nextAt = iso(now.getTime() + DELIVERY_CADENCE.accessRetryMs);
   return { delivery, rows, nextAt, moveCheck };
 }

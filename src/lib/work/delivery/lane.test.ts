@@ -432,6 +432,44 @@ describe("which connection reads a task", () => {
     expect(repoCalls()).toEqual([]);
   });
 
+  it("clears a finished pull request's title 30 days after the brand disconnects, with no GitHub call, then stops", async () => {
+    gh.pulls.set("hearth/ovens#5", { ...mergedPull(), title: "Oven timers" });
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    const t = await addTask({ organisationId: HEARTH_ORG, brandId: HEARTH, addedFrom: HEARTH, region: "asia", typedLinks: [PR(5, "hearth/ovens")] });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "merged", prs: [{ title: "Oven timers", checks: { settledAt: NOW.toISOString() } }] });
+    // Nothing more to read on GitHub: access is looked at once a day while the title is kept.
+    const day = 24 * 3_600_000;
+    expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + day).toISOString());
+    gh.calls = [];
+    await lane({ now: () => new Date(NOW.getTime() + day) });
+    expect(repoCalls()).toEqual([]);
+    expect(stored(t).delivery?.prs[0]).toMatchObject({ title: "Oven timers", read: { ok: true } });
+
+    // The brand disconnects GitHub: seen the next day, cleared 30 days on.
+    tenant(HEARTH, "asia", null, null);
+    await lane({ now: () => new Date(NOW.getTime() + 2 * day) });
+    expect(stored(t).delivery?.prs[0]).toMatchObject({ title: "Oven timers", read: { ok: false, why: "no_app" } });
+    await lane({ now: () => new Date(NOW.getTime() + 32 * day) });
+    expect(stored(t).delivery?.prs[0]).toMatchObject({ state: "merged", title: null, stamped: null });
+    expect(stored(t).deliveryNextAt).toBeNull();
+    expect(repoCalls()).toEqual([]);
+  });
+
+  it("clears a finished pull request's title at once when its brand leaves the organisation", async () => {
+    gh.pulls.set("hearth/ovens#5", { ...mergedPull(), title: "Oven timers" });
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    const t = await addTask({ organisationId: HEARTH_ORG, brandId: HEARTH, addedFrom: HEARTH, region: "asia", typedLinks: [PR(5, "hearth/ovens")] });
+    await lane();
+    expect(stored(t).delivery?.prs[0]?.title).toBe("Oven timers");
+    // Hearth Bakery joins another organisation: its Work is kept there now.
+    tenant(HEARTH, "asia", "org_bakeries", app(9, [{ id: 201, fullPath: "hearth/ovens" }]));
+    org("org_bakeries", [HEARTH]);
+    await lane({ now: () => new Date(NOW.getTime() + 24 * 3_600_000) });
+    expect(stored(t).delivery?.prs[0]).toMatchObject({ state: "merged", title: null, stamped: null });
+    expect(stored(t).deliveryNextAt).toBeNull();
+  });
+
   it("passes over a suspended brand's task for a day, with no GitHub call", async () => {
     tenant(HEARTH, "asia", null, app(9, [{ id: 201, fullPath: "hearth/ovens" }]), { status: "suspended" });
     const t = await addTask({ organisationId: HEARTH_ORG, brandId: HEARTH, addedFrom: HEARTH, region: "asia", typedLinks: [PR(5, "hearth/ovens")] });

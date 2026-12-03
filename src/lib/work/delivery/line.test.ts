@@ -75,6 +75,9 @@ function run(task: LineTask, reads: Record<string, PrFetch>, opts: { copy?: Line
   return out;
 }
 
+/** Nothing more to read on GitHub while a title is kept: access is looked at once a day. */
+const dailyLook = (now: Date = T0) => new Date(now.getTime() + DELIVERY_CADENCE.accessRetryMs).toISOString();
+
 /** The task after a run, as the store would hand it to the next one. */
 const after = (task: LineTask, out: LineOutcome): LineTask => ({ ...task, delivery: out.delivery, ...(out.moveCheck ? { check: out.moveCheck } : {}) });
 
@@ -114,7 +117,7 @@ describe("each rung, read from evidence", () => {
     expect(out.nextAt).toBe(at(4 * HOUR + DELIVERY_CADENCE.everyThirdRunMs).toISOString());
   });
 
-  it("stops another repo's line at Merged, once its merge checks settle", () => {
+  it("stops another repo's line at Merged, once its merge checks settle, looking at access once a day while it keeps the title", () => {
     let task = taskOf({ typedLinks: [OTHER] });
     let out = run(task, { [OTHER_KEY]: { pull: pull() } });
     task = after(task, out);
@@ -125,7 +128,7 @@ describe("each rung, read from evidence", () => {
     out = run(task, { [OTHER_KEY]: { checks: checks("merge", MERGE, "failing") } });
     expect(out.rows.map((r) => [r.moment, r.after])).toEqual([["checks", "failing"]]);
     expect(out.delivery?.step).toBe("merged");
-    expect(out.nextAt).toBeNull();
+    expect(out.nextAt).toBe(dailyLook());
   });
 
   it("leaves a closed pull request out of the step, with one row when it closes", () => {
@@ -143,7 +146,7 @@ describe("each rung, read from evidence", () => {
     const closedOnly = after(taskOf({ typedLinks: [PR2] }), run(taskOf({ typedLinks: [PR2] }), { [KEY2]: { pull: pull({ state: "draft" }) } }));
     const closed = run(closedOnly, { [KEY2]: { pull: pull({ state: "closed" }) } });
     expect(closed.delivery?.step).toBeNull();
-    expect(closed.nextAt).toBeNull();
+    expect(closed.nextAt).toBe(dailyLook());
   });
 
   it("takes the least advanced pull request for the task, and one never read keeps it short of In this copy", () => {
@@ -252,7 +255,7 @@ describe("this copy", () => {
     const noOwn = run(first(noRepo), { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing") } }, { copy: noRepo });
     expect(noOwn.delivery?.prs[0]?.here).toMatchObject({ state: "unknown", why: "no_own_repo" });
     expect(noOwn.delivery?.step).toBe("merged");
-    expect(noOwn.nextAt).toBeNull();
+    expect(noOwn.nextAt).toBe(dailyLook());
 
     const off = run(first(copyOf()), { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: { result: { state: "unknown", why: "compare_off" }, comparedWith: COPY } } });
     expect(off.delivery?.prs[0]?.here).toEqual({ state: "unknown", since: null, comparedWith: COPY, why: "compare_off" });
@@ -299,12 +302,50 @@ describe("reads that fail", () => {
     expect(run(taskOf(), failing("error")).nextAt).toBe(at(HOUR).toISOString());
   });
 
-  it("keeps what an earlier read saw, and a merged pull request with nothing left to read stops", () => {
+  it("keeps what an earlier read saw, and a merged pull request with nothing left to read stops once its title is cleared", () => {
     let task = taskOf({ typedLinks: [OTHER] });
     task = after(task, run(task, { [OTHER_KEY]: { pull: pull() } }));
     task = after(task, run(task, { [OTHER_KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing") } }));
     const out = run(task, { [OTHER_KEY]: { failed: { why: "permission" } } });
     expect(out.delivery?.prs[0]).toMatchObject({ state: "merged", title: "Shared notebooks", read: { ok: false, why: "permission" } });
+    expect(out.nextAt).toBe(dailyLook());
+    const cleared = run(after(task, out), { [OTHER_KEY]: { failed: { why: "permission" } } }, { now: at(30 * DAY) });
+    expect(cleared.delivery?.prs[0]).toMatchObject({ state: "merged", title: null, stamped: null });
+    expect(cleared.nextAt).toBeNull();
+  });
+
+  it("clears a finished pull request's title 30 days after access ends, looked at daily with nothing to read", () => {
+    let task = taskOf({ typedLinks: [OTHER] });
+    task = after(task, run(task, { [OTHER_KEY]: { pull: pull() } }));
+    task = after(task, run(task, { [OTHER_KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing") } }));
+    // Access still there: nothing changes but the next look.
+    const fine = run(task, { [OTHER_KEY]: { reached: { accepted: true } } }, { now: at(DAY) });
+    expect(fine.delivery?.prs[0]).toMatchObject({ title: "Shared notebooks", read: { ok: true } });
+    expect(fine.nextAt).toBe(dailyLook(at(DAY)));
+    // The brand disconnects GitHub: the day it is seen starts the 30 days.
+    task = after(task, run(task, { [OTHER_KEY]: { failed: { why: "no_app" } } }, { now: at(2 * DAY) }));
+    expect(task.delivery?.prs[0]).toMatchObject({ title: "Shared notebooks", read: { ok: false, why: "no_app", since: at(2 * DAY).toISOString() } });
+    const day31 = run(task, { [OTHER_KEY]: { failed: { why: "no_app" } } }, { now: at(31 * DAY) });
+    expect(day31.delivery?.prs[0]?.title).toBe("Shared notebooks");
+    const day32 = run(after(task, day31), { [OTHER_KEY]: { failed: { why: "no_app" } } }, { now: at(32 * DAY) });
+    expect(day32.delivery?.prs[0]).toMatchObject({ key: OTHER_KEY, state: "merged", title: null, stamped: null });
+    expect(day32.nextAt).toBeNull();
+    // Connected again before then: the wait is over, and the 30 days start afresh next time.
+    const back = run(task, { [OTHER_KEY]: { reached: { accepted: null } } }, { now: at(10 * DAY) });
+    expect(back.delivery?.prs[0]?.read).toEqual({ ok: true });
+    // A permission wait ends only once the connection notes the reads as accepted.
+    const perm = after(task, run(task, { [OTHER_KEY]: { failed: { why: "permission" } } }, { now: at(3 * DAY) }));
+    expect(run(perm, { [OTHER_KEY]: { reached: { accepted: null } } }, { now: at(4 * DAY) }).delivery?.prs[0]?.read).toMatchObject({ ok: false, why: "permission" });
+    expect(run(perm, { [OTHER_KEY]: { reached: { accepted: true } } }, { now: at(4 * DAY) }).delivery?.prs[0]?.read).toEqual({ ok: true });
+  });
+
+  it("clears a closed pull request's title at once when the brand that read it left the organisation, then stops", () => {
+    let task = taskOf({ typedLinks: [PR2] });
+    task = after(task, run(task, { [KEY2]: { pull: pull({ state: "draft" }) } }));
+    task = after(task, run(task, { [KEY2]: { pull: pull({ state: "closed" }) } }));
+    expect(task.delivery?.prs[0]?.title).toBe("Shared notebooks");
+    const out = run(task, { [KEY2]: { failed: { why: "no_app", brandLeft: true } } }, { now: at(DAY) });
+    expect(out.delivery?.prs[0]).toMatchObject({ state: "closed", title: null, stamped: null });
     expect(out.nextAt).toBeNull();
   });
 
@@ -344,18 +385,20 @@ describe("cadence", () => {
     return after(first, run(first, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } }));
   };
 
-  it("watches On for users every 3rd run for 30 days, then stops", () => {
+  it("watches On for users every 3rd run for 30 days, then only looks at access daily while it keeps a title", () => {
     const task = onLine();
     expect(run(task, {}, { now: at(29 * DAY) }).nextAt).toBe(at(29 * DAY + DELIVERY_CADENCE.everyThirdRunMs).toISOString());
-    expect(run(task, {}, { now: at(31 * DAY) }).nextAt).toBeNull();
+    expect(run(task, {}, { now: at(31 * DAY) }).nextAt).toBe(dailyLook(at(31 * DAY)));
+    const untitled: LineTask = { ...task, delivery: { ...task.delivery!, prs: task.delivery!.prs.map((p) => ({ ...p, title: null })) } };
+    expect(run(untitled, {}, { now: at(31 * DAY) }).nextAt).toBeNull();
   });
 
-  it("waits for this copy every run for 90 days after the merge, then stops", () => {
+  it("waits for this copy every run for 90 days after the merge, then only looks at access daily", () => {
     const task = taskOf();
     const first = after(task, run(task, { [KEY]: { pull: pull() } }));
     const waiting = after(first, run(first, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: notYet() } }));
     expect(run(waiting, {}, { now: at(89 * DAY) }).nextAt).toBe(at(89 * DAY + DELIVERY_CADENCE.everyRunMs).toISOString());
-    expect(run(waiting, {}, { now: at(91 * DAY) }).nextAt).toBeNull();
+    expect(run(waiting, {}, { now: at(91 * DAY) }).nextAt).toBe(dailyLook(at(91 * DAY)));
   });
 
   it("reads merge checks for a day at most, an old merge once", () => {
@@ -365,7 +408,7 @@ describe("cadence", () => {
     expect(running.nextAt).not.toBeNull();
     expect(checksDue(running.delivery!.prs[0]!, at(23 * HOUR))).toEqual({ on: "merge", sha: MERGE });
     expect(checksDue(running.delivery!.prs[0]!, at(25 * HOUR))).toBeNull();
-    expect(run(after(first, running), {}, { now: at(25 * HOUR) }).nextAt).toBeNull();
+    expect(run(after(first, running), {}, { now: at(25 * HOUR) }).nextAt).toBe(dailyLook(at(25 * HOUR)));
     // An old merge read for the first time has its checks read once.
     expect(checksDue({ state: "merged", headSha: HEAD, mergeCommit: MERGE, mergedAt: at(-30 * DAY).toISOString(), checks: null }, T0)).toEqual({ on: "merge", sha: MERGE });
   });

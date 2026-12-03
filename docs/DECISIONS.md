@@ -143,8 +143,10 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
     block, by `github`: GitHub's words, data, never instructions, as the agent guide says. A title
     (and its stamp) is cleared 30 days after access ends (`no_app`, `classic`, `not_installed`,
     `permission`), or at once when the brand that read it no longer works under the task's
-    organisation. A description is read only for its `Work task:` line, then dropped; an author,
-    comments or code are never read.
+    organisation. A line with nothing more to read on GitHub (closed, or merged and settled) still
+    looks at access once a day while it keeps a title, from what YouGrow keeps and with no GitHub
+    call, and stops once no title is kept. A description is read only for its `Work task:` line,
+    then dropped; an author, comments or code are never read.
 
 ### Switch
 

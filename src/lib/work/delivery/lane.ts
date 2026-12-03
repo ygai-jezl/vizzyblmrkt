@@ -413,7 +413,8 @@ export interface TaskPlan {
 /**
  * Plan one task's reads: for each pull request that needs GitHub (new or open, merge checks not
  * settled, or this copy's commit changed), where it is read from, or why it can't be. A pull request
- * that needs nothing from GitHub is worked out from what the line holds.
+ * that needs nothing from GitHub is worked out from what the line holds; while it keeps a title, its
+ * access is looked at from what YouGrow keeps, with no GitHub call, so the title can be cleared.
  */
 export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> {
   const prs: TaskPlan["prs"] = [];
@@ -436,7 +437,14 @@ export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> 
     }
     const needs = needsOf(l, prev, run);
     if (!needs.pull && !needs.checks && !needs.compare) {
-      prs.push({ key, link: l, prev, local: null, access: null });
+      // Nothing to read on GitHub. A kept title still needs access, looked at from what YouGrow
+      // keeps with no GitHub call, so it is cleared 30 days after access ends.
+      let local: PrFetch | null = null;
+      if (prev && prev.title !== null) {
+        const access = await accessFor(run, task, l);
+        local = access.ok ? { reached: { accepted: access.accepted } } : { failed: { why: access.why, ...(access.brandLeft ? { brandLeft: true } : {}) } };
+      }
+      prs.push({ key, link: l, prev, local, access: null });
       continue;
     }
     const access = await accessFor(run, task, l);
@@ -477,7 +485,8 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
     }
     gated.push({ ...p, access: p.access });
   }
-  if (shares && !shares.take(task.organisationId, gated.length, gated.length === 0 && reads.size > 0)) return { done: false };
+  const failedOnly = gated.length === 0 && [...reads.values()].some((r) => r.failed);
+  if (shares && !shares.take(task.organisationId, gated.length, failedOnly)) return { done: false };
   for (const p of gated) {
     if (timeLeft(run) < DELIVERY_LANE.MIN_LEFT_MS) break;
     const slowUntil = run.slowUntil.get(p.access.installationId);

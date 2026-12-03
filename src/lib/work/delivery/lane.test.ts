@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createWorkTask, TenantValidationError, WORK_LOG, WORK_TASKS, type WorkStores } from "@/lib/tenant";
+import { createWorkTask, deferWorkDeliveries, TenantValidationError, WORK_LOG, WORK_TASKS, type WorkStores } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetDeliveryCaches } from "@/lib/integrations/githubApp";
 import type { Region } from "@/lib/types/tenant";
@@ -499,9 +499,8 @@ describe("fair shares", () => {
     expect(r.deferred).toBe(2);
     const waiting = tasks.filter((t) => !stored(t).delivery);
     expect(waiting).toHaveLength(2);
-    // Behind every task that was due before the run, so one busy organisation never holds the
-    // region's window, and ahead of the tasks just read (due a minute from now), each in its place
-    // in the due order (the 11th and 12th).
+    // Behind every task that was due before the run, and ahead of the tasks just read (due a minute
+    // from now), each in its place in the due order (the 11th and 12th).
     expect(waiting.map((t) => stored(t).deliveryNextAt)).toEqual([NOW.getTime() + 11, NOW.getTime() + 12].map((ms) => new Date(ms).toISOString()));
     for (const t of tasks.filter((x) => stored(x).delivery)) expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 60_000).toISOString());
   });
@@ -607,6 +606,25 @@ describe("fair shares", () => {
     const runs = await pullsReadIn(6);
     const order = runs.map((r) => tasks.findIndex((nums) => nums.every((n) => r.has(n))));
     expect(order).toEqual([0, 1, 2, 0, 1, 2]);
+  });
+
+  it("reads another organisation's task after a run for each 300 of a busy organisation's due before it, never leaving it", async () => {
+    // Lumen has 400 open pull requests due in the US, every one due before the deli's one there. The
+    // region's due list is 300 a run, oldest first, so the deli waits a run: the gap ADR-0038 accepts.
+    for (let i = 0; i < 400; i += 1) {
+      gh.pulls.set(`acme/yougrow#${1000 + i}`, openPull());
+      await addTask({ typedLinks: [PR(1000 + i)] });
+    }
+    gh.installs.set(610, { login: "deli-example", perms: ALL_READS, repos: [710] });
+    tenant("ten_deli", "us", "org_ten_deli", app(610, [{ id: 710, fullPath: "deli/menu" }]));
+    org("org_ten_deli", ["ten_deli"]);
+    gh.pulls.set("deli/menu#1", openPull());
+    const deli = await addTask({ organisationId: "org_ten_deli", brandId: "ten_deli", addedFrom: "ten_deli", typedLinks: [PR(1, "deli/menu")] });
+    await deferWorkDeliveries("us", [deli.id], "2026-12-01T11:30:00.000Z", stores);
+    await lane();
+    expect(stored(deli).delivery).toBeUndefined();
+    await lane({ now: () => new Date(NOW.getTime() + 10 * 60_000) });
+    expect(stored(deli).delivery).toMatchObject({ step: "in_review" });
   });
 
   it("counts 60 a run, 10 per organisation, and failed reads apart", () => {

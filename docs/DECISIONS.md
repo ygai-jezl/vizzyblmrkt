@@ -186,6 +186,9 @@ copy's own repo, with the build's repo as the fallback.
 - A stale or missing `.build-commit` stops the line at Merged or shows an old commit; each build
   prints `[build] commit from <file|git|none>` so the log shows where it came from.
 - An installation that never accepts waits, read once a day at one call per installation a run.
+- An organisation with more than 300 tasks due at once in one region fills that region's due list,
+  read 300 a run oldest first: another organisation's task there waits about a run for each 300 of
+  its tasks due before it. None waits for ever.
 - Two backends on one database show whichever wrote last.
 
 ### Rollback

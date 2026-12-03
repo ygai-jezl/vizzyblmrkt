@@ -63,9 +63,11 @@ import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, type Li
  * 8. Fair shares: 60 pull requests read from GitHub a run, 10 per organisation; failed reads don't
  *    count, and at most 200 of them are written a run. The due tasks of every region are taken
  *    oldest first. A task its organisation's share left waits just after the run, in its place in
- *    that order: ahead of the tasks this run read, behind every task due before it, so one busy
- *    organisation never holds a region's window and none of its tasks waits for ever. A task the
- *    run's own limits left keeps its due time, so the next run reads it first.
+ *    that order: ahead of the tasks this run read, behind every task due before it, so none of its
+ *    tasks waits for ever. An organisation with more than a region's 300 due at once still fills
+ *    that region's list, and another organisation's task there waits about a run for each 300 of
+ *    its tasks due before it (ADR-0038, Gaps we accept). A task the run's own limits left keeps its
+ *    due time, so the next run reads it first.
  * 9. At most 4 installations at once, one call at a time within each, inside the deadline.
  * 10. recordWorkDelivery per task, and the connection's note when an installation's acceptance
  *    changed (never for app_missing).
@@ -716,10 +718,11 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   // Left for a later run by the run's own limits (its 60 reads, failed-read writes, the deadline):
   // their due time stays as it was, older than a minute from now, so the next run reads them before
   // the tasks this run just read. Left by their organisation's share: just after this run, still
-  // ahead of the tasks just read, but behind every task due before it, so one organisation with
-  // hundreds due never fills the region's window and holds the others back. Each keeps its place in
-  // the due order (a millisecond apart), so those that waited longest stay ahead of those read a
-  // run before and none is left for ever.
+  // ahead of the tasks just read, but behind every task due before it. Each keeps its place in the
+  // due order (a millisecond apart), so those that waited longest stay ahead of those read a run
+  // before and none is left for ever. An organisation with more than 300 due in a region still fills
+  // that region's list, read oldest first, so the others there wait about a run for each 300 of its
+  // tasks due before theirs (ADR-0038, Gaps we accept).
   let left = 0;
   const orgLeft: Array<{ region: Region; id: string; place: number }> = [];
   const placeOf = new Map(due.map((t, i) => [`${t.region}/${t.id}`, i]));

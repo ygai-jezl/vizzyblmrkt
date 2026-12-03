@@ -332,11 +332,12 @@ A big independent site writing about the brand's field that the brand watches (P
 - Personal: no
 - Stores:
   - `publishers`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `publisher_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, and the days whose posts on your subjects were all read.
+  - `publisher_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, the days whose posts on your subjects were all read, the publisher reads made each month, whether the reads have anything to do, and the publishers whose articles are still to remove.
   - `publisher_articles`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. The posts on your subjects read in full (PUBLISHER_ARTICLES_ENABLED): findings and short quotes, never the article's text.
 - Erase:
   - `removePublisher` in `src/lib/publishers/store.ts`, on removing the record (the publisher goes; its posts stay in their days, never counted again)
   - `removePublisherArticles` in `src/lib/publishers/articleIndex.ts`, on removing the record (with the publisher: the articles read from it, and their entries in brand search)
+  - `cleanArticlesLeft` in `src/lib/publishers/articleIndex.ts`, on removing the record (the daily clean up, for a publisher whose articles couldn't be removed when it was stopped)
   - `cleanOldDays` in `src/lib/publishers/days.ts`, on retention (each day's documents go once the day is 120 days old, from the brand's clean up marker, also for a brand that lost the grant)
 - Export: none. Public posts by another site.
 - Search: `publisher`

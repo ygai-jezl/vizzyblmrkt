@@ -1,0 +1,454 @@
+import { generateKeyPairSync } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createWorkTask, WORK_LOG, WORK_TASKS, type WorkStores } from "@/lib/tenant";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { __resetDeliveryCaches } from "@/lib/integrations/githubApp";
+import type { Region } from "@/lib/types/tenant";
+import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, taskId } from "../testing/fixtures";
+import type { TypedLink, WorkTask } from "../types";
+import type { BuildFacts } from "./copy";
+import { DELIVERY_LANE, isDeliveryTick, needsSeed, readTaskNow, runDeliveryLane, Shares, type DeliveryLaneDeps } from "./lane";
+
+/**
+ * Work's delivery lane (ADR-0038) against fake databases and a fake GitHub. Made up throughout:
+ * Lumen's brands share the repo acme/yougrow (this copy's own), Hearth Bakery is a brand on its
+ * own with hearth/ovens. No real people, repos, installations or projects.
+ */
+
+const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const APP = { appId: "12345", privateKey: privateKey.export({ format: "pem", type: "pkcs8" }).toString() };
+
+const NOW = new Date("2026-12-01T12:08:00.000Z");
+const T_CREATE = "2026-12-01T11:00:00.000Z";
+const MIB = 1024 * 1024;
+const HEAD = "b".repeat(40);
+const MERGE = "a".repeat(40);
+const COPY = "c".repeat(40);
+const HEARTH = "ten_hearth";
+const HEARTH_ORG = "org_ten_hearth";
+const ALL_READS = { metadata: "read", contents: "read", pull_requests: "read", checks: "read", statuses: "read" };
+
+const PR = (number = 118, repo = "acme/yougrow"): TypedLink => ({ kind: "pull_request", provider: "github", repo, number });
+
+let control: FakeFirestore;
+let dbs: Record<Region, FakeFirestore>;
+let stores: WorkStores;
+
+/** A fake GitHub: the App, its installations, the pull requests and their checks. Records each call as "METHOD path". */
+interface FakeGitHub {
+  appPerms: Record<string, string>;
+  installs: Map<number, { login: string; perms: Record<string, string>; repos: number[] }>;
+  pulls: Map<string, Record<string, unknown>>;
+  checkRuns: Map<string, Array<{ status: string; conclusion: string | null }>>;
+  compare: (base: string, head: string) => { status: string; ahead_by: number; behind_by: number } | number;
+  calls: string[];
+  delayMs: number;
+  inFlight: number;
+  maxInFlight: number;
+}
+let gh: FakeGitHub;
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+
+const fakeFetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+  const url = new URL(String(input));
+  const method = init?.method ?? "GET";
+  gh.calls.push(`${method} ${url.pathname}`);
+  gh.inFlight += 1;
+  gh.maxInFlight = Math.max(gh.maxInFlight, gh.inFlight);
+  try {
+    if (gh.delayMs) await new Promise((r) => setTimeout(r, gh.delayMs));
+    const p = url.pathname;
+    if (p === "/app") return json({ id: 12345, permissions: gh.appPerms });
+    let m = /^\/app\/installations\/(\d+)$/.exec(p);
+    if (m) {
+      const inst = gh.installs.get(Number(m[1]));
+      return inst ? json({ account: { login: inst.login, type: "Organization" }, permissions: inst.perms }) : json({ message: "Not Found" }, 404);
+    }
+    m = /^\/app\/installations\/(\d+)\/access_tokens$/.exec(p);
+    if (m) {
+      const inst = gh.installs.get(Number(m[1]));
+      const body = JSON.parse(String(init?.body ?? "{}")) as { repository_ids?: number[] };
+      if (!inst || !body.repository_ids?.every((id) => inst.repos.includes(id))) return json({ message: "Unprocessable" }, 422);
+      return json({ token: `tok-${m[1]}-${body.repository_ids.join(",")}`, expires_at: new Date(Date.now() + 3_600_000).toISOString() }, 201);
+    }
+    m = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(p);
+    if (m) {
+      const pull = gh.pulls.get(`${m[1]}/${m[2]}#${m[3]}`);
+      return pull ? json(pull, 200, { etag: `W/"${m[3]}"` }) : json({ message: "Not Found" }, 404);
+    }
+    m = /^\/repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/(check-runs|check-suites|status)$/.exec(p);
+    if (m) {
+      const runs = gh.checkRuns.get(m[1]!) ?? [];
+      if (m[2] === "check-runs") return json({ total_count: runs.length, check_runs: runs });
+      if (m[2] === "check-suites") return json({ total_count: 0, check_suites: [] });
+      return json({ state: "pending", total_count: 0, statuses: [] });
+    }
+    m = /^\/repos\/[^/]+\/[^/]+\/compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(p);
+    if (m) {
+      const r = gh.compare(m[1]!, m[2]!);
+      return typeof r === "number" ? json({ message: "no" }, r) : json({ ...r, commits: [], files: [] });
+    }
+    return json({ message: "unexpected" }, 500);
+  } finally {
+    gh.inFlight -= 1;
+  }
+}) as typeof fetch;
+
+const openPull = (title = "Shared notebooks", ref = 1) => ({ state: "open", draft: false, merged: false, merged_at: null, merge_commit_sha: null, title, body: `Work task: ${ref}`, head: { sha: HEAD }, base: { ref: "main", repo: { private: false } } });
+const mergedPull = () => ({ ...openPull(), state: "closed", merged: true, merged_at: "2026-12-01T10:00:00.000Z", merge_commit_sha: MERGE });
+
+function tenant(id: string, region: Region, organisationId: string | null, github: Record<string, unknown> | null, extra: Record<string, unknown> = {}) {
+  control.seed("tenants", id, {
+    tenantName: id.replace("ten_", ""),
+    rootDomain: `${id.replace("ten_", "")}.example`,
+    ownerId: NINA,
+    status: "active",
+    region,
+    allowedOrigins: [],
+    createdAt: T_CREATE,
+    updatedAt: T_CREATE,
+    timeZone: "Europe/London",
+    ...(organisationId ? { organisationId, orgPlan: "self_hosted" } : {}),
+    ...(github ? { gitConnections: { github: { provider: "github", connectedAt: T_CREATE, ...github } } } : {}),
+    ...extra,
+  });
+}
+const app = (installationId: number, repos: Array<{ id: number; fullPath: string }>, extra: Record<string, unknown> = {}) => ({ kind: "app", installationId, seenRepos: { repos, takenAt: T_CREATE }, ...extra });
+function org(id: string, brandIds: string[]) {
+  control.seed("organisations", id, { name: id, plan: "self_hosted", planSince: T_CREATE, brandIds, ownerIds: [NINA], createdBy: NINA, createdAt: T_CREATE, updatedAt: T_CREATE });
+}
+
+let ref = 0;
+async function addTask(over: Partial<WorkTask> = {}, watch = true): Promise<WorkTask> {
+  ref += 1;
+  const input = aTask({ id: taskId(), ref, typedLinks: [PR()], ...over });
+  return (await createWorkTask(input, aWrite({ at: T_CREATE, day: "2026-12-01" }), stores, { watchDelivery: watch })).task;
+}
+
+const stored = (t: Pick<WorkTask, "id" | "region">) => dbs[t.region].raw(WORK_TASKS, t.id)! as unknown as WorkTask;
+const FACTS: BuildFacts = { commit: COPY, repo: "acme/yougrow", branch: "main", from: "file", switches: new Set(["SHARED_NOTEBOOKS_ENABLED"]) };
+
+function deps(over: Partial<DeliveryLaneDeps> = {}): DeliveryLaneDeps {
+  return {
+    ...stores,
+    now: () => NOW,
+    anyTick: true,
+    memory: () => ({ rss: 100 * MIB }),
+    memoryLimit: () => null,
+    regions: ["us", "eu", "asia"],
+    fetch: fakeFetch,
+    app: APP,
+    facts: FACTS,
+    readEnv: (name) => (name === "SHARED_NOTEBOOKS_ENABLED" ? "true" : undefined),
+    copyId: "local",
+    heldBack: () => false,
+    ...over,
+  };
+}
+const lane = (over: Partial<DeliveryLaneDeps> = {}) => runDeliveryLane({ deadlineMs: Date.now() + 15_000 }, deps(over));
+const repoCalls = () => gh.calls.filter((c) => c.includes("/repos/"));
+
+beforeEach(() => {
+  vi.stubEnv("WORK_ENABLED", "true");
+  vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+  vi.stubEnv("LOOPS_SOURCE_REPO", "");
+  __resetDeliveryCaches();
+  control = new FakeFirestore();
+  dbs = { us: new FakeFirestore(), eu: new FakeFirestore(), asia: new FakeFirestore() };
+  stores = { controlDb: control, regionDb: (r) => dbs[r] };
+  gh = {
+    appPerms: ALL_READS,
+    installs: new Map([
+      [7, { login: "lumen-example", perms: ALL_READS, repos: [101] }],
+      [8, { login: "lumen-europe", perms: ALL_READS, repos: [101] }],
+      [9, { login: "hearth-example", perms: ALL_READS, repos: [201] }],
+    ]),
+    pulls: new Map([["acme/yougrow#118", openPull()]]),
+    checkRuns: new Map([[HEAD, [{ status: "completed", conclusion: "success" }]]]),
+    compare: () => ({ status: "ahead", ahead_by: 3, behind_by: 0 }),
+    calls: [],
+    delayMs: 0,
+    inFlight: 0,
+    maxInFlight: 0,
+  };
+  tenant(LUMEN_US, "us", ORG, app(7, [{ id: 101, fullPath: "acme/yougrow" }]));
+  tenant(LUMEN_EU, "eu", ORG, app(8, [{ id: 101, fullPath: "acme/yougrow" }]));
+  tenant(HEARTH, "asia", null, app(9, [{ id: 201, fullPath: "hearth/ovens" }]));
+  org(ORG, [LUMEN_US, LUMEN_EU]);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("when the lane runs", () => {
+  it("runs only on every 5th tick at offset 4", () => {
+    const tick = (n: number) => n * DELIVERY_LANE.TICK_MS + 1_000;
+    expect([0, 1, 2, 3, 4, 5, 9, 14].filter((n) => isDeliveryTick(tick(n)))).toEqual([4, 9, 14]);
+  });
+
+  it("does nothing with the switch off, off its tick, or when the instance holds too much memory", async () => {
+    await addTask();
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "false");
+    expect((await lane()).skipped).toBe("switch");
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+    expect((await lane({ anyTick: false, now: () => new Date(3 * DELIVERY_LANE.TICK_MS) })).skipped).toBe("tick");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect((await lane({ memory: () => ({ rss: 700 * MIB }) })).skipped).toBe("memory");
+    expect((await lane({ memory: () => ({ rss: 400 * MIB }), memoryLimit: () => 512 * MIB })).skipped).toBe("memory");
+    expect(log).toHaveBeenCalledWith("[delivery] skipped: memory");
+    expect(gh.calls).toEqual([]);
+    expect(control.dump("delivery_copy")).toEqual([]);
+  });
+});
+
+describe("a run", () => {
+  it("reads a due open pull request through the brand's App, writes its line and this copy", async () => {
+    const t = await addTask();
+    gh.pulls.set("acme/yougrow#118", openPull("Shared notebooks", t.ref));
+    const r = await lane();
+    expect(r).toMatchObject({ regions: 3, tasks: 1, prs: 1, failedReads: 0, open: 1, regionsSkipped: [] });
+    expect(gh.calls).toEqual([
+      "GET /app",
+      "GET /app/installations/7",
+      "POST /app/installations/7/access_tokens",
+      "GET /repos/acme/yougrow/pulls/118",
+      "GET /repos/acme/yougrow/commits/" + HEAD + "/check-runs",
+      "GET /repos/acme/yougrow/commits/" + HEAD + "/check-suites",
+      "GET /repos/acme/yougrow/commits/" + HEAD + "/status",
+    ]);
+    expect(r.calls).toBe(gh.calls.length);
+    expect(stored(t)).toMatchObject({
+      deliveryNextAt: new Date(NOW.getTime() + 60_000).toISOString(),
+      updatedAt: T_CREATE,
+      delivery: { step: "in_review", prs: [{ key: "pr:github:acme/yougrow#118", state: "open", title: "Shared notebooks", stamped: true, checks: { on: "head", state: "passing" } }] },
+    });
+    // A first reading writes no row.
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery")).toEqual([]);
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ commit: COPY, repo: "acme/yougrow", appReads: { ok: true }, laneRanAt: NOW.toISOString() });
+    // The installation's acceptance is noted on the brand's connection.
+    expect(control.raw("tenants", LUMEN_US)).toMatchObject({ gitConnections: { github: { delivery: { accepted: true, at: NOW.toISOString() } } } });
+  });
+
+  it("reads open pull requests on a timer, merged ones only for unsettled checks or a new commit, and switch waits with no GitHub call", async () => {
+    const t = await addTask({ typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }] });
+    await lane();
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "in_progress", conclusion: null }]);
+    gh.calls = [];
+    const later = new Date(NOW.getTime() + 10 * 60_000);
+    await lane({ now: () => later });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", prs: [{ state: "merged", here: { state: "here", comparedWith: COPY } }] });
+    expect(repoCalls().some((c) => c.includes("/compare/"))).toBe(true);
+    const rows = dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery");
+    expect(rows.map((x) => x.moment)).toEqual(["merged", "in_this_copy", "on_for_users"]);
+
+    // Merge checks still running: read again, no pull request read and no compare with the same commit.
+    gh.calls = [];
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    const third = new Date(later.getTime() + 10 * 60_000);
+    await lane({ now: () => third });
+    expect(repoCalls().map((c) => c.split("/").slice(-1)[0])).toEqual(["check-runs", "check-suites", "status"]);
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toContain("checks");
+
+    // Settled and here: the switch going off is read here, with no GitHub call.
+    gh.calls = [];
+    const fourth = new Date(third.getTime() + 30 * 60_000);
+    await lane({ now: () => fourth, readEnv: () => "false" });
+    expect(repoCalls()).toEqual([]);
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users" });
+    // The copy counts a switch's new value on its second reading.
+    const fifth = new Date(fourth.getTime() + 30 * 60_000);
+    await lane({ now: () => fifth, readEnv: () => "false" });
+    expect(repoCalls()).toEqual([]);
+    expect(stored(t).delivery).toMatchObject({ step: "in_this_copy", switches: [{ name: "SHARED_NOTEBOOKS_ENABLED", state: "off" }] });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toContain("off_for_users");
+  });
+
+  it("marks old tasks that link a pull request in the seed pass, and reads them in the same run", async () => {
+    const old = await addTask({}, false);
+    const noPr = await addTask({ typedLinks: [] }, false);
+    expect(stored(old).deliveryNextAt).toBeUndefined();
+    expect(needsSeed({ typedLinks: [PR()], delivery: undefined, deliveryNextAt: undefined })).toBe(true);
+    expect(needsSeed({ typedLinks: [PR()], delivery: null, deliveryNextAt: null })).toBe(true);
+    expect(needsSeed({ typedLinks: [PR()], delivery: null, deliveryNextAt: NOW.toISOString() })).toBe(false);
+    expect(needsSeed({ typedLinks: [], delivery: undefined, deliveryNextAt: undefined })).toBe(false);
+    const r = await lane();
+    expect(r.seeded).toBe(1);
+    expect(stored(old).delivery).toMatchObject({ step: "in_review" });
+    expect(stored(noPr).deliveryNextAt).toBeUndefined();
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ seed: { us: { doneAt: NOW.toISOString() } } });
+  });
+
+  it("puts off a stored task that doesn't parse by a day, so 300 of them never block the region", async () => {
+    const bad: string[] = [];
+    for (let i = 0; i < 300; i += 1) {
+      const id = taskId();
+      bad.push(id);
+      dbs.us.seed(WORK_TASKS, id, { organisationId: ORG, title: 42, deliveryNextAt: "2026-11-01T00:00:00.000Z" });
+    }
+    const good = await addTask();
+    const first = await lane();
+    expect(first.tasks).toBe(0);
+    expect(dbs.us.raw(WORK_TASKS, bad[0]!)).toMatchObject({ deliveryNextAt: new Date(NOW.getTime() + 24 * 3_600_000).toISOString() });
+    const second = await lane();
+    expect(second.tasks).toBe(1);
+    expect(stored(good).delivery).toMatchObject({ step: "in_review" });
+  });
+
+  it("passes over a region that fails and says so", async () => {
+    const t = await addTask();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const down = {
+      collection: () => {
+        throw new Error("eu is down");
+      },
+    } as unknown as FakeFirestore;
+    const broken = { ...stores, regionDb: (r: Region) => (r === "eu" ? down : dbs[r]) };
+    const r = await lane(broken);
+    expect(r.regionsSkipped).toEqual(["eu"]);
+    expect(r.regions).toBe(2);
+    expect(stored(t).delivery).toMatchObject({ step: "in_review" });
+    expect(warn.mock.calls.some(([l]) => String(l).startsWith("[delivery] region eu skipped"))).toBe(true);
+  });
+});
+
+describe("fair shares", () => {
+  it("reads at most 10 pull requests for one organisation a run, and the rest wait behind the others", async () => {
+    const tasks = [];
+    for (let i = 0; i < 12; i += 1) {
+      gh.pulls.set(`acme/yougrow#${200 + i}`, openPull());
+      tasks.push(await addTask({ typedLinks: [PR(200 + i)] }));
+    }
+    const r = await lane();
+    expect(r.prs).toBe(10);
+    expect(r.deferred).toBe(2);
+    const waiting = tasks.filter((t) => !stored(t).delivery);
+    expect(waiting).toHaveLength(2);
+    for (const t of waiting) expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 60_000).toISOString());
+  });
+
+  it("counts 60 a run, 10 per organisation, and failed reads apart", () => {
+    const s = new Shares();
+    for (let i = 0; i < 6; i += 1) expect(s.take(`org_${i}`, 10, false)).toBe(true);
+    expect(s.take("org_7", 1, false)).toBe(false);
+    expect(s.take("org_7", 0, true)).toBe(true);
+    const f = new Shares(60, 10, 2);
+    expect([f.take("a", 0, true), f.take("a", 0, true), f.take("a", 0, true)]).toEqual([true, true, false]);
+    expect(f.take("a", 0, false)).toBe(true);
+  });
+
+  it("never lets 7 organisations whose installations haven't accepted starve an 8th that has, with one GitHub call per installation", async () => {
+    for (let i = 0; i < 7; i += 1) {
+      const id = `ten_shop${i}`;
+      const orgId = `org_ten_shop${i}`;
+      gh.installs.set(100 + i, { login: `shop-${i}`, perms: { metadata: "read", contents: "read" }, repos: [300 + i] });
+      tenant(id, "us", orgId, app(100 + i, [{ id: 300 + i, fullPath: `shop${i}/store` }]));
+      org(orgId, [id]);
+      for (let k = 0; k < 10; k += 1) await addTask({ organisationId: orgId, brandId: id, addedFrom: id, typedLinks: [PR(k + 1, `shop${i}/store`)] });
+    }
+    const t = await addTask();
+    const r = await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "in_review" });
+    expect(r.failedReads).toBe(70);
+    for (let i = 0; i < 7; i += 1) expect(gh.calls.filter((c) => c.startsWith(`GET /app/installations/${100 + i}`))).toHaveLength(1);
+    expect(gh.calls.filter((c) => c.includes("/access_tokens"))).toEqual(["POST /app/installations/7/access_tokens"]);
+    // Each waits a day, saying why, with the account for owners; the connection notes it once.
+    const shopTask = dbs.us.dump(WORK_TASKS).find((x) => x.organisationId === "org_ten_shop0") as unknown as WorkTask;
+    expect(shopTask.delivery?.prs[0]?.read).toMatchObject({ ok: false, why: "permission", account: "shop-0" });
+    expect(control.raw("tenants", "ten_shop0")).toMatchObject({ gitConnections: { github: { delivery: { accepted: false } } } });
+  });
+
+  it("reads at most 4 installations at once, one call at a time within each", async () => {
+    for (let i = 0; i < 6; i += 1) {
+      const id = `ten_cafe${i}`;
+      const orgId = `org_ten_cafe${i}`;
+      gh.installs.set(400 + i, { login: `cafe-${i}`, perms: ALL_READS, repos: [500 + i] });
+      gh.pulls.set(`cafe${i}/menu#1`, openPull());
+      tenant(id, "us", orgId, app(400 + i, [{ id: 500 + i, fullPath: `cafe${i}/menu` }]));
+      org(orgId, [id]);
+      await addTask({ organisationId: orgId, brandId: id, addedFrom: id, typedLinks: [PR(1, `cafe${i}/menu`)] });
+    }
+    gh.delayMs = 3;
+    const r = await lane();
+    expect(r.tasks).toBe(6);
+    expect(gh.maxInFlight).toBeLessThanOrEqual(4);
+    expect(gh.maxInFlight).toBeGreaterThan(1);
+  });
+});
+
+describe("which connection reads a task", () => {
+  it("reads a brand on its own through its own connection, and never another brand's organisation with it", async () => {
+    gh.pulls.set("hearth/ovens#5", openPull("Oven timers"));
+    const own = await addTask({ organisationId: HEARTH_ORG, brandId: HEARTH, addedFrom: HEARTH, region: "asia", typedLinks: [PR(5, "hearth/ovens")] });
+    const other = await addTask({ organisationId: "org_ten_other", brandId: HEARTH, addedFrom: HEARTH, region: "asia", typedLinks: [PR(5, "hearth/ovens")] });
+    await lane();
+    expect(stored(own).delivery).toMatchObject({ step: "in_review", prs: [{ title: "Oven timers" }] });
+    expect(stored(other).delivery).toMatchObject({ prs: [{ title: null, read: { ok: false, why: "no_app" } }] });
+    expect(gh.calls.filter((c) => c.includes("/access_tokens"))).toEqual(["POST /app/installations/9/access_tokens"]);
+  });
+
+  it("tries the brand a whole business task was added from first", async () => {
+    const t = await addTask({ brandId: null, addedFrom: LUMEN_EU, region: "eu" });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "in_review" });
+    expect(gh.calls.filter((c) => c.includes("/access_tokens"))).toEqual(["POST /app/installations/8/access_tokens"]);
+  });
+
+  it("says why a repository can't be read: not on the App's list, a classic connection, or none", async () => {
+    const offList = await addTask({ typedLinks: [PR(3, "acme/website")] });
+    tenant("ten_classic", "us", "org_ten_classic", { kind: "oauth", repos: [] });
+    org("org_ten_classic", ["ten_classic"]);
+    const classic = await addTask({ organisationId: "org_ten_classic", brandId: "ten_classic", addedFrom: "ten_classic" });
+    const gitlab = await addTask({ typedLinks: [{ kind: "pull_request", provider: "gitlab", repo: "acme/yougrow", number: 4 }] });
+    await lane();
+    expect(stored(offList).delivery?.prs[0]?.read).toMatchObject({ why: "not_installed" });
+    expect(stored(classic).delivery?.prs[0]?.read).toMatchObject({ why: "classic" });
+    expect(stored(gitlab).delivery?.prs[0]?.read).toMatchObject({ why: "gitlab" });
+    expect(repoCalls()).toEqual([]);
+  });
+
+  it("passes over a suspended brand's task for a day, with no GitHub call", async () => {
+    tenant(HEARTH, "asia", null, app(9, [{ id: 201, fullPath: "hearth/ovens" }]), { status: "suspended" });
+    const t = await addTask({ organisationId: HEARTH_ORG, brandId: HEARTH, addedFrom: HEARTH, region: "asia", typedLinks: [PR(5, "hearth/ovens")] });
+    await lane();
+    expect(stored(t).delivery).toBeUndefined();
+    expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 24 * 3_600_000).toISOString());
+    expect(gh.calls.filter((c) => c.startsWith("GET /app/installations/9"))).toEqual([]);
+  });
+
+  it("notes acceptance only when it changes, and never when the App itself doesn't ask for the reads", async () => {
+    gh.installs.set(7, { login: "lumen-example", perms: { metadata: "read" }, repos: [101] });
+    await addTask();
+    await lane();
+    expect(control.raw("tenants", LUMEN_US)).toMatchObject({ gitConnections: { github: { delivery: { accepted: false } } } });
+    const writes = control.writeCountFor("tenants", LUMEN_US);
+    __resetDeliveryCaches();
+    await lane({ now: () => new Date(NOW.getTime() + 25 * 3_600_000) });
+    expect(control.writeCountFor("tenants", LUMEN_US)).toBe(writes);
+
+    // An App that doesn't ask for the reads: no installation call and no note.
+    tenant(LUMEN_US, "us", ORG, app(7, [{ id: 101, fullPath: "acme/yougrow" }]));
+    gh.appPerms = { metadata: "read", contents: "read" };
+    gh.calls = [];
+    __resetDeliveryCaches();
+    const t = await addTask();
+    await lane({ now: () => new Date(NOW.getTime() + 50 * 3_600_000) });
+    expect(stored(t).delivery?.prs[0]?.read).toMatchObject({ why: "app_missing" });
+    expect(gh.calls.filter((c) => c.startsWith("GET /app/installations"))).toEqual([]);
+    expect((control.raw("tenants", LUMEN_US) as { gitConnections: { github: Record<string, unknown> } }).gitConnections.github.delivery).toBeUndefined();
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ appReads: { ok: false } });
+  });
+});
+
+describe("a read of one task now", () => {
+  it("reads within its deadline and writes as check_now", async () => {
+    const t = await addTask();
+    const r = await readTaskNow(t, { deadlineMs: Date.now() + 8_000, tool: "check_now" }, deps());
+    expect(r.recorded).toMatchObject({ ok: true });
+    expect(stored(t).delivery).toMatchObject({ step: "in_review" });
+    // A run of its own makes no fair share refusal and writes no copy.
+    expect(control.dump("delivery_copy")).toEqual([]);
+  });
+});

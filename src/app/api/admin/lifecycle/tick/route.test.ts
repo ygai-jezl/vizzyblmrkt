@@ -57,6 +57,22 @@ const bqAnonymise = vi.hoisted(() => ({
   })),
 }));
 vi.mock("@/lib/analytics/anonymise", () => (loaded.add("bq-anonymise"), bqAnonymise));
+const delivery = vi.hoisted(() => ({
+  runDeliveryLane: vi.fn(async (_opts: { deadlineMs: number }): Promise<Record<string, unknown>> => ({
+    regions: 3,
+    tasks: 4,
+    prs: 5,
+    calls: 17,
+    notModified: 6,
+    slowedDown: 0,
+    failedReads: 1,
+    open: 3,
+    deferred: 0,
+    seeded: 0,
+    regionsSkipped: [],
+  })),
+}));
+vi.mock("@/lib/work/delivery/lane", () => (loaded.add("delivery"), delivery));
 // The clean-up runs for real over a fake account list; only its hourly gate and Auth are stubbed.
 const rateLimit = vi.hoisted(() => ({ isRateLimited: vi.fn(async () => false) }));
 vi.mock("@/lib/tenant/rateLimit", () => rateLimit);
@@ -328,6 +344,7 @@ describe("each job's code loads only when its switch is on", () => {
     ["raise-followups", "@/lib/raise/pipeline/followupsTick", raiseFollowups],
     ["translations", "@/lib/i18n/translationsTick", translations],
     ["bq-anonymise", "@/lib/analytics/anonymise", bqAnonymise],
+    ["delivery", "@/lib/work/delivery/lane", delivery],
   ];
 
   /**
@@ -606,6 +623,24 @@ describe("each job's code loads only when its switch is on", () => {
     vi.stubEnv("BRAND_STRATEGY_ENABLED", "false");
     post = await freshRoute();
     await post(machine());
+    expect([...loaded]).toEqual([]);
+  });
+
+  it("loads Work's delivery lane only with WORK_DELIVERY_ENABLED and Work on, never on an admin's own call", async () => {
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+    let post = await freshRoute();
+    expect(await (await post(machine())).json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
+    expect([...loaded]).toEqual([]);
+
+    vi.stubEnv("WORK_ENABLED", "true");
+    post = await freshRoute();
+    await post(machine());
+    expect([...loaded]).toEqual(["delivery"]);
+
+    session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", role: "admin" });
+    post = await freshRoute();
+    const admin = await post(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }));
+    expect(admin.status).toBe(404);
     expect([...loaded]).toEqual([]);
   });
 
@@ -903,5 +938,41 @@ describe("the lifecycle tick with the learning loops lane", () => {
     const admin = await POST(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }));
     expect(admin.status).toBe(404);
     expect(loopsLane.runLoopsLane).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the lifecycle tick with Work's delivery lane", () => {
+  it("runs the lane for the scheduler with only WORK_ENABLED and WORK_DELIVERY_ENABLED on, within its own 15 seconds", async () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+    const before = Date.now();
+    const res = await POST(machine());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, mode: "all_tenants", delivery: { regions: 3, tasks: 4, prs: 5, calls: 17, failed: 1, open: 3 } });
+    expect(runner.runLifecycleTick).not.toHaveBeenCalled();
+    const [{ deadlineMs }] = delivery.runDeliveryLane.mock.calls[0] as unknown as [{ deadlineMs: number }];
+    expect(deadlineMs - before).toBeLessThanOrEqual(15_000 + 50);
+    expect(tickLines().some((line) => /^\[tick\] delivery \d+ms prs=5 calls=17 notModified=6 failed=1 open=3$/.test(line))).toBe(true);
+  });
+
+  it("adds nothing to the answer or the line off its tick, and never fails the call when the lane fails", async () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+    delivery.runDeliveryLane.mockResolvedValueOnce({ regions: 0, tasks: 0, prs: 0, calls: 0, notModified: 0, slowedDown: 0, failedReads: 0, open: 0, deferred: 0, seeded: 0, regionsSkipped: [], skipped: "tick" });
+    expect(await (await POST(machine())).json()).toEqual({ ok: true, mode: "all_tenants" });
+    expect(jobLines()).toEqual([expect.stringMatching(/^\[tick\] delivery \d+ms$/)]);
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    delivery.runDeliveryLane.mockRejectedValueOnce(new Error("boom"));
+    const res = await POST(machine());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, mode: "all_tenants" });
+    expect(warn.mock.calls.some(([line]) => String(line).startsWith("[delivery] tick failed: "))).toBe(true);
+  });
+
+  it("stays dark with WORK_DELIVERY_ENABLED on but Work off", async () => {
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+    expect(await (await POST(machine())).json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
+    expect(delivery.runDeliveryLane).not.toHaveBeenCalled();
   });
 });

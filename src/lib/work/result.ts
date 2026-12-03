@@ -119,6 +119,7 @@ const STATUS: Record<WorkRefusal, WorkStatusCode> = {
   // Work's delivery line (ADR-0038): Check now's limits, and the line while its switch is off.
   delivery_too_soon: 429,
   delivery_org_busy: 429,
+  delivery_slow_down: 429,
   delivery_off: 404,
 };
 

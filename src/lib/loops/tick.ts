@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { containerMemoryLimit, memoryTooHigh as memoryOver } from "@/lib/lifecycle/tickLog";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isNavV2Phase2Enabled } from "@/lib/nav/flags";
 import { fnv1a } from "@/lib/journey/allocation";
@@ -103,21 +103,12 @@ export function pageSizeFor(n: number): number {
   return Math.min(LOOP_RULES.laneBrandsMax, Math.max(LOOP_RULES.laneBrandsMin, Math.ceil(Math.max(0, n) / LANE.RUNS_PER_DAY)));
 }
 
-/** The container's memory limit in bytes (cgroup v2), or null where it can't be read or is unlimited. */
-export function containerMemoryLimit(read: (path: string) => string = (p) => readFileSync(p, "utf8")): number | null {
-  try {
-    const raw = read("/sys/fs/cgroup/memory.max").trim();
-    const n = Number(raw);
-    return raw !== "max" && Number.isFinite(n) && n > 0 ? n : null;
-  } catch {
-    return null;
-  }
-}
+/** The container's memory limit in bytes (cgroup v2): the tick's own guard (src/lib/lifecycle/tickLog.ts). */
+export { containerMemoryLimit };
 
-/** Whether the instance holds too much memory for the lane to start. */
+/** Whether the instance holds too much memory for the lane to start: more than 600 MiB, or 60% of the container's limit. */
 export function memoryTooHigh(rss: number, limit: number | null): boolean {
-  if (rss > LANE.RSS_MAX_MIB * MIB) return true;
-  return limit !== null && rss > limit * LANE.LIMIT_SHARE;
+  return memoryOver(rss, limit, { maxMiB: LANE.RSS_MAX_MIB, share: LANE.LIMIT_SHARE });
 }
 
 type Tree = Record<string, unknown>;

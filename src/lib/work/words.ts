@@ -136,6 +136,7 @@ export const WORK_MESSAGES = {
   delivery_too_soon: "This task was checked on GitHub less than a minute ago. Try again in a minute.",
   delivery_org_busy: "Your team has pressed Check now 30 times in the last hour, the most Work takes. Work checks every open pull request about every 10 minutes on its own.",
   delivery_off: "The delivery line is off on this copy of YouGrow.",
+  delivery_slow_down: "GitHub asked YouGrow to slow down, so Check now waits. Work checks again on its own once GitHub allows it.",
 } as const;
 
 export type WorkRefusal = Exclude<keyof typeof WORK_MESSAGES, "invalid_input">;

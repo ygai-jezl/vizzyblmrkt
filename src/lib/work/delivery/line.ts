@@ -1,0 +1,468 @@
+import type { NewDeliveryRow } from "@/lib/tenant";
+import type { ChecksEtags, ChecksReading, CompareHere, PullReading } from "@/lib/integrations/githubDelivery";
+import { checkForDonePart, partOf } from "../schedule";
+import {
+  SET_BY_MEASURE,
+  typedLinkKey,
+  type DeliveryChecks,
+  type DeliveryDetail,
+  type DeliveryHere,
+  type DeliveryPr,
+  type DeliveryReadWhy,
+  type DeliveryStep,
+  type DeliverySwitch,
+  type TypedLink,
+  type WorkCheck,
+  type WorkDelivery,
+  type WorkTask,
+} from "../types";
+
+/**
+ * Work's delivery line (ADR-0038), worked out from what one lane run (or one Check now) read. Pure:
+ * no clock, no network and no store. The lane (lane.ts) reads GitHub and this copy, and
+ * recordWorkDelivery writes what nextDelivery returns, in one transaction on the freshest task.
+ *
+ * - Rungs: Building (a draft), In review (open), Merged, In this copy (this copy's commit has the
+ *   merge commit, own repo only) and On for users (every pull request in this copy and every switch
+ *   the task names on here). Planned and Measured come from Work's own rows. A pull request from
+ *   another repo stops at Merged.
+ * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
+ *   left out, and one never read keeps the task short of In this copy.
+ * - Baseline: a pull request's first reading writes no row, and On for users reached only through
+ *   first readings is kept as not observed, so it moves no check. Turning the switch on never floods
+ *   the Log.
+ * - Rows: one per move (merged, closed, the merge commit's checks settling, in or out of this copy,
+ *   on or off for users), never one per push: pushes only add to a counter.
+ * - A measure's check that isn't due moves to look from On for users, once, in the same write as the
+ *   on_for_users row, and only ever later.
+ * - A pull request's title (and its stamp) is cleared 30 days after access to it ends, or at once
+ *   when the brand that read it no longer works under the task's organisation.
+ */
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** How often the line reads, by where it is. */
+export const DELIVERY_CADENCE = {
+  /** Due at the lane's next run (about every 10 minutes): open pull requests and their checks. */
+  everyRunMs: MINUTE,
+  /** About every 3rd run: watching a line that is On for users. */
+  everyThirdRunMs: 25 * MINUTE,
+  /** A merged pull request's merge commit checks are read until they settle, at most this long. */
+  mergeChecksMs: DAY,
+  /** Own repo: waiting for this copy, or for a switch, at most this long after the merge. */
+  waitHereMs: 90 * DAY,
+  /** On for users: watched for a switch going off or the code leaving, this long. */
+  onWatchMs: 30 * DAY,
+  /** A read GitHub or the brand won't allow is tried again after this. */
+  accessRetryMs: DAY,
+  /** A read that failed for another reason is tried again after this. */
+  errorRetryMs: HOUR,
+  /** A title is kept this long after access to its pull request ends. */
+  titleKeepMs: 30 * DAY,
+} as const;
+
+/** Reads that fail because of access, whose titles are cleared once access has been gone 30 days. */
+const ACCESS_ENDED: ReadonlySet<DeliveryReadWhy> = new Set(["no_app", "classic", "not_installed", "permission"]);
+/** Reads that fail because of access or setup, tried again after a day. */
+const DAILY_RETRY: ReadonlySet<DeliveryReadWhy> = new Set(["no_app", "classic", "gitlab", "app_missing", "permission", "not_installed", "not_found"]);
+const STEP_ORDER: readonly DeliveryStep[] = ["building", "in_review", "merged", "in_this_copy", "on_for_users"];
+
+/** Each rung's words. */
+export const DELIVERY_STEP_WORDS: Record<DeliveryStep, string> = {
+  building: "Building",
+  in_review: "In review",
+  merged: "Merged",
+  in_this_copy: "In this copy",
+  on_for_users: "On for users",
+};
+
+/** A rung's words, or null for none. */
+export function stepWords(step: DeliveryStep | null): string | null {
+  return step ? DELIVERY_STEP_WORDS[step] : null;
+}
+
+/** This copy as one run reads it. */
+export interface LineCopy {
+  /** The commit this copy runs, as counted (two readings), or null when it doesn't know. */
+  commit: string | null;
+  /** Its own GitHub repo as owner/name, lower cased, or null when it can't say. */
+  ownRepo: string | null;
+  /** A switch as this copy reads it: on or off only for a name its build lists. */
+  switchOf(name: string): { state: "on" | "off" | "not_here"; since: string | null };
+  /** On here, but its feature is kept for some brands. */
+  heldBack(name: string): boolean;
+}
+
+/**
+ * What one run read for one pull request. A pull request with none wasn't read this run, and keeps
+ * what it had. A read may give part of its answer and fail on the rest (the pull request read, its
+ * checks asked to slow down): its parts are kept and `failed` says why the rest failed.
+ */
+export interface PrFetch {
+  failed?: { why: DeliveryReadWhy; until?: string | null; account?: string | null; brandLeft?: boolean };
+  pull?: { value: PullReading; etag: string | null } | "unchanged";
+  checks?: { on: "head" | "merge"; sha: string; value: ChecksReading; etags: ChecksEtags } | "unchanged";
+  here?: { result: CompareHere; comparedWith: string };
+  /** An answer that went through with few requests left: no read before this time. */
+  slowDownUntil?: string | null;
+}
+
+export type LineTask = Pick<WorkTask, "ref" | "typedLinks" | "status" | "closedAt" | "check" | "measure" | "delivery">;
+
+export interface LineInput {
+  task: LineTask;
+  /** By pull request key (typedLinkKey). */
+  reads: ReadonlyMap<string, PrFetch>;
+  copy: LineCopy;
+  /** The task's brand's time zone, for a moved check. */
+  timeZone: string;
+  now: Date;
+}
+
+export interface LineOutcome {
+  delivery: WorkDelivery | null;
+  rows: NewDeliveryRow[];
+  /** When the lane reads the task next; null stops it. */
+  nextAt: string | null;
+  /** A measure's check that isn't due, moved to look from On for users; written with the on_for_users row. */
+  moveCheck: WorkCheck | null;
+}
+
+type PrLink = Extract<TypedLink, { kind: "pull_request" }>;
+
+const prLinksOf = (links: readonly TypedLink[]): PrLink[] => links.filter((l): l is PrLink => l.kind === "pull_request");
+
+/** Whether a pull request link is in this copy's own repo: GitHub only, ignoring case. */
+export function isOwnPr(link: Pick<PrLink, "provider" | "repo">, copy: Pick<LineCopy, "ownRepo">): boolean {
+  return link.provider === "github" && copy.ownRepo !== null && link.repo.trim().toLowerCase() === copy.ownRepo;
+}
+
+const shortSha = (sha: string | null | undefined): string => (sha ? sha.slice(0, 12) : "unknown");
+const later = (a: string | null, b: string | null): string | null => (a === null ? b : b === null ? a : a > b ? a : b);
+const iso = (ms: number): string => new Date(ms).toISOString();
+const settles = (state: DeliveryChecks["state"]): boolean => state === "passing" || state === "failing";
+
+function blank(key: string, at: string): DeliveryPr {
+  return {
+    key,
+    read: { ok: true },
+    title: null,
+    state: null,
+    base: null,
+    headSha: null,
+    mergeCommit: null,
+    mergedAt: null,
+    checks: null,
+    pushes: { checked: 0, failing: 0 },
+    stamped: null,
+    here: null,
+    etag: {},
+    readAt: at,
+  };
+}
+
+const detailOf = (link: PrLink): NonNullable<DeliveryDetail["pr"]> => ({ provider: link.provider, repo: link.repo, number: link.number });
+
+/** A pull request's rung from what the line holds: null before its first read, and once closed. */
+export function prStepOf(pr: Pick<DeliveryPr, "state" | "here">): DeliveryStep | null {
+  switch (pr.state) {
+    case "draft":
+      return "building";
+    case "open":
+      return "in_review";
+    case "merged":
+      return pr.here?.state === "here" ? "in_this_copy" : "merged";
+    default:
+      return null;
+  }
+}
+
+/** Whether the pull request needs its own read (a new one, or one still open). Merged and closed ones never do. */
+export function pullDue(prev: Pick<DeliveryPr, "state"> | null | undefined): boolean {
+  return !prev || prev.state === null || prev.state === "open" || prev.state === "draft";
+}
+
+/**
+ * Whose checks to read, from what the pull request is now: the head commit's while it is open, the
+ * merge commit's once merged, until they settle and at most a day after the merge (an old merge
+ * read for the first time is read once), and none once closed.
+ */
+export function checksDue(
+  pr: Pick<DeliveryPr, "state" | "headSha" | "mergeCommit" | "mergedAt" | "checks">,
+  now: Date,
+): { on: "head" | "merge"; sha: string } | null {
+  if ((pr.state === "open" || pr.state === "draft") && pr.headSha) return { on: "head", sha: pr.headSha };
+  if (pr.state !== "merged" || !pr.mergeCommit) return null;
+  const c = pr.checks;
+  const same = c?.on === "merge" && c.sha === pr.mergeCommit;
+  if (!same) return { on: "merge", sha: pr.mergeCommit };
+  if (c.settledAt) return null;
+  const mergedAt = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
+  return Number.isFinite(mergedAt) && now.getTime() - mergedAt < DELIVERY_CADENCE.mergeChecksMs ? { on: "merge", sha: pr.mergeCommit } : null;
+}
+
+/**
+ * Whether to compare a merged pull request in this copy's own repo with this copy's commit: once for
+ * each commit this copy runs, within 90 days of the merge. A merge commit GitHub doesn't know, or a
+ * repository it won't compare (private), waits for the next commit too.
+ */
+export function compareDue(
+  link: Pick<PrLink, "provider" | "repo">,
+  pr: Pick<DeliveryPr, "state" | "mergeCommit" | "mergedAt" | "here">,
+  copy: Pick<LineCopy, "commit" | "ownRepo">,
+  now: Date,
+): { base: string; head: string } | null {
+  if (pr.state !== "merged" || !pr.mergeCommit || !copy.commit || !isOwnPr(link, copy)) return null;
+  const mergedAt = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
+  if (Number.isFinite(mergedAt) && now.getTime() - mergedAt > DELIVERY_CADENCE.waitHereMs) return null;
+  if (pr.here?.comparedWith === copy.commit) return null;
+  return { base: pr.mergeCommit, head: copy.commit };
+}
+
+/** The read after a failure: since when this kind of failure has lasted, until when for slow_down, and the account. */
+function failedRead(prev: DeliveryPr["read"] | undefined, f: NonNullable<PrFetch["failed"]>, at: string): DeliveryPr["read"] {
+  const was = prev && !prev.ok ? prev : null;
+  const sameKind = was !== null && (was.why === f.why || (ACCESS_ENDED.has(was.why) && ACCESS_ENDED.has(f.why)));
+  return {
+    ok: false,
+    why: f.why,
+    since: sameKind ? was!.since : at,
+    ...(f.why === "slow_down" && f.until ? { until: f.until } : {}),
+    ...(f.account ? { account: f.account.slice(0, 100) } : {}),
+  };
+}
+
+/** Where the code is after this run's compare (or without one): null for another repo's pull request. */
+function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy: LineCopy, at: string): DeliveryHere | null {
+  if (pr.state !== "merged") return null;
+  if (link.provider !== "github") return null;
+  if (copy.ownRepo === null) return { state: "unknown", since: null, comparedWith: null, why: "no_own_repo" };
+  if (!isOwnPr(link, copy)) return null;
+  const prev = pr.here;
+  if (fetched) {
+    const r = fetched.result;
+    if (r.state === "here") return { state: "here", since: prev?.state === "here" ? prev.since : at, comparedWith: fetched.comparedWith };
+    if (r.state === "not_yet") {
+      if (prev?.state === "here" || prev?.state === "left") return { state: "left", since: prev.state === "left" ? prev.since : at, comparedWith: fetched.comparedWith };
+      return { state: "not_yet", since: prev?.state === "not_yet" ? prev.since : at, comparedWith: fetched.comparedWith };
+    }
+    const why = "why" in r ? r.why : undefined;
+    return { state: "unknown", since: null, comparedWith: fetched.comparedWith, ...(why ? { why } : {}) };
+  }
+  if (!copy.commit) return { state: "unknown", since: null, comparedWith: prev?.comparedWith ?? null, why: "commit_unknown" };
+  return prev ?? null;
+}
+
+/** One pull request after this run, with the rows its moves write. */
+function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput): { pr: DeliveryPr; rows: NewDeliveryRow[]; firstRead: boolean } {
+  const at = input.now.toISOString();
+  const key = typedLinkKey(link);
+  const firstRead = !prev || prev.state === null;
+  let pr: DeliveryPr = prev ? { ...prev, pushes: { ...prev.pushes }, etag: { ...prev.etag } } : blank(key, at);
+  const rows: NewDeliveryRow[] = [];
+  if (!fetched) {
+    // Not read this run: only what this copy says moves (where the code is when this copy's commit is unknown).
+    const here = hereAfter(link, pr, undefined, input.copy, at);
+    return { pr: here === pr.here ? pr : { ...pr, here }, rows, firstRead };
+  }
+  const got = fetched.pull !== undefined || fetched.checks !== undefined || fetched.here !== undefined;
+  if (got) pr.read = { ok: true };
+
+  if (fetched.pull && fetched.pull !== "unchanged") {
+    const v = fetched.pull.value;
+    pr = {
+      ...pr,
+      title: v.title,
+      state: v.state,
+      base: v.base,
+      headSha: v.headSha,
+      mergeCommit: v.mergeCommit,
+      mergedAt: v.mergedAt,
+      stamped: v.stampedRefs.includes(input.task.ref),
+      etag: { ...pr.etag, ...(fetched.pull.etag ? { pr: fetched.pull.etag } : {}) },
+    };
+    if (!fetched.pull.etag) delete pr.etag.pr;
+  }
+
+  if (fetched.checks && fetched.checks !== "unchanged") {
+    const c = fetched.checks;
+    const was = pr.checks;
+    const same = was?.on === c.on && was.sha === c.sha;
+    const settledNow = settles(c.value.state);
+    const settledAt = settledNow ? (same && was.settledAt ? was.settledAt : at) : null;
+    pr.checks = { on: c.on, sha: c.sha, state: c.value.state, passed: c.value.passed, failed: c.value.failed, running: c.value.running, total: c.value.total, at, settledAt };
+    pr.etag = { ...pr.etag, runs: c.etags.runs ?? undefined, suites: c.etags.suites ?? undefined, status: c.etags.status ?? undefined };
+    for (const k of ["runs", "suites", "status"] as const) if (pr.etag[k] === undefined) delete pr.etag[k];
+    const newlySettled = settledNow && !(same && was.settledAt);
+    // A push's checks only add to the counter: never a row.
+    if (c.on === "head" && newlySettled) pr.pushes = { checked: pr.pushes.checked + 1, failing: pr.pushes.failing + (c.value.state === "failing" ? 1 : 0) };
+    if (c.on === "merge" && newlySettled && !firstRead) {
+      rows.push({ moment: "checks", before: null, after: c.value.state, detail: { pr: detailOf(link), sha: c.sha, passed: c.value.passed, failed: c.value.failed } });
+    }
+  } else if (fetched.checks === "unchanged" && pr.checks) {
+    pr.checks = { ...pr.checks, at };
+  }
+
+  pr.here = hereAfter(link, pr, fetched.here, input.copy, at);
+  if (got) pr.readAt = at;
+
+  if (fetched.failed) {
+    pr.read = failedRead(prev?.read, fetched.failed, at);
+    const gone = pr.read.ok === false && ACCESS_ENDED.has(pr.read.why) && input.now.getTime() - Date.parse(pr.read.since) >= DELIVERY_CADENCE.titleKeepMs;
+    if (fetched.failed.brandLeft || gone) pr = { ...pr, title: null, stamped: null };
+  }
+
+  if (!firstRead && prev) {
+    if (prev.state !== "merged" && pr.state === "merged") {
+      rows.unshift({
+        moment: "merged",
+        before: prev.state,
+        after: "merged",
+        detail: { pr: detailOf(link), ...(pr.mergeCommit ? { sha: pr.mergeCommit } : {}), ...(pr.mergedAt ? { githubAt: pr.mergedAt } : {}) },
+      });
+    }
+    if (prev.state !== "closed" && pr.state === "closed") rows.push({ moment: "closed", before: prev.state, after: "closed", detail: { pr: detailOf(link) } });
+    const wasHere = prev.here?.state === "here";
+    const isHere = pr.here?.state === "here";
+    if (!wasHere && isHere) {
+      rows.push({ moment: "in_this_copy", before: prev.here?.state ?? null, after: shortSha(pr.here!.comparedWith), detail: { pr: detailOf(link), ...(pr.here!.comparedWith ? { commit: pr.here!.comparedWith } : {}) } });
+    }
+    if (wasHere && pr.here?.state === "left") {
+      rows.push({
+        moment: "left_this_copy",
+        before: shortSha(prev.here!.comparedWith),
+        after: shortSha(pr.here.comparedWith),
+        detail: { pr: detailOf(link), ...(pr.here.comparedWith ? { commit: pr.here.comparedWith } : {}) },
+      });
+    }
+  }
+  return { pr, rows, firstRead };
+}
+
+/** When a pull request would be read next from where it is, as if its last read worked; null when there is nothing more to read. */
+function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, taskStep: DeliveryStep | null, onForUsersAt: string | null, copy: LineCopy, now: Date): string | null {
+  const t = now.getTime();
+  if (!pr || pr.state === null || pr.state === "open" || pr.state === "draft") return iso(t + DELIVERY_CADENCE.everyRunMs);
+  if (pr.state === "closed") return null;
+  // Merged: its merge commit's checks until they settle, then only this copy's own repo goes on.
+  if (checksDue(pr, now)) return iso(t + DELIVERY_CADENCE.everyRunMs);
+  if (!isOwnPr(link, copy)) return null;
+  if (taskStep === "on_for_users") {
+    const on = onForUsersAt ? Date.parse(onForUsersAt) : NaN;
+    return Number.isFinite(on) && t - on < DELIVERY_CADENCE.onWatchMs ? iso(t + DELIVERY_CADENCE.everyThirdRunMs) : null;
+  }
+  const mergedAt = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
+  if (Number.isFinite(mergedAt) && t - mergedAt > DELIVERY_CADENCE.waitHereMs) return null;
+  // Waiting for this copy or a switch: every run, with no GitHub call until this copy's commit
+  // changes; a copy that doesn't know its commit is looked at every 3rd run.
+  return iso(t + (pr.here?.why === "commit_unknown" ? DELIVERY_CADENCE.everyThirdRunMs : DELIVERY_CADENCE.everyRunMs));
+}
+
+/** When one pull request is read next, or null to stop: a failed read waits as its reason says, while there is still something to read. */
+function prNextAt(link: PrLink, pr: DeliveryPr | undefined, taskStep: DeliveryStep | null, onForUsersAt: string | null, copy: LineCopy, now: Date): string | null {
+  const wanted = wantedNextAt(link, pr, taskStep, onForUsersAt, copy, now);
+  if (wanted === null || !pr || pr.read.ok) return wanted;
+  const t = now.getTime();
+  if (pr.read.why === "slow_down") return later(wanted, pr.read.until ?? iso(t + DELIVERY_CADENCE.errorRetryMs));
+  if (DAILY_RETRY.has(pr.read.why)) return later(wanted, iso(t + DELIVERY_CADENCE.accessRetryMs));
+  return later(wanted, iso(t + DELIVERY_CADENCE.errorRetryMs));
+}
+
+/**
+ * A measure's check that isn't due yet, moved to look from On for users: the measure's days from
+ * that day, at 08:00 brand time, and only ever later than it was. None for a check that is due, one
+ * a person set, a task not Done, or Done after On for users (it keeps Done's start).
+ */
+export function movedCheck(task: Pick<WorkTask, "status" | "closedAt" | "check" | "measure">, onForUsersAt: string, timeZone: string, now: Date): WorkCheck | null {
+  const c = task.check;
+  if (task.status !== "done" || !task.closedAt || !c || c.setBy !== SET_BY_MEASURE || !c.which || c.at === null) return null;
+  if (Date.parse(c.at) <= now.getTime()) return null;
+  if (onForUsersAt <= task.closedAt) return null;
+  const moved = checkForDonePart(c.which, partOf(task.measure, c.which), onForUsersAt, timeZone, now);
+  if (!moved || moved.at === null || moved.at <= c.at) return null;
+  return moved;
+}
+
+/**
+ * The task's delivery line after this run: each pull request's reading, the switch readings, the
+ * step, the rows for every move, when to read it next, and a check to move.
+ */
+export function nextDelivery(input: LineInput): LineOutcome {
+  const { task, copy, now } = input;
+  const at = now.toISOString();
+  const current = task.delivery ?? null;
+  const links = prLinksOf(task.typedLinks);
+  if (!links.length) return { delivery: current ? { ...current, prs: [], switches: [] } : null, rows: [], nextAt: null, moveCheck: null };
+
+  const rows: NewDeliveryRow[] = [];
+  const prs: DeliveryPr[] = [];
+  let observedBefore = false;
+  for (const link of links) {
+    const key = typedLinkKey(link);
+    if (prs.some((p) => p.key === key)) continue;
+    const prev = current?.prs.find((p) => p.key === key);
+    if (prev && prev.state !== null) observedBefore = true;
+    const fetched = input.reads.get(key);
+    const n = nextPr(link, prev, fetched, input);
+    rows.push(...n.rows);
+    if (prev || fetched) prs.push(n.pr);
+  }
+
+  const own = links.some((l) => isOwnPr(l, copy));
+  const switches: DeliverySwitch[] = own
+    ? [...new Set(task.typedLinks.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])))].map((name) => {
+        const s = copy.switchOf(name);
+        return { name, state: s.state, heldBack: s.state === "on" && copy.heldBack(name), since: s.since };
+      })
+    : [];
+
+  // The task's step: the least advanced open or merged pull request; one never read keeps it short of In this copy.
+  const live = links.map((l) => prs.find((p) => p.key === typedLinkKey(l))).filter((p) => p?.state !== "closed");
+  const known = live.filter((p): p is DeliveryPr => p !== undefined && p.state !== null);
+  let step: DeliveryStep | null = known.length ? known.map(prStepOf).reduce<DeliveryStep | null>((a, s) => (a === null || (s !== null && STEP_ORDER.indexOf(s) < STEP_ORDER.indexOf(a)) ? s : a), null) : null;
+  if (step === "in_this_copy" && known.length !== live.length) step = "merged";
+  if (step === "in_this_copy" && switches.every((s) => s.state === "on")) step = "on_for_users";
+
+  const wasOn = current?.step === "on_for_users";
+  const isOn = step === "on_for_users";
+  let onForUsersAt = current?.onForUsersAt ?? null;
+  let onForUsersObserved = current?.onForUsersObserved ?? false;
+  let offForUsersAt = current?.offForUsersAt ?? null;
+  const forSomeBrands = isOn && switches.some((s) => s.heldBack);
+  const names = switches.map((s) => s.name);
+  let moveCheck: WorkCheck | null = null;
+  if (isOn && !wasOn) {
+    const baseline = !observedBefore;
+    if (!onForUsersObserved) {
+      onForUsersAt = at;
+      onForUsersObserved = !baseline;
+      if (!baseline) moveCheck = movedCheck(task, at, input.timeZone, now);
+    }
+    offForUsersAt = null;
+    if (!baseline) {
+      const single = live.length === 1 ? links.find((l) => typedLinkKey(l) === live[0]!.key) : undefined;
+      rows.push({
+        moment: "on_for_users",
+        before: "off",
+        after: "on",
+        detail: { pr: single ? detailOf(single) : null, ...(names.length ? { switches: names } : {}), ...(copy.commit ? { commit: copy.commit } : {}), forSomeBrands },
+      });
+    }
+  } else if (wasOn && !isOn) {
+    offForUsersAt = at;
+    rows.push({ moment: "off_for_users", before: "on", after: "off", detail: { pr: null, ...(names.length ? { switches: names } : {}) } });
+  }
+
+  const delivery: WorkDelivery = { prs, switches, onForUsersAt, onForUsersObserved, offForUsersAt, forSomeBrands, step };
+  let nextAt: string | null = null;
+  for (const link of links) {
+    const pr = prs.find((p) => p.key === typedLinkKey(link));
+    let n = prNextAt(link, pr, step, onForUsersAt, copy, now);
+    const slow = input.reads.get(typedLinkKey(link))?.slowDownUntil ?? null;
+    if (n !== null && slow !== null) n = later(n, slow);
+    if (n !== null && (nextAt === null || n < nextAt)) nextAt = n;
+  }
+  return { delivery, rows, nextAt, moveCheck };
+}

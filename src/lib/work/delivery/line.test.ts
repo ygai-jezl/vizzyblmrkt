@@ -1,0 +1,427 @@
+import { describe, expect, it } from "vitest";
+import type { PullReading } from "@/lib/integrations/githubDelivery";
+import { DeliverySchema, type Measure, type TypedLink, type WorkCheck, type WorkDelivery } from "../types";
+import {
+  checksDue,
+  compareDue,
+  DELIVERY_CADENCE,
+  movedCheck,
+  nextDelivery,
+  pullDue,
+  stepWords,
+  type LineCopy,
+  type LineOutcome,
+  type LineTask,
+  type PrFetch,
+} from "./line";
+
+/**
+ * Work's delivery line (ADR-0038), worked out from made-up reads: Acme's own repo acme/yougrow, and
+ * Hearth Bakery's hearth/ovens as another repo. No real repos, people or switches.
+ */
+
+const T0 = new Date("2026-12-01T12:00:00.000Z");
+const at = (ms: number) => new Date(T0.getTime() + ms);
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+const HEAD = "b".repeat(40);
+const HEAD2 = "e".repeat(40);
+const MERGE = "a".repeat(40);
+const COPY = "c".repeat(40);
+const COPY2 = "d".repeat(40);
+
+const PR: TypedLink = { kind: "pull_request", provider: "github", repo: "Acme/YouGrow", number: 118 };
+const KEY = "pr:github:acme/yougrow#118";
+const PR2: TypedLink = { kind: "pull_request", provider: "github", repo: "acme/yougrow", number: 119 };
+const KEY2 = "pr:github:acme/yougrow#119";
+const OTHER: TypedLink = { kind: "pull_request", provider: "github", repo: "hearth/ovens", number: 7 };
+const OTHER_KEY = "pr:github:hearth/ovens#7";
+const SWITCH: TypedLink = { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" };
+
+function copyOf(over: { commit?: string | null; ownRepo?: string | null; switches?: Record<string, "on" | "off">; held?: string[] } = {}): LineCopy {
+  const switches = over.switches ?? {};
+  return {
+    commit: over.commit === undefined ? COPY : over.commit,
+    ownRepo: over.ownRepo === undefined ? "acme/yougrow" : over.ownRepo,
+    switchOf: (name) => (switches[name] ? { state: switches[name]!, since: null } : { state: "not_here", since: null }),
+    heldBack: (name) => (over.held ?? []).includes(name),
+  };
+}
+
+function pull(over: Partial<PullReading> = {}, etag: string | null = 'W/"p1"'): PrFetch["pull"] {
+  return { value: { state: "open", merged: false, mergedAt: null, mergeCommit: null, headSha: HEAD, base: "main", repoPrivate: false, title: "Shared notebooks", stampedRefs: [12], ...over }, etag };
+}
+
+const merged = (mergedAt: Date = T0): PrFetch["pull"] => pull({ state: "merged", merged: true, mergedAt: mergedAt.toISOString(), mergeCommit: MERGE });
+
+function checks(on: "head" | "merge", sha: string, state: "none" | "running" | "waiting" | "passing" | "failing"): PrFetch["checks"] {
+  const n = { passed: state === "passing" ? 3 : 0, failed: state === "failing" ? 1 : 0, running: state === "running" ? 2 : 0 };
+  return { on, sha, value: { state, ...n, total: n.passed + n.failed + n.running, waiting: state === "waiting" }, etags: { runs: 'W/"r"', suites: 'W/"s"', status: null } };
+}
+
+const here = (comparedWith = COPY): PrFetch["here"] => ({ result: { state: "here" }, comparedWith });
+const notYet = (comparedWith = COPY): PrFetch["here"] => ({ result: { state: "not_yet" }, comparedWith });
+
+function taskOf(over: Partial<LineTask> = {}): LineTask {
+  return { ref: 12, typedLinks: [PR], status: "in_progress", closedAt: null, check: null, measure: null, delivery: null, ...over };
+}
+
+function run(task: LineTask, reads: Record<string, PrFetch>, opts: { copy?: LineCopy; now?: Date } = {}): LineOutcome {
+  const out = nextDelivery({ task, reads: new Map(Object.entries(reads)), copy: opts.copy ?? copyOf(), timeZone: "Europe/London", now: opts.now ?? T0 });
+  // Whatever it gives is what the store can keep.
+  if (out.delivery) expect(DeliverySchema.safeParse(out.delivery).success).toBe(true);
+  return out;
+}
+
+/** The task after a run, as the store would hand it to the next one. */
+const after = (task: LineTask, out: LineOutcome): LineTask => ({ ...task, delivery: out.delivery, ...(out.moveCheck ? { check: out.moveCheck } : {}) });
+
+describe("each rung, read from evidence", () => {
+  it("reads a draft as Building and an open pull request as In review, with its title and stamp", () => {
+    const draft = run(taskOf(), { [KEY]: { pull: pull({ state: "draft" }) } });
+    expect(draft.delivery?.step).toBe("building");
+    const open = run(taskOf(), { [KEY]: { pull: pull() } });
+    expect(open.delivery).toMatchObject({ step: "in_review", prs: [{ key: KEY, state: "open", title: "Shared notebooks", stamped: true, headSha: HEAD, base: "main", etag: { pr: 'W/"p1"' } }] });
+    expect(run(taskOf({ ref: 13 }), { [KEY]: { pull: pull() } }).delivery?.prs[0]?.stamped).toBe(false);
+  });
+
+  it("walks an own repo pull request from In review to On for users, one row per move", () => {
+    let task = taskOf();
+    let out = run(task, { [KEY]: { pull: pull(), checks: checks("head", HEAD, "running") } });
+    expect(out.rows).toEqual([]);
+    task = after(task, out);
+
+    out = run(task, { [KEY]: { pull: merged(at(HOUR)), checks: checks("merge", MERGE, "running"), here: notYet() } }, { now: at(HOUR) });
+    expect(out.delivery?.step).toBe("merged");
+    expect(out.rows).toEqual([{ moment: "merged", before: "open", after: "merged", detail: { pr: { provider: "github", repo: "Acme/YouGrow", number: 118 }, sha: MERGE, githubAt: at(HOUR).toISOString() } }]);
+    expect(out.nextAt).toBe(at(HOUR + DELIVERY_CADENCE.everyRunMs).toISOString());
+    task = after(task, out);
+
+    out = run(task, { [KEY]: { checks: checks("merge", MERGE, "passing") } }, { now: at(2 * HOUR) });
+    expect(out.rows).toEqual([{ moment: "checks", before: null, after: "passing", detail: { pr: { provider: "github", repo: "Acme/YouGrow", number: 118 }, sha: MERGE, passed: 3, failed: 0 } }]);
+    task = after(task, out);
+
+    // The same settled checks read again write nothing more.
+    expect(run(task, { [KEY]: { checks: checks("merge", MERGE, "passing") } }, { now: at(3 * HOUR) }).rows).toEqual([]);
+
+    out = run(task, { [KEY]: { here: here(COPY2) } }, { copy: copyOf({ commit: COPY2 }), now: at(4 * HOUR) });
+    expect(out.delivery).toMatchObject({ step: "on_for_users", onForUsersAt: at(4 * HOUR).toISOString(), onForUsersObserved: true, offForUsersAt: null, forSomeBrands: false });
+    expect(out.rows.map((r) => r.moment)).toEqual(["in_this_copy", "on_for_users"]);
+    expect(out.rows[0]).toMatchObject({ before: "not_yet", after: COPY2.slice(0, 12), detail: { commit: COPY2 } });
+    expect(out.rows[1]).toMatchObject({ before: "off", after: "on", detail: { pr: { number: 118 }, commit: COPY2, forSomeBrands: false } });
+    expect(out.nextAt).toBe(at(4 * HOUR + DELIVERY_CADENCE.everyThirdRunMs).toISOString());
+  });
+
+  it("stops another repo's line at Merged, once its merge checks settle", () => {
+    let task = taskOf({ typedLinks: [OTHER] });
+    let out = run(task, { [OTHER_KEY]: { pull: pull() } });
+    task = after(task, out);
+    out = run(task, { [OTHER_KEY]: { pull: merged(), checks: checks("merge", MERGE, "running") } });
+    expect(out.delivery).toMatchObject({ step: "merged", switches: [], prs: [{ here: null }] });
+    expect(out.nextAt).not.toBeNull();
+    task = after(task, out);
+    out = run(task, { [OTHER_KEY]: { checks: checks("merge", MERGE, "failing") } });
+    expect(out.rows.map((r) => [r.moment, r.after])).toEqual([["checks", "failing"]]);
+    expect(out.delivery?.step).toBe("merged");
+    expect(out.nextAt).toBeNull();
+  });
+
+  it("leaves a closed pull request out of the step, with one row when it closes", () => {
+    let task = taskOf({ typedLinks: [PR, PR2] });
+    let out = run(task, { [KEY]: { pull: pull() }, [KEY2]: { pull: pull({ state: "draft", headSha: HEAD2 }) } });
+    expect(out.delivery?.step).toBe("building");
+    task = after(task, out);
+    out = run(task, { [KEY]: { pull: pull() }, [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) } });
+    expect(out.delivery?.step).toBe("in_review");
+    expect(out.rows).toEqual([{ moment: "closed", before: "draft", after: "closed", detail: { pr: { provider: "github", repo: "acme/yougrow", number: 119 } } }]);
+    // A closed pull request is never read again; the open one still is.
+    expect(pullDue(out.delivery!.prs.find((p) => p.key === KEY2))).toBe(false);
+    expect(out.nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
+    task = after(task, { ...out });
+    const closedOnly = after(taskOf({ typedLinks: [PR2] }), run(taskOf({ typedLinks: [PR2] }), { [KEY2]: { pull: pull({ state: "draft" }) } }));
+    const closed = run(closedOnly, { [KEY2]: { pull: pull({ state: "closed" }) } });
+    expect(closed.delivery?.step).toBeNull();
+    expect(closed.nextAt).toBeNull();
+  });
+
+  it("takes the least advanced pull request for the task, and one never read keeps it short of In this copy", () => {
+    let task = taskOf({ typedLinks: [PR, PR2] });
+    const out = run(task, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() }, [KEY2]: { pull: pull({ headSha: HEAD2 }) } });
+    expect(out.delivery?.step).toBe("in_review");
+    task = taskOf({ typedLinks: [PR, PR2] });
+    const one = run(task, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } });
+    expect(one.delivery?.prs.map((p) => p.key)).toEqual([KEY]);
+    expect(one.delivery?.step).toBe("merged");
+    expect(one.nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
+  });
+});
+
+describe("the baseline", () => {
+  it("writes no rows for first readings, and keeps On for users reached that way as not observed", () => {
+    const task = taskOf({ typedLinks: [PR, SWITCH], status: "done", closedAt: at(-2 * DAY).toISOString() });
+    const out = run(task, { [KEY]: { pull: merged(at(-3 * DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "on" } }) });
+    expect(out.rows).toEqual([]);
+    expect(out.moveCheck).toBeNull();
+    expect(out.delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false, onForUsersAt: T0.toISOString() });
+  });
+});
+
+describe("switches", () => {
+  const own = (switches: Record<string, "on" | "off">, held: string[] = []) => copyOf({ switches, held });
+  const mergedHere = (task: LineTask, copy: LineCopy, now = T0) => {
+    const first = after(task, run(task, { [KEY]: { pull: pull() } }, { copy, now }));
+    return run(first, { [KEY]: { pull: merged(now), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy, now });
+  };
+
+  it("needs every named switch here and on for On for users", () => {
+    const task = taskOf({ typedLinks: [PR, SWITCH, { kind: "switch", name: "TEAM_SPACES_ENABLED" }] });
+    const off = mergedHere(task, own({ SHARED_NOTEBOOKS_ENABLED: "on", TEAM_SPACES_ENABLED: "off" }));
+    expect(off.delivery?.step).toBe("in_this_copy");
+    expect(off.delivery?.switches.map((s) => [s.name, s.state])).toEqual([
+      ["SHARED_NOTEBOOKS_ENABLED", "on"],
+      ["TEAM_SPACES_ENABLED", "off"],
+    ]);
+    // A name this copy doesn't have blocks it too.
+    const missing = mergedHere(task, own({ SHARED_NOTEBOOKS_ENABLED: "on" }));
+    expect(missing.delivery?.switches.find((s) => s.name === "TEAM_SPACES_ENABLED")?.state).toBe("not_here");
+    expect(missing.delivery?.step).toBe("in_this_copy");
+    // Waiting for a switch reads every run, with nothing to ask GitHub.
+    expect(missing.nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
+  });
+
+  it("counts a switch link with no name, and none at all, as nothing to wait for", () => {
+    const none = mergedHere(taskOf({ typedLinks: [PR, { kind: "switch", none: "Ships to everyone at once" }] }), own({}));
+    expect(none.delivery).toMatchObject({ step: "on_for_users", switches: [] });
+    expect(none.rows.map((r) => r.moment)).toContain("on_for_users");
+  });
+
+  it("says On for some brands when a switch is on here but held back", () => {
+    const out = mergedHere(taskOf({ typedLinks: [PR, SWITCH] }), own({ SHARED_NOTEBOOKS_ENABLED: "on" }, ["SHARED_NOTEBOOKS_ENABLED"]));
+    expect(out.delivery).toMatchObject({ step: "on_for_users", forSomeBrands: true, switches: [{ name: "SHARED_NOTEBOOKS_ENABLED", state: "on", heldBack: true }] });
+    expect(out.rows.find((r) => r.moment === "on_for_users")?.detail).toMatchObject({ switches: ["SHARED_NOTEBOOKS_ENABLED"], forSomeBrands: true });
+  });
+
+  it("reads no switch for a task with only another repo's pull request", () => {
+    const out = run(taskOf({ typedLinks: [OTHER, SWITCH] }), { [OTHER_KEY]: { pull: pull() } }, { copy: own({ SHARED_NOTEBOOKS_ENABLED: "on" }) });
+    expect(out.delivery?.switches).toEqual([]);
+  });
+
+  it("writes off_for_users when a switch goes off, and on again keeps the first observed start", () => {
+    const task = taskOf({ typedLinks: [PR, SWITCH] });
+    const on = mergedHere(task, own({ SHARED_NOTEBOOKS_ENABLED: "on" }));
+    const onTask = after(task, on);
+    const off = run(onTask, {}, { copy: own({ SHARED_NOTEBOOKS_ENABLED: "off" }), now: at(HOUR) });
+    expect(off.rows).toEqual([{ moment: "off_for_users", before: "on", after: "off", detail: { pr: null, switches: ["SHARED_NOTEBOOKS_ENABLED"] } }]);
+    expect(off.delivery).toMatchObject({ step: "in_this_copy", offForUsersAt: at(HOUR).toISOString(), onForUsersAt: T0.toISOString() });
+    const again = run(after(onTask, off), {}, { copy: own({ SHARED_NOTEBOOKS_ENABLED: "on" }), now: at(2 * HOUR) });
+    expect(again.rows.map((r) => r.moment)).toEqual(["on_for_users"]);
+    expect(again.delivery).toMatchObject({ onForUsersAt: T0.toISOString(), offForUsersAt: null, onForUsersObserved: true });
+    expect(again.moveCheck).toBeNull();
+  });
+});
+
+describe("this copy", () => {
+  it("marks code that left this copy, and On for users goes off with it", () => {
+    let task = taskOf();
+    task = after(task, run(task, { [KEY]: { pull: pull() } }));
+    task = after(task, run(task, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } }));
+    expect(task.delivery?.step).toBe("on_for_users");
+    const out = run(task, { [KEY]: { here: notYet(COPY2) } }, { copy: copyOf({ commit: COPY2 }), now: at(HOUR) });
+    expect(out.delivery?.prs[0]?.here).toEqual({ state: "left", since: at(HOUR).toISOString(), comparedWith: COPY2 });
+    expect(out.delivery?.step).toBe("merged");
+    expect(out.rows.map((r) => r.moment)).toEqual(["left_this_copy", "off_for_users"]);
+    expect(out.rows[0]).toMatchObject({ before: COPY.slice(0, 12), after: COPY2.slice(0, 12), detail: { commit: COPY2 } });
+    // Back again is In this copy once more.
+    const back = run(after(task, out), { [KEY]: { here: here(COPY) } }, { now: at(2 * HOUR) });
+    expect(back.rows.map((r) => [r.moment, r.before])).toEqual([
+      ["in_this_copy", "left"],
+      ["on_for_users", "off"],
+    ]);
+  });
+
+  it("says when this copy doesn't know its commit or its own repo, and when GitHub won't compare", () => {
+    const first = (copy: LineCopy) => after(taskOf(), run(taskOf(), { [KEY]: { pull: pull() } }, { copy }));
+    const unknownCommit = copyOf({ commit: null });
+    const noCommit = run(first(unknownCommit), { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing") } }, { copy: unknownCommit });
+    expect(noCommit.delivery?.prs[0]?.here).toMatchObject({ state: "unknown", why: "commit_unknown" });
+    expect(noCommit.nextAt).toBe(at(DELIVERY_CADENCE.everyThirdRunMs).toISOString());
+
+    const noRepo = copyOf({ ownRepo: null });
+    const noOwn = run(first(noRepo), { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing") } }, { copy: noRepo });
+    expect(noOwn.delivery?.prs[0]?.here).toMatchObject({ state: "unknown", why: "no_own_repo" });
+    expect(noOwn.delivery?.step).toBe("merged");
+    expect(noOwn.nextAt).toBeNull();
+
+    const off = run(first(copyOf()), { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: { result: { state: "unknown", why: "compare_off" }, comparedWith: COPY } } });
+    expect(off.delivery?.prs[0]?.here).toEqual({ state: "unknown", since: null, comparedWith: COPY, why: "compare_off" });
+    expect(off.delivery?.step).toBe("merged");
+    // Compared with this commit already: no compare until the commit changes.
+    expect(compareDue(PR as Extract<TypedLink, { kind: "pull_request" }>, off.delivery!.prs[0]!, copyOf(), T0)).toBeNull();
+    expect(compareDue(PR as Extract<TypedLink, { kind: "pull_request" }>, off.delivery!.prs[0]!, copyOf({ commit: COPY2 }), T0)).toEqual({ base: MERGE, head: COPY2 });
+  });
+});
+
+describe("pushes", () => {
+  it("only add to the counter: never a row", () => {
+    let task = taskOf();
+    let out = run(task, { [KEY]: { pull: pull(), checks: checks("head", HEAD, "passing") } });
+    expect(out.delivery?.prs[0]?.pushes).toEqual({ checked: 1, failing: 0 });
+    task = after(task, out);
+    out = run(task, { [KEY]: { pull: pull({ headSha: HEAD2 }), checks: checks("head", HEAD2, "failing") } });
+    expect(out.delivery?.prs[0]?.pushes).toEqual({ checked: 2, failing: 1 });
+    expect(out.rows).toEqual([]);
+    task = after(task, out);
+    // Unchanged checks keep their counts.
+    out = run(task, { [KEY]: { pull: "unchanged", checks: "unchanged" } });
+    expect(out.delivery?.prs[0]).toMatchObject({ pushes: { checked: 2, failing: 1 }, checks: { state: "failing", sha: HEAD2 }, title: "Shared notebooks" });
+  });
+});
+
+describe("reads that fail", () => {
+  const failing = (why: "app_missing" | "permission" | "not_installed" | "no_app" | "classic" | "gitlab" | "error" | "slow_down", extra: Partial<NonNullable<PrFetch["failed"]>> = {}) => ({ [KEY]: { failed: { why, ...extra } } });
+
+  it("keeps why, with the account for owners, and waits a day for access", () => {
+    for (const why of ["app_missing", "permission", "not_installed", "no_app", "classic", "gitlab"] as const) {
+      const out = run(taskOf(), failing(why, { account: "acme" }));
+      expect(out.delivery?.prs[0]?.read).toEqual({ ok: false, why, since: T0.toISOString(), account: "acme" });
+      expect(out.nextAt).toBe(at(DAY).toISOString());
+      expect(out.rows).toEqual([]);
+    }
+  });
+
+  it("waits for GitHub's time after slow_down, and an hour after an error", () => {
+    const until = at(20 * MIN).toISOString();
+    const slow = run(taskOf(), failing("slow_down", { until }));
+    expect(slow.delivery?.prs[0]?.read).toEqual({ ok: false, why: "slow_down", since: T0.toISOString(), until });
+    expect(slow.nextAt).toBe(until);
+    expect(run(taskOf(), failing("error")).nextAt).toBe(at(HOUR).toISOString());
+  });
+
+  it("keeps what an earlier read saw, and a merged pull request with nothing left to read stops", () => {
+    let task = taskOf({ typedLinks: [OTHER] });
+    task = after(task, run(task, { [OTHER_KEY]: { pull: pull() } }));
+    task = after(task, run(task, { [OTHER_KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing") } }));
+    const out = run(task, { [OTHER_KEY]: { failed: { why: "permission" } } });
+    expect(out.delivery?.prs[0]).toMatchObject({ state: "merged", title: "Shared notebooks", read: { ok: false, why: "permission" } });
+    expect(out.nextAt).toBeNull();
+  });
+
+  it("clears the title and stamp 30 days after access ends, keeping the number and state", () => {
+    let task = taskOf();
+    task = after(task, run(task, { [KEY]: { pull: pull() } }));
+    task = after(task, run(task, { [KEY]: { failed: { why: "permission" } } }));
+    // A change of access reason keeps when access ended.
+    const day29 = run(task, { [KEY]: { failed: { why: "not_installed" } } }, { now: at(29 * DAY) });
+    expect(day29.delivery?.prs[0]).toMatchObject({ title: "Shared notebooks", read: { why: "not_installed", since: T0.toISOString() } });
+    const day30 = run(after(task, day29), { [KEY]: { failed: { why: "not_installed" } } }, { now: at(30 * DAY) });
+    expect(day30.delivery?.prs[0]).toMatchObject({ key: KEY, state: "open", title: null, stamped: null });
+    // The App not asking for the reads is this copy's, not the brand's: the title stays.
+    const app = run(task, { [KEY]: { failed: { why: "app_missing" } } }, { now: at(40 * DAY) });
+    expect(app.delivery?.prs[0]?.title).toBe("Shared notebooks");
+  });
+
+  it("clears the title at once when the brand that read it left the organisation", () => {
+    let task = taskOf();
+    task = after(task, run(task, { [KEY]: { pull: pull() } }));
+    const out = run(task, { [KEY]: { failed: { why: "no_app", brandLeft: true } } });
+    expect(out.delivery?.prs[0]).toMatchObject({ title: null, stamped: null, state: "open" });
+  });
+
+  it("slows down after an answer with few requests left", () => {
+    const until = at(30 * MIN).toISOString();
+    const out = run(taskOf(), { [KEY]: { pull: pull(), slowDownUntil: until } });
+    expect(out.delivery?.prs[0]?.read).toEqual({ ok: true });
+    expect(out.nextAt).toBe(until);
+  });
+});
+
+describe("cadence", () => {
+  const onLine = () => {
+    const task = taskOf();
+    const first = after(task, run(task, { [KEY]: { pull: pull() } }));
+    return after(first, run(first, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } }));
+  };
+
+  it("watches On for users every 3rd run for 30 days, then stops", () => {
+    const task = onLine();
+    expect(run(task, {}, { now: at(29 * DAY) }).nextAt).toBe(at(29 * DAY + DELIVERY_CADENCE.everyThirdRunMs).toISOString());
+    expect(run(task, {}, { now: at(31 * DAY) }).nextAt).toBeNull();
+  });
+
+  it("waits for this copy every run for 90 days after the merge, then stops", () => {
+    const task = taskOf();
+    const first = after(task, run(task, { [KEY]: { pull: pull() } }));
+    const waiting = after(first, run(first, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: notYet() } }));
+    expect(run(waiting, {}, { now: at(89 * DAY) }).nextAt).toBe(at(89 * DAY + DELIVERY_CADENCE.everyRunMs).toISOString());
+    expect(run(waiting, {}, { now: at(91 * DAY) }).nextAt).toBeNull();
+  });
+
+  it("reads merge checks for a day at most, an old merge once", () => {
+    const task = taskOf({ typedLinks: [OTHER] });
+    const first = after(task, run(task, { [OTHER_KEY]: { pull: pull() } }));
+    const running = run(first, { [OTHER_KEY]: { pull: merged(), checks: checks("merge", MERGE, "running") } });
+    expect(running.nextAt).not.toBeNull();
+    expect(checksDue(running.delivery!.prs[0]!, at(23 * HOUR))).toEqual({ on: "merge", sha: MERGE });
+    expect(checksDue(running.delivery!.prs[0]!, at(25 * HOUR))).toBeNull();
+    expect(run(after(first, running), {}, { now: at(25 * HOUR) }).nextAt).toBeNull();
+    // An old merge read for the first time has its checks read once.
+    expect(checksDue({ state: "merged", headSha: HEAD, mergeCommit: MERGE, mergedAt: at(-30 * DAY).toISOString(), checks: null }, T0)).toEqual({ on: "merge", sha: MERGE });
+  });
+
+  it("reads open pull requests every run, never merged or closed ones, and stops with no pull request", () => {
+    expect(pullDue(undefined)).toBe(true);
+    expect(pullDue({ state: null })).toBe(true);
+    expect(pullDue({ state: "draft" })).toBe(true);
+    expect(pullDue({ state: "merged" })).toBe(false);
+    expect(pullDue({ state: "closed" })).toBe(false);
+    expect(run(taskOf(), {}).nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
+    expect(run(taskOf({ typedLinks: [SWITCH] }), {})).toEqual({ delivery: null, rows: [], nextAt: null, moveCheck: null });
+  });
+});
+
+describe("a measure's check", () => {
+  const runs7: Measure = { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: "uid_nina", setAt: "2026-11-01T00:00:00.000Z" };
+  const checkAt = (iso: string): WorkCheck => ({ kind: "date", at: iso, taskId: null, note: "", setBy: "measure", setAt: "2026-11-29T12:00:00.000Z", which: "first", counted: null });
+  const doneTask = (closedAt: Date, check: WorkCheck | null, over: Partial<LineTask> = {}): LineTask =>
+    taskOf({ status: "done", closedAt: closedAt.toISOString(), measure: runs7, check, ...over });
+
+  function onAt(task: LineTask, now: Date): LineOutcome {
+    const first = after(task, run(task, { [KEY]: { pull: pull() } }, { now: at(-3 * DAY) }));
+    return run(first, { [KEY]: { pull: merged(now), checks: checks("merge", MERGE, "passing"), here: here() } }, { now });
+  }
+
+  it("moves a check that isn't due to On for users plus its days, at 08:00 brand time, beside the on_for_users row", () => {
+    // Done on 29 November: the check was 6 December 08:00 London.
+    const task = doneTask(new Date("2026-11-29T12:00:00.000Z"), checkAt("2026-12-06T08:00:00.000Z"));
+    const out = onAt(task, T0);
+    expect(out.rows.map((r) => r.moment)).toContain("on_for_users");
+    expect(out.moveCheck).toMatchObject({ at: "2026-12-08T08:00:00.000Z", setBy: "measure", which: "first", counted: null });
+  });
+
+  it("never moves a check that is due, one a person set, or Done after On for users", () => {
+    expect(onAt(doneTask(new Date("2026-11-20T12:00:00.000Z"), checkAt("2026-11-27T08:00:00.000Z")), T0).moveCheck).toBeNull();
+    const person: WorkCheck = { ...checkAt("2026-12-06T08:00:00.000Z"), setBy: "uid_nina", which: null };
+    expect(onAt(doneTask(new Date("2026-11-29T12:00:00.000Z"), person), T0).moveCheck).toBeNull();
+    // Done after the code went On for users: it keeps Done's start.
+    expect(movedCheck(doneTask(at(HOUR), checkAt("2026-12-08T08:00:00.000Z")), T0.toISOString(), "Europe/London", at(HOUR))).toBeNull();
+    // An open task has no check to move.
+    expect(movedCheck(taskOf({ check: checkAt("2026-12-08T08:00:00.000Z"), measure: runs7 }), T0.toISOString(), "Europe/London", T0)).toBeNull();
+  });
+});
+
+describe("words", () => {
+  it("names each rung, and none for no step", () => {
+    expect(stepWords("in_review")).toBe("In review");
+    expect(stepWords("on_for_users")).toBe("On for users");
+    expect(stepWords(null)).toBeNull();
+  });
+});
+
+describe("what the store keeps", () => {
+  it("is always a line the schema reads", () => {
+    const d: WorkDelivery | null = run(taskOf({ typedLinks: [PR, PR2, OTHER, SWITCH] }), { [KEY]: { pull: pull() }, [KEY2]: { failed: { why: "permission", account: "acme" } }, [OTHER_KEY]: { pull: merged() } }).delivery;
+    expect(DeliverySchema.parse(d)).toEqual(d);
+  });
+});

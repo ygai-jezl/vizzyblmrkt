@@ -66,6 +66,7 @@ describe("the delivery line's refusals (ADR-0038)", () => {
     expect(refuse("delivery_too_soon")).toEqual({ ok: false, status: 429, error: "delivery_too_soon", message: WORK_MESSAGES.delivery_too_soon });
     expect(refuse("delivery_org_busy")).toMatchObject({ status: 429, message: WORK_MESSAGES.delivery_org_busy });
     expect(refuse("delivery_off")).toMatchObject({ status: 404, message: WORK_MESSAGES.delivery_off });
+    expect(refuse("delivery_slow_down")).toMatchObject({ status: 429, message: WORK_MESSAGES.delivery_slow_down });
   });
 });
 

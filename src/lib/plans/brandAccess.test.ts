@@ -8,11 +8,13 @@ import {
   FEATURE_NEEDS,
   FEATURE_SWITCHES,
   featureOfSwitch,
+  featuresOfSwitch,
   grantedOnlyFeatures,
   heldBackHere,
   mayReachWith,
   METERED_FEATURES,
   tenantMayUse,
+  TWO_FEATURE_SWITCHES,
 } from "./brandAccess";
 import { INCLUDED_IN_EVERY_PLAN } from "./catalog";
 
@@ -300,6 +302,12 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
     expect(featureOfSwitch("COMPETITOR_COVERAGE_ENABLED")).toBe("competitor_articles");
     expect(featureOfSwitch("PAGE_LANGUAGES_ENABLED")).toBe("translations");
     expect(featureOfSwitch("COMPETITORS_CHAT_ENABLED")).toBe("competitors");
+    // Vizzy's brand search checks brand_search, Google lookups next_up, voice chats in search
+    // voice_insights, and Edit mode learning that follows Vizzy edit_vizzy.
+    expect(featureOfSwitch("VIZZY_SEARCH_ENABLED")).toBe("brand_search");
+    expect(featureOfSwitch("SIGNALS_DATAFORSEO_ENABLED")).toBe("next_up");
+    expect(featureOfSwitch("SEARCH_KIND_VOICE_CHAT_ENABLED")).toBe("voice_insights");
+    expect(featureOfSwitch("EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED")).toBe("edit_vizzy");
     vi.stubEnv("PLANS_ENABLED", "");
     vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers");
     expect(heldBackHere(featureOfSwitch("PUBLISHER_SUGGEST_ENABLED")!)).toBe(true);
@@ -308,6 +316,20 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
   it("lists each switch under one feature only", () => {
     const all = Object.values(FEATURE_SWITCHES).flat();
     expect(new Set(all).size).toBe(all.length);
+  });
+
+  it("finds both features for a part that checks two, each switch one apphosting.yaml lists and no other list names", () => {
+    expect(featuresOfSwitch("REFRESH_THEIR_POINTS_ENABLED")).toEqual(["article_refresh", "competitor_articles"]);
+    expect(featuresOfSwitch("STRATEGY_CHECK_ENABLED")).toEqual(["competitors", "competitor_articles"]);
+    expect(featuresOfSwitch("COMPETITORS_ENABLED")).toEqual(["competitors"]);
+    expect(featuresOfSwitch("WORK_DELIVERY_ENABLED")).toEqual([]);
+    const single = new Set(Object.values(FEATURE_SWITCHES).flat());
+    for (const [name, features] of Object.entries(TWO_FEATURE_SWITCHES)) {
+      expect(listed.has(name), name).toBe(true);
+      expect(single.has(name), name).toBe(false);
+      expect(new Set(features).size, name).toBe(2);
+      for (const f of features) expect(METERED_FEATURES, `${name}: ${f}`).toContain(f);
+    }
   });
 
   it("holds a feature back here when what it needs is held back, as brands reach it", () => {

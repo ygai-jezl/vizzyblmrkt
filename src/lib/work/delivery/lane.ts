@@ -28,7 +28,7 @@ import {
 } from "@/lib/integrations/githubApp";
 import { compareCommits, compareHere, isDeadlineCut, readCommitChecks, readPull, type DeliveryReadOpts } from "@/lib/integrations/githubDelivery";
 import { containerMemoryLimit, memoryTooHigh } from "@/lib/lifecycle/tickLog";
-import { featureOfSwitch, heldBackHere } from "@/lib/plans/brandAccess";
+import { featuresOfSwitch, heldBackHere } from "@/lib/plans/brandAccess";
 import type { DeliveryCopy, SeedCursor } from "@/lib/types/deliveryCopy";
 import type { Region, Tenant } from "@/lib/types/tenant";
 import { isWorkDeliveryEnabled } from "../flags";
@@ -154,10 +154,9 @@ export interface DeliveryLaneDeps extends WorkStores {
   heldBack?: (name: string) => boolean;
 }
 
-/** Whether a switch on here is kept for some brands: its metered feature is held back by grants or plans. */
+/** Whether a switch on here is kept for some brands: a metered feature its code checks is held back by grants or plans. */
 export function switchHeldBack(name: string): boolean {
-  const feature = featureOfSwitch(name);
-  return feature !== null && heldBackHere(feature);
+  return featuresOfSwitch(name).some(heldBackHere);
 }
 
 /**

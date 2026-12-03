@@ -802,6 +802,38 @@ describe("a switch kept for some brands", () => {
     vi.stubEnv("GRANTED_ONLY_FEATURES", "next_up,translations");
     for (const name of ["CREATE_ARTICLE_AUTOPILOT_ENABLED", "PAGE_LANGUAGES_ENABLED"]) expect(switchHeldBack(name), name).toBe(true);
   });
+
+  it("is a part switch whose code checks a feature this copy holds back, before reading the brand", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    const parts: Array<[string, string]> = [
+      ["VIZZY_SEARCH_ENABLED", "brand_search"],
+      ["SIGNALS_DATAFORSEO_ENABLED", "next_up"],
+      ["SEARCH_KIND_VOICE_CHAT_ENABLED", "voice_insights"],
+      ["EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED", "edit_vizzy"],
+    ];
+    for (const [name, feature] of parts) {
+      vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+      expect(switchHeldBack(name), name).toBe(false);
+      vi.stubEnv("GRANTED_ONLY_FEATURES", feature);
+      expect(switchHeldBack(name), name).toBe(true);
+    }
+  });
+
+  it("is a switch whose code checks two features when either is held back", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    const both: Array<[string, string[]]> = [
+      ["REFRESH_THEIR_POINTS_ENABLED", ["article_refresh", "competitor_articles"]],
+      ["STRATEGY_CHECK_ENABLED", ["competitors", "competitor_articles"]],
+    ];
+    for (const [name, features] of both) {
+      vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+      expect(switchHeldBack(name), name).toBe(false);
+      for (const f of features) {
+        vi.stubEnv("GRANTED_ONLY_FEATURES", f);
+        expect(switchHeldBack(name), `${name} with ${f}`).toBe(true);
+      }
+    }
+  });
 });
 
 describe("a read of one task now", () => {

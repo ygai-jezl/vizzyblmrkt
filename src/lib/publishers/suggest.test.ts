@@ -21,6 +21,7 @@ import {
   inSuggestTurn,
   notCompetitorSites,
   rankSuggestions,
+  shortRunPlan,
   strategyCompetitorSites,
   suggestInSpareTime,
   suggestionsDue,
@@ -368,6 +369,45 @@ describe("working out a brand's suggestions", () => {
     expect(kept.map((s) => s.site)).toEqual(["health-desk.example", "move-better.example"]);
   });
 
+  it("carries AI answers evidence only while the last full run is under 3 weeks old, and retries daily 3 times, then weekly", async () => {
+    seedBrand(A);
+    await seedConnection(db, A, "dcn_aaaaaaaaaaaaaaaaaaaa", PLANNING);
+    await computeSuggestions(A, brand("ten_A"), deps);
+    live.mockImplementation(async () => ({ ok: false as const, status: 502 as const, error: "network" }));
+    const run = async (days: number) => {
+      const ms = NOW + days * DAY;
+      const kept = await computeSuggestions(A, brand("ten_A"), { ...deps, now: () => new Date(ms), clock: () => ms });
+      const r = (await readPressSignals(A, { db }))!;
+      return { sites: kept.map((s) => s.site), computedAt: r.computedAt, retryIn: r.retryAt ? (Date.parse(r.retryAt) - ms) / DAY : null, retries: r.retries };
+    };
+    const first = new Date(NOW).toISOString();
+    const withAi = ["physio-today.example", "gone.example", "stride-notes.example", "health-desk.example", "move-better.example"];
+    // A week on it fails: carried, and tried again daily three times.
+    expect(await run(7)).toEqual({ sites: withAi, computedAt: first, retryIn: 1, retries: 1 });
+    expect(await run(8)).toEqual({ sites: withAi, computedAt: first, retryIn: 1, retries: 2 });
+    expect(await run(9)).toEqual({ sites: withAi, computedAt: first, retryIn: 1, retries: 3 });
+    // Three retries failed in a row: weekly from now on, still carried while under 3 weeks.
+    expect(await run(10)).toEqual({ sites: withAi, computedAt: first, retryIn: 7, retries: 4 });
+    expect(await run(17)).toEqual({ sites: withAi, computedAt: first, retryIn: 7, retries: 5 });
+    // 3 weeks on: nothing stale is shown, and the week is saved in full from the other sources.
+    expect(await run(24)).toEqual({ sites: ["health-desk.example", "move-better.example"], computedAt: new Date(NOW + 24 * DAY).toISOString(), retryIn: null, retries: 0 });
+    // The next week's failure has no AI answers evidence left to carry.
+    expect((await run(31)).sites).toEqual(["health-desk.example", "move-better.example"]);
+    expect(shortRunPlan(null, NOW)).toEqual({ carry: false, retryInMs: DAY });
+    expect(shortRunPlan({ computedAt: new Date(NOW + DAY).toISOString() }, NOW)).toEqual({ carry: false, retryInMs: null });
+  });
+
+  it("keeps last week's suggestions and retries in a day when the brand strategy can't be read", async () => {
+    seedBrand(A);
+    await computeSuggestions(A, brand("ten_A"), deps);
+    const before = (await readPressSignals(A, { db }))!;
+    const later = NOW + 7 * DAY;
+    const kept = await computeSuggestions(A, brand("ten_A"), { ...deps, db: failingFirestore(db, { collections: ["brand_strategy"] }), now: () => new Date(later), clock: () => later });
+    expect(kept).toEqual(before.suggestions);
+    expect(await readPressSignals(A, { db })).toMatchObject({ suggestions: before.suggestions, computedAt: before.computedAt, retryAt: new Date(later + DAY).toISOString(), retries: 1 });
+    expect(db.writeCountFor("brand_strategy", "bst_ten_A")).toBe(0);
+  });
+
   it("reads AI answers only from connections both members and Vizzy may read", async () => {
     await seedConnection(db, A, "dcn_mmmmmmmmmmmmmmmmmmmm", [{ to: "members", can: "read" }]);
     await seedConnection(db, A, "dcn_vvvvvvvvvvvvvvvvvvvv", [{ to: "agent:vizzy", can: "read" }]);
@@ -459,11 +499,12 @@ describe("weekly, in the publishers job's spare time", () => {
     expect(suggestionsDue({ computedAt: new Date(NOW - 7 * DAY).toISOString() }, NOW)).toBe(true);
     // A time in the future is a wrong clock: due.
     expect(suggestionsDue({ computedAt: new Date(NOW + DAY).toISOString() }, NOW)).toBe(true);
-    // A retry waits for its time, unless that is more than a day away.
+    // A retry waits for its time, unless that is more than a week away.
     const old = new Date(NOW - 8 * DAY).toISOString();
     expect(suggestionsDue({ computedAt: old, retryAt: new Date(NOW + DAY / 2).toISOString() }, NOW)).toBe(false);
     expect(suggestionsDue({ computedAt: old, retryAt: new Date(NOW).toISOString() }, NOW)).toBe(true);
-    expect(suggestionsDue({ computedAt: old, retryAt: new Date(NOW + 3 * DAY).toISOString() }, NOW)).toBe(true);
+    expect(suggestionsDue({ computedAt: old, retryAt: new Date(NOW + 3 * DAY).toISOString() }, NOW)).toBe(false);
+    expect(suggestionsDue({ computedAt: old, retryAt: new Date(NOW + 8 * DAY).toISOString() }, NOW)).toBe(true);
   });
 
   it("looks at each brand in its own turn, works out one brand a tick at most, and waits a week", async () => {

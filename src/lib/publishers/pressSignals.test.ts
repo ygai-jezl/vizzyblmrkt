@@ -55,6 +55,7 @@ describe("reading the record leniently", () => {
       ],
       computedAt: null,
       retryAt: null,
+      retries: 0,
       attemptedAt: null,
       updatedAt: "",
     });

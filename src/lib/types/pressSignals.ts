@@ -68,11 +68,12 @@ export interface PressSignals {
   /** When the suggestions were last worked out in full; null before the first time. */
   computedAt: string | null;
   /**
-   * Set when the last run couldn't read AI answers (a connection that feeds planning failed, or the
-   * time ran out): its suggestions kept last week's AI answers evidence, and it is tried again then
-   * instead of a week on. Null after a full run.
+   * Set when the last run was short (AI answers or the brand strategy couldn't be read): it is tried
+   * again then, a day on for the first 3 in a row and a week on after that. Null after a full run.
    */
   retryAt: string | null;
+  /** Short runs in a row since the last full one (0 after a full run). */
+  retries: number;
   /** When a run last failed before saving anything: the next waits a day. Null after a run saves. */
   attemptedAt: string | null;
   updatedAt: string;
@@ -159,6 +160,7 @@ export function parsePressSignals(raw: unknown): PressSignals | null {
     dismissed: dismissedOf(r.dismissed),
     computedAt: isTime(r.computedAt) ? r.computedAt : null,
     retryAt: isTime(r.retryAt) ? r.retryAt : null,
+    retries: count(r.retries),
     attemptedAt: isTime(r.attemptedAt) ? r.attemptedAt : null,
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt.slice(0, 40) : "",
   };

@@ -13,7 +13,7 @@ import type { BrandStrategyDoc } from "@/lib/types/brandStrategy";
 import type { Tenant } from "@/lib/types/tenant";
 import { isStoredSite, PRESS_SIGNAL_LIMITS as LIMITS, type PressSignals, type PublisherSuggestion, type SuggestionEvidence } from "@/lib/types/pressSignals";
 import { isPlatform } from "./platforms";
-import { noteFailedRun, readPressSignals, RETRY_MS, saveSuggestions, type PressSignalDeps } from "./pressSignals";
+import { noteFailedRun, noteRetry, readPressSignals, RETRY_MS, saveSuggestions, type PressSignalDeps } from "./pressSignals";
 import { listPublishers, nameFromAddress } from "./store";
 import { aiAnswersText, googleOverviewText, googleTopText, NOT_COMPETITOR_TEXT } from "./suggestWords";
 
@@ -25,8 +25,10 @@ import { aiAnswersText, googleOverviewText, googleTopText, NOT_COMPETITOR_TEXT }
  *    readByUse("signals.ai_answers", by page) as the `publisher_suggest` job, so only connections
  *    both members and Vizzy may read are read (none connected: nothing from here, a full week).
  *    Citations are added up per site, the connection's own pages left out. When a connection fails
- *    or the time runs out, last week's AI answers evidence is kept and the run is tried again a day
- *    later instead of a week.
+ *    or the time runs out, the run is short (shortRunPlan): last week's AI answers evidence is kept
+ *    while the last full run is under 3 weeks old, and it is tried again a day later, then weekly
+ *    after 3 short runs in a row; past 3 weeks the AI answers evidence is dropped and the week saved
+ *    in full from the other sources.
  * 2. Google: the brand's ready lookups (`brand_signals`), the sites in each question's top 10 and in
  *    its AI Overview's citations, kept when seen for at least 3 of its questions.
  * 3. Not a competitor: the sites the brand marked Not a competitor on its strategy, read from the
@@ -283,39 +285,69 @@ async function ownSites(ctx: TenantContext, tenant: Tenant | null, deps: Suggest
   return [...hosts, ...tenantDomains(tenant)].map((h) => siteOf(h));
 }
 
+/** Last week's AI answers evidence is carried for at most this long after the last full run. */
+export const CARRY_MS = 21 * 24 * 60 * 60 * 1000;
+/** Short runs in a row tried again a day later; after these, a week later. */
+export const DAILY_RETRIES = 3;
+
+/**
+ * How a short run (AI answers or the brand strategy couldn't be read) is kept, from the record as it
+ * stands. While the last full run is under 3 weeks old, last week's AI answers evidence is carried
+ * and the run tried again a day on, or a week on after 3 short runs in a row. With no full run yet
+ * there is nothing to carry, and it is tried again the same way. Once the last full run is 3 weeks
+ * old (or has a time in the future), nothing is carried and `retryInMs` is null: the week is saved
+ * in full from the other sources, so nothing stale is shown. Pure.
+ */
+export function shortRunPlan(record: (Pick<PressSignals, "computedAt"> & Partial<Pick<PressSignals, "retries">>) | null, nowMs: number): { carry: boolean; retryInMs: number | null } {
+  const at = record?.computedAt ? Date.parse(record.computedAt) : NaN;
+  const fresh = Number.isFinite(at) && at <= nowMs && nowMs - at < CARRY_MS;
+  if (Number.isFinite(at) && !fresh) return { carry: false, retryInMs: null };
+  return { carry: fresh, retryInMs: (record?.retries ?? 0) < DAILY_RETRIES ? RETRY_MS : SUGGEST_EVERY_MS };
+}
+
 /**
  * Work out the brand's suggestions now and keep them, replacing last week's. `record` is the brand's
  * press signals as just read (its dismissed sites and last week's suggestions), when the caller has
  * it. When AI answers couldn't be read (a connection that feeds planning failed, or the time ran
- * out), the sites last week's suggestions had AI answers evidence for keep it, and the run is saved
- * as a retry a day on rather than a full week.
+ * out), the run is short (shortRunPlan). When the brand strategy couldn't be read, which competitors
+ * to leave out isn't known, so last week's suggestions stay as they are and the run is short too.
  */
 export async function computeSuggestions(ctx: TenantContext, tenant: Tenant | null, deps: SuggestDeps = {}, record?: PressSignals | null): Promise<PublisherSuggestion[]> {
-  const [lookups, ai, strategy, publishers, competitors, own, stored] = await Promise.all([
+  const nowMs = (deps.now ?? (() => new Date()))().getTime();
+  const [lookups, ai, strategyRead, publishers, competitors, own, stored] = await Promise.all([
     readyFindings(ctx, GOOGLE_LOOKUPS, deps),
     readAiCited(ctx, deps),
-    readBrandStrategyDoc(ctx, { db: deps.db }).catch(() => null),
+    readBrandStrategyDoc(ctx, { db: deps.db }).then(
+      (doc) => ({ ok: true as const, doc }),
+      () => ({ ok: false as const }),
+    ),
     listPublishers(ctx, { db: deps.db }),
     competitorSites(ctx, deps),
     ownSites(ctx, tenant, deps),
     record === undefined ? readPressSignals(ctx, deps) : Promise.resolve(record),
   ]);
+  const plan = shortRunPlan(stored, nowMs);
+  if (!strategyRead.ok) {
+    await noteRetry(ctx, plan.retryInMs ?? RETRY_MS, deps);
+    return stored?.suggestions ?? [];
+  }
+  const strategy = strategyRead.doc;
   const leftOut = new Set([...own, ...competitors, ...strategyCompetitorSites(strategy), ...publishers.map((p) => p.site), ...(stored?.dismissed ?? []).map((d) => d.site)].filter(Boolean));
   const aiSites = aiAnswerSites(ai.reads);
   const aiShort = ai.failed || ai.timedOut;
-  if (aiShort) for (const [site, carried] of carriedAiSites(stored)) if (!aiSites.has(site)) aiSites.set(site, carried);
+  if (aiShort && plan.carry) for (const [site, carried] of carriedAiSites(stored)) if (!aiSites.has(site)) aiSites.set(site, carried);
   const ranked = rankSuggestions({
     ai: aiSites,
     google: googleSites(lookups),
     notCompetitors: notCompetitorSites(strategy?.finder.notCompetitors ?? []),
     leftOut,
   });
-  return saveSuggestions(ctx, ranked, deps, { retry: aiShort });
+  return saveSuggestions(ctx, ranked, deps, aiShort && plan.retryInMs !== null ? { retryInMs: plan.retryInMs } : {});
 }
 
 /**
  * Due when never worked out in full, last worked out a week ago or more, or with a time in the future
- * (a clock that was wrong); but not before a retry's time comes (one more than a day away is
+ * (a clock that was wrong); but not before a retry's time comes (one more than a week away is
  * ignored as wrong), nor within a day of a run that failed (one in the future is ignored too). Pure.
  */
 export function suggestionsDue(record: (Pick<PressSignals, "computedAt"> & Partial<Pick<PressSignals, "retryAt" | "attemptedAt">>) | null, nowMs: number): boolean {
@@ -323,7 +355,7 @@ export function suggestionsDue(record: (Pick<PressSignals, "computedAt"> & Parti
   const at = ms(record?.computedAt);
   const weekly = !Number.isFinite(at) || at > nowMs || nowMs - at >= SUGGEST_EVERY_MS;
   const retry = ms(record?.retryAt);
-  const waiting = Number.isFinite(retry) && retry > nowMs && retry - nowMs <= RETRY_MS;
+  const waiting = Number.isFinite(retry) && retry > nowMs && retry - nowMs <= SUGGEST_EVERY_MS;
   const failed = ms(record?.attemptedAt);
   const backingOff = Number.isFinite(failed) && failed <= nowMs && nowMs - failed < RETRY_MS;
   return weekly && !waiting && !backingOff;

@@ -25,7 +25,7 @@ export interface PressSignalDeps {
   now?: () => Date;
 }
 
-/** A run that couldn't read AI answers is tried again this much later, and one that failed waits as long. */
+/** A short run is tried again this much later (its first 3 in a row), and one that failed waits as long. */
 export const RETRY_MS = 24 * 60 * 60 * 1000;
 
 const repoOf = (ctx: TenantContext, deps: PressSignalDeps) => forTenant(ctx, deps.db).pressSignals;
@@ -36,25 +36,48 @@ export async function readPressSignals(ctx: TenantContext, deps: PressSignalDeps
   return parsePressSignals(await repoOf(ctx, deps).getById(pressSignalsId(ctx.tenantId)));
 }
 
+/** The schedule fields a run writes: a full run, or a short one tried again `retryInMs` later (counted in a row). */
+function scheduleOf(now: Date, retryInMs: number | undefined, stored: Record<string, unknown> | null) {
+  if (retryInMs === undefined) return { computedAt: now.toISOString(), retryAt: null, retries: 0, attemptedAt: null };
+  const before = typeof stored?.retries === "number" && Number.isFinite(stored.retries) && stored.retries > 0 ? Math.floor(stored.retries) : 0;
+  return { retryAt: new Date(now.getTime() + retryInMs).toISOString(), retries: before + 1, attemptedAt: null };
+}
+
 /**
  * Keep the week's suggestions, replacing the last week's: highest score first, at most 10, never a
- * site dismissed (read again inside the write). A full run sets computedAt; with `retry` (AI answers
- * couldn't be read) computedAt stays as it was and retryAt is a day on. Returns what was kept.
+ * site dismissed (read again inside the write). A full run sets computedAt; a short one (`retryInMs`,
+ * AI answers couldn't be read) leaves computedAt as it was, sets retryAt that much later and counts
+ * one more retry in a row. Returns what was kept.
  */
-export async function saveSuggestions(ctx: TenantContext, suggestions: readonly PublisherSuggestion[], deps: PressSignalDeps = {}, opts: { retry?: boolean } = {}): Promise<PublisherSuggestion[]> {
+export async function saveSuggestions(ctx: TenantContext, suggestions: readonly PublisherSuggestion[], deps: PressSignalDeps = {}, opts: { retryInMs?: number } = {}): Promise<PublisherSuggestion[]> {
   const now = (deps.now ?? (() => new Date()))();
   const at = now.toISOString();
   const keep = (dismissed: unknown) => {
     const gone = new Set(dismissedOf(dismissed).map((d) => d.site));
     return suggestionsOf(suggestions).filter((s) => !gone.has(s.site));
   };
-  const when = opts.retry ? { retryAt: new Date(now.getTime() + RETRY_MS).toISOString(), attemptedAt: null } : { computedAt: at, retryAt: null, attemptedAt: null };
   const { doc } = await repoOf(ctx, deps).upsert(
     pressSignalsId(ctx.tenantId),
-    () => ({ suggestions: keep([]), dismissed: [], computedAt: null, ...when, updatedAt: at }) as never,
-    (cur) => ({ suggestions: keep((cur as unknown as Record<string, unknown>).dismissed), ...when, updatedAt: at }) as never,
+    () => ({ suggestions: keep([]), dismissed: [], computedAt: null, ...scheduleOf(now, opts.retryInMs, null), updatedAt: at }) as never,
+    (cur) => {
+      const raw = cur as unknown as Record<string, unknown>;
+      return { suggestions: keep(raw.dismissed), ...scheduleOf(now, opts.retryInMs, raw), updatedAt: at } as never;
+    },
   );
   return suggestionsOf((doc as unknown as Record<string, unknown>).suggestions);
+}
+
+/**
+ * A short run that keeps last week's suggestions as they are (the brand strategy couldn't be read,
+ * so which competitors to leave out isn't known): only tried again `retryInMs` later, counted in a row.
+ */
+export async function noteRetry(ctx: TenantContext, retryInMs: number, deps: PressSignalDeps = {}): Promise<void> {
+  const now = (deps.now ?? (() => new Date()))();
+  await repoOf(ctx, deps).upsert(
+    pressSignalsId(ctx.tenantId),
+    () => ({ suggestions: [], dismissed: [], computedAt: null, ...scheduleOf(now, retryInMs, null), updatedAt: now.toISOString() }) as never,
+    (cur) => ({ ...scheduleOf(now, retryInMs, cur as unknown as Record<string, unknown>), updatedAt: now.toISOString() }) as never,
+  );
 }
 
 /** Note a run that failed before saving, so the next waits a day (suggest.ts suggestionsDue). Changes nothing else. */

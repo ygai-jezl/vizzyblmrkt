@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
+import { watchTabOf, type WatchTab } from "./watchTab";
 
 /**
  * Brand › Who we watch (PUBLISHERS_ENABLED): two tabs, Competitors and Publishers, kept in the
@@ -12,13 +13,6 @@ import { useSearchParams } from "next/navigation";
  * running on one carries on while the other shows.
  */
 
-export const WATCH_TABS = ["competitors", "publishers"] as const;
-export type WatchTab = (typeof WATCH_TABS)[number];
-
-/** The tab an address asks for: Publishers only when it says so, Competitors otherwise. Pure. */
-export function watchTabOf(raw: string | null | undefined): WatchTab {
-  return raw === "publishers" ? "publishers" : "competitors";
-}
 
 const pill = (active: boolean) =>
   `rounded-md border px-3 py-1 text-sm ${

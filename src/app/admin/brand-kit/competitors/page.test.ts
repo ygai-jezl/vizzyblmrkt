@@ -34,7 +34,7 @@ const pubStore = vi.hoisted(() => ({ publishersWatchedLimit: vi.fn(async () => (
 vi.mock("@/lib/publishers/store", () => pubStore);
 
 const { default: CompetitorsRoute } = await import("./page");
-const { watchTabOf } = await import("@/components/admin/brand-kit/WhoWeWatchTabs");
+const { watchTabOf } = await import("@/components/admin/brand-kit/watchTab");
 const { CategoryGrid, CATEGORIES, withWatchName } = await import("@/components/admin/brand-kit/CategoryGrid");
 
 const CTX = { tenantId: "ten_A", region: "us", userId: "usr_admin", role: "admin", source: "idtoken" };

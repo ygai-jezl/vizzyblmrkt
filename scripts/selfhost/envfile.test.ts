@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { addMissing, baseSwitches, entryMap, formatEntry, parseEntries, renderEnvFile, secretEntry, setEntries, valueEntry } from "./envfile.mjs";
-import { KEPT_OFF, switchesForAddon } from "./spec.mjs";
+import { KEPT_OFF, RUNTIME_ROLES, switchesForAddon } from "./spec.mjs";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
@@ -125,6 +125,21 @@ describe("the switches npm run selfhost leaves off", () => {
     for (const addon of ["x", "linkedin", "vizzy", "knowledge", "github-app", "bigquery", "recaptcha", "search", "password"]) {
       expect(switchesForAddon(addon), addon).not.toContain("EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED");
     }
+  });
+
+  it("keep Work's delivery line off until the GitHub App add-on turns it on", () => {
+    // The line reads pull requests, checks and commit statuses through the read only GitHub App
+    // (ADR-0038), so only addon:github-app turns it on. An App made before this version needs the
+    // three reads added on GitHub, and the why says so.
+    expect(KEPT_OFF.WORK_DELIVERY_ENABLED.addon).toBe("github-app");
+    expect(switchesForAddon("github-app")).toContain("WORK_DELIVERY_ENABLED");
+    expect(dashesIn(KEPT_OFF.WORK_DELIVERY_ENABLED.why)).toEqual([]);
+    expect(aiTellsIn(KEPT_OFF.WORK_DELIVERY_ENABLED.why)).toEqual([]);
+    for (const addon of ["x", "linkedin", "vizzy", "knowledge", "bigquery", "recaptcha", "search", "password", "work-transcripts"]) {
+      expect(switchesForAddon(addon), addon).not.toContain("WORK_DELIVERY_ENABLED");
+    }
+    // The line needs no new role: it reads GitHub, not Google Cloud.
+    expect(RUNTIME_ROLES.map((r) => r.role)).toEqual(["roles/aiplatform.user"]);
   });
 
   it("keep plans off on a new copy, and no add-on turns them on", () => {

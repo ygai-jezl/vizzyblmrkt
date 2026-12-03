@@ -86,3 +86,15 @@ export function isWorkSessionTitlesEnabled(): boolean {
 export function isWorkSessionStatusEnabled(): boolean {
   return isWorkKeysEnabled() && process.env.WORK_SESSION_STATUS_ENABLED === "true";
 }
+
+/**
+ * Work's delivery line (ADR-0038): a task that links a GitHub pull request shows where its code
+ * is, from Planned through Building, In review, Merged, In this copy and On for users to Measured,
+ * each read from evidence. It reads through the brand's read only GitHub App with a token narrowed
+ * to one repository, which asks for pull requests, checks and commit statuses (read) and never for
+ * code. Needs WORK_ENABLED. Server only. Off: no lane, no Check now (404), no delivery in any Work
+ * response or screen, and measures look from Done as before. Stored fields and rows stay.
+ */
+export function isWorkDeliveryEnabled(): boolean {
+  return isWorkEnabled() && process.env.WORK_DELIVERY_ENABLED === "true";
+}

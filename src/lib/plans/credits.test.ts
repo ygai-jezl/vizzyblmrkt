@@ -74,6 +74,16 @@ describe("the price table", () => {
     expect(CREDIT_ACTIONS.filter((a) => a.headline)).toHaveLength(12);
   });
 
+  it("prices adding a publisher at 20, under Publisher articles, never a headline price", () => {
+    const add = CREDIT_ACTIONS.find((a) => a.id === "add_publisher")!;
+    expect(add).toMatchObject({ credits: 20, headline: false, purposes: ["publisher_articles"] });
+    expect(actionsCovering("publisher_articles")).toEqual(["add_publisher"]);
+    // Finding and reading a publisher's feed stays free.
+    expect(FREE_PURPOSES.publisher_site).toBeTruthy();
+    expect(FREE_PURPOSES.publisher_titles).toBeTruthy();
+    expect(RESOURCES.publisher_reads).toMatchObject({ label: "Publisher articles read", unit: "reads", capped: false, shownAs: "publisher_articles", purposes: ["publisher_articles"] });
+  });
+
   it("follows the writing rules in every line people read", () => {
     const lines = [...CREDIT_ACTIONS.flatMap((a) => [a.label, a.note ?? ""]), ...Object.values(FREE_PURPOSES), FREE_SUMMARY, CREDITS_HEADING_NOTE, PROVISIONAL_NOTE];
     for (const line of lines) {

@@ -579,6 +579,29 @@ export const ONTOLOGY: readonly OntologyType[] = [
     search: { none: "nothing is indexed yet: titles are read from the day documents" },
     numbers: { gap: "posts per publisher and per subject reach Vizzy through get_publishers with no meanings yet (semantic layer)" },
   },
+  {
+    id: "press_signals",
+    name: "Press signals",
+    description:
+      "What the press tells the brand (PUBLISHERS_ENABLED), one record per brand: the independent sites we suggest it watch (PUBLISHER_SUGGEST_ENABLED), at most 10, worked out again once a week from the pages AI answers cite for its monitored prompts, the sites in Google's top 10 or AI Overview for at least 3 of its questions, and the sites it marked Not a competitor, each with its name, the address to watch and its evidence lines with their counts; and the newest 50 sites a person dismissed, with when, never suggested again. Its own site, its competitors, the publishers it watches and big platforms are left out. Public sites and counts only.",
+    place: "signals",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [regional("press_signals", "one document per brand, ps_<tenantId>; public sites, names and counts")],
+    links: [{ to: "publisher", via: "a suggestion becomes a publisher when an admin presses Watch", many: true }],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("dismissSuggestion", "src/lib/publishers/pressSignals.ts", "a dismissed site leaves the suggestions and stays on the dismissed list, its newest 50"),
+        retention("saveSuggestions", "src/lib/publishers/pressSignals.ts", "each week's suggestions replace the last week's"),
+      ],
+    },
+    export: { none: "public sites and counts" },
+    search: { none: "at most 10 sites, read whole by the Publishers tab and get_publishers" },
+    numbers: { gap: "the counts behind each suggestion reach Vizzy as words through get_publishers, with no meanings yet (semantic layer)" },
+  },
 
   // ===== Product: the idea built and connected ===============================================
   {

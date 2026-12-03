@@ -58,6 +58,7 @@ import type { BrandNote } from "@/lib/types/brandNote";
 import type { SiteKey } from "@/lib/types/siteKey";
 import type { Competitor, CompetitorArticle, CompetitorChange, CompetitorPagesChunk, CompetitorPost } from "@/lib/types/competitor";
 import type { Publisher, PublisherDay } from "@/lib/types/publisher";
+import type { PressSignals } from "@/lib/types/pressSignals";
 import type { BrandSignal } from "@/lib/types/brandSignal";
 import type { AutopilotRun, LearnedEntry, NextUpDoc } from "@/lib/types/autopilot";
 import type { UsageMeterDoc } from "@/lib/types/usageMeter";
@@ -653,6 +654,11 @@ export interface TenantRepositories {
    */
   publishers: TenantCollection<Publisher>;
   publisherDays: TenantCollection<PublisherDay>;
+  /**
+   * What the press tells a brand, one record per brand (`ps_<tenantId>`): its suggested publishers
+   * and the sites it dismissed (PUBLISHER_SUGGEST_ENABLED, src/lib/publishers/pressSignals.ts).
+   */
+  pressSignals: TenantCollection<PressSignals>;
   /** Outside numbers about the brand (BRAND_SIGNALS_ENABLED): Google's results per question (src/lib/signals). */
   brandSignals: TenantCollection<BrandSignal>;
   /** What the autopilot learned from people's choices (src/lib/autopilot/learned.ts). */
@@ -876,6 +882,8 @@ export function forTenant(
     // posts (no end-user PII), sit with the content they inform → regional DB, like competitors.
     publishers: new TenantCollection<Publisher>(regionalDb, "publishers", t),
     publisherDays: new TenantCollection<PublisherDay>(regionalDb, "publisher_days", t),
+    // Public sites suggested to the brand, with counts, and those it dismissed: beside its publishers.
+    pressSignals: new TenantCollection<PressSignals>(regionalDb, "press_signals", t),
     // Public search results for the brand's questions (no end-user PII) sit with the content they
     // inform → regional DB, like competitors and the brand map.
     brandSignals: new TenantCollection<BrandSignal>(regionalDb, "brand_signals", t),

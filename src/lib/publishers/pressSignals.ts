@@ -1,0 +1,89 @@
+import { forTenant } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import {
+  dismissedOf,
+  isStoredSite,
+  parsePressSignals,
+  PRESS_SIGNAL_LIMITS as LIMITS,
+  pressSignalsId,
+  suggestionsOf,
+  type PressSignals,
+  type PublisherSuggestion,
+  type SuggestionView,
+} from "@/lib/types/pressSignals";
+import { listPublishers } from "./store";
+
+/**
+ * The brand's press signals record (`press_signals/ps_<tenantId>`), all through forTenant(ctx): its
+ * suggested publishers and the sites it dismissed (PUBLISHER_SUGGEST_ENABLED). Each write is one
+ * transaction that sets only the fields it names, so fields a later piece adds are never wiped, and a
+ * site dismissed while the week's suggestions were being worked out stays out of them.
+ */
+
+export interface PressSignalDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+}
+
+const repoOf = (ctx: TenantContext, deps: PressSignalDeps) => forTenant(ctx, deps.db).pressSignals;
+const nowIso = (deps: PressSignalDeps) => (deps.now ?? (() => new Date()))().toISOString();
+
+/** The brand's record, or null when it has none yet. */
+export async function readPressSignals(ctx: TenantContext, deps: PressSignalDeps = {}): Promise<PressSignals | null> {
+  return parsePressSignals(await repoOf(ctx, deps).getById(pressSignalsId(ctx.tenantId)));
+}
+
+/**
+ * Keep the week's suggestions, replacing the last week's: highest score first, at most 10, never a
+ * site dismissed (read again inside the write). Returns what was kept.
+ */
+export async function saveSuggestions(ctx: TenantContext, suggestions: readonly PublisherSuggestion[], deps: PressSignalDeps = {}): Promise<PublisherSuggestion[]> {
+  const at = nowIso(deps);
+  const keep = (dismissed: unknown) => {
+    const gone = new Set(dismissedOf(dismissed).map((d) => d.site));
+    return suggestionsOf(suggestions).filter((s) => !gone.has(s.site));
+  };
+  const { doc } = await repoOf(ctx, deps).upsert(
+    pressSignalsId(ctx.tenantId),
+    () => ({ suggestions: keep([]), dismissed: [], computedAt: at, updatedAt: at }) as never,
+    (cur) => ({ suggestions: keep((cur as unknown as Record<string, unknown>).dismissed), computedAt: at, updatedAt: at }) as never,
+  );
+  return suggestionsOf((doc as unknown as Record<string, unknown>).suggestions);
+}
+
+/**
+ * Dismiss a site: it leaves the suggestions and goes first on the dismissed list (its newest 50), so
+ * it is never suggested again. `site` is a registrable domain ("example.com"). Returns the record.
+ */
+export async function dismissSuggestion(ctx: TenantContext, site: string, deps: PressSignalDeps = {}): Promise<PressSignals> {
+  if (!isStoredSite(site)) throw new Error("site_invalid");
+  const at = nowIso(deps);
+  const dismissed = (stored: unknown) => dismissedOf([{ site, at }, ...dismissedOf(stored)]).slice(0, LIMITS.DISMISSED);
+  const { doc } = await repoOf(ctx, deps).upsert(
+    pressSignalsId(ctx.tenantId),
+    () => ({ suggestions: [], dismissed: dismissed([]), computedAt: null, updatedAt: at }) as never,
+    (cur) => {
+      const raw = cur as unknown as Record<string, unknown>;
+      return { suggestions: suggestionsOf(raw.suggestions).filter((s) => s.site !== site), dismissed: dismissed(raw.dismissed), updatedAt: at } as never;
+    },
+  );
+  return parsePressSignals(doc)!;
+}
+
+/**
+ * The suggestions as shown: none dismissed, and none the brand watches now (a suggestion it pressed
+ * Watch on leaves at once, before the next week's are worked out). Pure.
+ */
+export function visibleSuggestions(record: Pick<PressSignals, "suggestions" | "dismissed"> | null, watchedSites: Iterable<string>): SuggestionView[] {
+  if (!record) return [];
+  const out = new Set([...record.dismissed.map((d) => d.site), ...watchedSites]);
+  return record.suggestions
+    .filter((s) => !out.has(s.site))
+    .map((s) => ({ site: s.site, name: s.name, address: s.address, evidence: s.evidence, notCompetitor: s.evidence.some((e) => e.kind === "not_competitor") }));
+}
+
+/** The suggestions the Publishers tab shows: the record and the publishers watched now (a few small fields each). */
+export async function suggestionsForScreen(ctx: TenantContext, deps: PressSignalDeps = {}): Promise<SuggestionView[]> {
+  const [record, watched] = await Promise.all([readPressSignals(ctx, deps), listPublishers(ctx, deps)]);
+  return visibleSuggestions(record, watched.map((p) => p.site));
+}

@@ -14,7 +14,7 @@ import { RESOURCE_IDS, RESOURCES, type ResourceId } from "./resources";
  *   1. the brand's own value (`tenant.featureLimits[feature]`, set with
  *      `scripts/grant-feature.ts --limit`), else
  *   2. with PLANS_ENABLED and WATCH_LIMITS_ENABLED, its plan's watch reads for a feature that reads
- *      a watched list's articles (WATCH_READS: competitor_articles), else
+ *      a watched list's articles (WATCH_READS: competitor_articles, publisher_articles), else
  *   3. with PLANS_ENABLED, its plan's cap (`monthlyCaps` in src/lib/plans/catalog.ts), else
  *   4. this copy's setting, FEATURE_MONTHLY_LIMITS ("next_up=100,competitor_articles=200"), else
  *   5. the default below.
@@ -23,7 +23,7 @@ import { RESOURCE_IDS, RESOURCES, type ResourceId } from "./resources";
  * (src/lib/plans/resources.ts, such as web searches for research) are capped the same way.
  * A cap of 0 stops the feature for that brand without taking the grant away.
  */
-export const LIMITED_FEATURES = ["next_up", "competitor_articles", "competitor_finder", "article_autopilot", "article_refresh"] as const;
+export const LIMITED_FEATURES = ["next_up", "competitor_articles", "competitor_finder", "article_autopilot", "article_refresh", "publisher_articles"] as const;
 export type LimitedFeature = (typeof LIMITED_FEATURES)[number];
 
 /** Paid resources with a monthly cap (src/lib/plans/resources.ts), capped the same way as a feature. */
@@ -44,6 +44,8 @@ export const DEFAULT_MONTHLY_LIMITS: Record<CapKey, number> = {
   article_autopilot: 8,
   /** Refresh reviews of live articles (counted when one starts). */
   article_refresh: 20,
+  /** Publisher articles read by Gemini (PUBLISHER_ARTICLES_ENABLED): the most any plan reads, Ultra's 80. */
+  publisher_articles: 80,
   /** Google searches Gemini runs for research: counted, but in practice uncapped unless a plan or this copy sets one. */
   web_searches: 100_000,
   /** Images a model draws: counted, and in practice uncapped until a plan or this copy sets a cap. */
@@ -84,11 +86,8 @@ export function copyMonthlyLimits(raw: string | undefined = process.env.FEATURE_
 type CapFields = Pick<Tenant, "featureLimits" | "orgPlan">;
 export type CapSource = "brand" | "plan" | "copy" | "default";
 
-/**
- * The monthly caps a plan's watch block sets, by the list whose articles they read. The publishers
- * piece adds `publisher_articles: "publishers"` once that cap key exists.
- */
-export const WATCH_READS: Partial<Record<CapKey, WatchList>> = { competitor_articles: "competitors" };
+/** The monthly caps a plan's watch block sets, by the list whose articles they read. */
+export const WATCH_READS: Partial<Record<CapKey, WatchList>> = { competitor_articles: "competitors", publisher_articles: "publishers" };
 
 /**
  * Which layers a limit is worked out with. Unset: from the switches. A bare boolean is `plansOn`,

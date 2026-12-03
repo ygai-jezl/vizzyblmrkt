@@ -6,7 +6,8 @@ import { isPersonLinksEnabled } from "@/lib/audience/flags";
 import { isAutopilotEnabled, isNextUpEnabled } from "@/lib/autopilot/flags";
 import { draftsThisMonth } from "@/lib/autopilot/runs";
 import { isCompetitorArticlesEnabled } from "@/lib/competitors/flags";
-import { isPublishersEnabled } from "@/lib/publishers/flags";
+import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
+import { publisherReadsThisMonth } from "@/lib/publishers/articleStore";
 import { readsThisMonth } from "@/lib/competitors/articles";
 import { lookupsThisMonth } from "@/lib/signals/store";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
@@ -54,10 +55,14 @@ const VOICE_RESOURCE: ResourceId = "voice_seconds";
 
 /**
  * A metered feature Plan and usage lists: Work keys that write back only where Work keys are on,
- * Publishers only where they are (PUBLISHERS_ENABLED), and voice as above.
+ * Publishers only where they are (PUBLISHERS_ENABLED), Publisher articles only where they are
+ * (PUBLISHER_ARTICLES_ENABLED), and voice as above.
  */
 const featureShown = (f: MeteredFeature) =>
-  (f !== "onboarding_voice" || voiceShown(0)) && (f !== "work_keys_write" || isWorkKeysEnabled()) && (f !== "publishers" || isPublishersEnabled());
+  (f !== "onboarding_voice" || voiceShown(0)) &&
+  (f !== "work_keys_write" || isWorkKeysEnabled()) &&
+  (f !== "publishers" || isPublishersEnabled()) &&
+  (f !== "publisher_articles" || isPublisherArticlesEnabled());
 
 /**
  * The figures behind Settings › Plan and usage, and allowance counting for later pieces. Server
@@ -371,6 +376,7 @@ async function monthlyRows(ctx: TenantContext, tenant: Tenant | null, plansOn: b
     { feature: "competitor_finder", on: isCompetitorFinderEnabled(), count: () => finderRunsThisMonth(ctx, counters) },
     { feature: "article_autopilot", on: isAutopilotEnabled(), count: () => draftsThisMonth(ctx, counters) },
     { feature: "article_refresh", on: isBlogRefreshEnabled(), count: () => reviewsThisMonth(ctx, counters) },
+    { feature: "publisher_articles", on: isPublisherArticlesEnabled(), count: () => publisherReadsThisMonth(ctx, counters) },
   ];
   const features = Promise.all(
     rows

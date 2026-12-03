@@ -3,7 +3,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { activePlanOf, INCLUDED_IN_EVERY_PLAN, planIncludes } from "./catalog";
 import { isAiCreditsEnabled, isPlansEnabled, watchLimitsSwitch } from "./flags";
-import { isPublishersEnabled } from "@/lib/publishers/flags";
+import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
 
 /**
  * Which brands may use a feature that costs money to run. Each feature also has its own switch;
@@ -53,6 +53,7 @@ export const METERED_FEATURES = [
   "voice_insights",
   "work_keys_write",
   "publishers",
+  "publisher_articles",
 ] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
 
@@ -69,13 +70,18 @@ export type CreditCheckedFeature = (typeof CREDIT_CHECKED_FEATURES)[number];
 const isCreditChecked = (f: MeteredFeature): f is CreditCheckedFeature => (CREDIT_CHECKED_FEATURES as readonly string[]).includes(f);
 
 /**
- * The metered features in force: the four checked with AI credits only while those are on, and
- * Publishers only while PUBLISHERS_ENABLED is on, so a copy without them lists, moves and dry runs
- * plans exactly as before. Plan and usage, the plan move dry runs (set-plan, move-brand, backfill)
- * and Bring in list these.
+ * The metered features in force: the four checked with AI credits only while those are on,
+ * Publishers only while PUBLISHERS_ENABLED is on, and Publisher articles only while
+ * PUBLISHER_ARTICLES_ENABLED is on, so a copy without them lists, moves and dry runs plans exactly
+ * as before. Plan and usage, the plan move dry runs (set-plan, move-brand, backfill) and Bring in
+ * list these.
  */
-export function meteredFeaturesInForce(creditsOn: boolean = isAiCreditsEnabled(), publishersOn: boolean = isPublishersEnabled()): MeteredFeature[] {
-  return METERED_FEATURES.filter((f) => (creditsOn || !isCreditChecked(f)) && (publishersOn || f !== "publishers"));
+export function meteredFeaturesInForce(
+  creditsOn: boolean = isAiCreditsEnabled(),
+  publishersOn: boolean = isPublishersEnabled(),
+  publisherArticlesOn: boolean = isPublisherArticlesEnabled(),
+): MeteredFeature[] {
+  return METERED_FEATURES.filter((f) => (creditsOn || !isCreditChecked(f)) && (publishersOn || f !== "publishers") && (publisherArticlesOn || f !== "publisher_articles"));
 }
 
 /** The features this deployment keeps for granted brands. */
@@ -111,10 +117,12 @@ export function mayUseWith(
  * Features that only work alongside another. In today's code the article autopilot sits behind
  * Next up: its scheduled runs pick only brands with next_up (src/lib/autopilot/tick.ts) and every
  * autopilot route checks next_up first (src/lib/autopilot/adminApi.ts nextUpGate, agentApi.ts).
- * So a brand that may use the autopilot but not Next up can't reach it. No plan includes one
- * without the other (catalog.test.ts checks), but a brand's own grant can give it alone.
+ * So a brand that may use the autopilot but not Next up can't reach it. Publisher articles are
+ * read only for the publishers a brand watches (src/lib/publishers/reads.ts reads brands that may
+ * use both). No plan includes one without the other (catalog.test.ts checks), but a brand's own
+ * grant can give it alone.
  */
-export const FEATURE_NEEDS: Partial<Record<MeteredFeature, MeteredFeature>> = { article_autopilot: "next_up" };
+export const FEATURE_NEEDS: Partial<Record<MeteredFeature, MeteredFeature>> = { article_autopilot: "next_up", publisher_articles: "publishers" };
 
 /**
  * Whether a brand can actually reach the feature: it may use it and what it needs. What Plan and

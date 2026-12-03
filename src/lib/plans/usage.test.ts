@@ -380,6 +380,28 @@ describe("organisationUsage", () => {
     expect(noLimits.features.find((f) => f.feature === "publishers")).toMatchObject({ included: false, usable: false });
   });
 
+  it("lists Publisher articles read, against the plan's reads, only with PUBLISHER_ARTICLES_ENABLED on; off, Plan and usage reads as before", async () => {
+    vi.stubEnv("COMPETITORS_ENABLED", "true");
+    vi.stubEnv("PUBLISHERS_ENABLED", "true");
+    us.seed("publisher_articles", "pa_pub_aaaaaaaaaaaa_0000000000000001", { tenantId: "ten_A", publisherId: "pub_aaaaaaaaaaaa", status: "read", readMonth: "2026-11" });
+    us.seed("publisher_articles", "pa_pub_aaaaaaaaaaaa_0000000000000002", { tenantId: "ten_A", publisherId: "pub_aaaaaaaaaaaa", status: "skipped", readMonth: "2026-11" });
+    // Last month's read, and Beta's, never count for Acme this month.
+    us.seed("publisher_articles", "pa_pub_aaaaaaaaaaaa_0000000000000003", { tenantId: "ten_A", publisherId: "pub_aaaaaaaaaaaa", status: "read", readMonth: "2026-10" });
+    us.seed("publisher_articles", "pa_pub_bbbbbbbbbbbb_0000000000000004", { tenantId: "ten_B", publisherId: "pub_bbbbbbbbbbbb", status: "read", readMonth: "2026-11" });
+    const off = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect(off.monthly.map((m) => m.feature)).not.toContain("publisher_articles");
+    expect(off.features.find((f) => f.feature === "publisher_articles")).toBeUndefined();
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "true");
+    const on = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    // Acme is on Pro, which leaves Publishers out until the watch limits are on.
+    expect(on.monthly.find((m) => m.feature === "publisher_articles")).toEqual({ feature: "publisher_articles", label: "Publisher articles", used: 2, limit: 80, from: "default", included: false, needs: null });
+    expect(on.features.find((f) => f.feature === "publisher_articles")).toMatchObject({ included: false, usable: false });
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    const limits = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+    expect(limits.monthly.find((m) => m.feature === "publisher_articles")).toEqual({ feature: "publisher_articles", label: "Publisher articles", used: 2, limit: 20, from: "plan", included: true, needs: null });
+    expect(limits.features.find((f) => f.feature === "publisher_articles")).toMatchObject({ included: true, usable: true });
+  });
+
   it("lists Work keys that write back only where Work keys are on, and leaves it off Free", async () => {
     control.seed("tenants", "ten_A", brand("Acme", "us", { organisationId: "org_ten_A", orgPlan: "pro" }));
     const off = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);

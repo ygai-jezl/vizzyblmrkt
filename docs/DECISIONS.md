@@ -4,6 +4,44 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0039 · Stripe as a data only MCP connector, and money read with its currency (2026-12-03)
+
+Context: PR 3 of the Raise kit's Real numbers plan. Decks ask for monthly recurring revenue, paying
+customers and sales, and nothing read money. The plan had Stripe as a token connector with its own
+handler code. The owner, 3 Dec: "ensure you use our connector framework", and chose Stripe's own
+remote MCP server, data only, as ADR-0019 says every connector is written. A probe on a sandbox (3 Dec)
+read Stripe's real answers. No dependency, index, rules or infra change.
+
+### Decided
+
+1. **Stripe connects to `mcp.stripe.com` with an agent API key** (`src/lib/connectors/manifests/stripe.ts`,
+   `CONNECTOR_STRIPE_ENABLED`, needs `CONNECTOR_MCP_ENABLED`): a restricted key Stripe tags for agents,
+   with Data, Metrics Read and Accounts Read only. From 11 January 2027 Stripe's MCP server takes only
+   agent keys or OAuth. It reads through two tools and never calls another: `stripe_analytics` with the
+   intent `execute_metric` (Stripe's Metrics API, in public preview) and `stripe_api_read` with the
+   operation `GetAccount`. The server also lists tools that write or move money; YouGrow never calls them.
+2. **Three streams, a total a day in UTC, read live only**: `revenue.mrr`, `active_subscribers.count`
+   and `payments.payment_volume` (payments that went through, before refunds). The revenue meanings now
+   say so. Nothing is collected: kept totals add days up, which is wrong for money and for a level such
+   as paying customers. A stream can cap the days one read asks for (`maxDays`): Stripe's daily metrics
+   take 92, under YouGrow's 93, so a deck reads 3 whole months of payments. The Metrics API also answers
+   by month, which a later piece can use for a lender's 12 months.
+3. **The MCP engine reads metrics style tools, for any connector**: an argument can sit inside an object
+   (`params.name`), a read fills its days' first and last moments as UTC instants (`fromTime`, `toTime`),
+   a path can pick a place in a list (`results.0.value`), and a stream can say its tool sends numbers as
+   text (only plain decimals are read).
+4. **Money is read with its currency, never guessed.** A stream with money has a key called `currency`
+   (`mcp.currency`), the name features read, and says whether amounts are in minor units, divided by ISO
+   4217's minor unit from a fixed table (a runtime's own currency data writes HUF with none), or by the
+   tool's own where it differs (`currencyDigits`: Stripe sends ISK and UGX with 2, MGA with none). A row
+   that names no currency takes the account's own, read with the verify tool in the same session
+   (`verify.currency`); a code nobody knows stays unknown. Any day of money with no currency, or days in
+   two currencies, give no figure (`why: "currency"`), never an older day or a total of the rest. The
+   schema refuses a stream with money that names no currency key, and one that is collected.
+5. **Decks show pounds, dollars and euros for now.** A tool's amount in another currency gives no figure
+   and a Need that says which currency the tool gave and to type it. Widening the deck's currencies
+   reaches Vizzy's typed numbers too, so it is its own piece.
+
 ## ADR-0037 · Vizzy's version: a stamp on every model reply, weekly counts by version, and traces as a safe deploy setting (2026-12-03)
 
 Context: nothing could tell which Vizzy answered a turn. There was no version, no trace and no

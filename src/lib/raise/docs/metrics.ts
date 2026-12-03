@@ -18,9 +18,9 @@ import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
 import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult, type MenuLine } from "./evidence";
 import { isRaiseNumbersEnabled } from "./flags";
 import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, monthOfLabel, periodWordsFor, typedPeriodWords } from "./text";
-import { MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
+import { CURRENCIES, MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
 import { blockName, measurePeriodWords } from "./numberWords";
-import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS } from "./words";
+import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, MONEY_WORDS } from "./words";
 
 export { blockName, heldWords, measurePeriodWords } from "./numberWords";
 
@@ -183,8 +183,12 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest): Promise<Fil
     connectionId: req.connectionId,
   });
   const unit = e.unit === "change" ? ("percent" as const) : e.unit;
+  // Money keeps the currency its tool gave it in; a deck shows only its own currencies, so another is no figure.
+  const currency = unit === "money" && v.currency && (CURRENCIES as readonly string[]).includes(v.currency) ? (v.currency as (typeof CURRENCIES)[number]) : undefined;
+  const otherCurrency = unit === "money" && v.value !== null && !currency;
+  const value = otherCurrency ? null : v.value;
   const series =
-    v.value !== null && req.grain !== "total" && v.series?.length
+    value !== null && req.grain !== "total" && v.series?.length
       ? v.series.slice(-L.series).map((p) => ({ label: (v.months !== undefined ? monthLabel(p.start, now) : dayWords(p.start, now)).slice(0, 24), start: p.start, value: p.value }))
       : undefined;
   const subject = v.subject;
@@ -200,16 +204,27 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest): Promise<Fil
     connectionId: v.source.kind === "connected" ? v.source.connectionId : req.connectionId,
     name: blockName(req.meaning, req.grain, subject?.name).slice(0, 80),
     noun: e.noun ?? undefined,
-    value: v.value,
+    value,
     unit,
+    currency,
     series,
-    display: v.value === null ? "" : formatValue({ value: v.value, unit }),
+    display: value === null ? "" : formatValue({ value, unit, currency }),
     periodWords: measurePeriodWords(e, v, now).slice(0, 80),
     source: sourceOf(e, v),
     asOf: now.toISOString(),
   });
-  const warning = v.why === "not_found" && e.scope === "launch" ? "That launch wasn't found." : v.why === "not_found" && e.scope === "product" ? "That product wasn't found." : undefined;
-  return { block, need: v.value === null ? (isServerMeaning(req.meaning) ? MISSING_WORDS.demand : BLOCK_SHORT[req.meaning]) : null, ...(warning ? { warning } : {}) };
+  const tool = v.source.kind === "connected" ? v.source.connector : "";
+  const warning =
+    v.why === "not_found" && e.scope === "launch"
+      ? "That launch wasn't found."
+      : v.why === "not_found" && e.scope === "product"
+        ? "That product wasn't found."
+        : otherCurrency && tool
+          ? MONEY_WORDS.otherCurrency(tool, BLOCK_SHORT[req.meaning], v.currency ?? "")
+          : v.why === "currency" && tool
+            ? MONEY_WORDS.noCurrency(tool, BLOCK_SHORT[req.meaning])
+            : undefined;
+  return { block, need: value === null ? (isServerMeaning(req.meaning) ? MISSING_WORDS.demand : BLOCK_SHORT[req.meaning]) : null, ...(warning ? { warning } : {}) };
 }
 
 const isS1Block = (b: MetricBlock) => b.meaning !== "typed" && isS1({ meaning: b.meaning, grain: b.grain, months: b.months, days: b.days });

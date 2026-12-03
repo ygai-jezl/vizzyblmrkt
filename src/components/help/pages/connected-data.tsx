@@ -5,7 +5,7 @@ import { CONNECTED_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords } fr
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { COLLECT_HELP, connectedDataHelp, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { CONNECTOR_ERRORS, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /** "A and B", or "A, B and C". */
@@ -130,6 +130,7 @@ export default function ConnectedDataHelp({
 }: HelpBodyProps = {}) {
   const help = connectedDataHelp();
   const google = help.connectors.filter((c) => c.signIn || c.share);
+  const stripe = help.connectors.some((c) => c.id === "stripe");
   const health = help.health;
   return (
     <article>
@@ -150,11 +151,13 @@ export default function ConnectedDataHelp({
             <li>For Cloudflare: an account that can make API tokens for your site</li>
             <li>For Google: a Google account that can see the site or property, or someone who can add users to it</li>
             <li>For Vizzybl: a plan that comes with API keys (Ultra or Enterprise), and a key with read scopes only</li>
+            {stripe ? <li>For Stripe: a Stripe account where you can make restricted keys, and an agent key that reads Data, Metrics and Accounts only</li> : null}
           </>
         }
         unlocks={
           <>
             <li>Your traffic, search and AI answers numbers, each with what it means</li>
+            {stripe ? <li>Your recurring revenue, paying subscribers and payments, for the Raise kit&apos;s decks</li> : null}
             {connectorsChat ? <li>Vizzy answering questions about them, when an admin allows it</li> : null}
           </>
         }
@@ -426,12 +429,19 @@ export default function ConnectedDataHelp({
                   [tokenRefusedMessage(c.name, "connected", connectorsChat), "Make a new token with the same permissions, then press Reconnect on Connected and paste it."],
                   [tokenRefusedMessage(c.name, "connecting", connectorsChat), "Copy the token again with nothing cut off, or make a new one with the permissions in the steps above."],
                   ...(c.token.kind === "key"
-                    ? ([[otherAccountKeyMessage(c.name), "The key you pasted on Reconnect is for another account in that tool, so the connection kept its old key. Paste the key for this connection's account, or connect the other account on its own."]] as Array<[string, string]>)
+                    ? ([
+                        [otherAccountKeyMessage(c.name), "The key you pasted on Reconnect is for another account in that tool, so the connection kept its old key. Paste the key for this connection's account, or connect the other account on its own."],
+                        [keyCheckRefusedMessage(c.name), "The key is missing a permission the steps above list. Add it to the key in the tool, or make a new key with every permission listed, then connect again."],
+                      ] as Array<[string, string]>)
                     : []),
                 ]
               : [],
           ),
-          [help.messages.account_refused, "Check the Zone ID, and that the token includes that site, then connect again. For Vizzybl, the key now belongs to another brand: connect that brand's key again."],
+          [
+            help.messages.account_refused,
+            `Check the Zone ID, and that the token includes that site, then connect again. For Vizzybl, the key now belongs to another brand: connect that brand's key again.${stripe ? " For Stripe, the key is for another Stripe account: paste a key from the account you connected." : ""}`,
+          ],
+          ...(stripe ? ([[help.messages.query_refused, "For Stripe, the key may be missing a permission: give it Data, Metrics Read and Accounts Read in Stripe, then press Check now."]] as Array<[string, string]>) : []),
           [help.messages.tool_missing, "The tool's server changed what it offers. Whoever runs your copy updates YouGrow, then press Check now on Connected."],
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.token?.pick ? [[c.token.pick.cantList, `Type the ${c.token.pick.typed}, or make the token again with ${andList(c.token.permissions)} to pick from a list.`]] : [],

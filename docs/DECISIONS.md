@@ -4,7 +4,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
-## ADR-0038 · Stripe as a data only MCP connector, and money read with its currency (2026-12-03)
+## ADR-0039 · Stripe as a data only MCP connector, and money read with its currency (2026-12-03)
 
 Context: PR 3 of the Raise kit's Real numbers plan. Decks ask for monthly recurring revenue, paying
 customers and sales, and nothing read money. The plan had Stripe as a token connector with its own

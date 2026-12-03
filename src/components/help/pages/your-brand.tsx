@@ -9,8 +9,20 @@ import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
-import { isPublishersEnabled } from "@/lib/publishers/flags";
-import { ALREADY_WATCHING, NO_FEED_MESSAGE, NOT_SORTED, PROBLEM_TEXT, SIGNAL_NEEDS } from "@/lib/publishers/words";
+import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
+import {
+  ALREADY_WATCHING,
+  NO_FEED_MESSAGE,
+  NO_SOURCE_NAMED,
+  NONE_READ_YET,
+  NOT_SORTED,
+  PROBLEM_TEXT,
+  SIGNAL_NEEDS,
+  THEIR_OWN_RESEARCH,
+  monthLine,
+  namesLine,
+  readsMonthText,
+} from "@/lib/publishers/words";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch's emails are waitlist emails,
@@ -18,7 +30,8 @@ import { ALREADY_WATCHING, NO_FEED_MESSAGE, NOT_SORTED, PROBLEM_TEXT, SIGNAL_NEE
  * `searchNoteReads` (SEARCH_NOTE_READS_ENABLED, ADR-0025) a note that names a customer reaches an
  * article only through its subject. With the watch limits per plan (WATCH_LIMITS_ENABLED), how many
  * competitors a brand watches follows its plan. With Publishers (PUBLISHERS_ENABLED) the card is Who
- * we watch, with a Publishers tab beside Competitors, and its own section.
+ * we watch, with a Publishers tab beside Competitors, and its own section; with publisher reads
+ * (PUBLISHER_ARTICLES_ENABLED) that section says how the posts on your subjects are read.
  */
 export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), searchNoteReads = isSearchNoteReadsEnabled() }: HelpBodyProps = {}) {
   const imageStyle = isBrandImageStyleUiEnabled();
@@ -27,6 +40,7 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
   const coverage = isCompetitorCoverageEnabled();
   const watchLimits = isWatchLimitsEnabled();
   const publishers = competitors && isPublishersEnabled();
+  const publisherReads = publishers && isPublisherArticlesEnabled();
   // With Publishers on, the card and its page are Who we watch, with a Competitors tab.
   const watchPage = publishers ? "Brand › Who we watch" : "Brand › Competitors";
   return (
@@ -467,6 +481,34 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             A publisher whose feed we couldn&apos;t find or keep reading shows in <Open href="/admin/approvals">Review</Open>{" "}
             until you fix it or press <strong>Try again</strong>.
           </P>
+          {publisherReads ? (
+            <>
+              <P>
+                We also read in full the posts on your subjects, newest first, up to 2 at a time, and never the same post
+                twice. Each month your plan sets how many we read
+                {watchLimits ? ` (${watchByPlanText("publishers", "reads")})` : ""}, and the Publishers tab says how many so
+                far, for example <strong>{readsMonthText(14, 20)}</strong>. A post we haven&apos;t read within 30 days of it
+                coming out isn&apos;t read. We follow each site&apos;s robots.txt, and skip a page that is too short to be an
+                article.
+              </P>
+              <P>
+                From each article we keep what it says, never its text: the question it answers, up to 8 of its main points
+                in our own words (with no figures or names), the figures it uses with the sentence each sits in, and who it
+                names. A figure from the publication&apos;s own survey, study or data is marked <strong>{THEIR_OWN_RESEARCH}</strong>;
+                one it quotes from someone else shows the site it names, for example <strong>from example.org</strong>, or{" "}
+                <strong>{NO_SOURCE_NAMED}</strong>. Your competitors&apos; names are looked for in every article, so each
+                publisher&apos;s line says how often its articles this month name you and the competitors they name most, for
+                example <strong>{namesLine(0, [{ name: "Heel Clinic", times: 3 }])}</strong>, and its month says how many
+                were read: <strong>{monthLine({ postsThisMonth: 212, onSubjectsThisMonth: 14, readThisMonth: 14 })}</strong>.
+              </P>
+              <P>
+                Press <strong>Open</strong> on a publisher to see <strong>What they wrote</strong>: each article read, newest
+                first, with its question, its points, its figures and who it names. Before any is read it says{" "}
+                <strong>{NONE_READ_YET}</strong> What they wrote is kept apart from your competitors: it never counts as what a
+                competitor covers. When you stop watching a publisher, its articles go too.
+              </P>
+            </>
+          ) : null}
         </>
       ) : null}
 

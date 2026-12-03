@@ -1443,7 +1443,7 @@ Something Vizzy heard about the business and an admin kept: a timeline, channel,
 
 ### Raise document (`raise_doc`)
 
-A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date (YouGrow's own counts, a product's, a shared tool's with the connection it came from, or typed by the brand with what it is about and for when), what it still needs, every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.
+A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date (YouGrow's own counts, a product's, a shared tool's with the connection it came from, or typed by the brand with what it is about and for when), what it still needs (a Need for a number says which item investors or lenders expect, and the tool a person said it lives in, in their words), every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.
 
 - Status: built
 - Home: the brand's region

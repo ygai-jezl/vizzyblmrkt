@@ -471,18 +471,23 @@ describe("after the lane stopped for more than a day", () => {
     expect(rest.delivery?.onForUsersObserved).toBe(false);
   });
 
-  it("writes no row for code that reached this copy during the gap when the first compare back couldn't say", () => {
+  it("writes no row for code that reached this copy during the gap when the first compare back couldn't say, for any reason", () => {
     const COPY3 = "9".repeat(40);
     // Merged and not in this copy (C1) before the gap; C2, rolled out meanwhile, holds it.
     let task = taskOf({ status: "done", closedAt: "2026-11-29T12:00:00.000Z", measure: runs7, check });
     task = after(task, run(task, { [KEY]: { pull: pull() } }, { now: at(-4 * DAY) }));
     task = after(task, run(task, { [KEY]: { pull: merged(at(-4 * DAY)), checks: checks("merge", MERGE, "passing"), here: notYet() } }, { now: at(-3 * DAY) }));
     expect(task.delivery?.step).toBe("merged");
-    for (const resumedAt of [T0.toISOString(), null]) {
-      // C2 isn't on GitHub: where the code is stays not yet, and unsaid.
+    // C2 isn't on GitHub, or GitHub's answer couldn't be read: where the code is stays not yet, and unsaid.
+    const answers = [
+      { result: { state: "unknown", why: "commit_not_on_github" }, why: "commit_not_on_github" },
+      { result: { state: "unknown" }, why: "compare_unreadable" },
+    ] as const;
+    for (const [resumedAt, answer] of [T0.toISOString(), null].flatMap((r) => answers.map((a) => [r, a] as const))) {
       const c2 = copyOf({ commit: COPY2, resumedAt });
-      const unknown = run(task, { [KEY]: { here: { result: { state: "unknown", why: "commit_not_on_github" }, comparedWith: COPY2 } } }, { copy: c2 });
-      expect(unknown.delivery?.prs[0]?.here).toMatchObject({ state: "not_yet", why: "commit_not_on_github" });
+      const unknown = run(task, { [KEY]: { here: { result: answer.result, comparedWith: COPY2 } } }, { copy: c2 });
+      expect(unknown.delivery?.prs[0]?.here).toMatchObject({ state: "not_yet", why: answer.why });
+      expect(unknown.delivery?.prs[0]?.seenAt).toBe(at(-3 * DAY).toISOString());
       // Nothing to ask until this copy's commit changes: still not seen whole.
       const waiting = run(after(task, unknown), {}, { copy: c2, now: at(10 * MIN) });
       expect(waiting.delivery?.prs[0]?.seenAt).toBe(at(-3 * DAY).toISOString());

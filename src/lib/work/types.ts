@@ -631,7 +631,11 @@ export type DeliveryTool = (typeof DELIVERY_TOOLS)[number];
 export const DELIVERY_PR_STATES = ["draft", "open", "merged", "closed"] as const;
 export const DELIVERY_CHECK_STATES = ["none", "running", "waiting", "passing", "failing"] as const;
 export const DELIVERY_HERE_STATES = ["unknown", "not_yet", "here", "left"] as const;
-export const DELIVERY_HERE_WHY = ["commit_unknown", "commit_not_on_github", "no_own_repo", "compare_off"] as const;
+/**
+ * Why where the code is can't be said: this copy's commit unknown, a commit GitHub doesn't have, no
+ * own repo, a repository GitHub won't compare, or a compare whose answer couldn't be read.
+ */
+export const DELIVERY_HERE_WHY = ["commit_unknown", "commit_not_on_github", "no_own_repo", "compare_off", "compare_unreadable"] as const;
 export const DELIVERY_SWITCH_STATES = ["on", "off", "not_here"] as const;
 
 const Sha = z.string().regex(/^[0-9a-f]{40}$/);

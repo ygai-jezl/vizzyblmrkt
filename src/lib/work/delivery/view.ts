@@ -32,7 +32,7 @@ import { checkedLine, copyLine, DELIVERY_WORDS, permissionLine, slowDownLine, st
 export interface DeliveryHereSummary {
   state: "unknown" | "not_yet" | "here" | "left";
   since: string | null;
-  why: "commit_unknown" | "commit_not_on_github" | "no_own_repo" | "compare_off" | null;
+  why: "commit_unknown" | "commit_not_on_github" | "no_own_repo" | "compare_off" | "compare_unreadable" | null;
 }
 
 export interface DeliveryPrSummary {

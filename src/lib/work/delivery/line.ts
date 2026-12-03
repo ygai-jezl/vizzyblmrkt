@@ -269,9 +269,10 @@ function failedRead(prev: DeliveryPr["read"] | undefined, f: NonNullable<PrFetch
 
 /**
  * Where the code is after this run's compare (or without one): null for another repo's pull request.
- * A reading that can't say (this copy's commit unknown, or a compare GitHub couldn't answer) is no
- * evidence: the code stays where it was last seen, with why it can't be read now. A repository GitHub
- * won't compare without code access (compare_off) stops at Merged.
+ * A reading that can't say (this copy's commit unknown, or a compare GitHub couldn't answer, for any
+ * reason) is no evidence: the code stays where it was last seen, always with why it can't be read
+ * now, so it isn't seen whole until a compare answers. A repository GitHub won't compare without code
+ * access (compare_off) stops at Merged.
  */
 function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy: LineCopy, at: string): DeliveryHere | null {
   if (pr.state !== "merged") return null;
@@ -293,7 +294,8 @@ function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy:
       if (prev?.state === "here" || prev?.state === "left") return { state: "left", since: prev.state === "left" ? prev.since : at, comparedWith: fetched.comparedWith };
       return { state: "not_yet", since: prev?.state === "not_yet" ? prev.since : at, comparedWith: fetched.comparedWith };
     }
-    const why = "why" in r ? r.why : undefined;
+    // A compare GitHub answered without saying where the code is: why, or its answer couldn't be read.
+    const why = ("why" in r ? r.why : undefined) ?? "compare_unreadable";
     if (why === "compare_off") return { state: "unknown", since: null, comparedWith: fetched.comparedWith, why };
     return kept(fetched.comparedWith, why);
   }
@@ -316,8 +318,8 @@ function isBase(prev: DeliveryPr | undefined, copy: Pick<LineCopy, "resumedAt">)
  * there was nothing to ask, and where its code is was said. An open pull request or a draft needs
  * only its pull, as its head commit's checks only add to the push counter. A merged one needs its
  * merge commit's checks while they are due and a compare that answered: one that couldn't say
- * (this copy's commit unknown, a commit GitHub doesn't have, a compare GitHub won't make) keeps
- * where the code was, which is no evidence of where it is.
+ * (this copy's commit unknown, a commit GitHub doesn't have, a compare GitHub won't make, an answer
+ * that couldn't be read) keeps where the code was with why, which is no evidence of where it is.
  */
 function seenWhole(pr: DeliveryPr, fetched: PrFetch | undefined, asked: boolean): boolean {
   if (pr.here?.why) return false;

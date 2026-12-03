@@ -29,6 +29,11 @@ import {
  *   repo was read through the brand's own App, never from a link's name alone.
  * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
  *   left out of the step, and one never read keeps the task short of In this copy.
+ * - In this copy is about the commit this copy runs as counted, never another: code last seen here
+ *   in an earlier commit (this copy counted a new one, or a read with no copy document compared with
+ *   the build's), or through a reading that can't say, holds the step where it was, or at Merged,
+ *   until a compare with this copy's commit answers. It never moves the task into In this copy or On
+ *   for users, so an on_for_users row always names a commit a compare said holds every pull request.
  * - Evidence, one rule: a move is evidence only from a base, a reading seen whole since the lane
  *   last came back. The lane comes back (resumedAt) with any read whose copy can't show the lane ran
  *   within the last day (copy.ts laneStopped): its first run after it stopped for more than a day
@@ -52,7 +57,8 @@ import {
  *   on or off for users), never one per push: pushes only add to a counter. Off for users needs
  *   evidence: a switch seen going off, or the code seen leaving this copy. A reading that can't say
  *   (this copy's commit unknown, a compare GitHub can't answer or whose answer couldn't be read)
- *   keeps where the code was, with why, until a compare answers.
+ *   keeps where the code was, with why, until a compare answers; a compare due that wasn't read
+ *   (the read failed, was cut short or was left) keeps it too, compared with the commit it was.
  * - A measure's check that isn't due moves to look from On for users, once, in the same write as the
  *   on_for_users row, and only ever later.
  * - A pull request's title (and its stamp) is cleared 30 days after access to it ends, or at once
@@ -91,6 +97,8 @@ const ENDS_WITHOUT_GITHUB: ReadonlySet<DeliveryReadWhy> = new Set(["no_app", "cl
 /** Reads that fail because of access or setup, tried again after a day. */
 const DAILY_RETRY: ReadonlySet<DeliveryReadWhy> = new Set(["no_app", "classic", "gitlab", "app_missing", "permission", "not_installed", "not_found"]);
 const STEP_ORDER: readonly DeliveryStep[] = ["building", "in_review", "merged", "in_this_copy", "on_for_users"];
+/** A rung's place on the line: -1 for none. */
+const rankOf = (step: DeliveryStep | null): number => (step === null ? -1 : STEP_ORDER.indexOf(step));
 
 /** Each rung's words. */
 export const DELIVERY_STEP_WORDS: Record<DeliveryStep, string> = {
@@ -532,6 +540,13 @@ export function nextDelivery(input: LineInput): LineOutcome {
   let step: DeliveryStep | null = known.length ? known.map(prStepOf).reduce<DeliveryStep | null>((a, s) => (a === null || (s !== null && STEP_ORDER.indexOf(s) < STEP_ORDER.indexOf(a)) ? s : a), null) : null;
   if (step === "in_this_copy" && known.length !== live.length) step = "merged";
   if (step === "in_this_copy" && switches.every((s) => s.state === "on")) step = "on_for_users";
+  // Code is in this copy only where a compare with the commit this copy runs said so. Code last seen
+  // here for another commit, or through a reading that can't say, holds the step where it was (or
+  // at Merged) until a compare answers: never a move into In this copy or On for users.
+  if (known.some((p) => p.here?.state === "here" && (p.here.why !== undefined || p.here.comparedWith !== copy.commit))) {
+    const held = rankOf(current?.step ?? null) > rankOf("merged") ? current!.step : "merged";
+    if (rankOf(step) > rankOf(held)) step = held;
+  }
 
   const wasOn = current?.step === "on_for_users";
   const isOn = step === "on_for_users";

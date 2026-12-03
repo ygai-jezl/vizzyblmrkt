@@ -344,6 +344,50 @@ describe("this copy", () => {
     ]);
   });
 
+  it("holds the step until a compare with this copy's commit answers: code seen in another commit never makes On for users", () => {
+    const runs7: Measure = { kind: "runs_better", what: "crashes", look: { days: 7 }, setBy: "uid_nina", setAt: "2026-11-01T00:00:00.000Z" };
+    const check: WorkCheck = { kind: "date", at: "2026-12-06T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: "2026-11-29T12:00:00.000Z", which: "first", counted: null };
+    let task = taskOf({ typedLinks: [PR, SWITCH], status: "done", closedAt: "2026-11-29T12:00:00.000Z", measure: runs7, check });
+    const off = copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "off" } });
+    task = after(task, run(task, { [KEY]: { pull: pull() } }, { copy: off, now: at(-DAY) }));
+    task = after(task, run(task, { [KEY]: { pull: merged(at(-DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: off, now: at(-DAY) }));
+    expect(task.delivery?.step).toBe("in_this_copy");
+    // This copy now counts COPY2 and the switch on, and no compare with COPY2 has answered: a read
+    // that failed, none this run, or a compare GitHub can't answer.
+    const moved = copyOf({ commit: COPY2, switches: { SHARED_NOTEBOOKS_ENABLED: "on" } });
+    const waits: Array<Record<string, PrFetch>> = [{ [KEY]: { failed: { why: "error" } } }, {}, { [KEY]: { here: { result: { state: "unknown", why: "commit_not_on_github" }, comparedWith: COPY2 } } }];
+    for (const reads of waits) {
+      const out = run(task, reads, { copy: moved });
+      expect(out.delivery).toMatchObject({ step: "in_this_copy", onForUsersAt: null, onForUsersObserved: false });
+      expect(out.rows).toEqual([]);
+      expect(out.moveCheck).toBeNull();
+    }
+    // Not in COPY2: the code left, and it was never On for users.
+    const gone = run(task, { [KEY]: { here: notYet(COPY2) } }, { copy: moved });
+    expect(gone.delivery?.step).toBe("merged");
+    expect(gone.rows.map((r) => r.moment)).toEqual(["left_this_copy"]);
+    // In COPY2: On for users, with its row naming COPY2 and the check moved.
+    const on = run(task, { [KEY]: { here: here(COPY2) } }, { copy: moved });
+    expect(on.delivery?.step).toBe("on_for_users");
+    expect(on.rows.map((r) => r.moment)).toEqual(["on_for_users"]);
+    expect(on.rows[0]?.detail).toMatchObject({ commit: COPY2 });
+    expect(on.moveCheck).toMatchObject({ at: "2026-12-08T08:00:00.000Z" });
+  });
+
+  it("keeps On for users while a compare with this copy's new commit hasn't answered, then goes off when the code is seen leaving", () => {
+    let task = taskOf();
+    task = after(task, run(task, { [KEY]: { pull: pull() } }));
+    task = after(task, run(task, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: here() } }));
+    expect(task.delivery?.step).toBe("on_for_users");
+    const rolledBack = copyOf({ commit: COPY2 });
+    const waiting = run(task, { [KEY]: { failed: { why: "error" } } }, { copy: rolledBack, now: at(HOUR) });
+    expect(waiting.delivery?.step).toBe("on_for_users");
+    expect(waiting.rows).toEqual([]);
+    const out = run(after(task, waiting), { [KEY]: { here: notYet(COPY2) } }, { copy: rolledBack, now: at(2 * HOUR) });
+    expect(out.delivery?.step).toBe("merged");
+    expect(out.rows.map((r) => r.moment)).toEqual(["left_this_copy", "off_for_users"]);
+  });
+
   it("says when this copy doesn't know its commit or its own repo, and when GitHub won't compare", () => {
     const first = (copy: LineCopy) => after(taskOf(), run(taskOf(), { [KEY]: { pull: pull() } }, { copy }));
     const unknownCommit = copyOf({ commit: null });

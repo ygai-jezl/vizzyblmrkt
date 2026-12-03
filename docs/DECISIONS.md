@@ -86,8 +86,8 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
 3. **Polling in the tick; a webhook later.** A lane in the lifecycle tick, every 5th tick at offset
    4 (about every 10 minutes), within 15 seconds: at most 60 readable pull requests a run, 10 per
    organisation, 4 installations at once. Due tasks are taken oldest first across regions; one its
-   organisation's share left waits just after the run, ahead of the tasks it read, and one the run's
-   own limits left keeps its due time. Open pull requests are read every run, a merged one until
+   organisation's share left waits just after the run in its place in that order, ahead of the
+   tasks it read, and one the run's own limits left keeps its due time. Open pull requests are read every run, a merged one until
    its checks settle and once for each new commit this copy runs (for 90 days), and a line On for
    users every third run for 30 days. Every read sends its ETag, so an unchanged answer costs no
    rate limit. **Check now** (`POST /api/admin/work/delivery`) reads one task within 8 seconds, once

@@ -62,10 +62,10 @@ import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, type Li
  *    not_installed). An installation that fails makes no other call this run.
  * 8. Fair shares: 60 pull requests read from GitHub a run, 10 per organisation; failed reads don't
  *    count, and at most 200 of them are written a run. The due tasks of every region are taken
- *    oldest first. A task its organisation's share left waits just after the run: ahead of the
- *    tasks this run read, behind every task due before it, so one busy organisation never holds a
- *    region's window. A task the run's own limits left keeps its due time, so the next run reads it
- *    first.
+ *    oldest first. A task its organisation's share left waits just after the run, in its place in
+ *    that order: ahead of the tasks this run read, behind every task due before it, so one busy
+ *    organisation never holds a region's window and none of its tasks waits for ever. A task the
+ *    run's own limits left keeps its due time, so the next run reads it first.
  * 9. At most 4 installations at once, one call at a time within each, inside the deadline.
  * 10. recordWorkDelivery per task, and the connection's note when an installation's acceptance
  *    changed (never for app_missing).
@@ -718,16 +718,19 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   // their due time stays as it was, older than a minute from now, so the next run reads them before
   // the tasks this run just read. Left by their organisation's share: just after this run, still
   // ahead of the tasks just read, but behind every task due before it, so one organisation with
-  // hundreds due never fills the region's window and holds the others back.
+  // hundreds due never fills the region's window and holds the others back. Each keeps its place in
+  // the due order (a millisecond apart), so those that waited longest stay ahead of those read a
+  // run before and none is left for ever.
   let left = 0;
-  const orgLeft: Array<{ region: Region; id: string }> = [];
+  const orgLeft: Array<{ region: Region; id: string; place: number }> = [];
+  const placeOf = new Map(due.map((t, i) => [`${t.region}/${t.id}`, i]));
   const retry: Array<{ region: Region; id: string }> = [];
   await mapLimit([...groups.values()], DELIVERY_LANE.AT_ONCE, async (group) => {
     for (const p of group) {
       try {
         const r = await readPlannedTask(run, p, shares);
         if (!r.done) left += 1;
-        if (r.left === "org") orgLeft.push({ region: p.task.region, id: p.task.id });
+        if (r.left === "org") orgLeft.push({ region: p.task.region, id: p.task.id, place: placeOf.get(`${p.task.region}/${p.task.id}`) ?? due.length });
       } catch (err) {
         // A line the store won't keep fails the same way next run: it waits a day, not a minute.
         if (err instanceof TenantValidationError) skippedIds.set(p.task.region, [...(skippedIds.get(p.task.region) ?? []), p.task.id]);
@@ -740,13 +743,11 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   // A write that failed is tried at the next run, beside the tasks just read, so it never holds the front.
   const nextRun = new Date(now.getTime() + MINUTE).toISOString();
   const dayLater = new Date(now.getTime() + DAY).toISOString();
-  const justAfter = new Date(now.getTime() + 1).toISOString();
   for (const region of new Set(retry.map((l) => l.region))) {
     await deferWorkDeliveries(region, retry.filter((l) => l.region === region).map((l) => l.id), nextRun, stores).catch(() => 0);
   }
-  for (const region of new Set(orgLeft.map((l) => l.region))) {
-    await deferWorkDeliveries(region, orgLeft.filter((l) => l.region === region).map((l) => l.id), justAfter, stores).catch(() => 0);
-  }
+  // At most 300 due a region (3 pages of 100), so the last of them still waits well under the minute to nextRun.
+  await mapLimit(orgLeft, 8, (l) => deferWorkDeliveries(l.region, [l.id], new Date(now.getTime() + 1 + l.place).toISOString(), stores).catch(() => 0));
   for (const [region, ids] of skippedIds) await deferWorkDeliveries(region, ids, dayLater, stores).catch(() => 0);
   result.deferred = left + retry.length;
   return result;

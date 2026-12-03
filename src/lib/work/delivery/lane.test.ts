@@ -500,8 +500,9 @@ describe("fair shares", () => {
     const waiting = tasks.filter((t) => !stored(t).delivery);
     expect(waiting).toHaveLength(2);
     // Behind every task that was due before the run, so one busy organisation never holds the
-    // region's window, and ahead of the tasks just read (due a minute from now).
-    for (const t of waiting) expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 1).toISOString());
+    // region's window, and ahead of the tasks just read (due a minute from now), each in its place
+    // in the due order (the 11th and 12th).
+    expect(waiting.map((t) => stored(t).deliveryNextAt)).toEqual([NOW.getTime() + 11, NOW.getTime() + 12].map((ms) => new Date(ms).toISOString()));
     for (const t of tasks.filter((x) => stored(x).delivery)) expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 60_000).toISOString());
   });
 
@@ -564,6 +565,48 @@ describe("fair shares", () => {
       runs.push(new Set(readIn(from).keys()));
     }
     for (let k = 1; k < runs.length; k += 1) expect(new Set([...runs[k - 1]!, ...runs[k]!]).size).toBe(11);
+  });
+
+  /** The pull request numbers each of `count` runs, 10 minutes apart, read from GitHub. */
+  async function pullsReadIn(count: number): Promise<Array<Set<number>>> {
+    const runs: Array<Set<number>> = [];
+    for (let k = 0; k < count; k += 1) {
+      const from = gh.calls.length;
+      await lane({ now: () => new Date(NOW.getTime() + k * 10 * 60_000) });
+      runs.push(new Set(gh.calls.slice(from).flatMap((c) => {
+        const m = /\/pulls\/(\d+)$/.exec(c);
+        return m ? [Number(m[1])] : [];
+      })));
+    }
+    return runs;
+  }
+
+  it("reads every task of an organisation with 25 due every run within three runs, the longest waiting first", async () => {
+    const numbers: number[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      gh.pulls.set(`acme/yougrow#${300 + i}`, openPull());
+      await addTask({ typedLinks: [PR(300 + i)] });
+      numbers.push(300 + i);
+    }
+    const runs = await pullsReadIn(8);
+    for (const r of runs) expect(r.size).toBe(10);
+    for (let k = 2; k < runs.length; k += 1) {
+      const seen = new Set([...runs[k - 2]!, ...runs[k - 1]!, ...runs[k]!]);
+      expect(numbers.filter((n) => !seen.has(n)), `runs ${k - 1} to ${k + 1}`).toEqual([]);
+    }
+  });
+
+  it("reads each of three tasks with 6 open pull requests in turn, none left for ever", async () => {
+    const tasks: number[][] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const nums = Array.from({ length: 6 }, (_, k) => 500 + i * 10 + k);
+      for (const n of nums) gh.pulls.set(`acme/yougrow#${n}`, openPull());
+      await addTask({ typedLinks: nums.map((n) => PR(n)) });
+      tasks.push(nums);
+    }
+    const runs = await pullsReadIn(6);
+    const order = runs.map((r) => tasks.findIndex((nums) => nums.every((n) => r.has(n))));
+    expect(order).toEqual([0, 1, 2, 0, 1, 2]);
   });
 
   it("counts 60 a run, 10 per organisation, and failed reads apart", () => {

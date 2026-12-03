@@ -19,7 +19,7 @@ import type { DocRefLike, FirestoreLike, TenantContext, TransactionLike } from "
 
 /**
  * Tenant layer access for `loop_days` (regional, learning loops step 4): the loops' counts and
- * pointers per brand, with no words and no person (the six kinds are in src/lib/types/loopDay.ts).
+ * pointers per brand, with no words and no person (the seven kinds are in src/lib/types/loopDay.ts).
  * Reads and counter writes go through `forTenant(ctx).loopDays`, which checks each document is
  * this brand's; the transaction that moves `lb:` with its version row reaches the collection here,
  * the only other place allowed to (ESLint exempts src/lib/tenant/**).
@@ -67,6 +67,10 @@ export const loopDayId = {
   lane: (tenantId: string) => `${LOOP_DOC_PREFIXES.lane}:${tenantPart(tenantId)}`,
   /** The stamp key. */
   key: (tenantId: string) => `${LOOP_DOC_PREFIXES.key}:${tenantPart(tenantId)}`,
+  /** Vizzy's week: each chat turn counted by the version of Vizzy that answered it. One document, never sharded. */
+  vizzyWeek(tenantId: string, isoWeek: string): string {
+    return `${LOOP_DOC_PREFIXES.vizzy}:${tenantPart(tenantId)}:${weekPart(isoWeek)}`;
+  },
 };
 
 /** The Monday an ISO week starts on, at midnight UTC. */
@@ -80,12 +84,14 @@ export function isoWeekStart(isoWeek: string): Date {
 
 /**
  * When a week's documents go, by the time to live policy on ttlAt: a week's shards
- * LOOP_RULES.shardDays after the week ends, its folded copy LOOP_RULES.foldedKeepDays after.
- * Readers never rely on it: they pick weeks by computed id.
+ * LOOP_RULES.shardDays after the week ends, its folded copy LOOP_RULES.foldedKeepDays after, and
+ * Vizzy's week LOOP_RULES.vizzyWeekDays after. Readers never rely on it: they pick weeks by
+ * computed id.
  */
-export function loopDayTtlAt(kind: "week" | "folded", isoWeek: string): Date {
+export function loopDayTtlAt(kind: "week" | "folded" | "vizzy", isoWeek: string): Date {
   const weekEnds = isoWeekStart(isoWeek).getTime() + 7 * DAY_MS;
-  return new Date(weekEnds + (kind === "week" ? LOOP_RULES.shardDays : LOOP_RULES.foldedKeepDays) * DAY_MS);
+  const days = kind === "week" ? LOOP_RULES.shardDays : kind === "folded" ? LOOP_RULES.foldedKeepDays : LOOP_RULES.vizzyWeekDays;
+  return new Date(weekEnds + days * DAY_MS);
 }
 
 const regionalDb = (ctx: TenantContext, db?: FirestoreLike): FirestoreLike => db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
@@ -113,6 +119,15 @@ export async function readLoopDays(ctx: TenantContext, ids: readonly string[], d
  */
 export async function addToLoopDay(ctx: TenantContext, id: string, deltas: CounterTree, opts: { ttlAt?: Date } = {}, db?: FirestoreLike): Promise<void> {
   await forTenant(ctx, db).loopDays.increment(ownId(ctx, id), { d: deltas }, opts.ttlAt ? { ttlAt: opts.ttlAt } : {});
+}
+
+/**
+ * Add to Vizzy's week (`vw:`), with its time to live, in one merged write of increments like
+ * addToLoopDay: counts only, by hashes and names, with no words and no person. The caller keeps it
+ * from failing the chat turn it counts.
+ */
+export async function addToVizzyWeek(ctx: TenantContext, isoWeek: string, deltas: CounterTree, db?: FirestoreLike): Promise<void> {
+  await addToLoopDay(ctx, loopDayId.vizzyWeek(ctx.tenantId, isoWeek), deltas, { ttlAt: loopDayTtlAt("vizzy", isoWeek) }, db);
 }
 
 /**

@@ -1595,6 +1595,29 @@ export const ONTOLOGY: readonly OntologyType[] = [
     numbers: { meanings: ["keptShare", "editShare", "declineShare", "unusedShare"], tool: "get_learning" },
   },
   {
+    id: "vizzy_week",
+    name: "Vizzy's week by version",
+    description:
+      "How each version of Vizzy did for a brand in one week: its chat turns and how each ended, by the hashes of its prompt, its code and the whole version, by model with its tokens, and by each helper and tool it used. Hashes, names and counts only, with no words, no person and no chat.",
+    place: "platform",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [
+      regional("loop_days", "`vw:` documents only, one per brand per ISO week under the one map `d`, counted through forTenant"),
+      side("loop_days", "src/lib/tenant/loops.ts", {
+        note: "each goes 400 days after its week ends, by the time to live on ttlAt; written only while VIZZY_TRACE_ENABLED is on",
+      }),
+    ],
+    links: [],
+    events: [],
+    erase: { none: "counts with no one's data, gone 400 days after their week" },
+    export: { none: NOT_PERSONAL },
+    search: { none: "counts, not text" },
+    numbers: { gap: "counted by the chat while VIZZY_TRACE_ENABLED is on, and no agent reads them yet" },
+  },
+  {
     id: "loop_lane",
     name: "Learning lane bookkeeping",
     description:

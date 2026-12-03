@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import {
   addToLoopDay,
+  addToVizzyWeek,
   isoWeekStart,
   LOOP_DAYS,
   loopDayId,
@@ -28,6 +29,7 @@ describe("loop_days ids", () => {
     expect(loopDayId.folded("ten_hearth", "2026-W48")).toBe("lt:ten_hearth:2026-W48");
     expect(loopDayId.version("ten_hearth", "image_style.natural_photo", 2)).toBe("lv:ten_hearth:image_style.natural_photo:2");
     expect([loopDayId.brand("ten_hearth"), loopDayId.lane("ten_hearth"), loopDayId.key("ten_hearth")]).toEqual(["lb:ten_hearth", "ls:ten_hearth", "lk:ten_hearth"]);
+    expect(loopDayId.vizzyWeek("ten_hearth", "2026-W49")).toBe("vw:ten_hearth:2026-W49");
   });
 
   it("refuses a week, shard, scope, version or brand id that would blur the parts", () => {
@@ -39,6 +41,11 @@ describe("loop_days ids", () => {
     expect(() => loopDayId.version("ten_hearth", "image_style.brand", -1)).toThrow(TenantValidationError);
     expect(() => loopDayId.brand("ten_a:ten_b")).toThrow(TenantValidationError);
     expect(() => loopDayId.brand("ten_a/x")).toThrow(TenantValidationError);
+    expect(() => loopDayId.vizzyWeek("ten_hearth", "2026-49")).toThrow(TenantValidationError);
+    expect(() => loopDayId.vizzyWeek("ten_hearth", "2026-W54")).toThrow(TenantValidationError);
+    expect(() => loopDayId.vizzyWeek("ten_hearth", "2026-W49:0")).toThrow(TenantValidationError);
+    expect(() => loopDayId.vizzyWeek("ten_a:ten_b", "2026-W49")).toThrow(TenantValidationError);
+    expect(() => loopDayId.vizzyWeek("", "2026-W49")).toThrow(TenantValidationError);
   });
 
   it("expires a week's shards 70 days after the week ends, and its folded copy 2 years after", () => {
@@ -47,6 +54,11 @@ describe("loop_days ids", () => {
     expect(isoWeekStart("2026-W53").toISOString()).toBe("2026-12-28T00:00:00.000Z");
     expect(loopDayTtlAt("week", "2026-W48").toISOString()).toBe("2027-02-08T00:00:00.000Z");
     expect(loopDayTtlAt("folded", "2026-W48").toISOString()).toBe("2028-11-29T00:00:00.000Z");
+  });
+
+  it("expires Vizzy's week 400 days after the week ends", () => {
+    // 2026-W48 ends on Monday 30 November 2026; 400 days on is Sunday 4 January 2028.
+    expect(loopDayTtlAt("vizzy", "2026-W48").toISOString()).toBe("2028-01-04T00:00:00.000Z");
   });
 });
 
@@ -80,6 +92,33 @@ describe("loop_days through forTenant", () => {
     // A document under Hearth's id that another brand wrote reads as missing.
     db.seed(LOOP_DAYS, loopDayId.brand(hearth.tenantId), { tenantId: "ten_lumen", d: { seededAt: "2026-11-01T00:00:00.000Z" } });
     expect(await readBrandPointers(hearth, db)).toEqual({ scopes: {} });
+  });
+});
+
+describe("Vizzy's week", () => {
+  it("adds a turn's counts to the brand's one document for the week, with its expiry", async () => {
+    const db = new FakeFirestore();
+    const week = "2026-W49";
+    await addToVizzyWeek(hearth, week, { turns: 1, out: { done: 1 }, model: { "gemini-3.8-flash": { turns: 1 } } }, db);
+    await addToVizzyWeek(hearth, week, { turns: 1, out: { engine: 1 } }, db);
+    expect(db.raw(LOOP_DAYS, "vw:ten_hearth:2026-W49")).toEqual({
+      tenantId: "ten_hearth",
+      ttlAt: loopDayTtlAt("vizzy", week),
+      d: { turns: 2, out: { done: 1, engine: 1 }, model: { "gemini-3.8-flash": { turns: 1 } } },
+    });
+    const [doc] = await readLoopDays(hearth, [loopDayId.vizzyWeek(hearth.tenantId, week)], db);
+    expect(doc?.d).toEqual(db.raw(LOOP_DAYS, "vw:ten_hearth:2026-W49")!.d);
+  });
+
+  it("never reads or writes another brand's week", async () => {
+    const db = new FakeFirestore();
+    const theirs = loopDayId.vizzyWeek(lumen.tenantId, "2026-W49");
+    await addToVizzyWeek(lumen, "2026-W49", { turns: 3 }, db);
+    await addToVizzyWeek(hearth, "2026-W49", { turns: 1 }, db);
+    await expect(addToLoopDay(hearth, theirs, { turns: 1 }, {}, db)).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(readLoopDays(hearth, [theirs], db)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(db.raw(LOOP_DAYS, theirs)?.d).toEqual({ turns: 3 });
+    expect(db.raw(LOOP_DAYS, "vw:ten_hearth:2026-W49")?.d).toEqual({ turns: 1 });
   });
 });
 

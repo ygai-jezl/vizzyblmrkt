@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { addToFleetCells, FLEET_CELLS, fleetCellId } from "@/lib/tenant/fleetCells";
 import { laneMarkId, LOOP_LANE, runLaneTransaction, writeLaneMarkTx, writeLoopLane } from "@/lib/tenant/loopLane";
-import { addToLoopDay, LOOP_DAYS, loopDayId, loopDayTtlAt, mergeLaneState, mergeLoopDay, runLoopsTransaction, setLoopDayTx, stampKeyFor, writeBrandPointersTx } from "@/lib/tenant/loops";
+import { addToLoopDay, addToVizzyWeek, LOOP_DAYS, loopDayId, loopDayTtlAt, mergeLaneState, mergeLoopDay, runLoopsTransaction, setLoopDayTx, stampKeyFor, writeBrandPointersTx } from "@/lib/tenant/loops";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 
@@ -57,6 +57,7 @@ describe("the field exemptions the loops need", () => {
     await mergeLoopDay(hearth, loopDayId.version(hearth.tenantId, "image_style.natural_photo", 1), { throughWeek: week }, db);
     await mergeLaneState(hearth, { foldedThrough: week }, db);
     await stampKeyFor(hearth, () => "k".repeat(32), db);
+    await addToVizzyWeek(hearth, week, { turns: 1, out: { done: 1 }, vz: { "3fa91c": { turns: 1 } }, model: { "gemini-3.8-flash": { tok: { total: 900 } } } }, db);
     await runLoopsTransaction(
       hearth,
       async (txn) => {
@@ -70,7 +71,7 @@ describe("the field exemptions the loops need", () => {
     await addToFleetCells([{ id: fleetCellId.kind("image", week), n: { s: { stamped: { free: 1 } } } }, { id: fleetCellId.orgs(week), n: { p: { free: 1 } } }], db);
 
     const loopDays = db.dump(LOOP_DAYS);
-    expect(loopDays).toHaveLength(6);
+    expect(loopDays).toHaveLength(7);
     for (const doc of loopDays) expect(Object.keys(doc).filter((k) => !["tenantId", "d", "ttlAt"].includes(k))).toEqual([]);
     expect(db.dump(LOOP_LANE).map((doc) => Object.keys(doc))).toEqual([["d"], ["d"]]);
     expect(db.dump(FLEET_CELLS).map((doc) => Object.keys(doc))).toEqual([["n"], ["n"]]);
@@ -113,5 +114,13 @@ describe("the time to live on loop_days", () => {
     const id = loopDayId.week(hearth.tenantId, "2026-W48", 1);
     await addToLoopDay(hearth, id, { t: { image: { made: 1 } } }, { ttlAt: loopDayTtlAt("week", "2026-W48") }, db);
     expect(db.raw(LOOP_DAYS, id)?.ttlAt).toEqual(loopDayTtlAt("week", "2026-W48"));
+  });
+
+  it("is the field the store writes on Vizzy's week, which puts only tenantId, ttlAt and d at the top", async () => {
+    const db = new FakeFirestore();
+    await addToVizzyWeek(hearth, "2026-W49", { turns: 1, tool: { "get_usage#4e5f6a": { calls: 1, ok: 1 } } }, db);
+    const doc = db.raw(LOOP_DAYS, loopDayId.vizzyWeek(hearth.tenantId, "2026-W49"));
+    expect(doc?.ttlAt).toEqual(loopDayTtlAt("vizzy", "2026-W49"));
+    expect(Object.keys(doc ?? {}).sort()).toEqual(["d", "tenantId", "ttlAt"]);
   });
 });

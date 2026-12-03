@@ -2,6 +2,7 @@ import type { NewDeliveryRow } from "@/lib/tenant";
 import type { ChecksEtags, ChecksReading, CompareHere, PullReading } from "@/lib/integrations/githubDelivery";
 import { checkForDonePart, partOf } from "../schedule";
 import {
+  isClosedStatus,
   SET_BY_MEASURE,
   typedLinkKey,
   type DeliveryChecks,
@@ -73,11 +74,13 @@ import {
  *   placed; a compare due that wasn't read (the read failed, was cut short or was left) keeps it
  *   too, compared with the commit it was.
  * - What the line watches (watchOf), planned from the task as stored by the lane and the line alike:
- *   open pull requests every run, a merged one's merge commit checks until they settle, and where
- *   its code is (a compare once for each commit this copy counts) for 90 days after the merge, or
- *   for 30 days from the latest time the task went On for users for code here on a task On for
- *   users, and whenever it holds the step, whatever its age. A pull request GitHub can't find is
- *   tried once a day for 30 days, then left until Check now or a new link reads it.
+ *   open pull requests every run (once a day on a task Done or Dropped more than 30 days ago, so
+ *   one left open on a finished task doesn't spend its organisation's reads), a merged one's merge
+ *   commit checks until they settle, and where its code is (a compare once for each commit this
+ *   copy counts) for 90 days after the merge, or for 30 days from the latest time the task went On
+ *   for users for code here on a task On for users, and whenever it holds the step, whatever its
+ *   age. A pull request GitHub can't find is tried once a day for 30 days, then left until Check now
+ *   or a new link reads it.
  * - A measure's check that isn't due moves to look from On for users, once, in the same write as the
  *   on_for_users row, and only ever later.
  * - A pull request's title (and its stamp) is cleared 30 days after access to it ends or GitHub
@@ -94,6 +97,8 @@ const DAY = 24 * HOUR;
 export const DELIVERY_CADENCE = {
   /** Due at the lane's next run (about every 10 minutes): open pull requests and their checks. */
   everyRunMs: MINUTE,
+  /** An open pull request or a draft on a task Done or Dropped longer ago than this is read once a day. */
+  finishedOpenMs: 30 * DAY,
   /** About every 3rd run: watching a line that is On for users. */
   everyThirdRunMs: 25 * MINUTE,
   /** A merged pull request's merge commit checks are read until they settle, at most this long. */
@@ -577,10 +582,15 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
   return { pr, rows, base };
 }
 
-/** When a pull request would be read next from where it is, as if its last read worked; null when there is nothing more to read. */
-function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, copy: LineCopy, now: Date): string | null {
+/**
+ * When a pull request would be read next from where it is, as if its last read worked; null when
+ * there is nothing more to read. `finished` says the task was Done or Dropped more than 30 days ago:
+ * an open pull request or a draft left on it is read once a day.
+ */
+function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, copy: LineCopy, now: Date, finished: boolean): string | null {
   const t = now.getTime();
-  if (!pr || pr.state === null || pr.state === "open" || pr.state === "draft") return iso(t + DELIVERY_CADENCE.everyRunMs);
+  if (!pr || pr.state === null) return iso(t + DELIVERY_CADENCE.everyRunMs);
+  if (pr.state === "open" || pr.state === "draft") return iso(t + (finished ? DELIVERY_CADENCE.accessRetryMs : DELIVERY_CADENCE.everyRunMs));
   if (pr.state === "closed") return null;
   // Merged: its merge commit's checks until they settle, then only this copy's own repo goes on.
   if (checksDue(pr, now)) return iso(t + DELIVERY_CADENCE.everyRunMs);
@@ -599,8 +609,8 @@ function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch
 }
 
 /** When one pull request is read next, or null to stop: a failed read waits as its reason says, while there is still something to read. */
-function prNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, copy: LineCopy, now: Date): string | null {
-  const wanted = wantedNextAt(link, pr, watch, copy, now);
+function prNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, copy: LineCopy, now: Date, finished: boolean): string | null {
+  const wanted = wantedNextAt(link, pr, watch, copy, now, finished);
   if (wanted === null || !pr || pr.read.ok) return wanted;
   const t = now.getTime();
   // Not found for 30 days: left, with its title cleared, until Check now or a new link reads it.
@@ -722,10 +732,13 @@ export function nextDelivery(input: LineInput): LineOutcome {
   const delivery: WorkDelivery = { prs, switches, onForUsersAt, onForUsersObserved, offForUsersAt, forSomeBrands, step, lastOnAt };
   // What the next run watches: this run's line, held where this run held it.
   const watch: LineWatch = { step, lastOnAt, held };
+  // A task Done or Dropped more than 30 days ago: an open pull request or a draft left on it is read once a day.
+  const closedAt = task.closedAt ? Date.parse(task.closedAt) : NaN;
+  const finished = isClosedStatus(task.status) && Number.isFinite(closedAt) && now.getTime() - closedAt > DELIVERY_CADENCE.finishedOpenMs;
   let nextAt: string | null = null;
   for (const link of links) {
     const pr = prs.find((p) => p.key === typedLinkKey(link));
-    let n = prNextAt(link, pr, watch, copy, now);
+    let n = prNextAt(link, pr, watch, copy, now, finished);
     const slow = input.reads.get(typedLinkKey(link))?.slowDownUntil ?? null;
     if (n !== null && slow !== null) n = later(n, slow);
     if (n !== null && (nextAt === null || n < nextAt)) nextAt = n;

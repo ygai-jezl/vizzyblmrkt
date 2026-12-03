@@ -96,7 +96,9 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    organisation, 4 installations at once. Due tasks are taken oldest first across regions; one its
    organisation's share left waits just after the run in its place in that order, ahead of the
    tasks it read, and one the run's own limits left keeps its due time. Open pull requests are read
-   every run, and a merged one until its checks settle. Where a merged pull request's code is (a
+   every run, once a day on a task Done or Dropped more than 30 days ago (so pull requests left open
+   on finished tasks don't spend their organisation's 10 reads), and a merged one until its checks
+   settle. Where a merged pull request's code is (a
    compare once for each new commit this copy runs) is read while the line watches it: for 90 days
    after the merge while it waits for this copy or a switch, for 30 days from the latest time the
    task went On for users (read every third run), and whenever its code holds the step, whatever
@@ -235,6 +237,8 @@ copy's own repo, with the build's repo as the fallback.
   the day. One compare of the copy's old commit with its new one, carried to every pull request
   seen here in the old one, would make that one call; it is a later piece. Each copy polls on its
   own, so a dev copy and a live copy each spend their own GitHub calls.
+- A pull request left open on a task Done or Dropped more than 30 days ago is read once a day, so a
+  merge there shows within a day, not within minutes, unless Check now reads it.
 - A finished line keeps one look a day, with no GitHub call, for as long as it keeps a title, so
   each region's due list holds a look a day for every finished task with a title. Clearing titles
   when a brand's GitHub connection drops the repo or the brand leaves the organisation, then

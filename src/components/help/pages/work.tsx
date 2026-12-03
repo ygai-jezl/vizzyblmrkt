@@ -843,7 +843,8 @@ export default function WorkHelp({
 
           <H3>Check now</H3>
           <P>
-            Work reads open pull requests about every 10 minutes, and a merged one&apos;s checks until they finish.{" "}
+            Work reads open pull requests about every 10 minutes, and a merged one&apos;s checks until they finish. A pull
+            request still open on a task that was Done or Dropped more than 30 days ago is read once a day.{" "}
             <strong>{DELIVERY_WORDS.checkNow}</strong> reads the task&apos;s pull requests at once. It works once a minute on
             each task, and 30 times an hour across your organisation. The line says when it last read GitHub, such as
             &quot;Checked on GitHub 4 minutes ago.&quot;

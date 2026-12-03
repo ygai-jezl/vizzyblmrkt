@@ -891,6 +891,20 @@ describe("cadence", () => {
     expect(checksDue({ state: "merged", headSha: HEAD, mergeCommit: MERGE, mergedAt: at(-30 * DAY).toISOString(), checks: null }, T0)).toEqual({ on: "merge", sha: MERGE });
   });
 
+  it("reads an open pull request or a draft on a task Done or Dropped more than 30 days ago once a day", () => {
+    const read = (task: LineTask) => after(task, run(task, { [KEY]: { pull: pull() } }, { now: at(-MIN) }));
+    const unchanged: Record<string, PrFetch> = { [KEY]: { pull: "unchanged", checks: "unchanged" } };
+    const dropped = read(taskOf({ status: "dropped", closedAt: at(-200 * DAY).toISOString() }));
+    expect(run(dropped, unchanged).nextAt).toBe(dailyLook());
+    const draft = read(taskOf({ status: "done", closedAt: at(-31 * DAY).toISOString() }));
+    expect(run(draft, { [KEY]: { pull: pull({ state: "draft" }) } }).nextAt).toBe(dailyLook());
+    // Finished within 30 days, or open: every run.
+    expect(run(read(taskOf({ status: "done", closedAt: at(-29 * DAY).toISOString() })), unchanged).nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
+    expect(run(read(taskOf()), unchanged).nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
+    // One never read is read at the next run, whatever the task's age.
+    expect(run(taskOf({ status: "dropped", closedAt: at(-200 * DAY).toISOString() }), {}).nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
+  });
+
   it("reads open pull requests every run, never merged or closed ones, and stops with no pull request", () => {
     expect(pullDue(undefined)).toBe(true);
     expect(pullDue({ state: null })).toBe(true);

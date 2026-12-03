@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // A brand's record, for the feature check when only some brands have it: no grants.
 vi.mock("@/lib/tenant", async (orig) => ({ ...(await orig<typeof import("@/lib/tenant")>()), getTenantById: vi.fn(async () => ({ grantedFeatures: [] })) }));
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { signCanvasContext } from "@/lib/canvas/auth";
 import { agentReadPublishers, publishersAgentGate } from "./agentApi";
@@ -116,5 +117,15 @@ describe("Vizzy and Suggested publishers", () => {
     const before = db.raw("press_signals", "ps_ten_A");
     await agentReadPublishers(member, { db, nowMs: NOW });
     expect(db.raw("press_signals", "ps_ten_A")).toEqual(before);
+  });
+
+  it("still answers with the publishers, and a note, when the suggestions can't be read", async () => {
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "true");
+    const db = new FakeFirestore();
+    await seed(db);
+    const r = await agentReadPublishers(member, { db: failingFirestore(db, { collections: ["press_signals"] }), nowMs: NOW });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ total: 1, publishers: [{ address: "https://www.health-desk.example/running/" }], suggestionsNote: expect.stringContaining("couldn't be read just now") });
+    expect(r.body).not.toHaveProperty("suggestions");
   });
 });

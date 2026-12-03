@@ -21,6 +21,8 @@ export type ApiResult = { status: number; body: unknown };
 
 const NOTE = `Vizzy can't start or stop watching a publisher: an admin presses Watch on Brand › Who we watch › Publishers (${BRAND_KIT_PUBLISHERS_TAB}). Publishers are kept apart from competitors.`;
 const SUGGESTIONS_NOTE = `Suggested publishers are worked out once a week from the pages AI answers cite, Google's top 10 for the brand's questions and sites it marked Not a competitor. Vizzy can't watch or dismiss one: an admin presses Watch or Dismiss under Suggested on Brand › Who we watch › Publishers (${BRAND_KIT_PUBLISHERS_TAB}).`;
+/** Said instead of the suggestions when they couldn't be read this time. */
+const SUGGESTIONS_UNREAD = "Suggested publishers couldn't be read just now. Ask again in a moment; the publishers above are complete.";
 /** Subjects named per publisher at most. */
 const TOP = 5;
 
@@ -46,10 +48,17 @@ export async function agentReadPublishers(ctx: TenantContext, deps: StoreDeps & 
   const [rows, names] = publishers.length ? await Promise.all([readCounters(ctx, [month], deps), subjectNames(ctx, deps)]) : [[], new Map<string, string>()];
   const counts = countsFromCounters(rows, publishers.map((p) => p.id));
   const name = (id: string) => names.get(id) ?? "A removed subject";
-  // Suggested publishers, only with their switch on: none dismissed and none watched now.
-  const suggestions = isPublisherSuggestEnabled()
-    ? visibleSuggestions(await readPressSignals(ctx, deps), publishers.map((p) => p.site)).map((s) => ({ site: s.site, name: s.name, evidence: s.evidence.map((e) => e.text) }))
-    : null;
+  // Suggested publishers, only with their switch on: none dismissed and none watched now. A failed
+  // read leaves them out with a note, and the publishers are answered all the same.
+  const suggested = isPublisherSuggestEnabled()
+    ? await readPressSignals(ctx, deps).then(
+        (record) => ({
+          suggestions: visibleSuggestions(record, publishers.map((p) => p.site)).map((s) => ({ site: s.site, name: s.name, evidence: s.evidence.map((e) => e.text) })),
+          suggestionsNote: SUGGESTIONS_NOTE,
+        }),
+        () => ({ suggestionsNote: SUGGESTIONS_UNREAD }),
+      )
+    : {};
   return {
     status: 200,
     body: {
@@ -73,7 +82,7 @@ export async function agentReadPublishers(ctx: TenantContext, deps: StoreDeps & 
         };
       }),
       note: NOTE,
-      ...(suggestions ? { suggestions, suggestionsNote: SUGGESTIONS_NOTE } : {}),
+      ...suggested,
     },
   };
 }

@@ -30,14 +30,18 @@ import {
  * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
  *   left out of the step, and one never read keeps the task short of In this copy.
  * - Evidence, one rule: a move is evidence only from a base, a reading seen whole since the lane
- *   last came back (resumedAt, its first run after it stopped for more than a day: the switch off,
- *   or a rollback; any reading, when it never stopped). Seen whole (seenAt): GitHub answered all
- *   the line needs, or there was nothing to ask, and where the code is was said. An open pull
- *   request or a draft needs only its pull; a merged one its merge commit's checks while due and a
- *   compare that answered.
+ *   last came back. The lane comes back (resumedAt) with any read whose copy can't show the lane ran
+ *   within the last day (copy.ts laneStopped): its first run after it stopped for more than a day
+ *   (the switch off, or a rollback), a run or Check now with no copy document (never written, lost,
+ *   unreadable, or its read failed), and Check now or a run that couldn't record the copy while the
+ *   document is more than a day old. Such a read is resumedAt itself, so it moves from no base.
+ *   Seen whole (seenAt): GitHub answered all the line needs, or there was nothing to ask, and where
+ *   the code is was said. An open pull request or a draft needs only its pull; a merged one its
+ *   merge commit's checks while due and a compare that said here or not yet.
  *   - A pull request's rows need its own reading to be a base: until it is seen whole (for the
  *     first time, or for the first time since the gap) its readings write none, however many runs
- *     that takes (a read that failed, was cut short or was left, or a compare that couldn't say).
+ *     that takes (a read that failed, was cut short or was left, or a compare that couldn't say,
+ *     for any reason).
  *   - On for users is observed (its row, a moved check) only when every linked pull request was a
  *     base before this run. Otherwise it is a baseline, kept as not observed, so turning the switch
  *     on never floods the Log.
@@ -47,7 +51,8 @@ import {
  * - Rows: one per move (merged, closed, the merge commit's checks settling, in or out of this copy,
  *   on or off for users), never one per push: pushes only add to a counter. Off for users needs
  *   evidence: a switch seen going off, or the code seen leaving this copy. A reading that can't say
- *   (this copy's commit unknown, a compare GitHub can't answer) keeps where the code was.
+ *   (this copy's commit unknown, a compare GitHub can't answer or whose answer couldn't be read)
+ *   keeps where the code was, with why, until a compare answers.
  * - A measure's check that isn't due moves to look from On for users, once, in the same write as the
  *   on_for_users row, and only ever later.
  * - A pull request's title (and its stamp) is cleared 30 days after access to it ends, or at once
@@ -112,8 +117,10 @@ export interface LineCopy {
   /** On here, but its feature is kept for some brands. */
   heldBack(name: string): boolean;
   /**
-   * The lane's first run after it last stopped for more than a day, or null: a pull request not seen
-   * whole since then reads as a baseline.
+   * When the lane last came back (lane.ts lineCopyOf): its first run after it stopped for more than
+   * a day or lost its copy document, or this read when the copy can't show the lane ran within the
+   * day. A pull request not seen whole since reads as a baseline. Null reads every reading seen whole
+   * as a base; every copy document the lane writes sets it.
    */
   resumedAt: string | null;
 }

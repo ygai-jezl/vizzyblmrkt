@@ -79,8 +79,8 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    writes it on every sync, naming the public repo and the upstream commit it merged, so the private
    repo never needs to be on any installation. `npm run selfhost`'s local source deploy writes one
    only when none is there, marked as its own so an upload that was stopped leaves nothing the next
-   upload keeps. A new commit or switch value counts once two lane runs see it, and the
-   first values ever are a baseline, as are those the first run after a gap of more than a day reads. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
+   upload keeps. A new commit or switch value counts once two lane runs see it, and the values a
+   run reads when the lane comes back (decision 7) are a baseline. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
    control database, holding no person data. One backend per database: two backends sharing one
    would each write the same tasks.
 3. **Polling in the tick; a webhook later.** A lane in the lifecycle tick, every 5th tick at offset
@@ -129,11 +129,15 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
 7. **Rows only from a base, and no Review kind.** One rule decides every row: a move is evidence
    only from a base, a pull request's reading seen whole since the lane last came back. Seen whole
    (`seenAt`) means GitHub answered all the line needs (an open pull request's or a draft's pull; a
-   merged one's merge commit checks while due and a compare that answered), or there was nothing
-   to ask, and where its code is was said. The lane came back at `delivery_copy.resumedAt`, its
-   first run after it stopped for more than a day (the switch off, or a rollback); a Check now
-   before that run, or a run that couldn't record the copy, reads as it. While the lane never
-   stopped, any reading seen whole is a base. The task's due time plays no part.
+   merged one's merge commit checks while due and a compare that said here or not yet), or there was nothing
+   to ask, and where its code is was said. The lane comes back with any read whose copy can't
+   show the lane ran within the last day: its first run after it stopped for more than a day (the
+   switch off, or a rollback), a read with no copy document at all (the first run ever, a document
+   lost, unreadable or under another backend's id, or a copy read that failed), and a Check now or
+   a run that couldn't record the copy while the document is more than a day old. That read is the
+   lane's `resumedAt` (`delivery_copy.resumedAt` once a run records it), so it moves from no base.
+   While the lane never stopped, any reading seen whole since is a base. The task's due time plays
+   no part.
    - A pull request's rows need its own reading to be a base. Until it is seen whole (for the first
      time, or the first time since the gap) its readings write no row and move no check, however
      many runs that takes: a read that failed, was cut short or was left for a later run, or a
@@ -146,8 +150,9 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
      a base, and the line written since then (a pull request on it, linked or not, a base), so its
      switch readings are too.
 
-   A reading that can't say (this copy's commit unknown, a compare GitHub couldn't answer) keeps
-   where the code was, and the pull request isn't seen whole again until a compare answers. The 30
+   A reading that can't say (this copy's commit unknown, a compare GitHub couldn't answer or whose
+   answer couldn't be read, `compare_unreadable`) keeps where the code was with why, and the pull
+   request isn't seen whole again until a compare answers. The 30
    day watch counts from the latest time the line went On for users (`lastOnAt`). The line adds no
    Review kind: it lives on the task, its list chip ("PR 118 · In review") and the Log, and owners
    and admins see one line on the list when the App or an installation blocks reads.
@@ -193,8 +198,15 @@ copy's own repo, with the build's repo as the fallback.
   prod.
 - A private own repository stops at Merged, since the compare never asks for code access.
 - A merged pull request whose compare can't say (a private repository, a commit GitHub doesn't
-  have, a copy that doesn't know its commit) isn't seen whole, so after a gap it writes no rows
-  until a compare answers.
+  have, an answer that couldn't be read, a copy that doesn't know its commit) isn't seen whole, so
+  after a gap it writes no rows until a compare answers.
+- A read with no copy document (its copy read failed, or the document was lost and no run has
+  written it again) writes no row and moves no check, even for a move made while the lane ran: it
+  can't tell a gap from none. It reads this copy's commit and switches from the build as they are,
+  not counted on two readings, so during a rollout the runs after it may write the code leaving
+  this copy and coming back as the count catches up.
+- A copy document lost while the lane runs (deleted, unreadable, or a new backend id) starts the
+  lane afresh: the run that writes it again moves from no base, as after a gap.
 - A stale or missing `.build-commit` stops the line at Merged or shows an old commit; each build
   prints `[build] commit from <file|git|none>` so the log shows where it came from.
 - An installation that never accepts waits, read once a day at one call per installation a run.

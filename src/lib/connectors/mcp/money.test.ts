@@ -15,7 +15,7 @@ const URL_ = "https://mcp.example.test/v1/mcp";
 const metricBlock = (name: string, measure: string) => ({
   tool: "metrics",
   args: { intent: "run_metric", "params.name": name, "params.granularity": "day", "params.timezone": "UTC" },
-  fill: { "params.starts_at": "fromTime", "params.ends_at": "toTime" },
+  fill: { "params.starts_at": "fromTime", "params.ends_at": "toTime" } as const,
   rows: "result.data",
   keys: { day: "timestamp", currency: "results.0.currency" },
   measures: { [measure]: "results.0.value" },

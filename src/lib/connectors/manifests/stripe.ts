@@ -37,7 +37,7 @@ const SERVER = "https://mcp.stripe.com";
 const metric = (name: string) => ({
   tool: "stripe_analytics",
   args: { intent: "execute_metric", "params.name": name, "params.granularity": "day", "params.timezone": "UTC" },
-  fill: { "params.starts_at": "fromTime", "params.ends_at": "toTime" },
+  fill: { "params.starts_at": "fromTime", "params.ends_at": "toTime" } as const,
   rows: "result.data",
   numbersAsText: true,
 });

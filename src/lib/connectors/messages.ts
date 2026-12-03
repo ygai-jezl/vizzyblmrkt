@@ -83,6 +83,14 @@ export function tokenRefusedMessage(name: string, when: "connected" | "connectin
 }
 
 /**
+ * Connecting a key whose check a vendor's MCP server answered with an error: the check takes
+ * nothing typed, so the key most likely lacks a permission the steps list. Nothing was saved.
+ */
+export function keyCheckRefusedMessage(name: string): string {
+  return `${name} wouldn't answer the check with this key, so nothing was saved. Give the key the permissions listed here, then paste it again.`;
+}
+
+/**
  * Reconnect with a key that belongs to another account than the one the connection reads (an MCP
  * server's key names its own account, ADR-0019): nothing was changed or erased.
  */

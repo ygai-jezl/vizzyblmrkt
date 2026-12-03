@@ -42,6 +42,8 @@ const failed = (code: ConnectorErrorCode): HookFailure => ({ ok: false, code, re
 
 /** The note when rows aren't where the manifest says. */
 export const noRowsNote = (provider: string) => `${provider} answered in a shape this connector doesn't read, so this answer has no rows.`;
+/** The note when amounts came without their currency, the account's included: they have no figure. */
+export const noCurrencyNote = (provider: string) => `${provider} didn't say which currency these amounts are in, so they have no figure. Check the key can read your account's details.`;
 /** The note for a stream whose call takes no days. */
 export const asTheyStandNote = (provider: string) => `${provider} gives these numbers as they stand now, not for the days asked.`;
 
@@ -115,8 +117,8 @@ async function accountCurrencyOf(session: McpSession, manifest: ConnectorManifes
   return r.ok ? currencyCode(valueAt(resultData(r.result), method.verify.currency)) : null;
 }
 
-/** Takes the days of a call: whether a stream's numbers are for the days read or as they stand. */
-const takesDays = (block: McpStream) => Object.values(block.fill ?? {}).some((f) => f === "from" || f === "to");
+/** Takes the days of a call, as days or as their first and last moments: whether a stream's numbers are for the days read or as they stand. */
+const takesDays = (block: McpStream) => Object.values(block.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime");
 
 export const mcpLive: LiveHook = async (input, deps) => {
   const { query, manifest } = input;
@@ -147,6 +149,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
   if (dated && window.capped) notes.push(cappedNote(manifest.name, lastComplete));
   if (!dated) notes.push(asTheyStandNote(manifest.name));
   if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false };
+  if (block.currency && mapped.rows.some((row) => row[block.currency!] === null)) notes.push(noCurrencyNote(manifest.name));
   const dayKey = dayKeyOf(stream);
   // Days oldest first, and only the days read; anything else in the tool's own order.
   const rows: LiveRow[] =

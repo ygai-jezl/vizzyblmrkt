@@ -3,7 +3,8 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import { DRAFT_LIMIT, NUMBERS_LIMIT, REVISE_LIMIT, canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
 import { deckChecks } from "@/lib/raise/docs/checks";
-import { clip, draftDeck, type DraftDeps } from "@/lib/raise/docs/draft";
+import { clip, draftDeck, type DraftDeps, type Drafted } from "@/lib/raise/docs/draft";
+import { evidenceView } from "@/lib/raise/docs/evidenceView";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { kindLabel } from "@/lib/raise/docs/outlines";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
@@ -70,13 +71,27 @@ export function deckCard(doc: RaiseDoc): CanvasCard {
   };
 }
 
-/** What still needs something and how many checks: the end of every summary. */
-function statusLine(doc: RaiseDoc): string {
+/**
+ * What still needs something and how many checks: the end of every summary. After a draft with
+ * RAISE_NUMBERS_ENABLED, each missing item the readers expect follows with what to do and its link,
+ * so Vizzy can pass them on exactly.
+ */
+export function statusLine(doc: RaiseDoc, menu?: Drafted["menu"], now: Date = new Date(), canEdit = true): string {
   const slides = doc.current.slides;
   const waiting = slides.filter((s) => s.needs.length > 0).length;
   const what = [...new Set(slides.flatMap((s) => s.needs.map((n) => n.text)))].slice(0, 6).join(", ");
   const checks = deckChecks({ audience: doc.audience, slides }).length;
-  return [waiting ? CHAT_WORDS.needs(waiting, what) : CHAT_WORDS.noNeeds, CHAT_WORDS.checks(checks), CHAT_WORDS.draftOnly].join(" ");
+  const asks: string[] = [];
+  if (menu) {
+    const view = evidenceView(menu.evidence, menu.measures, { now, canEdit });
+    const missing = new Set(menu.evidence.missing.map((r) => `${r.section}|${r.key}`));
+    for (const r of view.rows) {
+      if (!missing.has(`${r.section}|${r.key}`) || asks.length >= 4) continue;
+      const link = r.actions.find((a) => a.href)?.href;
+      if (r.says || link) asks.push(CHAT_WORDS.missingItem(r.label, r.says, link));
+    }
+  }
+  return [waiting ? CHAT_WORDS.needs(waiting, what) : CHAT_WORDS.noNeeds, ...asks, CHAT_WORDS.checks(checks), CHAT_WORDS.draftOnly].join(" ");
 }
 
 /**
@@ -115,9 +130,9 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
       { db: deps.db, now: deps.now, ...deps.draft },
     );
     if (!r.ok) return refused(r.status, r.error);
-    const { doc, drafted, warnings } = r.value;
+    const { doc, drafted, warnings, menu } = r.value;
     const first = CHAT_WORDS.drafted(doc.current.slides.length, kindLabel(doc.audience, doc.stage));
-    return saved(doc, [first, ...(drafted ? [] : [CHAT_WORDS.outlineOnly]), statusLine(doc)].join(" "), warnings, "none");
+    return saved(doc, [first, ...(drafted ? [] : [CHAT_WORDS.outlineOnly]), statusLine(doc, menu, deps.now?.() ?? new Date())].join(" "), warnings, "none");
   }
 
   const ops = parseOps(req.ops!);

@@ -249,7 +249,43 @@ export const NUMBER_DIALOG = {
   insert: "Insert",
   cancel: "Cancel",
   remove: "Remove",
+  // RAISE_NUMBERS_ENABLED: the numbers grouped, typing what a number is, and pasting months.
+  forSlide: "For this slide",
+  more: "More from YouGrow",
+  tools: "From your tools",
+  notConnected: "Not connected yet",
+  months: { 3: "Last 3 months", 6: "Last 6 months", 12: "Last 12 months" },
+  days: { 28: "Last 28 days", 90: "Last 90 days" },
+  asOne: "One figure",
+  byWeek: "As a chart, week by week",
+  byMonth: "As a chart, month by month",
+  whatItShows: "What it shows",
+  somethingElse: "Something else",
+  forMonth: "For which month?",
+  severalMonths: "Several, one per month",
+  paste: "Paste from a sheet",
+  pasteLine: "One a line: the month, then the number. Or the numbers only, oldest first.",
+  pasteUse: "Use these",
+  pasteNone: "No numbers found in what you pasted.",
+  fromAny: "Stripe, your till, your accounts, a spreadsheet",
+  typedLine: "Typed numbers show as Typed by you, with where they came from. YouGrow doesn't check them.",
 } as const;
+
+/** One line under each number a person can type, in "What it shows". */
+export const TYPED_LINES: Partial<Record<MeasureKey, string>> = {
+  mrr: "What active subscriptions bring in each month",
+  arr: "Recurring revenue you have contracted for a year",
+  monthlyRevenue: "What came in each month",
+  payingCustomers: "Customers paying now",
+  retainedShare: "The share still using it 3 months after they started",
+  grossMargin: "Revenue left after the cost of what you sold",
+  netBurn: "Money out less money in, last month",
+  runwayMonths: "How long the money in the bank lasts at this burn",
+  netProfit12m: "Profit over the last 12 months",
+  debtRepayments: "What you repay on loans each month",
+  cashFlowForecast: "Cash in and out, each of the next 12 months",
+  salesForecast: "Sales you expect, each of the next 12 months",
+};
 
 // ----- Change notes ----------------------------------------------------------------------------
 
@@ -332,6 +368,9 @@ export const CLAIM_WORDS = {
 } as const;
 
 export const CHECKS_TAB = {
+  /** RAISE_NUMBERS_ENABLED: beside a claim, sends Vizzy the slide and the message. */
+  fixWithVizzy: "Fix with Vizzy",
+  fixAsk: (message: string) => `Change the words to match the number. ${message}`,
   empty: "Nothing to fix on this slide.",
   line: "Checks are hints. They never stop you saving or presenting.",
   deck: "Whole deck",
@@ -505,6 +544,8 @@ export const CHAT_WORDS = {
   draftOnly: "It's a draft: nothing is sent or shared.",
   saved: (n: number, note: string) => `Saved version ${n}. ${note}`,
   unchanged: "Nothing changed, so no new version was saved.",
+  /** RAISE_NUMBERS_ENABLED: an item the readers expect that the draft couldn't show, what to do, and its link. */
+  missingItem: (label: string, says: string, link?: string) => `Missing: ${label}.${says ? ` ${says}` : ""}${link ? ` (${link})` : ""}`,
   upToDate: "Every number is up to date, so no new version was saved.",
   cta: "Open deck",
 } as const;
@@ -545,4 +586,122 @@ export const OP_ISSUES = {
   notForLenders: "a lender pack never shows sign-ups or their growth: use people on your list, or type the sales",
   scaledQuote: (digits: string) =>
     `these words name a figure in thousands or millions, so they hold no exact figure: quote only the words with ${digits}, or ask for the exact figure`,
+  /** tool_wanted (RAISE_NUMBERS_ENABLED): the slide has no Need for that number. */
+  noNeedFor: (n: number, what: string) => `slide ${n} has no Needs for ${what}: name the slide whose Needs ask for it`,
+  /** tool_wanted, or a Need's tool on a save: words that look like a key are never kept. */
+  looksLikeKey: "that looks like a key: never record keys, ask which tool instead",
+  /** A run of months typed from chat: every figure must be in what the person said. */
+  seriesNotInQuote: (digits: string) => `the number ${digits} in the months isn't in what the person said`,
+  numbersOff: "that change isn't on here",
+} as const;
+
+// ----- What investors and lenders look for, and asking for the rest (RAISE_NUMBERS_ENABLED) -------
+
+/** "Stripe", "Google Analytics or Cloudflare", "A, B or C". */
+export const orList = (names: readonly string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`);
+
+/** What a kind of number is called in "Nothing in YouGrow reads ... yet", for items a tool can give. */
+export const EVIDENCE_TOPIC: Readonly<Record<string, { any: string; sales?: string }>> = {
+  recurring_revenue: { any: "revenue" },
+  monthly_revenue: { any: "revenue", sales: "sales" },
+  paying_customers: { any: "customers" },
+  visits: { any: "visits" },
+  search: { any: "search clicks" },
+  conversion: { any: "conversions" },
+};
+
+/** Each item's state, its sentence and its actions: on New deck, on a slide's Needs and in Vizzy's answers. */
+export const EVIDENCE_WORDS = {
+  expected: { investor: "Investors expect this", lender: "Lenders expect this" },
+  helps: "Helps",
+  connectTo: (tools: string, what: string) => `Connect ${tools} to show ${what}.`,
+  shareTo: (tool: string, what: string) => `Share ${tool} with your team and Vizzy to show ${what}.`,
+  checkTo: (tool: string, what: string) => `${tool} couldn't be read. Check it to show ${what}.`,
+  nothingReads: (topic: string) => `Nothing in YouGrow reads ${topic} yet.`,
+  lenderMonths: "Lenders want 12 months of sales. Type them or paste them from your till or accounts.",
+  typed: "Typed on this deck.",
+  readLive: (tool: string) => `${tool} gives it when the deck is made`,
+  from: (tool: string) => `from ${tool}`,
+  setUp: {
+    no_launch: "Start a launch to collect sign-ups.",
+    no_product: "Connect your product to count the people using it.",
+    no_activity_date: "Your product doesn't send when each person was last active yet.",
+    no_steps: "Your product has no getting started steps yet.",
+    other: "Nothing to show yet.",
+  },
+  action: {
+    where: "Where does it live?",
+    whereMany: "Where do they live?",
+    typeIt: "Type it",
+    typeThem: "Type them",
+    none: "None",
+    startLaunch: "Start a launch",
+    connectProduct: "Connect your product",
+    howToSend: "How to send it",
+    howToSteps: "How to add steps",
+    connect: (tool: string) => `Connect ${tool}`,
+    share: (tool: string) => `Share ${tool}`,
+    check: (tool: string) => `Check ${tool}`,
+  },
+  member: { share: "Ask an admin to share it.", check: "Ask an admin to check it.", add: "Ask an admin to add it." },
+  /** A Needs callout's second sentence for an item the readers expect. */
+  expectsIt: (audience: "investor" | "lender", stage: "pre_seed" | "seed" | "loan") =>
+    audience === "lender" ? "Lenders expect it." : stage === "seed" ? "Investors at seed expect it." : "Investors at pre-seed expect it.",
+} as const;
+
+/** New deck's "What we can show" card. */
+export const NEW_DECK_WORDS = {
+  title: "What we can show",
+  line: (kind: "pre_seed" | "seed" | "lender", ready: number, toAdd: number) => {
+    const who = kind === "lender" ? "For a lender pack, lenders look for these." : kind === "seed" ? "For a seed deck, investors look for these." : "For a pre-seed deck, investors look for these.";
+    return `${who} ${ready} ready, ${toAdd} to add.`;
+  },
+  ready: "Ready",
+  toAdd: "To add",
+  typeAfter: "Type it after the draft.",
+  typeThemAfter: "Type them after the draft.",
+  alsoHeld: (list: string) => `Also held: ${list}.`,
+  after: "Anything missing shows as Needs you can fill after.",
+  noProfile: "Tell us what you run, so the deck uses your words.",
+  settings: "Settings",
+  settingsHref: "/admin/account/settings",
+  unread: "Your numbers couldn't be read just now. The draft still fills what it can.",
+  opensNewTab: "Opens in a new tab",
+  /** A lender pack's words no number gives, added after the draft. */
+  lenderWords: [
+    { label: "When you started trading", says: "Add it to the cover after the draft." },
+    { label: "Your own money going in", says: "Add it to the use of funds slide after the draft." },
+  ],
+} as const;
+
+/** The pick card, "Where does it live?". */
+export const WHERE_WORDS = {
+  title: {
+    recurring_revenue: "Where do your revenue numbers live?",
+    monthly_revenue: "Where do your revenue numbers live?",
+    paying_customers: "Where do your customer numbers live?",
+    visits: "Where do your visits live?",
+    search: "Where do your search clicks live?",
+    conversion: "Where do your conversions live?",
+  } as Readonly<Record<string, string>>,
+  sales: "Where do your sales live?",
+  connected: "Connected, not shared yet",
+  failed: "Couldn't be read",
+  could: "Opens in a new tab",
+  typeTile: "Type it",
+  typeThemTile: "Type them",
+  typeLine: "The number, with where it's from.",
+  typeMonthsLine: "One for each month, from your till, your accounts or a sheet.",
+  paste: "or paste from a sheet",
+  notYet: "Not yet",
+  notYetLine: "Leave it off this deck for now.",
+  notListed: "Not listed? Say which tool",
+  placeholder: "Such as Paddle, Chargebee or your accounts",
+  placeholderSales: "Such as your till, Square or Xero",
+  send: "Send",
+  noted: (tool: string) => `Thanks. We noted ${tool} for this deck.`,
+  /** The deck has other unsaved changes: the tool goes with them on Save. */
+  notedUnsaved: (tool: string) => `Noted ${tool}. Save your changes to keep it.`,
+  key: "That looks like a key. Never paste keys here.",
+  close: "Close",
 } as const;

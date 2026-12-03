@@ -160,6 +160,26 @@ export function monthWords(month: string): string {
   return m && i >= 0 && i < 12 ? `${MONTHS[i]} ${m[1]}` : "";
 }
 
+/**
+ * The month a label names, as "2026-10": "Oct 2026", "October 2026", "Oct. 2026", "2026-10" or
+ * "10/2026". Null for anything else, such as "Oct" with no year or "Week 3".
+ */
+export function monthOfLabel(label: string): string | null {
+  const t = label.trim();
+  const at = (year: string, month: number) => (month >= 1 && month <= 12 ? `${year}-${String(month).padStart(2, "0")}` : null);
+  const iso = /^(\d{4})-(\d{1,2})$/.exec(t);
+  if (iso) return at(iso[1]!, Number(iso[2]));
+  const slash = /^(\d{1,2})\/(\d{4})$/.exec(t);
+  if (slash) return at(slash[2]!, Number(slash[1]));
+  const words = /^([A-Za-z]{3,9})\.?\s+(\d{4})$/.exec(t);
+  if (!words) return null;
+  const w = words[1]!.toLowerCase();
+  const i = MONTH_NAMES.findIndex((full) => w === full || w === full.slice(0, 3) || (full === "september" && w === "sept"));
+  return i >= 0 ? at(words[2]!, i + 1) : null;
+}
+
+const MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
 /** A chart's month: "Oct", or "Oct 2025" outside the year of `now` (UTC). */
 export function monthLabel(iso: string, now: Date = new Date()): string {
   const words = monthWords(iso);
@@ -196,4 +216,18 @@ export function labelWords(b: Pick<MetricBlock, "source" | "asOf">, now: Date = 
   if (b.source.kind === "connected" && b.source.connector) return `${LABEL_WORDS.seen}, ${LABEL_WORDS.from(b.source.connector)}, ${day}`;
   if (b.source.kind !== "typed") return `${LABEL_WORDS.seen}, ${day}`;
   return b.source.from ? `${LABEL_WORDS.typed}, from ${b.source.from}, ${day}` : `${LABEL_WORDS.typed}, ${day}`;
+}
+
+/** The last full calendar month before `now`, in UTC: "2026-10" on 26 Nov 2026. */
+export function lastFullMonth(now: Date): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** The 12 whole months before `now`, oldest first, in UTC: "2025-11" to "2026-10" on 26 Nov 2026. */
+export function lastMonths(now: Date, n = 12): string[] {
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - n + i, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
 }

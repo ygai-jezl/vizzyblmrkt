@@ -9,8 +9,11 @@ function stringsIn(value: unknown, out: string[] = []): string[] {
   if (typeof value === "string") out.push(value);
   else if (typeof value === "function") {
     const f = value as (...a: unknown[]) => unknown;
-    // A note's parts are a list; every other function takes numbers or words.
-    stringsIn(f === words.NOTE_WORDS.refreshed ? f(["slide 4 sign-ups 4,310 to 4,402"]) : f(3, "sample"), out);
+    // A note's parts and a list of tools are lists; every other function takes numbers or words.
+    stringsIn(
+      f === words.NOTE_WORDS.refreshed ? f(["slide 4 sign-ups 4,310 to 4,402"]) : f === words.orList ? f(["Google Analytics", "Cloudflare", "Stripe"]) : f(3, "sample"),
+      out,
+    );
   }
   else if (Array.isArray(value)) for (const v of value) stringsIn(v, out);
   else if (value && typeof value === "object") for (const v of Object.values(value)) stringsIn(v, out);

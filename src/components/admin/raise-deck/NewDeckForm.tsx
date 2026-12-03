@@ -1,24 +1,40 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { NewDeckEvidence } from "@/lib/raise/docs/adminApi";
+import type { EvidenceViewRow } from "@/lib/raise/docs/evidenceView";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
+import type { OutlineId } from "@/lib/raise/docs/types";
 import { LIST_WORDS } from "@/lib/raise/docs/words";
 import { messageFor, newDeck } from "./api";
+import { WhatWeCanShow } from "./WhatWeCanShow";
+import { WhereItLives } from "./WhereItLives";
 
 type Choice = "pre_seed" | "seed" | "lender";
+
+const OUTLINE_OF: Record<Choice, OutlineId> = { pre_seed: "investor_pre_seed", seed: "investor_seed", lender: "lender_loan" };
 
 /**
  * New deck on Content › Raise kit: what are you making, an optional brief, then one draft. Vizzy
  * drafts version 1 and the studio opens on it. When Vizzy couldn't write the words, the outline is
- * saved and the studio says so.
+ * saved and the studio says so. With RAISE_NUMBERS_ENABLED, "What we can show" sits under the
+ * choices; a tool connected or shared in another tab shows here once this tab gets focus back.
  */
-export function NewDeckForm() {
+export function NewDeckForm({ evidence = null }: { evidence?: NewDeckEvidence | null }) {
   const router = useRouter();
   const [choice, setChoice] = useState<Choice>("pre_seed");
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [where, setWhere] = useState<EvidenceViewRow | null>(null);
+  const showing = evidence !== null;
+  useEffect(() => {
+    if (!showing) return;
+    const again = () => router.refresh();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [showing, router]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -61,6 +77,8 @@ export function NewDeckForm() {
           {option("lender", LIST_WORDS.lender, LIST_WORDS.lenderLine)}
         </div>
       </fieldset>
+      {evidence ? <WhatWeCanShow view={evidence.byOutline[OUTLINE_OF[choice]]} noProfile={evidence.noProfile} onWhere={setWhere} /> : null}
+      <WhereItLives row={where} onClose={() => setWhere(null)} />
       <div className="space-y-1">
         <label htmlFor="raise-brief" className="block text-sm font-medium">
           {LIST_WORDS.brief}

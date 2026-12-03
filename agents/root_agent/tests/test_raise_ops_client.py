@@ -152,3 +152,91 @@ def test_errors_become_plain_messages(monkeypatch):
     out = rc.revise({"ctxToken": "tok"}, {"change": "remove", "slide": 11}, version=3)
     assert out["message"] == "Some of that change wasn't valid: ops.0: there is no slide 11, the deck has 10"
     assert out["code"] == "invalid_ops" and out["issues"] == ["ops.0: there is no slide 11, the deck has 10"]
+
+
+def test_a_number_from_the_menu_carries_its_window_and_product():
+    assert rc.build_op("number", slide=6, meaning="waitlistSignups", months=3, days=14) == {"change": "number", "slide": 6, "meaning": "waitlistSignups", "months": 3}
+    assert rc.build_op("number", slide=5, meaning="searchClicks", days=90) == {"change": "number", "slide": 5, "meaning": "searchClicks", "days": 90}
+    assert rc.build_op("number", slide=4, meaning="activeProductUsers", product=" Acme app ") == {"change": "number", "slide": 4, "meaning": "activeProductUsers", "product": "Acme app"}
+
+
+def test_a_typed_number_says_what_it_is_its_month_and_none():
+    op = rc.build_op("typed_number", slide=4, name="MRR", value=6200, unit="money", currency="gbp", quote="MRR was 6,200 in October", about=" mrr ", period="2026-10")
+    assert op == {"change": "typed_number", "slide": 4, "name": "MRR", "value": 6200, "unit": "money", "currency": "GBP", "quote": "MRR was 6,200 in October", "about": "mrr", "period": "2026-10"}
+    # The key keeps its case; a month that isn't one is left out; a share is a unit.
+    assert rc.build_op("typed_number", slide=4, name="Sales", value=5, unit="money", about="monthlyRevenue", period="Oct 2026")["about"] == "monthlyRevenue"
+    assert "period" not in rc.build_op("typed_number", slide=4, name="Sales", value=5, unit="money", period="2026-13")
+    assert rc.build_op("typed_number", slide=4, name="Kept", value=41, unit="Share", quote="41%")["unit"] == "share"
+    debts = rc.build_op("typed_number", slide=4, name="Loan repayments", value=0, unit="money", about="debtRepayments", none=True, quote="we have no loans")
+    assert debts["none"] is True and debts["value"] == 0
+    assert "none" not in rc.build_op("typed_number", slide=4, name="MRR", value=1, unit="money")
+
+
+def test_a_run_of_months_goes_oldest_first_and_shows_the_last():
+    labels = ["Aug 2026", "Sep 2026", " Oct 2026 "]
+    op = rc.build_op("typed_number", slide=2, name="Sales by month", unit="money", about="monthlyRevenue", quote="4,100 then 4,800 then 5,200", series_labels=labels, series_values=[4100, 4800, 5200])
+    assert op["series"] == [{"label": "Aug 2026", "value": 4100}, {"label": "Sep 2026", "value": 4800}, {"label": "Oct 2026", "value": 5200}]
+    assert op["value"] == 5200
+    # One month is no run; at most the last 12 are kept; a label with no figure is dropped.
+    assert "series" not in rc.build_op("typed_number", slide=2, name="Sales", value=9, unit="money", series_labels=["Oct 2026"], series_values=[9])
+    many = rc.build_op("typed_number", slide=2, name="Sales", unit="money", series_labels=[f"M{i}" for i in range(14)], series_values=list(range(14)))
+    assert [p["label"] for p in many["series"]] == [f"M{i}" for i in range(2, 14)]
+    assert len(rc.build_op("typed_number", slide=2, name="Sales", unit="money", series_labels=["A", "", "C"], series_values=[1, 2, 3])["series"]) == 2
+
+
+def test_months_and_figures_that_dont_pair_up_are_refused_before_anything_is_sent(monkeypatch):
+    calls = _capture(monkeypatch)
+    op = rc.build_op("typed_number", slide=2, name="Sales by month", unit="money", quote="4,100 then 5,200", series_labels=["Aug 2026", "Sep 2026", "Oct 2026"], series_values=[4100, 5200])
+    out = rc.revise({"ctxToken": "tok"}, op, "", 3)
+    assert out["code"] == "series_mismatch"
+    assert calls == []
+    # A quote of 12 months said in one message fits.
+    said = "Sales were " + ", ".join(f"£4,{i:03d} in month {i + 1} of 2026" for i in range(12))
+    assert len(said) > 200
+    assert rc.build_op("typed_number", slide=2, name="Sales", value=1, unit="money", quote=said)["quote"] == said
+
+
+def test_tool_wanted_keeps_the_persons_words_and_never_sends_a_key(monkeypatch):
+    op = rc.build_op("tool_wanted", slide=5, evidence="Recurring revenue", tool=" Paddle ", value=3)
+    assert op == {"change": "tool_wanted", "slide": 5, "evidence": "recurring_revenue", "tool": "Paddle"}
+    calls = _capture(monkeypatch)
+    rc.revise({"ctxToken": "tok", "raiseDocId": "rd_abcdefghij12"}, op, version=4)
+    assert calls[0]["payload"]["ops"] == [op]
+    _no_call(monkeypatch)
+    for key in ("sk_live_51Habc", "rk_test_x", "abcdefghijklmnopqrstuvwxyz0123"):
+        out = rc.revise({"ctxToken": "tok"}, rc.build_op("tool_wanted", slide=5, evidence="recurring_revenue", tool=key), version=4)
+        assert out["status"] == "error" and out["code"] == "looks_like_key", key
+    assert not rc.looks_like_key("Lemon Squeezy, then a spreadsheet") and not rc.looks_like_key("risk_free accounts")
+
+
+def test_get_raise_evidence_asks_for_the_kind_the_route_names(monkeypatch):
+    calls = _capture(monkeypatch, body={"outline": "investor_seed", "ready": [], "toAdd": [{"key": "recurring_revenue", "link": "/admin/account/connections/stripe"}], "note": "Say what is ready."})
+    out = rc.evidence({"ctxToken": "tok"}, "investor_seed")
+    assert out == {"status": "success", "outline": "investor_seed", "ready": [], "toAdd": [{"key": "recurring_revenue", "link": "/admin/account/connections/stripe"}], "note": "Say what is ready."}
+    rc.evidence({"ctxToken": "tok"}, "Pre-seed")
+    rc.evidence({"ctxToken": "tok"}, "lender")
+    assert [c["url"] for c in calls] == [
+        "https://app.example.com/api/agent/raise/docs?evidence=investor_seed",
+        "https://app.example.com/api/agent/raise/docs?evidence=investor_pre_seed",
+        "https://app.example.com/api/agent/raise/docs?evidence=lender_loan",
+    ]
+    assert all(c["method"] == "GET" and c["payload"] is None and c["token"] == "tok" for c in calls)
+
+
+def test_get_raise_evidence_passes_the_note_when_it_is_off_and_asks_which_kind(monkeypatch):
+    _capture(monkeypatch, body={"evidence": None, "note": "What investors and lenders look for isn't on here."})
+    assert rc.evidence({"ctxToken": "tok"}, "seed") == {"status": "success", "evidence": None, "note": "What investors and lenders look for isn't on here."}
+    _no_call(monkeypatch)
+    assert rc.evidence({"ctxToken": "tok"}, "a series B")["status"] == "needs_kind"
+    assert rc.evidence({}, "seed")["status"] == "unavailable"
+
+
+def test_a_missing_currency_and_a_month_not_in_their_words_become_plain_messages(monkeypatch):
+    _capture(monkeypatch, status=422, body={"error": "currency_needed", "issues": ["ops.0.currency: say which currency: GBP, USD or EUR"]})
+    out = rc.revise({"ctxToken": "tok"}, {"change": "typed_number", "slide": 4}, version=2)
+    assert out["message"] == "Which currency is that amount in: GBP, USD or EUR? Ask the person, then pass it: ops.0.currency: say which currency: GBP, USD or EUR"
+    _capture(monkeypatch, status=422, body={"error": "quote_mismatch", "issues": ["ops.0.series: the number 5900 in the months isn't in what the person said"]})
+    out = rc.revise({"ctxToken": "tok"}, {"change": "typed_number", "slide": 4}, version=2)
+    assert out["message"].startswith("That number isn't in what the person said.") and "5900" in out["message"]
+    _capture(monkeypatch, status=503, body={"error": "unreadable"})
+    assert rc.evidence({"ctxToken": "tok"}, "seed")["message"] == "I couldn't read the brand's numbers just now. Please try again."

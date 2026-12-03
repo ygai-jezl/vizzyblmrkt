@@ -14,7 +14,7 @@ from __future__ import annotations
 from google.adk.agents import LlmAgent
 
 from .instruction_builder import build_raise_ops_instruction
-from .tools.raise_tools import draft_raise_doc, get_raise_doc, revise_raise_doc
+from .tools.raise_tools import draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc
 from ...model_config import DEFAULT_MODEL
 
 raise_ops_agent = LlmAgent(
@@ -23,8 +23,9 @@ raise_ops_agent = LlmAgent(
     description=(
         "Raise Ops Agent: drafts and revises decks for investors and packs for lenders from what "
         "YouGrow knows about the brand, slide by slide, saving drafts only. Delegate here for pitch "
-        "decks, lender packs, a deck's speaker notes or changing one slide."
+        "decks, lender packs, a deck's speaker notes, changing one slide, or what the brand can "
+        "show investors or lenders."
     ),
     instruction=build_raise_ops_instruction,
-    tools=[draft_raise_doc, get_raise_doc, revise_raise_doc],
+    tools=[draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc],
 )

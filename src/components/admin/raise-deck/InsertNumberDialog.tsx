@@ -12,9 +12,9 @@ type Row = { label: string; value: string };
 
 const FIELD = "w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-900";
 
-/** A typed figure: digits with commas, spaces or a currency sign left out. Null when it isn't a number in range. */
+/** A typed figure: digits with commas, spaces, quotes or a currency sign left out. Null when it isn't a number in range. */
 export function typedValue(raw: string): number | null {
-  const s = raw.replace(/[,\s£$€%]/g, "");
+  const s = raw.replace(/[,\s£$€%"']/g, "");
   if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
   const v = Number(s);
   return Number.isFinite(v) && Math.abs(v) <= L.maxValue ? v : null;

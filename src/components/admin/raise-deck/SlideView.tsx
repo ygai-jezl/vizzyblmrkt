@@ -1,9 +1,10 @@
 import type { ComponentType } from "react";
+import type { EvidenceAction, EvidenceViewRow } from "@/lib/raise/docs/evidenceView";
 import { SLIDE_SIZE } from "@/lib/raise/docs/layouts";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
 import { dayWords } from "@/lib/raise/docs/text";
-import type { DeckAudience, DeckStage, LayoutKey, Slide } from "@/lib/raise/docs/types";
-import { STUDIO_WORDS, needCallout, needCalloutOnly } from "@/lib/raise/docs/words";
+import type { DeckAudience, DeckStage, LayoutKey, Slide, SlideNeed } from "@/lib/raise/docs/types";
+import { EVIDENCE_WORDS, STUDIO_WORDS, needCallout, needCalloutOnly } from "@/lib/raise/docs/words";
 import { Ask } from "./layouts/Ask";
 import { BigNumber } from "./layouts/BigNumber";
 import { Chart } from "./layouts/Chart";
@@ -45,6 +46,26 @@ export interface SlideViewProps {
   onDismissNeed?: (needId: string) => void;
   /** The studio only: Vizzy can change this deck here, so a Needs callout offers it. */
   askVizzy?: boolean;
+  /** The studio, RAISE_NUMBERS_ENABLED: what this deck's readers look for, so a Need for one shows what to do. */
+  evidence?: readonly EvidenceViewRow[];
+  /** The studio: a Need's button that acts on the deck (Where does it live?, Type it, None). Links open in a new tab. */
+  onNeedAction?: (needId: string, row: EvidenceViewRow, action: EvidenceAction) => void;
+}
+
+/** The evidence row a Need asks for, on this slide. */
+export function rowForNeed(need: SlideNeed, slide: Slide, evidence: readonly EvidenceViewRow[] | undefined): EvidenceViewRow | null {
+  if (!need.evidence || !evidence) return null;
+  return evidence.find((r) => r.key === need.evidence && r.section === slide.section) ?? evidence.find((r) => r.key === need.evidence) ?? null;
+}
+
+/**
+ * A Needs callout's words. A Need for an item the readers look for says why it matters, or that
+ * nothing here reads it yet; a member reads who to ask. Any other Need says where to add it.
+ */
+export function needWords(need: SlideNeed, row: EvidenceViewRow | null, audience: DeckAudience, stage: DeckStage, askVizzy: boolean): string {
+  if (!row) return (askVizzy ? needCallout : needCalloutOnly)(need.text);
+  const why = row.state === "type_only" && row.says ? row.says : row.priority === "expected" ? EVIDENCE_WORDS.expectsIt(audience, stage) : "";
+  return [`Needs: ${need.text}.`, why, row.member ?? ""].filter(Boolean).join(" ");
 }
 
 /**
@@ -53,7 +74,7 @@ export interface SlideViewProps {
  * studio only, never in Present, the PDF or a thumbnail. No hooks, so it renders anywhere (the
  * print root, tests).
  */
-export function SlideView({ slide, theme, n, total, title, audience, stage, mode, version, now = new Date(), onDismissNeed, askVizzy = false }: SlideViewProps) {
+export function SlideView({ slide, theme, n, total, title, audience, stage, mode, version, now = new Date(), onDismissNeed, askVizzy = false, evidence, onNeedAction }: SlideViewProps) {
   const Layout = LAYOUT[slide.layout] ?? Statement;
   const last = n === total;
   return (
@@ -81,29 +102,44 @@ export function SlideView({ slide, theme, n, total, title, audience, stage, mode
       ) : null}
       {mode === "edit" && slide.needs.length ? (
         <div style={{ position: "absolute", left: 88, right: 88, bottom: 56, display: "flex", flexDirection: "column", gap: 10 }}>
-          {slide.needs.map((need) => (
-            <div
-              key={need.id}
-              data-need={need.id}
-              style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "12px 18px", borderRadius: 10, background: "#FEF3C7", border: "2px solid #F59E0B" }}
-            >
-              <span style={{ ...bodyStyle(theme, 20), color: "#78350F" }}>{(askVizzy ? needCallout : needCalloutOnly)(need.text)}</span>
-              {onDismissNeed ? (
-                <button
-                  type="button"
-                  onClick={() => onDismissNeed(need.id)}
-                  style={{ ...bodyStyle(theme, 18), color: "#78350F", background: "transparent", border: "1px solid #B45309", borderRadius: 8, padding: "6px 12px", cursor: "pointer" }}
-                >
-                  {STUDIO_WORDS.dismiss}
-                </button>
-              ) : null}
-            </div>
-          ))}
+          {slide.needs.map((need) => {
+            const row = rowForNeed(need, slide, evidence);
+            const actions = row && row.state !== "held" && row.state !== "typed" ? row.actions : [];
+            return (
+              <div
+                key={need.id}
+                data-need={need.id}
+                style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "12px 18px", borderRadius: 10, background: "#FEF3C7", border: "2px solid #F59E0B" }}
+              >
+                <span style={{ ...bodyStyle(theme, 20), color: "#78350F" }}>{needWords(need, row, audience, stage, askVizzy)}</span>
+                <span style={{ display: "flex", flexDirection: "row", gap: 8, flexShrink: 0 }}>
+                  {actions.map((a) =>
+                    a.href ? (
+                      <a key={a.kind} href={a.href} target="_blank" rel="noopener noreferrer" data-action={a.kind} style={{ ...NEED_BUTTON(theme), textDecoration: "none" }}>
+                        {a.label}
+                      </a>
+                    ) : onNeedAction ? (
+                      <button key={a.kind} type="button" data-action={a.kind} onClick={() => onNeedAction(need.id, row!, a)} style={NEED_BUTTON(theme)}>
+                        {a.label}
+                      </button>
+                    ) : null,
+                  )}
+                  {onDismissNeed ? (
+                    <button type="button" onClick={() => onDismissNeed(need.id)} style={NEED_BUTTON(theme)}>
+                      {STUDIO_WORDS.dismiss}
+                    </button>
+                  ) : null}
+                </span>
+              </div>
+            );
+          })}
         </div>
       ) : null}
     </div>
   );
 }
+
+const NEED_BUTTON = (theme: DeckTheme) => ({ ...bodyStyle(theme, 18), color: "#78350F", background: "transparent", border: "1px solid #B45309", borderRadius: 8, padding: "6px 12px", cursor: "pointer", whiteSpace: "nowrap" as const });
 
 /** The logo small in the top right corner, or the brand's name in the heading font. */
 function Corner({ theme }: { theme: DeckTheme }) {

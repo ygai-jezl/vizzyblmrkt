@@ -9,6 +9,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { liveProducts } from "@/lib/metrics/measureReader";
 import { MEASURE_KEYS, measureOf, typedOnlyMeasure } from "@/lib/metrics/measures";
 import { buildSlide, clip, outlineSlide } from "./draft";
+import { EVIDENCE_ITEMS, EVIDENCE_KEYS } from "./evidence";
 import { isRaiseNumbersEnabled } from "./flags";
 import { LAYOUTS } from "./layouts";
 import { aboutUnit, deckCurrency, fillBlock, metricReader, refreshBlocks, typedAbouts, typedBlock, type BlockRequest, type MetricDeps, type MetricReader, type NumberChange } from "./metrics";
@@ -16,6 +17,7 @@ import { DEFAULT_LAYOUT, outlineFor } from "./outlines";
 import { raiseContext, type RaisePackDeps } from "./pack";
 import { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, answerOf, revisePrompt, reviseSchema, rewritten, settledNeeds, withNotes, type Task, type TextCtx } from "./rewrite";
 import { saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
+import { logToolWanted, looksLikeKey, type WantedLog } from "./wanted";
 import {
   BLOCK_UNITS,
   CURRENCIES,
@@ -88,8 +90,17 @@ export const ReviseOpSchema = z.discriminatedUnion("change", [
     about: z.enum(MEASURE_KEYS).optional(),
     period: z.string().regex(PERIOD_MONTH).optional(),
     none: z.boolean().optional(),
+    // RAISE_NUMBERS_ENABLED: a run of months the person said, oldest first ("Aug 2026": 4100...);
+    // the block shows the last one, and every figure must be in their words.
+    series: z
+      .array(z.object({ label: z.string().trim().min(1).max(24), value: z.number().finite().min(-L.maxValue).max(L.maxValue) }))
+      .min(2)
+      .max(L.series)
+      .optional(),
   }),
   z.object({ change: z.literal("refresh_numbers") }),
+  // RAISE_NUMBERS_ENABLED: the tool a person says a missing number lives in, kept on the slide's Need for it.
+  z.object({ change: z.literal("tool_wanted"), slide: Pos, evidence: z.enum(EVIDENCE_KEYS), tool: z.string().trim().min(1).max(L.wanted) }),
 ]);
 export type ReviseOp = z.infer<typeof ReviseOpSchema>;
 
@@ -489,6 +500,8 @@ export interface ReviseDeps extends StoreDeps {
   metrics?: MetricDeps;
   generate?: typeof generateJsonWithSchema;
   loadTenant?: (id: string) => Promise<Tenant | null>;
+  /** Where the raise_tool_wanted line goes (tests pass their own). */
+  log?: WantedLog;
 }
 
 export interface Revised {
@@ -520,6 +533,8 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   const warnings: string[] = [];
   const tasks: Task[] = [];
   const removed = new Set<string>();
+  /** Tools a person named (tool_wanted), logged once the version is saved. */
+  const wanted: Array<{ evidence: string; tool: string }> = [];
   let refresh = false;
   // The brand, read once: its language sets how a typed number is read, and the pack needs it.
   // undefined when it couldn't be read, null when there is none.
@@ -623,7 +638,14 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           const brand = await tenantOnce();
           // Unread, the number must be held whichever way its marks are read. "We have no loans" holds no figure.
           const locales = brand === undefined ? ["en", "de"] : [brand?.defaultLocale ?? "en"];
-          if (!none && !locales.every((l) => quoteHas(op.value, op.quote, l))) {
+          // A run of months (RAISE_NUMBERS_ENABLED): every figure in their words, and the block shows the last.
+          const series = numbersOn && !none ? op.series : undefined;
+          if (series) {
+            const off = series.find((p) => !locales.every((l) => quoteHas(p.value, op.quote, l)));
+            if (off) return fail(422, "quote_mismatch", { issues: [`ops.${i}.series: ${OP_ISSUES.seriesNotInQuote(String(Math.abs(off.value)))}`] });
+          }
+          const value = series ? series[series.length - 1]!.value : op.value;
+          if (!none && !series && !locales.every((l) => quoteHas(op.value, op.quote, l))) {
             // Words that name a figure in thousands or millions hold none: Vizzy quotes only the words with this one.
             const digits = String(Math.abs(op.value));
             const issue = locales.some((l) => readQuote(op.quote, l).scaled) ? OP_ISSUES.scaledQuote(digits) : OP_ISSUES.notInQuote(digits);
@@ -632,7 +654,8 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           const b = typedBlock(
             {
               name: op.name,
-              value: op.value,
+              value,
+              ...(series ? { series, grain: "month" as const } : {}),
               unit: op.unit,
               currency: currency ?? undefined,
               per: op.per ?? null,
@@ -719,6 +742,27 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
       case "refresh_numbers":
         refresh = true;
         break;
+      case "tool_wanted": {
+        if (!numbersOn) {
+          issues.push(`ops.${i}: ${OP_ISSUES.numbersOff}`);
+          break;
+        }
+        const id = idAt(op.slide, i);
+        if (!id) break;
+        if (looksLikeKey(op.tool)) {
+          issues.push(`ops.${i}.tool: ${OP_ISSUES.looksLikeKey}`);
+          break;
+        }
+        const need = work[at(id)]!.needs.find((n) => n.evidence === op.evidence);
+        if (!need) {
+          issues.push(`ops.${i}.evidence: ${OP_ISSUES.noNeedFor(op.slide, EVIDENCE_ITEMS[op.evidence].label.any?.toLowerCase() ?? op.evidence)}`);
+          break;
+        }
+        update(id, (x) => ({ ...x, needs: x.needs.map((n) => (n.id === need.id ? { ...n, wanted: op.tool } : n)) }));
+        // Logged only when it changes, as a save from the pick card is.
+        if (need.wanted !== op.tool) wanted.push({ evidence: op.evidence, tool: op.tool });
+        break;
+      }
     }
   }
   if (issues.length) return fail(422, "invalid_ops", { issues });
@@ -789,5 +833,6 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: input.baseVersion, title: doc.title, slides, note, by: "vizzy", keepAi: false, ...(sources ? { sources } : {}) }, deps);
   if (!saved.ok) return saved;
   if (made && saved.value.saved) await countMade(ctx, "raise_write", made, { type: "raise_doc", db: deps.db, now });
+  if (saved.value.saved) for (const w of wanted) logToolWanted(w.evidence, w.tool, deps.log);
   return { ok: true, value: { doc: saved.value.doc, saved: saved.value.saved, warnings: [...new Set(warnings)], changed } };
 }

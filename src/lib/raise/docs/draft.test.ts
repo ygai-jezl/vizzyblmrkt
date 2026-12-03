@@ -333,6 +333,7 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
       ...pack,
       menu: {
         evidence: { ...pack.menu!.evidence, rows: [...pack.menu!.evidence.rows] },
+        measures: pack.menu!.measures,
         lines: [{ ref: "N1", key: "searchClicks" as const, section: "go_to_market" as const, item: "search" as const, connectionId: "dcn_gsc", band: "thousands" as const, trend: "rising" as const }],
       },
     };
@@ -348,6 +349,7 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
       ...pack,
       menu: {
         evidence: { ...pack.menu!.evidence, rows: [...pack.menu!.evidence.rows] },
+        measures: pack.menu!.measures,
         lines: [
           { ref: "N1", key: "activationRate" as const, section: "product" as const, item: "activation" as const, productId: "pc_acme", subject: "Acme app", band: "hundreds" as const },
           { ref: "N2", key: "signupGrowth" as const, section: "traction" as const, item: "demand" as const, band: "hundreds" as const, trend: "rising" as const },

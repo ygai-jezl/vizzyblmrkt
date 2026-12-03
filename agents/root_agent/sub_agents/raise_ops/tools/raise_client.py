@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,7 +24,22 @@ _TIMEOUT_SECONDS = 150  # one model call plus the context pack
 
 AUDIENCES = ("investor", "lender")
 STAGES = ("pre_seed", "seed")
-CHANGES = ("rewrite", "notes", "add", "remove", "move", "layout", "number", "typed_number", "refresh_numbers")
+CHANGES = ("rewrite", "notes", "add", "remove", "move", "layout", "number", "typed_number", "refresh_numbers", "tool_wanted")
+# What get_raise_evidence asks about: the deck kind's outline.
+EVIDENCE_KINDS = ("investor_pre_seed", "investor_seed", "lender_loan")
+_KIND_WORDS = {
+    "pre_seed": "investor_pre_seed",
+    "investor_pre_seed": "investor_pre_seed",
+    "seed": "investor_seed",
+    "investor_seed": "investor_seed",
+    "investor": "investor_seed",
+    "lender": "lender_loan",
+    "loan": "lender_loan",
+    "lender_loan": "lender_loan",
+}
+_PERIOD_MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+# A payments or accounts key, or a run of 24 or more characters with no space: never sent or kept.
+_KEY_LIKE = re.compile(r"(^|[^a-z])(sk|rk|pk)_", re.IGNORECASE)
 
 
 def _request(method: str, url: str, token: str, payload: "dict | None" = None) -> "tuple[int, str]":
@@ -75,6 +91,8 @@ _ERRORS = {
     "quote_mismatch": "That number isn't in what the person said. Ask them for it and pass their own words.",
     "canvas_auth_unconfigured": "Decks from chat aren't set up in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
+    "currency_needed": "Which currency is that amount in: GBP, USD or EUR? Ask the person, then pass it",
+    "unreadable": "I couldn't read the brand's numbers just now. Please try again.",
 }
 
 
@@ -163,6 +181,38 @@ def get(state: "dict | None", doc_id: str = "") -> dict:
     return error_result(status_code, body)
 
 
+def evidence(state: "dict | None", kind: str) -> dict:
+    """What investors (pre-seed or seed) or lenders look for, and what the brand can show of it now."""
+    outline = _KIND_WORDS.get(_norm(kind))
+    if outline is None:
+        return {"status": "needs_kind", "message": "Is this for investors at pre-seed, investors at seed, or a lender?"}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    status_code, body_text = _request("GET", base + DOCS_PATH + f"?evidence={outline}", token)
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        # With real numbers off the app answers {"evidence": null, "note": ...}: the note says so.
+        return {"status": "success", **body}
+    return error_result(status_code, body)
+
+
+def looks_like_key(text: str) -> bool:
+    """Words that look like a key: a payments or accounts key, or 24 or more characters with no space."""
+    return bool(_KEY_LIKE.search(text or "")) or any(len(w) >= 24 for w in (text or "").split())
+
+
+def _series(labels: "list | None", values: "list | None") -> "list[dict]":
+    """A run of months, oldest first: each label with its figure, at most the last 12."""
+    out: "list[dict]" = []
+    for label, val in zip(labels or [], values or []):
+        text = str(label or "").strip()[:24]
+        if text and isinstance(val, (int, float)) and not isinstance(val, bool):
+            out.append({"label": text, "value": val})
+    return out[-12:]
+
+
 def build_op(
     change: str,
     slide: int = 0,
@@ -181,6 +231,16 @@ def build_op(
     per: str = "",
     source_note: str = "",
     quote: str = "",
+    months: int = 0,
+    days: int = 0,
+    product: str = "",
+    about: str = "",
+    period: str = "",
+    none: bool = False,
+    series_labels: "list | None" = None,
+    series_values: "list | None" = None,
+    evidence: str = "",
+    tool: str = "",
 ) -> "dict | None":
     """One change for the canvas endpoint, with only the fields it takes (empty ones dropped)."""
     kind = _norm(change)
@@ -214,18 +274,40 @@ def build_op(
         op["meaning"] = (meaning or "").strip()
         if int(weeks or 0) in (4, 8, 12):
             op["weeks"] = int(weeks)
+        if int(months or 0) in (3, 6, 12):
+            op["months"] = int(months)
+        if int(days or 0) in (28, 90):
+            op["days"] = int(days)
         text("launch", launch, 80)
+        text("product", product, 80)
     elif kind == "typed_number":
         op["slide"] = int(slide)
         text("name", name, 60)
-        op["value"] = value
+        # Each month needs its own figure: a label or a figure left over would pair the rest wrongly.
+        if len(series_labels or []) != len(series_values or []):
+            op["_problem"] = "series_mismatch"
+        run = _series(series_labels, series_values)
+        # A run of months shows its last figure: the app checks every one against the person's words.
+        op["value"] = run[-1]["value"] if len(run) >= 2 else value
         op["unit"] = _norm(unit)
         if (currency or "").strip():
             op["currency"] = currency.strip().upper()
         if _norm(per) in ("month", "year"):
             op["per"] = _norm(per)
         text("from", source_note, 60)
-        text("quote", quote, 200)
+        text("quote", quote, 400)
+        # What it is, by its key as get_raise_doc names it ("mrr", "netBurn"): never lower cased.
+        text("about", about, 40)
+        if _PERIOD_MONTH.match((period or "").strip()):
+            op["period"] = period.strip()
+        if none is True:
+            op["none"] = True
+        if len(run) >= 2:
+            op["series"] = run
+    elif kind == "tool_wanted":
+        op["slide"] = int(slide)
+        op["evidence"] = _norm(evidence)
+        text("tool", tool, 60)
     return op
 
 
@@ -234,8 +316,17 @@ def revise(state: "dict | None", op: "dict | None", note: str = "", version: int
         return {
             "status": "error",
             "code": "invalid_change",
-            "message": "That change isn't one I can make. Use rewrite, notes, add, remove, move, layout, number, typed_number or refresh_numbers.",
+            "message": "That change isn't one I can make. Use rewrite, notes, add, remove, move, layout, number, typed_number, refresh_numbers or tool_wanted.",
         }
+    if op.pop("_problem", None) == "series_mismatch":
+        return {
+            "status": "error",
+            "code": "series_mismatch",
+            "message": "Each month needs its own figure: pass as many series_values as series_labels, in the same order.",
+        }
+    # A key pasted by mistake never leaves the chat: ask which tool instead.
+    if op.get("change") == "tool_wanted" and looks_like_key(str(op.get("tool") or "")):
+        return {"status": "error", "code": "looks_like_key", "message": "That looks like a key. Never record keys: ask which tool the number lives in instead."}
     # Slides are named by their place in the version read: without it, a number could land on a
     # different slide after someone moved them. Only a refresh names no slide.
     if int(version or 0) <= 0 and op.get("change") != "refresh_numbers":

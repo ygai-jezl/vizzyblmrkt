@@ -1,15 +1,21 @@
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf } from "@/lib/metrics/meanings";
+import { measureOf } from "@/lib/metrics/measures";
+import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import { AGENT_LIMIT, byLabel, overLimit } from "./adminApi";
+import type { Tenant } from "@/lib/types/tenant";
+import { AGENT_LIMIT, byLabel, connectorMethods, overLimit } from "./adminApi";
 import { deckChecks } from "./checks";
-import { isVizzyRaiseEnabled } from "./flags";
-import { metricReader, numberOptions, type MetricDeps } from "./metrics";
+import type { MenuLine } from "./evidence";
+import { evidenceView, uniqueRows, type EvidenceView, type EvidenceViewRow } from "./evidenceView";
+import { isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
+import { blockName, businessKind, metricReader, numberMenu, numberOptions, outlineMenus, typedAbouts, type MetricDeps, type MetricReader } from "./metrics";
+import { KIND_LABEL } from "./words";
 import { kindLabel } from "./outlines";
 import { raiseDocHref } from "./paths";
 import { deckTotals, listRaiseDocs, readRaiseDoc, type StoreDeps } from "./store";
 import { labelWords, renderText } from "./text";
-import { isRaiseDocId, type MetricBlock, type RaiseDoc, type Slide } from "./types";
+import { OUTLINE_IDS, isRaiseDocId, type MetricBlock, type OutlineId, type RaiseDoc, type Slide } from "./types";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 
 /**
@@ -30,6 +36,14 @@ export const ONE_NOTE =
 export const LIST_NOTE = "Several decks. Read one with get_raise_doc and its id before changing it; the newest is first.";
 export const NONE_NOTE = "No decks yet. Offer to draft one with draft_raise_doc: an investor deck, or a lender pack for a loan.";
 
+/** RAISE_NUMBERS_ENABLED: how Vizzy speaks about what investors and lenders look for. */
+export const EVIDENCE_NOTE =
+  "Say what is ready, then each missing item investors or lenders expect, in its says words, with its link exactly as given. " +
+  "You never connect, share or check a tool. When nothing in YouGrow reads a number, ask for the exact number, its month or each of 12 months, " +
+  "its currency and where it's from, then add it with typed_number and its about. When they name a tool YouGrow can't read, record it with tool_wanted.";
+
+export const EVIDENCE_OFF_NOTE = "What investors and lenders look for isn't on here. Draft the deck, and its Needs say what is missing.";
+
 export interface GateDeps {
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
 }
@@ -47,6 +61,58 @@ export async function raiseAgentGate(req: Request, deps: GateDeps = {}): Promise
 
 export interface AgentDeps extends StoreDeps {
   metrics?: MetricDeps;
+  /** The brand's record, for its kind of business (tests pass their own). */
+  loadTenant?: (id: string) => Promise<Tenant | null>;
+}
+
+/** One item as Vizzy reads it: the server's words and link, never a figure of its own. */
+export function evidenceOut(r: EvidenceViewRow) {
+  const link = r.actions.find((a) => a.href)?.href;
+  return {
+    key: r.key,
+    label: r.label,
+    section: r.section,
+    priority: r.priority,
+    state: r.state,
+    says: r.says,
+    ...(link ? { link } : {}),
+    // The tools that could give it, only where the person can act on them (an admin's Where does it live?).
+    ...(r.actions.some((a) => a.kind === "where") && r.tiles.length ? { tools: r.tiles.map((t) => ({ name: t.name, link: t.href, ...(t.shows ? { shows: t.shows } : {}) })) } : {}),
+    ...(r.typeAs ? { typeAs: r.typeAs.about, ...(r.typeAs.series ? { byMonth: true } : {}) } : {}),
+    ...(r.member ? { member: r.member } : {}),
+  };
+}
+
+/** A menu line as Vizzy reads it: what it counts, its scope and windows, and its size, never its figure. */
+function numberOut(l: MenuLine) {
+  const e = measureOf(l.key);
+  return {
+    ref: l.ref,
+    key: l.key,
+    name: blockName(l.key, "total", l.subject),
+    ...(e.noun ? { noun: e.noun } : {}),
+    scope: e.scope,
+    grains: e.grains,
+    ...(e.windows ? { windows: e.windows } : {}),
+    ...(l.launchId ? { launch: l.subject ?? l.launchId } : {}),
+    ...(l.productId ? { product: l.subject ?? l.productId } : {}),
+    band: l.band,
+  };
+}
+
+async function kindFor(ctx: TenantContext, r: MetricReader, deps: AgentDeps) {
+  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+  return businessKind(r, tenant?.businessProfile?.answers?.run);
+}
+
+/** A deck's numbers and evidence for Vizzy (RAISE_NUMBERS_ENABLED); null when they can't be read. */
+async function deckEvidence(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps: AgentDeps): Promise<{ numbers: ReturnType<typeof numberOut>[]; evidence: EvidenceView } | null> {
+  try {
+    const menu = await numberMenu(r, { outline: doc.outline.id, kind: await kindFor(ctx, r, deps), typed: typedAbouts(doc.current.slides) });
+    return { numbers: menu.lines.map(numberOut), evidence: evidenceView(menu.evidence, menu.measures, { now: r.now, canEdit: ctx.role === "admin", methodOf: connectorMethods() }) };
+  } catch {
+    return null;
+  }
 }
 
 const VERSIONS_SHOWN = 12;
@@ -93,7 +159,8 @@ function slideOut(s: Slide, n: number, slideChecks: string[], now: Date) {
     ...(s.people ? { people: s.people.map((p) => ({ name: p.name, role: p.role, line: p.line })) } : {}),
     blocks: s.blocks.map((b) => blockOut(b, now)),
     notes: r(s.notes),
-    needs: s.needs.map((x) => x.text),
+    // With RAISE_NUMBERS_ENABLED each Need says which item it asks for and the tool the person named.
+    needs: isRaiseNumbersEnabled() ? s.needs.map((x) => ({ text: x.text, ...(x.evidence ? { evidence: x.evidence } : {}), ...(x.wanted ? { wanted: x.wanted } : {}) })) : s.needs.map((x) => x.text),
     checks: slideChecks,
   };
 }
@@ -104,7 +171,10 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
   const slides = doc.current.slides;
   const checks = deckChecks({ audience: doc.audience, slides });
   const totals = deckTotals(slides);
-  const options = await numberOptions(metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now }));
+  const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
+  // RAISE_NUMBERS_ENABLED: the menu a slide can ask for, and what this deck's readers look for.
+  const real = isRaiseNumbersEnabled() ? await deckEvidence(ctx, doc, reader, deps) : null;
+  const options = real ? null : await numberOptions(reader);
   return {
     doc: {
       id: doc.id,
@@ -130,10 +200,45 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
       olderVersions: Math.max(0, doc.changes.length - VERSIONS_SHOWN),
     },
     // Which numbers YouGrow can put on a slide (never their values), and the launches by name.
-    numbers: { signups: options.waitlist.hasData, growth: options.growth.hasData, launches: options.launches?.map((l) => ({ id: l.id, name: l.name })) ?? null },
+    numbers: real
+      ? real.numbers
+      : options
+        ? { signups: options.waitlist.hasData, growth: options.growth.hasData, launches: options.launches?.map((l) => ({ id: l.id, name: l.name })) ?? null }
+        : null,
+    ...(real ? { evidence: real.evidence.rows.map(evidenceOut), alsoHeld: real.evidence.alsoHeld } : {}),
     meanings: deckMeanings(slides),
-    note: ONE_NOTE,
+    note: real ? `${ONE_NOTE} ${EVIDENCE_NOTE}` : ONE_NOTE,
   };
+}
+
+/**
+ * get_raise_evidence: what investors (pre-seed or seed) or lenders look for, and what the brand can
+ * show of it now, before a deck exists. Read only, from kept docs: it never calls a tool.
+ */
+export async function agentRaiseEvidence(ctx: TenantContext, outline: string, deps: AgentDeps = {}): Promise<ApiResult> {
+  if (!(OUTLINE_IDS as readonly string[]).includes(outline)) return { status: 400, body: { error: "invalid_input", issues: [`evidence: one of ${OUTLINE_IDS.join(", ")}`] } };
+  if (!isRaiseNumbersEnabled()) return { status: 200, body: { evidence: null, note: EVIDENCE_OFF_NOTE } };
+  const now = deps.now?.() ?? new Date();
+  const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
+  try {
+    const { measures, evidence } = await outlineMenus(reader, await kindFor(ctx, reader, deps), [outline as OutlineId]);
+    const view = evidenceView(evidence[0]!, measures, { now, canEdit: ctx.role === "admin", methodOf: connectorMethods() });
+    const rows = uniqueRows(view);
+    return {
+      status: 200,
+      body: {
+        outline,
+        kindLabel: KIND_LABEL[outline as OutlineId],
+        ready: rows.filter((r) => r.state === "held" || r.state === "typed").map(evidenceOut),
+        toAdd: rows.filter((r) => r.toAdd).map(evidenceOut),
+        alsoHeld: view.alsoHeld,
+        ...(view.words.length ? { words: view.words } : {}),
+        note: EVIDENCE_NOTE,
+      },
+    };
+  } catch {
+    return { status: 503, body: { error: "unreadable" } };
+  }
 }
 
 /**

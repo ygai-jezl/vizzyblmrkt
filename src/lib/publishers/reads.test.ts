@@ -8,7 +8,7 @@ import type { BrandMap } from "@/lib/types/brandMap";
 import type { Tenant } from "@/lib/types/tenant";
 import type { UrlReadResult } from "@/lib/agents/gemini";
 import { meterMonth, usageMeterId, usageThisMonth } from "@/lib/plans/meter";
-import { parsePublisherArticle, publisherArticleId, type PublisherArticle, type PublisherDayPost } from "@/lib/types/publisher";
+import { parsePublisher, parsePublisherArticle, publisherArticleId, type Publisher, type PublisherArticle, type PublisherDayPost } from "@/lib/types/publisher";
 import { readBrandState } from "./brandState";
 import { writeDay } from "./days";
 import { daysBefore, postHash } from "./posts";
@@ -355,14 +355,30 @@ describe("publisher reads", () => {
     const readWithGoogle = vi.fn(
       async (_prompt: string): Promise<UrlReadResult> => ({ text: JSON.stringify(ANSWER), retrieved: [{ url: `${G}/running/knee-pain`, status: "URL_RETRIEVAL_STATUS_SUCCESS" }], model: "m" }) as unknown as UrlReadResult,
     );
-    expect(await run([tenant("ten_A")], { readWithGoogle })).toMatchObject({ failed: 1 });
-    expect(await article(id)).toMatchObject({ status: "failed", problem: "turned_away" });
+    // The Google reader off: its posts wait, never failed and never claimed.
+    expect(await run([tenant("ten_A")], { readWithGoogle })).toMatchObject({ queued: 0, started: 0 });
+    expect(await run([tenant("ten_A")], { readWithGoogle })).toMatchObject({ queued: 0, started: 0 });
+    expect(await article(id)).toBeNull();
     expect(readWithGoogle).not.toHaveBeenCalled();
     const again = await post(A, TODAY, "hip-pain", ["sub_runs01"], GOOGLE, G);
     vi.stubEnv("COMPETITORS_GOOGLE_READER_ENABLED", "true");
-    readWithGoogle.mockImplementation(async () => ({ text: JSON.stringify(ANSWER), retrieved: [{ url: `${G}/running/hip-pain`, status: "URL_RETRIEVAL_STATUS_SUCCESS" }], model: "m" }) as unknown as UrlReadResult);
-    expect(await run([tenant("ten_A")], { readWithGoogle })).toMatchObject({ read: 1 });
+    readWithGoogle.mockImplementation(async (prompt: string) => {
+      const url = prompt.includes("hip-pain") ? `${G}/running/hip-pain` : `${G}/running/knee-pain`;
+      return { text: JSON.stringify(ANSWER), retrieved: [{ url, status: "URL_RETRIEVAL_STATUS_SUCCESS" }], model: "m" } as unknown as UrlReadResult;
+    });
+    expect(await run([tenant("ten_A")], { readWithGoogle })).toMatchObject({ read: 2 });
+    expect((await article(id))?.status).toBe("read");
     expect(String(readWithGoogle.mock.calls[0]![0])).toContain("an independent publication (Stride Notes) published");
+    // Turned off while a read was claimed: the post goes back, that try not counted.
+    const late = await post(A, TODAY, "ankle-pain", ["sub_runs01"], GOOGLE, G);
+    const { claimPublisherArticle } = await import("./articleStore");
+    const { readOnePublisherArticle } = await import("./reads");
+    const claimed = (await claimPublisherArticle(A, { publisherId: GOOGLE, hash: late.slice(-16), day: TODAY, url: `${G}/running/ankle-pain`, title: "About ankle-pain" }, "l", { db, clock: () => t }))!;
+    vi.stubEnv("COMPETITORS_GOOGLE_READER_ENABLED", "");
+    const google = parsePublisher({ id: GOOGLE, ...db.raw("publishers", GOOGLE) }) as Publisher;
+    expect(await readOnePublisherArticle(A, google, claimed, "l", "Acme Physio", t + 30_000, { ...deps, readWithGoogle: undefined })).toBe("again");
+    expect(await article(late)).toMatchObject({ status: "reading", attempts: 0, leaseId: null });
+    vi.stubEnv("COMPETITORS_GOOGLE_READER_ENABLED", "true");
     // Topic and reader only: nothing of ours to check a figure, a link or a point against.
     expect(await article(again)).toMatchObject({ status: "read", readBy: "google", stats: [], links: [], points: [], question: ANSWER.question });
     expect(generate).not.toHaveBeenCalled();

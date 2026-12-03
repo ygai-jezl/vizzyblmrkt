@@ -64,8 +64,9 @@ import { listPublishers } from "./store";
  * first (the record is its own lease), each a brand's under its monthly cap (publisher_articles,
  * counted from the records read this month). A read follows the page's robots.txt, fetches it with
  * the shared safe fetch, skips a page too short to be an article, and reads through Google only for
- * a publisher read that way and only with COMPETITORS_GOOGLE_READER_ENABLED. A read that finds
- * nothing is tried once more, then failed. Each model call is one read on the meter.
+ * a publisher read that way and only with COMPETITORS_GOOGLE_READER_ENABLED (while it is off, such a
+ * publisher's posts wait in the queue). A read that finds nothing is tried once more, then failed.
+ * Each model call is one read on the meter.
  */
 
 export interface PublisherReadDeps extends StepDeps, ReadDeps {
@@ -117,6 +118,20 @@ export function readDoneMark(byPublisher: ReadonlyMap<string, number> | undefine
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([pid, n]) => `${pid}:${n}`)
     .join(",");
+}
+
+/** Google can read for us: its switch is on and Gemini is set up (or a test gave a reader). */
+function googleReaderReady(deps: PublisherReadDeps): boolean {
+  return isCompetitorsGoogleReaderEnabled() && (deps.readWithGoogle !== undefined || isGeminiConfigured());
+}
+
+/**
+ * The publishers whose posts may be read now: those watching, less those read through Google while
+ * the Google reader is off (their posts wait, rather than fail, until it is on again).
+ */
+export function readablePublishers<P extends Pick<Publisher, "status" | "reader">>(list: readonly P[], deps: PublisherReadDeps = {}): P[] {
+  const google = googleReaderReady(deps);
+  return list.filter((p) => p.status === "watching" && (p.reader !== "google" || google));
 }
 
 /** Whether a record's post may be claimed now: waiting for another try, or held by a read that stopped. */
@@ -351,7 +366,8 @@ export async function readOnePublisherArticle(
   const names = () => (run.competitors ??= (deps.competitorNames ?? ((c) => watchedCompetitorNames(c, { db: deps.db })))(ctx).catch(() => []));
 
   if (p.reader === "google") {
-    if (!isCompetitorsGoogleReaderEnabled() || (!deps.readWithGoogle && !isGeminiConfigured())) return stop({ status: "failed", problem: "turned_away" }, "failed");
+    // The Google reader went off since the queue was made: put the post back, this try not counted.
+    if (!googleReaderReady(deps)) return stop({ status: "reading", problem: null, attempts: Math.max(0, a.attempts - 1) }, "again");
     const cand = await publisherCandidates(ctx, p, brandName, a.title, await names(), deps);
     const found = await readArticleWithGoogle(a.url, cand, { name: p.name, timeoutMs: Math.max(1, timeLeft()), usage, promptId: "publishers.read_article_google" }, deps);
     await counted();
@@ -408,7 +424,7 @@ export async function runPublisherReads(tenants: readonly Tenant[], opts: { dead
       result.brands += 1;
       const room = Math.min(READS_PER_TICK - reads.length, monthlyLimit(t, "publisher_articles") - (await publisherReadsThisMonth(ctx, { db: deps.db, clock })));
       if (room <= 0) continue;
-      const watching = (await listPublishers(ctx, deps)).filter((p) => p.status === "watching");
+      const watching = readablePublishers(await listPublishers(ctx, deps), deps);
       if (!watching.length) continue;
       // A little more than there is room for: one taken by another run meanwhile leaves the next.
       const queue = await queuedPosts(ctx, watching, clock(), room + 2, deps);

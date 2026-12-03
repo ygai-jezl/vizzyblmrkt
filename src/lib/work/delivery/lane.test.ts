@@ -807,6 +807,7 @@ describe("a switch kept for some brands", () => {
     vi.stubEnv("PLANS_ENABLED", "");
     const parts: Array<[string, string]> = [
       ["VIZZY_SEARCH_ENABLED", "brand_search"],
+      ["NEXT_PUBLIC_SEARCH_ENABLED", "brand_search"],
       ["SIGNALS_DATAFORSEO_ENABLED", "next_up"],
       ["EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED", "edit_vizzy"],
     ];

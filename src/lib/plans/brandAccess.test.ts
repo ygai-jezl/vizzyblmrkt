@@ -287,6 +287,8 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
   it("finds a switch's feature, and none for a switch no metered feature sits behind", () => {
     expect(featureOfSwitch("COMPETITORS_ENABLED")).toBe("competitors");
     expect(featureOfSwitch("NEXT_PUBLIC_COMPETITORS_ENABLED")).toBe("competitors");
+    // Each browser copy is listed with its feature: the Search panel and card find nothing without brand_search.
+    expect(featureOfSwitch("NEXT_PUBLIC_SEARCH_ENABLED")).toBe("brand_search");
     expect(featureOfSwitch("RAISE_KIT_ENABLED")).toBe("raise_kit");
     expect(featureOfSwitch("PUBLISHER_ARTICLES_ENABLED")).toBe("publisher_articles");
     expect(featureOfSwitch("WORK_DELIVERY_ENABLED")).toBeNull();

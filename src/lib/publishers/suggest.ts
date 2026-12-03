@@ -123,15 +123,20 @@ export interface AiSite {
   hosts: Map<string, number>;
 }
 
-/** The sites AI answers cite, with their citations added up across pages and connections. Pure. */
+/**
+ * The sites AI answers cite, with their citations added up across pages and connections. A row
+ * whose `page` is set is one of the connection's own pages (the connector keeps a page key only for
+ * those, src/lib/connectors/mcp/result.ts ownPage), so it is skipped. Pure.
+ */
 export function aiAnswerSites(reads: readonly Pick<UseRead, "rows">[]): Map<string, AiSite> {
   const out = new Map<string, AiSite>();
   for (const read of reads) {
     for (const row of read.rows) {
       const n = row.m.aiCitations;
       if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) continue;
-      // The page's full address, else its domain; a path alone (the brand's own page) names no site.
-      const host = [row.keys.url, row.keys.domain, row.keys.page].map((v) => (typeof v === "string" ? hostOfRef(v) : "")).find(Boolean) ?? "";
+      if (row.keys.page) continue;
+      // The page's full address, else its domain, else the host a collected row carries.
+      const host = [row.keys.url, row.keys.domain, row.keys.host].map((v) => (typeof v === "string" ? hostOfRef(v) : "")).find(Boolean) ?? "";
       const site = host ? siteOf(host) : "";
       if (!site) continue;
       const s = out.get(site) ?? { citations: 0, hosts: new Map<string, number>() };

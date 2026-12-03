@@ -54,7 +54,8 @@ const lookup = (questionId: string, top: Hit[], cites: Hit[] = [], country = "US
     aiOverview: cites.length ? { cites: cites.map((h) => ({ domain: h.domain ?? new URL(h.url).hostname, url: h.url, title: "A page" })) } : null,
   },
 });
-const page = (url: string, aiCitations: number) => ({ keys: { page: url, url, domain: new URL(url).hostname }, m: { aiCitations, aiCitationShare: 0.1 } });
+/** Another site's cited page: the connector leaves its page key empty (only the connection's own pages keep one). */
+const page = (url: string, aiCitations: number) => ({ keys: { page: null, url, domain: new URL(url).hostname }, m: { aiCitations, aiCitationShare: 0.1 } });
 
 describe("each source alone", () => {
   it("Google: sites seen for at least 3 questions, each question once, top 10 and AI Overview apart", () => {
@@ -77,13 +78,23 @@ describe("each source alone", () => {
     expect(sites.has("two.example")).toBe(false);
   });
 
-  it("AI answers: citations added up per site across pages and connections; a path alone names no site", () => {
+  it("AI answers: citations added up per site across pages and connections; the connection's own pages skipped", () => {
     const sites = aiAnswerSites([
       { rows: [page("https://www.physio-today.example/a", 4), page("https://physio-today.example/b", 5), page("https://quiet.example/a", 0)] },
-      { rows: [page("https://blog.physio-today.example/c", 2), { keys: { page: "/our-own-page", url: null, domain: null }, m: { aiCitations: 7 } }] },
+      {
+        rows: [
+          page("https://blog.physio-today.example/c", 2),
+          // The connection's own pages: a path, or an address on its own site, kept as the page key.
+          { keys: { page: "/our-own-page", url: null, domain: null }, m: { aiCitations: 7 } },
+          { keys: { page: "https://acme-physio.example/pricing", url: "https://acme-physio.example/pricing", domain: "acme-physio.example" }, m: { aiCitations: 8 } },
+          // A collected row with no address: its host.
+          { keys: { page: null, host: "news.run-times.example" }, m: { aiCitations: 3 } },
+        ],
+      },
     ]);
-    expect([...sites.keys()]).toEqual(["physio-today.example"]);
+    expect([...sites.keys()]).toEqual(["physio-today.example", "run-times.example"]);
     expect(sites.get("physio-today.example")!.citations).toBe(11);
+    expect(sites.get("run-times.example")!.hosts).toEqual(new Map([["news.run-times.example", 3]]));
   });
 
   it("Not a competitor: the sites marked, by registrable domain; one with no site can't be watched", () => {
@@ -203,7 +214,8 @@ const answer = (rows: LiveAnswer["rows"]): LiveAnswer => ({
   notes: [],
   asOf: new Date(NOW).toISOString(),
 });
-const citedRow = (url: string, count: number) => ({ page: url, url, domain: new URL(url).hostname, aiCitations: count, aiCitationShare: 0.05 });
+/** A cited page as the connector reads it: its page key only on the connection's own site (acme-physio.example). */
+const citedRow = (url: string, count: number) => ({ page: new URL(url).hostname.endsWith("acme-physio.example") ? url : null, url, domain: new URL(url).hostname, aiCitations: count, aiCitationShare: 0.05 });
 
 const COMPETITOR_LISTS = ["competitors", "competitor_pages", "competitor_posts", "competitor_changes", "competitor_articles"];
 

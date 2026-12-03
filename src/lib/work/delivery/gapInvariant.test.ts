@@ -45,7 +45,8 @@ import { checksDue, compareDue, nextDelivery, pullDue, type LineCopy, type LineO
  *   or On or Off for users on evidence while every linked pull request is clean, must write its
  *   row, and On for users observed for the first time must move the measure's check to the day it
  *   went on plus the measure's 30 days, 08:00 London, worked out here and not by the line: (b), or
- *   (c) in a sequence with no gap. A read whose copy read failed can't tell a gap from none, so it
+ *   (c) in a sequence with no gap. A read with no copy document at all (its copy read failed, or
+ *   the document was lost and no run has recorded the copy since) can't tell a gap from none, so it
  *   is held to (a) and (c) but no row is asked of it; a copy that starts afresh after its document
  *   was lost can't either, so the lane comes back with it and nothing read before is clean.
  * - Also checked: every row matches a move the line made, once, and the world's truth; a moved
@@ -625,7 +626,7 @@ interface ReadCtx {
   whole: boolean[];
   phase: State["phase"];
   now: number;
-  /** The copy read failed: the read can't tell a gap from none, so no row is asked of it. */
+  /** The read had no copy document at all: it can't tell a gap from none, so no row is asked of it. */
   blind: boolean;
 }
 
@@ -786,7 +787,11 @@ function step(s: State, e: Ev, fam: Family): Outcome | null {
   let tags = s.tags;
   let epoch = s.epoch;
   let copy: LineCopy;
-  const blind = e.t === "lost" || (e.t === "checkNow" && e.lost === true);
+  // A copy read that failed reads no document at all, as the lane's and Check now's catch do.
+  const readFailed = e.t === "lost" || (e.t === "checkNow" && e.lost === true);
+  // So does any read that records no copy while the document is lost: either way the line has no
+  // document, so it can't tell a gap from none.
+  const blind = readFailed || ((e.t === "copyFail" || e.t === "checkNow") && s.copy === null);
   if (e.t === "run" || e.t === "left") {
     const c = nextCopy(s.copy, { commit: facts.commit, repo: facts.repo, branch: facts.branch, from: facts.from, switches: Object.fromEntries([S1, S2].map((n) => [n, s.world.sw[n] ?? false])), appReads: true }, nowDate);
     if (s.copy && c.resumed !== (s.phase === "inGap")) problems.push({ assertion: "model", what: "this copy's resumed differs from the model's gap", detail: `resumed ${c.resumed}` });
@@ -799,9 +804,8 @@ function step(s: State, e: Ev, fam: Family): Outcome | null {
     copy = lineCopyOf(copyDoc, facts, nowDate, readEnv, NO_HOLD);
   } else {
     if (e.t === "checkNow" && s.task.delivery?.prs.some((p) => !p.read.ok && p.read.why === "slow_down" && p.read.until !== undefined && p.read.until > iso(now))) return null;
-    // A copy read that failed reads no document at all, as the lane's and Check now's catch do.
-    copy = lineCopyOf(blind ? null : s.copy, facts, nowDate, readEnv, NO_HOLD);
-    if (blind) tags = plus(tags, "a copy read that failed");
+    copy = lineCopyOf(readFailed ? null : s.copy, facts, nowDate, readEnv, NO_HOLD);
+    if (readFailed) tags = plus(tags, "a copy read that failed");
   }
   const base: State = { ...s, now, copy: copyDoc, phase, sinceRun, runIdx, tags, epoch, trace: [...s.trace, { label: label(e, s.world), world: false, gap: false }], last: e };
   if (e.t === "left") return { next: base, problems };

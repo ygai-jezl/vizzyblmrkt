@@ -1187,6 +1187,7 @@ describe("Search", () => {
     const md = () => docToMarkdown(HELP_BODIES["your-brand"]!({}), "https://app.example.com");
     const on = md();
     expect(on).toContain("Under **Suggested** we suggest up to 10 publishers you could watch");
+    expect(on).toContain("If we couldn't read your AI answers tool, we try again the next day, and keep its last numbers for up to 3 weeks.");
     expect(on).toContain("**AI answers cite it 9 times for your monitored prompts**");
     expect(on).toContain(`**${WATCH_AS_PUBLISHER}**`);
     expect(on).toContain("Press **Dismiss** and it is never suggested again.");

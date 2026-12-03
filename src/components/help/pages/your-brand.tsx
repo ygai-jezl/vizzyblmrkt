@@ -476,7 +476,8 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
               week. They come from the pages AI answers cite for your monitored prompts (from an AI answers tool your team and
               Vizzy may both read, see <Open href="/help/connected-data#who-can-read">Who can read it</Open>), the sites in
               Google&apos;s top 10 or its AI Overview for at least 3 of your questions, and the sites you marked Not a
-              competitor. Each says why, for example <strong>{aiAnswersText(9)}</strong>. Your own site, your competitors, the
+              competitor. If we couldn&apos;t read your AI answers tool, we try again the next day, and keep its last numbers
+              for up to 3 weeks. Each says why, for example <strong>{aiAnswersText(9)}</strong>. Your own site, your competitors, the
               publishers you watch and big platforms such as encyclopedias, video sites, forums, social networks and
               marketplaces are left out. Admins press <strong>Watch</strong>, or <strong>{WATCH_AS_PUBLISHER}</strong> on a
               site you marked Not a competitor, to start watching it. Press <strong>Dismiss</strong> and it is never suggested

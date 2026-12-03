@@ -14,7 +14,9 @@ import { CompetitorsPage } from "@/components/admin/brand-kit/CompetitorsPage";
 import { PublishersPage } from "@/components/admin/brand-kit/PublishersPage";
 import { WhoWeWatchTabs } from "@/components/admin/brand-kit/WhoWeWatchTabs";
 import { watchTabOf } from "@/components/admin/brand-kit/watchTab";
-import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
+import { isPublisherArticlesEnabled, isPublisherSuggestEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
+import { suggestionsForScreen } from "@/lib/publishers/pressSignals";
+import type { SuggestionView } from "@/lib/types/pressSignals";
 import { publisherArticlesOn, publisherReadsMonth, publisherSummaries } from "@/lib/publishers/read";
 import { listPublishers, publishersWatchedLimit } from "@/lib/publishers/store";
 import { signalNeedsText } from "@/lib/publishers/words";
@@ -88,7 +90,15 @@ export default async function CompetitorsRoute({ searchParams }: { searchParams:
           competitors={competitorsPanel}
           publishers={
             pub.included ? (
-              <PublishersPage initial={pub.list} canEdit={ctx.role === "admin"} watchLimit={pub.watchLimit} signalLine={pub.signalLine} reads={pub.reads} />
+              <PublishersPage
+                initial={pub.list}
+                canEdit={ctx.role === "admin"}
+                watchLimit={pub.watchLimit}
+                signalLine={pub.signalLine}
+                reads={pub.reads}
+                suggest={pub.suggest}
+                initialSuggestions={pub.suggestions}
+              />
             ) : (
               <NotIncluded what="Publishers" />
             )
@@ -115,7 +125,8 @@ function NotIncluded({ what }: { what: string }) {
  * fewer. Opened on Publishers, the list with this month's numbers (day counters only); opened on
  * Competitors, only how many it watches, so no publisher day is read (the tab reads its list once
  * it is opened). With publisher reads (PUBLISHER_ARTICLES_ENABLED), opened on Publishers, the
- * brand's reads this month against its plan's too.
+ * brand's reads this month against its plan's too. With PUBLISHER_SUGGEST_ENABLED, opened on
+ * Publishers, its suggestions too (the section reads them itself otherwise).
  */
 async function publishersTab(
   ctx: Awaited<ReturnType<typeof requireAdminContext>>,
@@ -127,9 +138,14 @@ async function publishersTab(
   watchLimit: { limit: number; from: WatchSource } | undefined;
   signalLine: string | null;
   reads: { used: number; limit: number } | null;
+  suggest: boolean;
+  suggestions: SuggestionView[] | null;
 }> {
   const included = await brandCanUse(ctx, "publishers");
-  if (!included) return { included, list: [], count: 0, watchLimit: undefined, signalLine: null, reads: null };
+  const suggest = included && isPublisherSuggestEnabled();
+  if (!included) return { included, list: [], count: 0, watchLimit: undefined, signalLine: null, reads: null, suggest, suggestions: null };
+  // Read beside the list; a failed read leaves the section to read them itself.
+  const suggesting = suggest && open ? suggestionsForScreen(ctx).catch(() => null) : Promise.resolve(null);
   const articles = open && isPublisherArticlesEnabled() && (await publisherArticlesOn(ctx));
   const [list, count, watchLimit, reads] = await Promise.all([
     open
@@ -143,5 +159,6 @@ async function publishersTab(
     articles ? publisherReadsMonth(ctx).catch(() => null) : Promise.resolve(null),
   ]);
   const signalLine = watchLimit && isWatchLimitsEnabled() ? signalNeedsText(watchLimit.limit, watchLimit.from) : null;
-  return { included, list, count: list ? list.length : count, watchLimit, signalLine, reads };
+  const suggestions = await suggesting;
+  return { included, list, count: list ? list.length : count, watchLimit, signalLine, reads, suggest, suggestions };
 }

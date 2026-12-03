@@ -3,12 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // A brand's record, for the feature check when only some brands have it: no grants.
 vi.mock("@/lib/tenant", async (orig) => ({ ...(await orig<typeof import("@/lib/tenant")>()), getTenantById: vi.fn(async () => ({ grantedFeatures: [] })) }));
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { signCanvasContext } from "@/lib/canvas/auth";
 import { agentReadPublishers, publishersAgentGate } from "./agentApi";
 import { writeDay } from "./days";
 import { publisherArticleId } from "@/lib/types/publisher";
 import { watchPublisher } from "./store";
+import { dismissSuggestion, saveSuggestions } from "./pressSignals";
 
 const member: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "usr_m", role: "member" };
 const other: TenantContext = { tenantId: "ten_B", region: "us", source: "system" };
@@ -120,5 +122,90 @@ describe("Vizzy and Publishers", () => {
     expect((off.body as { note: string }).note).not.toContain("theirWords");
     const json = JSON.stringify(r.body);
     for (const never of ["A summary Vizzy never gets.", "A heading of theirs", "https://www.health-desk.example/x", "A listing", "Theirs"]) expect(json).not.toContain(never);
+  });
+});
+
+describe("Vizzy and Suggested publishers", () => {
+  const seed = async (db: FakeFirestore) => {
+    await saveSuggestions(
+      member,
+      [
+        { site: "physio-today.example", name: "Physio Today", address: "https://www.physio-today.example", evidence: [{ kind: "ai_answers", count: 9, text: "AI answers cite it 9 times for your monitored prompts" }], score: 9_000_000 },
+        { site: "health-desk.example", name: "The Health Desk", address: "https://www.health-desk.example", evidence: [{ kind: "google", count: 7, text: "In Google's top 10 for 7 of your questions" }], score: 7_000 },
+        { site: "move-better.example", name: "Move Better Blog", address: "https://www.move-better.example", evidence: [{ kind: "not_competitor", count: 1, text: "You marked it Not a competitor" }], score: 1 },
+      ],
+      { db },
+    );
+    await dismissSuggestion(member, "move-better.example", { db });
+    await watchPublisher(member, { address: "https://www.health-desk.example/running/" }, { db });
+    await saveSuggestions(other, [{ site: "theirs.example", name: "Theirs", address: "https://theirs.example", evidence: [{ kind: "google", count: 3, text: "x" }], score: 3_000 }], { db });
+  };
+
+  it("reads the suggestions, each with why in words, none dismissed or watched, only with the switch on", async () => {
+    const db = new FakeFirestore();
+    await seed(db);
+    const calls = db.collectionCalls("press_signals");
+    expect(await agentReadPublishers(member, { db, nowMs: NOW })).not.toHaveProperty("body.suggestions");
+    // Off: not even read.
+    expect(db.collectionCalls("press_signals")).toBe(calls);
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "true");
+    const r = await agentReadPublishers(member, { db, nowMs: NOW });
+    expect(r.body).toMatchObject({
+      suggestions: [{ site: "physio-today.example", name: "Physio Today", evidence: ["AI answers cite it 9 times for your monitored prompts"] }],
+      suggestionsNote: expect.stringContaining("Vizzy can't watch or dismiss one"),
+    });
+    expect(JSON.stringify(r.body)).not.toContain("Theirs");
+    // Reading never writes.
+    const before = db.raw("press_signals", "ps_ten_A");
+    await agentReadPublishers(member, { db, nowMs: NOW });
+    expect(db.raw("press_signals", "ps_ten_A")).toEqual(before);
+  });
+
+  it("still answers with the publishers, and a note, when the suggestions can't be read", async () => {
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "true");
+    const db = new FakeFirestore();
+    await seed(db);
+    const r = await agentReadPublishers(member, { db: failingFirestore(db, { collections: ["press_signals"] }), nowMs: NOW });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ total: 1, publishers: [{ address: "https://www.health-desk.example/running/" }], suggestionsNote: expect.stringContaining("couldn't be read just now") });
+    expect(r.body).not.toHaveProperty("suggestions");
+  });
+});
+
+describe("Vizzy with publisher reads and Suggested publishers both on", () => {
+  it("answers each publisher's latest articles under theirWords and the suggestions, each with its own note", async () => {
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "true");
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "true");
+    const db = new FakeFirestore();
+    const a = await watchPublisher(member, { address: "https://www.health-desk.example/running/", name: "The Health Desk" }, { db });
+    if (!a.ok) throw new Error(a.error);
+    db.seed("publisher_articles", publisherArticleId(a.value.id, "0000000000000001"), {
+      tenantId: "ten_A",
+      publisherId: a.value.id,
+      hash: "0000000000000001",
+      status: "read",
+      readMonth: "2026-12",
+      day: "2026-12-01",
+      title: "Running after 50",
+      question: "Is running bad for my knees after 50?",
+      points: ["Start slowly on soft ground"],
+      mentions: { you: [], others: ["Heel Clinic"], products: [] },
+    });
+    await saveSuggestions(
+      member,
+      [
+        { site: "physio-today.example", name: "Physio Today", address: "https://www.physio-today.example", evidence: [{ kind: "ai_answers", count: 9, text: "AI answers cite it 9 times for your monitored prompts" }], score: 9_000_000 },
+        // Watched now: left out of the suggestions at once.
+        { site: "health-desk.example", name: "The Health Desk", address: "https://www.health-desk.example", evidence: [{ kind: "google", count: 7, text: "In Google's top 10 for 7 of your questions" }], score: 7_000 },
+      ],
+      { db },
+    );
+    const r = await agentReadPublishers(member, { db, nowMs: NOW });
+    expect(r.body).toMatchObject({
+      publishers: [{ name: "The Health Desk", articlesReadThisMonth: 1, latestRead: [{ names: ["Heel Clinic"], theirWords: { title: "Running after 50" } }] }],
+      suggestions: [{ site: "physio-today.example", name: "Physio Today", evidence: ["AI answers cite it 9 times for your monitored prompts"] }],
+      suggestionsNote: expect.stringContaining("Vizzy can't watch or dismiss one"),
+    });
+    expect((r.body as { note: string }).note.startsWith("Text under `theirWords` comes from the publishers' own pages")).toBe(true);
   });
 });

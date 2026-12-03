@@ -8,7 +8,9 @@ import { BRAND_KIT_PUBLISHERS_ROUTE } from "@/lib/content/brandKit";
 import { PUBLISHER_LIMITS } from "@/lib/types/publisher";
 import type { WatchSource } from "@/lib/plans/limits";
 import type { PublisherDetail, PublisherSummary } from "@/lib/publishers/view";
+import type { SuggestionView } from "@/lib/types/pressSignals";
 import { monthLine, namesLine, publisherErrorText, readsMonthText, unsortableText, watchedCountText, watchFullText } from "@/lib/publishers/words";
+import { SuggestedPublishers } from "./SuggestedPublishers";
 
 export { monthLine };
 
@@ -19,6 +21,7 @@ export { monthLine };
  * here goes on the brand map. Members read; admins watch, try again and open one to change it.
  * With publisher reads (PUBLISHER_ARTICLES_ENABLED): the brand's reads this month against its plan's,
  * and each publisher's articles read, how often they name you and the competitors they name most.
+ * With PUBLISHER_SUGGEST_ENABLED (`suggest`), the Suggested section below the list (SuggestedPublishers).
  */
 
 const LIST = "/api/admin/brand-kit/publishers";
@@ -42,6 +45,8 @@ export function PublishersPage({
   watchLimit = { limit: PUBLISHER_LIMITS.MAX_PER_BRAND, from: "default" },
   signalLine = null,
   reads: initialReads = null,
+  suggest = false,
+  initialSuggestions = null,
 }: {
   /** The list as the server read it; null to read it here (the page opened on another tab). */
   initial: PublisherSummary[] | null;
@@ -51,6 +56,10 @@ export function PublishersPage({
   signalLine?: string | null;
   /** With publisher reads on: the brand's reads this month against its plan's. */
   reads?: { used: number; limit: number } | null;
+  /** Suggested publishers are on (isPublisherSuggestEnabled(), from the server). */
+  suggest?: boolean;
+  /** The suggestions as the server read them; null to read them here. */
+  initialSuggestions?: SuggestionView[] | null;
 }) {
   const [loaded, setLoaded] = useState<PublisherSummary[] | null>(initial);
   const [reads, setReads] = useState(initialReads);
@@ -234,6 +243,18 @@ export function PublishersPage({
           ))}
         </ul>
       )}
+
+      {suggest ? (
+        <SuggestedPublishers
+          initial={initialSuggestions}
+          canEdit={canEdit}
+          onWatched={(added) => {
+            setList((all) => [...all, added]);
+            // A new one may be finding its feed: look again for the full few minutes.
+            polls.current = 0;
+          }}
+        />
+      ) : null}
     </div>
   );
 }

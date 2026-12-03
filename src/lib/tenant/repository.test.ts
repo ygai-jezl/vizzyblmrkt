@@ -625,3 +625,19 @@ describe("publishers and publisher_days (Publishers)", () => {
     expect(db.raw("publisher_articles", id)).toMatchObject({ tenantId: "ten_B", status: "read", summary: "B's read" });
   });
 });
+
+describe("press_signals (Suggested publishers)", () => {
+  it("never lets one brand read, change or delete another's record, even by its id", async () => {
+    const db = new FakeFirestore();
+    const dismissed = [{ site: "stride-notes.example", at: "2026-12-01T10:00:00.000Z" }];
+    await forTenant(ctxB, db).pressSignals.upsert("ps_ten_B", () => ({ suggestions: [], dismissed, computedAt: null, updatedAt: "" }) as never, () => null);
+    const a = forTenant(ctxA, db).pressSignals;
+    expect(await a.getById("ps_ten_B")).toBeNull();
+    expect(await a.find({})).toEqual([]);
+    await expect(a.upsert("ps_ten_B", () => ({ suggestions: [], dismissed: [] }) as never, () => ({ dismissed: [] }) as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.update("ps_ten_B", { dismissed: [] } as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(await a.claim("ps_ten_B", () => ({ dismissed: [] }) as never)).toBeNull();
+    await expect(a.delete("ps_ten_B")).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(db.raw("press_signals", "ps_ten_B")).toMatchObject({ tenantId: "ten_B", dismissed });
+  });
+});

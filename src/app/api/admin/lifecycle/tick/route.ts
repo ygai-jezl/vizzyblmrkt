@@ -7,7 +7,7 @@ import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { isWaitlistEngineEnabled } from "@/lib/lifecycle/waitlist/flags";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
 import { isCompetitorArticlesEnabled, isCompetitorsEnabled } from "@/lib/competitors/flags";
-import { isPublishersEnabled } from "@/lib/publishers/flags";
+import { isPublisherSuggestEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
 import { isStrategyCheckEnabled, isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
 import { isSearchIndexEnabled } from "@/lib/search/flags";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
@@ -388,8 +388,10 @@ export async function POST(req: Request) {
                   return runPublisherChecks({ deadlineMs });
                 },
                 Date.now,
+                // Reads' counts only with Publisher reads on, and Suggested publishers' only with their switch
+                // on, so the line is as before with them off.
                 (r) =>
-                  `brands=${r.brands} read=${r.read} due=${r.due} setups=${r.setups} checks=${r.checks} drained=${r.drained} cleaned=${r.cleaned}${r.articles ? ` articles=${r.articles.started} articlesRead=${r.articles.read}` : ""} heapDeltaMiB=${r.heapDeltaMiB}`,
+                  `brands=${r.brands} read=${r.read} due=${r.due} setups=${r.setups} checks=${r.checks} drained=${r.drained} cleaned=${r.cleaned}${r.articles ? ` articles=${r.articles.started} articlesRead=${r.articles.read}` : ""}${isPublisherSuggestEnabled() ? ` suggested=${r.suggested} suggestFailed=${r.suggestFailed}` : ""} heapDeltaMiB=${r.heapDeltaMiB}`,
               ).catch((err: unknown) => {
                 console.warn(`[publishers] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
                 return null;

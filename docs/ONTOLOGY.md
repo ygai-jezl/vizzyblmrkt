@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-117 types: 97 built and 20 planned.
+118 types: 98 built and 20 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -343,6 +343,24 @@ A big independent site writing about the brand's field that the brand watches (P
 - Search: `publisher`
 - Numbers: gap. Posts per publisher and per subject reach Vizzy through get_publishers with no meanings yet (semantic layer).
 - Made by: `publisher_titles`, `publisher_site`, `publisher_articles` (see Learning)
+
+### Press signals (`press_signals`)
+
+What the press tells the brand (PUBLISHERS_ENABLED), one record per brand: the independent sites we suggest it watch (PUBLISHER_SUGGEST_ENABLED), at most 10, worked out again once a week from the pages AI answers cite for its monitored prompts, the sites in Google's top 10 or AI Overview for at least 3 of its questions, and the sites it marked Not a competitor, each with its name, the address to watch and its evidence lines with their counts; and the newest 50 sites a person dismissed, with when, never suggested again. Its own site, its competitors (watched, or kept by a person on its strategy), the publishers it watches and big platforms are left out. A week whose AI answers couldn't be read keeps the AI answers evidence of the last full run, for up to 3 weeks, and is tried again a day later (3 times in a row, then weekly); one whose brand strategy couldn't be read keeps last week's suggestions and is tried again the same way; and a run that failed waits a day. Public sites and counts only.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `press_signals`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per brand, ps_<tenantId>; public sites, names and counts.
+- Links: `publisher` through a suggestion becomes a publisher when an admin presses Watch (many)
+- Erase:
+  - `dismissSuggestion` in `src/lib/publishers/pressSignals.ts`, on removing the record (a dismissed site leaves the suggestions and stays on the dismissed list, its newest 50)
+  - `saveSuggestions` in `src/lib/publishers/pressSignals.ts`, on retention (each week's suggestions replace the last week's)
+- Export: none. Public sites and counts.
+- Search: none. At most 10 sites, read whole by the Publishers tab and get_publishers.
+- Numbers: gap. The counts behind each suggestion reach Vizzy as words through get_publishers, with no meanings yet (semantic layer).
+- Made by: `publisher_suggest` (see Learning)
 
 ### Data connection (`data_connection`)
 
@@ -2162,6 +2180,8 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Export: a person's export does not include social engagement rows (`social_events`)
 - Publisher (`publisher`):
   - Numbers: posts per publisher and per subject reach Vizzy through get_publishers with no meanings yet (semantic layer)
+- Press signals (`press_signals`):
+  - Numbers: the counts behind each suggestion reach Vizzy as words through get_publishers, with no meanings yet (semantic layer)
 - Product (`product`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Catalog (`catalog`):
@@ -2348,11 +2368,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-118 kinds: 5 learn, 0 fleet only, 23 own, 39 gap and 51 none.
+119 kinds: 5 learn, 0 fleet only, 24 own, 39 gap and 51 none.
 
-165 call sites: 8 learn, 0 fleet only, 33 own, 46 gap and 78 none.
+166 call sites: 8 learn, 0 fleet only, 34 own, 46 gap and 78 none.
 
-Not learning: 124 of 165 call sites, under gap and none lines.
+Not learning: 124 of 166 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2368,6 +2388,7 @@ Not learning: 124 of 165 call sites, under gap and none lines.
 - `next_action_card`: The card's record keeps the newest 30 outcomes of its steps and each step's newest dismissal of the last 30 days, with the reason a person gave for it.
 - `brand_strategy`: The brand strategy keeps the newest 50 names a person marked Not a competitor, and the monthly suggestions a person put off with Not now with their reasons, beside the stars, ticks, groups and edits people made.
 - `lifecycle_journey`: A launch's journey on the lifecycle engine keeps each email test winner a person picked, with when and the versions it was picked from.
+- `press_signals`: Press signals keep the newest 50 sites a person dismissed from Suggested publishers, with when.
 
 ### Learns
 
@@ -2447,6 +2468,8 @@ No line says this yet.
   - `src/lib/competitors/coverage.ts`
 - `strategy_suggest` (rule, The strategy's suggestion each month), kept in `brand_strategy`. A suggestion your team put off with Not now stays away 60 days, or 90 for one about connecting a tool, and the reason they gave is kept with the strategy.
   - `src/lib/brandStrategy/suggestRules.ts`
+- `publisher_suggest` (rule, Suggested publishers), kept in `press_signals`. A site your team dismissed from Suggested publishers is kept with the newest 50 and never suggested again, and one it watches is never suggested.
+  - `src/lib/publishers/suggest.ts`
 
 ### Gap
 

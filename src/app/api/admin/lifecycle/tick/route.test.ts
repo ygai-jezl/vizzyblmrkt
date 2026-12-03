@@ -15,7 +15,7 @@ vi.mock("@/lib/competitors/tick", () => (loaded.add("competitors"), competitors)
 const articles = vi.hoisted(() => ({ runArticleReads: vi.fn(async () => ({ tenants: 1, queued: 2, read: 1, failed: 0, skipped: 0 })) }));
 vi.mock("@/lib/competitors/articleTick", () => (loaded.add("competitor-articles"), articles));
 const publishers = vi.hoisted(() => ({
-  runPublisherChecks: vi.fn(async () => ({ brands: 2, read: 1, due: 5, setups: 1, checks: 3, drained: 1, failed: 0, cleaned: 4, scanned: true, heapDeltaMiB: 1.5 })),
+  runPublisherChecks: vi.fn(async () => ({ brands: 2, read: 1, due: 5, setups: 1, checks: 3, drained: 1, failed: 2, cleaned: 4, suggested: 1, suggestFailed: 1, scanned: true, heapDeltaMiB: 1.5 })),
 }));
 vi.mock("@/lib/publishers/tick", () => (loaded.add("publishers"), publishers));
 const strategyCheck = vi.hoisted(() => ({ runStrategyChecks: vi.fn(async () => ({ brands: 2, open: 1, failed: 0 })) }));
@@ -376,6 +376,13 @@ describe("each job's code loads only when its switch is on", () => {
     expect(deadlineMs - before).toBeLessThanOrEqual(40_000 + 1000);
     const line = log.mock.calls.map(([l]) => String(l)).find((l) => l.startsWith("[tick] publishers "));
     expect(line).toMatch(/^\[tick\] publishers \d+ms brands=2 read=1 due=5 setups=1 checks=3 drained=1 cleaned=4 heapDeltaMiB=1.5$/);
+    // With Suggested publishers on, their counts too, apart from the checks' failures.
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "true");
+    log.mockClear();
+    await (await freshRoute())(machine());
+    const suggesting = log.mock.calls.map(([l]) => String(l)).find((l) => l.startsWith("[tick] publishers "));
+    expect(suggesting).toMatch(/^\[tick\] publishers \d+ms brands=2 read=1 due=5 setups=1 checks=3 drained=1 cleaned=4 suggested=1 suggestFailed=1 heapDeltaMiB=1.5$/);
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "");
     // Off again: never loaded, and Competitors runs as before.
     vi.stubEnv("PUBLISHERS_ENABLED", "");
     post = await freshRoute();

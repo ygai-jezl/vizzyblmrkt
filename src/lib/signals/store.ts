@@ -162,6 +162,34 @@ export async function readySignals(ctx: TenantContext, limit: number, deps: Sign
   return rows.sort((a, b) => (b.readyAt ?? "").localeCompare(a.readyAt ?? ""));
 }
 
+/**
+ * Ready lookups' questions and what Google showed, nothing else (no judgement, queue or cost
+ * fields), newest first, from the last 90 days (FRESH_MS), at most `limit`: for Suggested publishers
+ * (src/lib/publishers/suggest.ts), which counts the sites in them. Read month by month, the newest
+ * first, each one equality on `lookupMonth` beside the brand (no composite index), as
+ * lookupsThisMonth reads; within a month the order is Firestore's, so the oldest month may be cut.
+ */
+export async function readyFindings(ctx: TenantContext, limit: number, deps: SignalStoreDeps = {}): Promise<Array<Pick<BrandSignal, "id" | "about" | "results">>> {
+  const max = Math.min(limit, 1000);
+  const now = nowOf(deps);
+  const sinceMs = now.getTime() - FRESH_MS;
+  const months: string[] = [];
+  for (let d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)); months.length < 5; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1))) {
+    months.push(monthOf(d));
+    if (d.getTime() <= sinceMs) break;
+  }
+  const out: Array<Pick<BrandSignal, "id" | "about" | "results" | "readyAt">> = [];
+  for (const month of months) {
+    if (out.length >= max) break;
+    const rows = await repoOf(ctx, deps).findFields(["about", "results", "status", "readyAt"], { where: [["lookupMonth", "==", month]], limit: max - out.length });
+    for (const r of rows) if (r.status === "ready" && r.readyAt && Date.parse(r.readyAt) >= sinceMs) out.push(r);
+  }
+  return out
+    .sort((a, b) => (b.readyAt ?? "").localeCompare(a.readyAt ?? ""))
+    .slice(0, max)
+    .map(({ id, about, results }) => ({ id, about, results }));
+}
+
 /** Keep the judge's verdicts on a ready lookup, unless a newer judge already gave them. */
 export async function saveJudgement(ctx: TenantContext, id: string, judged: SerpJudgement, deps: SignalStoreDeps = {}): Promise<BrandSignal | null> {
   return repoOf(ctx, deps).claim(id, (cur) =>

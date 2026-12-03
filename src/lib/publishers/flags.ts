@@ -22,3 +22,15 @@ export function isPublishersEnabled(): boolean {
 export function isPublisherArticlesEnabled(): boolean {
   return isPublishersEnabled() && process.env.PUBLISHER_ARTICLES_ENABLED === "true";
 }
+
+/**
+ * Suggested publishers (Brand › Who we watch › Publishers › Suggested): once a week per brand, the
+ * independent sites it could watch, from the pages AI answers cite for its monitored prompts,
+ * Google's top 10 and AI Overview for its questions, and the sites it marked Not a competitor,
+ * kept in `press_signals` (one record per brand). Off unless "true": listed "false" in
+ * apphosting.yaml. Needs PUBLISHERS_ENABLED. Off: no section, no API, no work in the publishers
+ * job and nothing for Vizzy, and nothing is read or written.
+ */
+export function isPublisherSuggestEnabled(): boolean {
+  return isPublishersEnabled() && process.env.PUBLISHER_SUGGEST_ENABLED === "true";
+}

@@ -10,6 +10,8 @@ apart from its competitors: each one's posts this month, how many are on the bra
 and which subjects, and, where publisher reads are on, its latest articles read (title,
 question, our points and the names it gives). Read only: Vizzy never starts or stops watching
 one, and the tool never carries a post's text.
+With Suggested publishers on, the app adds `suggestions` (site, name, evidence in our own words);
+the client passes them on and never watches or dismisses one.
 """
 
 from __future__ import annotations

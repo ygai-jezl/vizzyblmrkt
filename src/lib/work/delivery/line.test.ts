@@ -415,6 +415,36 @@ describe("after the lane stopped for more than a day", () => {
     expect(out.delivery?.step).toBe("in_this_copy");
     expect(out.rows).toEqual([]);
   });
+
+  it("keeps On for users a baseline while one pull request isn't seen whole since the gap, though another was", () => {
+    const links = [PR, PR2];
+    const back = copyOf({ commit: COPY2, resumedAt: T0.toISOString() });
+    // Before the gap: 118 open, 119 merged and in this copy.
+    let task = taskOf({ typedLinks: links, status: "done", closedAt: "2026-11-29T12:00:00.000Z", measure: runs7, check });
+    task = after(task, run(task, { [KEY]: { pull: pull() }, [KEY2]: { pull: merged(at(-4 * DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { now: at(-3 * DAY) }));
+    expect(task.delivery?.step).toBe("in_review");
+    // 118 merged and rolled out meanwhile. The first run back: 119 is seen whole, 118's read fails or is cut short.
+    for (const first of [{ failed: { why: "error" as const } }, { cut: true as const }]) {
+      const r1 = run(task, { [KEY]: first, [KEY2]: { here: here(COPY2) } }, { copy: back });
+      expect(r1.rows).toEqual([]);
+      const r2 = run(after(task, r1), { [KEY]: { ...mergedHereNow, here: here(COPY2) } }, { copy: back, now: at(HOUR + MIN) });
+      expect(r2.delivery?.step).toBe("on_for_users");
+      expect(r2.rows).toEqual([]);
+      expect(r2.moveCheck).toBeNull();
+      expect(r2.delivery?.onForUsersObserved).toBe(false);
+    }
+    // 118 merged and in this copy before the gap, 119 open: 119 merges meanwhile and its first read back fails.
+    let other = taskOf({ typedLinks: links, status: "done", closedAt: "2026-11-29T12:00:00.000Z", measure: runs7, check });
+    other = after(other, run(other, { [KEY]: { pull: merged(at(-4 * DAY)), checks: checks("merge", MERGE, "passing"), here: here() }, [KEY2]: { pull: pull() } }, { now: at(-3 * DAY) }));
+    const same = copyOf({ resumedAt: T0.toISOString() });
+    const o1 = run(other, { [KEY2]: { failed: { why: "error" } } }, { copy: same });
+    expect(o1.delivery?.prs.find((p) => p.key === KEY)?.seenAt).toBe(T0.toISOString());
+    const o2 = run(after(other, o1), { [KEY2]: mergedHereNow }, { copy: same, now: at(HOUR + MIN) });
+    expect(o2.delivery?.step).toBe("on_for_users");
+    expect(o2.rows).toEqual([]);
+    expect(o2.moveCheck).toBeNull();
+    expect(o2.delivery?.onForUsersObserved).toBe(false);
+  });
 });
 
 describe("pushes", () => {

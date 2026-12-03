@@ -34,7 +34,8 @@ import {
  *   the Log. After the lane stopped for more than a day (the switch off, or a rollback), a pull
  *   request not seen whole since (seenAt: GitHub answered all it was asked, or there was nothing to
  *   ask) is read as a baseline once more. A read that failed, was cut short or was left for a later
- *   run keeps it a baseline, and while any pull request is, a switch going off writes no row.
+ *   run keeps it a baseline, and while any pull request is, a switch going off writes no row and On
+ *   for users is kept as not observed, even when another pull request was seen whole.
  * - Rows: one per move (merged, closed, the merge commit's checks settling, in or out of this copy,
  *   on or off for users), never one per push: pushes only add to a counter. Off for users needs
  *   evidence: a switch seen going off, or the code seen leaving this copy. A reading that can't say
@@ -509,7 +510,9 @@ export function nextDelivery(input: LineInput): LineOutcome {
   const names = switches.map((s) => s.name);
   let moveCheck: WorkCheck | null = null;
   if (isOn && !wasOn) {
-    const baseline = !observedBefore;
+    // A baseline while any pull request is one after the gap, even when another was seen whole:
+    // what moved the step may be that pull request's reading of the gap.
+    const baseline = !observedBefore || afterGap;
     lastOnAt = at;
     if (!onForUsersObserved) {
       onForUsersAt = at;

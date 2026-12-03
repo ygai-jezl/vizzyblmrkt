@@ -129,16 +129,28 @@ function deliveryDetailForViewer(d: WorkLogRowOf<"delivery">["detail"]): WorkLog
 }
 
 /**
+ * A delivery row for someone who isn't an operator: its detail as the Log reads it, and a move in
+ * or out of this copy with where the code is ("here", "left") in place of this copy's commit ids.
+ */
+function deliveryRowForViewer(row: WorkLogRowOf<"delivery">): WorkLogRowOf<"delivery"> {
+  const detail = deliveryDetailForViewer(row.detail);
+  if (row.moment === "in_this_copy") return { ...row, after: "here", detail };
+  if (row.moment === "left_this_copy") return { ...row, before: "here", after: "left", detail };
+  return { ...row, detail };
+}
+
+/**
  * A row as someone who isn't an operator gets it: a count of this copy's own purposes, types or
  * loop kinds (a purpose's units, or the learning loops' weeks), kept on a read's row or in a
  * check's value before and after, and a loop line link in a typed links change, are for
  * operators only (decision 14). A delivery row names a pull request by its number and repo, never
- * its title, and its detail keeps only what the Log reads: this copy's commit and the merge's
- * commit stay on the stored row, for operators.
+ * its title, and keeps only what the Log reads: this copy's commit (in its detail, and as the
+ * value of a move in or out of this copy) and the merge's commit stay on the stored row, for
+ * operators.
  */
 export function rowForViewer(scope: Pick<WorkScope, "operator">, row: WorkLogRow): WorkLogRow {
   if (scope.operator) return row;
-  if (row.kind === "delivery") return { ...row, detail: deliveryDetailForViewer(row.detail) };
+  if (row.kind === "delivery") return deliveryRowForViewer(row);
   if (row.kind === "check" && isOperatorCounted(row.check.counted)) return { ...row, check: { ...row.check, counted: null } };
   if (row.kind === "change" && row.field === "check") return { ...row, before: withoutOperatorCount(row.before), after: withoutOperatorCount(row.after) };
   if (row.kind === "change" && row.field === "typedLinks") return { ...row, before: linksWithoutLoopLines(row.before), after: linksWithoutLoopLines(row.after) };

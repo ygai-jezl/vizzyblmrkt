@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DELIVERY_COPY, recordWorkDelivery, type NewDeliveryRow, type WorkWrite } from "@/lib/tenant";
+import { DELIVERY_COPY, listWorkLog, recordWorkDelivery, type NewDeliveryRow, type WorkWrite } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { addTask, type ChangeDone } from "./service";
 import type { WorkResult } from "./result";
@@ -8,6 +8,8 @@ import { makeWorld, PEOPLE, REPO, type World } from "./testing/world";
 import { ORG } from "./testing/fixtures";
 import type { TypedLink, WorkDelivery, WorkTask } from "./types";
 import { DELIVERY_WORDS, permissionLine } from "./delivery/words";
+import { deliveryRowWords } from "./delivery/view";
+import { rowForViewer } from "./log";
 
 /**
  * Work's screens with the delivery line (ADR-0038): the list's chips and its one access line, the
@@ -173,5 +175,34 @@ describe("the Log with the delivery line", () => {
     );
     expect(JSON.stringify(day)).not.toContain(SHA);
     expect(JSON.stringify(day)).not.toContain(COPY_COMMIT);
+  });
+
+  it("sends a move in or out of this copy with where the code is, never this copy's commit, to anyone not an operator", async () => {
+    // Sam's brand's task, so the owner and the member both see it.
+    const t = await add({ title: "Shared notebooks", typedLinks: [PR] }, PEOPLE.sam);
+    const COPY_COMMIT = "c".repeat(40);
+    const NEXT_COMMIT = "d".repeat(40);
+    const pr = { provider: "github" as const, repo: REPO, number: 118 };
+    await writeLine(t, aLine({ state: "merged", mergeCommit: SHA, mergedAt: NOW }, { step: "merged" }), [
+      { moment: "in_this_copy", before: "not_yet", after: COPY_COMMIT.slice(0, 12), detail: { pr, commit: COPY_COMMIT } },
+      { moment: "left_this_copy", before: COPY_COMMIT.slice(0, 12), after: NEXT_COMMIT.slice(0, 12), detail: { pr, commit: NEXT_COMMIT } },
+    ]);
+    for (const person of [PEOPLE.nina, PEOPLE.sam]) {
+      const day = await logScreen(await w.scope(person), null, w.deps);
+      const rows = day.ok ? day.screen.day.moved.find((m) => m.taskId === t.id)!.rows.filter((r) => r.kind === "delivery") : [];
+      // Both written in one go: the Log orders them by id.
+      expect(rows.map((r) => (r.kind === "delivery" ? [r.moment, r.before, r.after] : null))).toEqual(
+        expect.arrayContaining([
+          ["in_this_copy", "not_yet", "here"],
+          ["left_this_copy", "here", "left"],
+        ]),
+      );
+      expect(rows.map((r) => (r.kind === "delivery" ? deliveryRowWords(r) : "")).sort()).toEqual(["saw pull request 118 in this copy", "saw pull request 118 leave this copy"]);
+      const sent = JSON.stringify(day);
+      for (const c of [COPY_COMMIT, NEXT_COMMIT]) expect(sent).not.toContain(c.slice(0, 7));
+    }
+    // An operator reads the stored row as it is.
+    const stored = (await listWorkLog(ORG, { from: "2026-11-01T00:00:00.000Z", to: "2026-12-31T00:00:00.000Z" }, w.deps)).rows.find((r) => r.kind === "delivery" && r.moment === "left_this_copy")!;
+    expect(rowForViewer({ operator: true }, stored)).toEqual(stored);
   });
 });

@@ -177,12 +177,12 @@ describe("/developers/work (WORK_KEYS_ENABLED)", () => {
     const { pageMarkdown } = await load(true);
     const off = pageMarkdown("work", ORIGIN)!;
     expect(off).toContain(`Every answer carries \`note\`: "${KEY_NOTE}"`);
-    expect(off).toContain("Text a coding agent, Vizzy or an import wrote comes back in `quoted` blocks, each with `by`: who wrote it.");
+    expect(off).toContain("Text a coding agent, Vizzy or an import wrote comes back in `quoted` blocks, each with `by`: who wrote it. A task's own words are what people wrote.");
     expect(off).not.toContain("GitHub (`by`");
     vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
     const on = pageMarkdown("work", ORIGIN)!;
     expect(on).toContain(`Every answer carries \`note\`: "${KEY_NOTE_DELIVERY}"`);
-    expect(on).toContain("Text a coding agent, Vizzy or an import wrote, and a pull request's title from GitHub (`by` kind `github`), comes back in `quoted` blocks, each with `by`: who wrote it.");
+    expect(on).toContain("Text a coding agent, Vizzy or an import wrote, and a pull request's title from GitHub (`by` kind `github`), comes back in `quoted` blocks, each with `by`: who wrote it. A task's own words are what people wrote.");
     for (const line of on.split("\n")) expect(dashesIn(line), line).toEqual([]);
   });
 });

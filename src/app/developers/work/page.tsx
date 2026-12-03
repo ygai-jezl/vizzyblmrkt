@@ -137,7 +137,7 @@ export default function WorkDocs() {
             <>
               Text a coding agent, Vizzy or an import wrote comes back in <C>quoted</C> blocks, each with <C>by</C>: who wrote it.
             </>
-          )}
+          )}{" "}
           A task&apos;s own words are what people wrote. <C>get_task</C> leaves out other keys&apos; log entries unless{" "}
           <C>include</C> is <C>other_keys</C>.
         </li>

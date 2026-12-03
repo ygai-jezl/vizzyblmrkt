@@ -226,6 +226,11 @@ describe("deliveryView", () => {
     // Another repo's task never names this copy's repo or commit.
     const other: TypedLink = { kind: "pull_request", provider: "github", repo: "hearth-bakery/site", number: 7 };
     expect(view(summaryOf(line({ prs: [entry({ key: "pr:github:hearth-bakery/site#7" })] }), [other])).copyLine).toBeNull();
+    // A link to this copy's repo that the brand's own App never read (not on its install) names nothing either.
+    const unread = summaryOf(line({ prs: [entry({ state: null, read: { ok: false, why: "not_installed", since: T1 } })], step: null }));
+    expect(view(unread).copyLine).toBeNull();
+    expect(view(unread).measureFrom).toBe("done");
+    expect(view(summaryOf(line({ prs: [], step: null }))).copyLine).toBeNull();
   });
 
   it("says where the measure looks from: On for users, or On here when some brands have it", () => {

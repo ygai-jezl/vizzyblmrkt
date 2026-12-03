@@ -112,7 +112,7 @@ describe("the task page with the delivery line", () => {
     expect(on.delivery!.prs[0]!.rungs.map((r) => r.state)).toEqual(["skip", "done", "now", "next", "next", "next", "skip"]);
     vi.stubEnv("WORK_DELIVERY_ENABLED", "false");
     const off = (await taskScreen(await w.scope(PEOPLE.nina), t.ref, w.deps))!;
-    expect(off).toMatchObject({ workDelivery: false, delivery: null, deliveryCopy: null });
+    expect(off).toMatchObject({ workDelivery: false, delivery: null });
     expect(off.page.delivery).toBeNull();
   });
 
@@ -121,10 +121,11 @@ describe("the task page with the delivery line", () => {
     const t = await add({ title: "Shared notebooks", typedLinks: [PR] }, PEOPLE.sam);
     await writeLine(t, aLine());
     const nina = (await taskScreen(await w.scope(PEOPLE.nina), t.ref, w.deps))!;
-    expect(nina.deliveryCopy).toEqual({ repo: REPO.toLowerCase(), commit: COMMIT, branch: "main", from: "file" });
     expect(nina.delivery!.copyLine).toBe("This copy runs lumen-example/notes-app at commit 1a2b3c4 on main. It reads that from .build-commit.");
+    // Only the line goes to the browser: never the copy's raw build values.
+    expect(nina).not.toHaveProperty("deliveryCopy");
+    expect(JSON.stringify(nina)).not.toContain(COMMIT);
     const sam = (await taskScreen(await w.scope(PEOPLE.sam), t.ref, w.deps))!;
-    expect(sam.deliveryCopy).toBeNull();
     expect(sam.delivery!.copyLine).toBeNull();
     expect(JSON.stringify(sam)).not.toContain(COMMIT.slice(0, 7));
     // The stored line never reaches a screen, only its narrow summary and view.
@@ -133,7 +134,7 @@ describe("the task page with the delivery line", () => {
 
   it("has no line for a task with no pull request", async () => {
     const t = await add({ title: "Price list" });
-    expect((await taskScreen(await w.scope(PEOPLE.nina), t.ref, w.deps))!).toMatchObject({ workDelivery: true, delivery: null, deliveryCopy: null });
+    expect((await taskScreen(await w.scope(PEOPLE.nina), t.ref, w.deps))!).toMatchObject({ workDelivery: true, delivery: null });
   });
 });
 
@@ -148,5 +149,29 @@ describe("the Log with the delivery line", () => {
     const off = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);
     expect(off.ok && off.screen.day.moved.find((m) => m.taskId === t.id)!.rows.map((r) => r.kind)).toEqual(["change"]);
     expect(JSON.stringify(off)).not.toContain('"delivery"');
+  });
+
+  it("sends a delivery row's pull request and counts, never a commit id or GitHub's time", async () => {
+    const t = await add({ title: "Shared notebooks", typedLinks: [PR] });
+    const COPY_COMMIT = "c".repeat(40);
+    await writeLine(t, aLine({ state: "merged", mergeCommit: SHA, mergedAt: NOW }, { step: "merged" }), [
+      { moment: "merged", before: "open", after: "merged", detail: { pr: { provider: "github", repo: REPO, number: 118 }, sha: SHA, githubAt: NOW } },
+      { moment: "checks", before: null, after: "passing", detail: { pr: { provider: "github", repo: REPO, number: 118 }, sha: SHA, passed: 3, failed: 0 } },
+      { moment: "on_for_users", before: "off", after: "on", detail: { pr: null, switches: ["SHARED_NOTEBOOKS_ENABLED"], commit: COPY_COMMIT, forSomeBrands: false } },
+    ]);
+    // Nina is an owner, not one of this copy's operators.
+    const day = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);
+    const rows = day.ok ? day.screen.day.moved.find((m) => m.taskId === t.id)!.rows.filter((r) => r.kind === "delivery") : [];
+    const details = rows.map((r) => (r.kind === "delivery" ? r.detail : null));
+    expect(details).toHaveLength(3);
+    expect(details).toEqual(
+      expect.arrayContaining([
+        { pr: { provider: "github", repo: REPO, number: 118 } },
+        { pr: { provider: "github", repo: REPO, number: 118 }, passed: 3, failed: 0 },
+        { pr: null, switches: ["SHARED_NOTEBOOKS_ENABLED"], forSomeBrands: false },
+      ]),
+    );
+    expect(JSON.stringify(day)).not.toContain(SHA);
+    expect(JSON.stringify(day)).not.toContain(COPY_COMMIT);
   });
 });

@@ -336,14 +336,16 @@ function switchWords(sw: DeliverySummary["switches"][number], codeHere: boolean)
  * The task page's delivery line (and the open row's): each pull request's seven rungs with their
  * days and notes, the switch readings, when it was last checked, and where the measure looks from.
  * The copy line (this copy's repo and commit) is for owners and admins, only on a task whose pull
- * request is in this copy's own repo. Pure: `now` and every fact are passed in.
+ * request is in this copy's own repo and was read through the brand's own App. Pure: `now` and every
+ * fact are passed in.
  */
 export function deliveryView(
   summary: DeliverySummary,
   copy: DeliveryCopyFacts | null,
   o: { timeZone: string; admin: boolean; now: Date; ref: number; ownRepo: string | null; work: DeliveryWorkFacts },
 ): DeliveryView {
-  const own = summary.prs.filter((p) => p.state !== "closed" && isOwn(p, o.ownRepo));
+  // In this copy's own repo, and read through the brand's own App: a link's name alone shows nothing of this copy.
+  const own = summary.prs.filter((p) => p.state !== null && p.state !== "closed" && isOwn(p, o.ownRepo));
   const codeHere = own.some((p) => p.here?.state === "here");
   const checkedAt = summary.prs.map((p) => p.checkedAt).filter((a): a is string => a !== null).sort().at(-1) ?? null;
   let line: string | null = null;

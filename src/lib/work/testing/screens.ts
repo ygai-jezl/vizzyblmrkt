@@ -140,7 +140,6 @@ export const PLAIN: TaskScreen = {
   draftedDecision: null,
   agents: NO_AGENTS,
   delivery: null,
-  deliveryCopy: null,
 };
 
 const decision = (over: Partial<WorkLogRowOf<"decision">["decision"]>, at: string, n: string): WorkLogRowOf<"decision"> => ({
@@ -321,7 +320,6 @@ export const DUE: TaskScreen = {
   draftedDecision: null,
   agents: NO_AGENTS,
   delivery: null,
-  deliveryCopy: null,
 };
 
 export const MEMBER: TaskScreen = {
@@ -401,7 +399,6 @@ export const MEMBER: TaskScreen = {
   draftedDecision: null,
   agents: NO_AGENTS,
   delivery: null,
-  deliveryCopy: null,
 };
 
 /** The three tasks as list rows, in the list's order: the due check first, then Must have. */
@@ -602,7 +599,6 @@ export const BUILD: TaskScreen = {
     },
   },
   delivery: null,
-  deliveryCopy: null,
 };
 
 /** BUILD as a list row: its plan waits for Nina. */

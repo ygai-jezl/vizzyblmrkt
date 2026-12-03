@@ -434,8 +434,6 @@ export interface TaskScreen extends WorkChrome {
    * and switch readings, or null while off or with no pull request link.
    */
   delivery: DeliveryView | null;
-  /** This copy's own repo and commit, read once from its delivery_copy document: owners and admins only, null otherwise. */
-  deliveryCopy: DeliveryCopyFacts | null;
 }
 
 /** A decision Vizzy or a coding agent drafted, as the task page offers it: the person chooses, and it saves. */
@@ -559,7 +557,6 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
     draftedDecision,
     agents: agents.agents,
     delivery,
-    deliveryCopy: admin ? copy : null,
   };
 }
 

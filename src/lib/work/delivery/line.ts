@@ -25,7 +25,8 @@ import {
  * - Rungs: Building (a draft), In review (open), Merged, In this copy (this copy's commit has the
  *   merge commit, own repo only) and On for users (every pull request in this copy and every switch
  *   the task names on here). Planned and Measured come from Work's own rows. A pull request from
- *   another repo stops at Merged.
+ *   another repo stops at Merged. Switches are read only once a pull request in this copy's own
+ *   repo was read through the brand's own App, never from a link's name alone.
  * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
  *   left out, and one never read keeps the task short of In this copy.
  * - Baseline: a pull request's first reading writes no row, and On for users reached only through
@@ -455,7 +456,9 @@ export function nextDelivery(input: LineInput): LineOutcome {
     if (prev || fetched) prs.push(n.pr);
   }
 
-  const own = links.some((l) => isOwnPr(l, copy));
+  // This copy's own repo counts only once the brand read the pull request through its own App (a
+  // token for a repo its install lists): a name alone never shows how this copy's switches stand.
+  const own = links.some((l) => isOwnPr(l, copy) && (prs.find((p) => p.key === typedLinkKey(l))?.state ?? null) !== null);
   const switches: DeliverySwitch[] = own
     ? [...new Set(task.typedLinks.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])))].map((name) => {
         const s = copy.switchOf(name);

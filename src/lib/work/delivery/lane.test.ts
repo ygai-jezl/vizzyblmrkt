@@ -532,6 +532,20 @@ describe("which connection reads a task", () => {
     expect(stored(t).deliveryNextAt).toBeNull();
   });
 
+  it("reads no switch for a link to this copy's repo that the brand's own App can't read", async () => {
+    // Hearth Bakery links this copy's repo by name, with a switch, though its install doesn't list it.
+    const t = await addTask({
+      organisationId: HEARTH_ORG,
+      brandId: HEARTH,
+      addedFrom: HEARTH,
+      region: "asia",
+      typedLinks: [PR(118, "acme/yougrow"), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }],
+    });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ switches: [], prs: [{ state: null, read: { ok: false, why: "not_installed" } }] });
+    expect(repoCalls()).toEqual([]);
+  });
+
   it("passes over a suspended brand's task for a day, with no GitHub call", async () => {
     tenant(HEARTH, "asia", null, app(9, [{ id: 201, fullPath: "hearth/ovens" }]), { status: "suspended" });
     const t = await addTask({ organisationId: HEARTH_ORG, brandId: HEARTH, addedFrom: HEARTH, region: "asia", typedLinks: [PR(5, "hearth/ovens")] });

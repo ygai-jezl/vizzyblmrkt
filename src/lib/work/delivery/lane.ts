@@ -52,9 +52,10 @@ import { checksDue, compareDue, DELIVERY_CADENCE, isOwnPr, nextDelivery, pullDue
  *    link made on an instance that still had the switch off during a rollout).
  * 4. The due tasks: 100 a page, at most 3 pages a region, oldest first. A stored task that doesn't
  *    parse is put off a day by id, so it never holds the front of the queue.
- * 5. This copy, read once and recorded (copy.ts): its commit, and the switches the due tasks name.
- *    A record that answers with an error may have gone through, so the run reads the document
- *    again and reads this copy as it holds it then.
+ * 5. This copy, read once and recorded (copy.ts): its commit, and the switches named by the due
+ *    tasks that link a pull request in this copy's own repo (each name kept 30 days from when a task
+ *    last asked about it). A record that answers with an error may have gone through, so the run
+ *    reads the document again and reads this copy as it holds it then.
  * 6. Each pull request's connection: the task's brand, or for a whole business task the brand it was
  *    added from, then its organisation's brands. A brand is used only when its Work is kept under
  *    the task's organisation (brandWorkHome), it isn't suspended, and its GitHub App connection's
@@ -443,9 +444,9 @@ export interface TaskPlan {
 }
 
 /**
- * Plan one task's reads: for each pull request that needs GitHub (new or open, merge checks not
- * settled, or this copy's commit changed while the line watches it), where it is read from, or why
- * it can't be. A pull request
+ * Plan one task's reads: for each pull request that needs GitHub (not merged, closed included, merge
+ * checks not settled, or a compare due with this copy's commit), where it is read from, or why it
+ * can't be. A pull request
  * that needs nothing from GitHub is worked out from what the line holds; while it keeps a title, its
  * access is looked at from what YouGrow keeps, with no GitHub call, so the title can be cleared.
  */

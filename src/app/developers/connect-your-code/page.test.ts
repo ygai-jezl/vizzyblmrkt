@@ -18,7 +18,7 @@ const docs = (work: string, delivery: string) => {
 };
 
 const CAN_ROW =
-  "Read the number, title, state, branch, commit ids and check results of pull requests linked to a Work task: about every 10 minutes while they are open, and after a merge its checks and whether this copy of YouGrow runs it, for up to 90 days.";
+  "Read the number, title, state, branch, commit ids and check results of pull requests linked to a Work task: about every 10 minutes while they are open, once a day after they close, and after a merge its checks and whether this copy of YouGrow runs it, for up to 90 days and then with each update of this copy for as long as it runs it.";
 const KEEPS = "For a pull request linked to a Work task: its number, title, state, branch, commit ids and check counts, never its description, comments, author or code.";
 const TITLE_CLEARED = "Its title is cleared 30 days after YouGrow can no longer read it.";
 const TOKEN = "Reading a pull request uses its own read-only token, narrowed to that one repository, which can read pull requests, checks and commit statuses but not code.";

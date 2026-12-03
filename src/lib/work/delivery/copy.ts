@@ -11,7 +11,8 @@ import { COPY_FROM, COPY_SWITCH_KEEP_MS, MAX_COPY_SWITCHES, type CopySwitch, typ
  * A switch is read by name only when the build's own apphosting.yaml lists it (BUILD_SWITCHES), so
  * a name a task gives, such as a secret's, is never looked up: it reads not_here. The copy keeps a
  * name its build doesn't list as not here (null), so a build that adds or drops a switch counts it
- * on two readings, as the commit it comes with.
+ * on two readings, as the commit it comes with. It keeps only names that tasks linking this copy's
+ * own repo ask about, each for 30 days from when one last did.
  */
 
 export type CopyFrom = (typeof COPY_FROM)[number];

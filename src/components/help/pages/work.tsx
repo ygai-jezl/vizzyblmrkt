@@ -766,7 +766,8 @@ export default function WorkHelp({
           </UL>
           <P>
             A GitLab merge request stays a link: Work follows GitHub pull requests only. With several pull requests, the task is
-            as far along as the one furthest behind, and one closed without merging is left out.
+            as far along as the one furthest behind, and one closed without merging is left out until it&apos;s reopened on
+            GitHub.
           </P>
 
           <H3>This copy&apos;s own repo</H3>
@@ -844,7 +845,9 @@ export default function WorkHelp({
           <H3>Check now</H3>
           <P>
             Work reads open pull requests about every 10 minutes, and a merged one&apos;s checks until they finish. A pull
-            request still open on a task that was Done or Dropped more than 30 days ago is read once a day.{" "}
+            request still open on a task that was Done or Dropped more than 30 days ago is read once a day, and so is a closed
+            one, in case it&apos;s reopened. Once a merge is in this copy, Work asks GitHub again each time this copy runs a
+            new commit, however old the merge, so the line never says In this copy for code a rollback took out.{" "}
             <strong>{DELIVERY_WORDS.checkNow}</strong> reads the task&apos;s pull requests at once. It works once a minute on
             each task, and 30 times an hour across your organisation. The line says when it last read GitHub, such as
             &quot;Checked on GitHub 4 minutes ago.&quot;

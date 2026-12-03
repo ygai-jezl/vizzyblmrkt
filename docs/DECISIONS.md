@@ -63,16 +63,19 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
      request's merge commit checks are read until they settle, 24 hours at most.
    - **In this copy:** a GitHub compare of the merge commit with the commit this copy runs, and
      only that commit: once this copy counts another, the step holds where it was (or at Merged)
-     until a compare with the new one answers. A held step waits on that compare whatever the pull
-     request's age, so a hold always ends.
+     until a compare with the new one answers. Code last seen here waits on that compare whatever
+     the pull request's age, so a hold always ends, and a line resting at In this copy or On for
+     users never says so for a commit no compare placed the code in.
    - **On for users:** the code is in this copy, and every switch the task names is a real switch
      here and is on. A pull request with no switch link counts as none, so it is On for users once
      the code is here. A switch held for some brands reads On for users, for brands that have it.
    - **Measured:** Work v1's read of the measure's check.
 
    A task with several pull requests is at the least advanced open or merged one; a closed one is
-   left out of the step. A pull request from any repo but this copy's own ends at Merged. A GitLab
-   merge request stays a link.
+   left out of the step. GitHub lets a closed pull request be reopened, so its pull is read until it
+   merges, and one not seen closed in a run holds the step below In this copy as a hold does. A
+   pull request from any repo but this copy's own ends at Merged. A GitLab merge request stays a
+   link.
 2. **One copy reports what it knows.** "This copy" is the backend serving the page. It learns its
    commit at build time, from `.build-commit` (repo, commit and branch), else from git, else not at
    all, and `next.config.ts` bakes that in as `BUILD_*`, read only by
@@ -85,8 +88,11 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    upload keeps. A new commit or switch value counts once two lane runs see it, and the values a
    run reads when the lane comes back (decision 7) are a baseline. A switch the build's
    `apphosting.yaml` doesn't list reads not here, one more value: the copy keeps every switch
-   tasks name, listed or not and never read unlisted, so a build that adds or drops one moves it
-   on two readings too, and an instance still on the build before never flips it. A switch counts
+   named by tasks that link a pull request in its own repo (the only ones whose switches the line
+   reads), listed or not and never read unlisted, so a build that adds or drops one moves it on two
+   readings too, and an instance still on the build before never flips it. Each name is kept 30
+   days from when a task last asked about it, and at most 200 are, those asked longest ago dropped
+   first. A switch counts
    on only on a reading of the commit counted with it, so on always comes from a build that lists
    it, and on leaves once two readings in a row aren't on. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
    control database, holding no person data. One backend per database: two backends sharing one
@@ -97,12 +103,13 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    organisation's share left waits just after the run in its place in that order, ahead of the
    tasks it read, and one the run's own limits left keeps its due time. Open pull requests are read
    every run, once a day on a task Done or Dropped more than 30 days ago (so pull requests left open
-   on finished tasks don't spend their organisation's 10 reads), and a merged one until its checks
+   on finished tasks don't spend their organisation's 10 reads), a closed one with every read of its
+   task and once a day on its own while it keeps its title, and a merged one until its checks
    settle. Where a merged pull request's code is (a
    compare once for each new commit this copy runs) is read while the line watches it: for 90 days
    after the merge while it waits for this copy or a switch, for 30 days from the latest time the
-   task went On for users (read every third run), and whenever its code holds the step, whatever
-   its age. Reads and due times are planned from one watch (`watchOf`). Every read sends its ETag,
+   task went On for users (read every third run), and for code last seen here whatever its age
+   (past its watch, at the line's daily look). Reads and due times are planned from one watch (`watchOf`). Every read sends its ETag,
    so an unchanged answer costs no rate limit. **Check now** (`POST /api/admin/work/delivery`) reads
    one task within 8 seconds, once a minute per task and 30 times an hour per organisation, and is
    refused with no GitHub call while GitHub has asked to slow down. The lane logs `open=` so we can
@@ -129,7 +136,8 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    one more compare that can't say (decision 7): code no compare placed reads
    `{ state: unknown, why: compare_off }`, and the line says "GitHub won't compare commits in this
    repository without code access, so the line stops at Merged." Code a compare placed keeps where
-   it was, with that why, since a 403 can also be a rate limit GitHub sends without a retry time.
+   it was, with that why and no such note, since a 403 can also be a rate limit GitHub sends
+   without a retry time, and the compare is asked again (decision 7).
    The compare's body is read as a
    stream and cancelled once its status and its two counts are parsed, or at 64 KB (then unknown);
    it is never logged or kept, and only the status and the two counts are. New Apps
@@ -149,12 +157,13 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    never a repository or a title.
 7. **Rows only from a base, and no Review kind.** One rule decides every row: a move is evidence
    only from a base, a pull request's reading seen whole since the lane last came back. Seen whole
-   (`seenAt`) means GitHub answered all the line needs (an open pull request's or a draft's pull; a
-   merged one's merge commit checks while due and a compare with the commit this copy runs that said
-   here or not yet), or there was nothing to ask, and where its code is was said for that commit.
-   Code last compared with another commit isn't seen whole, even when nothing asks for the new
-   commit's compare (past the line's watch, decision 3), so a rollout or rollback during a gap is
-   never read as a base that way. The lane comes back with any read whose copy can't show the lane
+   (`seenAt`) means GitHub answered all the line needs (the pull of one not merged, closed
+   included; a merged one's merge commit checks while due and a compare with the commit this copy
+   runs that said here or not yet), or there was nothing to ask, and where its code is was said for
+   that commit. Code last compared with another commit isn't seen whole, even when nothing asks for
+   the new commit's compare (code not here, past the line's watch, decision 3), so a rollout or
+   rollback during a gap is never read as a base that way. Code last seen here is compared with each
+   commit whatever its age, so after a gap it is seen whole again and its moves write rows. The lane comes back with any read whose copy can't show the lane
    ran within the last day: its first run after it stopped for more than a day (the switch off, or
    a rollback), a read with no copy document at all (the first run ever, a document lost,
    unreadable or under another backend's id, or a copy read that failed), and a Check now or a run
@@ -182,9 +191,13 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
      switch readings are too.
 
    A reading that can't say (this copy's commit unknown, a compare GitHub couldn't answer, refused,
-   `compare_off`, or whose answer couldn't be read, `compare_unreadable`) keeps where the code was
-   with why, and the pull
-   request isn't seen whole again until a compare answers. Nor does it move the step: code last
+   `compare_off`, or whose answer couldn't be read, `compare_unreadable`) keeps where a compare last
+   placed the code and that compare's commit (`comparedWith`) with why, and the pull request isn't
+   seen whole again until a compare answers. A compare that couldn't say keeps its own commit apart
+   (`triedWith`) and is asked again an hour on, then once a day while it can't say for that commit
+   (`retryAt`), or at once by Check now, so a `left_this_copy` row always names the commit the code
+   was placed in. A closed pull request reopened moves the step back and writes no row; a merge
+   read straight from a closed reading is a move from it. Nor does it move the step: code last
    seen here in another commit (this copy counted a new one and no compare with it answered: the
    read failed, was cut short or left, or couldn't say), or through a reading that can't say,
    holds the task's step where it was, or at Merged, until a compare with the commit this copy runs
@@ -212,9 +225,10 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
     (and its stamp) is cleared 30 days after access ends (`no_app`, `classic`, `not_installed`,
     `permission`) or GitHub stops finding it (`not_found`), or at once when the brand that read it
     no longer works under the task's organisation. A line with nothing more to read on GitHub
-    (closed, merged and settled, or past its watch) still looks at access once a day while it keeps
-    a title, from what YouGrow keeps and with no GitHub call (unless its code holds the step,
-    decision 1), and stops once no title is kept. A description is read only for its `Work task:`
+    (merged and settled, or past its watch) still looks at access once a day while it keeps a
+    title, from what YouGrow keeps and with no GitHub call (unless this copy counted a commit its
+    code last seen here wasn't compared with, decision 3), and stops once no title is kept. A closed
+    pull request is read on GitHub once a day while it keeps a title (decision 1). A description is read only for its `Work task:`
     line, then dropped; an author, comments or code are never read.
 
 ### Switch
@@ -231,15 +245,26 @@ copy's own repo, with the build's repo as the fallback.
 
 - A line runs up to about 20 minutes behind (10 minute runs plus two readings) while its
   organisation's due reads fit its 10 a run. Each counted commit makes every own repo line in its
-  watch due for its own compare, so after a rollout an organisation with more such lines catches up
-  10 a run, its open pull requests in the same queue: about a run for each 10 of them, hours for a
-  few hundred. A dev copy that rolls out on every merge keeps a busy organisation behind through
+  watch due for its own compare, and every line whose code was last seen here, whatever its age,
+  at its next daily look, so after a rollout an organisation with more such lines catches up 10 a
+  run, its open pull requests in the same queue: about a run for each 10 of them, hours for a few
+  hundred. A dev copy that rolls out on every merge keeps a busy organisation behind through
   the day. One compare of the copy's old commit with its new one, carried to every pull request
   seen here in the old one, would make that one call; it is a later piece. Each copy polls on its
   own, so a dev copy and a live copy each spend their own GitHub calls.
 - A pull request left open on a task Done or Dropped more than 30 days ago is read once a day, so a
   merge there shows within a day, not within minutes, unless Check now reads it.
-- A finished line keeps one look a day, with no GitHub call, for as long as it keeps a title, so
+- A line past its watch compares code last seen here with a newly counted commit only at its
+  daily look, so for up to a day after a rollout or rollback it may still say In this copy or On
+  for users for the commit before, unless Check now reads it. A line whose title was cleared has
+  no look, and keeps its step.
+- A closed pull request is read with every read of its task and once a day on its own while it
+  keeps a title, each read with its ETag and counted in its organisation's 10 a run, so a task that
+  replaced one pull request with another reads both. A reopen shows at the next read, within a
+  day. One that can't be read any more (access to its repo ended) holds the task below In this
+  copy, as it may have been reopened, until it can be read again or is unlinked.
+- A finished line keeps one look a day, with no GitHub call (a closed pull request on it is read,
+  above), for as long as it keeps a title, so
   each region's due list holds a look a day for every finished task with a title. Clearing titles
   when a brand's GitHub connection drops the repo or the brand leaves the organisation, then
   stopping the look, is a later piece.
@@ -253,10 +278,9 @@ copy's own repo, with the build's repo as the fallback.
   from one a build dropped while its code still reads it, which does leave the feature off.
 - A merged pull request whose compare can't say (a private repository, a commit GitHub doesn't
   have, an answer that couldn't be read, a copy that doesn't know its commit) isn't seen whole, so
-  after a gap it writes no rows until a compare answers. Nor is one past its watch whose code was
-  last compared with another commit than this copy's: after a gap that changed the commit, its
-  line writes no row (an Off for users included) until its code holds the step and that compare
-  answers.
+  after a gap it writes no rows until a compare answers, asked again an hour on and then once a
+  day. Nor is one past its watch whose code isn't here and was last compared with another commit
+  than this copy's: it waits no longer, and stays at Merged.
 - A read with no copy document (its copy read failed, or the document was lost and no run has
   written it again) writes no row and moves no check, even for a move made while the lane ran: it
   can't tell a gap from none. It reads this copy's commit and switches from the build as they are,

@@ -35,7 +35,7 @@ export default function ConnectYourCodeDocs() {
                 [
                   "Can",
                   "",
-                  "Read the number, title, state, branch, commit ids and check results of pull requests linked to a Work task: about every 10 minutes while they are open, and after a merge its checks and whether this copy of YouGrow runs it, for up to 90 days.",
+                  "Read the number, title, state, branch, commit ids and check results of pull requests linked to a Work task: about every 10 minutes while they are open, once a day after they close, and after a merge its checks and whether this copy of YouGrow runs it, for up to 90 days and then with each update of this copy for as long as it runs it.",
                 ],
               ] as Array<[string, string, string]>)
             : []),

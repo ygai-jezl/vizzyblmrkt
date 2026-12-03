@@ -44,16 +44,16 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  *   closed), its merge checks, or where its code is (a rollout or rollback that brings it in or
  *   takes it out), all three for a pull request linked, and the task for a switch, a switch named
  *   or no longer named, a link, a hold for some brands or the task leaving or reaching Done. A read
- *   after the lane came back that sees a pull request whole (all the line needs: an open one's pull,
- *   a merged one's due checks and a compare that said where its code is) clears its taints, and one
+ *   after the lane came back that sees a pull request whole (all the line needs: the pull of one not
+ *   merged, a merged one's due checks and a compare that said where its code is) clears its taints, and one
  *   that answers only some parts (its pull, its checks, a compare that said) clears those parts'.
  *   Where a merged pull request's code is clears only for a compare with the commit the oracle
  *   counts (the build's, for a read with no document), and the task's only for a read of the
  *   switches as the oracle counts them. Whether a compare said where the code is is the oracle's
  *   own mark, never the line's note of why it couldn't, and it holds only for the commit it compared
  *   with: a merged pull request whose last compare that said was with another commit than the one
- *   the read runs (past the line's watch, where it asks nothing) isn't seen whole, whatever the line
- *   asks. Any row about a tainted part of a pull request, any On or
+ *   the read runs (code not here past the line's watch, where it asks nothing) isn't seen whole,
+ *   whatever the line asks. Any row about a tainted part of a pull request, any On or
  *   Off for users row, a moved check or On for users kept as observed while the task or a linked
  *   pull request holds a taint, fails (a). A pull request the line drops (no longer linked) starts
  *   again when linked again.
@@ -108,7 +108,8 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  * - Past the line's watch (ADR-0038 decision 3): a merge 88 days old that a gap or the sequence
  *   takes past 90 days, and a month passing with the lane running throughout (this copy recorded,
  *   the task not read, as for a brand suspended meanwhile), which takes On for users past its 30
- *   days. A merged pull request then asks no compare for a new commit until its code holds the step.
+ *   days. A merged pull request whose code isn't here then asks no compare for a new commit, while
+ *   code last seen here is compared with each commit whatever its age.
  * - Builds whose apphosting.yaml lists different switches: a rollout that adds S2 (a feature's
  *   switch arriving with its code), a rollback that drops it, and a lane run served by an instance
  *   still on the build before the last rollout or rollback, as during any rollout.
@@ -1786,7 +1787,7 @@ const UNSAID_SETUPS: Setup[] = [
 
 /**
  * Past the line's watch (ADR-0038 decision 3): a merge 90 days old, and On for users 30 days from
- * the latest time it went on, ask no compare for a new commit unless the code holds the step. No
+ * the latest time it went on, ask no compare for a new commit unless the code was last seen here. No
  * other setup lives long enough to reach either.
  */
 const MERGED_88_DAYS = (): PrWorld => ({ state: "merged", mergedAt: T0 - 88 * DAY, checks: "passing" });

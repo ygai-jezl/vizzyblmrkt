@@ -31,13 +31,17 @@ import {
  *   another repo stops at Merged. Switches are read only once a pull request in this copy's own
  *   repo was read through the brand's own App, never from a link's name alone.
  * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
- *   left out of the step, and one never read keeps the task short of In this copy.
+ *   left out of the step, and one never read keeps the task short of In this copy. GitHub lets a
+ *   closed pull request be reopened, so its pull is read until it merges, and one not seen closed
+ *   this run holds the step as below.
  * - In this copy is about the commit this copy runs as counted, never another: code last seen here
  *   in an earlier commit (this copy counted a new one, or a read with no copy document compared with
  *   the build's), or through a reading that can't say, holds the step where it was, or at Merged,
  *   until a compare with this copy's commit answers. It never moves the task into In this copy or On
  *   for users, so an on_for_users row always names a commit a compare said holds every pull request.
- *   A held step waits on that compare whatever the pull request's age, so a hold always ends.
+ *   Code last seen here waits on that compare whatever the pull request's age, so a hold always
+ *   ends, and a line resting at In this copy or On for users is never left there for a commit no
+ *   compare placed the code in.
  * - Evidence, one rule: a move is evidence only from a base, a reading seen whole since the lane
  *   last came back. The lane comes back (resumedAt) with any read whose copy can't show the lane ran
  *   within the last day (copy.ts laneStopped): its first run after it stopped for more than a day
@@ -50,11 +54,12 @@ import {
  *   return counts it: the build's commit and switches as they are, never the document's count from
  *   before the gap.
  *   Seen whole (seenAt): GitHub answered all the line needs, or there was nothing to ask, and where
- *   the code is was said for the commit this copy runs. An open pull request or a draft needs only
- *   its pull; a merged one its merge commit's checks while due and a compare with that commit that
- *   said here or not yet. Code last compared with another commit isn't seen whole, even when
- *   nothing asks for the new commit's compare (past the line's watch), so a gap's rollout or
- *   rollback is never read as a base that way.
+ *   the code is was said for the commit this copy runs. One not merged (open, a draft, or closed)
+ *   needs only its pull; a merged one its merge commit's checks while due and a compare with that
+ *   commit that said here or not yet. Code last compared with another commit isn't seen whole, even
+ *   when nothing asks for the new commit's compare (code not here, past the line's watch), so a
+ *   gap's rollout or rollback is never read as a base that way. Code last seen here is compared
+ *   with each commit, so after a gap it is seen whole again and its moves write rows.
  *   - A pull request's rows need its own reading to be a base: until it is seen whole (for the
  *     first time, or for the first time since the gap) its readings write none, however many runs
  *     that takes (a read that failed, was cut short or was left, or a compare that couldn't say,
@@ -69,24 +74,31 @@ import {
  *   on or off for users), never one per push: pushes only add to a counter. Off for users needs
  *   evidence: a switch seen going off (or gone, once the build this copy counts no longer lists
  *   it), or the code seen leaving this copy. A reading that can't say (this copy's commit unknown,
- *   a compare GitHub can't answer, refuses or whose answer couldn't be read) keeps where the code
- *   was, with why, until a compare answers, so a refusal stops at Merged only for code no compare
- *   placed; a compare due that wasn't read (the read failed, was cut short or was left) keeps it
- *   too, compared with the commit it was.
+ *   a compare GitHub can't answer, refuses or whose answer couldn't be read) keeps where a compare
+ *   last placed the code and that compare's commit (comparedWith), with why, until a compare
+ *   answers, so a refusal stops at Merged only for code no compare placed, and a left_this_copy row
+ *   names the commit the code was placed in. A compare that couldn't say keeps its own commit apart
+ *   (triedWith) and is asked again an hour on, then once a day while it can't say for that commit,
+ *   or at once by Check now. A compare due that wasn't read (the read failed, was cut short or was
+ *   left) keeps where the code was too, compared with the commit it was. A closed pull request
+ *   reopened moves the step back and writes no row; a merge read straight from a closed reading is
+ *   a move.
  * - What the line watches (watchOf), planned from the task as stored by the lane and the line alike:
  *   open pull requests every run (once a day on a task Done or Dropped more than 30 days ago, so
- *   one left open on a finished task doesn't spend its organisation's reads), a merged one's merge
+ *   one left open on a finished task doesn't spend its organisation's reads), a closed one with
+ *   every read of its task and once a day on its own while it keeps its title, a merged one's merge
  *   commit checks until they settle, and where its code is (a compare once for each commit this
  *   copy counts) for 90 days after the merge, or for 30 days from the latest time the task went On
- *   for users for code here on a task On for users, and whenever it holds the step, whatever its
- *   age. A pull request GitHub can't find is tried once a day for 30 days, then left until Check now
- *   or a new link reads it.
+ *   for users for code here on a task On for users (read every third run), and for code last seen
+ *   here whatever its age (past its watch, at the daily look). A pull request GitHub can't find is
+ *   tried once a day for 30 days, then left until Check now or a new link reads it.
  * - A measure's check that isn't due moves to look from On for users, once, in the same write as the
  *   on_for_users row, and only ever later.
  * - A pull request's title (and its stamp) is cleared 30 days after access to it ends or GitHub
  *   stops finding it, or at once when the brand that read it no longer works under the task's
  *   organisation. A line with nothing more to read on GitHub still looks at access once a day while
- *   it keeps a title, with no GitHub call.
+ *   it keeps a title, with no GitHub call unless this copy counted a commit its code last seen here
+ *   wasn't compared with.
  */
 
 const MINUTE = 60_000;

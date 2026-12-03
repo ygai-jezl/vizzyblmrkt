@@ -40,6 +40,7 @@ from .tools.journey_style import get_journey_email_style, set_journey_email_styl
 from .tools.brand_map import get_brand_map, suggest_brand_map
 from .tools.brand_notes import get_brand_notes, suggest_brand_notes
 from .tools.competitors import get_competitors
+from .tools.publishers import get_publishers
 from .tools.search import search_brand
 from .tools.results import get_email_results, get_post_results
 from .tools.connectors import get_connected_numbers, get_number_suggestions, list_connections, read_connected_live
@@ -82,6 +83,7 @@ root_agent = LlmAgent(
     # get_brand_map/suggest_brand_map read the brand map and file suggestions an admin
     # accepts; get_brand_notes/suggest_brand_notes read What we've seen and file suggested
     # notes in the person's own words; get_competitors reads Brand › Competitors (read only);
+    # get_publishers reads Brand › Who we watch › Publishers, counts only (read only);
     # search_brand searches everything the brand wrote, by words and meaning (read only);
     # get_email_results/get_post_results read how emails and posts did, each number explained;
     # list_connections/read_connected_live read connected data (Cloudflare, Search Console,
@@ -127,6 +129,7 @@ root_agent = LlmAgent(
         get_brand_notes,
         suggest_brand_notes,
         get_competitors,
+        get_publishers,
         search_brand,
         get_email_results,
         get_post_results,

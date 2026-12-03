@@ -583,9 +583,9 @@ const gatesKey = () => [isOneViewEnabled(), isInvitesEnabled(), isConnectorsEnab
  * Every measure the brand holds now, or why not: one row per measure, and per launch or product for
  * theirs. Kept docs only for a tool, so it never calls a provider. productUsers is listed only for a
  * product whose active people can't be counted. Kept per brand for 60 seconds (not when a read
- * failed, and not when a test passes its own reads).
+ * failed, and not when a test passes its own reads); `fresh` reads again and keeps the new answer.
  */
-export async function availableMeasures(r: MeasureReader, opts: { keys?: readonly MeasureKey[] } = {}): Promise<AvailableMeasure[]> {
+export async function availableMeasures(r: MeasureReader, opts: { keys?: readonly MeasureKey[]; fresh?: boolean } = {}): Promise<AvailableMeasure[]> {
   const d = r.deps;
   let store: Map<string, { at: number; list: AvailableMeasure[] }> | null = null;
   if (!(d.weekly || d.monthly || d.launches || d.catalog || d.manifestOf || d.live)) {
@@ -596,7 +596,8 @@ export async function availableMeasures(r: MeasureReader, opts: { keys?: readonl
   const t = r.now.getTime();
   const hit = store?.get(key);
   let list: AvailableMeasure[];
-  if (hit && t >= hit.at && t - hit.at < MEMO_MS) list = hit.list;
+  // `fresh`: read again now (a tool was just connected or shared in another tab), and keep that.
+  if (hit && !opts.fresh && t >= hit.at && t - hit.at < MEMO_MS) list = hit.list;
   else {
     list = (await Promise.all(MEASURES.map((e) => rowsOf(r, e).catch((): AvailableMeasure[] => [])))).flat();
     if (store && !list.some((a) => a.state === "unreadable")) store.set(key, { at: t, list });

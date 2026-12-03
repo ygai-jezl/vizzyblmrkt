@@ -48,6 +48,9 @@ import { PERSON_ONLY_HEADERS } from "@/lib/crm/paste/columns";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
+import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEEDS, THEIR_OWN_RESEARCH, namesLine, readsMonthText } from "@/lib/publishers/words";
+import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
+import { watchByPlanText } from "@/lib/plans/catalog";
 import { WORK_COPY } from "@/lib/work/screenWords";
 import { alreadyAddedLine } from "@/lib/work/suggestion";
 import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages";
@@ -123,6 +126,12 @@ vi.hoisted(() => {
   process.env.COMPETITOR_ARTICLES_ENABLED = "true";
   process.env.COMPETITOR_ARTICLES_PLANNING_ENABLED = "true";
   process.env.COMPETITOR_COVERAGE_ENABLED = "true";
+  // Publishers: Brand › Who we watch and its section on Your brand, with Suggested publishers.
+  process.env.PUBLISHERS_ENABLED = "true";
+  // Publisher reads: the articles on your subjects read in full, in the same section.
+  process.env.PUBLISHER_ARTICLES_ENABLED = "true";
+  // Suggested publishers: where they come from, and Dismiss, in the same section.
+  process.env.PUBLISHER_SUGGEST_ENABLED = "true";
   process.env.BLOG_DATES_ENABLED = "true";
   process.env.BLOG_FRESHNESS_ENABLED = "true";
   process.env.BLOG_REFRESH_ENABLED = "true";
@@ -148,6 +157,8 @@ vi.hoisted(() => {
   process.env.CONNECTORS_SHARING_ENABLED = "true";
   // Brands in your organisation (Connectors 3 group 4) needs plans on too.
   process.env.ORGANISATION_JOIN_ENABLED = "true";
+  // Watch limits per plan: Your brand and Plan and usage say each plan's numbers.
+  process.env.WATCH_LIMITS_ENABLED = "true";
   process.env.PASSWORD_SIGNIN_ENABLED = "true";
   process.env.LAUNCH_IDEAS_ENABLED = "true";
   // Work and Vizzy's Work tools (ADR-0020): /help/work, and Work's lines on Review and approvals.
@@ -1153,6 +1164,78 @@ describe("Search", () => {
     vi.unstubAllEnvs();
   });
 
+  it("names the card Who we watch on Your brand and explains Publishers, only with PUBLISHERS_ENABLED on", () => {
+    const md = () => docToMarkdown(HELP_BODIES["your-brand"]!({}), "https://app.example.com");
+    const on = md();
+    expect(on).toContain("## Watch publishers in your field");
+    expect(on).toContain("Brand › Who we watch");
+    expect(on).toContain(`**${NO_FEED_MESSAGE}**`);
+    expect(on).toContain("we look again 6 hours later");
+    expect(on).toContain("until it has 30 days of its own posts");
+    // The form's own words.
+    expect(on).toContain("**Name (optional)**");
+    expect(on).toContain(`**${NOT_SORTED}**`);
+    // With the watch limits on: the plans' numbers and the line saying what the signals need.
+    expect(on).toContain(`How many publishers you can watch at once depends on your plan: ${watchByPlanText("publishers", "watched")}.`);
+    expect(on).toContain(SIGNAL_NEEDS[1]);
+    vi.stubEnv("PUBLISHERS_ENABLED", "");
+    const off = md();
+    expect(off).not.toContain("publishers");
+    expect(off).not.toContain("Who we watch");
+    expect(off).toContain("Brand › Competitors");
+    vi.unstubAllEnvs();
+  });
+
+  it("explains publisher reads on Your brand and Plan and usage, only with PUBLISHER_ARTICLES_ENABLED on", () => {
+    const md = () => docToMarkdown(HELP_BODIES["your-brand"]!({}), "https://app.example.com");
+    const plan = () => docToMarkdown(HELP_BODIES["plan-and-usage"]!({}), "https://app.example.com");
+    const on = md();
+    // The screens' own words, quoted exactly.
+    expect(on).toContain(`**${readsMonthText(14, 20)}**`);
+    expect(on).toContain(`**${namesLine(0, [{ name: "Heel Clinic", times: 3 }])}**`);
+    expect(on).toContain("**This month: 212 posts, 14 on your subjects, 14 articles read**");
+    expect(on).toContain(`**${THEIR_OWN_RESEARCH}**`);
+    expect(on).toContain(`**${NO_SOURCE_NAMED}**`);
+    expect(on).toContain(`**${NONE_READ_YET}**`);
+    expect(on).toContain("**What they wrote**");
+    expect(on).toContain("never its text");
+    expect(on).toContain(`Each month we read up to the number your plan allows: ${watchByPlanText("publishers", "reads")}.`);
+    expect(on).toContain("Stopping watching a publisher doesn't give its reads back.");
+    expect(on).toContain("a page we have to read again uses another");
+    // Without the watch limits, the number every brand gets.
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    expect(md()).toContain("Each month we read up to 80, unless whoever runs your copy of YouGrow sets another number for your brand.");
+    expect(md()).not.toContain("your plan allows");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    expect(plan()).toContain("publisher articles read");
+    expect(plan()).toContain(`And how many of their articles are read each month: ${watchByPlanText("publishers", "reads")}, shown as Publisher articles read.`);
+    vi.stubEnv("PUBLISHER_ARTICLES_ENABLED", "");
+    const off = md();
+    expect(off).toContain("## Watch publishers in your field");
+    for (const gone of ["What they wrote", "Reads used this month", THEIR_OWN_RESEARCH]) expect(off).not.toContain(gone);
+    expect(plan()).not.toContain("publisher articles read");
+    expect(plan()).not.toContain("And how many of their articles are read each month");
+    vi.unstubAllEnvs();
+  });
+
+  it("says where suggested publishers come from, and Dismiss, only with PUBLISHER_SUGGEST_ENABLED on", () => {
+    const md = () => docToMarkdown(HELP_BODIES["your-brand"]!({}), "https://app.example.com");
+    const on = md();
+    expect(on).toContain("Under **Suggested** we suggest up to 10 publishers you could watch");
+    expect(on).toContain("If we couldn't read your AI answers tool, we try again the next day, and keep its last numbers for up to 3 weeks.");
+    expect(on).toContain("**AI answers cite it 9 times for your monitored prompts**");
+    expect(on).toContain(`**${WATCH_AS_PUBLISHER}**`);
+    expect(on).toContain("Press **Dismiss** and it is never suggested again.");
+    expect(on).toContain(`**${NO_SUGGESTIONS}**`);
+    vi.stubEnv("PUBLISHER_SUGGEST_ENABLED", "");
+    const off = md();
+    expect(off).toContain("## Watch publishers in your field");
+    expect(off).not.toContain("we suggest up to 10 publishers");
+    expect(off).not.toContain(WATCH_AS_PUBLISHER);
+    expect(off).not.toContain(NO_SUGGESTIONS);
+    vi.unstubAllEnvs();
+  });
+
   it("says on Languages that decks stay in English for now, only while the Raise kit is on", () => {
     const md = (raiseKit: boolean) => docToMarkdown(HELP_BODIES.languages!({ raiseKit }), "https://app.example.com");
     expect(md(true)).toContain("Decks and lender packs from the [Raise kit](https://app.example.com/help/raise-kit.md) are in English for now, whatever your language.");
@@ -1967,10 +2050,10 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
       "Never put keys, passwords or anyone's personal details in a session note.",
       "Hearth Bakery",
       // The hook: its install line (the third Claude Code line), the settings it changes, uninstall and the cloud.
-      "`npx -y @yougrowai/node@0.6.1 work-hook install https://your-yougrow-address`",
+      "`npx -y @yougrowai/node@0.6.2 work-hook install https://your-yougrow-address`",
       "`~/.claude/settings.json`",
-      "`npx -y @yougrowai/node@0.6.1 work-hook uninstall`",
-      "`npx -y @yougrowai/node@0.6.1 work-hook entries --cloud`",
+      "`npx -y @yougrowai/node@0.6.2 work-hook uninstall`",
+      "`npx -y @yougrowai/node@0.6.2 work-hook entries --cloud`",
       "`YOUGROW_WORK_URL`",
       // Sessions named after their chat (WORK_SESSION_TITLES_ENABLED): what is kept, where it shows, and on every key.
       "its name, who ran it",
@@ -1994,7 +2077,7 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     ]) {
       expect(part, words).toContain(words);
     }
-    expect(connectLines("claude_code", workKeyUrls("")).hookLine).toBe("npx -y @yougrowai/node@0.6.1 work-hook install https://your-yougrow-address");
+    expect(connectLines("claude_code", workKeyUrls("")).hookLine).toBe("npx -y @yougrowai/node@0.6.2 work-hook install https://your-yougrow-address");
     // The plan's quoted lines, in the app's own words.
     expect(STOPPED_LINES.key_revoked).toBe("Work isn't recording this chat: the Work key on this computer was revoked. Make a new one on Work keys.");
     expect(SESSION_AGENT_LINES.notLinked(76)).toBe("This session isn't linked to a task yet. If it works on #76, call link_session.");

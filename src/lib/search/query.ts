@@ -14,7 +14,7 @@ import { isSearchEnabled } from "./flags";
 import { findsPeopleKinds } from "./peopleKinds";
 import { rerank } from "./rerank";
 import { queryTerms, reciprocalRankFusion, wordsQueries } from "./text";
-import { isPeopleSearchKind, PEOPLE_SEARCH_KINDS, SEARCH_KINDS, shownToPeople, type IndexKind, type RankedChunk, type SearchKind, type SearchStore } from "./types";
+import { isPeopleSearchKind, isSearchKind, PEOPLE_SEARCH_KINDS, SEARCH_KINDS, shownToPeople, type IndexKind, type RankedChunk, type SearchKind, type SearchStore } from "./types";
 
 /**
  * One brand's search: by words (the whole query, then each key term, because Firestore's text
@@ -57,9 +57,10 @@ export type BrandHit = SearchHit & { kind: SearchKind };
 /**
  * Whether a hit is of what the brand wrote. A caller that puts hits in a prompt keeps only these:
  * it searches with no viewer, so it never gets people's words anyway, and this says so in its code.
+ * Nor what the press wrote (NAMED_SEARCH_KINDS), which comes only to a search that names it.
  */
 export function isBrandHit(h: SearchHit): h is BrandHit {
-  return !isPeopleSearchKind(h.kind);
+  return isSearchKind(h.kind);
 }
 
 export interface SearchResult {

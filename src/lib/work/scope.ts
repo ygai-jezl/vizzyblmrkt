@@ -110,11 +110,26 @@ export interface WorkScope {
 
 export type ScopeRefusal = "signed_out" | "no_brand" | "no_organisation";
 
+/**
+ * The brand as Work sees it, with the repositories its git connections may be used for: the ones
+ * an admin selected on a token connection (`repos`), and on a GitHub App connection the ones the
+ * install had when it was linked (`seenRepos`, ADR-0030), which is the only list an App connection
+ * keeps. Each repository once, by its path ignoring case. A legacy token connection with no
+ * selection, or an App connection linked before the list existed, adds none: Work never guesses.
+ */
 export function brandOf(t: Tenant): WorkBrand {
   const repos: WorkBrand["repos"] = [];
+  const seen = new Set<string>();
+  const add = (provider: "github" | "gitlab", fullPath: string) => {
+    const key = `${provider}:${fullPath.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    repos.push({ provider, fullPath });
+  };
   for (const [provider, conn] of Object.entries(t.gitConnections ?? {})) {
     if (provider !== "github" && provider !== "gitlab") continue;
-    for (const r of conn.repos ?? []) repos.push({ provider, fullPath: r.fullPath });
+    for (const r of conn.repos ?? []) add(provider, r.fullPath);
+    if (provider === "github" && conn.kind === "app") for (const r of conn.seenRepos?.repos ?? []) add(provider, r.fullPath);
   }
   return { id: t.id, name: t.tenantName, region: t.region, timeZone: zoneOf(t.timeZone), repos };
 }

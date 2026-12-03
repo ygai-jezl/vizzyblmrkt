@@ -64,7 +64,16 @@ export type ApiDeps = StepDeps & CoverageDeps & { limit?: typeof isRateLimited }
 const noStore = { "cache-control": "no-store" };
 
 function fail(r: Extract<Result<unknown>, { ok: false }>): Response {
-  return NextResponse.json({ error: r.error, ...(r.id ? { id: r.id } : {}), ...(r.issues ? { issues: r.issues.slice(0, 5) } : {}) }, { status: r.status });
+  return NextResponse.json(
+    {
+      error: r.error,
+      ...(r.id ? { id: r.id } : {}),
+      ...(r.issues ? { issues: r.issues.slice(0, 5) } : {}),
+      // too_many with a brand or plan limit: the page says it ("You can watch up to 3 competitors on your plan.").
+      ...(r.limit !== undefined ? { limit: r.limit, from: r.from } : {}),
+    },
+    { status: r.status },
+  );
 }
 
 function invalid(issues: { path: PropertyKey[]; message: string }[]): Response {

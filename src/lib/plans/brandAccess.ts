@@ -1,8 +1,9 @@
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { activePlanOf, INCLUDED_IN_EVERY_PLAN } from "./catalog";
-import { isAiCreditsEnabled, isPlansEnabled } from "./flags";
+import { activePlanOf, INCLUDED_IN_EVERY_PLAN, planIncludes } from "./catalog";
+import { isAiCreditsEnabled, isPlansEnabled, watchLimitsSwitch } from "./flags";
+import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
 
 /**
  * Which brands may use a feature that costs money to run. Each feature also has its own switch;
@@ -14,7 +15,10 @@ import { isAiCreditsEnabled, isPlansEnabled } from "./flags";
  *      plan says.
  *   2. A brand's own grant adds a feature its plan lacks.
  *   3. With PLANS_ENABLED, the plan its organisation is on (the brand's `orgPlan` copy,
- *      src/lib/plans/catalog.ts) decides.
+ *      src/lib/plans/catalog.ts) decides. With WATCH_LIMITS_ENABLED too, a plan whose watch block
+ *      lets a brand watch competitors includes Competitors and Competitor articles, and one that
+ *      lets it watch publishers includes Publishers (planIncludes), so Free and Pro may use them
+ *      within their watch limits.
  *   4. Otherwise the brand may use it. No plan, or an unknown plan, means open.
  *
  * With PLANS_ENABLED off and GRANTED_ONLY_FEATURES empty, every brand may use every feature (a
@@ -48,6 +52,8 @@ export const METERED_FEATURES = [
   "waitlist_voice",
   "voice_insights",
   "work_keys_write",
+  "publishers",
+  "publisher_articles",
 ] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
 
@@ -63,9 +69,19 @@ export type CreditCheckedFeature = (typeof CREDIT_CHECKED_FEATURES)[number];
 
 const isCreditChecked = (f: MeteredFeature): f is CreditCheckedFeature => (CREDIT_CHECKED_FEATURES as readonly string[]).includes(f);
 
-/** The metered features in force: the four checked with AI credits only while those are on. Plan and usage and the dry runs list these. */
-export function meteredFeaturesInForce(creditsOn: boolean = isAiCreditsEnabled()): MeteredFeature[] {
-  return METERED_FEATURES.filter((f) => creditsOn || !isCreditChecked(f));
+/**
+ * The metered features in force: the four checked with AI credits only while those are on,
+ * Publishers only while PUBLISHERS_ENABLED is on, and Publisher articles only while
+ * PUBLISHER_ARTICLES_ENABLED is on, so a copy without them lists, moves and dry runs plans exactly
+ * as before. Plan and usage, the plan move dry runs (set-plan, move-brand, backfill) and Bring in
+ * list these.
+ */
+export function meteredFeaturesInForce(
+  creditsOn: boolean = isAiCreditsEnabled(),
+  publishersOn: boolean = isPublishersEnabled(),
+  publisherArticlesOn: boolean = isPublisherArticlesEnabled(),
+): MeteredFeature[] {
+  return METERED_FEATURES.filter((f) => (creditsOn || !isCreditChecked(f)) && (publishersOn || f !== "publishers") && (publisherArticlesOn || f !== "publisher_articles"));
 }
 
 /** The features this deployment keeps for granted brands. */
@@ -80,32 +96,47 @@ export function grantedOnlyFeatures(): Set<string> {
 
 type AccessFields = Pick<Tenant, "grantedFeatures" | "orgPlan">;
 
-/** Whether a brand may use the feature, with plans on or off as given. Pure (reads the settings). */
-export function mayUseWith(tenant: AccessFields | null | undefined, feature: MeteredFeature, plansOn: boolean): boolean {
+/**
+ * Whether a brand may use the feature, with plans and the watch limits on or off as given. The
+ * watch limits need plans; unset, they follow WATCH_LIMITS_ENABLED. Pure (reads the settings).
+ */
+export function mayUseWith(
+  tenant: AccessFields | null | undefined,
+  feature: MeteredFeature,
+  plansOn: boolean,
+  watchOn: boolean = watchLimitsSwitch(),
+): boolean {
   const granted = Boolean(tenant?.grantedFeatures?.includes(feature));
   if (grantedOnlyFeatures().has(feature)) return granted;
   if (granted) return true;
   const plan = activePlanOf(tenant, plansOn);
-  return plan ? plan.features.includes(feature) : true;
+  return plan ? planIncludes(plan, feature, plansOn && watchOn) : true;
 }
 
 /**
  * Features that only work alongside another. In today's code the article autopilot sits behind
  * Next up: its scheduled runs pick only brands with next_up (src/lib/autopilot/tick.ts) and every
  * autopilot route checks next_up first (src/lib/autopilot/adminApi.ts nextUpGate, agentApi.ts).
- * So a brand that may use the autopilot but not Next up can't reach it. No plan includes one
- * without the other (catalog.test.ts checks), but a brand's own grant can give it alone.
+ * So a brand that may use the autopilot but not Next up can't reach it. Publisher articles are
+ * read only for the publishers a brand watches (src/lib/publishers/reads.ts reads brands that may
+ * use both). No plan includes one without the other (catalog.test.ts checks), but a brand's own
+ * grant can give it alone.
  */
-export const FEATURE_NEEDS: Partial<Record<MeteredFeature, MeteredFeature>> = { article_autopilot: "next_up" };
+export const FEATURE_NEEDS: Partial<Record<MeteredFeature, MeteredFeature>> = { article_autopilot: "next_up", publisher_articles: "publishers" };
 
 /**
  * Whether a brand can actually reach the feature: it may use it and what it needs. What Plan and
  * usage and the dry runs report; the features' own checks stay as they are. Pure.
  */
-export function mayReachWith(tenant: AccessFields | null | undefined, feature: MeteredFeature, plansOn: boolean): boolean {
-  if (!mayUseWith(tenant, feature, plansOn)) return false;
+export function mayReachWith(
+  tenant: AccessFields | null | undefined,
+  feature: MeteredFeature,
+  plansOn: boolean,
+  watchOn: boolean = watchLimitsSwitch(),
+): boolean {
+  if (!mayUseWith(tenant, feature, plansOn, watchOn)) return false;
   const needs = FEATURE_NEEDS[feature];
-  return needs ? mayReachWith(tenant, needs, plansOn) : true;
+  return needs ? mayReachWith(tenant, needs, plansOn, watchOn) : true;
 }
 
 /** Whether a brand may use the feature, given its record. Pure. */

@@ -352,6 +352,12 @@ env:
     availability:
       - BUILD
       - RUNTIME
+  # Watch limits per plan: competitors watched and their articles read a month follow the plan's
+  # watch block, and Free and Pro may watch competitors (needs PLANS_ENABLED). Off: up to 10, as before.
+  - variable: WATCH_LIMITS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Settings history ==
   # Settings > History (ADR-0023): every change to the brand's fields, journeys, product catalogs and
@@ -1190,6 +1196,26 @@ env:
   # competitors' articles on its question cover, so the writer covers it and goes further
   # (needs COMPETITOR_ARTICLES_PLANNING_ENABLED; per brand, the competitor_articles grant).
   - variable: COMPETITOR_COVERAGE_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Publishers: watch big independent sites in the brand's field, apart from competitors: their feed
+  # read daily, each new post's title matched to the brand map's subjects and counted (needs
+  # COMPETITORS_ENABLED; per brand, the publishers feature).
+  - variable: PUBLISHERS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Publisher reads: the posts a publisher wrote on the brand's subjects read in full, within the
+  # plan's monthly publisher reads, kept apart from competitors (needs PUBLISHERS_ENABLED; per brand,
+  # the publisher_articles feature).
+  - variable: PUBLISHER_ARTICLES_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Suggested publishers: once a week per brand, sites it could watch from the pages AI answers
+  # cite, Google's top 10 for its questions and sites marked Not a competitor (needs PUBLISHERS_ENABLED).
+  - variable: PUBLISHER_SUGGEST_ENABLED
     value: "false"
     availability:
       - RUNTIME

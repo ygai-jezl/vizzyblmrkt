@@ -91,6 +91,20 @@ describe("the kinds no path can answer yet", () => {
     for (const kind of RECORD_ONLY) expect(Object.prototype.hasOwnProperty.call(UNANSWERED, kind), kind).toBe(false);
   });
 
+  it("take in what Publishers count made, which nothing a person does answers", () => {
+    for (const kind of ["publisher_site", "publisher_articles"] as const) {
+      expect(isUnanswered(kind), kind).toBe(true);
+      expect(unansweredWhy(kind), kind).toBe(UNANSWERED[kind]);
+    }
+    // So a week of reads counted made never reads as unused, while a kind a person answers does.
+    const made = (kind: string, n: number) => ({ [kind]: { [kind]: { v0: { none: { made: n } } } } });
+    const week = { c: { ...made("publisher_articles", 12), ...made("publisher_site", 4), ...made("content_write", 2) } };
+    const unused = unusedForWeek([week]);
+    expect(unused.has("publisher_articles")).toBe(false);
+    expect(unused.has("publisher_site")).toBe(false);
+    expect(unused.get("content_write")).toBe(2);
+  });
+
   it("say why in house style", () => {
     for (const [kind, why] of Object.entries({ ...UNANSWERED, record_off: RECORD_OFF_WHY, originals_off: ORIGINALS_OFF_WHY })) {
       expect(why!.trim().length, kind).toBeGreaterThan(20);

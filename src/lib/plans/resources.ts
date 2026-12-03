@@ -80,6 +80,8 @@ export const RESOURCES = {
       "next_action",
       "raise_write",
       "voice_insights",
+      "publisher_site",
+      "publisher_articles",
       "other",
     ],
   },
@@ -93,7 +95,7 @@ export const RESOURCES = {
     unit: "tokens",
     capped: false,
     shownAs: null,
-    purposes: ["search_index", "search_lookup", "knowledge"],
+    purposes: ["search_index", "search_lookup", "knowledge", "publisher_titles"],
   },
   /** Images a model draws (blog heroes, post art, email images, ebook images, carousels). */
   images: {
@@ -120,6 +122,14 @@ export const RESOURCES = {
     capped: false,
     shownAs: "competitor_articles",
     purposes: ["competitor_articles"],
+  },
+  /** Publisher articles a model read (PUBLISHER_ARTICLES_ENABLED): shown, and capped, on the Publisher articles row. */
+  publisher_reads: {
+    label: "Publisher articles read",
+    unit: "reads",
+    capped: false,
+    shownAs: "publisher_articles",
+    purposes: ["publisher_articles"],
   },
   /** Workflows the autopilot drafted: shown, and capped, on the Article autopilot row. */
   autopilot_drafts: {
@@ -201,6 +211,8 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   next_action: "Your next action",
   raise_write: "Writing decks",
   voice_insights: "Voice chat insights",
+  publisher_site: "Reading a publisher's feed through Google",
+  publisher_articles: "Publisher articles",
   other: "Other",
   blog_hero: "Blog hero images",
   post_image: "Post images",
@@ -215,6 +227,7 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   search_index: "Keeping search up to date",
   search_lookup: "Finding by meaning",
   knowledge: "Reading your knowledge",
+  publisher_titles: "Sorting publishers' posts by subject",
   waitlist_voice: "Sign-up voice chat",
 };
 

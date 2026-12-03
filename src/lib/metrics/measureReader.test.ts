@@ -507,6 +507,13 @@ describe("what the brand holds", () => {
     const kept = await availableMeasures(reader({}, new Date(NOW.getTime() + 30_000)), { keys: ["waitlistPeople"] });
     expect(kept[0]!.value.value).toBe(3);
     expect(counted).not.toHaveBeenCalled();
+    // fresh reads again inside the 60 seconds (a tool just shared in another tab), and keeps the new answer.
+    const fresh = await availableMeasures(reader({}, new Date(NOW.getTime() + 31_000)), { keys: ["waitlistPeople"], fresh: true });
+    expect(fresh[0]!.value.value).toBe(4);
+    expect(counted).toHaveBeenCalled();
+    counted.mockClear();
+    expect((await availableMeasures(reader({}, new Date(NOW.getTime() + 32_000)), { keys: ["waitlistPeople"] }))[0]!.value.value).toBe(4);
+    expect(counted).not.toHaveBeenCalled();
     const later = await availableMeasures(reader({}, new Date(NOW.getTime() + 61_000)), { keys: ["waitlistPeople"] });
     expect(later[0]!.value.value).toBe(4);
   });

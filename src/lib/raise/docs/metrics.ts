@@ -7,6 +7,7 @@ import {
   measureReader,
   readMeasure,
   signupWeeks,
+  type AvailableMeasure,
   type LaunchCount,
   type MeasureDeps,
   type MeasureReader,
@@ -16,9 +17,12 @@ import { measureOf, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/
 import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
 import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult, type MenuLine } from "./evidence";
 import { isRaiseNumbersEnabled } from "./flags";
-import { asOfWords, dayWords, daysWordsFor, formatNumber, formatValue, monthLabel, monthsWordsFor, periodWordsFor, typedPeriodWords } from "./text";
-import { RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
-import { BASE_WHO, BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, PERIOD_WORDS } from "./words";
+import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, monthOfLabel, periodWordsFor, typedPeriodWords } from "./text";
+import { MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
+import { blockName, measurePeriodWords } from "./numberWords";
+import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS } from "./words";
+
+export { blockName, heldWords, measurePeriodWords } from "./numberWords";
 
 /**
  * Metric blocks: the numbers on a slide. The server fills YouGrow's own numbers by meaning key
@@ -156,40 +160,12 @@ async function fillS1(reader: MetricReader, req: BlockRequest): Promise<Filled> 
   return { block, need: value === null ? MISSING_WORDS.demand : null, ...(warning ? { warning } : {}) };
 }
 
-/** A number's name on its slide: a launch's or a product's carries its name. */
-export function blockName(key: MeasureKey, grain: BlockRequest["grain"], subject?: string): string {
-  if (key === "waitlistSignups") return grain === "week" ? BLOCK_NAME.waitlistWeekly : grain === "month" ? BLOCK_NAME.waitlistMonthly : BLOCK_NAME.waitlistSignups;
-  if (key === "launchSignups") return BLOCK_NAME.launchSignups(subject ?? "a launch");
-  if (key === "activeProductUsers" || key === "productUsers" || key === "activationRate") return BLOCK_NAME[key](subject ?? "your product");
-  return BLOCK_NAME[key];
-}
-
 /** Where a filled number came from, for its label. */
 function sourceOf(e: MeasureEntry, v: MeasureValue): MetricBlock["source"] {
   if (v.source.kind === "connected") return { kind: "connected", connector: v.source.connector.slice(0, 60) };
   const own = ownSource(e)?.kind;
   if (own === "product") return { kind: "product" };
   return { kind: own === "signups" || own === undefined ? "insights" : "audience" };
-}
-
-/**
- * "12 weeks to 26 Nov", "3 months to Oct 2026", "28 days to 24 Nov, Cloudflare estimate", "in the
- * last 14 days", "as of 26 Nov"; a share says what it is out of first: "of 312 people, as of 26 Nov".
- */
-function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date): string {
-  const words = periodOnly(e, v, now);
-  const who = BASE_WHO[e.key];
-  return e.unit === "share" && v.value !== null && v.base !== undefined && who ? `${PERIOD_WORDS.ofBase(formatNumber(v.base), who)}, ${words}` : words;
-}
-
-function periodOnly(e: MeasureEntry, v: MeasureValue, now: Date): string {
-  const to = v.period?.to;
-  if (v.weeks !== undefined && to) return periodWordsFor(v.weeks, to, now);
-  if (v.months !== undefined && to) return monthsWordsFor(v.months, to);
-  if (v.days !== undefined && to) return e.key === "cfVisits" ? `${daysWordsFor(v.days, to, now)}, ${PERIOD_WORDS.estimate}` : daysWordsFor(v.days, to, now);
-  if (e.key === "activeProductUsers" && v.clockDays) return PERIOD_WORDS.lastDays(v.clockDays);
-  if (e.key === "productUsers") return PERIOD_WORDS.allTime;
-  return asOfWords(to ?? v.asOf, now);
 }
 
 /** Any registry number, from the measure reader: its figure, noun, scope, period and source. */
@@ -302,14 +278,7 @@ export function aboutUnit(about: MeasureKey): MetricBlock["unit"] | null {
   return u === "change" ? null : u;
 }
 
-/** Amounts that are a month's, or 12 months' (profit): typed with no month, they are for the last full one. */
-const MONTH_AMOUNTS: ReadonlySet<MeasureKey> = new Set(["mrr", "monthlyRevenue", "netBurn", "debtRepayments", "netProfit12m"]);
-
-/** The last full calendar month before `now`, in UTC: "2026-10" on 26 Nov 2026. */
-export function lastFullMonth(now: Date): string {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-}
+export { lastFullMonth };
 
 /** A typed number's none: only loan repayments can be none. */
 const isNone = (input: Pick<TypedInput, "none" | "about">) => input.none === true && input.about === "debtRepayments";
@@ -332,7 +301,14 @@ export function typedBlock(
   const about = input.about ? measureOf(input.about) : null;
   // RAISE_NUMBERS_ENABLED: an amount that is a month's, typed with no month, is for the last full one,
   // so the day it was typed never reads as its month.
-  const period = input.period ?? (isRaiseNumbersEnabled() && !none && input.about && MONTH_AMOUNTS.has(input.about) ? lastFullMonth(now) : undefined);
+  // A run of months is for its last label's month ("Jun 2026"), never the last full month by default.
+  const period =
+    input.period ??
+    (series.length
+      ? (monthOfLabel(series[series.length - 1]!.label) ?? undefined)
+      : isRaiseNumbersEnabled() && !none && input.about && MONTH_AMOUNTS.has(input.about)
+        ? lastFullMonth(now)
+        : undefined);
   return compact({
     id: input.id ?? newId("mb"),
     meaning: "typed" as const,
@@ -408,6 +384,8 @@ export interface NumberMenu {
   evidence: EvidenceResult;
   /** The numbers a draft may ask for, by N ref, slide by slide: at most 16. */
   lines: MenuLine[];
+  /** Everything the brand holds or could, as read: the pick card's tools come from it. */
+  measures: AvailableMeasure[];
 }
 
 /** The brand's kind of business: its profile's answer, else app with a live production product, else any. */
@@ -422,11 +400,18 @@ export async function businessKind(reader: MetricReader, run: string | null | un
  * so it never calls one), with the numbers a draft may ask for. `typed`: what the deck's typed
  * numbers say they are.
  */
-export async function numberMenu(reader: MetricReader, ask: { outline: OutlineId; kind: BusinessKind; typed?: readonly MeasureKey[] }): Promise<NumberMenu> {
-  const measures = await availableMeasures(reader.measures);
+export async function numberMenu(reader: MetricReader, ask: { outline: OutlineId; kind: BusinessKind; typed?: readonly MeasureKey[]; fresh?: boolean }): Promise<NumberMenu> {
+  const measures = await availableMeasures(reader.measures, { fresh: ask.fresh });
   const evidence = resolveEvidence({ outline: ask.outline, kind: ask.kind, measures, typed: ask.typed });
-  return { evidence, lines: menuOf(evidence) };
+  return { evidence, lines: menuOf(evidence), measures };
 }
+
+/** New deck: what each outline's readers look for, from one read of what the brand holds. */
+export async function outlineMenus(reader: MetricReader, kind: BusinessKind, outlines: readonly OutlineId[], opts: { fresh?: boolean } = {}): Promise<{ measures: AvailableMeasure[]; evidence: EvidenceResult[] }> {
+  const measures = await availableMeasures(reader.measures, { fresh: opts.fresh });
+  return { measures, evidence: outlines.map((outline) => resolveEvidence({ outline, kind, measures })) };
+}
+
 
 /** What the deck's typed numbers say they are. */
 export const typedAbouts = (slides: readonly Slide[]): MeasureKey[] => [...new Set(slides.flatMap((s) => s.blocks.flatMap((b) => (b.meaning === "typed" && b.about ? [b.about] : []))))];

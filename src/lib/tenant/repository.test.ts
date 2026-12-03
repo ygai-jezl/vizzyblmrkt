@@ -577,3 +577,67 @@ describe("raise_docs (the Raise kit's decks)", () => {
     expect(db.raw("raise_docs", "rd_bbbbbbbbbbbb")).toMatchObject({ tenantId: "ten_B", title: "B's deck", version: 1 });
   });
 });
+
+describe("publishers and publisher_days (Publishers)", () => {
+  it("never lets one brand read, change or delete another's publisher", async () => {
+    const db = new FakeFirestore();
+    await forTenant(ctxB, db).publishers.create("pub_bbbbbbbbbbbb", { name: "The Health Desk", address: "https://health-desk.example", ring: ["0123456789abcdef"] } as never);
+    const a = forTenant(ctxA, db).publishers;
+    expect(await a.getById("pub_bbbbbbbbbbbb")).toBeNull();
+    expect(await a.find({})).toEqual([]);
+    expect(await a.findFields(["name"], {})).toEqual([]);
+    expect(await a.count()).toBe(0);
+    await expect(a.update("pub_bbbbbbbbbbbb", { name: "A's now" } as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(await a.claim("pub_bbbbbbbbbbbb", () => ({ leaseId: "a" }) as never)).toBeNull();
+    await expect(a.delete("pub_bbbbbbbbbbbb")).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.create("pub_bbbbbbbbbbbb", { name: "A's" } as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(db.raw("publishers", "pub_bbbbbbbbbbbb")).toMatchObject({ tenantId: "ten_B", name: "The Health Desk" });
+  });
+
+  it("never lets one brand read or write another's day, even by its id", async () => {
+    const db = new FakeFirestore();
+    const post = { t: "Running after 50", p: "pub_bbbbbbbbbbbb", s: [], u: "https://health-desk.example/running-after-50" };
+    await forTenant(ctxB, db).publisherDays.upsert("pd_ten_B_2026-12-01", () => ({ day: "2026-12-01", posts: { "0123456789abcdef": post }, updatedAt: "" }) as never, () => null);
+    const a = forTenant(ctxA, db).publisherDays;
+    expect(await a.getById("pd_ten_B_2026-12-01")).toBeNull();
+    expect(await a.find({})).toEqual([]);
+    // Writing into B's day by its id is refused, and B's day is left as it was.
+    await expect(a.upsert("pd_ten_B_2026-12-01", () => ({ day: "2026-12-01", posts: {}, updatedAt: "" }) as never, () => ({ posts: {} }) as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.delete("pd_ten_B_2026-12-01")).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(db.raw("publisher_days", "pd_ten_B_2026-12-01")).toMatchObject({ tenantId: "ten_B", posts: { "0123456789abcdef": post } });
+  });
+
+  it("never lets one brand read, claim, take over or delete another's publisher article (Publisher reads)", async () => {
+    const db = new FakeFirestore();
+    const id = "pa_pub_bbbbbbbbbbbb_0123456789abcdef";
+    await forTenant(ctxB, db).publisherArticles.create(id, { publisherId: "pub_bbbbbbbbbbbb", hash: "0123456789abcdef", day: "2026-12-01", status: "read", readMonth: "2026-12", summary: "B's read" } as never);
+    const a = forTenant(ctxA, db).publisherArticles;
+    expect(await a.getById(id)).toBeNull();
+    expect(await a.find({ where: [["readMonth", "==", "2026-12"]] })).toEqual([]);
+    expect(await a.findFields(["publisherId", "status"], { where: [["day", "==", "2026-12-01"]] })).toEqual([]);
+    expect(await a.count([["readMonth", "==", "2026-12"]])).toBe(0);
+    expect(await a.claim(id, () => ({ leaseId: "a" }) as never)).toBeNull();
+    // Claiming the same post's id as a new read is refused, never re-homed.
+    await expect(a.upsert(id, () => ({ publisherId: "pub_bbbbbbbbbbbb", status: "reading" }) as never, () => ({ leaseId: "a" }) as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.update(id, { summary: "A's now" } as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.delete(id)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(await a.deleteWhere([["publisherId", "==", "pub_bbbbbbbbbbbb"]])).toBe(0);
+    expect(db.raw("publisher_articles", id)).toMatchObject({ tenantId: "ten_B", status: "read", summary: "B's read" });
+  });
+});
+
+describe("press_signals (Suggested publishers)", () => {
+  it("never lets one brand read, change or delete another's record, even by its id", async () => {
+    const db = new FakeFirestore();
+    const dismissed = [{ site: "stride-notes.example", at: "2026-12-01T10:00:00.000Z" }];
+    await forTenant(ctxB, db).pressSignals.upsert("ps_ten_B", () => ({ suggestions: [], dismissed, computedAt: null, updatedAt: "" }) as never, () => null);
+    const a = forTenant(ctxA, db).pressSignals;
+    expect(await a.getById("ps_ten_B")).toBeNull();
+    expect(await a.find({})).toEqual([]);
+    await expect(a.upsert("ps_ten_B", () => ({ suggestions: [], dismissed: [] }) as never, () => ({ dismissed: [] }) as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.update("ps_ten_B", { dismissed: [] } as never)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(await a.claim("ps_ten_B", () => ({ dismissed: [] }) as never)).toBeNull();
+    await expect(a.delete("ps_ten_B")).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(db.raw("press_signals", "ps_ten_B")).toMatchObject({ tenantId: "ten_B", dismissed });
+  });
+});

@@ -149,6 +149,19 @@ describe("breadcrumbsFor", () => {
     expect(labels("/admin/lifecycle/lcj_1")).toEqual(["Journeys", "Journey"]);
   });
 
+  it("names Competitors Who we watch with Publishers on, with a publisher's page under it, never its name", () => {
+    const watching = (path: string) => breadcrumbsFor(path, names, { watch: true });
+    expect(watching("/admin/brand-kit/competitors").map((c) => c.label)).toEqual(["Brand", "Who we watch"]);
+    expect(watching("/admin/brand-kit/competitors/cmp_abc12345").map((c) => c.label)).toEqual(["Brand", "Who we watch", "Competitor"]);
+    expect(watching("/admin/brand-kit/competitors/coverage").map((c) => c.label)).toEqual(["Brand", "Who we watch", "What they write about"]);
+    const publisher = watching("/admin/brand-kit/publishers/pub_abcdef123456");
+    expect(publisher.map((c) => c.label)).toEqual(["Brand", "Who we watch", "Publisher"]);
+    expect(publisher[1]?.href).toBe("/admin/brand-kit/competitors?tab=publishers");
+    // Off: as before.
+    expect(breadcrumbsFor("/admin/brand-kit/competitors", names).map((c) => c.label)).toEqual(["Brand", "Competitors"]);
+    expect(breadcrumbsFor("/admin/brand-kit/competitors", names, { watch: false }).map((c) => c.label)).toEqual(["Brand", "Competitors"]);
+  });
+
   it("files the Raise kit and a deck under Content, never naming the deck", () => {
     for (const phase3 of [false, true]) {
       const items = buildNav({ ...ALL_ON, phase3 }).flatMap((s) => s.items);

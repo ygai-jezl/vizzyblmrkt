@@ -6,6 +6,8 @@ this module must NOT use `from __future__ import annotations`. The pure logic li
 raise_client.py.
 """
 
+from typing import Optional
+
 from google.adk.tools import ToolContext
 
 from . import raise_client as client
@@ -39,16 +41,41 @@ def draft_raise_doc(audience: str, tool_context: ToolContext, stage: str = "", t
 
 def get_raise_doc(tool_context: ToolContext, doc_id: str = "") -> dict:
     """Read a deck before changing it: each slide by number with its words, numbers (each with its
-    label and date), speaker notes, Needs and checks, the talk time, and its versions. Read only.
+    label, noun and date), speaker notes, Needs and checks, the talk time, and its versions. Read only.
 
     With no doc_id it reads the deck on screen, else the brand's only deck, or lists the decks when
-    there are several. `numbers` says which of YouGrow's numbers can go on a slide, and
-    `meanings` what each number means.
+    there are several. `meanings` says what each number means.
+
+    With real numbers on, `numbers` lists every number a slide can ask for, never its figure: each
+    with `ref`, `key` (pass it as `meaning`), `name`, `noun`, `scope`, `grains`, `windows` (the
+    weeks, months or days it can be read over), a `launch` or `product` it is about, and `band`
+    (its size). `evidence` lists what this deck's readers look for, slide by slide: `key`,
+    `label`, `section`, `priority` (expected or helps), `state`, `says` (the words to use), `link`
+    or `tools` (each with its link, to paste exactly), `typeAs` (the `about` for typed_number) with
+    `byMonth` when it is typed month by month, and `member` (who to ask, for someone who isn't an
+    admin). `alsoHeld` names numbers held that no slide leads with. Each slide's Needs are then
+    `{text, evidence, wanted}`: the item it asks for and the tool the person named. Otherwise
+    `numbers` says only whether sign-ups and growth can be shown, and the launches by name.
 
     Args:
         doc_id: The deck's id (rd_...). Leave empty for the deck on screen.
     """
     return client.get(_state(tool_context), doc_id)
+
+
+def get_raise_evidence(kind: str, tool_context: ToolContext) -> dict:
+    """What investors or lenders look for, and what the brand can show of it now, before any deck
+    exists. Read only: it never connects, shares or checks a tool.
+
+    Returns `ready` (items held, each with `says`, the number in words), `toAdd` (items to add,
+    each with `label`, `priority`, `state`, `says` and a `link` or `tools` to paste exactly, or
+    `member` for someone who isn't an admin), `alsoHeld`, a lender pack's `words` to add after the
+    draft, and a `note` on how to say it. When this isn't on, `evidence` is null and `note` says so.
+
+    Args:
+        kind: "investor_pre_seed", "investor_seed" or "lender_loan".
+    """
+    return client.evidence(_state(tool_context), kind)
 
 
 def revise_raise_doc(
@@ -62,7 +89,10 @@ def revise_raise_doc(
     layout: str = "",
     meaning: str = "",
     weeks: int = 0,
+    months: int = 0,
+    days: int = 0,
     launch: str = "",
+    product: str = "",
     name: str = "",
     value: float = 0,
     unit: str = "",
@@ -70,6 +100,13 @@ def revise_raise_doc(
     per: str = "",
     source_note: str = "",
     quote: str = "",
+    about: str = "",
+    period: str = "",
+    none: bool = False,
+    series_labels: Optional[list[str]] = None,
+    series_values: Optional[list[float]] = None,
+    evidence: str = "",
+    tool: str = "",
     note: str = "",
     version: int = 0,
     doc_id: str = "",
@@ -82,7 +119,9 @@ def revise_raise_doc(
             again, as `ask` says), "add" (a new slide of `section` after slide `after`, 0 for the
             start, with an optional `layout` and `ask`), "remove", "move" (to place `to`),
             "layout", "number" (one of YouGrow's numbers), "typed_number" (a number the person
-            said in this chat) or "refresh_numbers" (YouGrow's numbers again, as of now).
+            said in this chat), "refresh_numbers" (YouGrow's numbers again, as of now) or
+            "tool_wanted" (the tool a person says a missing number lives in, kept on the slide's
+            Need for it).
         slide: The slide's number in the version read.
         after: "add" only: the slide the new one follows (0 = first).
         to: "move" only: the slide's new place.
@@ -91,16 +130,29 @@ def revise_raise_doc(
             competition, business_model, go_to_market, team, ask, sales, use_of_funds or repayment.
         layout: "layout" (or "add"): cover, statement, three_points, big_number, chart, compare,
             team or ask.
-        meaning: "number" only: waitlistSignups, signupGrowth or launchSignups.
-        weeks: "number" only: 4, 8 or 12 weeks of sign-ups (12 when left out).
-        launch: "number" with launchSignups: the launch's name as get_raise_doc lists it.
+        meaning: "number" only: a key from get_raise_doc's numbers (waitlistSignups,
+            signupGrowth or launchSignups when it lists no numbers).
+        weeks: "number" only: 4, 8 or 12 weeks, where the number's windows allow.
+        months: "number" only: 3, 6 or 12 months, where the number's windows allow.
+        days: "number" only: 28 or 90 days, where the number's windows allow.
+        launch: "number" for a launch's number: the launch's name as get_raise_doc lists it.
+        product: "number" for a product's number: the product's name as get_raise_doc lists it.
         name: "typed_number" only: what the number is, such as "Monthly sales".
         value: "typed_number" only: the number exactly as the person said it.
-        unit: "typed_number" only: "count", "money" or "percent".
+        unit: "typed_number" only: "count", "money", "percent" or "share".
         currency: "typed_number" money only: GBP, USD or EUR.
         per: "typed_number" only: "month" or "year", when it's per month or year.
         source_note: "typed_number" only: where the number is from, such as "our till".
         quote: "typed_number" only: the person's exact words that hold the number.
+        about: "typed_number" only: what it is, as evidence's `typeAs` names it, such as mrr,
+            monthlyRevenue, netBurn or debtRepayments.
+        period: "typed_number" only: the month it is for, as 2026-10.
+        none: "typed_number" with about debtRepayments only: true when they have no loans.
+        series_labels: "typed_number" only: a run of months, oldest first, such as "Aug 2026";
+            2 to 12, each with its figure in series_values.
+        series_values: "typed_number" only: each month's figure, as the person said it.
+        evidence: "tool_wanted" only: the Need's evidence key, such as recurring_revenue.
+        tool: "tool_wanted" only: the tool the person named, in their words. Never a key.
         note: A short change note for the version, such as "Led slide 5 with the weekly growth."
         version: The version you read with get_raise_doc. Needed for every change except
             "refresh_numbers".
@@ -109,5 +161,9 @@ def revise_raise_doc(
     Returns:
         The same as draft_raise_doc, with the new version.
     """
-    op = client.build_op(change, slide, after, to, ask, section, layout, meaning, weeks, launch, name, value, unit, currency, per, source_note, quote)
+    op = client.build_op(
+        change, slide, after, to, ask, section, layout, meaning, weeks, launch, name, value, unit, currency, per, source_note, quote,
+        months=months, days=days, product=product, about=about, period=period, none=none,
+        series_labels=series_labels, series_values=series_values, evidence=evidence, tool=tool,
+    )
     return client.revise(_state(tool_context), op, note, version, doc_id)

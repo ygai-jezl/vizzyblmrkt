@@ -36,7 +36,7 @@ export const KEYS_PAGE_COPY = {
   making: "Making…",
   signInTitle: "Sign in again",
   signIn: "Sign in again",
-  signInThen: "Then open Work keys again to make your key.",
+  signInThen: "You'll come back here to make your key.",
   cancel: "Cancel",
   // Shown once.
   shownTitle: "Your new key",
@@ -96,6 +96,25 @@ export function agoWords(iso: string, now: Date, timeZone = "UTC"): string {
  * What a key's row says about its coding sessions: "12 coding sessions", "Records coding sessions"
  * before its first, or null for a key that never records them.
  */
+/** The keys page, and where a fresh sign in for a key comes back to: the page with the make dialog open. */
+export const KEYS_PAGE_PATH = "/admin/work/keys";
+export const MAKE_KEY_PARAM = "make";
+export const MAKE_KEY_AFTER_SIGN_IN = `${KEYS_PAGE_PATH}?${MAKE_KEY_PARAM}=1`;
+
+/** The keys page's address asks for the make dialog: ?make=1, where a fresh sign in comes back to. */
+export function opensMakeDialog(params: Record<string, string | string[] | undefined> | undefined): boolean {
+  return params?.[MAKE_KEY_PARAM] === "1";
+}
+
+/**
+ * Whether a key that records sessions keeps full transcripts, for its row: a key keeps them only
+ * if it was made while its organisation kept them, so one made before says how to get them.
+ */
+export function keyTranscriptsWords(keeps: boolean, organisationKeeps: boolean): string {
+  if (keeps) return "Keeps transcripts";
+  return organisationKeeps ? "No transcripts: make a new key to keep them" : "No transcripts";
+}
+
 export function keySessionsWords(records: boolean, count: number | null): string | null {
   if (count === null) return null;
   if (count === 0) return records ? "Records coding sessions" : null;

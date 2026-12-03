@@ -1,4 +1,5 @@
 import { measureOf, ownSource, type MeasureKey } from "@/lib/metrics/measures";
+import { EVIDENCE_ITEMS, EVIDENCE_KEYS, type EvidenceKey } from "./evidence";
 import { DEFAULT_LAYOUT } from "./outlines";
 import { formatValue, keepTokens, segmentsOf, textOf, typedPeriodWords, type Segment } from "./text";
 import { RAISE_DOC_LIMITS as L, isServerMeaning, newId, type DeckAudience, type MetricBlock, type SectionKey, type Slide } from "./types";
@@ -327,3 +328,29 @@ export const needsCount = (slides: readonly Slide[]) => slides.filter((s) => s.n
 
 /** Whether the deck is for investors: only then does Save as PDF show the UK reminder first. */
 export const showsUkReminder = (audience: DeckAudience) => audience === "investor";
+
+const isEvidence = (k: unknown): k is EvidenceKey => typeof k === "string" && (EVIDENCE_KEYS as readonly string[]).includes(k);
+
+/**
+ * The slide without the Needs its numbers now answer (RAISE_NUMBERS_ENABLED): a Need asking for an
+ * item goes once a number of that item is on the slide, from YouGrow or typed as it. As the server
+ * settles them after Vizzy's changes.
+ */
+export function withoutAnsweredNeeds(slide: Slide): Slide {
+  const shows = new Set<MeasureKey>(slide.blocks.flatMap((b) => (b.meaning === "typed" ? (b.about ? [b.about] : []) : [b.meaning])));
+  const needs = slide.needs.filter((n) => !(isEvidence(n.evidence) && EVIDENCE_ITEMS[n.evidence].measures.some((m) => shows.has(m))));
+  return needs.length === slide.needs.length ? slide : { ...slide, needs };
+}
+
+/** The slide with the tool a person says a Need's number lives in ("" clears it). */
+export function withWanted(slide: Slide, needId: string, tool: string): Slide {
+  const t = tool.replace(/\s+/g, " ").trim().slice(0, L.wanted);
+  return {
+    ...slide,
+    needs: slide.needs.map((n) => {
+      if (n.id !== needId) return n;
+      const { wanted: _old, ...rest } = n;
+      return t ? { ...rest, wanted: t } : rest;
+    }),
+  };
+}

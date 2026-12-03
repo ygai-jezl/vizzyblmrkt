@@ -81,6 +81,17 @@ describe("Content › Raise kit", () => {
   });
 });
 
+describe("New deck with real numbers (RAISE_NUMBERS_ENABLED)", () => {
+  it("shows What we can show under the choices, for pre-seed first, only when the page read it", async () => {
+    const { acme, evidenceOf } = await import("@/lib/raise/docs/testing/evidence");
+    const evidence = { byOutline: { investor_pre_seed: evidenceOf(acme(), "investor_pre_seed"), investor_seed: evidenceOf(acme()), lender_loan: evidenceOf(acme(), "lender_loan") }, noProfile: false };
+    const out = html({ evidence });
+    expect(out).toContain("What we can show");
+    expect(out).toContain("For a pre-seed deck, investors look for these.");
+    expect(html()).not.toContain("What we can show");
+  });
+});
+
 describe("the Raise kit card on Content", () => {
   it("counts the decks and links to the list", () => {
     const out = renderToStaticMarkup(createElement(RaiseKitCard, { count: 2 }));

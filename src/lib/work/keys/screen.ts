@@ -1,7 +1,7 @@
 import { sessionSignedInAt } from "@/lib/auth/session";
 import { nowOf, type WorkScope } from "../scope";
 import { listWorkKeys, type WorkKeyDeps, type WorkKeysPage, type WorkKeyState, type WorkKeyView } from "./service";
-import { everyoneKeysTitle, freshUntilOf, KEY_CAN_WORDS, keyExpiryWords, keySessionsWords, keyTitle, keyUsedWords, revokeTitle, workKeyUrls, type KeyTone } from "./screenWords";
+import { everyoneKeysTitle, freshUntilOf, KEY_CAN_WORDS, keyExpiryWords, keySessionsWords, keyTitle, keyTranscriptsWords, keyUsedWords, revokeTitle, workKeyUrls, type KeyTone } from "./screenWords";
 import type { WorkKeyApp } from "./types";
 import { transcriptsRowFor, type TranscriptsRow } from "../sessions/page";
 
@@ -36,6 +36,8 @@ export interface KeyRow {
   revokeTitle: string;
   /** "12 coding sessions", "Records coding sessions", or null for a key that never records them. */
   sessions: string | null;
+  /** "Keeps transcripts" or "No transcripts…" for a key that records sessions where this copy keeps transcripts; else null. */
+  transcripts: string | null;
 }
 
 export interface KeysScreen {
@@ -54,7 +56,7 @@ export interface KeysScreen {
   transcripts?: TranscriptsRow | null;
 }
 
-function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean }): KeyRow {
+function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean; transcripts: TranscriptsRow | null }): KeyRow {
   const state = keyExpiryWords(k, o.now, o.timeZone);
   return {
     id: k.id,
@@ -71,6 +73,7 @@ function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean
     canRevoke: k.canRevoke,
     revokeTitle: revokeTitle(k),
     sessions: keySessionsWords(k.records, k.sessions),
+    transcripts: o.transcripts && k.records ? keyTranscriptsWords(k.transcripts, o.transcripts.keysMayKeep && k.mine) : null,
   };
 }
 
@@ -88,11 +91,11 @@ export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: 
   return {
     page: { ...rest, everyone: everyone ? { scope: everyone.scope, leavers: everyone.leavers, otherBrands: everyone.otherBrands } : null },
     view: scope.view,
-    yours: yours.map((k) => rowOf(k, { now, timeZone, brands })),
+    yours: yours.map((k) => rowOf(k, { now, timeZone, brands, transcripts })),
     everyone: everyone
       ? {
           title: everyoneKeysTitle(everyone.scope === "organisation" ? page.name : page.brand.name),
-          rows: everyone.keys.map((k) => rowOf(k, { now, timeZone, brands: brands && everyone.scope === "organisation" })),
+          rows: everyone.keys.map((k) => rowOf(k, { now, timeZone, brands: brands && everyone.scope === "organisation", transcripts })),
         }
       : null,
     freshUntil: freshUntil && Date.parse(freshUntil) > now.getTime() ? freshUntil : null,

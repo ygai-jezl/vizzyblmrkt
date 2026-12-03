@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { NewDeckEvidence } from "@/lib/raise/docs/adminApi";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
 import { dayWords } from "@/lib/raise/docs/text";
 import type { RaiseDocSummary } from "@/lib/raise/docs/types";
@@ -15,6 +16,8 @@ export interface RaiseKitListProps {
   /** Plan and usage exists (NEXT_PUBLIC_PLANS_ENABLED), so the not included notice links to it. */
   plansUi: boolean;
   now?: Date;
+  /** RAISE_NUMBERS_ENABLED: New deck's "What we can show", for each kind of deck. */
+  evidence?: NewDeckEvidence | null;
 }
 
 /** Which notices and whether New deck shows. Pure. */
@@ -34,7 +37,7 @@ export function listState(p: Pick<RaiseKitListProps, "docs" | "granted" | "isAdm
  * brand that loses the Raise kit keeps its decks: they still open, present and save as PDF. No hooks
  * here (New deck is its own client form), so the states render in tests.
  */
-export function RaiseKitList({ docs, granted, isAdmin, limit, plansUi, now = new Date() }: RaiseKitListProps) {
+export function RaiseKitList({ docs, granted, isAdmin, limit, plansUi, now = new Date(), evidence = null }: RaiseKitListProps) {
   const s = listState({ docs, granted, isAdmin, limit });
   const notice = "rounded-md border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300";
   return (
@@ -57,7 +60,7 @@ export function RaiseKitList({ docs, granted, isAdmin, limit, plansUi, now = new
       {s.memberOnly ? <p className={notice}>{RAISE_MESSAGES.memberOnly}</p> : null}
       {s.atLimit ? <p className={notice}>{RAISE_MESSAGES.deckLimit}</p> : null}
 
-      {s.canMake ? <NewDeckForm /> : null}
+      {s.canMake ? <NewDeckForm evidence={evidence} /> : null}
 
       {s.empty ? (
         <div className="rounded-md border border-dashed border-neutral-300 p-8 text-sm text-neutral-500 dark:border-neutral-700">{LIST_WORDS.empty}</div>

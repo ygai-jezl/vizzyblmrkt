@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isPlansEnabled, isPlansUiEnabled, newOrganisationPlan } from "./flags";
+import { isPlansEnabled, isPlansUiEnabled, isWatchLimitsEnabled, newOrganisationPlan, watchLimitsSwitch } from "./flags";
 
 describe("plans flags", () => {
   afterEach(() => vi.unstubAllEnvs());
@@ -29,5 +29,20 @@ describe("plans flags", () => {
   it("starts new organisations on Self-hosted when the setting is missing", () => {
     vi.stubEnv("PLANS_NEW_ORGANISATION_PLAN", undefined as unknown as string);
     expect(newOrganisationPlan()).toBe("self_hosted");
+  });
+
+  it("turns the watch limits on only with exactly true, and only with plans on", () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    expect(isWatchLimitsEnabled()).toBe(false);
+    expect(watchLimitsSwitch()).toBe(false);
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "TRUE");
+    expect(isWatchLimitsEnabled()).toBe(false);
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    expect(isWatchLimitsEnabled()).toBe(true);
+    // Without plans the switch does nothing in the app; the dry runs still read it on its own.
+    vi.stubEnv("PLANS_ENABLED", "false");
+    expect(isWatchLimitsEnabled()).toBe(false);
+    expect(watchLimitsSwitch()).toBe(true);
   });
 });

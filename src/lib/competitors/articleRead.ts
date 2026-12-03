@@ -270,10 +270,12 @@ export function pointsFrom(raw: readonly unknown[] | undefined, opts: { names?: 
 
 /**
  * The model's answer, checked against the page and the ids we offered. With no page (read through
- * Google) there is nothing to check a quote or a link against, so none are kept. Null when the
- * answer says nothing usable.
+ * Google) there is nothing to check a quote, a link or a point against, so none are kept. Null when
+ * the answer says nothing usable. `points`: whether a page read keeps the article's main points;
+ * unset, as COMPETITOR_COVERAGE_ENABLED says (the competitors' reader). The publishers' reader
+ * always keeps them (src/lib/publishers/reads.ts).
  */
-export function checkFindings(raw: unknown, page: ArticlePage | null, cand: ReadCandidates): ArticleFindings | null {
+export function checkFindings(raw: unknown, page: ArticlePage | null, cand: ReadCandidates, opts: { points?: boolean } = {}): ArticleFindings | null {
   const parsed = Raw.safeParse(raw);
   if (!parsed.success) return null;
   const r = parsed.data;
@@ -380,8 +382,8 @@ export function checkFindings(raw: unknown, page: ArticlePage | null, cand: Read
     links,
     asks,
     mentions: { ...base.mentions, you: namesIn(page.text, cand.ownNames), others: namesIn(page.text, cand.otherNames) },
-    // Only a page we read ourselves has points, and only with the switch on: off, a read records what it did.
-    ...(isCompetitorCoverageEnabled()
+    // Only a page we read ourselves has points, and only when asked (for competitors, with the switch on): off, a read records what it did.
+    ...((opts.points ?? isCompetitorCoverageEnabled())
       ? { points: pointsFrom(r.points, { names: [...(cand.theirNames ?? []), ...base.mentions.products, ...cand.otherNames, ...cand.ownNames], text: page.text }) }
       : {}),
   };
@@ -391,37 +393,49 @@ export function checkFindings(raw: unknown, page: ArticlePage | null, cand: Read
 // The two reads
 // ---------------------------------------------------------------------------------------------
 
+/** The competitors' prompts: what a read asks when no other prompt is given. */
+export const COMPETITOR_READ_PROMPT = "competitors.read_article";
+export const COMPETITOR_READ_GOOGLE_PROMPT = "competitors.read_article_google";
+
+/**
+ * How one read is made. `promptId`: the prompt it asks with, of the same output (unset, the
+ * competitors' own). `points`: whether it asks for and keeps the article's main points (unset, as
+ * COMPETITOR_COVERAGE_ENABLED says). Unset, a read is exactly the competitors' read.
+ */
+export interface ReadOptions {
+  name: string;
+  timeoutMs: number;
+  usage: AiUsage;
+  promptId?: string;
+  points?: boolean;
+}
+
 /** Read a page we fetched ourselves. Null when the model gave nothing usable in time. */
-export async function readArticle(
-  page: ArticlePage,
-  cand: ReadCandidates,
-  opts: { name: string; timeoutMs: number; usage: AiUsage },
-  deps: ReadDeps = {},
-): Promise<ArticleFindings | null> {
+export async function readArticle(page: ArticlePage, cand: ReadCandidates, opts: ReadOptions, deps: ReadDeps = {}): Promise<ArticleFindings | null> {
   const clock = deps.clock ?? Date.now;
   const end = clock() + opts.timeoutMs;
-  const prompt = renderPrompt("competitors.read_article", {
+  const points = opts.points ?? isCompetitorCoverageEnabled();
+  const prompt = renderPrompt(opts.promptId ?? COMPETITOR_READ_PROMPT, {
     name: fenced(opts.name),
     title: fenced(page.title),
     text: fenced(page.text),
     ...mapVars(cand),
-    points: isCompetitorCoverageEnabled() ? POINTS_ASK : "",
+    points: points ? POINTS_ASK : "",
   });
   const generate = deps.generate ?? generateTextWithDeadline;
   let raw = await generate(prompt, { timeoutMs: Math.max(1, end - clock() - RETRY_MS), json: true, thinkingBudget: THINKING, usage: opts.usage });
   // A slow or empty answer: once more, while there's time.
   if (!raw && end - clock() >= RETRY_MS) raw = await generate(prompt, { timeoutMs: end - clock(), json: true, thinkingBudget: THINKING, usage: opts.usage });
-  return raw ? checkFindings(parseFirstJson(raw), page, cand) : null;
+  return raw ? checkFindings(parseFirstJson(raw), page, cand, { points }) : null;
 }
 
-/** Read an article on a site that turns us away, through Google. Topic and reader only. */
-export async function readArticleWithGoogle(
-  url: string,
-  cand: ReadCandidates,
-  opts: { name: string; timeoutMs: number; usage: AiUsage },
-  deps: ReadDeps = {},
-): Promise<ArticleFindings | null> {
-  const prompt = renderPrompt("competitors.read_article_google", { url, name: fenced(opts.name), ...mapVars(cand) });
+/**
+ * Read an article on a site that turns us away, through Google. Topic and reader only: there is no
+ * text of ours to check a figure, a link or a point against, so none is kept, whatever `points`
+ * says (it is taken so both reads share one set of options). `promptId` as for readArticle.
+ */
+export async function readArticleWithGoogle(url: string, cand: ReadCandidates, opts: ReadOptions, deps: ReadDeps = {}): Promise<ArticleFindings | null> {
+  const prompt = renderPrompt(opts.promptId ?? COMPETITOR_READ_GOOGLE_PROMPT, { url, name: fenced(opts.name), ...mapVars(cand) });
   const res = await readerOf(deps)(prompt, { timeoutMs: opts.timeoutMs, thinkingBudget: THINKING, usage: opts.usage });
   if (!res || !wasRead(res, url)) return null;
   const parsed = parseFirstJson(res.text) as { unread?: unknown } | null;

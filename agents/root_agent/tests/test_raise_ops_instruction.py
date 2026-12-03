@@ -99,3 +99,33 @@ def test_decks_stay_in_english_and_history_comes_from_versions():
     # The brand's language still sets the replies, ahead of the base instruction.
     out = build_raise_ops_instruction(_ctx({"locale": "fr"}))
     assert out.endswith(RAISE_OPS_INSTRUCTION)
+
+
+def test_what_we_can_show_before_a_draft():
+    text = " ".join(RAISE_OPS_INSTRUCTION.split())
+    assert "# What we can show" in RAISE_OPS_INSTRUCTION
+    assert RAISE_OPS_INSTRUCTION.index("# Drafting") < RAISE_OPS_INSTRUCTION.index("# What we can show") < RAISE_OPS_INSTRUCTION.index("# Changing a deck")
+    assert (
+        "Before a draft, or when asked what a slide could show, call get_raise_evidence. Say what is ready, then each missing item "
+        "investors or lenders expect, in its words, with its link exactly as given. You never connect, share or check a tool. When "
+        "nothing in YouGrow reads it, ask for the exact number, its month or 12 months, its currency and where it's from, then use "
+        "typed_number with their words and its about. For sales by month, ask for each month. When they name a tool YouGrow can't "
+        "read, record it with tool_wanted."
+    ) in text
+
+
+def test_numbers_come_from_the_list_and_say_only_what_they_count():
+    text = " ".join(RAISE_OPS_INSTRUCTION.split())
+    assert "Say only what a number counts: its noun, its scope and its period." in text
+    assert "set to one of the numbers get_raise_doc lists, by its `key`" in text
+    assert "`unit` (count, money, percent or share)" in text
+    assert "`series_labels`" in text and "given only a total, ask for each month" in text
+    assert "`\"tool_wanted\"` keeps the tool a person named" in text
+
+
+def test_root_routes_what_to_show_investors_to_raise_ops_never_the_board():
+    assert '"what can I show investors for a seed round?"' in ROOT_SYSTEM_INSTRUCTION
+    raise_line = next(line for line in ROOT_SYSTEM_INSTRUCTION.splitlines() if "raise_ops_agent" in line and "raising money" in line)
+    assert "what can I show investors for a seed round?" in raise_line
+    board_line = next(line for line in ROOT_SYSTEM_INSTRUCTION.splitlines() if "investor or funding board" in line)
+    assert "what the brand can show investors is not this" in board_line

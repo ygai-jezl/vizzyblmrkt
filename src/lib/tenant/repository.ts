@@ -57,6 +57,8 @@ import type { BrandAuthor } from "@/lib/types/brandAuthor";
 import type { BrandNote } from "@/lib/types/brandNote";
 import type { SiteKey } from "@/lib/types/siteKey";
 import type { Competitor, CompetitorArticle, CompetitorChange, CompetitorPagesChunk, CompetitorPost } from "@/lib/types/competitor";
+import type { Publisher, PublisherArticle, PublisherDay } from "@/lib/types/publisher";
+import type { PressSignals } from "@/lib/types/pressSignals";
 import type { BrandSignal } from "@/lib/types/brandSignal";
 import type { AutopilotRun, LearnedEntry, NextUpDoc } from "@/lib/types/autopilot";
 import type { UsageMeterDoc } from "@/lib/types/usageMeter";
@@ -646,6 +648,23 @@ export interface TenantRepositories {
   competitorChanges: TenantCollection<CompetitorChange>;
   /** Their articles read in full (COMPETITOR_ARTICLES_ENABLED): findings and short quotes, never the text. */
   competitorArticles: TenantCollection<CompetitorArticle>;
+  /**
+   * Publishers a brand watches (PUBLISHERS_ENABLED, src/lib/publishers/store.ts), kept apart from
+   * competitors, and each day's posts from them: titles and addresses, never their text.
+   */
+  publishers: TenantCollection<Publisher>;
+  publisherDays: TenantCollection<PublisherDay>;
+  /**
+   * The publisher posts on the brand's subjects read in full (PUBLISHER_ARTICLES_ENABLED,
+   * src/lib/publishers/articleStore.ts), `pa_<publisherId>_<postHash>`: findings and short quotes,
+   * never the text. Kept apart from competitor articles.
+   */
+  publisherArticles: TenantCollection<PublisherArticle>;
+  /**
+   * What the press tells a brand, one record per brand (`ps_<tenantId>`): its suggested publishers
+   * and the sites it dismissed (PUBLISHER_SUGGEST_ENABLED, src/lib/publishers/pressSignals.ts).
+   */
+  pressSignals: TenantCollection<PressSignals>;
   /** Outside numbers about the brand (BRAND_SIGNALS_ENABLED): Google's results per question (src/lib/signals). */
   brandSignals: TenantCollection<BrandSignal>;
   /** What the autopilot learned from people's choices (src/lib/autopilot/learned.ts). */
@@ -865,6 +884,13 @@ export function forTenant(
     competitorPosts: new TenantCollection<CompetitorPost>(regionalDb, "competitor_posts", t),
     competitorChanges: new TenantCollection<CompetitorChange>(regionalDb, "competitor_changes", t),
     competitorArticles: new TenantCollection<CompetitorArticle>(regionalDb, "competitor_articles", t),
+    // The public sites in the brand's field it watches, and the titles and addresses of their
+    // posts (no end-user PII), sit with the content they inform → regional DB, like competitors.
+    publishers: new TenantCollection<Publisher>(regionalDb, "publishers", t),
+    publisherDays: new TenantCollection<PublisherDay>(regionalDb, "publisher_days", t),
+    publisherArticles: new TenantCollection<PublisherArticle>(regionalDb, "publisher_articles", t),
+    // Public sites suggested to the brand, with counts, and those it dismissed: beside its publishers.
+    pressSignals: new TenantCollection<PressSignals>(regionalDb, "press_signals", t),
     // Public search results for the brand's questions (no end-user PII) sit with the content they
     // inform → regional DB, like competitors and the brand map.
     brandSignals: new TenantCollection<BrandSignal>(regionalDb, "brand_signals", t),

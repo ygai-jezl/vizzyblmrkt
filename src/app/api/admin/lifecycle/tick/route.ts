@@ -7,6 +7,7 @@ import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { isWaitlistEngineEnabled } from "@/lib/lifecycle/waitlist/flags";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
 import { isCompetitorArticlesEnabled, isCompetitorsEnabled } from "@/lib/competitors/flags";
+import { isPublisherSuggestEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
 import { isStrategyCheckEnabled, isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
 import { isSearchIndexEnabled } from "@/lib/search/flags";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
@@ -47,6 +48,11 @@ export const dynamic = "force-dynamic";
  * Each job's code is loaded inside the branch that runs it, so a job whose switch is off never
  * loads (and never holds memory on the instance). Only the switches are read up front. A job's
  * deadline is set before its code loads, so loading counts against its own budget.
+ *
+ * Publishers (PUBLISHERS_ENABLED) ride beside the competitors' checks in a job of their own, the
+ * `publishers` job, within 40 seconds: setups, the daily checks that are due, and each brand's
+ * clean-up of old days, and with PUBLISHER_ARTICLES_ENABLED up to 2 publisher article reads beside
+ * them, logging how much the heap grew as the loops lane does (src/lib/publishers/tick.ts).
  *
  * The weekly strategy check (STRATEGY_CHECK_ENABLED) rides beside the competitors' checks, about every
  * 30 minutes at a tick of its own, a few brands a run (src/lib/brandStrategy/check.ts).
@@ -89,6 +95,11 @@ const SCHEDULER_LIMIT_MS = 105_000;
 const COMPETITORS_BUDGET_MS = 25_000;
 /** Competitor articles (COMPETITOR_ARTICLES_ENABLED) are read beside the checks: up to 3 reads of about 30s each. */
 const ARTICLES_BUDGET_MS = 40_000;
+/**
+ * Publishers (PUBLISHERS_ENABLED) run beside the competitor jobs, within their own budget: setups,
+ * the daily checks that are due, and each brand's clean-up of old days.
+ */
+const PUBLISHERS_BUDGET_MS = 40_000;
 /** Brand search's check runs beside them, within its own budget. */
 const SEARCH_BUDGET_MS = 30_000;
 /** Google lookups (SIGNALS_DATAFORSEO_ENABLED) finished by DataForSEO are collected beside them too. */
@@ -134,6 +145,7 @@ export async function POST(req: Request) {
   const waitlist = isWaitlistEngineEnabled();
   const people = isPersonLinksEnabled();
   const competitors = isCompetitorsEnabled();
+  const publishers = isPublishersEnabled();
   const search = isSearchIndexEnabled();
   const signals = isSignalsDataForSeoEnabled();
   const autopilot = isAutopilotEnabled();
@@ -151,7 +163,7 @@ export async function POST(req: Request) {
   const voiceInsights = isVoiceInsightsEnabled();
   const bqAnonymise = isBqAnonymiseDeletedEnabled();
   const journeys = product || waitlist || people;
-  if (!journeys && !(machine && (competitors || search || signals || autopilot || liveWatch || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise))) {
+  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise))) {
     return machine
       ? NextResponse.json({ ok: true, skipped: "lifecycle_disabled" })
       : NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -178,6 +190,7 @@ export async function POST(req: Request) {
           })
         : {};
       let competitorChecks = null;
+      let publisherChecks = null;
       let articleReads = null;
       let strategyChecks = null;
       const searchSweep = search
@@ -336,8 +349,8 @@ export async function POST(req: Request) {
           })
         : Promise.resolve(null);
       if (competitors) {
-        // The checks, the article reads and the strategy check run side by side, each within its own budget.
-        const [checks, reads, strategy] = await Promise.all([
+        // The checks, the article reads, the strategy check and the publishers run side by side, each within its own budget.
+        const [checks, reads, strategy, publisherRun] = await Promise.all([
           timedTickJob("competitors", async () => {
             const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + COMPETITORS_BUDGET_MS);
             const { runCompetitorChecks } = await import("@/lib/competitors/tick");
@@ -366,10 +379,29 @@ export async function POST(req: Request) {
                 return null;
               })
             : Promise.resolve(null),
+          publishers
+            ? timedTickJob(
+                "publishers",
+                async () => {
+                  const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + PUBLISHERS_BUDGET_MS);
+                  const { runPublisherChecks } = await import("@/lib/publishers/tick");
+                  return runPublisherChecks({ deadlineMs });
+                },
+                Date.now,
+                // Reads' counts only with Publisher reads on, and Suggested publishers' only with their switch
+                // on, so the line is as before with them off.
+                (r) =>
+                  `brands=${r.brands} read=${r.read} due=${r.due} setups=${r.setups} checks=${r.checks} drained=${r.drained} cleaned=${r.cleaned}${r.articles ? ` articles=${r.articles.started} articlesRead=${r.articles.read}` : ""}${isPublisherSuggestEnabled() ? ` suggested=${r.suggested} suggestFailed=${r.suggestFailed}` : ""} heapDeltaMiB=${r.heapDeltaMiB}`,
+              ).catch((err: unknown) => {
+                console.warn(`[publishers] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+                return null;
+              })
+            : Promise.resolve(null),
         ]);
         competitorChecks = checks;
         articleReads = reads;
         strategyChecks = strategy;
+        publisherChecks = publisherRun;
       }
       const searchResult = await searchSweep;
       const signalResult = await signalCollect;
@@ -393,6 +425,7 @@ export async function POST(req: Request) {
         ...result,
         ...(competitors ? { competitors: competitorChecks } : {}),
         ...(articleReads ? { competitorArticles: articleReads } : {}),
+        ...(publisherChecks?.brands ? { publishers: publisherChecks } : {}),
         ...(strategyChecks?.brands ? { strategyCheck: strategyChecks } : {}),
         ...(searchResult?.scanned ? { search: searchResult } : {}),
         ...(signalResult?.tenants ? { signals: signalResult } : {}),

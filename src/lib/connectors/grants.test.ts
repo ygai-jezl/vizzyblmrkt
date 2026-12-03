@@ -8,6 +8,7 @@ const noRole: ConnectorActor = { kind: "human", uid: "usr_x", role: undefined };
 const vizzyForAdmin: ConnectorActor = { kind: "agent", agent: "vizzy", forRole: "admin" };
 const vizzyForMember: ConnectorActor = { kind: "agent", agent: "vizzy", forRole: "member" };
 const reviewJob: ConnectorActor = { kind: "job", job: "article_review" };
+const suggestJob: ConnectorActor = { kind: "job", job: "publisher_suggest" };
 
 const NONE: ConnectionGrant[] = [];
 const MEMBERS: ConnectionGrant[] = [{ to: "members", can: "read" }];
@@ -35,6 +36,11 @@ const TABLE: Array<[string, ConnectorActor, string, ConnectionGrant[], Connector
   ["a review job", reviewJob, "members", MEMBERS, []],
   ["a review job", reviewJob, "vizzy", VIZZY, []],
   ["a review job", reviewJob, "both", BOTH, ["see", "read_live"]],
+  // Suggested publishers keep the sites AI answers cite for the whole team and Vizzy: the same rule.
+  ["the suggested publishers job", suggestJob, "none", NONE, []],
+  ["the suggested publishers job", suggestJob, "members", MEMBERS, []],
+  ["the suggested publishers job", suggestJob, "vizzy", VIZZY, []],
+  ["the suggested publishers job", suggestJob, "both", BOTH, ["see", "read_live"]],
 ];
 
 describe("the grants table", () => {

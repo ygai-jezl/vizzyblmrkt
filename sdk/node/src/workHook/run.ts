@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import * as http from "node:http";
 import * as https from "node:https";
 import { compactEvent, endEvent, notificationStatus, parseHookInput, scannedSummary, scannedTitle, startEvent, statusEvent, stopEvent, type ChatStatus, type HookEventName, type HookInput } from "./events.js";
 import { commitsBetween, gitFacts, type GitFacts } from "./git.js";
 import { readKey, readSavedKey, runProgram, type Runner } from "./keychain.js";
 import { SCAN_VERSION } from "./scan.js";
-import { cleanUp, HOOK_VERSION, type HookEnv, listStates, pathsFor, readConfig, readState, takeLock, takeNotice, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
+import { cleanUp, HOOK_VERSION, type HookEnv, listStates, pathsFor, readConfig, readState, takeLock, takeNotice, unbound, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
 import { chatTitle } from "./title.js";
 import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender } from "./transcript.js";
 
@@ -167,6 +168,11 @@ export async function connectionFor(mode: "installed" | "run", d: Pick<RunDeps, 
   return d.env.CLAUDE_CODE_REMOTE === "true" ? { url, key: null } : null;
 }
 
+/** Which copy and key a chat's session goes through: the copy's address and a short hash of the key, never the key. */
+export function bindingOf(c: Connection): string {
+  return `${c.url} ${createHash("sha256").update(c.key ?? "").digest("hex").slice(0, 16)}`;
+}
+
 const eventsUrl = (c: Connection) => `${c.url}/api/v2/work/sessions/events`;
 const headersOf = (c: Connection, more: Record<string, string>): Record<string, string> => (c.key ? { authorization: `Bearer ${c.key}`, ...more } : more);
 
@@ -207,13 +213,14 @@ export function transcriptOf(v: unknown): TranscriptState | null {
 /**
  * Work's answer to an event, into the chat's state: its session, the facts PreCompact prints, and
  * where the transcript stands. The part to send next is Work's; where the hook reads from is the
- * further of Work's and its own, so lines a person removed with the session never go again.
+ * further of Work's and its own, so lines a person removed with the session never go again. With
+ * `binding`, the session is marked as going through that copy and key.
  */
-export function withAnswer(s: SessionState, body: Record<string, unknown>): SessionState {
+export function withAnswer(s: SessionState, body: Record<string, unknown>, binding: string | null = null): SessionState {
   const session = typeof body.session === "string" && /^ws_[a-z2-7]{20}$/.test(body.session) ? body.session : s.session;
   const facts = typeof body.facts === "string" && body.facts ? body.facts.slice(0, 9_000) : s.facts;
   const t = transcriptOf(body.transcript);
-  const next: SessionState = { ...s, session, facts, refused: null };
+  const next: SessionState = { ...s, session, facts, refused: null, ...(binding && session ? { boundTo: binding } : {}) };
   if (!t) return next;
   // Work refused a part for this hook's scan already: it stays off rather than send another Work would refuse.
   if (t.on && t.minScan > SCAN_VERSION && s.transcript?.on === false && s.transcript.why === "hook_old") return next;
@@ -222,6 +229,11 @@ export function withAnswer(s: SessionState, body: Record<string, unknown>): Sess
 
 const contextOf = (a: HttpAnswer): string | null => (a.body && typeof a.body.context === "string" && a.body.context.trim() ? a.body.context.trim().slice(0, 3_000) : null);
 const errorOf = (a: HttpAnswer): string => (a.body && typeof a.body.error === "string" ? a.body.error.slice(0, 40) : `status_${a.status}`);
+/**
+ * Work doesn't know the chat's session through this key: another copy's or another key's, or one
+ * removed in Work. Events name the chat (Work finds its session by key and chat), parts the session.
+ */
+const lost = (a: HttpAnswer): boolean => a.status === 404 && (errorOf(a) === "session_not_started" || errorOf(a) === "session_unknown");
 
 // --- The events ----------------------------------------------------------------------------------
 
@@ -266,6 +278,26 @@ export async function runHookEvent(event: HookEventName, mode: "installed" | "ru
 
 const set = (d: Pick<RunDeps, "paths" | "now">, id: string, change: (s: SessionState) => SessionState) => updateState(d.paths, id, d.now(), change);
 
+/**
+ * A chat whose session went through another copy or another key (the hook was installed again
+ * since) lets it go, so this event starts a new session where the hook sends now.
+ */
+function follow(c: Connection, d: Pick<RunDeps, "paths" | "now">, id: string): SessionState | null {
+  const s = readState(d.paths, id);
+  const here = bindingOf(c);
+  if (!s?.session || !s.boundTo || s.boundTo === here) return s;
+  return set(d, id, (cur) => (cur.session && cur.boundTo && cur.boundTo !== here ? unbound(cur) : cur));
+}
+
+/**
+ * After Work said it doesn't know the chat's session. A state from an older hook never said where
+ * its session went, so it lets it go and starts again here. A session started through this copy and
+ * key was removed in Work, so the chat stays out until its next start.
+ */
+function letGo(d: Pick<RunDeps, "paths" | "now">, id: string): SessionState {
+  return set(d, id, (cur) => (cur.boundTo ? { ...cur, session: null, refused: "session_gone", retryStart: null } : unbound(cur)));
+}
+
 /** Whether a chat has anything waiting to go: transcript lines or a summary. */
 function waiting(s: SessionState): boolean {
   return s.pending.length > 0 || (s.transcript?.on === true && unsentBytes(s) > 0);
@@ -296,6 +328,7 @@ export function chatNameOf(s: Pick<SessionState, "agentSessionId" | "transcriptP
 const tookName = (name: ChatName | null): Partial<SessionState> => (name ? { titleSent: name.text, titleFrom: name.from } : {});
 
 async function onStart(input: HookInput, c: Connection, d: RunDeps): Promise<void> {
+  follow(c, d, input.sessionId);
   const git: GitFacts = input.cwd ? await gitFacts(input.cwd, d.run) : {};
   // A resume, a compaction or a start after the hook was installed: the transcript names the chat already.
   const had = readState(d.paths, input.sessionId);
@@ -314,7 +347,7 @@ async function onStart(input: HookInput, c: Connection, d: RunDeps): Promise<voi
       statusDue: null,
       statusSent: null,
     };
-    if (ok(a)) return { ...withAnswer(base, a.body), retryStart: null, ...tookName(name) };
+    if (ok(a)) return { ...withAnswer(base, a.body, bindingOf(c)), retryStart: null, ...tookName(name) };
     return { ...base, retryStart: retryable(a) ? body : null, refused: retryable(a) ? null : errorOf(a) };
   });
   const lines: string[] = [];
@@ -340,7 +373,7 @@ async function ensureSession(input: HookInput, c: Connection, d: RunDeps, s: Ses
   const body = s.retryStart ?? startEvent({ ...input, source: "resume" }, git, d.env, name?.raw);
   const a = await post(c, body, ASYNC_TIMEOUT_MS, d);
   return set(d, s.agentSessionId, (cur) => {
-    if (ok(a)) return { ...withAnswer(cur, a.body), retryStart: null, startHead: cur.startHead ?? git.head ?? null, sentHead: cur.sentHead ?? git.head ?? null, ...tookName(name) };
+    if (ok(a)) return { ...withAnswer(cur, a.body, bindingOf(c)), retryStart: null, startHead: cur.startHead ?? git.head ?? null, sentHead: cur.sentHead ?? git.head ?? null, ...tookName(name) };
     return { ...cur, retryStart: retryable(a) ? body : null, refused: retryable(a) ? null : errorOf(a) };
   });
 }
@@ -353,7 +386,9 @@ async function sendPending(c: Connection, d: RunDeps, id: string): Promise<void>
     if (!s?.session || !p) return;
     const a = await post(c, compactEvent(id, { trigger: p.trigger, summary: p.summary }), ASYNC_TIMEOUT_MS, d);
     if (retryable(a)) return;
-    set(d, id, (cur) => ({ ...(ok(a) ? withAnswer(cur, a.body) : cur), pending: cur.pending.filter((x) => x.at !== p.at) }));
+    // Kept for the session the chat starts next, unless it was removed.
+    if (lost(a)) return void letGo(d, id);
+    set(d, id, (cur) => ({ ...(ok(a) ? withAnswer(cur, a.body, bindingOf(c)) : cur), pending: cur.pending.filter((x) => x.at !== p.at) }));
   }
 }
 
@@ -368,21 +403,31 @@ async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void
   } else {
     // Marked first, so a second Stop within the minute sends nothing.
     s = set(d, id, (cur) => ({ ...cur, lastStopAt: now }));
-    s = await ensureSession(input, c, d, s);
-    if (s.session) {
+    s = follow(c, d, id) ?? s;
+    const status = takeStatus(d, id, WAITING);
+    // Twice at most: a chat from an older hook whose session Work doesn't know starts again here.
+    for (let tries = 0; tries < 2; tries += 1) {
+      s = await ensureSession(input, c, d, s);
+      if (!s.session) break;
       await sendPending(c, d, id);
+      s = readState(d.paths, id) ?? s;
+      if (!s.session) continue;
       const cwd = s.cwd;
       const git: GitFacts = cwd ? await gitFacts(cwd, d.run) : {};
       const commits = cwd && git.head && s.startHead && git.head !== s.sentHead ? await commitsBetween(cwd, s.startHead, git.head, d.run) : null;
       // The chat's name and its status go only when they changed since the ones Work took.
       const name = chatNameOf(s);
       const title = name && name.text !== s.titleSent ? name.raw : null;
-      const status = takeStatus(d, id, WAITING);
       const a = await post(c, stopEvent(id, { turns: s.turns, git, commits, title, status }), ASYNC_TIMEOUT_MS, d);
-      if (ok(a)) set(d, id, (cur) => ({ ...withAnswer(cur, a.body), sentHead: commits !== null ? (git.head ?? cur.sentHead) : cur.sentHead, ...tookName(name), ...(status ? { statusSent: status } : {}) }));
-      // A notification that came in the meantime goes on its own.
-      await sendStatus(c, d, id);
+      if (ok(a)) {
+        set(d, id, (cur) => ({ ...withAnswer(cur, a.body, bindingOf(c)), sentHead: commits !== null ? (git.head ?? cur.sentHead) : cur.sentHead, ...tookName(name), ...(status ? { statusSent: status } : {}) }));
+        break;
+      }
+      if (!lost(a)) break;
+      s = letGo(d, id);
     }
+    // A notification that came in the meantime goes on its own.
+    if (s.session) await sendStatus(c, d, id);
   }
   s = readState(d.paths, id) ?? s;
   if (s.session && partDue(s, d.now())) await sendTranscript({ paths: d.paths, agentSessionId: id, put: partSender(c, d), now: d.now, maxParts: 4, deadline: d.now() + 5 * 60_000 });
@@ -398,7 +443,7 @@ async function onCompact(input: HookInput, c: Connection, d: RunDeps): Promise<v
   if (!summary) return;
   const id = input.sessionId;
   const trigger = input.trigger ?? "auto";
-  let s = readState(d.paths, id) ?? set(d, id, (cur) => ({ ...cur, transcriptPath: input.transcriptPath ?? cur.transcriptPath, cwd: input.cwd ?? cur.cwd }));
+  let s = follow(c, d, id) ?? set(d, id, (cur) => ({ ...cur, transcriptPath: input.transcriptPath ?? cur.transcriptPath, cwd: input.cwd ?? cur.cwd }));
   s = await ensureSession(input, c, d, s);
   if (!s.session) {
     if (!s.refused) keepPending(d, id, { trigger, summary, at: d.now() });
@@ -406,7 +451,8 @@ async function onCompact(input: HookInput, c: Connection, d: RunDeps): Promise<v
   }
   await sendPending(c, d, id);
   const a = await post(c, compactEvent(id, { trigger, summary }), ASYNC_TIMEOUT_MS, d);
-  if (ok(a)) set(d, id, (cur) => withAnswer(cur, a.body));
+  if (ok(a)) set(d, id, (cur) => withAnswer(cur, a.body, bindingOf(c)));
+  else if (lost(a) && !letGo(d, id).refused) keepPending(d, id, { trigger, summary, at: d.now() });
   else if (retryable(a)) keepPending(d, id, { trigger, summary, at: d.now() });
 }
 
@@ -416,12 +462,13 @@ function keepPending(d: RunDeps, id: string, p: PendingCompact): void {
 
 async function onEnd(input: HookInput, c: Connection, d: RunDeps): Promise<void> {
   const id = input.sessionId;
-  const s = readState(d.paths, id);
+  // A chat whose session went through another copy or key has nothing to end here.
+  const s = follow(c, d, id);
   if (!s?.session) return;
   // An ended chat has no status to send; a resume starts again.
   set(d, id, (cur) => ({ ...cur, statusDue: null, statusSent: null }));
   const a = await post(c, endEvent(id, input.reason), END_TIMEOUT_MS, d);
-  const after = ok(a) ? set(d, id, (cur) => withAnswer(cur, a.body)) : s;
+  const after = ok(a) ? set(d, id, (cur) => withAnswer(cur, a.body, bindingOf(c))) : lost(a) ? letGo(d, id) : s;
   if (waiting(after)) d.spawnFlush();
 }
 
@@ -456,11 +503,13 @@ function takeStatus(d: RunDeps, id: string, only: ChatStatus | null = null): Cha
 
 /** One chat's due status, on its own. One Work doesn't take is dropped, not sent again. */
 async function sendStatus(c: Connection, d: RunDeps, id: string): Promise<void> {
-  if (!readState(d.paths, id)?.session) return;
+  if (!follow(c, d, id)?.session) return;
   const status = takeStatus(d, id);
   if (!status) return;
   const a = await post(c, statusEvent(id, status), ASYNC_TIMEOUT_MS, d);
-  if (ok(a)) set(d, id, (cur) => ({ ...withAnswer(cur, a.body), statusSent: status }));
+  if (ok(a)) set(d, id, (cur) => ({ ...withAnswer(cur, a.body, bindingOf(c)), statusSent: status }));
+  // The chat's next stop starts it again here, unless it was removed.
+  else if (lost(a)) letGo(d, id);
 }
 
 /** The process UserPromptSubmit, Notification and StopFailure start: every chat's due status, newest chat first. */
@@ -480,7 +529,8 @@ async function onFlush(c: Connection, d: RunDeps): Promise<void> {
     const deadline = d.now() + 5 * 60_000;
     for (const s of listStates(d.paths)) {
       if (d.now() > deadline) break;
-      if (!s.session || !waiting(s)) continue;
+      const cur = follow(c, d, s.agentSessionId);
+      if (!cur?.session || !waiting(cur)) continue;
       await sendPending(c, d, s.agentSessionId);
       await sendTranscript({ paths: d.paths, agentSessionId: s.agentSessionId, put: partSender(c, d), now: d.now, maxParts: 25, deadline });
     }

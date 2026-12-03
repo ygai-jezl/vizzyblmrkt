@@ -48,6 +48,7 @@ export const CREDIT_ACTION_IDS = [
   "brand_map_large",
   "google_lookup",
   "add_competitor",
+  "add_publisher",
   "company_lookup",
   "ai_line",
   "waitlist_voice",
@@ -112,6 +113,9 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "carousel_slide", label: "Carousel slide", purposes: ["carousel"], headline: false },
   { id: "brand_map_large", label: "Brand map research, larger run", purposes: ["brand_map_research"], headline: false },
   { id: "google_lookup", label: "Get from Google", purposes: ["get_from_google"], headline: false },
+  // Counted once per publisher, when its first article read finishes (PUBLISHER_ARTICLES_ENABLED): the
+  // articles on your subjects it reads within your plan's publisher reads. Finding and reading its feed is free.
+  { id: "add_publisher", label: "Add a publisher", note: "counted at its first article read", purposes: ["publisher_articles"], headline: false },
   { id: "company_lookup", label: "Company lookup", purposes: ["enrichment"], headline: false },
   { id: "ai_line", label: "AI line in an email", purposes: ["lifecycle_lines"], headline: false },
   // A sign-up voice chat summed up by AI (voice chat insights, ADR-0032); a launch's themes are part of its price.
@@ -160,6 +164,7 @@ const TABLE_2026_11: CreditTable = {
   brand_map_large: 16,
   google_lookup: 1,
   add_competitor: 50,
+  add_publisher: 20,
   company_lookup: 4,
   ai_line: 1,
   waitlist_voice: 20,
@@ -230,6 +235,8 @@ export const FREE_PURPOSES: Partial<Record<ResourcePurpose, string>> = {
   search_index: "Keeping search up to date is the system's own work.",
   search_lookup: "Finding by meaning is part of search, which is the system's own work.",
   knowledge: "Reading your knowledge as you add it is part of setting up.",
+  publisher_titles: "Sorting a publisher's posts by subject, so only those on your subjects count, is the system's own work.",
+  publisher_site: "Reading a publisher's feed through Google, when its site turns our reader away, is part of watching it.",
   other: "Small calls with no feature of their own.",
 };
 

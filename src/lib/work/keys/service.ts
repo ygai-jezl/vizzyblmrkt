@@ -148,6 +148,8 @@ export interface WorkKeyView {
   records: boolean;
   /** How many coding sessions it has recorded; null for a key that never records them. */
   sessions: number | null;
+  /** It was made to keep full transcripts of its sessions (they're kept only while the organisation keeps them). */
+  transcripts: boolean;
 }
 
 export interface WorkKeysPage {
@@ -272,6 +274,7 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
       canRevoke: state !== "revoked" && mayRevoke(scope, k, orgBrands),
       records: recordsSessions(k) && writeBack.get(k.brandId) === true,
       sessions: k.app === "claude_code" ? (counts.get(k.id) ?? 0) : null,
+      transcripts: k.transcripts === true,
     };
   });
 }

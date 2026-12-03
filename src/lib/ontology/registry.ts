@@ -556,6 +556,58 @@ export const ONTOLOGY: readonly OntologyType[] = [
     search: { kinds: ["competitor"] },
     numbers: { none: NO_NUMBERS },
   },
+  {
+    id: "publisher",
+    name: "Publisher",
+    description:
+      "A big independent site writing about the brand's field that the brand watches (PUBLISHERS_ENABLED), kept apart from its competitors and never put on the brand map: the address a person gave, the feed we read every day, the addresses of the posts already counted (one string) and those still waiting to be matched, and for each day the title and address of every new post, the publishers that carried it and up to 3 of the brand map's subjects it is about (none yet while it waits), with counters per publisher kept in the same write. A busy day spills into up to 3 more documents. Never a post's text. Each day document carries an expireAt, 121 days on, for a later time to live policy as a backstop, and the brand's state (its clean up marker, when its publishers next need work, and the subjects that keep failing to embed) is kept beside its days. With PUBLISHER_ARTICLES_ENABLED, the posts on the brand's subjects are read in full within the plan's reads, and for each we keep the question it answers, up to 8 of its main points in our words, its figures (its own research or quoted, with the page it names), its links and who it names: never its text, never under competitors, and in brand search only under its own kind, found when named.",
+    place: "signals",
+    status: "built",
+    madeBy: ["publisher_titles", "publisher_site", "publisher_articles"],
+    home: "brand",
+    personal: "none",
+    stores: [
+      regional("publishers"),
+      regional("publisher_days", "titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, the days whose posts on your subjects were all read, the publisher reads made each month, whether the reads have anything to do, and the publishers whose articles are still to remove"),
+      regional("publisher_articles", "the posts on your subjects read in full (PUBLISHER_ARTICLES_ENABLED): findings and short quotes, never the article's text"),
+    ],
+    links: [],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("removePublisher", "src/lib/publishers/store.ts", "the publisher goes; its posts stay in their days, never counted again"),
+        brandPath("removePublisherArticles", "src/lib/publishers/articleIndex.ts", "with the publisher: the articles read from it, and their entries in brand search"),
+        brandPath("cleanArticlesLeft", "src/lib/publishers/articleIndex.ts", "the daily clean up, for a publisher whose articles couldn't be removed when it was stopped"),
+        retention("cleanOldDays", "src/lib/publishers/days.ts", "each day's documents go once the day is 120 days old, from the brand's clean up marker, also for a brand that lost the grant"),
+      ],
+    },
+    export: { none: "public posts by another site" },
+    search: { kinds: ["publisher"] },
+    numbers: { gap: "posts per publisher and per subject reach Vizzy through get_publishers with no meanings yet (semantic layer)" },
+  },
+  {
+    id: "press_signals",
+    name: "Press signals",
+    description:
+      "What the press tells the brand (PUBLISHERS_ENABLED), one record per brand: the independent sites we suggest it watch (PUBLISHER_SUGGEST_ENABLED), at most 10, worked out again once a week from the pages AI answers cite for its monitored prompts, the sites in Google's top 10 or AI Overview for at least 3 of its questions, and the sites it marked Not a competitor, each with its name, the address to watch and its evidence lines with their counts; and the newest 50 sites a person dismissed, with when, never suggested again. Its own site, its competitors (watched, or kept by a person on its strategy), the publishers it watches and big platforms are left out. A week whose AI answers couldn't be read keeps the AI answers evidence of the last full run, for up to 3 weeks, and is tried again a day later (3 times in a row, then weekly); one whose brand strategy couldn't be read keeps last week's suggestions and is tried again the same way; and a run that failed waits a day. Public sites and counts only.",
+    place: "signals",
+    status: "built",
+    madeBy: ["publisher_suggest"],
+    home: "brand",
+    personal: "none",
+    stores: [regional("press_signals", "one document per brand, ps_<tenantId>; public sites, names and counts")],
+    links: [{ to: "publisher", via: "a suggestion becomes a publisher when an admin presses Watch", many: true }],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("dismissSuggestion", "src/lib/publishers/pressSignals.ts", "a dismissed site leaves the suggestions and stays on the dismissed list, its newest 50"),
+        retention("saveSuggestions", "src/lib/publishers/pressSignals.ts", "each week's suggestions replace the last week's"),
+      ],
+    },
+    export: { none: "public sites and counts" },
+    search: { none: "at most 10 sites, read whole by the Publishers tab and get_publishers" },
+    numbers: { gap: "the counts behind each suggestion reach Vizzy as words through get_publishers, with no meanings yet (semantic layer)" },
+  },
 
   // ===== Product: the idea built and connected ===============================================
   {
@@ -1810,7 +1862,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "raise_doc",
     name: "Raise document",
     description:
-      "A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date (YouGrow's own counts, a product's, a shared tool's with the connection it came from, or typed by the brand with what it is about and for when), what it still needs, every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.",
+      "A deck for investors or a pack for lenders, one record per deck: its slides, speaker notes (the talk track), number blocks each with its source and date (YouGrow's own counts, a product's, a shared tool's with the connection it came from, or typed by the brand with what it is about and for when), what it still needs (a Need for a number says which item investors or lenders expect, and the tool a person said it lives in, in their words), every kept version with its change note, and Vizzy's own draft of each slide. Numbers are frozen in each version. A draft only: nothing is sent or shared.",
     place: "company",
     status: "built",
     home: "brand",

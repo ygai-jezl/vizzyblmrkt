@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { changeWorkSession, deleteWorkSession, eraseOrganisationWork, getWorkKey, getWorkSession, listWorkSessionNotes, setOrganisationWorkTranscripts, sumWorkTranscriptBytes, type WorkSessionStores } from "@/lib/tenant";
+import { changeWorkSession, deleteWorkSession, eraseOrganisationWork, getWorkKey, getWorkSession, listWorkSessionNotes, setOrganisationOwners, setOrganisationWorkTranscripts, sumWorkTranscriptBytes, type WorkSessionStores } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { FakeTranscriptStore } from "@/lib/tenant/testing/fakeTranscriptStore";
 import { LINE_VECTORS, MADE_UP } from "../../../../sdk/node/test/scan-vectors";
@@ -122,7 +122,7 @@ describe("taking a part", () => {
     // What the server caught shows on the key's person's Review, for the hook to be updated.
     expect((await getWorkKey(call.key.id, w.control))?.hook).toMatchObject({ alert: "caught", scan: 1 });
     const mine = await workReviewItems(PEOPLE.nina, w.deps);
-    expect(mine.find((i) => i.work?.kind === "hook_old")).toMatchObject({ title: "Your hook on Laptop missed something Work removed on 20 Nov.", work: { kind: "hook_old", line: "npx -y @yougrowai/node@0.6.1 work-hook install" } });
+    expect(mine.find((i) => i.work?.kind === "hook_old")).toMatchObject({ title: "Your hook on Laptop missed something Work removed on 20 Nov.", work: { kind: "hook_old", line: "npx -y @yougrowai/node@0.6.2 work-hook install" } });
     expect((await workReviewItems(PEOPLE.sam, w.deps)).some((i) => i.work?.kind === "hook_old")).toBe(false);
     // The next start says where to go on.
     expect((await started(call)).answer.transcript).toEqual({ on: true, nextPart: 2, offset: 1000, minScan: 1 });
@@ -167,7 +167,7 @@ describe("taking a part", () => {
 
   it("refuses an old scan version with the line that updates the hook, and shows its person the card", async () => {
     const r = await keepTranscriptPart(call, s.id, part(1, [userLine("x")], { scan: 0 }));
-    expect(r).toMatchObject({ ok: false, status: 409, error: "hook_old", message: `Update the hook: run npx -y @yougrowai/node@0.6.1 work-hook install ${ORIGIN}` });
+    expect(r).toMatchObject({ ok: false, status: 409, error: "hook_old", message: `Update the hook: run npx -y @yougrowai/node@0.6.2 work-hook install ${ORIGIN}` });
     expect(store.count(s.id)).toBe(0);
     const card = (await workReviewItems(PEOPLE.nina, w.deps)).find((i) => i.work?.kind === "hook_old");
     expect(card?.title).toBe("Your hook on Laptop is out of date, so its transcripts stopped on 20 Nov.");
@@ -451,6 +451,25 @@ describe("the organisation's setting", () => {
     const sams = await transcriptsRowFor(await w.scope(PEOPLE.sam), w.deps);
     expect(sams).toMatchObject({ on: true, canChange: false, line: expect.stringMatching(/^For all of Lumen Notes\. Owners only\. Turned on by nina on /) });
     expect(sams!.keyHint).toBe("The whole conversation, with secrets and contact details removed on this computer and again on the server. Kept 180 days, in the United States. You, Lumen Notes' admins and Lumen's owners can open them.");
+  });
+
+  it("tells the make dialog why a key made now won't keep them, and lets only an owner turn them on there", async () => {
+    await setOrganisationWorkTranscripts(ORG, false, NINA, w.control);
+    const ninas = await transcriptsRowFor(await w.scope(PEOPLE.nina), w.deps);
+    expect(ninas).toMatchObject({ keysMayKeep: false, noOwners: false, turnOnHere: true, keyOff: "Full transcripts are off for Lumen, so this key won't keep them." });
+    const sams = await transcriptsRowFor(await w.scope(PEOPLE.sam), w.deps);
+    expect(sams).toMatchObject({ turnOnHere: false, keyOff: expect.stringMatching(/Its owners can turn them on, on Work keys\.$/) });
+    await setTranscriptsByOwner(await w.scope(PEOPLE.nina), true, w.deps);
+    expect(await transcriptsRowFor(await w.scope(PEOPLE.nina), w.deps)).toMatchObject({ keysMayKeep: true, keyOff: null, turnOnHere: false });
+  });
+
+  it("says so when the organisation has no owners, since nobody can turn them on", async () => {
+    await setOrganisationWorkTranscripts(ORG, false, NINA, w.control);
+    await setOrganisationOwners(ORG, { remove: [NINA] }, "script:test", w.control);
+    const row = await transcriptsRowFor(await w.scope(PEOPLE.nina), w.deps);
+    expect(row).toMatchObject({ on: false, canChange: false, noOwners: true, turnOnHere: false, keysMayKeep: false });
+    expect(row!.line).toMatch(/has no owners yet, so nobody can turn this on\. Whoever runs this copy of YouGrow adds one\.$/);
+    expect(row!.keyOff).toMatch(/has no owners yet, so nobody can turn this on\./);
   });
 
   it("is off for a brand with no organisation, and gone while the switch is off", async () => {

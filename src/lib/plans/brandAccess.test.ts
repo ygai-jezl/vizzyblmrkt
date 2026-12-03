@@ -120,7 +120,7 @@ describe("brand access with plans on", () => {
   });
 
   it("reaches the autopilot only with the Next up it needs, and leaves the autopilot's own check alone", () => {
-    expect(FEATURE_NEEDS).toEqual({ article_autopilot: "next_up" });
+    expect(FEATURE_NEEDS).toEqual({ article_autopilot: "next_up", publisher_articles: "publishers" });
     // No plan has the autopilot without Next up, but a brand's own grant can give it alone.
     expect(tenantMayUse(on("pro", ["article_autopilot"]), "article_autopilot")).toBe(true);
     expect(mayReachWith(on("pro", ["article_autopilot"]), "article_autopilot", true)).toBe(false);
@@ -132,6 +132,13 @@ describe("brand access with plans on", () => {
     vi.stubEnv("GRANTED_ONLY_FEATURES", "next_up");
     expect(mayReachWith(on("ultra"), "article_autopilot", true)).toBe(false);
     expect(mayReachWith(on("ultra", ["next_up"]), "article_autopilot", true)).toBe(true);
+  });
+
+  it("reaches Publisher articles only with the Publishers they read from", () => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers,publisher_articles");
+    expect(mayReachWith(on("ultra", ["publisher_articles"]), "publisher_articles", true)).toBe(false);
+    expect(mayReachWith(on("ultra", ["publishers", "publisher_articles"]), "publisher_articles", true)).toBe(true);
+    expect(mayReachWith(on("ultra", ["publishers"]), "publisher_articles", true)).toBe(false);
   });
 
   it("answers a failed read as no for a held back feature and yes otherwise", async () => {
@@ -183,5 +190,68 @@ describe("the four costly paths checked with AI credits (decision 34)", () => {
     expect(await brandCanUseCostly(ctx, "company_lookup", vi.fn(async () => ({ orgPlan: "free", grantedFeatures: ["company_lookup"] }) as unknown as Tenant))).toBe(true);
     vi.stubEnv("GRANTED_ONLY_FEATURES", "waitlist_voice");
     expect(await brandCanUseCostly(ctx, "waitlist_voice", brandOn("ultra"))).toBe(false);
+  });
+});
+
+describe("brand access with the watch limits (WATCH_LIMITS_ENABLED)", () => {
+  beforeEach(() => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  const on = (orgPlan: unknown, grantedFeatures: string[] = []) => ({ orgPlan, grantedFeatures }) as Pick<Tenant, "grantedFeatures" | "orgPlan">;
+
+  it("lets Free and Pro use Competitors and their articles, and nothing more", async () => {
+    for (const plan of ["free", "pro"]) {
+      expect(tenantMayUse(on(plan), "competitors"), plan).toBe(true);
+      expect(tenantMayUse(on(plan), "competitor_articles"), plan).toBe(true);
+      expect(tenantMayUse(on(plan), "competitor_finder"), plan).toBe(false);
+      expect(tenantMayUse(on(plan), "next_up"), plan).toBe(false);
+      expect(await brandCanUse(ctx, "competitors", async () => on(plan) as Tenant), plan).toBe(true);
+    }
+    expect(tenantMayUse(on("ultra"), "competitors")).toBe(true);
+    expect(tenantMayUse(on("enterprise"), "competitors")).toBe(true);
+  });
+
+  it("needs plans: with plans off every brand gets exactly today's answers, the switch on", () => {
+    vi.stubEnv("PLANS_ENABLED", "false");
+    for (const feature of METERED_FEATURES) {
+      for (const heldBack of [false, true]) {
+        vi.stubEnv("GRANTED_ONLY_FEATURES", heldBack ? feature : "");
+        for (const orgPlan of [undefined, "free", "pro", "platinum"]) {
+          for (const granted of [false, true]) {
+            expect(tenantMayUse(on(orgPlan, granted ? [feature] : []), feature), `${feature} ${orgPlan} held=${heldBack} granted=${granted}`).toBe(!heldBack || granted);
+          }
+        }
+      }
+    }
+  });
+
+  it("changes nothing with the switch off, or with plans off", async () => {
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    expect(tenantMayUse(on("pro"), "competitors")).toBe(false);
+    expect(tenantMayUse(on("free"), "competitor_articles")).toBe(false);
+    expect(await brandCanUse(ctx, "competitors", async () => on("free") as Tenant)).toBe(false);
+    // Passing it explicitly works the same way.
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+    expect(mayReachWith(on("pro"), "competitors", true, false)).toBe(false);
+    expect(mayReachWith(on("pro"), "competitors", true, true)).toBe(true);
+    // Plans off: every brand may use it, as before plans.
+    vi.stubEnv("PLANS_ENABLED", "false");
+    expect(tenantMayUse(on("free"), "competitor_finder")).toBe(true);
+    expect(mayReachWith(on("free"), "competitor_finder", false, true)).toBe(true);
+  });
+
+  it("still lets GRANTED_ONLY_FEATURES decide first: only a grant counts", async () => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "competitors");
+    expect(tenantMayUse(on("free"), "competitors")).toBe(false);
+    expect(tenantMayUse(on("ultra"), "competitors")).toBe(false);
+    expect(tenantMayUse(on("pro", ["competitors"]), "competitors")).toBe(true);
+    expect(await brandCanUse(ctx, "competitors", async () => on("free") as Tenant)).toBe(false);
+    expect(await brandCanUse(ctx, "competitors", async () => on("free", ["competitors"]) as Tenant)).toBe(true);
+    // Articles aren't held back here, so the plan's watch block opens them.
+    expect(tenantMayUse(on("free"), "competitor_articles")).toBe(true);
   });
 });

@@ -7,14 +7,16 @@ import { Modal } from "@/components/admin/email/Modal";
 import { useShell } from "@/components/admin/nav/ShellProvider";
 import type { DeckView } from "@/lib/raise/docs/adminApi";
 import { deckChecks } from "@/lib/raise/docs/checks";
-import { addSlide, dismissNeed, insertBlock, insertRefusal, isChanged, moveSlide, needsCount, removeBlock, removeSlide, saveBody, type TextField } from "@/lib/raise/docs/edit";
+import { addSlide, dismissNeed, insertBlock, insertRefusal, isChanged, moveSlide, needsCount, removeBlock, removeSlide, saveBody, typedLocalBlock, withWanted, withoutAnsweredNeeds, type TextField } from "@/lib/raise/docs/edit";
+import type { EvidenceAction, EvidenceView, EvidenceViewRow, TypeAs } from "@/lib/raise/docs/evidenceView";
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
 import { talkSeconds, wordsOf } from "@/lib/raise/docs/text";
 import { RAISE_DOC_LIMITS as L, type MetricBlock, type SectionKey, type Slide } from "@/lib/raise/docs/types";
-import { EDITOR_WORDS, LIST_WORDS, RAISE_MESSAGES, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { deleteDeck, exportHref, messageFor, readDeck, refreshNumbers, saveDeck, saveMessageFor } from "./api";
+import { BLOCK_NAME, CHECKS_TAB, EDITOR_WORDS, LIST_WORDS, RAISE_MESSAGES, STUDIO_WORDS } from "@/lib/raise/docs/words";
+import { deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor } from "./api";
 import { DeckFonts } from "./DeckFonts";
 import { InsertNumberDialog } from "./InsertNumberDialog";
+import { InsertNumberMenu } from "./InsertNumberMenu";
 import { PresentView } from "./PresentView";
 import { PrintDeck } from "./PrintDeck";
 import { SideTabs } from "./SideTabs";
@@ -24,6 +26,13 @@ import { SlideRail } from "./SlideRail";
 import { SlideView } from "./SlideView";
 import { UkReminderDialog } from "./UkReminderDialog";
 import { VersionsDrawer } from "./VersionsDrawer";
+import { WhereItLives } from "./WhereItLives";
+
+/** The deck's currency: its last amount's, as the server takes it. */
+function lastCurrency(slides: readonly Slide[]): NonNullable<MetricBlock["currency"]> | null {
+  for (const s of [...slides].reverse()) for (const b of [...s.blocks].reverse()) if (b.unit === "money" && b.currency) return b.currency;
+  return null;
+}
 
 const BUTTON = "rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
 const PRIMARY = "rounded-md border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-sm text-white hover:opacity-90 disabled:opacity-50 dark:border-white dark:bg-white dark:text-neutral-900";
@@ -67,6 +76,12 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const [ask, setAsk] = useState("");
   const [present, setPresent] = useState<null | { start: number; rehearse: boolean }>(null);
   const [printing, setPrinting] = useState(false);
+  // RAISE_NUMBERS_ENABLED: the numbers the deck can ask for and what its readers look for, read on
+  // opening; a save or a refresh doesn't read them again, so the last ones are kept.
+  const [menu, setMenu] = useState(initial.menu);
+  const [evidence, setEvidence] = useState<EvidenceView | null>(initial.evidence);
+  const [where, setWhere] = useState<{ needId: string | null; row: EvidenceViewRow } | null>(null);
+  const [preset, setPreset] = useState<TypeAs | null>(null);
 
   const canEdit = view.canEdit;
   const dirty = isChanged(view, { title, slides });
@@ -81,6 +96,8 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
 
   const adopt = useCallback((next: DeckView) => {
     setView(next);
+    if (next.menu) setMenu(next.menu);
+    if (next.evidence) setEvidence(next.evidence);
     setTitle(next.title);
     setSlides(next.slides);
     setIndex((i) => Math.max(0, Math.min(next.slides.length - 1, i)));
@@ -122,6 +139,20 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, [outlineNotice]);
 
+  // What the readers look for, read again (rows only, so unsaved changes stay): after a save, and
+  // when this tab gets focus back from a tool connected or shared in another.
+  const hasEvidence = evidence !== null;
+  const reloadEvidence = useCallback(() => {
+    void readEvidence(view.id).then((r) => {
+      if (r.ok && r.data.evidence) setEvidence(r.data.evidence);
+    });
+  }, [view.id]);
+  useEffect(() => {
+    if (!hasEvidence) return;
+    window.addEventListener("focus", reloadEvidence);
+    return () => window.removeEventListener("focus", reloadEvidence);
+  }, [hasEvidence, reloadEvidence]);
+
   // Leaving with unsaved changes uses the browser's own prompt.
   useEffect(() => {
     if (!dirty) return;
@@ -140,9 +171,39 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
     if (r.ok && r.data.doc) {
       adopt(r.data.doc);
       setMessage({ tone: "ok", text: r.data.saved === false ? EDITOR_WORDS.noteSaved : STUDIO_WORDS.saved(r.data.doc.version) });
+      if (hasEvidence) reloadEvidence();
       return;
     }
     setMessage({ tone: "error", text: saveMessageFor(r.data.error) });
+  }
+
+  /**
+   * The tool a person names on the pick card, kept on the Need. With nothing else changed it is
+   * saved now; otherwise it joins the changes and goes with Save.
+   */
+  async function noteTool(needId: string, tool: string): Promise<{ error: string } | { staged: boolean }> {
+    const next = slides.map((s, i) => (i === index ? withWanted(s, needId, tool) : s));
+    if (dirty) {
+      setSlides(next);
+      return { staged: true };
+    }
+    const r = await saveDeck(view.id, saveBody(view.version, title, next));
+    if (r.ok && r.data.doc) {
+      adopt(r.data.doc);
+      return { staged: false };
+    }
+    return { error: saveMessageFor(r.data.error) };
+  }
+
+  function needAction(needId: string, row: EvidenceViewRow, action: EvidenceAction) {
+    if (action.kind === "where") return setWhere({ needId, row });
+    if (action.kind === "type" && row.typeAs) {
+      setPreset(row.typeAs);
+      return setPanel("insert");
+    }
+    if (action.kind === "none") {
+      insert(typedLocalBlock({ name: BLOCK_NAME.debtRepayments, value: 0, unit: "money", about: "debtRepayments", none: true }));
+    }
   }
 
   async function refresh() {
@@ -176,8 +237,10 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
     const at = field ?? undefined;
     const next = insertBlock(slide, block, at);
     setPanel(null);
+    setPreset(null);
     if (next) {
-      changeSlide(next);
+      // A number of an item a Need asks for answers it.
+      changeSlide(withoutAnsweredNeeds(next));
       return;
     }
     setMessage({ tone: "error", text: insertRefusal(slide, block, at) === "no_room" ? EDITOR_WORDS.noRoom : EDITOR_WORDS.full });
@@ -348,6 +411,8 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
               now={now}
               askVizzy={askHere}
               onDismissNeed={canEdit ? (id) => changeSlide(dismissNeed(slide, id)) : undefined}
+              evidence={evidence?.rows}
+              onNeedAction={canEdit ? needAction : undefined}
             />
           </FitSlide>
 
@@ -408,11 +473,54 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
             talk={{ slide: { words: talk.per[index] ?? 0, seconds: talkSeconds(talk.per[index] ?? 0) }, deck: { words: talk.words, seconds: talk.seconds } }}
             now={now}
             onRehearse={() => setPresent({ start: index, rehearse: true })}
+            onFix={askHere && hasEvidence && !dirty ? (message) => shell?.ask(STUDIO_WORDS.askPrefix(index + 1, CHECKS_TAB.fixAsk(message))) : undefined}
           />
         </aside>
       </div>
 
-      <InsertNumberDialog key={`${slide.id}-${panel === "insert"}`} open={panel === "insert"} options={view.numberOptions} onClose={() => setPanel(null)} onInsert={insert} />
+      {menu ? (
+        <InsertNumberMenu
+          key={`${slide.id}-${panel === "insert"}-${preset?.about ?? ""}`}
+          open={panel === "insert"}
+          menu={menu}
+          evidence={evidence}
+          section={slide.section}
+          currency={lastCurrency(slides)}
+          preset={preset}
+          now={now}
+          onClose={() => {
+            setPanel(null);
+            setPreset(null);
+          }}
+          onInsert={insert}
+        />
+      ) : (
+        <InsertNumberDialog key={`${slide.id}-${panel === "insert"}`} open={panel === "insert"} options={view.numberOptions} onClose={() => setPanel(null)} onInsert={insert} />
+      )}
+      {where ? (
+        <WhereItLives
+          row={where.row}
+          onClose={() => setWhere(null)}
+          onType={
+            where.row.typeAs
+              ? () => {
+                  setPreset(where.row.typeAs);
+                  setWhere(null);
+                  setPanel("insert");
+                }
+              : undefined
+          }
+          onNotYet={
+            where.needId
+              ? () => {
+                  changeSlide(dismissNeed(slide, where.needId!));
+                  setWhere(null);
+                }
+              : undefined
+          }
+          onSend={where.needId ? (tool) => noteTool(where.needId!, tool) : undefined}
+        />
+      ) : null}
       <VersionsDrawer
         open={panel === "versions"}
         onClose={() => setPanel(null)}

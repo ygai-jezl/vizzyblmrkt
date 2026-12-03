@@ -6,8 +6,10 @@ import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { readBrandMap, saveBrandMap } from "@/lib/brandMap/store";
 import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
+import type { Tenant } from "@/lib/types/tenant";
 import {
   addChange,
+  competitorsWatchedLimit,
   addToBrandMap,
   datePosts,
   listPosts,
@@ -15,6 +17,7 @@ import {
   savePosts,
   checkNow,
   listChanges,
+  listCompetitors,
   markSeen,
   monitorCompetitor,
   onBrandMap,
@@ -215,6 +218,98 @@ describe("what changed", () => {
     expect(await listChanges(ctx, id, { db })).toEqual([]);
     const read = await readBrandMap(ctx, db);
     expect(read.state === "ok" && read.map.names.map((n) => n.name)).toEqual(["Acme Dental"]);
+  });
+});
+
+describe("Monitor and the brand's watched limit (WATCH_LIMITS_ENABLED)", () => {
+  const brandRecord = (orgPlan: string | undefined, featureLimits?: Record<string, number>) => ({ orgPlan, featureLimits, grantedFeatures: [] }) as unknown as Tenant;
+  const watch = (website: string, tenant: Tenant | null, context = ctx) =>
+    monitorCompetitor(context, { website, name: website.split(".")[0]! }, { db, loadTenant: async () => tenant });
+  const fill = async (n: number, tenant: Tenant | null, context = ctx, prefix = "rival") => {
+    for (let i = 0; i < n; i += 1) expect((await watch(`${prefix}-${i}.example`, tenant, context)).ok, `${prefix} ${i}`).toBe(true);
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "true");
+  });
+
+  it("with the switch off, lets every plan watch 10 and refuses the 11th exactly as before", async () => {
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    await fill(COMPETITOR_LIMITS.MAX_PER_BRAND, brandRecord("free"));
+    const r = await watch("one-too-many.example", brandRecord("free"));
+    expect(r).toEqual({ ok: false, status: 409, error: "too_many" });
+  });
+
+  it("refuses past the plan's number with the limit, and where it comes from", async () => {
+    await fill(1, brandRecord("free"));
+    expect(await watch("second.example", brandRecord("free"))).toEqual({ ok: false, status: 409, error: "too_many", limit: 1, from: "plan" });
+    // Pro watches 3.
+    await fill(2, brandRecord("pro"), ctx, "pro");
+    expect(await watch("fourth.example", brandRecord("pro"))).toEqual({ ok: false, status: 409, error: "too_many", limit: 3, from: "plan" });
+    // A site already watched is still that, first.
+    expect(await watch("rival-0.example", brandRecord("pro"))).toMatchObject({ ok: false, status: 409, error: "already_watching" });
+  });
+
+  it("lets the brand's own number win, never past the most any brand may watch", async () => {
+    await fill(2, brandRecord("free", { competitors_watched: 2 }));
+    expect(await watch("third.example", brandRecord("free", { competitors_watched: 2 }))).toEqual({ ok: false, status: 409, error: "too_many", limit: 2, from: "brand" });
+    const big = brandRecord("ultra", { competitors_watched: 25 });
+    await fill(8, big, ctx, "more");
+    expect(await watch("eleventh.example", big)).toEqual({ ok: false, status: 409, error: "too_many", limit: 10, from: "brand" });
+    // Its own number holds with the switch off too.
+    vi.stubEnv("WATCH_LIMITS_ENABLED", "");
+    expect(await watch("eleventh.example", brandRecord(undefined, { competitors_watched: 4 }))).toEqual({ ok: false, status: 409, error: "too_many", limit: 4, from: "brand" });
+  });
+
+  it("keeps the hard ceiling of 10 on Ultra, and on a plan with no limit", async () => {
+    await fill(COMPETITOR_LIMITS.MAX_PER_BRAND, brandRecord("ultra"));
+    expect(await watch("eleventh.example", brandRecord("ultra"))).toEqual({ ok: false, status: 409, error: "too_many", limit: 10, from: "plan" });
+    expect(await watch("eleventh.example", brandRecord("enterprise"))).toEqual({ ok: false, status: 409, error: "too_many" });
+  });
+
+  it("keeps every competitor of a brand already over its limit, and lets it add again once under", async () => {
+    await fill(3, brandRecord("ultra"));
+    // The organisation moved to Free: nothing is removed, and nothing new is added.
+    const free = brandRecord("free");
+    expect(await watch("new.example", free)).toEqual({ ok: false, status: 409, error: "too_many", limit: 1, from: "plan" });
+    const kept = await listCompetitors(ctx, { db });
+    expect(kept).toHaveLength(3);
+    expect(kept.every((c) => c.status === "finding")).toBe(true);
+    // Down to one is still at the limit; down to none is under it.
+    expect((await removeCompetitor(ctx, kept[0]!.id, { db })).ok).toBe(true);
+    expect((await removeCompetitor(ctx, kept[1]!.id, { db })).ok).toBe(true);
+    expect(await watch("new.example", free)).toMatchObject({ ok: false, error: "too_many" });
+    expect((await removeCompetitor(ctx, kept[2]!.id, { db })).ok).toBe(true);
+    expect((await watch("new.example", free)).ok).toBe(true);
+  });
+
+  it("counts only this brand's competitors, and leaves another brand's limit and list alone", async () => {
+    await fill(1, brandRecord("free"));
+    // Another brand on Pro still watches its own three, the same sites included.
+    await fill(1, brandRecord("pro"), other);
+    expect((await watch("rival-0.example", brandRecord("pro"), other)).ok).toBe(false);
+    await fill(2, brandRecord("pro"), other, "theirs");
+    expect(await watch("fourth.example", brandRecord("pro"), other)).toMatchObject({ error: "too_many", limit: 3 });
+    expect(await listCompetitors(ctx, { db })).toHaveLength(1);
+    expect(await listCompetitors(other, { db })).toHaveLength(3);
+  });
+
+  it("reads the brand record from the database by default, and answers as for no record when the read fails", async () => {
+    db.seed("tenants", "ten_A", {
+      tenantName: "Brightsmile",
+      rootDomain: "brightsmile.example.com",
+      status: "active",
+      region: "us",
+      allowedOrigins: [],
+      ownerId: "usr_owner",
+      orgPlan: "pro",
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    });
+    expect(await competitorsWatchedLimit(ctx, { db })).toEqual({ limit: 3, from: "plan" });
+    expect(await competitorsWatchedLimit(other, { db })).toEqual({ limit: 10, from: "default" });
+    expect(await competitorsWatchedLimit(ctx, { db, loadTenant: async () => Promise.reject(new Error("down")) })).toEqual({ limit: 10, from: "default" });
   });
 });
 

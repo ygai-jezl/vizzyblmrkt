@@ -43,7 +43,7 @@ describe("the rewrite core", () => {
     // No menu: nothing adds the Needs for numbers, so the model still writes them, as in S1.
     expect(prompt).not.toContain("Needs for numbers are added by YouGrow");
     expect(prompt).toContain('- When something the slide needs is not in the deck, the pack or the numbers, leave it out and add a short "needs" line saying what is missing. Never guess.');
-    const withMenu = revisePrompt({ audience: "investor", stage: "seed" }, deck, [], { ...pack, menu: { evidence: { version: 1, outline: "investor_seed", kind: "app", rows: [], missing: [], alsoHeld: [] }, lines: [] } }, NOW);
+    const withMenu = revisePrompt({ audience: "investor", stage: "seed" }, deck, [], { ...pack, menu: { evidence: { version: 1, outline: "investor_seed", kind: "app", rows: [], missing: [], alsoHeld: [] }, lines: [], measures: [] } }, NOW);
     expect(withMenu).toContain("- Needs for numbers are added by YouGrow: write a need only for words that are missing.");
     expect(withMenu).not.toContain("When something the slide needs");
     expect(withMenu).not.toContain("[[");

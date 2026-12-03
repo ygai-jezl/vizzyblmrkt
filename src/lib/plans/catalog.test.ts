@@ -127,6 +127,8 @@ describe("plan catalog", () => {
       ["edit_vizzy_learning", "edit_vizzy"],
       // The autopilot drafts the top of Next up, so it is on Ultra only (2026-11-20).
       ["article_autopilot", "next_up"],
+      // Publisher articles are read only from the publishers a brand watches.
+      ["publisher_articles", "publishers"],
     ];
     for (const [f, base] of Object.entries(FEATURE_NEEDS)) expect(needs).toContainEqual([f, base]);
     for (const p of PLANS) for (const [f, base] of needs) if (p.features.includes(f)) expect(p.features, `${p.id}: ${f}`).toContain(base);
@@ -222,5 +224,75 @@ describe("an organisation's own AI credits", () => {
     expect(allowanceLimit(pro, "aiCreditsPerMonth", 2, {})).toBe(500);
     // Only AI credits: every other allowance stays the plan's.
     expect(allowanceLimit(pro, "people", 2, { aiCreditsOverride: 2600 })).toBe(10_000);
+  });
+});
+
+describe("watch limits per plan (WATCH_LIMITS_ENABLED)", () => {
+  it("sets competitors and publishers watched, and their articles read a month, on Free, Pro and Ultra only", async () => {
+    const { planWatch } = await import("./catalog");
+    expect(plan("free").watch).toEqual({ competitors: { watched: 1, reads: 10 }, publishers: { watched: 1, reads: 10 } });
+    expect(plan("pro").watch).toEqual({ competitors: { watched: 3, reads: 20 }, publishers: { watched: 2, reads: 20 } });
+    expect(plan("ultra").watch).toEqual({ competitors: { watched: 10, reads: 80 }, publishers: { watched: 5, reads: 80 } });
+    // Self-hosted and Enterprise set none, so a brand there watches as many as before.
+    expect(plan("self_hosted").watch).toBeNull();
+    expect(plan("enterprise").watch).toBeNull();
+    expect(planWatch(plan("pro"), "competitors")).toEqual({ watched: 3, reads: 20 });
+    expect(planWatch(plan("enterprise"), "competitors")).toBeNull();
+    expect(planWatch(null, "competitors")).toBeNull();
+    // The watch block is its own field: the monthly caps stay as the tiers table says (decision 20).
+    for (const id of ["self_hosted", "ultra", "enterprise"] as const) expect(plan(id).monthlyCaps, id).toEqual({});
+  });
+
+  it("never lowers a watch limit up the ladder (no plan limit counts as the highest)", async () => {
+    const { WATCH_LISTS, planWatch } = await import("./catalog");
+    for (const list of WATCH_LISTS) {
+      for (const what of ["watched", "reads"] as const) {
+        const at = (p: Plan) => {
+          const limits = planWatch(p, list);
+          return limits ? rank(limits[what]) : Number.POSITIVE_INFINITY;
+        };
+        for (const [lower, higher] of pairs) expect(at(higher), `${list} ${what}: ${lower.id} -> ${higher.id}`).toBeGreaterThanOrEqual(at(lower));
+      }
+    }
+  });
+
+  it("keeps every number a whole count, never more than 10 watched, within the most a cap may be", async () => {
+    const { WATCH_LISTS, planWatch } = await import("./catalog");
+    for (const p of PLANS) {
+      for (const list of WATCH_LISTS) {
+        const limits = planWatch(p, list);
+        if (!limits) continue;
+        for (const n of [limits.watched, limits.reads]) expect(n === null || (Number.isInteger(n) && n >= 0), `${p.id} ${list}`).toBe(true);
+        expect(limits.watched === null || limits.watched <= 10, `${p.id} ${list}`).toBe(true);
+        expect(limits.reads === null || limits.reads <= MAX_MONTHLY_LIMIT, `${p.id} ${list}`).toBe(true);
+      }
+    }
+  });
+
+  it("opens Competitors to Free and Pro only with the watch limits on", async () => {
+    const { planIncludes } = await import("./catalog");
+    for (const id of ["free", "pro"] as const) {
+      for (const f of ["competitors", "competitor_articles"] as const) {
+        expect(planIncludes(plan(id), f, false), `${id} ${f} off`).toBe(false);
+        expect(planIncludes(plan(id), f, true), `${id} ${f} on`).toBe(true);
+      }
+      // Only what watching needs: the full competitor finder stays on Ultra.
+      expect(planIncludes(plan(id), "competitor_finder", true), id).toBe(false);
+      expect(planIncludes(plan(id), "next_up", true), id).toBe(false);
+    }
+    // Off, a plan includes exactly its features.
+    for (const p of PLANS) for (const f of [...METERED_FEATURES, ...EE_FEATURES]) expect(planIncludes(p, f, false), `${p.id} ${f}`).toBe(p.features.includes(f));
+    // A plan that lets a brand watch none opens nothing.
+    expect(planIncludes({ features: [], watch: { competitors: { watched: 0, reads: 0 }, publishers: { watched: 0, reads: 0 } } }, "competitors", true)).toBe(false);
+  });
+
+  it("says each limit across the plans in words, in house style", async () => {
+    const { WATCH_LABELS, watchByPlanText } = await import("./catalog");
+    expect(watchByPlanText("competitors", "watched")).toBe("1 on Free, 3 on Pro and 10 on Ultra");
+    expect(watchByPlanText("competitors", "reads")).toBe("10 on Free, 20 on Pro and 80 on Ultra");
+    for (const text of [...Object.values(WATCH_LABELS), watchByPlanText("publishers", "watched")]) {
+      expect(dashesIn(text), text).toEqual([]);
+      expect(aiTellsIn(text), text).toEqual([]);
+    }
   });
 });

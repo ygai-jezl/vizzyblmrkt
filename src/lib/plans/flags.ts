@@ -1,4 +1,7 @@
 import { PlanIdSchema, type PlanId } from "@/lib/types/organisation";
+import { isCompetitorsEnabled } from "@/lib/competitors/flags";
+import { isPublishersEnabled } from "@/lib/publishers/flags";
+import type { WatchList } from "./catalog";
 
 /**
  * Organisations and plans (src/lib/plans). Each switch is off unless "true": listed "false" in
@@ -74,4 +77,32 @@ export function isAiCreditsEnabled(): boolean {
 /** Client mirror (build time): the AI credits row, What things cost and their help. */
 export function isAiCreditsUiEnabled(): boolean {
   return process.env.NEXT_PUBLIC_AI_CREDITS_ENABLED === "true";
+}
+
+/**
+ * Watch limits per plan: how many competitors a brand watches, and how many of their articles are
+ * read a month, follow its plan's `watch` block (src/lib/plans/catalog.ts), and Free and Pro may
+ * watch competitors. Needs PLANS_ENABLED. Off: every plan's access and caps are as before, and a
+ * brand watches up to 10 competitors.
+ */
+export function isWatchLimitsEnabled(): boolean {
+  return isPlansEnabled() && watchLimitsSwitch();
+}
+
+/**
+ * WATCH_LIMITS_ENABLED on its own. The plan change dry runs (src/lib/plans/preview.ts) work a plan
+ * out as on whatever PLANS_ENABLED says, so they read this; everything else asks
+ * isWatchLimitsEnabled.
+ */
+export function watchLimitsSwitch(): boolean {
+  return process.env.WATCH_LIMITS_ENABLED === "true";
+}
+
+/**
+ * Whether a watched list exists in this copy: Competitors (COMPETITORS_ENABLED) or Publishers
+ * (PUBLISHERS_ENABLED). Plan and usage shows a list's watched row, and a plan move's dry run its
+ * watched change, only where the list is switched on, so a list that is off changes nothing.
+ */
+export function watchListOn(list: WatchList): boolean {
+  return list === "competitors" ? isCompetitorsEnabled() : isPublishersEnabled();
 }

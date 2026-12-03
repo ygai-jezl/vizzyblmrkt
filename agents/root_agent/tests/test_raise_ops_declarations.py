@@ -14,9 +14,9 @@ pytest.importorskip("google.adk")
 from google.adk.tools import FunctionTool, ToolContext  # noqa: E402
 
 from root_agent_pkg.sub_agents.raise_ops.agent import raise_ops_agent  # noqa: E402
-from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import draft_raise_doc, get_raise_doc, revise_raise_doc  # noqa: E402
+from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc  # noqa: E402
 
-TOOLS = [draft_raise_doc, get_raise_doc, revise_raise_doc]
+TOOLS = [draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc]
 
 
 def _params(declaration) -> "tuple[dict, list]":
@@ -43,18 +43,21 @@ def test_each_tool_asks_for_what_it_needs():
     assert set(props) == {"audience", "stage", "title", "brief"} and required == ["audience"]
     props, required = _params(FunctionTool(get_raise_doc)._get_declaration())
     assert set(props) == {"doc_id"} and not required
+    props, required = _params(FunctionTool(get_raise_evidence)._get_declaration())
+    assert set(props) == {"kind"} and required == ["kind"]
     props, required = _params(FunctionTool(revise_raise_doc)._get_declaration())
     assert set(props) == {
-        "change", "slide", "after", "to", "ask", "section", "layout", "meaning", "weeks", "launch",
-        "name", "value", "unit", "currency", "per", "source_note", "quote", "note", "version", "doc_id",
+        "change", "slide", "after", "to", "ask", "section", "layout", "meaning", "weeks", "months", "days", "launch", "product",
+        "name", "value", "unit", "currency", "per", "source_note", "quote", "about", "period", "none", "series_labels", "series_values",
+        "evidence", "tool", "note", "version", "doc_id",
     }
     assert required == ["change"]
 
 
-def test_raise_ops_carries_the_three_tools_and_the_root_delegates_to_it():
+def test_raise_ops_carries_its_four_tools_and_the_root_delegates_to_it():
     from root_agent_pkg.agent import root_agent
 
     assert raise_ops_agent.name == "raise_ops_agent"
-    assert [t.__name__ for t in raise_ops_agent.tools] == ["draft_raise_doc", "get_raise_doc", "revise_raise_doc"]
+    assert [t.__name__ for t in raise_ops_agent.tools] == ["draft_raise_doc", "get_raise_doc", "get_raise_evidence", "revise_raise_doc"]
     assert raise_ops_agent in root_agent.sub_agents
     assert [a.name for a in root_agent.sub_agents][-1] == "raise_ops_agent"

@@ -7,18 +7,46 @@ import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotes
 import { isCompetitorCoverageEnabled, isCompetitorsUiEnabled } from "@/lib/competitors/flags";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
+import { watchByPlanText } from "@/lib/plans/catalog";
+import { PUBLISHER_ARTICLE_LIMITS } from "@/lib/types/publisher";
+import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
+import { isPublisherArticlesEnabled, isPublisherSuggestEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
+import { aiAnswersText, NO_SUGGESTIONS, SUGGESTED_HEADING, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
+import {
+  ALREADY_WATCHING,
+  NO_FEED_MESSAGE,
+  NO_SOURCE_NAMED,
+  NONE_READ_YET,
+  NOT_SORTED,
+  PROBLEM_TEXT,
+  SIGNAL_NEEDS,
+  THEIR_OWN_RESEARCH,
+  monthLine,
+  namesLine,
+  readsMonthText,
+} from "@/lib/publishers/words";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch's emails are waitlist emails,
  * as Brand voice says. "Such as a launch or an award" is the general sense and stays. With
  * `searchNoteReads` (SEARCH_NOTE_READS_ENABLED, ADR-0025) a note that names a customer reaches an
- * article only through its subject.
+ * article only through its subject. With the watch limits per plan (WATCH_LIMITS_ENABLED), how many
+ * competitors a brand watches follows its plan. With Publishers (PUBLISHERS_ENABLED) the card is Who
+ * we watch, with a Publishers tab beside Competitors, and its own section; with publisher reads
+ * (PUBLISHER_ARTICLES_ENABLED) that section says how the posts on your subjects are read, and with
+ * Suggested publishers (PUBLISHER_SUGGEST_ENABLED) where suggestions come from, and Dismiss.
  */
 export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), searchNoteReads = isSearchNoteReadsEnabled() }: HelpBodyProps = {}) {
   const imageStyle = isBrandImageStyleUiEnabled();
   const competitors = isCompetitorsUiEnabled();
   const theirFigures = isTheirFiguresEnabled();
   const coverage = isCompetitorCoverageEnabled();
+  const watchLimits = isWatchLimitsEnabled();
+  const publishers = competitors && isPublishersEnabled();
+  const publisherReads = publishers && isPublisherArticlesEnabled();
+  const suggest = publishers && isPublisherSuggestEnabled();
+  // With Publishers on, the card and its page are Who we watch, with a Competitors tab.
+  const watchPage = publishers ? "Brand › Who we watch" : "Brand › Competitors";
   return (
     <article>
       <H1>Your brand</H1>
@@ -265,7 +293,14 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
           </P>
           <Steps>
             <li>
-              Open <Open href="/admin/brand-kit/competitors">Brand › Competitors</Open>.
+              Open <Open href="/admin/brand-kit/competitors">{watchPage}</Open>
+              {publishers ? (
+                <>
+                  {" "}
+                  and stay on the <strong>Competitors</strong> tab
+                </>
+              ) : null}
+              .
             </li>
             <li>
               Type their website under <strong>Their website</strong>. Check the <strong>Name</strong>, then press{" "}
@@ -287,10 +322,25 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
           </P>
           <P>
             New posts and site changes show on the competitor&apos;s card and in <Open href="/admin/approvals">Review</Open>, until
-            someone presses <strong>Mark seen</strong>. You can watch up to 10 competitors. We read only public pages, and we
-            don&apos;t read a page their robots.txt asks robots to leave alone. If we can&apos;t find their sitemap or news page,
-            paste it on the competitor&apos;s page.
+            someone presses <strong>Mark seen</strong>.{" "}
+            {watchLimits
+              ? `How many competitors you can watch at once depends on your plan: ${watchByPlanText("competitors", "watched")}. Your plan also sets how many of their articles are read each month: ${watchByPlanText("competitors", "reads")}. The list says how many you watch, for example Watching 1 of 1 on your plan. On other plans, or with no plan, you can watch up to 10.`
+              : "You can watch up to 10 competitors."}{" "}
+            We read only public pages, and we don&apos;t read a page their robots.txt asks robots to leave alone. If we can&apos;t
+            find their sitemap or news page, paste it on the competitor&apos;s page.
           </P>
+          {watchLimits ? (
+            <P>
+              If your plan changes to one that watches fewer, every competitor you watch is kept and still checked. You can add
+              another once you watch fewer than your plan allows.
+              {isPlansUiEnabled() ? (
+                <>
+                  {" "}
+                  See <Open href="/help/plan-and-usage#watching">Plan and usage</Open>.
+                </>
+              ) : null}
+            </P>
+          ) : null}
           <P>
             Some sites put a screen in front of them that turns away automated readers like ours. When this copy of YouGrow
             allows it, we read their news through Google instead: the card says <strong>news only, read through Google</strong>,
@@ -316,7 +366,7 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             and made up examples don&apos;t count as results. A link that only names a company, such as an investor or a partner,
             shows under <strong>Also links to</strong> and doesn&apos;t count as a site they cite. A page that only lists other
             posts, such as a category page, is skipped. We keep what we found and short quotes, never the article itself, and read
-            up to 200 articles a month for your brand.
+            up to {watchLimits ? "as many articles a month as your plan allows" : "200 articles a month"} for your brand.
           </P>
           <P>
             The tab&apos;s totals say when the articles read were published, who they are written for, what they ask for, and the
@@ -325,19 +375,22 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             case studies, for SEO leads. Both ask for a free trial.&quot;
           </P>
           <P>
-            When we improve how articles are read, the ones already read are read again while no new post is waiting, keeping 50
-            of the month&apos;s reads for new posts. If reading one again finds nothing, it keeps what we found before.
+            When we improve how articles are read, the ones already read are read again while no new post is waiting, keeping{" "}
+            {watchLimits ? "a quarter" : "50"} of the month&apos;s reads for new posts. If reading one again finds nothing, it
+            keeps what we found before.
           </P>
           {coverage ? (
             <P>
               Each article we read also keeps up to 8 of its main points, in our own words and with no numbers. Articles read
-              before that are read again for their points, newest first, while no new post is waiting. Each counts as a read, and
-              50 of the month&apos;s reads stay kept for new posts, so with 200 a month up to 150 go on this until all are done.
+              before that are read again for their points, newest first, while no new post is waiting. Each counts as a read, and{" "}
+              {watchLimits
+                ? "a quarter of the month's reads stay kept for new posts, so with 80 a month up to 60 go on this until all are done."
+                : "50 of the month's reads stay kept for new posts, so with 200 a month up to 150 go on this until all are done."}
               Reading one again keeps the day we first read it, so an article with no date of its own never looks new.
             </P>
           ) : null}
           <P>
-            <strong>What they write about</strong>, on <Open href="/admin/brand-kit/competitors">Brand › Competitors</Open>,
+            <strong>What they write about</strong>, on <Open href="/admin/brand-kit/competitors">{watchPage}</Open>,
             puts your brand map&apos;s subjects beside how many articles each competitor wrote on them in the last 90 days, and how
             many of each subject&apos;s questions you have answered, drafted or planned. Each subject says what that means:{" "}
             <strong>Gap</strong> when they write about it and you don&apos;t yet, <strong>Open</strong> when nobody does,{" "}
@@ -385,6 +438,103 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
         </>
       ) : null}
 
+      {publishers ? (
+        <>
+          <H2 id="publishers">Watch publishers in your field</H2>
+          <P>
+            Publishers are the big independent sites that write about your field, such as a magazine, a news site or a
+            trade blog. They aren&apos;t businesses you compete with, so they are kept apart from your competitors: they
+            never go on your brand map, and nothing about your competitors counts them.
+          </P>
+          <Steps>
+            <li>
+              Open <Open href="/admin/brand-kit/competitors?tab=publishers">Brand › Who we watch</Open> and press the{" "}
+              <strong>Publishers</strong> tab.
+            </li>
+            <li>
+              Type the address of the site, one of its sections (for example its running page), or its feed under{" "}
+              <strong>Its address</strong>. Add a name under <strong>Name (optional)</strong> if you like, then press{" "}
+              <strong>Watch</strong>.
+            </li>
+            <li>
+              Wait while we find its feed. Press <strong>Open</strong> to see this month&apos;s posts and its latest posts.
+            </li>
+          </Steps>
+          <P>
+            We need a feed to watch a publisher: its RSS or Atom feed, or a news sitemap that gives each post&apos;s title.
+            We look for the feed the page links to, the usual feed addresses and the sitemaps its robots.txt names. If we find
+            none, the publisher says <strong>{NO_FEED_MESSAGE}</strong> Find its feed (its address often ends in /feed or
+            /rss) and paste it under <strong>Change the address</strong> on the publisher&apos;s page.
+          </P>
+          <P>
+            We read the whole feed once a day and count each new post once. When every post in the feed is new, we may have
+            missed some, so we look again 6 hours later. Each post&apos;s title is matched by meaning to up to 3 of the
+            subjects on your brand map, so you see how many of a publisher&apos;s posts this month are on your subjects, and
+            which ones. A post we haven&apos;t sorted by subject yet (there are many at once, or your brand map has no
+            subjects yet) says <strong>{NOT_SORTED}</strong> and counts toward your subjects once it is sorted. We keep each
+            post&apos;s title and address for 120 days, never its text.
+          </P>
+          <P>
+            When a publisher runs on WordPress, we also count its posts from the last 90 days when you start watching it.
+            Otherwise it shows <strong>learning</strong> with the days left, until it has 30 days of its own posts.
+          </P>
+          <P>
+            {watchLimits
+              ? `How many publishers you can watch at once depends on your plan: ${watchByPlanText("publishers", "watched")}. On other plans, or with no plan, you can watch up to 10. The list says how many you watch, for example Watching 1 of 1 on your plan. Some of what we will show from publishers needs several of them, so on a plan that watches fewer the list says so: ${SIGNAL_NEEDS[1]}`
+              : "You can watch up to 10 publishers."}{" "}
+            A publisher whose feed we couldn&apos;t find or keep reading shows in <Open href="/admin/approvals">Review</Open>{" "}
+            until you fix it or press <strong>Try again</strong>.
+          </P>
+          {publisherReads ? (
+            <>
+              <P>
+                We also read in full the posts on your subjects, newest first, up to 2 at a time, and never the same post
+                twice.{" "}
+                {watchLimits
+                  ? `Each month we read up to the number your plan allows: ${watchByPlanText("publishers", "reads")}.`
+                  : `Each month we read up to ${PUBLISHER_ARTICLE_LIMITS.DEFAULT_MONTHLY_READS}, unless whoever runs your copy of YouGrow sets another number for your brand.`}{" "}
+                The Publishers tab says how many reads you have used, for example <strong>{readsMonthText(14, 20)}</strong>.
+                Every page we read uses one, including a page that turns out to only list other posts, and a page we have to read
+                again uses another, so it can be more than the articles a publisher&apos;s line says were read. Stopping
+                watching a publisher doesn&apos;t give its reads back.
+                A post we haven&apos;t read within 30 days of it coming out isn&apos;t read. We follow each site&apos;s
+                robots.txt, and skip a page that is too short to be an article.
+              </P>
+              <P>
+                From each article we keep what it says, never its text: the question it answers, up to 8 of its main points
+                in our own words (with no figures or names), the figures it uses with the sentence each sits in, and who it
+                names. A figure from the publication&apos;s own survey, study or data is marked <strong>{THEIR_OWN_RESEARCH}</strong>;
+                one it quotes from someone else shows the site it names, for example <strong>from example.org</strong>, or{" "}
+                <strong>{NO_SOURCE_NAMED}</strong>. Your competitors&apos; names are looked for in every article, so each
+                publisher&apos;s line says how often its articles this month name you and the competitors they name most, for
+                example <strong>{namesLine(0, [{ name: "Heel Clinic", times: 3 }])}</strong>, and its month says how many
+                were read: <strong>{monthLine({ postsThisMonth: 212, onSubjectsThisMonth: 14, readThisMonth: 14 })}</strong>.
+              </P>
+              <P>
+                Press <strong>Open</strong> on a publisher to see <strong>What they wrote</strong>: each article read, newest
+                first, with its question, its points, its figures and who it names. Before any is read it says{" "}
+                <strong>{NONE_READ_YET}</strong> What they wrote is kept apart from your competitors: it never counts as what a
+                competitor covers. When you stop watching a publisher, its articles go too.
+              </P>
+            </>
+          ) : null}
+          {suggest ? (
+            <P>
+              Under <strong>{SUGGESTED_HEADING}</strong> we suggest up to 10 publishers you could watch, worked out again once a
+              week. They come from the pages AI answers cite for your monitored prompts (from an AI answers tool your team and
+              Vizzy may both read, see <Open href="/help/connected-data#who-can-read">Who can read it</Open>), the sites in
+              Google&apos;s top 10 or its AI Overview for at least 3 of your questions, and the sites you marked Not a
+              competitor. If we couldn&apos;t read your AI answers tool, we try again the next day, and keep its last numbers
+              for up to 3 weeks. Each says why, for example <strong>{aiAnswersText(9)}</strong>. Your own site, your competitors, the
+              publishers you watch and big platforms such as encyclopedias, video sites, forums, social networks and
+              marketplaces are left out. Admins press <strong>Watch</strong>, or <strong>{WATCH_AS_PUBLISHER}</strong> on a
+              site you marked Not a competitor, to start watching it. Press <strong>Dismiss</strong> and it is never suggested
+              again. Until there are some, the section says <strong>{NO_SUGGESTIONS}</strong>
+            </P>
+          ) : null}
+        </>
+      ) : null}
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>
@@ -417,10 +567,30 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             ? ([
                 ["You're already watching this site.", "Open it from Brand › Competitors instead of adding it again."],
                 ["We couldn't find a sitemap for this site.", "Paste their sitemap or their news page on the competitor's page, under Settings or News page."],
-                ["You can watch up to 10 competitors.", "Stop watching one under its Settings, then add the new one."],
+                watchLimits
+                  ? [
+                      "You can watch up to",
+                      "Stop watching one under its Settings, then add the new one. To watch more, ask whoever runs your copy of YouGrow about another plan.",
+                    ]
+                  : ["You can watch up to 10 competitors.", "Stop watching one under its Settings, then add the new one."],
                 [
                   "Their site turns away automated readers like ours, so we couldn't read it.",
                   "Press Try again another day, as some sites let us in later. If it still says this, watch a different competitor.",
+                ],
+              ] as [string, string][])
+            : []),
+          ...(publishers
+            ? ([
+                [NO_FEED_MESSAGE, "Find the page's feed (its address often ends in /feed or /rss) and paste it under Change the address on the publisher's page."],
+                [ALREADY_WATCHING, "Open it from the Publishers tab instead of adding it again."],
+                [PROBLEM_TEXT.check_failed, "Nothing to do: we try again by ourselves, waiting a little longer each time. Its posts are counted once a check works."],
+              ] as [string, string][])
+            : []),
+          ...(suggest
+            ? ([
+                [
+                  NO_SUGGESTIONS,
+                  "Connect an AI answers tool that your team and Vizzy may both read, look your questions up on Google from your brand map, or wait for next week's suggestions.",
                 ],
               ] as [string, string][])
             : []),

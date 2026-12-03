@@ -11,7 +11,7 @@ import { REMOVED_KINDS, removedTotal, type RemovedCounts, type RemovedKind } fro
 
 /** The hook's package and the version that carries the scan the server takes. */
 export const HOOK_PACKAGE = "@yougrowai/node";
-export const HOOK_VERSION = "0.6.1";
+export const HOOK_VERSION = "0.6.2";
 
 const MiB = 1024 * 1024;
 
@@ -97,6 +97,20 @@ export function transcriptOffLine(why: TranscriptOffWhy, o: { region: string; or
       return "Keep full transcripts is off for the Work key on this computer.";
   }
 }
+
+/** An organisation nobody owns can't turn transcripts on: only its owners may (the row and the make dialog). */
+export function transcriptNoOwnersLine(organisation: string): string {
+  return `${organisation} has no owners yet, so nobody can turn this on. Whoever runs this copy of YouGrow adds one.`;
+}
+
+/** The make dialog's line when the organisation keeps no transcripts, so a key made now never will. */
+export function transcriptKeyOffLine(organisation: string, owner: boolean): string {
+  const off = `Full transcripts are off for ${organisation}, so this key won't keep them.`;
+  return owner ? off : `${off} Its owners can turn them on, on Work keys.`;
+}
+
+/** The make dialog's button that turns transcripts on for the whole organisation, for its owners. */
+export const transcriptTurnOnForWords = (organisation: string) => `Turn on for ${organisation}`;
 
 /** The line that updates the hook, with this copy's address when it is known. */
 export function hookUpdateLine(origin: string | null): string {

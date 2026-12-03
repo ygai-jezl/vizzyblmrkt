@@ -73,6 +73,8 @@ export interface PressSignals {
    * instead of a week on. Null after a full run.
    */
   retryAt: string | null;
+  /** When a run last failed before saving anything: the next waits a day. Null after a run saves. */
+  attemptedAt: string | null;
   updatedAt: string;
 }
 
@@ -157,6 +159,7 @@ export function parsePressSignals(raw: unknown): PressSignals | null {
     dismissed: dismissedOf(r.dismissed),
     computedAt: isTime(r.computedAt) ? r.computedAt : null,
     retryAt: isTime(r.retryAt) ? r.retryAt : null,
+    attemptedAt: isTime(r.attemptedAt) ? r.attemptedAt : null,
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt.slice(0, 40) : "",
   };
 }

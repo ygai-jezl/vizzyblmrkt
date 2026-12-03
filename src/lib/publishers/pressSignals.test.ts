@@ -55,6 +55,7 @@ describe("reading the record leniently", () => {
       ],
       computedAt: null,
       retryAt: null,
+      attemptedAt: null,
       updatedAt: "",
     });
     expect(parsePressSignals({ suggestions: [] })).toBeNull();

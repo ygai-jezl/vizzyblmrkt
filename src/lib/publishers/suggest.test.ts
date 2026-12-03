@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { createDataConnection, type TenantContext } from "@/lib/tenant";
 import type { LiveAnswer } from "@/lib/connectors/live";
 import { parseManifest } from "@/lib/connectors/manifest";
@@ -434,6 +435,31 @@ describe("weekly, in the publishers job's spare time", () => {
     const week = at + 7 * DAY;
     expect(inSuggestTurn("ten_A", week)).toBe(true);
     expect(await suggestInSpareTime([brand("ten_A")], week + 40_000, { ...tickDeps, clock: () => week, now: () => new Date(week) })).toEqual({ looked: 1, suggested: 1, failed: 0 });
+  });
+
+  it("notes a run that failed, backs off a day, and goes on to the next brand in the turn", async () => {
+    const at = turnOf("ten_A");
+    const other = Array.from({ length: 200 }, (_, i) => `ten_x${i}`).find((id) => inSuggestTurn(id, at))!;
+    seedBrand(A);
+    seedBrand({ tenantId: other, region: "us", source: "system" });
+    // ten_A's Google lookups can't be read; every other read works.
+    const flaky = failingFirestore(db, { collections: ["brand_signals"], tenants: ["ten_A"] });
+    const tenants = [brand("ten_A"), brand(other)];
+    const tickDeps = (ms: number, on = flaky) => ({ ...deps, db: on, clock: () => ms, now: () => new Date(ms) });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await suggestInSpareTime(tenants, at + 40_000, tickDeps(at))).toEqual({ looked: 2, suggested: 1, failed: 1 });
+    expect(db.raw("press_signals", "ps_ten_A")).toMatchObject({ attemptedAt: new Date(at).toISOString(), computedAt: null });
+    expect(db.raw("press_signals", `ps_${other}`)).toMatchObject({ computedAt: new Date(at).toISOString() });
+    // Its next turn, 30 minutes on: ten_A waits out its day, the other is done for the week.
+    const next = at + 15 * TICK;
+    expect(await suggestInSpareTime(tenants, next + 40_000, tickDeps(next))).toEqual({ looked: 2, suggested: 0, failed: 0 });
+    // A day on, working again: worked out, and the failure cleared.
+    const day = at + DAY;
+    expect(inSuggestTurn("ten_A", day)).toBe(true);
+    expect(await suggestInSpareTime(tenants, day + 40_000, tickDeps(day, db))).toEqual({ looked: 1, suggested: 1, failed: 0 });
+    expect(db.raw("press_signals", "ps_ten_A")).toMatchObject({ attemptedAt: null, computedAt: new Date(day).toISOString() });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("ten_A suggestions failed"));
+    warn.mockRestore();
   });
 
   it("starts nothing with too little time left", async () => {

@@ -25,7 +25,7 @@ export interface PressSignalDeps {
   now?: () => Date;
 }
 
-/** A run that couldn't read AI answers is tried again this much later. */
+/** A run that couldn't read AI answers is tried again this much later, and one that failed waits as long. */
 export const RETRY_MS = 24 * 60 * 60 * 1000;
 
 const repoOf = (ctx: TenantContext, deps: PressSignalDeps) => forTenant(ctx, deps.db).pressSignals;
@@ -48,13 +48,23 @@ export async function saveSuggestions(ctx: TenantContext, suggestions: readonly 
     const gone = new Set(dismissedOf(dismissed).map((d) => d.site));
     return suggestionsOf(suggestions).filter((s) => !gone.has(s.site));
   };
-  const when = opts.retry ? { retryAt: new Date(now.getTime() + RETRY_MS).toISOString() } : { computedAt: at, retryAt: null };
+  const when = opts.retry ? { retryAt: new Date(now.getTime() + RETRY_MS).toISOString(), attemptedAt: null } : { computedAt: at, retryAt: null, attemptedAt: null };
   const { doc } = await repoOf(ctx, deps).upsert(
     pressSignalsId(ctx.tenantId),
     () => ({ suggestions: keep([]), dismissed: [], computedAt: null, ...when, updatedAt: at }) as never,
     (cur) => ({ suggestions: keep((cur as unknown as Record<string, unknown>).dismissed), ...when, updatedAt: at }) as never,
   );
   return suggestionsOf((doc as unknown as Record<string, unknown>).suggestions);
+}
+
+/** Note a run that failed before saving, so the next waits a day (suggest.ts suggestionsDue). Changes nothing else. */
+export async function noteFailedRun(ctx: TenantContext, deps: PressSignalDeps = {}): Promise<void> {
+  const at = nowIso(deps);
+  await repoOf(ctx, deps).upsert(
+    pressSignalsId(ctx.tenantId),
+    () => ({ suggestions: [], dismissed: [], computedAt: null, attemptedAt: at, updatedAt: at }) as never,
+    () => ({ attemptedAt: at, updatedAt: at }) as never,
+  );
 }
 
 /**

@@ -13,7 +13,7 @@ import type { BrandStrategyDoc } from "@/lib/types/brandStrategy";
 import type { Tenant } from "@/lib/types/tenant";
 import { isStoredSite, PRESS_SIGNAL_LIMITS as LIMITS, type PressSignals, type PublisherSuggestion, type SuggestionEvidence } from "@/lib/types/pressSignals";
 import { isPlatform } from "./platforms";
-import { readPressSignals, RETRY_MS, saveSuggestions, type PressSignalDeps } from "./pressSignals";
+import { noteFailedRun, readPressSignals, RETRY_MS, saveSuggestions, type PressSignalDeps } from "./pressSignals";
 import { listPublishers, nameFromAddress } from "./store";
 import { aiAnswersText, googleOverviewText, googleTopText, NOT_COMPETITOR_TEXT } from "./suggestWords";
 
@@ -309,14 +309,17 @@ export async function computeSuggestions(ctx: TenantContext, tenant: Tenant | nu
 /**
  * Due when never worked out in full, last worked out a week ago or more, or with a time in the future
  * (a clock that was wrong); but not before a retry's time comes (one more than a day away is
- * ignored as wrong). Pure.
+ * ignored as wrong), nor within a day of a run that failed (one in the future is ignored too). Pure.
  */
-export function suggestionsDue(record: Pick<PressSignals, "computedAt"> & Partial<Pick<PressSignals, "retryAt">> | null, nowMs: number): boolean {
-  const at = record?.computedAt ? Date.parse(record.computedAt) : NaN;
+export function suggestionsDue(record: (Pick<PressSignals, "computedAt"> & Partial<Pick<PressSignals, "retryAt" | "attemptedAt">>) | null, nowMs: number): boolean {
+  const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
+  const at = ms(record?.computedAt);
   const weekly = !Number.isFinite(at) || at > nowMs || nowMs - at >= SUGGEST_EVERY_MS;
-  const retry = record?.retryAt ? Date.parse(record.retryAt) : NaN;
+  const retry = ms(record?.retryAt);
   const waiting = Number.isFinite(retry) && retry > nowMs && retry - nowMs <= RETRY_MS;
-  return weekly && !waiting;
+  const failed = ms(record?.attemptedAt);
+  const backingOff = Number.isFinite(failed) && failed <= nowMs && nowMs - failed < RETRY_MS;
+  return weekly && !waiting && !backingOff;
 }
 
 /** The job's tick, and how many ticks pass before a brand's turn comes again: about every 30 minutes, as the scan ticks (tick.ts). */
@@ -347,7 +350,9 @@ export interface SuggestRun {
 /**
  * The publishers job's spare time (PUBLISHER_SUGGEST_ENABLED, checked by the caller): the brands in
  * their turn, in the order given, each costing one small read, until one is due; that one's
- * suggestions are worked out, and no other brand's this tick. Nothing starts with too little time left.
+ * suggestions are worked out, and no other brand's this tick. A run that fails is noted, so that
+ * brand waits a day, and the next brand in the turn is tried while time allows. Nothing starts with
+ * too little time left.
  */
 export async function suggestInSpareTime(tenants: readonly Tenant[], deadlineMs: number, deps: SuggestDeps = {}): Promise<SuggestRun> {
   const clock = deps.clock ?? Date.now;
@@ -363,12 +368,13 @@ export async function suggestInSpareTime(tenants: readonly Tenant[], deadlineMs:
       if (!suggestionsDue(record, clock())) continue;
       await computeSuggestions(ctx, t, { ...deps, deadlineMs }, record);
       run.suggested += 1;
+      // One brand's suggestions a tick at most.
+      return run;
     } catch (err) {
       run.failed += 1;
       console.warn(`[publishers] ${t.id} suggestions failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+      await noteFailedRun(ctx, deps).catch(() => undefined);
     }
-    // One brand's suggestions a tick at most, worked out or failed.
-    return run;
   }
   return run;
 }

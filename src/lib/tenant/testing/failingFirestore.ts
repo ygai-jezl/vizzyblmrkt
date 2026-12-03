@@ -6,11 +6,13 @@ import type { FakeFirestore } from "./fakeFirestore";
  * throws; with `counts`, every count rejects; with `countsNeedIndex`, a count on one of those
  * collections is refused as Firestore refuses one whose composite index is missing or still
  * building; and with `ordered`, a query on one of those collections that sets an order is refused
- * the same way when it runs. Everything else is the fake's own.
+ * the same way when it runs. With `tenants`, the named collections fail only for those brands: a
+ * query filtered to one of them throws, and every other brand reads as usual. Everything else is the
+ * fake's own.
  */
 export function failingFirestore(
   db: FakeFirestore,
-  fail: { collections?: string[]; counts?: boolean; countsNeedIndex?: string[]; ordered?: string[] },
+  fail: { collections?: string[]; counts?: boolean; countsNeedIndex?: string[]; ordered?: string[]; tenants?: string[] },
 ): FakeFirestore {
   const refused: object = new Proxy(
     {},
@@ -42,8 +44,20 @@ export function failingFirestore(
     get(target, prop) {
       if (prop === "collection") {
         return (name: string) => {
-          if (fail.collections?.includes(name)) throw new Error(`reading ${name} failed`);
-          return query(target.collection(name), name);
+          if (fail.collections?.includes(name) && !fail.tenants) throw new Error(`reading ${name} failed`);
+          const col = query(target.collection(name), name);
+          if (!fail.collections?.includes(name)) return col;
+          // Only those brands fail: their tenant filter throws.
+          return new Proxy(col, {
+            get(c, p) {
+              const value = Reflect.get(c, p) as unknown;
+              if (p !== "where" || typeof value !== "function") return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(c) : value;
+              return (field: string, op: string, v: unknown) => {
+                if (field === "tenantId" && op === "==" && fail.tenants!.includes(v as string)) throw new Error(`reading ${name} failed`);
+                return (value as (...a: unknown[]) => unknown).call(c, field, op, v);
+              };
+            },
+          });
         };
       }
       const value = Reflect.get(target, prop) as unknown;

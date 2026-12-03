@@ -8,6 +8,7 @@ import {
   movedCheck,
   nextDelivery,
   pullDue,
+  readsFit,
   stepWords,
   type LineCopy,
   type LineOutcome,
@@ -814,6 +815,22 @@ describe("cadence", () => {
     expect(pullDue({ state: "closed" })).toBe(false);
     expect(run(taskOf(), {}).nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
     expect(run(taskOf({ typedLinks: [SWITCH] }), {})).toEqual({ delivery: null, rows: [], nextAt: null, moveCheck: null });
+  });
+});
+
+describe("a write that lands after another", () => {
+  it("fits only the line its reads were planned from, however it was parsed", () => {
+    const task = taskOf();
+    const planned = run(task, { [KEY]: { pull: pull() } }).delivery;
+    expect(readsFit(planned, planned)).toBe(true);
+    expect(readsFit(null, undefined)).toBe(true);
+    // The same line with a missing field read as null, or keys in another order.
+    const reparsed = JSON.parse(JSON.stringify({ ...planned!, offForUsersAt: undefined, step: planned!.step, prs: planned!.prs })) as WorkDelivery;
+    expect(readsFit(reparsed, planned)).toBe(true);
+    // Check now (or a run) wrote since: the reads are older than the line.
+    const moved = run(after(task, { delivery: planned, rows: [], nextAt: null, moveCheck: null }), { [KEY]: { pull: merged() } }, { now: at(2 * MIN) }).delivery;
+    expect(readsFit(moved, planned)).toBe(false);
+    expect(readsFit(planned, null)).toBe(false);
   });
 });
 

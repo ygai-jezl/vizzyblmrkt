@@ -36,7 +36,7 @@ import { dayIn, zoneOf } from "../schedule";
 import { mapLimit } from "../scope";
 import { typedLinkKey, type DeliveryPr, type DeliveryReadWhy, type DeliveryTool, type TypedLink, type WorkTask } from "../types";
 import { buildFacts, copyDocId, laneStopped, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
-import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, type LineCopy, type PrFetch } from "./line";
+import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, readsFit, type LineCopy, type PrFetch } from "./line";
 
 /**
  * Work's delivery lane (ADR-0038), run by the lifecycle tick (src/app/api/admin/lifecycle/tick/
@@ -70,7 +70,8 @@ import { checksDue, compareDue, DELIVERY_CADENCE, nextDelivery, pullDue, type Li
  *    due time, so the next run reads it first.
  * 9. At most 4 installations at once, one call at a time within each, inside the deadline.
  * 10. recordWorkDelivery per task, and the connection's note when an installation's acceptance
- *    changed (never for app_missing).
+ *    changed (never for app_missing). A write lands only on the line its reads were planned from
+ *    (readsFit): when Check now or another write moved it since, it writes nothing.
  *
  * Log lines carry counts and codes only: never a repo, a title or a brand id.
  */
@@ -541,6 +542,8 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
     task.id,
     task.region,
     (current) => {
+      // The reads were planned from the task as listed: another write that landed since is newer, and these write nothing.
+      if (!readsFit(current.delivery, task.delivery)) return null;
       const out = nextDelivery({ task: current, reads, copy: run.copy, timeZone, now: run.now });
       const nextAt = cutShort && (out.nextAt === null || out.nextAt > nextRun) ? nextRun : out.nextAt;
       return { delivery: out.delivery, nextAt, rows: out.rows, ...(out.moveCheck ? { check: out.moveCheck } : {}) };

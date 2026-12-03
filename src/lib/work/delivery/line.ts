@@ -269,6 +269,33 @@ export function compareDue(
   return { base: pr.mergeCommit, head: copy.commit };
 }
 
+/** JSON with sorted keys, leaving out undefined and null: the same line reads the same however it was parsed. */
+function sameJson(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown): string => {
+    if (v === undefined || v === null) return "null";
+    if (typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return `[${v.map(norm).join(",")}]`;
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined && o[k] !== null)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${norm(o[k])}`)
+      .join(",")}}`;
+  };
+  return norm(a) === norm(b);
+}
+
+/**
+ * Whether reads planned from one line may be written on the task's line as it is when the write
+ * lands: only while no other write moved it since (Check now's, another run's, or this write's own
+ * first try before a retry after contention). Reads older than the line would take it back, a
+ * merged pull request read as open again, and the next read would write the same move a second
+ * time, so they write nothing and the line is read again on its own time.
+ */
+export function readsFit(current: WorkDelivery | null | undefined, planned: WorkDelivery | null | undefined): boolean {
+  return sameJson(current ?? null, planned ?? null);
+}
+
 /** The read after a failure: since when this kind of failure has lasted, until when for slow_down, and the account. */
 function failedRead(prev: DeliveryPr["read"] | undefined, f: NonNullable<PrFetch["failed"]>, at: string): DeliveryPr["read"] {
   const was = prev && !prev.ok ? prev : null;

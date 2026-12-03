@@ -4,7 +4,7 @@ import type { DeliveryCopy } from "@/lib/types/deliveryCopy";
 import { typedLinkKey, type DeliveryPr, type DeliveryStep, type Measure, type TypedLink, type WorkCheck, type WorkDelivery } from "../types";
 import { BASELINE_GAP_MS, nextCopy, type BuildFacts, type CopyStep } from "./copy";
 import { lineCopyOf } from "./lane";
-import { checksDue, compareDue, nextDelivery, pullDue, type LineCopy, type LineOutcome, type LineTask, type PrFetch } from "./line";
+import { checksDue, compareDue, nextDelivery, pullDue, readsFit, type LineCopy, type LineOutcome, type LineTask, type PrFetch } from "./line";
 
 /**
  * The gap baseline invariant of Work's delivery line (ADR-0038), checked over every short sequence
@@ -103,8 +103,8 @@ import { checksDue, compareDue, nextDelivery, pullDue, type LineCopy, type LineO
  *   write, refused while GitHub asked to slow down), whose read stops at a 5xx, slow_down, its own 8
  *   second deadline or a compare 5xx where the setup says; Check now just as a lane run starts,
  *   reading this copy before the run records it and writing first, so the run reads the line it
- *   wrote; where the setup says, a lane run whose write lands after Check now's, with a change on
- *   GitHub (or none) between their reads; a run whose copy read and write both fail, reading no
+ *   wrote; where the setup says, a lane run whose write comes after Check now's, with a change on
+ *   GitHub (or none) between their reads, landing only as readsFit says (the lane's own test); a run whose copy read and write both fail, reading no
  *   copy document at all; this copy's document lost (deleted, unreadable or another backend), so
  *   the next run starts afresh (once a sequence, never last); and a gap of three days with no lane
  *   run, or, where the setup says, a pause just under BASELINE_GAP_MS that a run soon after keeps
@@ -973,7 +973,7 @@ const COVERS = [
   "a switch read live, before this copy keeps it",
   "a draft on the line",
   "the task read while it isn't Done",
-  "a lane run's write landing after Check now's, with a change between their reads",
+  "a lane run's write coming after Check now's, with a change between their reads",
   "truth: an on_for_users row held to the world",
   "truth: an on_for_users row for some brands",
   "truth: an off_for_users row held to the switches",
@@ -1380,10 +1380,13 @@ function step(s0: State, e: Ev, fam: Family): Outcome | null {
     const worldR = rec.world;
     let st = e.x ? worldChange(rec, e.x, at + CHANGE_MS) : rec;
     if (refused(st, tC)) return null;
-    if (e.x) reach("a lane run's write landing after Check now's, with a change between their reads");
+    if (e.x) reach("a lane run's write coming after Check now's, with a change between their reads");
     st = traced(st, "Check now reads this copy and GitHub, and writes first");
     const afterC = readWrite(st, recordedRead(st, tC), tC, fam, problems)!;
-    const next = readWrite(traced(afterC, "the lane run's write lands, with what it read before"), rcR, at, fam, problems, { given: { reads: readsR, linked, world: worldR } })!;
+    // As recordWorkDelivery's plan in the lane: reads land only on the line they were planned from.
+    const next = readsFit(afterC.task.delivery, rec.task.delivery)
+      ? readWrite(traced(afterC, "the lane run's write lands, with what it read before"), rcR, at, fam, problems, { given: { reads: readsR, linked, world: worldR } })!
+      : traced(afterC, "the lane run's write finds the line moved since its reads, and writes nothing");
     return { next: { ...next, now: tC, last: e }, problems };
   }
 

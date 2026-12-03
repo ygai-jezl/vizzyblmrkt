@@ -453,6 +453,31 @@ describe("a run", () => {
     expect(stored(t).check).toEqual(check);
   });
 
+  it("writes nothing from reads whose line another write moved since, so one move writes one row", async () => {
+    const t = await addTask();
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "in_review" });
+    // A run reads #118 open; it merges; Check now reads it merged and writes first; then the run's write lands.
+    __resetDeliveryCaches();
+    const later = new Date(NOW.getTime() + 10 * 60_000);
+    let raced = false;
+    const racing = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const res = await fakeFetch(input, init);
+      if (!raced && new URL(String(input)).pathname === "/repos/acme/yougrow/pulls/118") {
+        raced = true;
+        gh.pulls.set("acme/yougrow#118", mergedPull());
+        gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+        await readTaskNow({ ...stored(t), id: t.id }, { deadlineMs: Date.now() + 8_000, tool: "check_now" }, deps({ now: () => new Date(later.getTime() + 2 * 60_000) }));
+      }
+      return res;
+    }) as typeof fetch;
+    await lane({ now: () => later, fetch: racing });
+    expect(raced).toBe(true);
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", prs: [{ state: "merged" }] });
+    await lane({ now: () => new Date(later.getTime() + 20 * 60_000) });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toEqual(["merged", "checks", "in_this_copy", "on_for_users"]);
+  });
+
   it("reads as a baseline when it can neither read nor record the copy, and when Check now can't read it", async () => {
     const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
     const t = await addTask({

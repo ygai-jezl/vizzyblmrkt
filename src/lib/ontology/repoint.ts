@@ -207,15 +207,23 @@ export async function processPersonRepointJob(
    */
   async function moveFieldValuesFrom(from: ContactPersonId, to: ContactPersonId, at: string): Promise<boolean> {
     let r = await moveRecordFieldValues(ctx, { from, to, nowIso: at }, { db });
+    let entries: Awaited<ReturnType<typeof moveListEntries>> | null = null;
     if (r.outcome === "skipped" && (r.reason === "no_target" || r.owesSync)) {
       // A sync a product write couldn't make: make it now, then try once more.
       const key = r.reason === "no_target" ? await keyOfTarget(to) : r.fromKey;
       if (key) await syncPersonSafe(ctx, key, { db, nowMs: started });
       r = await moveRecordFieldValues(ctx, { from, to, nowIso: at }, { db });
+      // That sync may have taken the old record out of Everyone, or let it go: its list entries
+      // follow now (they were skipped before it), so none stay under a person with no record.
+      entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
     }
     // Codes and counts only: never a value, an address or an id.
     if (r.tooLarge.length) console.warn(`[ontology] move_field_values_too_large tenant=${ctx.tenantId} count=${r.tooLarge.length}`);
     if (r.outcome === "moved" && r.emptied) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
+    // Entries that moved only now leave a record a sync keeps for them: one more sync lets it go.
+    else if (entries && entries.moved + entries.merged > 0 && r.fromKey) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
+    // Entries still kept by a record that owes its sync wait with the values for the next try.
+    if (entries?.skipped === "still_a_person" && r.outcome === "skipped" && r.owesSync) return false;
     if (r.outcome !== "skipped" || (r.reason === "still_a_person" && !r.owesSync)) return true;
     console.warn(`[ontology] move_field_values_${r.reason === "no_target" ? "no_target" : "sync_owed"} tenant=${ctx.tenantId}`);
     return false;

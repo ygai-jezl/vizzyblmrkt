@@ -104,9 +104,12 @@ export async function processContactEraseJob(
   // 2b. History kept under the pu: person of each product user they link: from before a merge
   //     that the repoint job hasn't moved (or can't, with its switch off). Whatever the one view says.
   for (const u of productUsers) {
-    const h = await eraseHistory(ctx, { personId: productUserPersonId(ctx.tenantId, u.id) }, { db });
+    const puPerson = productUserPersonId(ctx.tenantId, u.id);
+    const h = await eraseHistory(ctx, { personId: puPerson }, { db });
     history.events += h.events;
     history.agentActions += h.agentActions;
+    // And list entries still under that pu: person (piece E), whatever any switch says.
+    listEntries += await eraseListEntries(ctx, { personId: puPerson }, { db });
   }
 
   // 3. Opt-outs keep holding, without the address (the row id is a hash of it).

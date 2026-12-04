@@ -5,7 +5,7 @@ import type { EmailJob } from "@/lib/types/emailJob";
 import { processContactEraseJob } from "./eraseWorker";
 import { eraseProductUser } from "@/lib/connect/erase";
 import { appendEvents, proposeAgentAction } from "@/lib/tenant";
-import { deterministicContactId } from "./identifiers";
+import { deterministicContactId, deterministicListEntryId } from "./identifiers";
 import { fieldChangedEvent } from "@/lib/ontology/eventBuilders";
 import { productUserPersonId } from "@/lib/ontology/erase";
 import type { ContactPersonId } from "@/lib/ontology/person";
@@ -245,6 +245,19 @@ describe("event history and agent actions on an erase, with every switch off", (
     expect(await processContactEraseJob(demo, eraseAda, db)).toBe("done");
     expect(held(db, "ten_demo", puPerson)).toBe(0);
     expect(db.raw("product_users", "pu_ada")).toMatchObject({ status: "active" });
+  });
+
+  it("deletes list entries kept under a linked product user's pu: person too", async () => {
+    const db = new FakeFirestore();
+    db.seed("contacts", ADA, { tenantId: "ten_demo", email: "ada@example.test", companyId: null, campaigns: [], products: [{ connectionId: "pcn_1", productUserId: "pu_ada" }] });
+    db.seed("product_users", "pu_ada", { tenantId: "ten_demo", connectionId: "pcn_1", email: "ada@example.test", emailNormalized: "ada@example.test", status: "active" });
+    const puPerson = productUserPersonId("ten_demo", "pu_ada");
+    const LIST = "lst_000000000001";
+    const at = "2026-11-20T09:00:00.000Z";
+    const entry = deterministicListEntryId("ten_demo", LIST, puPerson);
+    db.seed("list_entries", entry, { tenantId: "ten_demo", listId: LIST, object: "person", recordId: puPerson, personId: puPerson, companyId: null, stage: "opt_0000000a", stageAt: at, values: {}, addedAt: at, addedBy: { type: "member", id: "u_1" }, how: "hand", updatedAt: at });
+    expect(await processContactEraseJob(demo, eraseAda, db)).toBe("done");
+    expect(db.raw("list_entries", entry)).toBeUndefined();
   });
 
   it("still deletes leftover rows when the contact is already gone", async () => {

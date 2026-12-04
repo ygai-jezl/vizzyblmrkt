@@ -114,7 +114,9 @@ export function UpdatesView({ initial, granted, now = new Date() }: { initial: U
                 {busy === "draft" ? UPDATE_WORDS.drafting : UPDATE_WORDS.draftThisMonth}
               </button>
             </div>
-          ) : null}
+          ) : (
+            <p className="text-sm text-neutral-500">{UPDATE_ERRORS.not_included}</p>
+          )}
         </div>
         {data.updates.length === 0 ? (
           <p className="p-4 text-sm text-neutral-500">{UPDATE_WORDS.noUpdates}</p>

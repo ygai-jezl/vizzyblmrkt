@@ -56,7 +56,7 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
 
   const keepAll = (): Edit[] => u.numbers.map((n) => ({ keep: n.block.id }));
 
-  async function save(numbers?: Edit[]) {
+  async function save(numbers?: Edit[]): Promise<UpdateView | null> {
     setBusy("save");
     const next = await call("", "PUT", { baseVersion: u.version, text, ...(numbers ? { numbers } : {}) });
     setBusy(null);
@@ -65,12 +65,19 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
       setText({ title: next.update.title, intro: next.update.intro, wins: next.update.wins, hard: next.update.hard, help: next.update.help });
       setNotice(UPDATE_WORDS.saved);
     }
+    return next;
   }
 
   async function refresh() {
-    if (dirty) await save();
+    // Words typed but not saved go first, and the refresh names the version that save made.
+    let version = u.version;
+    if (dirty) {
+      const saved = await save();
+      if (!saved) return;
+      version = saved.update.version;
+    }
     setBusy("refresh");
-    const next = await call("/numbers", "POST", { baseVersion: view.update.version });
+    const next = await call("/numbers", "POST", { baseVersion: version });
     setBusy(null);
     if (next) setView(next);
   }

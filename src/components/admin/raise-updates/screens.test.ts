@@ -107,5 +107,6 @@ describe("the Updates tab", () => {
     expect(out).toContain(UPDATE_WORDS.sentLine("26 Nov", 3));
     expect(out).toContain(UPDATE_WORDS.draftThisMonth);
     expect(tab(overview(), false)).not.toContain(UPDATE_WORDS.draftThisMonth);
+    expect(tab(overview(), false)).toContain("Your plan doesn't include the Raise kit.");
   });
 });

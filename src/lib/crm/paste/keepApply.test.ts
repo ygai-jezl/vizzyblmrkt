@@ -20,6 +20,8 @@ const KIT = [
   'Jo,Example,General Partner,https://www.linkedin.com/in/jo-example,Meadow Seed Fund,meadowseed.test,https://www.linkedin.com/company/meadow-seed,Austin,TX,United States,San Francisco,212,"Acme, Brightpath, Coastline","Fintech, Health","Seed, Series A"',
   'Kim,Sample,Partner,linkedin.com/in/kim-sample,Oak Lane Capital,oaklane.test,https://www.linkedin.com/company/oak-lane,London,,United Kingdom,London,48,"Dovetail, Ember","Fintech, Climate","Pre-seed, Seed"',
   'Mo,Person,Associate,https://www.linkedin.com/in/mo-person,Meadow Seed Fund,meadowseed.test,https://www.linkedin.com/company/meadow-seed,Austin,TX,United States,San Francisco,212,"Acme","Fintech","Seed"',
+  'Ann,Demo,Partner,https://www.linkedin.com/in/ann-demo,Birch Ventures,birch.test,https://www.linkedin.com/company/birch,New York,NY,United States,New York,300,"Hops, Ivy","Health, Climate","Seed, Series A"',
+  'Bo,Demo,Principal,https://www.linkedin.com/in/bo-demo,Elm Partners,elm.test,https://www.linkedin.com/company/elm,Boston,MA,United States,Boston,75,"Jade, Kite","Fintech, Health","Series A"',
 ].join("\n");
 
 const contact = (db: FakeFirestore, key: string) => db.raw("contacts", personIdOf(TENANT_ID, key)) as unknown as Contact | undefined;
@@ -53,9 +55,9 @@ describe("Paste keeps everything: reading", () => {
       ["Sectors", "company", "new"],
       ["Invests at", "company", "new"],
     ]);
-    expect(keep.linkedinOnly).toBe(3);
+    expect(keep.linkedinOnly).toBe(5);
     expect(keep.budget.person).toEqual({ live: 0, adds: 2, limit: 100 });
-    expect(r.batch.counts).toMatchObject({ people: 3, companies: 2 });
+    expect(r.batch.counts).toMatchObject({ people: 5, companies: 4 });
     expect(r.batch.rows.find((x) => x.kind === "person")).toMatchObject({ reach: "linkedin", firm: "meadowseed.test" });
   });
 
@@ -65,7 +67,7 @@ describe("Paste keeps everything: reading", () => {
     const r = await readPaste(ctx, { text: KIT, source: "A test list", from: "box" }, { db, nowMs: T0, fields: true, keepAll: false });
     if (!r.ok || r.outcome !== "ready") throw new Error("not ready");
     expect(r.batch.keep).toBeUndefined();
-    expect(r.batch.counts).toMatchObject({ people: 0, companies: 2 });
+    expect(r.batch.counts).toMatchObject({ people: 0, companies: 4 });
     expect(r.batch.columns.left).toContain("Title");
   });
 
@@ -108,8 +110,8 @@ describe("Paste keeps everything: adding", () => {
     seedWorld(db);
     const r = await read(KIT, db);
     if (r.outcome !== "ready") throw new Error("not ready");
-    const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { db, nowMs: T0 + 60_000, fields: true });
-    expect(add).toMatchObject({ ok: true, added: { people: 3, companies: 2 }, keep: { fieldsMade: 8, joined: 0 } });
+    const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 60_000, fields: true });
+    expect(add).toMatchObject({ ok: true, added: { people: 5, companies: 4 }, keep: { fieldsMade: 8, joined: 0 } });
 
     const people = await readFieldList(ctx, "person", db);
     const firms = await readFieldList(ctx, "company", db);
@@ -154,12 +156,13 @@ describe("Paste keeps everything: adding", () => {
     expect(keep.items.find((i) => i.headers.includes("Total Number of Investments"))).toMatchObject({ kind: "ask", fieldLabel: "Investment notes" });
     expect(keep.items.find((i) => i.headers.includes("Recent Investments"))!.kind).toBe("new");
     const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, {
+      keepAll: true,
       db,
       nowMs: T0 + 60_000,
       fields: true,
       choices: { [id("Title")]: { use: "skip" }, [id("Fund HQ")]: { use: "new", label: "Base" }, [id("Total Number of Investments")]: { use: "new" } },
     });
-    expect(add.ok).toBe(true);
+    expect(add).toEqual(expect.objectContaining({ ok: true }));
     const people = await readFieldList(ctx, "person", db);
     const firms = await readFieldList(ctx, "company", db);
     expect(people.items.map((f) => f.label)).toEqual(["Location"]);
@@ -173,7 +176,7 @@ describe("Paste keeps everything: adding", () => {
     await addField(ctx, db2, "company", "fld_00000000note", "Investment notes", "text");
     const r2 = await read(KIT, db2);
     if (r2.outcome !== "ready") throw new Error("not ready");
-    await addPasteBatch(ctx, r2.batch.id, r2.batch.rev, { db: db2, nowMs: T0 + 60_000, fields: true });
+    await addPasteBatch(ctx, r2.batch.id, r2.batch.rev, { keepAll: true, db: db2, nowMs: T0 + 60_000, fields: true });
     expect(company(db2, "meadowseed.test")!.fields?.["fld_00000000note"]).toBe("212");
   });
 
@@ -183,7 +186,7 @@ describe("Paste keeps everything: adding", () => {
     await addField(ctx, db, "company", "fld_0000000sectr", "Sectors", "multi_select", ["FinTech", "Health"]);
     const r = await read(KIT, db);
     if (r.outcome !== "ready") throw new Error("not ready");
-    const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { db, nowMs: T0 + 60_000, fields: true });
+    const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 60_000, fields: true });
     expect(add).toMatchObject({ ok: true, keep: { optionsAdded: 1 } });
     const sectors = (await readFieldList(ctx, "company", db)).items.find((f) => f.key === "fld_0000000sectr")!;
     expect(sectors.options!.map((o) => o.label)).toEqual(["FinTech", "Health", "Climate"]);
@@ -196,7 +199,7 @@ describe("Paste keeps everything: adding", () => {
     for (let i = 0; i < FIELD_LIMITS.liveFields - 1; i++) await addField(ctx, db, "person", `fld_${String(i).padStart(12, "0")}`, `Field ${i} zz`, "number");
     const r = await read(KIT, db);
     if (r.outcome !== "ready") throw new Error("not ready");
-    const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { db, nowMs: T0 + 60_000, fields: true });
+    const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 60_000, fields: true });
     expect(add).toEqual({ ok: false, error: "fields_full" });
     expect(db.dump("contacts")).toHaveLength(0);
     expect(db.dump("companies")).toHaveLength(0);
@@ -207,7 +210,7 @@ describe("Paste keeps everything: adding", () => {
     seedWorld(db);
     const first = await read(KIT, db);
     if (first.outcome !== "ready") throw new Error("not ready");
-    await addPasteBatch(ctx, first.batch.id, first.batch.rev, { db, nowMs: T0 + 60_000, fields: true });
+    await addPasteBatch(ctx, first.batch.id, first.batch.rev, { keepAll: true, db, nowMs: T0 + 60_000, fields: true });
     const firms = await readFieldList(ctx, "company", db);
     const hq = firms.items.find((f) => f.label === "Headquarters")!.key;
     // Someone edits a value, and another empties.
@@ -221,7 +224,7 @@ describe("Paste keeps everything: adding", () => {
     const r = await read(more, db);
     if (r.outcome !== "ready") throw new Error("not ready");
     expect(r.batch.counts).toMatchObject({ people: 1, companies: 1 });
-    await addPasteBatch(ctx, r.batch.id, r.batch.rev, { db, nowMs: T0 + 120_000, fields: true });
+    await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 120_000, fields: true });
     expect(company(db, "meadowseed.test")!.fields?.[hq]).toBe("Typed by hand");
     const people = await readFieldList(ctx, "person", db);
     const title = people.items.find((f) => f.label === "Title")!.key;
@@ -238,7 +241,7 @@ describe("Paste keeps everything: adding", () => {
     );
     const r = await read("Email,First Name,LinkedIn\njo@example.com,Jo,https://www.linkedin.com/in/jo-example", db);
     if (r.outcome !== "ready") throw new Error("not ready");
-    const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { db, nowMs: T0 + 60_000, fields: true });
+    const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 60_000, fields: true });
     expect(add).toMatchObject({ ok: true, keep: { joined: 1 } });
     expect(contact(db, "li:jo-example")).toBeUndefined();
     expect(contact(db, "jo@example.com")).toMatchObject({ linkedin: "https://www.linkedin.com/in/jo-example" });
@@ -251,7 +254,7 @@ describe("Paste keeps everything: adding", () => {
     seedWorld(db);
     const r = await read(KIT, db);
     if (r.outcome !== "ready") throw new Error("not ready");
-    const add = await addPasteBatch(other, r.batch.id, r.batch.rev, { db, nowMs: T0 + 60_000, fields: true });
+    const add = await addPasteBatch(other, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 60_000, fields: true });
     expect(add).toEqual({ ok: false, error: "paste_gone" });
     expect(db.dump("contacts")).toHaveLength(0);
     void member;

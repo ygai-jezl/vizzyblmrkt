@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { appendEvents, commitSettingsChange, forTenant, repointHistoryPage, type TenantContext } from "@/lib/tenant";
+import { appendEvents, commitSettingsChanges, forTenant, joinIntoContact, repointHistoryPage, type TenantContext } from "@/lib/tenant";
 import { addPerson, type PastedPerson } from "@/lib/audience/addPerson";
 import { applyFieldListChange, readFieldList, type FieldListChange, type StoredFieldList } from "@/lib/audience/fieldList";
 import { setFieldValues } from "@/lib/audience/fields";
-import { comparableFields, matchField, matchOption, optionKey } from "@/lib/audience/fieldMatch";
+import { comparableFields, matchOption, optionKey, sameNameField } from "@/lib/audience/fieldMatch";
 import { linkedinKey, linkedinProfile } from "@/lib/audience/linkedin";
 import { personIdOf } from "@/lib/audience/personSync";
 import { deterministicCompanyId, domainFromEmail } from "@/lib/crm/identifiers";
@@ -50,41 +50,53 @@ export interface KeepAddCounts {
   optionsAdded: number;
   filled: { people: number; companies: number; values: number };
   joined: number;
+  /** LinkedIn only people kept apart from the person with their email, as consent was recorded on them. */
+  keptApart: number;
+  /** Values that weren't kept: two columns disagreeing, a value its field can't hold, or an option past 50. */
+  notKept: number;
 }
 
 type Use = { item: PlanItem; field: RecordField | null; make: { label: string } | null };
 
 /** What each item uses, by the choices: an existing field, a new one to make, or nothing. */
-function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record<RecordFieldObject, StoredFieldList>): Use[] {
+function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record<RecordFieldObject, StoredFieldList>): Use[] | { error: "name_taken"; item: string } {
   const taken = { person: new Set<string>(), company: new Set<string>() };
-  const making = { person: new Set<string>(), company: new Set<string>() };
-  return items.map((item) => {
+  const out: Use[] = [];
+  for (const item of items) {
     const c = choices[item.id] ?? {};
     const list = lists[item.object].items;
     const live = (key: string | null) => (key ? list.find((f) => f.key === key && fillable(f)) ?? null : null);
-    let use: "new" | "existing" | "skip" = c.use ?? (item.kind === "new" ? (item.ticked ? "new" : "skip") : "existing");
+    const fallback = item.kind === "new" ? (item.ticked ? "new" : "skip") : item.kind === "ask" ? (item.defaultUse ?? "existing") : "existing";
+    let use: "new" | "existing" | "skip" = c.use ?? fallback;
     if (use === "existing" && item.kind === "new") use = "new";
-    if (use === "skip") return { item, field: null, make: null };
+    if (use === "skip") {
+      out.push({ item, field: null, make: null });
+      continue;
+    }
     if (use === "existing") {
       const f = live(item.fieldKey);
       if (f) {
         taken[item.object].add(f.key);
-        return { item, field: f, make: null };
+        out.push({ item, field: f, make: null });
+        continue;
       }
       use = "new";
     }
     const label = (c.label ?? item.label).replace(/\s+/g, " ").trim().slice(0, FIELD_LIMITS.labelChars) || item.label;
-    // A field of this name made meanwhile, or by an earlier item of this paste: used, never twinned.
-    const same = matchField({ label, type: item.type }, comparableFields(list, item.object), { exclude: taken[item.object] });
-    if (same.kind === "same" && same.field && fillable(same.field)) {
-      taken[item.object].add(same.field.key);
-      return { item, field: same.field, make: null };
+    const twin = sameNameField(label, comparableFields(list, item.object), item.object);
+    if (twin) {
+      // A new field never takes the name of one in use. The admin chose Create on a question, or
+      // renamed it to a name that's taken: refused, so they pick another. A plain new field whose
+      // name someone made meanwhile uses that field, never a twin.
+      if (item.kind === "ask" || c.label !== undefined || !fillable(twin) || taken[item.object].has(twin.key)) return { error: "name_taken", item: item.id };
+      taken[item.object].add(twin.key);
+      out.push({ item, field: twin, make: null });
+      continue;
     }
-    const key = label.toLowerCase();
-    if (making[item.object].has(key)) return { item, field: null, make: { label } };
-    making[item.object].add(key);
-    return { item, field: null, make: { label } };
-  });
+    out.push({ item, field: null, make: { label } });
+  }
+  // Two new fields of one name in one paste are one field (planListChanges makes it once).
+  return out;
 }
 
 /** Turn a stored card's cells for an item into the distinct raw values its rows hold. */
@@ -102,12 +114,13 @@ function planListChanges(
   uses: readonly Use[],
   cells: Record<string, Record<string, string>>,
   opts: { nowIso: string; userId: string | null },
-): { items: RecordField[]; madeKeys: Map<string, string>; fieldsMade: number; optionsAdded: number } | { error: "fields_full" | "options_full" } {
+): { items: RecordField[]; madeKeys: Map<string, string>; fieldsMade: number; optionsAdded: number; overflow: number } | { error: "fields_full" | "options_full" } {
   let items = [...current.items];
   const madeKeys = new Map<string, string>();
   const madeByLabel = new Map<string, string>();
   let fieldsMade = 0;
   let optionsAdded = 0;
+  let overflow = 0;
   const apply = (change: FieldListChange): boolean => {
     const r = applyFieldListChange(object, items, change, opts);
     if (!r.ok) return false;
@@ -141,32 +154,40 @@ function planListChanges(
     for (const label of want.values()) {
       const now = items.find((f) => f.key === key)!;
       if (matchOption(label, liveOptions(now))) continue;
-      if ((now.options?.length ?? 0) >= FIELD_LIMITS.options) break;
+      // Past 50 options: the value isn't kept, and the count says so (the sheet listed it).
+      if ((now.options?.length ?? 0) >= FIELD_LIMITS.options) {
+        overflow += 1;
+        continue;
+      }
       if (!apply({ op: "add_option", key, label })) return { error: "options_full" };
       optionsAdded += 1;
     }
   }
   if (fieldListProblems(items, object).length) return { error: "fields_full" };
-  return { items, madeKeys, fieldsMade, optionsAdded };
+  return { items, madeKeys, fieldsMade, optionsAdded, overflow };
 }
 
 /** One row's values for its record, by the fields now in use. */
-function valuesFor(rowIndex: number, kind: RecordFieldObject, fieldOf: Map<string, RecordField>, items: readonly PlanItem[], cells: Record<string, Record<string, string>>): { values: Record<string, FieldValue>; dropped: boolean } {
+function valuesFor(rowIndex: number, kind: RecordFieldObject, fieldOf: Map<string, RecordField>, items: readonly PlanItem[], cells: Record<string, Record<string, string>>): { values: Record<string, FieldValue>; dropped: number } {
   const values: Record<string, FieldValue> = {};
-  let dropped = false;
+  let dropped = 0;
   for (const it of items) {
     if (it.object !== kind) continue;
     const raw = cells[it.id]?.[String(rowIndex)];
     if (raw === undefined || !raw.trim()) continue;
     const field = fieldOf.get(it.id);
     if (!field) continue;
-    if (field.key in values) continue;
     const v = storedValue(field, raw);
     if (v === null) {
-      dropped = true;
+      dropped += 1;
       continue;
     }
-    if (field.type === "multi_select" && Array.isArray(v) && v.length < new Set(partsOf(raw).map(optionKey)).size) dropped = true;
+    if (field.type === "multi_select" && Array.isArray(v) && v.length < new Set(partsOf(raw).map(optionKey)).size) dropped += 1;
+    if (field.key in values) {
+      // Two columns answered into one field: the first is kept, never silently.
+      if (JSON.stringify(values[field.key]) !== JSON.stringify(v)) dropped += 1;
+      continue;
+    }
     values[field.key] = v;
   }
   return { values, dropped };
@@ -204,7 +225,9 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
 
   // 1 and 2: the fields, one settings change per list, checked before anything is written.
   const lists = { person: await readFieldList(ctx, "person", deps.db), company: await readFieldList(ctx, "company", deps.db) };
-  const uses = resolve(items, choices, lists);
+  const resolved = resolve(items, choices, lists);
+  if ("error" in resolved) return { ok: false, error: "name_taken" };
+  const uses = resolved;
   const planned = { person: planListChanges("person", lists.person, uses, cells, { nowIso, userId }), company: planListChanges("company", lists.company, uses, cells, { nowIso, userId }) };
   for (const o of ["person", "company"] as const) {
     const p = planned[o];
@@ -213,27 +236,26 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   const fieldOf = new Map<string, RecordField>();
   let fieldsMade = 0;
   let optionsAdded = 0;
+  let notKept = items.reduce((n, i) => n + (i.conflicts ?? 0), 0);
+  // Both lists in one transaction: all of a paste's new fields and options, or none.
+  const changes = (["person", "company"] as const).flatMap((o) => {
+    const p = planned[o] as Exclude<(typeof planned)[typeof o], { error: string }>;
+    if (JSON.stringify(p.items) === JSON.stringify(lists[o].items)) return [];
+    const made = p.fieldsMade ? `${p.fieldsMade} ${p.fieldsMade === 1 ? "field" : "fields"}` : null;
+    const opts = p.optionsAdded ? `${p.optionsAdded} ${p.optionsAdded === 1 ? "option" : "options"}` : null;
+    const what = [made, opts].filter(Boolean).join(" and ");
+    return [{ subject: FIELD_LIST_SUBJECT[o], baseRev: lists[o].rev, value: { items: p.items }, by: actor, source: "import" as const, message: `${what} from a pasted list (${source})`.slice(0, 200), nowIso }];
+  });
+  if (changes.length) {
+    const r = await commitSettingsChanges(ctx, changes, deps.db);
+    // Someone changed the fields meanwhile: nothing was added, and a press again plans afresh.
+    if (!r.ok) return { ok: false, error: "changed" };
+  }
   for (const o of ["person", "company"] as const) {
     const p = planned[o] as Exclude<(typeof planned)[typeof o], { error: string }>;
     fieldsMade += p.fieldsMade;
     optionsAdded += p.optionsAdded;
-    if (JSON.stringify(p.items) !== JSON.stringify(lists[o].items)) {
-      const r = await commitSettingsChange(
-        ctx,
-        {
-          subject: FIELD_LIST_SUBJECT[o],
-          baseRev: lists[o].rev,
-          value: { items: p.items },
-          by: actor,
-          source: "import",
-          message: `Fields from a pasted list (${source})`.slice(0, 200),
-          nowIso,
-        },
-        deps.db,
-      );
-      // Someone changed the fields meanwhile: nothing was added, and a press again plans afresh.
-      if (!r.ok) return { ok: false, error: "changed" };
-    }
+    notKept += p.overflow;
     for (const u of uses) {
       if (u.item.object !== o) continue;
       const key = u.field?.key ?? p.madeKeys.get(u.item.id);
@@ -254,6 +276,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   await inOrder(companyRows, 4, async ({ r, i }) => {
     const companyId = deterministicCompanyId(ctx.tenantId, r.domain);
     const { values, dropped } = valuesFor(i, "company", fieldOf, items, cells);
+    notKept += dropped;
     const existing = await repo.companies.getById(companyId);
     if (existing && !madeFromPaste(existing, source)) {
       const fill = onlyEmpty(values, existing.fields as Record<string, unknown> | undefined);
@@ -303,38 +326,49 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   });
 
   const personRows = rows.map((r, i) => ({ r, i })).filter((x): x is { r: Extract<KeepStoredRow, { kind: "person" }>; i: number } => x.r.kind === "person");
+  let keptApart = 0;
+  const folds: Array<{ linkedin: string; personId: string }> = [];
   await inOrder(personRows, 4, async ({ r, i }) => {
     const { values, dropped } = valuesFor(i, "person", fieldOf, items, cells);
+    notKept += dropped;
     const firmId = r.firm ? deterministicCompanyId(ctx.tenantId, r.firm) : null;
     const firm = firmId && (await repo.companies.getById(firmId)) ? firmId : null;
-    const input: PastedPerson = {
-      email: r.email,
-      phone: r.phone,
-      firstName: r.firstName,
-      lastName: r.lastName,
-      fields: values,
-      via: "paste",
-      agreed: null,
-      draftId: null,
-      source,
-      agentActionId: a.id,
-      linkedin: r.linkedin,
-      companyId: firm,
-    };
-    let added = await addPerson(ctx, input, { db: deps.db, nowIso, fields: Object.keys(values).length > 0 });
-    if (added.outcome === "rejected" && added.error !== "no_user") added = await addPerson(ctx, { ...input, fields: {} }, { db: deps.db, nowIso, fields: false });
-    if (added.outcome === "rejected") return;
-    const personId = added.personId;
-    if (added.outcome === "created") {
-      counts.added.people += 1;
-      if (dropped || added.fields === "not_saved") counts.fieldsNotSaved += 1;
-      if (firm) touched.add(firm);
-      else if (r.email) {
-        const d = domainFromEmail(r.email);
-        if (d && !isPublicEmailProvider(r.email)) touched.add(deterministicCompanyId(ctx.tenantId, d));
-      }
+    let personId: string;
+    let created = false;
+    if (r.target) {
+      // Someone already in People with this LinkedIn: only what their record has none of.
+      personId = r.target;
     } else {
-      // Already here: only what their record has none of.
+      const input: PastedPerson = {
+        email: r.email,
+        phone: r.phone,
+        firstName: r.firstName,
+        lastName: r.lastName,
+        fields: values,
+        via: "paste",
+        agreed: null,
+        draftId: null,
+        source,
+        agentActionId: a.id,
+        linkedin: r.linkedin,
+        companyId: firm,
+      };
+      let added = await addPerson(ctx, input, { db: deps.db, nowIso, fields: Object.keys(values).length > 0 });
+      if (added.outcome === "rejected" && added.error !== "no_user") added = await addPerson(ctx, { ...input, fields: {} }, { db: deps.db, nowIso, fields: false });
+      if (added.outcome === "rejected") return;
+      personId = added.personId;
+      created = added.outcome === "created";
+      if (added.outcome === "created") {
+        counts.added.people += 1;
+        if (dropped || added.fields === "not_saved") counts.fieldsNotSaved += 1;
+        if (firm) touched.add(firm);
+        else if (r.email) {
+          const d = domainFromEmail(r.email);
+          if (d && !isPublicEmailProvider(r.email)) touched.add(deterministicCompanyId(ctx.tenantId, d));
+        }
+      }
+    }
+    if (!created) {
       counts.already.people += 1;
       const held = (await repo.contacts.getById(personId)) as Contact | null;
       if (held) {
@@ -357,6 +391,16 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
           touched.add(firm);
           n += 1;
         }
+        // A name fills only an empty one.
+        if (r.firstName && !held.firstName) {
+          patch.firstName = r.firstName;
+          n += 1;
+        }
+        if (r.lastName && !held.lastName) {
+          patch.lastName = r.lastName;
+          n += 1;
+        }
+        if (patch.firstName || patch.lastName) patch.searchTokens = buildSearchTokens([...(patch.searchTokens ?? held.searchTokens ?? []), patch.firstName, patch.lastName]);
         if (Object.keys(patch).length) await repo.contacts.update(personId, { ...patch, updatedAt: nowIso });
         if (n) {
           filled.people += 1;
@@ -364,28 +408,30 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
         }
       }
     }
-    // A LinkedIn only person who now comes with an email: joined into this person.
-    if (r.fold && r.linkedin) {
-      const profile = linkedinProfile(r.linkedin);
-      const liId = profile ? personIdOf(ctx.tenantId, linkedinKey(profile)) : null;
-      if (liId && liId !== personId) {
-        const li = (await repo.contacts.getById(liId)) as Contact | null;
-        if (li) {
-          const now = (await repo.contacts.getById(personId)) as Contact | null;
-          const carry = onlyEmpty((li.fields ?? {}) as Record<string, FieldValue>, now?.fields as Record<string, unknown> | undefined);
-          if (Object.keys(carry).length) await setFieldValues(ctx, { object: "person", recordId: personId, changes: carry, by: actor, source: "import" }, { db: deps.db }).catch(() => null);
-          if (li.companyId && now && !now.companyId) {
-            await repo.contacts.update(personId, { companyId: li.companyId, updatedAt: nowIso });
-            touched.add(li.companyId);
-          }
-          await refileHistory(ctx, liId, personId, deps.db);
-          await repo.contacts.delete(liId);
-          if (li.companyId) touched.add(li.companyId);
-          joined += 1;
-        }
-      }
-    }
+    if (r.fold && r.linkedin) folds.push({ linkedin: r.linkedin, personId });
   });
+
+  // A LinkedIn only person whose email came on a row joins that person: one at a time, each in one
+  // transaction, its history re-filed after. One join per profile (the card was read that way).
+  const seen = new Set<string>();
+  for (const f of folds) {
+    const profile = linkedinProfile(f.linkedin);
+    if (!profile || seen.has(profile.handle)) continue;
+    seen.add(profile.handle);
+    const liId = personIdOf(ctx.tenantId, linkedinKey(profile));
+    if (liId === f.personId) continue;
+    const before = (await repo.contacts.getById(liId)) as Contact | null;
+    const j = await joinIntoContact(ctx, { from: liId, to: f.personId, nowIso }, { db: deps.db });
+    if (j.outcome === "kept_apart") {
+      keptApart += 1;
+      continue;
+    }
+    if (j.outcome === "joined" || j.outcome === "gone") await refileHistory(ctx, liId, f.personId, deps.db);
+    if (j.outcome === "joined") {
+      joined += 1;
+      if (before?.companyId) touched.add(before.companyId);
+    }
+  }
 
   // 4: company counts, then the card.
   await inOrder([...touched], 4, async (companyId) => {
@@ -398,7 +444,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       // Put right by the next count.
     }
   });
-  const keep: KeepAddCounts = { fieldsMade, optionsAdded, filled, joined };
+  const keep: KeepAddCounts = { fieldsMade, optionsAdded, filled, joined, keptApart, notKept };
   await closeBatch(
     ctx,
     a.id,
@@ -414,6 +460,8 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
         optionsAdded,
         filled: filled.values,
         joined,
+        keptApart,
+        notKept,
       },
     },
     deps.db,

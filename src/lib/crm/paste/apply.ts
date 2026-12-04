@@ -12,7 +12,7 @@ import type { ContactAddedBy } from "@/lib/types/contact";
 import { isAgentActionId, type AgentActionId } from "@/lib/types/agentAction";
 import { checkFieldValue, type FieldValue, type RecordField } from "@/lib/types/recordField";
 import { fillable } from "./columns";
-import { PasteProposalSchema, pasteFieldLists, valueAt, type PasteDeps, type PasteRow } from "./batch";
+import { keepAllOn, PasteProposalSchema, pasteFieldLists, valueAt, type PasteDeps, type PasteRow } from "./batch";
 import { isPasteBatch } from "./review";
 import { isKeepProposal } from "./keepBatch";
 import { addKeepBatch, type KeepAddCounts, type KeepChoices } from "./keepApply";
@@ -46,7 +46,7 @@ export interface AddPasteCounts {
 
 export type AddPasteResult =
   | ({ ok: true } & AddPasteCounts & { keep?: KeepAddCounts })
-  | { ok: false; error: "paste_gone" | "changed" | "no_user" | "fields_full" | "options_full" };
+  | { ok: false; error: "paste_gone" | "changed" | "no_user" | "fields_full" | "options_full" | "name_taken" };
 
 /** Rows added at once. */
 const AT_ONCE = 4;
@@ -119,7 +119,11 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
     return { ok: false, error: "paste_gone" };
   }
   if (a.rev !== rev) return { ok: false, error: "changed" };
-  if (isKeepProposal(a)) return addKeepBatch(ctx, a, rev, deps.choices ?? {}, deps);
+  if (isKeepProposal(a)) {
+    // Made while every column was kept: with that switched off since (or fields off), it is gone.
+    if (!keepAllOn(deps)) return { ok: false, error: "paste_gone" };
+    return addKeepBatch(ctx, a, rev, deps.choices ?? {}, deps);
+  }
   const parsed = PasteProposalSchema.safeParse(a.proposal);
   if (!parsed.success) return { ok: false, error: "paste_gone" };
   const { rows, fields, source } = parsed.data;

@@ -36,8 +36,9 @@ const KIT = [
   "First Name,Last Name,Title,Personal Linkedin URL,Company Name,Website,Company Linkedin URL,Investor City,Investor State,Investor's Country,Fund HQ,Total Number of Investments,Recent Investments,Sectors,Stages",
   'Jo,Example,General Partner,https://www.linkedin.com/in/jo-example,Meadow Seed Fund,meadowseed.test,https://www.linkedin.com/company/meadow-seed,Austin,TX,United States,San Francisco,212,"Acme, Brightpath, Coastline","Fintech, Health","Seed, Series A"',
   'Kim,Sample,Partner,linkedin.com/in/kim-sample,Oak Lane Capital,oaklane.test,https://www.linkedin.com/company/oak-lane,London,,United Kingdom,London,48,"Dovetail, Ember","Fintech, Climate","Pre-seed, Seed"',
-  'Lee,Test,Principal,https://uk.linkedin.com/in/lee-test/,Cobble Street Capital,cobble.test,,Berlin,,Germany,Berlin,90,"Fable, Grove","Health","Seed"',
+  'Lee,Test,Principal,https://uk.linkedin.com/in/lee-test/,Cobble Street Capital,cobble.test,,Berlin,,Germany,Berlin,90,"Fable, Grove","Health, Climate","Seed"',
   'Mo,Person,Associate,https://www.linkedin.com/in/mo-person,Meadow Seed Fund,meadowseed.test,https://www.linkedin.com/company/meadow-seed,Austin,TX,United States,San Francisco,212,"Acme","Fintech","Seed"',
+  'Ann,Demo,Partner,https://www.linkedin.com/in/ann-demo,Birch Ventures,birch.test,https://www.linkedin.com/company/birch,New York,NY,United States,New York,300,"Hops, Ivy","Fintech, Health","Seed, Series A"',
 ].join("\n");
 
 describe("planColumns: the kit's list on a brand with no fields", () => {
@@ -63,6 +64,7 @@ describe("planColumns: the kit's list on a brand with no fields", () => {
       ["Invests at", "company", "multi_select", "new", 1],
     ]);
     expect(plan.items.find((i) => i.label === "Sectors")!.options).toEqual(["Fintech", "Health", "Climate"]);
+    expect(plan.items.find((i) => i.label === "Headquarters")!.type).toBe("text");
     expect(plan.items.find((i) => i.label === "Title")!.vizzyReads).toBe(true);
     expect(plan.items.every((i) => i.ticked)).toBe(true);
   });
@@ -77,8 +79,9 @@ describe("planColumns: the kit's list on a brand with no fields", () => {
       ["li:kim-sample", "oaklane.test", "https://www.linkedin.com/in/kim-sample"],
       ["li:lee-test", "cobble.test", "https://www.linkedin.com/in/lee-test"],
       ["li:mo-person", "meadowseed.test", "https://www.linkedin.com/in/mo-person"],
+      ["li:ann-demo", "birch.test", "https://www.linkedin.com/in/ann-demo"],
     ]);
-    expect(firms.map((f) => f.kind === "company" && f.domain)).toEqual(["meadowseed.test", "oaklane.test", "cobble.test"]);
+    expect(firms.map((f) => f.kind === "company" && f.domain)).toEqual(["meadowseed.test", "oaklane.test", "cobble.test", "birch.test"]);
     const loc = plan.items.find((i) => i.label === "Location")!.id;
     const jo = people[0]!;
     expect(jo.cells[loc]).toBe("Austin, TX, United States");
@@ -156,8 +159,8 @@ describe("types and values", () => {
     expect(inferType(["1", "2,500", "3.5"]).type).toBe("number");
     expect(inferType(["2026-01-02", "2025-12-31"]).type).toBe("date");
     expect(inferType(["Yes", "no", "yes"]).type).toBe("checkbox");
-    expect(inferType(["Fintech, Health", "Health", "Climate, Fintech"])).toEqual({ type: "multi_select", options: ["Fintech", "Health", "Climate"] });
-    expect(inferType(["A", "B", "A", "B", "A"])).toEqual({ type: "select", options: ["A", "B"] });
+    expect(inferType(["Fintech, Health", "Health", "Climate, Fintech", "Climate, Health"])).toEqual({ type: "multi_select", options: ["Fintech", "Health", "Climate"] });
+    expect(inferType(["A", "B", "A", "B", "A", "A", "B", "A", "B"])).toEqual({ type: "select", options: ["A", "B"] });
     expect(inferType(["Acme, Brightpath, Coastline", "Dovetail, Ember", "Fable, Grove"]).type).toBe("text");
     expect(inferType([]).type).toBe("text");
   });

@@ -64,6 +64,7 @@ export const PASTE_MESSAGES = {
   // Add them to a list (piece E): the list was archived or a stage taken out of use meanwhile.
   list_not_found: "That list or stage isn't in use any more. Pick another, or paste without a list.",
   fields_full: "That would pass 100 fields in use on one list. Untick some new fields, or archive fields you don't use, then add again.",
+  name_taken: "A field with that name is already there. Give the new field a name of its own, or use the field you have.",
   options_full: "A field would pass 50 options. Untick that column, or archive options you don't use, then add again.",
 } as const;
 export type PasteMessage = keyof typeof PASTE_MESSAGES;
@@ -234,6 +235,23 @@ export const PASTE_KEEP_WORDS = {
   linkedinNever: "LinkedIn profiles are kept as a way to reach people. Nobody is emailed without an email address.",
 } as const;
 
+/** Why a row's LinkedIn was joined, left off or kept apart, as "Row 7: …". */
+export const KEEP_ROW_NOTES = {
+  joined_in_paste: "Joined to the row with their email or phone",
+  same_linkedin: "Same LinkedIn as an earlier row, so it was left off this one",
+  linkedin_elsewhere: "Their LinkedIn is on someone else in People, so it was left off",
+  kept_apart_consent: "Kept apart from their LinkedIn only record, which has consent recorded",
+} as const;
+export type KeepRowNoteCode = keyof typeof KEEP_ROW_NOTES;
+export const keepRowNoteLine = (row: number, note: KeepRowNoteCode) => `Row ${row}: ${KEEP_ROW_NOTES[note]}`;
+/** "Sectors options 48 of 50, this adds 2" */
+export const optionBudgetWords = (field: string, now: number, limit: number, adds: number) => `${field} options ${now} of ${limit}, this adds ${adds}`;
+/** Values past 50 options, never dropped quietly. */
+export const overflowWords = (values: readonly string[]) => `These won't fit, so they won't be kept: ${values.join(", ")}`;
+/** Two columns of one field that disagreed. */
+export const conflictWords = (rows: number, headers: readonly string[]) =>
+  `On ${rows === 1 ? "1 row" : `${rows} rows`} ${headers.join(" and ")} differ: the first is kept.`;
+
 /** "Use HQ city, a field you have" */
 export const existingFieldWords = (label: string) => `Use ${label}, a field you have`;
 /** "Create Headquarters" */
@@ -287,6 +305,10 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   boardStageHint("Stage"),
   KEEP_NO_CONTACT,
   ...Object.values(PASTE_KEEP_WORDS),
+  ...Object.values(KEEP_ROW_NOTES),
+  optionBudgetWords("Sectors", 48, 50, 2),
+  overflowWords(["New C"]),
+  conflictWords(2, ["HQ", "Headquarters"]),
   existingFieldWords("HQ city"),
   createNewWords("Headquarters"),
   budgetWords("company", 12, 100, 4),

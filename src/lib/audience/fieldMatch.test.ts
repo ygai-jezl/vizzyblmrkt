@@ -233,6 +233,7 @@ describe("words", () => {
       MATCH_WORDS.lookalikesTitle,
       MATCH_WORDS.lookalikesLead,
       MATCH_WORDS.lookalikesNone,
+      MATCH_WORDS.sameNameHint,
     ];
     for (const s of all) expect([...dashesIn(s), ...aiTellsIn(s)]).toEqual([]);
   });

@@ -359,4 +359,5 @@ export const MATCH_WORDS = {
   lookalikesTitle: "Look-alike fields",
   lookalikesLead: "These pairs look like the same thing. Rename or archive one if they are. Merging two fields comes later.",
   lookalikesNone: "No look-alike fields.",
+  sameNameHint: "A new field needs a name of its own. Use this one, or pick another name.",
 } as const;

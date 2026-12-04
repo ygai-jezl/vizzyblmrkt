@@ -227,3 +227,30 @@ export async function commitSettingsChange<V extends SettingsList>(
     return { ok: true, rev: prepared.rev, version: prepared.version };
   });
 }
+
+/**
+ * Save several settings, each with its version, in ONE transaction: all or none. Every change is
+ * prepared (all reads) before any is staged (all writes). Returns each new rev in order, or
+ * `settings_changed` with the subject whose `baseRev` is out of date. Used where one action changes
+ * two lists together, such as a pasted list's new People and Companies fields.
+ */
+export async function commitSettingsChanges<V extends SettingsList>(
+  ctx: TenantContext,
+  changes: ReadonlyArray<SettingsChange<V>>,
+  db?: FirestoreLike,
+): Promise<{ ok: true; revs: number[] } | { ok: false; error: "settings_changed"; subject: string }> {
+  if (!changes.length) return { ok: true, revs: [] };
+  if (new Set(changes.map((c) => c.subject)).size !== changes.length) throw new TenantValidationError("commitSettingsChanges takes each subject once");
+  const stamped = changes.map((c) => ({ ...c, nowIso: checkChange(c) }));
+  const store = regionalStoreFor(ctx, db);
+  return store.runTransaction(async (txn) => {
+    const prepared = [];
+    for (const c of stamped) {
+      const p = await prepareSettingsChange(ctx, c, txn, store);
+      if (!p.ok) return { ok: false as const, error: "settings_changed" as const, subject: c.subject };
+      prepared.push(p);
+    }
+    for (const p of prepared) p.stage();
+    return { ok: true as const, revs: prepared.map((p) => p.rev) };
+  });
+}

@@ -6,7 +6,7 @@ import { deterministicAgentActionId, deterministicCompanyId } from "@/lib/crm/id
 import { readFieldList } from "@/lib/audience/fieldList";
 import { fitsAgentAction } from "@/lib/audience/fieldSuggestions";
 import { peopleWarning } from "@/lib/audience/newPerson";
-import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
+import { isFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { personIdOf } from "@/lib/audience/personSync";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { countMade } from "@/lib/loops/count";
@@ -161,6 +161,14 @@ export function cleanSource(raw: unknown): string | null {
   return v && v.length <= PASTE_LIMITS.sourceChars ? v : null;
 }
 
+/**
+ * Whether every column is kept: the switch (or a test's say), and fields on, since keep-all makes
+ * and fills fields. With fields off, a paste reads and adds as before.
+ */
+export function keepAllOn(deps: Pick<PasteDeps, "keepAll" | "fields">): boolean {
+  return (deps.keepAll ?? isPasteKeepAllEnabled()) && (deps.fields ?? isFieldsEnabled());
+}
+
 /** Both field lists, or none while fields are off. */
 export async function pasteFieldLists(ctx: TenantContext, deps: PasteDeps): Promise<{ person: RecordField[]; company: RecordField[] }> {
   if (!(deps.fields ?? isFieldsEnabled())) return { person: [], company: [] };
@@ -198,7 +206,7 @@ function keepBatchViewOf(a: AgentAction, lists: { person: RecordField[]; company
   const { rows, cells, source, plan } = p.data;
   const valuesIn = (i: number) => Object.values(cells).filter((col) => Object.hasOwn(col, String(i))).length;
   const left = LEFT_REASONS.reduce((n, r) => n + b.data.left[r], 0);
-  const keep = keepViewOf(p.data, extra.success ? extra.data : null, lists ?? { person: [], company: [] });
+  const keep = keepViewOf(p.data, extra.success ? extra.data : null, lists ?? { person: [], company: [] }, { fields: isVizzyFieldsEnabled(), textFields: isVizzyTextFieldsEnabled() });
   return {
     id: a.id,
     rev: a.rev,
@@ -309,7 +317,7 @@ export async function readPaste(
     if (parsed.header && !mapColumns(parsed.header, { person: [], company: [] }).isHeader) return { ok: false, error: "no_header" };
     return { ok: false, error: parsed.error };
   }
-  if (deps.keepAll ?? isPasteKeepAllEnabled()) return readPasteKeepAll(ctx, { ...input, source }, parsed.sheet, deps);
+  if (keepAllOn(deps)) return readPasteKeepAll(ctx, { ...input, source }, parsed.sheet, deps);
   const map = mapColumns(parsed.sheet.header, await pasteFieldLists(ctx, deps));
   if (!map.isHeader) return { ok: false, error: "no_header" };
   const read = readRows(parsed.sheet, map);
@@ -447,7 +455,7 @@ async function readPasteKeepAll(
     left,
     already: k.already,
     notes,
-    keep: { fills: k.fills, cut: k.cut },
+    keep: { fills: k.fills, cut: k.cut, notes: k.notes },
   };
   if (!k.rows.length) {
     return { ok: true, outcome: "nothing_to_add", skipped, counts: { read: basis.read, people: 0, companies: 0, left: leftOnly.length, already: k.already.people + k.already.companies } };

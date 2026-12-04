@@ -1,8 +1,8 @@
 import { NAME_MAX, parseNewPerson } from "@/lib/audience/newPerson";
 import { isLinkedInCompanyPage, linkedinKey, linkedinProfile } from "@/lib/audience/linkedin";
-import { comparableFields, matchField, matchOption, meaningOf, nameKey, optionKey, plainName, type MatchReason } from "@/lib/audience/fieldMatch";
+import { comparableFields, matchField, matchOption, meaningOf, nameKey, optionKey, optionOverlap, plainName, sameNameField, type MatchReason } from "@/lib/audience/fieldMatch";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
-import { FIELD_LIMITS, isCalendarDay, liveOptions, type FieldType, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
+import { FIELD_LIMITS, FIELD_TYPE_LABEL, isCalendarDay, liveOptions, type FieldType, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import { convertValue, headerKey, isPersonOnlyHeader, isProfileHeader, plainNumber, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS, type StandardColumn } from "./columns";
 import { firmDomain } from "./rows";
 import { PASTE_LIMITS, type Sheet } from "./parse";
@@ -58,6 +58,13 @@ export interface PlanItem {
   filled: number;
   /** The first value, as pasted, at most 80 characters. Never a person's address or phone. */
   example: string | null;
+  /**
+   * For an ask: what Add does unless the admin chooses. "new" when the field the brand has can't
+   * hold most of the values (a number field for names, a date field for years).
+   */
+  defaultUse?: "existing" | "new";
+  /** Rows where two columns of this item held different values: the first is kept, the rest counted. */
+  conflicts?: number;
 }
 
 export type ColumnDest =
@@ -132,18 +139,28 @@ export function partsOf(v: string): string[] {
     .filter(Boolean);
 }
 
+/** Headers that name a place: a place's own commas ("San Francisco, CA") never make a list. */
+const PLACE_HEADER = /\b(hq|headquarters?|head\s*office|city|cities|town|location|located|based|address|country|countries|state|region|province|office)\b/i;
+
 /**
- * The type a new field takes from its values: a link, a number, a date or a box when every value
- * is one; a multi select when values hold lists of a few repeated choices; a select for a few
- * repeated short values; text otherwise. Options in the order found, variants as one.
+ * The type a new field takes from its values (and its header):
+ * - a link, a date or a box when every value is one; a number when every value is a plain number
+ *   with no leading zero (0123 is a code, kept as text);
+ * - a place's column (HQ, City, Location, Address) and a column about a person (Title, Role) stay
+ *   text: their values are each their own;
+ * - a multi select only on 4 rows or more, when lists are common, most choices come back on other
+ *   rows, and choices aren't fragments such as two-letter codes;
+ * - a select only on 8 rows or more, with at most 12 choices each used about 3 times or more;
+ * - text otherwise. Options in the order found, variants as one.
  */
-export function inferType(values: readonly string[]): { type: FieldType; options: string[] } {
+export function inferType(values: readonly string[], header = ""): { type: FieldType; options: string[] } {
   const vals = values.map((v) => v.trim()).filter(Boolean);
   if (!vals.length) return { type: "text", options: [] };
   if (vals.every((v) => LINK.test(v))) return { type: "link", options: [] };
-  if (vals.every((v) => plainNumber(v) !== null)) return { type: "number", options: [] };
+  if (vals.every((v) => plainNumber(v) !== null) && !vals.some((v) => /^[+-]?0\d/.test(v.replace(/\s+/g, "")))) return { type: "number", options: [] };
   if (vals.every((v) => isCalendarDay(v))) return { type: "date", options: [] };
   if (vals.length >= 2 && vals.every((v) => YES_NO.has(v.toLowerCase()))) return { type: "checkbox", options: [] };
+  if (PLACE_HEADER.test(header) || (header && isPersonOnlyHeader(header))) return { type: "text", options: [] };
   const distinct = (list: string[]) => {
     const seen = new Map<string, string>();
     for (const v of list) if (!seen.has(optionKey(v))) seen.set(optionKey(v), v);
@@ -153,18 +170,25 @@ export function inferType(values: readonly string[]): { type: FieldType; options
   const multiCells = lists.filter((l) => l.length >= 2).length;
   const allParts = lists.flat();
   const opts = distinct(allParts);
+  // How many rows each choice is on: a list's choices come back on other rows.
+  const rowsOf = new Map<string, number>();
+  for (const l of lists) for (const k of new Set(l.map(optionKey))) rowsOf.set(k, (rowsOf.get(k) ?? 0) + 1);
+  const repeating = [...rowsOf.values()].filter((n) => n >= 2).length;
+  const fragments = allParts.filter((p) => p.replace(/[^A-Za-z0-9]/g, "").length <= 2).length;
   if (
+    vals.length >= 4 &&
     multiCells / vals.length >= 0.3 &&
     allParts.every((p) => p.length <= 40) &&
     opts.length <= FIELD_LIMITS.options &&
     lists.every((l) => l.length <= FIELD_LIMITS.multiSelect) &&
-    // Choices repeat: a list of names that are mostly different (recent investments) stays text.
-    opts.length <= allParts.length * 0.6
+    opts.length <= allParts.length * 0.6 &&
+    repeating >= opts.length / 2 &&
+    fragments <= allParts.length * 0.3
   ) {
     return { type: "multi_select", options: opts };
   }
   const single = distinct(vals);
-  if (vals.length >= 4 && single.length <= 12 && single.length <= Math.ceil(vals.length / 2) && vals.every((v) => v.length <= 40)) {
+  if (vals.length >= 8 && single.length <= 12 && single.length * 3 <= vals.length && vals.every((v) => v.length <= 40)) {
     return { type: "select", options: single };
   }
   return { type: "text", options: [] };
@@ -190,6 +214,27 @@ function pseudoField(item: PlanItem): RecordField {
     createdAt: "2026-01-01T00:00:00.000Z",
     createdBy: null,
   } as RecordField;
+}
+
+/**
+ * How much of a column a field the brand has can hold: for a field with options, the share of
+ * values that already are its options (raw text is never turned into options by default); for any
+ * other field, the share it stores as they are.
+ */
+export function fitRatio(values: readonly string[], field: RecordField): number {
+  const vals = values.map((v) => v.trim()).filter(Boolean);
+  if (!vals.length) return 1;
+  if (field.type === "select" || field.type === "multi_select" || field.type === "status") {
+    const o = optionOverlap(field.type === "multi_select" ? vals.flatMap(partsOf) : vals, field);
+    return o.of ? o.matched / o.of : 1;
+  }
+  return vals.filter((v) => storedValue(field, v) !== null).length / vals.length;
+}
+
+/** Whether a field can be the default for a column: half its values already options, or 8 in 10 stored as they are. */
+export function fitsField(values: readonly string[], field: RecordField): boolean {
+  const optioned = field.type === "select" || field.type === "multi_select" || field.type === "status";
+  return fitRatio(values, field) >= (optioned ? 0.5 : 0.8);
 }
 
 export interface PlanLists {
@@ -261,7 +306,7 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
     if (!plainName(h)) return;
     const values = columnValues(sheet, i);
     const object: RecordFieldObject = isPersonOnlyHeader(h) ? "person" : hasFirms ? "company" : "person";
-    const { type, options } = inferType(values);
+    const { type, options } = inferType(values, h);
     const idx = addItem([h], object, newFieldLabel(h, object), type, options, values, countFilled([i]));
     dest[i] = { kind: "item", item: idx };
   });
@@ -314,13 +359,19 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
     };
     const mostlyEmpty = rows > 0 && filled / rows < 0.1;
     let item: PlanItem;
-    if (m.kind === "same" || m.kind === "meaning") {
+    const why = (x: typeof m) => ({ reason: x.reason, ...(x.overlap ? { overlap: x.overlap } : {}), ...(x.word ? { word: x.word } : {}) });
+    // A field the brand has that can't hold most of the values is never the default: Add makes a
+    // new one with a name of its own unless the admin picks the field.
+    const fits = m.field ? fitsField(values, m.field) : false;
+    // Create on a question never takes the field's own name: a type in brackets when they differ, else "(new)".
+    const ownName = (f: RecordField) => (sameNameField(label, [f]) ? `${label} (${f.type === type ? "new" : FIELD_TYPE_LABEL[type]})`.slice(0, FIELD_LIMITS.labelChars) : label);
+    if ((m.kind === "same" || m.kind === "meaning") && fits) {
       taken[object].add(m.field!.key);
-      item = { ...base, kind: "existing", fieldKey: m.field!.key, fieldLabel: m.field!.label, reason: m.reason, ...(m.overlap ? { overlap: m.overlap } : {}), ...(m.word ? { word: m.word } : {}), ticked: true };
-    } else if (m.kind === "close") {
+      item = { ...base, kind: "existing", fieldKey: m.field!.key, fieldLabel: m.field!.label, ...why(m), ticked: true };
+    } else if (m.kind !== "none") {
       // One question per field: a later column never asks about the same one.
       taken[object].add(m.field!.key);
-      item = { ...base, kind: "ask", fieldKey: m.field!.key, fieldLabel: m.field!.label, reason: m.reason, ...(m.overlap ? { overlap: m.overlap } : {}), ...(m.word ? { word: m.word } : {}), ticked: true };
+      item = { ...base, label: ownName(m.field!), kind: "ask", fieldKey: m.field!.key, fieldLabel: m.field!.label, ...why(m), ticked: true, defaultUse: fits ? "existing" : "new" };
     } else {
       item = { ...base, kind: "new", fieldKey: null, fieldLabel: null, reason: null, ticked: !mostlyEmpty };
     }
@@ -361,7 +412,12 @@ export interface KeepPersonRow {
   firm: string | null;
   /** Raw cells by item id. */
   cells: Record<string, string>;
+  /** A person already in People this row fills, found by their LinkedIn (set when the card is read). */
+  target?: string | null;
 }
+
+/** Why a row's LinkedIn was joined, left off or kept apart: shown as "Row 7: …". */
+export type KeepRowNote = "joined_in_paste" | "same_linkedin" | "linkedin_elsewhere" | "kept_apart_consent";
 
 export interface KeepCompanyRow {
   row: number;
@@ -378,6 +434,8 @@ export interface KeepRowsRead {
   left: Array<{ row: number; reason: LeftReason }>;
   /** Some cells were longer than a field holds, or a name was too long. */
   cut: boolean;
+  /** Rows whose LinkedIn was joined to another row or left off, with why. */
+  notes: Array<{ row: number; note: KeepRowNote }>;
 }
 
 const EMAIL_MAX = 320;
@@ -405,6 +463,15 @@ function cellsFor(cells: ReadonlyArray<string | null>, plan: ColumnPlan, object:
       list.push({ part: d.part, v });
       parts.set(d.item, list);
     } else if (!(it.id in out)) out[it.id] = v;
+    else if (it.type === "multi_select") {
+      // Two columns of one list (Industry and Sectors): their choices together.
+      const seen = new Set(partsOf(out[it.id]!).map(optionKey));
+      const more = partsOf(v).filter((x) => !seen.has(optionKey(x)));
+      if (more.length) out[it.id] = [out[it.id]!, ...more].join(", ");
+    } else if (optionKey(out[it.id]!) !== optionKey(v)) {
+      // Two columns of one field disagree on this row: the first is kept, and the card says so.
+      it.conflicts = (it.conflicts ?? 0) + 1;
+    }
   });
   for (const [item, list] of parts) {
     const seen = new Set<string>();
@@ -528,7 +595,31 @@ export function readKeepRows(sheet: Sheet, plan: ColumnPlan): KeepRowsRead {
       rows.push({ row, kind: "company", domain, name, cells: c.out });
     }
   }
-  return { rows, left, cut };
+  // One person per LinkedIn profile in a paste: the first row with an email or phone keeps it; a
+  // row with only that profile joins that row (filling what it lacks); a later row with another
+  // email keeps its own person and leaves the profile off.
+  const notes: KeepRowsRead["notes"] = [];
+  const groups = new Map<string, KeepPersonRow[]>();
+  for (const r of rows) if (r.kind === "person" && r.linkedin) groups.set(r.linkedin, [...(groups.get(r.linkedin) ?? []), r]);
+  const dropped = new Set<KeepPersonRow>();
+  for (const group of groups.values()) {
+    const reachable = group.filter((r) => r.email || r.phone);
+    if (!reachable.length) continue;
+    const keeper = reachable[0]!;
+    for (const other of reachable.slice(1)) {
+      other.linkedin = null;
+      notes.push({ row: other.row, note: "same_linkedin" });
+    }
+    for (const only of group.filter((r) => !r.email && !r.phone)) {
+      keeper.firstName ??= only.firstName;
+      keeper.lastName ??= only.lastName;
+      keeper.firm ??= only.firm;
+      for (const [id, v] of Object.entries(only.cells)) if (!(id in keeper.cells)) keeper.cells[id] = v;
+      dropped.add(only);
+      notes.push({ row: only.row, note: "joined_in_paste" });
+    }
+  }
+  return { rows: rows.filter((r) => !(r.kind === "person" && dropped.has(r))), left, cut, notes: notes.sort((a, b) => a.row - b.row) };
 }
 
 // --- Values --------------------------------------------------------------------------------------------

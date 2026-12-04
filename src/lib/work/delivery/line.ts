@@ -99,8 +99,10 @@ import {
  *   last placed the code and that compare's commit (comparedWith), with why, until a compare
  *   answers, so a refusal stops at Merged only for code no compare placed, and a left_this_copy row
  *   names the commit the code was placed in. A compare that couldn't say keeps its own commit apart
- *   (triedWith) and is asked again an hour on, then once a day while it can't say for that commit,
- *   or at once by Check now. A compare due that wasn't read (the read failed, was cut short or was
+ *   (triedWith). For code a compare placed (whose hold it ends) it is asked again an hour on, then
+ *   once a day while it can't say for that commit; for code no compare placed, only with a new
+ *   commit, as GitHub answers a private repository or a commit it doesn't have the same way every
+ *   time; and at once by Check now. A compare due that wasn't read (the read failed, was cut short or was
  *   left) keeps where the code was too, compared with the commit it was. A closed pull request
  *   reopened moves the step back and writes no row; a merge read straight from a closed reading is
  *   a move.
@@ -512,7 +514,8 @@ function inWatch(pr: Pick<DeliveryPr, "mergedAt" | "here">, watch: LineWatch, no
  * seen whole again. Code not here past its watch waits no longer, nor does a finished line, nor one
  * that can't be read any more. A compare that couldn't say for this commit (a merge commit or commit
  * GitHub doesn't know, a refusal, an answer that couldn't be read) is asked again once its wait is
- * over (hereAfter). Check now asks either at once.
+ * over (hereAfter), and for code no compare placed only with a new commit. Check now asks either at
+ * once.
  */
 export function compareDue(
   link: Pick<PrLink, "provider" | "repo">,
@@ -526,8 +529,9 @@ export function compareDue(
   const h = pr.here;
   // Said for this commit already.
   if (h && !h.why && h.comparedWith === copy.commit) return null;
-  // Tried with this commit and it couldn't say: not again until its wait is over, unless Check now asks.
-  if (h?.why && h.triedWith === copy.commit && !opts.checkNow && (h.retryAt ?? "") > now.toISOString()) return null;
+  // Tried with this commit and it couldn't say: not again until its wait is over (none for code no
+  // compare placed: only a new commit asks), unless Check now asks.
+  if (h?.why && h.triedWith === copy.commit && !opts.checkNow && (h.retryAt === undefined || h.retryAt > now.toISOString())) return null;
   if (!inWatch(pr, watch, now) && (h?.state !== "here" || (!opts.checkNow && !live(pr, watch)))) return null;
   return { base: pr.mergeCommit, head: copy.commit };
 }
@@ -577,11 +581,12 @@ function failedRead(prev: DeliveryPr["read"] | undefined, f: NonNullable<PrFetch
  * A reading that can't say (this copy's commit unknown, or a compare GitHub couldn't answer, for any
  * reason) is no evidence: the code stays where a compare last placed it, with that compare's commit
  * (comparedWith), always with why it can't be read now, so it isn't seen whole until a compare
- * answers. A compare that couldn't say keeps its own commit apart (triedWith), and is asked again an
- * hour on, then once a day, while it can't say for that commit (Check now asks at once). A refusal
- * (compare_off) is one more: a repository GitHub never compared reads unknown and stops at Merged,
- * while code a compare placed stays where it was, as a 403 may be a rate limit as well as a private
- * repository.
+ * answers. A compare that couldn't say keeps its own commit apart (triedWith). For code a compare
+ * placed it is asked again an hour on, then once a day, while it can't say for that commit; for code
+ * no compare placed, only with a new commit (Check now asks either at once). A refusal (compare_off)
+ * is one more: a repository GitHub never compared reads unknown and stops at Merged, asked once a
+ * commit, as a private repository refuses every time, while code a compare placed stays where it
+ * was and is asked again, as a 403 may be a rate limit as well.
  */
 function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy: LineCopy, at: string): DeliveryHere | null {
   if (pr.state !== "merged") return null;
@@ -606,9 +611,14 @@ function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy:
       return { state: "not_yet", since: prev?.state === "not_yet" ? prev.since : at, comparedWith: fetched.comparedWith };
     }
     // A compare GitHub answered without saying where the code is: why (a refusal too), or its answer
-    // couldn't be read. Tried again an hour on, then once a day while it can't say for that commit.
+    // couldn't be read. For code a compare placed, whose hold it ends, it is tried again an hour on,
+    // then once a day while it can't say for that commit. For code no compare placed, only with a new
+    // commit, or by Check now: nothing waits on it, and GitHub answers a private repository, a commit
+    // it doesn't have or an answer it couldn't give the same way again, for every line in the watch.
+    const why = ("why" in r ? r.why : undefined) ?? "compare_unreadable";
+    if (!placed) return kept(why, { triedWith: fetched.comparedWith });
     const wait = prev?.why !== undefined && prev.triedWith === fetched.comparedWith ? DELIVERY_CADENCE.accessRetryMs : DELIVERY_CADENCE.errorRetryMs;
-    return kept(("why" in r ? r.why : undefined) ?? "compare_unreadable", { triedWith: fetched.comparedWith, retryAt: iso(Date.parse(at) + wait) });
+    return kept(why, { triedWith: fetched.comparedWith, retryAt: iso(Date.parse(at) + wait) });
   }
   if (!copy.commit) return kept("commit_unknown");
   return prev ?? null;

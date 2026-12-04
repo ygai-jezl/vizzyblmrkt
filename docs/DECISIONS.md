@@ -149,9 +149,10 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    permission. For a private repository GitHub refuses (403), and the compare reads `compare_off`,
    one more compare that can't say (decision 7): code no compare placed reads
    `{ state: unknown, why: compare_off }`, and the line says "GitHub won't compare commits in this
-   repository without code access, so the line stops at Merged." Code a compare placed keeps where
-   it was, with that why and no such note, since a 403 can also be a rate limit GitHub sends
-   without a retry time, and the compare is asked again (decision 7).
+   repository without code access, so the line stops at Merged." It is asked again only for a new
+   commit or by Check now, as GitHub refuses a private repository every time. Code a compare placed
+   keeps where it was, with that why and no such note, since a 403 can also be a rate limit GitHub
+   sends without a retry time, and the compare is asked again an hour on (decision 7).
    The compare's body is read as a
    stream and cancelled once its status and its two counts are parsed, or at 64 KB (then unknown);
    it is never logged or kept, and only the status and the two counts are. New Apps
@@ -223,9 +224,11 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    `compare_off`, or whose answer couldn't be read, `compare_unreadable`) keeps where a compare last
    placed the code and that compare's commit (`comparedWith`) with why, and the pull request isn't
    seen whole again until a compare answers. A compare that couldn't say keeps its own commit apart
-   (`triedWith`) and is asked again an hour on, then once a day while it can't say for that commit
-   (`retryAt`), or at once by Check now, so a `left_this_copy` row always names the commit the code
-   was placed in. A closed pull request reopened moves the step back and writes no row; a merge
+   (`triedWith`), so a `left_this_copy` row always names the commit the code was placed in. For
+   code a compare placed, whose hold it ends, it is asked again an hour on, then once a day while
+   it can't say for that commit (`retryAt`). For code no compare placed nothing waits on it, and
+   GitHub answers a private repository, a commit it doesn't have or an answer it couldn't give the
+   same way again, so it is asked again only with a new commit. Check now asks either at once. A closed pull request reopened moves the step back and writes no row; a merge
    read straight from a closed reading is a move from it. Nor does it move the step: code last
    seen here in another commit (this copy counted a new one and no compare with it answered: the
    read failed, was cut short or left, or couldn't say), or through a reading that can't say,
@@ -319,7 +322,9 @@ copy's own repo, with the build's repo as the fallback.
 - A promotion that squashes or cherry picks never shows In this copy: promotions merge with history,
   and the help says so. With automatic rollouts off, Merged and not in this copy yet is common in
   prod.
-- A private own repository stops at Merged, since the compare never asks for code access.
+- A private own repository stops at Merged, since the compare never asks for code access. Each line
+  in its watch still spends one refused compare for each commit this copy counts; storing the
+  repository's privacy from the pull read, to skip them, is a later piece.
 - A switch a build retires or renames (the add-a-switch guide, section 7) reads not here once this
   copy counts that build, so a line On for users that names it writes `off_for_users` and stays at
   In this copy until the task names the new switch, or none. The line can't tell a retired switch
@@ -334,8 +339,12 @@ copy's own repo, with the build's repo as the fallback.
   it.
 - A merged pull request whose compare can't say (a private repository, a commit GitHub doesn't
   have, an answer that couldn't be read, a copy that doesn't know its commit) isn't seen whole, so
-  after a gap it writes no rows until a compare answers, asked again an hour on and then once a
-  day. Nor is one past its watch whose code isn't here and was last compared with another commit
+  after a gap it writes no rows until a compare answers: asked again an hour on and then once a
+  day for code a compare placed, and only with a new commit, or by Check now, for code none
+  placed. So a rate limit GitHub answers with a 403 and no retry time on a public repository's
+  first compare of a merge leaves its line at Merged until the next commit or Check now, and a
+  commit GitHub doesn't have costs each line whose code a compare placed a compare a day until a
+  new commit counts. Nor is one past its watch whose code isn't here and was last compared with another commit
   than this copy's: it waits no longer, and stays at Merged.
 - Check now with no copy document (the document lost, or never written, and no run has recorded
   it since) writes no row and moves no check, even for a move made while the lane ran: it can't

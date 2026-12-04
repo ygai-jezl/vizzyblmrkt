@@ -486,13 +486,34 @@ describe("this copy", () => {
     expect(noOwn.nextAt).toBe(dailyLook());
 
     const off = run(first(copyOf()), { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: { result: { state: "unknown", why: "compare_off" }, comparedWith: COPY } } });
-    expect(off.delivery?.prs[0]?.here).toEqual({ state: "unknown", since: null, comparedWith: null, why: "compare_off", triedWith: COPY, retryAt: at(HOUR).toISOString() });
+    expect(off.delivery?.prs[0]?.here).toEqual({ state: "unknown", since: null, comparedWith: null, why: "compare_off", triedWith: COPY });
     expect(off.delivery?.step).toBe("merged");
-    // Tried with this commit: asked again after an hour, or at once with a new commit.
+    // Tried with this commit: asked again at once with a new commit.
     const offTask = after(first(copyOf()), off);
-    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf(), at(15 * MIN), watchOf(offTask))).toBeNull();
-    expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf(), at(HOUR), watchOf(offTask))).toEqual({ base: MERGE, head: COPY });
     expect(compareDue(PR as PrLink, off.delivery!.prs[0]!, copyOf({ commit: COPY2 }), T0, watchOf(offTask))).toEqual({ base: MERGE, head: COPY2 });
+  });
+
+  it("asks a compare that can't say for code no compare placed again only for a new commit, or at once for Check now", () => {
+    // A private repository's compare is refused every time, and a commit GitHub doesn't have, or an
+    // answer it can't give, reads the same way again: asking again for the same commit spends a read
+    // for nothing, for every line in its watch. Nothing is placed here, so nothing waits on it.
+    const unsaid: Array<[string, NonNullable<PrFetch["here"]>["result"], string]> = [
+      ["a refusal", { state: "unknown", why: "compare_off" }, "compare_off"],
+      ["a commit GitHub doesn't have", { state: "unknown", why: "commit_not_on_github" }, "commit_not_on_github"],
+      ["an answer that couldn't be read", { state: "unknown" }, "compare_unreadable"],
+    ];
+    for (const [what, result, why] of unsaid) {
+      let task = taskOf();
+      task = after(task, run(task, { [KEY]: { pull: pull() } }));
+      const tried = run(task, { [KEY]: { pull: merged(), checks: checks("merge", MERGE, "passing"), here: { result, comparedWith: COPY } } });
+      expect(tried.delivery?.prs[0]?.here, what).toEqual({ state: "unknown", since: null, comparedWith: null, why, triedWith: COPY });
+      expect(tried.delivery?.step, what).toBe("merged");
+      task = after(task, tried);
+      const due = (copy: LineCopy, now: Date, checkNow = false) => compareDue(PR as PrLink, task.delivery!.prs[0]!, copy, now, watchOf(task), { checkNow }) !== null;
+      expect([due(copyOf(), at(HOUR)), due(copyOf(), at(3 * DAY)), due(copyOf(), at(HOUR), true), due(copyOf({ commit: COPY2 }), at(MIN))], what).toEqual([false, false, true, true]);
+      // Nothing to ask GitHub until then: every run within the watch, with no call.
+      expect(run(task, {}, { now: at(HOUR) }).delivery?.prs[0]?.here, what).toEqual(tried.delivery?.prs[0]?.here);
+    }
   });
 
   it("asks a compare that couldn't say again after an hour, then once a day, and at once for Check now", () => {

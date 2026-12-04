@@ -81,8 +81,9 @@ import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, wat
  * - Its own clocks for what the line asks and when, never compareDue's, checksDue's, watchOf's or
  *   the line's constants: a read that met no fault compares a merged pull request with the commit
  *   the oracle counts unless a compare with it said already, or one with it couldn't say and its
- *   wait (an hour, then a day while it can't say for that commit) isn't over, which Check now
- *   doesn't wait for, and only while where its code is, is watched (90 days after the merge, or 30
+ *   wait (an hour, then a day while it can't say for that commit, for code a compare that said
+ *   placed; for code none placed, until a new commit counts) isn't over, which Check now doesn't
+ *   wait for, and only while where its code is, is watched (90 days after the merge, or 30
  *   days from the latest time the task went On for users for code here, and past that, for code
  *   the last compare that said placed here, while the task is open and the line keeps its title, or
  *   for Check now); asked when not due fails too. Such a read reads the pull of one not merged, never
@@ -1148,7 +1149,7 @@ interface State {
   compared: ReadonlyArray<number | null>;
   /** The commit (by index) of each pull request's last compare that couldn't say, until one says: the oracle's own. */
   tried: ReadonlyArray<number | null>;
-  /** When that compare is asked again, by the oracle's own clock: an hour on, then a day on for the same commit. */
+  /** When that compare is asked again, by the oracle's own clock: an hour on, then a day on for the same commit, for code a compare that said placed; never for that commit (Infinity) for code none placed. */
   retryAt: ReadonlyArray<number | null>;
   /** That compare couldn't say twice in a row for the same commit, so its wait is a day. */
   twice: readonly boolean[];
@@ -1410,6 +1411,7 @@ const COVERS = [
   "a transaction run again after its first try wrote",
   "a compare that couldn't say twice for one commit left until its day is over",
   "a compare that couldn't say twice for one commit asked again once its day is over",
+  "a compare that couldn't say for code no compare placed left until a new commit counts",
   "a read whole that the lane comes back with and no run records, left no base",
   "Check now overlapping a lane run, one of them served by an instance still on the build before",
   "(a) Check now overlapping the lane's first run back on another build than the run's",
@@ -1784,7 +1786,9 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
       if (due && s.tried[i] === counted) reach(s.twice[i] ? "a compare that couldn't say twice for one commit asked again once its day is over" : "a compare that couldn't say asked again for the same commit once its wait is over");
       if (!saidAlready && waits && watched) reach(s.twice[i] ? "a compare that couldn't say twice for one commit left until its day is over" : "a compare that couldn't say left until its wait is over");
       if (due && s.lastSaid[i] === "here" && !inWatch) reach("code last placed here compared with a new commit past the line's watch");
-      const where = `#${NUMS[i]}, this copy counts ${commitName(view.commit)}, last said with ${s.saidWith[i] === null ? "none" : COMMIT_NAMES[s.saidWith[i]!]}, last couldn't say with ${s.tried[i] === null ? "none" : `${COMMIT_NAMES[s.tried[i]!]} (asked again ${iso(s.retryAt[i]!)})`}, merged ${Math.round((now - p.mergedAt) / DAY)} days ago${s.lastSaid[i] === "here" ? ", code last placed here" : ""}`;
+      if (!saidAlready && waits && watched && s.retryAt[i] === Infinity) reach("a compare that couldn't say for code no compare placed left until a new commit counts");
+      const again = s.retryAt[i] === Infinity ? "with a new commit" : iso(s.retryAt[i]!);
+      const where = `#${NUMS[i]}, this copy counts ${commitName(view.commit)}, last said with ${s.saidWith[i] === null ? "none" : COMMIT_NAMES[s.saidWith[i]!]}, last couldn't say with ${s.tried[i] === null ? "none" : `${COMMIT_NAMES[s.tried[i]!]} (asked again ${again})`}, merged ${Math.round((now - p.mergedAt) / DAY)} days ago${s.lastSaid[i] === "here" ? ", code last placed here" : ""}`;
       if (due && !after.askedCompare[i]) fail("compare", "a compare due by the oracle's own rule wasn't asked, after a read that met no fault", where);
       if (!due && after.askedCompare[i]) fail("compare", "a compare asked that the oracle's own rule says isn't due", where);
     }
@@ -2163,11 +2167,12 @@ function readWrite(
     }
     if (r.saw[i]!.includes("state")) lastPull[i] = now;
     // A compare that couldn't say is asked again an hour on, then a day on while it can't say for
-    // that commit; one that says ends the wait.
+    // that commit, for code the last compare that said placed (by the oracle's own record); for code
+    // none placed, only once a new commit counts. One that says ends the wait.
     const k = r.unsaidWith[i] ?? null;
     if (k !== null) {
       twice[i] = tried[i] === k;
-      retryAt[i] = now + (twice[i] ? DAY : HOUR);
+      retryAt[i] = s.lastSaid[i] === null ? Infinity : now + (twice[i] ? DAY : HOUR);
       tried[i] = k;
     } else if (r.said[i] !== null) {
       tried[i] = null;

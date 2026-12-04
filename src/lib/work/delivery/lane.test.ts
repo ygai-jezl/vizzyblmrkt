@@ -1304,7 +1304,7 @@ describe("a read of one task now", () => {
     expect(control.dump("delivery_copy")).toEqual([]);
   });
 
-  it("asks a compare GitHub refused again at once, though the lane waits an hour for it", async () => {
+  it("asks a compare GitHub refused again at once, though the lane waits for a new commit", async () => {
     const t = await addTask();
     await lane();
     gh.pulls.set("acme/yougrow#118", mergedPull());
@@ -1314,10 +1314,11 @@ describe("a read of one task now", () => {
     const second = new Date(NOW.getTime() + 10 * 60_000);
     await lane({ now: () => second });
     expect(stored(t).delivery).toMatchObject({ step: "merged", prs: [{ here: { state: "unknown", why: "compare_off", triedWith: COPY } }] });
-    // The lane's next run, within the hour, asks no compare.
+    // The lane's runs after it, an hour on too, ask no compare: nothing was placed, and only a new commit asks again.
     gh.calls = [];
     gh.compare = () => ({ status: "ahead", ahead_by: 3, behind_by: 0 });
-    const third = new Date(second.getTime() + 10 * 60_000);
+    const third = new Date(second.getTime() + 70 * 60_000);
+    await lane({ now: () => new Date(second.getTime() + 10 * 60_000) });
     await lane({ now: () => third });
     expect(repoCalls().filter((c) => c.includes("/compare/"))).toEqual([]);
     // Check now asks it at once, and GitHub answers this time.

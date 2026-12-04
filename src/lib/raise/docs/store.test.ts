@@ -54,8 +54,8 @@ describe("the raise_docs store", () => {
   });
 
   it("refuses a 21st deck", async () => {
-    for (let i = 0; i < RAISE_DOC_LIMITS.decks; i += 1) db.seed("raise_docs", `rd_seed${String(i).padStart(8, "0")}`, { tenantId: "ten_acme" });
-    db.seed("raise_docs", "rd_otherbrand01", { tenantId: "ten_fernhill" });
+    for (let i = 0; i < RAISE_DOC_LIMITS.decks; i += 1) db.seed("raise_docs", `rd_seed${String(i).padStart(8, "0")}`, { tenantId: "ten_acme", kind: "deck" });
+    db.seed("raise_docs", "rd_otherbrand01", { tenantId: "ten_fernhill", kind: "deck" });
     expect(await countRaiseDocs(ACME, { db })).toBe(20);
     expect(await createRaiseDoc(ACME, newDeck(), { db })).toEqual({ ok: false, status: 409, error: "deck_limit" });
     expect((await createRaiseDoc(FERNHILL, newDeck({ audience: "lender", stage: "loan", outline: "lender_loan" }), { db })).ok).toBe(true);

@@ -1,0 +1,112 @@
+import { createLaunch } from "@/lib/admin/createLaunch";
+import { defaultCampaignSettings } from "@/lib/admin/campaignSettings";
+import { isSuppressed } from "@/lib/email/suppression";
+import { appendTenantParam } from "@/lib/http/tenantParam";
+import { platformOrigin } from "@/lib/platform/origin";
+import { forTenant } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Campaign } from "@/lib/types/campaign";
+import type { Signup } from "@/lib/types/signup";
+import { randomId, RAISE_UPDATE_LIMITS as L } from "./types";
+import { UPDATE_WORDS } from "./words";
+
+/**
+ * The brand's updates list (RAISE_UPDATES_ENABLED): one launch, marked `raiseUpdates`, that is
+ * Just a list (no idea card), link only (its page kept out of search, with no counts, leaderboard,
+ * referrals or status check, and its people never sent to Mailchimp) and always confirmed by email.
+ * Its id is unguessable, so only people given the link find it. People who join land in People
+ * like anyone on a launch.
+ */
+
+/** An updates list's id: "ul-" and 20 letters and digits. */
+export const LIST_ID = /^ul-[a-z0-9]{20}$/;
+export const newListId = () => randomId("ul-", 20);
+
+/** The brand's updates list, or null before it is set up. */
+export async function findList(ctx: TenantContext, db?: FirestoreLike): Promise<Campaign | null> {
+  const rows = await forTenant(ctx, db).campaigns.find({ where: [["raiseUpdates", "==", true]], limit: 5 });
+  return rows.filter((c) => !c.archivedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0] ?? null;
+}
+
+/** The list's page, as a person opens it from the link: on the platform's own address, naming the brand. */
+export function listPageUrl(ctx: Pick<TenantContext, "tenantId">, campaignId: string, origin: string = platformOrigin()): string {
+  return appendTenantParam(`${origin.replace(/\/+$/, "")}/waitlist/${encodeURIComponent(campaignId)}`, ctx.tenantId);
+}
+
+/** The launch a list is: its settings, before it is stamped with an id and the brand. Pure. */
+export function listLaunch(brand: string, now: string, buttonColor?: string | null): Omit<Campaign, "id" | "tenantId"> {
+  const base = defaultCampaignSettings();
+  return {
+    ...base,
+    waitlistName: UPDATE_WORDS.pageTitle(brand),
+    productName: UPDATE_WORDS.listName(brand),
+    usesFirstnameLastname: false,
+    usesLeaderboard: false,
+    usesSignupVerification: true,
+    hideCounts: true,
+    spotsToMoveUponReferral: 0,
+    sendEmailCongratulationsOnReferral: false,
+    leaderboardLength: 0,
+    requiredContactDetail: "EMAIL",
+    questions: [{ question_value: UPDATE_WORDS.firmLabel.replace(" (optional)", ""), optional: true, answer_value: null }],
+    configurationStyleJson: {
+      ...base.configurationStyleJson,
+      ...(buttonColor ? { widgetButtonColor: buttonColor } : {}),
+      statusDescription: UPDATE_WORDS.pageConfirmed,
+      joinButtonLabel: UPDATE_WORDS.pageButton,
+      enabledSharePlatforms: [],
+    },
+    aiConversation: { ...base.aiConversation, enabled: false },
+    offboardingEmail: { enabled: false },
+    idea: { justAList: true },
+    linkOnly: true,
+    raiseUpdates: true,
+    createdAt: now,
+  } as Omit<Campaign, "id" | "tenantId">;
+}
+
+/** Make the brand's list, or give back the one it has. */
+export async function setUpList(ctx: TenantContext, brand: string, opts: { db?: FirestoreLike; now?: Date; buttonColor?: string | null } = {}): Promise<{ list: Campaign; made: boolean }> {
+  const had = await findList(ctx, opts.db);
+  if (had) return { list: had, made: false };
+  const now = (opts.now ?? new Date()).toISOString();
+  const repo = forTenant(ctx, opts.db).campaigns;
+  const id = await createLaunch(repo, newListId(), listLaunch(brand, now, opts.buttonColor), { explicit: true });
+  const list = await repo.getById(id);
+  if (!list) throw new Error("list_not_made");
+  return { list, made: true };
+}
+
+export interface ListPeople {
+  /** Confirmed, never unsubscribed, not suppressed, with an email: who an update goes to. */
+  confirmed: Signup[];
+  waiting: number;
+  unsubscribed: number;
+}
+
+/** Who is on the list, read whole (it holds at most a few hundred people). */
+export async function listPeople(ctx: TenantContext, campaignId: string, db?: FirestoreLike): Promise<ListPeople> {
+  const rows = await forTenant(ctx, db).signups.find({ where: [["campaignId", "==", campaignId]], limit: L.recipients * 2 + 100 });
+  let waiting = 0;
+  let unsubscribed = 0;
+  const confirmed: Signup[] = [];
+  for (const s of rows) {
+    if (s.status === "deleted" || s.status === "offboarded") continue;
+    if (s.unsubscribedAt) {
+      unsubscribed += 1;
+      continue;
+    }
+    if (s.status === "unverified") {
+      waiting += 1;
+      continue;
+    }
+    if (s.status !== "verified_active" || !s.email) continue;
+    if (await isSuppressed(ctx, s.email, db)) {
+      unsubscribed += 1;
+      continue;
+    }
+    confirmed.push(s);
+  }
+  confirmed.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  return { confirmed, waiting, unsubscribed };
+}

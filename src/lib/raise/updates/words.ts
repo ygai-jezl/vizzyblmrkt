@@ -1,0 +1,157 @@
+/**
+ * Every word investor updates show (RAISE_UPDATES_ENABLED): the Updates tab, the update page, the
+ * private list's page and its emails, and the messages routes answer with. House style
+ * (src/lib/content/writingRules.ts): plain words, no dashes as punctuation. The help page quotes
+ * these, and src/lib/help/help.test.ts checks it does so exactly.
+ */
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "November 2026", from "2026-11". */
+export function longMonth(month: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(month);
+  const i = m ? Number(m[2]) - 1 : -1;
+  return m && i >= 0 && i < 12 ? `${MONTHS[i]} ${m[1]}` : month;
+}
+
+/** "November", from "2026-11". */
+export const monthName = (month: string) => longMonth(month).split(" ")[0] ?? month;
+
+export const UPDATE_WORDS = {
+  tab: "Updates",
+  decksTab: "Decks",
+  linkTitle: "Your updates link",
+  linkHint: "Share it with an investor after you meet. Only people with the link can find the page.",
+  copyLink: "Copy link",
+  copied: "Copied",
+  openPage: "Open the page",
+  confirmed: (n: number) => `${n} confirmed`,
+  waiting: (n: number) => `${n} waiting to confirm`,
+  unsubscribed: (n: number) => `${n} unsubscribed`,
+  seePeople: "See them in People",
+  setUpTitle: "Set up updates",
+  setUpHint: "One press makes a private list and its page, with your logo and privacy policy. People join from the link and confirm by email.",
+  setUp: "Set up updates",
+  setUpAdminsOnly: "An admin sets up updates.",
+  listTitle: "Updates",
+  listHint: "Sent ones can't change. Each new one says how your numbers moved since the last one sent.",
+  draftThisMonth: "Draft this month's update",
+  drafting: "Drafting…",
+  briefLabel: "What happened this month? (optional)",
+  briefPlaceholder: "What shipped, what was hard, where you'd like help",
+  noUpdates: "No updates yet.",
+  draft: "Draft",
+  sent: "Sent",
+  sentLine: (day: string, n: number) => `Sent ${day} to ${n} ${n === 1 ? "person" : "people"}`,
+  open: "Open",
+  view: "View",
+
+  // The update page.
+  subject: "Subject",
+  intro: "Opening",
+  numbers: "Numbers",
+  wins: "What went well",
+  hard: "What's hard",
+  help: "How you could help",
+  addLine: "Add a line",
+  remove: "Remove",
+  refresh: "Refresh numbers",
+  addNumber: "Add a number",
+  typeNumber: "Type a number",
+  numbersAsOf: (day: string) => `As of ${day}. They stay as they are when you send.`,
+  noNumbers: "No numbers yet. Add one YouGrow holds, or type one with where it's from.",
+  save: "Save",
+  saved: "Saved",
+  unsaved: "Unsaved changes",
+  checks: "Checks",
+  from: "From",
+  fromHint: "Sent from the address YouGrow sends from until you verify your domain in Settings, Sending.",
+  goesTo: (n: number) => `Goes to ${n} ${n === 1 ? "person" : "people"}`,
+  waitingNote: (n: number) => `${n} more ${n === 1 ? "is" : "are"} waiting to confirm and won't get this one.`,
+  sendTest: "Send me a test",
+  testSent: (to: string) => `Test sent to ${to}.`,
+  send: "Send…",
+  membersCantSend: "Only admins send updates.",
+  sentReadOnly: (day: string, n: number) => `Sent ${day} to ${n} ${n === 1 ? "person" : "people"}. A sent update can't change.`,
+  finishSending: "Finish sending",
+  deleteDraft: "Delete draft",
+
+  // The send dialog.
+  sendTitle: (title: string) => `Send ${title}?`,
+  ukTitle: "UK reminder",
+  ukReminder: "An update that invites investment is a financial promotion in the UK. Send it only to people an exemption covers. Ask your lawyer which one applies.",
+  frozen: (n: number) => `It goes to ${n} ${n === 1 ? "person" : "people"} who confirmed. The numbers are kept exactly as they are now, with this copy, and can't be changed after.`,
+  cancel: "Cancel",
+  sendTo: (n: number) => `Send to ${n} ${n === 1 ? "person" : "people"}`,
+  cantSendTitle: "Can't send yet",
+
+  // The email.
+  emailNumbers: "Numbers",
+  emailWhy: (brand: string) => `You get this because you asked for ${brand}'s updates.`,
+  greeting: "Hi,",
+
+  // The private list's page and its first email.
+  pageTitle: (brand: string) => `Get ${brand}'s monthly update`,
+  pageLine: "A short email once a month: what we shipped, our numbers and where you could help.",
+  pageButton: "Get the updates",
+  pageFine: "We'll email you to confirm. Every update has an unsubscribe link.",
+  pagePrivacy: "Privacy policy",
+  pageCheckEmail: "Check your email and press Confirm. Updates start with the next one we send.",
+  pageAlready: "You're already on the list.",
+  pageConfirmed: "You're confirmed. Updates start with the next one we send.",
+  pageError: "That didn't work. Check your email address and try again.",
+  nameLabel: "Your name",
+  emailLabel: "Email",
+  firmLabel: "Firm (optional)",
+  listName: (brand: string) => `${brand} updates`,
+} as const;
+
+/** How a number moved since the last update that went out. */
+export const CHANGE_WORDS = {
+  up: (was: string, month: string) => `Up from ${was} in the ${monthName(month)} update`,
+  down: (was: string, month: string) => `Down from ${was} in the ${monthName(month)} update`,
+  same: (month: string) => `Same as in the ${monthName(month)} update`,
+};
+
+/** Where an emailed number came from, as an investor reads it. */
+export const EMAIL_LABEL_WORDS = {
+  tool: (tool: string, day: string) => `From ${tool}, ${day}`,
+  own: (brand: string, day: string) => `Counted by ${brand}, ${day}`,
+  typedFrom: (from: string, day: string) => `From ${from}, ${day}`,
+  typed: (day: string) => `Our own figure, ${day}`,
+};
+
+/** What stops Send, and what only warns. Each says what to do. */
+export const CHECK_WORDS = {
+  terms: (line: string) => `Updates never offer shares or terms: "${line}". Take the terms out, and keep them for your lawyer's documents.`,
+  termsShort: "No offer or terms",
+  empty: "Add an opening line, a number or at least one line before you send.",
+  noSubject: "Add a subject before you send.",
+  noPrivacy: "Add your privacy policy web address in Settings, Sending before you send. Every update links to it.",
+  noRecipients: "Nobody has confirmed yet. Share your updates link, and send once someone has.",
+  noList: "Set up updates first, so people have somewhere to join.",
+  everyNumberLabelled: "Every number has its source and date",
+  oldTyped: (name: string, days: number) => `${name} was typed ${days} days ago. Check it's current.`,
+  noValue: (name: string) => `${name} has no figure. Refresh it, or remove it.`,
+  tooMany: (n: number, max: number) => `${n} people have confirmed, more than the ${max} one update can go to.`,
+};
+
+/** What routes answer with, by error code. */
+export const UPDATE_ERRORS: Record<string, string> = {
+  raise_updates_disabled: "Investor updates are off here.",
+  unauthorized: "Sign in again.",
+  forbidden: "Only admins can do that.",
+  not_included: "Your plan doesn't include the Raise kit.",
+  rate_limited: "That's a lot at once. Try again in a minute.",
+  invalid_input: "Something in that didn't look right. Check it and try again.",
+  not_found: "That update isn't here any more.",
+  stale_version: "Someone changed this update since you opened it. Reload to see their version.",
+  already_sent: "This update was sent, so it can't change.",
+  update_limit: "You have 60 updates. Delete a draft to make another.",
+  sent_kept: "A sent update is kept, so it can't be deleted.",
+  no_list: CHECK_WORDS.noList,
+  cant_send: "Fix the checks above before you send.",
+  no_email_on_account: "Your account has no email address for a test.",
+  send_failed: "The email didn't go. Try again in a minute.",
+  list_exists: "Your updates list is already set up.",
+};

@@ -67,6 +67,8 @@ export async function syncSignupToAudience(
   opts: { resubscribe?: boolean } = {},
 ): Promise<MailchimpResult> {
   if (!signup.email) return { ok: false, reason: "no_email" };
+  // A link only list's people (investors on an updates list) never go to the marketing audience.
+  if (campaign.linkOnly) return { ok: false, reason: "link_only" };
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
   const resolved = resolveMailchimpConfig(tenant);
   if (!resolved.ok) {
@@ -95,6 +97,7 @@ export async function syncSignupToWeekly(
   opts: { resubscribe?: boolean } = {},
 ): Promise<MailchimpResult> {
   if (!signup.email) return { ok: false, reason: "no_email" };
+  if (campaign.linkOnly) return { ok: false, reason: "link_only" };
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
   const resolved = resolveMailchimpConfig(tenant);
   if (!resolved.ok) {

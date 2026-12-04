@@ -1,7 +1,19 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PASTE_KEEP_WORDS, budgetWords, createNewWords, existingFieldWords, fillsWords, keepAddWords, linkedinOnlyWords } from "@/lib/crm/paste/words";
+import {
+  PASTE_KEEP_WORDS,
+  budgetWords,
+  conflictWords,
+  createNewWords,
+  existingFieldWords,
+  fillsWords,
+  keepAddWords,
+  keepRowNoteLine,
+  linkedinOnlyWords,
+  optionBudgetWords,
+  overflowWords,
+} from "@/lib/crm/paste/words";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import { PasteKeepPreview } from "./PasteKeepPreview";
 import { PasteListSheet } from "./PasteListSheet";
@@ -27,6 +39,10 @@ const item = (over: Partial<NonNullable<PasteBatchView["keep"]>["items"][number]
   filled: 2,
   example: "Partner",
   vizzy: true,
+  vizzyNote: null,
+  defaultUse: "new" as const,
+  conflicts: 0,
+  optionBudget: null,
   ...over,
 });
 
@@ -45,14 +61,29 @@ const VIEW: PasteBatchView & { keep: NonNullable<PasteBatchView["keep"]> } = {
   keep: {
     items: [
       item({}),
-      item({ id: "c1", headers: ["Fund HQ"], object: "company", kind: "ask", fieldLabel: "HQ city", why: "Fund HQ and HQ city both name where it is based.", label: "Headquarters", vizzy: false }),
-      item({ id: "c2", headers: ["Sectors"], object: "company", kind: "existing", fieldLabel: "Sectors", why: "Same name as your field Sectors.", label: "Sectors", type: "multi_select", typeLabel: "multi select", vizzy: false }),
+      item({ id: "c1", headers: ["Fund HQ"], object: "company", kind: "ask", fieldLabel: "HQ city", why: "Fund HQ and HQ city both name where it is based.", label: "Headquarters", vizzy: false, vizzyNote: "No: Vizzy can't read company fields yet", defaultUse: "existing", conflicts: 2 }),
+      item({
+        id: "c2",
+        headers: ["Sectors"],
+        object: "company",
+        kind: "existing",
+        fieldLabel: "Sectors",
+        why: "Same name as your field Sectors.",
+        label: "Sectors",
+        type: "multi_select",
+        typeLabel: "multi select",
+        vizzy: false,
+        vizzyNote: "No: Vizzy can't read company fields yet",
+        defaultUse: "existing",
+        optionBudget: { field: "Sectors", now: 48, adds: 2, limit: 50, overflow: ["New C"] },
+      }),
       item({ id: "c3", headers: ["Notes 2"], label: "Notes 2", ticked: false, filled: 1 }),
     ],
     budget: { person: { live: 9, adds: 1, limit: 100 }, company: { live: 12, adds: 0, limit: 100 } },
     fills: { people: 0, companies: 2, values: 5 },
     linkedinOnly: 1,
     cut: false,
+    notes: [{ row: 3, note: "same_linkedin" }],
   },
 };
 
@@ -74,6 +105,11 @@ describe("PasteKeepPreview", () => {
       PASTE_KEEP_WORDS.reachLinkedIn,
       PASTE_KEEP_WORDS.addsPersonFirm,
       keepAddWords(1, 1, 1, 5),
+      optionBudgetWords("Sectors", 48, 50, 2),
+      overflowWords(["New C"]),
+      conflictWords(2, ["Fund HQ"]),
+      keepRowNoteLine(3, "same_linkedin"),
+      "No: Vizzy can't read company fields yet",
     ]) {
       expect(out).toContain(w);
     }

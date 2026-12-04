@@ -65,7 +65,7 @@ export function addList(id: string, rev: number, choices?: Record<string, { use:
 
 /** The answers a keep-all card starts with: new fields ticked unless mostly empty, close matches on the field the brand has. */
 export function initialChoices(keep: NonNullable<PasteBatchView["keep"]>): KeepChoices {
-  return Object.fromEntries(keep.items.map((i) => [i.id, { use: i.kind === "new" ? (i.ticked ? "new" : "skip") : "existing", label: i.label }]));
+  return Object.fromEntries(keep.items.map((i) => [i.id, { use: i.kind === "new" ? (i.ticked ? "new" : "skip") : i.kind === "ask" ? i.defaultUse : "existing", label: i.label }]));
 }
 
 /** New fields the choices would make, per list (one per distinct name). */

@@ -489,7 +489,7 @@ function AddField({
       {asked?.field ? (
         <div className="space-y-1.5 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/30" role="status">
           <p className="font-medium">{addFieldWarning(asked.field)}</p>
-          <p className="text-neutral-600 dark:text-neutral-400">{matchReasonWords(asked, label.trim(), asked.field.label)}</p>
+          <p className="text-neutral-600 dark:text-neutral-400">{asked.kind === "same" ? MATCH_WORDS.sameNameHint : matchReasonWords(asked, label.trim(), asked.field.label)}</p>
           <div className="flex flex-wrap gap-1.5">
             <Button
               onClick={() => {
@@ -499,7 +499,7 @@ function AddField({
             >
               {MATCH_WORDS.keepExisting(asked.field.label)}
             </Button>
-            <Button onClick={() => setAnyway(`${label.trim().toLowerCase()}:${asked.field!.key}`)}>{MATCH_WORDS.createAnyway(label.trim())}</Button>
+            {asked.kind === "same" ? null : <Button onClick={() => setAnyway(`${label.trim().toLowerCase()}:${asked.field!.key}`)}>{MATCH_WORDS.createAnyway(label.trim())}</Button>}
           </div>
         </div>
       ) : null}

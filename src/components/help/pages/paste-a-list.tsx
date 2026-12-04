@@ -14,7 +14,9 @@ import {
   existingFieldWords,
   fillsWords,
   KEEP_NO_CONTACT,
+  keepRowNoteLine,
   manyNewWords,
+  optionBudgetWords,
   PASTE_KEEP_WORDS,
   PASTE_MESSAGES,
   PASTE_NOTES,
@@ -118,6 +120,13 @@ export default function PasteAListHelp({
             LinkedIn profile shows <strong>{LINKEDIN_WORDS.only}</strong> on their page and is never emailed, by any journey, update
             or broadcast: &quot;{LINKEDIN_WORDS.onlyNote}&quot; Several partners at one firm make one company, each person linked to it.
           </P>
+          <P>
+            One LinkedIn profile is one person. A row with only a profile that someone in People already has fills that person. A
+            row with only a profile and a row with its email, in one paste, are one person. A LinkedIn only person whose email
+            comes later is joined into the person with that email when you add the list, unless consent was recorded on them. A
+            profile already on someone with another email is left off the new row. The sheet says which rows, for example &quot;
+            {keepRowNoteLine(3, "same_linkedin")}&quot;.
+          </P>
         </>
       ) : (
         <>
@@ -187,7 +196,9 @@ export default function PasteAListHelp({
           <H2 id="keep">Every column kept</H2>
           <P>
             With every column kept, the sheet shows <strong>{PASTE_KEEP_WORDS.whereTitle}</strong> before anyone is added: each
-            column, the field it goes to, its type, an example and whether Vizzy reads it. Nothing in a column is left out.
+            column, the field it goes to, its type, an example and whether Vizzy reads it. Every column gets a place. A value a
+            field can't hold, a value past a field&apos;s 50 options, or a second column&apos;s value on a row where two columns of one
+            field disagree is listed on the sheet and counted, never dropped without a word.
           </P>
           <Steps>
             <li>
@@ -197,8 +208,9 @@ export default function PasteAListHelp({
             </li>
             <li>
               A column that only looks close to one of your fields is asked: <strong>{existingFieldWords("HQ city")}</strong> or{" "}
-              <strong>{createNewWords("Headquarters")}</strong>. The field you have is picked unless you choose. Each of your fields is asked
-              about once.
+              <strong>{createNewWords("Headquarters")}</strong>. The field you have is picked unless it can&apos;t hold most of the values,
+              such as a number field for names, when a new field is. A new field always has a name of its own: &quot;
+              {PASTE_MESSAGES.name_taken}&quot; Each of your fields is asked about once.
             </li>
             <li>
               Any other column becomes a new field, ticked, with its type worked out from the values: a number, a date, a link, a
@@ -215,8 +227,9 @@ export default function PasteAListHelp({
             column of exactly their name.
           </P>
           <P>
-            The sheet counts the fields against their limit, such as &quot;{budgetWords("company", 12, 100, 4)}&quot;, and says &quot;
-            {manyNewWords(7)}&quot; when one list would add more than 5. Every new field and option on a list is made as one change,
+            The sheet counts the fields against their limit, such as &quot;{budgetWords("company", 12, 100, 4)}&quot;, and each field&apos;s
+            options against 50, such as &quot;{optionBudgetWords("Sectors", 48, 50, 2)}&quot;. It says &quot;{manyNewWords(7)}&quot; when one paste
+            would add more than 5 new fields across People and Companies. Every new field and option on a list is made as one change,
             which you can see in Settings › History. Pasting a list again fills what is empty and never changes what is there:
             &quot;{fillsWords({ people: 0, companies: 47, values: 312 })}&quot;
           </P>
@@ -333,6 +346,7 @@ export default function PasteAListHelp({
             ? ([
                 [KEEP_NO_CONTACT, "Add an email, a phone or a LinkedIn profile for a person, or the firm's own web address for a company, then paste the row again."],
                 [PASTE_MESSAGES.fields_full, "Untick some new fields, or archive fields you don't use in Settings › Data model, then press Add again."],
+                [PASTE_MESSAGES.name_taken, "Rename the new field on the sheet, or choose the field you have, then press Add again."],
                 [PASTE_MESSAGES.options_full, "Untick that column, or archive options you don't use in Settings › Data model, then press Add again."],
               ] as Array<[string, string]>)
             : []),

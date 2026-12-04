@@ -5,12 +5,16 @@ import {
   PASTE_KEEP_WORDS,
   PASTE_WORDS,
   budgetWords,
+  conflictWords,
   createNewWords,
   fillsWords,
   fromReview,
   keepAddWords,
+  keepRowNoteLine,
   linkedinOnlyWords,
   manyNewWords,
+  optionBudgetWords,
+  overflowWords,
   timelineDetail,
   existingFieldWords,
 } from "@/lib/crm/paste/words";
@@ -120,6 +124,7 @@ export function PasteKeepPreview({
                           <span>
                             <span className="font-medium">{i.fieldLabel}</span> <span className="text-xs text-neutral-500">{PASTE_KEEP_WORDS.yourField}</span>
                             {i.why ? <span className="block text-xs text-neutral-500">{i.why}</span> : null}
+                            <ItemNotes item={i} />
                           </span>
                         ) : i.kind === "ask" ? (
                           <fieldset className="space-y-1">
@@ -134,6 +139,7 @@ export function PasteKeepPreview({
                             </label>
                             {c.use === "new" ? name : null}
                             {i.why ? <span className="block text-xs text-neutral-500">{i.why}</span> : null}
+                            {c.use === "existing" ? <ItemNotes item={i} /> : null}
                           </fieldset>
                         ) : (
                           <span className="space-y-0.5">
@@ -143,6 +149,7 @@ export function PasteKeepPreview({
                               {i.headers.length > 1 && i.label === "Location" ? `, ${PASTE_KEEP_WORDS.location}` : ""}
                               {i.ticked ? "" : `. ${PASTE_KEEP_WORDS.mostlyEmpty}`}
                             </span>
+                            <ItemNotes item={i} />
                           </span>
                         )}
                       </td>
@@ -151,7 +158,7 @@ export function PasteKeepPreview({
                         {i.options ? ` (${i.options})` : ""}
                       </td>
                       <td className={`${cell} max-w-[14rem] break-words text-xs text-neutral-600 dark:text-neutral-400`}>{i.example ?? ""}</td>
-                      <td className={`${cell} text-xs ${i.vizzy ? "text-emerald-700 dark:text-emerald-400" : "text-neutral-500"}`}>{i.vizzy ? PASTE_KEEP_WORDS.yes : PASTE_KEEP_WORDS.no}</td>
+                      <td className={`${cell} text-xs ${i.vizzy ? "text-emerald-700 dark:text-emerald-400" : "text-neutral-500"}`}>{i.vizzy ? PASTE_KEEP_WORDS.yes : (i.vizzyNote ?? PASTE_KEEP_WORDS.no)}</td>
                     </tr>
                   );
                 })}
@@ -207,6 +214,13 @@ export function PasteKeepPreview({
       ) : left ? (
         <p className="text-xs text-neutral-600 dark:text-neutral-400">{fromReview(left)}</p>
       ) : null}
+      {keep.notes.length ? (
+        <ul className="space-y-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+          {keep.notes.map((n) => (
+            <li key={`${n.row}:${n.note}`}>{keepRowNoteLine(n.row, n.note)}</li>
+          ))}
+        </ul>
+      ) : null}
       {fills ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{fills}</p> : null}
       {liOnly ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{liOnly}</p> : null}
       {keep.linkedinOnly ? <p className="text-xs text-neutral-500">{PASTE_KEEP_WORDS.linkedinNever}</p> : null}
@@ -226,5 +240,17 @@ export function PasteKeepPreview({
         <span className="text-xs text-neutral-500">{PASTE_WORDS.waits}</span>
       </div>
     </div>
+  );
+}
+
+/** Under an item: its options against their limit, values that won't fit, and columns that disagreed. */
+function ItemNotes({ item }: { item: NonNullable<PasteBatchView["keep"]>["items"][number] }) {
+  const b = item.optionBudget;
+  return (
+    <>
+      {b ? <span className="block text-xs text-neutral-500">{optionBudgetWords(b.field, b.now, b.limit, b.adds)}</span> : null}
+      {b?.overflow.length ? <span className="block text-xs text-amber-700 dark:text-amber-400">{overflowWords(b.overflow)}</span> : null}
+      {item.conflicts ? <span className="block text-xs text-amber-700 dark:text-amber-400">{conflictWords(item.conflicts, item.headers)}</span> : null}
+    </>
   );
 }

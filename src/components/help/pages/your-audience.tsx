@@ -400,7 +400,8 @@ export default function YourAudienceHelp({
               Before a field is made, Add field checks it against the fields you have. A name like one of them shows &quot;
               {addFieldWarning({ label: "HQ city", object: "company" })}&quot; with why, and{" "}
               <strong>{MATCH_WORDS.keepExisting("HQ city")}</strong> opens that field instead, or{" "}
-              <strong>{MATCH_WORDS.createAnyway("Headquarters")}</strong> makes the new one. Under <strong>{MATCH_WORDS.lookalikesTitle}</strong>,
+              <strong>{MATCH_WORDS.createAnyway("Headquarters")}</strong> makes the new one. A name already in use offers only Use: &quot;
+              {MATCH_WORDS.sameNameHint}&quot; Under <strong>{MATCH_WORDS.lookalikesTitle}</strong>,
               Data model lists pairs you already have that look like the same thing: &quot;{MATCH_WORDS.lookalikesLead}&quot;
             </P>
           ) : null}

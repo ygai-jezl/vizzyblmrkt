@@ -239,6 +239,45 @@ describe("a week with no entry", () => {
   });
 });
 
+describe("a task the retro led to, followed for its whole window", () => {
+  it("is followed up while inside followWeeks of its look start, though its card left the outcomes", async () => {
+    await run();
+    const id = retroActionId(LUMEN_US, `read_worse:${original.id}`, 0);
+    w.at("2026-11-25T10:00:00.000Z");
+    const { addSuggestion } = await import("@/lib/work/suggestions");
+    const { PEOPLE } = await import("@/lib/work/testing/world");
+    const added = await addSuggestion(await w.scope(PEOPLE.nina), { actionId: id, rev: 1 }, w.deps);
+    if (!added.ok) throw new Error(added.error);
+    const taskId = added.value.task.task.id;
+    // Done on 1 Feb 2027: its window runs 26 weeks from then.
+    w.at("2027-02-01T10:00:00.000Z");
+    const { editTask } = await import("@/lib/work/service");
+    const done = await editTask(await w.scope(PEOPLE.nina), added.value.task.task.ref, { status: "done" }, w.deps);
+    if (!done.ok) throw new Error(done.error);
+    // 2027-W09's entry no longer lists W47's card among its outcomes, only among the cards it follows.
+    await appendRetroRow(
+      {
+        id: retroRowId(ORG, "2027-W09"),
+        organisationId: ORG,
+        brandId: null,
+        region: "us",
+        day: "2027-03-09",
+        at: "2027-03-09T14:00:00.000Z",
+        source: { who: { kind: "system", id: null }, tool: RETRO_LOG_TOOL, session: null },
+        kind: "retro",
+        retro: retroEntry({ week: "2027-W09", weekEnds: "2027-03-07", lines: [], suggested: [], outcomes: [], following: [id] }),
+      },
+      w.deps,
+    );
+    await updateRetroLane((d) => ({ ...d, lastWeek: "2027-W09" }), w.control);
+    w.at("2027-03-16T14:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "written", week: "2027-W10" });
+    const entry = (w.us.raw(WORK_LOG, retroRowId(ORG, "2027-W10")) as { retro: { followUps: Array<{ taskId: string }>; following?: string[] } }).retro;
+    expect(entry.followUps.map((f) => f.taskId)).toEqual([taskId]);
+    expect(entry.following).toEqual([id]);
+  });
+});
+
 describe("a card the carried history no longer names", () => {
   /** 2027-W04, nine weeks after W47: no entry the run reads by id carries W47's card. */
   const LATER = "2027-W04";

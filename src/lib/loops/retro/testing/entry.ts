@@ -59,6 +59,7 @@ export function fullRetroEntry(limits: {
   resting: number;
   restCells: number;
   watching: number;
+  following: number;
   revertsListed: number;
   checkNames: number;
   checkName: number;
@@ -111,6 +112,7 @@ export function fullRetroEntry(limits: {
       cells: many(limits.restCells, () => ({ id: `fh:${"k".repeat(64)}:2027-W18`, cell: "c".repeat(120) })),
     })),
     watching: many(limits.watching, () => ({ taskId: TASK, ref: 999_999, since: "2027-04-19" })),
+    following: many(limits.following, () => ACTION),
     repo: {
       branch: "b".repeat(100),
       merged: 1_000_000_000,

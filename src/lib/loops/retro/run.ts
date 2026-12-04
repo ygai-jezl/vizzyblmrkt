@@ -373,6 +373,8 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   for (const e of entries.values()) {
     for (const s of e.suggested) cardIds.add(s.agentActionId as AgentActionId);
     for (const o of e.outcomes) cardIds.add(o.agentActionId as AgentActionId);
+    // Cards whose task is still followed, which the 36 newest outcomes may no longer name.
+    for (const id of e.following ?? []) cardIds.add(id as AgentActionId);
   }
   for (const p of pending?.picks ?? []) cardIds.add(p.actionId as AgentActionId);
   const actionsRead = await readRetroActions(homeBrand, [...cardIds], regionDb(region));
@@ -574,9 +576,14 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     for (let w = addWeeks(weekOf(from), -4); w < week && needWeeks.size < ENTRY_READS_MAX; w = addWeeks(w, 1)) if (!byWeek.has(w)) needWeeks.add(w);
   }
   if (needWeeks.size) for (const [w, e] of await readEntries(org, [...needWeeks], region, stores)) byWeek.set(w, e);
+  // The cards whose task is still followed: open, done inside its window, or not read this week.
+  const following: Array<{ id: AgentActionId; week: string }> = [];
   for (const c of followCards) {
     const t = tasks.get(c.taskId!);
-    if (!t) continue;
+    if (!t) {
+      if (!tasks.has(c.taskId!)) following.push({ id: c.id, week: c.week });
+      continue;
+    }
     const summary = followedTask(t).summary;
     const onForUsersAt = t.delivery?.onForUsersObserved ? (t.delivery.onForUsersAt ?? null) : null;
     const checkDue = t.check?.at ?? null;
@@ -614,7 +621,9 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
         input.repo = { name, pr: pull.pr, mergedAt: pull.mergedAt, weeks };
       }
     }
-    followItems.push({ fu: followUp(input), due: checkDue });
+    const fu = followUp(input);
+    if (fu || (!t.closedAt && t.status !== "dropped")) following.push({ id: c.id, week: c.week });
+    followItems.push({ fu, due: checkDue });
   }
   const follow = followUps(followItems);
   beforeDeadline("entry");
@@ -657,6 +666,10 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     followUpsMore: follow.more,
     resting: pick.resting.map((r) => r.rest).slice(0, RETRO_LIMITS.resting),
     watching,
+    following: following
+      .sort((a, b) => b.week.localeCompare(a.week) || a.id.localeCompare(b.id))
+      .slice(0, RETRO_LIMITS.following)
+      .map((x) => x.id),
     ...(repo ? { repo } : {}),
     ...(delivery ? { delivery } : {}),
     ...(vizzy ? { vizzyHome: vizzy } : {}),

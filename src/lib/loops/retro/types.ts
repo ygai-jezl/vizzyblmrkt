@@ -196,6 +196,12 @@ export const RETRO_LIMITS = {
   restCells: 3,
   /** Tasks `held_off` follows. */
   watching: 30,
+  /**
+   * Cards added to Work whose task the retro still follows up, by action id: a task is followed for
+   * LOOP_RULES.followWeeks from its look start, which can come weeks after the card, so about 34
+   * weeks of cards at up to 3 a week, apart from the 36 newest outcomes.
+   */
+  following: 104,
   /** Reverts listed by number. */
   revertsListed: 5,
   /** Failing check names kept: the top 5 plus every name an open or added task follows. */
@@ -474,6 +480,8 @@ export const RetroEntrySchema = z
     followUpsMore: Count,
     resting: z.array(RetroRestSchema).max(RETRO_LIMITS.resting),
     watching: z.array(RetroWatchSchema).max(RETRO_LIMITS.watching),
+    /** The cards added to Work whose task is still followed up, by action id, newest first: read again by id next week. */
+    following: z.array(AgentActionIdSchema).max(RETRO_LIMITS.following).optional(),
     repo: RetroRepoSchema.optional(),
     delivery: RetroDeliverySchema.optional(),
     vizzyHome: RetroVizzyHomeSchema.optional(),

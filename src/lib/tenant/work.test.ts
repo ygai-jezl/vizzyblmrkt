@@ -523,7 +523,7 @@ describe("a brand moving to another organisation", () => {
     expect(await listTaskDecisions(ORG, "us", secret.task.id, stores)).toEqual([expect.objectContaining({ decision: expect.objectContaining({ question: "Raise prices?" }) })]);
     expect(rowsOf(us).filter((x) => x.taskId === mine.task.id).every((x) => x.organisationId === OTHER_ORG)).toBe(true);
     const theirs = await listWorkLog(OTHER_ORG, { from: "2026-11-01T00:00:00.000Z", to: "2026-12-01T00:00:00.000Z" }, stores);
-    expect(theirs.rows.some((x) => x.taskId === secret.task.id)).toBe(false);
+    expect(theirs.rows.some((x) => "taskId" in x && x.taskId === secret.task.id)).toBe(false);
   });
 
   const flaky = (db: FakeFirestore, failOn: number) => flakyFirestore(db, { failOn });

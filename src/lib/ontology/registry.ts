@@ -1629,28 +1629,32 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "loop_lane",
     name: "Learning lane bookkeeping",
     description:
-      "The learning loops lane's own bookkeeping for this copy of YouGrow: where its page through the brands has got to, how many brands there are, how many learner calls it made today, and one mark per organisation, so an organisation with several brands counts once in the counts across brands. A mark holds its newest week only: the cells it is already counted in and the outputs counted so far against the cap.",
+      "The learning loops lane's own bookkeeping for this copy of YouGrow: where its page through the brands has got to, how many brands there are, how many learner calls it made today, and one mark per organisation, so an organisation with several brands counts once in the counts across brands. A mark holds its newest week only: the cells it is already counted in and the outputs counted so far against the cap. With the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6), one `retro` document says where the retro writes (the home organisation and brand, and the user id of the owner who runs the copy and picked it), the branch an operator picked, the last week written, the picks of a run in flight and its tries; Settings › Loops reads it for the people who run the copy.",
     place: "platform",
     status: "built",
     madeBy: [],
     home: "control",
-    personal: "none",
+    personal: "team",
     stores: [
       control(
         "loop_lane",
         "src/lib/tenant/loopLane.ts",
-        "the `lane` document, whose cursor is the last brand id the lane visited, and one mark per organisation (`o:<organisationId>`, or `o:t:<tenantId>` for a brand with no organisation), each under the one map `d`; a mark is replaced by its organisation's next week, and nothing on screen reads it",
-        "the control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and no people and no words",
+        "the `lane` document, whose cursor is the last brand id the lane visited, one mark per organisation (`o:<organisationId>`, or `o:t:<tenantId>` for a brand with no organisation), and the weekly retro's `retro` document, each under the one map `d`; a mark is replaced by its organisation's next week and nothing on screen reads it, and Settings › Loops reads the `retro` document for operators only",
+        "the control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and the `retro` document one organisation and brand id and one team member's user id, with no addresses, no words and no counts",
       ),
     ],
-    links: [],
+    links: [
+      { to: "organisation", via: "a mark's id, and the retro document's home.organisationId", many: true },
+      { to: "brand", via: "the cursor, a brand's own mark, and the retro document's home.brandId", many: true },
+      { to: "member", via: "the retro document's home.setBy, the owner who picked where the retro writes, as a user id", many: false },
+    ],
     events: [],
     erase: {
-      gap: "a mark is meant to go with its organisation, and a brand's own mark with its brand, but no path deletes either: organisations are never deleted and no path deletes a whole brand. Each mark holds one week, replaced by the next",
+      gap: "a mark is meant to go with its organisation, and a brand's own mark with its brand, but no path deletes either: organisations are never deleted and no path deletes a whole brand. Each mark holds one week, replaced by the next. The retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home",
     },
-    export: { none: NOT_PERSONAL },
+    export: { gap: "the retro document's one team member id stays as an id, with no export by team member; the people who run the copy read it on Settings › Loops" },
     search: { none: "the lane's own bookkeeping" },
-    numbers: { none: "the lane's own bookkeeping: a cursor and one mark per organisation, with no meaning to count" },
+    numbers: { none: "the lane's own bookkeeping: a cursor, one mark per organisation and where the weekly retro writes, with no meaning to count" },
   },
   {
     id: "fleet_cell",
@@ -1676,7 +1680,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     export: { none: "counts across organisations, with no brand's or person's own data" },
     search: { none: "counts, read by the people who run the copy" },
     numbers: {
-      gap: "counts across brands are read by the people who run the copy: a brand's agent works through brand-locked tools and never reads across brands, and no operator agent path exists yet; Work's Used counts are to reach get_work, and the company retro (learning loops step 6) is to add an operator path",
+      gap: "read in words by the people who run the copy, through the weekly retro, with counts under 10 organisations left in the Loops section. get_retro gives Vizzy the retro without these counts, in the brand it writes into; a Work key never reads it. A brand's agent otherwise works through brand-locked tools and never reads across brands, and Work's Used counts are to reach get_work",
     },
   },
   {
@@ -2103,10 +2107,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "work_task",
     name: "Work task",
     description:
-      "One task on an organisation's Work list (ADR-0020): anything the business has to do, at any stage of the Path. It holds a title, a description and notes, a status (To do, In progress, Waiting, Done or Dropped), a stage, Must have, the brand it names or none for the whole business, free links, typed links (a pull request, a switch, an idea, a loop line or a plan), the tasks blocking it, one check, how the team will know it worked (with the kind the rule or Vizzy proposed beside the one chosen), where it came from (a person, an import, a Vizzy suggestion and its evidence) and its last 20 changes. With the delivery line on (ADR-0038), a task that links a GitHub pull request also keeps what Work read from GitHub about it (its number, title, state, branch, commit ids and check counts, never its description, comments, author or code), where its code is in this copy, and the switches it names as this copy reads them; a title is cleared 30 days after access to its pull request ends. Numbered per organisation by a counter in the control plane. Kept in the regional database of the brand it names, or for a whole business task of the brand it was added from, and never moved; the list reads every provisioned region by organisationId. Written only through `src/lib/tenant/work.ts`, each change with its log row in the same transaction.",
+      "One task on an organisation's Work list (ADR-0020): anything the business has to do, at any stage of the Path. It holds a title, a description and notes, a status (To do, In progress, Waiting, Done or Dropped), a stage, Must have, the brand it names or none for the whole business, free links, typed links (a pull request, a switch, an idea, a loop line or a plan), the tasks blocking it, one check, how the team will know it worked (with the kind the rule, Vizzy or the weekly retro proposed beside the one chosen), where it came from (a person, an import, a Vizzy suggestion and its evidence, or with the weekly retro on, a card the people who run the copy added from it, whose evidence keeps only task, log row and pull request refs) and its last 20 changes. With the delivery line on (ADR-0038), a task that links a GitHub pull request also keeps what Work read from GitHub about it (its number, title, state, branch, commit ids and check counts, never its description, comments, author or code), where its code is in this copy, and the switches it names as this copy reads them; a title is cleared 30 days after access to its pull request ends. Numbered per organisation by a counter in the control plane. Kept in the regional database of the brand it names, or for a whole business task of the brand it was added from, and never moved; the list reads every provisioned region by organisationId. Written only through `src/lib/tenant/work.ts`, each change with its log row in the same transaction.",
     place: "company",
     status: "built",
-    madeBy: ["vizzy_chat", "work_check_due", "work_measure_kind", "work_delivery"],
+    madeBy: ["vizzy_chat", "work_check_due", "work_measure_kind", "work_delivery", "retro_pick", "retro_measure"],
     home: "organisation",
     personal: "team",
     stores: [
@@ -2126,7 +2130,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "organisation", via: "organisationId", many: false },
       { to: "brand", via: "brandId (none for a whole business task), and addedFrom", many: false },
       { to: "idea", via: "ideaId when it became an idea, and its idea typed links", many: true },
-      { to: "agent_action", via: "origin.agentActionId, on a task added from a Vizzy suggestion", many: false },
+      { to: "agent_action", via: "origin.agentActionId, on a task added from a Vizzy suggestion, a coding agent's or a weekly retro card", many: false },
       { to: "work_log", via: "work_log.taskId: its change, check and decision rows", many: true },
       { to: "member", via: "origin.by, a measure's and a check's setBy, and who on each recent change, as user ids", many: true },
       { to: "work_task", via: "blockedBy, and an after_task check", many: true },
@@ -2152,15 +2156,15 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "work_log",
     name: "Work log",
     description:
-      "The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.",
+      "The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), and with the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6) one entry a week in the home organisation, written by the system for the people who run the copy only (what it read, the lines and up to 3 suggestions, how the team took earlier ones and what they led to, with counts across brands under 10 organisations said as fewer than 10, people kept as ids and named when read, and from the repo only pull request numbers, the branch and failing check names), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.",
     place: "company",
     status: "built",
-    madeBy: ["vizzy_chat", "work_delivery"],
+    madeBy: ["vizzy_chat", "work_delivery", "retro_pick"],
     home: "organisation",
     personal: "team",
     stores: [
       side("work_log", WORK, {
-        note: "append only, read by (organisationId, at) for a day and by equality on organisationId with taskId and kind for one task, in every provisioned region; no ttlAt, and not in the time to live setup",
+        note: "append only, read by (organisationId, at) for a day and by equality on organisationId with taskId and kind for one task, in every provisioned region; no ttlAt, and not in the time to live setup; a weekly retro entry's `retro` body is exempt from indexing and read only by id",
         residencyGap: "rows about a whole business task are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands",
       }),
     ],
@@ -2171,15 +2175,15 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "member", via: "source.who and a decision's chosen.by, as user ids", many: true },
       { to: "agent_action", via: "the draft a person saved it from (draft_work_log, draft_work_decision): the draft's target is the row's id", many: false },
     ],
-    events: ["work.task_added", "work.task_changed", "work.logged", "work.checked", "work.decided", "work.delivered"],
+    events: ["work.task_added", "work.task_changed", "work.logged", "work.checked", "work.decided", "work.delivered", "work.retro"],
     erase: {
       paths: [brandPath("eraseOrganisationWork", WORK, "rows are kept until the organisation's Work is erased, with no time to live: an empty organisation id taken up again starts with no log")],
       gaps: [
         "no path deletes an organisation, so its log is kept for its life",
-        "member ids in source and in a decision's chosen.by stay as ids after the member leaves, as settings history does",
+        "member ids in source, in a decision's chosen.by and in a weekly retro entry's lines stay as ids after the member leaves, as settings history does",
       ],
     },
-    export: { gap: "team member ids in source and chosen.by stay as ids, with no export by team member; the team reads its log on Work" },
+    export: { gap: "team member ids in source, chosen.by and a retro entry's lines stay as ids, with no export by team member; the team reads its log on Work" },
     search: { none: "found on Work's Log and by Vizzy's get_work" },
     numbers: { none: "a log holds what people wrote and what changed; the counts the loops take from it have no meanings yet" },
   },
@@ -3228,7 +3232,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "agent_action",
     name: "Agent action",
     description:
-      "One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired). Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts; a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). With voice chat insights on (VOICE_INSIGHTS_ENABLED, ADR-0032), a value someone stated in a sign-up voice chat AI read becomes a field suggestion here, asked by the system for the tick or by the admin who pressed Sum up this chat, with a voice_chat signal naming the sign-up; the person's page and Review name the launch it came from, never what was said. Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.",
+      "One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired). Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it, and so do the weekly retro's (agent retro, action work_task.retro, LOOPS_RETRO_ENABLED), up to 3 a week in the home brand for the people who run the copy, whose evidence names cells across brands and registry lines by id only, never a count; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts; a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). With voice chat insights on (VOICE_INSIGHTS_ENABLED, ADR-0032), a value someone stated in a sign-up voice chat AI read becomes a field suggestion here, asked by the system for the tick or by the admin who pressed Sum up this chat, with a voice_chat signal naming the sign-up; the person's page and Review name the launch it came from, never what was said. Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.",
     place: "partner_agent",
     status: "built",
     madeBy: [
@@ -3254,6 +3258,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "paste_fields",
       "loop_learn",
       "voice_insights",
+      "retro_pick",
+      "retro_measure",
     ],
     home: "brand",
     personal: "people",

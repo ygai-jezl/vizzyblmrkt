@@ -114,6 +114,7 @@ export type ReviewKind =
   | "work_check"
   | "work_ready"
   | "work_suggestion"
+  | "work_retro"
   | "work_agent"
   | "raise_followup"
   | "paste_batch"
@@ -143,7 +144,8 @@ export interface ReviewItem {
   /**
    * A Work row's buttons (WORK_ENABLED): a check's read or Done and Tomorrow, Start, or a
    * suggestion's Add to Work, Edit then add and Dismiss; with WORK_KEYS_ENABLED also a coding
-   * agent's plan ask, drafted decision or suggestion, a Work key about to expire, and a hook to update.
+   * agent's plan ask, drafted decision or suggestion, a Work key about to expire, and a hook to
+   * update; with LOOPS_RETRO_ENABLED, for the people who run the copy, a weekly retro card.
    */
   work?: WorkReviewPayload;
   /** The weekly strategy check's row: Dismiss beside the link (admins only). */
@@ -272,6 +274,12 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: "From your log, your numbers and the stage you're in. Nothing goes on the list until someone adds it, as written or edited.",
     from: ["vizzy_chat"],
   },
+  work_retro: {
+    title: "From the weekly retro",
+    description: "What this copy's weekly retro found, for the people who run it. Nothing goes on the list until someone adds it, as written or edited.",
+    // LOOPS_RETRO_ENABLED, learning loops step 6: up to 3 a week, shown only to the people LOOPS_OPERATOR_EMAILS names.
+    from: ["retro_pick", "retro_measure"],
+  },
   work_agent: {
     title: WORK_REVIEW_COPY.fromYourAgents,
     description:
@@ -335,6 +343,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "data_signal",
   "content_refresh",
   "work_suggestion",
+  "work_retro",
   "agent_draft",
   "translation_check",
   "page_translation",

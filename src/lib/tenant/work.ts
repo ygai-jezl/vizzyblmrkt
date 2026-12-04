@@ -588,7 +588,7 @@ export async function appendWorkLog(rows: ReadonlyArray<NewWorkLogRow & { id?: s
         const tasks = [...new Set(list.filter((r) => r.kind === "decision").map((r) => r.taskId!))];
         for (const taskId of tasks) {
           const snap = await txn.get(taskRef(store, taskId));
-          const orgs = new Set(list.filter((r) => r.taskId === taskId).map((r) => r.organisationId));
+          const orgs = new Set(list.filter((r) => "taskId" in r && r.taskId === taskId).map((r) => r.organisationId));
           if (!snap.exists || orgs.size !== 1 || snap.data()?.[ORG_FIELD] !== [...orgs][0]) invalid("log:a decision's task is in its region and organisation");
         }
         for (const r of list) stageRow(txn, store, r);

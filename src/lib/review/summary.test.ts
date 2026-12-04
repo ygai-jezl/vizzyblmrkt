@@ -886,7 +886,7 @@ describe("the choices each Review section shows", () => {
     expect(REVIEW_SECTIONS.content_hub.from).toEqual(["content_hub", "blog_write", "ebook", "blog_refresh"]);
   });
 
-  it("names Work's sections by the rule or the chat behind them, checks, From your coding agents and Ready to start after AI lines and Vizzy's tasks before its drafts", () => {
+  it("names Work's sections by the rule or the chat behind them, checks, From your coding agents and Ready to start after AI lines, and Vizzy's tasks then the weekly retro's before its drafts", () => {
     expect(REVIEW_SECTIONS.work_check.from).toEqual(["work_check_due"]);
     expect(REVIEW_SECTIONS.work_ready.from).toEqual(["work_ready"]);
     expect(REVIEW_SECTIONS.work_suggestion.from).toEqual(["vizzy_chat"]);
@@ -894,7 +894,14 @@ describe("the choices each Review section shows", () => {
     expect(REVIEW_SECTIONS.work_agent.title).toBe("From your coding agents");
     expect(REVIEW_SECTIONS.work_agent.from).toBeNull();
     expect(REVIEW_ORDER.slice(0, 4)).toEqual(["ai_line", "work_check", "work_agent", "work_ready"]);
-    expect(REVIEW_ORDER.indexOf("work_suggestion")).toBe(REVIEW_ORDER.indexOf("agent_draft") - 1);
+    // The weekly retro (learning loops step 6): right after Tasks Vizzy suggests, by its two rules.
+    expect(REVIEW_SECTIONS.work_retro).toEqual({
+      title: "From the weekly retro",
+      description: "What this copy's weekly retro found, for the people who run it. Nothing goes on the list until someone adds it, as written or edited.",
+      from: ["retro_pick", "retro_measure"],
+    });
+    expect(REVIEW_ORDER.indexOf("work_retro")).toBe(REVIEW_ORDER.indexOf("work_suggestion") + 1);
+    expect(REVIEW_ORDER.indexOf("agent_draft")).toBe(REVIEW_ORDER.indexOf("work_retro") + 1);
     expect(new Set(REVIEW_ORDER).size).toBe(Object.keys(REVIEW_SECTIONS).length);
   });
 });
@@ -1266,7 +1273,7 @@ describe("Work and the board's follow-ups together (WORK_ENABLED and RAISE_FOLLO
       expect(items.filter((i) => i.followUp).map((i) => i.kind)).toEqual(["raise_followup"]);
       expect(items.filter((i) => i.work).map((i) => i.kind).sort()).toEqual(["work_check", "work_ready", "work_suggestion"]);
     }
-    expect(REVIEW_ORDER.filter((k) => k === "raise_followup" || k.startsWith("work_"))).toEqual(["work_check", "work_agent", "work_ready", "work_suggestion", "raise_followup"]);
+    expect(REVIEW_ORDER.filter((k) => k === "raise_followup" || k.startsWith("work_"))).toEqual(["work_check", "work_agent", "work_ready", "work_suggestion", "work_retro", "raise_followup"]);
     expect(await countReview(nina, { lifecycle: false, now: 1_000 }, db)).toBe(4);
     expect(await countReview(theo, { lifecycle: false, now: 1_000 }, db)).toBe(4);
   });

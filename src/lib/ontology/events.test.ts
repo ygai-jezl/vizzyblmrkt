@@ -35,6 +35,7 @@ import type { ContactPersonId } from "./person";
 import type { StoredEvent } from "@/lib/types/ontologyEvent";
 import { deterministicEventId } from "@/lib/crm/identifiers";
 import { WORK_LOG_KINDS, WorkLogRowSchema, type WorkLogRow } from "@/lib/work/types";
+import { retroEntry } from "@/lib/loops/retro/testing/entry";
 
 const PERSON = deterministicContactId("ten_demo", "ada@example.com") as ContactPersonId;
 
@@ -405,13 +406,20 @@ describe("fromWorkLog", () => {
       after: "merged",
       detail: { pr: { provider: "github", repo: "acme/yougrow", number: 118 }, sha: "f".repeat(40), githubAt: base.at },
     },
+    {
+      ...base,
+      kind: "retro",
+      brandId: null,
+      source: { who: { kind: "system", id: null }, tool: "loops_retro", session: null },
+      retro: retroEntry(),
+    },
   ];
 
   it("maps every kind of row, each one a valid row, to a work kind the envelope has and never stores", () => {
     for (const r of rows) expect(WorkLogRowSchema.safeParse(r).success, r.kind).toBe(true);
     expect(new Set(rows.map((r) => r.kind))).toEqual(new Set(WORK_LOG_KINDS));
     const kinds = rows.map((r) => fromWorkLog(r).kind);
-    expect(kinds).toEqual(["work.logged", "work.task_added", "work.task_changed", "work.checked", "work.decided", "work.delivered"]);
+    expect(kinds).toEqual(["work.logged", "work.task_added", "work.task_changed", "work.checked", "work.decided", "work.delivered", "work.retro"]);
     for (const k of kinds) {
       expect(EVENT_KINDS).toContain(k);
       expect(isStoredEventKind(k)).toBe(false);
@@ -423,6 +431,20 @@ describe("fromWorkLog", () => {
     expect(e).toMatchObject({ kind: "work.delivered", source: { system: "app" }, refs: { organisationId: "org_ten_lumen", brandId: "ten_lumen", taskId: TASK } });
     expect(e.properties).toEqual({ moment: "merged", before: "open", after: "merged" });
     expect(JSON.stringify(e)).not.toMatch(/acme|yougrow|118|ffffffff/);
+  });
+
+  it("says a weekly retro entry by its week and how many lines and suggestions only, with or without its body", () => {
+    const row = rows[6]!;
+    const e = fromWorkLog(row);
+    expect(e).toMatchObject({ kind: "work.retro", source: { system: "app" }, actor: { type: "system", id: null }, refs: { organisationId: "org_ten_lumen" } });
+    expect(e.refs).toEqual({ organisationId: "org_ten_lumen" });
+    expect(e.properties).toEqual({ week: "2027-W18", lines: 1, suggested: 1 });
+    // No words, no person, no count across brands.
+    expect(JSON.stringify(e)).not.toMatch(/Edit mode|uid_nina|7919|fewer/);
+    // The Log's lean reads leave the body out: the event still says an entry was written.
+    const { retro: _body, ...lean } = row as WorkLogRow & { retro?: unknown };
+    expect(WorkLogRowSchema.safeParse(lean).success).toBe(true);
+    expect(fromWorkLog(lean as WorkLogRow).properties).toEqual({ week: null, lines: null, suggested: null });
   });
 
   it("names no person, keeps the task, brand and organisation in refs, and says who did it", () => {

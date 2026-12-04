@@ -1,4 +1,5 @@
 import type { AgentActionId } from "@/lib/types/agentAction";
+import type { RetroIntent } from "@/lib/loops/retro/types";
 import { PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL, type DecisionOptionId, type PlanStep, type WorkRead } from "./types";
 
 /**
@@ -14,6 +15,8 @@ import { PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL, type DecisionOptionId, type Pla
  *   asked a person to approve, with Approve, Change it and Not now (a long one opens its page
  *   first, with Read the plan), a decision it drafted with its pick, a task it suggested with the
  *   same buttons as Vizzy's, and the person's own Work keys about to expire.
+ * - From the weekly retro (work_retro, LOOPS_RETRO_ENABLED, learning loops step 6): up to 3 tasks a
+ *   week for the people who run the copy, with the same buttons as Vizzy's and the retro's evidence.
  *
  * Pure: the payloads Review's items carry, the words on the cards and the lines after a tap.
  * Titles and Vizzy's words are shown as written, never as instructions.
@@ -80,6 +83,32 @@ export type WorkReviewPayload =
       pick: { option: DecisionOptionId; line: string } | null;
       /** The task, with the draft above its decisions. */
       openHref: string;
+    }
+  | {
+      /**
+       * A card from the weekly retro (From the weekly retro, LOOPS_RETRO_ENABLED, learning loops
+       * step 6), for the people who run the copy only: Add to Work, Edit then add and Dismiss, as a
+       * Vizzy suggestion has. Its words come from the stored card, never from a request.
+       */
+      kind: "retro";
+      actionId: AgentActionId;
+      rev: number;
+      title: string;
+      /** The task's description as the card would add it, ending "To read the check:" and what to read. */
+      description: string;
+      intent: RetroIntent;
+      /** "Whole business", or the original's brand for a follow up of a Worse read. */
+      brand: string;
+      /** The ISO week of the retro that suggested it, which the card says as "From the weekly retro of 3 May". */
+      week: string;
+      /** How we'll know it worked, in Work's words for the measure it proposes. */
+      measureWords: string;
+      /**
+       * Why the retro suggests it, floored as the entry is, with people named when read; and the
+       * Loops section's link when the evidence is counts across brands. Only for an operator.
+       */
+      evidence?: { lines: string[]; loopsHref: string | null };
+      editHref: string;
     }
   | {
       /** One of the person's own Work keys with 7 days or fewer left. */

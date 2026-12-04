@@ -4,15 +4,23 @@ import type { DocRefLike, FirestoreLike, TransactionLike } from "./types";
 import { LaneDocSchema, LaneMarkSchema, type LaneDoc, type LaneMark } from "@/lib/types/loopLane";
 
 /**
- * The loops lane's control plane bookkeeping (`loop_lane`, learning loops steps 4 and 5). It is
+ * The loops lane's control plane bookkeeping (`loop_lane`, learning loops steps 4 to 6). It is
  * the copy's own, not any brand's, so it lives in the control plane `(default)` database for every
- * region and is read and written only by the lane (src/lib/loops/tick.ts):
+ * region and is written only by the lane (src/lib/loops/tick.ts) and, for the retro document, by
+ * an operator's Settings › Loops:
  *
  * - the `lane` document (step 4): the lane's cursor through the brands, the brand count its page
  *   size follows, and the learner calls made today across the copy;
  * - one mark per organisation (step 5): `o:<organisationId>`, or `o:t:<tenantId>` for a brand with
  *   no organisation, so an organisation with several brands counts once in each cell across brands
- *   (`fleet_cells`, ./fleetCells.ts). A mark holds its newest week only. Nothing on screen reads it.
+ *   (`fleet_cells`, ./fleetCells.ts). A mark holds its newest week only. Nothing on screen reads it;
+ * - the `retro` document (step 6, LOOPS_RETRO_ENABLED, RetroLaneDocSchema in
+ *   src/lib/loops/retro/types.ts): where the weekly retro writes (the home organisation and brand,
+ *   and the user id of the owner who runs the copy and picked it), the branch an operator picked,
+ *   the last week written, the picks of a run in flight and its tries. Settings › Loops reads it,
+ *   for the people who run the copy only. No addresses, no words and no counts. Setting, changing
+ *   or losing the home clears the picks, the last week and the tries, so nothing carries from one
+ *   home to the next.
  *
  * Every mark id is built here from the brand's own record as the lane read it from the registry,
  * never from a request. A mark is erased with its organisation, and a brand's own mark with its

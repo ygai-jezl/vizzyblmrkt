@@ -51,10 +51,10 @@ import { listPublishers } from "./store";
  */
 
 /**
- * How close in meaning an article must be to answer the question: MIN_SIM's brand search value in
- * src/lib/competitors/planning.ts (0.66, measured with scripts/measure-question-dupes.ts, ADR-0025),
- * the cut-off competitorArticlesAnswering uses there. Publisher articles are only ever in brand search,
- * so its value for brand_map_vectors never applies. press.test.ts keeps the two the same.
+ * How close in meaning an article must be to answer the question: MIN_SIM in
+ * src/lib/competitors/planning.ts (0.66, measured on brand search with
+ * scripts/measure-question-dupes.ts, ADR-0025), the cut-off competitorArticlesAnswering uses there.
+ * Publishers may not import planning.ts (eslint.config.mjs), so press.test.ts keeps the two the same.
  */
 export const PRESS_SIM = 0.66;
 /** Their articles on one question read for what they say, at most. */

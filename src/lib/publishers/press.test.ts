@@ -105,7 +105,7 @@ afterEach(() => {
 
 describe("what the press says on a question (PUBLISHER_SOURCES_ENABLED)", () => {
   it("answers at the cut-off competitor articles answer at, on brand search", () => {
-    expect(PRESS_SIM).toBe(MIN_SIM.new);
+    expect(PRESS_SIM).toBe(MIN_SIM);
   });
 
   it("is off unless the switch and the ones it needs are on: nothing is looked at or fetched", async () => {

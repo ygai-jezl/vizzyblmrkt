@@ -102,7 +102,7 @@ export function fullRetroEntry(limits: {
       taskId: TASK,
       edited: many(10, () => "f".repeat(24)),
     })),
-    followUps: many(limits.followUps, (i) => ({ taskId: TASK, ref: 999_999, key: key(i), from: "2027-04-21", was: { share: 0.123456789 }, now: { n: 1_000_000_000 }, call: "too_few" as const, words })),
+    followUps: many(limits.followUps, (i) => ({ taskId: TASK, ref: 999_999, key: key(i), from: "2027-04-21", was: { share: 0.123456789 }, now: { n: 1_000_000_000 }, call: "too_few" as const, words, repo: { name: "n".repeat(limits.checkName), pr: 2_147_483_647, before: { hits: 1_000_000_000, n: 1_000_000_000 }, after: { hits: 1_000_000_000, n: 1_000_000_000 } } })),
     followUpsMore: 1_000_000_000,
     resting: many(limits.resting, () => ({
       signal: "plan_stall" as const,

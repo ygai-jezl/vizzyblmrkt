@@ -183,6 +183,7 @@ export function heldOffSignals(input: { watching: readonly RetroWatch[]; tasks: 
         : `Roll out #${t.ref} ${t.title} here, or drop it. Merged on ${day}, and not in this copy yet.`
       : `#${t.ref}, in ${regionWords(t.region)}, ${h.how === "switch" ? `has been in this copy since ${day} with a switch off` : `merged on ${day} and isn't in this copy yet`}. Open it in ${input.brandNames.get(t.brandId ?? t.addedFrom) ?? `its brand in ${regionWords(t.region)}`} to follow it up.`;
     const refs: RetroRef[] = [{ kind: "work_task", ref: t.id }, ...h.prs.slice(0, 2).map((n) => ({ kind: "repo_pull" as const, ref: `github:${n}` }))];
-    return { signal: "held_off", family: "work", key: `held_off:${t.id}`, words: fitLine(words), refs, who: [], value: held.length, cells: [], fires: home } satisfies RetroSignal;
+    const card = home ? { card: { signal: "held_off" as const, task: { id: t.id, ref: t.ref, title: t.title, brandId: t.brandId, region: t.region }, how: h.how, since: h.since, switches: h.switches } } : {};
+    return { signal: "held_off", family: "work", key: `held_off:${t.id}`, words: fitLine(words), refs, who: [], value: held.length, cells: [], fires: home, ...card } satisfies RetroSignal;
   });
 }

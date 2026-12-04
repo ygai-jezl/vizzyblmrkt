@@ -62,11 +62,13 @@ describe("the signals", () => {
 
   it("propose whole measures whose reasons fit Work's proposed kind, by the retro", () => {
     for (const [signal, m] of Object.entries(RETRO_MEASURES) as Array<[RetroCardSignal, (typeof RETRO_MEASURES)[RetroCardSignal]]>) {
-      const reason = "reason" in m ? m.reason : m.fallback;
+      const reasons = "fallback" in m ? [m.reason, m.fallback] : [m.reason];
       const kind = m.kind === "runs_better" ? "runs_better" : "done";
-      expect(ProposedKindSchema.safeParse({ kind, reason, by: "retro" }).success, signal).toBe(true);
-      // Under 10 organisations a card names neither the kind nor the plan, so no reason does.
-      expect(reason, signal).not.toMatch(/Edit mode|Image style|Pro\b|Free\b/);
+      for (const reason of reasons) {
+        expect(ProposedKindSchema.safeParse({ kind, reason, by: "retro" }).success, signal).toBe(true);
+        // Under 10 organisations a card names neither the kind nor the plan, so no reason does.
+        expect(reason, signal).not.toMatch(/Edit mode|Image style|Pro\b|Free\b/);
+      }
     }
     expect(RETRO_MEASURES.plan_stall).toMatchObject({ what: "errors", days: LOOP_RULES.stallDays });
     expect(RETRO_MEASURES.lane_behind).toMatchObject({ what: "speed" });

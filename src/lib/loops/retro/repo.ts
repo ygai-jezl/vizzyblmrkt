@@ -216,6 +216,7 @@ export function repoSignals(input: { repo: RetroRepo; last: RetroRepo | null; pa
       value: n,
       cells: [],
       fires: true,
+      card: { signal: "checks_failing", name, branch: repo.branch, prs, merges: n },
     });
   }
   out.sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));

@@ -90,7 +90,14 @@ function readSignals(input: WorkWeekInput): RetroSignal[] {
     } else if (fromRetro(t)) {
       out.push({ ...base, signal: "read_worse", key: `read_worse:${t.id}`, words: fitLine(`#${t.ref} ${t.title} read Worse on ${day}. It came from the weekly retro, which follows it up.`), fires: false });
     } else {
-      out.push({ ...base, signal: "read_worse", key: `read_worse:${t.id}`, words: fitLine(`Follow up #${t.ref} ${t.title}: read Worse on ${day}.`), fires: true });
+      out.push({
+        ...base,
+        signal: "read_worse",
+        key: `read_worse:${t.id}`,
+        words: fitLine(`Follow up #${t.ref} ${t.title}: read Worse on ${day}.`),
+        fires: true,
+        card: { signal: "read_worse", task: { id: t.id, ref: t.ref, title: t.title, brandId: t.brandId, region: t.region }, day: r.day, measure: t.measure },
+      });
     }
   }
   // Wins, newest first: a title only from the home brand's region.

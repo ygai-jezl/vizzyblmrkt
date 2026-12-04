@@ -4,6 +4,7 @@ import { AgentActionIdSchema, DECLINE_WHY, SIGNAL_REF } from "@/lib/types/agentA
 import { ISO_WEEK_RE } from "@/lib/types/loopDay";
 import { HASH_RE, NAME_RE } from "@/lib/types/vizzyTrace";
 import { LOOP_RULES } from "../registry";
+import type { RetroCardFacts } from "./task";
 
 /**
  * The weekly retro's shapes (learning loops step 6, LOOPS_RETRO_ENABLED). Once a week the loops lane
@@ -31,7 +32,8 @@ import { LOOP_RULES } from "../registry";
  *   titles, descriptions, authors, file paths, commit ids or code.
  *
  * Pure: zod and plain data, so screens can use it in the browser. It imports nothing from
- * src/lib/work (whose log row holds this body) and nothing from src/lib/tenant.
+ * src/lib/work (whose log row holds this body) and nothing from src/lib/tenant; the one type it
+ * takes from task.ts (a card's facts) is erased when built.
  */
 
 // --- Signals and families ----------------------------------------------------------------------
@@ -350,6 +352,20 @@ export const RetroFollowUpSchema = z
     now: RetroValueSchema.nullable(),
     call: z.enum(RETRO_CALLS).optional(),
     words: oneLine(RETRO_LIMITS.words).min(1),
+    /**
+     * A checks_failing task's process check, the home organisation's own counts: the check's name,
+     * the task's own pull request when it merged (null counts from Done), and merges with the check
+     * failing out of merges, before and since. The task page's line says it from these.
+     */
+    repo: z
+      .object({
+        name: oneLine(RETRO_LIMITS.checkName).min(1),
+        pr: PrNumber.nullable(),
+        before: z.object({ hits: Count, n: Count }).strict(),
+        after: z.object({ hits: Count, n: Count }).strict(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type RetroFollowUp = z.infer<typeof RetroFollowUpSchema>;
@@ -565,4 +581,10 @@ export interface RetroSignal {
   cells: Array<RetroCell & { n: number }>;
   /** Whether it crosses its firing line this week (a card signal) or is a line only. */
   fires: boolean;
+  /**
+   * For a card signal that fires, the facts its task is built from (retroTask in task.ts): ids,
+   * refs, labels and the home organisation's own numbers, never a count across brands. A signal
+   * with none never becomes a card.
+   */
+  card?: RetroCardFacts;
 }

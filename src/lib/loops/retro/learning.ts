@@ -96,6 +96,8 @@ function stallSignals(w: WeekViews): RetroSignal[] {
           value: stuck,
           cells: [cell(row, w.week, `stuck.${step}.p.${p}`, stuck), cell(row, w.week, `st.${step}.p.${p}`, reached)],
           fires,
+          // The task's facts: whether the cell was under 10 organisations, never how many.
+          ...(fires ? { card: { signal: "plan_stall" as const, kind: row, plan: p, step, few: stuck < LOOP_RULES.cellOrgs } } : {}),
         });
       }
     }
@@ -133,6 +135,7 @@ function failingSignals(now: WeekViews, before: WeekViews | null): RetroSignal[]
       value: errNow,
       cells: [c, cell(row, before.week, "refused.error", errBefore)],
       fires: true,
+      card: { signal: "learner_failing", kind: row, few: errNow < LOOP_RULES.cellOrgs },
     });
   }
   return out;
@@ -158,6 +161,7 @@ function stampSignals(w: WeekViews): RetroSignal[] {
         value: 1 - coverage,
         cells,
         fires: true,
+        card: { signal: "stamps_lost", kind: row },
       });
     } else if (LEARNING_ROWS.includes(row)) {
       out.push({ signal: "kind_week", family: "learning", key: `kind_week:${row}`, words: fitLine(`${label}: ${percentWords(coverage)} of saves kept their stamp this week.`), refs: lineRef(row), who: [], value: 1 - coverage, cells, fires: false });
@@ -184,6 +188,7 @@ function laneSignal(now: WeekViews, before: WeekViews | null): RetroSignal[] {
       value: notVisited,
       cells,
       fires: true,
+      card: { signal: "lane_behind" },
     },
   ];
 }

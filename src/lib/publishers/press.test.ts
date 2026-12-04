@@ -6,7 +6,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { BlogBriefSchema, BlogPressSchema } from "@/lib/types/contentPlan";
 import { publisherArticleId } from "@/lib/types/publisher";
 import { indexPublisherArticle } from "./articleIndex";
-import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, isPress, originalMeta, pressOn, sentenceWith, type PressDeps } from "./press";
+import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, figureTokens, isPress, originalMeta, pressOn, saysTheSame, sentenceWith, type PressDeps } from "./press";
 
 /**
  * The press in the article (PUBLISHER_SOURCES_ENABLED), on made-up publishers writing about knees for
@@ -270,6 +270,37 @@ describe("reading an original", () => {
     expect(sentenceWith(text, "62%", "clicking knees with no pain")).toBe("Of people with clicking knees, 62% reported no pain.");
     expect(sentenceWith(text, "1 in 4", "knees")).toBeNull();
     expect(sentenceWith(text, "", "knees")).toBeNull();
+  });
+
+  it("never takes bare digits for the figure: its unit and currency must match, and the sentence must say the same", () => {
+    // The three a review found: a percentage, a multiple and a time each matched another number.
+    expect(sentenceWith("Last year the firm now runs 40 offices worldwide.", "40%", "share of firms that track AI answers")).toBeNull();
+    expect(sentenceWith("Our team of 3 engineers built it in a week.", "3x", "how much faster teams ship")).toBeNull();
+    expect(sentenceWith("Revenue hit $5 million last year.", "5 minutes", "time it takes to set up")).toBeNull();
+    // The same figure, with its unit, in a sentence about something else: not it either.
+    expect(sentenceWith("In 2026, 40% of the budget went on travel and meals.", "40%", "share of firms that track AI answers")).toBeNull();
+    // Real matches still pass, with their unit written either way.
+    expect(sentenceWith("Teams using it ship features 3x faster than before.", "3x", "how much faster teams ship features")).toBe("Teams using it ship features 3x faster than before.");
+    expect(sentenceWith("Firms that track AI answers: 40 percent of those surveyed.", "40%", "share of firms that track AI answers")).toBe("Firms that track AI answers: 40 percent of those surveyed.");
+    expect(sentenceWith("One study found 1 in 3 runners report knee pain each year.", "1 in 3", "runners who report knee pain")).toBe("One study found 1 in 3 runners report knee pain each year.");
+    // A ratio is never two numbers, and a number never a part of another.
+    expect(sentenceWith("About 13 runners in the group reported knee pain.", "1 in 3", "runners who report knee pain")).toBeNull();
+    expect(sentenceWith("About 30 runners in the group reported knee pain.", "30", "runners who report knee pain")).toBe("About 30 runners in the group reported knee pain.");
+    // A bare single digit says nothing on its own: never a figure to find.
+    expect(sentenceWith("About 3 runners in the group reported knee pain.", "3", "runners who report knee pain")).toBeNull();
+    expect(sentenceWith("About 30 runners in the group reported knee pain.", "3", "runners who report knee pain")).toBeNull();
+  });
+
+  it("reads each figure with its unit and currency, and a ratio as one", () => {
+    expect(figureTokens("$5 million in 5 minutes, up 3x and 40 percent, 1 in 3 of them, B2B and GA4")).toEqual([
+      { core: "1/3", unit: "ratio", currency: "" },
+      { core: "5", unit: "m", currency: "$" },
+      { core: "5", unit: "min", currency: "" },
+      { core: "3", unit: "x", currency: "" },
+      { core: "40", unit: "%", currency: "" },
+    ]);
+    expect(saysTheSame("Of them, 62% of people with clicking knees reported no pain.", "people with clicking knees who reported no pain")).toBe(true);
+    expect(saysTheSame("The firm now runs 40 offices worldwide.", "share of firms that track AI answers")).toBe(false);
   });
 
   it("reads its name, title and year from its own markup", () => {

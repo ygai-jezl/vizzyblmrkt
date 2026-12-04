@@ -1,7 +1,7 @@
 import { fetchHtml, mayFetch, robotsFor, type FetchDeps, type Robots } from "@/lib/competitors/fetch";
 import { groupByMeaning, type PointDeps } from "@/lib/competitors/points";
 import { decodeEntities } from "@/lib/competitors/titles";
-import { figureSet, wordingShared, wordsOf } from "@/lib/content/blog/figures";
+import { figureSet, normalizeFigure, wordingShared, wordsOf } from "@/lib/content/blog/figures";
 import { OLD_SOURCE_YEARS, oldFigureYears } from "@/lib/content/blog/freshness";
 import { htmlToText } from "@/lib/content/create/siteText";
 import { siteOf } from "@/lib/knowledge/site";
@@ -152,21 +152,96 @@ export function originalMeta(html: string, now = new Date()): { title: string; s
   return { title, siteName: metaContent(html, "og:site_name").slice(0, 120), year };
 }
 
+/** A number as a figure states it: its value, its unit and its currency, so "40%" is never "40 offices". */
+export interface FigureToken {
+  core: string;
+  unit: string;
+  currency: string;
+}
+
+const NUMBER = /\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g;
+/** "1 in 3", "2 out of 5": one figure, read as a ratio, never as two numbers. */
+const RATIO = /\b(\d+(?:\.\d+)?)\s+(?:in|out\s+of)\s+(\d+(?:\.\d+)?)\b/gi;
+const CURRENCY_BEFORE = /([$€£¥])\s?$/;
+/** Units read after a number, each as one spelling (as articleFigures reads %, x and scale, with times of day too). */
+const UNITS: ReadonlyArray<[RegExp, string]> = [
+  [/^\s?percentage\s+points?\b/i, "pp"],
+  [/^\s?(?:%|percent\b|per\s?cent\b)/i, "%"],
+  [/^(?:\s?(?:x\b|×|times\b)|-?\s?fold\b)/i, "x"],
+  [/^\s?(?:k\b|thousand\b)/i, "k"],
+  [/^\s?(?:m\b|mn\b|million\b)/i, "m"],
+  [/^\s?(?:bn\b|b\b|billion\b)/i, "bn"],
+  [/^\s?(?:tn\b|trillion\b)/i, "tn"],
+  [/^\s?(?:seconds?\b|secs?\b)/i, "s"],
+  [/^\s?(?:minutes?\b|mins?\b)/i, "min"],
+  [/^\s?(?:hours?\b|hrs?\b)/i, "h"],
+  [/^\s?days?\b/i, "d"],
+  [/^\s?weeks?\b/i, "w"],
+  [/^\s?months?\b/i, "mo"],
+  [/^\s?years?\b/i, "y"],
+];
+
 /**
- * The page's own sentence that holds every number of `figure`, the one sharing most of its wording
- * with `hint` (what the publication said the figure is about); null when no sentence holds it, so
- * the figure is not on the page. Pure.
+ * The figures in a text as tokens: each number with its unit and currency, and "N in M" as one ratio.
+ * A number that is part of a word or a name ("B2B", "GA4", "2nd") is none, as articleFigures reads
+ * them. Pure.
+ */
+export function figureTokens(text: string): FigureToken[] {
+  const out: FigureToken[] = [];
+  let rest = text ?? "";
+  rest = rest.replace(RATIO, (whole, a: string, b: string) => {
+    out.push({ core: `${normalizeFigure(a)}/${normalizeFigure(b)}`, unit: "ratio", currency: "" });
+    return " ".repeat(whole.length);
+  });
+  for (const m of rest.matchAll(NUMBER)) {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    if (/[A-Za-z_]/.test(rest[start - 1] ?? "")) continue;
+    const after = rest.slice(end, end + 24);
+    const unit = UNITS.find(([re]) => re.test(after))?.[1] ?? "";
+    if (!unit && /[A-Za-z_]/.test(rest[end] ?? "")) continue;
+    const currency = CURRENCY_BEFORE.exec(rest.slice(Math.max(0, start - 2), start))?.[1] ?? "";
+    out.push({ core: normalizeFigure(m[0]), unit, currency });
+  }
+  return out;
+}
+
+/** Words too common to say two sentences are about the same thing. */
+const COMMON = new Set(["with", "that", "this", "from", "have", "were", "they", "them", "their", "there", "what", "when", "which", "about", "into", "than", "then", "also", "more", "most", "said", "says", "found", "these", "those", "some", "over", "only", "just", "each", "such", "will", "would", "could", "been", "being", "while", "where", "other"].map((w) => w.slice(0, 5)));
+const meaningful = (text: string) => new Set([...wordsOf(text)].filter((w) => !COMMON.has(w) && !/^\d+$/.test(w)));
+
+/** At least this many words in common, and they are at least SAME_WORDING of the smaller side's words. */
+const MIN_SHARED_WORDS = 2;
+/** As research holds a web fact to its page (factWordedAs, 0.6), here sentence to sentence. */
+export const SAME_WORDING = 0.6;
+
+/** Whether a sentence on the original says what the publication said the figure is about. Pure. */
+export function saysTheSame(sentence: string, hint: string): boolean {
+  const a = meaningful(sentence);
+  const b = meaningful(hint);
+  const shared = [...a].filter((w) => b.has(w)).length;
+  return shared >= MIN_SHARED_WORDS && shared / Math.min(a.size, b.size) >= SAME_WORDING;
+}
+
+/**
+ * The page's own sentence that states `figure`: every one of its numbers with the same unit and
+ * currency ("40%" is never "40 offices", "5 minutes" never "$5 million"), worded as the publication
+ * described it (`hint`, its about and its quote: saysTheSame). A bare single digit with no unit is
+ * never a figure to find ("3" says nothing on its own). Of those that qualify, the one sharing most
+ * of the hint's wording. Null when none does: the figure is not on the page. Pure.
  */
 export function sentenceWith(text: string, figure: string, hint: string): string | null {
-  const wanted = [...figureSet(figure)];
+  const wanted = figureTokens(figure);
   if (!wanted.length) return null;
+  if (wanted.some((t) => !t.unit && !t.currency && /^\d$/.test(t.core))) return null;
+  const same = (x: FigureToken, y: FigureToken) => x.core === y.core && x.unit === y.unit && x.currency === y.currency;
   const sentences = text
     .split(/(?<=[.!?])\s+|\n+/)
     .map(one)
     .filter((s) => s.length >= 12 && s.length <= 600);
   const holding = sentences.filter((s) => {
-    const have = figureSet(s);
-    return wanted.every((f) => have.has(f));
+    const have = figureTokens(s);
+    return wanted.every((w) => have.some((h) => same(w, h))) && saysTheSame(s, hint);
   });
   if (!holding.length) return null;
   return holding.map((s, i) => ({ s, i, score: wordingShared(hint, wordsOf(s)) })).sort((a, b) => b.score - a.score || a.i - b.i)[0]!.s;

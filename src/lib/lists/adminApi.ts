@@ -29,6 +29,7 @@ import { closeListDraft, dismissListDraft, readListDraft } from "./drafts";
 import { addFromCard, decideMove, dismissCard, moveSuggestionsFor, readAddCard } from "./proposals";
 import { isAtRateLimit } from "@/lib/tenant/rateLimit";
 import { isListsVizzyEnabled } from "./flags";
+import { LIST_ERRORS } from "./words";
 
 /**
  * The lists routes' work (piece E, LISTS_ENABLED), after listsAdmin (the switch, same origin, a
@@ -81,6 +82,12 @@ async function team(ctx: TenantContext, db?: FirestoreLike): Promise<Array<{ id:
   return Object.entries(names)
     .map(([id, name]) => ({ id, name }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The plan's notice once a save found the brand at its lists in use (a save at the same moment took the room). */
+async function atLimit(ctx: TenantContext, deps: ListsDeps): Promise<ApiResult> {
+  const room = await roomForAList(ctx, deps.usage).catch(() => null);
+  return { status: 409, body: { error: "lists_limit", message: room && !room.ok ? room.message : LIST_ERRORS.lists_limit, used: room?.used ?? null, limit: room?.limit ?? null } };
 }
 
 function saved(r: ListSaveResult): ApiResult {
@@ -141,9 +148,11 @@ export async function createListRequest(ctx: TenantContext, raw: unknown, deps: 
       stages: body.data.stages,
       fields: body.data.fields,
       nowIso: deps.now?.().toISOString(),
+      maxInUse: room.limit,
     },
     deps.db,
   );
+  if (!r.ok && r.error === "lists_limit") return atLimit(ctx, deps);
   if (r.ok && body.data.draftId) await closeListDraft(ctx, body.data.draftId, r.list.key, { db: deps.db }).catch(() => false);
   return saved(r);
 }
@@ -188,11 +197,14 @@ export async function changeListRequest(ctx: TenantContext, listId: string, raw:
   if (d.archived === false) {
     const list = await readableList(ctx, listId, deps.db);
     if (!list) return NOT_FOUND;
+    let maxInUse: number | null = null;
     if (list.archivedAt) {
       const room = await roomForAList(ctx, deps.usage);
       if (!room.ok) return { status: 409, body: { error: "lists_limit", message: room.message, used: room.used, limit: room.limit } };
+      maxInUse = room.limit;
     }
-    return saved(await restoreList(ctx, listId, { nowIso }, deps.db));
+    const r = await restoreList(ctx, listId, { nowIso, maxInUse }, deps.db);
+    return !r.ok && r.error === "lists_limit" ? atLimit(ctx, deps) : saved(r);
   }
   if (d.object !== undefined) return { status: 400, body: { error: "object_fixed" } };
   const r = await changeList(ctx, listId, { version: d.version, label: d.name, description: d.description, stages: d.stages, fields: d.fields, nowIso }, deps.db);

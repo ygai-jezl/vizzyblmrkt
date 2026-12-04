@@ -47,6 +47,7 @@ export type ListDefinitionError =
   | "invalid_input"
   | "list_too_large"
   | "lists_too_large"
+  | "lists_limit"
   | "lists_full"
   | "not_found"
   | "list_changed"
@@ -63,6 +64,7 @@ export const LIST_DEFINITION_STATUS: Record<ListDefinitionError, number> = {
   invalid_input: 400,
   list_too_large: 400,
   lists_too_large: 409,
+  lists_limit: 409,
   lists_full: 409,
   not_found: 404,
   list_changed: 409,
@@ -150,7 +152,15 @@ export interface NewListInput {
   fields?: unknown;
   nowIso?: string;
   newId?: () => string;
+  /**
+   * The plan's lists in use (Free: 3; null or unset: no plan limit), counted again in the save's own
+   * plan step from the setting it commits on, so two saves at once can't both pass it.
+   */
+  maxInUse?: number | null;
 }
+
+/** Whether a brand already has `max` lists in use (no limit when null or unset). */
+const atPlanLimit = (items: readonly ListDefinition[], max: number | null | undefined) => typeof max === "number" && items.filter((l) => !l.archivedAt).length >= max;
 
 /** A name and what it is for, checked: 1 to 60 characters, and up to 280. */
 function nameAndPurpose(input: { label?: unknown; description?: unknown }): { ok: true; label?: string; description?: string | null } | { ok: false } {
@@ -195,7 +205,7 @@ export async function createList(ctx: TenantContext, input: NewListInput, db?: F
     list = shaped.list;
   }
   const made = list;
-  return save(ctx, (items) => ({ ok: true, items: [...items, made], list: made, message: `Made list ‘${made.label}’` }), nowIso, db);
+  return save(ctx, (items) => (atPlanLimit(items, input.maxInUse) ? { ok: false, error: "lists_limit" } : { ok: true, items: [...items, made], list: made, message: `Made list ‘${made.label}’` }), nowIso, db);
 }
 
 export interface ListChange {
@@ -348,7 +358,7 @@ export async function archiveList(ctx: TenantContext, listId: string, input: { v
 }
 
 /** Bring an archived list back into use (admins), within the 50 in use. The route checks the plan's allowance first. */
-export async function restoreList(ctx: TenantContext, listId: string, input: { nowIso?: string } = {}, db?: FirestoreLike): Promise<ListSaveResult> {
+export async function restoreList(ctx: TenantContext, listId: string, input: { nowIso?: string; maxInUse?: number | null } = {}, db?: FirestoreLike): Promise<ListSaveResult> {
   if (!isListId(listId)) return { ok: false, error: "not_found" };
   const nowIso = input.nowIso ?? new Date().toISOString();
   return save(
@@ -358,6 +368,7 @@ export async function restoreList(ctx: TenantContext, listId: string, input: { n
       if (i < 0) return { ok: false, error: "not_found" };
       const was = items[i]!;
       if (!was.archivedAt) return { ok: true, items, list: was, message: `Brought back list ‘${was.label}’`, unchanged: true };
+      if (atPlanLimit(items, input.maxInUse)) return { ok: false, error: "lists_limit" };
       const list: ListDefinition = { ...was, archivedAt: null, archivedBy: null, replacedBy: null, version: was.version + 1, changedAt: nowIso, changedBy: ctx.userId ?? null };
       return { ok: true, items: items.map((l, j) => (j === i ? list : l)), list, message: `Brought back list ‘${was.label}’`, archiving: true };
     },

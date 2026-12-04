@@ -175,6 +175,21 @@ describe("the lists routes", () => {
     expect((await one.PATCH(req(`/api/admin/lists/${first.key}`, "PATCH", { version: 2, archived: false }), p(first.key))).status).toBe(409);
   });
 
+  it("let only one of two lists made at the same moment past Free's 3", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    db.seed("tenants", "ten_A", { tenantName: "Loaf Lane", rootDomain: "loaflane.example.com", region: "us", status: "active", organisationId: "org_ten_A", orgPlan: "free", allowedOrigins: [], ownerId: "u_admin", createdAt: T0, updatedAt: T0 });
+    db.seed("organisations", "org_ten_A", { name: "Loaf Lane", plan: "free", planSince: T0, brandIds: ["ten_A"], ownerIds: ["u_admin"], createdBy: "backfill", createdAt: T0, updatedAt: T0 });
+    await makeList("blank");
+    await makeList("blank");
+    // Both read two in use before either saves.
+    const [a, b] = await Promise.all([index.POST(req("/api/admin/lists", "POST", { template: "blank" })), index.POST(req("/api/admin/lists", "POST", { template: "blank" }))]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    const refused = (a.status === 409 ? a : b).clone();
+    expect(await refused.json()).toMatchObject({ error: "lists_limit", message: FREE_NOTICE });
+    const { readListsSetting } = await import("@/lib/lists/definitions");
+    expect((await readListsSetting(admin as never, db)).items.filter((l) => !l.archivedAt)).toHaveLength(3);
+  });
+
   it("answer 429 past the rate limits", async () => {
     const list = await makeList();
     for (let i = 0; i < LIMITS.reads.burstLimit; i++) await board.GET(req(`/api/admin/lists/${list.key}/board`), p(list.key));

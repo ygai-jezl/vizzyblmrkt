@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { currentMembers } from "@/lib/audience/fields";
-import { queryToken } from "@/lib/crm/searchTokens";
 import { deterministicListEntryId } from "@/lib/crm/identifiers";
 import { currencyFor } from "@/lib/raise/pipeline/presets";
 import { teamMemberNames } from "@/lib/team/names";
@@ -23,7 +22,10 @@ import { isListEntryId, isListId, isRecordIdFor, LIST_LIMITS, LIST_TEMPLATE_KEYS
 import { FIELD_ID, OPTION_ID, RECORD_FIELD_OBJECTS, type RecordFieldObject } from "@/lib/types/recordField";
 import { roomForAList } from "./allowance";
 import { archiveList, changeList, createList, LIST_DEFINITION_STATUS, readableList, readableLists, restoreList, type ListSaveResult } from "./definitions";
-import { countsForLists, decodeCursor, entriesOfRecord, listCounts, readBoard, readTable, recordLabels, rowsOf, stagePage, type TableQuery } from "./read";
+import { countsForLists, decodeCursor, entriesOfRecord, FIND_READ, findRecords, listCounts, readBoard, readTable, recordLabels, rowsOf, stagePage, type TableQuery } from "./read";
+
+/** People or companies Add's Find shows. */
+const FIND_SHOWN = 20;
 import { ListSourceSchema, resolveSource } from "./sources";
 import { closeListDraft, dismissListDraft, readListDraft } from "./drafts";
 import { addFromCard, decideMove, dismissCard, moveSuggestionsFor, readAddCard } from "./proposals";
@@ -314,14 +316,10 @@ export async function findCandidatesRequest(ctx: TenantContext, listId: string, 
   if (await limited([[memberKey(ctx), LIMITS.reads]], deps.db)) return LIMITED;
   const list = await readableList(ctx, listId, deps.db);
   if (!list) return NOT_FOUND;
-  const token = queryToken(q.slice(0, 200));
-  if (!token) return { status: 200, body: { candidates: [] } };
+  const found = await findRecords(ctx, list.object, q, FIND_READ, deps.db);
+  if (!found) return { status: 200, body: { candidates: [] } };
   const repo = forTenant(ctx, deps.db);
-  const matches =
-    list.object === "person"
-      ? await repo.contacts.findFields(["sortKey"] as const, { where: [["searchTokens", "array-contains", token]], orderBy: [["sortKey", "desc"]], limit: 20 })
-      : await repo.companies.findFields(["updatedAt"] as const, { where: [["searchTokens", "array-contains", token]], orderBy: [["updatedAt", "desc"]], limit: 20 });
-  const ids = matches.map((m) => m.id);
+  const ids = found.slice(0, FIND_SHOWN).map((m) => m.id);
   const [labels, inList] = await Promise.all([
     recordLabels(ctx, list.object, ids, deps.db),
     Promise.all(ids.map((id) => repo.listEntries.getById(deterministicListEntryId(ctx.tenantId, list.key, id)))),
@@ -448,8 +446,10 @@ export async function entryEvents(ctx: TenantContext, list: ListDefinition, entr
 export async function recordListsRequest(ctx: TenantContext, object: RecordFieldObject, recordId: string, deps: ListsDeps = {}): Promise<ApiResult> {
   if (!isRecordIdFor(object, recordId)) return NOT_FOUND;
   if (await limited([[memberKey(ctx), LIMITS.reads]], deps.db)) return LIMITED;
-  const lists = await readableLists(ctx, {}, deps.db);
-  const rows = await entriesOfRecord(ctx, object === "person" ? { personId: recordId } : { companyId: recordId }, lists, deps.db);
+  // Archived lists too: they are still in them, shown marked archived and read only.
+  const all = await readableLists(ctx, { archived: true }, deps.db);
+  const lists = all.filter((l) => !l.archivedAt);
+  const rows = await entriesOfRecord(ctx, object === "person" ? { personId: recordId } : { companyId: recordId }, all, deps.db, { archived: true });
   const [people, suggestions] = await Promise.all([
     team(ctx, deps.db),
     // Vizzy's suggested moves for this person (LISTS_VIZZY_ENABLED): open ones, and confirmed ones to undo.
@@ -466,6 +466,7 @@ export async function recordListsRequest(ctx: TenantContext, object: RecordField
         stageAt: entry.stageAt,
         addedAt: entry.addedAt,
         values: entry.values ?? {},
+        archived: !!list.archivedAt,
       })),
       // The lists of this kind it could join, for Add to a list.
       lists: lists.filter((l) => l.object === object && !rows.some((r) => r.list.key === l.key)).map((l) => ({ id: l.key, name: l.label, stages: l.stage.options.filter((s) => !s.archivedAt) })),
@@ -498,7 +499,8 @@ export async function dismissDraftRequest(ctx: TenantContext, id: string, deps: 
 export async function readCardRequest(ctx: TenantContext, id: string, deps: ListsDeps = {}): Promise<ApiResult> {
   if (!isListsVizzyEnabled()) return VIZZY_OFF;
   if (!isAdmin(ctx)) return FORBIDDEN;
-  const card = await readAddCard(ctx, id, { db: deps.db, nowMs: deps.now?.().getTime() });
+  // The admin who opens it sees who a card about one person adds, read now.
+  const card = await readAddCard(ctx, id, { db: deps.db, nowMs: deps.now?.().getTime(), named: true });
   return card ? { status: 200, body: { card: card.view } } : { status: 404, body: { error: "card_gone" } };
 }
 

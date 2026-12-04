@@ -1,3 +1,5 @@
+import { LINKEDIN_KEY_PREFIX } from "./linkedin";
+import { signupPhoneKey as signupPhoneKeyOf } from "./personKeys";
 import { appendEvents, forTenant, repairFieldTags, type WhereClause } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Contact, ContactCampaignLink, PersonProductLink } from "@/lib/types/contact";
@@ -71,9 +73,11 @@ export function personKeyOf(user: Pick<ProductUser, "id" | "emailNormalized">): 
   return user.emailNormalized ? user.emailNormalized : `${PRODUCT_USER_KEY_PREFIX}${user.id}`;
 }
 
+export { signupPhoneKey } from "./personKeys";
+
 /** The person key for a sign-up: its address, or its phone when it has no address. */
 export function signupPersonKey(signup: Pick<Signup, "email" | "phone">): string | null {
-  return (signup.email ? normalizeEmail(signup.email) : null) ?? (signup.phone?.trim() || null);
+  return (signup.email ? normalizeEmail(signup.email) : null) ?? signupPhoneKeyOf(signup.phone);
 }
 
 /** The person record's id for a key (the contact id). */
@@ -290,13 +294,15 @@ export async function syncPerson(ctx: TenantContext, rawKey: string, deps: SyncD
   const nowMs = deps.nowMs ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const isProductKey = key.startsWith(PRODUCT_USER_KEY_PREFIX);
-  const isEmail = !isProductKey && key.includes("@");
+  // Someone pasted with only a LinkedIn profile: no sign-up or product user can hold that key.
+  const isLinkedIn = key.startsWith(LINKEDIN_KEY_PREFIX);
+  const isEmail = !isProductKey && !isLinkedIn && key.includes("@");
 
   const signupWhere: WhereClause = isEmail ? ["email", "==", key] : ["phone", "==", key];
   const [existing, connections, foundSignups, foundUsers, suppressions] = await Promise.all([
     repo.contacts.getById(personId),
     deps.connections ?? loadPeopleConnections(ctx, deps.db),
-    isProductKey ? Promise.resolve([] as Signup[]) : repo.signups.find({ where: [signupWhere], limit: 500 }),
+    isProductKey || isLinkedIn ? Promise.resolve([] as Signup[]) : repo.signups.find({ where: [signupWhere], limit: 500 }),
     isProductKey
       ? repo.productUsers.getById(key.slice(PRODUCT_USER_KEY_PREFIX.length)).then((u) => (u && !u.emailNormalized ? [u] : []))
       : isEmail

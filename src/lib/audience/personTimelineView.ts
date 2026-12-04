@@ -225,6 +225,8 @@ function fromListEvent(e: StoredEvent, names: Names, by: string | null): Timelin
   const p = e.properties as { stage?: unknown; how?: unknown; before?: unknown; after?: unknown; source?: unknown };
   const byLine = by ? `By ${by}` : null;
   if (e.kind === "record.list_added") {
+    // An Undo of a removal is an add with how "undo": it reads as brought back, not a second join.
+    if (p.how === "undo") return { ...base, text: LIST_TIMELINE.broughtBack(listName, stageName(p.stage)), detail: byLine };
     const how = typeof p.how === "string" ? LIST_TIMELINE.how[p.how] : null;
     return { ...base, text: LIST_TIMELINE.added(listName, stageName(p.stage)), detail: [how, byLine].filter(Boolean).join(" · ") || null };
   }

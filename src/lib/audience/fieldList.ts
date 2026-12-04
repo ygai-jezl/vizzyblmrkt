@@ -82,6 +82,16 @@ export interface ApplyOptions {
   userId: string | null;
   newFieldId?: () => string;
   newOptionId?: () => string;
+  /**
+   * Vizzy reads Companies fields (VIZZY_COMPANY_FIELDS_ENABLED, from the server): a company text
+   * field may then carry "Vizzy can read this field". Off or left out: People text fields only.
+   */
+  companyText?: boolean;
+}
+
+/** Whether "Vizzy can read this field" may be set on a field of this kind and object now. */
+function mayTick(field: { type?: unknown; object?: unknown }, opts: ApplyOptions): boolean {
+  return canVizzyReadText(field) && (field.object === "person" || opts.companyText === true);
 }
 
 type Applied = { ok: true; items: RecordField[]; message: string } | { ok: false; error: FieldListError };
@@ -105,7 +115,8 @@ function optionsFrom(labels: string[] | undefined, makeId: () => string): FieldO
 
 /**
  * A new field of a type, with its options or currency, or null when they don't fit it. `vizzyReads`
- * is left out unless it is asked for, and only a People text field can have it.
+ * is left out unless it is asked for, and only a text field can have it: a People one, or a
+ * Companies one while Vizzy reads company fields (`opts.companyText`).
  */
 function makeField(
   object: RecordFieldObject,
@@ -119,7 +130,7 @@ function makeField(
   if (options === null) return null;
   const currency = type === "currency" ? (extra.currency ?? "").trim().toUpperCase() : undefined;
   if (currency !== undefined && !CURRENCY_CODE.test(currency)) return null;
-  if (extra.vizzyReads === true && !canVizzyReadText({ type, object })) return null;
+  if (extra.vizzyReads === true && !mayTick({ type, object }, opts)) return null;
   const field: RecordField = {
     key: (opts.newFieldId ?? newFieldId)(),
     label,
@@ -234,7 +245,7 @@ export function applyFieldListChange(object: RecordFieldObject, items: readonly 
       const i = find(change.key);
       if (i < 0) return { ok: false, error: "field_not_found" };
       const f = items[i]!;
-      if (f.archivedAt || !canVizzyReadText(f) || typeof change.on !== "boolean") return { ok: false, error: "invalid_field" };
+      if (f.archivedAt || !mayTick(f, opts) || typeof change.on !== "boolean") return { ok: false, error: "invalid_field" };
       const message = change.on ? `Let Vizzy read ‘${f.label}’` : `Stopped Vizzy reading ‘${f.label}’`;
       // Already so: nothing changes, and no version is written.
       if ((f.vizzyReads === true) === change.on) return done([...items], message);
@@ -283,7 +294,7 @@ function userIdOf(by: EventActor): string | null {
 export async function saveFieldListChange(
   ctx: TenantContext,
   object: RecordFieldObject,
-  input: { baseRev: number; change: FieldListChange; by: EventActor; message?: string | null; nowIso?: string; newFieldId?: () => string; newOptionId?: () => string },
+  input: { baseRev: number; change: FieldListChange; by: EventActor; message?: string | null; nowIso?: string; newFieldId?: () => string; newOptionId?: () => string; companyText?: boolean },
   db?: FirestoreLike,
 ): Promise<FieldListSave> {
   const nowIso = input.nowIso ?? new Date().toISOString();
@@ -294,6 +305,7 @@ export async function saveFieldListChange(
     userId: userIdOf(input.by),
     newFieldId: input.newFieldId,
     newOptionId: input.newOptionId,
+    companyText: input.companyText,
   });
   if (!applied.ok) return applied;
   // Nothing changed (the same name, an option already there): no version.

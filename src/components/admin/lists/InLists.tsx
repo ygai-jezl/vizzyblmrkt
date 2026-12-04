@@ -151,13 +151,16 @@ export function InLists({ object, recordId, onChanged }: { object: RecordFieldOb
           {data.entries.map((e) => {
             const live = e.list.stages.filter((s) => !s.archivedAt || s.id === e.stage);
             const fields = e.list.fields.filter((f) => !f.archivedAt);
+            // An archived list: still in it, shown marked, read only (bring the list back to change it).
+            const canChange = data.canChange && !e.archived;
             return (
               <li key={e.entryId} className="space-y-1.5 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Link href={listHref(e.list.id)} className="font-medium hover:underline">
                     {e.list.name}
                   </Link>
-                  {data.canChange ? (
+                  {e.archived ? <span className="rounded border border-neutral-200 px-1.5 py-0.5 text-xs text-neutral-500 dark:border-neutral-800">{LIST_WORDS.archivedTag}</span> : null}
+                  {canChange ? (
                     <select
                       aria-label={`${LIST_WORDS.stage} in ${e.list.name}`}
                       value={e.stage}
@@ -174,7 +177,7 @@ export function InLists({ object, recordId, onChanged }: { object: RecordFieldOb
                     <span>{e.list.stages.find((s) => s.id === e.stage)?.label ?? LIST_WORDS.noLongerInUse}</span>
                   )}
                   <span className="text-xs text-neutral-500">{LIST_WORDS.since(dayText(e.stageAt), daysSince(e.stageAt))}</span>
-                  {data.canChange ? (
+                  {canChange ? (
                     <button type="button" className="ml-auto text-xs text-neutral-500 underline underline-offset-2" onClick={() => void remove(e.list.id, e.entryId, e.list.name)}>
                       {LIST_WORDS.removeFromList}
                     </button>
@@ -188,7 +191,7 @@ export function InLists({ object, recordId, onChanged }: { object: RecordFieldOb
                         field={f}
                         value={e.values[f.key]}
                         team={data.team}
-                        canEdit={data.canChange}
+                        canEdit={canChange}
                         onSave={async (v) => {
                           const r = await setEntryValues(e.list.id, e.entryId, { [f.key]: v });
                           if (!r.ok) setMsg({ tone: "err", text: errorWords(r.data) });

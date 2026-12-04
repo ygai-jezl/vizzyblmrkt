@@ -7,7 +7,7 @@ import type { SettingsItem, SettingsList } from "@/lib/types/settingsVersion";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import { forTenant, type TenantRepositories } from "./repository";
 import { TenantIsolationError, TenantValidationError } from "./errors";
-import { commitSettingsChange, readSetting, settingsDocId, settingsVersionId, SETTINGS_HOMES, SETTINGS_VERSIONS, type SettingsChange } from "./settingsLog";
+import { commitSettingsChange, commitSettingsChanges, readSetting, settingsDocId, settingsVersionId, SETTINGS_HOMES, SETTINGS_VERSIONS, type SettingsChange } from "./settingsLog";
 import type { TenantContext } from "./types";
 
 type Field = SettingsItem & { type: string; options?: string[] };
@@ -190,5 +190,24 @@ describe("prepareSettingsChange", () => {
     const r = await db.runTransaction(async (txn) => prepareSettingsChange(A, save(0, [plan, role]), txn, db));
     expect(r).toMatchObject({ ok: false, error: "settings_changed" });
     expect(versionsOf(db)).toHaveLength(1);
+  });
+});
+
+describe("commitSettingsChanges", () => {
+  it("saves both lists together, or neither when one has moved on", async () => {
+    const db = new FakeFirestore();
+    const company = (baseRev: number, items: Field[]) => save(baseRev, items, { subject: "fields:company", source: "import" });
+    const person = (baseRev: number, items: Field[]) => save(baseRev, items, { source: "import" });
+    expect(await commitSettingsChanges(A, [person(0, [plan]), company(0, [role])], db)).toEqual({ ok: true, revs: [1, 1] });
+    expect(versionsOf(db)).toHaveLength(2);
+    // The company list is stale: nothing at all is written, the person list included.
+    const stale = await commitSettingsChanges(A, [person(1, [plan, role]), company(0, [role, plan])], db);
+    expect(stale).toEqual({ ok: false, error: "settings_changed", subject: "fields:company" });
+    expect(versionsOf(db)).toHaveLength(2);
+    expect((await readSetting<Fields>(A, "fields:person", db))!.rev).toBe(1);
+  });
+
+  it("takes each subject once", async () => {
+    await expect(commitSettingsChanges(A, [save(0, [plan]), save(0, [role])], new FakeFirestore())).rejects.toBeInstanceOf(TenantValidationError);
   });
 });

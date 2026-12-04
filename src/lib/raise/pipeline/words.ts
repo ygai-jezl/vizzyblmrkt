@@ -71,6 +71,8 @@ export const SETUP_WORDS = {
   keptArchived: (label: string) => `You archived ‘${label}’, so it stays archived. Bring it back in Data model if you want it.`,
   keptArchivedOption: (label: string, field: string) => `You archived ‘${label}’ in ‘${field}’, so it stays archived. Bring it back in Data model if you want it.`,
   keptCurrency: (label: string, code: string) => `‘${label}’ keeps its amounts in ${code}.`,
+  /** The look-alike check (PASTE_KEEP_ALL_ENABLED): a team field that looks like a ready-made one this adds. */
+  lookalike: (yours: string, adds: string) => `You have ‘${yours}’, which looks like ‘${adds}’. This adds ‘${adds}’ for the board, so rename or archive one if they mean the same.`,
   errors: {
     field_list_full: "Your People fields are full. Archive fields you no longer use in Data model, then press again.",
     fields_changed: "Someone changed your fields at the same moment. Press again.",

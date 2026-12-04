@@ -41,7 +41,7 @@ const ALLOWED_CHANGES: Record<string, Record<string, string>> = {
     stageAgentTransition: "move an action's state, with its agent.* row in the same commit",
     clearAgentActionDetails: "clear a closed action's proposal and basis",
     blankFieldInAgentActions: "blank an erased field in an action's proposal, basis, result and undo",
-    dropIdFromOpenProposal: "take an erased person's or company's id off a waiting action's proposal (Paste a list's existing)",
+    dropIdFromOpenProposal: "take an erased person's or company's id off a waiting action's proposal (Paste a list's existing), or swap a joined person's for who they joined",
   },
 };
 

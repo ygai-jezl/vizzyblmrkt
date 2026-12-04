@@ -88,7 +88,8 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
           see only that stage, newest in it first.
         </li>
         <li>
-          <strong>{LIST_WORDS.findInList}</strong> finds someone in the list by name.
+          <strong>{LIST_WORDS.findInList}</strong> finds someone in the list as you type, by a whole word of their name or
+          email, and the rest of an address once one whole word is in, such as founder-test or jo@northfield.
         </li>
         <li>
           Press the {LIST_WORDS.stage}, {LIST_WORDS.inStage} or a field&apos;s heading to sort by it. A sorted table says &quot;
@@ -126,7 +127,7 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
       <Pairs
         head={["Tab", "What it adds"]}
         rows={[
-          [LIST_WORDS.findTab, "Anyone you find by name, one at a time."],
+          [LIST_WORDS.findTab, "Anyone you find by name or email as you type, matched as in this list's Find."],
           [
             LIST_WORDS.sourceTab,
             `Everyone in a ${LIST_WORDS.teamView.toLowerCase()} on ${area}, ${LIST_WORDS.group.toLowerCase()}, or everyone at ${LIST_WORDS.otherListStage.toLowerCase()}. ${LIST_MESSAGES.addCap}`,
@@ -142,7 +143,8 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
           it says &quot;{LIST_WORDS.saveViewFirst}&quot;
         </li>
         <li>
-          On a person&apos;s or a company&apos;s page, press <strong>{LIST_WORDS.addToList}</strong> under In lists.
+          On a person&apos;s or a company&apos;s page, under In lists, pick the list in <strong>{LIST_WORDS.addToList}</strong> and its
+          stage, then press <strong>{LIST_WORDS.addToListShort}</strong>.
         </li>
         <li>
           New person has a <strong>{LIST_WORDS.listLabel}</strong> to pick, so someone you add by hand joins a list at once.
@@ -189,7 +191,8 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
       <P>
         Their page shows <strong>{LIST_WORDS.inLists}</strong>: each list they are in, their stage and how long they have been
         in it. Admins can move them to another stage or press <strong>{LIST_WORDS.removeFromList}</strong>, then{" "}
-        <strong>{LIST_WORDS.undo}</strong> if it was a mistake. {LIST_MESSAGES.neverSends}
+        <strong>{LIST_WORDS.undo}</strong> if it was a mistake. A list that was archived still shows, marked{" "}
+        <strong>{LIST_WORDS.archivedTag}</strong>, to read only: bring the list back to change it. {LIST_MESSAGES.neverSends}
       </P>
       <P>
         Their <Open href="/help/your-audience#timeline">timeline</Open> keeps each join, move and removal, such as &quot;

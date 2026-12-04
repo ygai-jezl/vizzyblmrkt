@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fieldsAdmin } from "@/lib/audience/admin";
 import { FIELD_LIST_STATUS, FieldListChangeSchema, readFieldList, saveFieldListChange, type FieldListChange } from "@/lib/audience/fieldList";
-import { isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
+import { isVizzyCompanyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import { teamMemberNames } from "@/lib/team/names";
 import { isRecordFieldObject, RECORD_FIELD_OBJECTS } from "@/lib/types/recordField";
@@ -54,7 +54,8 @@ async function change(req: Request, adding: boolean) {
   const { object, baseRev, change: c, message } = parsed.data;
   // Off (AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED), the tick can't be set or changed: as if it weren't there.
   if (setsVizzyReading(c) && !isVizzyTextFieldsEnabled()) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
-  const r = await saveFieldListChange(gate.ctx, object, { baseRev, change: c, message, by: { type: "member", id: gate.ctx.userId ?? null } });
+  // A company text field takes the tick only while Vizzy reads company fields (VIZZY_COMPANY_FIELDS_ENABLED).
+  const r = await saveFieldListChange(gate.ctx, object, { baseRev, change: c, message, by: { type: "member", id: gate.ctx.userId ?? null }, companyText: isVizzyCompanyFieldsEnabled() });
   if (!r.ok) return NextResponse.json({ error: r.error, ...(r.list ? { list: r.list } : {}) }, { status: FIELD_LIST_STATUS[r.error], headers: noStore });
   return NextResponse.json({ list: r.list, message: r.message }, { headers: noStore });
 }
@@ -66,7 +67,8 @@ export async function POST(req: Request) {
 
 /**
  * Rename, reorder, add or change an option, archive, restore or change a field's type, or let Vizzy
- * read a People text field (while AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED is on). Admins only.
+ * read a People text field (while AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED is on), or a Companies one
+ * (with VIZZY_COMPANY_FIELDS_ENABLED too). Admins only.
  */
 export async function PATCH(req: Request) {
   return change(req, false);

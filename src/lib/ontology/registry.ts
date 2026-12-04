@@ -3251,6 +3251,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "autopilot",
       "investor_quiet",
       "paste_columns",
+      "paste_fields",
       "loop_learn",
       "voice_insights",
     ],

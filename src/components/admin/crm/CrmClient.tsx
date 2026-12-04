@@ -50,6 +50,7 @@ export function CrmClient({
   views = null,
   investors = null,
   canPaste = false,
+  pasteKeepAll = false,
   pasteBatchId = null,
   lists = null,
 }: {
@@ -95,6 +96,8 @@ export function CrmClient({
    * company on a company with no people.
    */
   canPaste?: boolean;
+  /** Paste keeps every column (PASTE_KEEP_ALL_ENABLED). */
+  pasteKeepAll?: boolean;
   /** The page arrived from Review or Vizzy's card on a waiting list (?paste=), by its id. */
   pasteBatchId?: string | null;
   /**
@@ -197,6 +200,7 @@ export function CrmClient({
           open
           batchId={pasting.batchId}
           openPublicList={pasting.openPublicList}
+          keepAll={pasteKeepAll}
           onClose={closePaste}
           onAdded={() => setAdded((n) => n + 1)}
           listsOn={!!lists}

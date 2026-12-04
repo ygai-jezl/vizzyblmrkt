@@ -37,6 +37,10 @@ export const LIST_WORDS = {
   investorsCard: "The board from Set up for raising, kept on People fields. It moves into a list with the round.",
   openBoard: "Open the board",
   empty: "No lists yet. Make one to keep people or companies in a process, each list with its own stages and fields.",
+  /** The Lists tab with every list archived. */
+  emptyAllArchived: "No lists in use. Bring one back from Archived lists below, or make a new one.",
+  /** Beside an archived list a person or company is still in, on their page. */
+  archivedTag: "Archived",
   archived: (count: number) => `Archived lists (${n(count)})`,
   show: "Show",
   hide: "Hide",
@@ -47,6 +51,8 @@ export const LIST_WORDS = {
   settings: "List settings",
   addPeople: (object: RecordFieldObject) => (object === "company" ? "Add companies" : "Add people"),
   findInList: "Find in this list",
+  findInListHint: "Find in this list by name or email",
+  findHint: "Type a name or an email",
   all: "All",
   inStage: "In stage",
   stage: "Stage",
@@ -99,6 +105,7 @@ export const LIST_WORDS = {
   addStage: "Add a stage",
   fieldsTitle: "Fields",
   fieldsHint: "Fields only in this list. A field's type is fixed once made.",
+  optionCount: (count: number) => (count === 1 ? "1 option" : `${n(count)} options`),
   addField: "Add a field",
   archiveItem: "Archive",
   restoreItem: "Bring back",
@@ -106,6 +113,7 @@ export const LIST_WORDS = {
   save: "Save",
   saved: "Saved.",
   cancel: "Cancel",
+  done: "Done",
   vizzySuggests: "Vizzy suggests",
   suggestionLine: (to: string, list: string, from: string) => `Move to ${to} in ${list}, from ${from}.`,
   suggestionDone: (to: string, list: string) => `Moved to ${to} in ${list}, as Vizzy suggested.`,
@@ -220,6 +228,8 @@ export function addedText(object: RecordFieldObject, added: number, already: num
 
 export const LIST_TIMELINE = {
   added: (list: string, stage: string) => `Added to ${list} at ${stage}`,
+  /** An Undo of a removal (record.list_added with how "undo"). */
+  broughtBack: (list: string, stage: string) => `Brought back to ${list} at ${stage}`,
   moved: (stage: string, list: string) => `Moved to ${stage} in ${list}`,
   removed: (list: string) => `Removed from ${list}`,
   valueSet: (field: string, list: string) => `${field} set in ${list}`,
@@ -245,15 +255,19 @@ export const LIST_REVIEW = {
   draftChangeTitle: "Changes to a list Vizzy filled in",
   draftAction: "Open the form",
   addTitle: (count: number, object: RecordFieldObject, list: string, stage: string) => `Add ${n(count)} ${recordNoun(object, count)} to ${list} at ${stage}`,
-  addAction: "Open in Review",
+  /** Where an add card opens: its list, with the card on top (Review lists it; the list is where it is added). */
+  addAction: "Open on the list",
   addButton: (count: number, object: RecordFieldObject) => `Add ${n(count)} ${recordNoun(object, count)}`,
   fromView: (view: string) => `From the team view ${view}`,
   fromGroup: "From a group on People",
   fromIdea: (idea: string) => `From the sign-ups of ${idea}`,
   fromStage: (stage: string, list: string) => `From ${stage} in ${list}`,
   fromPerson: "The person Vizzy was asked about",
+  /** The person an add card names, read by id when an admin opens it: never stored on the card or sent to Vizzy. */
+  fromPersonNamed: (who: string) => `${who}, the person Vizzy was asked about`,
   moveTitle: (list: string, stage: string) => `Move to ${stage} in ${list}`,
   moveDetail: "Vizzy suggested it on their page. Nothing moves until an admin confirms.",
+  moveDetailNamed: (who: string) => `For ${who}. Vizzy suggested it on their page. Nothing moves until an admin confirms.`,
   moveAction: "Open their page",
   sectionDraft: "Lists Vizzy filled in",
   sectionDraftDescription: "New lists and changes to lists that Vizzy filled in. Nothing is made or changed until an admin saves the form.",

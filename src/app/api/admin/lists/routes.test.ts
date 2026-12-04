@@ -25,6 +25,7 @@ const board = await import("./[listId]/board/route");
 const entries = await import("./[listId]/entries/route");
 const entry = await import("./[listId]/entries/[entryId]/route");
 const history = await import("./[listId]/entries/[entryId]/history/route");
+const find = await import("./[listId]/find/route");
 const personLists = await import("../audience/everyone/[personId]/lists/route");
 const newPerson = await import("../audience/everyone/route");
 
@@ -188,6 +189,30 @@ describe("the lists routes", () => {
     expect(await refused.json()).toMatchObject({ error: "lists_limit", message: FREE_NOTICE });
     const { readListsSetting } = await import("@/lib/lists/definitions");
     expect((await readListsSetting(admin as never, db)).items.filter((l) => !l.archivedAt)).toHaveLength(3);
+  });
+
+  it("find people to add by a part of their address, and in the list the same way", async () => {
+    const list = await makeList();
+    const id = deterministicContactId("ten_A", "founder-test@example.com");
+    db.seed("contacts", id, { tenantId: "ten_A", contactKey: "founder-test@example.com", email: "founder-test@example.com", memberOf: ["all"], sortKey: `${T0}|${id}`, searchTokens: ["founder-test@example.com", "founder", "test", "example", "com"] });
+    const found = async (q: string) => ((await (await find.GET(req(`/api/admin/lists/${list.key}/find?q=${encodeURIComponent(q)}`), p(list.key))).json()) as { candidates: Array<{ recordId: string }> }).candidates.map((c) => c.recordId);
+    expect(await found("founder-test")).toEqual([id]);
+    expect(await found("founder-test@exa")).toEqual([id]);
+    expect(await found("founder-best")).toEqual([]);
+    await entries.POST(req(`/api/admin/lists/${list.key}/entries`, "POST", { recordIds: [id] }), p(list.key));
+    const table = (await (await entries.GET(req(`/api/admin/lists/${list.key}/entries?q=founder-test`), p(list.key))).json()) as { rows: Array<{ recordId: string }> };
+    expect(table.rows.map((r) => r.recordId)).toEqual([id]);
+  });
+
+  it("show a person's place in an archived list on their page, marked archived", async () => {
+    const list = await makeList();
+    const sam = person(1);
+    await entries.POST(req(`/api/admin/lists/${list.key}/entries`, "POST", { recordIds: [sam] }), p(list.key));
+    expect((await one.PATCH(req(`/api/admin/lists/${list.key}`, "PATCH", { version: 1, archived: true }), p(list.key))).status).toBe(200);
+    const body = (await (await personLists.GET(req(`/api/admin/audience/everyone/${sam}/lists`), { params: Promise.resolve({ personId: sam }) })).json()) as { entries: Array<{ list: { id: string }; archived: boolean }>; lists: Array<{ id: string }> };
+    expect(body.entries).toEqual([expect.objectContaining({ list: expect.objectContaining({ id: list.key }), archived: true })]);
+    // An archived list isn't one to join.
+    expect(body.lists.map((l) => l.id)).not.toContain(list.key);
   });
 
   it("answer 429 past the rate limits", async () => {

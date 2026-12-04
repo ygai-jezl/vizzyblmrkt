@@ -298,3 +298,29 @@ describe("the setup requests", () => {
     expect(firstKitOf({ businessProfile: { answers: { run: "service" } } } as never)).toBe("funding");
   });
 });
+
+describe("planRaiseSetup with the look-alike check (PASTE_KEEP_ALL_ENABLED)", () => {
+  it("names a team field that looks like a ready-made one it adds, and still adds the board's own", () => {
+    const mine = { key: "fld_0000000mytie", label: "Investor tier", type: "select", object: "person", options: [{ id: "opt_0000000a", label: "A" }], archivedAt: null, createdAt: "2026-12-01T00:00:00.000Z", createdBy: "u1" } as never;
+    const plan = planRaiseSetup([mine], "raising", { currency: "GBP", nowIso: "2026-12-04T00:00:00.000Z", userId: "u1", lookalikes: true });
+    if ("ok" in plan && plan.ok === false) throw new Error("refused");
+    const p = plan as Exclude<typeof plan, { ok: false }>;
+    expect(p.kept.some((k) => k.note.includes("Investor tier") && k.note.includes("rename or archive one"))).toBe(true);
+    const off = planRaiseSetup([mine], "raising", { currency: "GBP", nowIso: "2026-12-04T00:00:00.000Z", userId: "u1" }) as Exclude<typeof plan, { ok: false }>;
+    expect(off.kept.some((k) => k.note.includes("rename or archive one"))).toBe(false);
+  });
+});
+
+describe("planRaiseSetup's look-alike notes (review fixes)", () => {
+  const f = (key: string, label: string, type: string, extra = {}) => ({ key, label, type, object: "person", archivedAt: null, createdAt: "2026-12-01T00:00:00.000Z", createdBy: "u1", ...extra }) as never;
+  const plan = (items: never[], lookalikes = true) =>
+    planRaiseSetup(items, "raising", { currency: "GBP", nowIso: "2026-12-04T00:00:00.000Z", userId: "u1", lookalikes }) as { kept: Array<{ label: string; note: string }>; addFields: Array<{ label: string }> };
+
+  it("reuses a same-name plural, never notes Round against the board's Stage, and notes a field once", () => {
+    const p = plan([f("fld_0000000round", "Round", "select", { options: [{ id: "opt_0000000a", label: "Seed" }] }), f("fld_0000000nexts", "Next steps", "text"), f("fld_0000000compy", "Company size", "number")]);
+    expect(p.addFields.map((a) => a.label)).not.toContain("Next step");
+    expect(p.kept.some((k) => k.label === "Round")).toBe(false);
+    const labels = p.kept.map((k) => k.label);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+});

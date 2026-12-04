@@ -60,6 +60,18 @@ def test_draft_relays_the_card(monkeypatch):
     r = client.draft({"ctxToken": "tok"}, "Design partners", "people", "", None, None, "")
     assert r["status"] == "draft"
     assert r["card"]["cta"] == "Open the form"
+    # The card carries the link; the result gives Vizzy none to write into its reply.
+    assert "url" not in r
+    assert "/admin/" not in json.dumps({k: v for k, v in r.items() if k != "card"})
+
+
+def test_instruction_keeps_links_out_of_replies_and_defaults_to_people():
+    from root_agent_pkg.prompts.system_instruction import ROOT_SYSTEM_INSTRUCTION
+
+    assert "never write the form's link or address yourself" in ROOT_SYSTEM_INSTRUCTION
+    assert "with no asterisks or italics" in ROOT_SYSTEM_INSTRUCTION
+    assert "A list holds people unless the request names companies, businesses" in ROOT_SYSTEM_INSTRUCTION
+    assert "design partners, beta testers and people met at an event are people" in ROOT_SYSTEM_INSTRUCTION
 
 
 def test_propose_names_a_reference_never_people(monkeypatch):

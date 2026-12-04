@@ -113,6 +113,29 @@ describe("a person's timeline", () => {
   });
 });
 
+describe("a person's timeline after an Undo", () => {
+  it("says the person was brought back, not added a second time", async () => {
+    const { loadPersonTimeline } = await import("@/lib/audience/personTimelineView");
+    const { removeListEntry, undoListEntryRemoval } = await import("@/lib/tenant");
+    const db = new FakeFirestore();
+    const { people } = await world(db);
+    const entryId = deterministicListEntryId("ten_A", people.key, SAM);
+    const removed = await removeListEntry(admin, { listId: people.key, entryId, by, nowIso: "2026-12-02T09:00:00.000Z" }, { db });
+    if (!removed.ok) throw new Error("setup");
+    const removal = (await forTenant(admin, db).ontologyEvents.find({ where: [["kind", "==", "record.list_removed"]] }))[0]!;
+    expect((await undoListEntryRemoval(admin, { removal, by, nowIso: "2026-12-02T09:00:05.000Z" }, { db })).ok).toBe(true);
+    db.seed("tenant_users", "ten_A_u_admin", { tenantId: "ten_A", userId: "u_admin", role: "admin" });
+    const lookup = async (uids: string[]) => uids.map((uid) => ({ uid, displayName: "Maya Patel" }));
+    const page = await loadPersonTimeline(admin, SAM, { db, lookup });
+    const texts = (page?.entries ?? []).map((e) => `${e.text} | ${e.detail ?? ""}`);
+    expect(texts).toEqual([
+      "Brought back to Beta testers at Invited | By Maya Patel",
+      "Removed from Beta testers | By Maya Patel",
+      "Added to Beta testers at Invited | By Maya Patel",
+    ]);
+  });
+});
+
 describe("a board or table that finds an entry whose record is gone", () => {
   it("leaves the row out and deletes the entry, keeping the rest", async () => {
     const db = new FakeFirestore();

@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { recordHandConsent } from "@/lib/audience/addPerson";
+import { linkedinKey, linkedinProfile } from "@/lib/audience/linkedin";
+import { personIdOf } from "@/lib/audience/personSync";
+import { ctx, seedWorld, T0, TENANT_ID } from "@/lib/lifecycle/testing/fixtures";
+import { forTenant } from "@/lib/tenant";
+import type { Contact } from "@/lib/types/contact";
+import { addedLines, choicesToSend, initialChoices } from "@/components/admin/crm/pasteApi";
+import { addPasteBatch } from "./apply";
+import { readPaste } from "./batch";
+import { keepAddedLines } from "./words";
+
+// The external audience is out of scope for the erase below.
+vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
+
+/**
+ * Cards read before something changed, added after it (the final verify on the rebase): one
+ * LinkedIn profile stays on one record, whatever order cards are added in, and the words after
+ * Add say who was kept apart and what was left out. Made-up people at example.com only.
+ */
+
+const ON = { AUDIENCE_PERSON_LINKS_ENABLED: "true", AUDIENCE_ONE_VIEW_ENABLED: "true", ONTOLOGY_PERSON_IDS_ENABLED: "true", AUDIENCE_FIELDS_ENABLED: "true" };
+const URL = "https://www.linkedin.com/in/kim-sample";
+const kimLi = () => personIdOf(TENANT_ID, linkedinKey(linkedinProfile(URL)!));
+const kimEmail = () => personIdOf(TENANT_ID, "kim@example.com");
+const holders = (db: FakeFirestore) =>
+  (db.dump("contacts") as unknown as Contact[])
+    .filter((c) => c.linkedin === URL)
+    .map((c) => c.contactKey)
+    .sort();
+
+beforeEach(() => {
+  for (const [k, v] of Object.entries(ON)) vi.stubEnv(k, v);
+});
+afterEach(() => vi.unstubAllEnvs());
+
+async function read(db: FakeFirestore, text: string, at: number) {
+  const r = await readPaste(ctx, { text, source: "A test list", from: "box" }, { db, nowMs: at, fields: true, keepAll: true, meaning: false });
+  if (!r.ok || r.outcome !== "ready") throw new Error(JSON.stringify(r));
+  return r;
+}
+async function add(db: FakeFirestore, r: Awaited<ReturnType<typeof read>>, at: number) {
+  const choices = choicesToSend(r.batch.keep!, initialChoices(r.batch.keep!));
+  return addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: at, fields: true, choices });
+}
+/** Kim, kept by LinkedIn only. */
+async function world() {
+  const db = new FakeFirestore();
+  seedWorld(db);
+  if (!(await add(db, await read(db, `Name,LinkedIn\nKim Sample,${URL}`, T0), T0 + 1000)).ok) throw new Error("setup");
+  return db;
+}
+const titleOf = async (db: FakeFirestore, personId: string) => {
+  const fields = (await forTenant(ctx, db).contacts.getById(personId))?.fields ?? {};
+  return Object.values(fields);
+};
+
+describe("a LinkedIn only row on a card read before a join", () => {
+  it("fills the person the profile is on now, and never makes the LinkedIn only person again", async () => {
+    const db = await world();
+    const stale = await read(db, `Name,LinkedIn,Title\nKim Sample,${URL},Partner`, T0 + 2000);
+    const join = await read(db, `Email,Name,LinkedIn\nkim@example.com,Kim Sample,${URL}`, T0 + 3000);
+    expect(await add(db, join, T0 + 4000)).toMatchObject({ ok: true, keep: { joined: 1 } });
+
+    const r = await add(db, stale, T0 + 5000);
+    expect(r).toMatchObject({ ok: true, added: { people: 0 }, already: { people: 1 } });
+    expect(holders(db)).toEqual(["kim@example.com"]);
+    expect(await forTenant(ctx, db).contacts.getById(kimLi())).toBeNull();
+    expect(await titleOf(db, kimEmail())).toContain("Partner");
+  });
+
+  it("still fills the LinkedIn only person while they are there", async () => {
+    const db = await world();
+    const r = await add(db, await read(db, `Name,LinkedIn,Title\nKim Sample,${URL},Partner`, T0 + 2000), T0 + 3000);
+    expect(r).toMatchObject({ ok: true, added: { people: 0 } });
+    expect(holders(db)).toEqual(["li:kim-sample"]);
+    expect(await titleOf(db, kimLi())).toContain("Partner");
+  });
+});
+
+describe("a join card read before the LinkedIn only person changed", () => {
+  it("consent recorded since: kept apart, the profile stays on their record only, and the words say so", async () => {
+    const db = await world();
+    const join = await read(db, `Email,Name,LinkedIn\nkim@example.com,Kim Sample,${URL}`, T0 + 2000);
+    await recordHandConsent(ctx, kimLi(), { how: "in_person", note: "Yes" }, { db, nowIso: new Date(T0 + 2500).toISOString() });
+    const r = await add(db, join, T0 + 3000);
+    expect(r).toMatchObject({ ok: true, added: { people: 1 }, keep: { joined: 0, keptApart: 1 } });
+    expect(holders(db)).toEqual(["li:kim-sample"]);
+    expect((await forTenant(ctx, db).contacts.getById(kimEmail()))?.linkedin ?? null).toBeNull();
+    if (!r.ok) return;
+    expect(addedLines(r)).toContain(keepAddedLines({ fieldsMade: 0, optionsAdded: 0, filled: { values: 0 }, joined: 0, keptApart: 1 })[0]);
+  });
+
+  it("erased since: nobody to join, so the row's profile goes on the person with the email", async () => {
+    const db = await world();
+    const join = await read(db, `Email,Name,LinkedIn\nkim@example.com,Kim Sample,${URL}`, T0 + 2000);
+    const { processContactEraseJob } = await import("@/lib/crm/eraseWorker");
+    await processContactEraseJob(ctx, { id: "erase_1", payload: { contactId: kimLi() } } as never, db);
+    const r = await add(db, join, T0 + 3000);
+    expect(r).toMatchObject({ ok: true, added: { people: 1 }, keep: { joined: 0, keptApart: 0 } });
+    expect(holders(db)).toEqual(["kim@example.com"]);
+  });
+});
+
+describe("the words after Add", () => {
+  it("say who was kept apart and how many values were left out", () => {
+    const lines = keepAddedLines({ fieldsMade: 0, optionsAdded: 0, filled: { values: 0 }, joined: 0, keptApart: 2, notKept: 3 });
+    expect(lines).toEqual([
+      "Kept 2 LinkedIn only people apart from the person with their email, as consent is recorded on them. Their LinkedIn stays on their own record.",
+      "Left out 3 values: two columns disagreed, a value didn't fit its field, or a field had 50 options.",
+    ]);
+    const keep = { fieldsMade: 0, optionsAdded: 0, filled: { people: 0, companies: 0, values: 0 }, joined: 0, keptApart: 0, notKept: 3 };
+    expect(addedLines({ added: { people: 1, companies: 0 }, already: { people: 0, companies: 0 }, fieldsNotSaved: 0, keep })).toContain(lines[1]);
+  });
+});

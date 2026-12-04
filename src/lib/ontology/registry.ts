@@ -2735,7 +2735,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
     // A list's name, purpose, stages and field labels only (src/lib/lists/search.ts): never an entry, a person or a value.
     search: { kinds: ["list"] },
-    numbers: { gap: "counts per list and stage reach Vizzy with get_lists, which comes with Vizzy reading lists" },
+    numbers: { meanings: ["listEntries", "listStageEntries", "listStageStale"], tool: "get_lists" },
   },
   {
     id: "group",

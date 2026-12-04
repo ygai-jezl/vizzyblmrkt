@@ -39,6 +39,7 @@ from .tools.retrieve_knowledge import retrieve_knowledge
 from .tools.insights_summary import get_insights_summary
 from .tools.audience_counts import get_audience_counts
 from .tools.view_counts import get_view_counts
+from .tools.lists import get_lists
 from .tools.email_style import get_email_style, suggest_email_style
 from .tools.image_style import get_image_style, suggest_image_style
 from .tools.journey_style import get_journey_email_style, set_journey_email_style
@@ -84,7 +85,9 @@ root_agent = LlmAgent(
     # (RAG); get_insights_summary answers "how are we doing?" from the Insights
     # numbers (aggregates only); get_audience_counts counts the audience by launch,
     # product and stage (counts only, never a person); get_view_counts lists the brand's saved views on
-    # People and counts up to 3 of them (read only, never a person); get/suggest_email_style read the brand-wide Email
+    # People and counts up to 3 of them (read only, never a person); get_lists reads the brand's lists
+    # by stage with stale counts, and the person in view's own lists (counts only, never a name);
+    # get/suggest_email_style read the brand-wide Email
     # style and save a suggestion an admin applies; get/set_journey_email_style read
     # and set one journey's own look, in its draft (Lifecycle Ops has them too);
     # get/suggest_image_style read the brand's image style and save a suggestion an admin applies;
@@ -126,6 +129,7 @@ root_agent = LlmAgent(
         get_insights_summary,
         get_audience_counts,
         get_view_counts,
+        get_lists,
         get_email_style,
         suggest_email_style,
         get_image_style,

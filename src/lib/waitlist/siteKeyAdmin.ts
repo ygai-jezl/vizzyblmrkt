@@ -44,6 +44,8 @@ async function gate(req: Request, campaignId: string, write: boolean, deps: Site
   if (write && ctx.role !== "admin") return { ok: false, response: json(403, { error: "forbidden" }) };
   const campaign = await forTenant(ctx, deps.db).campaigns.getById(campaignId);
   if (!campaign) return { ok: false, response: json(404, { error: "launch_not_found" }) };
+  // An investor updates list is joined only from its private link: no site key, so no other site posts to it.
+  if (campaign.linkOnly) return { ok: false, response: json(409, { error: "link_only_list" }) };
   return { ok: true, ctx };
 }
 

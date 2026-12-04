@@ -137,4 +137,13 @@ describe("site key admin", () => {
       process.env.CONNECT_SECRET_ENC_KEY = saved;
     }
   });
+
+  it("refuses a site key for an investor updates list, which is joined only from its private link", async () => {
+    const { db, deps } = world();
+    db.seed("campaigns", "ul-abcdefghij0123456789", { tenantId: "ten_A", waitlistName: "Get Acme's monthly update", linkOnly: true, raiseUpdates: true, createdAt: "2026-10-01T00:00:00Z" });
+    const res = await handleCreateSiteKey(req("POST"), "ul-abcdefghij0123456789", deps);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "link_only_list" });
+    expect(db.raw("site_keys", "ul-abcdefghij0123456789")).toBeUndefined();
+  });
 });

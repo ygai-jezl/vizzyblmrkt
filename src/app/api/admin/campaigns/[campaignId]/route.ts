@@ -47,7 +47,8 @@ export async function PUT(
 
   // An investor updates list keeps what makes it private: confirmation, no counts, no leaderboard,
   // no referrals and no voice chat. Any other setting saves as usual.
-  const stored = await forTenant(ctx).campaigns.getById(campaignId).catch(() => null);
+  // A read that fails stops the save (fails closed), rather than skipping the check.
+  const stored = await forTenant(ctx).campaigns.getById(campaignId);
   if (stored?.raiseUpdates) {
     const changed = lockedListFields(parsed.data);
     if (changed.length) return NextResponse.json({ error: "updates_list_locked", fields: changed, issues: [UPDATE_ERRORS.updates_list_locked] }, { status: 409 });

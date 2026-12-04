@@ -267,8 +267,8 @@ describe("POST /api/waitlist/[campaignId]/signup: a link only list (investor upd
   it("confirms a subscription, never a waitlist place, and answers with no count, position or referral link", async () => {
     m.campaign = { ...CAMPAIGN, waitlistName: "Get Example Co's monthly update", productName: "Example Co updates", linkOnly: true, raiseUpdates: true };
     const res = await post({ email: "maya@example.com" });
-    expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({ alreadyJoined: false, needsVerification: true });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
     const sent = m.sendEmail.mock.calls[0]![0] as { subject: string; text: string };
     expect(sent.subject).not.toMatch(/waitlist|spot/i);
     expect(sent.text).toContain("Please confirm you want to get Example Co updates");
@@ -285,16 +285,22 @@ describe("POST /api/waitlist/[campaignId]/signup: a link only list (investor upd
     expect(m.createSignup.mock.calls[0]![3]).not.toHaveProperty("requireVerification");
   });
 
-  it("links to the Confirm subscription page, where only pressing the button confirms, while that page is on", async () => {
+  it.each(["true", "false"])("always links to the Confirm subscription page, with site sign-ups %s", async (site) => {
     m.campaign = { ...CAMPAIGN, linkOnly: true, raiseUpdates: true };
-    vi.stubEnv("LAUNCH_SITE_SIGNUPS_ENABLED", "true");
+    vi.stubEnv("LAUNCH_SITE_SIGNUPS_ENABLED", site);
     await post({ email: "maya@example.com" });
-    const on = m.sendEmail.mock.calls[0]![0] as { text: string };
-    expect(on.text).toContain("https://waitlist.example.com/waitlist/camp_1/confirm?token=tok+abc%2F123&t=ten_A");
-    expect(on.text).not.toContain("/verify?");
-    m.sendEmail.mockClear();
-    vi.stubEnv("LAUNCH_SITE_SIGNUPS_ENABLED", "false");
-    await post({ email: "maya@example.com" });
-    expect((m.sendEmail.mock.calls[0]![0] as { text: string }).text).toContain("/api/waitlist/camp_1/verify?token=");
+    const sent = m.sendEmail.mock.calls[0]![0] as { text: string };
+    expect(sent.text).toContain("https://waitlist.example.com/waitlist/camp_1/confirm?token=tok+abc%2F123&t=ten_A");
+    expect(sent.text).not.toContain("/verify?");
+  });
+
+  it("answers a new address and one already on the list exactly alike", async () => {
+    m.campaign = { ...CAMPAIGN, linkOnly: true, raiseUpdates: true };
+    const fresh = await post({ email: "maya@example.com" });
+    m.createSignup.mockResolvedValue({ alreadyJoined: true, signup: signup({ status: "verified_active", verificationToken: null }), totalSignups: 12 });
+    const again = await post({ email: "maya@example.com" });
+    expect(again.status).toBe(fresh.status);
+    expect(await again.json()).toEqual(await fresh.json());
+    expect(fresh.status).toBe(202);
   });
 });

@@ -27,7 +27,6 @@ import { recordSignupContact } from "@/lib/crm/contactService";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
 import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
-import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -131,10 +130,10 @@ export async function POST(
     result.signup.email &&
     result.signup.verificationToken
   ) {
-    // A link only list's email opens the Confirm subscription page, where only pressing the button
-    // confirms, so a mail scanner that opens links can't confirm for someone (with that page on).
+    // A link only list's email always opens the Confirm subscription page, where only pressing the
+    // button confirms, so a mail scanner that opens links can't confirm for someone.
     const verifyUrl =
-      campaign.linkOnly && isSiteSignupsEnabled()
+      campaign.linkOnly
         ? `${origin}${confirmPagePath(campaign.id, { token: result.signup.verificationToken }, linkTenantId)}`
         : appendTenantParam(`${origin}/api/waitlist/${campaign.id}/verify?token=${encodeURIComponent(result.signup.verificationToken)}`, linkTenantId);
     let emailSent = false;
@@ -251,18 +250,18 @@ export async function POST(
     console.warn(`[crm] contact upsert on signup failed for ${campaign.id}:`, err);
   }
 
-  // A link only list (an updates list, RAISE_UPDATES_ENABLED) says only whether to check email:
-  // never how many joined, a position or a referral link.
+  // A link only list (an updates list, RAISE_UPDATES_ENABLED) answers the same for a new address
+  // and one already on it, so the answer never says who is on the list: never a count, a position
+  // or a referral link either.
   if (campaign.linkOnly) {
     return NextResponse.json(
       {
-        alreadyJoined: result.alreadyJoined,
-        needsVerification: result.signup.status === "unverified",
-        ...(process.env.FIRESTORE_EMULATOR_HOST && result.signup.verificationToken
+        ok: true,
+        ...(process.env.FIRESTORE_EMULATOR_HOST && !result.alreadyJoined && result.signup.verificationToken
           ? { _devVerificationToken: result.signup.verificationToken }
           : {}),
       },
-      { status: result.alreadyJoined ? 200 : 201 },
+      { status: 202 },
     );
   }
 

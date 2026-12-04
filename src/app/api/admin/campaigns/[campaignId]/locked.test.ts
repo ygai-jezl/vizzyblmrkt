@@ -48,4 +48,24 @@ describe("PUT /api/admin/campaigns/[campaignId] on an investor updates list", ()
     expect(db.raw("campaigns", LIST)!.waitlistName).toBe("Acme's monthly note");
     expect((await put("spring", settings({ usesLeaderboard: true, hideCounts: false }))).status).toBe(200);
   });
+
+  it("saves nothing when the launch can't be read, rather than skipping the check", async () => {
+    const real = db.collection.bind(db);
+    let failed = 0;
+    (db as unknown as { collection: (name: string) => unknown }).collection = (name: string) => {
+      const c = real(name) as unknown as { doc: (id?: string) => Record<string, unknown> };
+      if (name !== "campaigns") return c;
+      // Only the first read fails: the lock's. The write's own ownership read would succeed.
+      return {
+        ...c,
+        doc: (id?: string) => {
+          const ref = c.doc(id) as { get: () => Promise<unknown> };
+          return { ...ref, get: async () => (failed++ === 0 ? Promise.reject(new Error("read failed")) : ref.get()) };
+        },
+      };
+    };
+    await expect(put(LIST, settings({ usesLeaderboard: true }))).rejects.toThrow("read failed");
+    (db as unknown as { collection: unknown }).collection = real;
+    expect(db.raw("campaigns", LIST)!.usesLeaderboard).toBe(false);
+  });
 });

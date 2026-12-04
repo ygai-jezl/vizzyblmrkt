@@ -15,6 +15,7 @@ import {
   overflowWords,
 } from "@/lib/crm/paste/words";
 import type { AgentActionId } from "@/lib/types/agentAction";
+import { LIST_MESSAGES, LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
 import { PasteKeepPreview } from "./PasteKeepPreview";
 import { PasteListSheet } from "./PasteListSheet";
 import { choicesToSend, initialChoices, newFieldCounts, type PasteBatchView } from "./pasteApi";
@@ -138,5 +139,18 @@ describe("PasteKeepPreview after a refused name", () => {
     const out = html(createElement(PasteKeepPreview, { view: VIEW, skipped: [], warning: null, busy: false, clash: ["c1"], onAdd: noop, onDismiss: noop }));
     expect(out).toContain(PASTE_KEEP_WORDS.renameHere);
     expect(out.split(PASTE_KEEP_WORDS.renameHere)).toHaveLength(2);
+  });
+});
+
+describe("PasteKeepPreview into a list", () => {
+  it("says which list and stage everyone joins, and adds only to the list when nobody is new", () => {
+    const list = { listId: "lst_000000000001", stage: null, existing: 2, name: "Conference contacts", stageName: "Met" };
+    const out = html(createElement(PasteKeepPreview, { view: { ...VIEW, list }, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+    expect(out).toContain(pasteJoinsLine("Conference contacts", "Met", 2));
+    expect(out).toContain(LIST_MESSAGES.consent);
+    expect(out).toContain(keepAddWords(1, 1, 1, 5));
+
+    const onlyHere: typeof VIEW = { ...VIEW, list, rows: [], counts: { ...VIEW.counts, people: 0, companies: 0 }, keep: { ...VIEW.keep, items: [], fills: { people: 0, companies: 0, values: 0 }, linkedinOnly: 0 } };
+    expect(html(createElement(PasteKeepPreview, { view: onlyHere, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }))).toContain(LIST_WORDS.addToNamed("Conference contacts"));
   });
 });

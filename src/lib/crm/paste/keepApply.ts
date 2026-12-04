@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { appendEvents, commitSettingsChanges, forTenant, joinIntoContact, repointHistoryPage, type TenantContext } from "@/lib/tenant";
+import { addListEntries, appendEvents, commitSettingsChanges, forTenant, joinIntoContact, moveListEntries, repointHistoryPage, type TenantContext } from "@/lib/tenant";
 import { addPerson, type PastedPerson } from "@/lib/audience/addPerson";
 import { applyFieldListChange, readFieldList, type FieldListChange, type StoredFieldList } from "@/lib/audience/fieldList";
 import { setFieldValues } from "@/lib/audience/fields";
@@ -16,11 +16,12 @@ import type { AgentAction } from "@/lib/types/agentAction";
 import type { Company } from "@/lib/types/company";
 import type { Contact, ContactAddedBy } from "@/lib/types/contact";
 import { FIELD_LIMITS, FIELD_LIST_SUBJECT, fieldListProblems, liveOptions, type FieldValue, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
-import { closeBatch, inOrder, madeFromPaste, twice, type AddPasteResult } from "./apply";
+import { closeBatch, inOrder, madeFromPaste, twice, type AddPasteCounts, type AddPasteResult } from "./apply";
 import type { PasteDeps } from "./batch";
 import { fillable } from "./columns";
 import { missingOptions, partsOf, storedValue, type PlanItem } from "./keep";
 import { KeepProposalSchema, type KeepStoredRow } from "./keepBatch";
+import { followInPastedLists } from "./review";
 
 /**
  * Paste keeps everything (PASTE_KEEP_ALL_ENABLED): an admin adds a keep-all card.
@@ -276,6 +277,8 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   const filled = { people: 0, companies: 0, values: 0 };
   let joined = 0;
   const touched = new Set<string>();
+  // The records the card's rows are now, for a list the card names (piece E).
+  const recordIds: Record<RecordFieldObject, Set<string>> = { person: new Set(), company: new Set() };
 
   const companyRows = rows.map((r, i) => ({ r, i })).filter((x): x is { r: Extract<KeepStoredRow, { kind: "company" }>; i: number } => x.r.kind === "company");
   await inOrder(companyRows, 4, async ({ r, i }) => {
@@ -286,6 +289,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     if (existing && !madeFromPaste(existing, source)) {
       const fill = onlyEmpty(values, existing.fields as Record<string, unknown> | undefined);
       counts.already.companies += 1;
+      recordIds.company.add(companyId);
       if (Object.keys(fill).length) {
         const set = await setFieldValues(ctx, { object: "company", recordId: companyId, changes: fill, by: actor, source: "import" }, { db: deps.db }).catch(() => null);
         if (set?.ok) {
@@ -313,6 +317,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       } catch (err) {
         if (await repo.companies.getById(companyId)) {
           counts.already.companies += 1;
+          recordIds.company.add(companyId);
           return;
         }
         throw err;
@@ -323,6 +328,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     }
     counts.added.companies += 1;
     touched.add(companyId);
+    recordIds.company.add(companyId);
     if (Object.keys(values).length) {
       const held = existing?.fields as Record<string, unknown> | undefined;
       const set = await setFieldValues(ctx, { object: "company", recordId: companyId, changes: onlyEmpty(values, held), by: actor, source: "import" }, { db: deps.db }).catch(() => null);
@@ -364,6 +370,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       personId = added.personId;
       created = added.outcome === "created";
       if (added.outcome === "created") {
+        recordIds.person.add(added.personId);
         counts.added.people += 1;
         if (dropped || added.fields === "not_saved") counts.fieldsNotSaved += 1;
         if (firm) touched.add(firm);
@@ -377,6 +384,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       counts.already.people += 1;
       const held = (await repo.contacts.getById(personId)) as Contact | null;
       if (held) {
+        recordIds.person.add(personId);
         const fill = onlyEmpty(values, held.fields as Record<string, unknown> | undefined);
         let n = 0;
         if (Object.keys(fill).length) {
@@ -419,6 +427,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   // A LinkedIn only person whose email came on a row joins that person: one at a time, each in one
   // transaction, its history re-filed after. One join per profile (the card was read that way).
   const seen = new Set<string>();
+  const followed = new Map<string, string>();
   for (const f of folds) {
     const profile = linkedinProfile(f.linkedin);
     if (!profile || seen.has(profile.handle)) continue;
@@ -431,10 +440,35 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       keptApart += 1;
       continue;
     }
-    if (j.outcome === "joined" || j.outcome === "gone") await refileHistory(ctx, liId, f.personId, deps.db);
+    if (j.outcome === "joined" || j.outcome === "gone") {
+      followed.set(liId, f.personId);
+      // Their lists follow them first (piece E), as the repoint job's do: where the person is
+      // already in a list, that entry keeps its stage and only its blanks fill. Then any pasted
+      // list still waiting names the person they are now, and their history is re-filed.
+      await twice(() => moveListEntries(ctx, { from: liId, to: f.personId, nowIso }, { db: deps.db })).catch((err) =>
+        console.warn(`[paste] list entries didn't follow a join tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`),
+      );
+      await followInPastedLists(ctx, liId, f.personId, { db: deps.db }).catch(() => 0);
+      await refileHistory(ctx, liId, f.personId, deps.db);
+    }
     if (j.outcome === "joined") {
       joined += 1;
       if (before?.companyId) touched.add(before.companyId);
+    }
+  }
+
+  // Add them to a list (piece E, LISTS_ENABLED): everyone on the card of the list's kind joins it,
+  // rows already here too, through the entries' one writer. Safe to repeat; never adds consent and
+  // never sends. With lists off since the card was made, the rows are still added, to no list.
+  let list: AddPasteCounts["list"];
+  if (parsed.data.list) {
+    const { isListsEnabled } = await import("@/lib/lists/flags");
+    const { readableList } = await import("@/lib/lists/definitions");
+    const target = isListsEnabled() ? await readableList(ctx, parsed.data.list.listId, deps.db).catch(() => null) : null;
+    if (target && !target.archivedAt) {
+      const ids = [...new Set([...recordIds[target.object], ...(parsed.data.existing ?? []).map((id) => followed.get(id) ?? id)])];
+      const r = await addListEntries(ctx, { listId: target.key, recordIds: ids, stage: parsed.data.list.stage, by, how: "paste", nowIso }, { db: deps.db }).catch(() => null);
+      if (r?.ok) list = { added: r.added, already: r.already };
     }
   }
 
@@ -467,9 +501,10 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
         joined,
         keptApart,
         notKept,
+        ...(list ? { list } : {}),
       },
     },
     deps.db,
   );
-  return { ok: true, ...counts, keep };
+  return { ok: true, ...counts, ...(list ? { list } : {}), keep };
 }

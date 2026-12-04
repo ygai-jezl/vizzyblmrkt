@@ -277,6 +277,12 @@ export default function PasteAListHelp({
             When an admin presses Add, the new people and companies are added, then everyone on the card joins the list, rows already in
             People or Companies too. Joining a list never adds marketing consent.
           </P>
+          {pasteKeepAll ? (
+            <P>
+              People kept by LinkedIn only join the list like anyone else, and a list never emails them. When a row joins a LinkedIn only
+              person to their email, they keep every list they were in, at the same stage.
+            </P>
+          ) : null}
         </>
       ) : null}
 

@@ -94,7 +94,7 @@ export async function countsForLists(ctx: TenantContext, lists: readonly ListDef
 /** What a row or card shows of its record: a name and a second line, read by id when shown. */
 export interface RecordLabel {
   name: string | null;
-  /** A person's address or a company's web address. */
+  /** A person's address (or phone, or LinkedIn profile for someone kept by LinkedIn only) or a company's web address. */
   sub: string | null;
 }
 
@@ -107,7 +107,7 @@ export async function recordLabels(ctx: TenantContext, object: RecordFieldObject
       const c = await repo.contacts.getById(id).catch(() => null);
       if (!c) return [id, null] as const;
       const name = [c.firstName, c.lastName].filter(Boolean).join(" ").trim() || null;
-      return [id, { name, sub: c.email ?? c.phone ?? null }] as const;
+      return [id, { name, sub: c.email ?? c.phone ?? c.linkedin?.replace(/^https:\/\/www\./, "") ?? null }] as const;
     }
     const co = await repo.companies.getById(id).catch(() => null);
     return [id, co ? { name: co.name ?? null, sub: co.domain ?? null } : null] as const;

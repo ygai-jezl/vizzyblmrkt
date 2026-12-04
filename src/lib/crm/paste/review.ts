@@ -32,7 +32,14 @@ const SCRUB_READ = 200;
  * whatever any switch says. The rest of each list waits as it was. A count only.
  */
 export async function forgetInPastedLists(ctx: TenantContext, recordId: string, opts: { db?: FirestoreLike } = {}): Promise<number> {
-  const open = await forTenant(ctx, opts.db).agentActions.find({
+  let scrubbed = 0;
+  for (const a of await waitingNaming(ctx, recordId, opts.db)) if (await dropIdFromOpenProposal(ctx, a.id, "existing", recordId, opts)) scrubbed += 1;
+  return scrubbed;
+}
+
+/** The pasted lists still waiting that name a record among the rows already here (`existing`). */
+async function waitingNaming(ctx: TenantContext, recordId: string, db?: FirestoreLike): Promise<AgentAction[]> {
+  const open = await forTenant(ctx, db).agentActions.find({
     where: [
       ["action", "==", PASTE_ACTION],
       ["state", "==", "proposed"],
@@ -40,12 +47,22 @@ export async function forgetInPastedLists(ctx: TenantContext, recordId: string, 
     orderBy: [["createdAt", "desc"]],
     limit: SCRUB_READ,
   });
-  let scrubbed = 0;
-  for (const a of open) {
+  return open.filter((a) => {
     const existing = (a.proposal as { existing?: unknown } | null)?.existing;
-    if (Array.isArray(existing) && existing.includes(recordId) && (await dropIdFromOpenProposal(ctx, a.id, "existing", recordId, opts))) scrubbed += 1;
-  }
-  return scrubbed;
+    return Array.isArray(existing) && existing.includes(recordId);
+  });
+}
+
+/**
+ * A LinkedIn only person joined into an address (Paste keeps everything): every pasted list still
+ * waiting that names them among the rows already here names the person they are now instead, so
+ * they still join its list at Add. Ids only. A count only.
+ */
+export async function followInPastedLists(ctx: TenantContext, from: string, to: string, opts: { db?: FirestoreLike } = {}): Promise<number> {
+  if (from === to) return 0;
+  let moved = 0;
+  for (const a of await waitingNaming(ctx, from, opts.db)) if (await dropIdFromOpenProposal(ctx, a.id, "existing", from, { ...opts, replaceWith: to })) moved += 1;
+  return moved;
 }
 
 /** This brand's pasted list: the action, aimed at the brand itself. */

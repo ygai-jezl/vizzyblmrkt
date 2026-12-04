@@ -350,9 +350,17 @@ export async function clearAgentActionDetails(ctx: TenantContext, id: AgentActio
 /**
  * Take one id out of an id list in a waiting action's proposal (`proposal.<key>`), and leave the
  * rest as it is, rev included: a person's or company's erase scrubs their record id from cards
- * still waiting (Paste a list's `existing`, piece E). Only while proposed. True when it took it out.
+ * still waiting (Paste a list's `existing`, piece E). With `replaceWith`, the id is swapped for
+ * that one instead (once): a LinkedIn only person joined into an address stays on the cards as the
+ * person they are now. Only while proposed. True when it took it out.
  */
-export async function dropIdFromOpenProposal(ctx: TenantContext, id: AgentActionId, key: string, value: string, opts: { db?: FirestoreLike } = {}): Promise<boolean> {
+export async function dropIdFromOpenProposal(
+  ctx: TenantContext,
+  id: AgentActionId,
+  key: string,
+  value: string,
+  opts: { db?: FirestoreLike; replaceWith?: string } = {},
+): Promise<boolean> {
   if (!/^[a-z][A-Za-z]{0,39}$/.test(key)) invalid("key:not a proposal key");
   const store = regionalStoreFor(ctx, opts.db);
   return store.runTransaction(async (txn) => {
@@ -360,7 +368,9 @@ export async function dropIdFromOpenProposal(ctx: TenantContext, id: AgentAction
     if (!current || current.state !== "proposed" || !current.proposal) return false;
     const list = (current.proposal as Record<string, unknown>)[key];
     if (!Array.isArray(list) || !list.includes(value)) return false;
-    txn.update(actionRef(store, id), { [`proposal.${key}`]: list.filter((v) => v !== value) });
+    const kept = list.filter((v) => v !== value);
+    if (opts.replaceWith && !kept.includes(opts.replaceWith)) kept.push(opts.replaceWith);
+    txn.update(actionRef(store, id), { [`proposal.${key}`]: kept });
     return true;
   });
 }

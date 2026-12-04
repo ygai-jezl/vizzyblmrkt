@@ -19,6 +19,7 @@ import {
   existingFieldWords,
 } from "@/lib/crm/paste/words";
 import { Banner, Button, inputClass } from "../connect/ui";
+import { LIST_MESSAGES, LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
 import { columnChip, initialChoices, newFieldCounts, noteLines, notAdded, skippedLines, viewSummary, type KeepChoices, type PasteBatchView, type Skipped } from "./pasteApi";
 
 /**
@@ -72,6 +73,11 @@ export function PasteKeepPreview({
       <div className="space-y-1">
         <p className="font-medium">{viewSummary(view)}</p>
         <p className="text-xs text-neutral-500">{timelineDetail(null, view.source)}</p>
+        {view.list ? (
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            {pasteJoinsLine(view.list.name ?? "the list", view.list.stageName, view.list.existing)} {LIST_MESSAGES.consent}
+          </p>
+        ) : null}
       </div>
       {standard.length ? (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -243,7 +249,11 @@ export function PasteKeepPreview({
       {warning ? <Banner tone="info">{warning}</Banner> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button tone="primary" disabled={busy} onClick={() => onAdd(choices)}>
-          {adding ? PASTE_WORDS.adding : keepAddWords(adds, view.counts.people, view.counts.companies, keep.fills.values)}
+          {adding
+            ? PASTE_WORDS.adding
+            : view.list && !adds && !view.counts.people && !view.counts.companies && !keep.fills.values
+              ? LIST_WORDS.addToNamed(view.list.name ?? "the list")
+              : keepAddWords(adds, view.counts.people, view.counts.companies, keep.fills.values)}
         </Button>
         <Button disabled={busy} onClick={onDismiss}>
           {PASTE_WORDS.dismiss}

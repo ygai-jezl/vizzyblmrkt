@@ -13,9 +13,10 @@ import { meaningCheck, type MeaningDeps } from "./meaning";
 import type { Sheet } from "./parse";
 import { PASTE_LIMITS } from "./parse";
 import type { RowReason } from "./words";
+import { PasteExistingIds, PasteListTarget } from "./listTarget";
 
 /**
- * Paste keeps everything (PASTE_KEEP_ALL_ENABLED): the card's second shape (v 2). It keeps the plan
+ * Paste keeps everything (PASTE_KEEP_ALL_ENABLED): the card's keep-all shape (v 3). It keeps the plan
  * for every column, each row it adds or fills, the raw cells by plan item (turned into values only
  * at Add, once the fields exist), and what the brand's records already hold, counted only.
  *
@@ -75,6 +76,10 @@ export const KeepProposalSchema = z.object({
     left: z.array(z.string()),
     linkedin: z.boolean(),
   }),
+  /** Add them to a list (LISTS_ENABLED): the list and stage everyone on the card joins. */
+  list: PasteListTarget.optional(),
+  /** With a list: the rows already here with nothing new, by record id only, which join it too. */
+  existing: PasteExistingIds.optional(),
 });
 export type KeepProposal = z.infer<typeof KeepProposalSchema>;
 export type KeepStoredRow = KeepProposal["rows"][number];
@@ -229,6 +234,8 @@ export interface KeepRead {
   cells: KeepProposal["cells"];
   /** Rows left out, and rows already here with nothing new, by number and reason. */
   left: Array<{ row: number; reason: RowReason }>;
+  /** The record ids of the rows already here with nothing new (they join a list the card names). */
+  hereIds: Record<RecordFieldObject, string[]>;
   already: { people: number; companies: number };
   fills: { people: number; companies: number; values: number };
   cut: boolean;
@@ -326,6 +333,7 @@ export async function readKeep(
   const already = { people: 0, companies: 0 };
   const fills = { people: 0, companies: 0, values: 0 };
   const left: KeepRead["left"] = [...read.left];
+  const hereIds: KeepRead["hereIds"] = { person: [], company: [] };
   read.rows.forEach((r: KeepRow, i) => {
     const held = here[i];
     const fold = r.kind === "person" && r.fold === true;
@@ -344,6 +352,7 @@ export async function readKeep(
         if (r.kind === "person") already.people += 1;
         else already.companies += 1;
         left.push({ row: r.row, reason: r.kind === "person" ? "in_people" : "in_companies" });
+        if (!hereIds[r.kind].includes(held.id)) hereIds[r.kind].push(held.id);
       } else {
         fills.values += n;
         if (r.kind === "person") fills.people += 1;
@@ -359,7 +368,7 @@ export async function readKeep(
     );
     for (const [id, v] of Object.entries(r.cells)) (cells[id] ??= {})[index] = v;
   });
-  return { plan, rows, cells, left, already, fills, cut: read.cut, notes: notes.sort((a, b) => a.row - b.row) };
+  return { plan, rows, cells, left, hereIds, already, fills, cut: read.cut, notes: notes.sort((a, b) => a.row - b.row) };
 }
 
 /** A fresh lists' check of how many options an existing option field would gain (for the budget line). */

@@ -22,6 +22,7 @@ import { PASTE_NOTE_CODES, type PasteNote, type RowReason } from "./words";
 import { isPasteKeepAllEnabled } from "./flags";
 import { isKeepProposal, KeepBasisExtraSchema, keepViewOf, KeepProposalSchema, readKeep, type KeepProposal, type KeepView } from "./keepBatch";
 import type { MeaningDeps } from "./meaning";
+import { PasteExistingIds, PasteListTarget } from "./listTarget";
 
 /**
  * Paste a list (RAISE_PASTE_ENABLED): a pasted list into one card waiting in Review, and reading
@@ -76,13 +77,12 @@ const PasteProposalFields = {
  * Version 2 (piece E, LISTS_ENABLED): "Add them to a list". `list` names the list and the stage the
  * rows join; `existing` holds the record ids (ids only) of rows already in People or Companies, so
  * they join the list too. A list never adds consent. Version 1 cards still read and add as before.
+ * The card's proposal, as stored and read back: version 1, or version 2 with a list. Version 3 is
+ * the keep-all shape (KeepProposalSchema, PASTE_KEEP_ALL_ENABLED), which may carry a list too.
  */
-const PasteListTarget = z.object({ listId: z.string().regex(/^lst_[a-z0-9]{12}$/), stage: z.string().regex(/^opt_[a-z0-9]{8}$/).nullable() });
-
-/** The card's proposal, as stored and read back: version 1, or version 2 with a list. */
 export const PasteProposalSchema = z.union([
   z.object({ v: z.literal(1), ...PasteProposalFields }),
-  z.object({ v: z.literal(2), ...PasteProposalFields, list: PasteListTarget, existing: z.array(z.string().regex(/^(ct_[0-9a-f]{40}|co_[0-9a-f]{16,64})$/)).max(PASTE_LIMITS.rows) }),
+  z.object({ v: z.literal(2), ...PasteProposalFields, list: PasteListTarget, existing: PasteExistingIds }),
 ]);
 export type PasteProposal = z.infer<typeof PasteProposalSchema>;
 export type PasteListTargetInput = z.infer<typeof PasteListTarget>;
@@ -236,6 +236,7 @@ function keepBatchViewOf(a: AgentAction, lists: { person: RecordField[]; company
     columns: { read: plan.read, left: plan.left },
     notes: b.data.notes,
     keep,
+    ...(p.data.list ? { list: { listId: p.data.list.listId, stage: p.data.list.stage, existing: p.data.existing?.length ?? 0 } } : {}),
   };
 }
 
@@ -317,7 +318,7 @@ export async function readPaste(
     if (parsed.header && !mapColumns(parsed.header, { person: [], company: [] }).isHeader) return { ok: false, error: "no_header" };
     return { ok: false, error: parsed.error };
   }
-  if (keepAllOn(deps)) return readPasteKeepAll(ctx, { ...input, source }, parsed.sheet, deps);
+  if (keepAllOn(deps)) return readPasteKeepAll(ctx, { ...input, source }, parsed.sheet, deps, target);
   const map = mapColumns(parsed.sheet.header, await pasteFieldLists(ctx, deps));
   if (!map.isHeader) return { ok: false, error: "no_header" };
   const read = readRows(parsed.sheet, map);
@@ -441,6 +442,7 @@ async function readPasteKeepAll(
   input: { text: string; source: string; from: "box" | "chat" },
   sheet: Sheet,
   deps: PasteDeps,
+  target: { listId: string; stage: string | null; object: "person" | "company" } | null = null,
 ): Promise<PasteReadResult> {
   const lists = await pasteFieldLists(ctx, deps);
   const k = await readKeep(ctx, sheet, lists, { db: deps.db, ...(deps.meaning !== undefined ? { meaning: deps.meaning } : {}) });
@@ -457,10 +459,19 @@ async function readPasteKeepAll(
     notes,
     keep: { fills: k.fills, cut: k.cut, notes: k.notes },
   };
-  if (!k.rows.length) {
+  // With a list: the rows already here with nothing new join it too, by record id only.
+  const existing = target ? k.hereIds[target.object] : [];
+  if (!k.rows.length && !existing.length) {
     return { ok: true, outcome: "nothing_to_add", skipped, counts: { read: basis.read, people: 0, companies: 0, left: leftOnly.length, already: k.already.people + k.already.companies } };
   }
-  const proposal: KeepProposal = { v: 3, source: input.source, rows: k.rows, cells: k.cells, plan: { items: k.plan.items, read: k.plan.read, left: k.plan.left, linkedin: k.plan.linkedin } };
+  const proposal: KeepProposal = {
+    v: 3,
+    source: input.source,
+    rows: k.rows,
+    cells: k.cells,
+    plan: { items: k.plan.items, read: k.plan.read, left: k.plan.left, linkedin: k.plan.linkedin },
+    ...(target ? { list: { listId: target.listId, stage: target.stage }, existing } : {}),
+  };
   if (!KeepProposalSchema.safeParse(proposal).success) return { ok: false, error: "too_large" };
   if (!fitsAgentAction(proposal, basis)) return { ok: false, error: "too_large" };
 
@@ -494,8 +505,9 @@ async function readPasteKeepAll(
     { db: deps.db },
   );
   if (saved.outcome === "created") await countMade(ctx, "paste_columns", made, { type: "agent_action", db: deps.db });
-  const batch = batchViewOf(saved.action, lists);
-  if (!batch) throw new Error("paste: the saved list can't be read back");
+  const view = batchViewOf(saved.action, lists);
+  if (!view) throw new Error("paste: the saved list can't be read back");
+  const batch = await withListNames(ctx, view, deps.db);
   const warning = await warningFor(ctx, batch.counts.people, deps.usage);
   return { ok: true, outcome: "ready", batch, skipped, warning };
 }

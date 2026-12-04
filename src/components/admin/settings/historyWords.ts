@@ -16,6 +16,7 @@ export const KIND_WORDS: Record<HistoryKind, string> = {
   catalogs: "product catalogs",
   connections: "shared connections",
   views: "team views",
+  lists: "lists",
 };
 
 /** "fields, journeys and product catalogs". */

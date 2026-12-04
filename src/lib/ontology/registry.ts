@@ -2733,7 +2733,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
       paths: [{ ...EXPORT_PERSON, when: `${ONE_VIEW}: each list's name, the stage's label, when and how they were added, and their values labelled, archived lists marked (listsForExport), whatever LISTS_ENABLED says` }],
       gaps: ["team member ids stay as ids, with no export by team member; a company's entries are read by listsForExport but no company export exists yet"],
     },
-    search: { none: PEOPLE_WORDS },
+    // A list's name, purpose, stages and field labels only (src/lib/lists/search.ts): never an entry, a person or a value.
+    search: { kinds: ["list"] },
     numbers: { gap: "counts per list and stage reach Vizzy with get_lists, which comes with Vizzy reading lists" },
   },
   {

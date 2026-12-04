@@ -119,7 +119,12 @@ async function save(ctx: TenantContext, plan: (items: ListDefinition[]) => Plann
       { subject: LISTS_SUBJECT, baseRev: rev, value: { items: p.items }, by: { type: "member", id: ctx.userId }, source: "editor", message: clip(p.message), nowIso },
       db,
     );
-    if (r.ok) return { ok: true, list: p.list, message: p.message, rev: r.rev };
+    if (r.ok) {
+      // Brand search (kind list): its name, purpose, stages and field labels, never who is in it.
+      const { indexListAfterSave } = await import("./search");
+      indexListAfterSave(ctx, p.list);
+      return { ok: true, list: p.list, message: p.message, rev: r.rev };
+    }
   }
   return { ok: false, error: "lists_changed" };
 }
@@ -485,5 +490,7 @@ export async function restoreListsVersion(ctx: TenantContext, input: { rev: numb
     db,
   );
   if (!r.ok) return { ok: false, error: "lists_changed" };
+  const { indexListAfterSave } = await import("./search");
+  for (const l of restoredLists(p.plan)) indexListAfterSave(ctx, l);
   return { ok: true, rev: r.rev, message };
 }

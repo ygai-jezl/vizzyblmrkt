@@ -55,6 +55,9 @@ import { personHref } from "@/lib/audience/paths";
 import { personIdForSignup } from "@/lib/ontology/personRef";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isSearchKindVoiceChatEnabled } from "@/lib/voiceInsights/flags";
+import { isListsEnabled } from "@/lib/lists/flags";
+import { readableLists } from "@/lib/lists/definitions";
+import { listStub } from "@/lib/lists/search";
 
 /**
  * What a brand wrote, read through the tenant layer, as search sources. Each kind has a pure
@@ -561,6 +564,9 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
   await read(["knowledge"], async () => (await repo.ingestionTickets.find({ limit: 500 })).filter(isReadTicket).map((t) => knowledgeStub(ctx, t)));
   // Decks through a projection (never their versions). Off, none are listed, so the sweep removes them.
   await read(["raise_doc"], async () => (isRaiseKitEnabled() ? (await listDecksForSearch(ctx)).map(raiseDocStub) : []));
+  // Lists in use (LISTS_ENABLED, piece E): their names, purposes, stages and field labels, never who is
+  // in them. Off, none are listed, so the sweep removes them.
+  await read(["list"], async () => (isListsEnabled() ? (await readableLists(ctx)).map(listStub) : []));
   // Sign-up voice chats' summaries (ADR-0032), a people kind, on the brand's turn only: a read of
   // every summed up chat each check would cost one read a chat every 10 minutes. Off, none are
   // listed, so the check on that turn removes them.

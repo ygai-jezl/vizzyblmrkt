@@ -8,6 +8,7 @@ import { isLifecycleUiEnabled } from "@/lib/lifecycle/flags";
 import { versionDocId } from "@/lib/lifecycle/enrol";
 import { isPlansEnabled } from "@/lib/plans/flags";
 import { isViewsEnabled } from "@/lib/views/flags";
+import { isListsEnabled } from "@/lib/lists/flags";
 import { A_TEAM_MEMBER, FORMER_TEAM_MEMBER, teamMemberNames, type UserLookup } from "@/lib/team/names";
 import type { EventActor } from "@/lib/ontology/events";
 import type { CatalogRevision } from "@/lib/types/catalogRevision";
@@ -22,8 +23,9 @@ import { BEFORE_HISTORY_TEXT } from "./words";
  * HistoryEntry, newest first, for the brand in the context only.
  *
  * - The settings log (`settings_versions`): one query per subject on B's (tenantId, subject, rev
- *   DESC) index, merged in memory. Field lists, shared connections and team views on People
- *   (`views:person`, piece C, restored one view at a time) are kinds of it. Only me views are never
+ *   DESC) index, merged in memory. Field lists, shared connections, team views on People
+ *   (`views:person`, piece C, restored one view at a time) and lists (`lists`, piece E, restored one
+ *   list at a time) are kinds of it. Only me views are never
  *   in the log, so never here.
  * - Published journey versions (`lifecycle_versions`): newest first on (tenantId, publishedAt
  *   DESC); one journey's versions are read by id, `<journeyId>_v<n>`.
@@ -39,7 +41,7 @@ import { BEFORE_HISTORY_TEXT } from "./words";
  * member". A source that can't be read (an index still building) is left out and the page says so.
  */
 
-export const HISTORY_KINDS = ["fields", "journeys", "catalogs", "connections", "views"] as const;
+export const HISTORY_KINDS = ["fields", "journeys", "catalogs", "connections", "views", "lists"] as const;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
 export function isHistoryKind(v: unknown): v is HistoryKind {
@@ -67,6 +69,8 @@ export const KINDS: Record<HistoryKind, KindSpec> = {
   connections: { label: "Shared connections", store: "settings", subjects: ["connections:shared"], shown: isConnectorsSharingEnabled },
   // The team's saved views on People (CRM_VIEWS_ENABLED), restored one view at a time (src/lib/views/versionRestore.ts).
   views: { label: "Team views", store: "settings", subjects: ["views:person"], shown: isViewsEnabled, restore: () => true },
+  // Every list's settings (LISTS_ENABLED, piece E), restored one list at a time (src/lib/lists/definitions.ts).
+  lists: { label: "Lists", store: "settings", subjects: ["lists"], shown: isListsEnabled, restore: () => true },
 };
 
 /** The kinds shown now, in filter order. */

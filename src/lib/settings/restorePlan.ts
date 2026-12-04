@@ -10,6 +10,8 @@ import { LifecycleDraftSchema, type LifecycleDraft } from "@/lib/types/lifecycle
 import { ConnectionCatalogSchema } from "@/lib/types/productConnection";
 import { fieldListProblems, FIELD_LIST_SUBJECT, hasOptions, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import { readTeamViews, TEAM_VIEWS_SUBJECT } from "@/lib/views/savedViews";
+import { planListsRestore, readListsSetting, restoredLists } from "@/lib/lists/definitions";
+import { LIST_LIMITS, LISTS_SUBJECT, type ListDefinition } from "@/lib/types/list";
 import { planTeamViewRestore, restoredViews } from "@/lib/views/versionRestore";
 import { sameView } from "@/lib/views/types";
 import type { SavedView } from "@/lib/types/savedView";
@@ -218,6 +220,66 @@ async function viewsPreview(ctx: TenantContext, rev: number, deps: PreviewDeps):
   return { ok: true, preview: { ...base, rows, refused, base: refused ? null : current.rev } };
 }
 
+/** How one list goes back: its name, what it is for, its stages and its fields. */
+function listChangedLine(now: ListDefinition, next: ListDefinition, rev: number): string {
+  const parts: string[] = [];
+  if (now.label !== next.label) parts.push(`${quote(now.label)} renamed back to ${quote(next.label)}`);
+  if ((now.description ?? null) !== (next.description ?? null)) parts.push(`${quote(next.label)}: what it is for as version ${rev} had it`);
+  const live = (l: ListDefinition) => JSON.stringify([l.stage.options.filter((s) => !s.archivedAt).map((s) => [s.id, s.label, s.role]), l.fields.filter((f) => !f.archivedAt).map((f) => [f.key, f.label])]);
+  if (live(now) !== live(next)) parts.push(`${quote(next.label)}: its stages and fields as version ${rev} had them`);
+  const line = parts.join(". ") || `${quote(next.label)} goes back to how it was`;
+  return next.archivedAt ? `${line}. It stays archived.` : line;
+}
+
+/** Lists' restore, one list at a time (piece E): planListsRestore's lists in words. Entries are never touched. */
+async function listsPreview(ctx: TenantContext, rev: number, deps: PreviewDeps): Promise<PreviewResult> {
+  const [current, target] = await Promise.all([readListsSetting(ctx, deps.db), getSettingsVersion(ctx, LISTS_SUBJECT, rev, deps.db)]);
+  if (!target) return { ok: false, status: 404, error: "version_not_found" };
+  const nowIso = deps.nowIso ?? new Date().toISOString();
+  const p = planListsRestore(current.items, target as never, { by: ctx.userId ?? null, nowIso });
+  const named = [...new Set(target.items.map((i) => i.label))];
+  const base: RestorePreview = {
+    kind: "lists",
+    subject: LISTS_SUBJECT,
+    rev,
+    title: named.length === 1 ? `Restore list ${quote(named[0]!)} to version ${rev}?` : `Restore ${named.length} lists to version ${rev}?`,
+    savedBy: await nameOf(ctx, whoOfActor(target.by), deps),
+    savedAt: target.savedAt,
+    becomes: current.rev + 1,
+    currentRev: current.rev,
+    rows: [],
+    unpublishedSince: null,
+    issues: [],
+    footnote: null,
+    refused: null,
+    base: current.rev,
+  };
+  const never: PreviewRow = { label: "Never undone", lines: [NEVER_UNDONE] };
+  if (!p.ok) {
+    const refused =
+      p.error === "list_old_shape" ? `Version ${rev} of ${quote(p.label)} doesn't fit today's lists, so it can't be restored. Export it to read it.` : `Version ${rev} changed no list, so there is nothing to restore.`;
+    return { ok: true, preview: { ...base, rows: [never], refused, base: null } };
+  }
+  const { plan } = p;
+  const rows: PreviewRow[] = [];
+  if (plan.back.length) rows.push({ label: "Comes back", lines: plan.back.map((l) => `${quote(l.label)}, in Lists for everyone on the team`) });
+  if (plan.archived.length) rows.push({ label: "Archived", lines: plan.archived.map((l) => `${quote(l.label)}: out of Lists, kept to bring back, with everyone in it`) });
+  if (plan.changed.length) rows.push({ label: "Changes back", lines: plan.changed.map((c) => listChangedLine(c.now, c.next, rev)) });
+  if (plan.stagesBack.length) rows.push({ label: "Stages back on the board", lines: plan.stagesBack.map((s) => `${quote(s.stage)} in ${quote(s.list)}, with the people in it`) });
+  if (plan.stagesArchived.length) rows.push({ label: "Stays archived", lines: plan.stagesArchived.map((s) => `${quote(s.stage)} in ${quote(s.list)}: its people stay, under No longer in use`) });
+  const changes = restoredLists(plan).length > 0;
+  const one = plan.same.length === 1;
+  if (!changes) rows.push({ label: "Changes back", lines: [`Nothing: ${one ? `${quote(plan.same[0]!.label)} is` : "they are"} as this version had ${one ? "it" : "them"}`] });
+  rows.push({ label: "Stays as it is", lines: ["Every other list", "Who is in each list, their stages and their values"] });
+  rows.push(never);
+  const refused = !changes
+    ? `${one ? `${quote(plan.same[0]!.label)} is` : "These lists are"} already as version ${rev} had ${one ? "it" : "them"}, so there is nothing to restore.`
+    : plan.full
+      ? `Restoring it would go past ${LIST_LIMITS.inUse} lists in use or ${LIST_LIMITS.total} in all, or a list's own limits. Archive a list first.`
+      : null;
+  return { ok: true, preview: { ...base, rows, refused, base: refused ? null : current.rev } };
+}
+
 /** The draft's design without its own style, which a restore keeps: what "edits that aren't published" compares. */
 function designOf(d: Pick<LifecycleDraft, "graph" | "pools" | "settings">): string {
   const { emailStyle: _style, ...settings } = d.settings as LifecycleDraft["settings"] & { emailStyle?: unknown };
@@ -328,6 +390,7 @@ export async function previewRestore(ctx: TenantContext, subject: HistorySubject
   if (subject.store === "journeys") return journeyPreview(ctx, subject.journeyId, rev, deps);
   if (subject.store === "catalogs") return catalogPreview(ctx, subject.connectionId, rev, deps);
   if (subject.subject === TEAM_VIEWS_SUBJECT) return kindRestores(subject.kind) ? viewsPreview(ctx, rev, deps) : { ok: false, status: 409, error: "read_only" };
+  if (subject.subject === LISTS_SUBJECT) return kindRestores(subject.kind) ? listsPreview(ctx, rev, deps) : { ok: false, status: 409, error: "read_only" };
   if (!kindRestores(subject.kind) || (subject.subject !== "fields:person" && subject.subject !== "fields:company")) {
     return { ok: false, status: 409, error: "read_only" };
   }

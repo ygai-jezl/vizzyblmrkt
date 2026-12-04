@@ -88,7 +88,8 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
           see only that stage, newest in it first.
         </li>
         <li>
-          <strong>{LIST_WORDS.findInList}</strong> finds someone in the list by name.
+          <strong>{LIST_WORDS.findInList}</strong> finds someone in the list as you type, by a whole word of their name or
+          email, and the rest of an address once one whole word is in, such as founder-test or jo@northfield.
         </li>
         <li>
           Press the {LIST_WORDS.stage}, {LIST_WORDS.inStage} or a field&apos;s heading to sort by it. A sorted table says &quot;
@@ -126,7 +127,7 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
       <Pairs
         head={["Tab", "What it adds"]}
         rows={[
-          [LIST_WORDS.findTab, "Anyone you find by name, one at a time."],
+          [LIST_WORDS.findTab, "Anyone you find by name or email as you type, matched as in this list's Find."],
           [
             LIST_WORDS.sourceTab,
             `Everyone in a ${LIST_WORDS.teamView.toLowerCase()} on ${area}, ${LIST_WORDS.group.toLowerCase()}, or everyone at ${LIST_WORDS.otherListStage.toLowerCase()}. ${LIST_MESSAGES.addCap}`,

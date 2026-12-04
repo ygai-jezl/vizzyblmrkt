@@ -47,6 +47,8 @@ export const LIST_WORDS = {
   settings: "List settings",
   addPeople: (object: RecordFieldObject) => (object === "company" ? "Add companies" : "Add people"),
   findInList: "Find in this list",
+  findInListHint: "Find in this list by name or email",
+  findHint: "Type a name or an email",
   all: "All",
   inStage: "In stage",
   stage: "Stage",

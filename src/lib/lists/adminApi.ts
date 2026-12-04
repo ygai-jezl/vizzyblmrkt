@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { currentMembers } from "@/lib/audience/fields";
-import { queryToken } from "@/lib/crm/searchTokens";
 import { deterministicListEntryId } from "@/lib/crm/identifiers";
 import { currencyFor } from "@/lib/raise/pipeline/presets";
 import { teamMemberNames } from "@/lib/team/names";
@@ -23,7 +22,10 @@ import { isListEntryId, isListId, isRecordIdFor, LIST_LIMITS, LIST_TEMPLATE_KEYS
 import { FIELD_ID, OPTION_ID, RECORD_FIELD_OBJECTS, type RecordFieldObject } from "@/lib/types/recordField";
 import { roomForAList } from "./allowance";
 import { archiveList, changeList, createList, LIST_DEFINITION_STATUS, readableList, readableLists, restoreList, type ListSaveResult } from "./definitions";
-import { countsForLists, decodeCursor, entriesOfRecord, listCounts, readBoard, readTable, recordLabels, rowsOf, stagePage, type TableQuery } from "./read";
+import { countsForLists, decodeCursor, entriesOfRecord, FIND_READ, findRecords, listCounts, readBoard, readTable, recordLabels, rowsOf, stagePage, type TableQuery } from "./read";
+
+/** People or companies Add's Find shows. */
+const FIND_SHOWN = 20;
 import { ListSourceSchema, resolveSource } from "./sources";
 import { closeListDraft, dismissListDraft, readListDraft } from "./drafts";
 import { addFromCard, decideMove, dismissCard, moveSuggestionsFor, readAddCard } from "./proposals";
@@ -314,14 +316,10 @@ export async function findCandidatesRequest(ctx: TenantContext, listId: string, 
   if (await limited([[memberKey(ctx), LIMITS.reads]], deps.db)) return LIMITED;
   const list = await readableList(ctx, listId, deps.db);
   if (!list) return NOT_FOUND;
-  const token = queryToken(q.slice(0, 200));
-  if (!token) return { status: 200, body: { candidates: [] } };
+  const found = await findRecords(ctx, list.object, q, FIND_READ, deps.db);
+  if (!found) return { status: 200, body: { candidates: [] } };
   const repo = forTenant(ctx, deps.db);
-  const matches =
-    list.object === "person"
-      ? await repo.contacts.findFields(["sortKey"] as const, { where: [["searchTokens", "array-contains", token]], orderBy: [["sortKey", "desc"]], limit: 20 })
-      : await repo.companies.findFields(["updatedAt"] as const, { where: [["searchTokens", "array-contains", token]], orderBy: [["updatedAt", "desc"]], limit: 20 });
-  const ids = matches.map((m) => m.id);
+  const ids = found.slice(0, FIND_SHOWN).map((m) => m.id);
   const [labels, inList] = await Promise.all([
     recordLabels(ctx, list.object, ids, deps.db),
     Promise.all(ids.map((id) => repo.listEntries.getById(deterministicListEntryId(ctx.tenantId, list.key, id)))),

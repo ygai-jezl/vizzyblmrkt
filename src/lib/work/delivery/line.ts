@@ -29,7 +29,9 @@ import {
  *   merge commit, own repo only) and On for users (every pull request in this copy and every switch
  *   the task names on here). Planned and Measured come from Work's own rows. A pull request from
  *   another repo stops at Merged. Switches are read only once a pull request in this copy's own
- *   repo was read through the brand's own App, never from a link's name alone.
+ *   repo was read through the brand's own App, never from a link's name alone, and only for the
+ *   commit this copy counts: an instance of another build can't say about a name the copy doesn't
+ *   keep yet, and its read writes nothing, so the lane reads the task again at its next run.
  * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
  *   left out of the step, and one never read keeps the task short of In this copy. GitHub lets a
  *   closed pull request be reopened, so its pull is read until it merges, and one not seen closed
@@ -161,8 +163,12 @@ export interface LineCopy {
   commit: string | null;
   /** Its own GitHub repo as owner/name, lower cased, or null when it can't say. */
   ownRepo: string | null;
-  /** A switch as this copy reads it: on or off only for a name its build lists. */
-  switchOf(name: string): { state: "on" | "off" | "not_here"; since: string | null };
+  /**
+   * A switch as this copy reads it for the commit it counts: on or off only for a name its build
+   * lists, or null when this read can't say (a name the copy doesn't keep yet, read on an instance
+   * of another build).
+   */
+  switchOf(name: string): { state: "on" | "off" | "not_here"; since: string | null } | null;
   /** On here, but its feature is kept for some brands. */
   heldBack(name: string): boolean;
   /**
@@ -217,6 +223,11 @@ export interface LineOutcome {
   nextAt: string | null;
   /** A measure's check that isn't due, moved to look from On for users; written with the on_for_users row. */
   moveCheck: WorkCheck | null;
+  /**
+   * This read can't say how a switch the task names stands for the commit this copy counts: nothing
+   * is written, and the lane reads the task again at its next run.
+   */
+  unread?: true;
 }
 
 type PrLink = Extract<TypedLink, { kind: "pull_request" }>;
@@ -311,11 +322,14 @@ function switchesOf(task: Pick<LineTask, "typedLinks">, links: readonly PrLink[]
   // A name alone never shows how this copy's switches stand.
   const own = links.some((l) => isOwnPr(l, copy) && (prs.find((p) => p.key === typedLinkKey(l))?.state ?? null) !== null);
   if (!own) return [];
-  return [...new Set(task.typedLinks.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])))].map((name) => {
+  return namedSwitches(task).flatMap((name) => {
     const s = copy.switchOf(name);
-    return { name, state: s.state, heldBack: s.state === "on" && copy.heldBack(name), since: s.since };
+    return s ? [{ name, state: s.state, heldBack: s.state === "on" && copy.heldBack(name), since: s.since }] : [];
   });
 }
+
+/** The switch names a task gives, once each. */
+const namedSwitches = (task: Pick<LineTask, "typedLinks">): string[] => [...new Set(task.typedLinks.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])))];
 
 /** The task's step from its pull requests' readings and the switches, before any hold, with its open or merged pull requests. */
 function freeStepOf(links: readonly PrLink[], prs: readonly DeliveryPr[], switches: readonly DeliverySwitch[]): { step: DeliveryStep | null; live: Array<DeliveryPr | undefined> } {
@@ -679,6 +693,11 @@ export function nextDelivery(input: LineInput): LineOutcome {
   const links = prLinksOf(task.typedLinks);
   // No pull request left: no step either, so one linked later starts from where it is.
   if (!links.length) return { delivery: current ? { ...current, prs: [], switches: [], step: null, forSomeBrands: false } : null, rows: [], nextAt: null, moveCheck: null };
+  // A switch this read can't say about for the commit this copy counts, on a task in its own repo:
+  // nothing is written, so no step, row or switch reading comes from another build's switches.
+  if (links.some((l) => isOwnPr(l, copy)) && namedSwitches(task).some((n) => copy.switchOf(n) === null)) {
+    return { delivery: current, rows: [], nextAt: null, moveCheck: null, unread: true };
+  }
 
   const rows: NewDeliveryRow[] = [];
   const prs: DeliveryPr[] = [];

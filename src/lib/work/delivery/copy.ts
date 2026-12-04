@@ -150,7 +150,8 @@ export interface CopyStep {
 /**
  * One switch after a reading: on, off, or null when the build doesn't list it. `withCommit` says the
  * reading's commit is the one counted after it, so a switch counts on only from a build of the
- * commit the copy counts, and so only from a build that lists it.
+ * commit the copy counts, and so only from a build that lists it. A first reading is only ever one
+ * of that commit (nextCopy), its own baseline.
  */
 function nextSwitch(prev: CopySwitch | undefined, on: boolean | null, at: string, resumed: boolean, withCommit: boolean): CopySwitch {
   if (!prev) return { on, since: null };
@@ -184,7 +185,10 @@ function nextSwitch(prev: CopySwitch | undefined, on: boolean | null, at: string
  *   drops a switch moves it on two readings too, and an instance still on the build before never
  *   flips it. A switch counts on only on a reading of the commit counted with it, so on always
  *   comes from a build that lists it, and on leaves once two readings in a row aren't on.
- * - A switch read for the first time is its own baseline, since null.
+ * - A switch read for the first time is its own baseline, since null, and is first kept only from a
+ *   build of the commit counted with it: a build of another commit (a rollout's first reading, or an
+ *   instance still on the build before) says nothing of that commit's switches, so a name it reads
+ *   first waits, unkept, for a run of the counted commit.
  * - The seed pass starts again when the lane last ran more than half an hour ago, or never.
  */
 export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date): CopyStep {
@@ -268,7 +272,11 @@ export function nextCopy(current: DeliveryCopy | null, r: CopyReading, now: Date
       pending,
       knownToGitHub,
       appReads,
-      switches: Object.fromEntries(names.map((n) => [n, asked(n, nextSwitch(current.switches[n], r.switches[n] ?? null, at, resumed, commit === r.commit))])),
+      switches: Object.fromEntries(
+        names
+          .filter((n) => current.switches[n] !== undefined || commit === r.commit)
+          .map((n) => [n, asked(n, nextSwitch(current.switches[n], r.switches[n] ?? null, at, resumed, commit === r.commit))]),
+      ),
       seed: seedRestarted ? {} : current.seed,
       laneRanAt: at,
       resumedAt: resumed ? at : current.resumedAt,

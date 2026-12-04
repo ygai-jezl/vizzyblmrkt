@@ -135,7 +135,7 @@ describe("the copy's commit and switches over lane runs", () => {
     const listing = (commit: string, listed: boolean) => ({ facts: facts({ commit, switches: new Set(listed ? [S] : []) }), reading: reading({ commit, switches: { [S]: listed ? true : null } }) });
     const view = (doc: ReturnType<typeof nextCopy>["copy"], commit: string, listed: boolean, t: Date) => {
       const c = lineCopyOf(doc, listing(commit, listed).facts, t, env, () => false);
-      return `${({ [A]: "A", [B]: "B", [C]: "C", [D]: "D" } as Record<string, string>)[c.commit ?? ""] ?? "none"} ${c.switchOf(S).state}`;
+      return `${({ [A]: "A", [B]: "B", [C]: "C", [D]: "D" } as Record<string, string>)[c.commit ?? ""] ?? "none"} ${c.switchOf(S)?.state ?? "can't say"}`;
     };
     // A lists S, on, counted on two readings.
     let c = nextCopy(null, listing(A, true).reading, T0).copy;
@@ -162,7 +162,30 @@ describe("the copy's commit and switches over lane runs", () => {
     const offRead = { ...listing(A, true).reading, switches: { [S]: false } };
     const left = nextCopy(blip, offRead, at(30)).copy;
     expect(left.switches[S]).toEqual({ on: false, since: at(30).toISOString() });
-    expect(lineCopyOf(left, listing(A, true).facts, at(30), () => "false", () => false).switchOf(S).state).toBe("off");
+    expect(lineCopyOf(left, listing(A, true).facts, at(30), () => "false", () => false).switchOf(S)?.state).toBe("off");
+  });
+
+  it("keeps a name first read on a build of a commit it doesn't count only once a run of that commit reads it, and can't say meanwhile", () => {
+    const S2 = "SHARED_NOTEBOOKS_ENABLED";
+    // A counted, and its build doesn't list S2. B adds S2, on: its first run leaves B pending.
+    const a = nextCopy(nextCopy(null, reading(), T0).copy, reading(), at(10)).copy;
+    const onB = { ...reading({ commit: B }), switches: { [S2]: true }, asked: [S2] };
+    const first = nextCopy(a, onB, at(20)).copy;
+    expect(first.commit).toBe(A);
+    expect(first.switches[S2]).toBeUndefined();
+    // B's build says nothing of A's switches: an instance on B can't say, and one on A reads its own.
+    const bFacts = facts({ commit: B, switches: new Set([S2]) });
+    expect(lineCopyOf(first, bFacts, at(20), () => "true", () => false).switchOf(S2)).toBeNull();
+    expect(lineCopyOf(first, facts(), at(20), () => "true", () => false).switchOf(S2)).toEqual({ state: "not_here", since: null });
+    // B's second reading counts B, and S2 with it: on, as B's own baseline.
+    const counted = nextCopy(first, onB, at(30)).copy;
+    expect(counted.commit).toBe(B);
+    expect(counted.switches[S2]).toEqual({ on: true, since: null, askedAt: at(30).toISOString() });
+    // An instance still on B after a rollback to A that has counted: a name first read there isn't kept either.
+    const back = nextCopy(nextCopy(counted, reading(), at(40)).copy, reading(), at(50)).copy;
+    expect(back.commit).toBe(A);
+    const S3 = "LIFECYCLE_PERSON_BRIEF";
+    expect(nextCopy(back, { ...reading({ commit: B }), switches: { [S3]: true }, asked: [S3] }, at(60)).copy.switches[S3]).toBeUndefined();
   });
 
   it("restarts the seed when the lane last ran more than half an hour ago", () => {

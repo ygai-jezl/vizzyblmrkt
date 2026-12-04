@@ -176,7 +176,10 @@ export function switchHeldBack(name: string): boolean {
  * this copy as that run counts it, the build's commit and switches as they are, never the
  * document's older count. So what it sees whole was seen against the commit and switches the lane
  * counts from its return, and a rollout or a switch changed while the lane was stopped is never a
- * move from it.
+ * move from it. A switch the document doesn't keep yet is read live only from a build of the commit
+ * it counts: an instance on any other build (a rollout's new one before its second reading, or one
+ * still on the build before) can't say (null), as its build says nothing of that commit's, and the
+ * line writes nothing until a read that can (nextDelivery).
  */
 export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, now: Date, readEnv?: EnvReader, heldBack: (name: string) => boolean = switchHeldBack): LineCopy {
   const counted = laneStopped(copy, now) ? null : copy;
@@ -186,6 +189,7 @@ export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, now: Da
     switchOf: (name) => {
       const s = counted?.switches[name];
       if (s) return { state: s.on === null ? "not_here" : s.on ? "on" : "off", since: s.since };
+      if (counted && counted.commit !== facts.commit) return null;
       return { state: switchReading(name, readEnv, facts), since: null };
     },
     heldBack,
@@ -553,6 +557,8 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
       // The reads were planned from the task as listed: another write that landed since is newer, and these write nothing.
       if (!readsFit(current.delivery, task.delivery)) return null;
       const out = nextDelivery({ task: current, reads, copy: run.copy, timeZone, now: run.now });
+      // A switch this read can't say about: nothing is written, and the task stays due for the next run.
+      if (out.unread) return null;
       const nextAt = cutShort && (out.nextAt === null || out.nextAt > nextRun) ? nextRun : out.nextAt;
       return { delivery: out.delivery, nextAt, rows: out.rows, ...(out.moveCheck ? { check: out.moveCheck } : {}) };
     },

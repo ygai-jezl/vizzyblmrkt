@@ -275,6 +275,26 @@ describe("a run", () => {
     expect(Object.keys((control.raw("delivery_copy", "local") as { switches: Record<string, unknown> }).switches)).toEqual(["SHARED_NOTEBOOKS_ENABLED"]);
   });
 
+  it("writes nothing for a switch first named during a rollout's first reading, and reads it once this copy counts the new commit", async () => {
+    await addTask();
+    await lane();
+    const COPY2 = "d".repeat(40);
+    gh.pulls.set("acme/yougrow#119", openPull("Team spaces"));
+    const t = await addTask({ typedLinks: [PR(119), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }] });
+    // The new build's first run: this copy still counts COPY, whose switches that build can't speak for.
+    const later = new Date(NOW.getTime() + 10 * 60_000);
+    await lane({ now: () => later, facts: { ...FACTS, commit: COPY2 } });
+    const copy = control.raw("delivery_copy", "local") as { commit: string; switches: Record<string, unknown> };
+    expect(copy.commit).toBe(COPY);
+    expect(copy.switches).toEqual({});
+    expect(stored(t).delivery ?? null).toBeNull();
+    expect(stored(t).deliveryNextAt! <= later.toISOString()).toBe(true);
+    // Its second run counts COPY2 and the switch with it, and the task is written.
+    const third = new Date(later.getTime() + 10 * 60_000);
+    await lane({ now: () => third, facts: { ...FACTS, commit: COPY2 } });
+    expect(stored(t).delivery).toMatchObject({ step: "in_review", switches: [{ name: "SHARED_NOTEBOOKS_ENABLED", state: "on" }] });
+  });
+
   it("reads a closed pull request's pull again, once a day on its own, so a reopen on GitHub shows", async () => {
     const t = await addTask();
     gh.pulls.set("acme/yougrow#118", { ...openPull(), state: "closed" });

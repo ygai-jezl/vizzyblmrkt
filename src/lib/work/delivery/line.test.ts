@@ -352,6 +352,17 @@ describe("switches", () => {
     expect(out.rows.find((r) => r.moment === "on_for_users")?.detail).toMatchObject({ switches: ["SHARED_NOTEBOOKS_ENABLED"], forSomeBrands: true });
   });
 
+  it("writes nothing while this read can't say how a named switch stands for the commit this copy counts", () => {
+    const onTask = after(taskOf(), mergedHere(taskOf(), own({})));
+    const named = { ...onTask, typedLinks: [PR, SWITCH] };
+    // An instance on another build than the commit counted: a name the copy doesn't keep can't be read.
+    const blind: LineCopy = { ...own({}), switchOf: (name) => (name === "SHARED_NOTEBOOKS_ENABLED" ? null : { state: "not_here", since: null }) };
+    const out = run(named, {}, { copy: blind, now: at(HOUR) });
+    expect(out).toEqual({ delivery: onTask.delivery, rows: [], nextAt: null, moveCheck: null, unread: true });
+    // Another repo's line reads no switch, so it writes as usual.
+    expect(run(taskOf({ typedLinks: [OTHER, SWITCH] }), { [OTHER_KEY]: { pull: pull() } }, { copy: blind }).unread).toBeUndefined();
+  });
+
   it("reads no switch for a task with only another repo's pull request", () => {
     const out = run(taskOf({ typedLinks: [OTHER, SWITCH] }), { [OTHER_KEY]: { pull: pull() } }, { copy: own({ SHARED_NOTEBOOKS_ENABLED: "on" }) });
     expect(out.delivery?.switches).toEqual([]);

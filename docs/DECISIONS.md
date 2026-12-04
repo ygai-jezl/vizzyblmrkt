@@ -94,7 +94,10 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    days from when a task last asked about it, and at most 200 are, those asked longest ago dropped
    first. A switch counts
    on only on a reading of the commit counted with it, so on always comes from a build that lists
-   it, and on leaves once two readings in a row aren't on. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
+   it, and on leaves once two readings in a row aren't on. A name is first kept only from a run of
+   the counted commit: a build of another (a rollout's first reading, or an instance still on the
+   build before) says nothing of that commit's switches, so a read there can't say how a name the
+   copy doesn't keep yet stands, writes nothing, and the lane reads the task again at its next run. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
    control database, holding no person data. One backend per database: two backends sharing one
    would each write the same tasks.
 3. **Polling in the tick; a webhook later.** A lane in the lifecycle tick, every 5th tick at offset
@@ -276,6 +279,9 @@ copy's own repo, with the build's repo as the fallback.
   copy counts that build, so a line On for users that names it writes `off_for_users` and stays at
   In this copy until the task names the new switch, or none. The line can't tell a retired switch
   from one a build dropped while its code still reads it, which does leave the feature off.
+- A task that names a switch the copy doesn't keep yet, read on a build of another commit than the
+  one it counts (a rollout's first reading, an instance still on the build before, or Check now
+  served by one), writes nothing: its line waits a run, and that run's GitHub reads are made again.
 - A merged pull request whose compare can't say (a private repository, a commit GitHub doesn't
   have, an answer that couldn't be read, a copy that doesn't know its commit) isn't seen whole, so
   after a gap it writes no rows until a compare answers, asked again an hour on and then once a

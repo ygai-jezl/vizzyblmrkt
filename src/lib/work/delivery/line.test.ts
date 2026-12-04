@@ -144,7 +144,7 @@ describe("each rung, read from evidence", () => {
     out = run(task, { [KEY]: { pull: pull() }, [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) } });
     expect(out.delivery?.step).toBe("in_review");
     expect(out.rows).toEqual([{ moment: "closed", before: "draft", after: "closed", detail: { pr: { provider: "github", repo: "acme/yougrow", number: 119 } } }]);
-    // A closed pull request is read with every read of its task, since GitHub lets it be reopened.
+    // A closed pull request's pull is still needed, since GitHub lets it be reopened: once a day on its own.
     expect(pullDue(out.delivery!.prs.find((p) => p.key === KEY2))).toBe(true);
     expect(out.nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
     task = after(task, { ...out });

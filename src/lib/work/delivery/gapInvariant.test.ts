@@ -32,9 +32,11 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  * - Its own count of this copy: the commit and each switch a lane run records, counted on a second
  *   reading, at once when the lane comes back or for a switch read for the first time; a switch's
  *   value is on, off or not here (the run's build doesn't list it), so a build that adds or drops
- *   one moves it on two readings too; a switch the document doesn't keep reads live, and a read
- *   with no document, or one during a gap (the lane comes back with it, and its return counts the
- *   build at once), reads the build as it is. The line must read this copy as that count says, and
+ *   one moves it on two readings too; a switch read first is kept only from a build of the commit
+ *   counted with it; a switch the document doesn't keep reads live from a build of the counted
+ *   commit, and can't be read from any other (the line writes nothing then); and a read with no
+ *   document, or one during a gap (the lane comes back with it, and its return counts the build at
+ *   once), reads the build as it is. The line must read this copy as that count says, and
  *   the step the world says, the truth of every row and where an Off for users is asked for all
  *   come from it, never from lineCopyOf.
  * - A world change is a gap change when the next lane run that records this copy came more than
@@ -60,8 +62,10 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  * - A pull request is clean once a read after the lane last came back saw it whole. Every row, On
  *   for users kept as observed and a moved check must come from clean pull requests: (c) before any
  *   gap, (a) after one. A move the line makes on a clean pull request (merged, closed, merge checks
- *   settling, in or out of this copy), or On or Off for users on evidence while every linked pull
- *   request is clean, must write its row, and On for users observed for the first time must move
+ *   settling, in or out of this copy), Off for users on evidence while every linked pull request is
+ *   clean, or On for users while they are and the task names the switches the line was last written
+ *   with (a switch link named, fixed or taken off is a person's edit, never a move: no row, no moved
+ *   check), must write its row, and On for users observed for the first time must move
  *   the measure's check to the day it went on plus the measure's 30 days, 08:00 London, worked out
  *   here and not by the line, unless the task isn't Done, the check is a person's, due already or
  *   later than that: (b), or (c) in a sequence with no gap. A read with no copy document at all
@@ -1006,6 +1010,11 @@ interface State {
   prevBlind: boolean;
   /** How the line read each switch the task named when it was last written, as the oracle counts it. */
   viewP: Readonly<Record<string, SwValue | null>>;
+  /**
+   * The switch names the line read when it was last written: the task's, once a linked pull request
+   * was read, else none. A person's edit to them moves the step with no move in the world.
+   */
+  namedAt: readonly string[];
   /** A pause just under BASELINE_GAP_MS came and no gap since: the lane is still running. */
   pausedUnder: boolean;
   /** inGap from a gap until the first lane run that records this copy (the lane is back). */
@@ -1079,6 +1088,7 @@ function initial(world: World, check: WorkCheck | null): State {
     swOff: { [S1]: readIn(world, world.deployed, S1) !== "on", [S2]: readIn(world, world.deployed, S2) !== "on" },
     prevBlind: false,
     viewP: {},
+    namedAt: [],
     pausedUnder: false,
     phase: "normal",
     epoch: 0,
@@ -1226,6 +1236,7 @@ const COVERS = [
   "merge checks seen settling within the day of the merge",
   "Check now served by an instance still on the build before",
   "a write left for the next run while this read can't say how a switch the task names stands",
+  "On for users reached by an edit to the task's switch links",
 ] as const;
 type Cover = (typeof COVERS)[number];
 const cover = new Map<Cover, number>();
@@ -1251,6 +1262,8 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
   const onRows = rowsOf("on_for_users");
   const offRows = rowsOf("off_for_users");
   const newlyObserved = !prevD?.onForUsersObserved && nextD?.onForUsersObserved === true;
+  /** The task names the switches the line was last written with: no switch link was added, fixed or taken off since. */
+  const sameNamed = s.namedAt.length === s.world.named.length && s.world.named.every((n) => s.namedAt.includes(n));
   /** Read whole since the lane last came back, before this read: the oracle's base. */
   const clean = (i: number) => i >= 0 && s.lastClean[i] === s.epoch && prOf(prevD, i) !== undefined;
   if (linked.some((i) => s.world.prs[i]!.state === "draft")) reach("a draft on the line");
@@ -1291,6 +1304,9 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
     if (!clean(i)) fail(baseTag, `${x.moment} row from a pull request not read whole since the lane came back`, `#${NUMS[i] ?? "?"}`);
   }
   if ((onRows.length || out.moveCheck || newlyObserved) && !linked.every(clean)) fail(baseTag, "On for users observed though a linked pull request wasn't read whole since the lane came back", `step ${stepWas} to ${stepNow}${out.moveCheck ? ", check moved" : ""}`);
+  // A switch link named, fixed or taken off is a person's edit to the task, not a move in the world.
+  if (!sameNamed && stepWas !== "on_for_users" && stepNow === "on_for_users") reach("On for users reached by an edit to the task's switch links");
+  if ((onRows.length || out.moveCheck || newlyObserved) && !sameNamed) fail("consistency", "On for users observed though the task's switch links changed since the line was last written", `named ${s.world.named.map((n) => SW_SHORT[n]).join(", ") || "none"}, written with ${s.namedAt.map((n) => SW_SHORT[n]).join(", ") || "none"}`);
   if (offRows.length) {
     const held = linked.filter((i) => prOf(prevD, i) !== undefined);
     if (!held.every(clean) || !(prevD?.prs ?? []).some((p) => clean(KEYS.indexOf(p.key)))) fail(baseTag, "off_for_users row though the On it leaves wasn't read whole since the lane came back", `step ${stepWas} to ${stepNow}`);
@@ -1426,7 +1442,7 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
       }
     }
     if (linked.length && linked.every(clean)) {
-      if (stepWas !== "on_for_users" && stepNow === "on_for_users") {
+      if (stepWas !== "on_for_users" && stepNow === "on_for_users" && sameNamed) {
         reach(`(${tag}) an on_for_users row asked`);
         if (s.pausedUnder) reach("a row asked after a pause just under BASELINE_GAP_MS");
         if (!onRows.length) fail(tag, "no on_for_users row for a move read against a whole reading", `step ${stepWas} to ${stepNow}`);
@@ -1803,6 +1819,8 @@ function readWrite(
   // What the next read's Off for users is held to: the switches off since this write, and how the line read them now.
   const swOff = { [S1]: readIn(s.world, s.world.deployed, S1) !== "on", [S2]: readIn(s.world, s.world.deployed, S2) !== "on" };
   const viewP = Object.fromEntries(s.world.named.map((n) => [n, rc.view.sw(n)]));
+  // The switch names this write read: the task's, once a linked pull request was read.
+  const namedAt = linked.some((i) => (out.delivery?.prs.find((p) => p.key === KEYS[i])?.state ?? null) !== null) ? s.world.named : [];
   return {
     ...s,
     task: { ...s.task, delivery: out.delivery, ...(out.moveCheck ? { check: out.moveCheck } : {}) },
@@ -1820,6 +1838,7 @@ function readWrite(
     swOff,
     prevBlind: rc.blind,
     viewP,
+    namedAt,
   };
 }
 

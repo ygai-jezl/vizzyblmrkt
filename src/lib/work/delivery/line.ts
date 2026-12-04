@@ -67,8 +67,9 @@ import {
  *     that takes (a read that failed, was cut short or was left, or a compare that couldn't say,
  *     for any reason).
  *   - On for users is observed (its row, a moved check) only when every linked pull request was a
- *     base before this run. Otherwise it is a baseline, kept as not observed, so turning the switch
- *     on never floods the Log.
+ *     base before this run, and the task names the switches the line was last written with.
+ *     Otherwise it is a baseline, kept as not observed, so turning the switch on never floods the
+ *     Log, and fixing, renaming or taking off a switch link is never read as the switch going on.
  *   - Off for users needs the On it leaves read whole since the lane came back: every linked pull
  *     request the line held a base, and the line written since then (a pull request on it, linked
  *     or not, a base), so its switch readings are too.
@@ -326,6 +327,12 @@ function switchesOf(task: Pick<LineTask, "typedLinks">, links: readonly PrLink[]
     const s = copy.switchOf(name);
     return s ? [{ name, state: s.state, heldBack: s.state === "on" && copy.heldBack(name), since: s.since }] : [];
   });
+}
+
+/** Whether two lists of switch readings name the same switches, in any order. */
+function sameNames(was: readonly Pick<DeliverySwitch, "name">[], now: readonly string[]): boolean {
+  const a = new Set(was.map((s) => s.name));
+  return a.size === new Set(now).size && now.every((n) => a.has(n));
 }
 
 /** The switch names a task gives, once each. */
@@ -749,9 +756,11 @@ export function nextDelivery(input: LineInput): LineOutcome {
   const names = switches.map((s) => s.name);
   let moveCheck: WorkCheck | null = null;
   if (isOn && !wasOn) {
-    // Observed only when every linked pull request was a base: otherwise a first reading, or a
-    // reading of the gap, may be all that moved the step, and it stays a baseline.
-    const observed = everyBase;
+    // Observed only when every linked pull request was a base and the task names the switches the
+    // line was written with: otherwise a first reading, a reading of the gap, or a person's edit to
+    // the switch links (a name fixed, renamed or taken off) may be all that moved the step, and it
+    // stays a baseline, as a pull request linked since keeps it.
+    const observed = everyBase && sameNames(current?.switches ?? [], names);
     lastOnAt = at;
     if (!onForUsersObserved) {
       onForUsersAt = at;

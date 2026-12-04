@@ -186,8 +186,10 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
      many runs that takes: a read that failed, was cut short or was left for a later run, or a
      compare that couldn't say, keeps it so. Turning the switch on never floods today's Log.
    - On for users is observed (its row, and the measure's check moved) only when every linked pull
-     request was a base before the run. Otherwise it is kept as not observed: a first reading, or a
-     reading of the gap, may be all that moved the step.
+     request was a base before the run and the task names the switches the line was last written
+     with. Otherwise it is kept as not observed: a first reading, a reading of the gap, or a
+     person's edit to the switch links (a name fixed, renamed or taken off) may be all that moved
+     the step.
    - Off for users needs evidence, a switch seen going off or the code seen leaving this copy, and
      the On it leaves read whole since the lane came back: every linked pull request the line held
      a base, and the line written since then (a pull request on it, linked or not, a base), so its

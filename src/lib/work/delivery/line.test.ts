@@ -1116,6 +1116,32 @@ describe("a measure's check", () => {
     expect(out.moveCheck).toMatchObject({ at: "2026-12-08T08:00:00.000Z", setBy: "measure", which: "first", counted: null });
   });
 
+  it("reads On for users reached by naming, renaming or unnaming a switch as a baseline: no row and no moved check", () => {
+    // Done on 29 November with a 7 day measure, the code here, and a switch named with a typo: not here.
+    const typo: TypedLink = { kind: "switch", name: "SHARED_NOTEBOOK_ENABLED" };
+    const task = doneTask(new Date("2026-11-29T12:00:00.000Z"), checkAt("2026-12-06T08:00:00.000Z"), { typedLinks: [PR, typo] });
+    const copy = copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "on" } });
+    const first = after(task, run(task, { [KEY]: { pull: pull() } }, { copy, now: at(-3 * DAY) }));
+    const inCopy = after(first, run(first, { [KEY]: { pull: merged(T0), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy, now: T0 }));
+    expect(inCopy.delivery?.step).toBe("in_this_copy");
+    // Three days on, the person fixes the name: the switch was on all along.
+    const fixed = run({ ...inCopy, typedLinks: [PR, SWITCH] }, {}, { copy, now: at(3 * DAY) });
+    expect(fixed.delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    expect(fixed.rows).toEqual([]);
+    expect(fixed.moveCheck).toBeNull();
+    // Taking the name off instead reads the same way.
+    const unnamed = run({ ...inCopy, typedLinks: [PR] }, {}, { copy, now: at(3 * DAY) });
+    expect(unnamed.delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    expect(unnamed.rows).toEqual([]);
+    // The line written with the fixed name then reads a switch going off and on again as moves.
+    const offCopy = copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "off" } });
+    const off = run(after({ ...inCopy, typedLinks: [PR, SWITCH] }, fixed), {}, { copy: offCopy, now: at(4 * DAY) });
+    expect(off.rows.map((r) => r.moment)).toEqual(["off_for_users"]);
+    const again = run(after(after({ ...inCopy, typedLinks: [PR, SWITCH] }, fixed), off), {}, { copy, now: at(5 * DAY) });
+    expect(again.rows.map((r) => r.moment)).toEqual(["on_for_users"]);
+    expect(again.delivery?.onForUsersObserved).toBe(true);
+  });
+
   it("never moves a check that is due, one a person set, or Done after On for users", () => {
     expect(onAt(doneTask(new Date("2026-11-20T12:00:00.000Z"), checkAt("2026-11-27T08:00:00.000Z")), T0).moveCheck).toBeNull();
     const person: WorkCheck = { ...checkAt("2026-12-06T08:00:00.000Z"), setBy: "uid_nina", which: null };

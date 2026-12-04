@@ -867,7 +867,8 @@ export default function WorkHelp({
             On a task whose pull request is in this copy&apos;s own repo, How we&apos;ll know it worked counts from the later of
             Done and On for users, so the task&apos;s page says &quot;{LOOK_FROM_USERS}&quot;. When the line reaches On for users
             after the task is done, Work moves a check that isn&apos;t due yet, once, and only ever later. The Log shows the move
-            beside Work saw it go on for users, as &quot;{MOVED_CHECK}&quot;.
+            beside Work saw it go on for users, as &quot;{MOVED_CHECK}&quot;. Fixing, renaming or taking off a switch link on
+            the task is an edit, not the feature going on: it adds no row and moves no check.
           </P>
           <P>
             Tasks that moved, on the Log, shows each step once, as it happens, such as Work saw pull request 118 merged, saw the

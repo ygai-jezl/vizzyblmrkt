@@ -463,7 +463,7 @@ export const BlogTheirPointsSchema = z.object({
 export type BlogTheirPoints = z.infer<typeof BlogTheirPointsSchema>;
 
 /** Why a figure the press reported was left out of the sources an article may cite (PUBLISHER_SOURCES_ENABLED). */
-export const PRESS_LEFT_OUT_REASONS = ["competitor", "competitor_publisher", "platform", "not_on_page", "not_read", "not_checked", "old", "enough", "address", "page_full"] as const;
+export const PRESS_LEFT_OUT_REASONS = ["competitor", "competitor_publisher", "platform", "not_on_page", "not_read", "not_checked", "old", "enough", "address", "page_full", "competitor_research"] as const;
 export type PressLeftOutReason = (typeof PRESS_LEFT_OUT_REASONS)[number];
 
 /** Press sources kept on a brief, at most. */
@@ -514,7 +514,7 @@ export const PressLeftOutSchema = z.object({
   url: z.string().max(2000).default(""),
   domain: z.string().max(253).default(""),
   reason: z.enum(PRESS_LEFT_OUT_REASONS),
-  /** The competitor's name, for "competitor" and "competitor_publisher". */
+  /** The competitor's name, for "competitor", "competitor_publisher" and "competitor_research". */
   name: z.string().max(120).default(""),
 });
 export type PressLeftOut = z.infer<typeof PressLeftOutSchema>;

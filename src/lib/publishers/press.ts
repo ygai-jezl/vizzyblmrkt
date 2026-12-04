@@ -245,6 +245,21 @@ export function sentenceWith(text: string, figure: string, hint: string): string
   return holding.map((s, i) => ({ s, i, score: wordingShared(hint, wordsOf(s)) })).sort((a, b) => b.score - a.score || a.i - b.i)[0]!.s;
 }
 
+/**
+ * The watched competitor a text names, by its name (3 characters or more, as a whole word) or its
+ * site, or null. A publication can report a competitor's survey as if it were its own. Pure.
+ */
+export function namedCompetitor(text: string, competitors: readonly WatchedCompetitorSite[]): WatchedCompetitorSite | null {
+  const t = (text ?? "").toLowerCase();
+  return (
+    competitors.find((c) => {
+      const name = c.name.trim().toLowerCase();
+      const word = name.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u").test(t);
+      return word || (c.site.length >= 4 && t.includes(c.site.toLowerCase()));
+    }) ?? null
+  );
+}
+
 /** What reading an original gave: its text and names, or that it couldn't be read. */
 type Read = { ok: true; url: string; text: string; title: string; siteName: string; year: number | null } | { ok: false };
 
@@ -374,6 +389,12 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
     if (c.kind === "their_own") {
       if (!c.url.startsWith("https://")) {
         left(c, "not_read");
+        continue;
+      }
+      // Its own research, it says, but it names a competitor: perhaps the competitor's, never cited.
+      const named = namedCompetitor(`${c.stat.quote} ${c.stat.about}`, competitors);
+      if (named) {
+        left(c, "competitor_research", { name: named.name.slice(0, 120) });
         continue;
       }
       const fact = one(c.stat.quote) || one(`${c.stat.figure} ${c.stat.about}`);

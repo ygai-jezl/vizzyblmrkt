@@ -151,8 +151,8 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           <strong>{PRESS_SOURCES_TITLE}</strong> are the figures your article may use, each cited to its original: the
           publication&apos;s own research, or the page it took the figure from once we read that page and found the figure on it,
           marked <strong>{READ_FIGURE_FOUND}</strong>. The writer covers the points that matter to your reader in its own words
-          and cites only those sources, with their links. A figure whose original is a competitor or a big platform, or that
-          isn&apos;t on the page it came from, is listed under <strong>{PRESS_LEFT_OUT_TITLE}</strong> with why, such as{" "}
+          and cites only those sources, with their links. A figure whose original is a competitor or a big platform, one that
+          names a competitor as the research behind it, or one that isn&apos;t on the page it came from, is listed under <strong>{PRESS_LEFT_OUT_TITLE}</strong> with why, such as{" "}
           <strong>{leftOutLine({ figure: "20%", via: "Runners Weekly", domain: "heelclinic.example", reason: "competitor", name: "Heel Clinic" })}</strong>{" "}
           So is a figure the article doesn&apos;t need: once it has {MAX_PRESS_SOURCES} sources from the press, or {MAX_PRESS_PER_PAGE} from
           one page. Past {MAX_PRESS_LEFT_OUT} figures, the list says how many more, such as <strong>{leftOutMoreLine(3)}</strong>{" "}

@@ -6,7 +6,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { BlogBriefSchema, BlogPressSchema } from "@/lib/types/contentPlan";
 import { publisherArticleId } from "@/lib/types/publisher";
 import { indexPublisherArticle } from "./articleIndex";
-import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, figureTokens, isPress, originalMeta, pressOn, saysTheSame, sentenceWith, type PressDeps } from "./press";
+import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, figureTokens, isPress, namedCompetitor, originalMeta, pressOn, saysTheSame, sentenceWith, type PressDeps } from "./press";
 
 /**
  * The press in the article (PUBLISHER_SOURCES_ENABLED), on made-up publishers writing about knees for
@@ -259,6 +259,32 @@ describe("what the press says on a question (PUBLISHER_SOURCES_ENABLED)", () => 
     expect(press.leftOut).toHaveLength(12);
     expect(press.leftOutMore).toBe(3);
     expect(BlogPressSchema.parse(press)).toEqual(press);
+  });
+
+  it("leaves out its own research when it names a competitor, by name or site: perhaps the competitor's survey", async () => {
+    on();
+    seedPublishers();
+    await article(A, RW, "e123456789abcdef", {
+      stats: [
+        stat("38%", { theirOwn: true, quote: "A Heel Clinic survey found 38% of runners hear their knees click." }),
+        stat("44%", { theirOwn: true, quote: "In our reader survey, 44% of runners said their knees click.", about: "runners in data from kneeco.example" }),
+        stat("27%", { theirOwn: true, quote: "In our reader survey, 27% of runners stretch before a run." }),
+      ],
+    });
+    const press = await pressOn(A, QUESTION, deps({ fetch: sites().fetch as never }));
+    if (!isPress(press)) throw new Error("expected the press");
+    expect(press.sources.map((x) => x.figure)).toEqual(["27%"]);
+    expect(press.leftOut.map((l) => [l.figure, l.reason, l.name])).toEqual([
+      ["38%", "competitor_research", "Heel Clinic"],
+      ["44%", "competitor_research", "Knee Co"],
+    ]);
+  });
+
+  it("finds a competitor's name only as a whole name", () => {
+    const rivals = [{ site: "kneeco.example", name: "Knee Co" }];
+    expect(namedCompetitor("Data from Knee Co, a brace maker.", rivals)?.name).toBe("Knee Co");
+    expect(namedCompetitor("The Knee Company said so.", rivals)).toBeNull();
+    expect(namedCompetitor("See kneeco.example for more.", rivals)?.name).toBe("Knee Co");
   });
 
   it("leaves out a figure from two or more years ago", async () => {

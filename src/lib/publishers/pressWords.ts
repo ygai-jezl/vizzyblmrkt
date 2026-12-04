@@ -42,6 +42,8 @@ export function leftOutLine(l: Pick<PressLeftOut, "figure" | "via" | "domain" | 
       return `${what}: not needed, as the article already has ${MAX_PRESS_SOURCES} sources from the press.`;
     case "address":
       return `${what}: its address can't be cited.`;
+    case "competitor_research":
+      return `${what}: it names ${l.name}, a competitor, so it may be their research.`;
     case "page_full":
       return `${what}: its page already gives the article ${MAX_PRESS_PER_PAGE} figures.`;
   }

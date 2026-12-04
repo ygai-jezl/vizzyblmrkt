@@ -1,4 +1,4 @@
-import { eraseHistory, forTenant } from "@/lib/tenant";
+import { eraseHistory, eraseListEntries, forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { personIdOf, PRODUCT_USER_KEY_PREFIX, syncPerson } from "@/lib/audience/personSync";
 import { personAfterProductErase } from "@/lib/audience/personHooks";
@@ -24,7 +24,7 @@ export function productUserPersonId(tenantId: string, productUserId: string): Co
 /**
  * After a product user's erase: when the person for their key goes with them (no sign-up and no
  * other product user keeps them, and their record, if any, only ever came from products), erase
- * that person's history too. Nothing for someone who is still a person, or when there is no key.
+ * that person's history and list entries too. Nothing for someone who is still a person, or when there is no key.
  *
  * Decided from the person's sources, as the person sync decides (its dry run, which writes
  * nothing and reads no switch), never from whether the record is still there: the record can go
@@ -40,6 +40,10 @@ export async function forgetGonePersonHistory(
   const person = await syncPerson(ctx, personKey, { db: opts.db, dryRun: true, erase: true });
   if (!person.personId) return null;
   if (person.outcome !== "deleted" && person.outcome !== "none") return { events: 0, agentActions: 0 };
+  // Their list entries (piece E) go with them too, whatever any switch says.
+  await eraseListEntries(ctx, { personId: person.personId }, { db: opts.db });
+  const { forgetInPastedLists } = await import("@/lib/crm/paste/review");
+  await forgetInPastedLists(ctx, person.personId, { db: opts.db });
   return eraseHistory(ctx, { personId: person.personId }, { db: opts.db });
 }
 

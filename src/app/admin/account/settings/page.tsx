@@ -1,3 +1,4 @@
+import { isListsEnabled } from "@/lib/lists/flags";
 import type { ReactElement } from "react";
 import { requireAdminContext } from "@/lib/auth/session";
 import { getTenantById } from "@/lib/tenant";
@@ -109,7 +110,7 @@ async function learningSetting(ctx: TenantContext): Promise<ReactElement | null>
 export default async function AccountSettingsPage() {
   const ctx = await requireAdminContext();
   const search = isSearchUiEnabled() ? (
-    <SearchSettingsCard isAdmin={ctx.role === "admin"} decks={isRaiseKitEnabled()} voiceChats={ctx.role === "admin" && isSearchKindVoiceChatEnabled()} />
+    <SearchSettingsCard isAdmin={ctx.role === "admin"} decks={isRaiseKitEnabled()} voiceChats={ctx.role === "admin" && isSearchKindVoiceChatEnabled()} lists={isListsEnabled()} />
   ) : null;
   const market = isBrandSignalsEnabled() ? <GoogleMarketCard isAdmin={ctx.role === "admin"} /> : null;
   const zone = isBlogDatesEnabled() ? <TimeZoneCard isAdmin={ctx.role === "admin"} /> : null;

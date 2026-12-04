@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { isRateLimited, __resetRateLimitState, type RateLimitConfig } from "./rateLimit";
+import { isAtRateLimit, isRateLimited, __resetRateLimitState, type RateLimitConfig } from "./rateLimit";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import type { FirestoreLike } from "./types";
 
@@ -60,5 +60,21 @@ describe("isRateLimited", () => {
     for (let i = 0; i < 2; i += 1) await isRateLimited("key_a", cfg, { db: broken, now: 1 });
     expect(await isRateLimited("key_a", cfg, { db: broken, now: 1 })).toBe(true); // in-memory cap
     errSpy.mockRestore();
+  });
+});
+
+describe("isAtRateLimit", () => {
+  beforeEach(() => __resetRateLimitState());
+
+  it("says whether a subject is at a limit without counting anything, here or on another instance", async () => {
+    const db = new FakeFirestore();
+    const t0 = 1_000_000;
+    for (let i = 0; i < 10; i += 1) expect(await isAtRateLimit("key_b", cfg, { db, now: t0 + i })).toBe(false);
+    for (let i = 0; i < 3; i += 1) expect(await isRateLimited("key_b", cfg, { db, now: t0 + i })).toBe(false);
+    expect(await isAtRateLimit("key_b", cfg, { db, now: t0 + 10 })).toBe(true);
+    // Another instance reads the shared counter.
+    __resetRateLimitState();
+    expect(await isAtRateLimit("key_b", cfg, { db, now: t0 + 20 })).toBe(true);
+    expect(await isAtRateLimit("key_b", cfg, { db, now: t0 + 60_000 })).toBe(false);
   });
 });

@@ -83,6 +83,13 @@ const RULES: Array<[RegExp, string]> = [
 ];
 
 /**
+ * A list's own page (People › Lists › a list) exists only while LISTS_ENABLED is on, a server switch,
+ * which is when /help/lists-and-boards is served. It comes before the People rules, so a list's How
+ * to opens the lists page while People is on too.
+ */
+const LIST_RULES: Array<[RegExp, string]> = [[/^\/admin\/crm\/lists\//, "/help/lists-and-boards"]];
+
+/**
  * With People on (isPeopleNameEnabled(): the switch and the one People list), the People area
  * opens the page about the one list; off, it still opens One person's view.
  */
@@ -96,12 +103,12 @@ const PEOPLE_RULES: Array<[RegExp, string]> = [[/^\/admin\/crm/, "/help/your-aud
 const BRANDS_RULES: Array<[RegExp, string]> = [[/^\/admin\/account\/organisation/, "/help/organisation-brands"]];
 
 export function helpFor(pathname: string, opts: { people?: boolean; organisation?: "brands" } = {}): string {
-  const rules = [...(opts.people ? PEOPLE_RULES : []), ...(opts.organisation === "brands" ? BRANDS_RULES : []), ...RULES];
+  const rules = [...LIST_RULES, ...(opts.people ? PEOPLE_RULES : []), ...(opts.organisation === "brands" ? BRANDS_RULES : []), ...RULES];
   return rules.find(([re]) => re.test(pathname))?.[1] ?? "/help";
 }
 
 /** Every help address the app links to from a page, for the tests. */
-export const HELP_PLACES: string[] = [...new Set([...RULES, ...PEOPLE_RULES, ...BRANDS_RULES].map(([, to]) => to))];
+export const HELP_PLACES: string[] = [...new Set([...LIST_RULES, ...RULES, ...PEOPLE_RULES, ...BRANDS_RULES].map(([, to]) => to))];
 
 /** "/help/email-sending#domain" → { slug: "email-sending", anchor: "domain" }; "/help" → slug "". */
 export function parseHelpPath(path: string): { slug: string; anchor: string | null } | null {

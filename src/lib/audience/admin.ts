@@ -4,6 +4,7 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isOneViewEnabled, isPersonViewEnabled } from "./flags";
 import { isAddPersonEnabled, isFieldsEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyFieldsEnabled } from "./peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
+import { isListsEnabled } from "@/lib/lists/flags";
 import { isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
 
 /**
@@ -54,6 +55,16 @@ async function switchedAdmin(on: boolean, req: Request, opts: { mutate: boolean 
  */
 export async function fieldsAdmin(req: Request, opts: { mutate: boolean }): Promise<AdminGate> {
   return switchedAdmin(isFieldsEnabled(), req, opts);
+}
+
+/**
+ * Gate for lists and boards (LISTS_ENABLED, piece E), beside fieldsAdmin and in its order: the switch
+ * (off = the routes don't exist), same origin, a session, and the admin role for any change. The team
+ * reads tables and boards; admins make lists, change settings, and add, move and remove entries
+ * (decision 4).
+ */
+export async function listsAdmin(req: Request, opts: { mutate: boolean }): Promise<AdminGate> {
+  return switchedAdmin(isListsEnabled(), req, opts);
 }
 
 /**

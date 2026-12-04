@@ -1,5 +1,6 @@
-import { eraseHistory, forTenant, type TenantContext } from "@/lib/tenant";
+import { eraseHistory, eraseListEntries, forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import { forgetInPastedLists } from "@/lib/crm/paste/review";
 
 /** A company's id: `co_` and its hash (deterministicCompanyId). */
 const COMPANY_ID = /^co_[0-9a-f]{16,64}$/;
@@ -19,6 +20,9 @@ export async function removeCompany(
   const repo = forTenant(ctx, deps.db);
   if (!COMPANY_ID.test(companyId) || !(await repo.companies.getById(companyId))) return { ok: false, error: "not_found" };
   if ((await repo.contacts.count([["companyId", "==", companyId]])) > 0) return { ok: false, error: "has_people" };
+  // Its list entries (piece E) go first, whatever any switch says, then the company and its history.
+  await eraseListEntries(ctx, { companyId }, { db: deps.db });
+  await forgetInPastedLists(ctx, companyId, { db: deps.db });
   await repo.companies.delete(companyId);
   const history = await eraseHistory(ctx, { recordKey: `company:${companyId}` }, { db: deps.db });
   return { ok: true, ...history };

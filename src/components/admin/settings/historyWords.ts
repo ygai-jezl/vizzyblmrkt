@@ -16,6 +16,7 @@ export const KIND_WORDS: Record<HistoryKind, string> = {
   catalogs: "product catalogs",
   connections: "shared connections",
   views: "team views",
+  lists: "lists",
 };
 
 /** "fields, journeys and product catalogs". */
@@ -47,6 +48,9 @@ export const RESTORE_MESSAGES = {
   catalog_changed: "Someone changed the catalog since you opened this. Look again.",
   views_changed: "Someone changed the team views since you opened this. Look again.",
   team_views_full: TEAM_VIEWS_FULL_TEXT,
+  lists_changed: "Someone changed the lists since you opened this. Look again.",
+  lists_full: "Restoring it would go past the lists a brand keeps. Archive a list first.",
+  lists_limit: "Your plan keeps no more lists in use. Archive one you no longer use first, or see Plan and usage.",
   read_only: "This can't be restored here.",
   version_not_found: "That version is no longer there. Reload the page.",
   forbidden: "Only admins can restore.",

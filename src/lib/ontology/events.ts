@@ -58,6 +58,11 @@ export const EVENT_KINDS = [
   "record.field_changed",
   "record.merged",
   "record.repointed",
+  // A person or company joined or left one of the brand's lists (piece E). A move between a list's
+  // stages is record.field_changed on `sys.list_stage`, and a list value's change uses the list
+  // field's own id; all three carry refs {listId, entryId} and sit on the record's own subject.
+  "record.list_added",
+  "record.list_removed",
   // A person agreed to (or, later, withdrew from) one purpose (src/lib/ontology/consent.ts).
   "consent.recorded",
   // What an agent proposed, who approved it, what it did, its undo, and a suggestion turned down
@@ -434,7 +439,7 @@ export const SUBJECT_TYPE_REGISTRY_ID: Record<SubjectType, string> = {
  * What an agent action can be about. A consumer that needs another target adds the value and its
  * registry type id in its own change.
  */
-export const AGENT_TARGET_TYPES = ["person", "company", "idea", "data_signal", "brand_question", "brand", "work_task", "work_log", "learned_item"] as const;
+export const AGENT_TARGET_TYPES = ["person", "company", "idea", "data_signal", "brand_question", "brand", "work_task", "work_log", "learned_item", "list"] as const;
 export type AgentTargetType = (typeof AGENT_TARGET_TYPES)[number];
 
 export interface AgentTarget {
@@ -463,6 +468,8 @@ export const AGENT_TARGET_REGISTRY_ID: Record<AgentTargetType, string> = {
   // A learned look a check read worse (learning loops step 4, IMAGE_STYLE_VERSIONS_ENABLED): the
   // version row, `<scope>.v<version>`, in learned_pattern_versions.
   learned_item: "post_learning",
+  // A list Vizzy drafted a change to, or a card adding people to one (piece E): the id is the list's `lst_` id.
+  list: "list",
 };
 
 /**
@@ -473,6 +480,8 @@ export const AGENT_TARGET_REGISTRY_ID: Record<AgentTargetType, string> = {
 export const STORED_EVENT_KINDS = [
   "record.created",
   "record.field_changed",
+  "record.list_added",
+  "record.list_removed",
   "consent.recorded",
   "agent.proposed",
   "agent.approved",
@@ -512,6 +521,32 @@ export interface RecordCreatedProperties {
   via: string;
   source?: string;
 }
+
+/** How an entry came to be in a list (piece E), as record.list_added keeps it. */
+export const LIST_ADD_HOWS = ["hand", "paste", "view", "new_person", "vizzy", "repoint", "undo"] as const;
+
+/** record.list_added: the stage it joined at, and how. */
+export interface ListAddedProperties {
+  object: "person" | "company";
+  stage: string;
+  how: (typeof LIST_ADD_HOWS)[number];
+}
+
+/**
+ * record.list_removed: the entry as it was, so Undo can put it back and the person's history says
+ * where they were. `values` may be personal; it is left out (`valuesKept: false`) when too large for a row.
+ */
+export interface ListRemovedProperties {
+  object: "person" | "company";
+  stage: string;
+  stageAt: string;
+  addedAt: string;
+  values: Record<string, unknown> | null;
+  valuesKept: boolean;
+}
+
+/** A list's stage, as record.field_changed names it: one id for every list, the list in refs. */
+export const LIST_STAGE_FIELD = "sys.list_stage";
 
 /**
  * A field the brand defines: letters, digits, `_` and `-`, so a dotted update path such as

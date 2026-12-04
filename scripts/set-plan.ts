@@ -128,8 +128,9 @@ async function main() {
   for (const key of ALLOWANCES) {
     if (key === "brands") continue;
     const used = key === "users" ? users : key === "people" ? people : key === "aiCreditsPerMonth" ? credits : null;
-    const counted = counting.includes(key) && key !== "liveIdeas";
-    const usedText = key === "liveIdeas" ? "per brand, above" : counted ? (used === null ? "couldn't count" : `${n(used)} used`) : "not counted yet";
+    const perBrand = key === "liveIdeas" || key === "lists";
+    const counted = counting.includes(key) && !perBrand;
+    const usedText = key === "liveIdeas" ? "per brand, above" : perBrand ? "per brand" : counted ? (used === null ? "couldn't count" : `${n(used)} used`) : "not counted yet";
     const text = key === "aiCreditsPerMonth" && typeof org.aiCreditsOverride === "number" ? creditsAllowanceWords(plan, org.aiCreditsOverride) : allowanceText(plan, key);
     console.log(`  ${ALLOWANCE_LABELS[key]}: ${text} (${usedText})`);
   }

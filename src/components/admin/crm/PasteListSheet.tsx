@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PASTE_MESSAGES, PASTE_WORDS, addWords, fromReview, timelineDetail } from "@/lib/crm/paste/words";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
+import { LIST_MESSAGES, LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
+import { api } from "../connect/api";
 import { Modal } from "../email/Modal";
 import { Banner, Button, inputClass } from "../connect/ui";
 import { PublicListCard } from "./PublicListCard";
@@ -45,12 +47,15 @@ const label = "text-xs font-medium text-neutral-600 dark:text-neutral-400";
 const hint = "block text-xs text-neutral-500";
 const chip = "rounded border border-neutral-200 px-1.5 py-0.5 text-xs dark:border-neutral-800";
 
+
 export function PasteListSheet({
   open,
   onClose,
   onAdded,
   batchId = null,
   openPublicList = false,
+  target = null,
+  listsOn = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -59,6 +64,10 @@ export function PasteListSheet({
   batchId?: string | null;
   /** Open Start from a public list under the box. */
   openPublicList?: boolean;
+  /** Opened from a list (LISTS_ENABLED): the rows join it too, at this stage. */
+  target?: { listId: string; stage: string | null; name: string } | null;
+  /** Lists are on (LISTS_ENABLED): the box offers Add them to a list. */
+  listsOn?: boolean;
 }) {
   const [phase, setPhase] = useState<Phase>(batchId ? "loading" : "box");
   const [text, setText] = useState("");
@@ -70,7 +79,15 @@ export function PasteListSheet({
   const [result, setResult] = useState<AddAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dismissing, setDismissing] = useState(false);
+  /** Add them to a list (piece E): the list picked in the box, or the one the sheet was opened from. */
+  const [lists, setLists] = useState<Array<{ id: string; name: string }> | null>(null);
+  const [listId, setListId] = useState<string>(target?.listId ?? "");
   const added = useRef(false);
+
+  useEffect(() => {
+    if (!open || !listsOn || target || lists) return;
+    void api<{ lists?: Array<{ id: string; name: string }> }>("/api/admin/lists").then((r) => setLists(r.ok ? (r.data.lists ?? []) : []));
+  }, [open, listsOn, target, lists]);
 
   useEffect(() => {
     if (!open || !batchId) return;
@@ -116,7 +133,7 @@ export function PasteListSheet({
     if (problem) return setError(boxMessage(problem));
     setError(null);
     setPhase("reading");
-    const r = await readList(text, source);
+    const r = await readList(text, source, listId ? { listId, stage: target?.listId === listId ? target.stage : null } : null);
     if (r.ok && r.data.batch) {
       setView(r.data.batch);
       setSkipped(r.data.skipped ?? []);
@@ -213,6 +230,24 @@ export function PasteListSheet({
               />
               <span className={hint}>{PASTE_WORDS.sourceHint}</span>
             </div>
+            {target ? (
+              <p className="text-neutral-600 dark:text-neutral-400">{pasteJoinsLine(target.name)}</p>
+            ) : lists && lists.length ? (
+              <div className="space-y-1">
+                <label className={label} htmlFor="paste-list">
+                  {LIST_WORDS.pasteIntoList}
+                </label>
+                <select id="paste-list" value={listId} onChange={(e) => setListId(e.target.value)} className={inputClass}>
+                  <option value="">{LIST_WORDS.pasteNoList}</option>
+                  {lists.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+                <span className={hint}>{LIST_MESSAGES.consent}</span>
+              </div>
+            ) : null}
             <div>
               <Button type="submit" tone="primary" disabled={busy}>
                 {phase === "reading" ? PASTE_WORDS.reading : PASTE_WORDS.read}
@@ -282,6 +317,11 @@ export function PastePreview({
       <div className="space-y-1">
         <p className="font-medium">{viewSummary(view)}</p>
         <p className="text-xs text-neutral-500">{timelineDetail(null, view.source)}</p>
+        {view.list ? (
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            {pasteJoinsLine(view.list.name ?? "the list", view.list.stageName, view.list.existing)} {LIST_MESSAGES.consent}
+          </p>
+        ) : null}
       </div>
       {view.columns.read.length ? (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -334,7 +374,7 @@ export function PastePreview({
       {warning ? <Banner tone="info">{warning}</Banner> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button tone="primary" disabled={busy} onClick={onAdd}>
-          {adding ? PASTE_WORDS.adding : addWords(view.counts)}
+          {adding ? PASTE_WORDS.adding : view.list && !view.counts.people && !view.counts.companies ? LIST_WORDS.addToNamed(view.list.name ?? "the list") : addWords(view.counts)}
         </Button>
         <Button disabled={busy} onClick={onDismiss}>
           {PASTE_WORDS.dismiss}

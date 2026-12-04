@@ -3,6 +3,8 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, PASTE_WORDS } from "@/lib/crm/paste/words";
+import { isListsEnabled } from "@/lib/lists/flags";
+import { LIST_WORDS } from "@/lib/lists/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { QUIET_AFTER_DAYS } from "@/lib/raise/pipeline/due";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
@@ -31,7 +33,7 @@ const list = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0,
 const names = (items: ReadonlyArray<{ label: string }>) => list(items.map((i) => i.label));
 const reasonNames = (audience: string) => list(RAISE_REASONS.filter((r) => r.audience === audience).map((r) => r.label));
 
-export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled() }: HelpBodyProps = {}) {
+export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Investors and funding</H1>
@@ -146,6 +148,13 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           beside the kit&apos;s own Stages column. An empty board says so: &quot;{boardStageHint("Stage")}&quot; Someone already in People is left as they are, so
           give them a Stage on their page. A firm with no one to reach goes to Companies, not onto the board. On an{" "}
           {NOUNS.raising.tab} board with no one on it yet, {PASTE_WORDS.button} opens {PUBLIC_LIST.title} too.
+        </P>
+      ) : null}
+      {lists ? (
+        <P>
+          The board is also the <strong>{LIST_WORDS.investors}</strong> card on People&apos;s <strong>{LIST_WORDS.tab}</strong> tab.{" "}
+          {LIST_WORDS.investorsCard} For anything else you work through in stages, such as beta testers or event partners, make a
+          list of its own (<Open href="/help/lists-and-boards">Lists and boards</Open>).
         </P>
       ) : null}
       <UL>

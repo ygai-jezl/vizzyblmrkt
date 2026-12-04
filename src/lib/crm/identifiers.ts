@@ -53,6 +53,14 @@ export function deterministicAgentActionId(tenantId: string, dedupeKey: string):
 }
 
 /**
+ * A list entry's id from (tenant, list, record): `le_` and 40 hex, so one record is in a list once
+ * (piece E, decision 6) and a repeated add finds the entry already there.
+ */
+export function deterministicListEntryId(tenantId: string, listId: string, recordId: string): string {
+  return `le_${hash(`${tenantId}\nlist\n${listId}\n${recordId}`)}`;
+}
+
+/**
  * A setting's id from (tenant, subject), such as the brand's People field list: the live
  * setting's document id, and the stem of its versions' ids (src/lib/settings/history.ts). Case
  * kept: subjects are codes.

@@ -1,5 +1,6 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
+import { isListsApiEnabled } from "@/lib/lists/flags";
 
 /**
  * The /developers pages, in reading order — one list for the docs navigation,
@@ -18,7 +19,7 @@ export interface DocPage {
    */
   markdown?: false;
   /** A page about a switched-off feature: listed and served only while its switch is on. */
-  onlyWhen?: "site_signups" | "work_keys";
+  onlyWhen?: "site_signups" | "work_keys" | "lists_api";
 }
 
 export const DOC_PAGES: DocPage[] = [
@@ -76,6 +77,13 @@ export const DOC_PAGES: DocPage[] = [
     onlyWhen: "work_keys",
   },
   {
+    slug: "lists",
+    path: "/developers/lists",
+    label: "Lists over API v2",
+    summary: "Read a brand's lists with a person's Work key: each list's stages and counts, its entries a page at a time and an entry's stage moves, by REST or MCP. Reads only, never a name.",
+    onlyWhen: "lists_api",
+  },
+  {
     slug: "open-source",
     path: "/developers/open-source",
     label: "Open source",
@@ -95,6 +103,7 @@ export const DOC_PAGES: DocPage[] = [
 export function isDocPageShown(page: Pick<DocPage, "onlyWhen">): boolean {
   if (page.onlyWhen === "site_signups") return isSiteSignupsEnabled();
   if (page.onlyWhen === "work_keys") return isWorkKeysEnabled();
+  if (page.onlyWhen === "lists_api") return isListsApiEnabled();
   return true;
 }
 

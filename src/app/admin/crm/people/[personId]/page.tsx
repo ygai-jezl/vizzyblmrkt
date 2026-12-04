@@ -5,6 +5,7 @@ import { isPersonId, personHref } from "@/lib/audience/paths";
 import { isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isTimelineEnabled, isVizzyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { personIdOf, personKeyOf } from "@/lib/audience/personSync";
 import { forTenant } from "@/lib/tenant";
+import { isListsEnabled } from "@/lib/lists/flags";
 import { PersonView } from "@/components/admin/people/PersonView";
 import { WholePersonView } from "@/components/admin/audience/WholePersonView";
 
@@ -33,6 +34,7 @@ export default async function PersonPage({ params }: { params: Promise<{ personI
         addPerson={isAddPersonEnabled()}
         timeline={isTimelineEnabled()}
         vizzyFields={isVizzyFieldsEnabled()}
+        lists={isListsEnabled()}
       />
     );
   }

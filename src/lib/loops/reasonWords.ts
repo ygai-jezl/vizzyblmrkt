@@ -28,6 +28,9 @@ export const CANVAS_TITLES: Record<CanvasKindName, string> = {
   new_person: "New person form",
   raise_deck: "Deck or lender pack",
   raise_update: "Investor update",
+  list_draft: "New list or its settings",
+  list_entries: "Adds to a list",
+  list_entry: "A move in a list",
 };
 
 /** Each connector rule by what it flags. */

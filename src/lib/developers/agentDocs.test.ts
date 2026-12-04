@@ -12,6 +12,7 @@ import UsersDocs from "@/app/developers/users/page";
 import SiteSignupsDocs from "@/app/developers/site-signups/page";
 import WebhooksDocs from "@/app/developers/webhooks/page";
 import WorkDocs from "@/app/developers/work/page";
+import ListsDocs from "@/app/developers/lists/page";
 import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import { EventRequestSchema, UserPatchSchema } from "@/lib/connect/v2/contract";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
@@ -30,6 +31,8 @@ vi.hoisted(() => {
   // Work for coding agents (K's Work slice) needs Work on too.
   process.env.WORK_ENABLED = "true";
   process.env.WORK_KEYS_ENABLED = "true";
+  // Lists over API v2 (piece E) needs lists, and so fields and the one People list, on too.
+  for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "LISTS_ENABLED", "LISTS_API_ENABLED"]) process.env[k] = "true";
 });
 
 const ORIGIN = "https://yougrow.test";
@@ -42,6 +45,7 @@ const PAGES: Record<string, () => ReactNode> = {
   webhooks: WebhooksDocs,
   security: SecurityDocs,
   work: WorkDocs,
+  lists: ListsDocs,
   "open-source": OpenSourceDocs,
 };
 

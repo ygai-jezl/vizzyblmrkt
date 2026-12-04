@@ -22,6 +22,7 @@ export const KIND_LABEL: Record<IndexKind, string> = {
   image: "Image",
   learned: "Learned",
   raise_doc: "Deck",
+  list: "List",
   // People's words (ADR-0032): admins only, while SEARCH_KIND_VOICE_CHAT_ENABLED is on.
   voice_chat: "Voice chat",
   // What the press wrote (PUBLISHER_ARTICLES_ENABLED): found only by a reader that names it, so in no group below.
@@ -37,6 +38,7 @@ export const KIND_GROUPS: Array<{ key: string; label: string; kinds: IndexKind[]
   { key: "knowledge", label: "Knowledge", kinds: ["knowledge", "repo_map"] },
   { key: "competitors", label: "Competitors", kinds: ["competitor"] },
   { key: "ideas", label: "Scrapbook and images", kinds: ["idea_board", "image"] },
+  { key: "lists", label: "Lists", kinds: ["list"] },
   { key: "decks", label: "Decks", kinds: ["raise_doc"] },
   { key: "voice_chats", label: "Voice chats", kinds: ["voice_chat"] },
 ];
@@ -46,8 +48,8 @@ export const KIND_GROUPS: Array<{ key: string; label: string; kinds: IndexKind[]
  * switch is on, so the card looks as before with it off. The server passes what is on, and Voice
  * chats only for an admin (`voiceChats`).
  */
-export function shownGroups(on: { decks: boolean; voiceChats?: boolean }): typeof KIND_GROUPS {
-  return KIND_GROUPS.filter((g) => (g.key !== "decks" || on.decks) && (g.key !== "voice_chats" || on.voiceChats === true));
+export function shownGroups(on: { decks: boolean; voiceChats?: boolean; lists?: boolean }): typeof KIND_GROUPS {
+  return KIND_GROUPS.filter((g) => (g.key !== "decks" || on.decks) && (g.key !== "voice_chats" || on.voiceChats === true) && (g.key !== "lists" || on.lists !== false));
 }
 
 export function groupOf(kind: IndexKind): string {

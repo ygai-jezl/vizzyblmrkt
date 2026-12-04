@@ -1,4 +1,4 @@
-import { forTenant, moveRecordFieldValues, repointHistoryPage, type HistoryStore } from "@/lib/tenant";
+import { forTenant, moveListEntries, moveRecordFieldValues, repointHistoryPage, type HistoryStore } from "@/lib/tenant";
 import { personIdOf, personKeyOf, syncPersonSafe } from "@/lib/audience/personSync";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { EmailJob } from "@/lib/types/emailJob";
@@ -28,7 +28,10 @@ import { personIdForProductUser } from "./personRef";
  * Before the walk, the team's field values follow them: from each person their pending moves left
  * behind onto the person they are now, through the one field writer (moveRecordFieldValues), and
  * a record that leaves empty is synced again, so one nothing else keeps goes as it would have
- * without values and its history follows in the walk. Running it again moves nothing twice.
+ * without values and its history follows in the walk. Their list entries (piece E) follow first,
+ * through the entries' one writer (moveListEntries): where they are already in a list as the person
+ * they are now, that entry keeps its stage and only its blank values are filled. Running it again
+ * moves nothing twice.
  *
  * A sync a product write couldn't make is made here first: the record left behind still looks
  * like someone in People while it owes one, and the new record may not exist yet. Values that
@@ -187,6 +190,8 @@ export async function processPersonRepointJob(
     const left = new Set<ContactPersonId>();
     for (const from of froms) {
       try {
+        // Their list entries first, whatever LISTS_ENABLED says: a record the values step leaves empty may go.
+        await moveListEntries(ctx, { from, to, nowIso: at }, { db });
         if (!(await moveFieldValuesFrom(from, to, at))) left.add(from);
       } catch (err) {
         left.add(from);
@@ -202,15 +207,23 @@ export async function processPersonRepointJob(
    */
   async function moveFieldValuesFrom(from: ContactPersonId, to: ContactPersonId, at: string): Promise<boolean> {
     let r = await moveRecordFieldValues(ctx, { from, to, nowIso: at }, { db });
+    let entries: Awaited<ReturnType<typeof moveListEntries>> | null = null;
     if (r.outcome === "skipped" && (r.reason === "no_target" || r.owesSync)) {
       // A sync a product write couldn't make: make it now, then try once more.
       const key = r.reason === "no_target" ? await keyOfTarget(to) : r.fromKey;
       if (key) await syncPersonSafe(ctx, key, { db, nowMs: started });
       r = await moveRecordFieldValues(ctx, { from, to, nowIso: at }, { db });
+      // That sync may have taken the old record out of Everyone, or let it go: its list entries
+      // follow now (they were skipped before it), so none stay under a person with no record.
+      entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
     }
     // Codes and counts only: never a value, an address or an id.
     if (r.tooLarge.length) console.warn(`[ontology] move_field_values_too_large tenant=${ctx.tenantId} count=${r.tooLarge.length}`);
     if (r.outcome === "moved" && r.emptied) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
+    // Entries that moved only now leave a record a sync keeps for them: one more sync lets it go.
+    else if (entries && entries.moved + entries.merged > 0 && r.fromKey) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
+    // Entries still kept by a record that owes its sync wait with the values for the next try.
+    if (entries?.skipped === "still_a_person" && r.outcome === "skipped" && r.owesSync) return false;
     if (r.outcome !== "skipped" || (r.reason === "still_a_person" && !r.owesSync)) return true;
     console.warn(`[ontology] move_field_values_${r.reason === "no_target" ? "no_target" : "sync_owed"} tenant=${ctx.tenantId}`);
     return false;

@@ -4,6 +4,8 @@ import { countOpenAgentActions, listOpenAgentActions } from "@/lib/ontology/agen
 import { forgetReviewCount } from "@/lib/review/summary";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isWorkDeliveryEnabled, isWorkTranscriptsEnabled } from "./flags";
+import { isListsApiEnabled } from "@/lib/lists/flags";
+import { LIST_KEY_TOOLS, type ListKeyToolName } from "@/lib/lists/keyTools";
 import { quotedFrom } from "./agentGuide";
 import type { Tenant } from "@/lib/types/tenant";
 import type { AgentAction } from "@/lib/types/agentAction";
@@ -198,7 +200,7 @@ const PEOPLES_FIELDS = ["must_have", "mustHave"];
 
 export const KEY_READ_TOOLS = ["whoami", "list_tasks", "get_task", "get_plan", "get_log", "list_decisions", "get_session", "read_transcript"] as const;
 export const KEY_WRITE_TOOLS = ["add_log_entry", "suggest_task", "save_plan", "ask_plan_approval", "link_pull_request", "draft_decision", "link_session", "save_session_note"] as const;
-export type KeyReadTool = (typeof KEY_READ_TOOLS)[number];
+export type KeyReadTool = (typeof KEY_READ_TOOLS)[number] | ListKeyToolName;
 export type KeyToolName = KeyReadTool | (typeof KEY_WRITE_TOOLS)[number];
 
 export interface KeyTool {
@@ -1174,7 +1176,8 @@ export const KEY_TOOLS: readonly KeyTool[] = [
 export async function keyToolsFor(call: Pick<KeyToolCall, "access">): Promise<readonly KeyTool[]> {
   const writes = (await call.access()) === "write";
   const transcripts = isWorkTranscriptsEnabled();
-  return KEY_TOOLS.filter((t) => (t.kind === "read" || writes) && (t.name !== "read_transcript" || transcripts));
+  // Lists' reads (LISTS_API_ENABLED, piece E): listed only while their switch is on.
+  return [...KEY_TOOLS.filter((t) => (t.kind === "read" || writes) && (t.name !== "read_transcript" || transcripts)), ...(isListsApiEnabled() ? LIST_KEY_TOOLS : [])];
 }
 
 /** A tool's input as the JSON Schema MCP's tools/list gives. */
@@ -1201,7 +1204,7 @@ const LINKING_TOOLS = new Set(["save_plan", "ask_plan_approval", "link_pull_requ
  * and the notice once the key has 7 days or fewer left. Unknown names answer null.
  */
 export async function runKeyTool(call: KeyToolCall, name: string, args: Record<string, unknown>): Promise<KeyToolAnswer | null> {
-  const t = KEY_TOOLS.find((x) => x.name === name);
+  const t = KEY_TOOLS.find((x) => x.name === name) ?? (isListsApiEnabled() ? LIST_KEY_TOOLS.find((x) => x.name === name) : undefined);
   if (!t) return null;
   if (t.kind === "write") {
     const access = await call.access();

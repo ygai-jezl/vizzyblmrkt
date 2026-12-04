@@ -35,6 +35,7 @@ const HELD_NOWHERE: Record<string, string> = {
  * holds the brand's people stays out of search until the data processing agreement covers it.
  */
 const PEOPLE_IN_SEARCH: Record<string, string> = {
+  list: "a list's own words only (its name, what it is for, its stage names and field labels, src/lib/lists/search.ts), never an entry, a person or a value",
   brand_note: "the team's own notes; a note marked as naming a customer is left out of search (noteSource in src/lib/search/feeders.ts, noteSearchSources in src/lib/search/family.ts)",
   signup:
     "a voice chat's AI summary and topics only, never what was said, scrubbed of the person's name and address, in a people kind found by admins only and never by Vizzy or sent to rerank (voice_chat, ADR-0032)",

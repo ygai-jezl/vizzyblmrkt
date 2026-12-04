@@ -33,6 +33,8 @@ export const SEARCH_KINDS = [
   "image",
   "learned",
   "raise_doc",
+  // A list's name, what it is for, its stages and its field labels (LISTS_ENABLED, piece E): never who is in it.
+  "list",
 ] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 

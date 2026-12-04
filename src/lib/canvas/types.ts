@@ -53,7 +53,10 @@ export type CanvasScope =
   | { kind: "person_fields"; personId: string }
   | { kind: "new_person" }
   | { kind: "raise_deck"; docId?: string | null }
-  | { kind: "raise_update"; updateId?: string | null };
+  | { kind: "raise_update"; updateId?: string | null }
+  | { kind: "list_draft"; listId?: string | null }
+  | { kind: "list_entries" }
+  | { kind: "list_entry"; personId: string };
 
 /** What the chat shows for a saved draft (a card with an "Open canvas" link). */
 export interface CanvasCard {

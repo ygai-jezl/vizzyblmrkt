@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-120 types: 100 built and 20 planned.
+120 types: 101 built and 19 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -795,7 +795,7 @@ One row per thing that happened to a person, company, idea or agent action and h
 - Stores:
   - `ontology_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Written only through `src/lib/tenant/ontologyEvents.ts` and `src/lib/tenant/agentActions.ts`; field changes hold personal values.
 - Links: `person` through personId, and the subject when it is a person; `company` through the subject, when it is a company; `idea` through the subject, when it is an idea; `agent_action` through agentActionId
-- Events: `record.created`, `record.field_changed`, `consent.recorded`, `agent.proposed`, `agent.approved`, `agent.acted`, `agent.undone`, `agent.declined`
+- Events: `record.created`, `record.field_changed`, `record.list_added`, `record.list_removed`, `consent.recorded`, `agent.proposed`, `agent.approved`, `agent.acted`, `agent.undone`, `agent.declined`
 - Person fields: `personId` (written with the row)
 - Erase:
   - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (by their person id, and the pu: person id of each product user they link, whatever the one view says)
@@ -878,16 +878,29 @@ A saved filter, sort and set of columns over People (CRM_VIEWS_ENABLED): up to 1
 
 ### List (`list`)
 
-Records in a process with their own fields and stages, such as investors or beta testers. Joining one never adds consent. People added by hand can be emailed only while their recorded agreement stands; withdrawing it is in piece B.
+Records in a process with their own stages and fields (LISTS_ENABLED): beta testers, conference contacts, wholesale accounts or event partners, people or companies, fixed once made. Every list of a brand is one item of the settings subject lists, kept in the settings log, archived and never removed, with its stages (each with a role: not started, in play, won or out) and its own fields from People's twelve types; a field's type is fixed. Caps: 50 in use and 200 in all a brand, under 200 KB. An entry is one record in one list, with its stage, when it entered it, its own values, and when and how it was added; its id is a hash of the brand, the list and the record, so a record is in a list once. Joining a list never adds marketing consent, and no email goes to a list. The investor and funding board stays on People fields until it moves into a list with the round.
 
-- Status: planned, in E
+- Status: built
 - Home: the brand's region
 - Personal: yes, the brand's people
-- Links: `person` through list entries (many)
-- Erase: gap. Planned: piece E erases and exports list entries with the person.
-- Export: gap. Planned: piece E erases and exports list entries with the person.
-- Search: none. People's words wait for the data processing agreement to cover a new store of personal data.
-- Numbers: none. Planned: piece E decides it with the store.
+- Stores:
+  - `list_definitions`, the brand's regional Firestore, in `src/lib/tenant/settingsLog.ts`. Every list of the brand, as the `lists` setting: one document per brand, id from settingsDocId, one item per list (its id `lst_...`, name, what it is for, people or companies, stages with their roles, its own fields, the starting point it came from, version, and who made, changed or archived it by user id), archived and never removed, written only with its settings version; caps 50 in use, 200 in all, under 200 KB, one list under 12 KB.
+  - `list_entries`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record in one list, id `le_` and a hash of the brand, the list and the record: its person or company id, stage, stageAt, the list's own values by field id, addedAt, addedBy (ids only) and how; written only by src/lib/tenant/listEntries.ts with its events in one transaction, read through forTenant(ctx).listEntries; no time to live: kept until it is removed, or its person or company is erased.
+- Links: `person` through list_entries.personId (many); `company` through list_entries.companyId (many); `settings_version` through subject lists, one version per save of any list (many); `member` through createdBy, changedBy and archivedBy on a list, and addedBy on an entry (many); `ontology_event` through record.list_added, record.list_removed and record.field_changed on the record's own subject, with refs {listId, entryId} (many)
+- Events: `record.list_added`, `record.list_removed`, `record.field_changed`
+- Erase:
+  - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (their entries by their person id, at the start and again just before the contact goes, whatever any switch says)
+  - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (a company's entries, when the company has no contacts left)
+  - `removeCompany` in `src/lib/crm/companyRemove.ts`, on removing the record (Remove company on a company with no people: its entries go first)
+  - `forgetGonePersonHistory` in `src/lib/ontology/erase.ts`, on a product user's erase or export (the person goes with their last product user: their entries go with their history)
+  - Gap: a list is archived, never deleted, and a team member's user id in createdBy, changedBy, archivedBy or addedBy stays an id when they leave
+  - Gap: an archived list field's values stay on its entries until the entry is removed or its record erased; erasing them after 30 days is a later piece
+- Export:
+  - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on: each list's name, the stage's label, when and how they were added, and their values labelled, archived lists marked (listsForExport), whatever LISTS_ENABLED says)
+  - Gap: team member ids stay as ids, with no export by team member; a company's entries are read by listsForExport but no company export exists yet
+- Search: `list`
+- Numbers: `listEntries`, `listStageEntries`, `listStageStale`, through `get_lists`
+- Made by: `list_templates`, `canvas.list_draft`, `canvas.list_entries`, `canvas.list_entry` (see Learning)
 
 ### Own object (`own_object`)
 
@@ -2346,8 +2359,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: neither store holds a person's values, so a person's erase has nothing here; a team member's user id stays an id after they leave and shows as Former team member, and their member_views document stays, seen by nobody, as the field lists' user ids do
   - Export: neither store holds a person's values, so a person's export has nothing here; team member ids stay as ids, with no export by team member
 - List (`list`):
-  - Erase: planned: piece E erases and exports list entries with the person
-  - Export: planned: piece E erases and exports list entries with the person
+  - Erase: a list is archived, never deleted, and a team member's user id in createdBy, changedBy, archivedBy or addedBy stays an id when they leave
+  - Erase: an archived list field's values stay on its entries until the entry is removed or its record erased; erasing them after 30 days is a later piece
+  - Export: team member ids stay as ids, with no export by team member; a company's entries are read by listsForExport but no company export exists yet
 - Group (`group`):
   - Erase: planned: piece G erases and exports a person's memberships with them
   - Export: planned: piece G erases and exports a person's memberships with them
@@ -2407,11 +2421,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-122 kinds: 5 learn, 0 fleet only, 24 own, 39 gap and 54 none.
+126 kinds: 5 learn, 0 fleet only, 24 own, 40 gap and 57 none.
 
-165 call sites: 8 learn, 0 fleet only, 34 own, 47 gap and 76 none.
+169 call sites: 8 learn, 0 fleet only, 34 own, 48 gap and 79 none.
 
-Not learning: 123 of 165 call sites, under gap and none lines.
+Not learning: 127 of 169 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2598,6 +2612,8 @@ No line says this yet.
   - `src/lib/raise/pipeline/due.ts`
 - `deck_outline` (rule, Deck sections by kind and stage), look again by 2027-05-01. Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.
   - `src/lib/raise/docs/outlines.ts`
+- `canvas.list_draft` (canvas), look again by 2027-06-01. Vizzy picks stages and fields, and the team edits them before making the list; it doesn't learn from those edits yet.
+  - `src/lib/canvas/kinds/listDraft.ts`
 
 ### None
 
@@ -2698,6 +2714,10 @@ No line says this yet.
   - `src/lib/canvas/kinds/raiseDeck.ts`
 - `canvas.raise_update` (canvas). An investor update holds the numbers YouGrow filled and the founder's own words for one month, and a person checks and sends each one, so there is no stream of choices to learn a taste from.
   - `src/lib/canvas/kinds/raiseUpdate.ts`
+- `canvas.list_entries` (canvas). Who joins a list is a fact a person confirms when they add the card, so it is right or wrong rather than a taste.
+  - `src/lib/canvas/kinds/listEntries.ts`
+- `canvas.list_entry` (canvas). A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste.
+  - `src/lib/canvas/kinds/listEntry.ts`
 - `ab_split` (rule, Email test split). The split between versions has to stay a fair, stable coin toss per person, or the test can no longer say which email did better.
   - `src/lib/journey/allocation.ts`
 - `journey_next_step` (rule, Journey next step). The next step is the path a person drew on the journey, and the walk follows it rather than picking a branch of its own.
@@ -2726,6 +2746,8 @@ No line says this yet.
   - `src/lib/work/delivery/line.ts`
 - `paste_columns` (rule, Pasted columns read as fields). Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row.
   - `src/lib/crm/paste/columns.ts`
+- `list_templates` (rule, Starting stages and fields for a new list). A new list starts from the same stages and fields for every brand, and the team changes them in List settings, so it is a starting point rather than a choice YouGrow keeps making.
+  - `src/lib/lists/templates.ts`
 - `press_sources` (rule, Press figures an article may cite). A figure the press reported is kept only when its original states it, the publication's own research or a page we read with the figure on it, a fact anyone can check there, so there is no taste in it.
   - `src/lib/publishers/press.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.

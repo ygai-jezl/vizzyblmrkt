@@ -9,6 +9,7 @@ import {
   isSystemFieldId,
   isUserFieldId,
   jsonBytes,
+  LIST_ADD_HOWS,
   STORED_EVENT_KINDS,
   SUBJECT_ID,
   SUBJECT_TYPES,
@@ -122,6 +123,21 @@ const RecordCreatedPropertiesSchema = z.object({
   source: z.string().max(80).optional(),
 });
 
+const ListAddedPropertiesSchema = z.object({
+  object: z.enum(["person", "company"]),
+  stage: z.string().max(40),
+  how: z.enum(LIST_ADD_HOWS),
+});
+
+const ListRemovedPropertiesSchema = z.object({
+  object: z.enum(["person", "company"]),
+  stage: z.string().max(40),
+  stageAt: Canonical,
+  addedAt: Canonical,
+  values: z.record(z.string(), z.unknown()).nullable(),
+  valuesKept: z.boolean(),
+});
+
 const AgentPropertiesSchema = z.object({
   agentActionId: AgentActionIdSchema,
   agent: z.string().regex(/^[a-z_]{1,40}$/),
@@ -168,6 +184,12 @@ function checkWrite(w: WriteLike, c: Ctx): void {
   }
   if (w.kind === "record.created" && !RecordCreatedPropertiesSchema.safeParse(w.properties).success) {
     issue(["properties"], "record.created needs object and via");
+  }
+  if (w.kind === "record.list_added" || w.kind === "record.list_removed") {
+    if (w.subject.type !== "person" && w.subject.type !== "company") issue(["subject"], "a list entry's row is on its person or company");
+    if (!w.refs?.listId || !w.refs.entryId) issue(["refs"], "a list entry's row names its listId and entryId in refs");
+    const props = (w.kind === "record.list_added" ? ListAddedPropertiesSchema : ListRemovedPropertiesSchema).safeParse(w.properties);
+    if (!props.success) issue(["properties"], `${w.kind} needs ${w.kind === "record.list_added" ? "object, stage and how" : "object, stage, stageAt, addedAt, values and valuesKept"}`);
   }
   if (w.kind === "consent.recorded") {
     if (w.subject.type !== "person") issue(["subject"], "consent is recorded on a person");

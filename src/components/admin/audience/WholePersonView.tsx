@@ -19,6 +19,7 @@ import { ago, day } from "../people/format";
 import { FieldsPanel } from "./FieldsPanel";
 import { PersonTimeline } from "./PersonTimeline";
 import { VizzySuggestions } from "./VizzySuggestions";
+import { InLists } from "../lists/InLists";
 
 /**
  * One person, whole (AUDIENCE_ONE_VIEW_ENABLED): everything a brand knows about one
@@ -50,6 +51,7 @@ export function WholePersonView({
   addPerson = false,
   timeline = false,
   vizzyFields = false,
+  lists = false,
 }: {
   personId: string;
   canEdit: boolean;
@@ -67,6 +69,8 @@ export function WholePersonView({
   timeline?: boolean;
   /** Vizzy reads their fields and suggests changes (AUDIENCE_VIZZY_FIELDS_ENABLED): "Vizzy suggests". */
   vizzyFields?: boolean;
+  /** Lists are on (LISTS_ENABLED): In lists, under Fields. */
+  lists?: boolean;
 }) {
   const shell = useShell();
   const w = ideaWord(useWords().ideas);
@@ -155,6 +159,7 @@ export function WholePersonView({
           canEdit={canEdit}
         />
       ) : null}
+      {lists ? <InLists object="person" recordId={p.id} onChanged={() => setVersion((v) => v + 1)} /> : null}
       {suggestions && !timeline ? suggestions : null}
 
       {p.launches.length ? (

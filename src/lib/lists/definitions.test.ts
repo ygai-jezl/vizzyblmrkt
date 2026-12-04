@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { commitSettingsChange, forTenant, type TenantContext } from "@/lib/tenant";
 import { LIST_LIMITS, type ListDefinition, type ListsSetting } from "@/lib/types/list";
+import { jsonBytes } from "@/lib/ontology/events";
 import { archiveList, changeList, createList, planListsRestore, readableList, readableLists, readListsSetting, restoreList, restoreListsVersion } from "./definitions";
 
 const admin: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", role: "admin", userId: "u_admin" };
@@ -94,6 +95,60 @@ describe("the caps", () => {
     // Archive one, and there is room again.
     expect((await archiveList(admin, base.key, { version: 1 }, db)).ok).toBe(true);
     expect((await createList(admin, { template: "blank", currency: "GBP", newId: id }, db)).ok).toBe(true);
+  });
+});
+
+describe("the size of all lists together", () => {
+  /** The brand's lists filled to exactly `gap` bytes under the 200 KB the setting keeps, most archived. */
+  async function nearlyFull(db: FakeFirestore, gap: number) {
+    const base = await made(db, "wholesale_accounts", "Cafes");
+    const small = await made(db, "blank", "Spare");
+    const items: ListDefinition[] = [base, small];
+    let i = 0;
+    const copy = (from: ListDefinition, description: string | null, archived: boolean): ListDefinition => ({
+      ...from,
+      key: `lst_${String(1000 + (i += 1)).padStart(12, "0")}`,
+      label: `Copy ${i}`,
+      description,
+      archivedAt: archived ? T0 : null,
+      archivedBy: archived ? "u_admin" : null,
+    });
+    const target = LIST_LIMITS.listBytes - gap;
+    while (jsonBytes({ items: [...items, copy(base, null, true)] }) < target - 3000) items.push(copy(base, null, true));
+    // Small ones, in use, as many as fit; then their purposes take up what is left, to the byte.
+    const smalls: number[] = [];
+    for (;;) {
+      const next = copy(small, "", false);
+      if (jsonBytes({ items: [...items, next] }) > target) break;
+      items.push(next);
+      smalls.push(items.length - 1);
+    }
+    let rest = target - jsonBytes({ items });
+    for (const at of [...smalls].reverse()) {
+      const k = Math.min(LIST_LIMITS.descriptionChars, rest);
+      items[at] = { ...items[at]!, description: "x".repeat(k) };
+      rest -= k;
+    }
+    if (rest !== 0 || jsonBytes({ items }) !== target) throw new Error("setup");
+    const r = await commitSettingsChange<ListsSetting>(admin, { subject: "lists", baseRev: 2, value: { items }, by: { type: "member", id: "u_admin" }, source: "editor", nowIso: T1 }, db);
+    if (!r.ok) throw new Error("setup");
+    return { items, filler: items[items.length - 1]! };
+  }
+
+  it("refuses a new list past it with its own error, not the one about a single list", async () => {
+    const db = new FakeFirestore();
+    const { items } = await nearlyFull(db, 200);
+    expect(jsonBytes({ items })).toBeLessThanOrEqual(LIST_LIMITS.listBytes);
+    expect(await createList(admin, { template: "blank", currency: "GBP", newId: id }, db)).toEqual({ ok: false, error: "lists_too_large" });
+  });
+
+  it("never refuses archiving a list, or bringing it back, for size", async () => {
+    const db = new FakeFirestore();
+    const { filler } = await nearlyFull(db, 10);
+    const archived = await archiveList(admin, filler.key, { version: filler.version, nowIso: T2 }, db);
+    expect(archived.ok).toBe(true);
+    expect(jsonBytes({ items: (await readListsSetting(admin, db)).items })).toBeGreaterThan(LIST_LIMITS.listBytes);
+    expect((await restoreList(admin, filler.key, { nowIso: T2 }, db)).ok).toBe(true);
   });
 });
 

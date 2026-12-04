@@ -230,6 +230,11 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
         </li>
         <li>{LIST_MESSAGES.ceiling}</li>
         <li>
+          All of a brand&apos;s lists, archived ones too, are kept together in up to 200 KB: about 130 lists of a few stages and
+          fields each, fewer when lists have many fields and options. Past that, New list and List settings say &quot;
+          {LIST_MESSAGES.tooLargeTogether}&quot; Archiving a list, or bringing one back, is never refused for size.
+        </li>
+        <li>
           Up to {LIST_LIMITS.liveStages} stages and {LIST_LIMITS.liveFields} fields in use on a list.
         </li>
         <li>{LIST_MESSAGES.addCap}</li>
@@ -256,6 +261,7 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
           [LIST_MESSAGES.adminsOnly, "Ask an admin of your brand to make the change."],
           [FREE_NOTICE, "Archive a list you no longer use, or see Plan and usage. Your other lists keep working."],
           [LIST_MESSAGES.ceiling, "Archive a list you no longer use to make room."],
+          [LIST_MESSAGES.tooLargeTogether, "Use fewer fields or options on the new list, or shorten long names and purposes on the lists you keep."],
           [LIST_MESSAGES.addCap, "Narrow the view, or add the rest from another view."],
           [LIST_ERRORS.list_changed!, "Check what changed, then make your change again."],
           [LIST_ERRORS.type_fixed!, "Archive the field and add a new one with the type you want."],

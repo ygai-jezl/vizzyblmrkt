@@ -142,6 +142,8 @@ export const LIST_MESSAGES = {
   addCap: `Up to ${n(LIST_LIMITS.addFromSource)} at once. Anyone already in the list is left as they are.`,
   /** The ceiling every plan shares. */
   ceiling: `A brand keeps up to ${LIST_LIMITS.inUse} lists in use and ${LIST_LIMITS.total} in all. Archive one you no longer use to make a new one.`,
+  /** Every list together, archived ones too, at the size a brand can keep (lists_too_large). */
+  tooLargeTogether: "Your lists together are as large as a brand can keep. Make this one smaller, or shorten the names, purposes and options of lists you keep.",
   /** A sort or a field filter reads the newest entries in memory. */
   sorted: `Sorted from the ${n(LIST_LIMITS.sortRead)} newest in this list.`,
   /** The person page's line beside In lists. */
@@ -176,6 +178,7 @@ export const LIST_ERRORS: Record<string, string> = {
   lists_changed: "Your lists changed while saving. Try again.",
   stale: LIST_MESSAGES.stale,
   lists_full: LIST_MESSAGES.ceiling,
+  lists_too_large: LIST_MESSAGES.tooLargeTogether,
   list_too_large: "This list has too many stages, fields or options to save. Archive some, or shorten the names.",
   lists_limit: "Your plan keeps no more lists in use. Archive one you no longer use to make a new one, or see Plan and usage.",
   archived_list: "This list is archived. Bring it back to change it.",

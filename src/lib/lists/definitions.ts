@@ -1,10 +1,12 @@
 import { commitSettingsChange, readSetting, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import { jsonBytes } from "@/lib/ontology/events";
 import { getSettingsVersion } from "@/lib/settings/history";
 import { sameItem } from "@/lib/settings/archive";
 import { hasOptions, type RecordField } from "@/lib/types/recordField";
 import {
   isListId,
+  LIST_LIMITS,
   ListDefinitionSchema,
   ListDescriptionSchema,
   ListNameSchema,
@@ -44,6 +46,7 @@ export type ListDefinitionError =
   | "admins_only"
   | "invalid_input"
   | "list_too_large"
+  | "lists_too_large"
   | "lists_full"
   | "not_found"
   | "list_changed"
@@ -59,6 +62,7 @@ export const LIST_DEFINITION_STATUS: Record<ListDefinitionError, number> = {
   admins_only: 403,
   invalid_input: 400,
   list_too_large: 400,
+  lists_too_large: 409,
   lists_full: 409,
   not_found: 404,
   list_changed: 409,
@@ -95,7 +99,11 @@ export async function readableList(ctx: TenantContext, listId: string, db?: Fire
   return (await readableLists(ctx, { archived: true }, db)).find((l) => l.key === listId) ?? null;
 }
 
-type Planned = { ok: true; items: ListDefinition[]; list: ListDefinition; message: string; unchanged?: boolean } | { ok: false; error: ListDefinitionError };
+/**
+ * What a save's plan answers. `archiving` (archive or bring back): the setting may go past
+ * listBytes up to archiveBytes, so neither is ever refused for size.
+ */
+type Planned = { ok: true; items: ListDefinition[]; list: ListDefinition; message: string; unchanged?: boolean; archiving?: boolean } | { ok: false; error: ListDefinitionError };
 
 const clip = (s: string) => s.slice(0, 200);
 
@@ -112,8 +120,9 @@ async function save(ctx: TenantContext, plan: (items: ListDefinition[]) => Plann
     if (own.length) return { ok: false, error: own.includes("list_too_large") || own.some((x) => x.startsWith("too_many")) ? "list_too_large" : "invalid_input" };
     if (!parses(p.list)) return { ok: false, error: "invalid_input" };
     const all = listsProblems(p.items);
-    if (all.includes("too_large")) return { ok: false, error: "list_too_large" };
-    if (all.length) return { ok: false, error: "lists_full" };
+    // The counts first (50 in use, 200 in all), then the size of every list together.
+    if (all.some((x) => x !== "too_large")) return { ok: false, error: "lists_full" };
+    if (all.includes("too_large") && !(p.archiving && jsonBytes({ items: p.items }) <= LIST_LIMITS.archiveBytes)) return { ok: false, error: "lists_too_large" };
     const r = await commitSettingsChange<ListsSetting>(
       ctx,
       { subject: LISTS_SUBJECT, baseRev: rev, value: { items: p.items }, by: { type: "member", id: ctx.userId }, source: "editor", message: clip(p.message), nowIso },
@@ -331,7 +340,7 @@ export async function archiveList(ctx: TenantContext, listId: string, input: { v
       if (was.archivedAt) return { ok: true, items, list: was, message: `Archived list ‘${was.label}’`, unchanged: true };
       if (was.version !== input.version) return { ok: false, error: "list_changed" };
       const list: ListDefinition = { ...was, archivedAt: nowIso, archivedBy: ctx.userId ?? null, version: was.version + 1, changedAt: nowIso, changedBy: ctx.userId ?? null };
-      return { ok: true, items: items.map((l, j) => (j === i ? list : l)), list, message: `Archived list ‘${was.label}’` };
+      return { ok: true, items: items.map((l, j) => (j === i ? list : l)), list, message: `Archived list ‘${was.label}’`, archiving: true };
     },
     nowIso,
     db,
@@ -350,7 +359,7 @@ export async function restoreList(ctx: TenantContext, listId: string, input: { n
       const was = items[i]!;
       if (!was.archivedAt) return { ok: true, items, list: was, message: `Brought back list ‘${was.label}’`, unchanged: true };
       const list: ListDefinition = { ...was, archivedAt: null, archivedBy: null, replacedBy: null, version: was.version + 1, changedAt: nowIso, changedBy: ctx.userId ?? null };
-      return { ok: true, items: items.map((l, j) => (j === i ? list : l)), list, message: `Brought back list ‘${was.label}’` };
+      return { ok: true, items: items.map((l, j) => (j === i ? list : l)), list, message: `Brought back list ‘${was.label}’`, archiving: true };
     },
     nowIso,
     db,

@@ -26,8 +26,16 @@ export const LIST_LIMITS = {
   inUse: 50,
   /** Lists on one brand, archived ones included. */
   total: 200,
-  /** The whole setting as JSON, as FIELD_LIMITS.listBytes: under the settings log's 256 KB snapshot. */
+  /**
+   * The whole setting as JSON, as FIELD_LIMITS.listBytes: under the settings log's 256 KB snapshot.
+   * Making or changing a list stays under it (about 130 lists of a few stages and fields).
+   */
   listBytes: FIELD_LIMITS.listBytes,
+  /**
+   * What archiving or bringing back a list may take the setting to: under the 256 KB snapshot, with
+   * room for every list in use to be archived from a full setting, so neither is refused for size.
+   */
+  archiveBytes: 240 * 1024,
   /** One list as JSON. */
   oneListBytes: 12 * 1024,
   /** Fields in use on one list. */

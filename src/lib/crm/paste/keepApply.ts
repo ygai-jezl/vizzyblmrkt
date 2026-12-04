@@ -5,6 +5,7 @@ import { applyFieldListChange, readFieldList, type FieldListChange, type StoredF
 import { setFieldValues } from "@/lib/audience/fields";
 import { comparableFields, matchOption, optionKey, sameNameField } from "@/lib/audience/fieldMatch";
 import { linkedinKey, linkedinProfile } from "@/lib/audience/linkedin";
+import { isVizzyCompanyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { personIdOf } from "@/lib/audience/personSync";
 import { deterministicCompanyId, domainFromEmail } from "@/lib/crm/identifiers";
 import { buildSearchTokens } from "@/lib/crm/searchTokens";
@@ -119,7 +120,7 @@ function planListChanges(
   current: StoredFieldList,
   uses: readonly Use[],
   cells: Record<string, Record<string, string>>,
-  opts: { nowIso: string; userId: string | null },
+  opts: { nowIso: string; userId: string | null; companyText?: boolean },
 ): { items: RecordField[]; madeKeys: Map<string, string>; fieldsMade: number; optionsAdded: number; overflow: number } | { error: "fields_full" | "options_full" } {
   let items = [...current.items];
   const madeKeys = new Map<string, string>();
@@ -141,7 +142,7 @@ function planListChanges(
       continue;
     }
     const options = ["select", "multi_select", "status"].includes(u.item.type) ? u.item.options.slice(0, FIELD_LIMITS.options) : undefined;
-    const ok = apply({ op: "add", label: u.make.label, type: u.item.type, ...(options ? { options } : {}), ...(object === "person" && u.item.type === "text" && u.item.vizzyReads ? { vizzyReads: true } : {}) });
+    const ok = apply({ op: "add", label: u.make.label, type: u.item.type, ...(options ? { options } : {}), ...((object === "person" || opts.companyText) && u.item.type === "text" && u.item.vizzyReads ? { vizzyReads: true } : {}) });
     if (!ok) return { error: "fields_full" };
     const made = items[items.length - 1]!;
     madeKeys.set(u.item.id, made.key);
@@ -234,7 +235,12 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   const resolved = resolve(items, choices, lists);
   if ("error" in resolved) return { ok: false, error: "name_taken", items: resolved.items };
   const uses = resolved;
-  const planned = { person: planListChanges("person", lists.person, uses, cells, { nowIso, userId }), company: planListChanges("company", lists.company, uses, cells, { nowIso, userId }) };
+  // A firm's new text field starts readable by Vizzy only while it reads company fields.
+  const companyText = isVizzyCompanyFieldsEnabled();
+  const planned = {
+    person: planListChanges("person", lists.person, uses, cells, { nowIso, userId }),
+    company: planListChanges("company", lists.company, uses, cells, { nowIso, userId, companyText }),
+  };
   for (const o of ["person", "company"] as const) {
     const p = planned[o];
     if ("error" in p) return { ok: false, error: p.error };

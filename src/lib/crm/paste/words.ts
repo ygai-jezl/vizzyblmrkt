@@ -237,6 +237,9 @@ export const PASTE_KEEP_WORDS = {
 } as const;
 
 /** Why a row's LinkedIn was joined, left off or kept apart, as "Row 7: …". */
+/** Why Vizzy can't read a firm's field on the paste sheet: it reads People fields only while company fields are off. */
+export const COMPANY_VIZZY_NOTE = "No: Vizzy can't read company fields yet";
+
 export const KEEP_ROW_NOTES = {
   joined_in_paste: "Joined to the row with their email or phone",
   same_linkedin: "Same LinkedIn as an earlier row, so it was left off this one",
@@ -309,6 +312,7 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   ...Object.values(COMPANY_REMOVE),
   boardStageHint("Stage"),
   KEEP_NO_CONTACT,
+  COMPANY_VIZZY_NOTE,
   ...Object.values(PASTE_KEEP_WORDS),
   ...Object.values(KEEP_ROW_NOTES),
   optionBudgetWords("Sectors", 48, 50, 2),

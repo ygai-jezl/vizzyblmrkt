@@ -6,7 +6,7 @@ import { deterministicAgentActionId, deterministicCompanyId } from "@/lib/crm/id
 import { readFieldList } from "@/lib/audience/fieldList";
 import { fitsAgentAction } from "@/lib/audience/fieldSuggestions";
 import { peopleWarning } from "@/lib/audience/newPerson";
-import { isFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
+import { isFieldsEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { personIdOf } from "@/lib/audience/personSync";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { countMade } from "@/lib/loops/count";
@@ -209,7 +209,7 @@ function keepBatchViewOf(a: AgentAction, lists: { person: RecordField[]; company
   const { rows, cells, source, plan } = p.data;
   const valuesIn = (i: number) => Object.values(cells).filter((col) => Object.hasOwn(col, String(i))).length;
   const left = LEFT_REASONS.reduce((n, r) => n + b.data.left[r], 0);
-  const keep = keepViewOf(p.data, extra.success ? extra.data : null, lists ?? { person: [], company: [] }, { fields: isVizzyFieldsEnabled(), textFields: isVizzyTextFieldsEnabled() });
+  const keep = keepViewOf(p.data, extra.success ? extra.data : null, lists ?? { person: [], company: [] }, { fields: isVizzyFieldsEnabled(), textFields: isVizzyTextFieldsEnabled(), companies: isVizzyCompanyFieldsEnabled() });
   return {
     id: a.id,
     rev: a.rev,

@@ -50,7 +50,10 @@ export interface PlanItem {
   type: FieldType;
   /** A new select or multi select's options, in the order found. */
   options: string[];
-  /** A People text field Vizzy may read. */
+  /**
+   * A new text field Vizzy may read once made: a People one, or a firm's (a firm column is never
+   * about a person) while Vizzy reads company fields (VIZZY_COMPANY_FIELDS_ENABLED, at Add).
+   */
   vizzyReads: boolean;
   /** A new field is made unless unticked; an ask uses the field the brand has unless "new" is chosen. */
   ticked: boolean;
@@ -362,7 +365,7 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
       label,
       type,
       options: options.slice(0, FIELD_LIMITS.options),
-      vizzyReads: object === "person" && type === "text",
+      vizzyReads: type === "text",
       filled,
       example: exampleOf(values),
     };

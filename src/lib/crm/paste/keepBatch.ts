@@ -4,7 +4,7 @@ import { deterministicCompanyId } from "@/lib/crm/identifiers";
 import { personIdOf } from "@/lib/audience/personSync";
 import { linkedinKey, linkedinProfile } from "@/lib/audience/linkedin";
 import { matchReasonWords, optionOverlap, type MatchReason } from "@/lib/audience/fieldMatch";
-import { FIELD_LIMITS, FIELD_TYPE_LABEL, FIELD_TYPES, isVizzyFieldType, vizzyReadsField, type FieldType, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
+import { FIELD_LIMITS, FIELD_TYPE_LABEL, FIELD_TYPES, isVizzyFieldType, vizzyReadsCompanyField, vizzyReadsField, type FieldType, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import type { Contact } from "@/lib/types/contact";
 import type { Company } from "@/lib/types/company";
 import type { AgentAction } from "@/lib/types/agentAction";
@@ -12,7 +12,7 @@ import { joinWithinPaste, missingOptions, partsOf, planColumns, readKeepRows, wi
 import { meaningCheck, type MeaningDeps } from "./meaning";
 import type { Sheet } from "./parse";
 import { PASTE_LIMITS } from "./parse";
-import type { RowReason } from "./words";
+import { COMPANY_VIZZY_NOTE, type RowReason } from "./words";
 import { PasteExistingIds, PasteListTarget } from "./listTarget";
 
 /**
@@ -140,23 +140,29 @@ export interface KeepView {
   notes: Array<{ row: number; note: KeepRowNote }>;
 }
 
-/** The Vizzy switches in force, from the server (AUDIENCE_VIZZY_FIELDS_ENABLED, AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED). */
+/**
+ * The Vizzy switches in force, from the server (AUDIENCE_VIZZY_FIELDS_ENABLED,
+ * AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED, VIZZY_COMPANY_FIELDS_ENABLED).
+ */
 export interface VizzyFlags {
   fields: boolean;
   textFields: boolean;
+  /** Vizzy reads Companies fields too. Left out: it doesn't. */
+  companies?: boolean;
 }
 
-/** Why Vizzy can't read a firm's field: it reads People fields only today. */
-export const COMPANY_VIZZY_NOTE = "No: Vizzy can't read company fields yet";
+/** Why Vizzy can't read a firm's field (in words.ts, which the help quotes). */
+export { COMPANY_VIZZY_NOTE };
 
 /**
  * Whether Vizzy would read what an item fills, by the rules in force: for a field the brand has,
- * its real type and its "Vizzy can read this field" (vizzyReadsField); for a new field, the type it
- * would have, a People text field being let read when made. Never a firm's field today.
+ * its real type and its "Vizzy can read this field" (vizzyReadsField, vizzyReadsCompanyField); for
+ * a new field, the type it would have, a text field being let read when made. A firm's field only
+ * while Vizzy reads company fields.
  */
 export function vizzyWouldRead(it: Pick<PlanItem, "object" | "type" | "vizzyReads">, existing: RecordField | null, flags: VizzyFlags): boolean {
-  if (!flags.fields || it.object !== "person") return false;
-  if (existing) return vizzyReadsField(existing, flags.textFields);
+  if (!flags.fields || (it.object === "company" && !flags.companies)) return false;
+  if (existing) return it.object === "company" ? vizzyReadsCompanyField(existing, flags.textFields) : vizzyReadsField(existing, flags.textFields);
   return isVizzyFieldType(it.type) || (it.type === "text" && it.vizzyReads && flags.textFields);
 }
 
@@ -191,7 +197,7 @@ export function planItemView(it: PlanItem, ctx: { lists: PlanLists; cells: KeepP
     filled: it.filled,
     example: it.example,
     vizzy: vizzyWouldRead(it, existing, ctx.flags),
-    vizzyNote: it.object === "company" ? COMPANY_VIZZY_NOTE : null,
+    vizzyNote: it.object === "company" && !ctx.flags.companies ? COMPANY_VIZZY_NOTE : null,
     defaultUse,
     conflicts: it.conflicts ?? 0,
     optionBudgets,

@@ -753,17 +753,20 @@ describe("generateNode: what the press says (PUBLISHER_SOURCES_ENABLED)", () => 
     blog: BlogBriefSchema.parse({ primaryQuestion: "Why does my knee click when I squat?", publisherName: "Acme Physio", theirCoverage, press }),
   };
   const write = async () => {
-    const draftBlog = vi.fn(async (_input: { brief: { press?: unknown } }) => ({ body: "# Why does my knee click?\n\n## Build strength\n\nStrengthen the quads first.", meta: BlogArticleMetaSchema.parse({ slug: "knees" }), warnings: [], report: {} }));
+    const draftBlog = vi.fn(async (_input: { brief: { press?: unknown }; press?: boolean }) => ({ body: "# Why does my knee click?\n\n## Build strength\n\nStrengthen the quads first.", meta: BlogArticleMetaSchema.parse({ slug: "knees" }), warnings: [], report: {} }));
     const patch = await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true }, noRag, undefined, draftBlog as never, (async () => null) as never);
-    return { patch, brief: draftBlog.mock.calls[0]![0].brief };
+    const input = draftBlog.mock.calls[0]![0];
+    return { patch, brief: input.brief, press: input.press };
   };
 
   it("checks the press's points in the same batch as theirs, and keeps each answer apart", async () => {
     on();
     coverage.coveredIn.mockReset();
     coverage.coveredIn.mockResolvedValueOnce({ covered: ["Clicking without pain is usually harmless"], missing: ["Strengthen the quads and glutes first"] });
-    const { patch, brief } = await write();
+    const { patch, brief, press: told } = await write();
     expect(brief.press).toEqual(press);
+    // The writer is told the press counts: its sources are cited and its figures checked against them.
+    expect(told).toBe(true);
     expect(coverage.coveredIn).toHaveBeenCalledTimes(1);
     expect(coverage.coveredIn).toHaveBeenCalledWith(ctx, ["Strengthen the quads and glutes first", "Clicking without pain is usually harmless"], expect.any(String));
     expect(patch.blog?.theirPoints).toMatchObject({ covered: [], missing: ["Strengthen the quads and glutes first"] });
@@ -777,6 +780,7 @@ describe("generateNode: what the press says (PUBLISHER_SOURCES_ENABLED)", () => 
     coverage.coveredIn.mockResolvedValueOnce({ covered: [], missing: ["Strengthen the quads and glutes first"] });
     const denied = await write();
     expect(denied.brief).not.toHaveProperty("press");
+    expect(denied.press).toBeUndefined();
     expect(coverage.coveredIn).toHaveBeenCalledWith(ctx, ["Strengthen the quads and glutes first"], expect.any(String));
     expect(denied.patch.blog).not.toHaveProperty("pressPoints");
     coverage.press.on = true;
@@ -784,6 +788,7 @@ describe("generateNode: what the press says (PUBLISHER_SOURCES_ENABLED)", () => 
     coverage.coveredIn.mockResolvedValueOnce({ covered: [], missing: ["Strengthen the quads and glutes first"] });
     const off = await write();
     expect(off.brief).not.toHaveProperty("press");
+    expect(off.press).toBeUndefined();
     expect(off.patch.blog).not.toHaveProperty("pressPoints");
   });
 });

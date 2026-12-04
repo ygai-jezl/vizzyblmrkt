@@ -74,11 +74,14 @@ const PasteProposalFields = {
 };
 
 /**
+ * The card's proposal, as stored and read back: version 1, or version 2 with a list.
+ *
  * Version 2 (piece E, LISTS_ENABLED): "Add them to a list". `list` names the list and the stage the
  * rows join; `existing` holds the record ids (ids only) of rows already in People or Companies, so
  * they join the list too. A list never adds consent. Version 1 cards still read and add as before.
- * The card's proposal, as stored and read back: version 1, or version 2 with a list. Version 3 is
- * the keep-all shape (KeepProposalSchema, PASTE_KEEP_ALL_ENABLED), which may carry a list too.
+ *
+ * Version 3 is the keep-all shape (KeepProposalSchema in keepBatch.ts, PASTE_KEEP_ALL_ENABLED),
+ * which may carry a list too.
  */
 export const PasteProposalSchema = z.union([
   z.object({ v: z.literal(1), ...PasteProposalFields }),
@@ -197,7 +200,7 @@ export function valueAt(column: Record<string, FieldValue> | null | undefined, i
   return column && Object.hasOwn(column, String(i)) ? (column[String(i)] ?? null) : null;
 }
 
-/** The view of a keep-all card (v 2), with the field counts from `lists` when known. */
+/** The view of a keep-all card (v 3), with the field counts from `lists` when known. */
 function keepBatchViewOf(a: AgentAction, lists: { person: RecordField[]; company: RecordField[] } | null): PasteBatchView | null {
   const p = KeepProposalSchema.safeParse(a.proposal);
   const b = PasteBasisSchema.safeParse(a.basis);
@@ -434,7 +437,7 @@ export async function dismissPasteBatch(ctx: TenantContext, id: string, rev: num
 }
 
 /**
- * Paste keeps everything (PASTE_KEEP_ALL_ENABLED): the same card in Review, of the second shape.
+ * Paste keeps everything (PASTE_KEEP_ALL_ENABLED): the same card in Review, of the keep-all shape (v 3).
  * Every column has a place; rows already here are kept only when they bring something new.
  */
 async function readPasteKeepAll(

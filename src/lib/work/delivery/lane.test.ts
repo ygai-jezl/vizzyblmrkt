@@ -355,6 +355,23 @@ describe("a run", () => {
     expect(stored(t).delivery).toMatchObject({ step: "in_review", prs: [{ state: "open" }] });
   });
 
+  it("stops reading a closed pull request on its own day once the task is finished, its measure read or none, and Check now reads it", async () => {
+    gh.pulls.set("acme/yougrow#118", { ...openPull(), state: "closed" });
+    const t = await addTask({ status: "dropped", closedAt: "2026-12-01T11:30:00.000Z" });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: null, prs: [{ state: "closed" }] });
+    // A day on, and a year on: the line only looks at access, with no GitHub call.
+    gh.calls = [];
+    for (const days of [1, 2, 365]) await lane({ now: () => new Date(NOW.getTime() + days * 24 * 3_600_000) });
+    expect(repoCalls()).toEqual([]);
+    expect(stored(t).deliveryNextAt).toBe(new Date(NOW.getTime() + 366 * 24 * 3_600_000).toISOString());
+    // Reopened on GitHub: Check now reads it.
+    gh.pulls.set("acme/yougrow#118", openPull());
+    await readTaskNow({ ...stored(t), id: t.id }, { deadlineMs: Date.now() + 8_000, tool: "check_now" }, deps({ now: () => new Date(NOW.getTime() + 366 * 24 * 3_600_000) }));
+    expect(repoCalls()).toContain("GET /repos/acme/yougrow/pulls/118");
+    expect(stored(t).delivery).toMatchObject({ step: "in_review", prs: [{ state: "open" }] });
+  });
+
   it("reads a closed pull request beside a waiting one once a day, and whenever the task's step could move up past it", async () => {
     gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
     const tasks: WorkTask[] = [];

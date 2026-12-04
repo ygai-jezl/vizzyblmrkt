@@ -38,10 +38,10 @@ import {
  *   reads them as the copy has them, live once no such line asks.
  * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
  *   left out of the step, and one never read keeps the task short of In this copy. GitHub lets a
- *   closed pull request be reopened, so its pull is read until it merges: once a day on its own, and
- *   in any run where the task's step could move up past it (pullDue), and one not seen closed this
- *   run holds the step where it was (capOf), so the step never moves up past a pull request open, or
- *   a draft, again.
+ *   closed pull request be reopened, so its pull is read until it merges: once a day on its own while
+ *   the line is live (its task open and its title kept), and in any run where the task's step could
+ *   move up past it (pullDue), and one not seen closed this run holds the step where it was (capOf),
+ *   so the step never moves up past a pull request open, or a draft, again.
  * - In this copy is about the commit this copy runs as counted, never another: code last seen here
  *   in an earlier commit (this copy counted a new one, or a read with no copy document compared with
  *   the build's), or through a reading that can't say, holds the step where it was, or at Merged,
@@ -107,11 +107,11 @@ import {
  * - What the line watches (watchOf), planned from the task as stored by the lane and the line alike:
  *   open pull requests every run (once a day on a task Done or Dropped more than 30 days ago, so
  *   one left open on a finished task doesn't spend its organisation's reads), a closed one once a
- *   day on its own while it keeps its title, at once after the lane came back, for Check now and in
- *   a run where the task's step could move up past it (it holds the step until read, and the task
- *   is due at once when this run's reads would move the step, so the next run reads it ahead of the
- *   tasks this run read or its organisation's share left), each whatever else on the task is
- *   read, a merged one's merge commit checks until they settle, and where its code is (a compare
+ *   day on its own and at once after the lane came back while the line is live (on one that isn't,
+ *   it rests as the line does), and for Check now and in a run where the task's step could move up
+ *   past it (it holds the step until read, and the task is due at once when this run's reads would
+ *   move the step, so the next run reads it ahead of the tasks this run read or its organisation's
+ *   share left), each whatever else on the task is read, a merged one's merge commit checks until they settle, and where its code is (a compare
  *   once for each commit this copy counts) for 90 days after the merge, or for 30 days from the
  *   latest time the task went On for users for code here on a task On for users (read every third
  *   run), and for code last seen here whatever its age while the line is live (past its watch, at
@@ -314,6 +314,8 @@ export interface PullPlan {
   now: Date;
   /** The task was Done or Dropped more than 30 days ago. */
   finished: boolean;
+  /** The task is open (workTaskOpen): a closed pull request is read on its own day only on a live line. */
+  open: boolean;
   /** Check now reads every pull request that isn't merged. */
   checkNow: boolean;
   /** The task's step could move up this run (stepCouldRise), so a closed pull request is read. */
@@ -325,23 +327,28 @@ export interface PullPlan {
  * Whether the pull request's pull is read: until it merges, a closed one too, as GitHub lets it be
  * reopened. With no plan, whether the line needs it at all. With one, when: a new pull request, or
  * an open one or a draft on a task not finished, every time; one on a finished task, and a closed
- * one, once a day on its own (its last answer a day old), whenever it wasn't seen whole since the
- * lane last came back, and at once by Check now; and a closed one whenever the task's step could
- * move up past it, as one not seen closed in a run holds the step. So a task that replaced one pull
- * request with another, or waits for a switch beside a closed one, spends no read on it between
- * those. A pull request whose pull isn't read is never seen whole that run (seenWhole).
+ * one on a live line (its task open and its title kept), once a day on its own (its last answer a
+ * day old), whenever it wasn't seen whole since the lane last came back, and at once by Check now;
+ * and a closed one whenever the task's step could move up past it, as one not seen closed in a run
+ * holds the step. So a task that replaced one pull request with another, or waits for a switch
+ * beside a closed one, spends no read on it between those, and a closed one on a line that isn't
+ * live (its task Done with its measure read or none, or Dropped, or its title cleared) is read only
+ * by Check now or when the step could move up past it: it rests, as the line does, and its reads
+ * never grow with every task the organisation finished. A pull request whose pull isn't read is
+ * never seen whole that run (seenWhole).
  */
-export function pullDue(prev: Pick<DeliveryPr, "state" | "readAt" | "seenAt"> | null | undefined, plan?: PullPlan): boolean {
+export function pullDue(prev: Pick<DeliveryPr, "state" | "readAt" | "seenAt" | "title"> | null | undefined, plan?: PullPlan): boolean {
   if (!prev || prev.state === null) return true;
   if (prev.state === "merged") return false;
   if (!plan || ((prev.state === "open" || prev.state === "draft") && !plan.finished)) return true;
+  if (prev.state === "closed" && !live(prev, plan)) return plan.checkNow || plan.rises;
   const dayOld = plan.now.getTime() - Date.parse(prev.readAt) >= DELIVERY_CADENCE.closedMs;
   return plan.checkNow || dayOld || !isBase(prev, plan.copy) || (prev.state === "closed" && plan.rises);
 }
 
 /** The pull plan of a task as stored, for a run on this copy (or Check now). */
-export function pullPlanOf(task: Pick<LineTask, "typedLinks" | "delivery" | "status" | "closedAt">, copy: LineCopy, now: Date, checkNow: boolean): PullPlan {
-  return { now, finished: finishedAt(task, now), checkNow, rises: stepCouldRise(task, copy), copy };
+export function pullPlanOf(task: Pick<LineTask, "typedLinks" | "delivery" | "status" | "closedAt" | "check">, copy: LineCopy, now: Date, checkNow: boolean): PullPlan {
+  return { now, finished: finishedAt(task, now), open: workTaskOpen(task), checkNow, rises: stepCouldRise(task, copy), copy };
 }
 
 /** A task Done or Dropped more than 30 days ago: a pull request left open on it is read once a day. */
@@ -478,7 +485,7 @@ export function switchesUnread(task: Pick<LineTask, "typedLinks">, copy: LineCop
  * been gone 30 days). A finished task's line, or one that can't be read any more, rests with the
  * step it last read, until Check now or a new link reads it.
  */
-const live = (pr: Pick<DeliveryPr, "title">, watch: LineWatch): boolean => watch.open && pr.title !== null;
+const live = (pr: Pick<DeliveryPr, "title">, watch: Pick<LineWatch, "open">): boolean => watch.open && pr.title !== null;
 
 /**
  * Whether a merged pull request is within its watch: code here on a task On for users for 30 days
@@ -767,10 +774,12 @@ function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch
   // Its own daily read (pullDue): a day after its last answer (never later than a day from now), or at the next run when that is over.
   const daily = iso(Math.max(Math.min(Date.parse(pr.readAt), t) + DELIVERY_CADENCE.closedMs, t + DELIVERY_CADENCE.everyRunMs));
   if (pr.state === "open" || pr.state === "draft") return finished ? daily : iso(t + DELIVERY_CADENCE.everyRunMs);
-  // Closed: once a day on its own while it keeps its title, as GitHub lets it be reopened, and due at
-  // once while it holds the task's step, so the next run reads it (stepCouldRise) ahead of every task
-  // that run's due list holds from this run, those its organisation's share left too.
-  if (pr.state === "closed") return pr.title === null ? null : holding ? iso(t) : daily;
+  // Closed: once a day on its own while the line is live (its task open and its title kept), as
+  // GitHub lets it be reopened, and due at once while it holds the task's step, so the next run reads
+  // it (stepCouldRise) ahead of every task that run's due list holds from this run, those its
+  // organisation's share left too. On a line that isn't live it rests, read only when the step
+  // could move up past it or by Check now.
+  if (pr.state === "closed") return pr.title === null ? null : holding ? iso(t) : live(pr, watch) ? daily : null;
   // Merged: its merge commit's checks until they settle, then only this copy's own repo goes on.
   if (checksDue(pr, now)) return iso(t + DELIVERY_CADENCE.everyRunMs);
   if (!isOwnPr(link, copy)) return null;

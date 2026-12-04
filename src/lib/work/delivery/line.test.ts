@@ -1018,7 +1018,7 @@ describe("cadence", () => {
   });
 
   it("reads a pull request's pull until it merges, a closed one too, and stops with no pull request", () => {
-    const pr = (state: DeliveryPr["state"]) => ({ state, readAt: T0.toISOString(), seenAt: T0.toISOString() });
+    const pr = (state: DeliveryPr["state"]) => ({ state, readAt: T0.toISOString(), seenAt: T0.toISOString(), title: "Shared notebooks" });
     expect(pullDue(undefined)).toBe(true);
     expect(pullDue(pr(null))).toBe(true);
     expect(pullDue(pr("draft"))).toBe(true);
@@ -1026,7 +1026,7 @@ describe("cadence", () => {
     expect(pullDue(pr("closed"))).toBe(true);
     // When: an open one every run, one on a finished task and a closed one once a day on their own,
     // at once for Check now or after the lane came back, and a closed one whenever the step could rise.
-    const plan = (over: Partial<PullPlan> = {}): PullPlan => ({ now: at(HOUR), finished: false, checkNow: false, rises: false, copy: { resumedAt: null }, ...over });
+    const plan = (over: Partial<PullPlan> = {}): PullPlan => ({ now: at(HOUR), finished: false, open: true, checkNow: false, rises: false, copy: { resumedAt: null }, ...over });
     expect(pullDue(pr("open"), plan())).toBe(true);
     expect(pullDue(pr("open"), plan({ finished: true }))).toBe(false);
     expect(pullDue(pr("closed"), plan())).toBe(false);
@@ -1034,6 +1034,14 @@ describe("cadence", () => {
     expect(pullDue(pr("closed"), plan({ checkNow: true }))).toBe(true);
     expect(pullDue(pr("closed"), plan({ copy: { resumedAt: at(MIN).toISOString() } }))).toBe(true);
     expect(pullDue(pr("closed"), plan({ rises: true }))).toBe(true);
+    // A closed one on a line that isn't live (its task finished, its measure read or none, or its
+    // title cleared) rests: read only by Check now or when the step could move up past it.
+    const rests = plan({ now: at(DAY), open: false, copy: { resumedAt: at(MIN).toISOString() } });
+    expect(pullDue(pr("closed"), rests)).toBe(false);
+    expect(pullDue({ ...pr("closed"), title: null }, plan({ now: at(DAY) }))).toBe(false);
+    expect(pullDue(pr("closed"), { ...rests, checkNow: true })).toBe(true);
+    expect(pullDue(pr("closed"), { ...rests, rises: true })).toBe(true);
+    expect(pullDue(pr("open"), { ...rests, finished: true })).toBe(true);
     expect(pullDue(pr("draft"), plan({ finished: true, rises: true }))).toBe(false);
     expect(pullDue(pr("merged"), plan({ checkNow: true }))).toBe(false);
     expect(run(taskOf(), {}).nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());

@@ -165,7 +165,8 @@ import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, wat
  *   an open pull request on a task a month makes finished, and a month passing with the lane running throughout (this copy recorded,
  *   the task not read, as for a brand suspended meanwhile), which takes On for users past its 30
  *   days. A merged pull request whose code isn't here then asks no compare for a new commit, while
- *   code last seen here is compared with each commit whatever its age.
+ *   code last seen here is compared with each commit whatever its age. A closed pull request on a
+ *   task Done with nothing left to measure, which may be reopened on GitHub, rests with its line.
  * - Builds whose apphosting.yaml lists different switches: a rollout that adds S2 (a feature's
  *   switch arriving with its code), a rollback that drops it, and a lane run or Check now served by
  *   an instance still on the build before the last rollout or rollback, as during any rollout, also
@@ -1153,7 +1154,7 @@ interface State {
   twice: readonly boolean[];
   /** When GitHub last answered each pull request's pull (a 304 too), by the oracle's own record: its daily read is a day from then. */
   lastPull: ReadonlyArray<number | null>;
-  /** The world and this copy as counted at the last write, when its read met no fault: a hold ends at the next such read with neither changed. */
+  /** The world and this copy as counted at the last write, when its read met no fault and waited out no slow_down: a hold ends at the next such read with neither changed. */
   settled: { world: World; view: string } | null;
   /** When a lane run last recorded a switch name a task asked about: this copy keeps it 30 days from then. */
   askedAt: Readonly<Record<string, number>>;
@@ -1395,6 +1396,7 @@ const COVERS = [
   "a step kept while a pull request the line holds closed is left unread between its own reads",
   "a pull request the line holds closed, open again on GitHub and unread, while the others would move the step up",
   "a closed pull request read on its own day",
+  "a closed pull request resting on a line that isn't live",
   "a pull request left open on a task finished more than 30 days ago",
   "a pull request first read merged with no compare asked (past the line's watch)",
   "a switch this copy keeps changing on two readings in a row",
@@ -1651,8 +1653,9 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
   // read that met no fault reads its pull when the line never had one, every run while it is open or
   // a draft on a task not finished 30 days ago, and otherwise (closed, or left open on a finished
   // task) at once for Check now, whenever it wasn't read whole since the lane came back, and once a
-  // day from GitHub's last answer to its pull. Reading it more often is allowed: the step may move up
-  // past a closed one only once it is read.
+  // day from GitHub's last answer to its pull, but a closed one on a line that isn't live (the task
+  // Done with nothing left to measure, or its title cleared) only for Check now. Reading it more
+  // often is allowed: the step may move up past a closed one only once it is read.
   if (full) {
     const finished = s.world.status === "done" && s.world.closedAt !== null && now - s.world.closedAt > FINISHED_MS;
     for (const i of linked) {
@@ -1660,6 +1663,8 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
       if (!prev || prev.state === "merged" || after.waited[i]) continue;
       const last = s.lastPull[i] ?? null;
       const dayOld = last === null || now - last >= DAY;
+      const rests = prev.state === "closed" && !(taskOpen && prev.title !== null);
+      if (rests) reach("a closed pull request resting on a line that isn't live");
       const why =
         prev.state === null
           ? "never read"
@@ -1667,11 +1672,13 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
             ? `${prev.state} on a task not finished`
             : checkNow
               ? "Check now"
-              : !clean(i)
-                ? "not read whole since the lane came back"
-                : dayOld
-                  ? "its last answer a day old"
-                  : null;
+              : rests
+                ? null
+                : !clean(i)
+                  ? "not read whole since the lane came back"
+                  : dayOld
+                    ? "its last answer a day old"
+                    : null;
       const pulled = after.saw[i]!.includes("state");
       if ((prev.state === "open" || prev.state === "draft") && finished) reach("a pull request left open on a task finished more than 30 days ago");
       if (why === "its last answer a day old" && prev.state === "closed" && pulled) reach("a closed pull request read on its own day");
@@ -1803,9 +1810,9 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
 
   // The line keeps reading what it watches, by the oracle's own clocks: an open pull request or a
   // draft every run (once a day on a task Done more than 30 days ago, or after a read that failed),
-  // a closed one daily while it keeps its title, and a merged one daily at least while where its code
-  // is, is watched (its merge checks fall within that). A line that stops, or waits longer, never
-  // reads what it still owes.
+  // a closed one daily while the line is live (the task open and its title kept), and a merged one
+  // daily at least while where its code is, is watched (its merge checks fall within that). A line
+  // that stops, or waits longer, never reads what it still owes.
   {
     const finished = s.world.status === "done" && s.world.closedAt !== null && now - s.world.closedAt > FINISHED_MS;
     let bound: number | null = null;
@@ -1814,7 +1821,7 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
       if (!next || next.title === null) continue;
       let b: number | null = null;
       if (next.state === "open" || next.state === "draft") b = full && !finished && !after.waited[i] ? MIN : DAY;
-      else if (next.state === "closed") b = DAY;
+      else if (next.state === "closed") b = taskOpen ? DAY : null;
       else if (next.state === "merged" && next.mergedAt) {
         const placed = said[i] ?? s.lastSaid[i];
         if (placed === "here" || now - Date.parse(next.mergedAt) <= WATCH_MS) b = DAY;
@@ -2214,7 +2221,9 @@ function readWrite(
     retryAt,
     twice,
     lastPull,
-    settled: !opts.given && !opts.fault ? { world: s.world, view: viewKeyOf(rc.view) } : null,
+    // A read that waited out slow_down read nothing of that pull request, so a hold its own read makes
+    // (the step held below a closed pull request until the next run reads it) may come only after it.
+    settled: !opts.given && !opts.fault && !r.waited.some(Boolean) ? { world: s.world, view: viewKeyOf(rc.view) } : null,
     ledger,
     swOff,
     prevBlind: rc.blind,
@@ -2636,6 +2645,17 @@ const WATCH_SETUPS: Setup[] = [
   { name: "#118 On for users observed (C2) a month ago, rolled back to C1 without it during a gap, the lane back, S1 on, S2 off and may be named", family: one([S1], [], [S2]), world: world([open()], [true], { [S1]: true, [S2]: false }, [[]], { named: [S1] }), events: [...ON_THEN_MONTH, { t: "gap" }, { t: "rollback" }, RUN], depth: 4, maxGaps: 1, faults: ONE_FAULT },
   // A finished line past its watch rests: the task Done with no measure's check to come, unless it is reopened.
   { name: "#118 On for users observed (C2, C1 without it) a month ago, its task Done with nothing left to measure, S1 on", family: { ...one([S1]), status: true }, world: world([open()], [true], { [S1]: true }, [[]]), check: null, events: ON_THEN_MONTH, depth: 5, maxGaps: 1, faults: ONE_FAULT },
+  // A closed pull request on a finished line rests with it: read only by Check now or when the step could move up past it, unless the task is reopened.
+  {
+    name: "#118 On for users as a baseline, #119 closed, its task Done with nothing left to measure, #119 may be reopened on GitHub, S1 on",
+    family: { ...two([S1], []), status: true, reopens: true, hours: true },
+    world: world([mergedBefore(), { state: "closed", mergedAt: null, checks: "passing" }], [true, true], { [S1]: true }, [[0]]),
+    check: null,
+    events: [RUN],
+    depth: 4,
+    maxGaps: 1,
+    faults: ONE_FAULT,
+  },
 ];
 
 // ---------------------------------------------------------------- enumeration

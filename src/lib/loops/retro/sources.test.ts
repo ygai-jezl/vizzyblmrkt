@@ -121,13 +121,16 @@ describe("the home organisation's Work", () => {
   it("counts coding sessions started in the week's days, and is off with Work keys off", async () => {
     vi.stubEnv("WORK_ENABLED", "true");
     vi.stubEnv("WORK_KEYS_ENABLED", "false");
-    expect(await readSessions(ORG, ["2026-11-16"], new Date("2026-11-24T08:00:00.000Z"), stores)).toEqual({ state: "off", why: "work_keys_off" });
+    expect(await readSessions(ORG, ["2026-11-16"], stores)).toEqual({ state: "off", why: "work_keys_off" });
     vi.stubEnv("WORK_KEYS_ENABLED", "true");
-    dbs.us.seed(WORK_SESSIONS, "ws_1", { organisationId: ORG, startDay: "2026-11-16" });
-    dbs.eu.seed(WORK_SESSIONS, "ws_2", { organisationId: ORG, startDay: "2026-11-17" });
-    dbs.us.seed(WORK_SESSIONS, "ws_3", { organisationId: "org_other", startDay: "2026-11-17" });
-    const r = await readSessions(ORG, ["2026-11-16", "2026-11-17"], new Date("2026-11-24T08:00:00.000Z"), stores);
-    expect(r).toEqual({ state: "read", value: { started: 2, unlinked: 0 }, unanswered: [] });
+    dbs.us.seed(WORK_SESSIONS, "ws_1", { organisationId: ORG, startDay: "2026-11-16", linkedAny: false });
+    dbs.eu.seed(WORK_SESSIONS, "ws_2", { organisationId: ORG, startDay: "2026-11-17", linkedAny: true });
+    dbs.us.seed(WORK_SESSIONS, "ws_3", { organisationId: "org_other", startDay: "2026-11-17", linkedAny: false });
+    // Started before the closed week and still unlinked: not this week's.
+    dbs.us.seed(WORK_SESSIONS, "ws_4", { organisationId: ORG, startDay: "2026-11-09", linkedAny: false });
+    const r = await readSessions(ORG, ["2026-11-16", "2026-11-17"], stores);
+    // Counted, not listed: of the week's new sessions, those not linked to a task.
+    expect(r).toEqual({ state: "read", value: { started: 2, unlinked: 1 }, unanswered: [] });
   });
 });
 

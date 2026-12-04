@@ -379,7 +379,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
       : Promise.resolve(null),
     readWorkWeek(org, window, stores),
     readChecks(org, stores),
-    readSessions(org, days, now, stores),
+    readSessions(org, days, stores),
     readTaskSuggestions(brands, since, deps.regionDb),
     readVizzyHome(homeBrand, week, regionDb(region)),
   ]);

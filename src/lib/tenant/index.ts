@@ -376,6 +376,7 @@ export {
   listWorkSessionsOfTask,
   listWorkSessionsOfKey,
   countWorkSessionsOfKey,
+  countUnlinkedWorkSessionsStarted,
   countWorkSessionsStarted,
   lastDaysBetween,
   listUnlinkedWorkSessions,

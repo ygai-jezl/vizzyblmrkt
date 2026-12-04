@@ -2,12 +2,12 @@ import { isVizzyTraceEnabled } from "@/lib/agents/flags";
 import { getAgentAction, listRecentAgentActions } from "@/lib/ontology/agentActions";
 import {
   brandWorkHome,
+  countUnlinkedWorkSessionsStarted,
   countWorkSessionsStarted,
   findWorkTask,
   getOrganisation,
   getTenantById,
   getWorkTask,
-  listUnlinkedWorkSessions,
   listWorkChecks,
   listWorkLog,
   type WorkStores,
@@ -48,8 +48,6 @@ export const RETRO_READS = {
   atOnce: 8,
   /** Task suggestions read across the home organisation's brands, at most. */
   suggestions: 200,
-  /** Coding sessions not linked to a task, counted up to this many. */
-  unlinked: 100,
 } as const;
 
 const SUGGEST_ACTION = "work_task.suggest";
@@ -146,16 +144,18 @@ export async function readChecks(organisationId: string, stores: WorkStores = {}
 }
 
 /**
- * Coding sessions: those started on each of the closed week's days (one count per day and region,
- * equality only), and those not linked to a task, counted. Off with Work keys off.
+ * Coding sessions started on each of the closed week's days, and of those the ones not linked to a
+ * task: one count per day and region each, equality only, with no session document read. Off with
+ * Work keys off.
  */
-export async function readSessions(organisationId: string, days: readonly string[], now: Date, stores: WorkStores = {}): Promise<SoftRead<{ started: number; unlinked: number }>> {
+export async function readSessions(organisationId: string, days: readonly string[], stores: WorkStores = {}): Promise<SoftRead<{ started: number; unlinked: number }>> {
   if (!isWorkKeysEnabled()) return { state: "off", why: "work_keys_off" };
   try {
     const counts = await Promise.all(days.map((d) => countWorkSessionsStarted(organisationId, d, stores)));
-    const unlinked = await listUnlinkedWorkSessions(organisationId, { now, limit: RETRO_READS.unlinked }, stores);
-    const unanswered = new Set<Region>(counts.flatMap((c) => c.unanswered));
-    return read({ started: counts.reduce((n, c) => n + c.count, 0), unlinked: unlinked.rows.length }, [...unanswered]);
+    const unlinked = await Promise.all(days.map((d) => countUnlinkedWorkSessionsStarted(organisationId, d, stores)));
+    const unanswered = new Set<Region>([...counts, ...unlinked].flatMap((c) => c.unanswered));
+    const sum = (cs: ReadonlyArray<{ count: number }>) => cs.reduce((n, c) => n + c.count, 0);
+    return read({ started: sum(counts), unlinked: sum(unlinked) }, [...unanswered]);
   } catch (err) {
     return failed("sessions", err);
   }

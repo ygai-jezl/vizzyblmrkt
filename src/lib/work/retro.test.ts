@@ -19,7 +19,7 @@ import { originParts } from "./screenWords";
 import type { WorkScope } from "./scope";
 import { RETRO_ORIGIN_KINDS, type SuggestedTask } from "./suggestion";
 import { addSuggestion, dismissSuggestion, proposeRetroSuggestion, suggestionForForm } from "./suggestions";
-import { LUMEN_EU, LUMEN_US, NINA, ORG, SAM } from "./testing/fixtures";
+import { LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG, SAM } from "./testing/fixtures";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
 import type { WorkLogRow, WorkTask } from "./types";
 
@@ -118,6 +118,20 @@ describe("a card", () => {
     expect(JSON.stringify(task)).not.toMatch(/fleet_cell|fh:|loop_line/);
     expect([...RETRO_ORIGIN_KINDS].sort()).toEqual(["repo_pull", "work_log", "work_task"]);
     expect(w.us.raw("agent_actions", CARD)).toMatchObject({ state: "acted" });
+  });
+
+  it("stays with the organisation it was made for: once its brand moves to another, Review there shows no card and Add finds none", async () => {
+    await makeCard();
+    // Lumen Notes moves to Fernhill's organisation, which Nina owns too, so she sees its whole Work there.
+    w.control.seed("tenants", LUMEN_US, { ...(w.control.raw("tenants", LUMEN_US) as object), organisationId: OTHER_ORG });
+    w.control.seed("organisations", ORG, { ...(w.control.raw("organisations", ORG) as object), brandIds: [LUMEN_EU] });
+    w.control.seed("organisations", OTHER_ORG, { ...(w.control.raw("organisations", OTHER_ORG) as object), brandIds: ["ten_fernhill", LUMEN_US], ownerIds: [NINA] });
+    const moved = await w.scope(PEOPLE.nina);
+    expect(moved).toMatchObject({ organisationId: OTHER_ORG, view: "organisation", operator: true });
+    expect((await workReviewItems(PEOPLE.nina, w.deps)).filter((i) => i.kind === "work_retro")).toEqual([]);
+    expect(await suggestionForForm(moved, CARD, w.deps)).toMatchObject({ ok: false, error: "suggestion_missing" });
+    expect(await addSuggestion(moved, { actionId: CARD, rev: 1 }, w.deps)).toMatchObject({ ok: false, error: "suggestion_missing" });
+    expect(w.us.raw("agent_actions", CARD)).toMatchObject({ state: "proposed" });
   });
 
   it("dismissed, says what the retro does next", async () => {

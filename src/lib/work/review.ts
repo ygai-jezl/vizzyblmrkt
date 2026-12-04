@@ -38,6 +38,7 @@ import {
   editThenAddHref,
   fromWords,
   ideaKeysOf,
+  retroCardFor,
   retroSuggestionOf,
   seesAgentItem,
   seesSuggestion,
@@ -230,7 +231,8 @@ async function retroItems(ctx: TenantContext, scope: WorkScope, deps: WorkDeps):
   const open = await soft("retro", listOpenAgentActions(ctx, { action: RETRO_SUGGEST_ACTION, limit: RETRO_OPEN_READ, now: nowOf(deps).toISOString(), db: deps.regionDb?.(ctx.region) }), [] as AgentAction[]);
   const cards = open.flatMap((a) => {
     const r = retroSuggestionOf(a);
-    return r && seesSuggestion(scope, r.task) ? [{ a, r }] : [];
+    // A card stays with the organisation it was made for, though its brand may have moved since.
+    return r && retroCardFor(r, scope.organisationId) && seesSuggestion(scope, r.task) ? [{ a, r }] : [];
   });
   if (!cards.length) return [];
   const ids = cards.flatMap((x) => x.r.retro.who.flatMap((w) => (w.kind === "person" && w.id ? [w.id] : [])));

@@ -96,6 +96,9 @@ export function retroSuggestionOf(a: Pick<AgentAction, "action" | "agent" | "pro
   return { task: task.data, retro: retro.data, measureWords: typeof p?.measureWords === "string" && p.measureWords ? p.measureWords : null };
 }
 
+/** Whether a retro card was made for this organisation: a card whose brand moved since stays with the one it was made for. */
+export const retroCardFor = (r: Pick<RetroSuggestion, "retro">, organisationId: string): boolean => r.retro.organisationId === organisationId;
+
 /**
  * The refs a retro card's task keeps on its origin once added: tasks, log rows and this copy's pull
  * requests. A cell across brands or a learning registry line stays on the card, for the people who

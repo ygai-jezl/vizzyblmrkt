@@ -26,6 +26,7 @@ import {
   NOT_NOW_DAYS,
   RETRO_ORIGIN_KINDS,
   retroDismissedLine,
+  retroCardFor,
   retroSuggestionOf,
   seesAgentItem,
   seesSuggestion,
@@ -302,7 +303,8 @@ export async function proposeRetroSuggestion(scope: WorkScope, input: RetroPropo
       action: RETRO_SUGGEST_ACTION,
       target: { type: "work_task", id: newWorkTaskId() },
       personId: null,
-      proposal: { task: { ...task, brandId: place.brandId, typedLinks: links.links }, retro: input.retro, measureWords: input.measureWords },
+      // The card names the organisation it is for: if its brand moves, it never opens in another.
+      proposal: { task: { ...task, brandId: place.brandId, typedLinks: links.links }, retro: { ...input.retro, organisationId: scope.organisationId }, measureWords: input.measureWords },
       basis: null,
       signals,
       review: { kind: "work_retro", href: editThenAddHref(id) },
@@ -376,8 +378,10 @@ interface Open {
  */
 async function openSuggestion(scope: WorkScope, id: AgentActionId, deps: WorkDeps): Promise<{ ok: true; open: Open } | WorkRefused> {
   const action = await getAgentAction(scope.ctx, id, { db: regionDbOf(scope, deps) });
-  // A weekly retro card opens only for an operator: anyone else finds no suggestion by that id.
-  const retro = action?.action === RETRO_SUGGEST_ACTION ? (opensRetroCards(scope) ? retroSuggestionOf(action) : null) : null;
+  // A weekly retro card opens only for an operator, in the organisation it was made for: anyone
+  // else, or the same brand after it moved organisation, finds no suggestion by that id.
+  const card = action?.action === RETRO_SUGGEST_ACTION && opensRetroCards(scope) ? retroSuggestionOf(action) : null;
+  const retro = card && retroCardFor(card, scope.organisationId) ? card : null;
   const suggestion = action ? (retro?.task ?? suggestionOf(action)) : null;
   if (!action || !suggestion || !seesSuggestion(scope, suggestion) || !WORK_TASK_ID.test(action.target.id) || action.target.type !== "work_task") return refuse("suggestion_missing");
   if (action.state !== "proposed" || action.expiresAt <= nowOf(deps).toISOString()) {

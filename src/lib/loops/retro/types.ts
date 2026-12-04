@@ -519,6 +519,12 @@ export const RetroProposalSchema = z
     was: RetroValueSchema.nullable(),
     why: z.string().max(RETRO_LIMITS.why),
     who: z.array(RetroWhoSchema).max(RETRO_LIMITS.who),
+    /**
+     * The organisation the card was made for, set when it is written (proposeRetroSuggestion). A
+     * card stays with its brand's agent_actions if the brand moves organisation, so Review and Add
+     * show it only where this is the person's organisation.
+     */
+    organisationId: z.string().regex(RETRO_IDS.organisation).optional(),
   })
   .strict()
   .refine((p) => p.family === RETRO_CARD_SIGNALS[p.signal].family && p.intent === RETRO_CARD_SIGNALS[p.signal].intent, { message: "a card's family and intent are its signal's" })

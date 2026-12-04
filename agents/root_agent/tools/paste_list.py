@@ -16,8 +16,9 @@ def paste_list_propose(tool_context: ToolContext, text: str, source: str = "") -
 
     Pass the rows exactly as pasted: never retype, reorder, add, complete or invent rows. Ask once
     "Where is this list from?" if they haven't said, and pass their answer as source. The app's
-    code reads the rows, not you: a row with an email or a phone becomes a person, a row with only
-    a firm's web address a company, and anything else is left out with its reason. Up to 50 rows.
+    code reads the rows, not you: a row with an email or a phone becomes a person (where the brand
+    keeps every column, a LinkedIn profile is enough too, and such a person is never emailed), a
+    firm's web address a company, and anything else is left out with its reason. Up to 50 rows.
     Nobody is added until an admin opens the card and adds them, everyone starts at Not yet for
     marketing emails, and you can never record that someone agreed.
 

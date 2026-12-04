@@ -341,7 +341,11 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   // --- Earlier entries, by id ---------------------------------------------------------------------
   const earlierWeeks = Array.from({ length: ENTRY_WEEKS }, (_, n) => addWeeks(week, -(n + 1)));
   const entries = await readEntries(org, earlierWeeks, region, stores);
+  // Last week's entry gives the repo's 2 week window only. What carries from week to week (the
+  // tasks watched, the rests, the gap keys, the branch) comes from the newest earlier entry, so a
+  // week with none (the switch off, the home picked again, every try failing) drops nothing.
   const last = entries.get(addWeeks(week, -1)) ?? null;
+  const prior = [...entries.entries()].sort(([a], [b]) => b.localeCompare(a))[0]?.[1] ?? null;
 
   // --- The sources, each soft ---------------------------------------------------------------------
   const days = Array.from({ length: 7 }, (_, n) => addDaysToKey(weekMonday(week), n));
@@ -385,7 +389,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     const original = c.signal === "held_off" ? taskOfKey(c.key) : null;
     if (original) wanted.push({ id: original });
   }
-  for (const w of last?.watching ?? []) wanted.push({ id: w.taskId });
+  for (const w of prior?.watching ?? []) wanted.push({ id: w.taskId });
   const tasksRead = await readTasks(org, wanted, stores);
   const tasks: Map<string, WorkTask | null> = tasksRead.state === "read" || tasksRead.state === "partial" ? tasksRead.value : new Map();
   beforeDeadline("tasks");
@@ -408,9 +412,9 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   const deliveryOn = isWorkDeliveryEnabled();
   const followed = new Map<string, FollowedTask | null>([...tasks].map(([id, t]) => [id, t ? followedTask(t) : null]));
   const delivery = deliveryOn ? deliveryWeek(rows, followed) : null;
-  const watching = deliveryOn ? nextWatching(last?.watching ?? [], rows, followed) : (last?.watching ?? []);
+  const watching = deliveryOn ? nextWatching(prior?.watching ?? [], rows, followed) : (prior?.watching ?? []);
   const held = deliveryOn ? heldOffSignals({ watching, tasks: followed, homeRegion: region, ownRepo: own, brandNames, now }) : [];
-  const registry = registryWeek(utcDay(now), last?.registry.gapKeys ?? null);
+  const registry = registryWeek(utcDay(now), prior?.registry.gapKeys ?? null);
 
   // The repo, through the reader passed in, inside its own budget.
   const followedKeys = cards.filter((c) => c.signal === "checks_failing" && (c.outcome === "open" || c.outcome === "added" || c.outcome === "edited")).map((c) => c.key);
@@ -452,7 +456,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   const cardCells = (c: RetroCard): RetroCell[] => (actionOf.get(c.id as AgentActionId)?.signals ?? []).flatMap((s) => (s.kind === "fleet_cell" ? [cellOfRef(s.ref)].filter((x): x is RetroCell => x !== null) : []));
   const followCards = cards.filter((c) => c.taskId && (c.outcome === "added" || c.outcome === "edited"));
   const cellIds = new Set<string>();
-  for (const r of last?.resting ?? []) for (const c of r.cells ?? []) cellIds.add(c.id);
+  for (const r of prior?.resting ?? []) for (const c of r.cells ?? []) cellIds.add(c.id);
   for (const c of followCards) for (const cell of cardCells(c)) for (const x of [cell, ...cellsAt([cell], week)]) cellIds.add(x.id);
   // A read that fails reads nothing: a follow up then says the counts weren't read, never a made up reading.
   let fleetRowsFailed = false;
@@ -481,7 +485,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   const known = new Map<AgentActionId, AgentAction>(actions.map((a) => [a.id, a]));
   const free = new Set<AgentActionId>();
   const pickNow = (): PickResult =>
-    pickWeek({ week, now, organisationId: org, homeBrandId: home.brandId, signals: all, cards: [...known.values()], settled, rests: last?.resting ?? [], restRows: fleetRows, lastRested, pending });
+    pickWeek({ week, now, organisationId: org, homeBrandId: home.brandId, signals: all, cards: [...known.values()], settled, rests: prior?.resting ?? [], restRows: fleetRows, lastRested, pending });
   let pick = pickNow();
   for (let n = 0; !pending && n < RETRO_MAX_ROUNDS; n++) {
     const unseen = pick.picks.map((p) => p.actionId as AgentActionId).filter((id) => !known.has(id) && !free.has(id));
@@ -601,7 +605,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     }
     if (c.signal === "checks_failing") {
       const name = checkNames.get(c.key);
-      const branch = repo?.branch ?? last?.repo?.branch ?? null;
+      const branch = repo?.branch ?? [...byWeek.entries()].sort(([a], [b]) => b.localeCompare(a)).find(([, e]) => e.repo)?.[1].repo?.branch ?? null;
       if (name && branch) {
         const weeks: RepoWeekCounts[] = [];
         for (const [w, e] of byWeek) if (e.repo && e.repo.branch === branch) weeks.push({ week: w, merged: e.repo.merged, failed: e.repo.checksFailing.find((x) => x.name === name)?.n ?? 0, fixes: e.repo.fixes, reverts: e.repo.reverts });

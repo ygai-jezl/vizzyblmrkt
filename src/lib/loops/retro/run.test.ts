@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createWorkTask, retroRowId, WORK_LOG } from "@/lib/tenant";
+import { appendRetroRow, createWorkTask, RETRO_LOG_TOOL, retroRowId, WORK_LOG } from "@/lib/tenant";
 import { LOOP_LANE, readRetroLane, setRetroHome, updateRetroLane } from "@/lib/tenant/loopLane";
 import { aTask, aWrite, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
 import { FERNHILL, makeWorld, PRIYA, type World } from "@/lib/work/testing/world";
 import { MeasureSchema, type WorkLogRowOf, type WorkTask } from "@/lib/work/types";
 import { retroActionId } from "./pick";
 import { notDueWhy, retroReadyAt, runRetro, type RetroRunDeps } from "./run";
+import { retroEntry } from "./testing/entry";
 import { RETRO_SUGGEST_ACTION, type RetroLaneDoc } from "./types";
 
 /**
@@ -207,6 +208,34 @@ describe("one run per week", () => {
     expect((await readRetroLane(w.control)).lastWeek).toBe(WEEK);
     expect(w.us.dump(WORK_LOG).filter((r) => r.kind === "retro")).toHaveLength(1);
     expect(await run()).toMatchObject({ outcome: "not_due" });
+  });
+});
+
+describe("a week with no entry", () => {
+  it("carries the rests and the tasks it watches from the newest earlier entry, not only last week's", async () => {
+    // W46 has no entry (the switch was off that week); W45's rests Worse reads until W48, and watches #40.
+    const watched = "wt_aaaaaaaaaaaaaaaaaaaz";
+    await appendRetroRow(
+      {
+        id: retroRowId(ORG, "2026-W45"),
+        organisationId: ORG,
+        brandId: null,
+        region: "us",
+        day: "2026-11-10",
+        at: "2026-11-10T14:00:00.000Z",
+        source: { who: { kind: "system", id: null }, tool: RETRO_LOG_TOOL, session: null },
+        kind: "retro",
+        retro: retroEntry({ week: "2026-W45", weekEnds: "2026-11-08", lines: [], suggested: [], resting: [{ signal: "read_worse", since: "2026-W44", until: "2026-W48", n: 5 }], watching: [{ taskId: watched, ref: 40, since: "2026-11-02" }] }),
+      },
+      w.deps,
+    );
+    await updateRetroLane((d) => ({ ...d, lastWeek: "2026-W45" }), w.control);
+    expect(await run()).toMatchObject({ outcome: "written", week: WEEK, suggested: 0 });
+    const entry = (w.us.raw(WORK_LOG, retroRowId(ORG, WEEK)) as { retro: { lines: Array<{ signal: string; state: string }>; resting: Array<{ signal: string }>; watching: Array<{ taskId: string }> } }).retro;
+    expect(entry.lines.find((l) => l.signal === "read_worse")?.state).toBe("resting");
+    expect(entry.resting.map((r) => r.signal)).toEqual(["read_worse"]);
+    expect(entry.watching.map((x) => x.taskId)).toEqual([watched]);
+    expect(retroCards()).toEqual([]);
   });
 });
 

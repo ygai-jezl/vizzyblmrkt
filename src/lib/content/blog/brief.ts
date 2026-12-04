@@ -5,6 +5,7 @@ import {
   type BlogCrawlerCheck,
   type BlogEntity,
   type BlogLink,
+  type BlogPress,
   type BlogQuestion,
   type BlogSource,
   type BlogTheirCoverage,
@@ -61,9 +62,40 @@ export function isCodeHostUrl(raw: string): boolean {
   return /^(github\.com|gitlab\.com|bitbucket\.org)$/.test(hostOf(raw));
 }
 
-/** The sources the writer is given: checked on the page, or put there by a person. */
-export function usableSources(brief: BlogBrief): BlogSource[] {
-  return brief.sources.filter((s) => s.status !== "unverified" && s.url && s.fact.trim());
+/**
+ * Whether the press's sources count (PUBLISHER_SOURCES_ENABLED and the brand granted publisher
+ * articles), as the server decided it: this module runs in the browser too, where no server switch
+ * can be read, so callers pass the answer. Left out: they don't count.
+ */
+export interface PressOption {
+  press?: boolean;
+}
+
+/**
+ * The sources the writer is given: checked on the page, or put there by a person. With `press`
+ * (the server's answer, PressOption), also the press's originals research kept on the brief (each
+ * read at the original, with the figure found there), after the brief's own and once each.
+ * Without: the brief's own alone, exactly as before, whatever the brief holds.
+ */
+export function usableSources(brief: BlogBrief, opts: PressOption = {}): BlogSource[] {
+  const own = brief.sources.filter((s) => s.status !== "unverified" && s.url && s.fact.trim());
+  const press = opts.press ? pressSourcesOf(brief) : [];
+  if (!press.length) return own;
+  const seen = new Set(own.map((s) => `${normalizeUrl(s.url)}|${textKey(s.fact)}`));
+  return [...own, ...press.filter((s) => {
+    const key = `${normalizeUrl(s.url)}|${textKey(s.fact)}`;
+    return seen.has(key) ? false : (seen.add(key), true);
+  })];
+}
+
+/**
+ * The press's sources as sources the writer may cite: checked at the original, so `verified`, and
+ * found on the web. Whether they count is the caller's (PressOption). Pure.
+ */
+export function pressSourcesOf(brief: { press?: BlogPress }): BlogSource[] {
+  return (brief.press?.sources ?? [])
+    .filter((s) => s.url && s.fact.trim())
+    .map((s) => ({ url: s.url, title: s.title, publisher: s.publisher, year: s.year, fact: s.fact, status: "verified", origin: "web" }));
 }
 
 /**
@@ -72,9 +104,9 @@ export function usableSources(brief: BlogBrief): BlogSource[] {
  * knowledge search returned — minus any on a code host, which are the brand's source
  * files, not pages to send a reader to.
  */
-export function allowedUrls(brief: BlogBrief, extra: (string | null | undefined)[] = []): Set<string> {
+export function allowedUrls(brief: BlogBrief, extra: (string | null | undefined)[] = [], opts: PressOption = {}): Set<string> {
   const out = new Set<string>();
-  for (const raw of [...brief.links.map((l) => l.url), ...usableSources(brief).map((s) => s.url)]) {
+  for (const raw of [...brief.links.map((l) => l.url), ...usableSources(brief, opts).map((s) => s.url)]) {
     const n = normalizeUrl(raw);
     if (n) out.add(n);
   }
@@ -223,25 +255,28 @@ export function agentWritten(brief: BlogBrief, spark: string): BlogBrief {
   return suggested.length ? { ...brief, suggested } : brief;
 }
 
-type ServerWords = { theirFigures?: string[]; suggested?: string[]; researchQuestions?: string[]; theirCoverage?: BlogTheirCoverage };
+type ServerWords = { theirFigures?: string[]; suggested?: string[]; researchQuestions?: string[]; theirCoverage?: BlogTheirCoverage; press?: BlogPress };
 
 /**
  * A brief a page saves, with the stored brief's competitor numbers, its marks of suggested text and
- * research's questions, and what competitors' articles on its question cover, never the ones the
- * page sent (all four are the server's). Pure.
+ * research's questions, what competitors' articles on its question cover, and what the press says
+ * on it, never the ones the page sent (all five are the server's: a page can't add a source the
+ * press never led to). Pure.
  */
 export function keptTheirFigures<B extends ServerWords>(sent: B, stored: ServerWords | null | undefined): B {
-  const { theirFigures: _figures, suggested: _suggested, researchQuestions: _research, theirCoverage: _coverage, ...rest } = sent;
+  const { theirFigures: _figures, suggested: _suggested, researchQuestions: _research, theirCoverage: _coverage, press: _press, ...rest } = sent;
   void _figures;
   void _suggested;
   void _research;
   void _coverage;
+  void _press;
   return {
     ...rest,
     ...(stored?.theirFigures !== undefined ? { theirFigures: stored.theirFigures } : {}),
     ...(stored?.suggested !== undefined ? { suggested: stored.suggested } : {}),
     ...(stored?.researchQuestions !== undefined ? { researchQuestions: stored.researchQuestions } : {}),
     ...(stored?.theirCoverage !== undefined ? { theirCoverage: stored.theirCoverage } : {}),
+    ...(stored?.press !== undefined ? { press: stored.press } : {}),
   } as B;
 }
 
@@ -293,12 +328,14 @@ export function blogReference(args: {
   extra?: string;
   /** The competitors' numbers the writer was shown at draft time (kept on the article's meta), read with the brief's. */
   theirFigures?: readonly string[];
+  /** The press's sources count (PressOption): the server's answer. */
+  press?: boolean;
 }): FigureReference {
   const { plan, brief } = args;
   const own = [
     args.knowledgeContext,
     args.proofBlock,
-    ...usableSources(brief).map((s) => `${s.fact} ${s.year ?? ""} ${s.title}`),
+    ...usableSources(brief, { press: args.press }).map((s) => `${s.fact} ${s.year ?? ""} ${s.title}`),
     plan.strategy.subscriberCount != null ? String(plan.strategy.subscriberCount) : "",
     args.extra ?? "",
   ];

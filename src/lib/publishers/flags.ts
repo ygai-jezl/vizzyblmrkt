@@ -24,6 +24,20 @@ export function isPublisherArticlesEnabled(): boolean {
 }
 
 /**
+ * The press in the article: research finds the publisher articles that answer a brief's question
+ * (brand search's `publisher` kind, named), groups their points, and keeps as sources only the
+ * originals: a publication's own research, or the page it names, read and holding the figure. Never
+ * a competitor or a platform. The writer covers the points and may cite those sources; the figure
+ * check accepts them. Off unless "true": listed "false" in apphosting.yaml. Needs
+ * PUBLISHER_ARTICLES_ENABLED (and with it PUBLISHERS_ENABLED); per brand, the publisher_articles
+ * feature. Off: research, the brief's sources, the writer's prompts, the panel and Vizzy's
+ * get_brand_context are exactly as before, and nothing is fetched.
+ */
+export function isPublisherSourcesEnabled(): boolean {
+  return isPublisherArticlesEnabled() && process.env.PUBLISHER_SOURCES_ENABLED === "true";
+}
+
+/**
  * Suggested publishers (Brand › Who we watch › Publishers › Suggested): once a week per brand (sooner
  * when its sources change, daily while none are found), the independent sites it could watch, from
  * the pages AI answers cite for its monitored prompts, Google's top 10 and AI Overview for its

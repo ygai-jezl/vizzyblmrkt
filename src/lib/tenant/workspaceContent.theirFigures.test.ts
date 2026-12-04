@@ -71,6 +71,18 @@ describe("an article's competitor numbers through saves", () => {
     expect(updated?.blog?.theirPoints).toEqual({ covered: [], missing: ["Rest is not always the answer"], at: T });
   });
 
+  it("a canvas Save keeps which of the press's points the article covers, and can't add one", async () => {
+    const db = new FakeFirestore();
+    const pressPoints = { covered: ["Clicking without pain is usually harmless"], missing: [], at: "2026-12-04T10:00:00.000Z" };
+    seed(db, [hub({ slug: "why", pressPoints })]);
+    await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub({ slug: "why-now", pressPoints: { covered: [], missing: ["Rest is not always the answer"], at: T } })], edges: [] }) }, db);
+    expect(stored(db)).toMatchObject({ blog: { slug: "why-now", pressPoints } });
+    const fresh = new FakeFirestore();
+    seed(fresh, [hub({ slug: "why" })]);
+    await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub({ slug: "why", pressPoints })], edges: [] }) }, fresh);
+    expect(stored(fresh).blog as Record<string, unknown>).not.toHaveProperty("pressPoints");
+  });
+
   it("the writer's node write stores its list", async () => {
     const db = new FakeFirestore();
     seed(db, [hub({ slug: "why", theirFigures: ["40"] })]);

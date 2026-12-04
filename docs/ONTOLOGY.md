@@ -992,7 +992,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 
 ### Content (`content_plan`)
 
-An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers.
+An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). Public pages and names, never a person.
 
 - Status: built
 - Home: the brand's region
@@ -1000,14 +1000,14 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
 - Stores:
   - `content_plans` at `workspaces/{workspaceId}/content_plans`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`
   - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. An article in other languages, with its draft, approved words, address and live check.
-- Links: `workspace` through workspaceId
+- Links: `workspace` through workspaceId; `publisher` through the press on an article's brief (PUBLISHER_SOURCES_ENABLED) (many)
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
   - `removePlanPage` in `src/lib/content/blog/pageActions.ts`, on removing the record
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`
 - Numbers: none. A post's numbers are post results.
-- Made by: `blog_research`, `autopilot_research`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points` (see Learning)
+- Made by: `blog_research`, `autopilot_research`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources` (see Learning)
 
 ### Scrapbook clipping (`content_idea`)
 
@@ -2407,11 +2407,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-121 kinds: 5 learn, 0 fleet only, 24 own, 39 gap and 53 none.
+122 kinds: 5 learn, 0 fleet only, 24 own, 39 gap and 54 none.
 
-163 call sites: 8 learn, 0 fleet only, 34 own, 47 gap and 74 none.
+165 call sites: 8 learn, 0 fleet only, 34 own, 47 gap and 76 none.
 
-Not learning: 121 of 163 call sites, under gap and none lines.
+Not learning: 123 of 165 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2673,6 +2673,7 @@ No line says this yet.
   - `src/lib/distribute/feedback/retrieveExemplars.ts`
   - `src/lib/nextUp/pick.ts`
   - `src/lib/nextUp/repeats.ts`
+  - `src/lib/publishers/press.ts`
   - `src/lib/search/familyIndex.ts`
   - `src/lib/search/query.ts`
 - `knowledge` (AI purpose, Reading your knowledge). It turns the pages and files a person chose to add into numbers for search, the same text in and nothing chosen.
@@ -2725,6 +2726,8 @@ No line says this yet.
   - `src/lib/work/delivery/line.ts`
 - `paste_columns` (rule, Pasted columns read as fields). Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row.
   - `src/lib/crm/paste/columns.ts`
+- `press_sources` (rule, Press figures an article may cite). A figure the press reported is kept only when its original states it, the publication's own research or a page we read with the figure on it, a fact anyone can check there, so there is no taste in it.
+  - `src/lib/publishers/press.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

@@ -72,6 +72,12 @@ export interface BlogHubControls {
    * that is off, and then the section isn't shown.
    */
   theirCoverage?: { checked: BlogTheirPoints | null };
+  /**
+   * What the press says on its question (PUBLISHER_SOURCES_ENABLED, and the brand has publisher
+   * articles), with which of the press's points the copy covers as last written. Left out while that
+   * is off, and then the section isn't shown.
+   */
+  press?: { checked: BlogTheirPoints | null };
   /** Check, mark or clear that the article is live at its address. Present with onSetAddress. */
   onLive?: (nodeId: string, action: LiveAction, day?: string) => Promise<LiveResult>;
   /** True dates (BLOG_DATES_ENABLED): the brand's time zone for the date line, the copy and the markup. */

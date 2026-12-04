@@ -42,11 +42,12 @@ import { retrievePostPatterns } from "@/lib/distribute/feedback/patterns";
 import { buildTrendingBlock } from "@/lib/agents/trending";
 import { isBlogCitableEnabled, isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { briefOf, joinFigures } from "@/lib/content/blog/brief";
-import { coveredPoints } from "@/lib/content/blog/draft";
+import { coveredPoints, pressPoints } from "@/lib/content/blog/draft";
 import { theirFiguresIn } from "@/lib/content/blog/figures";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
+import { briefWithPress } from "@/lib/publishers/press";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BlogArticleMeta, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { inBrandLanguage, isNotEnglish, writingLanguage } from "@/lib/i18n/writingLanguage";
@@ -263,8 +264,9 @@ export async function generateNode(
   // = the generic hub draft below, unchanged).
   const citableBlog =
     node.type === "hub" && node.channel === "blog" && !input.skeletonBody?.trim() && isBlogCitableEnabled();
-  // The answers to its questions are read live: one changed on Brand › What we've seen wins.
-  const brief = citableBlog ? await refreshAnswers(ctx, briefOf(plan), {}, `${workspaceId}/${plan.id}`) : briefOf(plan);
+  // The answers to its questions are read live: one changed on Brand › What we've seen wins. What the
+  // press says is written from only with PUBLISHER_SOURCES_ENABLED and for a brand with publisher articles.
+  const brief = citableBlog ? await briefWithPress(ctx, await refreshAnswers(ctx, briefOf(plan), {}, `${workspaceId}/${plan.id}`)) : briefOf(plan);
   const usage = aiUsage(ctx, writingPurposeOf(node.type, citableBlog));
 
   // Ground: scoped → pre-filter by the first scope topic (findNearest takes one).
@@ -321,6 +323,8 @@ export async function generateNode(
       // The competitors' numbers the writer sees now (CONTENT_THEIR_FIGURES_ENABLED): kept on the article's meta,
       // and both checks read them with the brief's. Their points carry none by design; read the same way all the same.
       ...(isTheirFiguresEnabled() ? { theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures, theirFiguresIn(coveredPoints(coverage))) } : {}),
+      // The brief keeps its press only with the switch on and the brand granted (briefWithPress above).
+      ...(brief.press ? { press: true } : {}),
       usage,
     }).catch(() => null);
     if (!drafted) {
@@ -329,9 +333,17 @@ export async function generateNode(
     // Which of their points the copy covers, matched by meaning (COMPETITOR_COVERAGE_ENABLED): worked
     // out again on every write, so the meta always speaks for this copy. Bounded by the write's own
     // deadline (and COVER_CHECK_MS): not known in time, none is kept, and the article is saved as written.
+    // The press's points (PUBLISHER_SOURCES_ENABLED) are checked in the same batch, and kept apart.
     const checkMs = Math.min(COVER_CHECK_MS, input.deadlineMs ? input.deadlineMs - Date.now() - COVER_CHECK_SPARE_MS : COVER_CHECK_MS);
-    const checked = coverage?.points.length ? await inTime(() => coveredIn(ctx, coverage.points.map((p) => p.text), drafted.body), checkMs) : null;
-    const meta = checked ? { ...drafted.meta, theirPoints: { ...checked, at: new Date().toISOString() } } : drafted.meta;
+    const theirPts = coverage?.points.map((p) => p.text) ?? [];
+    const pressPts = pressPoints(brief);
+    const points = pressPts.length ? [...new Set([...theirPts, ...pressPts])] : theirPts;
+    const checked = points.length ? await inTime(() => coveredIn(ctx, points, drafted.body), checkMs) : null;
+    const of = (pts: string[]) => ({ covered: checked!.covered.filter((p) => pts.includes(p)), missing: checked!.missing.filter((p) => pts.includes(p)) });
+    const at = new Date().toISOString();
+    const meta = checked
+      ? { ...drafted.meta, ...(theirPts.length ? { theirPoints: { ...of(theirPts), at } } : {}), ...(pressPts.length ? { pressPoints: { ...of(pressPts), at } } : {}) }
+      : drafted.meta;
     const baked = bakeDynamic(drafted.body, dynamic);
     return {
       body: baked.body,

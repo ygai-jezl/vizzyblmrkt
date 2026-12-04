@@ -30,6 +30,7 @@ export function CitableChecklist({
   meta,
   pageUrl,
   map = null,
+  press = false,
 }: {
   markdown: string;
   brief: BlogBrief;
@@ -39,10 +40,12 @@ export function CitableChecklist({
   pageUrl: string | null;
   /** The brand map the article is written from; adds its two checks. */
   map?: ArticleMap | null;
+  /** The press's sources count (PUBLISHER_SOURCES_ENABLED, the brand granted), as the server decided. */
+  press?: boolean;
 }) {
   const report = useMemo(
-    () => (markdown.trim() ? evaluateCitable(markdown, { brief, meta, pageUrl, map, heroCheck: isBlogHeroUiEnabled() }) : null),
-    [markdown, brief, meta, pageUrl, map],
+    () => (markdown.trim() ? evaluateCitable(markdown, { brief, meta, pageUrl, map, heroCheck: isBlogHeroUiEnabled(), ...(press ? { press } : {}) }) : null),
+    [markdown, brief, meta, pageUrl, map, press],
   );
   if (!report) return null;
 

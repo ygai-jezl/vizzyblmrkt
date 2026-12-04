@@ -73,3 +73,36 @@ def test_the_tool_tells_vizzy_what_their_coverage_is_and_how_to_use_it():
     doc = get_brand_context.__doc__ or ""
     assert "`theirCoverage`" in doc
     assert "never copying their wording" in doc
+
+
+def test_passes_what_the_press_says_through_as_the_app_sends_it(monkeypatch):
+    press = {
+        "points": [{"text": "Clicking without pain is usually harmless", "by": ["Runners Weekly"]}],
+        "pages": [{"title": "Why knees click", "publisher": "Runners Weekly", "publishedAt": "2026-11-20", "url": "https://runners-weekly.example/knees"}],
+        "sources": [
+            {
+                "url": "https://research.example.org/knees-2026",
+                "title": "Knee sounds study",
+                "publisher": "Example Research",
+                "year": 2026,
+                "fact": "Of them, 62% of people with clicking knees reported no pain at all.",
+                "figure": "62%",
+                "kind": "named",
+                "via": {"publisher": "Runners Weekly", "title": "Why knees click", "url": "https://runners-weekly.example/knees"},
+            }
+        ],
+        "leftOut": ["20% from Runners Weekly: its original is Heel Clinic, a competitor."],
+    }
+    _capture(monkeypatch, 200, {"map": [], "press": press})
+    out = cp.get_brand_context(STATE, question_id="q_knee0003")
+    assert out["status"] == "success" and out["press"] == press
+
+
+def test_the_tool_tells_vizzy_what_the_press_is_and_to_cite_the_original():
+    from root_agent_pkg.tools.context_pack import get_brand_context
+
+    doc = get_brand_context.__doc__ or ""
+    assert "`press`" in doc
+    assert "`leftOut`" in doc
+    assert "the original, never as the" in doc
+

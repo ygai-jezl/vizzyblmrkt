@@ -14,6 +14,8 @@ import { checkFieldValue, type FieldValue, type RecordField } from "@/lib/types/
 import { fillable } from "./columns";
 import { PasteProposalSchema, pasteFieldLists, valueAt, type PasteDeps, type PasteRow } from "./batch";
 import { isPasteBatch } from "./review";
+import { isKeepProposal } from "./keepBatch";
+import { addKeepBatch, type KeepAddCounts, type KeepChoices } from "./keepApply";
 
 /**
  * Paste a list (RAISE_PASTE_ENABLED): an admin adds a waiting list. Each person is added exactly
@@ -42,13 +44,15 @@ export interface AddPasteCounts {
   list?: { added: number; already: number };
 }
 
-export type AddPasteResult = ({ ok: true } & AddPasteCounts) | { ok: false; error: "paste_gone" | "changed" | "no_user" };
+export type AddPasteResult =
+  | ({ ok: true } & AddPasteCounts & { keep?: KeepAddCounts })
+  | { ok: false; error: "paste_gone" | "changed" | "no_user" | "fields_full" | "options_full" };
 
 /** Rows added at once. */
 const AT_ONCE = 4;
 
 /** Run `fn` over the items, `limit` at a time, keeping their order. */
-async function inOrder<T, R>(items: readonly T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
+export async function inOrder<T, R>(items: readonly T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
   let next = 0;
   await Promise.all(
@@ -66,7 +70,7 @@ async function inOrder<T, R>(items: readonly T[], limit: number, fn: (item: T, i
 type RowOutcome = { kind: "person" | "company"; added: boolean; fieldsNotSaved: boolean; companyId: string | null; recordId?: string | null };
 
 /** Run `fn`, and once more if it throws. */
-async function twice<T>(fn: () => Promise<T>): Promise<T> {
+export async function twice<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch {
@@ -75,7 +79,7 @@ async function twice<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** Whether a company was made from a pasted list with this source: a stopped add of this list may have left it unfinished. */
-function madeFromPaste(company: Company, source: string): boolean {
+export function madeFromPaste(company: Company, source: string): boolean {
   return company.addedBy?.kind === "member" && company.addedBy.via === "paste" && company.addedBy.source === source;
 }
 
@@ -84,7 +88,7 @@ function madeFromPaste(company: Company, source: string): boolean {
  * throws. When it moved meanwhile, that move cleared its rows too; if somehow they are still there,
  * they are cleared now.
  */
-async function closeBatch(
+export async function closeBatch(
   ctx: TenantContext,
   id: AgentActionId,
   t: { by: EventActor; at: string; rev: number; result: Record<string, unknown> },
@@ -100,7 +104,7 @@ async function closeBatch(
  * Add a waiting list, by the admin in `ctx` (the route checks the role). `rev`: the card as the
  * admin saw it; another move since answers `changed`.
  */
-export async function addPasteBatch(ctx: TenantContext, id: string, rev: number, deps: PasteDeps = {}): Promise<AddPasteResult> {
+export async function addPasteBatch(ctx: TenantContext, id: string, rev: number, deps: PasteDeps & { choices?: KeepChoices } = {}): Promise<AddPasteResult> {
   const userId = ctx.userId;
   if (!userId || userId.includes("@")) return { ok: false, error: "no_user" };
   if (!isAgentActionId(id)) return { ok: false, error: "paste_gone" };
@@ -115,6 +119,7 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
     return { ok: false, error: "paste_gone" };
   }
   if (a.rev !== rev) return { ok: false, error: "changed" };
+  if (isKeepProposal(a)) return addKeepBatch(ctx, a, rev, deps.choices ?? {}, deps);
   const parsed = PasteProposalSchema.safeParse(a.proposal);
   if (!parsed.success) return { ok: false, error: "paste_gone" };
   const { rows, fields, source } = parsed.data;

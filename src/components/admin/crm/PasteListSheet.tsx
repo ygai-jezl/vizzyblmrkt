@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { PASTE_MESSAGES, PASTE_WORDS, addWords, fromReview, timelineDetail } from "@/lib/crm/paste/words";
+import { PASTE_KEEP_WORDS, PASTE_MESSAGES, PASTE_WORDS, addWords, fromReview, timelineDetail } from "@/lib/crm/paste/words";
+import { PasteKeepPreview } from "./PasteKeepPreview";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { LIST_MESSAGES, LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
 import { api } from "../connect/api";
@@ -23,7 +24,9 @@ import {
   readList,
   skippedLines,
   viewSummary,
+  choicesToSend,
   type AddAnswer,
+  type KeepChoices,
   type PasteBatchView,
   type Skipped,
 } from "./pasteApi";
@@ -56,6 +59,7 @@ export function PasteListSheet({
   openPublicList = false,
   target = null,
   listsOn = false,
+  keepAll = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -68,6 +72,8 @@ export function PasteListSheet({
   target?: { listId: string; stage: string | null; name: string } | null;
   /** Lists are on (LISTS_ENABLED): the box offers Add them to a list. */
   listsOn?: boolean;
+  /** Every column is kept (PASTE_KEEP_ALL_ENABLED): the box's lead says so. */
+  keepAll?: boolean;
 }) {
   const [phase, setPhase] = useState<Phase>(batchId ? "loading" : "box");
   const [text, setText] = useState("");
@@ -150,11 +156,11 @@ export function PasteListSheet({
     setPhase("box");
   }
 
-  async function add() {
+  async function add(choices?: KeepChoices) {
     if (!view) return;
     setError(null);
     setPhase("adding");
-    const r = await addList(view.id, view.rev);
+    const r = await addList(view.id, view.rev, choices && view.keep ? choicesToSend(view.keep, choices) : undefined);
     if (r.ok && r.data.added) {
       added.current = true;
       setResult(r.data);
@@ -193,7 +199,7 @@ export function PasteListSheet({
         ) : phase === "box" || phase === "reading" ? (
           <form onSubmit={(e) => void read(e)} className="space-y-4" aria-label={PASTE_WORDS.title} noValidate>
             <div className="space-y-1">
-              <p>{PASTE_WORDS.lead}</p>
+              <p>{keepAll ? PASTE_KEEP_WORDS.lead : PASTE_WORDS.lead}</p>
               <p className="text-neutral-500">{PASTE_WORDS.anyList}</p>
             </div>
             <div className="space-y-1">
@@ -263,11 +269,21 @@ export function PasteListSheet({
         ) : phase === "nothing" ? (
           <div className="space-y-3">
             <Banner tone="info">{PASTE_MESSAGES.nothing_to_add}</Banner>
-            <SkippedList skipped={skipped ?? []} />
+            <SkippedList skipped={skipped ?? []} keep={keepAll} />
             <Button onClick={startAgain}>{PASTE_WORDS.pasteAgain}</Button>
           </div>
         ) : phase === "done" && result ? (
           <PasteDone result={result} onDone={close} />
+        ) : view?.keep ? (
+          <PasteKeepPreview
+            view={view as PasteBatchView & { keep: NonNullable<PasteBatchView["keep"]> }}
+            skipped={skipped}
+            warning={warning}
+            busy={busy}
+            adding={phase === "adding"}
+            onAdd={(c) => void add(c)}
+            onDismiss={() => void dismiss()}
+          />
         ) : view ? (
           <PastePreview view={view} skipped={skipped} warning={warning} busy={busy} adding={phase === "adding"} onAdd={() => void add()} onDismiss={() => void dismiss()} />
         ) : null}
@@ -276,11 +292,11 @@ export function PasteListSheet({
   );
 }
 
-function SkippedList({ skipped }: { skipped: readonly Skipped[] }) {
+function SkippedList({ skipped, keep = false }: { skipped: readonly Skipped[]; keep?: boolean }) {
   if (!skipped.length) return null;
   return (
     <ul className="space-y-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-      {skippedLines(skipped).map((line) => (
+      {skippedLines(skipped, keep).map((line) => (
         <li key={line}>{line}</li>
       ))}
     </ul>
@@ -386,7 +402,7 @@ export function PastePreview({
 }
 
 /** After the add: who was added and who was already here. Exported for its test. */
-export function PasteDone({ result, onDone }: { result: Pick<AddAnswer, "added" | "already" | "fieldsNotSaved">; onDone: () => void }) {
+export function PasteDone({ result, onDone }: { result: Pick<AddAnswer, "added" | "already" | "fieldsNotSaved" | "keep">; onDone: () => void }) {
   const [first, ...rest] = addedLines(result);
   return (
     <div className="space-y-3">

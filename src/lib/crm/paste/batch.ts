@@ -15,10 +15,13 @@ import { checkAllowance, type UsageDeps } from "@/lib/plans/usage";
 import { agentDedupeKey, isAgentActionId, type AgentAction, type AgentActionId } from "@/lib/types/agentAction";
 import type { FieldValue, RecordField } from "@/lib/types/recordField";
 import { mapColumns } from "./columns";
-import { PASTE_LIMITS, parseSheet, type ParseError } from "./parse";
+import { PASTE_LIMITS, parseSheet, type ParseError, type Sheet } from "./parse";
 import { readRows, type LeftReason, type RowRead } from "./rows";
 import { isPasteBatch, PASTE_ACTION, PASTE_DAYS, pasteHref } from "./review";
 import { PASTE_NOTE_CODES, type PasteNote, type RowReason } from "./words";
+import { isPasteKeepAllEnabled } from "./flags";
+import { isKeepProposal, KeepBasisExtraSchema, keepViewOf, KeepProposalSchema, readKeep, type KeepProposal, type KeepView } from "./keepBatch";
+import type { MeaningDeps } from "./meaning";
 
 /**
  * Paste a list (RAISE_PASTE_ENABLED): a pasted list into one card waiting in Review, and reading
@@ -102,12 +105,26 @@ export interface PasteBatchView {
   rev: number;
   expiresAt: string;
   source: string;
-  rows: Array<{ row: number; kind: "person" | "company"; name: string | null; contact: string; fields: number }>;
+  rows: Array<{
+    row: number;
+    kind: "person" | "company";
+    name: string | null;
+    contact: string;
+    fields: number;
+    /** Keep-all: the firm a person is linked to, by its web address. */
+    firm?: string | null;
+    /** Keep-all: already here, so only what is empty is filled. */
+    here?: boolean;
+    /** Keep-all: how a person can be reached. */
+    reach?: "email" | "phone" | "linkedin";
+  }>;
   counts: { read: number; people: number; companies: number; left: number; already: number };
   columns: { read: Array<{ header: string; as: string }>; left: string[] };
   notes: PasteNote[];
   /** Version 2: the list the rows join, by id, and how many already here join it too. Names are read when shown. */
   list?: { listId: string; stage: string | null; existing: number; name?: string; stageName?: string };
+  /** Paste keeps everything (PASTE_KEEP_ALL_ENABLED): where every column goes, and what it fills. */
+  keep?: KeepView;
 }
 
 /** A row left out or already here: its number and why, never a cell. */
@@ -129,6 +146,10 @@ export interface PasteDeps {
   usage?: UsageDeps;
   /** Fill the brand's own fields (AUDIENCE_FIELDS_ENABLED unless said). */
   fields?: boolean;
+  /** Keep every column (PASTE_KEEP_ALL_ENABLED unless said). */
+  keepAll?: boolean;
+  /** Vizzy's meaning check: false skips it (tests), or a stub for the model. */
+  meaning?: false | MeaningDeps;
 }
 
 const DAY_MS = 86_400_000;
@@ -168,8 +189,51 @@ export function valueAt(column: Record<string, FieldValue> | null | undefined, i
   return column && Object.hasOwn(column, String(i)) ? (column[String(i)] ?? null) : null;
 }
 
-/** The view of a stored card. Null when its rows are gone or can't be read. */
-export function batchViewOf(a: AgentAction): PasteBatchView | null {
+/** The view of a keep-all card (v 2), with the field counts from `lists` when known. */
+function keepBatchViewOf(a: AgentAction, lists: { person: RecordField[]; company: RecordField[] } | null): PasteBatchView | null {
+  const p = KeepProposalSchema.safeParse(a.proposal);
+  const b = PasteBasisSchema.safeParse(a.basis);
+  if (!p.success || !b.success) return null;
+  const extra = KeepBasisExtraSchema.safeParse((a.basis as { keep?: unknown } | null)?.keep);
+  const { rows, cells, source, plan } = p.data;
+  const valuesIn = (i: number) => Object.values(cells).filter((col) => Object.hasOwn(col, String(i))).length;
+  const left = LEFT_REASONS.reduce((n, r) => n + b.data.left[r], 0);
+  const keep = keepViewOf(p.data, extra.success ? extra.data : null, lists ?? { person: [], company: [] });
+  return {
+    id: a.id,
+    rev: a.rev,
+    expiresAt: a.expiresAt,
+    source,
+    rows: rows.map((r, i) =>
+      r.kind === "person"
+        ? {
+            row: r.row,
+            kind: "person",
+            name: [r.firstName, r.lastName].filter(Boolean).join(" ") || null,
+            contact: r.email ?? r.phone ?? (r.linkedin ? r.linkedin.replace(/^https:\/\/www\./, "") : ""),
+            fields: valuesIn(i),
+            firm: r.firm,
+            here: r.here,
+            reach: r.email ? "email" : r.phone ? "phone" : "linkedin",
+          }
+        : { row: r.row, kind: "company", name: r.name, contact: r.domain, fields: valuesIn(i), here: r.here },
+    ),
+    counts: {
+      read: b.data.read,
+      people: rows.filter((r) => r.kind === "person" && !r.here).length,
+      companies: rows.filter((r) => r.kind === "company" && !r.here).length,
+      left,
+      already: b.data.already.people + b.data.already.companies,
+    },
+    columns: { read: plan.read, left: plan.left },
+    notes: b.data.notes,
+    keep,
+  };
+}
+
+/** The view of a stored card. Null when its rows are gone or can't be read. `lists`: the field lists now, for a keep-all card's counts. */
+export function batchViewOf(a: AgentAction, lists: { person: RecordField[]; company: RecordField[] } | null = null): PasteBatchView | null {
+  if (isKeepProposal(a)) return keepBatchViewOf(a, lists);
   const p = PasteProposalSchema.safeParse(a.proposal);
   const b = PasteBasisSchema.safeParse(a.basis);
   if (!p.success || !b.success) return null;
@@ -245,6 +309,7 @@ export async function readPaste(
     if (parsed.header && !mapColumns(parsed.header, { person: [], company: [] }).isHeader) return { ok: false, error: "no_header" };
     return { ok: false, error: parsed.error };
   }
+  if (deps.keepAll ?? isPasteKeepAllEnabled()) return readPasteKeepAll(ctx, { ...input, source }, parsed.sheet, deps);
   const map = mapColumns(parsed.sheet.header, await pasteFieldLists(ctx, deps));
   if (!map.isHeader) return { ok: false, error: "no_header" };
   const read = readRows(parsed.sheet, map);
@@ -340,7 +405,7 @@ export async function openPasteBatch(ctx: TenantContext, id: string, deps: Pick<
 /** A waiting list as the sheet opens it from Review or Vizzy's card, with the plan's people warning. */
 export async function readPasteBatch(ctx: TenantContext, id: string, deps: PasteDeps = {}): Promise<{ batch: PasteBatchView; warning: string | null } | null> {
   const a = await openPasteBatch(ctx, id, deps);
-  const view = a ? batchViewOf(a) : null;
+  const view = a ? batchViewOf(a, isKeepProposal(a) ? await pasteFieldLists(ctx, deps) : null) : null;
   if (!view) return null;
   const batch = await withListNames(ctx, view, deps.db);
   return { batch, warning: await warningFor(ctx, batch.counts.people, deps.usage) };
@@ -357,4 +422,72 @@ export async function dismissPasteBatch(ctx: TenantContext, id: string, rev: num
   const r = await transitionAgentAction(ctx, a.id, { to: "declined", reason: "dismissed", by: { type: "member", id: userId }, at, expectRev: rev, clearDetails: true }, { db: deps.db });
   if (r.ok) return "dismissed";
   return r.error === "changed" ? "changed" : "paste_gone";
+}
+
+/**
+ * Paste keeps everything (PASTE_KEEP_ALL_ENABLED): the same card in Review, of the second shape.
+ * Every column has a place; rows already here are kept only when they bring something new.
+ */
+async function readPasteKeepAll(
+  ctx: TenantContext,
+  input: { text: string; source: string; from: "box" | "chat" },
+  sheet: Sheet,
+  deps: PasteDeps,
+): Promise<PasteReadResult> {
+  const lists = await pasteFieldLists(ctx, deps);
+  const k = await readKeep(ctx, sheet, lists, { db: deps.db, ...(deps.meaning !== undefined ? { meaning: deps.meaning } : {}) });
+  if (!k.plan.isHeader) return { ok: false, error: "no_header" };
+  const skipped: Skipped[] = [...k.left].sort((a, b) => a.row - b.row);
+  const leftOnly = k.left.filter((l): l is { row: number; reason: LeftReason } => l.reason !== "in_people" && l.reason !== "in_companies");
+  const left = Object.fromEntries(LEFT_REASONS.map((r) => [r, leftOnly.filter((l) => l.reason === r).length])) as Record<LeftReason, number>;
+  const notes: PasteNote[] = k.cut ? ["values_left_out"] : [];
+  const basis = {
+    from: input.from,
+    read: sheet.rows.length,
+    left,
+    already: k.already,
+    notes,
+    keep: { fills: k.fills, cut: k.cut },
+  };
+  if (!k.rows.length) {
+    return { ok: true, outcome: "nothing_to_add", skipped, counts: { read: basis.read, people: 0, companies: 0, left: leftOnly.length, already: k.already.people + k.already.companies } };
+  }
+  const proposal: KeepProposal = { v: 3, source: input.source, rows: k.rows, cells: k.cells, plan: { items: k.plan.items, read: k.plan.read, left: k.plan.left, linkedin: k.plan.linkedin } };
+  if (!KeepProposalSchema.safeParse(proposal).success) return { ok: false, error: "too_large" };
+  if (!fitsAgentAction(proposal, basis)) return { ok: false, error: "too_large" };
+
+  const nowMs = deps.nowMs ?? Date.now();
+  const dedupeKey = agentDedupeKey(PASTE_ACTION, randomUUID().replace(/-/g, ""));
+  const id = deterministicAgentActionId(ctx.tenantId, dedupeKey);
+  const agent = input.from === "chat" ? "vizzy" : "paste";
+  const made = (await learnedFor(ctx, "paste_columns", { by: agent })).stamp;
+  const fieldIds = [...new Set(k.plan.items.flatMap((i) => (i.fieldKey ? [i.fieldKey] : [])))];
+  const saved = await proposeAgentAction(
+    ctx,
+    {
+      dedupeKey,
+      agent,
+      action: PASTE_ACTION,
+      target: { type: "brand", id: ctx.tenantId },
+      personId: null,
+      productUserId: null,
+      proposal,
+      basis,
+      fieldIds,
+      signals: [],
+      draft: null,
+      review: { kind: "paste_batch", href: pasteHref(id) },
+      requestedBy: { type: "member", id: ctx.userId ?? null },
+      expiresAt: new Date(nowMs + PASTE_DAYS * DAY_MS).toISOString(),
+      clearDetailsOnClose: true,
+      made,
+      at: new Date(nowMs).toISOString(),
+    },
+    { db: deps.db },
+  );
+  if (saved.outcome === "created") await countMade(ctx, "paste_columns", made, { type: "agent_action", db: deps.db });
+  const batch = batchViewOf(saved.action, lists);
+  if (!batch) throw new Error("paste: the saved list can't be read back");
+  const warning = await warningFor(ctx, batch.counts.people, deps.usage);
+  return { ok: true, outcome: "ready", batch, skipped, warning };
 }

@@ -125,3 +125,37 @@ describe("POST add or dismiss", () => {
     expect(limiter.isRateLimited).toHaveBeenCalledWith("user:ten_A:u_admin", expect.objectContaining({ prefix: "paste_apply" }));
   });
 });
+
+describe("POST add with every column kept (PASTE_KEEP_ALL_ENABLED)", () => {
+  const KIT = [
+    "First Name,Last Name,Title,Personal Linkedin URL,Company Name,Website,Fund HQ",
+    "Jo,Example,Partner,https://www.linkedin.com/in/jo-example,Meadow Seed Fund,meadowseed.test,Austin",
+    "Kim,Sample,Principal,linkedin.com/in/kim-sample,Oak Lane Capital,oaklane.test,London",
+  ].join("\n");
+
+  async function keepCard() {
+    vi.stubEnv("PASTE_KEEP_ALL_ENABLED", "true");
+    vi.stubEnv("AUDIENCE_FIELDS_ENABLED", "true");
+    const r = await readPaste(admin, { text: KIT, source: "An event", from: "box" }, { db, meaning: false });
+    if (!r.ok || r.outcome !== "ready") throw new Error("not ready");
+    return r.batch;
+  }
+
+  it("takes the admin's choices: a column unticked makes no field", async () => {
+    const b = await keepCard();
+    const title = b.keep!.items.find((i) => i.headers.includes("Title"))!.id;
+    const res = await post(b.id, { action: "add", rev: b.rev, choices: { [title]: { use: "skip" } } });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ added: { people: 2, companies: 2 }, keep: { fieldsMade: 1 } });
+  });
+
+  it("refuses choices it can't read, and a member", async () => {
+    const b = await keepCard();
+    expect((await post(b.id, { action: "add", rev: b.rev, choices: { c0: { use: "maybe" } } })).status).toBe(400);
+    expect((await post(b.id, { action: "add", rev: b.rev, choices: { nope: { use: "skip" } } })).status).toBe(400);
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await post(b.id, { action: "add", rev: b.rev })).status).toBe(403);
+    expect(db.dump("contacts")).toHaveLength(0);
+  });
+});

@@ -63,6 +63,8 @@ export const PASTE_MESSAGES = {
   failed: "That didn't work. Try again.",
   // Add them to a list (piece E): the list was archived or a stage taken out of use meanwhile.
   list_not_found: "That list or stage isn't in use any more. Pick another, or paste without a list.",
+  fields_full: "That would pass 100 fields in use on one list. Untick some new fields, or archive fields you don't use, then add again.",
+  options_full: "A field would pass 50 options. Untick that column, or archive options you don't use, then add again.",
 } as const;
 export type PasteMessage = keyof typeof PASTE_MESSAGES;
 
@@ -78,9 +80,17 @@ export const ROW_REASONS = {
 } as const;
 export type RowReason = keyof typeof ROW_REASONS;
 
+/** Why a row isn't added, with every column kept (PASTE_KEEP_ALL_ENABLED): a LinkedIn profile is enough for a person. */
+export const KEEP_NO_CONTACT = "Needs an email, a phone, a LinkedIn profile or a web address";
+
+/** A row's reason in words; `keep` when every column is kept. */
+export function rowReasonText(reason: RowReason, keep = false): string {
+  return keep && reason === "no_contact" ? KEEP_NO_CONTACT : ROW_REASONS[reason];
+}
+
 /** A skipped row in words. */
-export function rowReasonLine(row: number, reason: RowReason): string {
-  return `Row ${row}: ${ROW_REASONS[reason]}`;
+export function rowReasonLine(row: number, reason: RowReason, keep = false): string {
+  return `Row ${row}: ${rowReasonText(reason, keep)}`;
 }
 
 /** The words for an error code a paste route answered, falling back to "That didn't work". */
@@ -195,6 +205,75 @@ export const COMPANY_REMOVE = {
 /** Under an empty investor or funding board, for an admin with Paste a list: pasted people join it by the board's Stage field. */
 export const boardStageHint = (stage: string) => `Add a column named ${stage} with a stage from this board in each row, and the new people you paste show up here.`;
 
+/** Paste keeps everything (PASTE_KEEP_ALL_ENABLED): the sheet's words when every column is kept. */
+export const PASTE_KEEP_WORDS = {
+  lead: "Paste rows from a sheet or a CSV file, with the header row first. A row with an email, a phone or a LinkedIn profile becomes a person, and a firm's web address a company, linked to them. Every column is kept.",
+  whereTitle: "Where each column goes",
+  colColumn: "Column",
+  colGoesTo: "Goes to",
+  colType: "Type",
+  colExample: "Example",
+  colVizzy: "Vizzy reads",
+  yes: "Yes",
+  no: "No",
+  yourField: "your field",
+  newPeopleField: "new People field",
+  newCompaniesField: "new Companies field",
+  closeMatch: "Close match",
+  renameHint: "Click a new field's name to rename it. Untick any you don't want. A field keeps its type once it's made.",
+  mostlyEmpty: "Filled in fewer than 1 row in 10, so it starts unticked.",
+  location: "3 columns in one",
+  tableReach: "Reach",
+  addsPersonFirm: "Person and firm",
+  addsPerson: "Person",
+  addsFirm: "Firm",
+  addsFill: "Fills empty values",
+  reachEmail: "Email",
+  reachPhone: "Phone",
+  reachLinkedIn: "LinkedIn only",
+  linkedinNever: "LinkedIn profiles are kept as a way to reach people. Nobody is emailed without an email address.",
+} as const;
+
+/** "Use HQ city, a field you have" */
+export const existingFieldWords = (label: string) => `Use ${label}, a field you have`;
+/** "Create Headquarters" */
+export const createNewWords = (label: string) => `Create ${label}`;
+/** "Companies fields 12 of 100, this adds 4" */
+export function budgetWords(object: "person" | "company", live: number, limit: number, adds: number): string {
+  return `${object === "person" ? "People" : "Companies"} fields ${live} of ${limit}, this adds ${adds}`;
+}
+/** More than 5 new fields at once. */
+export function manyNewWords(n: number): string {
+  return `That's ${n} new fields. Check each one is needed.`;
+}
+/** "Fills 312 empty values on 40 people and 47 firms. Nothing already there changes." */
+export function fillsWords(f: { people: number; companies: number; values: number }): string | null {
+  if (!f.values) return null;
+  const on = [f.people ? plural(f.people, "person", "people") : null, f.companies ? plural(f.companies, "firm", "firms") : null].filter(Boolean).join(" and ");
+  return `Fills ${plural(f.values, "empty value", "empty values")}${on ? ` on ${on}` : ""}. Nothing already there changes.`;
+}
+/** People with only a LinkedIn profile. */
+export function linkedinOnlyWords(n: number): string | null {
+  if (!n) return null;
+  return n === 1 ? "1 person has only a LinkedIn profile, so they get no emails." : `${n} people have only a LinkedIn profile, so they get no emails.`;
+}
+/** The keep-all sheet's add button: "Add 6 fields, 47 people and 47 firms", or "Fill 312 values" when that is all. */
+export function keepAddWords(fields: number, people: number, companies: number, fillValues: number): string {
+  const parts = [fields ? plural(fields, "field", "fields") : null, people ? plural(people, "person", "people") : null, companies ? plural(companies, "firm", "firms") : null].filter(Boolean) as string[];
+  if (!parts.length) return fillValues ? `Fill ${plural(fillValues, "value", "values")}` : "Add";
+  const last = parts.pop()!;
+  return `Add ${parts.length ? `${parts.join(", ")} and ${last}` : last}`;
+}
+/** After a keep-all add: fields made, values filled, people joined. */
+export function keepAddedLines(k: { fieldsMade: number; optionsAdded: number; filled: { values: number }; joined: number }): string[] {
+  return [
+    k.fieldsMade ? `Made ${plural(k.fieldsMade, "field", "fields")}, as one change in Settings › History.` : null,
+    k.optionsAdded ? `Added ${plural(k.optionsAdded, "option", "options")} to fields you have.` : null,
+    k.filled.values ? `Filled ${plural(k.filled.values, "empty value", "empty values")} on records already here.` : null,
+    k.joined ? `Joined ${plural(k.joined, "LinkedIn only person", "LinkedIn only people")} to the person with their email.` : null,
+  ].filter((l): l is string => !!l);
+}
+
 /** Every fixed string above, for the house style test. */
 export const ALL_PASTE_STRINGS: readonly string[] = [
   ...Object.values(PASTE_WORDS),
@@ -206,4 +285,14 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   ...Object.values(PASTE_TIMELINE),
   ...Object.values(COMPANY_REMOVE),
   boardStageHint("Stage"),
+  KEEP_NO_CONTACT,
+  ...Object.values(PASTE_KEEP_WORDS),
+  existingFieldWords("HQ city"),
+  createNewWords("Headquarters"),
+  budgetWords("company", 12, 100, 4),
+  manyNewWords(7),
+  fillsWords({ people: 2, companies: 47, values: 312 })!,
+  linkedinOnlyWords(12)!,
+  keepAddWords(6, 47, 47, 0),
+  ...keepAddedLines({ fieldsMade: 6, optionsAdded: 4, filled: { values: 312 }, joined: 1 }),
 ];

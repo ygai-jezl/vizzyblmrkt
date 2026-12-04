@@ -1,0 +1,588 @@
+import { NAME_MAX, parseNewPerson } from "@/lib/audience/newPerson";
+import { isLinkedInCompanyPage, linkedinKey, linkedinProfile } from "@/lib/audience/linkedin";
+import { comparableFields, matchField, matchOption, meaningOf, nameKey, optionKey, plainName, type MatchReason } from "@/lib/audience/fieldMatch";
+import { normalizeEmail } from "@/lib/waitlist/identifiers";
+import { FIELD_LIMITS, isCalendarDay, liveOptions, type FieldType, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
+import { convertValue, headerKey, isPersonOnlyHeader, isProfileHeader, plainNumber, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS, type StandardColumn } from "./columns";
+import { firmDomain } from "./rows";
+import { PASTE_LIMITS, type Sheet } from "./parse";
+import type { LeftReason } from "./rows";
+
+/**
+ * Paste keeps everything (PASTE_KEEP_ALL_ENABLED): where every pasted column goes, and what each
+ * row becomes. Pure; batch.ts stores what it reads on one card and apply.ts adds it.
+ *
+ * Columns:
+ * - The standard ones (email, phone, names, the firm's name and web address) as before.
+ * - A person's LinkedIn profile column is their way to reach them (linkedin.ts). A firm's LinkedIn
+ *   page, and any other profile link, is a link field like any other column.
+ * - City, State, Country (with or without "Investor" before them), when two or more are there,
+ *   become one People field, Location: "Austin, TX, United States".
+ * - Every other column goes through the look-alike check (src/lib/audience/fieldMatch.ts) against
+ *   the list it lands on: a column about a person to People; otherwise to Companies when the list
+ *   names firms, else to People. Same or same meaning: the field the brand has. Close: asked, the
+ *   field the brand has by default. Nothing close: a new field with a type worked out from the
+ *   values, ticked unless fewer than 1 row in 10 has a value. A new field's own name is checked too,
+ *   and two columns of one paste that mean the same thing share one new field.
+ *
+ * Rows: an email, a phone, or a LinkedIn profile makes a person; a firm's web address makes a
+ * company; a row with both makes both, the person linked to the firm. Several people at one firm
+ * make one company.
+ */
+
+export type PlanItemKind = "existing" | "new" | "ask";
+
+export interface PlanItem {
+  /** "c0", "c1", …: how a choice names it. */
+  id: string;
+  /** The columns it reads, as written (several for Location). */
+  headers: string[];
+  object: RecordFieldObject;
+  kind: PlanItemKind;
+  /** The field the brand has (existing, and the default of ask). */
+  fieldKey: string | null;
+  fieldLabel: string | null;
+  reason: MatchReason | null;
+  overlap?: { matched: number; of: number };
+  word?: string;
+  /** The new field it would make (new, and the other choice of ask). */
+  label: string;
+  type: FieldType;
+  /** A new select or multi select's options, in the order found. */
+  options: string[];
+  /** A People text field Vizzy may read. */
+  vizzyReads: boolean;
+  /** A new field is made unless unticked; an ask uses the field the brand has unless "new" is chosen. */
+  ticked: boolean;
+  /** Rows with a value in it. */
+  filled: number;
+  /** The first value, as pasted, at most 80 characters. Never a person's address or phone. */
+  example: string | null;
+}
+
+export type ColumnDest =
+  | { kind: "standard"; column: StandardColumn }
+  | { kind: "linkedin" }
+  | { kind: "item"; item: number; part?: number }
+  | { kind: "left" };
+
+export interface ColumnPlan {
+  dest: ColumnDest[];
+  items: PlanItem[];
+  /** How the header was read, header names only (the sheet's chips). */
+  read: Array<{ header: string; as: string }>;
+  left: string[];
+  /** A column of people's LinkedIn profiles was read. */
+  linkedin: boolean;
+  isHeader: boolean;
+}
+
+/** The firm, the place and the people words that make a header about a firm, not a person. */
+const FIRM_WORDS = /\b(company|firm|fund|organi[sz]ation|business|brand|page)\b/i;
+/** The parts of a place, in the order Location joins them. */
+const PLACE_PART: Readonly<Record<string, number>> = { location: 0, city: 1, town: 1, state: 2, region: 2, province: 2, county: 2, country: 3 };
+
+const STANDARD_BY_KEY = new Map<string, StandardColumn>(STANDARD_COLUMNS.flatMap((c) => STANDARD_HEADERS[c].map((h) => [headerKey(h), c] as const)));
+
+/** A place header's part (City 1, State 2, Country 3), with or without "Investor" before it, or null. */
+function placePart(header: string): number | null {
+  const words = header
+    .toLowerCase()
+    .replace(/['’]s\b/g, "")
+    .split(/[^a-z]+/)
+    .filter(Boolean)
+    .filter((w) => w !== "investor" && w !== "investors" && w !== "person" && w !== "contact");
+  if (words.length !== 1) return null;
+  const w = nameKey(words[0]!);
+  return PLACE_PART[w] ?? null;
+}
+
+/** The tidy name a new field takes for what a column means, by object. */
+const LABEL_BY_MEANING: Readonly<Record<string, { person?: string; company?: string }>> = {
+  "where it is based": { company: "Headquarters", person: "Location" },
+  "the rounds it invests in": { company: "Invests at", person: "Invests at" },
+  "how many investments it made": { company: "Investments made", person: "Investments made" },
+  "its recent investments": { company: "Recent investments", person: "Recent investments" },
+  "a LinkedIn page": { company: "LinkedIn page" },
+  "an X account": { company: "X account", person: "X account" },
+  "a job title": { person: "Title" },
+  "a cheque size": { company: "Cheque size", person: "Cheque size" },
+  "the money it manages": { company: "Fund size" },
+};
+
+/** The name a new field takes: by meaning, else the header without "Investor" before it. */
+export function newFieldLabel(header: string, object: RecordFieldObject): string {
+  const m = meaningOf(header);
+  const byMeaning = m ? LABEL_BY_MEANING[m]?.[object] : undefined;
+  if (byMeaning) return byMeaning;
+  const plain = header.replace(/^\s*investor(['’]s|s)?\s+/i, "").trim() || header.trim();
+  return plain.slice(0, FIELD_LIMITS.labelChars);
+}
+
+// --- Types -------------------------------------------------------------------------------------------
+
+const LINK = /^(https?:\/\/|www\.)\S+$/i;
+const YES_NO = new Set(["yes", "no", "true", "false", "y", "n"]);
+
+/** The parts of a multi value: split on commas, semicolons and bars. */
+export function partsOf(v: string): string[] {
+  return v
+    .split(/[,;|]/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+/**
+ * The type a new field takes from its values: a link, a number, a date or a box when every value
+ * is one; a multi select when values hold lists of a few repeated choices; a select for a few
+ * repeated short values; text otherwise. Options in the order found, variants as one.
+ */
+export function inferType(values: readonly string[]): { type: FieldType; options: string[] } {
+  const vals = values.map((v) => v.trim()).filter(Boolean);
+  if (!vals.length) return { type: "text", options: [] };
+  if (vals.every((v) => LINK.test(v))) return { type: "link", options: [] };
+  if (vals.every((v) => plainNumber(v) !== null)) return { type: "number", options: [] };
+  if (vals.every((v) => isCalendarDay(v))) return { type: "date", options: [] };
+  if (vals.length >= 2 && vals.every((v) => YES_NO.has(v.toLowerCase()))) return { type: "checkbox", options: [] };
+  const distinct = (list: string[]) => {
+    const seen = new Map<string, string>();
+    for (const v of list) if (!seen.has(optionKey(v))) seen.set(optionKey(v), v);
+    return [...seen.values()];
+  };
+  const lists = vals.map(partsOf);
+  const multiCells = lists.filter((l) => l.length >= 2).length;
+  const allParts = lists.flat();
+  const opts = distinct(allParts);
+  if (
+    multiCells / vals.length >= 0.3 &&
+    allParts.every((p) => p.length <= 40) &&
+    opts.length <= FIELD_LIMITS.options &&
+    lists.every((l) => l.length <= FIELD_LIMITS.multiSelect) &&
+    // Choices repeat: a list of names that are mostly different (recent investments) stays text.
+    opts.length <= allParts.length * 0.6
+  ) {
+    return { type: "multi_select", options: opts };
+  }
+  const single = distinct(vals);
+  if (vals.length >= 4 && single.length <= 12 && single.length <= Math.ceil(vals.length / 2) && vals.every((v) => v.length <= 40)) {
+    return { type: "select", options: single };
+  }
+  return { type: "text", options: [] };
+}
+
+/** An example that is never a person's address or phone, cut to 80 characters. */
+function exampleOf(values: readonly string[]): string | null {
+  const v = values.find((x) => x.trim() && !x.includes("@") && !/\+?\d[\d ().-]{6,}/.test(x));
+  return v ? v.trim().slice(0, 80) : null;
+}
+
+// --- The plan ------------------------------------------------------------------------------------------
+
+/** A field the paste would make, as the check sees it, so two columns of one paste never make twins. */
+function pseudoField(item: PlanItem): RecordField {
+  return {
+    key: `fld_${item.id.padStart(12, "0").slice(-12)}`,
+    label: item.label,
+    type: item.type,
+    object: item.object,
+    ...(["select", "multi_select", "status"].includes(item.type) ? { options: item.options.map((label, i) => ({ id: `opt_${String(i).padStart(8, "0")}`, label })) } : {}),
+    archivedAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    createdBy: null,
+  } as RecordField;
+}
+
+export interface PlanLists {
+  person: readonly RecordField[];
+  company: readonly RecordField[];
+}
+
+/** Every column's values in a sheet, trimmed, empty ones left out. */
+function columnValues(sheet: Pick<Sheet, "rows">, i: number): string[] {
+  return sheet.rows.map((r) => r.cells[i]).filter((c): c is string => typeof c === "string" && c.trim() !== "").map((c) => c.trim());
+}
+
+/** Where each column of a sheet goes. */
+export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
+  const header = sheet.header;
+  const rows = sheet.rows.length;
+  const dest: ColumnDest[] = header.map(() => ({ kind: "left" }) as ColumnDest);
+  const items: PlanItem[] = [];
+  const read: ColumnPlan["read"] = [];
+  const left: string[] = [];
+  const shown = (h: string) => h.slice(0, PASTE_LIMITS.headerChars);
+  let linkedin = false;
+  let known = false;
+  const taken = { person: new Set<string>(), company: new Set<string>() };
+
+  // The standard columns first, as before: a field of the same name wins only for Business, Shop and Store.
+  header.forEach((h, i) => {
+    const key = headerKey(h);
+    if (!key || isProfileHeader(h)) return;
+    const std = STANDARD_BY_KEY.get(key);
+    if (!std) return;
+    const named = [...lists.person, ...lists.company].some((f) => !f.archivedAt && headerKey(f.label) === key);
+    if (named && ["business", "shop", "store"].includes(key)) return;
+    dest[i] = { kind: "standard", column: std };
+    read.push({ header: shown(h), as: STANDARD_WORDS[std] });
+    known = true;
+  });
+  // A firm is made from its web address: without one, the other columns are about the people.
+  const hasFirms = dest.some((d) => d.kind === "standard" && d.column === "website");
+
+  // A person's LinkedIn profile: the first such column; a firm's page is a field.
+  header.forEach((h, i) => {
+    if (dest[i]!.kind !== "left" || !/linked\s*in/i.test(h)) return;
+    const values = columnValues(sheet, i);
+    const pages = values.filter(isLinkedInCompanyPage).length;
+    const profiles = values.filter((v) => linkedinProfile(v)).length;
+    const firmish = FIRM_WORDS.test(h) || (values.length > 0 && pages > profiles);
+    if (!firmish && !linkedin) {
+      dest[i] = { kind: "linkedin" };
+      read.push({ header: shown(h), as: "LinkedIn" });
+      linkedin = true;
+      known = true;
+    }
+  });
+
+  // City, State and Country: one Location on People, when two or more are there.
+  const places = header.map((h, i) => (dest[i]!.kind === "left" ? placePart(h) : null));
+  const placeCols = places.flatMap((p, i) => (p === null ? [] : [i]));
+  const placeItem = placeCols.length >= 2 ? addItem(placeCols.map((i) => header[i]!), "person", "Location", "text", [], placeCols.flatMap((i) => columnValues(sheet, i)), countFilled(placeCols)) : -1;
+  if (placeItem >= 0) {
+    placeCols.forEach((i) => {
+      dest[i] = { kind: "item", item: placeItem, part: places[i]! };
+    });
+  }
+
+  // Every other column.
+  header.forEach((h, i) => {
+    if (dest[i]!.kind !== "left") return;
+    if (!plainName(h)) return;
+    const values = columnValues(sheet, i);
+    const object: RecordFieldObject = isPersonOnlyHeader(h) ? "person" : hasFirms ? "company" : "person";
+    const { type, options } = inferType(values);
+    const idx = addItem([h], object, newFieldLabel(h, object), type, options, values, countFilled([i]));
+    dest[i] = { kind: "item", item: idx };
+  });
+
+  header.forEach((h, i) => {
+    const d = dest[i]!;
+    if (d.kind === "item") {
+      const it = items[d.item]!;
+      read.push({ header: shown(h), as: shown(it.kind === "existing" ? it.fieldLabel ?? it.label : it.label) });
+      known = true;
+    } else if (d.kind === "left" && h) left.push(shown(h));
+  });
+  const looksLikeData = (cell: string) => cell.includes("@") || /^https?:\/\//i.test(cell) || /^www\./i.test(cell) || /^\+?\d[\d ().-]{5,}$/.test(cell);
+  return { dest, items, read: read.slice(0, PASTE_LIMITS.columns), left: left.slice(0, PASTE_LIMITS.columns), linkedin, isHeader: known && !header.some(looksLikeData) };
+
+  function countFilled(cols: number[]): number {
+    return sheet.rows.filter((r) => cols.some((i) => typeof r.cells[i] === "string" && r.cells[i]!.trim() !== "")).length;
+  }
+
+  /** Check a column against the brand's fields and the paste's own new ones; join a twin, or add an item. */
+  function addItem(headers: string[], object: RecordFieldObject, label: string, type: FieldType, options: string[], values: string[], filled: number): number {
+    const list = comparableFields(lists[object], object);
+    const candidate = { label: headers.length > 1 ? label : headers[0]!, type, values: type === "select" || type === "multi_select" ? values.flatMap(partsOf) : values };
+    let m = matchField(candidate, list, { exclude: taken[object] });
+    // The suggested name may match where the header didn't (Fund HQ and Headquarters).
+    if (m.kind === "none" && plainName(label) !== plainName(candidate.label)) m = matchField({ ...candidate, label }, list, { exclude: taken[object] });
+    if (m.kind === "none") {
+      // Two columns of one paste that mean the same thing share one new field.
+      const own = items.flatMap((it, i) => (it.kind === "new" && it.object === object ? [{ i, f: pseudoField(it) }] : []));
+      const twin = matchField({ ...candidate, label }, own.map((o) => o.f));
+      const at = twin.kind === "same" || twin.kind === "meaning" ? own.find((o) => o.f.key === twin.field!.key) : undefined;
+      if (at) {
+        const it = items[at.i]!;
+        it.headers.push(...headers);
+        it.filled = Math.max(it.filled, filled);
+        if (!it.example) it.example = exampleOf(values);
+        return at.i;
+      }
+    }
+    const base = {
+      id: `c${items.length}`,
+      headers: [...headers],
+      object,
+      label,
+      type,
+      options: options.slice(0, FIELD_LIMITS.options),
+      vizzyReads: object === "person" && type === "text",
+      filled,
+      example: exampleOf(values),
+    };
+    const mostlyEmpty = rows > 0 && filled / rows < 0.1;
+    let item: PlanItem;
+    if (m.kind === "same" || m.kind === "meaning") {
+      taken[object].add(m.field!.key);
+      item = { ...base, kind: "existing", fieldKey: m.field!.key, fieldLabel: m.field!.label, reason: m.reason, ...(m.overlap ? { overlap: m.overlap } : {}), ...(m.word ? { word: m.word } : {}), ticked: true };
+    } else if (m.kind === "close") {
+      // One question per field: a later column never asks about the same one.
+      taken[object].add(m.field!.key);
+      item = { ...base, kind: "ask", fieldKey: m.field!.key, fieldLabel: m.field!.label, reason: m.reason, ...(m.overlap ? { overlap: m.overlap } : {}), ...(m.word ? { word: m.word } : {}), ticked: true };
+    } else {
+      item = { ...base, kind: "new", fieldKey: null, fieldLabel: null, reason: null, ticked: !mostlyEmpty };
+    }
+    items.push(item);
+    return items.length - 1;
+  }
+}
+
+/** Turn new items Vizzy's meaning check matched into questions (advice only: always asked). */
+export function withVizzyMatches(plan: ColumnPlan, matches: ReadonlyArray<{ item: string; fieldKey: string }>, lists: PlanLists): ColumnPlan {
+  // One question per field: a field another column already uses or asks about is never suggested.
+  const used = new Set(plan.items.flatMap((it) => (it.fieldKey ? [it.fieldKey] : [])));
+  const items = plan.items.map((it) => {
+    if (it.kind !== "new") return it;
+    const hit = matches.find((m) => m.item === it.id);
+    const field = hit && !used.has(hit.fieldKey) ? comparableFields(lists[it.object], it.object).find((f) => f.key === hit.fieldKey && !f.preset) : undefined;
+    if (!field) return it;
+    used.add(field.key);
+    return { ...it, kind: "ask" as const, fieldKey: field.key, fieldLabel: field.label, reason: "vizzy" as const, ticked: true };
+  });
+  return { ...plan, items };
+}
+
+// --- Rows ----------------------------------------------------------------------------------------------
+
+export interface KeepPersonRow {
+  row: number;
+  kind: "person";
+  email: string | null;
+  phone: string | null;
+  /** Tidy profile URL, or null. */
+  linkedin: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  /** The person key: email, else phone, else li:<handle>. */
+  key: string;
+  /** The firm on their row, by its domain, or null. */
+  firm: string | null;
+  /** Raw cells by item id. */
+  cells: Record<string, string>;
+}
+
+export interface KeepCompanyRow {
+  row: number;
+  kind: "company";
+  domain: string;
+  name: string | null;
+  cells: Record<string, string>;
+}
+
+export type KeepRow = KeepPersonRow | KeepCompanyRow;
+
+export interface KeepRowsRead {
+  rows: KeepRow[];
+  left: Array<{ row: number; reason: LeftReason }>;
+  /** Some cells were longer than a field holds, or a name was too long. */
+  cut: boolean;
+}
+
+const EMAIL_MAX = 320;
+const PHONE_MAX = 40;
+const COMPANY_NAME_MAX = 200;
+
+/** One row's cells for one object's items: a Location joined from its parts in order, others as pasted. */
+function cellsFor(cells: ReadonlyArray<string | null>, plan: ColumnPlan, object: RecordFieldObject): { out: Record<string, string>; cut: boolean } {
+  const out: Record<string, string> = {};
+  const parts = new Map<number, Array<{ part: number; v: string }>>();
+  let cut = false;
+  plan.dest.forEach((d, i) => {
+    if (d.kind !== "item") return;
+    const it = plan.items[d.item]!;
+    if (it.object !== object) return;
+    const c = cells[i];
+    if (c === null) {
+      cut = true;
+      return;
+    }
+    const v = (c ?? "").trim();
+    if (!v) return;
+    if (d.part !== undefined) {
+      const list = parts.get(d.item) ?? [];
+      list.push({ part: d.part, v });
+      parts.set(d.item, list);
+    } else if (!(it.id in out)) out[it.id] = v;
+  });
+  for (const [item, list] of parts) {
+    const seen = new Set<string>();
+    const joined = list
+      .sort((a, b) => a.part - b.part)
+      .map((p) => p.v)
+      .filter((v) => (seen.has(v.toLowerCase()) ? false : (seen.add(v.toLowerCase()), true)))
+      .join(", ");
+    if (joined) out[plan.items[item]!.id] = joined;
+  }
+  for (const [id, v] of Object.entries(out)) {
+    if (v.length > FIELD_LIMITS.textChars) {
+      out[id] = v.slice(0, FIELD_LIMITS.textChars);
+      cut = true;
+    }
+  }
+  return { out, cut };
+}
+
+/** What every row becomes. */
+export function readKeepRows(sheet: Sheet, plan: ColumnPlan): KeepRowsRead {
+  const rows: KeepRow[] = [];
+  const left: KeepRowsRead["left"] = [];
+  const people = new Set<string>();
+  const firms = new Set<string>();
+  let cut = false;
+  const of = (column: StandardColumn) => plan.dest.flatMap((d, i) => (d.kind === "standard" && d.column === column ? [i] : []));
+  const at = { email: of("email"), phone: of("phone"), first: of("first_name"), last: of("last_name"), full: of("full_name"), firm: of("company_name"), site: of("website") };
+  const liCol = plan.dest.findIndex((d) => d.kind === "linkedin");
+
+  for (const { row, cells } of sheet.rows) {
+    const first = (cols: number[]): string | null | undefined => {
+      for (const i of cols) if (cells[i] !== "") return cells[i] ?? null;
+      return undefined;
+    };
+    const email = first(at.email);
+    const phone = first(at.phone);
+    if (email === null || (email !== undefined && email.replace(/^mailto:/i, "").length > EMAIL_MAX)) {
+      left.push({ row, reason: "bad_email" });
+      continue;
+    }
+    if (phone === null || (phone !== undefined && phone.length > PHONE_MAX)) {
+      left.push({ row, reason: "bad_phone" });
+      continue;
+    }
+    const liCell = liCol >= 0 ? cells[liCol] : undefined;
+    const profile = typeof liCell === "string" ? linkedinProfile(liCell) : null;
+
+    // The firm on the row, if any.
+    const site = first(at.site);
+    const domain = typeof site === "string" ? firmDomain(site) : null;
+    const firmName = first(at.firm);
+    let name: string | null = null;
+    if (firmName === null || (firmName && firmName.length > COMPANY_NAME_MAX)) cut = true;
+    else if (firmName) name = firmName;
+
+    let person: KeepPersonRow | null = null;
+    if (email !== undefined || phone !== undefined || profile) {
+      const nameOf = (v: string | null | undefined): string | undefined => {
+        if (v === undefined) return undefined;
+        if (v === null || v.length > NAME_MAX) {
+          cut = true;
+          return undefined;
+        }
+        return v;
+      };
+      let firstName = nameOf(first(at.first));
+      let lastName = nameOf(first(at.last));
+      if (firstName === undefined && lastName === undefined) {
+        const full = nameOf(first(at.full));
+        if (full) {
+          const space = full.indexOf(" ");
+          firstName = space < 0 ? full : full.slice(0, space);
+          lastName = space < 0 ? undefined : full.slice(space + 1).trim() || undefined;
+        }
+      }
+      if (email !== undefined || phone !== undefined) {
+        const parsed = parseNewPerson({
+          ...(email ? { email: email.replace(/^mailto:/i, "") } : {}),
+          ...(phone ? { phone } : {}),
+          ...(firstName ? { firstName } : {}),
+          ...(lastName ? { lastName } : {}),
+        });
+        if (!parsed.ok) {
+          left.push({ row, reason: parsed.error === "invalid_phone" ? "bad_phone" : "bad_email" });
+          continue;
+        }
+        const p = parsed.value;
+        const normalized = p.email ? normalizeEmail(p.email) : null;
+        const key = normalized || p.phone!.trim();
+        person = { row, kind: "person", email: normalized, phone: p.phone, linkedin: profile?.url ?? null, firstName: p.firstName, lastName: p.lastName, key, firm: domain, cells: {} };
+      } else if (profile) {
+        // Names checked as New person checks them, with no address.
+        const clean = (v: string | undefined) => (v ? v.replace(/\s+/g, " ").trim() || null : null);
+        person = { row, kind: "person", email: null, phone: null, linkedin: profile.url, firstName: clean(firstName), lastName: clean(lastName), key: linkedinKey(profile), firm: domain, cells: {} };
+      }
+    }
+
+    if (!person && !domain) {
+      left.push({ row, reason: site === null || (typeof site === "string" && site.trim() && !domain) ? "not_a_firm_site" : "no_contact" });
+      continue;
+    }
+
+    const personNew = !!person && !people.has(person.key);
+    const firmNew = !!domain && !firms.has(domain);
+    if (!personNew && !firmNew) {
+      left.push({ row, reason: "repeated" });
+      continue;
+    }
+    if (person && personNew) {
+      people.add(person.key);
+      const c = cellsFor(cells, plan, "person");
+      if (c.cut) cut = true;
+      person.cells = c.out;
+      rows.push(person);
+    }
+    if (domain && firmNew) {
+      firms.add(domain);
+      const c = cellsFor(cells, plan, "company");
+      if (c.cut) cut = true;
+      rows.push({ row, kind: "company", domain, name, cells: c.out });
+    }
+  }
+  return { rows, left, cut };
+}
+
+// --- Values --------------------------------------------------------------------------------------------
+
+/** The options a raw value names that a field doesn't have yet (a select's one, a multi select's parts). */
+export function missingOptions(field: Pick<RecordField, "type" | "options">, raw: string): string[] {
+  if (field.type !== "select" && field.type !== "multi_select" && field.type !== "status") return [];
+  const opts = liveOptions(field as RecordField);
+  const parts = field.type === "multi_select" ? partsOf(raw) : [raw.trim()];
+  return parts.filter((p) => p && p.length <= FIELD_LIMITS.labelChars && !matchOption(p, opts));
+}
+
+/**
+ * A raw value as a field stores it, matching options as the look-alike check does (FinTech is
+ * Fintech). Null when it doesn't fit. A multi select keeps at most 20 choices.
+ */
+export function storedValue(field: RecordField, raw: string): string | number | boolean | string[] | null {
+  const v = raw.trim();
+  if (!v) return null;
+  switch (field.type) {
+    case "select":
+    case "status":
+      return matchOption(v, liveOptions(field))?.id ?? null;
+    case "multi_select": {
+      const ids = [...new Set(partsOf(v).map((p) => matchOption(p, liveOptions(field))?.id).filter((id): id is string => !!id))].slice(0, FIELD_LIMITS.multiSelect);
+      return ids.length ? ids : null;
+    }
+    case "text":
+      return v.slice(0, FIELD_LIMITS.textChars);
+    case "number": {
+      const n = plainNumber(v);
+      return n === null ? null : Number(n);
+    }
+    case "date":
+      return isCalendarDay(v) ? v : null;
+    case "checkbox": {
+      const b = v.toLowerCase();
+      if (["yes", "true", "y", "1", "x"].includes(b)) return true;
+      if (["no", "false", "n", "0"].includes(b)) return false;
+      return null;
+    }
+    case "link": {
+      const withScheme = /^www\./i.test(v) ? `https://${v}` : v;
+      try {
+        const u = new URL(withScheme);
+        return u.protocol === "http:" || u.protocol === "https:" ? withScheme.slice(0, FIELD_LIMITS.linkChars) : null;
+      } catch {
+        return null;
+      }
+    }
+    default: {
+      // A currency, an email or a phone field: the paste's own rules (an amount in the field's currency).
+      const c = convertValue(field, v);
+      return c.ok ? c.value : null;
+    }
+  }
+}

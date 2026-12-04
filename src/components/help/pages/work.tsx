@@ -846,7 +846,7 @@ export default function WorkHelp({
           <P>
             Work reads open pull requests about every 10 minutes, and a merged one&apos;s checks until they finish. A pull
             request still open on a task that was Done or Dropped more than 30 days ago is read once a day, and so is a closed
-            one, in case it&apos;s reopened. Once a merge is in this copy, Work asks GitHub again each time this copy runs a
+            one, in case it&apos;s reopened, as well as whenever the task could move on past it. Once a merge is in this copy, Work asks GitHub again each time this copy runs a
             new commit, however old the merge, so the line never says In this copy for code a rollback took out. Work stops
             asking 30 days after the line went On for users (90 days after the merge if it never did) when the task is Done
             with its measure read, or Dropped, and 30 days after it can no longer read the pull request. The line then keeps

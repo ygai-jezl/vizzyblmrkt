@@ -310,6 +310,36 @@ describe("a run", () => {
     expect(stored(t).delivery).toMatchObject({ step: "in_review", prs: [{ state: "open" }] });
   });
 
+  it("reads a closed pull request beside a waiting one once a day, and whenever the task's step could move up past it", async () => {
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    const tasks: WorkTask[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      gh.pulls.set(`acme/yougrow#${200 + i}`, mergedPull());
+      gh.pulls.set(`acme/yougrow#${300 + i}`, { ...openPull(), state: "closed" });
+      tasks.push(await addTask({ typedLinks: [PR(200 + i), PR(300 + i), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }] }));
+    }
+    const off = () => "false";
+    await lane({ readEnv: off });
+    expect(stored(tasks[0]!).delivery).toMatchObject({ step: "in_this_copy" });
+    // Waiting for the switch, every run: nothing changed on GitHub, so nothing is read there.
+    gh.calls = [];
+    const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+    await lane({ now: () => at(10), readEnv: off });
+    await lane({ now: () => at(20), readEnv: off });
+    expect(repoCalls()).toEqual([]);
+    // A day on, each closed one is read once.
+    await lane({ now: () => at(24 * 60 + 10), readEnv: off });
+    expect(repoCalls().sort()).toEqual(["GET /repos/acme/yougrow/pulls/300", "GET /repos/acme/yougrow/pulls/301", "GET /repos/acme/yougrow/pulls/302"]);
+    // The switch goes on, counted on its second reading: that run reads the closed ones, and the step moves up with its row.
+    gh.calls = [];
+    await lane({ now: () => at(24 * 60 + 20) });
+    expect(repoCalls()).toEqual([]);
+    await lane({ now: () => at(24 * 60 + 30) });
+    expect(repoCalls().length).toBe(3);
+    expect(stored(tasks[0]!).delivery).toMatchObject({ step: "on_for_users" });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery" && x.moment === "on_for_users").length).toBe(3);
+  });
+
   it("makes no GitHub call on a line On for users past its 30 day watch until this copy counts a new commit, then compares it at the daily look", async () => {
     const t = await addTask();
     await lane();

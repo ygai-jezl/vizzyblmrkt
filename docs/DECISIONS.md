@@ -75,7 +75,8 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
 
    A task with several pull requests is at the least advanced open or merged one; a closed one is
    left out of the step. GitHub lets a closed pull request be reopened, so its pull is read until it
-   merges, and one not seen closed in a run holds the step below In this copy as a hold does. A
+   merges, once a day and in any run where the task's step could move up past it, and one not seen
+   closed in a run holds the step below In this copy as a hold does. A
    pull request from any repo but this copy's own ends at Merged. A GitLab merge request stays a
    link.
 2. **One copy reports what it knows.** "This copy" is the backend serving the page. It learns its
@@ -108,9 +109,10 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    organisation's share left waits just after the run in its place in that order, ahead of the
    tasks it read, and one the run's own limits left keeps its due time. Open pull requests are read
    every run, once a day on a task Done or Dropped more than 30 days ago (so pull requests left open
-   on finished tasks don't spend their organisation's 10 reads), a closed one with every read of its
-   task and once a day on its own while it keeps its title, and a merged one until its checks
-   settle. Where a merged pull request's code is (a
+   on finished tasks don't spend their organisation's 10 reads), a closed one once a day while it
+   keeps its title, at once after the lane came back or for Check now, and in any run where the
+   task's step could move up past it, each on its own whatever else on the task is read (`pullDue`),
+   and a merged one until its checks settle. Where a merged pull request's code is (a
    compare once for each new commit this copy runs) is read while the line watches it: for 90 days
    after the merge while it waits for this copy or a switch, for 30 days from the latest time the
    task went On for users (read every third run), and for code last seen here whatever its age
@@ -164,7 +166,7 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
 7. **Rows only from a base, and no Review kind.** One rule decides every row: a move is evidence
    only from a base, a pull request's reading seen whole since the lane last came back. Seen whole
    (`seenAt`) means GitHub answered all the line needs (the pull of one not merged, closed
-   included; a merged one's merge commit checks while due and a compare with the commit this copy
+   included, read that run; a merged one's merge commit checks while due and a compare with the commit this copy
    runs that said here or not yet), or there was nothing to ask, and where its code is was said for
    that commit. Code last compared with another commit isn't seen whole, even when nothing asks for
    the new commit's compare (code not here, past the line's watch, decision 3), so a rollout or
@@ -275,11 +277,16 @@ copy's own repo, with the build's repo as the fallback.
   users for code this copy no longer runs. The task page says when it last read GitHub, and Check
   now, a reopened task or a new link compares it again. This keeps the lane's compares to the
   lines someone still acts on.
-- A closed pull request is read with every read of its task and once a day on its own while it
-  keeps a title, each read with its ETag and counted in its organisation's 10 a run, so a task that
-  replaced one pull request with another reads both. A reopen shows at the next read, within a
-  day. One that can't be read any more (access to its repo ended) holds the task below In this
-  copy, as it may have been reopened, until it can be read again or is unlinked.
+- A closed pull request is read once a day on its own while it keeps a title, and in any run where
+  the task's step could move up past it, each read with its ETag and counted in its organisation's
+  10 a run, so a task that replaced one pull request with another, or waits for a switch beside a
+  closed one, spends a read a day on it. A reopen shows at that read, within a day, and until then
+  a step at In this copy or On for users stays where it is; the step never moves up past one not
+  read in that run. When a run's own reads would move the step up past a closed one (a merge, or a
+  compare that places the code), the next run reads it and moves the step, a run later than
+  without it. One that can't be read any more (access to its repo ended) holds the task below In
+  this copy, as it may have been reopened, until it can be read again or is unlinked. A pull
+  request left open on a finished task is likewise read once a day on its own.
 - A finished line keeps one look a day, with no GitHub call (a closed pull request on it is read,
   above), for as long as it keeps a title, so
   each region's due list holds a look a day for every finished task with a title. Clearing titles

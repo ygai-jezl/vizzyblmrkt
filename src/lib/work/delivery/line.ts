@@ -35,8 +35,9 @@ import {
  *   keep yet, and its read writes nothing, so the lane reads the task again at its next run.
  * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
  *   left out of the step, and one never read keeps the task short of In this copy. GitHub lets a
- *   closed pull request be reopened, so its pull is read until it merges, and one not seen closed
- *   this run holds the step as below.
+ *   closed pull request be reopened, so its pull is read until it merges: once a day on its own, and
+ *   in any run where the task's step could move up past it (pullDue), and one not seen closed this
+ *   run holds the step as below, so the step never moves up past a pull request open again.
  * - In this copy is about the commit this copy runs as counted, never another: code last seen here
  *   in an earlier commit (this copy counted a new one, or a read with no copy document compared with
  *   the build's), or through a reading that can't say, holds the step where it was, or at Merged,
@@ -60,7 +61,7 @@ import {
  *   before the gap.
  *   Seen whole (seenAt): GitHub answered all the line needs, or there was nothing to ask, and where
  *   the code is was said for the commit this copy runs. One not merged (open, a draft, or closed)
- *   needs only its pull; a merged one its merge commit's checks while due and a compare with that
+ *   needs only its pull, read that run; a merged one its merge commit's checks while due and a compare with that
  *   commit that said here or not yet. Code last compared with another commit isn't seen whole, even
  *   when nothing asks for the new commit's compare (code not here, past the line's watch), so a
  *   gap's rollout or rollback is never read as a base that way. Code last seen here on a live line
@@ -91,14 +92,16 @@ import {
  *   a move.
  * - What the line watches (watchOf), planned from the task as stored by the lane and the line alike:
  *   open pull requests every run (once a day on a task Done or Dropped more than 30 days ago, so
- *   one left open on a finished task doesn't spend its organisation's reads), a closed one with
- *   every read of its task and once a day on its own while it keeps its title, a merged one's merge
- *   commit checks until they settle, and where its code is (a compare once for each commit this
- *   copy counts) for 90 days after the merge, or for 30 days from the latest time the task went On
- *   for users for code here on a task On for users (read every third run), and for code last seen
- *   here whatever its age while the line is live (past its watch, at the daily look). A pull request
- *   GitHub can't find is tried once a day for 30 days, then left until Check now or a new link reads
- *   it.
+ *   one left open on a finished task doesn't spend its organisation's reads), a closed one once a
+ *   day on its own while it keeps its title, at once after the lane came back, for Check now and in
+ *   a run where the task's step could move up past it (it holds the step until read, so the next
+ *   run reads it when this run's reads would move the step), each whatever else on the task is
+ *   read, a merged one's merge commit checks until they settle, and where its code is (a compare
+ *   once for each commit this copy counts) for 90 days after the merge, or for 30 days from the
+ *   latest time the task went On for users for code here on a task On for users (read every third
+ *   run), and for code last seen here whatever its age while the line is live (past its watch, at
+ *   the daily look). A pull request GitHub can't find is tried once a day for 30 days, then left
+ *   until Check now or a new link reads it.
  * - A measure's check that isn't due moves to look from On for users, once, in the same write as the
  *   on_for_users row, and only ever later.
  * - A pull request's title (and its stamp) is cleared 30 days after access to it ends or GitHub
@@ -284,12 +287,57 @@ export function prStepOf(pr: Pick<DeliveryPr, "state" | "here">): DeliveryStep |
   }
 }
 
+/** What decides whether a pull request's pull is read this run, from its task as stored (pullPlanOf). */
+export interface PullPlan {
+  now: Date;
+  /** The task was Done or Dropped more than 30 days ago. */
+  finished: boolean;
+  /** Check now reads every pull request that isn't merged. */
+  checkNow: boolean;
+  /** The task's step could move up this run (stepCouldRise), so a closed pull request is read. */
+  rises: boolean;
+  copy: Pick<LineCopy, "resumedAt">;
+}
+
 /**
- * Whether the pull request needs its own read: until it merges. A closed one is read too, as GitHub
- * lets it be reopened, so the step never leaves out a pull request that is open again.
+ * Whether the pull request's pull is read: until it merges, a closed one too, as GitHub lets it be
+ * reopened. With no plan, whether the line needs it at all. With one, when: a new pull request, or
+ * an open one or a draft on a task not finished, every time; one on a finished task, and a closed
+ * one, once a day on its own (its last answer a day old), whenever it wasn't seen whole since the
+ * lane last came back, and at once by Check now; and a closed one whenever the task's step could
+ * move up past it, as one not seen closed in a run holds the step. So a task that replaced one pull
+ * request with another, or waits for a switch beside a closed one, spends no read on it between
+ * those. A pull request whose pull isn't read is never seen whole that run (seenWhole).
  */
-export function pullDue(prev: Pick<DeliveryPr, "state"> | null | undefined): boolean {
-  return !prev || prev.state !== "merged";
+export function pullDue(prev: Pick<DeliveryPr, "state" | "readAt" | "seenAt"> | null | undefined, plan?: PullPlan): boolean {
+  if (!prev || prev.state === null) return true;
+  if (prev.state === "merged") return false;
+  if (!plan || ((prev.state === "open" || prev.state === "draft") && !plan.finished)) return true;
+  const dayOld = plan.now.getTime() - Date.parse(prev.readAt) >= DELIVERY_CADENCE.closedMs;
+  return plan.checkNow || dayOld || !isBase(prev, plan.copy) || (prev.state === "closed" && plan.rises);
+}
+
+/** The pull plan of a task as stored, for a run on this copy (or Check now). */
+export function pullPlanOf(task: Pick<LineTask, "typedLinks" | "delivery" | "status" | "closedAt">, copy: LineCopy, now: Date, checkNow: boolean): PullPlan {
+  return { now, finished: finishedAt(task, now), checkNow, rises: stepCouldRise(task, copy), copy };
+}
+
+/** A task Done or Dropped more than 30 days ago: a pull request left open on it is read once a day. */
+function finishedAt(task: Pick<LineTask, "status" | "closedAt">, now: Date): boolean {
+  const closedAt = task.closedAt ? Date.parse(task.closedAt) : NaN;
+  return isClosedStatus(task.status) && Number.isFinite(closedAt) && now.getTime() - closedAt > DELIVERY_CADENCE.finishedOpenMs;
+}
+
+/**
+ * Whether the task's step could move up this run from what the line holds: the step its stored
+ * readings and this copy's switches give is above where a hold keeps it. A closed pull request
+ * holds the step until a run sees it closed, so such a run reads it.
+ */
+export function stepCouldRise(task: Pick<LineTask, "typedLinks" | "delivery">, copy: LineCopy): boolean {
+  const d = task.delivery ?? null;
+  if (!d) return false;
+  const links = prLinksOf(task.typedLinks);
+  return rankOf(freeStepOf(links, d.prs, switchesOf(task, links, d.prs, copy)).step) > rankOf(heldAt(d.step));
 }
 
 /**
@@ -510,7 +558,7 @@ function hereAfter(link: PrLink, pr: DeliveryPr, fetched: PrFetch["here"], copy:
  * (any time, when it never stopped). Only a move from a base is evidence. None before its first
  * read, none until it is seen whole, and none for one last seen whole before the gap.
  */
-function isBase(prev: DeliveryPr | undefined, copy: Pick<LineCopy, "resumedAt">): boolean {
+function isBase(prev: Pick<DeliveryPr, "seenAt"> | undefined, copy: Pick<LineCopy, "resumedAt">): boolean {
   if (prev?.seenAt === undefined) return false;
   return copy.resumedAt === null || prev.seenAt >= copy.resumedAt;
 }
@@ -531,18 +579,19 @@ function codeSaid(link: PrLink, pr: DeliveryPr, copy: LineCopy): boolean {
 /**
  * Whether this run saw the pull request whole: GitHub answered all the line needs from it, or
  * there was nothing to ask, and where its code is was said for the commit this copy runs
- * (codeSaid). One not merged (open, a draft, or closed and maybe reopened) needs only its pull, as
- * an open one's head commit's checks only add to the push counter. A merged one needs its merge
- * commit's checks while they are due and a compare with this copy's commit that answered: one that
- * couldn't say (this copy's commit unknown, a commit GitHub doesn't have, a compare GitHub won't
- * make, an answer that couldn't be read) keeps where the code was with why, which is no evidence of
- * where it is, and none at all leaves where it was in another commit unsaid.
+ * (codeSaid). One not merged (open, a draft, or closed and maybe reopened) needs its pull read this
+ * run, whenever that is due (pullDue), as an open one's head commit's checks only add to the push
+ * counter. A merged one needs its merge commit's checks while they are due and a compare with this
+ * copy's commit that answered: one that couldn't say (this copy's commit unknown, a commit GitHub
+ * doesn't have, a compare GitHub won't make, an answer that couldn't be read) keeps where the code
+ * was with why, which is no evidence of where it is, and none at all leaves where it was in another
+ * commit unsaid.
  */
 function seenWhole(link: PrLink, pr: DeliveryPr, fetched: PrFetch | undefined, asked: boolean, copy: LineCopy): boolean {
   if (!codeSaid(link, pr, copy)) return false;
+  if (pr.state !== "merged") return fetched?.pull !== undefined;
   if (!asked) return true;
   if (!fetched) return false;
-  if (pr.state !== "merged" && fetched.pull !== undefined) return true;
   const got = fetched.pull !== undefined || fetched.checks !== undefined || fetched.here !== undefined;
   return got && !fetched.failed && !fetched.cut;
 }
@@ -652,12 +701,15 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
  * there is nothing more to read. `finished` says the task was Done or Dropped more than 30 days ago:
  * an open pull request or a draft left on it is read once a day.
  */
-function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, copy: LineCopy, now: Date, finished: boolean): string | null {
+function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, copy: LineCopy, now: Date, finished: boolean, holding: boolean): string | null {
   const t = now.getTime();
   if (!pr || pr.state === null) return iso(t + DELIVERY_CADENCE.everyRunMs);
-  if (pr.state === "open" || pr.state === "draft") return iso(t + (finished ? DELIVERY_CADENCE.accessRetryMs : DELIVERY_CADENCE.everyRunMs));
-  // Closed: once a day on its own while it keeps its title (and with every read of its task), as GitHub lets it be reopened.
-  if (pr.state === "closed") return pr.title !== null ? iso(t + DELIVERY_CADENCE.closedMs) : null;
+  // Its own daily read (pullDue): a day after its last answer (never later than a day from now), or at the next run when that is over.
+  const daily = iso(Math.max(Math.min(Date.parse(pr.readAt), t) + DELIVERY_CADENCE.closedMs, t + DELIVERY_CADENCE.everyRunMs));
+  if (pr.state === "open" || pr.state === "draft") return finished ? daily : iso(t + DELIVERY_CADENCE.everyRunMs);
+  // Closed: once a day on its own while it keeps its title, as GitHub lets it be reopened, and at the
+  // next run while it holds the task's step, which reads it then (stepCouldRise).
+  if (pr.state === "closed") return pr.title === null ? null : holding ? iso(t + DELIVERY_CADENCE.everyRunMs) : daily;
   // Merged: its merge commit's checks until they settle, then only this copy's own repo goes on.
   if (checksDue(pr, now)) return iso(t + DELIVERY_CADENCE.everyRunMs);
   if (!isOwnPr(link, copy)) return null;
@@ -678,8 +730,8 @@ function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch
 }
 
 /** When one pull request is read next, or null to stop: a failed read waits as its reason says, while there is still something to read. */
-function prNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, copy: LineCopy, now: Date, finished: boolean): string | null {
-  const wanted = wantedNextAt(link, pr, watch, copy, now, finished);
+function prNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch, copy: LineCopy, now: Date, finished: boolean, holding: boolean): string | null {
+  const wanted = wantedNextAt(link, pr, watch, copy, now, finished, holding);
   if (wanted === null || !pr || pr.read.ok) return wanted;
   const t = now.getTime();
   // Not found for 30 days: left, with its title cleared, until Check now or a new link reads it.
@@ -810,12 +862,12 @@ export function nextDelivery(input: LineInput): LineOutcome {
   // What the next run watches: this run's line.
   const watch: LineWatch = { step, lastOnAt, open: workTaskOpen(task) };
   // A task Done or Dropped more than 30 days ago: an open pull request or a draft left on it is read once a day.
-  const closedAt = task.closedAt ? Date.parse(task.closedAt) : NaN;
-  const finished = isClosedStatus(task.status) && Number.isFinite(closedAt) && now.getTime() - closedAt > DELIVERY_CADENCE.finishedOpenMs;
+  const finished = finishedAt(task, now);
   let nextAt: string | null = null;
   for (const link of links) {
     const pr = prs.find((p) => p.key === typedLinkKey(link));
-    let n = prNextAt(link, pr, watch, copy, now, finished);
+    // A closed pull request not seen closed this run that held the step is read at the next run.
+    let n = prNextAt(link, pr, watch, copy, now, finished, held && pr !== undefined && holdsStep(pr, copy, at));
     const slow = input.reads.get(typedLinkKey(link))?.slowDownUntil ?? null;
     if (n !== null && slow !== null) n = later(n, slow);
     if (n !== null && (nextAt === null || n < nextAt)) nextAt = n;

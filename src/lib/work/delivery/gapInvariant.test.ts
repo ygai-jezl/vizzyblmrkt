@@ -4,7 +4,7 @@ import type { DeliveryCopy } from "@/lib/types/deliveryCopy";
 import { typedLinkKey, type DeliveryPr, type DeliveryStep, type Measure, type TypedLink, type WorkCheck, type WorkDelivery } from "../types";
 import { BASELINE_GAP_MS, observeCopy, type BuildFacts } from "./copy";
 import { lineCopyOf } from "./lane";
-import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type LineCopy, type LineOutcome, type LineTask, type PrFetch } from "./line";
+import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, watchOf, type LineCopy, type LineOutcome, type LineTask, type PrFetch } from "./line";
 
 /**
  * The gap baseline invariant of Work's delivery line (ADR-0038), checked over every short sequence
@@ -21,7 +21,9 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  *     a first reading, or one read only in part.
  * Truth: the line never says In this copy or On for users for code not in the commit this copy runs,
  *     while it is live: past its watch, a line whose task is finished (Done with its measure read or
- *     none) or whose title was cleared rests with the step it last read (ADR-0038, Gaps we accept).
+ *     none) or whose title was cleared rests with the step it last read, and a closed pull request
+ *     reopened on GitHub shows at its own read, within a day, the step kept meanwhile but never moved
+ *     up past it (ADR-0038, Gaps we accept).
  *
  * The world runs through the pure layer, as the lane would: observeCopy records this copy on a lane
  * run with the switches the due task names (or doesn't, for a run whose copy write failed), its
@@ -700,6 +702,8 @@ interface Reads {
   askedCompare: boolean[];
   /** The commit (by index) of this read's compare that GitHub answered without saying, or null. */
   unsaidWith: Array<number | null>;
+  /** Not merged, and its pull not read this run (pullDue): a closed one between its daily reads, or one left open on a finished task. */
+  deferred: boolean[];
   /** The fault (or 304s) reached a read: otherwise the same as a full run. */
   hit: boolean;
 }
@@ -736,8 +740,9 @@ function readsFor(
   const nowIso = iso(now);
   const nowDate = new Date(now);
   const reads = new Map<string, PrFetch>();
-  // What the line watches, as planTask reads it from the task as stored.
+  // What the line watches, and when it reads each pull, as planTask reads them from the task as stored.
   const watch = watchOf(task);
+  const pulls = pullPlanOf(task, copy, nowDate, checkNow);
   const whole: boolean[] = [false, false];
   const saw: Aspect[][] = [[], []];
   const saidNow: Reads["said"] = [null, null];
@@ -748,6 +753,7 @@ function readsFor(
   const waited = [false, false];
   const askedCompare = [false, false];
   const unsaidWith: Array<number | null> = [null, null];
+  const deferredOf = [false, false];
   let hits = 0;
   let notModified = false;
   // What one pull request's read leaves for the ones read after it: GitHub's slow_down (and whether an answer with few requests left set it), or the deadline.
@@ -756,11 +762,16 @@ function readsFor(
     const link = PRS[i]!;
     const key = KEYS[i]!;
     const prev = task.delivery?.prs.find((p) => p.key === key);
-    const needPull = pullDue(prev);
-    const needChecks = !needPull && prev !== undefined && checksDue(prev, nowDate) !== null;
-    const planned = !needPull && prev !== undefined ? compareDue(link, prev, copy, nowDate, watch, { checkNow }) : null;
+    const needPull = pullDue(prev, pulls);
+    const needChecks = prev?.state === "merged" && checksDue(prev, nowDate) !== null;
+    const planned = prev?.state === "merged" ? compareDue(link, prev, copy, nowDate, watch, { checkNow }) : null;
     const needCompare = planned !== null;
     const asks = needPull || needChecks || needCompare;
+    // One not merged whose pull isn't read this run (a closed one between its daily reads, or one
+    // left open on a finished task) isn't seen whole: it may have moved on GitHub.
+    const deferred = prev !== undefined && prev.state !== null && prev.state !== "merged" && !needPull;
+    if (deferred) reach("a pull request not merged left unread between its own reads");
+    deferredOf[i] = deferred;
     // Where its code is was said for the commit this read runs: the oracle's own mark, never the
     // line's. A merged pull request with no compare for that commit (past the line's watch, its
     // code last compared with another) hasn't said, whatever the line asks.
@@ -769,18 +780,18 @@ function readsFor(
     if (!needCompare && !unsaid[i] && !said && p.state === "merged" && p.mergedAt !== null && now - p.mergedAt > WATCH_MS) reach("a merged pull request asked no compare for a new commit (past the line's watch)");
     if (unplanned.includes(i)) {
       // Linked after the reads were planned: not read this run, so whole only with nothing to ask.
-      whole[i] = !asks && said;
+      whole[i] = !asks && !deferred && said;
       continue;
     }
     if (prev && !prev.read.ok && prev.read.why === "slow_down" && prev.read.until && prev.read.until > nowIso) {
       // Left unread while GitHub's slow_down lasts.
-      whole[i] = !asks && said;
+      whole[i] = !asks && !deferred && said;
       waited[i] = true;
       continue;
     }
     if (!asks) {
       if (prev && prev.title !== null) reads.set(key, { reached: { accepted: true } });
-      whole[i] = said;
+      whole[i] = !deferred && said;
       continue;
     }
     if (after.slow !== null && after.slow > nowIso) {
@@ -879,7 +890,7 @@ function readsFor(
   }
   // A token that failed for every pull request is the same as one pull request's 5xx unless it reached two.
   const hit = etags ? notModified : fault?.pr === "all" ? hits >= 2 : hits > 0;
-  return { reads, whole, saw, unsaid: unsaidNext, saidWith: saidWithNext, said: saidNow, lastSaidWith: lastSaidWithNext, compared: comparedNext, waited, askedCompare, unsaidWith, hit };
+  return { reads, whole, saw, unsaid: unsaidNext, saidWith: saidWithNext, said: saidNow, lastSaidWith: lastSaidWithNext, compared: comparedNext, waited, askedCompare, unsaidWith, deferred: deferredOf, hit };
 }
 
 // ---------------------------------------------------------------- this copy, as the oracle counts it
@@ -1188,8 +1199,8 @@ interface ReadCtx {
   full: boolean;
   /** Check now's read: a compare's wait doesn't hold it. */
   checkNow: boolean;
-  /** What the read left: pull requests unread for GitHub's slow_down, the oracle's unsaid mark, the commit of each one's last compare, and the compares it asked. */
-  after: Pick<Reads, "waited" | "unsaid" | "compared" | "askedCompare">;
+  /** What the read left: pull requests unread for GitHub's slow_down, the oracle's unsaid mark, the commit of each one's last compare, the compares it asked, and pulls left for their own read. */
+  after: Pick<Reads, "waited" | "unsaid" | "compared" | "askedCompare" | "deferred">;
 }
 
 /**
@@ -1248,6 +1259,8 @@ const COVERS = [
   "On for users reached by an edit to the task's switch links",
   "code last placed here left uncompared with a new commit past the watch of a line that isn't live",
   "a line past its watch that isn't live, resting with the step it last read",
+  "a pull request not merged left unread between its own reads",
+  "a step kept while a pull request the line holds closed is left unread between its own reads",
 ] as const;
 type Cover = (typeof COVERS)[number];
 const cover = new Map<Cover, number>();
@@ -1437,6 +1450,11 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
       const p = readWorld.prs[i]!;
       if (p.state === "closed") return false;
       if (p.state === "merged" && commitHas(readWorld, view.commit, i)) return false;
+      if (after.deferred[i]) {
+        // ADR-0038's Gaps we accept: a closed pull request reopened on GitHub shows at its own read, within a day.
+        reach("a step kept while a pull request the line holds closed is left unread between its own reads");
+        return false;
+      }
       if (p.state === "merged" && p.mergedAt !== null && s.lastSaid[i] === "here" && !watchOfPr(i, p.mergedAt).watched) {
         // ADR-0038's Gaps we accept: a finished line, or one that can't be read any more, past its watch.
         reach("a line past its watch that isn't live, resting with the step it last read");
@@ -1504,7 +1522,7 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
     const counted = COMMITS.indexOf(view.commit);
     for (const i of linked) {
       const p = readWorld.prs[i]!;
-      if (p.state !== "merged" || p.mergedAt === null || after.waited[i]) continue;
+      if (p.state !== "merged" || p.mergedAt === null || after.waited[i] || after.deferred[i]) continue;
       const saidAlready = s.saidWith[i] === counted;
       const waits = s.tried[i] === counted && s.retryAt[i] !== null && s.retryAt[i]! > now && !checkNow;
       const { inWatch, watched } = watchOfPr(i, p.mergedAt);
@@ -1526,7 +1544,7 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
     for (const i of linked) {
       const p = readWorld.prs[i]!;
       const next = prOf(nextD, i);
-      if (p.state !== "merged" || p.mergedAt === null || !next || after.waited[i]) continue;
+      if (p.state !== "merged" || p.mergedAt === null || !next || after.waited[i] || after.deferred[i]) continue;
       const firstMerged = prOf(prevD, i)?.state !== "merged";
       if (!firstMerged && now - p.mergedAt >= MERGE_CHECKS_MS) continue;
       const c = next.checks;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PullReading } from "@/lib/integrations/githubDelivery";
-import { DeliverySchema, type Measure, type TypedLink, type WorkCheck, type WorkDelivery } from "../types";
+import { DeliverySchema, type DeliveryPr, type Measure, type TypedLink, type WorkCheck, type WorkDelivery } from "../types";
 import {
   checksDue,
   compareDue,
@@ -15,6 +15,7 @@ import {
   type LineOutcome,
   type LineTask,
   type PrFetch,
+  type PullPlan,
 } from "./line";
 
 /**
@@ -991,11 +992,24 @@ describe("cadence", () => {
   });
 
   it("reads a pull request's pull until it merges, a closed one too, and stops with no pull request", () => {
+    const pr = (state: DeliveryPr["state"]) => ({ state, readAt: T0.toISOString(), seenAt: T0.toISOString() });
     expect(pullDue(undefined)).toBe(true);
-    expect(pullDue({ state: null })).toBe(true);
-    expect(pullDue({ state: "draft" })).toBe(true);
-    expect(pullDue({ state: "merged" })).toBe(false);
-    expect(pullDue({ state: "closed" })).toBe(true);
+    expect(pullDue(pr(null))).toBe(true);
+    expect(pullDue(pr("draft"))).toBe(true);
+    expect(pullDue(pr("merged"))).toBe(false);
+    expect(pullDue(pr("closed"))).toBe(true);
+    // When: an open one every run, one on a finished task and a closed one once a day on their own,
+    // at once for Check now or after the lane came back, and a closed one whenever the step could rise.
+    const plan = (over: Partial<PullPlan> = {}): PullPlan => ({ now: at(HOUR), finished: false, checkNow: false, rises: false, copy: { resumedAt: null }, ...over });
+    expect(pullDue(pr("open"), plan())).toBe(true);
+    expect(pullDue(pr("open"), plan({ finished: true }))).toBe(false);
+    expect(pullDue(pr("closed"), plan())).toBe(false);
+    expect(pullDue(pr("closed"), plan({ now: at(DAY) }))).toBe(true);
+    expect(pullDue(pr("closed"), plan({ checkNow: true }))).toBe(true);
+    expect(pullDue(pr("closed"), plan({ copy: { resumedAt: at(MIN).toISOString() } }))).toBe(true);
+    expect(pullDue(pr("closed"), plan({ rises: true }))).toBe(true);
+    expect(pullDue(pr("draft"), plan({ finished: true, rises: true }))).toBe(false);
+    expect(pullDue(pr("merged"), plan({ checkNow: true }))).toBe(false);
     expect(run(taskOf(), {}).nextAt).toBe(at(DELIVERY_CADENCE.everyRunMs).toISOString());
     expect(run(taskOf({ typedLinks: [SWITCH] }), {})).toEqual({ delivery: null, rows: [], nextAt: null, moveCheck: null });
   });

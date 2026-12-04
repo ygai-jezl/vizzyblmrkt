@@ -36,7 +36,7 @@ import { dayIn, zoneOf } from "../schedule";
 import { mapLimit } from "../scope";
 import { typedLinkKey, type DeliveryPr, type DeliveryReadWhy, type DeliveryTool, type TypedLink, type WorkTask } from "../types";
 import { buildFacts, copyDocId, laneStopped, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
-import { checksDue, compareDue, DELIVERY_CADENCE, isOwnPr, nextDelivery, pullDue, readsFit, watchOf, type LineCopy, type LineWatch, type PrFetch } from "./line";
+import { checksDue, compareDue, DELIVERY_CADENCE, isOwnPr, nextDelivery, pullDue, pullPlanOf, readsFit, watchOf, type LineCopy, type LineWatch, type PrFetch, type PullPlan } from "./line";
 
 /**
  * Work's delivery lane (ADR-0038), run by the lifecycle tick (src/app/api/admin/lifecycle/tick/
@@ -341,11 +341,11 @@ async function gateFor(run: ReadRun, access: Extract<RepoAccess, { ok: true }>):
 const timeLeft = (run: ReadRun): number => run.deadlineMs - run.clock();
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** What one pull request needs from GitHub this run, from what the line holds and what it watches. */
-function needsOf(link: PrLink, prev: DeliveryPr | undefined, run: ReadRun, watch: LineWatch): { pull: boolean; checks: boolean; compare: boolean } {
-  const pull = pullDue(prev);
-  const checks = !pull && prev !== undefined && checksDue(prev, run.now) !== null;
-  const compare = !pull && prev !== undefined && compareDue(link, prev, run.copy, run.now, watch, { checkNow: run.tool === "check_now" }) !== null;
+/** What one pull request needs from GitHub this run, from what the line holds, what it watches and when its pull is read. */
+function needsOf(link: PrLink, prev: DeliveryPr | undefined, run: ReadRun, watch: LineWatch, pulls: PullPlan): { pull: boolean; checks: boolean; compare: boolean } {
+  const pull = pullDue(prev, pulls);
+  const checks = prev?.state === "merged" && checksDue(prev, run.now) !== null;
+  const compare = prev?.state === "merged" && compareDue(link, prev, run.copy, run.now, watch, { checkNow: run.tool === "check_now" }) !== null;
   return { pull, checks, compare };
 }
 
@@ -354,8 +354,8 @@ function failed(why: DeliveryReadWhy, extra: { until?: string | null; account?: 
   return { failed: { why, ...extra } };
 }
 
-/** The pull request's reads from GitHub, with a token for its one repository. Every call checks the deadline. */
-async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | undefined, access: Extract<RepoAccess, { ok: true }>, watch: LineWatch): Promise<PrFetch> {
+/** The pull request's reads from GitHub, with a token for its one repository: its pull when planned, then its checks and compare. Every call checks the deadline. */
+async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | undefined, access: Extract<RepoAccess, { ok: true }>, watch: LineWatch, pull: boolean): Promise<PrFetch> {
   const app = run.app!;
   const tok = await cached(run.tokens, `${access.installationId}:${access.repoId}`, () =>
     deliveryToken(access.installationId, access.repoId, app, run.fetch, { deadline: run.deadlineMs, now: run.clock }),
@@ -379,9 +379,9 @@ async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | und
   const cut = (): PrFetch => ({ ...out, ...(slow ? { slowDownUntil: slow } : {}), cut: true });
   run.result.prs += 1;
 
-  // The pull request itself, while it is new or open.
+  // The pull request itself, while it is new, open or closed, when its plan reads it (pullDue).
   let pr: Pick<DeliveryPr, "state" | "headSha" | "mergeCommit" | "mergedAt" | "checks" | "here" | "title"> = prev ?? { state: null, headSha: null, mergeCommit: null, mergedAt: null, checks: null, here: null, title: null };
-  if (pullDue(prev)) {
+  if (pull) {
     const r = await readPull(owner, name, link.number, prev?.etag.pr, opts);
     if (r.kind === "not_found") return stop("not_found");
     if (r.kind === "slow_down") return stop("slow_down", r.until);
@@ -437,8 +437,8 @@ async function writeFor(run: ReadRun, task: WorkTask): Promise<{ write: WorkWrit
 /** A task's plan for this run: each pull request's access, and how many it reads from GitHub. */
 export interface TaskPlan {
   task: WorkTask;
-  /** By pull request key: what was decided without GitHub (a failure), or the access to read it with. */
-  prs: Array<{ key: string; link: PrLink; prev: DeliveryPr | undefined; local: PrFetch | null; access: Extract<RepoAccess, { ok: true }> | null }>;
+  /** By pull request key: what was decided without GitHub (a failure), or the access to read it with, and whether its pull is read. */
+  prs: Array<{ key: string; link: PrLink; prev: DeliveryPr | undefined; local: PrFetch | null; access: Extract<RepoAccess, { ok: true }> | null; pull?: boolean }>;
   /** The installation the task's first read goes through, or null when it reads nothing from GitHub. */
   installationId: number | null;
   /** The task's brand is suspended: not read at all, and looked at again in a day. */
@@ -448,16 +448,17 @@ export interface TaskPlan {
 }
 
 /**
- * Plan one task's reads: for each pull request that needs GitHub (not merged, closed included, merge
- * checks not settled, or a compare due with this copy's commit), where it is read from, or why it
- * can't be. A pull request
- * that needs nothing from GitHub is worked out from what the line holds; while it keeps a title, its
- * access is looked at from what YouGrow keeps, with no GitHub call, so the title can be cleared.
+ * Plan one task's reads: for each pull request that needs GitHub (its pull, when pullDue says from
+ * the task as stored; merge checks not settled; or a compare due with this copy's commit), where it
+ * is read from, or why it can't be. A pull request that needs nothing from GitHub is worked out from
+ * what the line holds; while it keeps a title, its access is looked at from what YouGrow keeps,
+ * with no GitHub call, so the title can be cleared.
  */
 export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> {
   const prs: TaskPlan["prs"] = [];
   let installationId: number | null = null;
   const watch = watchOf(task);
+  const pulls = pullPlanOf(task, run.copy, run.now, run.tool === "check_now");
   if (task.brandId) {
     const t = await tenantOf(run, task.brandId);
     if (t?.status === "suspended") return { task, prs, installationId, skip: true, watch };
@@ -474,7 +475,7 @@ export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> 
       prs.push({ key, link: l, prev, local: null, access: null });
       continue;
     }
-    const needs = needsOf(l, prev, run, watch);
+    const needs = needsOf(l, prev, run, watch, pulls);
     if (!needs.pull && !needs.checks && !needs.compare) {
       // Nothing to read on GitHub. A kept title still needs access, looked at from what YouGrow
       // keeps with no GitHub call, so it is cleared 30 days after access ends.
@@ -492,7 +493,7 @@ export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> 
       continue;
     }
     installationId ??= access.installationId;
-    prs.push({ key, link: l, prev, local: null, access });
+    prs.push({ key, link: l, prev, local: null, access, pull: needs.pull });
   }
   return { task, prs, installationId, skip: false, watch };
 }
@@ -538,7 +539,7 @@ export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Sha
       reads.set(p.key, failed("slow_down", { until: slowUntil }));
       continue;
     }
-    reads.set(p.key, await readFromGitHub(run, p.link, p.prev, p.access, plan.watch));
+    reads.set(p.key, await readFromGitHub(run, p.link, p.prev, p.access, plan.watch, p.pull ?? pullDue(p.prev)));
   }
   for (const r of reads.values()) {
     if (!r.failed) continue;

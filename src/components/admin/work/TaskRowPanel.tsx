@@ -31,6 +31,7 @@ import {
   MustHaveField,
   OriginLine,
   RegionsDownNote,
+  RetroEvidence,
   SessionsSection,
   StageField,
   StatusField,
@@ -47,7 +48,9 @@ import { useRowQueue } from "./useRowQueue";
  * status line, the quick fields in the columns' order (Status, Stage, Brand, Idea, Blocked by,
  * Check, Must have), then the description and notes, How we'll know it worked, links, decisions,
  * the newest 5 of History and Delete; where the organisation builds software (K's Work slice), the
- * section for coding agents and the task's Sessions too. Changes go through the row's line
+ * section for coding agents and the task's Sessions too. A task added from the weekly retro's card
+ * carries the retro's reading on its check and, for the people who run the copy, why the retro
+ * suggested it (LOOPS_RETRO_ENABLED), as its page does. Changes go through the row's line
  * (useRowQueue), the Agent can build tick among them. Closing, opening another row, a filter, Open
  * the full page and Make it an idea all wait for its saves, and an editor holding unsaved input
  * asks first. Esc closes the innermost thing first.
@@ -327,6 +330,8 @@ export function TaskRowPanel({
   );
   // Where its pull requests are (Work's delivery line), right after its links.
   const delivery = screen.workDelivery && screen.delivery ? <DeliveryLine view={screen.delivery} taskRef={ref} /> : null;
+  // Why the weekly retro suggested it, for the people who run the copy (none on any other task).
+  const retroWhy = screen.suggested?.retro?.why ? <RetroEvidence screen={screen} /> : null;
   const agent = screen.agents.buildsSoftware ? (
     <div className="space-y-1">
       <AgentSection screen={screen} task={task} page={page} disabled={false} onTick={(v) => q.tick(v)} />
@@ -495,6 +500,7 @@ export function TaskRowPanel({
               {notes}
               {links}
               {delivery}
+              {retroWhy}
               {sessions}
               {decisions}
             </div>
@@ -513,6 +519,7 @@ export function TaskRowPanel({
             {measure}
             {links}
             {delivery}
+            {retroWhy}
             {sessions}
             {decisions}
             {history}

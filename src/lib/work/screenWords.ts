@@ -459,14 +459,19 @@ export function proposedLine(m: Measure): string | null {
 }
 
 /** The picker's line about the suggested kind. */
-export function suggestionLine(s: { kind: MeasureKind; reason: string } | null, by: "rule" | "vizzy" = "rule"): string {
+/** Who proposed a measure's kind: Work's rule, Vizzy, or the weekly retro (LOOPS_RETRO_ENABLED). */
+export type SuggestedBy = "rule" | "vizzy" | "retro";
+
+export function suggestionLine(s: { kind: MeasureKind; reason: string } | null, by: SuggestedBy = "rule"): string {
   if (!s) return WORK_COPY.noSuggestion;
+  if (by === "retro") return `The retro suggests ${MEASURE_KIND_LABEL[s.kind]}. ${s.reason}`;
   return by === "vizzy" ? `Vizzy suggests ${MEASURE_KIND_LABEL[s.kind]}. ${s.reason}` : `Suggested: ${MEASURE_KIND_LABEL[s.kind]}. ${s.reason}`;
 }
 
 /** When the person picked another kind than the suggested one. */
-export function keptLine(picked: MeasureKind, suggested: MeasureKind, by: "rule" | "vizzy" = "rule"): string {
-  return `You picked ${MEASURE_KIND_LABEL[picked]} over ${by === "vizzy" ? "Vizzy's" : "the suggested"} ${MEASURE_KIND_LABEL[suggested]}. Both are kept, so the suggestion can learn.`;
+export function keptLine(picked: MeasureKind, suggested: MeasureKind, by: SuggestedBy = "rule"): string {
+  const whose = by === "vizzy" ? "Vizzy's" : by === "retro" ? "the retro's" : "the suggested";
+  return `You picked ${MEASURE_KIND_LABEL[picked]} over ${whose} ${MEASURE_KIND_LABEL[suggested]}. Both are kept, so the suggestion can learn.`;
 }
 
 /** The line under a measure on an open task: when its look starts, and what the check will ask. */

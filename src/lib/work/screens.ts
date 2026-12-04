@@ -26,7 +26,8 @@ import { WORK_KEY_APP_LABEL } from "./keys/types";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { stageLabel } from "./stages";
 import { retroSuggestionOf, seesSuggestion, suggestedMeasureText, suggestionOf } from "./suggestion";
-import { retroCheckLine } from "./retro";
+import { retroCheckLine, seesRetro } from "./retro";
+import { LOOPS_SECTION_HREF } from "./retroView";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { onOpenList, SET_BY_MEASURE, type WorkStatus, type WorkTask } from "./types";
 import { WORK_MESSAGES } from "./words";
@@ -431,7 +432,18 @@ export interface TaskScreen extends WorkChrome {
    * field the person changed, and, while the Log lists Vizzy's drafts, the suggestion's row there
    * (the day it was made and the link), so the task shows where it came from in the one list.
    */
-  suggested: { from: string; edited: Array<{ label: string; was: string }>; log: { day: string; href: string } | null } | null;
+  suggested: {
+    from: string;
+    edited: Array<{ label: string; was: string }>;
+    log: { day: string; href: string } | null;
+    /**
+     * A task added from the weekly retro's card (LOOPS_RETRO_ENABLED): when the retro suggested it,
+     * for History's first line, and, for an operator only, why it did (its evidence in words,
+     * floored, with people named), the week's entry on the Log and the Loops section when the
+     * evidence is counts across brands. Anyone else's page gets `at` alone.
+     */
+    retro?: { at: string; why?: { words: string; logHref: string; loopsHref: string | null } };
+  } | null;
   /** Opened from a decision Vizzy or a coding agent drafted (`?decision=aa_…`): the draft to choose on, or why it can't be. */
   draftedDecision: DraftedDecision | { gone: string } | null;
   /** Coding agents on the task (K's Work slice, WORK_KEYS_ENABLED; NO_AGENTS while off). */
@@ -470,8 +482,9 @@ async function suggestedOf(scope: WorkScope, task: WorkTask, deps: WorkDeps): Pr
   if (task.origin.kind !== "suggestion" || !brandIn(scope, task.addedFrom)) return null;
   try {
     const a = await getAgentAction({ tenantId: task.addedFrom, region: task.region, source: "system" }, task.origin.agentActionId, { db: deps.regionDb?.(task.region) });
-    // A weekly retro card's task: the words it wrote are everyone's who sees the task; its evidence stays on the card.
-    const s = a ? (task.origin.agent === "retro" ? (retroSuggestionOf(a)?.task ?? null) : suggestionOf(a)) : null;
+    // A weekly retro card's task: the words it wrote are everyone's who sees the task; its evidence stays on the card, for operators.
+    const card = a && task.origin.agent === "retro" ? retroSuggestionOf(a) : null;
+    const s = a ? (task.origin.agent === "retro" ? (card?.task ?? null) : suggestionOf(a)) : null;
     if (!a || !s || a.target.id !== task.id) return null;
     const raw = (a.result as { edited?: unknown } | null)?.edited;
     const edited = Array.isArray(raw) ? raw.filter((f): f is string => typeof f === "string" && Object.hasOwn(SUGGESTED_FIELD_LABEL, f)) : [];
@@ -487,7 +500,15 @@ async function suggestedOf(scope: WorkScope, task: WorkTask, deps: WorkDeps): Pr
     // A coding agent's isn't on the Log's Drafts from Vizzy (logDrafts.ts), so it links no row there.
     const logDay = dayIn(new Date(a.createdAt), scope.session.timeZone);
     const log = a.agent === "vizzy" && isAgentRecordEnabled() && isWorkVizzyEnabled() && seesSuggestion(scope, s) ? { day: logDay, href: logDraftHref(logDay, a.id) } : null;
-    return { from: s.from, edited: edited.map((f) => ({ label: SUGGESTED_FIELD_LABEL[f]!, was: was(f) })), log };
+    const retro = card
+      ? {
+          at: a.createdAt,
+          ...(seesRetro(scope) && card.retro.why.trim()
+            ? { why: { words: card.retro.why, logHref: `/admin/work/log?day=${logDay}`, loopsHref: a.signals.some((x) => x.kind === "fleet_cell") ? LOOPS_SECTION_HREF : null } }
+            : {}),
+        }
+      : null;
+    return { from: s.from, edited: edited.map((f) => ({ label: SUGGESTED_FIELD_LABEL[f]!, was: was(f) })), log, ...(retro ? { retro } : {}) };
   } catch {
     return null;
   }

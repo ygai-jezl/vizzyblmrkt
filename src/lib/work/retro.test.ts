@@ -14,6 +14,7 @@ import { logDay, mineOf } from "./log";
 import type { WorkResult } from "./result";
 import { retroCheckLine, seesRetroRow } from "./retro";
 import { workReviewItems } from "./review";
+import { taskScreen } from "./screens";
 import { originParts } from "./screenWords";
 import type { WorkScope } from "./scope";
 import { RETRO_ORIGIN_KINDS, type SuggestedTask } from "./suggestion";
@@ -138,6 +139,8 @@ describe("a card", () => {
       brand: "Whole business",
       week: "2026-W46",
       evidence: { lines: ["Follow up #104 Shorter first questions in onboarding: read Worse on 12 Nov.", "sam read it Worse."], loopsHref: "/admin/account/loops" },
+      // Who sees it once added names the organisation, whichever brand the operator is in.
+      notice: "Once added, everyone who sees Lumen's whole Work sees the title and description. The evidence from counts across brands stays with you.",
     });
     expect((await workReviewItems(PEOPLE.sam, w.deps)).filter((i) => i.kind === "work_retro")).toEqual([]);
     expect((await workReviewItems(vizzyNina, w.deps)).filter((i) => i.kind === "work_retro")).toEqual([]);
@@ -174,6 +177,27 @@ describe("the Log", () => {
       const theirs = value(await logDay(await w.scope(who), null, w.deps));
       expect(theirs.retro ?? null).toBeNull();
     }
+  });
+
+  it("carries what the Log draws beside the entry: the organisation's regions, whether it is the first, and the task each card became", async () => {
+    await makeCard();
+    await writeEntry("2026-W46", { suggested: [{ agentActionId: CARD, key: KEY, title: cardTask().title }] });
+    const first = value(await logDay(await w.scope(PEOPLE.nina), null, w.deps)).retro!;
+    expect(first).toMatchObject({ regions: 2, first: true, edit: null });
+    // A week before it was written: not the first. A card added: the task it became, by ref.
+    await writeEntry("2026-W45", { weekEnds: "2026-11-08" }, "2026-11-10T14:00:00.000Z");
+    const task = value(await addSuggestion(await w.scope(PEOPLE.nina), { actionId: CARD, rev: 1 }, w.deps)).task.task;
+    const later = value(await logDay(await w.scope(PEOPLE.nina), null, w.deps)).retro!;
+    expect(later.first).toBe(false);
+    expect(later.cards).toEqual({ [CARD]: { outcome: "added", taskId: task.id, ref: task.ref } });
+  });
+
+  it("reads the newest title someone changed before adding a card, for How the team took them", async () => {
+    await makeCard();
+    const task = value(await addSuggestion(await w.scope(PEOPLE.nina), { actionId: CARD, rev: 1, task: { title: "Shorter first questions, take two" } as never }, w.deps)).task.task;
+    await writeEntry("2026-W47", { weekEnds: "2026-11-22", outcomes: [{ agentActionId: CARD, week: "2026-W46", key: KEY, outcome: "edited", taskId: task.id, edited: ["title"] }] });
+    const day = value(await logDay(await w.scope(PEOPLE.nina), null, w.deps)).retro!;
+    expect(day.edit).toEqual({ before: cardTask().title, after: "Shorter first questions, take two" });
   });
 
   it("with the switch off, shows the entry to nobody, operators included, though it stays stored", async () => {
@@ -221,6 +245,24 @@ describe("who wrote it", () => {
       rest: "Added by Nina on 20 Nov, edited before adding.",
     });
     expect(originParts(origin, TODAY_AT, "America/New_York", SAM, { [NINA]: "Nina" }, null).from).toBe("From the weekly retro:");
+  });
+});
+
+describe("a task added from a card, on its page", () => {
+  it("says when the retro suggested it to everyone who sees it, and why only to an operator", async () => {
+    await makeCard();
+    const task = value(await addSuggestion(await w.scope(PEOPLE.nina), { actionId: CARD, rev: 1 }, w.deps)).task.task;
+    const nina = await taskScreen(await w.scope(PEOPLE.nina), task.ref, w.deps);
+    expect(nina?.suggested?.retro).toEqual({
+      at: "2026-11-20T15:00:00.000Z",
+      why: { words: "Follow up #104 Shorter first questions in onboarding: read Worse on 12 Nov.", logHref: "/admin/work/log?day=2026-11-20", loopsHref: "/admin/account/loops" },
+    });
+    // Only owners see a whole business task: Nina again, once the copy's operator setting no longer names her.
+    vi.stubEnv("LOOPS_OPERATOR_EMAILS", "someone@example.com");
+    const owner = await taskScreen(await w.scope(PEOPLE.nina), task.ref, w.deps);
+    expect(owner?.suggested?.retro).toEqual({ at: "2026-11-20T15:00:00.000Z" });
+    expect(JSON.stringify(owner)).not.toContain("read Worse on 12 Nov.");
+    expect(owner?.retroCheck).toBe(RETRO_COPY.checkLineOthers);
   });
 });
 

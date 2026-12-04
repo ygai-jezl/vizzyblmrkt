@@ -4,7 +4,7 @@ import { pasteAgentGate, pasteBody } from "@/lib/crm/paste/admin";
 import { readPaste } from "@/lib/crm/paste/batch";
 import { pasteHref } from "@/lib/crm/paste/review";
 import { agentSummary, cardStats, PASTE_CARD, PASTE_MESSAGES, rowReasonText, type PasteMessage } from "@/lib/crm/paste/words";
-import { isPasteKeepAllEnabled } from "@/lib/crm/paste/flags";
+import { isPasteKeepAllActive } from "@/lib/crm/paste/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   try {
     const r = await readPaste(ctx, { text: parsed.data.text, source: parsed.data.source, from: "chat" });
     if (!r.ok) return refuse(400, r.error);
-    const keep = isPasteKeepAllEnabled();
+    const keep = isPasteKeepAllActive();
     const leftOut = r.skipped.map((s) => ({ row: s.row, reason: s.reason, text: rowReasonText(s.reason, keep) }));
     if (r.outcome === "nothing_to_add") return NextResponse.json({ ok: true, status: "nothing_to_add", summary: PASTE_MESSAGES.nothing_to_add, leftOut }, { headers: noStore });
     const { id, counts } = r.batch;

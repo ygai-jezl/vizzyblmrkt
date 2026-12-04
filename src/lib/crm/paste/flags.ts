@@ -1,4 +1,4 @@
-import { canAddPeople, isAddPersonEnabled, isVizzyAddPersonEnabled } from "@/lib/audience/peopleFlags";
+import { canAddPeople, isAddPersonEnabled, isFieldsEnabled, isVizzyAddPersonEnabled } from "@/lib/audience/peopleFlags";
 
 /**
  * Paste a list on People (RAISE_PASTE_ENABLED, needs New person): an admin pastes rows from a
@@ -40,4 +40,12 @@ export function isKeepAllEnabled(): boolean {
 /** Pasting with every column kept: Paste a list on, and keep-all on. */
 export function isPasteKeepAllEnabled(): boolean {
   return isPasteEnabled() && isKeepAllEnabled();
+}
+
+/**
+ * Whether a paste really keeps every column: keep-all on with fields on, since it makes and fills
+ * fields. The words (the box, Vizzy's tool, help) follow this, so they never say what isn't so.
+ */
+export function isPasteKeepAllActive(): boolean {
+  return isPasteKeepAllEnabled() && isFieldsEnabled();
 }

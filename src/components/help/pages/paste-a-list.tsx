@@ -3,7 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { PERSON_ONLY_HEADERS, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS } from "@/lib/crm/paste/columns";
-import { isKeepAllEnabled, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
+import { isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { LINKEDIN_WORDS } from "@/lib/audience/linkedin";
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { PUBLIC_LIST, type PublicLink } from "@/lib/crm/paste/publicLists";
@@ -56,7 +56,7 @@ export default function PasteAListHelp({
   vizzyPaste = isVizzyPasteEnabled(),
   vizzyChatDays = vizzyChatExpiryDays(),
   lists = isListsEnabled(),
-  pasteKeepAll = isKeepAllEnabled(),
+  pasteKeepAll = isPasteKeepAllActive(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   return (

@@ -178,7 +178,8 @@ export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled() }: 
 
       <H2 id="vizzy">Ask Vizzy</H2>
       <P>
-        In the brand the retro writes into, ask &quot;What did this week&apos;s retro find?&quot; Vizzy reads the newest entry and the
+        In the brand the retro writes into, as someone who sees your organisation&apos;s whole Work, ask &quot;What did this
+        week&apos;s retro find?&quot; Vizzy reads the newest entry and the
         one before it, with your own Work, delivery, repo and Vizzy numbers, and says where a count across brands is without giving
         it: those counts stay in the Loops section. Vizzy only reads: you add, edit or dismiss each suggestion in Review.
       </P>

@@ -9,6 +9,7 @@ import { isWorkEnabled } from "./flags";
 import { readRetroEntry, type RetroLogView } from "./retro";
 import { retroForAgent, RETRO_AGENT_NOTE, type AgentRetroEntry } from "./retroAgentView";
 import { nowOf, workScopeFor, type WorkDeps, type WorkScope } from "./scope";
+import { possessive } from "./screenWords";
 
 /**
  * Vizzy's get_retro (/api/agent/retro, LOOPS_RETRO_ENABLED with WORK_ENABLED, learning loops step
@@ -20,7 +21,8 @@ import { nowOf, workScopeFor, type WorkDeps, type WorkScope } from "./scope";
  * route reads it, so the brand and the person come from it and never from the query; a rate limit
  * like Work's reads; the person runs the copy (their verified address is one LOOPS_OPERATOR_EMAILS
  * names, read live by user id, since an agent's context carries no address); then the brand is
- * the one the retro writes into. The operator is checked before the brand, so only someone who
+ * the one the retro writes into, and the person sees the organisation's whole Work there (the Log
+ * shows the entry only in that view). The operator is checked before the brand, so only someone who
  * runs the copy ever learns which brand that is.
  *
  * Refusals answer `needs_operator` or `needs_home_brand` with a message to relay, never an error,
@@ -44,6 +46,8 @@ export const RETRO_AGENT_WORDS = {
   /** "The weekly retro is read in Acme, the brand it writes into." */
   homeBrand: (name: string | null) => (name ? `The weekly retro is read in ${name}, the brand it writes into.` : "The weekly retro is read in the brand it writes into."),
   none: "No weekly retro has been written yet. It writes one every Tuesday, for the week before.",
+  /** An operator whose Work is their own brand's: "Only people who see Acme's whole Work can read the weekly retro." */
+  wholeWork: (orgName: string) => `Only people who see ${possessive(orgName)} whole Work can read the weekly retro.`,
   /** "No weekly retro was written for the week of 3 May." */
   noWeek: (week: string) => `No weekly retro was written for the ${weekOfWords(week)}.`,
   badWeek: "Name a week as a day in it (2027-05-03) or as an ISO week (2027-W18).",
@@ -128,6 +132,9 @@ export async function agentGetRetro(ctx: TenantContext, query: { week: string | 
   const scope = s.scope;
   // The brand moved organisation since it was picked: the next run finds the home lost.
   if (scope.organisationId !== home.organisationId) return refuse(409, "needs_home_brand", RETRO_AGENT_WORDS.homeBrand(null));
+  // The entry is the whole organisation's (a Log row of no brand, with titles from any of its
+  // brands): as the Log (mineOf) shows it only in the organisation view, so does get_retro.
+  if (scope.view !== "organisation") return refuse(409, "needs_home_brand", RETRO_AGENT_WORDS.wholeWork(scope.organisationName ?? scope.session.name));
 
   // The newest: the last closed week's, else the week the lane last wrote (a home quiet since); or the week asked for.
   const lastClosed = addWeeks(weekOf(nowOf(deps).toISOString()), -1);

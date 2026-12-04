@@ -274,6 +274,18 @@ describe("get_retro's refusals, which Vizzy relays and never counts as errors", 
     });
   });
 
+  it("answers needs_home_brand to an operator who sees only their own brand's Work, as the Log shows them no entry", async () => {
+    await writeWeeks();
+    // Sam runs the copy too, but is a member of Lumen Notes, not an owner of Lumen: his Work is his brand's.
+    vi.stubEnv("LOOPS_OPERATOR_EMAILS", "nina@lumen.example, sam@lumen.example");
+    expect((await w.scope({ tenantId: LUMEN_US, region: "us", source: "idtoken", userId: SAM, role: "member" })).view).toBe("brand");
+    const r = await agentGetRetro(vizzy(SAM), { week: null }, deps);
+    expect(r).toEqual({ status: 409, body: { error: "needs_home_brand", message: "Only people who see Lumen's whole Work can read the weekly retro." } });
+    expect(r.body as object).not.toHaveProperty("data");
+    // Nina, an owner, still reads it.
+    expect((await agentGetRetro(vizzy(NINA), { week: null }, deps)).status).toBe(200);
+  });
+
   it("answers needs_home_brand while it writes nowhere", async () => {
     await updateRetroLane((d) => {
       const { home: _home, ...rest } = d;
@@ -289,7 +301,7 @@ describe("get_retro's refusals, which Vizzy relays and never counts as errors", 
   });
 
   it("keep house style", () => {
-    for (const words of [RETRO_AGENT_WORDS.noHome, RETRO_AGENT_WORDS.homeBrand("Acme"), RETRO_AGENT_WORDS.homeBrand(null), RETRO_AGENT_WORDS.none, RETRO_AGENT_WORDS.noWeek("2027-W18"), RETRO_AGENT_WORDS.badWeek, RETRO_AGENT_NOTE]) {
+    for (const words of [RETRO_AGENT_WORDS.noHome, RETRO_AGENT_WORDS.homeBrand("Acme"), RETRO_AGENT_WORDS.homeBrand(null), RETRO_AGENT_WORDS.wholeWork("Acme"), RETRO_AGENT_WORDS.none, RETRO_AGENT_WORDS.noWeek("2027-W18"), RETRO_AGENT_WORDS.badWeek, RETRO_AGENT_NOTE]) {
       expect(dashesIn(words), words).toEqual([]);
       expect(aiTellsIn(words), words).toEqual([]);
     }

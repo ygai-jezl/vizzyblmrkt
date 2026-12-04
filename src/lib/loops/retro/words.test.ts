@@ -47,6 +47,7 @@ import {
   pickHomeHint,
   pickHomeLabel,
   readyFromWords,
+  writtenAlreadyWords,
   repoNotListedWords,
   repoReadWords,
   retroAddedLine,
@@ -197,6 +198,7 @@ function everyTemplate(): string[] {
     repoReadWords("acme/app", null, "Acme"),
     repoNotListedWords("acme/app", "Acme"),
     readyFromWords("Tuesday 11 May at 08:00"),
+    writtenAlreadyWords("2027-W18"),
     ...["error", "deadline_sources", "brands", "entry_invalid"].map((r) => failingWords(r, "at 14:10")),
     failedDaysWords(3),
     ...(["not_owner", "brand_moved", "not_operator", "brand_missing"] as const).flatMap((r) => [homeLostWords(r, { who: "Nina", orgName: "Acme" }), homeLostWords(r, { who: null, orgName: null })]),
@@ -257,6 +259,7 @@ describe("the screens' words", () => {
     expect(repoReadWords("acme/app", "main", "Acme")).toBe("acme/app, pull requests into main, read through Acme's GitHub connection.");
     expect(repoNotListedWords("acme/app", "Acme")).toBe("This copy's source repo, acme/app, isn't on any of Acme's GitHub connections. Add it in Settings › Connections to read its pull requests.");
     expect(readyFromWords("Tuesday 11 May at 08:00")).toBe("Ready from Tuesday 11 May at 08:00. It runs then.");
+    expect(writtenAlreadyWords("2027-W18")).toBe("The week of 3 May is written already.");
     expect(homeLostWords("not_owner", { who: "Nina", orgName: "Acme" })).toBe("Pick where the retro writes again: Nina is no longer an owner of Acme.");
     // A name ending in s takes the apostrophe alone.
     expect(pickHomeLabel("Hearth Bakeries")).toBe("Write it into Hearth Bakeries' Work");

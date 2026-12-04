@@ -66,7 +66,8 @@ export default function WeeklyRetroHelp() {
         <strong>Set it up.</strong> Open <Open href="/admin/account/loops">Settings › Loops</Open> and press{" "}
         <strong>Write it into Acme&apos;s Work</strong>, which names your organisation. Only an owner of that organisation who runs
         the copy can pick it. To read the week sooner once it is ready, press <strong>{RETRO_PANEL_COPY.runNow}</strong>: it
-        runs within about 10 minutes.
+        runs within about 10 minutes. Before Tuesday the panel says when the week is ready, and once the week is written it says
+        so.
       </P>
 
       <H2 id="who-sees">Who sees what</H2>

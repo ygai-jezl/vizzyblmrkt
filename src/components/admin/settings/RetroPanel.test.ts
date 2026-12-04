@@ -61,13 +61,24 @@ describe("the Weekly retro panel", () => {
 
   it("set: where it writes, Run it now, Next, Last with the Log, the repo with Change branch, and what it reads", () => {
     const html = draw(set);
-    for (const text of ["Writes into Acme&#x27;s Work, picked by Nina on 1 Mar.", "Runs within 10 minutes.", "Tuesday 18 May at 08:00 (Europe/London).", "with 16 lines and 3 suggestions.", "acme/app, pull requests into main"]) {
+    for (const text of ["Writes into Acme&#x27;s Work, picked by Nina on 1 Mar.", "Tuesday 18 May at 08:00 (Europe/London).", "with 16 lines and 3 suggestions.", "acme/app, pull requests into main"]) {
       expect(html, text).toContain(text);
     }
     expect(controls(html).map((c) => c.text)).toEqual(["Run it now", "Open in the Log", "Change branch"]);
     expect(html).toContain('href="/admin/work/log?day=2027-05-11"');
     expect(html).toContain("Vizzy across brands: not read yet");
     expect(html).toContain("border-dashed");
+  });
+
+  it("says when it runs only from the server's words: nothing before Run it now, once after it, and never beside Ready from", () => {
+    expect(draw(set)).not.toContain("Runs within 10 minutes.");
+    const soon = draw({ ...set, home: { ...set.home!, pending: "Runs within 10 minutes." } });
+    expect(soon.split("Runs within 10 minutes.").length - 1).toBe(1);
+    const early = draw({ ...set, home: { ...set.home!, pending: "Ready from Tuesday 11 May at 08:00. It runs then." } });
+    expect(early).toContain("Ready from Tuesday 11 May at 08:00. It runs then.");
+    expect(early).not.toContain("Runs within 10 minutes.");
+    // Run it now once the week is written: it says so instead.
+    expect(draw(set, { notice: "The week of 3 May is written already." })).toContain("The week of 3 May is written already.");
   });
 
   it("changes the branch in place, with a hint for working it out", () => {

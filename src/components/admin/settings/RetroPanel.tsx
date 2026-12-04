@@ -7,7 +7,7 @@ import { AlertTriangle, CheckCircle2, Clock, Repeat2 } from "lucide-react";
 import { api } from "@/components/admin/connect/api";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import type { RetroPanelView } from "@/lib/loops/retro/panel";
-import { RETRO_PANEL_COPY as C } from "@/lib/loops/retro/words";
+import { RETRO_PANEL_COPY as C, writtenAlreadyWords } from "@/lib/loops/retro/words";
 
 /**
  * Settings › Loops' Weekly retro panel (LOOPS_RETRO_ENABLED, learning loops step 6), at the top of
@@ -35,18 +35,23 @@ export function RetroPanel({ view }: { view: RetroPanelView }) {
   const router = useRouter();
   const [busy, setBusy] = useState<Action["action"] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [branch, setBranch] = useState(view.home?.repo?.branch ?? "");
 
   async function send(body: Action): Promise<boolean> {
     setBusy(body.action);
     setError(null);
+    setNotice(null);
     const r = await api("/api/admin/loops/retro", { method: "POST", body: JSON.stringify(body) });
     setBusy(null);
     if (!r.ok) {
       setError(retroErrorText(r.data));
       return false;
     }
+    // Run it now once the week is written already: nothing is due, so the panel says so.
+    const d = (r.data ?? {}) as { written?: unknown; week?: unknown };
+    if (body.action === "run_now" && d.written === true && typeof d.week === "string") setNotice(writtenAlreadyWords(d.week));
     router.refresh();
     return true;
   }
@@ -55,7 +60,7 @@ export function RetroPanel({ view }: { view: RetroPanelView }) {
     if (await send({ action: "set_branch", branch: branch.trim() || null })) setEditing(false);
   };
 
-  return <RetroPanelBody view={view} busy={busy} error={error} editing={editing} branch={branch} onSend={(b) => void send(b)} onEdit={setEditing} onBranch={setBranch} onSaveBranch={saveBranch} />;
+  return <RetroPanelBody view={view} busy={busy} error={error} notice={notice} editing={editing} branch={branch} onSend={(b) => void send(b)} onEdit={setEditing} onBranch={setBranch} onSaveBranch={saveBranch} />;
 }
 
 /** The panel as drawn, for a given state: the page's own and the tests'. */
@@ -63,6 +68,7 @@ export function RetroPanelBody({
   view,
   busy = null,
   error = null,
+  notice = null,
   editing = false,
   branch = "",
   onSend = () => {},
@@ -73,6 +79,8 @@ export function RetroPanelBody({
   view: RetroPanelView;
   busy?: Action["action"] | null;
   error?: string | null;
+  /** What Run it now answered when there was nothing to run: the week is written already. */
+  notice?: string | null;
   editing?: boolean;
   branch?: string;
   onSend?: (body: Action) => void;
@@ -96,7 +104,6 @@ export function RetroPanelBody({
             <Button tone="primary" disabled={busy !== null} onClick={() => onSend({ action: "run_now" })}>
               {busy === "run_now" ? C.asking : C.runNow}
             </Button>
-            <span className="text-xs text-neutral-500">{C.runsSoon}</span>
           </div>
         ) : null}
       </div>
@@ -127,6 +134,12 @@ export function RetroPanelBody({
 
       {h ? (
         <>
+          {notice ? (
+            <p role="status" className="flex items-start gap-1.5 text-sm text-neutral-700 dark:text-neutral-300">
+              <CheckCircle2 size={14} aria-hidden className="mt-0.5 shrink-0" />
+              {notice}
+            </p>
+          ) : null}
           {h.pending ? (
             <p role="status" className="flex items-start gap-1.5 text-sm text-neutral-700 dark:text-neutral-300">
               <Clock size={14} aria-hidden className="mt-0.5 shrink-0" />

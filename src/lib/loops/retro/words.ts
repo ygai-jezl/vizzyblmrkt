@@ -590,6 +590,9 @@ export function repoReadWords(repo: string, branch: string | null, brandName: st
 export const repoNotListedWords = (repo: string, orgName: string): string =>
   `This copy's source repo, ${repo}, isn't on any of ${possessive(orgName)} GitHub connections. Add it in Settings › Connections to read its pull requests.`;
 
+/** Run it now once the last closed week is written: "The week of 3 May is written already." */
+export const writtenAlreadyWords = (week: string): string => `The ${weekOfWords(week)} is written already.`;
+
 /** Run it now before the week is ready: "Ready from Tuesday 11 May at 08:00. It runs then." */
 export const readyFromWords = (when: string): string => `Ready from ${when}. It runs then.`;
 

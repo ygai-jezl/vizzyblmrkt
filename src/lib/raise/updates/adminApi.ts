@@ -87,16 +87,20 @@ export interface UpdatesOverview {
   canAdmin: boolean;
 }
 
-export async function overviewFromRequest(ctx: TenantContext, deps: UpdatesApiDeps = {}): Promise<Response> {
+/** The Updates tab: the list's link and counts, and every update, newest first. */
+export async function loadOverview(ctx: TenantContext, deps: UpdatesApiDeps = {}): Promise<UpdatesOverview> {
   const [list, updates] = await Promise.all([findList(ctx, deps.db), listAllUpdates(ctx, deps)]);
   const people = list ? await listPeople(ctx, list.id, deps.db) : null;
   const origin = deps.origin || platformOrigin();
-  const body: UpdatesOverview = {
+  return {
     list: list && people ? { id: list.id, url: listPageUrl(ctx, list.id, origin), confirmed: people.confirmed.length, waiting: people.waiting, unsubscribed: people.unsubscribed } : null,
     updates: updates.map(summaryOf),
     canAdmin: ctx.role === "admin",
   };
-  return json(body);
+}
+
+export async function overviewFromRequest(ctx: TenantContext, deps: UpdatesApiDeps = {}): Promise<Response> {
+  return json(await loadOverview(ctx, deps));
 }
 
 /** Set up updates: the brand's private list and its page. Admins only; a second press finds the first. */

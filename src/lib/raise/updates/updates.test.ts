@@ -274,7 +274,7 @@ describe("sending", () => {
     vi.stubEnv("RAISE_UPDATES_ENABLED", "true");
     expect(await processRaiseUpdateJob(ACME, ann, db, { send, loadTenant: async () => tenant })).toBe("done");
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0]![0]).toMatchObject({ to: "su_ann@example.com", subject: "Acme, November 2026", tags: ["raise-update", `update-${u.id}`] });
+    expect((send.mock.calls[0] as unknown[])[0]).toMatchObject({ to: "su_ann@example.com", subject: "Acme, November 2026", tags: ["raise-update", `update-${u.id}`] });
     db.seed("signups", "su_bo", { ...db.raw("signups", "su_bo"), unsubscribedAt: "2026-11-27T00:00:00.000Z" });
     expect(await processRaiseUpdateJob(ACME, bo, db, { send, loadTenant: async () => tenant })).toBe("done");
     expect(send).toHaveBeenCalledTimes(1);
@@ -287,7 +287,7 @@ describe("sending", () => {
     const r = await sendTestUpdate({ ...ACME, email: "founder@example.com" } as never, u, { db, loadTenant: async () => tenant, send });
     expect(r).toEqual({ ok: true, value: { to: "founder@example.com" } });
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0]![0]).toMatchObject({ to: "founder@example.com", subject: "[Test] Acme, November 2026" });
+    expect((send.mock.calls[0] as unknown[])[0]).toMatchObject({ to: "founder@example.com", subject: "[Test] Acme, November 2026" });
     expect(db.dump("email_jobs")).toEqual([]);
     expect(await sendTestUpdate(ACME, u, { db, send })).toMatchObject({ ok: false, error: "no_email_on_account" });
   });

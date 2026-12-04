@@ -134,7 +134,7 @@ describe("/api/admin/raise/updates", () => {
     const t = await test.POST(req(`/${id}/test`, "POST"), params(id));
     expect(await t.json()).toEqual({ ok: true, to: "founder@example.com" });
     expect(mail.sendEmail).toHaveBeenCalledTimes(1);
-    expect(mail.sendEmail.mock.calls[0]![0]).toMatchObject({ to: "founder@example.com" });
+    expect((mail.sendEmail.mock.calls[0] as unknown[])[0]).toMatchObject({ to: "founder@example.com" });
 
     const current = (await (await one.GET(req(`/${id}`, "GET"), params(id))).json()).update.version;
     const sent = await send.POST(req(`/${id}/send`, "POST", { baseVersion: current }), params(id));

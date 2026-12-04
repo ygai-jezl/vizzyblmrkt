@@ -138,10 +138,11 @@ def _canvas(state: "dict | None", payload: dict, fallback: str) -> dict:
     status_code, body_text = _post(base + CANVAS_PATH, token, payload)
     body = _json(body_text)
     if 200 <= status_code < 300 and body.get("ok"):
+        # No link of its own: the chat shows the card (with its link) under the reply, so Vizzy
+        # never writes the form's address into its answer.
         return {
             "status": body.get("status") or "success",
             "id": body.get("id"),
-            "url": body.get("url"),
             "card": body.get("card"),
             "warnings": body.get("warnings") or [],
             "message": body.get("summary") or "Done.",

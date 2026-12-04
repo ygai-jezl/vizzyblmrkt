@@ -285,7 +285,8 @@ describe("observing the copy", () => {
     const later = await observeCopy(day(31), { facts: facts(), readEnv, write, switchNames: ["WORK_ENABLED"] });
     expect(Object.keys(later.copy.switches)).toEqual(["WORK_ENABLED"]);
 
-    // Full: the name asked longest ago goes first, never one a task asked about lately.
+    // Full: a name new to the copy never pushes out one a task asked about within 30 days, so one
+    // organisation's new names can't drop another's. It is kept once the name asked longest ago leaves.
     const many = Array.from({ length: MAX_COPY_SWITCHES }, (_, i) => `FEATURE_${i}_ENABLED`);
     const full = new FakeFirestore();
     const fullWrite: typeof writeDeliveryCopy = (id, plan) => writeDeliveryCopy(id, plan, full);
@@ -293,7 +294,12 @@ describe("observing the copy", () => {
     await observeCopy(day(5), { facts: facts(), readEnv, write: fullWrite, switchNames: many.slice(1) });
     const one = await observeCopy(day(6), { facts: facts(), readEnv, write: fullWrite, switchNames: ["WORK_ENABLED"] });
     expect(Object.keys(one.copy.switches)).toHaveLength(MAX_COPY_SWITCHES);
-    expect(one.copy.switches[many[0]!]).toBeUndefined();
-    expect(many.slice(1).every((n) => one.copy.switches[n])).toBe(true);
+    expect(one.copy.switches.WORK_ENABLED).toBeUndefined();
+    expect(many.every((n) => one.copy.switches[n])).toBe(true);
+    // A name kept and asked again stays ahead of the rest, and a new one takes the place of one aged out.
+    const aged = await observeCopy(day(31), { facts: facts(), readEnv, write: fullWrite, switchNames: ["WORK_ENABLED", many[1]!] });
+    expect(aged.copy.switches[many[0]!]).toBeUndefined();
+    expect(aged.copy.switches.WORK_ENABLED).toMatchObject({ on: true, askedAt: day(31).toISOString() });
+    expect(aged.copy.switches[many[1]!]).toMatchObject({ askedAt: day(31).toISOString() });
   });
 });

@@ -266,12 +266,36 @@ describe("a run", () => {
     expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toContain("off_for_users");
   });
 
+  it("asks this copy about switch names only from tasks whose pull request here the brand's own App has read, at most 50 an organisation a run", async () => {
+    // Hearth Bakery links this copy's repo by name with switches, though its install doesn't list it: never asked.
+    await addTask({
+      organisationId: HEARTH_ORG,
+      brandId: HEARTH,
+      addedFrom: HEARTH,
+      region: "asia",
+      typedLinks: [PR(118, "acme/yougrow"), { kind: "switch", name: "OVEN_TIMERS_ENABLED" }],
+    });
+    // Lumen names 63 switches over 7 tasks: asked once their pull requests were read, 50 of them.
+    for (let i = 0; i < 7; i += 1) {
+      gh.pulls.set(`acme/yougrow#${400 + i}`, openPull());
+      const names = Array.from({ length: 9 }, (_, k): TypedLink => ({ kind: "switch", name: `PART_${i}_${k}_ENABLED` }));
+      await addTask({ typedLinks: [PR(400 + i), ...names] });
+    }
+    const switches = () => Object.keys((control.raw("delivery_copy", "local") as { switches: Record<string, unknown> }).switches);
+    await lane();
+    expect(switches()).toEqual([]);
+    await lane({ now: () => new Date(NOW.getTime() + 10 * 60_000) });
+    expect(switches()).toHaveLength(50);
+    expect(switches().every((n) => n.startsWith("PART_"))).toBe(true);
+  });
+
   it("keeps switch readings in this copy only for names that tasks linking this copy's own repo ask about", async () => {
     gh.pulls.set("hearth/ovens#5", openPull("Oven timers"));
     await addTask({ typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }] });
     // Another brand's own product names its own switch: the line never reads it here, so the copy doesn't keep it.
     await addTask({ organisationId: HEARTH_ORG, brandId: HEARTH, addedFrom: HEARTH, region: "asia", typedLinks: [PR(5, "hearth/ovens"), { kind: "switch", name: "OVEN_TIMERS_ENABLED" }] });
     await lane();
+    await lane({ now: () => new Date(NOW.getTime() + 10 * 60_000) });
     expect(Object.keys((control.raw("delivery_copy", "local") as { switches: Record<string, unknown> }).switches)).toEqual(["SHARED_NOTEBOOKS_ENABLED"]);
   });
 

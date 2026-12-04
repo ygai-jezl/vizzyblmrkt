@@ -92,7 +92,7 @@ import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, wat
  *   than 30 days ago, or after a fault), and within a day for a closed one or a merged one still
  *   watched, while the line keeps its title: a line that stops never reads what it owes.
  * - Its own record of the switch names this copy keeps (recorded through observeCopy itself): those
- *   a due task asked about within 30 days. And the two readings rule from what each lane run read,
+ *   a due task whose pull request the line has read asked about within 30 days. And the two readings rule from what each lane run read,
  *   never from the count: a value this copy keeps changes only on two readings in a row of it (on
  *   leaves once two in a row aren't on, the latest counting), on only on a reading of the commit it
  *   counts, and a first reading counts on only where the build of that commit lists the switch.
@@ -1672,9 +1672,10 @@ function worldChange(s: State, e: WorldEv, at: number): State {
  */
 function recordRun(s: State, at: number, problems: Problem[], build = s.world.deployed, due = true): State {
   // The names the run's due tasks ask about: the task's, while it is due and links a pull request
-  // (all in this copy's own repo). By the oracle's own record, this copy keeps a name 30 days from
-  // the last run a task asked about it, listed by the build or not.
-  const asked = due && s.world.order.length ? s.world.named : [];
+  // (all in this copy's own repo) the line has read. By the oracle's own record, this copy keeps a
+  // name 30 days from the last run a task asked about it, listed by the build or not.
+  const read = s.world.order.some((i) => (s.task.delivery?.prs.find((p) => p.key === KEYS[i])?.state ?? null) !== null);
+  const asked = due && read ? s.world.named : [];
   const askedAt: Record<string, number> = {};
   for (const [n, t] of Object.entries(s.askedAt)) if (at - t <= NAME_KEEP_MS) askedAt[n] = t;
   for (const n of asked) askedAt[n] = at;

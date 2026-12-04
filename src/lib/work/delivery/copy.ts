@@ -11,8 +11,9 @@ import { COPY_FROM, COPY_SWITCH_KEEP_MS, MAX_COPY_SWITCHES, type CopySwitch, typ
  * A switch is read by name only when the build's own apphosting.yaml lists it (BUILD_SWITCHES), so
  * a name a task gives, such as a secret's, is never looked up: it reads not_here. The copy keeps a
  * name its build doesn't list as not here (null), so a build that adds or drops a switch counts it
- * on two readings, as the commit it comes with. It keeps only names that tasks linking this copy's
- * own repo ask about, each for 30 days from when one last did.
+ * on two readings, as the commit it comes with. It keeps only names that tasks whose pull request in
+ * this copy's own repo the line has read ask about, each for 30 days from when one last did, never
+ * dropping one for a name new to it.
  */
 
 export type CopyFrom = (typeof COPY_FROM)[number];
@@ -303,8 +304,9 @@ export interface ObserveDeps {
  * Read the copy once for a lane run and record it, in one transaction: the commit, the switches
  * tasks ask about and those it keeps (a name the build doesn't list is kept as not here, never
  * read), the App's delivery reads, and when the lane ran. A name is kept 30 days from the last run
- * a task asked about it, and at most 200 are: the asked ones first, then those asked latest, so a
- * name a line still reads is never dropped for one no task needs.
+ * a task asked about it, and at most 200 are: those it keeps that this run asks about first, then
+ * the rest it keeps by when last asked, then names new to it, so a name a line still reads is never
+ * dropped for one no task needs, nor for a new one (which reads live until there is room).
  */
 export async function observeCopy(now: Date, deps: ObserveDeps = {}): Promise<CopyStep> {
   const facts = deps.facts ?? buildFacts();
@@ -314,11 +316,12 @@ export async function observeCopy(now: Date, deps: ObserveDeps = {}): Promise<Co
   await write(deps.id ?? copyDocId(), (current) => {
     const asked = [...new Set(deps.switchNames ?? [])].filter((n) => SWITCH.test(n));
     const since = new Date(now.getTime() - COPY_SWITCH_KEEP_MS).toISOString();
+    const keeps = (n: string) => current?.switches[n] !== undefined;
     const kept = Object.entries(current?.switches ?? {})
       .filter(([n, s]) => SWITCH.test(n) && !asked.includes(n) && (s.askedAt === undefined || s.askedAt >= since))
       .sort(([, a], [, b]) => (b.askedAt ?? "").localeCompare(a.askedAt ?? ""))
       .map(([n]) => n);
-    const names = [...asked, ...kept].slice(0, MAX_COPY_SWITCHES);
+    const names = [...asked.filter(keeps), ...kept, ...asked.filter((n) => !keeps(n))].slice(0, MAX_COPY_SWITCHES);
     const switches = Object.fromEntries(names.map((n) => [n, facts.switches.has(n) ? readEnv(n) === "true" : null]));
     out.step = nextCopy(current, { commit: facts.commit, repo: facts.repo, branch: facts.branch, from: facts.from, switches, asked, appReads: deps.appReads }, now);
     return out.step.copy;

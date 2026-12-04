@@ -53,9 +53,10 @@ import { checksDue, compareDue, DELIVERY_CADENCE, isOwnPr, nextDelivery, pullDue
  * 4. The due tasks: 100 a page, at most 3 pages a region, oldest first. A stored task that doesn't
  *    parse is put off a day by id, so it never holds the front of the queue.
  * 5. This copy, read once and recorded (copy.ts): its commit, and the switches named by the due
- *    tasks that link a pull request in this copy's own repo (each name kept 30 days from when a task
- *    last asked about it). A record that answers with an error may have gone through, so the run
- *    reads the document again and reads this copy as it holds it then.
+ *    tasks whose pull request in this copy's own repo the line has read through the brand's own App,
+ *    at most 50 an organisation a run (each name kept 30 days from when a task last asked about it,
+ *    and never in place of one a task asked about since). A record that answers with an error may
+ *    have gone through, so the run reads the document again and reads this copy as it holds it then.
  * 6. Each pull request's connection: the task's brand, or for a whole business task the brand it was
  *    added from, then its organisation's brands. A brand is used only when its Work is kept under
  *    the task's organisation (brandWorkHome), it isn't suspended, and its GitHub App connection's
@@ -95,6 +96,8 @@ export const DELIVERY_LANE = {
   ORG_PRS: 10,
   /** Failed reads written a run. */
   FAILED_WRITES: 200,
+  /** Switch names one organisation's due tasks ask this copy about, a run. */
+  ORG_SWITCH_NAMES: 50,
   /** Installations read at once. */
   AT_ONCE: 4,
   /** No task starts with less than this left. */
@@ -697,11 +700,18 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   due.sort((a, b) => cmp(a.deliveryNextAt ?? "", b.deliveryNextAt ?? "") || cmp(a.id, b.id));
 
   // This copy, recorded once: the switches the due tasks name, and the seed cursors with it. Only a
-  // task that links a pull request in this copy's own repo has its switches read here (switchesOf),
-  // so another product's switch names are never kept.
-  const switchNames = due
-    .filter((t) => t.typedLinks.some((l) => l.kind === "pull_request" && isOwnPr(l, run.copy)))
-    .flatMap((t) => t.typedLinks.flatMap((l) => (l.kind === "switch" && l.name ? [l.name] : [])));
+  // task whose pull request in this copy's own repo the line has read through the brand's own App
+  // has its switches read here (switchesOf), so another product's switch names, or a link's name
+  // alone, are never asked about, and one organisation asks about at most 50 a run.
+  const named = new Map<string, Set<string>>();
+  for (const t of due) {
+    const read = t.typedLinks.some((l) => l.kind === "pull_request" && isOwnPr(l, run.copy) && (t.delivery?.prs.find((p) => p.key === typedLinkKey(l))?.state ?? null) !== null);
+    if (!read) continue;
+    const names = named.get(t.organisationId) ?? new Set<string>();
+    for (const l of t.typedLinks) if (l.kind === "switch" && l.name && names.size < DELIVERY_LANE.ORG_SWITCH_NAMES) names.add(l.name);
+    named.set(t.organisationId, names);
+  }
+  const switchNames = [...named.values()].flatMap((names) => [...names]);
   try {
     const step = await observeCopy(now, {
       facts,

@@ -91,11 +91,13 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    upload keeps. A new commit or switch value counts once two lane runs see it, and the values a
    run reads when the lane comes back (decision 7) are a baseline. A switch the build's
    `apphosting.yaml` doesn't list reads not here, one more value: the copy keeps every switch
-   named by tasks that link a pull request in its own repo (the only ones whose switches the line
-   reads), listed or not and never read unlisted, so a build that adds or drops one moves it on two
-   readings too, and an instance still on the build before never flips it. Each name is kept 30
-   days from when a task last asked about it, and at most 200 are, those asked longest ago dropped
-   first. A switch counts
+   named by tasks whose pull request in its own repo the line has read through the brand's own App
+   (the only ones whose switches it reads), at most 50 an organisation a run, listed or not and
+   never read unlisted, so a build that adds or drops one moves it on two readings too, and an
+   instance still on the build before never flips it. Each name is kept 30 days from when a task
+   last asked about it, and at most 200 are: a name new to the copy never takes the place of one a
+   task asked about within 30 days, so one organisation's names can't push out another's, and it
+   reads live from a build of the counted commit until there is room. A switch counts
    on only on a reading of the commit counted with it, so on always comes from a build that lists
    it, and on leaves once two readings in a row aren't on. A name is first kept only from a run of
    the counted commit: a build of another (a rollout's first reading, or an instance still on the

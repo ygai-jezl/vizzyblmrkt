@@ -63,7 +63,11 @@ import {
  *   at all reads no task (lane.ts), as no run recorded the copy it would read. A read the lane
  *   comes back with is resumedAt itself, so it moves from no base, and it reads this copy as that
  *   return counts it: the build's commit and switches as they are, never the document's count from
- *   before the gap.
+ *   before the gap. One that no run records (Check now, or a run that couldn't record the copy:
+ *   LineCopy.unrecorded) is no base either: it sets no seenAt, so a move is evidence only from what
+ *   the run that records the return, or a read after it, saw whole. Check now just after that run
+ *   started, on an instance of another build than the run's, comes later than the return the run
+ *   records, and never counts this copy as the run does.
  *   Seen whole (seenAt): GitHub answered all the line needs, or there was nothing to ask, and where
  *   the code is was said for the commit this copy runs. One not merged (open, a draft, or closed)
  *   needs only its pull, read that run; a merged one its merge commit's checks while due and a compare with that
@@ -197,6 +201,13 @@ export interface LineCopy {
    * as a base; every copy document the lane writes sets it.
    */
   resumedAt: string | null;
+  /**
+   * This read is a return to the lane that no run recorded (lane.ts lineCopyOf: Check now, or a run
+   * that couldn't record this copy, while its document can't show the lane ran within the day). It
+   * moves from no base and is none: it sets no seenAt, so a move is evidence only from what the run
+   * that records the return, or a read after it, saw whole, however much later this read was.
+   */
+  unrecorded?: true;
 }
 
 /**
@@ -380,8 +391,8 @@ export function checksDue(
  *   can't say: the pull request is merged, so the step may reach Merged, or stay where it was above
  *   that, never move into In this copy or On for users.
  */
-function capOf(pr: Pick<DeliveryPr, "here" | "state" | "seenAt">, copy: Pick<LineCopy, "commit">, at: string, was: DeliveryStep | null): DeliveryStep | null | undefined {
-  if (pr.state === "closed" && pr.seenAt !== at) return was;
+function capOf(pr: Pick<DeliveryPr, "here" | "state">, whole: boolean, copy: Pick<LineCopy, "commit">, was: DeliveryStep | null): DeliveryStep | null | undefined {
+  if (pr.state === "closed" && !whole) return was;
   if (pr.here?.state === "here" && (pr.here.why !== undefined || pr.here.comparedWith !== copy.commit)) return rankOf(was) > rankOf("merged") ? was : "merged";
   return undefined;
 }
@@ -644,8 +655,12 @@ function asksGitHub(link: PrLink, prev: DeliveryPr | undefined, copy: LineCopy, 
   return !prev || pullDue(prev) || checksDue(prev, now) !== null || compareDue(link, prev, copy, now, watch) !== null;
 }
 
-/** One pull request after this run, with the rows its moves write, and whether it was read from a base. */
-function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput, planned: LineWatch): { pr: DeliveryPr; rows: NewDeliveryRow[]; base: boolean } {
+/**
+ * One pull request after this run, with the rows its moves write, whether it was read from a base,
+ * and whether this run saw it whole (seenWhole), which sets its seenAt unless the read is a return
+ * no run recorded (LineCopy.unrecorded).
+ */
+function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | undefined, input: LineInput, planned: LineWatch): { pr: DeliveryPr; rows: NewDeliveryRow[]; base: boolean; whole: boolean } {
   const at = input.now.toISOString();
   const key = typedLinkKey(link);
   // Rows only for a move from a base: none until it is seen whole, for the first time or the first time since the gap.
@@ -657,8 +672,9 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
     // Not read this run: only what this copy says moves (where the code is when this copy's commit is unknown).
     const here = hereAfter(link, pr, undefined, input.copy, at);
     const next = here === pr.here ? pr : { ...pr, here };
-    if (seenWhole(link, next, undefined, asked, input.copy)) next.seenAt = at;
-    return { pr: next, rows, base };
+    const whole = seenWhole(link, next, undefined, asked, input.copy);
+    if (whole && !input.copy.unrecorded) next.seenAt = at;
+    return { pr: next, rows, base, whole };
   }
   // Access is back, as far as YouGrow can tell without GitHub: the wait it named is over.
   if (fetched.reached && !pr.read.ok && (ENDS_WITHOUT_GITHUB.has(pr.read.why) || (pr.read.why === "permission" && fetched.reached.accepted === true))) {
@@ -704,7 +720,8 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
 
   pr.here = hereAfter(link, pr, fetched.here, input.copy, at);
   if (got) pr.readAt = at;
-  if (seenWhole(link, pr, fetched, asked, input.copy)) pr.seenAt = at;
+  const whole = seenWhole(link, pr, fetched, asked, input.copy);
+  if (whole && !input.copy.unrecorded) pr.seenAt = at;
 
   if (fetched.failed) {
     pr.read = failedRead(prev?.read, fetched.failed, at);
@@ -736,7 +753,7 @@ function nextPr(link: PrLink, prev: DeliveryPr | undefined, fetched: PrFetch | u
       });
     }
   }
-  return { pr, rows, base };
+  return { pr, rows, base, whole };
 }
 
 /**
@@ -817,6 +834,8 @@ export function nextDelivery(input: LineInput): LineOutcome {
 
   const rows: NewDeliveryRow[] = [];
   const prs: DeliveryPr[] = [];
+  // The pull requests this run saw whole, by key.
+  const whole = new Set<string>();
   // What the reads were planned from: the task's line as stored.
   const planned = watchOf(task);
   // Every linked pull request was a base: the line this run moves from was read whole since the lane came back.
@@ -829,6 +848,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
     const prev = current?.prs.find((p) => p.key === key);
     const fetched = input.reads.get(key);
     const n = nextPr(link, prev, fetched, input, planned);
+    if (n.whole) whole.add(key);
     if (!n.base) {
       everyBase = false;
       if (prev) heldNotBase = true;
@@ -855,7 +875,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
   // request not seen closed this run holds the step where it was: it may be open, or a draft, again.
   const was = current?.step ?? null;
   const cap = prs.reduce<DeliveryStep | null | undefined>((a, p) => {
-    const c = capOf(p, copy, at, was);
+    const c = capOf(p, whole.has(p.key), copy, was);
     return c === undefined || (a !== undefined && rankOf(a) <= rankOf(c)) ? a : c;
   }, undefined);
   const held = cap !== undefined && rankOf(step) > rankOf(cap);
@@ -937,7 +957,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
   for (const link of links) {
     const pr = prs.find((p) => p.key === typedLinkKey(link));
     // A closed pull request not seen closed this run that held the step is read at the next run.
-    let n = prNextAt(link, pr, watch, copy, now, finished, held && pr?.state === "closed" && pr.seenAt !== at);
+    let n = prNextAt(link, pr, watch, copy, now, finished, held && pr?.state === "closed" && !whole.has(pr.key));
     const slow = input.reads.get(typedLinkKey(link))?.slowDownUntil ?? null;
     if (n !== null && slow !== null) n = later(n, slow);
     if (n !== null && (nextAt === null || n < nextAt)) nextAt = n;

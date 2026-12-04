@@ -191,7 +191,11 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    it reads this copy as that return counts it: the build's commit and switches as they are, never
    the document's count from before the gap. So what it sees whole was seen against what the lane
    counts from its return, and a rollout or a switch changed while the lane was stopped is never a
-   move from it.
+   move from it. A return no run records (Check now, or a run that couldn't record the copy) is no
+   base either: it sets no `seenAt`, so a move is evidence only from what the run that records the
+   return, or a read after it, saw whole. Check now just after that run started comes later than
+   the return it records, and an instance of another build (mid rollout) counts this copy
+   otherwise, so what it read is never a base.
    While the lane never stopped, any reading seen whole since is a base. The task's due time plays
    no part.
    - A pull request's rows need its own reading to be a base. Until it is seen whole (for the first
@@ -330,8 +334,8 @@ copy's own repo, with the build's repo as the fallback.
 - Check now with no copy document (the document lost, or never written, and no run has recorded
   it since) writes no row and moves no check, even for a move made while the lane ran: it can't
   tell a gap from none. It reads this copy's commit and switches from the build as they are, not
-  counted on two readings; the run that records the document again comes back later than it, so
-  nothing it read is a base. What it compared holds for the build's commit only, so it never makes
+  counted on two readings, and sets no `seenAt`, so nothing it read is a base, even just after the
+  start of the run that records the document again. What it compared holds for the build's commit only, so it never makes
   On for users for the commit the count names. A copy read that fails reads nothing: the lane's
   run (when it can't record this copy either) reads no task, and Check now answers with the line
   as it is, so an outage of the control database stops the line until it is back.

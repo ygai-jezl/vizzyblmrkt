@@ -181,7 +181,9 @@ export function switchHeldBack(name: string): boolean {
  * this copy as that run counts it, the build's commit and switches as they are, never the
  * document's older count. So what it sees whole was seen against the commit and switches the lane
  * counts from its return, and a rollout or a switch changed while the lane was stopped is never a
- * move from it. A switch the document doesn't keep yet is read live only from a build of the commit
+ * move from it. No run records that return (unrecorded): its reads set no seenAt, so none is a base
+ * for a later run, though Check now may come just after the start of the run that records the
+ * return, served by an instance of another build. A switch the document doesn't keep yet is read live only from a build of the commit
  * it counts: an instance on any other build (a rollout's new one before its second reading, or one
  * still on the build before) can't say (null), as its build says nothing of that commit's, and the
  * line writes nothing until a read that can (nextDelivery).
@@ -199,6 +201,7 @@ export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, now: Da
     },
     heldBack,
     resumedAt: counted ? (counted.resumedAt ?? null) : now.toISOString(),
+    ...(counted ? {} : { unrecorded: true as const }),
   };
 }
 

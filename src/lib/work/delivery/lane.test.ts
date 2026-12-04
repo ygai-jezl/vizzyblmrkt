@@ -580,6 +580,35 @@ describe("a run", () => {
     expect(stored(t).check).toEqual(check);
   });
 
+  it("never moves from what Check now read on another build just before the first run back recorded this copy", async () => {
+    const t = await addTask({ typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }] });
+    // Only the new build's commit holds the merge.
+    const OLD = "f".repeat(40);
+    const NEW = "d".repeat(40);
+    gh.compare = (_base, head) => (head === NEW ? { status: "ahead", ahead_by: 3, behind_by: 0 } : { status: "behind", ahead_by: 0, behind_by: 2 });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "in_review" });
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    // Three days on, mid rollout: the lane's first run back starts on an instance still on OLD, and
+    // Check now, two seconds later on one already on NEW, reads this copy before the run records it.
+    const back = new Date(NOW.getTime() + 3 * 24 * 3_600_000);
+    const now = await readTaskNow({ ...stored(t), id: t.id }, { deadlineMs: Date.now() + 8_000, tool: "check_now" }, deps({ now: () => new Date(back.getTime() + 2_000), facts: { ...FACTS, commit: NEW } }));
+    expect(now.recorded).toMatchObject({ ok: true });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    // The run records OLD as it comes back, and the runs after read the line against it until NEW counts.
+    const runs = (from: number, to: number, commit: string) => {
+      const out: Array<() => Promise<unknown>> = [];
+      for (let k = from; k <= to; k += 1) out.push(() => lane({ now: () => new Date(back.getTime() + k * 10 * 60_000), facts: { ...FACTS, commit } }));
+      return out;
+    };
+    for (const r of [...runs(0, 6, OLD), ...runs(7, 12, NEW)]) await r();
+    expect(control.raw("delivery_copy", "local")).toMatchObject({ commit: NEW, resumedAt: back.toISOString() });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", prs: [{ here: { state: "here", comparedWith: NEW } }] });
+    // The code never left: the line moves from OLD's baseline once NEW counts, as with no Check now.
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toEqual(["in_this_copy", "on_for_users"]);
+  });
+
   it("reads a rollout made while the lane was stopped as a baseline after a first run back whose copy write went through but answered with an error", async () => {
     const { t, check, rolled, back } = await mergedNotHere();
     vi.spyOn(console, "warn").mockImplementation(() => {});

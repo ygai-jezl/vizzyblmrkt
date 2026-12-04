@@ -88,8 +88,8 @@ import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, wat
  *   for Check now); asked when not due fails too. Such a read reads the pull of one not merged, never
  *   by pullDue: when the line never had one, every run while open or a draft on a task not finished
  *   30 days ago, and otherwise at once for Check now, when not read whole since the lane came back
- *   (Check now's read in the gap counts once the run it overlaps comes back, at that run's start), and
- *   a day after GitHub last answered its pull. Such a read has a merged pull request's merge checks as the world has them at its first
+ *   (Check now's read in the gap never counts, though it comes after the start of the run it
+ *   overlaps: no run recorded the return it read), and a day after GitHub last answered its pull. Such a read has a merged pull request's merge checks as the world has them at its first
  *   merged reading and within the day of the merge. Every write's next read comes within a minute
  *   for an open pull request or a draft after a read that met no fault (a day on a task Done more
  *   than 30 days ago, or after a fault), and within a day for a closed one or a merged one still
@@ -168,7 +168,9 @@ import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, wat
  *   code last seen here is compared with each commit whatever its age.
  * - Builds whose apphosting.yaml lists different switches: a rollout that adds S2 (a feature's
  *   switch arriving with its code), a rollback that drops it, and a lane run or Check now served by
- *   an instance still on the build before the last rollout or rollback, as during any rollout; S2
+ *   an instance still on the build before the last rollout or rollback, as during any rollout, also
+ *   Check now just as a lane run starts with one of them on that instance and the other on the
+ *   build deployed (Check now's read in a gap is a return no run records, so it is no base); S2
  *   named on the task while this copy reads a build other than the commit it counts (a rollout's
  *   first reading, or that instance).
  * - Time with the lane running and the task not read: an hour, so a compare's wait to be asked
@@ -420,7 +422,7 @@ type Ev =
   | { t: "unsure" }
   | { t: "lost" }
   | { t: "checkNow"; lost?: true; fault?: Fault; before?: true }
-  | { t: "overlap" }
+  | { t: "overlap"; before?: "now" | "run" }
   | { t: "race"; x: GitHubEv | null }
   | { t: "edit"; x: WorldEv }
   | { t: "retry" };
@@ -502,7 +504,7 @@ function label(e: Ev, w: World): string {
     case "checkNow":
       return `${e.lost ? "Check now whose copy read fails (it reads nothing)" : "Check now"}${e.before ? ` served by an instance still on ${COMMIT_NAMES[w.before ?? 0]}` : ""}${faultWords(e.fault ?? null)}`;
     case "overlap":
-      return "Check now as a lane run starts";
+      return `Check now as a lane run starts${e.before === "now" ? `, Check now served by an instance still on ${COMMIT_NAMES[w.before ?? 0]}` : e.before === "run" ? `, the run on an instance still on ${COMMIT_NAMES[w.before ?? 0]}` : ""}`;
     case "race":
       return `a lane run's write lands after Check now's${e.x ? `, ${label(e.x, w)} between their reads` : ""}`;
     case "edit":
@@ -1151,8 +1153,6 @@ interface State {
   twice: readonly boolean[];
   /** When GitHub last answered each pull request's pull (a 304 too), by the oracle's own record: its daily read is a day from then. */
   lastPull: ReadonlyArray<number | null>;
-  /** When the oracle last saw each pull request whole, in any phase. */
-  wholeAt: ReadonlyArray<number | null>;
   /** The world and this copy as counted at the last write, when its read met no fault: a hold ends at the next such read with neither changed. */
   settled: { world: World; view: string } | null;
   /** When a lane run last recorded a switch name a task asked about: this copy keeps it 30 days from then. */
@@ -1225,7 +1225,6 @@ function initial(world: World, check: WorkCheck | null): State {
     retryAt: [null, null],
     twice: [false, false],
     lastPull: [null, null],
-    wholeAt: [null, null],
     settled: null,
     askedAt: {},
     aged: [],
@@ -1409,6 +1408,9 @@ const COVERS = [
   "a transaction run again after its first try wrote",
   "a compare that couldn't say twice for one commit left until its day is over",
   "a compare that couldn't say twice for one commit asked again once its day is over",
+  "a read whole that the lane comes back with and no run records, left no base",
+  "Check now overlapping a lane run, one of them served by an instance still on the build before",
+  "(a) Check now overlapping the lane's first run back on another build than the run's",
 ] as const;
 type Cover = (typeof COVERS)[number];
 const cover = new Map<Cover, number>();
@@ -1824,10 +1826,14 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
     }
   }
 
-  // The model reads seen whole as the line does.
+  // The model reads seen whole as the line does, and a read the lane comes back with that no run
+  // records (with no copy document, or in a gap) as no base: it sets no seenAt, by the oracle's own
+  // phase and never the line's.
+  const unrecorded = blind || phase === "inGap";
   for (const i of linked) {
     const next = prOf(nextD, i);
-    if (next && (next.seenAt === iso(now)) !== whole[i]) fail("model", "seen whole differs from the line's seenAt", `#${NUMS[i]} whole ${whole[i]}, seenAt ${next.seenAt ?? "none"}`);
+    if (unrecorded && whole[i]) reach("a read whole that the lane comes back with and no run records, left no base");
+    if (next && (next.seenAt === iso(now)) !== (whole[i] && !unrecorded)) fail("model", "seen whole differs from the line's seenAt", `#${NUMS[i]} whole ${whole[i]}${unrecorded ? ", a return no run records" : ""}, seenAt ${next.seenAt ?? "none"}`);
   }
   return problems;
 }
@@ -2075,12 +2081,12 @@ function readWrite(
   now: number,
   fam: Family,
   problems: Problem[],
-  opts: { fault?: Fault | null; etags?: boolean; checkNow?: true; given?: { reads: Reads; world: World }; backBefore?: true } = {},
+  opts: { fault?: Fault | null; etags?: boolean; checkNow?: true; given?: { reads: Reads; world: World } } = {},
 ): State | null {
-  // What it saw whole is read back once the lane is back: a read after the lane came back, or Check
-  // now during the gap whose read comes after the lane run it overlaps began (backBefore), as that
-  // run's return is no later than this read, and counts this copy as this read did (the build as it is).
-  const readsBack = s.phase === "normal" || opts.backBefore === true;
+  // What it saw whole is read back once the lane is back: a read after the lane came back. Check now
+  // during the gap never is, though it comes after the start of the lane run it overlaps: no run
+  // recorded the return it read, and the instance serving it may count this copy otherwise.
+  const readsBack = s.phase === "normal";
   // The task as the write finds it: a person may have edited it since the reads were planned.
   const linked = linkedOf(s.world, fam);
   const task = taskOf(s, fam);
@@ -2132,7 +2138,6 @@ function readWrite(
   const retryAt = [...s.retryAt];
   const twice = [...s.twice];
   const lastPull = [...s.lastPull];
-  const wholeAt = [...s.wholeAt];
   const countedAt = COMMITS.indexOf(rc.counted.commit);
   for (let i = 0; i < 2; i += 1) {
     if (!linked.includes(i)) {
@@ -2147,11 +2152,9 @@ function readWrite(
       retryAt[i] = null;
       twice[i] = false;
       lastPull[i] = null;
-      wholeAt[i] = null;
       continue;
     }
     if (r.saw[i]!.includes("state")) lastPull[i] = now;
-    if (r.whole[i]) wholeAt[i] = now;
     // A compare that couldn't say is asked again an hour on, then a day on while it can't say for
     // that commit; one that says ends the wait.
     const k = r.unsaidWith[i] ?? null;
@@ -2211,7 +2214,6 @@ function readWrite(
     retryAt,
     twice,
     lastPull,
-    wholeAt,
     settled: !opts.given && !opts.fault ? { world: s.world, view: viewKeyOf(rc.view) } : null,
     ledger,
     swOff,
@@ -2270,17 +2272,33 @@ function step(s0: State, e: Ev, fam: Family): Outcome | null {
 
   if (e.t === "overlap") {
     // Check now reads this copy just after a lane run starts, before the run records it, and writes
-    // first; the run then records this copy and reads the line Check now wrote.
+    // first; the run then records this copy and reads the line Check now wrote. Mid rollout, one of
+    // them may be served by an instance still on the build before (before).
     const tC = at + OVERLAP_MS;
     let st: State = { ...s, tags: plus(s.tags, TAG_OVERLAP), last: e };
     if (refused(st, tC)) return null;
+    const before = st.world.before;
+    const nowBuild = e.before === "now" ? before! : st.world.deployed;
+    const runBuild = e.before === "run" ? before! : st.world.deployed;
+    // An instance still on the build before serves users too: a switch its build doesn't have on is
+    // off for them, since the line was last written, as its read's write finds it.
+    const onBefore = (x: State, tag: string): State => {
+      const swOff = Object.fromEntries([S1, S2].map((n) => [n, x.swOff[n] === true || readIn(x.world, before!, n) !== "on"]));
+      return { ...x, tags: plus(x.tags, tag), swOff, onRec: buildDiffers(x.world, before!) ? movedForUsers(x.onRec) : x.onRec };
+    };
+    if (e.before) {
+      reach("Check now overlapping a lane run, one of them served by an instance still on the build before");
+      if (st.phase === "inGap") reach("(a) Check now overlapping the lane's first run back on another build than the run's");
+    }
     if (st.phase === "inGap") reach("(a) Check now overlapping the lane's first run back, reading this copy before the run records it");
-    st = traced(st, "Check now as a lane run starts: it reads this copy before the run records it, and writes first");
-    const afterC = readWrite(st, copyRead(st, tC, st.copy, problems), tC, fam, problems, { checkNow: true, ...(st.phase === "inGap" ? { backBefore: true as const } : {}) })!;
-    const rec0 = recordRun(traced(afterC, "that lane run records this copy and reads the line Check now wrote"), at, problems);
-    // A copy started afresh comes back with the run, at its start: Check now's read, later, is read whole since then.
-    const rec = rec0.epoch === afterC.epoch ? rec0 : { ...rec0, lastClean: rec0.lastClean.map((x, i) => (afterC.wholeAt[i] === tC ? rec0.epoch : x)) };
-    const next = readWrite(rec, recordedRead(rec, at), at, fam, problems)!;
+    if (e.before === "now") st = onBefore(st, TAG_BLIP_NOW);
+    const on = (build: number) => (build === st.world.deployed ? "" : ` on an instance still on ${COMMIT_NAMES[build]}`);
+    st = traced(st, `Check now as a lane run starts${on(nowBuild)}: it reads this copy before the run records it, and writes first`);
+    const afterC = readWrite(st, copyRead(st, tC, st.copy, problems, nowBuild), tC, fam, problems, { checkNow: true })!;
+    // A copy started afresh comes back with the run too, at its start: Check now's read, later, still read a return no run recorded.
+    const afterB = e.before === "run" ? onBefore(afterC, TAG_BLIP) : afterC;
+    const rec = recordRun(traced(afterB, `that lane run${on(runBuild)} records this copy and reads the line Check now wrote`), at, problems, runBuild);
+    const next = readWrite(rec, recordedRead(rec, at, runBuild), at, fam, problems)!;
     return { next: { ...next, now: tC }, problems };
   }
 
@@ -2730,7 +2748,7 @@ function eventsFor(s: State, setup: Setup, left: number): Ev[] {
     reads.push({ t: "retry" });
   }
   if (fam.edits) for (const x of worldEvents(s.world, fam)) if (EDIT_KINDS.has(x.t)) reads.push({ t: "edit", x });
-  if (fam.blips && s.world.before !== null && s.world.before !== s.world.deployed) reads.push({ t: "blip" }, { t: "checkNow", before: true });
+  if (fam.blips && s.world.before !== null && s.world.before !== s.world.deployed) reads.push({ t: "blip" }, { t: "checkNow", before: true }, { t: "overlap", before: "now" }, { t: "overlap", before: "run" });
   const faults = leaf && linked.length === 1 ? leafFaults(setup.faults) : setup.faults;
   const nowFaults = leaf && linked.length === 1 ? leafFaults(setup.nowFaults ?? []) : (setup.nowFaults ?? []);
   for (const i of linked) for (const f of faults) reads.push({ t: "run", fault: { pr: i, ...f } });

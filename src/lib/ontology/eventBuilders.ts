@@ -1,7 +1,16 @@
 import { EventWriteSchema, type EventWrite } from "@/lib/types/ontologyEvent";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import type { ConsentPurpose, ConsentState } from "./consent";
-import { subjectKey, type EventActor, type EventSubject, type FieldChangeSource, type FieldObject } from "./events";
+import {
+  LIST_STAGE_FIELD,
+  subjectKey,
+  type EventActor,
+  type EventSubject,
+  type FieldChangeSource,
+  type FieldObject,
+  type ListAddedProperties,
+  type ListRemovedProperties,
+} from "./events";
 import type { ContactPersonId } from "./person";
 
 /**
@@ -148,3 +157,113 @@ export function consentRecordedEvent(a: ConsentRecordedArgs): EventWrite {
     properties: { purpose: a.purpose, state, how: a.how, note: a.note, recordedBy: a.recordedBy, agreedAt: a.agreedAt },
   });
 }
+
+// --- Lists (piece E) ----------------------------------------------------------------------------
+
+/** A list entry's record: its person (personId set) or its company, and the list and entry in refs. */
+export interface ListEntryRef {
+  object: "person" | "company";
+  recordId: string;
+  listId: string;
+  entryId: string;
+}
+
+function listSubject(e: ListEntryRef): { subject: EventSubject; personId: ContactPersonId | null } {
+  return e.object === "person"
+    ? { subject: { type: "person", id: e.recordId }, personId: e.recordId as ContactPersonId }
+    : { subject: { type: "company", id: e.recordId }, personId: null };
+}
+
+export interface ListAddedArgs {
+  entry: ListEntryRef;
+  stage: string;
+  how: ListAddedProperties["how"];
+  actor: EventActor;
+  at: string;
+  agentActionId?: AgentActionId | null;
+  key?: string;
+}
+
+/**
+ * A record joined a list, at a stage. The default key is the entry and the moment, so a retried add
+ * writes it once, and a record removed and added again later gets a row of its own.
+ */
+export function listAddedEvent(a: ListAddedArgs): EventWrite {
+  const at = canonical(a.at);
+  const { subject, personId } = listSubject(a.entry);
+  const properties: ListAddedProperties = { object: a.entry.object, stage: a.stage, how: a.how };
+  return checked({
+    key: a.key ?? `list_added|${a.entry.entryId}|${at}`,
+    kind: "record.list_added",
+    at,
+    subject,
+    personId,
+    agentActionId: a.agentActionId ?? null,
+    source: { system: a.agentActionId ? "agent" : "app" },
+    actor: a.actor,
+    refs: { listId: a.entry.listId, entryId: a.entry.entryId },
+    properties: properties as unknown as Record<string, unknown>,
+  });
+}
+
+export interface ListRemovedArgs {
+  entry: ListEntryRef;
+  was: Omit<ListRemovedProperties, "object">;
+  actor: EventActor;
+  at: string;
+  key?: string;
+}
+
+/** A record left a list. Its stage and values before stay on the row, so Undo can put them back. */
+export function listRemovedEvent(a: ListRemovedArgs): EventWrite {
+  const at = canonical(a.at);
+  const { subject, personId } = listSubject(a.entry);
+  const properties: ListRemovedProperties = { object: a.entry.object, ...a.was };
+  return checked({
+    key: a.key ?? `list_removed|${a.entry.entryId}|${at}`,
+    kind: "record.list_removed",
+    at,
+    subject,
+    personId,
+    source: { system: "app" },
+    actor: a.actor,
+    refs: { listId: a.entry.listId, entryId: a.entry.entryId },
+    properties: properties as unknown as Record<string, unknown>,
+  });
+}
+
+export interface ListFieldChangedArgs {
+  entry: ListEntryRef;
+  /** The list's stage (LIST_STAGE_FIELD) or one of the list's own fields. */
+  fieldId: string;
+  before: unknown;
+  after: unknown;
+  source: FieldChangeSource;
+  actor: EventActor;
+  at: string;
+  agentActionId?: AgentActionId | null;
+  key?: string;
+  nonce?: () => string;
+}
+
+/** A move between a list's stages, or a change to one of a list's own values, on the record's subject. */
+export function listFieldChangedEvent(a: ListFieldChangedArgs): EventWrite {
+  const { subject, personId } = listSubject(a.entry);
+  const nonce = a.nonce ?? (() => globalThis.crypto.randomUUID());
+  const write = fieldChangedEvent({
+    subject,
+    personId,
+    fieldId: a.fieldId,
+    object: a.entry.object,
+    before: a.before,
+    after: a.after,
+    source: a.source,
+    actor: a.actor,
+    at: a.at,
+    agentActionId: a.agentActionId ?? null,
+    key: a.key ?? `list_field|${a.entry.entryId}|${a.fieldId}|${nonce()}`,
+  });
+  return checked({ ...write, refs: { listId: a.entry.listId, entryId: a.entry.entryId } });
+}
+
+export { LIST_STAGE_FIELD };

@@ -161,6 +161,7 @@ const SETTINGS_NAME: Record<SettingsSubject, string> = {
   "fields:company": "Company fields",
   "connections:shared": "Shared connections",
   "views:person": "Team views",
+  lists: "Lists",
 };
 
 /** What a settings subject is called in History. */

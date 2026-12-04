@@ -6,6 +6,9 @@ import { personIdOf, personKeyOf, PRODUCT_USER_KEY_PREFIX } from "./personSync";
 import { readFieldList } from "./fieldList";
 import { labelledValues } from "./fields";
 import { themesForExport } from "@/lib/voiceInsights/themeRecords";
+import { readListsSetting } from "@/lib/lists/definitions";
+import type { ListEntry } from "@/lib/types/list";
+import type { RecordField } from "@/lib/types/recordField";
 
 /**
  * Everything YouGrow holds about one product user, as the stored documents — for
@@ -135,6 +138,44 @@ export async function exportPerson(
   };
 }
 
+/** The most of a person's list entries one export reads. */
+const LIST_ENTRIES_READ = 500;
+
+/**
+ * A record's list entries (piece E), whatever LISTS_ENABLED says: each list's name, the stage's label,
+ * when and how they were added, and their values labelled, with an archived list or field marked.
+ * Equality only (personId or companyId), so no composite index. Read with the brand's lists once.
+ */
+export async function listsForExport(
+  ctx: TenantContext,
+  by: { personId: string } | { companyId: string },
+  db?: FirestoreLike,
+): Promise<{ lists: Array<Record<string, unknown>>; full: boolean }> {
+  const repo = forTenant(ctx, db);
+  const entries: ListEntry[] = await repo.listEntries.find({ where: [["personId" in by ? "personId" : "companyId", "==", "personId" in by ? by.personId : by.companyId]], limit: LIST_ENTRIES_READ });
+  if (!entries.length) return { lists: [], full: false };
+  const { items } = await readListsSetting(ctx, db);
+  const byKey = new Map(items.map((l) => [l.key, l]));
+  const lists = entries
+    .sort((a, b) => a.addedAt.localeCompare(b.addedAt))
+    .map((e) => {
+      const list = byKey.get(e.listId);
+      const stage = list?.stage?.options?.find((s) => s.id === e.stage);
+      return {
+        list: list?.label ?? "A list that is gone",
+        listId: e.listId,
+        ...(list?.archivedAt ? { listArchived: true } : {}),
+        stage: stage?.label ?? "A stage no longer in use",
+        ...(stage?.archivedAt ? { stageArchived: true } : {}),
+        inStageSince: e.stageAt,
+        addedAt: e.addedAt,
+        how: e.how,
+        values: labelledValues((list?.fields ?? []) as RecordField[], e.values),
+      };
+    });
+  return { lists, full: entries.length >= LIST_ENTRIES_READ };
+}
+
 export const WHOLE_PERSON_EXPORT_FORMAT = "yougrow.whole-person";
 
 /** A sign-up's confirmation token works like a password for its link: never in a file. */
@@ -146,8 +187,8 @@ const SIGNUP_SECRET = new Set(["verificationToken"]);
  * waitlist journey progress, their opt-outs, and each product user's own export (the
  * ones the record links and any with their address), and their event history and agent actions
  * (each row once: one already in a product's section is not repeated), and their field values
- * with each field's label, archived ones marked, and the voice chat themes that hold one of their
- * sign-ups (ADR-0032). What "Erase everywhere"
+ * with each field's label, archived ones marked, the voice chat themes that hold one of their
+ * sign-ups (ADR-0032), and the lists they are in (piece E). What "Erase everywhere"
  * deletes (src/lib/crm/eraseWorker.ts): a store added to one belongs in the other.
  */
 export async function exportWholePerson(
@@ -185,11 +226,13 @@ export async function exportWholePerson(
   const moves = new Map([...movesTo, ...movesFrom].map((m) => [m.id, m]));
   const productUserIds = new Set([...(contact.products ?? []).map((p) => p.productUserId), ...sameAddress.filter((u) => u.status === "active").map((u) => u.id)]);
   const limit = (section: Section) => deps.limits?.[section] ?? EXPORT_LIMITS[section];
-  const [products, history, fieldList] = await Promise.all([
+  const [products, history, fieldList, inLists] = await Promise.all([
     Promise.all([...productUserIds].map((id) => exportPerson(ctx, id, deps))),
     historyBy(repo, [["personId", contact.id]], limit),
     // Their field values with each field's label, archived ones marked, whatever AUDIENCE_FIELDS_ENABLED says.
     contact.fields && Object.keys(contact.fields).length ? readFieldList(ctx, "person", deps.db) : Promise.resolve(null),
+    // Their list entries, whatever LISTS_ENABLED says.
+    listsForExport(ctx, { personId: contact.id }, deps.db),
   ]);
   const productDocs = products.flatMap((r) => (r.found ? [r.document] : []));
   // Each row once: one already in a product's section stays there.
@@ -204,6 +247,7 @@ export async function exportWholePerson(
     ...(movesTo.length >= EXPORT_LIMITS.moves || movesFrom.length >= EXPORT_LIMITS.moves ? ["moves"] : []),
     ...(history.full.events ? ["events"] : []),
     ...(history.full.agentActions ? ["agentActions"] : []),
+    ...(inLists.full ? ["lists"] : []),
   ];
   const complete = productDocs.every((d) => d.complete === true) && full.length === 0;
   const { searchTokens: _tokens, ...person } = plain(contact);
@@ -218,6 +262,7 @@ export async function exportWholePerson(
       ...(full.length ? { truncated: Object.fromEntries(full.map((name) => [name, "this section reached its limit: there may be more"])) } : {}),
       person,
       fields: fieldList ? labelledValues(fieldList.items, contact.fields) : [],
+      lists: inLists.lists,
       signups: [...signups.values()].map((s) => Object.fromEntries(Object.entries(plain(s)).filter(([k]) => !SIGNUP_SECRET.has(k)))),
       launchEmails: launchEmails.map(plain),
       launchEmailSends: launchEmailSends.map(plain),

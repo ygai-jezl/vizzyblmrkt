@@ -2694,20 +2694,47 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "list",
     name: "List",
     description:
-      "Records in a process with their own fields and stages, such as investors or beta testers. Joining one never adds consent. People added by hand can be emailed only while their recorded agreement stands; withdrawing it is in piece B.",
+      "Records in a process with their own stages and fields (LISTS_ENABLED): beta testers, conference contacts, wholesale accounts or event partners, people or companies, fixed once made. Every list of a brand is one item of the settings subject lists, kept in the settings log, archived and never removed, with its stages (each with a role: not started, in play, won or out) and its own fields from People's twelve types; a field's type is fixed. Caps: 50 in use and 200 in all a brand, under 200 KB. An entry is one record in one list, with its stage, when it entered it, its own values, and when and how it was added; its id is a hash of the brand, the list and the record, so a record is in a list once. Joining a list never adds marketing consent, and no email goes to a list. The investor and funding board stays on People fields until it moves into a list with the round.",
     place: "customers",
-    status: "planned",
+    status: "built",
     madeBy: [],
-    plannedIn: "E",
     home: "brand",
     personal: "people",
-    stores: [],
-    links: [{ to: "person", via: "list entries", many: true }],
-    events: [],
-    erase: { gap: "planned: piece E erases and exports list entries with the person" },
-    export: { gap: "planned: piece E erases and exports list entries with the person" },
+    stores: [
+      side("list_definitions", "src/lib/tenant/settingsLog.ts", {
+        note: "every list of the brand, as the `lists` setting: one document per brand, id from settingsDocId, one item per list (its id `lst_...`, name, what it is for, people or companies, stages with their roles, its own fields, the starting point it came from, version, and who made, changed or archived it by user id), archived and never removed, written only with its settings version; caps 50 in use, 200 in all, under 200 KB, one list under 12 KB",
+      }),
+      regional(
+        "list_entries",
+        "one record in one list, id `le_` and a hash of the brand, the list and the record: its person or company id, stage, stageAt, the list's own values by field id, addedAt, addedBy (ids only) and how; written only by src/lib/tenant/listEntries.ts with its events in one transaction, read through forTenant(ctx).listEntries; no time to live: kept until it is removed, or its person or company is erased",
+      ),
+    ],
+    links: [
+      { to: "person", via: "list_entries.personId", many: true },
+      { to: "company", via: "list_entries.companyId", many: true },
+      { to: "settings_version", via: "subject lists, one version per save of any list", many: true },
+      { to: "member", via: "createdBy, changedBy and archivedBy on a list, and addedBy on an entry", many: true },
+      { to: "ontology_event", via: "record.list_added, record.list_removed and record.field_changed on the record's own subject, with refs {listId, entryId}", many: true },
+    ],
+    events: ["record.list_added", "record.list_removed", "record.field_changed"],
+    erase: {
+      paths: [
+        { ...CONTACT_ERASE, when: "their entries by their person id, at the start and again just before the contact goes, whatever any switch says" },
+        { ...CONTACT_ERASE, when: "a company's entries, when the company has no contacts left" },
+        { fn: "removeCompany", file: "src/lib/crm/companyRemove.ts", trigger: "brand", when: "Remove company on a company with no people: its entries go first" },
+        { fn: "forgetGonePersonHistory", file: "src/lib/ontology/erase.ts", trigger: "product_user", when: "the person goes with their last product user: their entries go with their history" },
+      ],
+      gaps: [
+        "a list is archived, never deleted, and a team member's user id in createdBy, changedBy, archivedBy or addedBy stays an id when they leave",
+        "an archived list field's values stay on its entries until the entry is removed or its record erased; erasing them after 30 days is a later piece",
+      ],
+    },
+    export: {
+      paths: [{ ...EXPORT_PERSON, when: `${ONE_VIEW}: each list's name, the stage's label, when and how they were added, and their values labelled, archived lists marked (listsForExport), whatever LISTS_ENABLED says` }],
+      gaps: ["team member ids stay as ids, with no export by team member; a company's entries are read by listsForExport but no company export exists yet"],
+    },
     search: { none: PEOPLE_WORDS },
-    numbers: { none: planned("piece E") },
+    numbers: { gap: "counts per list and stage reach Vizzy with get_lists, which comes with Vizzy reading lists" },
   },
   {
     id: "group",

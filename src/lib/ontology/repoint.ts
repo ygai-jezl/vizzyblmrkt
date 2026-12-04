@@ -1,4 +1,4 @@
-import { forTenant, moveRecordFieldValues, repointHistoryPage, type HistoryStore } from "@/lib/tenant";
+import { forTenant, moveListEntries, moveRecordFieldValues, repointHistoryPage, type HistoryStore } from "@/lib/tenant";
 import { personIdOf, personKeyOf, syncPersonSafe } from "@/lib/audience/personSync";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { EmailJob } from "@/lib/types/emailJob";
@@ -28,7 +28,10 @@ import { personIdForProductUser } from "./personRef";
  * Before the walk, the team's field values follow them: from each person their pending moves left
  * behind onto the person they are now, through the one field writer (moveRecordFieldValues), and
  * a record that leaves empty is synced again, so one nothing else keeps goes as it would have
- * without values and its history follows in the walk. Running it again moves nothing twice.
+ * without values and its history follows in the walk. Their list entries (piece E) follow first,
+ * through the entries' one writer (moveListEntries): where they are already in a list as the person
+ * they are now, that entry keeps its stage and only its blank values are filled. Running it again
+ * moves nothing twice.
  *
  * A sync a product write couldn't make is made here first: the record left behind still looks
  * like someone in People while it owes one, and the new record may not exist yet. Values that
@@ -187,6 +190,8 @@ export async function processPersonRepointJob(
     const left = new Set<ContactPersonId>();
     for (const from of froms) {
       try {
+        // Their list entries first, whatever LISTS_ENABLED says: a record the values step leaves empty may go.
+        await moveListEntries(ctx, { from, to, nowIso: at }, { db });
         if (!(await moveFieldValuesFrom(from, to, at))) left.add(from);
       } catch (err) {
         left.add(from);

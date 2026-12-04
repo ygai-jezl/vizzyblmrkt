@@ -733,6 +733,24 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Lists and boards: lists of people or companies with their own stages and fields, a table and a
+  # board, In lists on a person, Add to list, the plan's lists allowance, History and search (needs
+  # AUDIENCE_FIELDS_ENABLED). Joining a list never adds consent, and no email goes to a list.
+  - variable: LISTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Vizzy drafts a list for an admin to save and proposes adds as one Review card (needs LISTS_ENABLED).
+  - variable: LISTS_VIZZY_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Lists read with a person's Work key over API v2 and MCP, never a name or an address (needs
+  # LISTS_ENABLED and WORK_KEYS_ENABLED).
+  - variable: LISTS_API_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Email style ==
   # A logo, name and colours on branded emails, then header options, themes, web fonts

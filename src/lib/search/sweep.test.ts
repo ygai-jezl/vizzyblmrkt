@@ -623,6 +623,27 @@ describe("a family turn that runs out of time (4 Dec addendum)", () => {
     expect(new Set([...first, ...second])).toEqual(new Set(["ten_a", "ten_b"]));
   });
 
+  it("reads brands' notes for a few seconds at most, so many brands can't take the check's time (review)", async () => {
+    const many = [tenant("ten_granted", ["brand_search"]), ...Array.from({ length: 60 }, (_, i) => tenant(`ten_n${i}`))];
+    let tick: (ms: number) => void = () => undefined;
+    const reads = vi.fn();
+    // Each note read takes a second, as a read in a far region might.
+    const slow = (store: SearchStore): SearchStore => ({
+      ...store,
+      familyResume: async () => {
+        reads();
+        tick(1_000);
+        return null;
+      },
+    });
+    const s = setup(async () => ({ stubs: [], complete: new Set<SearchKind>() }), slow, async () => many as never[]);
+    tick = s.tick;
+    const r = await s.check(plainTurn + CHECK_MS);
+    expect(reads.mock.calls.length).toBeLessThan(10);
+    expect(r.swept).toBeGreaterThanOrEqual(1);
+    expect(s.reads.mock.calls.map(([c]) => c.tenantId)).toContain("ten_granted");
+  });
+
   it("drops the note of a carried on check that fails, so a brand that keeps failing waits for its turn", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { index, check, familyReads } = setup(async () => {

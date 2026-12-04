@@ -203,6 +203,13 @@ export const FAMILY_RESUMES = 6;
  */
 const NOTE_LIFE_MS = (FAMILY_RESUMES + 1) * TICK_MS * SWEEP_EVERY;
 
+/**
+ * The most time a check spends reading brands' notes, from its first read: a long list of brands
+ * (some in a far region) can't take the time the brands themselves need. A note not read counts as
+ * none this check.
+ */
+const NOTE_READS_MS = 5_000;
+
 /** Brands whose note (FamilyResume) is read at once, before a check plans its brands. */
 const RESUME_READS = 16;
 
@@ -299,7 +306,21 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
       return { resume: null, had: false };
     }
   };
-  const notes = family ? await mapLimit(tenants, RESUME_READS, noteOf) : tenants.map(() => ({ resume: null, had: false }));
+  // Within NOTE_READS_MS of the first read, and never into the time a brand needs: a note not read
+  // counts as none this check. Brands on their own turn first, then the rest from a place that
+  // moves each check, so a long list doesn't always leave out the same brands.
+  const checkNo = Math.floor(now / (TICK_MS * SWEEP_EVERY));
+  const notes = tenants.map((): { resume: FamilyResume | null; had: boolean } => ({ resume: null, had: false }));
+  if (family && tenants.length) {
+    const from = checkNo % tenants.length;
+    const order = [...tenants.keys()].map((k) => (k + from) % tenants.length);
+    const byTurn = [...order.filter((i) => isFamilyTurn(tenants[i]!.id, now)), ...order.filter((i) => !isFamilyTurn(tenants[i]!.id, now))];
+    const readFrom = clock();
+    await mapLimit(byTurn, RESUME_READS, async (i) => {
+      if (clock() - readFrom >= NOTE_READS_MS || opts.deadlineMs - clock() < MIN_LEFT_MS) return;
+      notes[i] = await noteOf(tenants[i]!);
+    });
+  }
   const all = tenants.flatMap((t, i) => {
     const granted = tenantMayUse(t, "brand_search");
     const ownTurn = isFamilyTurn(t.id, now);
@@ -311,7 +332,6 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
     // People kinds (voice chats) on the brand's own turn, whatever the family switch says.
     return [{ t, granted, onTurn, carried, resume, had, familyOnly: !granted, peopleNow: ownTurn }];
   });
-  const checkNo = Math.floor(now / (TICK_MS * SWEEP_EVERY));
   const offset = all.length ? checkNo % all.length : 0;
   const rotated = [...all.slice(offset), ...all.slice(0, offset)];
   // At most one turn carried on a check, the carried brands taking turns, and it runs after every

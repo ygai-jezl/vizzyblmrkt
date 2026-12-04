@@ -2,9 +2,21 @@ import { REGION_CONFIGS } from "@/lib/tenant/region";
 import type { DeclineWhy } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import { DELIVERY_WORDS, permissionLine } from "@/lib/work/delivery/words";
-import { DECLINE_WHY_LABEL } from "@/lib/work/screenWords";
+import { DECLINE_WHY_LABEL, possessive } from "@/lib/work/screenWords";
 import { LOOP_RULES } from "../registry";
-import { RETRO_LIMITS, type RetroCall, type RetroCardSignal, type RetroFollowUp, type RetroOutcomeRow, type RetroRead, type RetroRung, type RetroSource, type RetroValue } from "./types";
+import {
+  RETRO_LIMITS,
+  type RetroCall,
+  type RetroCardSignal,
+  type RetroFollowUp,
+  type RetroHomeLost,
+  type RetroIntent,
+  type RetroOutcomeRow,
+  type RetroRead,
+  type RetroRung,
+  type RetroSource,
+  type RetroValue,
+} from "./types";
 
 /**
  * The weekly retro's words (learning loops step 6): no model call, so every line is a template
@@ -168,9 +180,45 @@ export function stillOpenWords(n: number, allFromLastWeek: boolean): string {
   return `${plural(n, "suggestion", "suggestions")} ${from} still ${n === 1 ? "waits" : "wait"} in Review, so the retro suggests nothing new this week.`;
 }
 
+/** A card's intent, as its chip says it. */
+export const RETRO_INTENT_LABEL: Record<RetroIntent, string> = { fix: "Fix", enhance: "Enhance" };
+
+/** Where a card came from, as Review and the add page say it: "From the weekly retro of 3 May". */
+export const fromRetroWords = (week: string): string => `From the weekly retro of ${dayWords(weekMonday(week))}`;
+
+/** The cards' and the task page's words for the retro's evidence and where it points. */
+export const RETRO_CARD_COPY = {
+  /** Over a card's evidence in Review and on Edit then add. */
+  whySuggests: "Why the retro suggests it",
+  /** Over its evidence on the task it became, for the people who run the copy. */
+  whySuggested: "Why the retro suggested it",
+  openLoops: "Open the Loops section",
+  openWeek: "Open the week's retro",
+  /** Edit then add's header and line. */
+  newTask: "New task from the weekly retro",
+  keptBeside: "What the retro wrote is kept beside what you add.",
+  /** The measure picker marks the kind the retro proposes. */
+  suggests: "The retro suggests",
+  /** On the task page, over each field the person changed before adding. */
+  suggested: "What the retro suggested",
+  suggestedHint: "Each field you changed before adding, as the retro wrote it. Both versions are kept.",
+  /** History's first line on a task added from a card. */
+  historyWho: "Weekly retro",
+  historySuggested: "suggested it in Review",
+} as const;
+
+/** Edit then add, beside a changed title: "The retro wrote “Check a learning stall in the Loops section”. Both versions are kept." */
+export const retroWroteLine = (title: string): string => `The retro wrote “${title}”. Both versions are kept.`;
+
+/** Edit then add, for a whole business task: "Everyone who sees Acme's whole Work sees this task." */
+export const wholeWorkSeesLine = (orgName: string): string => `Everyone who sees ${possessive(orgName)} whole Work sees this task.`;
+
+/** After Add to Work on a card: "Added as #131." */
+export const retroAddedLine = (ref: number): string => `Added as #${ref}.`;
+
 /** What a card says before anyone adds it. */
 export const cardNotice = (orgName: string): string =>
-  `Once added, everyone who sees ${orgName}'s whole Work sees the title and description. The evidence from counts across brands stays with you.`;
+  `Once added, everyone who sees ${possessive(orgName)} whole Work sees the title and description. The evidence from counts across brands stays with you.`;
 
 // --- The Read line -----------------------------------------------------------------------------
 
@@ -231,8 +279,9 @@ export function readLineWords(read: RetroRead, o: { orgName: string; regions: nu
     const into = read.repo.branch ? `pull requests into ${read.repo.branch} in ${read.repo.path}` : `pull requests in ${read.repo.path}`;
     parts.push(o.merged === null ? into : `${into} (${o.merged} merged)`);
   }
-  const first = parts[0]!;
-  const said = `${first.charAt(0).toUpperCase()}${first.slice(1)}${parts.length > 1 ? `${parts.length > 2 ? ", " : " and "}${listWords(parts.slice(1))}` : ""}.`;
+  // As the mockup reads it: "A and B", and from three on "A, B, C, and D".
+  const all = parts.length > 2 ? `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}` : parts.join(" and ");
+  const said = `${all.charAt(0).toUpperCase()}${all.slice(1)}.`;
   return s.vizzy_fleet.state === "not_yet" ? `${said} Not read yet: Vizzy across brands.` : said;
 }
 
@@ -371,14 +420,14 @@ export function tookWords(outcomes: readonly Pick<RetroOutcomeRow, "outcome" | "
     n("expired") ? `${n("expired")} expired` : null,
     n("open") ? `${n("open")} still open` : null,
   ].filter((x): x is string => x !== null);
-  return `Last ${plural(weeks, "week", "weeks")}: ${listWords(parts)}.`;
+  return `Last ${plural(weeks, "week", "weeks")}: ${parts.join(", ")}.`;
 }
 
 /** "Declined share, last 8 weeks: 3 of 14." */
 export const declineShareWords = (d: { declined: number; of: number }): string => `Declined share, last 8 weeks: ${d.declined} of ${d.of}.`;
 
-/** "One edit: "Learning runs are behind" became "Spread Monday's runs"." */
-export const editedTitleWords = (before: string, after: string): string => `One edit: ${quoted(before)} became ${quoted(after)}.`;
+/** "One edit: “Learning runs are behind” became “Spread Monday's runs”.", as the mockup quotes titles. */
+export const editedTitleWords = (before: string, after: string): string => `One edit: “${before}” became “${after}”.`;
 
 // --- Follow ups and a task's check line --------------------------------------------------------
 
@@ -457,3 +506,102 @@ export const FOLLOW_WORDS = {
   workReads: (read: "better" | "same" | "worse" | "too_soon" | null, day: string | null) =>
     read ? `Work's check read it ${read === "too_soon" ? "Too soon to tell" : CALL_WORDS[read]}${day ? ` on ${dayWords(day)}` : ""}.` : day ? `Work's check is due ${dayWords(day)}.` : "Work's check reads it.",
 } as const;
+
+// --- Settings › Loops: the Weekly retro panel ---------------------------------------------------
+
+/** The panel's fixed words. */
+export const RETRO_PANEL_COPY = {
+  title: "Weekly retro",
+  intro: "Every Tuesday the weekly retro reads this copy's counts, your Work and your repo's pull requests, writes what it found in Work's Log, and suggests up to 3 tasks in Review.",
+  runNow: "Run it now",
+  asking: "Asking…",
+  runsSoon: "Runs within 10 minutes.",
+  next: "Next",
+  last: "Last",
+  repo: "Repo",
+  reads: "What it reads",
+  openInLog: "Open in the Log",
+  changeBranch: "Change branch",
+  branch: "Branch",
+  branchHint: "Leave it empty to read the branch most pull requests merge into.",
+  save: "Save",
+  saving: "Saving…",
+  cancel: "Cancel",
+  picking: "Picking…",
+  help: "How the weekly retro works",
+  /** What it reads, one chip each. */
+  readsFleet: "Counts across brands",
+  readsDelivery: "Work's delivery line",
+  readsRegistry: "The learning registry",
+  readsVizzyFleet: "Vizzy across brands: not read yet",
+} as const;
+
+/** The help page the panel links. */
+export const RETRO_HELP_HREF = "/help/weekly-retro";
+
+/** "Write it into Acme's Work": the button that picks where the retro writes. */
+export const pickHomeLabel = (orgName: string): string => `Write it into ${possessive(orgName)} Work`;
+
+/** Under it: who can pick, and who then sees the tasks. */
+export const pickHomeHint = (orgName: string): string =>
+  `Only an owner of ${orgName} who runs this copy can pick it. Everyone who sees ${possessive(orgName)} whole Work will see the tasks you add from it.`;
+
+/** "Writes into Acme's Work, picked by Nina on 1 Mar." */
+export const writesIntoWords = (orgName: string, by: string, day: string): string => `Writes into ${possessive(orgName)} Work, picked by ${by} on ${day}.`;
+
+/** "Tuesday 18 May at 08:00 (Europe/London)." */
+export const nextRunWords = (when: string, timeZone: string): string => `${when} (${timeZone}).`;
+
+/** The last closed week is ready but not written yet: the next lane run writes it. */
+export const nextRunSoonWords = (week: string): string => `The ${weekOfWords(week)}, within about 10 minutes.`;
+
+/** "Week of 3 May, written Tuesday 11 May at 08:04, with 16 lines and 3 suggestions." */
+export function lastRunWords(week: string, written: string, lines: number, suggestions: number): string {
+  return `Week of ${dayWords(weekMonday(week))}, written ${written}, with ${plural(lines, "line", "lines")} and ${plural(suggestions, "suggestion", "suggestions")}.`;
+}
+
+/** "acme/app, pull requests into main, read through Acme's GitHub connection." */
+export function repoReadWords(repo: string, branch: string | null, brandName: string): string {
+  const into = branch ? `pull requests into ${branch}` : "pull requests into the branch most of them merge into";
+  return `${repo}, ${into}, read through ${possessive(brandName)} GitHub connection.`;
+}
+
+/** The source repo isn't on a GitHub App connection of the home organisation's brands. */
+export const repoNotListedWords = (repo: string, orgName: string): string =>
+  `This copy's source repo, ${repo}, isn't on any of ${possessive(orgName)} GitHub connections. Add it in Settings › Connections to read its pull requests.`;
+
+/** Run it now before the week is ready: "Ready from Tuesday 11 May at 08:00. It runs then." */
+export const readyFromWords = (when: string): string => `Ready from ${when}. It runs then.`;
+
+/** A run that didn't finish, by its reason code, as the panel says it. */
+export function failureWords(reason: string): string {
+  if (reason.startsWith("deadline")) return "it ran out of time";
+  if (reason === "brands" || reason === "scope") return "the home organisation's brands couldn't be read";
+  if (reason === "entry_invalid") return "its entry didn't pass its own checks";
+  return "a database read or write failed";
+}
+
+/** "The last run didn't finish: a database read or write failed. It tries again at 14:10, at most 6 times a day." */
+export const failingWords = (reason: string, again: string): string =>
+  `The last run didn't finish: ${failureWords(reason)}. It tries again ${again}, at most ${LOOP_RULES.triesPerDay} times a day.`;
+
+/** After 3 UTC days in a row with a run that didn't finish. */
+export const failedDaysWords = (n: number): string => `No run has finished for ${n} days in a row.`;
+
+/**
+ * Why the home was lost: "Pick where the retro writes again: Nina is no longer an owner of Acme."
+ * `who` ("you" for the person reading) and `orgName` name the home that was lost, when they can be read.
+ */
+export function homeLostWords(reason: RetroHomeLost, o: { who: string | null; orgName: string | null }): string {
+  const why =
+    reason === "not_owner"
+      ? o.who && o.orgName
+        ? `${o.who} ${o.who === "you" ? "are" : "is"} no longer an owner of ${o.orgName}.`
+        : "the person who picked it is no longer an owner of its organisation."
+      : reason === "brand_moved"
+        ? "the brand moved to another organisation."
+        : reason === "not_operator"
+          ? "the person who picked it no longer runs this copy."
+          : "the brand it wrote into is suspended or gone.";
+  return `${RETRO_COPY.pickHomeAgain}: ${why}`;
+}

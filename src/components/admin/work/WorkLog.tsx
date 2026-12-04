@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, CalendarClock, GitCommitHorizontal, ListChecks, Scale, Sparkles } from "lucide-react";
+import { Bot, CalendarClock, EyeOff, GitCommitHorizontal, ListChecks, Repeat2, Scale, Sparkles } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import { Chip } from "@/components/admin/people/Chip";
 import { logLineOf } from "@/lib/work/form";
@@ -43,6 +43,8 @@ import { deliveryRowWords } from "@/lib/work/delivery/view";
 import type { LogDraft } from "@/lib/work/logDrafts";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import type { InFlightSession, LogAgents } from "@/lib/work/taskAgents";
+import { RETRO_COPY, RETRO_SECTIONS } from "@/lib/loops/retro/words";
+import { retroEntryView, RETRO_LOG_COPY, showAllWords, type RetroCardRow, type RetroEntryView, type RetroLineRow, type RetroTookBar } from "@/lib/work/retroView";
 import { workCall, workErrorText } from "./api";
 import { CheckActions } from "./CheckActions";
 
@@ -162,6 +164,9 @@ export function DraftRow({ d, me, names, timeZone, day, brandName }: { d: LogDra
  * With coding agents (K's Work slice, WORK_KEYS_ENABLED): every row names an agent by its key
  * ("Claude Code, with Nina's key"), a kept plan version's decision links to its plan page, a coding
  * session's workstream shows its live line, and Today lists the sessions not linked to a task yet.
+ *
+ * With the weekly retro on (LOOPS_RETRO_ENABLED), the people who run the copy see its entry on the
+ * day it was written, between In flight and Checks due (RetroEntry); nobody else's Log has it.
  */
 export function WorkLog({ screen }: { screen: LogScreen }) {
   const { day, me, names } = screen;
@@ -288,6 +293,8 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
             <p className="text-sm text-neutral-500">{today ? WORK_COPY.nothingInFlight : WORK_COPY.nothingInFlightPast}</p>
           )}
         </section>
+
+        {day.retro ? <RetroEntry view={retroEntryView(day.retro, { orgName: screen.name, me, names, timeZone: tz })} /> : null}
 
         <div className="grid gap-6 lg:grid-cols-2">
           {today ? (
@@ -422,6 +429,224 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
         </p>
       </div>
     </div>
+  );
+}
+
+const RETRO_TOOK_COLOUR: Record<RetroTookBar["key"], string> = { added: "bg-green-600", edited: "bg-sky-600", dismissed: "bg-amber-600", expired: "bg-neutral-400" };
+
+/** One of the retro entry's parts: its heading in small capitals, with a count when it has one. */
+function RetroPart({ id, title, count, children }: { id: string; title: string; count?: number; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="space-y-2 border-t border-neutral-200 pt-3 text-sm dark:border-neutral-800">
+      <h4 id={id} className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+        {title} {count !== undefined ? <span className="font-medium tabular-nums text-neutral-400">{count}</span> : null}
+      </h4>
+      {children}
+    </section>
+  );
+}
+
+/** A line of the entry, with the people it names and its state where that says more. */
+function RetroLineItem({ line, loops }: { line: RetroLineRow; loops: readonly string[] }) {
+  const text = (
+    <>
+      {line.words}
+      {line.who ? <span className="text-neutral-500"> · {line.who}</span> : null}
+      {line.tag ? (
+        <>
+          {" "}
+          <Chip tone="muted">{line.tag}</Chip>
+        </>
+      ) : null}
+    </>
+  );
+  if (!line.loops) return <li>{text}</li>;
+  // The Loops section's week in words opens under its line.
+  return (
+    <li>
+      <details>
+        <summary className="cursor-pointer">{text}</summary>
+        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-neutral-600 dark:text-neutral-300">
+          {loops.map((l, i) => (
+            <li key={i}>{l}</li>
+          ))}
+        </ul>
+      </details>
+    </li>
+  );
+}
+
+function RetroLines({ lines, loops }: { lines: readonly RetroLineRow[]; loops: readonly string[] }) {
+  return (
+    <ul className="list-disc space-y-1 pl-5 marker:text-neutral-400">
+      {lines.map((l) => (
+        <RetroLineItem key={l.key} line={l} loops={loops} />
+      ))}
+    </ul>
+  );
+}
+
+/** A card the retro suggested that week: its intent, title, what it saw, and its state now with where it is. */
+function RetroCardItem({ card }: { card: RetroCardRow }) {
+  return (
+    <li className="flex flex-wrap items-start gap-x-2.5 gap-y-1">
+      <Chip tone={card.intent === "fix" ? "amber" : "blue"}>{card.intentLabel}</Chip>
+      <span className="min-w-0 flex-1 basis-56">
+        <span className="font-medium">{card.title}</span>
+        {card.sub || card.loopsHref ? (
+          <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+            {card.sub}
+            {card.loopsHref ? (
+              <>
+                {card.sub ? " " : null}
+                <Link href={card.loopsHref} className={LINK}>
+                  {RETRO_LOG_COPY.openLoops}
+                </Link>
+              </>
+            ) : null}
+          </span>
+        ) : null}
+      </span>
+      <span className="flex shrink-0 items-center gap-2 text-xs text-neutral-500">
+        {card.state ? card.taskHref ? <Link href={card.taskHref} className={LINK}>{card.state}</Link> : <Chip tone="muted">{card.state}</Chip> : null}
+        {card.reviewHref ? (
+          <Link href={card.reviewHref} className={LINK}>
+            {RETRO_LOG_COPY.openInReview}
+          </Link>
+        ) : null}
+      </span>
+    </li>
+  );
+}
+
+/**
+ * The weekly retro's entry on the Log (LOOPS_RETRO_ENABLED, learning loops step 6), for the people
+ * who run the copy only: what it read, what it suggested and what became of each card, what waits
+ * for a slot or is in another region, Did it work, How the team took them, Also seen (the first 5,
+ * then Show all) and Resting. Every word was worked out when the entry was written; the people its
+ * lines name are named now.
+ */
+export function RetroEntry({ view }: { view: RetroEntryView }) {
+  const shown = view.seen.slice(0, RETRO_LOG_COPY.seenShown);
+  const more = view.seen.slice(RETRO_LOG_COPY.seenShown);
+  const tookTotal = view.took ? view.took.bar.reduce((n, b) => n + b.n, 0) : 0;
+  return (
+    <section aria-labelledby="wk-retro-h" className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+      <div className="flex items-start gap-2.5">
+        <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+          <Repeat2 size={14} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 id="wk-retro-h" className="text-sm font-semibold">
+            {view.title}
+          </h3>
+          <p className="mt-0.5 flex items-start gap-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+            <EyeOff size={12} aria-hidden className="mt-0.5 shrink-0" />
+            <span>
+              {view.written} {RETRO_COPY.operatorsOnly}
+            </span>
+          </p>
+        </div>
+        <span className="shrink-0 text-xs tabular-nums text-neutral-500">{view.time}</span>
+      </div>
+
+      <div className="space-y-1 rounded-md bg-neutral-50 px-3 py-2 text-sm text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
+        <p>
+          <b className="font-semibold text-neutral-800 dark:text-neutral-100">{RETRO_SECTIONS.read}:</b> {view.read}
+        </p>
+        {view.readNotes.map((n) => (
+          <p key={n}>{n}</p>
+        ))}
+        {view.settingsHref ? (
+          <p>
+            <Link href={view.settingsHref} className={LINK}>
+              {RETRO_LOG_COPY.openSettings}
+            </Link>
+          </p>
+        ) : null}
+      </div>
+      {view.first ? <p className="text-sm text-neutral-600 dark:text-neutral-300">{view.first}</p> : null}
+
+      <RetroPart id="wk-retro-sug" title={RETRO_SECTIONS.suggested} count={view.suggested.length}>
+        {view.suggested.length ? (
+          <ul className="space-y-2">
+            {view.suggested.map((c) => (
+              <RetroCardItem key={c.actionId} card={c} />
+            ))}
+          </ul>
+        ) : (
+          <p className="text-neutral-600 dark:text-neutral-300">{view.quiet}</p>
+        )}
+      </RetroPart>
+      {view.waiting.length ? (
+        <RetroPart id="wk-retro-wait" title={RETRO_SECTIONS.waiting}>
+          <RetroLines lines={view.waiting} loops={view.loops} />
+        </RetroPart>
+      ) : null}
+      {view.elsewhere.length ? (
+        <RetroPart id="wk-retro-away" title={RETRO_SECTIONS.elsewhere}>
+          <RetroLines lines={view.elsewhere} loops={view.loops} />
+        </RetroPart>
+      ) : null}
+      {view.followUps.length ? (
+        <RetroPart id="wk-retro-did" title={RETRO_SECTIONS.followUps}>
+          <ul className="list-disc space-y-1 pl-5 marker:text-neutral-400">
+            {view.followUps.map((f, i) => (
+              <li key={i}>{f}</li>
+            ))}
+          </ul>
+          {view.followUpsMore ? <p className="text-xs text-neutral-500">{view.followUpsMore}</p> : null}
+        </RetroPart>
+      ) : null}
+      {view.took ? (
+        <RetroPart id="wk-retro-took" title={RETRO_SECTIONS.took}>
+          {tookTotal ? (
+            <>
+              <div aria-hidden className="flex h-2.5 max-w-md gap-0.5 overflow-hidden rounded-full">
+                {view.took.bar.map((b) => (
+                  <span key={b.key} className={RETRO_TOOK_COLOUR[b.key]} style={{ flexGrow: b.n }} />
+                ))}
+              </div>
+              <p className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-neutral-500">
+                {view.took.bar.map((b) => (
+                  <span key={b.key} className="inline-flex items-center gap-1.5">
+                    <i aria-hidden className={`inline-block h-2 w-2 rounded-sm ${RETRO_TOOK_COLOUR[b.key]}`} />
+                    {b.label} {b.n}
+                  </span>
+                ))}
+              </p>
+            </>
+          ) : null}
+          <p>
+            {view.took.words}
+            {view.took.decline ? ` ${view.took.decline}` : ""}
+          </p>
+          {view.took.edit ? <p className="text-neutral-600 dark:text-neutral-300">{view.took.edit}</p> : null}
+        </RetroPart>
+      ) : null}
+      {view.seen.length ? (
+        <RetroPart id="wk-retro-seen" title={RETRO_SECTIONS.seen}>
+          <RetroLines lines={shown} loops={view.loops} />
+          {more.length ? (
+            <details>
+              <summary className="w-max cursor-pointer text-neutral-500 underline underline-offset-4">{showAllWords(view.seen.length)}</summary>
+              <div className="mt-1">
+                <RetroLines lines={more} loops={view.loops} />
+              </div>
+            </details>
+          ) : null}
+        </RetroPart>
+      ) : null}
+      {view.resting.length ? (
+        <RetroPart id="wk-retro-rest" title={RETRO_SECTIONS.resting}>
+          <ul className="list-disc space-y-1 pl-5 marker:text-neutral-400">
+            {view.resting.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
+        </RetroPart>
+      ) : null}
+    </section>
   );
 }
 

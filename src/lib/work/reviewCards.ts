@@ -108,6 +108,8 @@ export type WorkReviewPayload =
        * Loops section's link when the evidence is counts across brands. Only for an operator.
        */
       evidence?: { lines: string[]; loopsHref: string | null };
+      /** "Once added, everyone who sees Acme's whole Work sees the title and description. The evidence from counts across brands stays with you." */
+      notice: string;
       editHref: string;
     }
   | {

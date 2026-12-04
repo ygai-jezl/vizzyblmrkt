@@ -5,6 +5,8 @@ import type { ReviewItem } from "@/lib/review/summary";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
 import { RETRO_SUGGEST_ACTION } from "@/lib/loops/retro/types";
+import { cardNotice } from "@/lib/loops/retro/words";
+import { LOOPS_SECTION_HREF } from "./retroView";
 import { namesFor } from "./agentApi";
 import { planLinkStates, versionWords, type PlanLinkState } from "./buildGate";
 import { decisionDraftHref, decisionDraftOf, WORK_DECISION_DRAFT_ACTION, type DecisionDraft } from "./draft";
@@ -181,8 +183,7 @@ export function workSuggestionItem(
 
 // --- From the weekly retro (LOOPS_RETRO_ENABLED) -----------------------------------------------
 
-/** Where a card points for counts across brands: Settings › Loops, which only operators open. */
-export const LOOPS_SECTION_HREF = "/admin/account/loops";
+export { LOOPS_SECTION_HREF };
 /** The most open retro cards one read takes: 3 a week, 3 open at once, and ones past their date until the sweep declines them. */
 const RETRO_OPEN_READ = 10;
 
@@ -192,7 +193,7 @@ const RETRO_OPEN_READ = 10;
  * in words, floored as the entry is, with people named when read. A card from counts across brands
  * links the Loops section. Null once decided.
  */
-export function workRetroItem(a: AgentAction, r: RetroSuggestion, o: { brandName: string | null; names: Readonly<Record<string, string>>; me: string }): ReviewItem | null {
+export function workRetroItem(a: AgentAction, r: RetroSuggestion, o: { brandName: string | null; orgName: string; names: Readonly<Record<string, string>>; me: string }): ReviewItem | null {
   const from = fromWords(r.task.from);
   const base = agentActionReviewItem(a, { title: r.task.title, detail: from, action: WORK_REVIEW_COPY.editThenAdd });
   if (!base) return null;
@@ -214,6 +215,7 @@ export function workRetroItem(a: AgentAction, r: RetroSuggestion, o: { brandName
       week: r.retro.week,
       measureWords: r.measureWords ?? suggestedMeasureText(r.task) ?? "",
       evidence: { lines, loopsHref: fleet ? LOOPS_SECTION_HREF : null },
+      notice: cardNotice(o.orgName),
       editHref: editThenAddHref(a.id),
     },
   };
@@ -233,7 +235,9 @@ async function retroItems(ctx: TenantContext, scope: WorkScope, deps: WorkDeps):
   if (!cards.length) return [];
   const ids = cards.flatMap((x) => x.r.retro.who.flatMap((w) => (w.kind === "person" && w.id ? [w.id] : [])));
   const names = ids.length ? await soft("retro names", namesFor(scope, ids, deps), {} as Record<string, string>) : {};
-  return cards.map((x) => workRetroItem(x.a, x.r, { brandName: brandIn(scope, x.r.task.brandId)?.name ?? null, names, me: scope.userId })).filter((i): i is ReviewItem => i !== null);
+  // Once added, a card's task is the organisation's whole business task (or the original's brand's): the notice names the organisation.
+  const orgName = scope.organisationName ?? scope.session.name;
+  return cards.map((x) => workRetroItem(x.a, x.r, { brandName: brandIn(scope, x.r.task.brandId)?.name ?? null, orgName, names, me: scope.userId })).filter((i): i is ReviewItem => i !== null);
 }
 
 // --- From your coding agents (WORK_KEYS_ENABLED) -----------------------------------------------

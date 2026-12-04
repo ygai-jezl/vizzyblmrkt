@@ -1,13 +1,14 @@
-import { getWorkLogRow, retroRowId } from "@/lib/tenant";
+import { getWorkLogRow, getWorkTask, retroRowId } from "@/lib/tenant";
 import { readRetroLane } from "@/lib/tenant/loopLane";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
 import { retroCardOf } from "@/lib/loops/retro/pick";
 import type { RetroEntry, RetroOutcome } from "@/lib/loops/retro/types";
-import { addWeeks, checkLineWords, followWhat, RETRO_COPY, RETRO_STEP_WORDS, weekOf } from "@/lib/loops/retro/words";
+import { addWeeks, checkLineWords, followWhat, RETRO_COPY, RETRO_STEP_WORDS, weekOf, weeksBetween } from "@/lib/loops/retro/words";
 import type { AgentActionId, DeclineWhy } from "@/lib/types/agentAction";
 import { dayIn } from "./schedule";
-import { brandIn, nowOf, type WorkDeps, type WorkScope } from "./scope";
+import { brandIn, nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
+import { retroSuggestionOf } from "./suggestion";
 import type { WorkLogRow, WorkTask } from "./types";
 
 /**
@@ -39,6 +40,8 @@ export interface RetroCardState {
   why?: DeclineWhy;
   /** The task it became, once added. */
   taskId?: string;
+  /** That task's ref, when the person sees it. */
+  ref?: number;
 }
 
 /** The weekly retro's entry on a day of the Log, for an operator. */
@@ -52,13 +55,36 @@ export interface RetroLogView {
    * the home brand's Review, so from another brand its state isn't read and it is left out.
    */
   cards: Record<string, RetroCardState>;
+  /** The regions the organisation's brands are kept in, for the Read line's "Acme's Work (2 regions)". */
+  regions: number;
+  /** No entry was written for the week before: the first weekly retro in this organisation. */
+  first: boolean;
+  /**
+   * The newest card of the last 4 weeks someone added with a new title: what the retro wrote and
+   * the title it has now, read live (the entry keeps neither). Null when there is none to read.
+   */
+  edit: { before: string; after: string } | null;
+}
+
+/** The weeks How the team took them covers. */
+const TOOK_WEEKS = 4;
+
+/** The newest card of the last 4 weeks added with a new title, as the retro wrote it and as the task has it now. */
+async function newestEdit(scope: WorkScope, entry: RetroEntry, deps: WorkDeps): Promise<RetroLogView["edit"]> {
+  const o = entry.outcomes.find((x) => x.outcome === "edited" && x.taskId && (x.edited ?? []).includes("title") && x.week < entry.week && weeksBetween(x.week, entry.week) <= TOOK_WEEKS);
+  if (!o?.taskId) return null;
+  const a = await getAgentAction(scope.ctx, o.agentActionId as AgentActionId, { db: deps.regionDb?.(scope.ctx.region) });
+  const before = a ? retroSuggestionOf(a)?.task.title : undefined;
+  const t = await getWorkTask(scope.organisationId, o.taskId, scope.ctx.region, deps);
+  return before && t && seesTask(scope, t) && t.title !== before ? { before, after: t.title } : null;
 }
 
 /**
  * The retro entry written on the shown day, for an operator: the newest retro row among the day's
  * rows (lean, so with no body), read again by its id, whole, in its region (one read), with each
- * suggested card's state read live. Null for anyone else, on a day with none, or when the row
- * can't be read.
+ * suggested card's state read live (and the task it became, by id), whether the week before had an
+ * entry (one read by id), and the newest title someone changed before adding a card (two reads).
+ * Null for anyone else, on a day with none, or when the row can't be read.
  */
 export async function retroLogView(scope: WorkScope, rows: readonly WorkLogRow[], shown: string, deps: WorkDeps = {}): Promise<RetroLogView | null> {
   if (!seesRetro(scope)) return null;
@@ -74,12 +100,16 @@ export async function retroLogView(scope: WorkScope, rows: readonly WorkLogRow[]
       try {
         const a = await getAgentAction(scope.ctx, s.agentActionId as AgentActionId, { db: deps.regionDb?.(scope.ctx.region) });
         const c = a ? retroCardOf(a, now) : null;
-        if (c) cards[s.agentActionId] = { outcome: c.outcome, ...(c.why ? { why: c.why } : {}), ...(c.taskId ? { taskId: c.taskId } : {}) };
+        if (!c) continue;
+        const t = c.taskId ? await getWorkTask(scope.organisationId, c.taskId, scope.ctx.region, deps).catch(() => null) : null;
+        cards[s.agentActionId] = { outcome: c.outcome, ...(c.why ? { why: c.why } : {}), ...(c.taskId ? { taskId: c.taskId } : {}), ...(t && seesTask(scope, t) ? { ref: t.ref } : {}) };
       } catch {
         // A card that can't be read shows its title only.
       }
     }
-    return { id: row.id, at: row.at, entry: row.retro, cards };
+    const before = await getWorkLogRow(scope.organisationId, retroRowId(scope.organisationId, addWeeks(row.retro.week, -1)), lean.region, deps).catch(() => null);
+    const edit = await newestEdit(scope, row.retro, deps).catch(() => null);
+    return { id: row.id, at: row.at, entry: row.retro, cards, regions: new Set(scope.brands.map((b) => b.region)).size, first: !before, edit };
   } catch {
     return null;
   }

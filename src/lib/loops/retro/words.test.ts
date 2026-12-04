@@ -37,6 +37,25 @@ import {
   weekOf,
   weekOfWords,
   weeksBetween,
+  failedDaysWords,
+  failingWords,
+  fromRetroWords,
+  homeLostWords,
+  lastRunWords,
+  nextRunSoonWords,
+  nextRunWords,
+  pickHomeHint,
+  pickHomeLabel,
+  readyFromWords,
+  repoNotListedWords,
+  repoReadWords,
+  retroAddedLine,
+  RETRO_CARD_COPY,
+  RETRO_INTENT_LABEL,
+  RETRO_PANEL_COPY,
+  retroWroteLine,
+  wholeWorkSeesLine,
+  writesIntoWords,
 } from "./words";
 
 /** The weekly retro's word pieces (learning loops step 6): the floor of 10, lists, days and the line cap. */
@@ -160,6 +179,27 @@ function everyTemplate(): string[] {
     FOLLOW_WORDS.heldOff(118, "on"),
     FOLLOW_WORDS.workReads(null, "2027-06-02"),
     FOLLOW_WORDS.workReads("better", "2027-06-02"),
+    // The screens' words (group 5): Review's cards, Edit then add, the task page and Settings › Loops.
+    ...Object.values(RETRO_INTENT_LABEL),
+    ...Object.values(RETRO_CARD_COPY),
+    ...Object.values(RETRO_PANEL_COPY),
+    fromRetroWords("2027-W18"),
+    retroWroteLine("Check a learning stall in the Loops section"),
+    wholeWorkSeesLine("Acme"),
+    retroAddedLine(131),
+    pickHomeLabel("Acme"),
+    pickHomeHint("Acme"),
+    writesIntoWords("Acme", "Nina", "1 Mar"),
+    nextRunWords("Tuesday 18 May at 08:00", "Europe/London"),
+    nextRunSoonWords("2027-W18"),
+    lastRunWords("2027-W18", "Tuesday 11 May at 08:04", 16, 3),
+    repoReadWords("acme/app", "main", "Acme"),
+    repoReadWords("acme/app", null, "Acme"),
+    repoNotListedWords("acme/app", "Acme"),
+    readyFromWords("Tuesday 11 May at 08:00"),
+    ...["error", "deadline_sources", "brands", "entry_invalid"].map((r) => failingWords(r, "at 14:10")),
+    failedDaysWords(3),
+    ...(["not_owner", "brand_moved", "not_operator", "brand_missing"] as const).flatMap((r) => [homeLostWords(r, { who: "Nina", orgName: "Acme" }), homeLostWords(r, { who: null, orgName: null })]),
   ];
 }
 
@@ -179,7 +219,7 @@ describe("the retro's templates", () => {
       "Suggestions about lost stamps rest until 1 Jun, or sooner if lost stamps double: of the last 3, 1 was dismissed (Not for us) and 1 expired.",
     );
     expect(tookWords([...Array(4).fill({ outcome: "added" }), ...Array(2).fill({ outcome: "edited" }), { outcome: "dismissed", why: "not_for_us" }, { outcome: "dismissed", why: "already_on_it" }, { outcome: "expired" }])).toBe(
-      "Last 4 weeks: 9 suggested, 4 added as written, 2 edited then added, 2 dismissed (Not for us 1, Already on it 1) and 1 expired.",
+      "Last 4 weeks: 9 suggested, 4 added as written, 2 edited then added, 2 dismissed (Not for us 1, Already on it 1), 1 expired.",
     );
     expect(stillOpenWords(3, true)).toBe("3 suggestions from last week still wait in Review, so the retro suggests nothing new this week.");
     expect(timesWords(1)).toBe("The first time in 8 weeks.");
@@ -189,8 +229,28 @@ describe("the retro's templates", () => {
   it("drop the brand count from the Read line on a copy under 10 organisations", () => {
     const sources = Object.fromEntries(RETRO_SOURCES.map((s) => [s, s === "vizzy_fleet" ? { state: "not_yet" } : { state: "read" }])) as RetroRead["sources"];
     const line = (coverage: RetroRead["coverage"]) => readLineWords({ sources, regionsMissing: [], repo: null, counted: null, coverage }, { orgName: "Hearth Bakery", regions: 1, merged: null });
-    expect(line({ all: true })).toBe("Counts across brands (all brands reported), Hearth Bakery's Work, Work's delivery line and the learning registry. Not read yet: Vizzy across brands.");
+    // As the mockup's Read line: a comma before the last of three or more.
+    expect(line({ all: true })).toBe("Counts across brands (all brands reported), Hearth Bakery's Work, Work's delivery line, and the learning registry. Not read yet: Vizzy across brands.");
     expect(line({ all: false })).toMatch(/^Counts across brands \(some brands haven't reported yet\)/);
     expect(line({ all: true, reported: 52, listed: 52 })).toMatch(/^Counts across brands \(52 of 52 brands reported\)/);
+  });
+});
+
+describe("the screens' words", () => {
+  it("say the mockup's copy for the cards, Edit then add and Settings › Loops", () => {
+    expect(fromRetroWords("2027-W18")).toBe("From the weekly retro of 3 May");
+    expect(cardNotice("Acme")).toBe("Once added, everyone who sees Acme's whole Work sees the title and description. The evidence from counts across brands stays with you.");
+    expect(retroWroteLine("Check a learning stall in the Loops section")).toBe("The retro wrote “Check a learning stall in the Loops section”. Both versions are kept.");
+    expect(wholeWorkSeesLine("Acme")).toBe("Everyone who sees Acme's whole Work sees this task.");
+    expect(retroAddedLine(131)).toBe("Added as #131.");
+    expect(pickHomeLabel("Acme")).toBe("Write it into Acme's Work");
+    expect(writesIntoWords("Acme", "Nina", "1 Mar")).toBe("Writes into Acme's Work, picked by Nina on 1 Mar.");
+    expect(lastRunWords("2027-W18", "Tuesday 11 May at 08:04", 16, 3)).toBe("Week of 3 May, written Tuesday 11 May at 08:04, with 16 lines and 3 suggestions.");
+    expect(repoReadWords("acme/app", "main", "Acme")).toBe("acme/app, pull requests into main, read through Acme's GitHub connection.");
+    expect(repoNotListedWords("acme/app", "Acme")).toBe("This copy's source repo, acme/app, isn't on any of Acme's GitHub connections. Add it in Settings › Connections to read its pull requests.");
+    expect(readyFromWords("Tuesday 11 May at 08:00")).toBe("Ready from Tuesday 11 May at 08:00. It runs then.");
+    expect(homeLostWords("not_owner", { who: "Nina", orgName: "Acme" })).toBe("Pick where the retro writes again: Nina is no longer an owner of Acme.");
+    // A name ending in s takes the apostrophe alone.
+    expect(pickHomeLabel("Hearth Bakeries")).toBe("Write it into Hearth Bakeries' Work");
   });
 });

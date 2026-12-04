@@ -2,7 +2,7 @@ import { getWorkLogRow, getWorkTask, retroRowId } from "@/lib/tenant";
 import { readRetroLane } from "@/lib/tenant/loopLane";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
-import { retroCardOf } from "@/lib/loops/retro/pick";
+import { retroCardOf, roundForAction } from "@/lib/loops/retro/pick";
 import type { RetroEntry, RetroOutcome } from "@/lib/loops/retro/types";
 import { addWeeks, checkLineWords, followWhat, RETRO_COPY, RETRO_STEP_WORDS, weekOf, weeksBetween } from "@/lib/loops/retro/words";
 import type { AgentActionId, DeclineWhy } from "@/lib/types/agentAction";
@@ -22,7 +22,8 @@ import type { WorkLogRow, WorkTask } from "./types";
  *   the Log's year long reads leave its body out.
  * - A task added from a retro card: an operator's task page reads the home organisation's newest
  *   two entries by id and says the retro's reading of it; anyone else's page reads no entry and
- *   says only that the people who run the copy see the count.
+ *   says only that the people who run the copy see the count. A follow up Work reads itself (a
+ *   Worse read's, or a task held off) has no retro count, so it gets no line from the retro at all.
  */
 
 /** Whether this person sees the weekly retro: an operator, as a person (never a coding agent's key), with the switch on. */
@@ -129,22 +130,39 @@ export async function retroLogView(scope: WorkScope, rows: readonly WorkLogRow[]
   }
 }
 
-/** Follow ups the retro gives no reading of its own for: Work counts a Worse read's follow up, and a task held off is Done is the win. */
-const workReadsIt = (key: string): boolean => /^(?:read_worse|held_off):/.test(key);
+/** The card kinds whose follow up the retro gives no reading of its own for: Work counts a Worse read's follow up, and a task held off is Done is the win. */
+const WORK_READS = ["read_worse", "held_off"] as const;
+
+/** Follow ups the retro gives no reading of its own for, by key. */
+const workReadsIt = (key: string): boolean => WORK_READS.some((k) => key.startsWith(`${k}:`));
 
 /** Whether a task was added from one of the weekly retro's cards. */
 export const fromRetroCard = (t: Pick<WorkTask, "origin">): boolean => t.origin.kind === "suggestion" && t.origin.agent === "retro";
 
 /**
+ * Whether a task came from a card whose follow up Work reads itself, decided from the task alone
+ * with no read: the card's id is a round of `read_worse:<original>` or `held_off:<original>` in the
+ * brand the task was added from (where the card waited), for an original the task's evidence names.
+ */
+function fromWorkReadCard(t: Pick<WorkTask, "origin" | "addedFrom">): boolean {
+  const o = t.origin;
+  if (o.kind !== "suggestion" || o.agent !== "retro") return false;
+  const id = o.agentActionId as AgentActionId;
+  return o.evidence.some((e) => e.kind === "work_task" && WORK_READS.some((k) => roundForAction(t.addedFrom, `${k}:${e.ref}`, id) !== null));
+}
+
+/**
  * The retro's reading of a task it led to, beside Work's own check line (decision 9 of the plan):
+ * - null for a follow up Work reads itself (a Worse read's, or a task held off), for everyone: Work's
+ *   line says it all, and the retro keeps no count of it to speak of;
  * - for an operator, from the newest of the home organisation's last two entries, read by id in the
  *   home brand's region, that follows this task up: the retro's count or its reading, floored, or
  *   null when no entry follows it;
  * - for anyone else, the line that says only the people who run the copy see the count, with no read;
  * - null for a task that didn't come from a retro card, or with the switch off.
  */
-export async function retroCheckLine(scope: WorkScope, task: Pick<WorkTask, "id" | "origin" | "region">, deps: WorkDeps = {}): Promise<string | null> {
-  if (!isLoopsRetroOn() || !fromRetroCard(task)) return null;
+export async function retroCheckLine(scope: WorkScope, task: Pick<WorkTask, "id" | "origin" | "region" | "addedFrom">, deps: WorkDeps = {}): Promise<string | null> {
+  if (!isLoopsRetroOn() || !fromRetroCard(task) || fromWorkReadCard(task)) return null;
   if (!seesRetro(scope)) return RETRO_COPY.checkLineOthers;
   try {
     const home = (await readRetroLane(deps.controlDb)).home;

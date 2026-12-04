@@ -147,7 +147,8 @@ export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled() }: 
       </P>
       <P>
         On the task&apos;s page, the people who run the copy see the retro&apos;s reading beside Work&apos;s check. Anyone else reads
-        &quot;{RETRO_COPY.checkLineOthers}&quot;
+        &quot;{RETRO_COPY.checkLineOthers}&quot; A task that follows up a Worse read, or a task held off, has Work&apos;s own check
+        alone, for everyone: the retro keeps no count of its own for it.
       </P>
 
       <H2 id="repo">Your repo</H2>

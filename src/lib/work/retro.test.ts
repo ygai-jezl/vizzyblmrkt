@@ -81,6 +81,16 @@ async function makeCard() {
   return proposeRetroSuggestion(homeScope(), { key: KEY, actionId: CARD, round: 0, task: cardTask(), retro, measureWords: "Done is the win. The original's measure can't be counted for this task, so Done is the win.", signals: SIGNALS }, w.deps);
 }
 
+/** A card of another kind, in the home brand: a plan stall the retro counts itself, or a task held off, which Work reads. */
+async function makeCardOf(kind: "plan_stall" | "held_off") {
+  const key = kind === "plan_stall" ? "plan_stall:edit_mode:pro:signalled" : `held_off:${ORIGINAL}`;
+  const retro = RetroProposalSchema.parse({ signal: kind, key, family: kind === "plan_stall" ? "learning" : "work", intent: kind === "plan_stall" ? "fix" : "enhance", week: "2026-W46", was: null, why: "", who: [] });
+  const id = retroActionId(LUMEN_US, key, 0);
+  const signals = kind === "plan_stall" ? [SIGNALS[1]!, SIGNALS[2]!] : [SIGNALS[0]!];
+  value(await proposeRetroSuggestion(homeScope(), { key, actionId: id, round: 0, task: { ...cardTask(), title: kind === "plan_stall" ? "Find why organisations stall at Signalled" : "Turn on #104 for users" }, retro, measureWords: "", signals }, w.deps));
+  return value(await addSuggestion(await w.scope(PEOPLE.nina), { actionId: id, rev: 1 }, w.deps)).task.task;
+}
+
 describe("a card", () => {
   it("is made once in the home brand, waiting in From the weekly retro for 14 days", async () => {
     expect(value(await makeCard())).toMatchObject({ outcome: "created", action: { id: CARD } });
@@ -266,6 +276,7 @@ describe("a task added from a card, on its page", () => {
   it("says when the retro suggested it to everyone who sees it, and why only to an operator", async () => {
     await makeCard();
     const task = value(await addSuggestion(await w.scope(PEOPLE.nina), { actionId: CARD, rev: 1 }, w.deps)).task.task;
+    const stall = await makeCardOf("plan_stall");
     const nina = await taskScreen(await w.scope(PEOPLE.nina), task.ref, w.deps);
     expect(nina?.suggested?.retro).toEqual({
       at: "2026-11-20T15:00:00.000Z",
@@ -276,7 +287,10 @@ describe("a task added from a card, on its page", () => {
     const owner = await taskScreen(await w.scope(PEOPLE.nina), task.ref, w.deps);
     expect(owner?.suggested?.retro).toEqual({ at: "2026-11-20T15:00:00.000Z" });
     expect(JSON.stringify(owner)).not.toContain("read Worse on 12 Nov.");
-    expect(owner?.retroCheck).toBe(RETRO_COPY.checkLineOthers);
+    // A Worse read's follow up has Work's own check alone: there is no retro count to speak of.
+    expect(owner?.retroCheck).toBeNull();
+    // A card of a kind the retro counts itself says only who sees its count.
+    expect((await taskScreen(await w.scope(PEOPLE.nina), stall.ref, w.deps))?.retroCheck).toBe(RETRO_COPY.checkLineOthers);
   });
 });
 
@@ -287,12 +301,21 @@ describe("a task's check line", () => {
   }
 
   it("for anyone else says only the people who run the copy see the count, reading no entry", async () => {
-    const task = await added();
+    const task = await makeCardOf("plan_stall");
     expect(await retroCheckLine(await w.scope(PEOPLE.sam), task, w.deps)).toBe(RETRO_COPY.checkLineOthers);
   });
 
+  it("for anyone else says nothing of a count for a follow up Work reads itself: a Worse read's, and a task held off", async () => {
+    const sam = await w.scope(PEOPLE.sam);
+    const held = await makeCardOf("held_off");
+    expect(await retroCheckLine(sam, await added(), w.deps)).toBeNull();
+    expect(await retroCheckLine(sam, held, w.deps)).toBeNull();
+    // Nor for an operator.
+    expect(await retroCheckLine(await w.scope(PEOPLE.nina), held, w.deps)).toBeNull();
+  });
+
   it("for an operator gives the retro's reading from its newest entries, floored", async () => {
-    const task = await added();
+    const task = await makeCardOf("plan_stall");
     await setRetroHome({ organisationId: ORG, brandId: LUMEN_US, setBy: NINA, setAt: "2026-11-01T09:00:00.000Z" }, w.control);
     const nina = await w.scope(PEOPLE.nina);
     expect(await retroCheckLine(nina, task, w.deps)).toBeNull();
@@ -323,10 +346,12 @@ describe("a task's check line", () => {
     // After a Worse read: the call is Work's own.
     rewrite([{ taskId: task.id, ref: task.ref, key: KEY, from: "2026-11-10", was: null, now: null, call: "worse", words: `${head}: Work's check read it Worse on 18 Nov.` }]);
     expect(await retroCheckLine(nina, task, w.deps)).toBeNull();
-    rewrite([{ taskId: task.id, ref: task.ref, key: `held_off:${ORIGINAL}`, from: "2026-11-10", was: null, now: null, words: `${head}: #40 is still held off.` }]);
-    expect(await retroCheckLine(nina, task, w.deps)).toBeNull();
+    const held = await makeCardOf("held_off");
+    rewrite([{ taskId: held.id, ref: held.ref, key: `held_off:${ORIGINAL}`, from: "2026-11-10", was: null, now: null, words: `#${held.ref}: #40 is still held off.` }]);
+    expect(await retroCheckLine(nina, held, w.deps)).toBeNull();
     // A follow up the retro counts itself still gets its line.
-    rewrite([{ taskId: task.id, ref: task.ref, key: "plan_stall:edit_mode:pro:signalled", from: "2026-11-10", was: "fewer_than_10", now: "fewer_than_10", call: "better", words: `${head}: fewer than 10.` }]);
-    expect(await retroCheckLine(nina, task, w.deps)).toMatch(/^The weekly retro reads it Better/);
+    const stall = await makeCardOf("plan_stall");
+    rewrite([{ taskId: stall.id, ref: stall.ref, key: "plan_stall:edit_mode:pro:signalled", from: "2026-11-10", was: "fewer_than_10", now: "fewer_than_10", call: "better", words: `#${stall.ref}: fewer than 10.` }]);
+    expect(await retroCheckLine(nina, stall, w.deps)).toMatch(/^The weekly retro reads it Better/);
   });
 });

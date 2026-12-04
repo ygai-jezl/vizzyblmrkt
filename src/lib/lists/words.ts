@@ -241,6 +241,7 @@ export const LIST_AGENT = {
 
 export const LIST_PLAN = {
   label: "Lists",
+  archivedDontCount: "Lists in use. Archived lists don't count.",
   freeLine: "Free: 3 lists in use per brand. Pro, Ultra, Enterprise and self-hosted: no plan limit. Archived lists don't count.",
 } as const;
 

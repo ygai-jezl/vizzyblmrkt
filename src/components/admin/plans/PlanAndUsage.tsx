@@ -1,4 +1,5 @@
 import { FEATURE_LABELS, MONTHLY_ALLOWANCES, allowanceText, planById, planSummary, type Allowance, type Plan } from "@/lib/plans/catalog";
+import { LIST_PLAN } from "@/lib/lists/words";
 import { CREDIT_ACTIONS, CREDITS_HEADING_NOTE, FREE_SUMMARY, PROVISIONAL_NOTE, type ActionCredits } from "@/lib/plans/credits";
 import { isAiCreditsUiEnabled } from "@/lib/plans/flags";
 import type { CapKey } from "@/lib/plans/limits";
@@ -449,6 +450,15 @@ export function PlanAndUsage({
                 limit={brand.liveLaunchesLimit}
               />
               {liveOver ? <p className="text-sm text-amber-800 dark:text-amber-300">{PLAN_AND_USAGE_COPY.over}</p> : null}
+              {summary.lists ? (
+                <Meter
+                  label={LIST_PLAN.label}
+                  value={summary.lists.used === null ? PLAN_AND_USAGE_COPY.couldNotCount : usedText(summary.lists.used, summary.lists.limit)}
+                  used={summary.lists.used}
+                  limit={summary.lists.limit}
+                  note={summary.lists.limit !== null ? LIST_PLAN.archivedDontCount : null}
+                />
+              ) : null}
               {(summary.watched ?? []).map((row) => (
                 <WatchedMeter key={row.list} row={row} />
               ))}

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { estimateIndex, indexSource, indexSources, removeFromIndex, storedKindOf, storedSourceKey } from "./indexer";
+import { stubOf } from "./feeders";
+import { estimateIndex, indexInBackground, indexSource, indexSources, removeFromIndex, storedKindOf, storedSourceKey } from "./indexer";
 import { MemorySearchIndex } from "./memoryStore";
+import { sourceVersion } from "./text";
 import type { SearchSource } from "./types";
 
 // Tests pass their own store, except where one sets `defaultStore` to check the brand's own path.
@@ -300,6 +302,62 @@ describe("the brand map family and statuses (ADR-0025)", () => {
     expect(calls).toHaveLength(1);
     expect(again.map((r) => r.outcome)).toEqual(["unchanged", "unchanged"]);
     expect(again.map((r) => r.vector)).toEqual(first.map((r) => r.vector));
+  });
+
+  describe("the version write-through keeps (4 Dec addendum)", () => {
+    it("is the one the scheduled check works out from the same record", async () => {
+      const store = new MemorySearchIndex().storeFor(ctxA);
+      const { embed } = fakeEmbed();
+      await indexSources(ctxA, [subject], { store, embed });
+      expect((await store.getManifest("subject:sub_1"))?.version).toBe(stubOf(subject).version);
+      expect(sourceVersion(subject)).toBe(stubOf(subject).version);
+    });
+
+    it("moves with a status written on its own, with nothing embedded", async () => {
+      const store = new MemorySearchIndex().storeFor(ctxA);
+      const { embed } = fakeEmbed();
+      await indexSources(ctxA, [subject], { store, embed });
+      const decided = { ...subject, status: "decided" as const };
+      expect((await indexSources(ctxA, [decided], { store, embed })).map((r) => r.outcome)).toEqual(["unchanged"]);
+      expect(embed).toHaveBeenCalledTimes(1);
+      expect(await store.getManifest("subject:sub_1")).toMatchObject({ status: "decided", version: stubOf(decided).version });
+    });
+
+    it("is written once on an entry kept without one, and not again while nothing changes", async () => {
+      const store = new MemorySearchIndex().storeFor(ctxA);
+      const { embed } = fakeEmbed();
+      await indexSources(ctxA, [subject], { store, embed });
+      // An entry written through before versions were kept on write-through.
+      const { version: _v, ...kept } = (await store.getManifest("subject:sub_1"))!;
+      await store.putManifest(kept);
+      const put = vi.spyOn(store, "putManifest");
+      await indexSources(ctxA, [subject], { store, embed });
+      expect((await store.getManifest("subject:sub_1"))?.version).toBe(stubOf(subject).version);
+      await indexSources(ctxA, [subject], { store, embed });
+      expect(put).toHaveBeenCalledTimes(1);
+      expect(embed).toHaveBeenCalledTimes(1);
+    });
+
+    it("is the kind's own when its write-through after a save gives one (a deck's, a list's)", async () => {
+      const index = new MemorySearchIndex();
+      searchIndex.defaultStore = (ctx) => index.storeFor(ctx);
+      try {
+        const { embed } = fakeEmbed();
+        await indexSource(ctxA, subject, { embed });
+        indexInBackground(ctxA, subject, "kind_v1");
+        await vi.waitFor(async () => expect((await index.storeFor(ctxA).getManifest("subject:sub_1"))?.version).toBe("kind_v1"));
+        expect(embed).toHaveBeenCalledTimes(1);
+      } finally {
+        searchIndex.defaultStore = null;
+      }
+    });
+
+    it("counts a record's parts only when it has them, so no version kept before moves", () => {
+      const deck: SearchSource = { kind: "raise_doc", ref: "rd_1", title: "Pre-seed", body: "", parts: [{ title: "Slide 1", text: "We sell figs." }] };
+      expect(sourceVersion(deck)).not.toBe(sourceVersion({ ...deck, parts: [{ title: "Slide 1", text: "We sell pears." }] }));
+      const { parts: _p, ...plain } = deck;
+      expect(sourceVersion(plain)).toBe(stubOf(plain).version);
+    });
   });
 
   it("says what --apply would do on a dry run: embed, rewrite the status only, or nothing", async () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubOf } from "./feeders";
-import { indexSource } from "./indexer";
+import { indexSource, indexSources } from "./indexer";
 import { MemorySearchIndex } from "./memoryStore";
 import { FAMILY_TURNS, isFamilyTurn, isSweepTick, runSearchSweeps, sweepBrand } from "./sweep";
 import type { SearchKind, SearchSource, SearchStore } from "./types";
@@ -184,6 +184,20 @@ describe("sweepBrand", () => {
       await sweepBrand(ctx, { familyNow: false }, { store, embed: unitEmbed, read: reader([], []) });
       expect(list).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("finds a record written through since the last check unchanged, its status saved on its own too (4 Dec addendum)", async () => {
+    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
+    const store = new MemorySearchIndex().storeFor(ctx);
+    const proposed: SearchSource = { kind: "subject", ref: "sub_1", title: "Repotting figs", body: "Repotting figs", status: "proposed" };
+    await indexSources(ctx, [proposed], { store, embed: unitEmbed });
+    expect(await sweepBrand(ctx, { familyNow: true }, { store, embed: unitEmbed, read: reader([proposed], ["subject"]) })).toMatchObject({ changed: 0 });
+    const decided = { ...proposed, status: "decided" as const };
+    await indexSources(ctx, [decided], { store, embed: unitEmbed });
+    const put = vi.spyOn(store, "putManifest");
+    expect(await sweepBrand(ctx, { familyNow: true }, { store, embed: unitEmbed, read: reader([decided], ["subject"]) })).toMatchObject({ changed: 0, indexed: 0 });
+    expect(put).not.toHaveBeenCalled();
+    expect(unitEmbed).toHaveBeenCalledTimes(1);
   });
 
   it("tries text kept without vectors again only after a while", async () => {

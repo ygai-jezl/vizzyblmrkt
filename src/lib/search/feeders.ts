@@ -48,7 +48,7 @@ import { IMAGE_STYLE_SCOPES } from "@/lib/loops/registry";
 import { BRAND_LOOK_SCOPE, lookName } from "@/lib/loops/learnedWords";
 import { competitorArticleSource, isFamilyRecord, noteSearchSources, situationBody, situationSearchSource, subjectSearchSource } from "./family";
 import { isSearchFamilyIndexEnabled } from "./flags";
-import { contentHash } from "./text";
+import { contentHash, sourceVersion } from "./text";
 import type { IndexKind, SearchKind, SearchSource, SearchStub } from "./types";
 import type { Signup } from "@/lib/types/signup";
 import { personHref } from "@/lib/audience/paths";
@@ -76,15 +76,14 @@ const list = (label: string, items: unknown) =>
   Array.isArray(items) && items.length ? `${label}\n${items.map((i) => `- ${s(i)}`).filter((i) => i.length > 2).join("\n")}` : "";
 
 /**
- * A stub whose record is already in memory: its version is the hash of the source itself, and of
- * its status only when it has one, so no other kind's version moves.
+ * A stub whose record is already in memory: its version is sourceVersion's, the one write-through
+ * keeps too, so a record saved since the last check is unchanged to it.
  */
 export function stubOf(source: SearchSource): SearchStub {
-  const parts = [source.kind, source.ref, source.title, source.body, source.format, source.url, source.lang];
   return {
     kind: source.kind,
     ref: source.ref,
-    version: contentHash(...parts, ...(source.status ? [`status:${source.status}`] : [])),
+    version: sourceVersion(source),
     ...(source.status ? { status: source.status } : {}),
     load: async () => source,
   };

@@ -46,15 +46,18 @@ export function raiseDocSource(doc: SearchableDeck, now: Date = new Date()): Sea
   };
 }
 
+/** A deck's version in brand search: it changes on every save. */
+export const raiseDocVersion = (doc: SearchableDeck): string => contentHash("raise_doc", doc.id, String(doc.version), doc.current.title);
+
 /** The sweep's view of a deck: its version changes on every save, so an unchanged deck is never read again. */
 export function raiseDocStub(doc: SearchableDeck): SearchStub {
-  return { kind: "raise_doc", ref: doc.id, version: contentHash("raise_doc", doc.id, String(doc.version), doc.current.title), load: async () => raiseDocSource(doc) };
+  return { kind: "raise_doc", ref: doc.id, version: raiseDocVersion(doc), load: async () => raiseDocSource(doc) };
 }
 
-/** A deck was saved: index it after the response. Never slows or breaks the save. */
+/** A deck was saved: index it after the response, with the version the sweep reads. Never slows or breaks the save. */
 export function indexDeckAfterSave(ctx: Ctx, doc: SearchableDeck): void {
   if (!isRaiseKitEnabled() || !isSearchIndexEnabled()) return;
-  indexInBackground(ctx, raiseDocSource(doc));
+  indexInBackground(ctx, raiseDocSource(doc), raiseDocVersion(doc));
 }
 
 /** A deck was deleted: take it out of the index. */

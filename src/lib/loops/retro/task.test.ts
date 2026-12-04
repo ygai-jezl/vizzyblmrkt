@@ -234,9 +234,9 @@ describe("every card's task", () => {
     expect([rung(0).rung, rung(1).rung, rung(5).rung]).toEqual([1, 2, 3]);
     expect(rung(1).task.description).not.toContain("acme/app");
     expect(rung(1).task.title).toBe("The unit tests check keeps failing after merges to main");
-    const odd = built({ facts: { ...facts, name: "build — node" } });
+    const odd = built({ facts: { ...facts, name: "build \u2014 node" } });
     expect(odd.task.title).toBe("A check keeps failing after merges to main");
-    expect(odd.task.description).toContain('The check "build — node" failed');
+    expect(odd.task.description).toContain('The check "build \u2014 node" failed');
     expect(built({ facts: { ...facts, merges: 8, prs: [1, 2, 3, 4, 5] } }).task.description).toContain("#1, #2, #3, #4 and #5 and more");
   });
 

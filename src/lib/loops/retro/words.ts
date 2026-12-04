@@ -302,7 +302,7 @@ export function isPlainCheckName(name: string): boolean {
   return /^[A-Za-z0-9._()/:+-]+(?: [A-Za-z0-9._()/:+-]+)*$/.test(name) && name.length <= 60 && !/ - /.test(name) && !/(?:^| )-|-(?: |$)/.test(name);
 }
 
-/** The check as a sentence names it: "the unit tests check", or the check "build — x" quoted. */
+/** The check as a sentence names it: "the unit tests check", or the check "lint & types" quoted. */
 export const checkWords = (name: string): string => (isPlainCheckName(name) ? `the ${name} check` : `the check ${quoted(name)}`);
 
 const upperFirst = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;

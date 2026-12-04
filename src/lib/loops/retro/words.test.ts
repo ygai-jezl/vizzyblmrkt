@@ -107,10 +107,10 @@ describe("weeks", () => {
 describe("check names in titles", () => {
   it("lets a plain name into a title and quotes any other", () => {
     for (const plain of ["unit tests", "typecheck", "build (node 24)", "lint/eslint", "e2e:smoke", "test-unit"]) expect(isPlainCheckName(plain), plain).toBe(true);
-    for (const odd of ["build — x", "a - b", " leading", "two  spaces", "x".repeat(61), "emoji 😀", "line\nbreak", "-flag", "end-"]) expect(isPlainCheckName(odd), odd).toBe(false);
+    for (const odd of ["build \u2014 x", "a - b", " leading", "two  spaces", "x".repeat(61), "emoji 😀", "line\nbreak", "-flag", "end-"]) expect(isPlainCheckName(odd), odd).toBe(false);
     expect(RETRO_TITLES.checks("unit tests", "main")).toBe("The unit tests check keeps failing after merges to main");
-    expect(RETRO_TITLES.checks("build — x", "main")).toBe("A check keeps failing after merges to main");
-    expect(checkWords("build — x")).toBe('the check "build — x"');
+    expect(RETRO_TITLES.checks("build \u2014 x", "main")).toBe("A check keeps failing after merges to main");
+    expect(checkWords("build \u2014 x")).toBe('the check "build \u2014 x"');
   });
 });
 

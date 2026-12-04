@@ -146,7 +146,9 @@ describe("9. and 10. the frozen email goes to exactly the frozen people", () => 
     expect(stored.sent!.privacyUrl).toBe("https://acme.example/privacy");
     // Someone confirms after Send, and the send is finished: they get nothing.
     person("su_cy", list.id, { createdAt: "2026-10-01T00:00:00.000Z" });
-    await db.collection("raise_docs").doc(u.id).update({ "sent.queued": 1 });
+    // A send stopped part way: only one of the two was queued.
+    const raw = db.raw("raise_docs", u.id)!;
+    db.seed("raise_docs", u.id, { ...raw, sent: { ...(raw.sent as Record<string, unknown>), queued: 1 } });
     const finish = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, { db, loadTenant: async () => tenant });
     expect(finish).toMatchObject({ ok: true, value: { queued: 2 } });
     expect(db.dump("email_jobs").map((j) => (j.payload as { signupId: string }).signupId).sort()).toEqual(["su_ann", "su_bo"]);

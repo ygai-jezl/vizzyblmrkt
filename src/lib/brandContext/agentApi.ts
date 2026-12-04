@@ -22,6 +22,10 @@ export const NOTE =
 export const COVERAGE_NOTE =
   " `theirCoverage` lists the points competitors' articles on this question make, in YouGrow's words with no figures, most made first with who makes each, and their pages to beat: suggest covering the points that matter to the reader and going further with the brand's own proof, never copying their wording or using their numbers.";
 
+/** What the note adds when the pack says what the press says (PUBLISHER_SOURCES_ENABLED). */
+export const PRESS_NOTE =
+  " `press` lists what independent publications' articles on this question say: their points in YouGrow's words with no figures, with who makes each, and their articles. Each of its `sources` is the original behind a figure they reported (the publication's own research, or the page it named, read with the figure found on it): give a figure only with its source's url, never as the publication's, and never one under `leftOut`.";
+
 /** The switch, then the signed canvas token in `X-Canvas-Context`, then a rate limit per brand. */
 export async function contextAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
   if (!isBrandContextEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
@@ -42,5 +46,6 @@ export async function agentContextPack(ctx: TenantContext, ask: PackAsk, deps: P
   // The competitors' numbers are for the figure check, not for Vizzy: its lines say what they are.
   const { figures, theirFigures: _theirs, ...rest } = pack;
   void _theirs;
-  return { status: 200, body: { ...rest, figures, meanings: meaningsOf(Object.keys(figures)), note: pack.theirCoverage ? NOTE + COVERAGE_NOTE : NOTE } };
+  const note = NOTE + (pack.theirCoverage ? COVERAGE_NOTE : "") + (pack.press ? PRESS_NOTE : "");
+  return { status: 200, body: { ...rest, figures, meanings: meaningsOf(Object.keys(figures)), note } };
 }

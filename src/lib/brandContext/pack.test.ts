@@ -15,7 +15,7 @@ import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { situationKey } from "@/lib/brandMap/keys";
 import { StrategySchema } from "@/lib/types/brandStrategy";
 import { addLearned } from "@/lib/autopilot/learned";
-import { agentContextPack, COVERAGE_NOTE, NOTE } from "./agentApi";
+import { agentContextPack, COVERAGE_NOTE, NOTE, PRESS_NOTE } from "./agentApi";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const NOW = Date.parse("2026-11-18T10:00:00.000Z");
@@ -422,3 +422,63 @@ describe("Vizzy reads what competitors' articles on the question cover (COMPETIT
     expect((r.body as { note: string }).note).toBe(NOTE);
   });
 });
+
+describe("Vizzy reads what the press says on the question (PUBLISHER_SOURCES_ENABLED)", () => {
+  const on = () => {
+    for (const k of ["COMPETITORS_ENABLED", "PUBLISHERS_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "PUBLISHER_SOURCES_ENABLED"]) vi.stubEnv(k, "true");
+  };
+  /** Made up: what the press says on a question. */
+  const press = {
+    points: [{ text: "Share of voice counts mentions, not clicks", by: ["Search Weekly"] }],
+    pages: [{ title: "Share of voice in AI answers", publisher: "Search Weekly", publishedAt: "2026-11-10", url: "https://search-weekly.example/sov" }],
+    sources: [
+      {
+        url: "https://research.example.org/sov-2026",
+        title: "Share of voice study",
+        publisher: "Example Research",
+        year: 2026,
+        fact: "In the study, 41% of brands tracked share of voice monthly.",
+        figure: "41%",
+        kind: "named" as const,
+        via: { publisher: "Search Weekly", title: "Share of voice in AI answers", url: "https://search-weekly.example/sov" },
+      },
+    ],
+    leftOut: [{ figure: "20%", via: "Search Weekly", url: "https://rival-a.example/x", domain: "rival-a.example", reason: "competitor" as const, name: "Rival A" }],
+    at: "2026-11-18T10:00:00.000Z",
+  };
+
+  it("gives get_brand_context the press as research keeps it, each left out figure as a line, and says how to use it", async () => {
+    on();
+    const deps = await setup(false);
+    const look = vi.fn(async () => press);
+    deps.press = look;
+    const r = await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    const body = r.body as Record<string, unknown>;
+    expect(look).toHaveBeenCalledWith(A, "What is share of voice?");
+    expect(body.press).toEqual({ points: press.points, pages: press.pages, sources: press.sources, leftOut: ["20% from Search Weekly: its original is Rival A, a competitor."] });
+    expect(body.note).toBe(NOTE + PRESS_NOTE);
+  });
+
+  it("is looked at only for Vizzy and with the switch on; nothing found is absent, and a failed look is said", async () => {
+    const deps = await setup(false);
+    const look = vi.fn(async () => press);
+    deps.press = look;
+    // Off: never asked, and the pack is as before.
+    const off = await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    expect(off.body).not.toHaveProperty("press");
+    expect(look).not.toHaveBeenCalled();
+    on();
+    // Research and the writer read the pack without it.
+    expect(await contextPack(A, { questionId: "q_aaaaaaaa" }, deps)).not.toHaveProperty("press");
+    expect(look).not.toHaveBeenCalled();
+    deps.press = async () => "none";
+    const none = await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    expect(none.body).not.toHaveProperty("press");
+    expect((none.body as { note: string }).note).toBe(NOTE);
+    deps.press = async () => null;
+    const failed = (await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps)).body as { missing: string[] };
+    expect(failed).not.toHaveProperty("press");
+    expect(failed.missing).toContain("What the press says couldn't be read just now.");
+  });
+});
+

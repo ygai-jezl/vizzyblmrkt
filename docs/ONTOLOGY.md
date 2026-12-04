@@ -1176,7 +1176,7 @@ A name the brand's articles are written under, with a role, a short bio and a pr
 
 ### Brand map (`brand_map`)
 
-The brand's names and subjects, groups and buying situations that every article is written from, with its pages, runs and embeddings.
+The brand's names and subjects, groups and buying situations that every article is written from, with its pages and runs. Their meaning is kept in brand search (search_index).
 
 - Status: built
 - Home: the brand's region
@@ -1190,7 +1190,7 @@ The brand's names and subjects, groups and buying situations that every article 
   - `brand_map_situations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `brand_map_runs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `brand_map_groups`, the brand's regional Firestore, in `src/lib/tenant/brandMapRecords.ts`. Paged reads of every record kind.
-  - `brand_map_vectors`, the brand's regional Firestore, in `src/lib/tenant/brandMapVectors.ts`. Until retired: subjects and situations move to brand search (search_index), SEARCH_OLD_VECTORS_RETIRED_ENABLED stops its writes and scripts/retire-old-vectors.ts empties it (ADR-0025).
+  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Each subject's and buying situation's meaning, with its status, for every brand while SEARCH_FAMILY_INDEX_ENABLED is on; brand_map_vectors is gone (ADR-0025, ADR-0040).
 - Links: `brand_question` through subject and situation ids (many); `content_plan` through brand_map_pages (many)
 - Erase:
   - `removeSubject` in `src/lib/brandMap/records.ts`, on removing the record
@@ -1280,8 +1280,7 @@ A first hand note from the brand's team about what they have seen, or an open qu
 - Personal: yes, the brand's people
 - Stores:
   - `brand_notes`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Kept notes and the questions asked of the team, with their statuses, never a note that may name a customer (ADR-0025).
-  - `brand_map_vectors`, the brand's regional Firestore, in `src/lib/tenant/brandMapVectors.ts`. Each note's and question's embedding, until retired (ADR-0025).
+  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Kept notes and the questions asked of the team, with their statuses, never a note that may name a customer (ADR-0025, ADR-0040).
 - Links: `content_plan` through the articles it informed (many)
 - Erase:
   - `removeNote` in `src/lib/brandNotes/store.ts`, on removing the record
@@ -2386,9 +2385,9 @@ A call site is a file where a kind is made, counted once for each kind: a meter 
 
 120 kinds: 5 learn, 0 fleet only, 24 own, 39 gap and 52 none.
 
-167 call sites: 8 learn, 0 fleet only, 34 own, 46 gap and 79 none.
+161 call sites: 8 learn, 0 fleet only, 34 own, 46 gap and 73 none.
 
-Not learning: 125 of 167 call sites, under gap and none lines.
+Not learning: 119 of 161 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2634,9 +2633,6 @@ No line says this yet.
 - `onboarding_voice` (AI purpose, Talk with Vizzy). Vizzy talks with one founder in the moment to cover four questions, and learning from what they said would carry it into calls with other brands.
   - `src/lib/onboarding/voice/calls.ts`
 - `search_index` (AI purpose, Keeping search up to date). It turns a record's own saved words into numbers so search can find it by meaning, and it picks nothing for the brand.
-  - `src/lib/brandMap/embed.ts`
-  - `src/lib/brandNotes/store.ts`
-  - `src/lib/competitors/articles.ts`
   - `src/lib/distribute/feedback/reconcile.ts`
   - `src/lib/distribute/feedback/recordExemplar.ts`
   - `src/lib/search/indexer.ts`
@@ -2645,9 +2641,6 @@ No line says this yet.
   - `src/lib/agents/knowledgeRetrieval.ts`
   - `src/lib/agents/trending.ts`
   - `src/lib/autopilot/find.ts`
-  - `src/lib/brandMap/embed.ts`
-  - `src/lib/brandNotes/store.ts`
-  - `src/lib/competitors/articles.ts`
   - `src/lib/competitors/planning.ts`
   - `src/lib/competitors/points.ts`
   - `src/lib/connectors/signals/detect.ts`

@@ -50,6 +50,12 @@ function setup(rows: Parameters<typeof searchOf>[0] = []) {
   return { db, deps, generate };
 }
 
+/** Every brand_notes create numbered (from 1) where `fails` says so is turned down by the database. */
+function failCreates(db: FakeFirestore, fails: (n: number) => boolean): void {
+  let n = 0;
+  db.createFails = (collection) => collection === "brand_notes" && fails((n += 1));
+}
+
 beforeEach(() => {
   vi.stubEnv("BRAND_NOTES_ENABLED", "true");
   vi.stubEnv("BRAND_NOTES_QUESTIONS_ENABLED", "true");
@@ -72,6 +78,17 @@ describe("an article's questions for its team, kept as open questions", () => {
     expect(kept).toHaveLength(3);
     expect(kept.every((n) => n.status === "asked" && n.source === "question" && n.askedFor?.[0]?.ref === "ws1/p1")).toBe(true);
     expect(await listNotes(B, deps)).toEqual([]);
+  });
+
+  it("keeps those it could save when one can't be saved, and asks the rest the old way", async () => {
+    const { deps } = setup();
+    failCreates(deps.db, (n) => n === 2);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const seen = await matchSeen(A, { plan, brief: brief(), brandName: "Acme", article }, deps);
+    expect(seen.questions?.map((q) => q.question)).toEqual(["When have you seen answers change week to week?", "Which change was worth catching the same day?"]);
+    expect(seen.asks).toEqual([...seen.questions!.map((q) => q.question), "What did daily checks cost you?"]);
+    expect(await listNotes(A, deps)).toHaveLength(2);
+    vi.restoreAllMocks();
   });
 
   it("asks nothing new on Look again, and keeps the answers given", async () => {

@@ -59,6 +59,12 @@ function deps(db = new FakeFirestore()) {
 }
 const entry = async (d: ReturnType<typeof deps>, kind: "note" | "question", id: string) => d.search.getManifest(kind === "note" ? `note:${id}` : `question:note_${id}`);
 
+/** Every brand_notes create numbered (from 1) where `fails` says so is turned down by the database. */
+function failCreates(db: FakeFirestore, fails: (n: number) => boolean): void {
+  let n = 0;
+  db.createFails = (collection) => collection === "brand_notes" && fails((n += 1));
+}
+
 beforeEach(() => {
   vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
   vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
@@ -210,6 +216,20 @@ describe("What we've seen: open questions", () => {
     expect(await listNotes(B, d)).toEqual([]);
     expect(await notesById(B, [made[0]!.id], d)).toEqual([]);
     expect((await notesById(A, [made[1]!.id, made[0]!.id], d)).map((n) => n.id)).toEqual([made[1]!.id, made[0]!.id]);
+  });
+
+  it("keeps and writes to brand search the questions it saved when one can't be saved, and throws when none can", async () => {
+    const d = deps();
+    failCreates(d.db, (n) => n === 2);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const made = await askQuestions(A, { questions: ["Which test surprised you most?", "What did daily checks cost you?", "When did a rival's page beat yours?"], article }, d);
+    expect(made.map((n) => n.question)).toEqual(["Which test surprised you most?", "When did a rival's page beat yours?"]);
+    expect((await listNotes(A, d)).map((n) => n.id).sort()).toEqual(made.map((n) => n.id).sort());
+    for (const n of made) expect(await entry(d, "question", n.id)).toMatchObject({ kind: "question", status: "asked" });
+    expect(warn.mock.calls.map(([l]) => String(l)).join("\n")).toContain("1 of 3 questions not saved");
+    failCreates(d.db, () => true);
+    await expect(askQuestions(A, { questions: ["Which page did buyers read first?"], article }, d)).rejects.toThrow("UNAVAILABLE");
+    warn.mockRestore();
   });
 
   it("keeps no questions when the brand is near its backstop", async () => {

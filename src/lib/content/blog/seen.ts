@@ -121,6 +121,16 @@ const asResting = (n: BrandNote, r: NoteRestState): BlogSeenResting => ({
 });
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/**
+ * The questions asked that weren't kept: askQuestions keeps those it can when some fail, and keeps
+ * none near the backstop. They are shown the old way, as asks.
+ */
+function notKept(asked: string[], kept: BrandNote[]): string[] {
+  const key = (q: string) => oneLine(q).slice(0, BRAND_NOTE_LIMITS.MAX_QUESTION).toLowerCase();
+  const have = new Set(kept.map((n) => key(n.question ?? "")));
+  return asked.filter((q) => !have.has(key(q)));
+}
+
 export type Verdict = "STRONG" | "WEAK" | "NO";
 
 /** The model check's verdicts, one per note in order; a note it said nothing about is NO. */
@@ -340,7 +350,7 @@ export const DUP_NOTE_SIM = 0.83;
  * the questions already kept stay as they are (Look again asks nothing new), and a brief from
  * before has its questions kept without a model call. Otherwise open questions close in meaning
  * are offered to the model to reuse, and the rest are new. `unsaved`: new questions the brand had
- * no room to keep (near its backstop), shown the old way.
+ * no room to keep (near its backstop), or that couldn't be saved, shown the old way.
  *
  * With notes resting (`rest`), every article asks, whatever matched: the model is shown what the
  * brand already has and has been asked on the question, and a question that repeats any of it by
@@ -373,7 +383,7 @@ async function articleQuestions(
   if (a.oldAsks.length) {
     const asked = a.oldAsks.slice(0, room);
     const kept = await askQuestions(ctx, { questions: asked, article: a.article }, deps).catch(() => []);
-    return { questions: [...answered, ...kept.map((n) => asQuestion(n, a.article.ref))], unsaved: kept.length ? [] : asked };
+    return { questions: [...answered, ...kept.map((n) => asQuestion(n, a.article.ref))], unsaved: notKept(asked, kept) };
   }
 
   const keep = new Set(answered.map((q) => q.id));
@@ -408,7 +418,7 @@ async function articleQuestions(
   ]);
   return {
     questions: [...answered, ...linked.map((n, i) => asQuestion(n ?? reused[i]!, a.article.ref)), ...made.map((n) => asQuestion(n, a.article.ref))],
-    unsaved: made.length ? [] : fresh,
+    unsaved: notKept(fresh, made),
   };
 }
 
@@ -460,7 +470,7 @@ async function freshQuestions(
   ]);
   return {
     questions: [...a.answered, ...linked.map((n, i) => asQuestion(n ?? reused[i]!, a.article.ref)), ...made.map((n) => asQuestion(n, a.article.ref))],
-    unsaved: made.length ? [] : unique.questions,
+    unsaved: notKept(unique.questions, made),
   };
 }
 

@@ -33,8 +33,11 @@ import type { RetroReadState } from "./types";
  * through src/lib/work/delivery/sourceRepo.ts. Log lines carry the source and a code, never words.
  */
 
-/** A soft read: what was read (all of it, or in part with the regions that didn't answer), or why not. */
-export type SoftRead<T> = { state: Extract<RetroReadState, "read" | "partial">; value: T; unanswered: Region[] } | { state: Extract<RetroReadState, "off" | "failed">; why: string };
+/**
+ * A soft read: what was read (all of it, or in part with the regions that didn't answer, or `cut`
+ * things a cap left unread), or why not.
+ */
+export type SoftRead<T> = { state: Extract<RetroReadState, "read" | "partial">; value: T; unanswered: Region[]; cut?: number } | { state: Extract<RetroReadState, "off" | "failed">; why: string };
 
 export const RETRO_READS = {
   /** Log rows a region for the closed week, at most. */
@@ -100,12 +103,15 @@ export async function readWorkWeek(organisationId: string, window: { from: strin
 
 /**
  * Tasks by id, in their region when it is known (one read) and across regions when not. A task read
- * and missing maps to null; one whose region didn't answer, or past RETRO_READS.tasks, is left out.
+ * and missing maps to null; one whose region didn't answer is left out. The first RETRO_READS.tasks
+ * asked for are read, so the caller asks in the order they matter; past that the read is in part,
+ * with how many were cut.
  */
 export async function readTasks(organisationId: string, wanted: ReadonlyArray<{ id: string; region?: Region }>, stores: WorkStores = {}): Promise<SoftRead<Map<string, WorkTask | null>>> {
   const byId = new Map<string, Region | undefined>();
   for (const w of wanted) if (!byId.has(w.id) || (w.region && !byId.get(w.id))) byId.set(w.id, w.region);
   const list = [...byId.entries()].slice(0, RETRO_READS.tasks);
+  const cut = byId.size - list.length;
   const out = new Map<string, WorkTask | null>();
   const unanswered = new Set<Region>();
   try {
@@ -123,7 +129,7 @@ export async function readTasks(organisationId: string, wanted: ReadonlyArray<{ 
         if (region) unanswered.add(region);
       }
     });
-    return read(out, [...unanswered]);
+    return cut > 0 ? { state: "partial", value: out, unanswered: [...unanswered], cut } : read(out, [...unanswered]);
   } catch (err) {
     return failed("tasks", err);
   }

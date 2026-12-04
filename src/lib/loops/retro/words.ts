@@ -251,7 +251,10 @@ export function readCaseWords(source: RetroSource, state: RetroRead["sources"][R
     return `${repo} couldn't be read this week.`;
   }
   if (source === "vizzy_home") return state.state === "off" ? null : "Vizzy's week couldn't be read.";
-  if (source === "work") return state.state === "partial" ? null : "Work couldn't be read this week, so nothing is suggested.";
+  if (source === "work") {
+    if (state.state === "partial") return state.why === "tasks_cut" ? "Work was read in part: the week named more tasks than one run reads, so some are left out." : null;
+    return "Work couldn't be read this week, so nothing is suggested.";
+  }
   if (source === "suggestions") return "Earlier suggestions couldn't all be read, so how the team took them is left out.";
   return null;
 }

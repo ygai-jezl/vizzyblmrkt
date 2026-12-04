@@ -127,6 +127,7 @@ function everyTemplate(): string[] {
     cardNotice("Acme"),
     ...(["delivery_off", "no_own_repo", "app_missing", "permission", "no_app", "slow_down", "deadline", "error"] as const).map((why) => readCaseWords("repo", read(why === "slow_down" || why === "deadline" ? "partial" : "off", why), o) ?? ""),
     readCaseWords("fleet", read("off"), o) ?? "",
+    readCaseWords("work", { state: "partial", why: "tasks_cut" }, o) ?? "",
     readCaseWords("vizzy_fleet", read("not_yet"), o) ?? "",
     regionMissingWords("asia"),
     readLineWords(

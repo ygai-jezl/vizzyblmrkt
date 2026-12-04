@@ -398,7 +398,8 @@ export const RetroRestSchema = z
 export type RetroRest = z.infer<typeof RetroRestSchema>;
 
 /** A task `held_off` follows, from the week it was first seen merged or in this copy. */
-export const RetroWatchSchema = z.object({ taskId: TaskId, ref: TaskRef, since: Day }).strict();
+/** A task `held_off` follows, with its region once read, so next week reads it there by id, once. */
+export const RetroWatchSchema = z.object({ taskId: TaskId, ref: TaskRef, since: Day, region: z.enum(["us", "eu", "asia"]).optional() }).strict();
 export type RetroWatch = z.infer<typeof RetroWatchSchema>;
 
 const RefCount = z.object({ n: Count, refs: z.array(TaskRef).max(RETRO_LIMITS.deliveryRefs) }).strict();

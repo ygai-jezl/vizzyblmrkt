@@ -129,11 +129,14 @@ export function nextWatching(prev: readonly RetroWatch[], rows: readonly WorkLog
     const t = tasks.get(id);
     return Boolean(t && t.status !== "dropped" && t.summary?.step !== "on_for_users");
   };
-  for (const w of prev) if (keep(w.taskId)) out.set(w.taskId, tasks.get(w.taskId) ? { ...w, ref: tasks.get(w.taskId)!.ref } : w);
+  for (const w of prev) {
+    const t = tasks.get(w.taskId);
+    if (keep(w.taskId)) out.set(w.taskId, t ? { ...w, ref: t.ref, region: t.region } : w);
+  }
   for (const r of deliveryRows(rows)) {
     if ((r.moment !== "merged" && r.moment !== "in_this_copy") || out.has(r.taskId)) continue;
     const t = tasks.get(r.taskId);
-    if (t && keep(r.taskId)) out.set(r.taskId, { taskId: t.id, ref: t.ref, since: r.day });
+    if (t && keep(r.taskId)) out.set(r.taskId, { taskId: t.id, ref: t.ref, since: r.day, region: t.region });
   }
   return [...out.values()].slice(0, RETRO_LIMITS.watching);
 }

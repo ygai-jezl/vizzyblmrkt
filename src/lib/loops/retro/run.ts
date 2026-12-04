@@ -35,6 +35,7 @@ import {
   type RetroRepo,
   type RetroSignal,
   type RetroSource,
+  type RetroWatch,
 } from "./types";
 import { vizzyHomeLine, vizzyHomeWeek } from "./vizzyHome";
 import { workSignals } from "./work";
@@ -193,6 +194,24 @@ const taskOfKey = (key: string): string | null => {
   const [, id] = key.split(":");
   return id && /^wt_[a-z2-7]{20}$/.test(id) ? id : null;
 };
+
+/**
+ * The tasks a run reads by id, in the order they matter, since readTasks reads only the first
+ * RETRO_READS.tasks: the tasks `held_off` watches (in their region once known), the tasks the
+ * retro's own cards became and the originals its held_off cards name (in the home region, the only
+ * one a card is made in), then the tasks the week's checks and delivery moves name.
+ */
+export function taskReads(i: { watching: readonly RetroWatch[]; cards: ReadonlyArray<Pick<RetroCard, "signal" | "key" | "taskId">>; rows: readonly WorkLogRow[]; homeRegion: Region }): Array<{ id: string; region?: Region }> {
+  const out: Array<{ id: string; region?: Region }> = [];
+  for (const w of i.watching) out.push(w.region ? { id: w.taskId, region: w.region } : { id: w.taskId });
+  for (const c of i.cards) {
+    if (c.taskId) out.push({ id: c.taskId, region: i.homeRegion });
+    const original = c.signal === "held_off" ? taskOfKey(c.key) : null;
+    if (original) out.push({ id: original, region: i.homeRegion });
+  }
+  for (const r of i.rows) if ((r.kind === "check" || r.kind === "delivery") && r.taskId) out.push({ id: r.taskId, region: r.region });
+  return out;
+}
 
 /** The earlier entries a run reads, by week, newest first: whatever wasn't written is left out. */
 async function readEntries(organisationId: string, weeks: readonly string[], region: Region, stores: WorkStores): Promise<Map<string, RetroEntry>> {
@@ -384,15 +403,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
 
   // --- Tasks, by id: the week's reads and delivery moves, those held off, and those cards became ---
   const own = ownRepo(buildFacts())?.toLowerCase() ?? null;
-  const wanted: Array<{ id: string; region?: Region }> = [];
-  for (const r of rows) if ((r.kind === "check" || r.kind === "delivery") && r.taskId) wanted.push({ id: r.taskId, region: r.region });
-  for (const c of cards) {
-    if (c.taskId) wanted.push({ id: c.taskId, region });
-    const original = c.signal === "held_off" ? taskOfKey(c.key) : null;
-    if (original) wanted.push({ id: original });
-  }
-  for (const w of prior?.watching ?? []) wanted.push({ id: w.taskId });
-  const tasksRead = await readTasks(org, wanted, stores);
+  const tasksRead = await readTasks(org, taskReads({ watching: prior?.watching ?? [], cards, rows, homeRegion: region }), stores);
   const tasks: Map<string, WorkTask | null> = tasksRead.state === "read" || tasksRead.state === "partial" ? tasksRead.value : new Map();
   beforeDeadline("tasks");
 
@@ -639,7 +650,8 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     actionsRead.state === "failed" || suggestionsRead.state === "failed" ? { state: "failed", why: "error" } : actionsRead.state === "partial" || suggestionsRead.state === "partial" ? { state: "partial" } : { state: "read" };
   const sources: Record<RetroSource, { state: RetroReadState; why?: string }> = {
     fleet: loopsOn ? (fleetWeeks ? { state: "read" } : { state: "failed", why: "error" }) : { state: "off", why: "loops_off" },
-    work: stateOf(workRead),
+    // More tasks than a run reads: the Read line says Work was read in part.
+    work: (workRead.state === "read" || workRead.state === "partial") && (tasksRead.state === "read" || tasksRead.state === "partial") && tasksRead.cut ? { state: "partial", why: "tasks_cut" } : stateOf(workRead),
     delivery: deliveryOn ? (workRead.state === "read" || workRead.state === "partial" ? { state: workRead.state } : { state: "failed", why: "error" }) : { state: "off", why: "delivery_off" },
     suggestions: suggestionsState,
     registry: { state: "read" },

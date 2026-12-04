@@ -101,6 +101,17 @@ describe("the home organisation's Work", () => {
     expect(r.state === "read" && [r.value.get(us.id)?.ref, r.value.get(eu.id)?.ref, r.value.get(missing)]).toEqual([1, 2, null]);
   });
 
+  it("reads the first tasks asked for up to its cap, in the order asked, and says the read is in part when it cuts any", async () => {
+    const wanted = Array.from({ length: 61 }, () => ({ id: taskId(), region: "us" as const }));
+    const r = await readTasks(ORG, wanted, stores);
+    expect(r.state).toBe("partial");
+    if (r.state !== "partial") return;
+    expect(r.cut).toBe(1);
+    expect(r.unanswered).toEqual([]);
+    expect(new Set(r.value.keys())).toEqual(new Set(wanted.slice(0, 60).map((x) => x.id)));
+    expect(r.value.has(wanted[60]!.id)).toBe(false);
+  });
+
   it("reads the organisation's tasks with a check", async () => {
     await createWorkTask(aTask({ ref: 1 }), aWrite(), stores);
     const r = await readChecks(ORG, stores);

@@ -5,7 +5,7 @@ import { aTask, aWrite, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testin
 import { FERNHILL, makeWorld, PRIYA, type World } from "@/lib/work/testing/world";
 import { MeasureSchema, type WorkLogRowOf, type WorkTask } from "@/lib/work/types";
 import { retroActionId } from "./pick";
-import { notDueWhy, retroReadyAt, runRetro, type RetroRunDeps } from "./run";
+import { notDueWhy, retroReadyAt, runRetro, taskReads, type RetroRunDeps } from "./run";
 import { retroEntry } from "./testing/entry";
 import { RETRO_SUGGEST_ACTION, type RetroLaneDoc } from "./types";
 
@@ -208,6 +208,31 @@ describe("one run per week", () => {
     expect((await readRetroLane(w.control)).lastWeek).toBe(WEEK);
     expect(w.us.dump(WORK_LOG).filter((r) => r.kind === "retro")).toHaveLength(1);
     expect(await run()).toMatchObject({ outcome: "not_due" });
+  });
+});
+
+describe("the tasks a run reads by id", () => {
+  it("come in the order they matter: those it watches, then its own cards' and the originals they hold off, then the week's rows", () => {
+    const t = (n: number) => `wt_${String.fromCharCode(97 + n).repeat(20)}`;
+    const rows = [
+      { kind: "check", taskId: t(5), region: "eu" },
+      { kind: "delivery", taskId: t(6), region: "us" },
+      { kind: "entry", taskId: t(7), region: "us" },
+    ] as unknown as Parameters<typeof taskReads>[0]["rows"];
+    const cards = [
+      { signal: "held_off", key: `held_off:${t(3)}`, taskId: t(2) },
+      { signal: "plan_stall", key: "plan_stall:edit_mode:pro:signalled", taskId: t(4) },
+    ] as unknown as Parameters<typeof taskReads>[0]["cards"];
+    const watching = [{ taskId: t(1), ref: 1, since: "2026-11-01", region: "eu" as const }, { taskId: t(0), ref: 2, since: "2026-11-01" }];
+    expect(taskReads({ watching, cards, rows, homeRegion: "us" })).toEqual([
+      { id: t(1), region: "eu" },
+      { id: t(0) },
+      { id: t(2), region: "us" },
+      { id: t(3), region: "us" },
+      { id: t(4), region: "us" },
+      { id: t(5), region: "eu" },
+      { id: t(6), region: "us" },
+    ]);
   });
 });
 

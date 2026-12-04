@@ -159,7 +159,8 @@ describe("the tasks held_off follows", () => {
     const tasks = followed(a, b, on, dropped);
     tasks.set(gone.taskId, null);
     const next = nextWatching(prev, [row(b, "merged"), row(b, "in_this_copy"), row(a, "in_this_copy"), row(on, "merged")], tasks);
-    expect(next).toEqual([{ taskId: a.id, ref: 1, since: "2027-04-12" }, unread, { taskId: b.id, ref: 2, since: "2027-05-05" }]);
+    // Each task read keeps its region, so next week reads it there by id, once.
+    expect(next).toEqual([{ taskId: a.id, ref: 1, since: "2027-04-12", region: "us" }, unread, { taskId: b.id, ref: 2, since: "2027-05-05", region: "us" }]);
     for (const w of next) expect(RetroWatchSchema.safeParse(w).success).toBe(true);
   });
 

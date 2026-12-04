@@ -10,16 +10,16 @@ import { lastFullMonth } from "@/lib/raise/docs/text";
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { termsIn } from "./checks";
+import { figuresIn, termsIn } from "./checks";
 import { brandOf } from "./send";
-import { changeWords, defaultNumbers, withWas } from "./numbers";
+import { changeWords, draftNumbers, withWas } from "./numbers";
 import { createUpdate, lastSentOf, listAllUpdates, type UpdateResult, type UpdateStoreDeps } from "./store";
 import { RAISE_UPDATE_LIMITS as L, UPDATE_SECTIONS, type RaiseUpdate, type UpdateText } from "./types";
 import { longMonth } from "./words";
 
 /**
- * Draft this month's update. The server fills the numbers first (up to four the brand holds, each
- * compared with the last update sent); then, with `ai`, one model call writes the words from the
+ * Draft this month's update. The server fills the numbers first (the last update sent's, read again,
+ * then the brand's own up to four, each compared with the last update sent); then, with `ai`, one model call writes the words from the
  * founder's notes and the last update (raise.update_draft, counted under raise_write and as one
  * "Update drafted by Vizzy"). The model never writes a figure, and any line that offers shares or
  * terms is dropped before the draft is saved. Without the model, or on any failure, the draft is
@@ -67,7 +67,10 @@ export function updateResponseSchema(): Record<string, unknown> {
   return { type: "object", properties: { title: text, intro: text, wins: list, hard: list, help: list }, required: ["title", "intro", "wins", "hard", "help"] };
 }
 
-/** The model's words, cut to their limits, with any line that offers shares or terms taken out. Pure. */
+/**
+ * The model's words, cut to their limits, with any line that offers shares or terms, or writes a
+ * figure of its own (the update's numbers are blocks the server fills), taken out. Pure.
+ */
 export function wordsFromAnswer(raw: unknown, fallbackTitle: string): { text: UpdateText; dropped: number } | null {
   const p = ModelAnswer.safeParse(raw);
   if (!p.success) return null;
@@ -79,7 +82,7 @@ export function wordsFromAnswer(raw: unknown, fallbackTitle: string): { text: Up
     hard: list(p.data.hard),
     help: list(p.data.help),
   };
-  const bad = new Set(termsIn(text));
+  const bad = new Set([...termsIn(text), ...figuresIn(text)]);
   const keep = (l: string) => !bad.has(l.trim());
   const dropped = bad.size;
   if (!keep(text.title)) text.title = fallbackTitle;
@@ -102,10 +105,10 @@ export async function draftUpdate(ctx: TenantContext, input: UpdateDraftInput, d
   const brand = brandOf(tenant);
   const month = updateMonth(now);
   const all = await listAllUpdates(ctx, deps);
-  if (all.length >= L.updates) return { ok: false, status: 409, error: "update_limit" };
+  if (all.filter((u) => u.status === "draft").length >= L.drafts) return { ok: false, status: 409, error: "draft_limit" };
   const last = lastSentOf(all);
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
-  const blocks = await defaultNumbers(reader).catch((err) => {
+  const blocks = await draftNumbers(reader, last).catch((err) => {
     console.warn("[raise updates] numbers unavailable:", err instanceof Error ? err.message.slice(0, 200) : "error");
     return [];
   });

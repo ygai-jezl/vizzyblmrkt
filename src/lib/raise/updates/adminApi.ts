@@ -20,7 +20,7 @@ import { updateChecks, type UpdateChecks } from "./checks";
 import { draftUpdate, type UpdateDraftDeps } from "./draft";
 import { isRaiseUpdatesEnabled } from "./flags";
 import { findList, listPageUrl, listPeople, setUpList } from "./list";
-import { refreshNumbers, withWas } from "./numbers";
+import { comparisonsCurrent, refreshNumbers, withWas } from "./numbers";
 import { brandOf, fromLine, sendState, sendTestUpdate, sendUpdate, type SendDeps } from "./send";
 import { deleteUpdate, lastSentOf, listAllUpdates, readUpdate, saveUpdate, summaryOf, type UpdateResult, type UpdateStoreDeps } from "./store";
 import { RAISE_UPDATE_LIMITS as L, type RaiseUpdate, type RaiseUpdateSummary, type UpdateNumber } from "./types";
@@ -190,10 +190,22 @@ export async function viewOf(ctx: TenantContext, u: RaiseUpdate, deps: UpdatesAp
   };
 }
 
+/**
+ * A draft as it opens: when an update was sent since its numbers were compared, each comparison is
+ * made again with that one and saved, so the page always shows what Send would send.
+ */
+export async function withCurrentComparisons(ctx: TenantContext, u: RaiseUpdate, deps: UpdatesApiDeps = {}): Promise<RaiseUpdate> {
+  if (u.status !== "draft" || !u.numbers.length) return u;
+  const last = lastSentOf(await listAllUpdates(ctx, deps), u.id);
+  if (comparisonsCurrent(u.numbers, last)) return u;
+  const r = await saveUpdate(ctx, u.id, { baseVersion: u.version, numbers: withWas(u.numbers.map((n) => n.block), last), by: u.updatedBy }, deps);
+  return r.ok ? r.value.update : ((await readUpdate(ctx, u.id, deps)) ?? u);
+}
+
 export async function getFromRequest(ctx: TenantContext, id: string, deps: UpdatesApiDeps = {}): Promise<Response> {
   const u = await readUpdate(ctx, id, deps);
   if (!u) return json({ error: "not_found" }, 404);
-  return json(await viewOf(ctx, u, deps));
+  return json(await viewOf(ctx, await withCurrentComparisons(ctx, u, deps), deps));
 }
 
 const TextBody = z.object({
@@ -256,8 +268,8 @@ async function numbersOf(ctx: TenantContext, u: RaiseUpdate, edits: z.infer<type
   if (!blocks.every((b) => MetricBlockSchema.safeParse(b).success)) return null;
   const last = lastSentOf(await listAllUpdates(ctx, deps), u.id);
   // A kept number keeps its comparison; a new one is compared now.
-  const was = withWas(blocks, last);
-  return was.map((n) => u.numbers.find((s) => s.block.id === n.block.id) ?? n);
+  // Every number is compared with the update sent last as of now, kept ones too.
+  return withWas(blocks, last);
 }
 
 export async function saveFromRequest(ctx: TenantContext, id: string, body: unknown, deps: UpdatesApiDeps = {}): Promise<Response> {
@@ -267,8 +279,11 @@ export async function saveFromRequest(ctx: TenantContext, id: string, body: unkn
   const u = await readUpdate(ctx, id, deps);
   if (!u) return json({ error: "not_found" }, 404);
   if (u.status !== "draft") return json({ error: "already_sent" }, 409);
-  const numbers = p.data.numbers ? await numbersOf(ctx, u, p.data.numbers, deps) : undefined;
-  if (numbers === null) return json({ error: "invalid_input" }, 400);
+  const edited = p.data.numbers ? await numbersOf(ctx, u, p.data.numbers, deps) : undefined;
+  if (edited === null) return json({ error: "invalid_input" }, 400);
+  // A save with no number edits still brings each comparison up to date with the update sent last.
+  const last = edited ? null : lastSentOf(await listAllUpdates(ctx, deps), u.id);
+  const numbers = edited ?? (comparisonsCurrent(u.numbers, last) ? undefined : withWas(u.numbers.map((n) => n.block), last));
   const r = await saveUpdate(ctx, id, { baseVersion: p.data.baseVersion, ...(p.data.text ? { text: p.data.text } : {}), ...(numbers ? { numbers } : {}), by: ctx.userId ?? "member" }, deps);
   if (!r.ok) return failed(r);
   return json({ ...(await viewOf(ctx, r.value.update, deps)), saved: r.value.saved });

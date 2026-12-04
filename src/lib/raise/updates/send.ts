@@ -1,4 +1,5 @@
 import { sendEmail } from "@/lib/email";
+import { escapeHtml } from "@/lib/email/emailRender";
 import { recordEmailEvent } from "@/lib/email/events";
 import { journeyFooterValues, resolvePrivacyUrl, unsubscribeLinks } from "@/lib/email/footer";
 import { enqueueEmailJob } from "@/lib/email/jobs";
@@ -15,17 +16,20 @@ import type { Tenant } from "@/lib/types/tenant";
 import { updateChecks, type UpdateChecks } from "./checks";
 import { isRaiseUpdatesEnabled } from "./flags";
 import { findList, listPeople } from "./list";
+import { comparisonsCurrent } from "./numbers";
 import { renderUpdateEmail } from "./render";
-import { markSent, readUpdate, setQueued, type UpdateResult } from "./store";
-import { RAISE_UPDATE_LIMITS as L, type RaiseUpdate, type Sent } from "./types";
+import { lastSentOf, listAllUpdates, markSent, readUpdate, setQueued, type UpdateResult } from "./store";
+import { RAISE_UPDATE_LIMITS as L, UNSUBSCRIBE_PLACEHOLDER, type RaiseUpdate, type Sent } from "./types";
 
 /**
- * Sending an update (RAISE_UPDATES_ENABLED), admins only. Send checks it, freezes it (the email as
- * it goes, its numbers and how many people it is for) in one transaction, then queues one email job
- * per confirmed person (`raise_update:<update>:<person>`, so a job can never be queued twice). Each
- * job checks the person again (still confirmed, never unsubscribed, not suppressed), renders the
- * kept update with their own unsubscribe link and sends it the way journeys do, with a send record.
- * A send stopped part way is finished by pressing Send again, which queues only who is missing.
+ * Sending an update (RAISE_UPDATES_ENABLED), admins only. Send checks it, and that each number's
+ * comparison is still with the last update sent; then, in one transaction, freezes it: the email as
+ * it goes (its numbers, words, style, footer and privacy policy), the From line, and the sign-up ids
+ * of the people who have confirmed. Then one email job per frozen id (`raise_update:<update>:<id>`,
+ * so a job is never queued twice). Each job checks the person again (still confirmed, never
+ * unsubscribed, not suppressed; if not, it is done without sending) and sends the frozen email with
+ * only their own unsubscribe link put in. A send stopped part way is finished by Finish sending,
+ * which queues the frozen ids again: never anyone who confirmed after Send.
  */
 
 export interface SendDeps {
@@ -38,37 +42,45 @@ export interface SendDeps {
 /** The brand's name as its emails give it. */
 export const brandOf = (tenant: Tenant | null | undefined, list?: Campaign | null) => resolveFooterBrand(tenant, list ?? null);
 
-/** The From line an update goes with: the brand's verified address, else the deployment's own. */
-export function fromLine(tenant: Tenant | null | undefined, list: Campaign | null): { line: string; verified: boolean } {
+export interface FromLine {
+  /** As the page shows it and the update keeps it: "Acme <hello@acme.example>". */
+  line: string;
+  /** The name every email goes with: the sender name, else the brand's, never the deployment's. */
+  name: string;
+  /** The brand's own address when its domain is verified; none for the deployment's own. */
+  email?: string;
+  replyTo?: string;
+  verified: boolean;
+}
+
+/** The From line an update goes with: the brand's verified address, else the deployment's own, always with the brand's name. */
+export function fromLine(tenant: Tenant | null | undefined, list: Campaign | null): FromLine {
   const s = resolveSender(tenant, list);
   const name = s.fromName || brandOf(tenant, list);
   const env = (process.env.EMAIL_FROM ?? "").match(/<([^>]+)>/)?.[1] ?? process.env.EMAIL_FROM ?? "";
   const address = s.fromEmail || env.trim();
-  return { line: address ? `${name} <${address}>` : name, verified: Boolean(s.fromEmail) };
+  return { line: address ? `${name} <${address}>` : name, name, ...(s.fromEmail ? { email: s.fromEmail } : {}), ...(s.replyTo ? { replyTo: s.replyTo } : {}), verified: Boolean(s.fromEmail) };
 }
 
 /** What stops Send now, with who it would go to. */
-export async function sendState(ctx: TenantContext, u: RaiseUpdate, deps: SendDeps = {}): Promise<{ checks: UpdateChecks; list: Campaign | null; tenant: Tenant | null; recipients: number; waiting: number }> {
+export async function sendState(ctx: TenantContext, u: RaiseUpdate, deps: SendDeps = {}): Promise<{ checks: UpdateChecks; list: Campaign | null; tenant: Tenant | null; recipients: number; waiting: number; to: string[] }> {
   const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const list = await findList(ctx, deps.db);
   const people = list ? await listPeople(ctx, list.id, deps.db) : { confirmed: [], waiting: 0, unsubscribed: 0 };
   const checks = updateChecks(u, { listSetUp: Boolean(list), privacyUrl: Boolean(resolvePrivacyUrl(tenant)), recipients: people.confirmed.length, max: L.recipients }, deps.now?.() ?? new Date());
-  return { checks, list, tenant, recipients: people.confirmed.length, waiting: people.waiting };
+  return { checks, list, tenant, recipients: people.confirmed.length, waiting: people.waiting, to: people.confirmed.map((p) => p.id) };
 }
 
 const jobKey = (updateId: string, signupId: string) => `raise_update:${updateId}:${signupId}`;
 
-/** Queue a job for each person on the list who confirmed by the time it was sent. Idempotent. */
+/** Queue a job for each frozen recipient. Idempotent: a second run finds the jobs there. */
 async function queueAll(ctx: TenantContext, u: RaiseUpdate, list: Campaign, deps: SendDeps): Promise<number> {
-  const people = await listPeople(ctx, list.id, deps.db);
-  const at = u.sent!.at;
-  let queued = 0;
-  for (const s of people.confirmed.filter((p) => p.createdAt <= at).slice(0, L.recipients)) {
-    await enqueueEmailJob(ctx, { type: "raise_update", campaignId: list.id, dedupeKey: jobKey(u.id, s.id), payload: { updateId: u.id, signupId: s.id } }, deps.db);
-    queued += 1;
+  const to = u.sent?.to ?? [];
+  for (const id of to) {
+    await enqueueEmailJob(ctx, { type: "raise_update", campaignId: list.id, dedupeKey: jobKey(u.id, id), payload: { updateId: u.id, signupId: id } }, deps.db);
   }
-  await setQueued(ctx, u.id, queued, deps);
-  return queued;
+  await setQueued(ctx, u.id, to.length, deps);
+  return to.length;
 }
 
 export type SendOutcome = { update: RaiseUpdate; queued: number };
@@ -85,27 +97,37 @@ export async function sendUpdate(ctx: TenantContext, id: string, input: { baseVe
     return { ok: true, value: { update: (await readUpdate(ctx, id, deps)) ?? u, queued } };
   }
   if (u.version !== input.baseVersion) return { ok: false, status: 409, error: "stale_version", version: u.version };
+  // Never send something other than what the admin saw: a newer update sent since changes what
+  // each number compares with, and the page shows the new comparison once it is opened again.
+  if (!comparisonsCurrent(u.numbers, lastSentOf(await listAllUpdates(ctx, deps), u.id))) return { ok: false, status: 409, error: "comparisons_changed" };
   const state = await sendState(ctx, u, deps);
   if (state.checks.blocks.length || !state.list) return { ok: false, status: 422, error: "cant_send", blocks: state.checks.blocks };
   const now = deps.now?.() ?? new Date();
-  const brand = brandOf(state.tenant, state.list);
+  const from = fromLine(state.tenant, state.list);
+  const privacyUrl = resolvePrivacyUrl(state.tenant);
   const kept = renderUpdateEmail({
     update: u,
-    brand,
+    brand: brandOf(state.tenant, state.list),
     campaign: state.list,
-    footer: journeyFooterValues({ tenant: state.tenant, campaign: state.list, unsubscribeUrl: "#" }),
+    footer: journeyFooterValues({ tenant: state.tenant, campaign: state.list, unsubscribeUrl: UNSUBSCRIBE_PLACEHOLDER }),
     style: resolveEmailStyle(state.tenant),
     now,
   });
+  const to = state.to.slice(0, L.recipients);
   const sent: Sent = {
     at: now.toISOString(),
     by: input.by.slice(0, 128),
-    recipients: state.recipients,
+    recipients: to.length,
     queued: 0,
+    to,
     subject: kept.subject.slice(0, L.subject + 20),
     html: kept.html.slice(0, L.html),
     text: kept.text.slice(0, L.text),
-    from: fromLine(state.tenant, state.list).line.slice(0, L.from),
+    from: from.line.slice(0, L.from),
+    fromName: from.name.slice(0, 200),
+    ...(from.email ? { fromEmail: from.email.slice(0, L.from) } : {}),
+    ...(from.replyTo ? { replyTo: from.replyTo.slice(0, L.from) } : {}),
+    privacyUrl: privacyUrl.slice(0, 600),
   };
   const frozen = await markSent(ctx, id, input.baseVersion, sent, deps);
   if (!frozen.ok) return frozen;
@@ -113,7 +135,7 @@ export async function sendUpdate(ctx: TenantContext, id: string, input: { baseVe
   return { ok: true, value: { update: { ...frozen.value, sent: { ...sent, queued } }, queued } };
 }
 
-/** "[Test] ..." to the signed-in admin only, from the draft as it is. Nobody else gets anything. */
+/** "[Test] ..." to the signed-in admin only, from the draft as it is, with the From line the page shows. */
 export async function sendTestUpdate(ctx: TenantContext, u: RaiseUpdate, deps: SendDeps = {}): Promise<UpdateResult<{ to: string }>> {
   if (!ctx.email) return { ok: false, status: 400, error: "no_email_on_account" };
   const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
@@ -127,15 +149,15 @@ export async function sendTestUpdate(ctx: TenantContext, u: RaiseUpdate, deps: S
     style: resolveEmailStyle(tenant),
     now: deps.now?.() ?? new Date(),
   });
-  const sender = resolveSender(tenant, list);
+  const from = fromLine(tenant, list);
   const res = await (deps.send ?? sendEmail)({
     to: ctx.email,
     subject: `[Test] ${rendered.subject}`,
     html: rendered.html,
     text: rendered.text,
-    fromEmail: sender.fromEmail,
-    fromName: sender.fromName,
-    replyTo: sender.replyTo,
+    fromEmail: from.email,
+    fromName: from.name,
+    replyTo: from.replyTo,
     track: { opens: false, clicks: false },
     tags: ["raise-update-test"],
   });
@@ -146,35 +168,34 @@ export async function sendTestUpdate(ctx: TenantContext, u: RaiseUpdate, deps: S
 /** The journey id an update's emails are grouped under in email analytics. */
 export const updateJourneyId = (listId: string) => `raise_update_${listId}`;
 
+/** The kept email for one person: only their own unsubscribe link put in (the privacy policy's when there is none). Pure. */
+export function personalCopy(sent: Pick<Sent, "html" | "text" | "privacyUrl">, unsubscribeUrl: string): { html: string; text: string } {
+  const link = unsubscribeUrl || sent.privacyUrl || "";
+  return { html: (sent.html ?? "").split(UNSUBSCRIBE_PLACEHOLDER).join(escapeHtml(link)), text: (sent.text ?? "").split(UNSUBSCRIBE_PLACEHOLDER).join(link) };
+}
+
 /**
  * Send one update to one person (email job type "raise_update"). "hold" while updates are off, so
- * queued emails wait. Anyone no longer confirmed, unsubscribed or suppressed is skipped. The email
- * goes once: `emailSentAt` on the job guards a retry after a later failure.
+ * queued emails wait. Anyone no longer confirmed, unsubscribed or suppressed is done without an
+ * email. The email is the kept one, with the kept From line; only the unsubscribe link is theirs.
+ * It goes once: `emailSentAt` on the job guards a retry after a later failure.
  */
-export async function processRaiseUpdateJob(ctx: TenantContext, job: EmailJob, db?: FirestoreLike, deps: Omit<SendDeps, "db"> = {}): Promise<"done" | "hold"> {
+export async function processRaiseUpdateJob(ctx: TenantContext, job: EmailJob, db?: FirestoreLike, deps: Omit<SendDeps, "db" | "loadTenant"> = {}): Promise<"done" | "hold"> {
   if (!isRaiseUpdatesEnabled()) return "hold";
   if (job.emailSentAt) return "done";
   const repos = forTenant(ctx, db);
   const u = await readUpdate(ctx, String(job.payload.updateId ?? ""), { db });
-  if (!u?.sent) return "done";
-  const signup = await repos.signups.getById(String(job.payload.signupId ?? ""));
+  if (!u?.sent?.html) return "done";
+  const signupId = String(job.payload.signupId ?? "");
+  if (!(u.sent.to ?? []).includes(signupId)) return "done";
+  const signup = await repos.signups.getById(signupId);
   if (!signup?.email || signup.status !== "verified_active" || signup.unsubscribedAt) return "done";
   if (await isSuppressed(ctx, signup.email, db)) return "done";
   const campaign = await repos.campaigns.getById(job.campaignId);
   if (!campaign || signup.campaignId !== campaign.id) return "done";
 
-  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const unsub = unsubscribeLinks({ tenantId: ctx.tenantId, campaignId: campaign.id, signupId: signup.id, email: signup.email });
-  const rendered = renderUpdateEmail({
-    update: u,
-    brand: brandOf(tenant, campaign),
-    campaign,
-    footer: journeyFooterValues({ tenant, campaign, unsubscribeUrl: unsub.pageUrl }),
-    style: resolveEmailStyle(tenant),
-    signup,
-    now: new Date(u.sent.at),
-  });
-  const sender = resolveSender(tenant, campaign);
+  const copy = personalCopy(u.sent, unsub.pageUrl);
   const journeyId = updateJourneyId(campaign.id);
   const personId = personIdForSignup(ctx.tenantId, signup);
   const { metadata } = await sendMetadata(
@@ -186,11 +207,11 @@ export async function processRaiseUpdateJob(ctx: TenantContext, job: EmailJob, d
   const res = await (deps.send ?? sendEmail)({
     to: signup.email,
     subject: u.sent.subject,
-    html: rendered.html,
-    text: rendered.text,
-    fromEmail: sender.fromEmail,
-    fromName: sender.fromName,
-    replyTo: sender.replyTo,
+    html: copy.html,
+    text: copy.text,
+    fromEmail: u.sent.fromEmail,
+    fromName: u.sent.fromName,
+    replyTo: u.sent.replyTo,
     ...(unsub.apiUrl ? { listUnsubscribe: { url: unsub.apiUrl, oneClick: true } } : {}),
     track: { opens: true, clicks: true },
     metadata,

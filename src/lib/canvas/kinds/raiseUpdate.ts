@@ -3,7 +3,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import { canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
 import { UPDATE_DRAFT_LIMIT, UPDATE_SAVE_LIMIT } from "@/lib/raise/updates/adminApi";
-import { termsIn, updateChecks } from "@/lib/raise/updates/checks";
+import { figuresIn, termsIn, updateChecks } from "@/lib/raise/updates/checks";
 import { draftUpdate, type UpdateDraftDeps } from "@/lib/raise/updates/draft";
 import { isVizzyRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { updateHref } from "@/lib/raise/updates/paths";
@@ -16,8 +16,8 @@ import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasCard, CanvasKind, Can
  * The `raise_update` canvas kind (VIZZY_RAISE_ENABLED with RAISE_UPDATES_ENABLED): Vizzy drafts
  * this month's investor update from chat (`draft`), and changes its words (`revise`), each saved as
  * a draft a person opens on Content › Raise kit › Updates. Vizzy never sends one: only an admin
- * does, from its page. Numbers are filled by the server; a revise that offers shares or terms is
- * refused. The brand comes from the signed token, so another brand's id is simply not found.
+ * does, from its page. Numbers are filled by the server; a revise that offers shares or terms, or
+ * writes a new figure into the words, is refused (a figure a person wrote already may stay). The brand comes from the signed token, so another brand's id is simply not found.
  */
 
 const RaiseUpdateInput = z.object({
@@ -90,8 +90,11 @@ export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs,
   if (!u) return refused(404, "update_not_found");
   if (u.status !== "draft") return refused(409, "already_sent");
   const text = { title: req.title ?? u.title, intro: req.intro ?? u.intro, wins: req.wins ?? u.wins, hard: req.hard ?? u.hard, help: req.help ?? u.help };
-  const terms = termsIn(text);
+  const terms = termsIn({ ...text, numbers: u.numbers });
   if (terms.length) return refused(422, "terms", terms.slice(0, 3));
+  // Vizzy never writes a figure into an update's words: numbers are blocks with their source and date.
+  const figures = figuresIn(text).filter((l) => !figuresIn(u).includes(l));
+  if (figures.length) return refused(422, "figures", figures.slice(0, 3));
   const r = await saveUpdate(ctx, u.id, { baseVersion: req.baseVersion, text, by: "vizzy" }, deps);
   if (!r.ok) return refused(r.status, r.error);
   if (!r.value.saved) return saved(r.value.update, "Nothing changed.", "none");

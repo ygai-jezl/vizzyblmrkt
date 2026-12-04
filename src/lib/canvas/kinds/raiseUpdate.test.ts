@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block } from "@/lib/raise/docs/testing/fixtures";
 import { agentRaiseUpdates } from "@/lib/raise/updates/agentApi";
-import { createUpdate, markSent, readUpdate } from "@/lib/raise/updates/store";
+import { createUpdate, markSent, readUpdate, saveUpdate } from "@/lib/raise/updates/store";
 import type { Tenant } from "@/lib/types/tenant";
 import { authorRaiseUpdate, type RaiseUpdateDeps } from "./raiseUpdate";
 
@@ -66,6 +66,13 @@ describe("the raise_update canvas", () => {
     expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, intro: "Stale." }), deps())).toMatchObject({ status: 409, error: "stale_version" });
     await markSent(ACME, u.id, 2, { at: NOW.toISOString(), by: "usr_admin", recipients: 1, queued: 1, subject: "s", html: "h", text: "t", from: "f" }, { db });
     expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 2, scope: { updateId: u.id }, intro: "Late." }), deps())).toMatchObject({ status: 409, error: "already_sent" });
+  });
+
+  it("refuses a new figure in the words, but keeps one a person wrote", async () => {
+    const u = await draft();
+    expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, intro: "We grew to 41 customers." }), deps())).toMatchObject({ status: 422, error: "figures", issues: ["We grew to 41 customers."] });
+    await saveUpdate(ACME, u.id, { baseVersion: 1, text: { title: u.title, intro: "Hi.", wins: ["9 teams use it."], hard: [], help: [] }, by: "usr_admin" }, { db });
+    expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 2, scope: { updateId: u.id }, intro: "A shorter opening." }), deps())).toMatchObject({ ok: true, saved: "rewritten" });
   });
 
   it("never finds another brand's update", async () => {

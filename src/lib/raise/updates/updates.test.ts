@@ -270,13 +270,13 @@ describe("sending", () => {
     const ann = jobs.find((j) => j.payload.signupId === "su_ann")!;
     const bo = jobs.find((j) => j.payload.signupId === "su_bo")!;
     vi.stubEnv("RAISE_UPDATES_ENABLED", "false");
-    expect(await processRaiseUpdateJob(ACME, ann, db, { send, loadTenant: async () => tenant })).toBe("hold");
+    expect(await processRaiseUpdateJob(ACME, ann, db, { send })).toBe("hold");
     vi.stubEnv("RAISE_UPDATES_ENABLED", "true");
-    expect(await processRaiseUpdateJob(ACME, ann, db, { send, loadTenant: async () => tenant })).toBe("done");
+    expect(await processRaiseUpdateJob(ACME, ann, db, { send })).toBe("done");
     expect(send).toHaveBeenCalledTimes(1);
     expect((send.mock.calls[0] as unknown[])[0]).toMatchObject({ to: "su_ann@example.com", subject: "Acme, November 2026", tags: ["raise-update", `update-${u.id}`] });
     db.seed("signups", "su_bo", { ...db.raw("signups", "su_bo"), unsubscribedAt: "2026-11-27T00:00:00.000Z" });
-    expect(await processRaiseUpdateJob(ACME, bo, db, { send, loadTenant: async () => tenant })).toBe("done");
+    expect(await processRaiseUpdateJob(ACME, bo, db, { send })).toBe("done");
     expect(send).toHaveBeenCalledTimes(1);
   });
 

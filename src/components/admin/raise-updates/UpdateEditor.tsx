@@ -18,7 +18,10 @@ import { dayWords } from "@/lib/raise/docs/text";
  * only. Saves name the version they were made from, so a stale save is refused, never lost.
  */
 
-type Edit = { keep: string } | { add: { key: string; launchId?: string; productId?: string; connectionId?: string } } | { typed: { name: string; value: number; unit: string; currency?: string; from?: string } };
+type Edit =
+  | { keep: string }
+  | { add: { key: string; launchId?: string; productId?: string; connectionId?: string } }
+  | { typed: { name: string; value: number; unit: string; currency?: string; from?: string; about?: string; period?: string } };
 
 const SECTION_LABEL: Record<UpdateSection, string> = { wins: UPDATE_WORDS.wins, hard: UPDATE_WORDS.hard, help: UPDATE_WORDS.help };
 
@@ -31,7 +34,10 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState(false);
-  const [typed, setTyped] = useState({ name: "", value: "", unit: "count", currency: "USD", from: "" });
+  const blankTyped = { name: "", value: "", unit: "count", currency: "USD", from: "", about: "", period: u.month };
+  const [typed, setTyped] = useState(blankTyped);
+  // What stopped the last Send on the server, said as the server said it.
+  const [serverBlocks, setServerBlocks] = useState<string[]>([]);
   const sent = u.status === "sent";
   const dirty = JSON.stringify(text) !== JSON.stringify({ title: u.title, intro: u.intro, wins: u.wins, hard: u.hard, help: u.help });
   // The words' checks as typed, with the send state the server last gave.
@@ -40,15 +46,27 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
   const fail = async (res: Response | null) => {
     const body = await res?.json().catch(() => null);
     setError(UPDATE_ERRORS[body?.error ?? "invalid_input"] ?? UPDATE_ERRORS.invalid_input!);
-    return body;
+    return body as { error?: string; blocks?: unknown } | null;
   };
+
+  /** Read the update again as the server has it now (a comparison may have changed). */
+  async function reload() {
+    const res = await fetch(`${UPDATES_API}/${u.id}`).catch(() => null);
+    if (!res?.ok) return;
+    const next = (await res.json()) as UpdateView;
+    setView(next);
+    setText({ title: next.update.title, intro: next.update.intro, wins: next.update.wins, hard: next.update.hard, help: next.update.help });
+  }
 
   async function call(path: string, method: string, body?: unknown): Promise<UpdateView | null> {
     setError(null);
     setNotice(null);
+    setServerBlocks([]);
     const res = await fetch(`${UPDATES_API}/${u.id}${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => null);
     if (!res?.ok) {
-      await fail(res);
+      const err = await fail(res);
+      if (Array.isArray(err?.blocks)) setServerBlocks(err.blocks.filter((b): b is string => typeof b === "string"));
+      if (err?.error === "comparisons_changed" || err?.error === "stale_version") await reload();
       return null;
     }
     return (await res.json()) as UpdateView;
@@ -203,13 +221,37 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
                   </select>
                 ) : null}
                 <input id="typed-from" aria-label={UPDATE_WORDS.typedFrom} placeholder={UPDATE_WORDS.typedFrom} className={field} maxLength={60} value={typed.from} onChange={(e) => setTyped({ ...typed, from: e.target.value })} />
+                {view.typedAbout.length ? (
+                  <select id="typed-about" aria-label={UPDATE_WORDS.typedAbout} className={field} value={typed.about} onChange={(e) => setTyped({ ...typed, about: e.target.value })}>
+                    <option value="">{UPDATE_WORDS.typedAbout}</option>
+                    {view.typedAbout.map((a) => (
+                      <option key={a.key} value={a.key}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+                <input id="typed-period" type="month" aria-label={UPDATE_WORDS.typedMonth} className={field} value={typed.period} onChange={(e) => setTyped({ ...typed, period: e.target.value })} />
                 <button
                   type="button"
                   className={btn}
                   disabled={busy !== null || !typed.name.trim() || !Number.isFinite(Number(typed.value)) || typed.value.trim() === ""}
                   onClick={() => {
-                    save([...keepAll(), { typed: { name: typed.name.trim(), value: Number(typed.value), unit: typed.unit, ...(typed.unit === "money" ? { currency: typed.currency } : {}), ...(typed.from.trim() ? { from: typed.from.trim() } : {}) } }]);
-                    setTyped({ name: "", value: "", unit: "count", currency: "USD", from: "" });
+                    save([
+                      ...keepAll(),
+                      {
+                        typed: {
+                          name: typed.name.trim(),
+                          value: Number(typed.value),
+                          unit: typed.unit,
+                          ...(typed.unit === "money" ? { currency: typed.currency } : {}),
+                          ...(typed.from.trim() ? { from: typed.from.trim() } : {}),
+                          ...(typed.about ? { about: typed.about } : {}),
+                          ...(/^\d{4}-\d{2}$/.test(typed.period) ? { period: typed.period } : {}),
+                        },
+                      },
+                    ]);
+                    setTyped(blankTyped);
                   }}
                 >
                   {UPDATE_WORDS.addNumber}
@@ -268,7 +310,7 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
               ! {w}
             </p>
           ))}
-          {!sent && u.numbers.length ? <p className="text-neutral-500">{UPDATE_WORDS.numbersAsOf(dayWords(u.numbers[0]!.block.asOf, now))}</p> : null}
+          {!sent && u.numbers.length ? <p className="text-neutral-500">{UPDATE_WORDS.numbersFrozen}</p> : null}
         </section>
 
         {view.canAdmin ? (
@@ -288,10 +330,10 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
               <>
                 <p className="font-medium">{UPDATE_WORDS.goesTo(view.recipients)}</p>
                 {view.waiting ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{UPDATE_WORDS.waitingNote(view.waiting)}</p> : null}
-                {live.blocks.length ? (
+                {live.blocks.length || serverBlocks.length ? (
                   <div className="space-y-1 rounded-md border border-red-300 bg-white p-2 dark:border-red-900 dark:bg-neutral-950">
                     <p className="font-medium text-red-700 dark:text-red-400">{UPDATE_WORDS.cantSendTitle}</p>
-                    {live.blocks.map((b) => (
+                    {[...new Set([...live.blocks, ...serverBlocks])].map((b) => (
                       <p key={b} className="text-xs">
                         {b}
                       </p>

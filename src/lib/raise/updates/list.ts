@@ -65,6 +65,25 @@ export function listLaunch(brand: string, now: string, buttonColor?: string | nu
   } as Omit<Campaign, "id" | "tenantId">;
 }
 
+/**
+ * The settings an updates list must keep, which the launch settings editor may not change: it
+ * always asks people to confirm, and shows no counts, leaderboard, referrals, sharing or voice
+ * chat. Returns the names of any a save would change. Pure.
+ */
+export function lockedListFields(settings: Pick<Campaign, "usesSignupVerification" | "usesLeaderboard" | "leaderboardLength" | "hideCounts" | "requiredContactDetail" | "spotsToMoveUponReferral" | "sendEmailCongratulationsOnReferral" | "configurationStyleJson"> & { aiConversation?: { enabled?: boolean } | null }): string[] {
+  const out: string[] = [];
+  if (settings.usesSignupVerification !== true) out.push("usesSignupVerification");
+  if (settings.usesLeaderboard !== false) out.push("usesLeaderboard");
+  if (settings.leaderboardLength !== 0) out.push("leaderboardLength");
+  if (settings.hideCounts !== true) out.push("hideCounts");
+  if (settings.requiredContactDetail !== "EMAIL") out.push("requiredContactDetail");
+  if (settings.spotsToMoveUponReferral !== 0) out.push("spotsToMoveUponReferral");
+  if (settings.sendEmailCongratulationsOnReferral !== false) out.push("sendEmailCongratulationsOnReferral");
+  if ((settings.configurationStyleJson?.enabledSharePlatforms ?? []).length) out.push("enabledSharePlatforms");
+  if (settings.aiConversation?.enabled) out.push("aiConversation");
+  return out;
+}
+
 /** Make the brand's list, or give back the one it has. */
 export async function setUpList(ctx: TenantContext, brand: string, opts: { db?: FirestoreLike; now?: Date; buttonColor?: string | null } = {}): Promise<{ list: Campaign; made: boolean }> {
   const had = await findList(ctx, opts.db);

@@ -11,8 +11,10 @@ import { MetricBlockSchema, PERIOD_MONTH } from "@/lib/raise/docs/types";
  */
 
 export const RAISE_UPDATE_LIMITS = {
-  /** Five years of monthly updates, drafts included. */
-  updates: 60,
+  /** Drafts a brand can hold at once; sent updates never count against it. */
+  drafts: 20,
+  /** The most updates a list reads (years of monthly ones). */
+  listed: 500,
   subject: 120,
   intro: 800,
   items: 5,
@@ -66,21 +68,32 @@ export const UpdateNumberSchema = z.object({
 });
 export type UpdateNumber = z.infer<typeof UpdateNumberSchema>;
 
+/** Where each person's own unsubscribe link goes in the kept email; replaced per person when it is sent. */
+export const UNSUBSCRIBE_PLACEHOLDER = "https://unsubscribe.placeholder.invalid/";
+
 /** What went out, kept as it was. */
 export const SentSchema = z.object({
   at: Stamp,
   /** The admin's user id. */
   by: Text(128),
-  /** How many confirmed people it was for when it was sent. */
+  /** How many confirmed people it was for when it was sent: the length of `to`. */
   recipients: z.number().int().min(0),
   /** How many of them were queued; less than recipients only while a send is being finished. */
   queued: z.number().int().min(0),
+  /** The sign-up ids it was for, fixed at Send: exactly these are queued, and nobody who confirmed later. Read whole only. */
+  to: z.array(Text(128)).max(L.recipients).optional(),
   subject: Text(L.subject + 20),
-  /** The email's HTML as it went, with "#" where each person's own unsubscribe link was. */
-  html: Text(L.html),
-  text: Text(L.text),
-  /** The From line it went with. */
+  /** The email's HTML as it went, with UNSUBSCRIBE_PLACEHOLDER where each person's own link goes. Read whole only. */
+  html: Text(L.html).optional(),
+  text: Text(L.text).optional(),
+  /** The From line it went with, and its parts as every email uses them. */
   from: Text(L.from),
+  fromName: Text(200).optional(),
+  /** The brand's own verified address, or none for the deployment's own. */
+  fromEmail: Text(L.from).optional(),
+  replyTo: Text(L.from).optional(),
+  /** The privacy policy it linked to. */
+  privacyUrl: Text(600).optional(),
 });
 export type Sent = z.infer<typeof SentSchema>;
 
@@ -102,6 +115,8 @@ export const RaiseUpdateSchema = z.object({
   version: z.number().int().min(1),
   made: z.object({ promptId: Text(60), version: z.number().int(), model: Text(80) }).optional(),
   sent: SentSchema.optional(),
+  /** Set, in a transaction, as a draft is deleted: it can no longer be sent or saved. */
+  deleting: z.literal(true).optional(),
   createdAt: Stamp,
   createdBy: Text(128),
   updatedAt: Stamp,

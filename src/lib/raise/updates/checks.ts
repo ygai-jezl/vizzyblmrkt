@@ -1,3 +1,4 @@
+import { numbersIn } from "@/lib/raise/docs/checks";
 import { UPDATE_SECTIONS, type RaiseUpdate } from "./types";
 import { CHECK_WORDS } from "./words";
 
@@ -12,7 +13,7 @@ import { CHECK_WORDS } from "./words";
  * "cap" alone are everyday words in an update, so only a cap with an amount counts.
  */
 const TERMS: RegExp[] = [
-  /\b(valuation|pre[\s-]?money|post[\s-]?money|term sheet|safe terms|convertible notes?|price per share|share price)\b/i,
+  /\b(valuations?|pre[\s-]?money|post[\s-]?money|term[\s-]?sheets?|safe terms|convertible notes?|prices? per share|share prices?)\b/i,
   /\bSAFEs?\b/,
   /(?:[£$€]\s?\d[\d.,]*\s?(?:k|m|bn|million|billion)?|\d[\d.,]*\s?(?:k|m|bn|million|billion))\s+(?:valuation\s+)?cap\b/i,
 ];
@@ -20,10 +21,21 @@ const TERMS: RegExp[] = [
 export const TYPED_STALE_DAYS = 30;
 const DAY = 86_400_000;
 
+/** Every line an update prints: the subject, the opening, the three lists, and each number's name and source. */
+export function printedLines(u: Pick<RaiseUpdate, "title" | "intro" | "wins" | "hard" | "help"> & Partial<Pick<RaiseUpdate, "numbers">>): string[] {
+  const numbers = (u.numbers ?? []).flatMap((n) => [n.block.name, n.block.source.from ?? ""]);
+  return [u.title, ...u.intro.split(/\n+/), ...UPDATE_SECTIONS.flatMap((k) => u[k]), ...numbers].map((l) => l.trim()).filter(Boolean);
+}
+
 /** The lines of an update that offer shares or set terms, as written. Pure. */
-export function termsIn(u: Pick<RaiseUpdate, "title" | "intro" | "wins" | "hard" | "help">): string[] {
+export function termsIn(u: Pick<RaiseUpdate, "title" | "intro" | "wins" | "hard" | "help"> & Partial<Pick<RaiseUpdate, "numbers">>): string[] {
+  return [...new Set(printedLines(u).filter((l) => TERMS.some((re) => re.test(l))))];
+}
+
+/** The lines of the words (not the numbers) that write a figure of their own, which no number block shows. Pure. */
+export function figuresIn(u: Pick<RaiseUpdate, "title" | "intro" | "wins" | "hard" | "help">): string[] {
   const lines = [u.title, ...u.intro.split(/\n+/), ...UPDATE_SECTIONS.flatMap((k) => u[k])].map((l) => l.trim()).filter(Boolean);
-  return lines.filter((l) => TERMS.some((re) => re.test(l)));
+  return [...new Set(lines.filter((l) => numbersIn(l).length > 0))];
 }
 
 export interface SendState {
@@ -55,6 +67,7 @@ export function updateChecks(u: RaiseUpdate, send: SendState | null, now: Date =
   if (!said) blocks.push(CHECK_WORDS.empty);
   for (const n of u.numbers) if (n.block.value === null) blocks.push(CHECK_WORDS.noValue(n.block.name));
   if (u.numbers.length && u.numbers.every((n) => n.block.value !== null)) passes.push(CHECK_WORDS.everyNumberLabelled);
+  for (const line of figuresIn(u)) warnings.push(CHECK_WORDS.figure(line.length > 120 ? `${line.slice(0, 117)}...` : line));
   for (const n of u.numbers) {
     if (n.block.source.kind !== "typed") continue;
     const age = Math.floor((now.getTime() - Date.parse(n.block.asOf)) / DAY);

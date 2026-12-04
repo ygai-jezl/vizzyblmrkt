@@ -15,8 +15,9 @@ import {
 /**
  * Investor updates in the brand's `raise_docs` store (kind "update"), through forTenant(ctx) only.
  * A save names the version it was made from and is refused as stale when the draft has moved on;
- * a sent update is never changed again. Lists read every update of the brand (at most 60) and sort
- * in memory, so no composite index is needed.
+ * a sent update is never changed again and never deleted. Lists read every update of the brand
+ * through a projection that leaves out the kept email and who it went to, and sort in memory, so
+ * no composite index is needed. A brand holds at most 20 drafts; sent ones never count.
  */
 
 export type UpdateResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string; version?: number };
@@ -27,6 +28,14 @@ export interface UpdateStoreDeps {
 }
 
 const UPDATES_ONLY: WhereClause[] = [["kind", "==", "update"]];
+const DRAFTS_ONLY: WhereClause[] = [...UPDATES_ONLY, ["status", "==", "draft"]];
+
+/** What a list reads of each update: everything but the kept email and its recipients. */
+export const LIST_FIELDS = [
+  "tenantId", "kind", "status", "month", "title", "intro", "numbers", "wins", "hard", "help", "version", "made", "deleting",
+  "createdAt", "createdBy", "updatedAt", "updatedBy",
+  "sent.at", "sent.by", "sent.recipients", "sent.queued", "sent.subject", "sent.from", "sent.fromName", "sent.fromEmail", "sent.replyTo", "sent.privacyUrl",
+];
 // The store's typed view is the deck's: an update is the other kind in the same collection.
 const repoOf = (ctx: TenantContext, deps: UpdateStoreDeps) => forTenant(ctx, deps.db).raiseDocs as unknown as TenantCollection<RaiseUpdate>;
 const nowOf = (deps: UpdateStoreDeps) => (deps.now?.() ?? new Date()).toISOString();
@@ -45,11 +54,11 @@ const sameNumbers = (a: readonly UpdateNumber[], b: readonly UpdateNumber[]) => 
 
 /** Every update of the brand, whole, newest first. */
 export async function listAllUpdates(ctx: TenantContext, deps: UpdateStoreDeps = {}): Promise<RaiseUpdate[]> {
-  const rows = await repoOf(ctx, deps).find({ where: UPDATES_ONLY, limit: L.updates + 10 });
+  const rows = await repoOf(ctx, deps).find({ where: UPDATES_ONLY, limit: L.listed, select: LIST_FIELDS });
   return rows
     .flatMap((r) => {
       const u = parseRaiseUpdate(r);
-      return u ? [u] : [];
+      return u && !u.deleting ? [u] : [];
     })
     .sort((a, b) => b.month.localeCompare(a.month) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
 }
@@ -71,7 +80,8 @@ export function lastSentOf(updates: readonly RaiseUpdate[], except?: string): Ra
 
 export async function readUpdate(ctx: TenantContext, id: string, deps: UpdateStoreDeps = {}): Promise<RaiseUpdate | null> {
   if (!isRaiseUpdateId(id)) return null;
-  return parseRaiseUpdate(await repoOf(ctx, deps).getById(id));
+  const u = parseRaiseUpdate(await repoOf(ctx, deps).getById(id));
+  return u && !u.deleting ? u : null;
 }
 
 export interface NewUpdate extends UpdateText {
@@ -82,10 +92,10 @@ export interface NewUpdate extends UpdateText {
   by: string;
 }
 
-/** A new draft. Refused at 60 updates. */
+/** A new draft. Refused at 20 drafts; sent updates never count. */
 export async function createUpdate(ctx: TenantContext, input: NewUpdate, deps: UpdateStoreDeps = {}): Promise<UpdateResult<RaiseUpdate>> {
   const repo = repoOf(ctx, deps);
-  if ((await repo.count(UPDATES_ONLY)) >= L.updates) return fail(409, "update_limit");
+  if ((await repo.count(DRAFTS_ONLY)) >= L.drafts) return fail(409, "draft_limit");
   const at = nowOf(deps);
   const text = cleanText(input);
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -133,7 +143,7 @@ export async function saveUpdate(ctx: TenantContext, id: string, change: UpdateC
   const at = nowOf(deps);
   await repoOf(ctx, deps).claim(id, (raw) => {
     const u = parseRaiseUpdate(raw);
-    if (!u) {
+    if (!u || u.deleting) {
       outcome = fail(404, "not_found");
       return null;
     }
@@ -174,7 +184,7 @@ export async function markSent(ctx: TenantContext, id: string, baseVersion: numb
   let outcome = fail(404, "not_found") as UpdateResult<RaiseUpdate>;
   await repoOf(ctx, deps).claim(id, (raw) => {
     const u = parseRaiseUpdate(raw);
-    if (!u) return null;
+    if (!u || u.deleting) return null;
     if (u.status !== "draft") {
       outcome = fail(409, "already_sent");
       return null;
@@ -203,11 +213,25 @@ export async function setQueued(ctx: TenantContext, id: string, queued: number, 
   });
 }
 
-/** Delete a draft. A sent update is kept: it is what investors were told. */
+/**
+ * Delete a draft. A sent update is kept: it is what investors were told. The draft is marked
+ * `deleting` in a transaction that checks it is still a draft, so a Send that lands at the same
+ * moment either wins (and the delete is refused) or finds it gone; only then is it removed.
+ */
 export async function deleteUpdate(ctx: TenantContext, id: string, deps: UpdateStoreDeps = {}): Promise<UpdateResult<true>> {
-  const u = await readUpdate(ctx, id, deps);
-  if (!u) return fail(404, "not_found");
-  if (u.status !== "draft") return fail(409, "sent_kept");
-  await repoOf(ctx, deps).delete(id);
+  if (!isRaiseUpdateId(id)) return fail(404, "not_found");
+  let outcome = fail(404, "not_found") as UpdateResult<true>;
+  const repo = repoOf(ctx, deps);
+  const marked = await repo.claim(id, (raw) => {
+    const u = parseRaiseUpdate(raw);
+    if (!u) return null;
+    if (u.status !== "draft") {
+      outcome = fail(409, "sent_kept");
+      return null;
+    }
+    return { deleting: true as const };
+  });
+  if (!marked) return outcome;
+  await repo.delete(id);
   return { ok: true, value: true };
 }

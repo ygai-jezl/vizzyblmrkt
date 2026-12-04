@@ -64,7 +64,8 @@ export default function InvestorUpdatesHelp({ ideaWords }: HelpBodyProps = {}) {
       <H2 id="confirm">People confirm by email</H2>
       <P>
         After they press <strong>{UPDATE_WORDS.pageButton}</strong>, the page says: &quot;{UPDATE_WORDS.pageCheckEmail}&quot; They get an
-        email with a Confirm button. Only people who confirm get updates. The tab counts who is confirmed, who is waiting to
+        email whose link opens a page with a Confirm subscription button: opening the link changes nothing, so a mail scanner
+        can&apos;t confirm for anyone. Only people who confirm get updates. The tab counts who is confirmed, who is waiting to
         confirm and who unsubscribed, and they show in People like anyone who joined a list. Their emails never go to Mailchimp.
       </P>
 
@@ -89,8 +90,10 @@ export default function InvestorUpdatesHelp({ ideaWords }: HelpBodyProps = {}) {
 
       <H2 id="numbers">Numbers</H2>
       <P>
-        A new update takes up to four numbers YouGrow holds, revenue first, such as monthly recurring revenue from Stripe. Each
-        shows where it came from and when, and how it moved since the last update sent.
+        A new update starts from the numbers in the last one sent: YouGrow&apos;s read again as of now, and typed ones as they
+        were, with their date. Then it adds numbers YouGrow holds, revenue first, up to four in all. Each shows where it came
+        from and when, and how it moved since the last update sent. When another update goes out while you work on one, its
+        numbers compare with that one the next time you open it.
       </P>
       <Pairs
         head={["Acme's update shows", "Because"]}
@@ -119,7 +122,10 @@ export default function InvestorUpdatesHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>A number with no figure.</li>
         <li>No list yet, nobody confirmed, or no privacy policy web address.</li>
       </UL>
-      <P>A typed number over 30 days old only warns you to check it&apos;s current.</P>
+      <P>
+        A typed number over 30 days old only warns you to check it&apos;s current, and so does a figure written into the words,
+        which shows no source or date. Vizzy never writes one there.
+      </P>
 
       <H2 id="send">Send</H2>
       <Steps>
@@ -133,8 +139,9 @@ export default function InvestorUpdatesHelp({ ideaWords }: HelpBodyProps = {}) {
       </Steps>
       <P>
         It goes to everyone who confirmed, one email each, with their own unsubscribe link and your privacy policy. The email,
-        its numbers and how many it went to are kept as they were, and a sent update can&apos;t change or be deleted. People who
-        confirm later get the next one.
+        its numbers, its From line and the people it went to are kept as they were, and a sent update can&apos;t change or be
+        deleted. People who confirm later get the next one. If another update was sent since you opened this one, Send asks you
+        to check the numbers first.
       </P>
       <Messages
         rows={[
@@ -173,6 +180,9 @@ export default function InvestorUpdatesHelp({ ideaWords }: HelpBodyProps = {}) {
           [UPDATE_ERRORS.stale_version!, "Reload the page, then make your change again."],
           [UPDATE_ERRORS.already_sent!, "Draft next month's update instead."],
           [UPDATE_ERRORS.sent_kept!, "A sent update stays as what investors were told."],
+          [UPDATE_ERRORS.comparisons_changed!, "Read the numbers again on the page, then choose Send again."],
+          [UPDATE_ERRORS.draft_limit!, "Send or delete a draft you no longer need, then draft again."],
+          [UPDATE_ERRORS.updates_list_locked!, "Change the list's name or colours as you like; these settings stay as they are."],
           [UPDATE_WORDS.pageAlready, "That person is on the list already; nothing else to do."],
         ]}
       />

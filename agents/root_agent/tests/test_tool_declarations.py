@@ -37,6 +37,7 @@ from root_agent_pkg.tools.image_style import get_image_style, suggest_image_styl
 from root_agent_pkg.tools.insights_summary import get_insights_summary  # noqa: E402
 from root_agent_pkg.tools.audience_counts import get_audience_counts  # noqa: E402
 from root_agent_pkg.tools.view_counts import get_view_counts  # noqa: E402
+from root_agent_pkg.tools.lists import draft_list, get_lists, propose_list_entries  # noqa: E402
 from root_agent_pkg.tools.journey_style import get_journey_email_style, set_journey_email_style  # noqa: E402
 from root_agent_pkg.tools.retrieve_knowledge import retrieve_knowledge  # noqa: E402
 from root_agent_pkg.tools.setup_help import get_setup_status, read_help_page  # noqa: E402
@@ -51,6 +52,9 @@ TOOLS = [
     get_insights_summary,
     get_audience_counts,
     get_view_counts,
+    get_lists,
+    draft_list,
+    propose_list_entries,
     get_email_style,
     suggest_email_style,
     get_image_style,

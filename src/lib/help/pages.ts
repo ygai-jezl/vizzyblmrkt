@@ -13,7 +13,9 @@ import { isContentLanguageEnabled } from "@/lib/i18n/flags";
 import { isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
+import { isListsEnabled } from "@/lib/lists/flags";
 
 /**
  * The /help pages, in reading order: one list for the help navigation, the
@@ -36,7 +38,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "paste" | "learning";
+  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "paste" | "learning" | "lists";
 }
 
 /**
@@ -79,8 +81,6 @@ export interface HelpBodyProps {
   brandMapScale?: boolean;
   /** The brand map family is in brand search for every brand (isSearchFamilyIndexEnabled(), ADR-0025). */
   searchFamily?: boolean;
-  /** What we've seen's readers use brand search, so a note naming a customer is found only by its subject (isSearchNoteReadsEnabled(), ADR-0025). */
-  searchNoteReads?: boolean;
   /** A launch is an idea with a status, a hypothesis, an outcome and a hand-off (isIdeasEnabled()). */
   ideas?: boolean;
   /**
@@ -132,6 +132,10 @@ export interface HelpBodyProps {
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), a server switch: the drawer gets it from the admin shell). */
   vizzyPaste?: boolean;
+  /** Lists and boards on People (isListsEnabled(), a server switch: the drawer gets it from the admin shell). */
+  lists?: boolean;
+  /** Vizzy drafts lists and proposes entries for an admin to add (isListsVizzyEnabled(), a server switch: the drawer gets it from the admin shell). */
+  listsVizzy?: boolean;
   /** Journey emails in each reader's language (isAssetTranslationsEnabled(), a server switch: the drawer gets it from the admin shell). */
   assetTranslations?: boolean;
   /** Articles and launch pages at their own address per language (isPageLanguagesEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -240,6 +244,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Draft a deck for investors or a pack for lenders from what YouGrow knows, rehearse its talk track, present it and save it as a PDF.",
     "raise_kit",
   ),
+  page(
+    "investor-updates",
+    "Investor updates",
+    "grow",
+    "Give investors a private link after you meet, and send the people who join a monthly update from your real numbers.",
+    "raise_updates",
+  ),
   page("search", "Search", "grow", "Find anything your brand wrote by its words or its meaning, and ask Vizzy to search it.", "search"),
   page("connected-accounts", "Connected accounts", "grow", "Connect LinkedIn or X to post, and GitHub or GitLab to read a private repo."),
   page(
@@ -277,6 +288,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Paste rows from a sheet to add people and companies with one approval, and where to find a list to start from.",
     "paste",
   ),
+  page(
+    "lists-and-boards",
+    "Lists and boards",
+    "grow",
+    "Keep people or companies in a process with their own stages and fields, as a table or a board, and add them from People, a view or a paste.",
+    "lists",
+  ),
   page("connect-your-product", "Connect your product", "product", "Connect your app, learn its onboarding steps from its code, and hand the rest to your developer."),
   page("invite-your-waitlist", "Invite your waitlist", "product", "Bring the people on your waitlist into your product, in waves."),
   page("onboarding-journeys", "Onboarding journeys", "retain", "Build an onboarding journey, test it on real people, then switch it to live."),
@@ -312,7 +330,9 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "work_keys") return isWorkKeysEnabled();
   if (p.onlyWhen === "raise_pipeline") return isRaisePipelineEnabled();
   if (p.onlyWhen === "raise_kit") return isRaiseKitEnabled();
+  if (p.onlyWhen === "raise_updates") return isRaiseUpdatesEnabled();
   if (p.onlyWhen === "paste") return isPasteEnabled();
+  if (p.onlyWhen === "lists") return isListsEnabled();
   return true;
 }
 

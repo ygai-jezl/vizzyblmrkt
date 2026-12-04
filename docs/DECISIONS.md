@@ -4,6 +4,130 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0041 · Lists and boards: entries in their own store, list settings in the log, and lists that never send (2026-12-04)
+
+Context: piece E of the CRM build plan. A team keeps people or companies in a process with their own
+stages and fields (beta testers, conference contacts, wholesale accounts, event partners), works it as
+a table or a board, and asks Vizzy about it. Until now the only board was the investor and funding
+board on People fields (S2). Three switches, all off: `LISTS_ENABLED`, `LISTS_VIZZY_ENABLED` and
+`LISTS_API_ENABLED`. Two composite indexes on `list_entries` and one field exemption
+(`list_entries.values`). No dependency, rules or infra change.
+
+### Decided
+
+1. **A list's settings are one settings subject, `lists`, in the settings log** (`list_definitions`,
+   one document per brand holding every list, each save a version through `commitSettingsChange`).
+   History lists them as a kind, Lists, and restores one list at a time; a restore never touches who
+   is in a list. A brand keeps up to 50 lists in use and 200 in all, the document under 200 KB. A list
+   holds people or companies, fixed once made; a stage or field is archived, never deleted, and a
+   field's type is fixed once made. Each stage has one of four meanings (Not started, In play, Won,
+   Out) that counts, staleness and Vizzy read.
+2. **Entries live in their own regional store, `list_entries`**, one document per list and record with
+   a deterministic id (`le_` and a hash of brand, list and record), so an add is safe to repeat and a
+   record is in a list once. One writer (`src/lib/tenant/listEntries.ts`) adds, moves, sets values,
+   removes and undoes, each with its ontology event in the same transaction (`record.list_added`,
+   `record.list_removed`, and `record.field_changed` on `sys.list_stage` or a list field). A move
+   names the stage it saw: a move from a board that changed meanwhile writes nothing and the board
+   reloads. Erase, export, Remove company and the person repoint job reach entries whatever the
+   switches say.
+3. **Lists never send and never add consent.** Joining a list writes no consent and starts no email.
+   Emails to a list stage wait for journeys that start on a list stage (piece L) and consent in one
+   place (piece F).
+4. **The investor and funding board stays on People fields until R4a.** Lists shows it as a card that
+   opens the board, with no count; it moves into a list with the round.
+5. **Free keeps 3 lists in use per brand; other plans have no plan limit.** Archived lists don't count.
+   The allowance is checked only before a list is made or brought back (List settings, or a restore in
+   History), never on adding people, moving cards, a sign-up or an event.
+6. **Vizzy reads, drafts and proposes; a person decides.** `get_lists` gives counts by stage, how many
+   sat 14 days or more in a Not started or In play stage, and the person in view's lists with only the
+   values Vizzy may read, never a name or an address. With `LISTS_VIZZY_ENABLED`, `draft_list` fills
+   in New list or List settings and `propose_list_entries` makes one Review card (found again when an
+   admin adds it) or a move suggestion on a person's page; drafts and cards last 7 days.
+7. **API v2 and the Work key's MCP server read lists** (`LISTS_API_ENABLED`, needs Work keys):
+   `/api/v2/lists`, a list's entries a page at a time and an entry's stage moves, by id only, through
+   the Work key's gate and limits.
+
+---
+
+## ADR-0040 · The brand map's old vectors go: brand search only, and decision 43's fallback (piece Q, the removal) (2026-12-04)
+
+Context: ADR-0025 moved the brand map family's readers onto brand search behind three read switches,
+kept writing `brand_map_vectors` until a retire switch, and emptied it with
+`scripts/retire-old-vectors.ts` after a soak. It left the rest to the next public PR: removing the
+old code, the read switches, `src/lib/tenant/brandMapVectors.ts` and its index entry, and adding
+decision 43's fallback (build plan, release step 6). `text-embedding-005` retires on Vertex AI on
+1 April 2027, so this ships before then. It merges only once every deployment has run the retire
+switch and the delete, and a dry run of the delete finds nothing. No new store, service, dependency,
+rules change or secret; one index entry goes.
+
+### Decided
+
+1. **Brand search is the only store of the family's meaning.** Every reader (subjects, situations,
+   notes, open questions, competitor articles) reads it while `SEARCH_FAMILY_INDEX_ENABLED` is on,
+   which still needs `SEARCH_INDEX_ENABLED`. No writer embeds for, writes to, moves a status in or
+   removes from `brand_map_vectors` any more. Removals from brand search stay forced, whatever
+   `SEARCH_INDEX_ENABLED` says (ADR-0025 decision 11).
+2. **Four switches go**: `SEARCH_SUBJECT_READS_ENABLED`, `SEARCH_NOTE_READS_ENABLED` and
+   `SEARCH_COMPETITOR_READS_ENABLED` (their readers now follow the family switch) and
+   `SEARCH_OLD_VECTORS_RETIRED_ENABLED` (nothing is left to stop). Deployments delete them from their
+   settings files; left in, they do nothing. The family switch stays: it is the write switch, and
+   now the one the readers follow.
+3. **Each cut-off is its measured brand search value**: `LOOKS_LIKE` 0.91, `NEAR_SUBJECT` 0.7,
+   `CANDIDATE_MIN_SIM` (and `OPEN_MIN_SIM`) 0.55, `DUP_QUESTION_SIM` 0.93, `DUP_NOTE_SIM` 0.83,
+   `MIN_SIM` and both `COVERED_SIM` 0.66 (ADR-0025 decision 10). `NEAR_SUBJECT_WORDS` stays 0.6.
+   `CutOff` and `cutOff` go.
+4. **Decision 43's fallback is shared words.** Without the family in brand search (a copy without
+   `addon:search`, or the family switch off), nothing is embedded for these readers, and:
+   - **"Looks like"**: a proposal looks like the decided subject whose name is close in wording to
+     its own (`close` in `src/lib/content/blog/coverage.ts`: two meaning words each, at least 60
+     percent of them shared), the closest first (`looksLikeByWords`). Every subject name is read
+     once, and only when a proposal is checked.
+   - **Nearest subjects** (research, imports, a situation's questions, the autopilot, detection):
+     by the share of each name's words, as they already fell back when meaning couldn't be had.
+     Detection keeps `NEAR_SUBJECT_WORDS` for such a match.
+   - **What we've seen's repeat check** (`uniqueQuestions`): a question about to be asked is
+     dropped when its wording is close to one the team was already asked (open or answered), or to
+     one before it. The brand's notes are read once for it.
+   - **Everything else finds nothing**, as when meaning can't be had: buying situations near a
+     text, notes matched to an article by meaning (they still come through their subject link),
+     open questions offered for reuse, Vizzy's notes search and the competitor article checks,
+     which answer "couldn't check" so no question is called uncovered by mistake.
+
+   The duplicate checks are what decision 43 names; the rest degrade the way they did when
+   embeddings were down. Alternatives not taken: requiring `addon:search` (decision 43 turned it
+   down), or meaning worked out in memory, which embeds a brand's records again on every lookup.
+5. **Copies without `addon:search` change behaviour on upgrade**: their checks matched by meaning
+   in `brand_map_vectors` and now match by words. Their old collection stays in their databases
+   until they delete it (`docs/self-host.md`, Coming from a version with `brand_map_vectors`); this
+   version never reads it.
+6. **The Your brand help says how a note that names a customer is found, always**: only through its
+   subject link, never by meaning. It holds with brand search (decision 40), and without it no note
+   is matched by meaning at all, so the `searchNoteReads` help prop goes.
+7. **`scripts/measure-question-dupes.ts` measures brand search only**: `--model old` measured the
+   old store's cut-offs, which no reader uses any more.
+8. **The meter guard follows its own rule.** `src/lib/agents/groundedMeter.test.ts` asked every file
+   that calls `embedForFamily` to open a batch too, though its comment says `embedForFamily` opens
+   one (and does). Only files that import an embedding call must now, and `familyIndex.ts` is one.
+9. **The ontology registry** keeps the brand map's and notes' meaning in `search_docs`;
+   `brand_map_vectors` leaves it, with ADR-0025's retire entries.
+
+### Before this merges (outside the code)
+
+- Every deployment has `SEARCH_OLD_VECTORS_RETIRED_ENABLED` on, with the three read switches.
+- Each has run `scripts/retire-old-vectors.ts --settings <file> --apply` from the release before
+  this one, and a dry run after it finds nothing.
+- After the merge, each deployment's next index deploy leaves the old vector index in place (no
+  `--force`), so it is deleted in the console. Nothing deploys from the pull request.
+
+### Not in this piece
+
+Moving knowledge retrieval, the knowledge worker, `performance_exemplars`, `post_perf_vectors`, Next
+up's repeats, detection's `nearQuestions`, trending topics and the content strategy's grouping off
+`text-embedding-005` (their own card); the reward loop's vectors (decision 38); images and PDFs in
+brand search (wave 4).
+
+---
+
 ## ADR-0039 · Stripe as a data only MCP connector, and money read with its currency (2026-12-03)
 
 Context: PR 3 of the Raise kit's Real numbers plan. Decks ask for monthly recurring revenue, paying
@@ -3009,7 +3133,8 @@ is stale, then empty, so rollback means fixing forward.
 ### Not in this piece
 
 Removing the old code, the read switches, `brandMapVectors.ts` and its index entry, and decision
-43's fallback (the next PR, ask first); images and PDFs (wave 4); the reward loop's vectors
+43's fallback (the next PR, ask first; done in ADR-0040, which also removes the retire switch and
+`scripts/retire-old-vectors.ts`); images and PDFs (wave 4); the reward loop's vectors
 (decision 38); metering embeddings (the AI credits card); moving knowledge retrieval,
 `performance_exemplars`, `post_perf_vectors`, Next up's repeats, detect's `nearQuestions`, trending
 topics and the content strategy's grouping off `text-embedding-005` (their own card).

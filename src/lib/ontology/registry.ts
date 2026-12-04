@@ -1046,17 +1046,20 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "content_plan",
     name: "Content",
     description:
-      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers.",
+      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). Public pages and names, never a person.",
     place: "content",
     status: "built",
-    madeBy: ["blog_research", "autopilot_research", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation", "competitor_points"],
+    madeBy: ["blog_research", "autopilot_research", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation", "competitor_points", "press_sources"],
     home: "brand",
     personal: "none",
     stores: [
       side("content_plans", WORKSPACE_CONTENT, { path: "workspaces/{workspaceId}/content_plans" }),
       regional("translations", "an article in other languages, with its draft, approved words, address and live check"),
     ],
-    links: [{ to: "workspace", via: "workspaceId", many: false }],
+    links: [
+      { to: "workspace", via: "workspaceId", many: false },
+      { to: "publisher", via: "the press on an article's brief (PUBLISHER_SOURCES_ENABLED)", many: true },
+    ],
     events: [],
     erase: { paths: [brandPath("deleteContentPlan", WORKSPACE_CONTENT), brandPath("removePlanPage", "src/lib/content/blog/pageActions.ts")] },
     export: { none: NOT_PERSONAL },
@@ -1276,7 +1279,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "brand_map",
     name: "Brand map",
-    description: "The brand's names and subjects, groups and buying situations that every article is written from, with its pages, runs and embeddings.",
+    description: "The brand's names and subjects, groups and buying situations that every article is written from, with its pages and runs. Their meaning is kept in brand search (search_index).",
     place: "content",
     status: "built",
     madeBy: ["brand_map_research", "situations", "situation_questions", "canvas.brand_map", "blog_research", "autopilot_research", "judge", "competitor_topics"],
@@ -1291,9 +1294,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
       regional("brand_map_situations"),
       regional("brand_map_runs"),
       side("brand_map_groups", "src/lib/tenant/brandMapRecords.ts", { note: "paged reads of every record kind" }),
-      side("brand_map_vectors", "src/lib/tenant/brandMapVectors.ts", {
-        note: "until retired: subjects and situations move to brand search (search_index), SEARCH_OLD_VECTORS_RETIRED_ENABLED stops its writes and scripts/retire-old-vectors.ts empties it (ADR-0025)",
-      }),
+      {
+        collection: "search_docs",
+        db: "search",
+        definedIn: "src/lib/tenant/searchIndex.ts",
+        path: "brands/{tenantId}/search_docs",
+        note: "each subject's and buying situation's meaning, with its status, for every brand while SEARCH_FAMILY_INDEX_ENABLED is on; brand_map_vectors is gone (ADR-0025, ADR-0040)",
+      },
     ],
     links: [
       { to: "brand_question", via: "subject and situation ids", many: true },
@@ -1472,9 +1479,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
         db: "search",
         definedIn: "src/lib/tenant/searchIndex.ts",
         path: "brands/{tenantId}/search_docs",
-        note: "kept notes and the questions asked of the team, with their statuses, never a note that may name a customer (ADR-0025)",
+        note: "kept notes and the questions asked of the team, with their statuses, never a note that may name a customer (ADR-0025, ADR-0040)",
       },
-      side("brand_map_vectors", "src/lib/tenant/brandMapVectors.ts", { note: "each note's and question's embedding, until retired (ADR-0025)" }),
     ],
     links: [{ to: "content_plan", via: "the articles it informed", many: true }],
     events: [],
@@ -1910,6 +1916,33 @@ export const ONTOLOGY: readonly OntologyType[] = [
     // Every number in the measure registry a deck can show (src/lib/metrics/measures.ts), and the talk track's length.
     numbers: { meanings: [...MEASURE_KEYS, "talkSeconds"], tool: "get_raise_doc" },
     madeBy: ["raise_write", "deck_outline", "canvas.raise_deck"],
+  },
+  {
+    id: "raise_update",
+    name: "Investor update",
+    description:
+      "A monthly update for the people on the brand's private updates list, one record per update beside the brand's decks: a subject, an opening, up to six number blocks (each with its source and date, and the same number in the update sent last), and three short lists: what went well, what's hard and how readers could help. Sending keeps the email as it went (with no person's address in it), its numbers, its From line and the sign-ups it went to, and a sent update never changes and is never deleted. The list itself is a link only launch whose people confirm by email.",
+    place: "company",
+    status: "built",
+    home: "brand",
+    personal: "team",
+    stores: [regional("raise_docs", "kind \"update\" beside the decks, at most 20 drafts per brand and every sent one kept; `createdBy`, `updatedBy` and `sent.by` hold user ids, `sent.to` the sign-up ids it went to, taken off on a person's erase; the kept email holds a placeholder where each person's unsubscribe link goes")],
+    links: [
+      { to: "idea", via: "the updates list: one launch marked raiseUpdates, link only and Just a list, whose sign-ups are the readers", many: false },
+      { to: "data_connection", via: "connectionId on a tool's number block, which a refresh reads again and no other", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("deleteUpdate", "src/lib/raise/updates/store.ts", "an admin deletes a draft on its page"),
+        { ...CONTACT_ERASE, when: "a person's erase takes their sign-up ids off every sent update's recipients (removeFromSentUpdates); how many it went to stays" },
+      ],
+      gaps: ["no path deletes a whole brand and everything it holds", "a sent update is kept, as what its readers were told"],
+    },
+    export: { paths: [{ fn: "readUpdate", file: "src/lib/raise/updates/store.ts", trigger: "member", when: "anyone on the team opens the update on its page" }] },
+    search: { none: "a short monthly email read whole on its page and by Vizzy, not searched" },
+    numbers: { meanings: [...MEASURE_KEYS], tool: "get_raise_update" },
+    madeBy: ["raise_write", "canvas.raise_update"],
   },
   {
     id: "next_action_card",
@@ -2664,20 +2697,49 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "list",
     name: "List",
     description:
-      "Records in a process with their own fields and stages, such as investors or beta testers. Joining one never adds consent. People added by hand can be emailed only while their recorded agreement stands; withdrawing it is in piece B.",
+      "Records in a process with their own stages and fields (LISTS_ENABLED): beta testers, conference contacts, wholesale accounts or event partners, people or companies, fixed once made. Every list of a brand is one item of the settings subject lists, kept in the settings log, archived and never removed, with its stages (each with a role: not started, in play, won or out) and its own fields from People's twelve types; a field's type is fixed. Caps: 50 in use and 200 in all a brand, under 200 KB. An entry is one record in one list, with its stage, when it entered it, its own values, and when and how it was added; its id is a hash of the brand, the list and the record, so a record is in a list once. Joining a list never adds marketing consent, and no email goes to a list. The investor and funding board stays on People fields until it moves into a list with the round.",
     place: "customers",
-    status: "planned",
-    madeBy: [],
-    plannedIn: "E",
+    status: "built",
+    // The starting stages a new list gets, and Vizzy's drafts, adds and moves an admin decided.
+    madeBy: ["list_templates", "canvas.list_draft", "canvas.list_entries", "canvas.list_entry"],
     home: "brand",
     personal: "people",
-    stores: [],
-    links: [{ to: "person", via: "list entries", many: true }],
-    events: [],
-    erase: { gap: "planned: piece E erases and exports list entries with the person" },
-    export: { gap: "planned: piece E erases and exports list entries with the person" },
-    search: { none: PEOPLE_WORDS },
-    numbers: { none: planned("piece E") },
+    stores: [
+      side("list_definitions", "src/lib/tenant/settingsLog.ts", {
+        note: "every list of the brand, as the `lists` setting: one document per brand, id from settingsDocId, one item per list (its id `lst_...`, name, what it is for, people or companies, stages with their roles, its own fields, the starting point it came from, version, and who made, changed or archived it by user id), archived and never removed, written only with its settings version; caps 50 in use, 200 in all, under 200 KB, one list under 12 KB",
+      }),
+      regional(
+        "list_entries",
+        "one record in one list, id `le_` and a hash of the brand, the list and the record: its person or company id, stage, stageAt, the list's own values by field id, addedAt, addedBy (ids only) and how; written only by src/lib/tenant/listEntries.ts with its events in one transaction, read through forTenant(ctx).listEntries; no time to live: kept until it is removed, or its person or company is erased",
+      ),
+    ],
+    links: [
+      { to: "person", via: "list_entries.personId", many: true },
+      { to: "company", via: "list_entries.companyId", many: true },
+      { to: "settings_version", via: "subject lists, one version per save of any list", many: true },
+      { to: "member", via: "createdBy, changedBy and archivedBy on a list, and addedBy on an entry", many: true },
+      { to: "ontology_event", via: "record.list_added, record.list_removed and record.field_changed on the record's own subject, with refs {listId, entryId}", many: true },
+    ],
+    events: ["record.list_added", "record.list_removed", "record.field_changed"],
+    erase: {
+      paths: [
+        { ...CONTACT_ERASE, when: "their entries by their person id, at the start and again just before the contact goes, whatever any switch says" },
+        { ...CONTACT_ERASE, when: "a company's entries, when the company has no contacts left" },
+        { fn: "removeCompany", file: "src/lib/crm/companyRemove.ts", trigger: "brand", when: "Remove company on a company with no people: its entries go first" },
+        { fn: "forgetGonePersonHistory", file: "src/lib/ontology/erase.ts", trigger: "product_user", when: "the person goes with their last product user: their entries go with their history" },
+      ],
+      gaps: [
+        "a list is archived, never deleted, and a team member's user id in createdBy, changedBy, archivedBy or addedBy stays an id when they leave",
+        "an archived list field's values stay on its entries until the entry is removed or its record erased; erasing them after 30 days is a later piece",
+      ],
+    },
+    export: {
+      paths: [{ ...EXPORT_PERSON, when: `${ONE_VIEW}: each list's name, the stage's label, when and how they were added, and their values labelled, archived lists marked (listsForExport), whatever LISTS_ENABLED says` }],
+      gaps: ["team member ids stay as ids, with no export by team member; a company's entries are read by listsForExport but no company export exists yet"],
+    },
+    // A list's name, purpose, stages and field labels only (src/lib/lists/search.ts): never an entry, a person or a value.
+    search: { kinds: ["list"] },
+    numbers: { meanings: ["listEntries", "listStageEntries", "listStageStale"], tool: "get_lists" },
   },
   {
     id: "group",

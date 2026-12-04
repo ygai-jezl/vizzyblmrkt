@@ -462,6 +462,83 @@ export const BlogTheirPointsSchema = z.object({
 });
 export type BlogTheirPoints = z.infer<typeof BlogTheirPointsSchema>;
 
+/** Why a figure the press reported was left out of the sources an article may cite (PUBLISHER_SOURCES_ENABLED). */
+export const PRESS_LEFT_OUT_REASONS = ["competitor", "competitor_publisher", "platform", "not_on_page", "not_read", "not_checked", "old", "enough", "address", "page_full", "competitor_research"] as const;
+export type PressLeftOutReason = (typeof PRESS_LEFT_OUT_REASONS)[number];
+
+/** Press sources kept on a brief, at most. */
+export const MAX_PRESS_SOURCES = 6;
+/** Press sources from one page, at most: one page should not be the article's only witness. */
+export const MAX_PRESS_PER_PAGE = 2;
+/** Figures left out listed on a brief, at most; past it, only how many more. */
+export const MAX_PRESS_LEFT_OUT = 12;
+
+/** One of the publisher articles on an article's question: a page the press wrote. */
+export const PressPageSchema = z.object({
+  title: z.string().max(300).default(""),
+  /** The publisher's name, as the brand watches it. */
+  publisher: z.string().max(120).default(""),
+  publishedAt: z.string().max(40).nullable().default(null),
+  url: z.string().max(2000).default(""),
+});
+export type PressPage = z.infer<typeof PressPageSchema>;
+
+/**
+ * A source the press led to, which an article may cite: always the original. `their_own` is the
+ * publication's own survey, study or data, cited to its own article; `named` is the page it names,
+ * read by us (its robots.txt allowing it) with the figure found on it, cited to that page, with that
+ * page's own sentence as the fact.
+ */
+export const PressSourceSchema = z.object({
+  url: HttpsUrl,
+  title: z.string().max(200).default(""),
+  /** The original's own name, else its domain. */
+  publisher: z.string().max(120).default(""),
+  year: z.number().int().min(1990).max(2100).nullable().default(null),
+  /** One sentence the article may state and cite to the original. */
+  fact: z.string().min(1).max(600),
+  /** The figure the publication reported, as it wrote it. */
+  figure: z.string().max(40).default(""),
+  kind: z.enum(["their_own", "named"]),
+  /** The publication's article that led to it. */
+  via: z.object({ publisher: z.string().max(120).default(""), title: z.string().max(300).default(""), url: z.string().max(2000).default("") }),
+});
+export type PressSource = z.infer<typeof PressSourceSchema>;
+
+/** A figure the press reported that is not among the sources, and why: shown on the brief, never given to the writer. */
+export const PressLeftOutSchema = z.object({
+  figure: z.string().max(40).default(""),
+  /** The publisher that reported it. */
+  via: z.string().max(120).default(""),
+  /** The page it would have been cited to (the original), or the publisher's article. */
+  url: z.string().max(2000).default(""),
+  domain: z.string().max(253).default(""),
+  reason: z.enum(PRESS_LEFT_OUT_REASONS),
+  /** The competitor's name, for "competitor", "competitor_publisher" and "competitor_research". */
+  name: z.string().max(120).default(""),
+});
+export type PressLeftOut = z.infer<typeof PressLeftOutSchema>;
+
+/**
+ * What the press says on an article's question (PUBLISHER_SOURCES_ENABLED), worked out by research
+ * from the publisher articles the brand had read that answer it: their points grouped by meaning, in
+ * our words with no figures, with the publishers that make each; their pages; the sources an article
+ * may cite, each the original; and the figures left out, with why. The server's: kept on every save.
+ * Read leniently: one that doesn't parse reads as none. Its sources join the brief's usable sources
+ * only while the switch is on, so a rollback leaves every brief as it was.
+ */
+export const BlogPressSchema = z.object({
+  points: z.array(TheirPointSchema).max(12).default([]),
+  pages: z.array(PressPageSchema).max(5).default([]),
+  sources: z.array(PressSourceSchema).max(MAX_PRESS_SOURCES).default([]),
+  leftOut: z.array(PressLeftOutSchema).max(MAX_PRESS_LEFT_OUT).default([]),
+  /** How many more figures were left out than `leftOut` lists. Absent = none. */
+  leftOutMore: z.number().int().min(1).max(10_000).optional(),
+  /** When it was worked out (ISO). */
+  at: z.string().max(40).default(""),
+});
+export type BlogPress = z.infer<typeof BlogPressSchema>;
+
 /** The blog hub's brief. Lives on the plan; research fills it and the operator edits it. */
 export const BlogBriefSchema = z.object({
   /** The question the article answers — its H1. "" = research (or the writer) picks one. */
@@ -508,6 +585,9 @@ export const BlogBriefSchema = z.object({
   /** What competitors' articles on its question cover (COMPETITOR_COVERAGE_ENABLED), as research last worked it
    *  out. The server's, kept on every save; read leniently (one that doesn't parse reads as none). Absent = none. */
   theirCoverage: BlogTheirCoverageSchema.optional().catch(undefined),
+  /** What the press says on its question (PUBLISHER_SOURCES_ENABLED), as research last worked it out. The server's,
+   *  kept on every save; read leniently (one that doesn't parse reads as none). Absent = none. */
+  press: BlogPressSchema.optional().catch(undefined),
   /** The author's role, for the byline and the author box (CREATE_BLOG_EDITORIAL_ENABLED).
    *  Optional with no default, so briefs saved before parse exactly as they did. */
   authorRole: z.string().max(120).optional(),
@@ -721,6 +801,8 @@ export const BlogArticleMetaSchema = z.object({
   theirFigures: TheirFiguresSchema,
   /** Which of their points the copy covers, as last written (COMPETITOR_COVERAGE_ENABLED). The writer's: a canvas save keeps it. Absent = not checked. */
   theirPoints: BlogTheirPointsSchema.optional().catch(undefined),
+  /** Which of the press's points the copy covers, as last written (PUBLISHER_SOURCES_ENABLED). The writer's: a canvas save keeps it. Absent = not checked. */
+  pressPoints: BlogTheirPointsSchema.optional().catch(undefined),
   /** When the fact check last ran on this copy (ISO); null = not yet. */
   checkedAt: z.string().nullable().default(null),
   /** What the fact check changed, for the operator to see. */

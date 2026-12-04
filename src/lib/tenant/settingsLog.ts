@@ -43,6 +43,9 @@ export const RECORD_FIELD_LISTS = "record_field_lists";
 /** The parts a brand's organisation gives it (Connectors 3): its `connections:shared` setting's collection. */
 export const CONNECTION_PARTS = "connection_parts";
 
+/** Every list of a brand (piece E): its `lists` setting's collection (src/lib/tenant/listEntries.ts reads it in its transactions). */
+export const LIST_DEFINITIONS = "list_definitions";
+
 /** Where each subject's live setting is kept: one document per brand and subject, id settingsDocId. */
 export const SETTINGS_HOMES = {
   "fields:person": "record_field_lists",
@@ -50,6 +53,8 @@ export const SETTINGS_HOMES = {
   "connections:shared": "connection_parts",
   // The team's saved views on People (piece C), one document per brand.
   "views:person": "saved_views",
+  // Every list of the brand with its stages and fields (piece E), one document per brand.
+  lists: "list_definitions",
 } as const satisfies Record<SettingsSubject, string>;
 
 /** The fields the log keeps on a setting's document beside the setting itself. */

@@ -7,6 +7,8 @@ import { appendTenantParam } from "@/lib/http/tenantParam";
 import { localeInfo, resolveVisitorLocale } from "@/lib/i18n/locale";
 import { getMessage } from "@/lib/i18n/messages";
 import { resolveProductName } from "@/lib/types/campaign";
+import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
+import { confirmPageServes } from "@/lib/waitlist/siteConfirmHttp";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { peekSiteConfirm, type SiteConfirmState } from "@/lib/waitlist/siteSignup";
 
@@ -37,15 +39,21 @@ export default async function SiteConfirmPage({
   const tenantId = str(sp.t);
   const token = str(sp.token);
   // Switched off: links already sent confirm the way confirmation links always have.
-  if (!isSiteSignupsEnabled()) {
+  const toVerify = () => {
     if (!token) notFound();
     redirect(appendTenantParam(`/api/waitlist/${encodeURIComponent(campaignId)}/verify?token=${encodeURIComponent(token)}`, tenantId));
-  }
+  };
+  if (!isSiteSignupsEnabled() && !isRaiseUpdatesEnabled()) toVerify();
 
   const ctx = await resolveTenantForRequest({ tenantId, origin: originFromHeaders(await headers()) }).catch(() => null);
   if (!ctx) notFound();
   const campaign = await forTenant(ctx).campaigns.getById(campaignId);
   if (!campaign) notFound();
+  // A link only list (investor updates) confirms only here, by the button, never by opening a link.
+  if (!confirmPageServes(campaign)) {
+    if (campaign.linkOnly) notFound();
+    toVerify();
+  }
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
 
   const asked = str(sp.state);

@@ -1,5 +1,3 @@
-import { cutOff, type CutOff } from "@/lib/search/family";
-import { isSearchCompetitorReadsEnabled } from "@/lib/search/flags";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { listBrandMapPages } from "@/lib/brandMap/pages";
 import { parseQuestion } from "@/lib/brandMap/records";
@@ -29,6 +27,10 @@ import { readDueArticles } from "@/lib/content/blog/freshnessPages";
 import type { FreshnessDueItem } from "@/lib/types/freshness";
 import { readBrandStrategy, type Strategy } from "@/lib/brandStrategy/store";
 import { parseSituation } from "@/lib/brandMap/situations";
+import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
+import { isPress, pressOn, type PressOutcome } from "@/lib/publishers/press";
+import { leftOutLine, leftOutMoreLine } from "@/lib/publishers/pressWords";
+import type { PressPage, PressSource } from "@/lib/types/contentPlan";
 
 /**
  * The context pack (BRAND_CONTEXT_ENABLED): everything the brand knows about one question,
@@ -46,6 +48,9 @@ import { parseSituation } from "@/lib/brandMap/situations";
  *   theirs    what competitors wrote: the subject's flag, angles taken, whether any answers it
  *   theirCoverage  for Vizzy (COMPETITOR_COVERAGE_ENABLED): the points their articles on the question
  *             make, grouped by meaning, in our words with no figures, and their pages to beat
+ *   press     for Vizzy (PUBLISHER_SOURCES_ENABLED, the brand granted publisher articles): what the
+ *             publisher articles on the question say, as research keeps it on a brief: their points,
+ *             their articles, the sources an article may cite (each the original) and what was left out
  *   research  earlier Google lookups and PDF research near the question
  *   numbers   what Google shows for it (DataForSEO), and Search Console's collected demand for its
  *             words and its subject, from connections members and Vizzy may both read
@@ -91,6 +96,14 @@ export interface ContextPack {
    */
   theirCoverage?: { points: Array<{ text: string; by: string[] }>; pages: Array<{ title: string; competitor: string; publishedAt: string | null; url: string }> };
   /**
+   * What the press says on the question (PUBLISHER_SOURCES_ENABLED, the brand granted publisher
+   * articles), when asked for (`withCoverage`, Vizzy's get_brand_context), as research keeps it on a
+   * brief: their points in our words with no figures and who makes each, their articles, the sources
+   * an article may cite (each the original, read with the figure found on it) and a line for each
+   * figure left out. Read only. Absent otherwise.
+   */
+  press?: { points: Array<{ text: string; by: string[] }>; pages: PressPage[]; sources: PressSource[]; leftOut: string[] };
+  /**
    * The numbers in competitors' words the pack shows (their titles, angles, questions, the numbers
    * they cite, brand search's snippets of their articles, and Learned list lines that quote their
    * questions), as the figure check reads them. Whatever is written from the pack keeps these, so
@@ -123,17 +136,21 @@ export interface PackDeps {
   strategy?: (ctx: TenantContext) => Promise<Strategy | null>;
   /** What their articles on the question cover, from what competitors found (COMPETITOR_COVERAGE_ENABLED). */
   coverage?: (ctx: TenantContext, c: CompetitorContext | null) => Promise<TheirCoverageOutcome>;
+  /** What the press says on the question (PUBLISHER_SOURCES_ENABLED). */
+  press?: (ctx: TenantContext, question: string) => Promise<PressOutcome>;
 }
 
 
 /** What competitors' articles cover is waited on this long at most for Vizzy's read. */
 const COVERAGE_MS = 8_000;
+/** What the press says (it reads a few pages) is waited on this long at most for Vizzy's read. */
+const PRESS_PACK_MS = 15_000;
 
 /** Lines per part, at most: the pack stays a few hundred words. */
 export const PART_MAX = 5;
 const SEARCH_LIMIT = 12;
-/** As planningApi: an article this close in meaning answers the question. A pair, one for each store (ADR-0025). */
-export const COVERED_SIM: CutOff = { old: 0.65, new: 0.66 };
+/** As planningApi: an article this close in meaning answers the question, on brand search (ADR-0025). */
+export const COVERED_SIM = 0.66;
 
 /** What the brand made that counts as "already said". */
 const OWN_KINDS = new Set<SearchKind>(["article", "newsletter", "ebook", "post", "journey_email", "broadcast", "note", "idea_board", "knowledge"]);
@@ -353,12 +370,17 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
     return pack;
   }
 
+  // What the press says on it (PUBLISHER_SOURCES_ENABLED), when asked: started now, beside the rest.
+  const pressAsked = Boolean(ask.withCoverage && query && isPublisherSourcesEnabled());
+  const pressP: Promise<PressOutcome> = pressAsked
+    ? inTime(() => (deps.press ?? ((c, q) => pressOn(c, q, { db: deps.db, now: deps.now })))(ctx, query), PRESS_PACK_MS)
+    : Promise.resolve(null);
   const tenantP = (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const [found, flags, theirs, uncovered, signal, planning, due, strategy] = await Promise.all([
     query ? (deps.search ?? ((c, q, o) => searchBrand(c, q, o)))(ctx, query, { limit: SEARCH_LIMIT }).catch(() => null) : Promise.resolve(null),
     subjectId ? (deps.flags ?? ((c) => competitorSubjectFlags(c, { db: deps.db })))(ctx).catch(() => null) : Promise.resolve(null),
     (deps.competitors ?? ((c, a) => competitorContext(c, a, { db: deps.db })))(ctx, { subjectId, text: query || null }).catch(() => null),
-    query ? (deps.uncovered ?? ((c, qs, m) => questionsNobodyCovers(c, qs, m, { db: deps.db })))(ctx, [{ id: questionId ?? "ask", text: query }], cutOff(COVERED_SIM, isSearchCompetitorReadsEnabled())).catch(() => null) : Promise.resolve(null),
+    query ? (deps.uncovered ?? ((c, qs, m) => questionsNobodyCovers(c, qs, m, { db: deps.db })))(ctx, [{ id: questionId ?? "ask", text: query }], COVERED_SIM).catch(() => null) : Promise.resolve(null),
     query && isBrandSignalsEnabled()
       ? tenantP.then((t) => signalFor(ctx, query, brandMarket(t?.searchMarket), { db: deps.db })).catch(() => null)
       : Promise.resolve(null),
@@ -418,6 +440,14 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
       pages: covers.pages.map((p) => ({ title: p.title, competitor: p.competitor, publishedAt: p.publishedAt, url: p.url })),
     };
   }
+
+  // What the press says, when asked: as research keeps it, each left out figure as a line. Read only.
+  const press = await pressP;
+  if (isPress(press)) {
+    const more = press.leftOutMore ? [leftOutMoreLine(press.leftOutMore)] : [];
+    pack.press = { points: press.points, pages: press.pages, sources: press.sources, leftOut: [...press.leftOut.map(leftOutLine), ...more] };
+  }
+  else if (pressAsked && press === null) missing.push("What the press says couldn't be read just now.");
 
   // Learned: what the brand's people skipped, moved or added back before (CREATE_AUTOPILOT_LEARNING_ENABLED).
   const learned = await learnedPicked(ctx, { text: query, limit: PART_MAX }, { db: deps.db }).catch(() => []);

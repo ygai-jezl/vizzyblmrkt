@@ -39,9 +39,7 @@ export type PasteRow =
 
 const FieldValueSchema = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
 
-/** The card's proposal, as stored and read back. */
-export const PasteProposalSchema = z.object({
-  v: z.literal(1),
+const PasteProposalFields = {
   /** The answer to "Where is this list from?", trimmed, one line. */
   source: z.string().min(1).max(PASTE_LIMITS.sourceChars),
   rows: z
@@ -69,8 +67,22 @@ export const PasteProposalSchema = z.object({
   fields: z.record(z.string(), z.record(z.string().regex(/^(0|[1-9]\d*)$/), FieldValueSchema).nullable()),
   /** How the header was read: header names only, never a cell. */
   columns: z.object({ read: z.array(z.object({ header: z.string(), as: z.string() })), left: z.array(z.string()) }),
-});
+};
+
+/**
+ * Version 2 (piece E, LISTS_ENABLED): "Add them to a list". `list` names the list and the stage the
+ * rows join; `existing` holds the record ids (ids only) of rows already in People or Companies, so
+ * they join the list too. A list never adds consent. Version 1 cards still read and add as before.
+ */
+const PasteListTarget = z.object({ listId: z.string().regex(/^lst_[a-z0-9]{12}$/), stage: z.string().regex(/^opt_[a-z0-9]{8}$/).nullable() });
+
+/** The card's proposal, as stored and read back: version 1, or version 2 with a list. */
+export const PasteProposalSchema = z.union([
+  z.object({ v: z.literal(1), ...PasteProposalFields }),
+  z.object({ v: z.literal(2), ...PasteProposalFields, list: PasteListTarget, existing: z.array(z.string().regex(/^(ct_[0-9a-f]{40}|co_[0-9a-f]{16,64})$/)).max(PASTE_LIMITS.rows) }),
+]);
 export type PasteProposal = z.infer<typeof PasteProposalSchema>;
+export type PasteListTargetInput = z.infer<typeof PasteListTarget>;
 
 const LEFT_REASONS = ["no_contact", "bad_email", "bad_phone", "not_a_firm_site", "repeated"] as const satisfies readonly LeftReason[];
 
@@ -94,6 +106,8 @@ export interface PasteBatchView {
   counts: { read: number; people: number; companies: number; left: number; already: number };
   columns: { read: Array<{ header: string; as: string }>; left: string[] };
   notes: PasteNote[];
+  /** Version 2: the list the rows join, by id, and how many already here join it too. Names are read when shown. */
+  list?: { listId: string; stage: string | null; existing: number; name?: string; stageName?: string };
 }
 
 /** A row left out or already here: its number and why, never a cell. */
@@ -102,7 +116,7 @@ export interface Skipped {
   reason: RowReason;
 }
 
-export type PasteReadError = "source_needed" | ParseError | "no_header" | "too_large";
+export type PasteReadError = "source_needed" | ParseError | "no_header" | "too_large" | "list_not_found";
 
 export type PasteReadResult =
   | { ok: true; outcome: "ready"; batch: PasteBatchView; skipped: Skipped[]; warning: string | null }
@@ -181,7 +195,18 @@ export function batchViewOf(a: AgentAction): PasteBatchView | null {
     },
     columns,
     notes: b.data.notes,
+    ...(p.data.v === 2 ? { list: { listId: p.data.list.listId, stage: p.data.list.stage, existing: p.data.existing.length } } : {}),
   };
+}
+
+/** The list a card's rows join, named as it is now (version 2), or the view as it was. */
+async function withListNames(ctx: TenantContext, view: PasteBatchView, db?: FirestoreLike): Promise<PasteBatchView> {
+  if (!view.list) return view;
+  const { readableList } = await import("@/lib/lists/definitions");
+  const list = await readableList(ctx, view.list.listId, db).catch(() => null);
+  if (!list) return view;
+  const stage = list.stage.options.find((s) => s.id === view.list!.stage) ?? list.stage.options.find((s) => !s.archivedAt);
+  return { ...view, list: { ...view.list, name: list.label, stageName: stage?.label } };
 }
 
 /** The plan's people warning for adding `people` more (it guides and never blocks). */
@@ -197,9 +222,23 @@ async function warningFor(ctx: TenantContext, people: number, usage?: UsageDeps)
  * its number and reason and kept nowhere. Nothing to add saves nothing. `from`: the People box or
  * Ask Vizzy, which proposes as "vizzy".
  */
-export async function readPaste(ctx: TenantContext, input: { text: string; source: string; from: "box" | "chat" }, deps: PasteDeps = {}): Promise<PasteReadResult> {
+export async function readPaste(
+  ctx: TenantContext,
+  input: { text: string; source: string; from: "box" | "chat"; list?: PasteListTargetInput | null },
+  deps: PasteDeps = {},
+): Promise<PasteReadResult> {
   const source = cleanSource(input.source);
   if (!source) return { ok: false, error: "source_needed" };
+  // "Add them to a list" (LISTS_ENABLED): a list of this brand that is in use, at a stage in use.
+  let target: { listId: string; stage: string | null; object: "person" | "company" } | null = null;
+  if (input.list) {
+    const { isListsEnabled } = await import("@/lib/lists/flags");
+    const { readableList } = await import("@/lib/lists/definitions");
+    const list = isListsEnabled() ? await readableList(ctx, input.list.listId, deps.db) : null;
+    if (!list || list.archivedAt) return { ok: false, error: "list_not_found" };
+    if (input.list.stage && !list.stage.options.some((s) => s.id === input.list!.stage && !s.archivedAt)) return { ok: false, error: "list_not_found" };
+    target = { listId: list.key, stage: input.list.stage ?? null, object: list.object };
+  }
   const parsed = parseSheet(input.text);
   if (!parsed.ok) {
     // One line of values and nothing else: it is the header that's missing.
@@ -230,7 +269,13 @@ export async function readPaste(ctx: TenantContext, input: { text: string; sourc
     already: { people: already.filter((r) => r.kind === "person").length, companies: already.filter((r) => r.kind === "company").length },
     notes: PASTE_NOTE_CODES.filter((n) => read.notes.includes(n)),
   };
-  if (!add.length) {
+  // With a list: the rows already here join it too, by record id only (never a cell).
+  const existing = target
+    ? already
+        .filter((r) => r.kind === target!.object)
+        .map((r) => (r.kind === "person" ? personIdOf(ctx.tenantId, r.key) : deterministicCompanyId(ctx.tenantId, r.domain)))
+    : [];
+  if (!add.length && !existing.length) {
     return {
       ok: true,
       outcome: "nothing_to_add",
@@ -240,7 +285,8 @@ export async function readPaste(ctx: TenantContext, input: { text: string; sourc
   }
 
   const fields = columnsOfValues(add);
-  const proposal: PasteProposal = { v: 1, source, rows: add.map(storedRow), fields, columns: { read: map.read, left: map.left } };
+  const base = { source, rows: add.map(storedRow), fields, columns: { read: map.read, left: map.left } };
+  const proposal: PasteProposal = target ? { v: 2, ...base, list: { listId: target.listId, stage: target.stage }, existing: [...new Set(existing)] } : { v: 1, ...base };
   if (!fitsAgentAction(proposal, basis)) return { ok: false, error: "too_large" };
 
   const nowMs = deps.nowMs ?? Date.now();
@@ -275,8 +321,9 @@ export async function readPaste(ctx: TenantContext, input: { text: string; sourc
     { db: deps.db },
   );
   if (saved.outcome === "created") await countMade(ctx, "paste_columns", made, { type: "agent_action", db: deps.db });
-  const batch = batchViewOf(saved.action);
-  if (!batch) throw new Error("paste: the saved list can't be read back");
+  const view = batchViewOf(saved.action);
+  if (!view) throw new Error("paste: the saved list can't be read back");
+  const batch = await withListNames(ctx, view, deps.db);
   const warning = await warningFor(ctx, batch.counts.people, deps.usage);
   return { ok: true, outcome: "ready", batch, skipped, warning };
 }
@@ -293,8 +340,9 @@ export async function openPasteBatch(ctx: TenantContext, id: string, deps: Pick<
 /** A waiting list as the sheet opens it from Review or Vizzy's card, with the plan's people warning. */
 export async function readPasteBatch(ctx: TenantContext, id: string, deps: PasteDeps = {}): Promise<{ batch: PasteBatchView; warning: string | null } | null> {
   const a = await openPasteBatch(ctx, id, deps);
-  const batch = a ? batchViewOf(a) : null;
-  if (!batch) return null;
+  const view = a ? batchViewOf(a) : null;
+  if (!view) return null;
+  const batch = await withListNames(ctx, view, deps.db);
   return { batch, warning: await warningFor(ctx, batch.counts.people, deps.usage) };
 }
 

@@ -4,13 +4,15 @@ import { ERASE_COPY, ERASE_MESSAGES, HISTORY_COPY, RESTORE_MESSAGES } from "@/co
 import { BEFORE_HISTORY_TEXT, NEVER_UNDONE } from "@/lib/settings/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isViewsEnabled } from "@/lib/views/flags";
+import { isListsEnabled } from "@/lib/lists/flags";
 
 /**
  * /help/history-and-restore (SETTINGS_HISTORY_ENABLED, ADR-0023): Settings › History, where the
  * team reads every change to the brand's fields, journeys, product catalogs and shared connections,
  * an admin previews and restores an older version, and anyone exports one. Team views on People
  * show while CRM_VIEWS_ENABLED is on too (`views`, ADR-0024), restored one view at a time. The words
- * it quotes are the app's own (src/components/admin/settings/historyWords.ts).
+ * it quotes are the app's own (src/components/admin/settings/historyWords.ts). Lists show while
+ * LISTS_ENABLED is on (`lists`, piece E), restored one list at a time too.
  */
 /** What team views' restore can answer, and what to do. */
 const VIEW_ROWS: Array<[string, string]> = [
@@ -18,7 +20,14 @@ const VIEW_ROWS: Array<[string, string]> = [
   [RESTORE_MESSAGES.team_views_full, "Archive a team view you no longer use from the Views menu on People, then restore."],
 ];
 
-export default function HistoryAndRestoreHelp({ views = isViewsEnabled() }: HelpBodyProps = {}) {
+/** What a lists restore can answer, and what to do. */
+const LIST_ROWS: Array<[string, string]> = [
+  [RESTORE_MESSAGES.lists_changed, "Someone saved a list meanwhile. Press Look again, check the preview, then restore."],
+  [RESTORE_MESSAGES.lists_limit, "Archive a list you no longer use on People's Lists tab, or see Plan and usage, then restore."],
+  [RESTORE_MESSAGES.lists_full, "Archive a list you no longer use on People's Lists tab, then restore."],
+];
+
+export default function HistoryAndRestoreHelp({ views = isViewsEnabled(), lists = isListsEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>History and restore</H1>
@@ -57,6 +66,12 @@ export default function HistoryAndRestoreHelp({ views = isViewsEnabled() }: Help
           <>
             {" "}
             or <strong>Team views</strong>
+          </>
+        ) : null}
+        {lists ? (
+          <>
+            {views ? ", " : " or "}
+            <strong>Lists</strong>
           </>
         ) : null}{" "}
         to see one kind, and press <strong>{HISTORY_COPY.older}</strong> at the bottom for more.
@@ -176,6 +191,36 @@ export default function HistoryAndRestoreHelp({ views = isViewsEnabled() }: Help
         </>
       ) : null}
 
+      {lists ? (
+        <>
+          <H2 id="lists">Lists</H2>
+          <P>
+            Each save of a list&apos;s settings is a version: making a list, changing its name, what it is for, its stages or its fields,
+            archiving it and bringing it back (<Open href="/help/lists-and-boards#settings">List settings</Open>).
+          </P>
+          <P>
+            A restore puts back one list at a time, as that version had it, and every other list stays as it is. It never changes who is
+            in a list, their stages or their values. The restore is saved as a new version.
+          </P>
+          <UL>
+            <li>
+              <strong>Comes back</strong>: an archived list that was in use in that version, back on the Lists tab. On Free, it counts
+              toward your 3 lists in use.
+            </li>
+            <li>
+              <strong>Archived</strong>: a list that version had archived, with everyone still in it.
+            </li>
+            <li>
+              <strong>Changes back</strong>: its name, what it is for, its stages and its fields. A stage that comes back brings back its
+              people on the board; one that stays archived keeps its people under No longer in use.
+            </li>
+            <li>
+              <strong>Stays as it is</strong>: every other list, and who is in each list.
+            </li>
+          </UL>
+        </>
+      ) : null}
+
       <H2 id="catalogs">Product catalogs</H2>
       <P>
         A catalog&apos;s restore is saved as a new version, and from then on people&apos;s stages in that product are read with it. The
@@ -252,6 +297,7 @@ export default function HistoryAndRestoreHelp({ views = isViewsEnabled() }: Help
           [RESTORE_MESSAGES.draft_changed, "Someone saved the journey's draft meanwhile. Press Look again; export the draft first if you want to keep it."],
           [RESTORE_MESSAGES.catalog_changed, "Someone saved the catalog meanwhile. Press Look again, then restore."],
           ...(views ? VIEW_ROWS : []),
+          ...(lists ? LIST_ROWS : []),
           [HISTORY_COPY.partial, "Part of the history couldn't be read, often just after an update. Reload the page in a few minutes."],
           [ERASE_MESSAGES.not_owner, "Ask an owner of your organisation to erase it, or to make you an owner."],
           [ERASE_MESSAGES.home_only, "Ask whoever runs your copy of YouGrow to add you to this brand's team as an admin."],

@@ -6,6 +6,7 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
 import { isSearchKindVoiceChatEnabled } from "@/lib/voiceInsights/flags";
+import { isListsEnabled } from "@/lib/lists/flags";
 
 /**
  * /help/search. `connectorsSearchText` is whether Search Console's searches are in brand search
@@ -13,12 +14,13 @@ import { isSearchKindVoiceChatEnabled } from "@/lib/voiceInsights/flags";
  * kept there with its first questions (SEARCH_FAMILY_INDEX_ENABLED, ADR-0025), and `raiseKit`
  * whether the Raise kit's decks are (RAISE_KIT_ENABLED); the How to drawer passes what the server said.
  * With SEARCH_KIND_VOICE_CHAT_ENABLED (a server switch, ADR-0032) it says admins also find sign-up
- * voice chats by their AI summary.
+ * voice chats by their AI summary. With lists on (`lists`, LISTS_ENABLED, piece E) it finds lists too.
  */
 export default function SearchHelp({
   connectorsSearchText = isConnectorsSearchTextEnabled(),
   searchFamily = isSearchFamilyIndexEnabled(),
   raiseKit = isRaiseKitEnabled(),
+  lists = isListsEnabled(),
 }: HelpBodyProps = {}) {
   const voiceChats = isSearchKindVoiceChatEnabled();
   return (
@@ -88,6 +90,12 @@ export default function SearchHelp({
           <li>
             Decks and lender packs from the <Open href="/help/raise-kit">Raise kit</Open>, slide by slide: each slide&apos;s words
             and its speaker notes
+          </li>
+        ) : null}
+        {lists ? (
+          <li>
+            <Open href="/help/lists-and-boards">Lists</Open>, by their name, what each is for, what it holds, its stages and its
+            fields, never who is in them
           </li>
         ) : null}
         {connectorsSearchText ? (

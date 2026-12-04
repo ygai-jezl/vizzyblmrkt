@@ -71,6 +71,7 @@ import type { StoredEvent } from "@/lib/types/ontologyEvent";
 import type { AgentAction } from "@/lib/types/agentAction";
 import type { SettingsVersion } from "@/lib/types/settingsVersion";
 import type { RecordFieldListDoc } from "@/lib/types/recordField";
+import type { ListEntry } from "@/lib/types/list";
 import type { FieldEraseJob } from "@/lib/types/fieldEraseJob";
 import type { DataConnection, DataConnectionActivity } from "@/lib/types/dataConnection";
 import type { MetricSnapshot } from "@/lib/types/metricSnapshot";
@@ -523,6 +524,12 @@ export type VersionCollection<T extends TenantScoped> = Pick<TenantCollection<T>
  */
 export type ConnectionRecords<T extends TenantScoped> = Pick<TenantCollection<T>, "find" | "getById" | "count">;
 
+/**
+ * List entries through forTenant (piece E): reads only. An entry and its events are written together
+ * by ./listEntries.ts, its only writer, so any other write fails typecheck however the store is reached.
+ */
+export type ListEntryCollection<T extends TenantScoped> = Pick<TenantCollection<T>, "find" | "getById" | "count">;
+
 /** Connected data's activity log through forTenant: a count only. The app writes it and never queries it. */
 export type ActivityLog<T extends TenantScoped> = Pick<TenantCollection<T>, "count">;
 
@@ -705,6 +712,12 @@ export interface TenantRepositories {
    * only here: a list changes only with its settings version (./settingsLog.ts).
    */
   recordFieldLists: VersionCollection<RecordFieldListDoc>;
+  /**
+   * List entries (LISTS_ENABLED): one record in one list, with its stage and the list's own values.
+   * Read only here: ./listEntries.ts writes them with their events. Erase and repoint reach them
+   * whatever any switch says.
+   */
+  listEntries: ListEntryCollection<ListEntry>;
   /**
    * An archived field's count and erase (SETTINGS_ERASE_ENABLED), one per field with a fixed id
    * (src/lib/settings/eraseArchived.ts writes them): ids, counts and times only.
@@ -915,6 +928,8 @@ export function forTenant(
     agentActions: new TenantCollection<AgentAction>(regionalDb, "agent_actions", t),
     settingsVersions: new TenantCollection<SettingsVersion>(regionalDb, "settings_versions", t),
     recordFieldLists: new TenantCollection<RecordFieldListDoc>(regionalDb, "record_field_lists", t),
+    // A record in a list, with its stage and values: personal, regional beside the person.
+    listEntries: new TenantCollection<ListEntry>(regionalDb, "list_entries", t),
     // An erase of a field's values runs where the values are kept → regional DB.
     fieldEraseJobs: new TenantCollection<FieldEraseJob>(regionalDb, "field_erase_jobs", t),
     // A connection holds a brand's sealed tokens and settings, kept in its region beside the data

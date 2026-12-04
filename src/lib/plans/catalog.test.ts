@@ -52,9 +52,10 @@ describe("plan catalog", () => {
   });
 
   it("follows the signed off tiers table", () => {
-    expect(plan("free").allowances).toEqual({ brands: 1, users: 2, liveIdeas: 1, people: 1000, emailsPerMonth: 1000, aiCreditsPerMonth: 50 });
-    expect(plan("pro").allowances).toEqual({ brands: 3, users: null, liveIdeas: 5, people: 10000, emailsPerMonth: 5000, aiCreditsPerMonth: 250 });
-    expect(plan("ultra").allowances).toEqual({ brands: 10, users: null, liveIdeas: null, people: 100000, emailsPerMonth: 50000, aiCreditsPerMonth: 1200 });
+    // Lists (piece E, decision 3): Free keeps 3 in use per brand; the rest have no plan limit.
+    expect(plan("free").allowances).toEqual({ brands: 1, users: 2, liveIdeas: 1, people: 1000, emailsPerMonth: 1000, aiCreditsPerMonth: 50, lists: 3 });
+    expect(plan("pro").allowances).toEqual({ brands: 3, users: null, liveIdeas: 5, people: 10000, emailsPerMonth: 5000, aiCreditsPerMonth: 250, lists: null });
+    expect(plan("ultra").allowances).toEqual({ brands: 10, users: null, liveIdeas: null, people: 100000, emailsPerMonth: 50000, aiCreditsPerMonth: 1200, lists: null });
     // Talk with Vizzy by voice is in every plan.
     // The sign-up voice chat and AI lines (read only with AI credits on, decision 34) are in Free too.
     expect(plan("free").features).toEqual(["onboarding_voice", "waitlist_voice", "lifecycle_ai_lines"]);

@@ -2,8 +2,6 @@ import { competitorContext, isCoverage, MIN_SIM, NONE_COVER, questionsBlock, sta
 import { inTime } from "@/lib/competitors/points";
 import { questionsNobodyCovers } from "@/lib/competitors/articles";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
-import { cutOff } from "@/lib/search/family";
-import { isSearchCompetitorReadsEnabled } from "@/lib/search/flags";
 import { contextPack, packOwnUrls, packPromptBlock, type ContextPack } from "@/lib/brandContext/pack";
 import { isBrandContextEnabled } from "@/lib/brandContext/flags";
 import { isResearchContextEnabled } from "@/lib/autopilot/flags";
@@ -50,6 +48,8 @@ import { factFiguresOnPage, factWordedAs, figureSet, theirFiguresIn, wordingShar
 import { blogResearchThinkingBudget, isBlogEditorialEnabled } from "./flags";
 import { chooseLinkTargets, isLinkablePage, linkLabel, pagesFromRepoPaths, type KnownPage } from "./links";
 import { withWritingLanguage, writingLanguage } from "@/lib/i18n/writingLanguage";
+import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
+import { NO_PRESS, PRESS_MS, pressOn, type PressOutcome } from "@/lib/publishers/press";
 
 /**
  * Research for a blog hub — the up-front work that lets one article answer what buyers
@@ -78,6 +78,10 @@ import { withWritingLanguage, writingLanguage } from "@/lib/i18n/writingLanguage
  *     one, the best of each in turn, and the writer chooses from both. The brand's own
  *     research can be on the shelf too, and is cited the same way.
  *  5. The merge — a person's rows in the brief always stay; research replaces only its own.
+ *  6. THE PRESS (PUBLISHER_SOURCES_ENABLED, the brand granted publisher articles): what the
+ *     publisher articles the brand read on the question say, their points, and as sources only
+ *     their originals, read and holding the figure (src/lib/publishers/press.ts). Looked at
+ *     beside everything else, and kept on the brief apart from its own sources.
  *
  * With the same flag it also reads the publisher's robots.txt, and notes which of the AI
  * answer engines' crawlers it keeps away from the article: a page they cannot read is a
@@ -183,6 +187,8 @@ export interface BlogResearchDeps {
   uncovered?: (ctx: TenantContext, questions: Array<{ id: string; text: string }>, minSim: number) => Promise<string[] | null>;
   /** The context pack (CREATE_RESEARCH_CONTEXT_ENABLED). */
   pack?: typeof contextPack;
+  /** What the press says on the question (PUBLISHER_SOURCES_ENABLED): NO_PRESS when nothing, null when it couldn't be told. */
+  press?: (ctx: TenantContext, question: string) => Promise<PressOutcome>;
   now?: () => Date;
 }
 
@@ -878,10 +884,25 @@ async function withCoverage(ctx: TenantContext, brief: BlogBrief, coverage: Thei
   let nobody: string[] | null = null;
   if (questions.length && leftMs >= NOBODY_MIN_MS) {
     const uncovered = deps.uncovered ?? ((c, qs, m) => questionsNobodyCovers(c, qs, m));
-    const ids = await inTime(() => uncovered(ctx, questions, cutOff(MIN_SIM, isSearchCompetitorReadsEnabled())), leftMs - NOBODY_SPARE_MS);
+    const ids = await inTime(() => uncovered(ctx, questions, MIN_SIM), leftMs - NOBODY_SPARE_MS);
     if (ids) nobody = questions.filter((q) => ids.includes(q.id)).map((q) => q.text.slice(0, 300)).slice(0, 10);
   }
   return { ...brief, theirCoverage: { ...coverage, ...(nobody ? { nobody } : {}) } };
+}
+
+/**
+ * The brief with what the press says (PUBLISHER_SOURCES_ENABLED): replaced each time research runs,
+ * gone when nothing answers the question now, the brand hasn't publisher articles or brand search
+ * keeps none, and kept as it was when the look couldn't be told (failed, or not in time).
+ */
+export function withPress(brief: BlogBrief, press: PressOutcome): BlogBrief {
+  if (press === null) return brief;
+  if (press === NO_PRESS) {
+    const { press: _gone, ...rest } = brief;
+    void _gone;
+    return rest;
+  }
+  return { ...brief, press };
 }
 
 export async function researchBlogBrief(
@@ -925,6 +946,11 @@ export async function researchBlogBrief(
         () => theirsLook.then((t) => (deps.coverage ?? ((c, x) => theirCoverage(c, x, { now: deps.now })))(ctx, t)),
         Math.min(COVERAGE_MS, deadline - now.getTime()),
       )
+    : Promise.resolve(null);
+  // What the press says on it (PUBLISHER_SOURCES_ENABLED): started now, beside everything else, and
+  // waited on for PRESS_MS at most. A failed or slow look is null ("not known"). Off: nothing is looked at.
+  const pressP: Promise<PressOutcome> = isPublisherSourcesEnabled()
+    ? inTime(() => (deps.press ?? ((c, q) => pressOn(c, q, { now: deps.now })))(ctx, subject), Math.min(PRESS_MS, deadline - now.getTime()))
     : Promise.resolve(null);
   // The brand's cite sources are asked for by name: every other reader of the knowledge
   // base (this first search included) is not handed the ones on someone else's site.
@@ -1178,7 +1204,9 @@ export async function researchBlogBrief(
   const styled = isBlogEditorialEnabled() ? { ...reconciled, researchStyle: "editorial" as const } : reconciled;
   // What their articles cover, kept on the brief (COMPETITOR_COVERAGE_ENABLED): replaced each time research
   // runs, gone when none answers the question now. Off: the brief keeps whatever it had.
-  const brief = isCompetitorCoverageEnabled() ? withCoverage(ctx, styled, coverage, deadline - clock().getTime(), deps) : styled;
+  const covered = isCompetitorCoverageEnabled() ? withCoverage(ctx, styled, coverage, deadline - clock().getTime(), deps) : styled;
+  // What the press says, kept on the brief (PUBLISHER_SOURCES_ENABLED). Off: the brief keeps whatever it had.
+  const brief = isPublisherSourcesEnabled() ? withPress(await covered, await pressP) : covered;
   return {
     brief: await brief,
     searched: Boolean(asked?.text),

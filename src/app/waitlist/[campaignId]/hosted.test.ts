@@ -40,11 +40,22 @@ const CAMPAIGN = {
   hideCounts: true,
 };
 const TENANT = { id: "ten_A", tenantName: "Acme", defaultLocale: "en", supportedLocales: ["en", "fr", "it"] };
+/** An investor updates list (RAISE_UPDATES_ENABLED): link only, Just a list, confirmed by email. */
+const LIST = {
+  ...CAMPAIGN,
+  id: "ul-abcdefghij0123456789",
+  waitlistName: "Get Acme's monthly update",
+  configurationStyleJson: { widgetButtonColor: "#123456", enabledSharePlatforms: [] },
+  questions: [{ question_value: "Firm", optional: true, answer_value: null }],
+  linkOnly: true,
+  raiseUpdates: true,
+  usesSignupVerification: true,
+};
 vi.mock("@/lib/tenant", () => ({
   resolveTenantForRequest: vi.fn(async () => ({ tenantId: "ten_A", region: "us", source: "host" })),
   getTenantById: vi.fn(async () => TENANT),
   forTenant: () => ({
-    campaigns: { getById: async (id: string) => (id === "camp1" ? CAMPAIGN : null) },
+    campaigns: { getById: async (id: string) => (id === "camp1" ? CAMPAIGN : id === LIST.id ? LIST : null) },
     signups: { count: async () => 0, find: async () => [] },
   }),
 }));
@@ -127,5 +138,26 @@ describe("one address per language", () => {
     h.headers.set("accept-language", "fr");
     expect(await render({}, null)).toContain('lang="fr"');
     expect(await hostedMetadata("camp1", {}, null)).toEqual({});
+  });
+});
+
+describe("a link only list (investor updates)", () => {
+  it("is kept out of search and sends no Referer, with or without page languages", async () => {
+    for (const langs of [false, true]) {
+      if (langs) on();
+      expect(await hostedMetadata(LIST.id, {}, null)).toEqual({ title: "Get Acme's monthly update", robots: { index: false, follow: false }, referrer: "no-referrer" });
+    }
+    expect(await hostedMetadata("camp1", {}, null)).not.toHaveProperty("robots");
+  });
+
+  it("shows its own form only: no counts, leaderboard, status check or words about raising", async () => {
+    const html = renderToStaticMarkup((await renderHostedPage(LIST.id, {}, null)) as ReactElement);
+    expect(html).toContain("Get Acme&#x27;s monthly update");
+    expect(html).toContain("A short email once a month");
+    expect(html).toContain("Firm (optional)");
+    expect(html).not.toMatch(/\b(raise|raising|invest\w*|funding|round|leaderboard|position)\b/i);
+    const confirmed = renderToStaticMarkup((await renderHostedPage(LIST.id, { verified: "1" }, null)) as ReactElement);
+    expect(confirmed).toContain("You&#x27;re confirmed.");
+    await expect(renderHostedPage(LIST.id, {}, "fr")).rejects.toThrow("NOT_FOUND");
   });
 });

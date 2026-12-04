@@ -11,6 +11,7 @@ import { markNeedsSync, personIdOf, syncPerson, syncProductLink } from "./person
 import { personAfterProductErase } from "./personHooks";
 import { saveFieldListChange } from "./fieldList";
 import { setRecordFieldValues } from "@/lib/tenant";
+import { deterministicListEntryId } from "@/lib/crm/identifiers";
 
 /**
  * The person record across launches and products. Addresses are .test; phone numbers
@@ -506,6 +507,24 @@ describe("a record holding the team's field values", () => {
     await syncProductLink(ctx, await connection(db), named, { db, nowMs: NOW, previousKey: `pu:${anon.id}` });
     expect(person(db, `pu:${anon.id}`)).toMatchObject({ status: "deleted", memberOf: [], fields: { [PLAN]: FREE } });
     expect(person(db, "ann@customer.test")!.products?.map((p) => p.productUserId)).toEqual([anon.id]);
+  });
+
+  it("is kept, out of Everyone, when a product is revoked while they are in a list, and goes on an erase", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    seedUser(db, "dee");
+    await syncPerson(ctx, "dee@customer.test", { db, nowMs: NOW });
+    const dee = personIdOf(TENANT_ID, "dee@customer.test");
+    const LIST = "lst_000000000001";
+    const at = new Date(NOW).toISOString();
+    db.seed("list_entries", deterministicListEntryId(TENANT_ID, LIST, dee), { tenantId: TENANT_ID, listId: LIST, object: "person", recordId: dee, personId: dee, companyId: null, stage: "opt_0000000a", stageAt: at, values: {}, addedAt: at, addedBy: by, how: "hand", updatedAt: at });
+    db.seed("product_connections", CONNECTION_ID, { ...db.raw("product_connections", CONNECTION_ID), status: "revoked" });
+    // A sync is not an erase: the record their list entry names stays, out of Everyone.
+    const res = await syncPerson(ctx, "dee@customer.test", { db, nowMs: NOW + 60_000 });
+    expect(res.outcome).not.toBe("deleted");
+    expect(person(db, "dee@customer.test")).toMatchObject({ status: "deleted", memberOf: [] });
+    // An erase still lets it go (its entries go with forgetGonePersonHistory).
+    expect((await syncPerson(ctx, "dee@customer.test", { db, nowMs: NOW + 60_000, dryRun: true, erase: true })).outcome).toBe("deleted");
   });
 
   it("goes with its values when its last product user is erased", async () => {

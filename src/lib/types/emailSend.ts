@@ -8,7 +8,8 @@ import type { Made } from "./loopStamp";
  * so a retried send finds the same record. Personal data: erased and exported with the person.
  */
 /** "earlier": the record was made from a webhook event for an email sent in an older form. */
-export type EmailSendEngine = "waitlist" | "waitlist_v2" | "lifecycle" | "invite" | "earlier";
+/** "raise_update": an investor update (RAISE_UPDATES_ENABLED). */
+export type EmailSendEngine = "waitlist" | "waitlist_v2" | "lifecycle" | "invite" | "raise_update" | "earlier";
 
 /** Everything that happened to one email (EMAIL_ENGAGEMENT_DETAIL_ENABLED). No IP or location. */
 export interface EmailEngagement {

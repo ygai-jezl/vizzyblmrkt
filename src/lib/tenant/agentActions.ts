@@ -347,6 +347,24 @@ export async function clearAgentActionDetails(ctx: TenantContext, id: AgentActio
   });
 }
 
+/**
+ * Take one id out of an id list in a waiting action's proposal (`proposal.<key>`), and leave the
+ * rest as it is, rev included: a person's or company's erase scrubs their record id from cards
+ * still waiting (Paste a list's `existing`, piece E). Only while proposed. True when it took it out.
+ */
+export async function dropIdFromOpenProposal(ctx: TenantContext, id: AgentActionId, key: string, value: string, opts: { db?: FirestoreLike } = {}): Promise<boolean> {
+  if (!/^[a-z][A-Za-z]{0,39}$/.test(key)) invalid("key:not a proposal key");
+  const store = regionalStoreFor(ctx, opts.db);
+  return store.runTransaction(async (txn) => {
+    const current = await readAgentActionTx(txn, store, ctx, id);
+    if (!current || current.state !== "proposed" || !current.proposal) return false;
+    const list = (current.proposal as Record<string, unknown>)[key];
+    if (!Array.isArray(list) || !list.includes(value)) return false;
+    txn.update(actionRef(store, id), { [`proposal.${key}`]: list.filter((v) => v !== value) });
+    return true;
+  });
+}
+
 export const EXPIRE_PAGE = { default: 100, max: 300 } as const;
 
 /**

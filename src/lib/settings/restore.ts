@@ -8,6 +8,9 @@ import { saveLifecycleDraft } from "@/lib/lifecycle/service";
 import { exportJourneyDocument } from "@/lib/lifecycle/transfer";
 import type { SettingsSubject } from "@/lib/types/settingsVersion";
 import { restoreTeamViewsVersion, TEAM_VIEWS_SUBJECT, type TeamViewsRestoreError } from "@/lib/views/savedViews";
+import { restoreListsVersion, type ListsRestoreError } from "@/lib/lists/definitions";
+import { roomForAList } from "@/lib/lists/allowance";
+import { LISTS_SUBJECT } from "@/lib/types/list";
 import { getSettingsVersion } from "./history";
 import { kindRestores, type HistorySubject } from "./sources";
 
@@ -22,7 +25,8 @@ import { kindRestores, type HistorySubject } from "./sources";
  * - a catalog through restoreCatalogVersion (CATALOG_HISTORY_ENABLED), which stages are read with
  *   from then on;
  * - team views through restoreTeamViewsVersion, one view at a time: the views the version names go
- *   back as it had them, as a new version on top, and every other team view stays as it is.
+ *   back as it had them, as a new version on top, and every other team view stays as it is;
+ * - lists through restoreListsVersion, one list at a time in the same way; entries are never touched.
  * Shared connections are read only here. Exports are JSON, with no one's personal data.
  */
 
@@ -43,6 +47,17 @@ const VIEWS_RESTORE_STATUS: Record<TeamViewsRestoreError, number> = {
   team_views_full: 409,
 };
 
+/** Each lists restore error's status, as team views' (piece E). */
+const LISTS_RESTORE_STATUS: Record<ListsRestoreError, number> = {
+  admins_only: 403,
+  lists_changed: 409,
+  version_not_found: 404,
+  list_old_shape: 409,
+  nothing_to_restore: 409,
+  lists_full: 409,
+  lists_limit: 409,
+};
+
 const fieldObject = (subject: SettingsSubject) => (subject === "fields:person" ? "person" : subject === "fields:company" ? "company" : null);
 
 /** Restore `rev` of a subject from `base` (the rev, or a journey's updatedAt, the preview showed). */
@@ -58,6 +73,16 @@ export async function restoreHistoryVersion(
     if (typeof base !== "number" || !Number.isInteger(base) || base < 0) return { status: 400, body: { error: "invalid_input" } };
     const r = await restoreTeamViewsVersion(ctx, { rev, baseRev: base, ...(deps.nowMs ? { nowIso: new Date(deps.nowMs).toISOString() } : {}) }, deps.db);
     if (!r.ok) return { status: VIEWS_RESTORE_STATUS[r.error], body: { error: r.error === "admins_only" ? "forbidden" : r.error } };
+    return { status: 200, body: { ok: true, rev: r.rev, message: r.message } };
+  }
+  if (subject.store === "settings" && subject.subject === LISTS_SUBJECT) {
+    if (typeof base !== "number" || !Number.isInteger(base) || base < 0) return { status: 400, body: { error: "invalid_input" } };
+    // Bringing lists back counts against the plan's lists allowance (Free: 3 in use), as List settings' Bring back does.
+    // A test's one database holds both the brand and its organisation; the routes pass none.
+    const usage = deps.db ? { db: deps.db, dataDb: deps.db } : {};
+    const room = async (more: number) => (await roomForAList(ctx, usage, more).catch(() => ({ ok: true }))).ok;
+    const r = await restoreListsVersion(ctx, { rev, baseRev: base, room, ...(deps.nowMs ? { nowIso: new Date(deps.nowMs).toISOString() } : {}) }, deps.db);
+    if (!r.ok) return { status: LISTS_RESTORE_STATUS[r.error], body: { error: r.error === "admins_only" ? "forbidden" : r.error } };
     return { status: 200, body: { ok: true, rev: r.rev, message: r.message } };
   }
   if (subject.store === "settings") {

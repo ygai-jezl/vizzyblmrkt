@@ -39,6 +39,7 @@ from .tools.retrieve_knowledge import retrieve_knowledge
 from .tools.insights_summary import get_insights_summary
 from .tools.audience_counts import get_audience_counts
 from .tools.view_counts import get_view_counts
+from .tools.lists import draft_list, get_lists, propose_list_entries
 from .tools.email_style import get_email_style, suggest_email_style
 from .tools.image_style import get_image_style, suggest_image_style
 from .tools.journey_style import get_journey_email_style, set_journey_email_style
@@ -84,7 +85,9 @@ root_agent = LlmAgent(
     # (RAG); get_insights_summary answers "how are we doing?" from the Insights
     # numbers (aggregates only); get_audience_counts counts the audience by launch,
     # product and stage (counts only, never a person); get_view_counts lists the brand's saved views on
-    # People and counts up to 3 of them (read only, never a person); get/suggest_email_style read the brand-wide Email
+    # People and counts up to 3 of them (read only, never a person); get_lists reads the brand's lists
+    # by stage with stale counts, and the person in view's own lists (counts only, never a name);
+    # get/suggest_email_style read the brand-wide Email
     # style and save a suggestion an admin applies; get/set_journey_email_style read
     # and set one journey's own look, in its draft (Lifecycle Ops has them too);
     # get/suggest_image_style read the brand's image style and save a suggestion an admin applies;
@@ -113,7 +116,9 @@ root_agent = LlmAgent(
     # and "how do I…?" from the brand's setup progress and the help pages;
     # new_person_propose fills in the New person form for an admin to confirm (never
     # consent); paste_list_propose reads a pasted list into one Review card an admin adds (never
-    # consent; the code reads the rows); get_business_profile/read_onboarding_conversation read what the brand told Vizzy
+    # consent; the code reads the rows); draft_list fills in New list or List settings for an admin to
+    # save, and propose_list_entries puts one add card in Review or suggests a move of the person in
+    # view (never saves, adds or moves; lists never send); get_business_profile/read_onboarding_conversation read what the brand told Vizzy
     # about the business (facts, quotes and conversations for admins), and suggest_business_fact
     # files something new it heard for an admin to keep in About your business; get_next_action reads
     # Home's Your next action and what became of its steps (read only, admins); get_work reads
@@ -126,6 +131,7 @@ root_agent = LlmAgent(
         get_insights_summary,
         get_audience_counts,
         get_view_counts,
+        get_lists,
         get_email_style,
         suggest_email_style,
         get_image_style,
@@ -159,6 +165,8 @@ root_agent = LlmAgent(
         read_help_page,
         new_person_propose,
         paste_list_propose,
+        draft_list,
+        propose_list_entries,
         get_business_profile,
         read_onboarding_conversation,
         suggest_business_fact,

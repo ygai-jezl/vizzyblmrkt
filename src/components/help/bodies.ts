@@ -15,6 +15,7 @@ import BrandMapHelp from "./pages/brand-map";
 import WriteAndScheduleHelp from "./pages/write-and-schedule";
 import WhatYouGrowLearnedHelp from "./pages/what-yougrow-learned";
 import RaiseKitHelp from "./pages/raise-kit";
+import InvestorUpdatesHelp from "./pages/investor-updates";
 import ConnectedAccountsHelp from "./pages/connected-accounts";
 import ConnectedDataHelp from "./pages/connected-data";
 import SharedConnectionsHelp from "./pages/shared-connections";
@@ -29,6 +30,7 @@ import LanguagesHelp from "./pages/languages";
 import YourAudienceHelp from "./pages/your-audience";
 import InvestorsAndFundingHelp from "./pages/investors-and-funding";
 import PasteAListHelp from "./pages/paste-a-list";
+import ListsAndBoardsHelp from "./pages/lists-and-boards";
 import HistoryAndRestoreHelp from "./pages/history-and-restore";
 import TroubleshootingHelp from "./pages/troubleshooting";
 
@@ -51,6 +53,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "write-and-schedule": WriteAndScheduleHelp,
   "what-yougrow-learned": WhatYouGrowLearnedHelp,
   "raise-kit": RaiseKitHelp,
+  "investor-updates": InvestorUpdatesHelp,
   "connected-accounts": ConnectedAccountsHelp,
   "connected-data": ConnectedDataHelp,
   "shared-connections": SharedConnectionsHelp,
@@ -63,6 +66,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "your-audience": YourAudienceHelp,
   "investors-and-funding": InvestorsAndFundingHelp,
   "paste-a-list": PasteAListHelp,
+  "lists-and-boards": ListsAndBoardsHelp,
   "history-and-restore": HistoryAndRestoreHelp,
   "troubleshooting": TroubleshootingHelp,
 };

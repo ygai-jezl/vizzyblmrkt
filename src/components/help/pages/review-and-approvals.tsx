@@ -10,6 +10,8 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isAssetTranslationsEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { REVIEW_WORDS as FOLLOW_UP_WORDS } from "@/lib/raise/pipeline/words";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
+import { isListsVizzyEnabled } from "@/lib/lists/flags";
+import { LIST_REVIEW } from "@/lib/lists/words";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import { isWorkEnabled, isWorkKeysEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
@@ -37,6 +39,7 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * While the investor and funding board's follow-ups are on (RAISE_FOLLOWUPS_ENABLED), the team
  * sees Follow-ups from your board.
  * While Paste a list is on (RAISE_PASTE_ENABLED), admins also see pasted lists waiting to be added.
+ * While Vizzy drafts lists (LISTS_VIZZY_ENABLED, piece E), admins also see its list drafts and adds.
  * While voice chat insights are on (VOICE_INSIGHTS_ENABLED), a suggestion about a person names the
  * sign-up page whose voice chat it came from.
  */
@@ -54,6 +57,7 @@ export default function ReviewAndApprovalsHelp({
   raiseFollowUps = isRaiseFollowupsEnabled(),
   raiseKit = isRaiseKitEnabled(),
   paste = isPasteEnabled(),
+  listsVizzy = isListsVizzyEnabled(),
   assetTranslations = isAssetTranslationsEnabled(),
   pageLanguages = isPageLanguagesEnabled(),
 }: HelpBodyProps = {}) {
@@ -191,6 +195,20 @@ export default function ReviewAndApprovalsHelp({
             only. <strong>Open</strong> opens the list on People, where an admin checks it and adds everyone on it, or dismisses it (
             <Open href="/help/paste-a-list#add">Add them in one go</Open>).
           </li>
+        ) : null}
+        {listsVizzy ? (
+          <>
+            <li>
+              <strong>{LIST_REVIEW.sectionDraft}</strong>: {LIST_REVIEW.sectionDraftDescription} Listed for admins only.{" "}
+              <strong>{LIST_REVIEW.draftAction}</strong> opens New list or List settings, filled in (
+              <Open href="/help/lists-and-boards#vizzy">Lists and boards</Open>).
+            </li>
+            <li>
+              <strong>{LIST_REVIEW.sectionAdd}</strong>: {LIST_REVIEW.sectionAddDescription} Listed for admins only. A card such as
+              &quot;{LIST_REVIEW.addTitle(12, "person", "Beta testers", "Invited")}&quot; finds the people again when an admin
+              presses Add, so anyone who joined since is added too.
+            </li>
+          </>
         ) : null}
         {onboarding ? (
           <li>

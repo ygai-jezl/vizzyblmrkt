@@ -44,6 +44,7 @@ import { RESOURCE_IDS, RESOURCES, type ResourceId } from "./resources";
 import { isUsageMeterEnabled } from "./flags";
 import { isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
+import { isListsEnabled } from "@/lib/lists/flags";
 
 /**
  * Talk with Vizzy by voice is in every plan, but only offered where ONBOARDING_VOICE_ENABLED is on:
@@ -258,6 +259,8 @@ export interface UsageSummary {
   features: FeatureRow[];
   /** With AI_CREDITS_ENABLED: AI credits this month. */
   credits?: CreditsSummary;
+  /** With LISTS_ENABLED: this brand's lists in use, against its plan's lists (Free 3). Absent otherwise. */
+  lists?: { used: number | null; limit: number | null };
 }
 
 const loaderOf = (deps: UsageDeps) => deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db));
@@ -537,6 +540,11 @@ export async function organisationUsage(ctx: TenantContext, deps: UsageDeps = {}
     ...(watched?.length ? { watched } : {}),
     features: featureRows(tenant, plan, plansOn),
   };
+  if (isListsEnabled()) {
+    // This brand's lists in use (piece E): one read, shown under This brand.
+    const { countListsInUse } = await import("@/lib/lists/allowance");
+    summary.lists = { used: await soft(() => countListsInUse(ctx, dataDbFor(deps, ctx.region))), limit: plan ? allowanceLimit(plan, "lists") : null };
+  }
   const creditsOn = isAiCreditsEnabled();
   if (creditsOn) {
     // This brand's own credits, for everyone in it; the organisation's totals are added below for its owners.
@@ -618,6 +626,8 @@ export async function organisationUsage(ctx: TenantContext, deps: UsageDeps = {}
         return allowanceRow(key, orgPlan, people, users);
       case "liveIdeas":
         return allowanceRow(key, orgPlan, mine.liveLaunches, users, mine.liveLaunchesCapped);
+      case "lists":
+        return allowanceRow(key, orgPlan, summary.lists?.used ?? null, users);
       case "aiCreditsPerMonth":
         return allowanceRow(key, orgPlan, summary.credits?.used ?? null, users, false, org);
       default:
@@ -659,6 +669,12 @@ export async function organisationAllowance(
       if (!brand) return { used: null, limit, counted: false };
       const live = await soft(() => countLiveLaunches(brand, {}, dataDbFor(deps, brand.region)));
       return { used: live?.count ?? null, limit, counted: true };
+    }
+    case "lists": {
+      // Per brand, from its one list_definitions document: lists in use only (piece E).
+      if (!brand) return { used: null, limit, counted: false };
+      const { countListsInUse } = await import("@/lib/lists/allowance");
+      return { used: await soft(() => countListsInUse(brand, dataDbFor(deps, brand.region))), limit, counted: true };
     }
     case "aiCreditsPerMonth": {
       // Each listed brand whose record points back, read in its region: one that can't be read leaves the total unknown.

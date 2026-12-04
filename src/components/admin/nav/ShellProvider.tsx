@@ -59,8 +59,6 @@ interface Shell {
   brandMapScale: boolean;
   /** The brand map family is in brand search (isSearchFamilyIndexEnabled(), from the server), for the How to drawer. */
   searchFamily: boolean;
-  /** What we've seen's readers use brand search (isSearchNoteReadsEnabled(), from the server), for the How to drawer. */
-  searchNoteReads: boolean;
   /** Launches are ideas (isIdeasEnabled(), from the server), for the How to drawer. */
   ideas: boolean;
   /**
@@ -108,6 +106,10 @@ interface Shell {
   paste: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), from the server), for the How to drawer. */
   vizzyPaste: boolean;
+  /** Lists and boards on People (isListsEnabled(), from the server), for the How to drawer. */
+  lists: boolean;
+  /** Vizzy drafts lists and proposes entries (isListsVizzyEnabled(), from the server), for the How to drawer. */
+  listsVizzy: boolean;
   /** Journey emails in each reader's language (isAssetTranslationsEnabled(), from the server), for the How to drawer. */
   assetTranslations: boolean;
   /** Articles and launch pages at their own address per language (isPageLanguagesEnabled(), from the server), for the How to drawer. */
@@ -171,7 +173,6 @@ export function ShellProvider({
   aiAnswers = false,
   brandMapScale = false,
   searchFamily = false,
-  searchNoteReads = false,
   ideas = false,
   ideaWords = false,
   watch = false,
@@ -195,6 +196,8 @@ export function ShellProvider({
   raiseNumbers = false,
   paste = false,
   vizzyPaste = false,
+  lists = false,
+  listsVizzy = false,
   assetTranslations = false,
   pageLanguages = false,
   vizzyChatDays = null,
@@ -246,8 +249,6 @@ export function ShellProvider({
   brandMapScale?: boolean;
   /** The brand map family is in brand search (isSearchFamilyIndexEnabled(), from the server): the How to drawer says what search covers. */
   searchFamily?: boolean;
-  /** What we've seen's readers use brand search (isSearchNoteReadsEnabled(), from the server): the How to drawer says how a named note is found. */
-  searchNoteReads?: boolean;
   /** Launches are ideas (isIdeasEnabled(), from the server): the How to drawer shows their help sections. */
   ideas?: boolean;
   /** Launches are called Ideas (isIdeaWordsEnabled(), from the server): the page label Vizzy gets follows the crumbs. */
@@ -294,6 +295,10 @@ export function ShellProvider({
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), from the server): the How to drawer says so. */
   vizzyPaste?: boolean;
+  /** Lists and boards on People (isListsEnabled(), from the server): the How to drawer says so. */
+  lists?: boolean;
+  /** Vizzy drafts lists and proposes entries (isListsVizzyEnabled(), from the server): the How to drawer says so. */
+  listsVizzy?: boolean;
   /** Journey emails in each reader's language (isAssetTranslationsEnabled(), from the server): the How to drawer says so. */
   assetTranslations?: boolean;
   /** Articles and launch pages at their own address per language (isPageLanguagesEnabled(), from the server): the How to drawer says so. */
@@ -391,7 +396,6 @@ export function ShellProvider({
       aiAnswers,
       brandMapScale,
       searchFamily,
-      searchNoteReads,
       ideas,
       ideaWords,
       sharing,
@@ -414,13 +418,15 @@ export function ShellProvider({
       raiseNumbers,
       paste,
       vizzyPaste,
+      lists,
+      listsVizzy,
       assetTranslations,
       pageLanguages,
       vizzyChatDays,
       vizzyTrace,
       onCanvasSaved: journeyInContext || personInContext || raiseInContext ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyAddPerson, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, searchNoteReads, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyAddPerson, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

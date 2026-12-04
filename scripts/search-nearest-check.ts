@@ -3,7 +3,7 @@
  * (ADR-0025). Read only by default.
  *
  * On one brand it finds the subjects nearest one of its articles' vectors, the way the brand map's
- * readers will once SEARCH_SUBJECT_READS_ENABLED is on, and prints Query Explain's analysis (the
+ * readers do, and prints Query Explain's analysis (the
  * read units) and the brand's index by kind. Nothing is written.
  *
  * With --seed (a dev project only, and --dev to say so) it adds made-up chunks with random vectors

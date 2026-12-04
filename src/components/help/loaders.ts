@@ -19,6 +19,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "write-and-schedule": () => import("./pages/write-and-schedule"),
   "what-yougrow-learned": () => import("./pages/what-yougrow-learned"),
   "raise-kit": () => import("./pages/raise-kit"),
+  "investor-updates": () => import("./pages/investor-updates"),
   "connected-accounts": () => import("./pages/connected-accounts"),
   "connected-data": () => import("./pages/connected-data"),
   "shared-connections": () => import("./pages/shared-connections"),
@@ -32,6 +33,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "your-audience": () => import("./pages/your-audience"),
   "investors-and-funding": () => import("./pages/investors-and-funding"),
   "paste-a-list": () => import("./pages/paste-a-list"),
+  "lists-and-boards": () => import("./pages/lists-and-boards"),
   "history-and-restore": () => import("./pages/history-and-restore"),
   "troubleshooting": () => import("./pages/troubleshooting"),
 };

@@ -1316,27 +1316,6 @@
       ]
     },
     {
-      "collectionGroup": "brand_map_vectors",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "tenantId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "kind",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "embedding",
-          "vectorConfig": {
-            "dimension": 768,
-            "flat": {}
-          }
-        }
-      ]
-    },
-    {
       "collectionGroup": "ontology_events",
       "queryScope": "COLLECTION",
       "fields": [
@@ -1537,6 +1516,46 @@
         {
           "fieldPath": "transcript.monthBytes",
           "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "list_entries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "tenantId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "listId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "stage",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "stageAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "list_entries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "tenantId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "listId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "addedAt",
+          "order": "DESCENDING"
         }
       ]
     }
@@ -1780,6 +1799,11 @@
     {
       "collectionGroup": "work_session_notes",
       "fieldPath": "text",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "list_entries",
+      "fieldPath": "values",
       "indexes": []
     }
   ]

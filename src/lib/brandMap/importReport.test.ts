@@ -15,7 +15,7 @@ const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken",
 const NOW = Date.parse("2026-10-15T10:00:00.000Z");
 const PDF = Buffer.from("%PDF-1.7\n% a made-up research file\n");
 // No meaning to be had: the nearest subjects come from shared words.
-const embed = { embed: async () => [], query: async () => null };
+const embed = { embedSearch: async () => [] };
 
 // Made-up research about tracking a brand in AI answers.
 const READ = [

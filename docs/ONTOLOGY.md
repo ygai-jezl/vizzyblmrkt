@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-119 types: 99 built and 20 planned.
+120 types: 101 built and 19 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -795,7 +795,7 @@ One row per thing that happened to a person, company, idea or agent action and h
 - Stores:
   - `ontology_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Written only through `src/lib/tenant/ontologyEvents.ts` and `src/lib/tenant/agentActions.ts`; field changes hold personal values.
 - Links: `person` through personId, and the subject when it is a person; `company` through the subject, when it is a company; `idea` through the subject, when it is an idea; `agent_action` through agentActionId
-- Events: `record.created`, `record.field_changed`, `consent.recorded`, `agent.proposed`, `agent.approved`, `agent.acted`, `agent.undone`, `agent.declined`
+- Events: `record.created`, `record.field_changed`, `record.list_added`, `record.list_removed`, `consent.recorded`, `agent.proposed`, `agent.approved`, `agent.acted`, `agent.undone`, `agent.declined`
 - Person fields: `personId` (written with the row)
 - Erase:
   - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (by their person id, and the pu: person id of each product user they link, whatever the one view says)
@@ -878,16 +878,29 @@ A saved filter, sort and set of columns over People (CRM_VIEWS_ENABLED): up to 1
 
 ### List (`list`)
 
-Records in a process with their own fields and stages, such as investors or beta testers. Joining one never adds consent. People added by hand can be emailed only while their recorded agreement stands; withdrawing it is in piece B.
+Records in a process with their own stages and fields (LISTS_ENABLED): beta testers, conference contacts, wholesale accounts or event partners, people or companies, fixed once made. Every list of a brand is one item of the settings subject lists, kept in the settings log, archived and never removed, with its stages (each with a role: not started, in play, won or out) and its own fields from People's twelve types; a field's type is fixed. Caps: 50 in use and 200 in all a brand, under 200 KB. An entry is one record in one list, with its stage, when it entered it, its own values, and when and how it was added; its id is a hash of the brand, the list and the record, so a record is in a list once. Joining a list never adds marketing consent, and no email goes to a list. The investor and funding board stays on People fields until it moves into a list with the round.
 
-- Status: planned, in E
+- Status: built
 - Home: the brand's region
 - Personal: yes, the brand's people
-- Links: `person` through list entries (many)
-- Erase: gap. Planned: piece E erases and exports list entries with the person.
-- Export: gap. Planned: piece E erases and exports list entries with the person.
-- Search: none. People's words wait for the data processing agreement to cover a new store of personal data.
-- Numbers: none. Planned: piece E decides it with the store.
+- Stores:
+  - `list_definitions`, the brand's regional Firestore, in `src/lib/tenant/settingsLog.ts`. Every list of the brand, as the `lists` setting: one document per brand, id from settingsDocId, one item per list (its id `lst_...`, name, what it is for, people or companies, stages with their roles, its own fields, the starting point it came from, version, and who made, changed or archived it by user id), archived and never removed, written only with its settings version; caps 50 in use, 200 in all, under 200 KB, one list under 12 KB.
+  - `list_entries`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record in one list, id `le_` and a hash of the brand, the list and the record: its person or company id, stage, stageAt, the list's own values by field id, addedAt, addedBy (ids only) and how; written only by src/lib/tenant/listEntries.ts with its events in one transaction, read through forTenant(ctx).listEntries; no time to live: kept until it is removed, or its person or company is erased.
+- Links: `person` through list_entries.personId (many); `company` through list_entries.companyId (many); `settings_version` through subject lists, one version per save of any list (many); `member` through createdBy, changedBy and archivedBy on a list, and addedBy on an entry (many); `ontology_event` through record.list_added, record.list_removed and record.field_changed on the record's own subject, with refs {listId, entryId} (many)
+- Events: `record.list_added`, `record.list_removed`, `record.field_changed`
+- Erase:
+  - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (their entries by their person id, at the start and again just before the contact goes, whatever any switch says)
+  - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (a company's entries, when the company has no contacts left)
+  - `removeCompany` in `src/lib/crm/companyRemove.ts`, on removing the record (Remove company on a company with no people: its entries go first)
+  - `forgetGonePersonHistory` in `src/lib/ontology/erase.ts`, on a product user's erase or export (the person goes with their last product user: their entries go with their history)
+  - Gap: a list is archived, never deleted, and a team member's user id in createdBy, changedBy, archivedBy or addedBy stays an id when they leave
+  - Gap: an archived list field's values stay on its entries until the entry is removed or its record erased; erasing them after 30 days is a later piece
+- Export:
+  - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on: each list's name, the stage's label, when and how they were added, and their values labelled, archived lists marked (listsForExport), whatever LISTS_ENABLED says)
+  - Gap: team member ids stay as ids, with no export by team member; a company's entries are read by listsForExport but no company export exists yet
+- Search: `list`
+- Numbers: `listEntries`, `listStageEntries`, `listStageStale`, through `get_lists`
+- Made by: `list_templates`, `canvas.list_draft`, `canvas.list_entries`, `canvas.list_entry` (see Learning)
 
 ### Own object (`own_object`)
 
@@ -992,7 +1005,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 
 ### Content (`content_plan`)
 
-An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers.
+An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). Public pages and names, never a person.
 
 - Status: built
 - Home: the brand's region
@@ -1000,14 +1013,14 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
 - Stores:
   - `content_plans` at `workspaces/{workspaceId}/content_plans`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`
   - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. An article in other languages, with its draft, approved words, address and live check.
-- Links: `workspace` through workspaceId
+- Links: `workspace` through workspaceId; `publisher` through the press on an article's brief (PUBLISHER_SOURCES_ENABLED) (many)
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
   - `removePlanPage` in `src/lib/content/blog/pageActions.ts`, on removing the record
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`
 - Numbers: none. A post's numbers are post results.
-- Made by: `blog_research`, `autopilot_research`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points` (see Learning)
+- Made by: `blog_research`, `autopilot_research`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources` (see Learning)
 
 ### Scrapbook clipping (`content_idea`)
 
@@ -1176,7 +1189,7 @@ A name the brand's articles are written under, with a role, a short bio and a pr
 
 ### Brand map (`brand_map`)
 
-The brand's names and subjects, groups and buying situations that every article is written from, with its pages, runs and embeddings.
+The brand's names and subjects, groups and buying situations that every article is written from, with its pages and runs. Their meaning is kept in brand search (search_index).
 
 - Status: built
 - Home: the brand's region
@@ -1190,7 +1203,7 @@ The brand's names and subjects, groups and buying situations that every article 
   - `brand_map_situations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `brand_map_runs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `brand_map_groups`, the brand's regional Firestore, in `src/lib/tenant/brandMapRecords.ts`. Paged reads of every record kind.
-  - `brand_map_vectors`, the brand's regional Firestore, in `src/lib/tenant/brandMapVectors.ts`. Until retired: subjects and situations move to brand search (search_index), SEARCH_OLD_VECTORS_RETIRED_ENABLED stops its writes and scripts/retire-old-vectors.ts empties it (ADR-0025).
+  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Each subject's and buying situation's meaning, with its status, for every brand while SEARCH_FAMILY_INDEX_ENABLED is on; brand_map_vectors is gone (ADR-0025, ADR-0040).
 - Links: `brand_question` through subject and situation ids (many); `content_plan` through brand_map_pages (many)
 - Erase:
   - `removeSubject` in `src/lib/brandMap/records.ts`, on removing the record
@@ -1280,8 +1293,7 @@ A first hand note from the brand's team about what they have seen, or an open qu
 - Personal: yes, the brand's people
 - Stores:
   - `brand_notes`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Kept notes and the questions asked of the team, with their statuses, never a note that may name a customer (ADR-0025).
-  - `brand_map_vectors`, the brand's regional Firestore, in `src/lib/tenant/brandMapVectors.ts`. Each note's and question's embedding, until retired (ADR-0025).
+  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Kept notes and the questions asked of the team, with their statuses, never a note that may name a customer (ADR-0025, ADR-0040).
 - Links: `content_plan` through the articles it informed (many)
 - Erase:
   - `removeNote` in `src/lib/brandNotes/store.ts`, on removing the record
@@ -1481,6 +1493,27 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Search: `raise_doc`
 - Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, `talkSeconds`, through `get_raise_doc`
 - Made by: `raise_write`, `deck_outline`, `canvas.raise_deck` (see Learning)
+
+### Investor update (`raise_update`)
+
+A monthly update for the people on the brand's private updates list, one record per update beside the brand's decks: a subject, an opening, up to six number blocks (each with its source and date, and the same number in the update sent last), and three short lists: what went well, what's hard and how readers could help. Sending keeps the email as it went (with no person's address in it), its numbers, its From line and the sign-ups it went to, and a sent update never changes and is never deleted. The list itself is a link only launch whose people confirm by email.
+
+- Status: built
+- Home: the brand's region
+- Personal: the brand's own team
+- Stores:
+  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Kind "update" beside the decks, at most 20 drafts per brand and every sent one kept; `createdBy`, `updatedBy` and `sent.by` hold user ids, `sent.to` the sign-up ids it went to, taken off on a person's erase; the kept email holds a placeholder where each person's unsubscribe link goes.
+- Links: `idea` through the updates list: one launch marked raiseUpdates, link only and Just a list, whose sign-ups are the readers; `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many)
+- Erase:
+  - `deleteUpdate` in `src/lib/raise/updates/store.ts`, on removing the record (an admin deletes a draft on its page)
+  - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (a person's erase takes their sign-up ids off every sent update's recipients (removeFromSentUpdates); how many it went to stays)
+  - Gap: no path deletes a whole brand and everything it holds
+  - Gap: a sent update is kept, as what its readers were told
+- Export:
+  - `readUpdate` in `src/lib/raise/updates/store.ts`, on the team member themselves (anyone on the team opens the update on its page)
+- Search: none. A short monthly email read whole on its page and by Vizzy, not searched.
+- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, through `get_raise_update`
+- Made by: `raise_write`, `canvas.raise_update` (see Learning)
 
 ### Work task (`work_task`)
 
@@ -2263,6 +2296,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Raise document (`raise_doc`):
   - Erase: no path deletes a whole brand and everything it holds
   - Erase: a team member's erase does not find a team slide that names them: it is free text
+- Investor update (`raise_update`):
+  - Erase: no path deletes a whole brand and everything it holds
+  - Erase: a sent update is kept, as what its readers were told
 - Your next action (`next_action_card`):
   - Erase: no path deletes a whole brand and everything it holds
   - Erase: a person's erase does not find a reason that names them: it is free text
@@ -2323,8 +2359,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: neither store holds a person's values, so a person's erase has nothing here; a team member's user id stays an id after they leave and shows as Former team member, and their member_views document stays, seen by nobody, as the field lists' user ids do
   - Export: neither store holds a person's values, so a person's export has nothing here; team member ids stay as ids, with no export by team member
 - List (`list`):
-  - Erase: planned: piece E erases and exports list entries with the person
-  - Export: planned: piece E erases and exports list entries with the person
+  - Erase: a list is archived, never deleted, and a team member's user id in createdBy, changedBy, archivedBy or addedBy stays an id when they leave
+  - Erase: an archived list field's values stay on its entries until the entry is removed or its record erased; erasing them after 30 days is a later piece
+  - Export: team member ids stay as ids, with no export by team member; a company's entries are read by listsForExport but no company export exists yet
 - Group (`group`):
   - Erase: planned: piece G erases and exports a person's memberships with them
   - Export: planned: piece G erases and exports a person's memberships with them
@@ -2384,11 +2421,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-120 kinds: 5 learn, 0 fleet only, 24 own, 39 gap and 52 none.
+126 kinds: 5 learn, 0 fleet only, 24 own, 40 gap and 57 none.
 
-167 call sites: 8 learn, 0 fleet only, 34 own, 46 gap and 79 none.
+169 call sites: 8 learn, 0 fleet only, 34 own, 48 gap and 79 none.
 
-Not learning: 125 of 167 call sites, under gap and none lines.
+Not learning: 127 of 169 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2532,6 +2569,7 @@ No line says this yet.
 - `raise_write` (AI purpose, Writing decks), look again by 2027-05-01. Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.
   - `src/lib/raise/docs/draft.ts`
   - `src/lib/raise/docs/revise.ts`
+  - `src/lib/raise/updates/draft.ts`
 - `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-05-01. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.
   - `src/lib/publishers/match.ts`
 - `canvas.journey` (canvas), look again by 2027-05-01. Vizzy's launch email copy gets changed on the canvas before it goes live, and with the agent record on whether a person changed it is kept, but not what they changed, so nothing learns from it yet.
@@ -2574,6 +2612,8 @@ No line says this yet.
   - `src/lib/raise/pipeline/due.ts`
 - `deck_outline` (rule, Deck sections by kind and stage), look again by 2027-05-01. Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.
   - `src/lib/raise/docs/outlines.ts`
+- `canvas.list_draft` (canvas), look again by 2027-06-01. Vizzy picks stages and fields, and the team edits them before making the list; it doesn't learn from those edits yet.
+  - `src/lib/canvas/kinds/listDraft.ts`
 
 ### None
 
@@ -2634,9 +2674,6 @@ No line says this yet.
 - `onboarding_voice` (AI purpose, Talk with Vizzy). Vizzy talks with one founder in the moment to cover four questions, and learning from what they said would carry it into calls with other brands.
   - `src/lib/onboarding/voice/calls.ts`
 - `search_index` (AI purpose, Keeping search up to date). It turns a record's own saved words into numbers so search can find it by meaning, and it picks nothing for the brand.
-  - `src/lib/brandMap/embed.ts`
-  - `src/lib/brandNotes/store.ts`
-  - `src/lib/competitors/articles.ts`
   - `src/lib/distribute/feedback/reconcile.ts`
   - `src/lib/distribute/feedback/recordExemplar.ts`
   - `src/lib/search/indexer.ts`
@@ -2645,9 +2682,6 @@ No line says this yet.
   - `src/lib/agents/knowledgeRetrieval.ts`
   - `src/lib/agents/trending.ts`
   - `src/lib/autopilot/find.ts`
-  - `src/lib/brandMap/embed.ts`
-  - `src/lib/brandNotes/store.ts`
-  - `src/lib/competitors/articles.ts`
   - `src/lib/competitors/planning.ts`
   - `src/lib/competitors/points.ts`
   - `src/lib/connectors/signals/detect.ts`
@@ -2655,6 +2689,7 @@ No line says this yet.
   - `src/lib/distribute/feedback/retrieveExemplars.ts`
   - `src/lib/nextUp/pick.ts`
   - `src/lib/nextUp/repeats.ts`
+  - `src/lib/publishers/press.ts`
   - `src/lib/search/familyIndex.ts`
   - `src/lib/search/query.ts`
 - `knowledge` (AI purpose, Reading your knowledge). It turns the pages and files a person chose to add into numbers for search, the same text in and nothing chosen.
@@ -2677,6 +2712,12 @@ No line says this yet.
   - `src/lib/canvas/kinds/newPerson.ts`
 - `canvas.raise_deck` (canvas). The deck only gathers slides, and the words on each slide are counted under Writing decks, which says how they learn.
   - `src/lib/canvas/kinds/raiseDeck.ts`
+- `canvas.raise_update` (canvas). An investor update holds the numbers YouGrow filled and the founder's own words for one month, and a person checks and sends each one, so there is no stream of choices to learn a taste from.
+  - `src/lib/canvas/kinds/raiseUpdate.ts`
+- `canvas.list_entries` (canvas). Who joins a list is a fact a person confirms when they add the card, so it is right or wrong rather than a taste.
+  - `src/lib/canvas/kinds/listEntries.ts`
+- `canvas.list_entry` (canvas). A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste.
+  - `src/lib/canvas/kinds/listEntry.ts`
 - `ab_split` (rule, Email test split). The split between versions has to stay a fair, stable coin toss per person, or the test can no longer say which email did better.
   - `src/lib/journey/allocation.ts`
 - `journey_next_step` (rule, Journey next step). The next step is the path a person drew on the journey, and the walk follows it rather than picking a branch of its own.
@@ -2705,6 +2746,10 @@ No line says this yet.
   - `src/lib/work/delivery/line.ts`
 - `paste_columns` (rule, Pasted columns read as fields). Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row.
   - `src/lib/crm/paste/columns.ts`
+- `list_templates` (rule, Starting stages and fields for a new list). A new list starts from the same stages and fields for every brand, and the team changes them in List settings, so it is a starting point rather than a choice YouGrow keeps making.
+  - `src/lib/lists/templates.ts`
+- `press_sources` (rule, Press figures an article may cite). A figure the press reported is kept only when its original states it, the publication's own research or a page we read with the figure on it, a fact anyone can check there, so there is no taste in it.
+  - `src/lib/publishers/press.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

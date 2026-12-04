@@ -1,14 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Writers that pass no store reach brand search through this in-memory index (ADR-0025).
 vi.mock("@/lib/tenant/searchIndex", async (original) => (await import("@/lib/search/testing/memorySearch")).withMemorySearch(await original<object>()));
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
-import { BRAND_MAP_VECTORS, brandMapVectorDocId } from "@/lib/tenant/brandMapVectors";
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { brandMapStubs } from "@/lib/search/feeders";
 import { indexSource } from "@/lib/search/indexer";
-import { embedSubjects, LOOKS_LIKE, nearestSituations, nearestSubjects, nearestSubjectsMany, subjectText } from "./embed";
+import { embedSituations, embedSubjects, LOOKS_LIKE, looksLikeByWords, nearestSituations, nearestSubjects, nearestSubjectsMany } from "./embed";
 import { ensureMoved } from "./move";
 import { addQuestion, createSubject } from "./records";
 import { createSituation } from "./situations";
@@ -25,70 +24,77 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-/** A vector search that answers with these neighbours. */
-const vectors = (rows: Array<Record<string, unknown>>): KnowledgeCollectionLike => {
-  const self: KnowledgeCollectionLike = {
-    where: () => self,
-    findNearest: () => ({ get: async () => ({ empty: !rows.length, size: rows.length, docs: rows.map((d, i) => ({ id: `v${i}`, data: () => d })) }) }),
-  };
-  return self;
-};
+describe("the map's duplicate checks without brand search (decision 43)", () => {
+  // SEARCH_FAMILY_INDEX_ENABLED off, as on any copy without the search add-on.
+  const neverEmbeds = () => vi.fn(async (items: Array<{ content: string }>) => items.map(() => [1, 0, 0]));
 
-describe("the map's meaning", () => {
-  it("embeds a subject by its name and first questions, with its status", async () => {
+  it("embeds nothing, and marks a proposal whose name is close in wording to a subject on the map", async () => {
     const db = new FakeFirestore();
     await ensureMoved(ctx, { db, nowMs: NOW });
     const made = await createSubject(ctx, { name: "Share of voice" }, { db, nowMs: NOW });
-    const id = made.ok ? made.value.id : "";
-    await addQuestion(ctx, id, { text: "What is share of voice?" }, { db, nowMs: NOW });
-    const embed = vi.fn(async (items: Array<{ content: string }>) => items.map(() => [1, 0, 0]));
-    expect(await embedSubjects(ctx, [id], { db, embed })).toBe(1);
-    expect(embed.mock.calls[0]![0]).toEqual([{ content: subjectText("Share of voice", ["What is share of voice?"]), title: "Subject" }]);
-    expect(db.raw(BRAND_MAP_VECTORS, brandMapVectorDocId("ten_A", "subject", id))).toMatchObject({ kind: "subject", ref: id, status: "decided" });
+    const onMap = made.ok ? made.value.id : "";
+    await fileSuggestions(ctx, { from: "research", items: [{ change: { type: "add_subject", name: "Voice share" } }, { change: { type: "add_subject", name: "Pricing for agencies" } }] }, { db, nowMs: NOW });
+    const proposals = await brandMapRecords(ctx, db).find("sub", { where: [["status", "==", "proposed"]] });
+    const byName = (name: string) => proposals.find((p) => p.name === name)!;
+    expect(byName("Voice share")).toMatchObject({ status: "proposed", looksLike: onMap });
+    expect(byName("Pricing for agencies")).toMatchObject({ looksLike: null });
+
+    const embedSearch = neverEmbeds();
+    const search = new MemorySearchIndex().storeFor(ctx);
+    expect(await embedSubjects(ctx, proposals.map((p) => p.id), { db, search, embedSearch })).toBe(0);
+    expect(embedSearch).not.toHaveBeenCalled();
+    expect(await search.listManifests()).toEqual([]);
   });
 
-  it("marks a proposal that looks like a subject already on the map, and leaves the person to decide", async () => {
-    const db = new FakeFirestore();
-    await fileSuggestions(ctx, { from: "research", items: [{ change: { type: "add_subject", name: "Voice share" } }] }, { db, nowMs: NOW });
-    const [proposal] = await brandMapRecords(ctx, db).find("sub", { where: [["status", "==", "proposed"]] });
-    const near = vectors([{ tenantId: "ten_A", kind: "subject", ref: "sub_onmap0000", status: "decided", _distance: 0.04 }]);
-    await embedSubjects(ctx, [proposal!.id], { db, embed: async (items) => items.map(() => [0, 1, 0]), vectors: near });
-    expect(await brandMapRecords(ctx, db).get("sub", proposal!.id)).toMatchObject({ status: "proposed", looksLike: "sub_onmap0000" });
+  it("picks the closest name, never a proposal, and never the subject itself", () => {
+    const names = [
+      { id: "sub_b", name: "Repotting figs in spring", status: "decided" },
+      { id: "sub_a", name: "Repotting figs", status: "decided" },
+      { id: "sub_p", name: "Repotting fig trees", status: "proposed" },
+    ];
+    expect(looksLikeByWords({ id: "sub_new", name: "Repotting figs indoors" }, names)).toBe("sub_a");
+    expect(looksLikeByWords({ id: "sub_a", name: "Repotting figs" }, names)).toBe("sub_b");
+    // One meaning word is too few to call two names the same.
+    expect(looksLikeByWords({ id: "sub_new", name: "Figs" }, [{ id: "sub_f", name: "Figs", status: "decided" }])).toBeNull();
   });
 
-  it("finds the nearest subjects by meaning, or by shared words when meaning can't be had", async () => {
+  it("finds the nearest subjects by shared words, and says so", async () => {
     const db = new FakeFirestore();
     await ensureMoved(ctx, { db, nowMs: NOW });
     for (const name of ["AI Overviews and click-through", "Citation gaps", "GEO audits"]) await createSubject(ctx, { name }, { db, nowMs: NOW });
-    const byMeaning = await nearestSubjects(ctx, "Why are my clicks falling?", { limit: 2 }, {
-      db,
-      query: async () => [1, 0],
-      vectors: vectors([
-        { tenantId: "ten_A", kind: "subject", ref: "sub_x00000001", status: "decided", _distance: 0.2 },
-        { tenantId: "ten_A", kind: "subject", ref: "sub_x00000002", status: "decided", _distance: 0.4 },
-      ]),
-    });
-    expect(byMeaning.map((n) => n.ref)).toEqual(["sub_x00000001", "sub_x00000002"]);
-    // A match by meaning says nothing; one by words says so, for readers that cut words apart (detect.ts).
-    expect(byMeaning.every((n) => n.byWords === undefined)).toBe(true);
-    const byWords = await nearestSubjects(ctx, "How do AI Overviews change click-through?", { limit: 2 }, { db, query: async () => null });
+    const embedSearch = neverEmbeds();
+    const byWords = await nearestSubjects(ctx, "How do AI Overviews change click-through?", { limit: 2 }, { db, embedSearch });
     const names = await brandMapRecords(ctx, db).getMany("sub", byWords.map((n) => n.ref));
     expect(names.map((s) => s.name)).toEqual(["AI Overviews and click-through"]);
+    // A match by words says so, for readers that cut words apart (detect.ts).
     expect(byWords.map((n) => n.byWords)).toEqual([true]);
+    expect(embedSearch).not.toHaveBeenCalled();
   });
 
-  it("for placing, lets the rest of a small map follow the ones sharing a word, when meaning can't be had", async () => {
+  it("for placing, lets the rest of a small map follow the ones sharing a word", async () => {
     const db = new FakeFirestore();
     await ensureMoved(ctx, { db, nowMs: NOW });
     for (const name of ["AI Overviews and click-through", "Citation gaps", "GEO audits"]) await createSubject(ctx, { name }, { db, nowMs: NOW });
     const name = async (ids: string[]) => (await brandMapRecords(ctx, db).getMany("sub", ids)).map((s) => s.name);
-    const placing = await nearestSubjects(ctx, "Our board asked how often AI Overviews name us", { limit: 25, fill: true }, { db, query: async () => null });
+    const placing = await nearestSubjects(ctx, "Our board asked how often AI Overviews name us", { limit: 25, fill: true }, { db });
     expect(await name(placing.map((n) => n.ref))).toEqual(expect.arrayContaining(["AI Overviews and click-through", "Citation gaps", "GEO audits"]));
     expect(await name([placing[0]!.ref])).toEqual(["AI Overviews and click-through"]);
     // Without it, only what shares a word.
-    expect(await nearestSubjects(ctx, "Our board asked how often AI Overviews name us", { limit: 25 }, { db, query: async () => null })).toHaveLength(1);
-    const many = await nearestSubjectsMany(ctx, ["What should our board see?"], { limit: 25, fill: true }, { db, embed: async (items) => items.map(() => null) });
+    expect(await nearestSubjects(ctx, "Our board asked how often AI Overviews name us", { limit: 25 }, { db })).toHaveLength(1);
+    const many = await nearestSubjectsMany(ctx, ["What should our board see?"], { limit: 25, fill: true }, { db });
     expect(many[0]).toHaveLength(3);
+  });
+
+  it("finds no buying situation, and writes none", async () => {
+    const db = new FakeFirestore();
+    await ensureMoved(ctx, { db, nowMs: NOW });
+    const embedSearch = neverEmbeds();
+    const search = new MemorySearchIndex().storeFor(ctx);
+    const sit = await createSituation(ctx, { text: "My fig has outgrown its pot" }, { db, nowMs: NOW, embed: { search, embedSearch } });
+    expect(sit.ok).toBe(true);
+    expect(await nearestSituations(ctx, "Which pot for a fig?", { limit: 3 }, { db, search, embedSearch })).toEqual([]);
+    expect(embedSearch).not.toHaveBeenCalled();
+    expect(await search.listManifests()).toEqual([]);
   });
 });
 
@@ -107,21 +113,6 @@ describe("the map's meaning in brand search (ADR-0025)", () => {
     vi.fn(async (items: Array<{ content: string; title?: string }>, _region: string, _task: string) =>
       items.map((i) => (/fig/i.test(i.content) ? unit([1, 0.05, 0]) : /citation/i.test(i.content) ? unit([0, 1, 0]) : unit([0, 0, 1]))),
     );
-  /** text-embedding-005: a vector no brand search record ever has. */
-  const OLD = [0, 0, 0, 1];
-  const oldModel = { embed: async (items: Array<{ content: string }>) => items.map(() => OLD), query: async () => OLD };
-  /** The old store's search: records each call, so a test can say it was never asked. */
-  const oldSearch = () => {
-    const calls: unknown[] = [];
-    const self: KnowledgeCollectionLike = {
-      where: () => self,
-      findNearest: (opts) => {
-        calls.push(opts);
-        return { get: async () => ({ empty: true, size: 0, docs: [] }) };
-      },
-    };
-    return { self, calls };
-  };
 
   async function mapWithFigs() {
     const db = new FakeFirestore();
@@ -132,12 +123,11 @@ describe("the map's meaning in brand search (ADR-0025)", () => {
     return { db, id };
   }
 
-  it("writes both stores, and the index gets the text the sweep makes, with the status", async () => {
+  it("writes the text the sweep makes, with the status", async () => {
     const { db, id } = await mapWithFigs();
     const search = new MemorySearchIndex().storeFor(ctx);
     const embedSearch = fresh();
-    expect(await embedSubjects(ctx, [id], { db, ...oldModel, vectors: oldSearch().self, search, embedSearch })).toBe(1);
-    expect(db.raw(BRAND_MAP_VECTORS, brandMapVectorDocId("ten_A", "subject", id))).toMatchObject({ status: "decided" });
+    expect(await embedSubjects(ctx, [id], { db, search, embedSearch })).toBe(1);
     expect(await search.getManifest(`subject:${id}`)).toMatchObject({ status: "decided", chunks: 1 });
     // The same text from the sweep's read of the map and from write-through, so nothing is embedded twice.
     const [swept] = await brandMapStubs(brandMapRecords(ctx, db), [], { family: true });
@@ -149,63 +139,44 @@ describe("the map's meaning in brand search (ADR-0025)", () => {
     expect(embedSearch.mock.calls[0]![2]).toBe("RETRIEVAL_DOCUMENT");
   });
 
-  it("checks 'looks like' on brand search with reads on, and never asks the old store or gives it a new vector", async () => {
-    vi.stubEnv("SEARCH_SUBJECT_READS_ENABLED", "true");
+  it("checks 'looks like' by meaning, not by words", async () => {
     const { db, id } = await mapWithFigs();
     const search = new MemorySearchIndex().storeFor(ctx);
-    const old = oldSearch();
     const embedSearch = fresh();
-    await embedSubjects(ctx, [id], { db, ...oldModel, vectors: old.self, search, embedSearch });
-    await fileSuggestions(ctx, { from: "research", items: [{ change: { type: "add_subject", name: "Fig repotting" } }] }, { db, nowMs: NOW });
+    await embedSubjects(ctx, [id], { db, search, embedSearch });
+    // No word in common with "Repotting figs", but the same meaning.
+    await fileSuggestions(ctx, { from: "research", items: [{ change: { type: "add_subject", name: "Moving a fig to a bigger pot" } }] }, { db, nowMs: NOW });
     const [proposal] = await brandMapRecords(ctx, db).find("sub", { where: [["status", "==", "proposed"]] });
-    await embedSubjects(ctx, [proposal!.id], { db, ...oldModel, vectors: old.self, search, embedSearch });
+    await embedSubjects(ctx, [proposal!.id], { db, search, embedSearch });
     expect(await brandMapRecords(ctx, db).get("sub", proposal!.id)).toMatchObject({ status: "proposed", looksLike: id });
-    expect(old.calls).toEqual([]);
-    // brand_map_vectors only ever holds the old model's vectors.
-    const stored = db.raw(BRAND_MAP_VECTORS, brandMapVectorDocId("ten_A", "subject", proposal!.id));
-    expect(JSON.stringify(stored?.embedding)).toContain(JSON.stringify(OLD).slice(1, -1));
-
-    // The same fixtures with reads off: the old store decides (here it finds nothing near).
-    vi.stubEnv("SEARCH_SUBJECT_READS_ENABLED", "false");
-    await embedSubjects(ctx, [proposal!.id], { db, ...oldModel, vectors: old.self, search, embedSearch });
-    expect(old.calls).toHaveLength(1);
-    expect(await brandMapRecords(ctx, db).get("sub", proposal!.id)).toMatchObject({ looksLike: null });
+    expect(await search.getManifest(`subject:${proposal!.id}`)).toMatchObject({ status: "proposed" });
   });
 
-  it("marks 'looks like' at the cut-off of the store the readers use, switch off and on", async () => {
-    // Two different values, so a check wired to the other store's cut-off can't pass.
-    const was = { ...LOOKS_LIKE };
-    Object.assign(LOOKS_LIKE, { old: 0.95, new: 0.75 });
-    onTestFinished(() => void Object.assign(LOOKS_LIKE, was));
+  it("marks 'looks like' at LOOKS_LIKE", async () => {
     const { db, id } = await mapWithFigs();
     const search = new MemorySearchIndex().storeFor(ctx);
-    // On brand search the proposal sits at 0.8 from the subject; on brand_map_vectors at 0.85.
-    const embedSearch = vi.fn(async (items: Array<{ content: string }>) => items.map((i) => (/^Fig repotting/.test(i.content) ? [0.8, 0.6, 0] : [1, 0, 0])));
-    const near = vectors([{ tenantId: "ten_A", kind: "subject", ref: id, status: "decided", _distance: 0.15 }]);
-    await embedSubjects(ctx, [id], { db, ...oldModel, vectors: near, search, embedSearch });
+    // The subject points one way; the proposal sits just under, then just over, the cut-off from it.
+    const at = (score: number) => vi.fn(async (items: Array<{ content: string }>) => items.map((i) => (/^Fig repotting/.test(i.content) ? [score, Math.sqrt(1 - score * score), 0] : [1, 0, 0])));
+    await embedSubjects(ctx, [id], { db, search, embedSearch: at(0) });
     await fileSuggestions(ctx, { from: "research", items: [{ change: { type: "add_subject", name: "Fig repotting" } }] }, { db, nowMs: NOW });
     const [proposal] = await brandMapRecords(ctx, db).find("sub", { where: [["status", "==", "proposed"]] });
     const looksLike = async () => (await brandMapRecords(ctx, db).get("sub", proposal!.id))?.looksLike ?? null;
 
-    // Off: 0.85 is under the old cut-off.
-    await embedSubjects(ctx, [proposal!.id], { db, ...oldModel, vectors: near, search, embedSearch });
+    await embedSubjects(ctx, [proposal!.id], { db, search, embedSearch: at(LOOKS_LIKE - 0.02) });
     expect(await looksLike()).toBeNull();
-    // On: 0.8 clears the new one.
-    vi.stubEnv("SEARCH_SUBJECT_READS_ENABLED", "true");
-    await embedSubjects(ctx, [proposal!.id], { db, ...oldModel, vectors: near, search, embedSearch });
+    // A new text (one more question), so it is embedded again.
+    await addQuestion(ctx, proposal!.id, { text: "How deep should the pot be?" }, { db, nowMs: NOW });
+    await embedSubjects(ctx, [proposal!.id], { db, search, embedSearch: at(LOOKS_LIKE + 0.02) });
     expect(await looksLike()).toBe(id);
   });
 
-  it("reads nearest subjects and situations from brand search with each reader's task type", async () => {
-    vi.stubEnv("SEARCH_SUBJECT_READS_ENABLED", "true");
+  it("reads nearest subjects and situations with each reader's task type", async () => {
     const { db, id } = await mapWithFigs();
     const search = new MemorySearchIndex().storeFor(ctx);
     const embedSearch = fresh();
-    await embedSubjects(ctx, [id], { db, ...oldModel, search, embedSearch });
-    const sit = await createSituation(ctx, { text: "My fig has outgrown its pot" }, { db, nowMs: NOW, embed: { ...oldModel, search, embedSearch } });
-    const old = oldSearch();
-    const query = vi.fn(async () => OLD);
-    const deps = { db, embed: oldModel.embed, query, vectors: old.self, search, embedSearch };
+    await embedSubjects(ctx, [id], { db, search, embedSearch });
+    const sit = await createSituation(ctx, { text: "My fig has outgrown its pot" }, { db, nowMs: NOW, embed: { search, embedSearch } });
+    const deps = { db, search, embedSearch };
     embedSearch.mockClear();
 
     expect((await nearestSubjects(ctx, "Why won't my fig grow?", { limit: 3 }, deps)).map((n) => n.ref)).toEqual([id]);
@@ -214,17 +185,15 @@ describe("the map's meaning in brand search (ADR-0025)", () => {
 
     const many = await nearestSubjectsMany(ctx, ["repot fig"], { limit: 3 }, deps);
     expect(many[0]?.map((n) => n.ref)).toEqual([id]);
+    expect(many[0]?.every((n) => n.byWords === undefined)).toBe(true);
     expect(embedSearch.mock.calls[1]?.[0]).toEqual([{ content: "repot fig", title: "Question" }]);
     expect(embedSearch.mock.calls[1]?.[2]).toBe("RETRIEVAL_DOCUMENT");
 
     expect((await nearestSituations(ctx, "Which pot for a fig?", { limit: 3 }, deps)).map((n) => n.ref)).toEqual([sit.ok ? sit.value.id : ""]);
     expect(embedSearch.mock.calls[2]?.[2]).toBe("RETRIEVAL_QUERY");
-    expect(query).not.toHaveBeenCalled();
-    expect(old.calls).toEqual([]);
   });
 
   it("falls back to shared words for subjects, and finds no situation, when brand search can't answer", async () => {
-    vi.stubEnv("SEARCH_SUBJECT_READS_ENABLED", "true");
     const { db } = await mapWithFigs();
     const broken = { ...new MemorySearchIndex().storeFor(ctx), nearest: async () => Promise.reject(new Error("unavailable")) };
     const deps = { db, search: broken, embedSearch: fresh() };
@@ -234,15 +203,25 @@ describe("the map's meaning in brand search (ADR-0025)", () => {
     expect(await nearestSituations(ctx, "Which pot for a fig?", { limit: 3 }, deps)).toEqual([]);
   });
 
-  it("embeds nothing for brand_map_vectors once it is retired, and keeps writing brand search", async () => {
-    for (const k of ["SEARCH_SUBJECT_READS_ENABLED", "SEARCH_NOTE_READS_ENABLED", "SEARCH_COMPETITOR_READS_ENABLED", "SEARCH_OLD_VECTORS_RETIRED_ENABLED"]) vi.stubEnv(k, "true");
+  it("leaves a proposal's mark as it is when brand search can't answer", async () => {
     const { db, id } = await mapWithFigs();
+    await fileSuggestions(ctx, { from: "research", items: [{ change: { type: "add_subject", name: "Fig repotting" } }] }, { db, nowMs: NOW });
+    const [proposal] = await brandMapRecords(ctx, db).find("sub", { where: [["status", "==", "proposed"]] });
+    await brandMapRecords(ctx, db).claim("sub", proposal!.id, () => ({ looksLike: id }));
+    const broken = { ...new MemorySearchIndex().storeFor(ctx), nearest: async () => Promise.reject(new Error("unavailable")) };
+    await embedSubjects(ctx, [proposal!.id], { db, search: broken, embedSearch: fresh() });
+    expect(await brandMapRecords(ctx, db).get("sub", proposal!.id)).toMatchObject({ looksLike: id });
+  });
+
+  it("takes a dismissed situation out", async () => {
+    const db = new FakeFirestore();
+    await ensureMoved(ctx, { db, nowMs: NOW });
     const search = new MemorySearchIndex().storeFor(ctx);
-    const embed = vi.fn(oldModel.embed);
-    expect(await embedSubjects(ctx, [id], { db, embed, search, embedSearch: fresh() })).toBe(1);
-    expect(embed).not.toHaveBeenCalled();
-    expect(db.raw(BRAND_MAP_VECTORS, brandMapVectorDocId("ten_A", "subject", id))).toBeUndefined();
-    expect(await search.getManifest(`subject:${id}`)).toMatchObject({ status: "decided" });
+    const sit = await createSituation(ctx, { text: "My fig has outgrown its pot" }, { db, nowMs: NOW, embed: { search, embedSearch: fresh() } });
+    const s = sit.ok ? sit.value : null;
+    expect(await search.getManifest(`situation:${s!.id}`)).toMatchObject({ status: "decided" });
+    expect(await embedSituations(ctx, [{ ...s!, status: "dismissed" }], { search, embedSearch: fresh() })).toBe(0);
+    expect(await search.getManifest(`situation:${s!.id}`)).toBeNull();
   });
 
   it("keeps a search a connection proposed out of its subject's text, so erasing the connection leaves none of it in brand search", async () => {
@@ -256,7 +235,7 @@ describe("the map's meaning in brand search (ADR-0025)", () => {
     await proposedQuestion(ctx, store, { subjectId: id, text: "Which pot suits a fig?", from: "research", reason: "Research", evidence: "", now, order: 2 });
     const text = () => [...(index.chunks.get("ten_A")?.values() ?? [])].filter((c) => c.ref === id).map((c) => c.text).join("\n");
 
-    await embedSubjects(ctx, [id], { db, ...oldModel, vectors: oldSearch().self, search, embedSearch: fresh() });
+    await embedSubjects(ctx, [id], { db, search, embedSearch: fresh() });
     // A decided subject is shown to people: neither proposal is in its text, the search least of all.
     expect(text()).toBe("Repotting figs\n\nWhen do I repot a fig?");
     const [swept] = await brandMapStubs(store, [], { family: true });
@@ -265,15 +244,5 @@ describe("the map's meaning in brand search (ADR-0025)", () => {
     // Erasing the connection withdraws its question and rewrites no subject: there was nothing to take out.
     expect(await withdrawProposedBy(ctx, connection, "all", { db })).toBe(1);
     expect(text()).not.toContain("soil mix");
-  });
-
-  it("leaves brand search alone while the family switch is off", async () => {
-    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "false");
-    const { db, id } = await mapWithFigs();
-    const search = new MemorySearchIndex().storeFor(ctx);
-    const embedSearch = fresh();
-    expect(await embedSubjects(ctx, [id], { db, ...oldModel, vectors: oldSearch().self, search, embedSearch })).toBe(1);
-    expect(embedSearch).not.toHaveBeenCalled();
-    expect(await search.listManifests()).toEqual([]);
   });
 });

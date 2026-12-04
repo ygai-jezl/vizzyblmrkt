@@ -7,8 +7,10 @@ the app takes the brand from that token, never from here.
 
 The answer is the brand's context pack for one question or subject: where it sits on the brand
 map, what the brand already made that is closest, what competitors wrote (and, when it is on, the
-points their articles on the question cover, as `theirCoverage`), earlier research, and what
-Google shows, with a `meanings` map for every number and `missing` for what it couldn't see.
+points their articles on the question cover, as `theirCoverage`), what the press says when that is
+on (as `press`: its points, articles, the original sources an article may cite and what was left
+out), earlier research, and what Google shows, with a `meanings` map for every number and `missing`
+for what it couldn't see.
 """
 
 from __future__ import annotations

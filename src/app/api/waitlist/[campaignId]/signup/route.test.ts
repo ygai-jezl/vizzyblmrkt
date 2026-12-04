@@ -45,13 +45,14 @@ const m = vi.hoisted(() => ({
   resolveTenantForRequest: vi.fn(),
   tenant: null as unknown,
   styledThrows: false,
+  campaign: null as Record<string, unknown> | null,
 }));
 vi.mock("@/lib/tenant", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tenant")>();
   return {
     ...actual,
     resolveTenantForRequest: m.resolveTenantForRequest,
-    forTenant: () => ({ campaigns: { getById: async () => CAMPAIGN }, signups: { delete: m.deleteSignup } }),
+    forTenant: () => ({ campaigns: { getById: async () => m.campaign ?? CAMPAIGN }, signups: { delete: m.deleteSignup } }),
     creditReferral: vi.fn(),
     getTenantById: vi.fn(async () => m.tenant),
   };
@@ -105,6 +106,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.tenant = TENANT;
   m.styledThrows = false;
+  m.campaign = null;
   vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
   vi.stubEnv("FIRESTORE_EMULATOR_HOST", "");
   m.resolveTenantForRequest.mockResolvedValue({ tenantId: "ten_A", region: "us", source: "tenant_param" });
@@ -258,5 +260,47 @@ describe("POST /api/waitlist/[campaignId]/signup: with EMAIL_STYLE_TRANSACTIONAL
     expect(m.deleteSignup).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("styled verification email failed"), expect.any(Error));
     warn.mockRestore();
+  });
+});
+
+describe("POST /api/waitlist/[campaignId]/signup: a link only list (investor updates)", () => {
+  it("confirms a subscription, never a waitlist place, and answers with no count, position or referral link", async () => {
+    m.campaign = { ...CAMPAIGN, waitlistName: "Get Example Co's monthly update", productName: "Example Co updates", linkOnly: true, raiseUpdates: true };
+    const res = await post({ email: "maya@example.com" });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
+    const sent = m.sendEmail.mock.calls[0]![0] as { subject: string; text: string };
+    expect(sent.subject).not.toMatch(/waitlist|spot/i);
+    expect(sent.text).toContain("Please confirm you want to get Example Co updates");
+    expect(sent.text.replace(/https?:\S+/g, "")).not.toMatch(/waitlist|spot/i);
+  });
+
+  it("always asks people to confirm, whatever the list's settings say", async () => {
+    m.campaign = { ...CAMPAIGN, usesSignupVerification: false, linkOnly: true, raiseUpdates: true };
+    await post({ email: "maya@example.com" });
+    expect(m.createSignup.mock.calls[0]![3]).toMatchObject({ requireVerification: true });
+    m.createSignup.mockClear();
+    m.campaign = null;
+    await post({ email: "maya@example.com" });
+    expect(m.createSignup.mock.calls[0]![3]).not.toHaveProperty("requireVerification");
+  });
+
+  it.each(["true", "false"])("always links to the Confirm subscription page, with site sign-ups %s", async (site) => {
+    m.campaign = { ...CAMPAIGN, linkOnly: true, raiseUpdates: true };
+    vi.stubEnv("LAUNCH_SITE_SIGNUPS_ENABLED", site);
+    await post({ email: "maya@example.com" });
+    const sent = m.sendEmail.mock.calls[0]![0] as { text: string };
+    expect(sent.text).toContain("https://waitlist.example.com/waitlist/camp_1/confirm?token=tok+abc%2F123&t=ten_A");
+    expect(sent.text).not.toContain("/verify?");
+  });
+
+  it("answers a new address and one already on the list exactly alike", async () => {
+    m.campaign = { ...CAMPAIGN, linkOnly: true, raiseUpdates: true };
+    const fresh = await post({ email: "maya@example.com" });
+    m.createSignup.mockResolvedValue({ alreadyJoined: true, signup: signup({ status: "verified_active", verificationToken: null }), totalSignups: 12 });
+    const again = await post({ email: "maya@example.com" });
+    expect(again.status).toBe(fresh.status);
+    expect(await again.json()).toEqual(await fresh.json());
+    expect(fresh.status).toBe(202);
   });
 });

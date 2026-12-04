@@ -1,6 +1,4 @@
-import { cutOff, type CutOff } from "@/lib/search/family";
 import type { FamilyDeps } from "@/lib/search/familyIndex";
-import { isSearchCompetitorReadsEnabled } from "@/lib/search/flags";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { afterRecordsChange } from "@/lib/brandMap/afterChange";
@@ -10,9 +8,8 @@ import { fileBrandMapSuggestions } from "@/lib/brandMap/store";
 import { createSubject, getSubject, subjectQuestions } from "@/lib/brandMap/records";
 import { isSuggestAngleEnabled } from "@/lib/content/create/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
-import type { FirestoreLike, KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ArticleFormat, CompetitorArticle } from "@/lib/types/competitor";
-import type { embedQuery } from "@/lib/agents/embeddings";
 import type { AddTopicsResult } from "./addTopics";
 import { articlesOnSubject, articlesOnTopic, linkTopicArticles, questionsNobodyCovers } from "./articles";
 import { competitorCoverage, competitorSubjectFlags, COVERAGE_DAYS, topicKey } from "./coverage";
@@ -31,10 +28,8 @@ export interface PlanningApiDeps extends FamilyDeps {
   db?: FirestoreLike;
   now?: () => Date;
   canUse?: (ctx: TenantContext) => Promise<boolean>;
-  /** Test seams: a subject's questions, and meaning. */
+  /** Test seam: a subject's questions. Meaning comes through FamilyDeps. */
   questions?: (ctx: TenantContext, subjectId: string) => Promise<Array<{ id: string; text: string; status: string; mergedInto?: string | null }>>;
-  query?: typeof embedQuery;
-  vectors?: KnowledgeCollectionLike;
 }
 
 const noStore = { "cache-control": "no-store" };
@@ -79,8 +74,8 @@ const THEIR_QUESTIONS = 5;
 
 /** Questions checked against their articles' meaning, at most, per subject. */
 const CHECK_QUESTIONS = 6;
-/** As close in meaning as planning's other matches (planning.ts MIN_SIM): a pair, one for each store (ADR-0025). */
-export const COVERED_SIM: CutOff = { old: 0.65, new: 0.66 };
+/** As close in meaning as planning's other matches (planning.ts MIN_SIM), on brand search (ADR-0025). */
+export const COVERED_SIM = 0.66;
 
 /** Who a competitor is: its name, and its site to take off the end of titles. */
 export type CompetitorNames = Map<string, { name: string; site: string }>;
@@ -173,7 +168,7 @@ export async function subjectCompetitorsFromRequest(ctx: TenantContext, subjectI
   let uncovered: string[] = [];
   let theirQuestions: SubjectCompetitors["theirQuestions"] = [];
   if (view.total) {
-    uncovered = (await questionsNobodyCovers(ctx, decided.slice(0, CHECK_QUESTIONS), cutOff(COVERED_SIM, isSearchCompetitorReadsEnabled()), deps)) ?? [];
+    uncovered = (await questionsNobodyCovers(ctx, decided.slice(0, CHECK_QUESTIONS), COVERED_SIM, deps)) ?? [];
     theirQuestions = theirQuestionsOf(articles, names, new Set(all.filter((q) => q.status !== "dismissed").map((q) => questionKey(q.text))));
   }
   return NextResponse.json({ competitors: { ...view, uncovered, suggestAngle: isSuggestAngleEnabled(), theirQuestions, questions } }, { headers: noStore });

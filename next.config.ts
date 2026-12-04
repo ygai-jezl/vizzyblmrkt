@@ -200,6 +200,16 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // A link only list's page (an investor updates list, RAISE_UPDATES_ENABLED: id "ul-" and 20
+        // letters and digits): kept out of search by header as well as by its page tag, and sends
+        // no Referer, so its private address never leaks to the sites it links to.
+        source: "/waitlist/:id(ul-[a-z0-9]{20})/:rest*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
         // Invite links (/invite/<signed token>, nav v2 phase 4) redirect to the
         // customer's product: send no Referer at all. Listed last so it overrides
         // the catch-all's Referrer-Policy (the last matching rule wins per key).

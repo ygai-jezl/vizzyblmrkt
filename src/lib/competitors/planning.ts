@@ -1,6 +1,4 @@
 import { theirFiguresIn } from "@/lib/content/blog/figures";
-import { cutOff, type CutOff } from "@/lib/search/family";
-import { isSearchCompetitorReadsEnabled } from "@/lib/search/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { embeddingBatch } from "@/lib/plans/meter";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -76,14 +74,13 @@ const MAX_STATS = 6;
 /** Their articles on one question read for what they cover, at most. */
 export const MAX_COVERAGE_ARTICLES = 5;
 /**
- * How close in meaning an article must be to count as on the same question: on brand_map_vectors
- * (`old`), or on brand search with SEARCH_COMPETITOR_READS_ENABLED (`new`, measured with
- * scripts/measure-question-dupes.ts --model new on 2026-11-27, ADR-0025: an article that answers
- * the question scored 0.723 to 0.767, one that doesn't 0.569 to 0.639). 0.66 sits just above the
- * highest that doesn't, as 0.65 does on the old model (0.642), so a question is never called
- * uncovered by a strict cut-off.
+ * How close in meaning an article must be to count as on the same question, on brand search
+ * (measured with scripts/measure-question-dupes.ts on gemini-embedding-001 on 2026-11-27, ADR-0025:
+ * an article that answers the question scored 0.723 to 0.767, one that doesn't 0.569 to 0.639).
+ * 0.66 sits just above the highest that doesn't, so a question is never called uncovered by a
+ * strict cut-off.
  */
-export const MIN_SIM: CutOff = { old: 0.65, new: 0.66 };
+export const MIN_SIM = 0.66;
 
 /** What competitors wrote on a subject or near a question, or null (switch off, not granted, nothing found). */
 export async function competitorContext(
@@ -96,7 +93,7 @@ export async function competitorContext(
   const text = (ask.text ?? "").trim();
   // What they cover needs to know a failed look from an empty one; off, both read as none, as before.
   const covering = isCompetitorCoverageEnabled();
-  const nearBy = { limit: MAX_ANGLES, minSim: cutOff(MIN_SIM, isSearchCompetitorReadsEnabled()) };
+  const nearBy = { limit: MAX_ANGLES, minSim: MIN_SIM };
   const [onSubject, nearOrNull, listed] = await Promise.all([
     ask.subjectId ? articlesOnSubject(ctx, ask.subjectId, deps).catch(() => []) : Promise.resolve([] as CompetitorArticle[]),
     text
@@ -173,7 +170,7 @@ export async function theirArticlesOnQuestions(
  */
 export async function competitorArticlesAnswering(ctx: TenantContext, questions: string[], deps: PlanningDeps = {}): Promise<Array<CompetitorArticle[] | null> | null> {
   if (!questions.length) return [];
-  const minSim = cutOff(MIN_SIM, isSearchCompetitorReadsEnabled());
+  const minSim = MIN_SIM;
   return embeddingBatch(
     ctx,
     "search_lookup",

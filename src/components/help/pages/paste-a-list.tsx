@@ -9,6 +9,8 @@ import { PUBLIC_LIST, type PublicLink } from "@/lib/crm/paste/publicLists";
 import { COMPANY_REMOVE, PASTE_MESSAGES, PASTE_NOTES, PASTE_TIMELINE, PASTE_WORDS, ROW_REASONS } from "@/lib/crm/paste/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { peopleArea } from "@/lib/nav/terms";
+import { isListsEnabled } from "@/lib/lists/flags";
+import { LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
 
 /**
  * /help/paste-a-list, shown only while RAISE_PASTE_ENABLED is on (with New person). Pasting into
@@ -16,6 +18,7 @@ import { peopleArea } from "@/lib/nav/terms";
  * own fields while AUDIENCE_FIELDS_ENABLED is (`fields`); the How to drawer passes the shell's
  * answers. With People on (`people`) the area is People, as the sidebar says. With chat expiry on
  * (`vizzyChatDays`, VIZZY_CHAT_EXPIRY_ENABLED) it says when the chat holding a paste is deleted.
+ * With lists on (`lists`, LISTS_ENABLED, piece E) the rows can join a list too.
  *
  * Every word the sheet, the card and the messages show is quoted from src/lib/crm/paste/, so the
  * page says what the screen says. This page and the card are the only product copy that names the
@@ -33,6 +36,7 @@ export default function PasteAListHelp({
   fields = isFieldsEnabled(),
   vizzyPaste = isVizzyPasteEnabled(),
   vizzyChatDays = vizzyChatExpiryDays(),
+  lists = isListsEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   return (
@@ -163,6 +167,22 @@ export default function PasteAListHelp({
         {PASTE_TIMELINE.text}&quot; with the day, who added it and where it is from.
       </P>
 
+      {lists ? (
+        <>
+          <H2 id="list">Into a list</H2>
+          <P>
+            Under the box, <strong>{LIST_WORDS.pasteIntoList}</strong> picks one of your{" "}
+            <Open href="/help/lists-and-boards">lists</Open> and the stage they start at, or{" "}
+            <strong>{LIST_WORDS.pasteNoList}</strong>. Pasted from a list&apos;s own <strong>{LIST_WORDS.pasteTab}</strong>, that list
+            is picked for you. The card then says, for example, &quot;{pasteJoinsLine("Wholesale accounts", "Lead", 2)}&quot;
+          </P>
+          <P>
+            When an admin presses Add, the new people and companies are added, then everyone on the card joins the list, rows already in
+            People or Companies too. Joining a list never adds marketing consent.
+          </P>
+        </>
+      ) : null}
+
       <H2 id="public-list">{PUBLIC_LIST.title}</H2>
       <P>
         Raising money and not sure who to ask? Under the box, <strong>{PUBLIC_LIST.summary}</strong> opens a short guide.{" "}
@@ -240,6 +260,7 @@ export default function PasteAListHelp({
           [PASTE_MESSAGES.nothing_to_add, "Check the rows left out and why, fix them in your sheet, and paste them again."],
           [PASTE_MESSAGES.paste_gone, "Paste the list again if you still want to add it."],
           [PASTE_MESSAGES.changed, "Reload the page to see whether the list was added."],
+          ...(lists ? ([[PASTE_MESSAGES.list_not_found, "Pick a list and stage in use, or choose No list, and add again."]] as Array<[string, string]>) : []),
           [COMPANY_REMOVE.has_people, "Erase its people from their pages first, or keep the company."],
         ]}
       />

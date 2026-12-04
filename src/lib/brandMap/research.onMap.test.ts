@@ -19,7 +19,7 @@ describe("the subjects research is told about, on a map at any size", () => {
     for (const name of ["Share of voice", "Citations"]) await createSubject(c, { name }, { db });
     const identity = { name: "Acme", category: "AI visibility tracking", statement: "Acme tracks share of voice in AI answers." };
     // No meaning to be had: the nearest come from shared words.
-    const embed = { embed: async () => [], query: async () => null };
+    const embed = { embedSearch: async () => [] };
     expect(await subjectsOnMap(c, identity, { db, embed })).toEqual({ total: 2, known: expect.arrayContaining(["Share of voice", "Citations"]) });
 
     // Counts fail (an index not ready): never every subject, only the nearest.

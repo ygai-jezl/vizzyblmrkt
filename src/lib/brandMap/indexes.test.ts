@@ -47,9 +47,6 @@ const SHAPES: Shape[] = [
   { collection: "brand_map_pages", contains: "refs" },
   { collection: "brand_map_pages", contains: "textKeys" },
   { collection: "brand_map_pages", contains: "words" },
-  // The subjects and buying situations nearest an article, a situation or a PDF's question;
-  // and the brand's notes nearest an article (kind "note", BRAND_NOTES_ENABLED).
-  { collection: "brand_map_vectors", eq: ["kind"], vector: "embedding" },
   // What we've seen: a brand's notes, newest first.
   { collection: "brand_notes", order: "createdAt", desc: true },
   // The notes linked to an article's subject.
@@ -76,8 +73,7 @@ describe("the indexes the map at any size needs", () => {
     expect(found, `${shape.collection}: ${want(shape).join(", ")}`).toBe(true);
   });
 
-  it("keeps the vector index the same size as the embeddings", () => {
-    const vector = INDEXES.find((i) => i.collectionGroup === "brand_map_vectors")!.fields.find((f) => f.vectorConfig);
-    expect(vector?.vectorConfig).toEqual({ dimension: 768, flat: {} });
+  it("holds no index for brand_map_vectors: the brand map's meaning is in brand search (ADR-0040)", () => {
+    expect(INDEXES.some((i) => i.collectionGroup === "brand_map_vectors")).toBe(false);
   });
 });

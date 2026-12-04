@@ -276,14 +276,10 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("brand search's switches (ADR-0025)", () => {
-  it("turns the brand map family on with addon:search, and leaves the read and retire switches for a person", () => {
+describe("brand search's switches (ADR-0025, ADR-0040)", () => {
+  it("turns the brand map family on with addon:search, and has no read or retire switches left", () => {
     expect(switchesForAddon("search")).toContain("SEARCH_FAMILY_INDEX_ENABLED");
-    for (const name of Object.keys(KEPT_OFF).filter((n) => /^SEARCH_(SUBJECT|NOTE|COMPETITOR)_READS_ENABLED$|^SEARCH_OLD_VECTORS_RETIRED_ENABLED$/.test(n))) {
-      expect(KEPT_OFF[name as keyof typeof KEPT_OFF].addon, name).toBeNull();
-      expect(switchesForAddon("search")).not.toContain(name);
-    }
-    expect(KEPT_OFF.SEARCH_SUBJECT_READS_ENABLED.addon).toBeNull();
+    expect(Object.keys(KEPT_OFF).filter((n) => /_READS_ENABLED$|^SEARCH_OLD_VECTORS/.test(n))).toEqual([]);
   });
 });
 

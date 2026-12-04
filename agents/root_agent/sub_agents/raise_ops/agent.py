@@ -14,7 +14,7 @@ from __future__ import annotations
 from google.adk.agents import LlmAgent
 
 from .instruction_builder import build_raise_ops_instruction
-from .tools.raise_tools import draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc
+from .tools.raise_tools import draft_raise_doc, draft_raise_update, get_raise_doc, get_raise_evidence, get_raise_update, revise_raise_doc, revise_raise_update
 from ...harness.turn_stamp import note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 
@@ -24,12 +24,12 @@ raise_ops_agent = LlmAgent(
     description=(
         "Raise Ops Agent: drafts and revises decks for investors and packs for lenders from what "
         "YouGrow knows about the brand, slide by slide, saving drafts only. Delegate here for pitch "
-        "decks, lender packs, a deck's speaker notes, changing one slide, or what the brand can "
-        "show investors or lenders."
+        "decks, lender packs, a deck's speaker notes, changing one slide, what the brand can "
+        "show investors or lenders, or a monthly investor update (drafted, never sent)."
     ),
     instruction=build_raise_ops_instruction,
     # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
     before_model_callback=[note_model_call],
     after_model_callback=stamp_model_response,
-    tools=[draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc],
+    tools=[draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc, draft_raise_update, get_raise_update, revise_raise_update],
 )

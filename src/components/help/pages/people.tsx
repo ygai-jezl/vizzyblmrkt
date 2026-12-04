@@ -2,12 +2,13 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isListsEnabled } from "@/lib/lists/flags";
 import { ideaWord, peopleArea } from "@/lib/nav/terms";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isViewsEnabled } from "@/lib/views/flags";
 
 /** With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. */
-export default function PeopleHelp({ people = isPeopleNameEnabled(), ideaWords = isIdeaWordsEnabled(), views = isViewsEnabled() }: HelpBodyProps = {}) {
+export default function PeopleHelp({ people = isPeopleNameEnabled(), ideaWords = isIdeaWordsEnabled(), views = isViewsEnabled(), lists = isListsEnabled() }: HelpBodyProps = {}) {
   // One People list (AUDIENCE_ONE_VIEW_ENABLED) in place of the Product users tab. People (the
   // area's new name) needs it, so the How to drawer, which can't read server switches, passes it.
   const oneView = people || isOneViewEnabled();
@@ -83,6 +84,12 @@ export default function PeopleHelp({ people = isPeopleNameEnabled(), ideaWords =
         <li>
           <strong>Consent and opt-outs</strong>: whether marketing email is allowed.
         </li>
+        {lists ? (
+          <li>
+            <strong>In lists</strong>: the lists they are in, with their stage and how long they have been in it (
+            <Open href="/help/lists-and-boards#person">Lists and boards</Open>).
+          </li>
+        ) : null}
       </UL>
       <P>
         Opens and clicks need tracking, on the journey&apos;s <strong>Settings</strong> tab. A journey published before

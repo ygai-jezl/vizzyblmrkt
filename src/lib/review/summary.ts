@@ -1,3 +1,5 @@
+import { LIST_REVIEW } from "@/lib/lists/words";
+import { isListsVizzyEnabled } from "@/lib/lists/flags";
 import { forTenant, getTenantById, organisationContextFor } from "@/lib/tenant";
 import { readDueArticles } from "@/lib/content/blog/freshnessPages";
 import { refreshHref } from "@/lib/content/blog/freshnessHref";
@@ -115,6 +117,8 @@ export type ReviewKind =
   | "work_agent"
   | "raise_followup"
   | "paste_batch"
+  | "list_draft"
+  | "list_add"
   | "business_fact"
   | "translation_check"
   | "learned"
@@ -280,6 +284,16 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: REVIEW_WORDS.description,
     from: ["investor_quiet"],
   },
+  list_draft: {
+    title: LIST_REVIEW.sectionDraft,
+    description: LIST_REVIEW.sectionDraftDescription,
+    from: ["canvas.list_draft"],
+  },
+  list_add: {
+    title: LIST_REVIEW.sectionAdd,
+    description: LIST_REVIEW.sectionAddDescription,
+    from: ["canvas.list_entries", "canvas.list_entry"],
+  },
   paste_batch: {
     title: "Pasted lists",
     description: "Lists your team pasted on People, waiting for an admin to add them. Nobody is added until then.",
@@ -328,6 +342,8 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "raise_followup",
   "paste_batch",
   "business_fact",
+  "list_add",
+  "list_draft",
   "repo_results",
   "brand_map",
   "competitor_news",
@@ -1138,6 +1154,15 @@ export async function loadReview(
   const recordItems = isAgentRecordEnabled() && ctx.role === "admin" ? await soft("agent record", agentRecordItems(ctx, db), [] as ReviewItem[]) : [];
   // Lists pasted on People, waiting for an admin to add them: admins only, who alone add people.
   const pastedLists = canPaste(ctx.role) ? await soft("pasted lists", pasteBatchItems(ctx, db), [] as ReviewItem[]) : [];
+  // Vizzy's list drafts, adds and moves (LISTS_VIZZY_ENABLED): admins only, who alone change lists.
+  const listItems =
+    isListsVizzyEnabled() && ctx.role === "admin"
+      ? await soft(
+          "lists",
+          import("@/lib/lists/proposals").then((m) => m.listReviewItems(ctx, db)),
+          [] as ReviewItem[],
+        )
+      : [];
   // Data sources that need someone: admins only, while collected numbers are on.
   const dataSources = isConnectorsCollectEnabled() && ctx.role === "admin" ? await soft("data sources", dataSourceItems(ctx, { db }), [] as ReviewItem[]) : [];
   // What collected numbers suggest: admins only, while signals are on, from planning connections.
@@ -1174,6 +1199,7 @@ export async function loadReview(
     ...pageTranslations,
     ...businessFacts,
     ...pastedLists,
+    ...listItems,
     ...liveConnections.map((c, i) => repoResultsItem(c, latestRuns[i]?.[0])),
     brandMapItem(brandMap, brandMapProposals),
     ...competitorItems(competitors, competitorNews),

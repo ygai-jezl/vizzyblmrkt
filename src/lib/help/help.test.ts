@@ -26,6 +26,7 @@ import { VIZZY_READS_HINT } from "@/components/admin/audience/fieldsApi";
 import { drawerBodyProps } from "@/components/help/HowToDrawer";
 import { VIEW_MESSAGES } from "@/lib/views/words";
 import { RESTORE_MESSAGES } from "@/components/admin/settings/historyWords";
+import { FREE_NOTICE, LIST_MESSAGES, LIST_PLAN, LIST_REVIEW } from "@/lib/lists/words";
 import {
   ABOUT_WORDS,
   BASICS_WORDS,
@@ -50,6 +51,7 @@ import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/l
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEEDS, THEIR_OWN_RESEARCH, namesLine, readsMonthText } from "@/lib/publishers/words";
 import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
+import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { changeWords, lookWords, WORK_COPY } from "@/lib/work/screenWords";
 import { alreadyAddedLine } from "@/lib/work/suggestion";
@@ -134,6 +136,8 @@ vi.hoisted(() => {
   process.env.PUBLISHER_ARTICLES_ENABLED = "true";
   // Suggested publishers: where they come from, and Dismiss, in the same section.
   process.env.PUBLISHER_SUGGEST_ENABLED = "true";
+  // The press in the article: What the press says on Write and schedule's #write.
+  process.env.PUBLISHER_SOURCES_ENABLED = "true";
   process.env.BLOG_DATES_ENABLED = "true";
   process.env.BLOG_FRESHNESS_ENABLED = "true";
   process.env.BLOG_REFRESH_ENABLED = "true";
@@ -191,6 +195,8 @@ vi.hoisted(() => {
   // Content › Raise kit, with its help page, and real numbers in its decks.
   process.env.RAISE_KIT_ENABLED = "true";
   process.env.RAISE_NUMBERS_ENABLED = "true";
+  // Investor updates (S4), with their help page.
+  process.env.RAISE_UPDATES_ENABLED = "true";
   // Connected accounts' GitHub link steps and messages (ADR-0030), so the messages it quotes are checked.
   process.env.GITHUB_APP_LINK_ENABLED = "true";
   // Voice chat insights (ADR-0032): the launch's box, the summary on a person's page, themes and the search kind.
@@ -198,6 +204,9 @@ vi.hoisted(() => {
   process.env.VOICE_INSIGHTS_THEMES_ENABLED = "true";
   process.env.SEARCH_INDEX_ENABLED = "true";
   process.env.SEARCH_KIND_VOICE_CHAT_ENABLED = "true";
+  // Lists and boards (piece E), with Vizzy's list drafts and cards, so its page and the lines that point to it are checked.
+  process.env.LISTS_ENABLED = "true";
+  process.env.LISTS_VIZZY_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -295,6 +304,8 @@ function isAppMessage(message: string): boolean {
   if (message === alreadyAddedLine(12, "Check the test accounts")) return true;
   // The delivery line's lines built from a made-up GitHub account, task and time (ADR-0038).
   if ([permissionLine("acme"), stampLine(76), slowDownLine("14:20")].includes(message)) return true;
+  // Lists' notices built from their limits (piece E): the Free notice, the 2,000 notice and the ceiling.
+  if ([FREE_NOTICE, LIST_MESSAGES.addCap, LIST_MESSAGES.ceiling].includes(message)) return true;
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
   if (RAISE_CLAIMS.includes(message)) return true;
   if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov")) return true;
@@ -594,7 +605,6 @@ describe("Ideas in place of Launches", () => {
     connectorSignals: true,
     brandMapScale: true,
     searchFamily: true,
-    searchNoteReads: true,
     ideas: true,
     work: true,
     workVizzy: true,
@@ -1165,11 +1175,10 @@ describe("Search", () => {
     expect(off).not.toContain(SEARCH_TEXT_HELP.why);
   });
 
-  it("says on Your brand that a note naming a customer reaches articles only by its subject, only with note reads on (ADR-0025)", () => {
-    const md = (searchNoteReads: boolean) => docToMarkdown(HELP_BODIES["your-brand"]!({ searchNoteReads }), "https://app.example.com");
+  it("says on Your brand that a note naming a customer reaches articles only by its subject (ADR-0025, ADR-0040)", () => {
     vi.stubEnv("NEXT_PUBLIC_BRAND_NOTES_ENABLED", "true");
-    expect(md(true)).toContain("A note ticked as naming a customer goes into an article only when it is linked to the article's subject");
-    expect(md(false)).not.toContain("A note ticked as naming a customer");
+    const md = docToMarkdown(HELP_BODIES["your-brand"]!({}), "https://app.example.com");
+    expect(md).toContain("A note ticked as naming a customer goes into an article only when it is linked to the article's subject");
     vi.unstubAllEnvs();
   });
 
@@ -1224,6 +1233,24 @@ describe("Search", () => {
     for (const gone of ["What they wrote", "Reads used this month", THEIR_OWN_RESEARCH]) expect(off).not.toContain(gone);
     expect(plan()).not.toContain("publisher articles read");
     expect(plan()).not.toContain("And how many of their articles are read each month");
+    vi.unstubAllEnvs();
+  });
+
+  it("explains What the press says on Write and schedule, only with PUBLISHER_SOURCES_ENABLED on", () => {
+    const md = () => docToMarkdown(HELP_BODIES["write-and-schedule"]!({}), "https://app.example.com");
+    // The #write section: from its heading to the next one.
+    const write = (text: string) => {
+      const at = text.indexOf("## Write a draft");
+      return text.slice(at, text.indexOf("\n## ", at + 1));
+    };
+    const on = write(md());
+    // The screen's own words, quoted exactly.
+    for (const words of [PRESS_TITLE, PRESS_SOURCES_TITLE, READ_FIGURE_FOUND, PRESS_LEFT_OUT_TITLE, pressBadge(5, 4, "checked")]) expect(on).toContain(`**${words}**`);
+    expect(on).toContain(`**${leftOutLine({ figure: "20%", via: "Runners Weekly", domain: "heelclinic.example", reason: "competitor", name: "Heel Clinic" })}**`);
+    expect(on).toContain("the publishers it watches ([Your brand](https://app.example.com/help/your-brand.md))");
+    expect(on).toContain(`the list says how many more, such as **${leftOutMoreLine(3)}**`);
+    vi.stubEnv("PUBLISHER_SOURCES_ENABLED", "");
+    expect(write(md())).not.toContain(PRESS_TITLE);
     vi.unstubAllEnvs();
   });
 
@@ -2510,7 +2537,8 @@ describe("Paste a list (RAISE_PASTE_ENABLED)", () => {
     expect(md("paste-a-list", { vizzyPaste: true })).toContain("Vizzy sees the rows you paste in the chat and passes them, as pasted, to the same code");
     expect(ids({ vizzyPaste: false })).not.toContain("vizzy");
     expect(md("paste-a-list", { vizzyPaste: false })).not.toContain("Ask Vizzy");
-    expect(ids({ vizzyPaste: false })).toEqual(["paste", "rows", "columns", "source", "add", "public-list", "remove", "check", "messages"]);
+    expect(ids({ vizzyPaste: false, lists: false })).toEqual(["paste", "rows", "columns", "source", "add", "public-list", "remove", "check", "messages"]);
+    expect(ids({ vizzyPaste: false, lists: true })).toEqual(["paste", "rows", "columns", "source", "add", "list", "public-list", "remove", "check", "messages"]);
   });
 
   it("names your own fields only while fields are on", () => {
@@ -2664,5 +2692,81 @@ describe("How long Vizzy keeps chats (VIZZY_CHAT_EXPIRY_ENABLED)", () => {
     expect(kept(docToMarkdown(HELP_BODIES["what-yougrow-learned"]!({ imageVersions: true }), "https://app.example.com"))).toContain("deleted 90 days after it starts.");
     expect(drawerBodyProps({ vizzyChatDays: 180 } as never).vizzyChatDays).toBe(180);
     expect(drawerBodyProps(null as never).vizzyChatDays).toBeNull();
+  });
+});
+
+describe("Lists and boards (LISTS_ENABLED, piece E)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const page = () => HELP_PAGES.find((p) => p.slug === "lists-and-boards")!;
+  const md = (slug: string, props: HelpBodyProps = {}) => docToMarkdown(HELP_BODIES[slug]!(props), "https://app.example.com");
+  const ids = (props: HelpBodyProps) =>
+    elements(HELP_BODIES["lists-and-boards"]!(props))
+      .filter((e) => e.type === H2)
+      .map((e) => String(e.props.id));
+
+  it("is listed after Paste a list, and only while the switch is on", () => {
+    const slugs = HELP_PAGES.map((p) => p.slug);
+    expect(slugs.indexOf("lists-and-boards")).toBe(slugs.indexOf("paste-a-list") + 1);
+    expect(isHelpPageShown(page())).toBe(true);
+    vi.stubEnv("LISTS_ENABLED", "");
+    expect(isHelpPageShown(page())).toBe(false);
+    expect(shownHelpPages().map((p) => p.slug)).not.toContain("lists-and-boards");
+    // It needs fields too.
+    vi.stubEnv("LISTS_ENABLED", "true");
+    vi.stubEnv("AUDIENCE_FIELDS_ENABLED", "");
+    expect(isHelpPageShown(page())).toBe(false);
+  });
+
+  it("has the plan's sections, with Vizzy's drafts only while they are on", () => {
+    expect(ids({ listsVizzy: true })).toEqual(["make", "table", "board", "add", "settings", "person", "vizzy", "limits", "history", "check", "messages"]);
+    expect(md("lists-and-boards", { listsVizzy: true })).toContain("Nobody is added until an admin presses Add.");
+    expect(md("lists-and-boards", { listsVizzy: false })).not.toContain("presses Add");
+    expect(md("lists-and-boards", { listsVizzy: false })).toContain("It never sees a name or an address from a list.");
+  });
+
+  it("quotes every fixed message: the Free notice, the stale move, consent, admins only, the 2,000 notice and the ceiling", () => {
+    const text = md("lists-and-boards", { listsVizzy: true, people: true });
+    for (const m of [FREE_NOTICE, LIST_MESSAGES.stale, LIST_MESSAGES.consent, LIST_MESSAGES.adminsOnly, LIST_MESSAGES.addCap, LIST_MESSAGES.ceiling, LIST_PLAN.freeLine]) {
+      expect(text, m).toContain(m);
+    }
+    expect(text).toContain("Up to 2,000 at once.");
+    expect(text).toContain("A brand keeps up to 50 lists in use and 200 in all.");
+    for (const line of [...md("lists-and-boards", { listsVizzy: true, people: true }).split("\n"), ...md("lists-and-boards", { listsVizzy: false, people: false }).split("\n")]) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("opens from a list's own page, with People on too", () => {
+    expect(helpFor("/admin/crm/lists/lst_a1b2c3d4e5f6")).toBe("/help/lists-and-boards");
+    expect(helpFor("/admin/crm/lists/lst_a1b2c3d4e5f6", { people: true })).toBe("/help/lists-and-boards");
+    expect(helpFor("/admin/crm", { people: true })).toBe("/help/your-audience");
+  });
+
+  it("is pointed to from People, a person, the investor board, Paste a list, Plan and usage, Review, Search and History only while on", () => {
+    const pairs: Array<[string, HelpBodyProps, HelpBodyProps, string]> = [
+      ["your-audience", { people: true, lists: true }, { people: true, lists: false }, "the **Lists** tab keeps people or companies in a process"],
+      ["people", { people: true, lists: true }, { people: true, lists: false }, "**In lists**: the lists they are in"],
+      ["investors-and-funding", { lists: true }, { lists: false }, "It moves into a list with the round."],
+      ["paste-a-list", { lists: true }, { lists: false }, "## Into a list"],
+      ["plan-and-usage", { lists: true }, { lists: false }, LIST_PLAN.freeLine],
+      ["review-and-approvals", { listsVizzy: true }, { listsVizzy: false }, LIST_REVIEW.sectionAddDescription],
+      ["search", { lists: true }, { lists: false }, "never who is in them"],
+      ["history-and-restore", { lists: true }, { lists: false }, "## Lists"],
+    ];
+    for (const [slug, on, off, words] of pairs) {
+      expect(md(slug, on), slug).toContain(words);
+      expect(md(slug, off), slug).not.toContain(words);
+      for (const line of md(slug, on).split("\n")) {
+        expect(dashesIn(line), `${slug}: ${line}`).toEqual([]);
+        expect(aiTellsIn(line), `${slug}: ${line}`).toEqual([]);
+      }
+    }
+    expect(md("history-and-restore", { lists: true })).toContain(RESTORE_MESSAGES.lists_limit);
+  });
+
+  it("gets its switches from the shell in the drawer", () => {
+    expect(drawerBodyProps(null as never)).toMatchObject({ lists: false, listsVizzy: false });
+    expect(drawerBodyProps({ lists: true, listsVizzy: true } as never)).toMatchObject({ lists: true, listsVizzy: true });
   });
 });

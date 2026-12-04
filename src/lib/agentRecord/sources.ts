@@ -298,6 +298,12 @@ export const CANVAS_LINES: Readonly<Record<CanvasKindName, { action: RecordActio
   raise_deck: {
     none: "not recorded yet: a deck has no approve step and stays a draft, and what a person does next (a later save, Put this version back) shows only in the deck's own changes list, which get_raise_doc reads, and a deleted deck keeps none",
   },
+  raise_update: {
+    none: "not recorded yet: an update stays a draft until an admin sends it from its page, and the sent copy, kept on the update, is what it said",
+  },
+  list_draft: { none: "recorded already, as list.draft (piece E): saved, dismissed or expired, with its details cleared" },
+  list_entries: { none: "recorded already, as list_entries.add (piece E): added or dismissed from Review" },
+  list_entry: { none: "recorded already, as list_entry.suggest (piece E): confirmed, dismissed or undone on the person's page" },
 };
 
 /** Superseded, stale and expired are the system's: never a person's no. */

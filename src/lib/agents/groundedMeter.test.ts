@@ -107,13 +107,12 @@ describe("Gemini use is always metered", () => {
       [...text.matchAll(/import\s+(type\s+)?\{([^}]*)\}\s+from\s+["'](?:@\/lib\/agents\/|\.\/)embeddings["']/g)].some(
         (m) => !m[1] && m[2]!.split(",").some((part) => EMBEDS.has(part.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0]!.trim()) && !/^\s*type\s/.test(part)),
       );
-    const embedders = files(SRC).filter((f) => {
-      const text = readFileSync(f, "utf8");
-      return importsEmbedding(text) || /\bembedForFamily\(/.test(text);
-    });
+    const embedders = files(SRC).filter((f) => importsEmbedding(readFileSync(f, "utf8")));
     expect(embedders.length).toBeGreaterThan(10);
     const uncounted = embedders.filter((f) => !/\bembeddingBatch\(/.test(readFileSync(f, "utf8"))).map((f) => f.slice(SRC.length + 1));
     expect(uncounted).toEqual([]);
+    // embedForFamily is one of them, so its callers need no batch of their own.
+    expect(embedders.map((f) => f.slice(SRC.length + 1))).toContain(join("lib", "search", "familyIndex.ts"));
     // The scan finds an embedding import when there is one, and skips a type-only one.
     expect(importsEmbedding('import { embedQuery as q } from "@/lib/agents/embeddings";')).toBe(true);
     expect(importsEmbedding('import type { embedQuery } from "@/lib/agents/embeddings";')).toBe(false);

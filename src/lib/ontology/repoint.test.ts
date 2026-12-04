@@ -10,6 +10,7 @@ import { fieldChangedEvent } from "./eventBuilders";
 import type { ContactPersonId } from "./person";
 import { agentDedupeKey } from "@/lib/types/agentAction";
 import { saveFieldListChange, type FieldListChange } from "@/lib/audience/fieldList";
+import { deterministicListEntryId } from "@/lib/crm/identifiers";
 
 // The external audience is out of scope for the erase checks below.
 vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
@@ -385,6 +386,20 @@ describe("processPersonRepointJob and the team's field values", () => {
     expect(await processPersonRepointJob(ctx, await w.job(), w.db, { now: () => T })).toBe("drop");
     expect(w.fields(NEW)).toEqual({ [PLAN]: "opt_00000002", [SEATS]: 5 });
     expect(w.db.raw("contacts", FORMER)).toBeUndefined();
+    expect(w.db.raw("person_moves", "mv_1")?.repoint).toBe("done");
+  });
+
+  it("takes their list entries along once the sync it owed is made, so none stay under a record that goes", async () => {
+    const w = await valuesWorld({ kind: "record.repointed", from: FORMER, fromKey: "ada@old.example.com", to: NEW, toKey: "ada@new.example.com" });
+    w.db.seed("contacts", FORMER, { ...w.db.raw("contacts", FORMER)!, memberOf: ["all", "product:any", "product:pcn_1"], needsSync: true });
+    const LIST = "lst_000000000001";
+    const was = deterministicListEntryId("ten_demo", LIST, FORMER);
+    w.db.seed("list_entries", was, { tenantId: "ten_demo", listId: LIST, object: "person", recordId: FORMER, personId: FORMER, companyId: null, stage: "opt_0000000a", stageAt: AT, values: {}, addedAt: AT, addedBy: BY, how: "hand", updatedAt: AT });
+    expect(await processPersonRepointJob(ctx, await w.job(), w.db, { now: () => T })).toBe("drop");
+    expect(w.db.raw("contacts", FORMER)).toBeUndefined();
+    // The entry followed them: nothing is left keyed to a person with no record, where an erase can't find it.
+    expect(w.db.raw("list_entries", was)).toBeUndefined();
+    expect(w.db.raw("list_entries", deterministicListEntryId("ten_demo", LIST, NEW))).toMatchObject({ personId: NEW, recordId: NEW, stage: "opt_0000000a" });
     expect(w.db.raw("person_moves", "mv_1")?.repoint).toBe("done");
   });
 

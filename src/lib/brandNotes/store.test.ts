@@ -4,8 +4,7 @@ vi.mock("@/lib/tenant/searchIndex", async (original) => (await import("@/lib/sea
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { BRAND_MAP_VECTORS, brandMapVectorDocId } from "@/lib/tenant/brandMapVectors";
-import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_NOTE_LIMITS, type BrandNote, type BrandNoteInput } from "@/lib/types/brandNote";
 import {
   addAskedFor,
@@ -41,14 +40,30 @@ const note = (over: Partial<BrandNoteInput> = {}): BrandNoteInput => ({
   ...over,
 });
 
-function deps(db = new FakeFirestore()): NotesDeps & { db: FakeFirestore; embed: ReturnType<typeof vi.fn> } {
+const unit = (v: number[]) => {
+  const n = Math.hypot(...v);
+  return v.map((x) => x / n);
+};
+/** Brand search's model as a test sees it: what is about checking points one way, the rest another. */
+const fresh = () =>
+  vi.fn(async (items: Array<{ content: string; title?: string }>, _region: string, _task: string): Promise<Array<number[] | null>> =>
+    items.map((i) => (/check|track/i.test(i.content) ? unit([1, 0.1]) : unit([0, 1]))),
+  );
+
+/** A brand's notes with the family in brand search (ADR-0025), each test its own index. */
+function deps(db = new FakeFirestore()) {
   let t = Date.parse("2026-10-18T09:00:00.000Z");
-  return {
-    db,
-    now: () => new Date((t += 1000)),
-    embed: vi.fn(async (items: Array<{ content: string }>) => items.map(() => [0.1, 0.2])),
-  };
+  const index = new MemorySearchIndex();
+  const notes = { db, now: () => new Date((t += 1000)), search: index.storeFor(A), embedSearch: fresh() } satisfies NotesDeps;
+  return { ...notes, index };
 }
+const entry = async (d: ReturnType<typeof deps>, kind: "note" | "question", id: string) => d.search.getManifest(kind === "note" ? `note:${id}` : `question:note_${id}`);
+
+beforeEach(() => {
+  vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+  vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
+});
+afterEach(() => vi.unstubAllEnvs());
 
 describe("What we've seen: the brand's notes", () => {
   it("are added, listed newest first, changed and removed, each brand only ever seeing its own", async () => {
@@ -66,26 +81,30 @@ describe("What we've seen: the brand's notes", () => {
 
     const changed = await updateNote(A, first.value.id, { kind: "mistake", subjectIds: ["s1", "s1"] }, d);
     expect(changed.ok && changed.value).toMatchObject({ kind: "mistake", subjectIds: ["s1"] });
+    expect(await entry(d, "note", first.value.id)).toMatchObject({ status: "kept" });
     expect((await removeNote(A, first.value.id, d)).ok).toBe(true);
-    expect(d.db.raw(BRAND_MAP_VECTORS, brandMapVectorDocId("ten_A", "note", first.value.id))).toBeUndefined();
+    expect(await entry(d, "note", first.value.id)).toBeNull();
     expect((await listNotes(A, d)).map((n) => n.id)).toEqual([second.value.id]);
   });
 
-  it("embeds a note as it is written, and again when its words change or it is kept", async () => {
+  it("keeps a note in brand search once it is kept, and again when its words change", async () => {
     const d = deps();
     const made = await createNote(A, note(), { source: "chat", status: "suggested" }, d);
     if (!made.ok) throw new Error("not made");
-    const vec = () => d.db.raw(BRAND_MAP_VECTORS, brandMapVectorDocId("ten_A", "note", made.value.id));
-    expect(vec()).toMatchObject({ kind: "note", status: "suggested", tenantId: "ten_A" });
+    // A suggestion waits for a person: no article finds it yet.
+    expect(await entry(d, "note", made.value.id)).toBeNull();
     await updateNote(A, made.value.id, { status: "kept" }, d);
-    expect(vec()).toMatchObject({ status: "kept" });
-    expect(d.embed).toHaveBeenCalledTimes(2);
+    expect(await entry(d, "note", made.value.id)).toMatchObject({ status: "kept" });
+    expect(d.embedSearch).toHaveBeenCalledTimes(1);
+    await updateNote(A, made.value.id, { text: "A software brand dropped out of answers for three weeks after a rival's page." }, d);
+    expect(d.embedSearch).toHaveBeenCalledTimes(2);
     await updateNote(A, made.value.id, { canName: true }, d);
-    expect(d.embed).toHaveBeenCalledTimes(2);
+    expect(d.embedSearch).toHaveBeenCalledTimes(2);
+    expect(await entry(d, "note", made.value.id)).toBeNull();
   });
 
   it("still saves a note when embeddings are down", async () => {
-    const d = { ...deps(), embed: vi.fn(async () => [null]) };
+    const d = { ...deps(), embedSearch: vi.fn(async () => [null]) };
     const made = await createNote(A, note(), { source: "typed" }, d);
     expect(made.ok).toBe(true);
   });
@@ -116,21 +135,16 @@ describe("What we've seen: the brand's notes", () => {
     const d = deps();
     const linked = await createNote(A, note({ subjectIds: ["sub_1"] }), { source: "typed" }, d);
     await createNote(A, note({ subjectIds: ["sub_1"] }), { source: "chat", status: "suggested" }, d);
-    await createNote(B, note({ subjectIds: ["sub_1"] }), { source: "typed" }, d);
+    await createNote(B, note({ subjectIds: ["sub_1"] }), { source: "typed" }, { ...d, search: d.index.storeFor(B) });
     if (!linked.ok) throw new Error("not made");
     expect((await notesForSubjects(A, ["sub_1"], d)).map((n) => n.id)).toEqual([linked.value.id]);
 
-    const rows = [
-      { tenantId: "ten_A", kind: "note", ref: linked.value.id, status: "kept", _distance: 0.2 },
-      { tenantId: "ten_A", kind: "note", ref: "bn_gone00000000", status: "kept", _distance: 0.1 },
-    ];
-    const vectors: KnowledgeCollectionLike = {
-      where: () => vectors,
-      findNearest: () => ({ get: async () => ({ empty: false, size: rows.length, docs: rows.map((r, i) => ({ id: `v${i}`, data: () => r })) }) }),
-    };
-    const near = await nearestNotes(A, "how often to check", { limit: 5 }, { ...d, vectors, query: async () => [1, 0] });
-    expect(near.map((n) => [n.note.id, Math.round(n.sim * 10) / 10])).toEqual([[linked.value.id, 0.8]]);
-    expect(await nearestNotes(A, "x", { limit: 5 }, { ...d, vectors, query: async () => null })).toEqual([]);
+    // Brand search answers with the note and one that is gone since.
+    const hit = (ref: string, score: number) => ({ sourceKey: `note:${ref}`, kind: "note" as const, ref, status: "kept" as const, score });
+    const search = { ...d.search, nearest: async () => [hit("bn_gone00000000", 0.9), hit(linked.value.id, 0.8)] };
+    const near = await nearestNotes(A, "how often to check", { limit: 5 }, { ...d, search });
+    expect(near.map((n) => [n.note.id, n.sim])).toEqual([[linked.value.id, 0.8]]);
+    expect(await nearestNotes(A, "x", { limit: 5 }, { ...d, search, embedSearch: vi.fn(async () => [null]) })).toEqual([]);
   });
 
   it("sums up the kept notes by kind and by the subjects they cover", () => {
@@ -175,7 +189,6 @@ describe("What we've seen: the brand's notes", () => {
 
 describe("What we've seen: open questions", () => {
   const article = { ref: "ws1/p1", title: "Finding buyer prompts in Search Console" };
-  const vec = (d: { db: FakeFirestore }, kind: "note" | "question", id: string) => d.db.raw(BRAND_MAP_VECTORS, brandMapVectorDocId("ten_A", kind, id));
 
   it("keeps an article's questions as open questions, linked to it, with one embedding call", async () => {
     const d = deps();
@@ -191,9 +204,9 @@ describe("What we've seen: open questions", () => {
       askedFor: [article],
       createdBy: "u1",
     });
-    expect(d.embed).toHaveBeenCalledTimes(1);
-    expect(vec(d, "question", made[0]!.id)).toMatchObject({ kind: "question", status: "asked" });
-    expect(vec(d, "note", made[0]!.id)).toBeUndefined();
+    expect(d.embedSearch).toHaveBeenCalledTimes(1);
+    expect(await entry(d, "question", made[0]!.id)).toMatchObject({ kind: "question", status: "asked" });
+    expect(await entry(d, "note", made[0]!.id)).toBeNull();
     expect(await listNotes(B, d)).toEqual([]);
     expect(await notesById(B, [made[0]!.id], d)).toEqual([]);
     expect((await notesById(A, [made[1]!.id, made[0]!.id], d)).map((n) => n.id)).toEqual([made[1]!.id, made[0]!.id]);
@@ -228,24 +241,27 @@ describe("What we've seen: open questions", () => {
 
     const short = await answerQuestion(A, id, "We ran", { subjectId: "sub_1" }, d);
     expect(short.ok && short.value).toMatchObject({ status: "asked", text: "We ran", subjectIds: [] });
-    expect(d.embed).toHaveBeenCalledTimes(1);
+    expect(d.embedSearch).toHaveBeenCalledTimes(1);
 
     const answered = await answerQuestion(A, id, "We ran the same question every day for a week.", { subjectId: "sub_1" }, d);
     expect(answered.ok && answered.value).toMatchObject({ status: "kept", kind: "tested", subjectIds: ["sub_1"], answeredBy: "u1" });
-    expect(vec(d, "question", id)).toMatchObject({ status: "answered" });
-    expect(vec(d, "note", id)).toMatchObject({ status: "kept" });
-    expect(d.embed).toHaveBeenCalledTimes(2);
-    expect(d.embed.mock.calls[1]![0]).toEqual([{ content: "What did you test first?\nWe ran the same question every day for a week.", title: "What we've seen" }]);
+    expect(await entry(d, "question", id)).toMatchObject({ status: "answered" });
+    expect(await entry(d, "note", id)).toMatchObject({ status: "kept" });
+    // Only the note is embedded: the question's text didn't change, so it moved its status alone.
+    expect(d.embedSearch).toHaveBeenCalledTimes(2);
+    expect(d.embedSearch.mock.calls[1]![0]).toEqual([
+      { content: "Asked: What did you test first?\n\nWe ran the same question every day for a week.", title: "We ran the same question every day for a week." },
+    ]);
 
     await answerQuestion(A, id, "We ran the same question every day for a week, twice.", {}, d);
-    expect(d.embed).toHaveBeenCalledTimes(2);
+    expect(d.embedSearch).toHaveBeenCalledTimes(2);
     await answerQuestion(A, id, "We ran the same question every day for a week, twice.", { done: true }, d);
-    expect(d.embed).toHaveBeenCalledTimes(3);
+    expect(d.embedSearch).toHaveBeenCalledTimes(3);
 
     const cleared = await answerQuestion(A, id, "  ", {}, d);
     expect(cleared.ok && cleared.value).toMatchObject({ status: "asked", text: "", subjectIds: [] });
-    expect(vec(d, "question", id)).toMatchObject({ status: "asked" });
-    expect(vec(d, "note", id)).toBeUndefined();
+    expect(await entry(d, "question", id)).toMatchObject({ status: "asked" });
+    expect(await entry(d, "note", id)).toBeNull();
 
     expect((await answerQuestion(B, id, "We ran the same question every day.", {}, d)).ok).toBe(false);
     const typed = await createNote(A, note(), { source: "typed" }, d);
@@ -253,34 +269,29 @@ describe("What we've seen: open questions", () => {
     expect(await answerQuestion(A, typed.value.id, "We ran the same question every day.", {}, d)).toEqual({ ok: false, status: 404, error: "not_found" });
   });
 
-  it("is kept on the page only by answering it, and removed with both of its embeddings", async () => {
+  it("is kept on the page only by answering it, and removed with both of its entries", async () => {
     const d = deps();
     const [q] = await askQuestions(A, { questions: ["What did you test first?"], article }, d);
     expect(await updateNote(A, q!.id, { status: "kept" }, d)).toEqual({ ok: false, status: 409, error: "unanswered_question" });
     const kept = await updateNote(A, q!.id, { text: "We ran the same question every day for a week." }, d);
     expect(kept.ok && kept.value).toMatchObject({ status: "kept", answeredBy: "u1" });
-    expect(vec(d, "question", q!.id)).toMatchObject({ status: "answered" });
-    expect(vec(d, "note", q!.id)).toMatchObject({ status: "kept" });
+    expect(await entry(d, "question", q!.id)).toMatchObject({ status: "answered" });
+    expect(await entry(d, "note", q!.id)).toMatchObject({ status: "kept" });
     expect((await removeNote(A, q!.id, d)).ok).toBe(true);
-    expect(vec(d, "question", q!.id)).toBeUndefined();
-    expect(vec(d, "note", q!.id)).toBeUndefined();
+    expect(await entry(d, "question", q!.id)).toBeNull();
+    expect(await entry(d, "note", q!.id)).toBeNull();
   });
 
   it("finds open questions close in meaning, leaving out the ones asked for", async () => {
     const d = deps();
     const [a, b] = await askQuestions(A, { questions: ["What did you test first?", "Which rival page beat yours?"], article }, d);
     await answerQuestion(A, b!.id, "A rival's comparison page outranked ours for a month.", {}, d);
-    const rows = [
-      { tenantId: "ten_A", kind: "question", ref: a!.id, status: "asked", _distance: 0.1 },
-      { tenantId: "ten_A", kind: "question", ref: b!.id, status: "asked", _distance: 0.15 },
-      { tenantId: "ten_B", kind: "question", ref: a!.id, status: "asked", _distance: 0.1 },
-    ];
-    const vectors: KnowledgeCollectionLike = {
-      where: () => vectors,
-      findNearest: () => ({ get: async () => ({ empty: false, size: rows.length, docs: rows.map((r, i) => ({ id: `v${i}`, data: () => r })) }) }),
-    };
-    expect((await nearestOpenQuestions(A, { onIndex: false, values: [1, 0] }, { limit: 3 }, { ...d, vectors })).map((n) => n.note.id)).toEqual([a!.id]);
-    expect(await nearestOpenQuestions(A, { onIndex: false, values: [1, 0] }, { limit: 3, exclude: [a!.id] }, { ...d, vectors })).toEqual([]);
+    // Brand search answers with both, and a brand map question of the same kind, which never comes back here.
+    const hit = (ref: string, score: number) => ({ sourceKey: `question:${ref}`, kind: "question" as const, ref, status: "asked" as const, score });
+    const search = { ...d.search, nearest: async () => [hit(`note_${a!.id}`, 0.9), hit(`note_${b!.id}`, 0.85), hit("q_onthemap0001", 0.95)] };
+    // b is answered now: an open question no longer.
+    expect((await nearestOpenQuestions(A, [1, 0], { limit: 3 }, { ...d, search })).map((n) => n.note.id)).toEqual([a!.id]);
+    expect(await nearestOpenQuestions(A, [1, 0], { limit: 3, exclude: [a!.id] }, { ...d, search })).toEqual([]);
   });
 });
 
@@ -364,28 +375,10 @@ describe("What we've seen: drafts holding notes, and dated uses (BRAND_NOTES_RES
 });
 
 describe("What we've seen in brand search (ADR-0025)", () => {
-  beforeEach(() => {
-    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
-    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
-  });
-  afterEach(() => vi.unstubAllEnvs());
-
-  const unit = (v: number[]) => {
-    const n = Math.hypot(...v);
-    return v.map((x) => x / n);
-  };
-  /** brand search's model: what is about checking points one way, the rest another. */
-  const fresh = () =>
-    vi.fn(async (items: Array<{ content: string; title?: string }>, _region: string, _task: string) => items.map((i) => (/check|track/i.test(i.content) ? unit([1, 0.1]) : unit([0, 1]))));
-  function withIndex() {
-    const d = deps();
-    const index = new MemorySearchIndex();
-    return { ...d, index, search: index.storeFor(A), embedSearch: fresh() };
-  }
-  const entries = async (d: ReturnType<typeof withIndex>) => (await d.search.listManifests()).map((m) => `${m.sourceKey} ${m.status ?? "none"}`).sort();
+  const entries = async (d: ReturnType<typeof deps>) => (await d.search.listManifests()).map((m) => `${m.sourceKey} ${m.status ?? "none"}`).sort();
 
   it("keeps notes and questions there with their statuses as they are written, asked and answered", async () => {
-    const d = withIndex();
+    const d = deps();
     const made = await createNote(A, note({ text: "We check visibility weekly; daily checks were noise." }), { source: "typed" }, d);
     if (!made.ok) throw new Error("not made");
     const [q] = await askQuestions(A, { questions: ["How often do you check?"], article: { ref: "ws1/p1", title: "Cadence" } }, d);
@@ -400,7 +393,7 @@ describe("What we've seen in brand search (ADR-0025)", () => {
   });
 
   it("never keeps a note that may name a customer, and takes one out at once, even with indexing off", async () => {
-    const d = withIndex();
+    const d = deps();
     const named = await createNote(A, note({ canName: true }), { source: "typed" }, d);
     const plain = await createNote(A, note(), { source: "typed" }, d);
     if (!named.ok || !plain.ok) throw new Error("not made");
@@ -411,7 +404,7 @@ describe("What we've seen in brand search (ADR-0025)", () => {
   });
 
   it("removes a note's entries at once with indexing off", async () => {
-    const d = withIndex();
+    const d = deps();
     const [q] = await askQuestions(A, { questions: ["How often do you check?"], article: { ref: "ws1/p1", title: "Cadence" } }, d);
     await answerQuestion(A, q!.id, "Weekly, after the Monday report.", { done: true }, d);
     vi.stubEnv("SEARCH_INDEX_ENABLED", "false");
@@ -419,47 +412,41 @@ describe("What we've seen in brand search (ADR-0025)", () => {
     expect(await entries(d)).toEqual([]);
   });
 
-  it("reads brand search only with note reads on, never a note that names a customer, and never a vector from the other store", async () => {
-    const d = withIndex();
-    const old = vi.fn(() => {
-      throw new Error("the old store was asked");
-    });
-    const vectors = { where: () => vectors, findNearest: old } as unknown as KnowledgeCollectionLike;
+  it("reads with each reader's task type, and never finds a note that names a customer", async () => {
+    const d = deps();
     const kept = await createNote(A, note({ text: "We check visibility weekly; daily checks were noise." }), { source: "typed" }, d);
     const [open] = await askQuestions(A, { questions: ["How often do you check?"], article: { ref: "ws1/p1", title: "Cadence" } }, d);
     if (!kept.ok) throw new Error("not made");
-    vi.stubEnv("SEARCH_NOTE_READS_ENABLED", "true");
-    const all = { ...d, vectors, query: vi.fn(async () => [1, 0]) };
 
-    expect((await nearestNotes(A, "How often should we check?", { limit: 5 }, all)).map((n) => n.note.id)).toEqual([kept.value.id]);
+    expect((await nearestNotes(A, "How often should we check?", { limit: 5 }, d)).map((n) => n.note.id)).toEqual([kept.value.id]);
     expect(d.embedSearch.mock.calls.at(-1)?.[2]).toBe("RETRIEVAL_QUERY");
-    const [query] = await noteVectors(A, ["How often should we check?"], "query", all);
-    expect(query?.onIndex).toBe(true);
-    expect((await nearestOpenQuestions(A, query!, { limit: 3 }, all)).map((n) => n.note.id)).toEqual([open!.id]);
-    const [asked] = await noteVectors(A, ["How often do you check visibility?"], "question", all);
+    const [query] = await noteVectors(A, ["How often should we check?"], "query", d);
+    expect((await nearestOpenQuestions(A, query!, { limit: 3 }, d)).map((n) => n.note.id)).toEqual([open!.id]);
+    const [asked] = await noteVectors(A, ["How often do you check visibility?"], "question", d);
     expect(d.embedSearch.mock.calls.at(-1)?.[0]).toEqual([{ content: "How often do you check visibility?", title: "How often do you check visibility?" }]);
-    expect(await alreadyOnFile(A, asked!, { questionSim: 0.9, noteSim: 0.9 }, all)).toBe(true);
-    expect(await alreadyOnFile(A, asked!, { questionSim: 1.01, noteSim: 1.01 }, all)).toBe(false);
-    // A vector made for brand_map_vectors finds nothing here, and the old store is never asked.
-    const stale = { onIndex: false, values: [1, 0] };
-    expect(await nearestOpenQuestions(A, stale, { limit: 3 }, all)).toEqual([]);
-    expect(await nearestNotes(A, "x", { limit: 3, vector: stale }, all)).toEqual([]);
-    expect(await alreadyOnFile(A, stale, { questionSim: 0, noteSim: 0 }, all)).toBe(false);
-    expect(old).not.toHaveBeenCalled();
-    expect(all.query).not.toHaveBeenCalled();
+    expect(d.embedSearch.mock.calls.at(-1)?.[2]).toBe("RETRIEVAL_DOCUMENT");
+    expect(await alreadyOnFile(A, asked!, { questionSim: 0.9, noteSim: 0.9 }, d)).toBe(true);
+    expect(await alreadyOnFile(A, asked!, { questionSim: 1.01, noteSim: 1.01 }, d)).toBe(false);
     // A note ticked as naming a customer: found through its subject only.
-    await updateNote(A, kept.value.id, { canName: true }, all);
-    expect(await nearestNotes(A, "How often should we check?", { limit: 5 }, all)).toEqual([]);
-  });
-
-  it("with note reads on, asks keep brand_map_vectors on its own model: given vectors are never written there", async () => {
-    const d = withIndex();
-    vi.stubEnv("SEARCH_NOTE_READS_ENABLED", "true");
-    const given = await noteVectors(A, ["How often do you check?"], "question", d);
-    const [q] = await askQuestions(A, { questions: ["How often do you check?"], article: { ref: "ws1/p1", title: "Cadence" }, vectors: given as never }, d);
-    expect(d.embed).toHaveBeenCalledWith([{ content: "How often do you check?", title: "A question for the team" }], "us");
-    const stored = d.db.raw(BRAND_MAP_VECTORS, brandMapVectorDocId("ten_A", "question", q!.id));
-    expect(JSON.stringify(stored?.embedding)).not.toContain(String(given[0]!.values[0]));
+    await updateNote(A, kept.value.id, { canName: true }, d);
+    expect(await nearestNotes(A, "How often should we check?", { limit: 5 }, d)).toEqual([]);
   });
 });
 
+describe("What we've seen without the family in brand search (decision 43)", () => {
+  it("embeds and writes nothing, and finds notes through their subject only", async () => {
+    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "false");
+    const d = deps();
+    const kept = await createNote(A, note({ text: "We check visibility weekly; daily checks were noise.", subjectIds: ["sub_1"] }), { source: "typed" }, d);
+    const [open] = await askQuestions(A, { questions: ["How often do you check?"], article: { ref: "ws1/p1", title: "Cadence" } }, d);
+    if (!kept.ok || !open) throw new Error("not made");
+    await answerQuestion(A, open.id, "Weekly, after the Monday report.", { done: true }, d);
+    expect(await d.search.listManifests()).toEqual([]);
+    expect(await noteVectors(A, ["How often should we check?"], "query", d)).toEqual([null]);
+    expect(await nearestNotes(A, "How often should we check?", { limit: 5 }, d)).toEqual([]);
+    expect(await nearestOpenQuestions(A, [1, 0], { limit: 3 }, d)).toEqual([]);
+    expect(await alreadyOnFile(A, [1, 0], { questionSim: 0, noteSim: 0 }, d)).toBe(false);
+    expect(d.embedSearch).not.toHaveBeenCalled();
+    expect((await notesForSubjects(A, ["sub_1"], d)).map((n) => n.id)).toEqual([kept.value.id]);
+  });
+});

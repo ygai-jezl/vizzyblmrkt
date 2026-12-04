@@ -1,4 +1,4 @@
-import { appendEvents, clearAgentActionDetails, forTenant, transitionAgentAction, type TenantContext } from "@/lib/tenant";
+import { addListEntries, appendEvents, clearAgentActionDetails, forTenant, transitionAgentAction, type TenantContext } from "@/lib/tenant";
 import { addPerson, type PastedPerson } from "@/lib/audience/addPerson";
 import { setFieldValues } from "@/lib/audience/fields";
 import { deterministicCompanyId, domainFromEmail } from "@/lib/crm/identifiers";
@@ -38,6 +38,8 @@ export interface AddPasteCounts {
   already: { people: number; companies: number };
   /** Rows added whose field values (or some of them) didn't save. */
   fieldsNotSaved: number;
+  /** Version 2 cards: how many joined the list, and how many were already in it. */
+  list?: { added: number; already: number };
 }
 
 export type AddPasteResult = ({ ok: true } & AddPasteCounts) | { ok: false; error: "paste_gone" | "changed" | "no_user" };
@@ -61,7 +63,7 @@ async function inOrder<T, R>(items: readonly T[], limit: number, fn: (item: T, i
   return out;
 }
 
-type RowOutcome = { kind: "person" | "company"; added: boolean; fieldsNotSaved: boolean; companyId: string | null };
+type RowOutcome = { kind: "person" | "company"; added: boolean; fieldsNotSaved: boolean; companyId: string | null; recordId?: string | null };
 
 /** Run `fn`, and once more if it throws. */
 async function twice<T>(fn: () => Promise<T>): Promise<T> {
@@ -169,8 +171,8 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
       const email = row.email;
       const domain = email ? domainFromEmail(email) : null;
       const companyId = email && domain && !isPublicEmailProvider(email) ? deterministicCompanyId(ctx.tenantId, domain) : null;
-      if (r.outcome === "existing") return { kind: "person", added: false, fieldsNotSaved: false, companyId: null };
-      return { kind: "person", added: true, fieldsNotSaved: notSaved || r.fields === "not_saved", companyId };
+      if (r.outcome === "existing") return { kind: "person", added: false, fieldsNotSaved: false, companyId: null, recordId: r.personId };
+      return { kind: "person", added: true, fieldsNotSaved: notSaved || r.fields === "not_saved", companyId, recordId: r.personId };
     }
 
     const companyId = deterministicCompanyId(ctx.tenantId, row.domain);
@@ -183,7 +185,7 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
     };
     const existing = await repo.companies.getById(companyId);
     if (existing) {
-      const already: RowOutcome = { kind: "company", added: false, fieldsNotSaved: false, companyId };
+      const already: RowOutcome = { kind: "company", added: false, fieldsNotSaved: false, companyId, recordId: companyId };
       if (!madeFromPaste(existing, source)) return already;
       // Made from a list with this source: if its row is missing, an add stopped part way, so finish it.
       // At the company's own time the row's key is the first attempt's, so it is never written twice.
@@ -191,7 +193,7 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
       if (!wrote?.written.length) return already;
       // Its fields are set only if it has none: a value there now is kept as it is.
       const filled = !!existing.fields && Object.keys(existing.fields).length > 0;
-      return { kind: "company", added: true, fieldsNotSaved: dropped || (!filled && !(await setValues())), companyId };
+      return { kind: "company", added: true, fieldsNotSaved: dropped || (!filled && !(await setValues())), companyId, recordId: companyId };
     }
     const company: Omit<Company, "id" | "tenantId"> = {
       domain: row.domain,
@@ -210,14 +212,14 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
       await repo.companies.create(companyId, company);
     } catch (err) {
       // Made a moment ago by someone else (an enrichment, another admin): already here, never overwritten.
-      if (await repo.companies.getById(companyId)) return { kind: "company", added: false, fieldsNotSaved: false, companyId };
+      if (await repo.companies.getById(companyId)) return { kind: "company", added: false, fieldsNotSaved: false, companyId, recordId: companyId };
       throw err;
     }
     // Tried twice. If it still fails, the next press of this list finishes the company (above).
     await twice(() => appendEvents(ctx, [createdRow(nowIso)], { db: deps.db, nowIso })).catch((err) =>
       console.warn(`[paste] company row failed tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`),
     );
-    return { kind: "company", added: true, fieldsNotSaved: dropped || !(await setValues()), companyId };
+    return { kind: "company", added: true, fieldsNotSaved: dropped || !(await setValues()), companyId, recordId: companyId };
   });
 
   // Each company the list made, or whose domain an added person's work address shares, counts its people again.
@@ -238,6 +240,20 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
     already: { people: outcomes.filter((o) => o.kind === "person" && !o.added).length, companies: outcomes.filter((o) => o.kind === "company" && !o.added).length },
     fieldsNotSaved: outcomes.filter((o) => o.fieldsNotSaved).length,
   };
+  // Version 2 (piece E): everyone on the card of the list's kind joins the list at its stage, those
+  // already here too, through the entries' one writer. Safe to repeat; never adds consent. With
+  // LISTS_ENABLED off since the card was made, the rows are still added, to no list.
+  const { isListsEnabled } = await import("@/lib/lists/flags");
+  if (parsed.data.v === 2 && isListsEnabled()) {
+    const target = parsed.data.list;
+    const { readableList } = await import("@/lib/lists/definitions");
+    const list = await readableList(ctx, target.listId, deps.db).catch(() => null);
+    if (list && !list.archivedAt) {
+      const ids = [...new Set([...outcomes.filter((o) => o.kind === list.object && o.recordId).map((o) => o.recordId!), ...parsed.data.existing])];
+      const joined = await addListEntries(ctx, { listId: list.key, recordIds: ids, stage: target.stage, by, how: "paste", nowIso }, { db: deps.db }).catch(() => null);
+      if (joined?.ok) counts.list = { added: joined.added, already: joined.already };
+    }
+  }
   await closeBatch(
     ctx,
     a.id,
@@ -245,7 +261,12 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
       by,
       at: nowIso,
       rev,
-      result: { people: { added: counts.added.people, already: counts.already.people }, companies: { added: counts.added.companies, already: counts.already.companies }, fieldsNotSaved: counts.fieldsNotSaved },
+      result: {
+        people: { added: counts.added.people, already: counts.already.people },
+        companies: { added: counts.added.companies, already: counts.already.companies },
+        fieldsNotSaved: counts.fieldsNotSaved,
+        ...(counts.list ? { list: counts.list } : {}),
+      },
     },
     deps.db,
   );

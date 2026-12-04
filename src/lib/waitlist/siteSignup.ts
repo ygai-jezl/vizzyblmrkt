@@ -208,7 +208,9 @@ export async function peekSiteConfirm(
   if (!signup) return { state: "invalid" };
   const reason = await suppressionReasonOf(ctx, signup.email, db);
   if (reason === "spam" || reason === "hard_bounce") return { state: "blocked" };
-  const backAgain = reason === "unsubscribe";
+  // Joining a link only list (investor updates) never lifts an unsubscribe from all the brand's emails.
+  const linkOnly = (await forTenant(ctx, db).campaigns.getById(campaignId))?.linkOnly === true;
+  const backAgain = reason === "unsubscribe" && !linkOnly;
   const locale = signup.locale ?? null;
   if (signup.status === "verified_active" && !backAgain) return { state: "done", locale };
   return { state: "ready", backAgain, locale };
@@ -251,7 +253,10 @@ export async function confirmSiteSignup(
   if (!signup) return { outcome: "invalid" };
   const reason = await suppressionReasonOf(ctx, signup.email, deps.db);
   if (reason === "spam" || reason === "hard_bounce") return { outcome: "blocked" };
-  const backAgain = reason === "unsubscribe";
+  // A link only list (investor updates) never lifts an unsubscribe from all the brand's emails (the
+  // newsletter's rule, that signing up again lifts it, doesn't apply): they are confirmed on the
+  // list, and no update reaches them while that unsubscribe stands.
+  const backAgain = reason === "unsubscribe" && !campaign.linkOnly;
   const now = iso(deps.nowMs ?? Date.now());
   const wasConfirmed = signup.status === "verified_active";
   const claimed = await repo.signups.claim(signup.id, (cur) => {

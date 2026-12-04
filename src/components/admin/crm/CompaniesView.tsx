@@ -19,6 +19,7 @@ export function CompaniesView({
   fields = false,
   reload = false,
   canRemove = false,
+  lists = false,
 }: {
   isAdmin: boolean;
   initialRows: Company[];
@@ -29,6 +30,8 @@ export function CompaniesView({
   reload?: boolean;
   /** An admin with Paste a list on (RAISE_PASTE_ENABLED): Remove company on a company with no people. */
   canRemove?: boolean;
+  /** Lists are on (LISTS_ENABLED): In lists on a company. */
+  lists?: boolean;
 }) {
   const [rows, setRows] = useState<Company[]>(initialRows);
   const [cursor, setCursor] = useState<string | null>(initialCursor);
@@ -134,6 +137,7 @@ export function CompaniesView({
           isAdmin={isAdmin}
           fields={fields}
           canRemove={canRemove}
+          lists={lists}
           onRemoved={(id) => setRows((prev) => prev.filter((c) => c.id !== id))}
           onClose={() => setSelected(null)}
         />

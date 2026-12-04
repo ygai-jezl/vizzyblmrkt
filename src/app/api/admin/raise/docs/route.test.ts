@@ -71,7 +71,7 @@ describe("/api/admin/raise/docs", () => {
     limits.isRateLimited.mockResolvedValueOnce(true);
     expect((await POST(req("POST", { audience: "investor" }))).status).toBe(429);
     expect(limits.isRateLimited).toHaveBeenCalledWith("tenant:ten_acme", { prefix: "raise_draft", burstLimit: 2, hourlyLimit: 8 }, expect.anything());
-    for (let i = 0; i < 20; i += 1) db.seed("raise_docs", `rd_seed${String(i).padStart(8, "0")}`, { tenantId: "ten_acme" });
+    for (let i = 0; i < 20; i += 1) db.seed("raise_docs", `rd_seed${String(i).padStart(8, "0")}`, { tenantId: "ten_acme", kind: "deck" });
     const full = await POST(req("POST", { audience: "investor" }));
     expect(full.status).toBe(409);
     expect(await full.json()).toEqual({ error: "deck_limit" });

@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Removals from brand search are forced whatever the switches say (ADR-0025): an in-memory index stands in.
 vi.mock("@/lib/tenant/searchIndex", async (original) => (await import("@/lib/search/testing/memorySearch")).withMemorySearch(await original<object>()));
 import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
 import type { CompetitorArticle } from "@/lib/types/competitor";
 import { questionKey as questionKeyOf } from "@/lib/brandMap/keys";
 import { anglesBlock, competitorContext, isCoverage, MIN_SIM, NONE_COVER, questionsBlock, statsBlock, theirCoverage } from "./planning";
@@ -59,23 +59,22 @@ beforeEach(async () => {
 afterEach(() => vi_env(false));
 
 function vi_env(on: boolean) {
-  for (const k of ["COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED"]) {
+  // Their articles are found by meaning in brand search (ADR-0025).
+  for (const k of ["COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "SEARCH_INDEX_ENABLED", "SEARCH_FAMILY_INDEX_ENABLED"]) {
     if (on) process.env[k] = "true";
     else delete process.env[k];
   }
 }
 
-const vectors = (refs: string[]): KnowledgeCollectionLike => {
-  const rows = refs.map((ref) => ({ tenantId: "ten_A", kind: "competitor_article", ref, status: "kept", _distance: 0.1 }));
-  const v: KnowledgeCollectionLike = {
-    where: () => v,
-    findNearest: () => ({ get: async () => ({ empty: false, size: rows.length, docs: rows.map((r, i) => ({ id: `v${i}`, data: () => r })) }) }),
-  };
-  return v;
-};
+/** Brand search answering with these competitor articles, nearest first. */
+const searchFor = (refs: string[]): SearchStore => ({
+  ...new MemorySearchIndex().storeFor(A),
+  nearest: async () => refs.map((ref, i) => ({ sourceKey: `competitor:cmp/${ref}`, kind: "competitor" as const, ref: `cmp/${ref}`, status: "kept" as const, score: 0.9 - i * 0.001 })),
+});
+const meaning = async (items: unknown[]) => items.map(() => [1, 0]);
 
 describe("competitorContext", () => {
-  const deps = () => ({ db, canUse: async () => true, vectors: vectors(["a2"]), query: async () => [1, 0] });
+  const deps = () => ({ db, canUse: async () => true, search: searchFor(["a2"]), embedSearch: meaning });
 
   it("is nothing with the planning switch off, or for a brand without the feature", async () => {
     delete process.env.COMPETITOR_ARTICLES_PLANNING_ENABLED;
@@ -121,10 +120,10 @@ describe("what they cover (COMPETITOR_COVERAGE_ENABLED)", () => {
     for (const k of ["COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"]) vi.stubEnv(k, "true");
   };
   const deps = (refs: string[]) => {
-    const near = vectors(refs);
-    const findNearest = vi.spyOn(near, "findNearest");
-    const query = vi.fn(async () => [1, 0]);
-    return { db, canUse: async () => true, vectors: near, query, embed, findNearest };
+    const search = searchFor(refs);
+    const nearest = vi.spyOn(search, "nearest");
+    const embedSearch = vi.fn(meaning);
+    return { db, canUse: async () => true, search, embedSearch, embed, nearest };
   };
 
   it("off, competitorContext finds no articles for it and there is nothing to cover", async () => {
@@ -155,8 +154,8 @@ describe("what they cover (COMPETITOR_COVERAGE_ENABLED)", () => {
       at: "2026-11-30T10:00:00.000Z",
     });
     // One search for the question (competitorContext's), one embedding batch for the points.
-    expect(d.query).toHaveBeenCalledTimes(1);
-    expect(d.findNearest).toHaveBeenCalledTimes(1);
+    expect(d.embedSearch).toHaveBeenCalledTimes(1);
+    expect(d.nearest).toHaveBeenCalledTimes(1);
     expect(embed).toHaveBeenCalledTimes(1);
   });
 
@@ -174,7 +173,7 @@ describe("what they cover (COMPETITOR_COVERAGE_ENABLED)", () => {
   it("tells a failed look from none: unknown keeps what a brief had, none lets it go", async () => {
     on();
     // Meaning couldn't be read for the question: unknown, with the angles found by subject as before.
-    const failed = { ...deps(["a2"]), query: vi.fn(async () => null) };
+    const failed = { ...deps(["a2"]), embedSearch: vi.fn(async (items: unknown[]) => items.map(() => null)) };
     const c = await competitorContext(A, { subjectId: "sub_forms", text: "why does my knee click" }, failed as never);
     expect(c?.found).toBeNull();
     expect(c?.angles.map((a) => a.angle)).toEqual(["Angle a1", "Angle k1", "Angle k2"]);
@@ -222,57 +221,32 @@ describe("on brand search (ADR-0025)", () => {
     await put(rival, undefined, [1, 0]);
     return store;
   }
-  const on = () => {
-    for (const k of ["SEARCH_INDEX_ENABLED", "SEARCH_FAMILY_INDEX_ENABLED", "SEARCH_COMPETITOR_READS_ENABLED"]) vi.stubEnv(k, "true");
-  };
 
-  it("gives the same angles with reads on, from brand search alone", async () => {
-    on();
+  it("gives the angles from brand search, never from a competitor's summary", async () => {
     const search = await index();
     const embedSearch = vi.fn(async (items: unknown[]) => items.map(() => [1, 0]));
-    const old = vi.fn();
-    const c = await competitorContext(A, { subjectId: "sub_forms", text: "forms" }, { db, canUse: async () => true, search, embedSearch, vectors: { where: () => ({}) as never, findNearest: old } as never, query: vi.fn() });
+    const c = await competitorContext(A, { subjectId: "sub_forms", text: "forms" }, { db, canUse: async () => true, search, embedSearch });
     expect(c?.angles.map((a) => a.angle)).toEqual(["Near by meaning", "Angle a1"]);
-    expect(old).not.toHaveBeenCalled();
   });
 
-  it("matches at the cut-off of the store each reader uses: MIN_SIM and COVERED_SIM, switch off and on", async () => {
-    // Two different values for each, so a reader wired to the wrong store's cut-off can't pass.
-    const was = [{ ...MIN_SIM }, { ...COVERED_SIM }];
-    Object.assign(MIN_SIM, { old: 0.9, new: 0.7 });
-    Object.assign(COVERED_SIM, { old: 0.85, new: 0.75 });
-    onTestFinished(() => {
-      Object.assign(MIN_SIM, was[0]);
-      Object.assign(COVERED_SIM, was[1]);
-    });
-    // brand_map_vectors finds a2 at 0.85 (and a1 at 0.8 for the covered check); brand search finds a2 at 0.8 and a1 at 0.6.
-    const old = (ref: string, distance: number): KnowledgeCollectionLike => {
-      const v: KnowledgeCollectionLike = {
-        where: () => v,
-        findNearest: () => ({ get: async () => ({ empty: false, size: 1, docs: [{ id: "v0", data: () => ({ tenantId: "ten_A", kind: "competitor_article", ref, status: "kept", _distance: distance }) }] }) }),
-      };
-      return v;
-    };
-    const tilted = vi.fn(async (items: unknown[]) => items.map(() => [0.8, 0.6]));
+  it("matches at MIN_SIM and COVERED_SIM", async () => {
+    const search = await index();
+    // a2 sits at `score` from every question, a1 at 0.
+    const at = (score: number) => vi.fn(async (items: unknown[]) => items.map(() => [score, 0]));
     const questions = async () => [
       { id: "q1", text: "Covered by them?", status: "decided" },
       { id: "q2", text: "Nobody answers this?", status: "decided" },
     ];
-    const angles = async (deps: Record<string, unknown>) => (await competitorContext(A, { subjectId: "sub_forms", text: "forms" }, { db, canUse: async () => true, ...deps }))?.angles.map((a) => a.angle);
-    const uncovered = async (deps: Record<string, unknown>) => (await (await subjectCompetitorsFromRequest(A, "sub_forms", { db, canUse: async () => true, questions, ...deps })).json()).competitors.uncovered;
+    const angles = async (embedSearch: ReturnType<typeof at>) => (await competitorContext(A, { subjectId: "sub_forms", text: "forms" }, { db, canUse: async () => true, search, embedSearch }))?.angles.map((a) => a.angle);
+    const uncovered = async (embedSearch: ReturnType<typeof at>) => (await (await subjectCompetitorsFromRequest(A, "sub_forms", { db, canUse: async () => true, questions, search, embedSearch })).json()).competitors.uncovered;
 
-    // Off: brand_map_vectors at the old cut-offs. 0.85 is under MIN_SIM.old, 0.8 under COVERED_SIM.old.
-    expect(await angles({ vectors: old("a2", 0.15), query: async () => [1, 0] })).toEqual(["Angle a1"]);
-    expect(await uncovered({ vectors: old("a1", 0.2), query: async () => [1, 0] })).toEqual(["q1", "q2"]);
-    // On: brand search at the new ones. 0.8 clears both; a1's 0.6 doesn't.
-    on();
-    const search = await index();
-    expect(await angles({ search, embedSearch: tilted })).toEqual(["Near by meaning", "Angle a1"]);
-    expect(await uncovered({ search, embedSearch: tilted })).toEqual([]);
+    expect(await angles(at(MIN_SIM - 0.01))).toEqual(["Angle a1"]);
+    expect(await angles(at(MIN_SIM + 0.01))).toEqual(["Near by meaning", "Angle a1"]);
+    expect(await uncovered(at(COVERED_SIM - 0.01))).toEqual(["q1", "q2"]);
+    expect(await uncovered(at(COVERED_SIM + 0.01))).toEqual([]);
   });
 
-  it("names the questions no article covers with reads on, never counting a competitor's summary", async () => {
-    on();
+  it("names the questions no article covers, never counting a competitor's summary", async () => {
     process.env.CREATE_SUGGEST_ANGLE_ENABLED = "true";
     const search = await index();
     const questions = async () => [
@@ -314,28 +288,23 @@ describe("planning API", () => {
   it("names the subject's questions none of their articles answer, and says when to suggest an angle", async () => {
     process.env.CREATE_SUGGEST_ANGLE_ENABLED = "true";
     // Only a question whose meaning points one way finds an article near it.
-    const byMeaning: KnowledgeCollectionLike = {
-      where: () => byMeaning,
-      findNearest: (opts: { queryVector: number[] }) => ({
-        get: async () => {
-          const rows = opts.queryVector[0]! > 0.5 ? [{ tenantId: "ten_A", kind: "competitor_article", ref: "a1", status: "kept", _distance: 0.1 }] : [];
-          return { empty: !rows.length, size: rows.length, docs: rows.map((r, i) => ({ id: `v${i}`, data: () => r })) };
-        },
-      }),
-    } as unknown as KnowledgeCollectionLike;
+    const byMeaning: SearchStore = {
+      ...new MemorySearchIndex().storeFor(A),
+      nearest: async (_kinds, vector) => (vector[0]! > 0.5 ? [{ sourceKey: `competitor:${rival}/a1`, kind: "competitor", ref: `${rival}/a1`, status: "kept", score: 0.9 }] : []),
+    };
     const questions = async () => [
       { id: "q1", text: "Covered by them?", status: "decided" },
       { id: "q2", text: "Nobody answers this?", status: "decided" },
       { id: "q3", text: "Only proposed?", status: "proposed" },
     ];
-    const base = { db, canUse: async () => true, questions, vectors: byMeaning };
-    const res = await subjectCompetitorsFromRequest(A, "sub_forms", { ...base, query: async (t: string) => (t.startsWith("Covered") ? [1, 0] : [0, 1]) });
+    const base = { db, canUse: async () => true, questions, search: byMeaning };
+    const res = await subjectCompetitorsFromRequest(A, "sub_forms", { ...base, embedSearch: async (items) => items.map((i) => (i.content.startsWith("Covered") ? [1, 0] : [0, 1])) });
     expect((await res.json()).competitors).toMatchObject({ total: 1, uncovered: ["q2"], suggestAngle: true });
     // Meaning can't be checked: nothing is called uncovered by mistake.
-    const down = await subjectCompetitorsFromRequest(A, "sub_forms", { ...base, query: async () => null });
+    const down = await subjectCompetitorsFromRequest(A, "sub_forms", { ...base, embedSearch: async (items) => items.map(() => null) });
     expect((await down.json()).competitors).toMatchObject({ uncovered: [] });
     delete process.env.CREATE_SUGGEST_ANGLE_ENABLED;
-    const off = await subjectCompetitorsFromRequest(A, "sub_forms", { ...base, query: async () => [0, 1] });
+    const off = await subjectCompetitorsFromRequest(A, "sub_forms", { ...base, embedSearch: async (items) => items.map(() => [0, 1]) });
     expect((await off.json()).competitors).toMatchObject({ uncovered: ["q1", "q2"], suggestAngle: false });
   });
 
@@ -426,7 +395,7 @@ describe("adding topics they write about to the map", () => {
     expect(view?.rows.find((r) => r.name === "Open graph tags")).toMatchObject({ they: 2, you: 0, flag: "gap" });
     // The articles it came from, in either wording, are on it now: its box finds them.
     const og = subjects.find((s) => s.name === "Open graph tags")!;
-    const box = await subjectCompetitorsFromRequest(A, og.id, { db, canUse: async () => true, query: async () => null });
+    const box = await subjectCompetitorsFromRequest(A, og.id, { db, canUse: async () => true, embedSearch: async (items) => items.map(() => null) });
     expect((await box.json()).competitors).toMatchObject({ total: 2 });
     // Ticked again on a page drawn before: nothing new, and it says they're there.
     const again = await addTopicsFromRequest(A, { topics: ["Open Graph tags"] }, { db, now, canUse: async () => true });
@@ -446,7 +415,7 @@ describe("adding topics they write about to the map", () => {
     const made = await createSubject(A, { name: "Open Graph tags" }, { db });
     if (!made.ok) throw new Error(made.error);
     await addQuestion(A, made.value.id, { text: "Which Open Graph tags matter?" }, { db });
-    const res = await subjectCompetitorsFromRequest(A, made.value.id, { db, canUse: async () => true, query: async () => null });
+    const res = await subjectCompetitorsFromRequest(A, made.value.id, { db, canUse: async () => true, embedSearch: async (items) => items.map(() => null) });
     const body = (await res.json()).competitors;
     expect(body.total).toBe(1);
     expect(body.theirQuestions).toEqual([{ text: "Do AI engines read Open Graph tags?", competitor: "Rival", url: "https://rival.test/blog/t1" }]);
@@ -479,7 +448,7 @@ describe("a subject's box in one request", () => {
     await proposedQuestion(A, store, { from: "research", reason: "", evidence: "", now: new Date().toISOString(), subjectId: made.value.id, text: "Only proposed?" });
     // What the last count found, kept on the subject: read as it is, never counted again here.
     await store.claim("sub", made.value.id, () => ({ answeredIds: [ids[0]], draftedIds: [ids[1]], plannedIds: [ids[2]] }));
-    const res = await subjectCompetitorsFromRequest(A, made.value.id, { db, canUse: async () => true, query: async () => null });
+    const res = await subjectCompetitorsFromRequest(A, made.value.id, { db, canUse: async () => true, embedSearch: async (items) => items.map(() => null) });
     expect((await res.json()).competitors.questions).toEqual([
       { id: ids[0], text: "Answered one?", open: false },
       { id: ids[1], text: "Drafted one?", open: false },

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
@@ -15,7 +15,8 @@ import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { situationKey } from "@/lib/brandMap/keys";
 import { StrategySchema } from "@/lib/types/brandStrategy";
 import { addLearned } from "@/lib/autopilot/learned";
-import { agentContextPack, COVERAGE_NOTE, NOTE } from "./agentApi";
+import { agentContextPack, COVERAGE_NOTE, NOTE, PRESS_NOTE } from "./agentApi";
+import { pressOn } from "@/lib/publishers/press";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const NOW = Date.parse("2026-11-18T10:00:00.000Z");
@@ -156,23 +157,16 @@ describe("the context pack", () => {
     expect((await contextPack(A, { questionId: "q_aaaaaaaa" }, deps)).theirFigures).toEqual(["80"]);
   });
 
-  it("checks coverage at the cut-off for the store the competitor readers use (ADR-0025)", async () => {
-    // Two different values, so a reader wired to the wrong store's cut-off can't pass.
-    const was = { ...COVERED_SIM };
-    Object.assign(COVERED_SIM, { old: 0.71, new: 0.58 });
-    onTestFinished(() => void Object.assign(COVERED_SIM, was));
+  it("checks coverage at brand search's cut-off (ADR-0025)", async () => {
     const asked: number[] = [];
-    for (const on of [false, true]) {
-      for (const k of ["SEARCH_INDEX_ENABLED", "SEARCH_FAMILY_INDEX_ENABLED", "SEARCH_COMPETITOR_READS_ENABLED"]) vi.stubEnv(k, on ? "true" : "false");
-      const deps = await setup(false);
-      deps.uncovered = async (_ctx, _qs, minSim) => {
-        asked.push(minSim);
-        return ["q_aaaaaaaa"];
-      };
-      const pack = await contextPack(A, { questionId: "q_aaaaaaaa" }, deps);
-      expect(pack.theirs.map((l) => l.text)).toContain("No competitor article answers this question.");
-    }
-    expect(asked).toEqual([0.71, 0.58]);
+    const deps = await setup(false);
+    deps.uncovered = async (_ctx, _qs, minSim) => {
+      asked.push(minSim);
+      return ["q_aaaaaaaa"];
+    };
+    const pack = await contextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    expect(pack.theirs.map((l) => l.text)).toContain("No competitor article answers this question.");
+    expect(asked).toEqual([COVERED_SIM]);
   });
 
   it("falls back to the brand map's pages without brand search, and says what it couldn't see", async () => {
@@ -429,3 +423,73 @@ describe("Vizzy reads what competitors' articles on the question cover (COMPETIT
     expect((r.body as { note: string }).note).toBe(NOTE);
   });
 });
+
+describe("Vizzy reads what the press says on the question (PUBLISHER_SOURCES_ENABLED)", () => {
+  const on = () => {
+    for (const k of ["COMPETITORS_ENABLED", "PUBLISHERS_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "PUBLISHER_SOURCES_ENABLED"]) vi.stubEnv(k, "true");
+  };
+  /** Made up: what the press says on a question. */
+  const press = {
+    points: [{ text: "Share of voice counts mentions, not clicks", by: ["Search Weekly"] }],
+    pages: [{ title: "Share of voice in AI answers", publisher: "Search Weekly", publishedAt: "2026-11-10", url: "https://search-weekly.example/sov" }],
+    sources: [
+      {
+        url: "https://research.example.org/sov-2026",
+        title: "Share of voice study",
+        publisher: "Example Research",
+        year: 2026,
+        fact: "In the study, 41% of brands tracked share of voice monthly.",
+        figure: "41%",
+        kind: "named" as const,
+        via: { publisher: "Search Weekly", title: "Share of voice in AI answers", url: "https://search-weekly.example/sov" },
+      },
+    ],
+    leftOut: [{ figure: "20%", via: "Search Weekly", url: "https://rival-a.example/x", domain: "rival-a.example", reason: "competitor" as const, name: "Rival A" }],
+    at: "2026-11-18T10:00:00.000Z",
+  };
+
+  it("gives get_brand_context the press as research keeps it, each left out figure as a line, and says how to use it", async () => {
+    on();
+    const deps = await setup(false);
+    const look = vi.fn(async () => ({ ...press, leftOutMore: 2 }));
+    deps.press = look;
+    const r = await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    const body = r.body as Record<string, unknown>;
+    expect(look).toHaveBeenCalledWith(A, "What is share of voice?");
+    expect(body.press).toEqual({ points: press.points, pages: press.pages, sources: press.sources, leftOut: ["20% from Search Weekly: its original is Rival A, a competitor.", "And 2 more."] });
+    expect(body.note).toBe(NOTE + PRESS_NOTE);
+  });
+
+  it("is looked at only for Vizzy and with the switch on; nothing found is absent, and a failed look is said", async () => {
+    const deps = await setup(false);
+    const look = vi.fn(async () => press);
+    deps.press = look;
+    // Off: never asked, and the pack is as before.
+    const off = await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    expect(off.body).not.toHaveProperty("press");
+    expect(look).not.toHaveBeenCalled();
+    on();
+    // Research and the writer read the pack without it.
+    expect(await contextPack(A, { questionId: "q_aaaaaaaa" }, deps)).not.toHaveProperty("press");
+    expect(look).not.toHaveBeenCalled();
+    deps.press = async () => "none";
+    const none = await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps);
+    expect(none.body).not.toHaveProperty("press");
+    expect((none.body as { note: string }).note).toBe(NOTE);
+    deps.press = async () => null;
+    const failed = (await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps)).body as { missing: string[] };
+    expect(failed).not.toHaveProperty("press");
+    expect(failed.missing).toContain("What the press says couldn't be read just now.");
+  });
+
+  it("says nothing is missing when brand search keeps no publisher articles to find", async () => {
+    on();
+    const deps = await setup(false);
+    // The real look, with brand search's family off: no press, and nothing failed.
+    deps.press = (c, q) => pressOn(c, q, { canUse: async () => true });
+    const body = (await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps)).body as { missing: string[] };
+    expect(body).not.toHaveProperty("press");
+    expect(body.missing.join(" ")).not.toContain("press");
+  });
+});
+

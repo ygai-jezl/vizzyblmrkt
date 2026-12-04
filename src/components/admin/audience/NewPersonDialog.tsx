@@ -19,6 +19,7 @@ import { api } from "../connect/api";
 import { Banner, Button, inputClass } from "../connect/ui";
 import { Modal } from "../email/Modal";
 import { FieldInput } from "./FieldsPanel";
+import { LIST_MESSAGES, LIST_WORDS } from "@/lib/lists/words";
 import { loadFieldLists, type Team } from "./fieldsApi";
 
 /**
@@ -44,6 +45,7 @@ export function NewPersonDialog({
   prefill = {},
   draftId = null,
   onClose,
+  lists: listsOn = false,
 }: {
   via: NewPersonVia;
   /** Fields are on (AUDIENCE_FIELDS_ENABLED): the form offers the brand's own fields. */
@@ -53,6 +55,8 @@ export function NewPersonDialog({
   /** The New person form Vizzy filled in, by its id: the form opens with what it holds. */
   draftId?: string | null;
   onClose: () => void;
+  /** Lists are on (LISTS_ENABLED): New person offers a List and a Stage to put them in. */
+  lists?: boolean;
 }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -73,6 +77,16 @@ export function NewPersonDialog({
   /** Vizzy's draft: loading, open (with the values it filled in), or gone. */
   const [draft, setDraft] = useState<"none" | "loading" | "open" | "gone">(draftId ? "loading" : "none");
   const [start, setStart] = useState<Record<string, FieldValue>>(prefill);
+  /** A list to put them in (piece E): people lists in use, and the one picked with its stage. */
+  const [peopleLists, setPeopleLists] = useState<Array<{ id: string; name: string; stages: Array<{ id: string; label: string }> }>>([]);
+  const [listPick, setListPick] = useState<{ listId: string; stage: string }>({ listId: "", stage: "" });
+
+  useEffect(() => {
+    if (!listsOn) return;
+    void api<{ lists?: Array<{ id: string; name: string; object: string; stages: Array<{ id: string; label: string }> }> }>("/api/admin/lists").then(
+      (r) => r.ok && setPeopleLists((r.data.lists ?? []).filter((l) => l.object === "person")),
+    );
+  }, [listsOn]);
 
   useEffect(() => {
     if (!draftId) return;
@@ -137,6 +151,7 @@ export function NewPersonDialog({
         // A draft that's gone leaves a form typed by hand: it is sent as one.
         via: via === "vizzy" && draft !== "open" ? "form" : via,
         ...(draftId && draft === "open" ? { draftId } : {}),
+        ...(listsOn && listPick.listId ? { list: { listId: listPick.listId, stage: listPick.stage || null } } : {}),
       }),
     });
     setBusy(false);
@@ -215,6 +230,39 @@ export function NewPersonDialog({
             <button type="button" className="text-xs underline underline-offset-2" onClick={() => setAllFields(true)}>
               + More of your fields
             </button>
+          ) : null}
+
+          {peopleLists.length ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label className={label} htmlFor="np-list">
+                  {LIST_WORDS.listLabel}
+                </label>
+                <select id="np-list" value={listPick.listId} onChange={(e) => setListPick({ listId: e.target.value, stage: "" })} className={inputClass}>
+                  <option value="">{LIST_WORDS.noList}</option>
+                  {peopleLists.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {listPick.listId ? (
+                <div className="space-y-1">
+                  <label className={label} htmlFor="np-stage">
+                    {LIST_WORDS.stage}
+                  </label>
+                  <select id="np-stage" value={listPick.stage} onChange={(e) => setListPick({ ...listPick, stage: e.target.value })} className={inputClass}>
+                    {(peopleLists.find((l) => l.id === listPick.listId)?.stages ?? []).map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              <span className={`${hint} sm:col-span-2`}>{LIST_MESSAGES.consent}</span>
+            </div>
           ) : null}
 
           <fieldset className="space-y-1">

@@ -59,7 +59,8 @@ export default async function EmbedPage({
 
   const repo = forTenant(ctx);
   const stored = await repo.campaigns.getById(campaignId);
-  if (!stored) notFound();
+  // A link only list (an updates list) has its own page only: it is never embedded on a site.
+  if (!stored || stored.linkOnly) notFound();
 
   // Per-visitor content language: ?lng= / cookie → Accept-Language → launch
   // default, clamped to the launch's supported set (campaign over tenant).

@@ -22,6 +22,9 @@ export const EmailJobType = z.enum([
   // A product user moved to another person: their rows follow (ONTOLOGY_PERSON_IDS_ENABLED).
   // payload: { productUserId, cursor?: { store, after, target } }. Deleted when done.
   "person_repoint",
+  // An investor update to one person on the brand's updates list (RAISE_UPDATES_ENABLED).
+  // payload: { updateId, signupId }. Held while updates are off.
+  "raise_update",
 ]);
 export type EmailJobType = z.infer<typeof EmailJobType>;
 

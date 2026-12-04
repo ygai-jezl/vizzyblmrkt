@@ -107,7 +107,7 @@ describe("the map at any size's admin APIs", () => {
   it("keeps a buying situation's counts with its questions, without anyone opening it", async () => {
     const db = new FakeFirestore();
     const { createSituation } = await import("./situations");
-    const sit = await createSituation(ctx, { text: "Our clicks from Google are falling" }, { db, embed: { embed: async () => [] } });
+    const sit = await createSituation(ctx, { text: "Our clicks from Google are falling" }, { db, embed: { embedSearch: async () => [] } });
     const sid = sit.ok ? sit.value.id : "";
     const made = await json(await api.createSubjectFromRequest(ctx, { name: "AI Overviews" }, { db }));
     const id = (made.body.value as { id: string }).id;

@@ -733,6 +733,24 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Lists and boards: lists of people or companies with their own stages and fields, a table and a
+  # board, In lists on a person, Add to list, the plan's lists allowance, History and search (needs
+  # AUDIENCE_FIELDS_ENABLED). Joining a list never adds consent, and no email goes to a list.
+  - variable: LISTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Vizzy drafts a list for an admin to save and proposes adds as one Review card (needs LISTS_ENABLED).
+  - variable: LISTS_VIZZY_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Lists read with a person's Work key over API v2 and MCP, never a name or an address (needs
+  # LISTS_ENABLED and WORK_KEYS_ENABLED).
+  - variable: LISTS_API_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Email style ==
   # A logo, name and colours on branded emails, then header options, themes, web fonts
@@ -1142,6 +1160,12 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Investor updates in the Raise kit: a private link-only list, a monthly update drafted from real
+  # numbers, frozen when an admin sends it to the people who confirmed (needs RAISE_KIT_ENABLED).
+  - variable: RAISE_UPDATES_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"
@@ -1231,6 +1255,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # The press in the article: research keeps what publisher articles on a brief's question say,
+  # and as sources only their originals (their own research, or the page they name, read and holding
+  # the figure), never a competitor or a platform; the writer may cite them (needs
+  # PUBLISHER_ARTICLES_ENABLED; per brand, the publisher_articles feature).
+  - variable: PUBLISHER_SOURCES_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Suggested publishers: once a week per brand (sooner when its sources change, daily while none
   # are found), sites it could watch from the pages AI answers cite, Google's top 10 for its
   # questions and sites marked Not a competitor (needs PUBLISHERS_ENABLED).
@@ -1284,34 +1316,12 @@ env:
       - RUNTIME
   # The brand map family in brand search for every brand, with statuses: subjects, situations,
   # kept notes, questions asked of the team, competitor articles (ADR-0025; needs
-  # SEARCH_INDEX_ENABLED). People's search still hides proposals. Once it is rolled out, run
+  # SEARCH_INDEX_ENABLED). The duplicate checks, What we've seen's matching and the competitor
+  # article checks read it; off, they match by shared words or find nothing (decision 43,
+  # ADR-0040). People's search still hides proposals. Once it is rolled out, run
   # scripts/search-backfill.ts --settings <apphosting.<env>.yaml> --all-brands --kinds
   # subject,situation,note,question,competitor.
   - variable: SEARCH_FAMILY_INDEX_ENABLED
-    value: "false"
-    availability:
-      - RUNTIME
-  # Subject and situation readers (duplicate checks, nearest subjects) read brand search, not
-  # brand_map_vectors (needs SEARCH_FAMILY_INDEX_ENABLED and the backfill).
-  - variable: SEARCH_SUBJECT_READS_ENABLED
-    value: "false"
-    availability:
-      - RUNTIME
-  # What we've seen's note and question readers read brand search; a note that names a customer
-  # is then found only through its subject (needs SEARCH_FAMILY_INDEX_ENABLED and the backfill).
-  - variable: SEARCH_NOTE_READS_ENABLED
-    value: "false"
-    availability:
-      - RUNTIME
-  # Competitor article readers (covered questions, nearest articles) read brand search (needs
-  # SEARCH_FAMILY_INDEX_ENABLED and the backfill).
-  - variable: SEARCH_COMPETITOR_READS_ENABLED
-    value: "false"
-    availability:
-      - RUNTIME
-  # No more writes to brand_map_vectors, so scripts/retire-old-vectors.ts can empty it (needs the
-  # three read switches above). Turn it on after the soak; removals keep running.
-  - variable: SEARCH_OLD_VECTORS_RETIRED_ENABLED
     value: "false"
     availability:
       - RUNTIME

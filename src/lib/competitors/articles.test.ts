@@ -5,7 +5,7 @@ vi.mock("@/lib/tenant/searchIndex", async (original) => (await import("@/lib/sea
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
 import type { CompetitorArticle, CompetitorPost } from "@/lib/types/competitor";
 import {
   ARTICLE_LEASE_MS,
@@ -166,27 +166,37 @@ describe("one brand never sees another's articles", () => {
 });
 
 describe("meaning", () => {
-  it("embeds a read article and finds the read ones nearest some text", async () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("finds only the read articles nearest some text, and articles on a subject", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
     const d = deps();
     await queueArticles(A, "cmp_rival0001", [post(1), post(2)], d);
     await claimArticle(A, "cmp_rival0001_p1", "l", d);
     await finishArticle(A, "cmp_rival0001_p1", "l", { status: "read", summary: "Forms", subjectIds: ["sub_forms"] }, d);
-    const embed = vi.fn(async (items: Array<{ content: string }>) => items.map(() => [0.1, 0.2]));
-    expect(await embedArticle(A, { id: "cmp_rival0001_p1", competitorId: "cmp_rival0001", title: "Post 1", question: "Q", angle: "", summary: "Forms" }, { ...d, embed })).toBe(true);
-    expect(embed.mock.calls[0]![0]![0]!.content).toBe("Post 1\nQ\nForms");
-
-    const rows = [
-      { tenantId: "ten_A", kind: "competitor_article", ref: "cmp_rival0001_p1", status: "kept", _distance: 0.1 },
-      { tenantId: "ten_A", kind: "competitor_article", ref: "cmp_rival0001_p2", status: "kept", _distance: 0.2 },
-    ];
-    const vectors: KnowledgeCollectionLike = {
-      where: () => vectors,
-      findNearest: () => ({ get: async () => ({ empty: false, size: rows.length, docs: rows.map((r, i) => ({ id: `v${i}`, data: () => r })) }) }),
-    };
-    const near = await nearestCompetitorArticles(A, "forms", { limit: 5 }, { ...d, vectors, query: async () => [1, 0] });
-    // The second is still queued: only read articles count.
+    // Brand search answers with both: the second is still queued, and only read articles count.
+    const hit = (id: string, score: number) => ({ sourceKey: `competitor:cmp_rival0001/${id}`, kind: "competitor" as const, ref: `cmp_rival0001/${id}`, status: "kept" as const, score });
+    const search = { ...new MemorySearchIndex().storeFor(A), nearest: async () => [hit("cmp_rival0001_p1", 0.9), hit("cmp_rival0001_p2", 0.8)] };
+    const near = await nearestCompetitorArticles(A, "forms", { limit: 5 }, { ...d, search, embedSearch: async () => [[1, 0]] });
     expect(near.map((n) => n.article.id)).toEqual(["cmp_rival0001_p1"]);
     expect((await articlesOnSubject(A, "sub_forms", d)).map((a) => a.id)).toEqual(["cmp_rival0001_p1"]);
+  });
+
+  it("without the family in brand search, embeds nothing and says it can't tell (decision 43)", async () => {
+    const d = deps();
+    const search = new MemorySearchIndex().storeFor(A);
+    const embedSearch = vi.fn(async (items: unknown[]) => items.map(() => [1, 0]));
+    await queueArticles(A, "cmp_rival0001", [post(1)], d);
+    await claimArticle(A, "cmp_rival0001_p1", "l", d);
+    const done = await finishArticle(A, "cmp_rival0001_p1", "l", { status: "read", summary: "Forms" }, d);
+    const all = { ...d, search, embedSearch };
+    expect(await embedArticle(A, done!, all)).toBe(false);
+    expect(await nearestCompetitorArticles(A, "forms", { limit: 5 }, all)).toEqual([]);
+    // Nothing is called uncovered by mistake.
+    expect(await questionsNobodyCovers(A, [{ id: "q1", text: "Do short forms work?" }], 0.66, all)).toBeNull();
+    expect(embedSearch).not.toHaveBeenCalled();
+    expect(await search.listManifests()).toEqual([]);
   });
 });
 
@@ -254,7 +264,7 @@ describe("meaning on brand search (ADR-0025)", () => {
     for (const [n, summary] of [[1, "Shorter forms convert better"], [2, "Pricing pages that sell"]] as const) {
       await claimArticle(A, `cmp_rival0001_p${n}`, "l", d);
       const done = await finishArticle(A, `cmp_rival0001_p${n}`, "l", { status: "read", summary, question: "", angle: "" }, d);
-      await embedArticle(A, done!, { ...d, embed: async (items) => items.map(() => [0.1, 0.2]), search, embedSearch });
+      await embedArticle(A, done!, { ...d, search, embedSearch });
     }
     // The competitor's own summary sits beside its articles, with no status.
     await search.putSource(
@@ -275,12 +285,9 @@ describe("meaning on brand search (ADR-0025)", () => {
     expect(embedSearch.mock.calls[0]![0]).toEqual([{ content: "Shorter forms convert better", title: "Rival: Post 1" }]);
   });
 
-  it("reads brand search only with reads on, and a competitor's summary never answers", async () => {
+  it("reads with a query, and a competitor's summary never answers", async () => {
     const { d, search, embedSearch } = await withRead();
-    const old = vi.fn();
-    const vectors = { where: () => vectors, findNearest: old } as unknown as KnowledgeCollectionLike;
-    vi.stubEnv("SEARCH_COMPETITOR_READS_ENABLED", "true");
-    const all = { ...d, search, embedSearch, vectors, query: vi.fn(async () => [1, 0]) };
+    const all = { ...d, search, embedSearch };
     const near = await nearestCompetitorArticles(A, "Do short forms work?", { limit: 5, minSim: 0.5 }, all);
     expect(near.map((n) => n.article.id)).toEqual(["cmp_rival0001_p1"]);
     expect(embedSearch.mock.calls.at(-1)?.[2]).toBe("RETRIEVAL_QUERY");
@@ -292,8 +299,6 @@ describe("meaning on brand search (ADR-0025)", () => {
     expect(await questionsNobodyCovers(A, questions, 0.9, all)).toEqual(["q2"]);
     // Meaning can't be checked: nothing is called uncovered by mistake.
     expect(await questionsNobodyCovers(A, questions, 0.9, { ...all, embedSearch: vi.fn(async (items: unknown[]) => items.map(() => null)) })).toBeNull();
-    expect(old).not.toHaveBeenCalled();
-    expect(all.query).not.toHaveBeenCalled();
   });
 
   it("takes a competitor's entries out at once when it is no longer watched, even with indexing off", async () => {

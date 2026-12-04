@@ -4,6 +4,8 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { originFromHeaders } from "@/lib/http/origin";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { appendTenantParam, tenantParamFromUrl } from "@/lib/http/tenantParam";
+import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
+import type { Campaign } from "@/lib/types/campaign";
 import { isSiteSignupsEnabled } from "./siteFlags";
 import { confirmSiteSignup } from "./siteSignup";
 
@@ -13,6 +15,16 @@ import { confirmSiteSignup } from "./siteSignup";
  * the URL, and the request must come from the confirm page itself. Then on to the
  * brand's thank-you page, or the confirm page's own result.
  */
+
+/**
+ * Whether the Confirm subscription page serves a launch: a link only list (investor updates) always,
+ * while RAISE_UPDATES_ENABLED is on, whatever LAUNCH_SITE_SIGNUPS_ENABLED says; any other launch
+ * while site sign-ups are on.
+ */
+export function confirmPageServes(campaign: Pick<Campaign, "linkOnly"> | null | undefined): boolean {
+  if (!campaign) return isSiteSignupsEnabled();
+  return campaign.linkOnly ? isRaiseUpdatesEnabled() : isSiteSignupsEnabled();
+}
 
 /** The confirm page for a result (relative, so it never reflects the Host header). */
 export function confirmPagePath(campaignId: string, params: Record<string, string>, tenantId?: string): string {
@@ -39,12 +51,15 @@ export async function handleSiteConfirmPost(
   campaignId: string,
   deps: { db?: FirestoreLike; nowMs?: number } = {},
 ): Promise<Response> {
-  if (!isSiteSignupsEnabled()) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (!isSiteSignupsEnabled() && !isRaiseUpdatesEnabled()) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
   const tenantId = tenantParamFromUrl(req.url);
   const ctx: TenantContext | null = await resolveTenantForRequest({ tenantId, origin: originFromHeaders(req.headers) }, deps.db).catch(() => null);
   if (!ctx) return seeOther(confirmPagePath(campaignId, { state: "invalid" }, tenantId));
+  // A link only list (investor updates) always confirms here, with updates on; any other launch with site sign-ups on.
+  const campaign = await forTenant(ctx, deps.db).campaigns.getById(campaignId);
+  if (!confirmPageServes(campaign)) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   const form = await req.formData().catch(() => null);
   const token = typeof form?.get("token") === "string" ? (form!.get("token") as string).slice(0, 200) : "";

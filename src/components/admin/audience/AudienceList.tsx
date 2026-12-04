@@ -20,6 +20,10 @@ import { CanEmailCell, StageCell, WhereFromCell } from "./PeopleCells";
 import { ago, day } from "../people/format";
 import { cellText, filterLabel, PeopleFilterBar, type ActiveGroup } from "./PeopleFilterBar";
 import { NewPersonDialog } from "./NewPersonDialog";
+import { PickListDialog } from "../lists/PickListDialog";
+import { LIST_LIMITS } from "@/lib/types/list";
+import { LIST_WORDS } from "@/lib/lists/words";
+import type { ListSource } from "../lists/listsApi";
 import { useWords } from "../nav/WordsProvider";
 import { loadFieldLists, type Team } from "./fieldsApi";
 import { blankDraft } from "../views/FilterBuilder";
@@ -77,6 +81,7 @@ export function AudienceList({
   newPerson = false,
   newPersonDraft = null,
   views = null,
+  listsOn = false,
 }: {
   /** A search the page arrived with (?q=, from ⌘K). */
   initialQuery?: string;
@@ -96,6 +101,8 @@ export function AudienceList({
   newPersonDraft?: string | null;
   /** Views on People (CRM_VIEWS_ENABLED): whether they are on, the member's role, and a view the page arrived with (?view=). */
   views?: { isAdmin: boolean; initialViewId: string | null } | null;
+  /** An admin with lists on (LISTS_ENABLED): tick rows and Add to list, or Add all in the group shown. */
+  listsOn?: boolean;
 }) {
   const router = useRouter();
   const { ideas } = useWords();
@@ -121,6 +128,9 @@ export function AudienceList({
   const [openView, setOpenView] = useState<(OpenView & { nonce: number }) | null>(null);
   const [viewNotice, setViewNotice] = useState<string | null>(null);
   const opened = useRef(0);
+  /** Add to list (piece E): the rows ticked, and the add being chosen. */
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [picking, setPicking] = useState<{ title: string; what: { recordIds: string[] } | { source: ListSource } } | null>(null);
   /** New person is open, and from where. */
   const [adding, setAdding] = useState<NewPersonVia | null>(canAddPerson && newPersonDraft ? "vizzy" : canAddPerson && newPerson ? "palette" : null);
 
@@ -241,6 +251,7 @@ export function AudienceList({
       prefill={adding === "vizzy" ? {} : prefill}
       draftId={adding === "vizzy" ? newPersonDraft : null}
       onClose={closeNewPerson}
+      lists={listsOn}
     />
   ) : null;
   const newPersonButton = canAddPerson ? (
@@ -300,7 +311,9 @@ export function AudienceList({
             setViewParam(v ? v.id : null);
           }}
           onBringBack={(v) => void bringBack(v)}
+          onAddAll={listsOn ? (v, count) => setPicking({ title: LIST_WORDS.addAll(Math.min(count, LIST_LIMITS.addFromSource)), what: { source: { kind: "view", viewId: v.id } } }) : undefined}
         />
+        {picking ? <PickListDialog object="person" title={picking.title} what={picking.what} onClose={() => setPicking(null)} /> : null}
       </>
     );
   }
@@ -422,8 +435,27 @@ export function AudienceList({
             {filters ? <span className="tabular-nums text-neutral-500">({filters.canEmail} in all)</span> : null}
           </label>
         )}
+        {listsOn && ticked.size ? (
+          <button
+            type="button"
+            onClick={() => setPicking({ title: LIST_WORDS.addToList, what: { recordIds: [...ticked].slice(0, LIST_LIMITS.addIds) } })}
+            className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          >
+            {LIST_WORDS.addToListShort} ({ticked.size})
+          </button>
+        ) : null}
+        {listsOn && !search && !canEmail && total ? (
+          <button
+            type="button"
+            onClick={() => setPicking({ title: LIST_WORDS.addAll(Math.min(total, LIST_LIMITS.addFromSource)), what: { source: { kind: "group", tag: show } } })}
+            className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          >
+            {LIST_WORDS.addAll(Math.min(total, LIST_LIMITS.addFromSource))}
+          </button>
+        ) : null}
         {newPersonButton ? <span className="ml-auto">{newPersonButton}</span> : null}
       </div>
+      {picking ? <PickListDialog object="person" title={picking.title} what={picking.what} onClose={() => setPicking(null)} onAdded={() => setTicked(new Set())} /> : null}
 
       {shownLabel && rows && total !== null ? (
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
@@ -443,6 +475,7 @@ export function AudienceList({
           <table className="w-full min-w-[720px] text-sm">
             <thead className="whitespace-nowrap text-left text-xs text-neutral-500">
               <tr className="border-b border-neutral-200 dark:border-neutral-800">
+                {listsOn ? <th className="w-8 px-3 py-2 font-medium" aria-label="Tick to add to a list" /> : null}
                 <th className="px-3 py-2 font-medium">Person</th>
                 <th className="px-3 py-2 font-medium">Where from</th>
                 <th className="px-3 py-2 font-medium">Stage</th>
@@ -460,6 +493,24 @@ export function AudienceList({
                 const href = personHref(p.id);
                 return (
                   <tr key={p.id} onClick={() => router.push(href)} className="cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-900/50">
+                    {listsOn ? (
+                      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Tick ${p.name ?? p.email ?? "this person"}`}
+                          checked={ticked.has(p.id)}
+                          disabled={!ticked.has(p.id) && ticked.size >= LIST_LIMITS.addIds}
+                          onChange={(e) =>
+                            setTicked((t) => {
+                              const n = new Set(t);
+                              if (e.target.checked) n.add(p.id);
+                              else n.delete(p.id);
+                              return n;
+                            })
+                          }
+                        />
+                      </td>
+                    ) : null}
                     <td className="px-3 py-2">
                       <Link href={href} onClick={(e) => e.stopPropagation()} className="block font-medium hover:underline">
                         {p.name ?? p.email ?? p.phone ?? "Unnamed person"}

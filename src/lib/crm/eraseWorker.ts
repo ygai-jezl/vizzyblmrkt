@@ -1,4 +1,4 @@
-import { eraseHistory, forTenant, type WhereClause } from "@/lib/tenant";
+import { eraseHistory, eraseListEntries, forTenant, type WhereClause } from "@/lib/tenant";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { Contact } from "@/lib/types/contact";
 import type { EmailJob } from "@/lib/types/emailJob";
@@ -8,6 +8,8 @@ import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { isOneViewEnabled } from "@/lib/audience/flags";
 import { productUserPersonId } from "@/lib/ontology/erase";
 import { stripSignupFromThemes } from "@/lib/voiceInsights/themeRecords";
+import { removeFromSentUpdates } from "@/lib/raise/updates/store";
+import { forgetInPastedLists } from "@/lib/crm/paste/review";
 
 /**
  * Process a `contact_erase` job — the GDPR Art.17 cascade (§H2). Idempotent and
@@ -24,7 +26,8 @@ import { stripSignupFromThemes } from "@/lib/voiceInsights/themeRecords";
  * written while the job ran), by the pu: person id of each product user they link (history from
  * before a merge, even when the product users are kept), and the company's when it goes. Their
  * field values (AUDIENCE_FIELDS_ENABLED) sit on the contact and go with it, and a company's go with
- * the company; each value's record.field_changed rows go with that history.
+ * the company; each value's record.field_changed rows go with that history. Their list entries
+ * (piece E) go before the contact, whatever any switch says, and a company's entries go with it.
  *
  * NOTE: a self-service DSR entry-point must wrap this job to fully satisfy Art.17,
  * and the audit should be promoted to the WORM store used by launch deletion.
@@ -45,6 +48,8 @@ export async function processContactEraseJob(
   const history = await eraseHistory(ctx, { personId: contactId }, { db });
   await repo.personMoves.deleteWhere([["personId", "==", contactId]]);
   await repo.personMoves.deleteWhere([["fromPersonId", "==", contactId]]);
+  // Their list entries (piece E) too, whatever any switch says, so a retry finds what is left.
+  let listEntries = await eraseListEntries(ctx, { personId: contactId }, { db });
   const contact = await repo.contacts.getById(contactId);
   if (!contact) return "done"; // already erased — idempotent
 
@@ -56,6 +61,9 @@ export async function processContactEraseJob(
   //    Mandrill-webhook `email_events` stream. A queued send for a deleted sign-up
   //    drops when it runs.
   const signupIds = await signupIdsOf(ctx, contact, db);
+  // Their sign-up ids come off every investor update sent to them (each id is a hash of the list
+  // and their address); how many each update went to stays.
+  await removeFromSentUpdates(ctx, signupIds, { db });
   let messagesDeleted = 0;
   let signupsDeleted = 0;
   for (const sid of signupIds) {
@@ -97,9 +105,12 @@ export async function processContactEraseJob(
   // 2b. History kept under the pu: person of each product user they link: from before a merge
   //     that the repoint job hasn't moved (or can't, with its switch off). Whatever the one view says.
   for (const u of productUsers) {
-    const h = await eraseHistory(ctx, { personId: productUserPersonId(ctx.tenantId, u.id) }, { db });
+    const puPerson = productUserPersonId(ctx.tenantId, u.id);
+    const h = await eraseHistory(ctx, { personId: puPerson }, { db });
     history.events += h.events;
     history.agentActions += h.agentActions;
+    // And list entries still under that pu: person (piece E), whatever any switch says.
+    listEntries += await eraseListEntries(ctx, { personId: puPerson }, { db });
   }
 
   // 3. Opt-outs keep holding, without the address (the row id is a hash of it).
@@ -115,6 +126,12 @@ export async function processContactEraseJob(
     );
   }
 
+  // 4b. Once more just before the contact goes, for an entry added while the job ran: with the
+  //     contact gone, no add can find them. Their record.list_* rows go with their history. And
+  //     their id comes off pasted lists still waiting to add them to a list (piece E).
+  listEntries += await eraseListEntries(ctx, { personId: contactId }, { db });
+  await forgetInPastedLists(ctx, contactId, { db });
+
   // 5. Hard-delete the contact record (true erasure — a later signup re-creates
   //    a fresh contact with new consent). A person who only used products may
   //    already be gone: erasing their last product user removed the record.
@@ -129,7 +146,9 @@ export async function processContactEraseJob(
     const remaining = await repo.contacts.count([["companyId", "==", companyId]]);
     if (remaining <= 0) {
       await repo.companies.delete(companyId).catch(() => {});
-      // The company's own history and the agent actions about it go with it.
+      // The company's list entries and its own history, and the agent actions about it, go with it.
+      await eraseListEntries(ctx, { companyId }, { db });
+      await forgetInPastedLists(ctx, companyId, { db });
       const h = await eraseHistory(ctx, { recordKey: `company:${companyId}` }, { db });
       history.events += h.events;
       history.agentActions += h.agentActions;
@@ -142,7 +161,7 @@ export async function processContactEraseJob(
 
   // 7. PII-free audit (counts only).
   console.info(
-    `[crm] contact_erase done tenant=${ctx.tenantId} region=${ctx.region} contact=${contactId} signupsDeleted=${signupsDeleted} productUsersErased=${productUsersErased} messagesDeleted=${messagesDeleted} eventsDeleted=${history.events} agentActionsDeleted=${history.agentActions} companyId=${companyId ?? "-"}`,
+    `[crm] contact_erase done tenant=${ctx.tenantId} region=${ctx.region} contact=${contactId} signupsDeleted=${signupsDeleted} listEntriesDeleted=${listEntries} productUsersErased=${productUsersErased} messagesDeleted=${messagesDeleted} eventsDeleted=${history.events} agentActionsDeleted=${history.agentActions} companyId=${companyId ?? "-"}`,
   );
   return "done";
 }

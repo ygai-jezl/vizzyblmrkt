@@ -23,6 +23,10 @@ import { RAISE_FOLLOWUP_ACTION } from "@/lib/raise/pipeline/followups";
 import { QUIET_AFTER_DAYS } from "@/lib/raise/pipeline/due";
 import { TIMELINE_WORDS } from "@/lib/raise/pipeline/words";
 import { PASTE_TIMELINE, timelineDetail } from "@/lib/crm/paste/words";
+import { readListsSetting } from "@/lib/lists/definitions";
+import { LIST_TIMELINE } from "@/lib/lists/words";
+import { LIST_STAGE_FIELD } from "@/lib/ontology/events";
+import type { ListDefinition } from "@/lib/types/list";
 
 /**
  * One person's timeline (AUDIENCE_TIMELINE_ENABLED), newest first, a page at a time: what their
@@ -117,6 +121,8 @@ interface Names {
   people: Record<string, string>;
   /** The agent actions this page's suggestions belong to, as they stand now; null when gone. */
   actions: Map<string, AgentAction | null>;
+  /** The brand's lists, by id, when this page has a list row (piece E). */
+  lists: Map<string, ListDefinition>;
   now: string;
 }
 
@@ -206,10 +212,38 @@ function followUpWasQuiet(a: AgentAction | null | undefined): boolean | null {
   return due === "quiet" ? true : due === "next_step" ? false : null;
 }
 
+/**
+ * A list row (piece E): joining, leaving, a move between stages, or a change to a list's own value.
+ * Null for a row the timeline leaves out (a value's clearing on the record a person moved from).
+ */
+function fromListEvent(e: StoredEvent, names: Names, by: string | null): TimelineEntry | null {
+  // Shown as a field entry: a list's stage and values are the record's own facts, as its fields are.
+  const base = { id: e.id, at: e.at, kind: "field" as const };
+  const list = names.lists.get(e.refs?.listId ?? "");
+  const listName = list?.label ?? LIST_TIMELINE.aList;
+  const stageName = (id: unknown) => list?.stage.options.find((s) => s.id === id)?.label ?? LIST_TIMELINE.aStage;
+  const p = e.properties as { stage?: unknown; how?: unknown; before?: unknown; after?: unknown; source?: unknown };
+  const byLine = by ? `By ${by}` : null;
+  if (e.kind === "record.list_added") {
+    const how = typeof p.how === "string" ? LIST_TIMELINE.how[p.how] : null;
+    return { ...base, text: LIST_TIMELINE.added(listName, stageName(p.stage)), detail: [how, byLine].filter(Boolean).join(" · ") || null };
+  }
+  if (e.kind === "record.list_removed") return { ...base, text: LIST_TIMELINE.removed(listName), detail: byLine };
+  if (e.fieldId === LIST_STAGE_FIELD) {
+    return { ...base, text: LIST_TIMELINE.moved(stageName(p.after), listName), detail: e.agentActionId ? (by && by !== "Vizzy" ? `${by} confirmed Vizzy's suggestion` : "Vizzy's suggestion") : byLine };
+  }
+  if (p.source === "sync" && p.after == null) return null;
+  const field = list?.fields.find((f) => f.key === e.fieldId);
+  const label = field?.label ?? LIST_TIMELINE.aField;
+  const text = p.before == null ? LIST_TIMELINE.valueSet(label, listName) : p.after == null ? LIST_TIMELINE.valueCleared(label, listName) : LIST_TIMELINE.valueChanged(label, listName);
+  return { ...base, text, detail: p.after != null && field ? `${fieldValueText(field, p.after, names.people)}${byLine ? ` · ${byLine}` : ""}` : byLine };
+}
+
 /** One stored event as an entry, or null for one the timeline leaves out. */
 function fromEvent(e: StoredEvent, names: Names, launchesJoined: ReadonlySet<string>): TimelineEntry | null {
   const base = { id: e.id, at: e.at };
   const by = byWhom(e, names.people);
+  if (e.refs?.listId && (e.kind === "record.list_added" || e.kind === "record.list_removed" || e.kind === "record.field_changed")) return fromListEvent(e, names, by);
   switch (e.kind) {
     case "record.created": {
       const via = String(e.properties.via ?? "");
@@ -400,18 +434,24 @@ async function namesFor(ctx: TenantContext, contact: Contact, events: readonly S
     const move = e.fieldId ? parseMoveFieldId(e.fieldId) : null;
     if (move?.kind === "launch") launchIds.add(move.on);
     else if (move) productIds.add(move.on);
-    else if (e.kind === "record.field_changed" && e.fieldId && !e.fieldId.startsWith("sys.")) userFields = true;
+    else if (e.kind === "record.field_changed" && e.fieldId && !e.fieldId.startsWith("sys.") && !e.refs?.listId) userFields = true;
     if (e.actor.type === "member" && e.actor.id) people.add(e.actor.id);
     const recordedBy = (e.properties as { recordedBy?: unknown }).recordedBy;
     if (typeof recordedBy === "string") people.add(recordedBy);
   }
   // Who decided each suggestion.
   for (const a of actions.values()) for (const who of [a?.actedBy, a?.decidedBy, a?.undoneBy]) if (who?.type === "member" && who.id) people.add(who.id);
-  const fieldList = userFields ? await readFieldList(ctx, "person", db).catch(() => null) : null;
+  const listRows = events.some((e) => !!e.refs?.listId);
+  const [fieldList, lists] = await Promise.all([
+    userFields ? readFieldList(ctx, "person", db).catch(() => null) : Promise.resolve(null),
+    // The brand's lists, once, when a row names one (piece E), whatever LISTS_ENABLED says.
+    listRows ? readListsSetting(ctx, db).catch(() => null) : Promise.resolve(null),
+  ]);
   const fields = new Map((fieldList?.items ?? []).map((f) => [f.key, f]));
-  // Team member values name people too.
+  // Team member values name people too, a list's own fields' included.
+  const listFields = new Map((lists?.items ?? []).flatMap((l) => (l.fields ?? []).map((f) => [f.key, f] as const)));
   for (const e of events) {
-    const f = e.fieldId ? fields.get(e.fieldId) : undefined;
+    const f = e.fieldId ? (e.refs?.listId ? listFields.get(e.fieldId) : fields.get(e.fieldId)) : undefined;
     if (f?.type !== "team_member") continue;
     for (const v of [(e.properties as { before?: unknown }).before, (e.properties as { after?: unknown }).after]) if (typeof v === "string") people.add(v);
   }
@@ -433,6 +473,7 @@ async function namesFor(ctx: TenantContext, contact: Contact, events: readonly S
     fields,
     people: names,
     actions,
+    lists: new Map((lists?.items ?? []).map((l) => [l.key, l])),
     now: new Date(nowMs).toISOString(),
   };
 }

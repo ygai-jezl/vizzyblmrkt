@@ -13,11 +13,13 @@ import { ProductUsersView } from "./ProductUsersView";
 import { PeopleList } from "../people/PeopleList";
 import { AudienceList } from "../audience/AudienceList";
 import { InvestorBoard } from "../investors/InvestorBoard";
+import { ListsIndex } from "../lists/ListsIndex";
+import { LIST_WORDS } from "@/lib/lists/words";
 import { PASTE_WORDS } from "@/lib/crm/paste/words";
 import { PasteListSheet } from "./PasteListSheet";
 import { withoutPaste } from "./pasteApi";
 
-const TABS = ["contacts", "product", "people", "companies", "engaged", "investors"] as const;
+const TABS = ["contacts", "product", "people", "companies", "engaged", "investors", "lists"] as const;
 type Tab = (typeof TABS)[number];
 
 const pill = (active: boolean) =>
@@ -49,6 +51,7 @@ export function CrmClient({
   investors = null,
   canPaste = false,
   pasteBatchId = null,
+  lists = null,
 }: {
   isAdmin: boolean;
   initialContacts: Contact[];
@@ -94,6 +97,12 @@ export function CrmClient({
   canPaste?: boolean;
   /** The page arrived from Review or Vizzy's card on a waiting list (?paste=), by its id. */
   pasteBatchId?: string | null;
+  /**
+   * Lists and boards (LISTS_ENABLED, with the one People list): the Lists tab after Investors, and
+   * whether New list offers Investors (the investor board is on here). Null: no tab, and ?tab=lists
+   * lands on People.
+   */
+  lists?: { raiseOn: boolean; openNew?: boolean; draftId?: string | null } | null;
 }) {
   /** AUDIENCE_ONE_VIEW_ENABLED: one People tab in place of Signups and Product users. */
   const oneView = Boolean(audience?.oneView);
@@ -106,7 +115,8 @@ export function CrmClient({
   const params = useSearchParams();
   const found = personView ? TABS.find((t) => t === (params.get("tab") ?? initialTab)) : undefined;
   // Links to the old tabs land on People; a link to a board this brand doesn't have lands on the first tab.
-  const asked = found === "investors" && !investors ? undefined : oneView && (found === "contacts" || found === "product") ? "people" : found;
+  const asked =
+    (found === "investors" && !investors) || (found === "lists" && !lists) ? undefined : oneView && (found === "contacts" || found === "product") ? "people" : found;
   const tab: Tab = personView ? (asked ?? first) : picked;
   const setTab = (next: Tab) => {
     if (!personView) return setPicked(next);
@@ -165,8 +175,13 @@ export function CrmClient({
             {investors.tab}
           </button>
         ) : null}
+        {lists ? (
+          <button className={pill(tab === "lists")} onClick={() => setTab("lists")}>
+            {LIST_WORDS.tab}
+          </button>
+        ) : null}
         {/* The board has its own, beside How the board works. */}
-        {canPaste && tab !== "investors" ? (
+        {canPaste && tab !== "investors" && tab !== "lists" ? (
           <button
             type="button"
             onClick={() => setPasting({ batchId: null })}
@@ -184,6 +199,7 @@ export function CrmClient({
           openPublicList={pasting.openPublicList}
           onClose={closePaste}
           onAdded={() => setAdded((n) => n + 1)}
+          listsOn={!!lists}
         />
       ) : null}
       {tab === "people" ? (
@@ -198,6 +214,7 @@ export function CrmClient({
           newPerson={newPerson}
           newPersonDraft={newPersonDraft}
           views={views ? { isAdmin, initialViewId: views.initialViewId } : null}
+          listsOn={!!lists && isAdmin}
         />
       ) : tab === "contacts" ? (
         <ContactsView
@@ -209,6 +226,8 @@ export function CrmClient({
         />
       ) : tab === "product" ? (
         personView ? <PeopleList /> : <ProductUsersView />
+      ) : tab === "lists" && lists ? (
+        <ListsIndex key={`lists:${added}`} investors={investors} raiseOn={lists.raiseOn} openNew={lists.openNew} draftId={lists.draftId ?? null} />
       ) : tab === "investors" && investors ? (
         <InvestorBoard key={`investors:${added}`} onPaste={canPaste ? (openPublicList) => setPasting({ batchId: null, openPublicList }) : undefined} />
       ) : tab === "companies" ? (
@@ -220,6 +239,7 @@ export function CrmClient({
           reload={added > 0}
           fields={fields}
           canRemove={canPaste}
+          lists={!!lists}
         />
       ) : (
         <EngagedView isAdmin={isAdmin} initialRows={initialEngaged} initialCursor={engagedCursor} />

@@ -1,7 +1,6 @@
 import { H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isSearchNoteReadsEnabled } from "@/lib/search/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
 import { isCompetitorCoverageEnabled, isCompetitorsUiEnabled } from "@/lib/competitors/flags";
@@ -28,15 +27,15 @@ import {
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch's emails are waitlist emails,
- * as Brand voice says. "Such as a launch or an award" is the general sense and stays. With
- * `searchNoteReads` (SEARCH_NOTE_READS_ENABLED, ADR-0025) a note that names a customer reaches an
- * article only through its subject. With the watch limits per plan (WATCH_LIMITS_ENABLED), how many
- * competitors a brand watches follows its plan. With Publishers (PUBLISHERS_ENABLED) the card is Who
+ * as Brand voice says. "Such as a launch or an award" is the general sense and stays. A note that
+ * names a customer reaches an article only through its subject (decision 40, ADR-0025): never in
+ * brand search, and without it no note is matched by meaning at all (ADR-0040). With the watch
+ * limits per plan (WATCH_LIMITS_ENABLED), how many competitors a brand watches follows its plan. With Publishers (PUBLISHERS_ENABLED) the card is Who
  * we watch, with a Publishers tab beside Competitors, and its own section; with publisher reads
  * (PUBLISHER_ARTICLES_ENABLED) that section says how the posts on your subjects are read, and with
  * Suggested publishers (PUBLISHER_SUGGEST_ENABLED) where suggestions come from, and Dismiss.
  */
-export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), searchNoteReads = isSearchNoteReadsEnabled() }: HelpBodyProps = {}) {
+export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
   const imageStyle = isBrandImageStyleUiEnabled();
   const competitors = isCompetitorsUiEnabled();
   const theirFigures = isTheirFiguresEnabled();
@@ -253,13 +252,11 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), search
             otherwise articles keep them anonymous. The panels beside your notes show which kinds you have least of, and which
             subjects on your brand map have no note yet.
           </P>
-          {searchNoteReads ? (
-            <P>
-              A note ticked as naming a customer goes into an article only when it is linked to the article&apos;s subject, never
-              because it is close in meaning, and Vizzy&apos;s search of your notes leaves it out. Link it to its subjects so the
-              right articles still find it.
-            </P>
-          ) : null}
+          <P>
+            A note ticked as naming a customer goes into an article only when it is linked to the article&apos;s subject, never
+            because it is close in meaning, and Vizzy&apos;s search of your notes leaves it out. Link it to its subjects so the
+            right articles still find it.
+          </P>
           {isBrandNotesQuestionsUiEnabled() ? (
             <P>
               {isBrandNotesRestUiEnabled()

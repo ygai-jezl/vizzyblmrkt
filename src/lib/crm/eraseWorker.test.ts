@@ -5,7 +5,7 @@ import type { EmailJob } from "@/lib/types/emailJob";
 import { processContactEraseJob } from "./eraseWorker";
 import { eraseProductUser } from "@/lib/connect/erase";
 import { appendEvents, proposeAgentAction } from "@/lib/tenant";
-import { deterministicContactId } from "./identifiers";
+import { deterministicContactId, deterministicListEntryId } from "./identifiers";
 import { fieldChangedEvent } from "@/lib/ontology/eventBuilders";
 import { productUserPersonId } from "@/lib/ontology/erase";
 import type { ContactPersonId } from "@/lib/ontology/person";
@@ -247,6 +247,19 @@ describe("event history and agent actions on an erase, with every switch off", (
     expect(db.raw("product_users", "pu_ada")).toMatchObject({ status: "active" });
   });
 
+  it("deletes list entries kept under a linked product user's pu: person too", async () => {
+    const db = new FakeFirestore();
+    db.seed("contacts", ADA, { tenantId: "ten_demo", email: "ada@example.test", companyId: null, campaigns: [], products: [{ connectionId: "pcn_1", productUserId: "pu_ada" }] });
+    db.seed("product_users", "pu_ada", { tenantId: "ten_demo", connectionId: "pcn_1", email: "ada@example.test", emailNormalized: "ada@example.test", status: "active" });
+    const puPerson = productUserPersonId("ten_demo", "pu_ada");
+    const LIST = "lst_000000000001";
+    const at = "2026-11-20T09:00:00.000Z";
+    const entry = deterministicListEntryId("ten_demo", LIST, puPerson);
+    db.seed("list_entries", entry, { tenantId: "ten_demo", listId: LIST, object: "person", recordId: puPerson, personId: puPerson, companyId: null, stage: "opt_0000000a", stageAt: at, values: {}, addedAt: at, addedBy: { type: "member", id: "u_1" }, how: "hand", updatedAt: at });
+    expect(await processContactEraseJob(demo, eraseAda, db)).toBe("done");
+    expect(db.raw("list_entries", entry)).toBeUndefined();
+  });
+
   it("still deletes leftover rows when the contact is already gone", async () => {
     const db = new FakeFirestore();
     await rowsAbout(db, demo, ADA, "left");
@@ -435,5 +448,24 @@ describe("Vizzy's New person drafts on an erase, with its switch off", () => {
     expect(left).toHaveLength(1);
     expect(JSON.stringify(left)).not.toContain("ada@example.test");
     expect(left[0]).toMatchObject({ personId: deterministicContactId("ten_demo", "bob@example.test") });
+  });
+
+});
+
+describe("an erase and investor updates", () => {
+  it("takes the person's sign-up ids off every investor update sent to them, keeping how many it went to", async () => {
+    const db = new FakeFirestore();
+    db.seed("contacts", "ct_1", { tenantId: "ten_A", email: "ada@example.test", companyId: null, campaigns: [{ campaignId: "ul-abcdefghij0123456789", signupId: "s1" }] });
+    db.seed("signups", "s1", { tenantId: "ten_A", campaignId: "ul-abcdefghij0123456789", email: "ada@example.test", firstName: "Ada" });
+    const at = "2026-11-02T00:00:00.000Z";
+    db.seed("raise_docs", "ru_aaaaaaaaaaaa", {
+      tenantId: "ten_A", kind: "update", status: "sent", month: "2026-10", title: "Acme, October", intro: "Hi.", numbers: [], wins: [], hard: [], help: [], version: 1,
+      sent: { at, by: "usr_admin", recipients: 2, queued: 2, to: ["s1", "s2"], subject: "Acme, October", html: "<p>h</p>", text: "t", from: "Acme <x@acme.example>" },
+      createdAt: at, createdBy: "usr_admin", updatedAt: at, updatedBy: "usr_admin",
+    });
+    expect(await processContactEraseJob(ctx, job, db)).toBe("done");
+    const sent = (db.raw("raise_docs", "ru_aaaaaaaaaaaa") as { sent: { to: string[]; recipients: number } }).sent;
+    expect(sent.to).toEqual(["s2"]);
+    expect(sent.recipients).toBe(2);
   });
 });

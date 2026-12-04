@@ -42,11 +42,11 @@ export const EE_FEATURES: readonly EnterpriseFeature[] = ENTERPRISE_FEATURE_IDS;
 export type PlanFeature = MeteredFeature | EnterpriseFeature;
 
 /** What an organisation shares across its brands. */
-export const ALLOWANCES = ["brands", "users", "liveIdeas", "people", "emailsPerMonth", "aiCreditsPerMonth"] as const;
+export const ALLOWANCES = ["brands", "users", "liveIdeas", "people", "emailsPerMonth", "aiCreditsPerMonth", "lists"] as const;
 export type Allowance = (typeof ALLOWANCES)[number];
 
 /** The allowances counted today. Emails and AI credits wait for their meters ("Not counted yet"). */
-export const COUNTED_ALLOWANCES: readonly Allowance[] = ["brands", "users", "liveIdeas", "people"];
+export const COUNTED_ALLOWANCES: readonly Allowance[] = ["brands", "users", "liveIdeas", "people", "lists"];
 
 /** The allowances counted, with AI credits counted while AI_CREDITS_ENABLED is on (`creditsOn`). */
 export function countedAllowances(creditsOn: boolean): readonly Allowance[] {
@@ -56,8 +56,11 @@ export function countedAllowances(creditsOn: boolean): readonly Allowance[] {
 /** Allowances counted over a calendar month (UTC), shown under This month; the rest are what you have now. */
 export const MONTHLY_ALLOWANCES: readonly Allowance[] = ["emailsPerMonth", "aiCreditsPerMonth"];
 
-/** Allowances that apply to each brand on its own ("Live ideas per brand"); the rest are shared. */
-export const PER_BRAND_ALLOWANCES: readonly Allowance[] = ["liveIdeas"];
+/**
+ * Allowances that apply to each brand on its own ("Live ideas per brand", and lists in use, piece E);
+ * the rest are shared.
+ */
+export const PER_BRAND_ALLOWANCES: readonly Allowance[] = ["liveIdeas", "lists"];
 
 /** The lists a brand watches, each with limits per plan (WATCH_LIMITS_ENABLED). */
 export const WATCH_LISTS = ["competitors", "publishers"] as const;
@@ -147,6 +150,7 @@ const NO_LIMITS: Record<Allowance, null> = {
   people: null,
   emailsPerMonth: null,
   aiCreditsPerMonth: null,
+  lists: null,
 };
 
 /** The plans in ladder order: Self-hosted, then Free, Pro, Ultra and Enterprise. */
@@ -176,7 +180,8 @@ export const PLANS: readonly Plan[] = [
     // the sign-up voice chat and AI lines, and leaves out company lookups and learning an app again
     // from its repo, each more than Free's month of credits (decision 34, a provisional pick).
     features: ["onboarding_voice", "waitlist_voice", "lifecycle_ai_lines"],
-    allowances: { brands: 1, users: 2, liveIdeas: 1, people: 1_000, emailsPerMonth: 1_000, aiCreditsPerMonth: 50 },
+    // Lists: 3 in use per brand (piece E, decision 8): archived lists don't count, and a brand over it keeps every list working.
+    allowances: { brands: 1, users: 2, liveIdeas: 1, people: 1_000, emailsPerMonth: 1_000, aiCreditsPerMonth: 50, lists: 3 },
     perUser: [],
     monthlyCaps: { web_searches: 300 },
     watch: { competitors: { watched: 1, reads: 10 }, publishers: { watched: 1, reads: 10 } },
@@ -192,7 +197,7 @@ export const PLANS: readonly Plan[] = [
     hosted: true,
     // Voice chat insights (ADR-0032): held for granted brands on the hosted copy until AI credits are charged.
     features: ["edit_vizzy", "brand_search", "onboarding_voice", "company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice", "voice_insights", "work_keys_write"],
-    allowances: { brands: 3, users: null, liveIdeas: 5, people: 10_000, emailsPerMonth: 5_000, aiCreditsPerMonth: 250 },
+    allowances: { brands: 3, users: null, liveIdeas: 5, people: 10_000, emailsPerMonth: 5_000, aiCreditsPerMonth: 250, lists: null },
     perUser: ["aiCreditsPerMonth"],
     monthlyCaps: { web_searches: 1_500 },
     watch: { competitors: { watched: 3, reads: 20 }, publishers: { watched: 2, reads: 20 } },
@@ -206,7 +211,7 @@ export const PLANS: readonly Plan[] = [
     pricePerUserMonthUsd: 35,
     hosted: true,
     features: ALL_METERED,
-    allowances: { brands: 10, users: null, liveIdeas: null, people: 100_000, emailsPerMonth: 50_000, aiCreditsPerMonth: 1_200 },
+    allowances: { brands: 10, users: null, liveIdeas: null, people: 100_000, emailsPerMonth: 50_000, aiCreditsPerMonth: 1_200, lists: null },
     perUser: ["aiCreditsPerMonth"],
     monthlyCaps: {},
     watch: { competitors: { watched: 10, reads: 80 }, publishers: { watched: 5, reads: 80 } },
@@ -265,6 +270,7 @@ export const ALLOWANCE_LABELS: Record<Allowance, string> = {
   people: "People",
   emailsPerMonth: "Emails a month",
   aiCreditsPerMonth: "AI credits a month",
+  lists: "Lists",
 };
 
 /** The labels while launches are called ideas. Written out, so a help page can quote either. */

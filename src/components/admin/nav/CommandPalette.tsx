@@ -11,6 +11,7 @@ import {
   ChartLine,
   House,
   Inbox,
+  KanbanSquare,
   KeyRound,
   ListTodo,
   MailPlus,
@@ -41,6 +42,7 @@ import { isSearchUiEnabled } from "@/lib/search/flags";
 import { BrandSearchResults, paletteFilter } from "@/components/admin/search/BrandSearchResults";
 import { useThemePortalContainer } from "./AdminThemeRoot";
 import { useShell } from "./ShellProvider";
+import { LIST_WORDS } from "@/lib/lists/words";
 
 const ICONS: Record<NavKey, LucideIcon> = {
   home: House,
@@ -142,6 +144,7 @@ export function CommandPalette({
   canAddPerson = false,
   work = false,
   workKeys = false,
+  peopleLists = null,
 }: {
   launches: LaunchRef[];
   archivedLaunches: LaunchRef[];
@@ -156,6 +159,11 @@ export function CommandPalette({
   work?: boolean;
   /** Work keys are on (isWorkKeysEnabled(), worked out by the layout on the server): Create offers Connect an AI app to Work. */
   workKeys?: boolean;
+  /**
+   * Lists are on (LISTS_ENABLED, with the one People list, worked out by the layout): Open list for
+   * each list, loaded on first open, and New list for admins.
+   */
+  peopleLists?: { canMake: boolean } | null;
 }) {
   const shell = useShell();
   const nav = useMemo(() => navItems(people, ideas, work), [people, ideas, work]);
@@ -164,7 +172,25 @@ export function CommandPalette({
   const container = useThemePortalContainer();
   const [query, setQuery] = useState("");
   const [lists, setLists] = useState<LifecycleLists | null>(null);
+  const [ourLists, setOurLists] = useState<Array<{ id: string; name: string }> | null>(null);
   const open = !!shell?.paletteOpen;
+
+  // The brand's lists load on first open too (piece E).
+  useEffect(() => {
+    if (!open || ourLists || !peopleLists) return;
+    let alive = true;
+    fetch("/api/admin/lists")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { lists?: Array<{ id: string; name: string }> } | null) => {
+        if (alive) setOurLists(data?.lists ?? []);
+      })
+      .catch(() => {
+        // Offline or not allowed: the palette still has everything else.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, ourLists, peopleLists]);
 
   // Journeys and products load on first open (they aren't in the layout's data).
   useEffect(() => {
@@ -320,6 +346,17 @@ export function CommandPalette({
           </Command.Group>
         ) : null}
 
+        {ourLists?.length ? (
+          <Command.Group heading={LIST_WORDS.tab}>
+            {ourLists.map((l) => (
+              <Command.Item key={l.id} value={`open list ${l.name} ${l.id}`} keywords={["list", "board"]} onSelect={() => go(`/admin/crm/lists/${l.id}`)} className={ITEM}>
+                <KanbanSquare size={16} aria-hidden className="shrink-0 text-shell-muted" />
+                <span className="truncate">{LIST_WORDS.openList(l.name)}</span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        ) : null}
+
         {lists?.journeys.length ? (
           <Command.Group heading="Journeys">
             {lists.journeys.map((j) => (
@@ -403,6 +440,12 @@ export function CommandPalette({
             <Command.Item value={`connect ${WORK_KEYS_ITEM.label}`} keywords={[...WORK_KEYS_ITEM.keywords]} onSelect={() => go(WORK_KEYS_ITEM.href)} className={ITEM}>
               <KeyRound size={16} aria-hidden className="shrink-0 text-shell-muted" />
               {WORK_KEYS_ITEM.label}
+            </Command.Item>
+          ) : null}
+          {peopleLists?.canMake ? (
+            <Command.Item value="create new list board" onSelect={() => go("/admin/crm?tab=lists&new=list")} className={ITEM}>
+              <KanbanSquare size={16} aria-hidden className="shrink-0 text-shell-muted" />
+              {LIST_WORDS.newList}
             </Command.Item>
           ) : null}
           {canAddPerson ? (

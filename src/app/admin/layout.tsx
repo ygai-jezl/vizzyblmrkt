@@ -24,7 +24,8 @@ import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability";
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
 import { isEmailJourneyStyleEnabled, isEmailStyleEnabled } from "@/lib/email/flags";
-import { isNavV2Enabled, isNavV2Phase2Enabled, isThemeSwitchEnabled } from "@/lib/nav/flags";
+import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled } from "@/lib/nav/flags";
+import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import {
   canAddPeople,
@@ -43,7 +44,7 @@ import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
 import { isAiAnswersPlanningEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isOrganisationJoinEnabled } from "@/lib/plans/flags";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
-import { isSearchFamilyIndexEnabled, isSearchNoteReadsEnabled } from "@/lib/search/flags";
+import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
 import { isIdeaWordsEnabled, isIdeasEnabled } from "@/lib/ideas/flags";
 import { WordsProvider } from "@/components/admin/nav/WordsProvider";
 import { isOnboardingEnabled, isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
@@ -221,6 +222,7 @@ export default async function AdminLayout({
             canAddPerson={canAddPeople(ctx.role)}
             work={work}
             workKeys={isWorkKeysEnabled()}
+            peopleLists={isNavV2Phase3Enabled() && isOneViewEnabled() && isListsEnabled() ? { canMake: ctx.role === "admin" } : null}
           />
         ) : null}
       </>
@@ -258,7 +260,6 @@ export default async function AdminLayout({
               aiAnswers={isAiAnswersPlanningEnabled()}
               brandMapScale={isBrandMapScaleEnabled()}
               searchFamily={isSearchFamilyIndexEnabled()}
-              searchNoteReads={isSearchNoteReadsEnabled()}
               ideas={isIdeasEnabled()}
               ideaWords={ideaWords}
               watch={watchNames}
@@ -282,6 +283,8 @@ export default async function AdminLayout({
               raiseNumbers={isRaiseNumbersEnabled()}
               paste={isPasteEnabled()}
               vizzyPaste={isVizzyPasteEnabled()}
+              lists={isListsEnabled()}
+              listsVizzy={isListsVizzyEnabled()}
               assetTranslations={isAssetTranslationsEnabled()}
               pageLanguages={isPageLanguagesEnabled()}
               vizzyChatDays={vizzyChatExpiryDays()}

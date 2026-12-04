@@ -3,10 +3,10 @@ import { MIN_SIM } from "@/lib/competitors/planning";
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
-import { BlogPressSchema } from "@/lib/types/contentPlan";
+import { BlogBriefSchema, BlogPressSchema } from "@/lib/types/contentPlan";
 import { publisherArticleId } from "@/lib/types/publisher";
 import { indexPublisherArticle } from "./articleIndex";
-import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, isPress, originalMeta, pressOn, sentenceWith, type PressDeps } from "./press";
+import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, isPress, originalMeta, pressOn, sentenceWith, type PressDeps } from "./press";
 
 /**
  * The press in the article (PUBLISHER_SOURCES_ENABLED), on made-up publishers writing about knees for
@@ -275,5 +275,23 @@ describe("reading an original", () => {
   it("reads its name, title and year from its own markup", () => {
     expect(originalMeta(ORIGINAL_HTML, NOW())).toEqual({ title: "Knee sounds study", siteName: "Example Research", year: 2026 });
     expect(originalMeta("<title>Only a title</title>")).toEqual({ title: "Only a title", siteName: "", year: null });
+  });
+});
+
+describe("a brief as the writer may use it", () => {
+  const press = BlogPressSchema.parse({ points: [{ text: "Clicking without pain is usually harmless", by: ["Runners Weekly"] }], at: "2026-12-04T09:00:00.000Z" });
+  const brief = BlogBriefSchema.parse({ primaryQuestion: QUESTION, press });
+
+  it("keeps its press only with the switch on and for a brand with publisher articles", async () => {
+    expect(await briefWithPress(A, brief, { canUse: async () => true })).not.toHaveProperty("press");
+    on();
+    expect((await briefWithPress(A, brief, { canUse: async () => true })).press).toEqual(press);
+    expect(await briefWithPress(A, brief, { canUse: async () => false })).not.toHaveProperty("press");
+    expect(await briefWithPress(A, brief, { canUse: async () => Promise.reject(new Error("down")) })).not.toHaveProperty("press");
+    // A brief with none is as it was, and nobody is asked.
+    const canUse = vi.fn(async () => true);
+    const plain = BlogBriefSchema.parse({ primaryQuestion: QUESTION });
+    expect(await briefWithPress(A, plain, { canUse })).toBe(plain);
+    expect(canUse).not.toHaveBeenCalled();
   });
 });

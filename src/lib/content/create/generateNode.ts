@@ -47,6 +47,7 @@ import { theirFiguresIn } from "@/lib/content/blog/figures";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
+import { briefWithPress } from "@/lib/publishers/press";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BlogArticleMeta, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { inBrandLanguage, isNotEnglish, writingLanguage } from "@/lib/i18n/writingLanguage";
@@ -263,8 +264,9 @@ export async function generateNode(
   // = the generic hub draft below, unchanged).
   const citableBlog =
     node.type === "hub" && node.channel === "blog" && !input.skeletonBody?.trim() && isBlogCitableEnabled();
-  // The answers to its questions are read live: one changed on Brand › What we've seen wins.
-  const brief = citableBlog ? await refreshAnswers(ctx, briefOf(plan), {}, `${workspaceId}/${plan.id}`) : briefOf(plan);
+  // The answers to its questions are read live: one changed on Brand › What we've seen wins. What the
+  // press says is written from only with PUBLISHER_SOURCES_ENABLED and for a brand with publisher articles.
+  const brief = citableBlog ? await briefWithPress(ctx, await refreshAnswers(ctx, briefOf(plan), {}, `${workspaceId}/${plan.id}`)) : briefOf(plan);
   const usage = aiUsage(ctx, writingPurposeOf(node.type, citableBlog));
 
   // Ground: scoped → pre-filter by the first scope topic (findNearest takes one).

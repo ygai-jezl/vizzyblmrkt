@@ -361,3 +361,16 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
   });
   return press.success ? press.data : null;
 }
+
+/**
+ * A brief as the writer may use it: its press only with the switch on and for a brand that has
+ * publisher articles, else the brief without it, so nothing stored earlier is written from or cited.
+ */
+export async function briefWithPress<B extends { press?: BlogPress }>(ctx: TenantContext, brief: B, deps: Pick<PressDeps, "canUse"> = {}): Promise<B> {
+  if (!brief.press) return brief;
+  const granted = isPublisherSourcesEnabled() && (await (deps.canUse ?? ((c) => brandCanUse(c, "publisher_articles")))(ctx).catch(() => false));
+  if (granted) return brief;
+  const { press: _gone, ...rest } = brief;
+  void _gone;
+  return rest as B;
+}

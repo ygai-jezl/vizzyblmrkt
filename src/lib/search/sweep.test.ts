@@ -212,7 +212,7 @@ describe("sweepBrand", () => {
     expect(await sweepBrand(ctx, { familyNow: true }, { store, embed: unitEmbed, read: reader([proposed], ["subject"]) })).toMatchObject({ changed: 0 });
     const decided = { ...proposed, status: "decided" as const };
     await indexSources(ctx, [decided], { store, embed: unitEmbed });
-    const put = vi.spyOn(store, "putManifest");
+    const put = vi.spyOn(store, "stampManifest");
     expect(await sweepBrand(ctx, { familyNow: true }, { store, embed: unitEmbed, read: reader([decided], ["subject"]) })).toMatchObject({ changed: 0, indexed: 0 });
     expect(put).not.toHaveBeenCalled();
     expect(unitEmbed).toHaveBeenCalledTimes(1);

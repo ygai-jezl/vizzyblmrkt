@@ -330,7 +330,7 @@ describe("the brand map family and statuses (ADR-0025)", () => {
       // An entry written through before versions were kept on write-through.
       const { version: _v, ...kept } = (await store.getManifest("subject:sub_1"))!;
       await store.putManifest(kept);
-      const put = vi.spyOn(store, "putManifest");
+      const put = vi.spyOn(store, "stampManifest");
       await indexSources(ctxA, [subject], { store, embed });
       expect((await store.getManifest("subject:sub_1"))?.version).toBe(stubOf(subject).version);
       await indexSources(ctxA, [subject], { store, embed });
@@ -350,6 +350,31 @@ describe("the brand map family and statuses (ADR-0025)", () => {
       } finally {
         searchIndex.defaultStore = null;
       }
+    });
+
+    it("writes only the version, and when, on an entry read moments ago, so a save landed since keeps its text", async () => {
+      const store = new MemorySearchIndex().storeFor(ctxA);
+      const { embed } = fakeEmbed();
+      await indexSource(ctxA, subject, { store, embed, granted: true });
+      const read = (await store.getManifest("subject:sub_1"))!;
+      // A save lands after that read: longer text, two chunks.
+      const longer = { ...subject, body: `${"Repotting figs in spring. ".repeat(60)}When do I repot a fig?` };
+      await indexSource(ctxA, longer, { store, embed, granted: true });
+      const landed = (await store.getManifest("subject:sub_1"))!;
+      expect(landed.chunks).toBe(2);
+      // The check, with the entry it read before that save and the record as it was then, its version moved.
+      expect(await indexSource(ctxA, subject, { store, embed, granted: true, prev: read, version: "v_check" })).toBe("unchanged");
+      expect(await store.getManifest("subject:sub_1")).toMatchObject({ hash: landed.hash, chunks: 2, version: "v_check", indexedAt: landed.indexedAt });
+    });
+
+    it("never writes an entry back that was removed after it was read", async () => {
+      const store = new MemorySearchIndex().storeFor(ctxA);
+      const { embed } = fakeEmbed();
+      await indexSource(ctxA, subject, { store, embed, granted: true });
+      const read = (await store.getManifest("subject:sub_1"))!;
+      await store.removeSource("subject:sub_1");
+      await indexSource(ctxA, subject, { store, embed, granted: true, prev: read, version: "v_check" });
+      expect(await store.getManifest("subject:sub_1")).toBeNull();
     });
 
     it("counts a record's parts only when it has them, so no version kept before moves", () => {

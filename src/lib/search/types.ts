@@ -277,8 +277,13 @@ export interface SearchStore {
   listManifests(): Promise<SearchManifest[]>;
   /** Replace a record's chunks (and drop chunks past the new count), then its manifest. */
   putSource(manifest: StoredSearchManifest, chunks: SearchChunkDoc[], previousChunks: number): Promise<void>;
-  /** Rewrite only a manifest (its version moved but the text didn't). */
+  /** Rewrite only a manifest, whole. */
   putManifest(manifest: StoredSearchManifest): Promise<void>;
+  /**
+   * Merge a version, and when, into a manifest as it is now (its text didn't change): never the
+   * rest, so a write landed since it was read keeps its hash and chunks. Nothing when it is gone.
+   */
+  stampManifest(sourceKey: string, fields: { version: string; indexedAt?: string }): Promise<void>;
   removeSource(sourceKey: string): Promise<void>;
   /**
    * Rewrite a record's status on its chunks and manifest, with no embedding (null: take it off).

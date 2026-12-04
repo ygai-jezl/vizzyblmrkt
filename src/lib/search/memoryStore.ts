@@ -72,6 +72,10 @@ export class MemorySearchIndex {
       async putManifest(manifest) {
         manifests().set(manifest.sourceKey, { ...manifest });
       },
+      async stampManifest(sourceKey, fields) {
+        const m = manifests().get(sourceKey);
+        if (m) manifests().set(sourceKey, { ...m, ...fields });
+      },
       async setStatus(sourceKey, status) {
         const m = manifests().get(sourceKey);
         if (!m) return;

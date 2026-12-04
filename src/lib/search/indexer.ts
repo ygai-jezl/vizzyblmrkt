@@ -161,16 +161,10 @@ async function indexMany(ctx: Ctx, items: IndexItem[], deps: IndexDeps, wantVect
         if (moved) await store.setStatus(sourceKey, status);
         // The manifest follows: the version, and, when the status moved, when. A check that read
         // the record before this write then leaves it alone (sweep.ts), and one that reads it
-        // after finds its version unchanged.
+        // after finds its version unchanged. Only those fields, merged into the entry as it is
+        // now: `prev` was read moments ago, and a save landed since keeps its text and chunks.
         if (moved || prev.version !== version) {
-          const { status: _was, ...rest } = prev;
-          await store.putManifest({
-            ...rest,
-            kind,
-            version,
-            ...(moved ? { indexedAt: (deps.now ?? (() => new Date()))().toISOString() } : {}),
-            ...(status ? { status } : {}),
-          });
+          await store.stampManifest(sourceKey, { version, ...(moved ? { indexedAt: (deps.now ?? (() => new Date()))().toISOString() } : {}) });
         }
         out[i] = { outcome: "unchanged", vector: wantVectors ? await store.vectorOf(sourceKey).catch(() => null) : null };
         continue;

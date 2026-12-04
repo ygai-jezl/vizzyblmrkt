@@ -97,6 +97,11 @@ export function familyResumeFrom(data: Record<string, unknown> | undefined, tena
   return { resumes: Math.max(0, Math.floor(data.resumes)), at: typeof data.at === "string" ? data.at : "" };
 }
 
+/** Firestore's answer to an update of a document that isn't there (gRPC NOT_FOUND). */
+function isNotFound(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { code?: unknown }).code === 5;
+}
+
 function onEmulator(): boolean {
   return Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 }
@@ -291,6 +296,15 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
 
     async putManifest(manifest) {
       await (await sources()).doc(searchManifestId(manifest.sourceKey)).set({ ...manifest, tenantId });
+    },
+
+    async stampManifest(sourceKey, fields) {
+      // update(), not set(): only these fields, and never a manifest made again once it is gone.
+      try {
+        await (await sources()).doc(searchManifestId(sourceKey)).update({ version: fields.version, ...(fields.indexedAt ? { indexedAt: fields.indexedAt } : {}) });
+      } catch (err) {
+        if (!isNotFound(err)) throw err;
+      }
     },
 
     async setStatus(sourceKey, status) {

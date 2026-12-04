@@ -28,7 +28,7 @@ import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, wat
  * The world runs through the pure layer, as the lane would: observeCopy records this copy on a lane
  * run with the switches the due task names (or doesn't, for a run whose copy write failed), its
  * transaction applied at once, lineCopyOf turns it into the line's view (from no
- * document at all when the copy read failed too), readsFor below asks GitHub what planTask and
+ * document at all when it was lost; a read whose copy read fails reads nothing), readsFor below asks GitHub what planTask and
  * readFromGitHub would (with a failure at a chosen call), and nextDelivery works out the line,
  * written back as recordWorkDelivery would: on the task as it is when the write lands.
  *
@@ -73,8 +73,7 @@ import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, wat
  *   the measure's check to the day it went on plus the measure's 30 days, 08:00 London, worked out
  *   here and not by the line, unless the task isn't Done, the check is a person's, due already or
  *   later than that: (b), or (c) in a sequence with no gap. A read with no copy document at all
- *   (its copy read failed, or the document was lost and no run has recorded the copy since) can't
- *   tell a gap from none, so it is held to (a) and (c) but no row is asked of it; a copy that starts
+ *   (the document was lost and no run has recorded the copy since) can't tell a gap from none, so it is held to (a) and (c) but no row is asked of it; a copy that starts
  *   afresh after its document was lost can't either, so the lane comes back with it and nothing
  *   read before is clean. An Off for users asked for is one the oracle saw: its count reading a
  *   switch named then and now as no longer on, or a compare from the world saying not yet for code
@@ -165,7 +164,7 @@ import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, wat
  *   few requests left, which holds the reads after it; one where every read fails at its token, or
  *   the installation refuses them all; a run that leaves the task (fair shares or the deadline) but
  *   records this copy; a run whose copy write fails; a run whose copy write went through but
- *   answered with an error and whose second read of the document failed, so it reads no document
+ *   answered with an error and whose second read of the document failed, so it reads no task
  *   (the lane's catch reads the document again, and one it reads is the same as a run); Check now (no copy
  *   write, refused while GitHub asked to slow down), whose read stops at a 5xx, slow_down, its own 8
  *   second deadline or a compare 5xx where the setup says; Check now just as a lane run starts,
@@ -174,16 +173,16 @@ import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, wat
  *   GitHub (or none) between their reads, landing only as readsFit says (the lane's own test), and
  *   a lane run whose write went through but answered with an error, so its transaction runs again
  *   on the line it wrote; where the setup says, a person's edit to the task (a link, a switch named,
- *   its Done) between a lane run's reads and its write; a run whose copy read and write both fail, reading no
- *   copy document at all; this copy's document lost (deleted, unreadable or another backend), so
+ *   its Done) between a lane run's reads and its write; in the walks, a run whose copy read and write
+ *   both fail and Check now whose copy read fails, each reading nothing; this copy's document lost (deleted, unreadable or another backend), so
  *   the next run starts afresh (once a sequence, never last); and a gap of three days with no lane
  *   run, or, where the setup says, a pause just under BASELINE_GAP_MS that a run soon after keeps
  *   within the day and the events after it may take over (one or two a sequence, never last). A
- *   read with no copy document and a lost document come before any gap too: they can't tell a gap
- *   from none either way. A fault no read reaches is the same as a full run and is pruned. Every
+ *   lost document, and Check now with none, come before any gap too: they can't tell a gap from none
+ *   either way. A fault no read reaches is the same as a full run and is pruned. Every
  *   sequence ends in a read. Reads that write the same line as another are taken once: a run whose
  *   copy write fails reads as Check now does, so it comes only where Check now is refused; Check
- *   now overlapping a run, and a run whose record went through but reads no document, only where
+ *   now overlapping a run, and a run whose record went through but reads no task, only where
  *   the run's record changes this copy; and as the last read, no 304 run or that run, and with
  *   one pull request linked a 5xx standing for slow_down, the deadline, no access and a 404 at the
  *   same call. The walks take every event.
@@ -478,11 +477,11 @@ function label(e: Ev, w: World): string {
     case "copyFail":
       return `lane run whose copy write fails${faultWords(e.fault ?? null)}`;
     case "unsure":
-      return "lane run whose copy write went through but answered with an error, and whose second read of this copy failed (it reads no document)";
+      return "lane run whose copy write went through but answered with an error, and whose second read of this copy failed (it reads no task)";
     case "lost":
-      return "lane run whose copy read and write both fail";
+      return "lane run whose copy read and write both fail (it reads no task)";
     case "checkNow":
-      return `${e.lost ? "Check now whose copy read fails" : "Check now"}${e.before ? ` served by an instance still on ${COMMIT_NAMES[w.before ?? 0]}` : ""}${faultWords(e.fault ?? null)}`;
+      return `${e.lost ? "Check now whose copy read fails (it reads nothing)" : "Check now"}${e.before ? ` served by an instance still on ${COMMIT_NAMES[w.before ?? 0]}` : ""}${faultWords(e.fault ?? null)}`;
     case "overlap":
       return "Check now as a lane run starts";
     case "race":
@@ -2153,11 +2152,12 @@ function step(s0: State, e: Ev, fam: Family): Outcome | null {
     rc = recordedRead(st, at, build);
   } else if (e.t === "unsure") {
     // Its copy write went through but answered with an error, and the lane's catch read the
-    // document again and failed: the document holds what the run recorded, while the run reads none.
+    // document again and failed: the document holds what the run recorded, and the run reads no
+    // task, as no run recorded a copy it could read.
     const before = st;
     st = recordRun({ ...st, tags: plus(st.tags, TAG_UNSURE) }, at, problems);
     if (before.phase === "inGap") reach("(a) a run whose copy write went through but answered with an error, at the lane's return");
-    rc = copyRead(st, at, null, problems);
+    return { next: st, problems };
   } else if (e.t === "checkNow" && e.before) {
     // Check now served by an instance still on the build before: it reads this copy's document, and
     // a switch the document doesn't keep from that build's list and values.
@@ -2167,8 +2167,10 @@ function step(s0: State, e: Ev, fam: Family): Outcome | null {
     st = { ...st, tags: plus(st.tags, TAG_BLIP_NOW), swOff };
     rc = copyRead(st, at, st.copy, problems, build);
   } else {
-    if (readFailed) st = { ...st, tags: plus(st.tags, "a copy read that failed") };
-    rc = copyRead(st, at, readFailed ? null : st.copy, problems);
+    // A copy read that fails reads nothing: the lane's run (its copy write failing too) reads no
+    // task, and Check now answers with the line as it is.
+    if (readFailed) return { next: { ...st, tags: plus(st.tags, "a copy read that failed") }, problems };
+    rc = copyRead(st, at, st.copy, problems);
   }
   if (e.t === "left") return { next: st, problems };
 
@@ -2290,7 +2292,7 @@ const SETUPS: Setup[] = [
   { name: "#118 On for users observed and unlinkable, #119 merged in this copy and not linked, S1 on", family: two([S1], [0, 1]), world: world([open(), mergedBefore()], [true, false], { [S1]: true }, [[1]]), events: [RUN, { t: "merge", pr: 0, checks: "passing" }, { t: "deploy" }, RUN, RUN], depth: 5, maxGaps: 1, faults: ONE_FAULT },
   // Rollbacks that take #119 out during a gap and #118 out after it: code seen leaving while another pull request is still a baseline.
   { name: "#118 and #119 in this copy (C3), C2 holds #118 only, C1 neither, no switch", family: two([], []), world: world([mergedBefore(), mergedBefore()], [true, true], {}, [[], [0], [0, 1]]), events: [RUN, RUN], depth: 6, maxGaps: 1, faults: [{ stage: "compare", kind: "error" }] },
-  // A rollback during a gap that takes the code out, read back by the lane's first run, Check now overlapping it, or a run whose record went through but reads no document.
+  // A rollback during a gap that takes the code out, read back by the lane's first run, Check now overlapping it, or a run whose record went through but reads no task.
   { name: "#118 On for users as a baseline in C2, C1 without it, S1 on", family: one([S1]), world: world([mergedBefore()], [true], { [S1]: true }, [[], [0]]), events: [RUN, RUN], depth: 5, maxGaps: 1, faults: SOME_FAULTS },
   // The task leaves Done and reaches it again; measures' checks the line never moves.
   { name: "#118 in this copy, S1 off, the task may leave Done and reach it again", family: { ...one([S1]), status: true, edits: true }, world: IN_COPY_S1_OFF(), events: [RUN, RUN], depth: 5, maxGaps: 1, faults: ONE_FAULT },
@@ -2481,18 +2483,17 @@ function eventsFor(s: State, setup: Setup, left: number): Ev[] {
   const fam = setup.family;
   const out: Ev[] = [];
   const linked = linkedOf(s.world, fam);
-  // A copy read that fails can come at any time: before a gap it can't tell a gap from none either,
-  // as its copy reads no document and comes back with resumedAt now. A run whose copy write fails
+  // A copy read that fails reads nothing, so only the walks take it. A run whose copy write fails
   // reads as Check now does, so the enumeration takes it only where Check now is refused (the walks
   // take both). As the last read, a run GitHub answers with 304s writes what a full run does and a
-  // run whose record went through but reads no document what one whose copy read and write fail does:
-  // only what they leave for a later read differs, so the enumeration takes them only before one.
+  // run whose record went through but reads no task only records this copy: only what they leave
+  // for a later read differs, so the enumeration takes them only before one.
   const leaf = left === 1 && !setup.walk;
-  const reads: Ev[] = [RUN, { t: "checkNow" }, { t: "lost" }];
+  const reads: Ev[] = [RUN, { t: "checkNow" }];
   if (!leaf) reads.push({ t: "run", fault: null, etags: true });
   if (setup.walk || refused(s, s.now + RUN_MS)) reads.push({ t: "copyFail" });
   if (recordMoves(s)) reads.push({ t: "overlap" }, ...(leaf ? [] : [{ t: "unsure" as const }]));
-  if (setup.walk) reads.push({ t: "checkNow", lost: true });
+  if (setup.walk) reads.push({ t: "checkNow", lost: true }, { t: "lost" });
   if (fam.races) {
     for (const x of githubEvents(s, fam)) reads.push({ t: "race", x });
     reads.push({ t: "retry" });

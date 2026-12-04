@@ -176,12 +176,14 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    compared with each commit whatever its age, so after a gap it is seen whole again and its moves
    write rows. The lane comes back with any read whose copy can't show the lane
    ran within the last day: its first run after it stopped for more than a day (the switch off, or
-   a rollback), a read with no copy document at all (the first run ever, a document lost,
-   unreadable or under another backend's id, or a copy read that failed), and a Check now or a run
-   that couldn't record the copy while the document is more than a day old (Check now that read the
-   document just before the first run back recorded it, too). A run whose copy write answered with
-   an error reads the document again, as the write left it or found it (none, if that read fails
-   too), so it never reads a count its own record moved on from. A read the lane comes back with is
+   a rollback), a read with no copy document at all (the first run ever, or a document lost or
+   under another backend's id), and a Check now or a run that couldn't record the copy while the
+   document is more than a day old (Check now that read the document just before the first run back
+   recorded it, too). A run whose copy write answered with an error reads the document again, as
+   the write left it or found it, so it never reads a count its own record moved on from. A read
+   that can't read the document at all writes nothing from no copy any run recorded: a run that can
+   neither record this copy nor read it reads no task, and every task stays due, and Check now whose
+   copy read fails answers with the line as it is, with no GitHub call. A read the lane comes back with is
    its `resumedAt` (`delivery_copy.resumedAt` once a run records it), so it moves from no base, and
    it reads this copy as that return counts it: the build's commit and switches as they are, never
    the document's count from before the gap. So what it sees whole was seen against what the lane
@@ -311,12 +313,14 @@ copy's own repo, with the build's repo as the fallback.
   after a gap it writes no rows until a compare answers, asked again an hour on and then once a
   day. Nor is one past its watch whose code isn't here and was last compared with another commit
   than this copy's: it waits no longer, and stays at Merged.
-- A read with no copy document (its copy read failed, or the document was lost and no run has
-  written it again) writes no row and moves no check, even for a move made while the lane ran: it
-  can't tell a gap from none. It reads this copy's commit and switches from the build as they are,
-  not counted on two readings, so during a rollout the runs after it may write the code leaving
-  this copy and coming back as the count catches up. What it compared holds for the build's commit
-  only, so it never makes On for users for the commit the count names.
+- Check now with no copy document (the document lost, or never written, and no run has recorded
+  it since) writes no row and moves no check, even for a move made while the lane ran: it can't
+  tell a gap from none. It reads this copy's commit and switches from the build as they are, not
+  counted on two readings; the run that records the document again comes back later than it, so
+  nothing it read is a base. What it compared holds for the build's commit only, so it never makes
+  On for users for the commit the count names. A copy read that fails reads nothing: the lane's
+  run (when it can't record this copy either) reads no task, and Check now answers with the line
+  as it is, so an outage of the control database stops the line until it is back.
 - A copy document lost while the lane runs (deleted, unreadable, or a new backend id) starts the
   lane afresh: the run that writes it again moves from no base, as after a gap.
 - A stale or missing `.build-commit` stops the line at Merged or shows an old commit; each build

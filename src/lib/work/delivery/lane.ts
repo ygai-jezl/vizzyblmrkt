@@ -56,7 +56,8 @@ import { checksDue, compareDue, DELIVERY_CADENCE, isOwnPr, nextDelivery, pullDue
  *    tasks whose pull request in this copy's own repo the line has read through the brand's own App,
  *    at most 50 an organisation a run (each name kept 30 days from when a task last asked about it,
  *    and never in place of one a task asked about since). A record that answers with an error may
- *    have gone through, so the run reads the document again and reads this copy as it holds it then.
+ *    have gone through, so the run reads the document again and reads this copy as it holds it then;
+ *    a run that can't read it either reads no task, and every task stays due.
  * 6. Each pull request's connection: the task's brand, or for a whole business task the brand it was
  *    added from, then its organisation's brands. A brand is used only when its Work is kept under
  *    the task's organisation (brandWorkHome), it isn't suspended, and its GitHub App connection's
@@ -172,8 +173,8 @@ export function switchHeldBack(name: string): boolean {
 /**
  * This copy as the line reads it: the counted commit and switch readings, and the live build values
  * for anything not counted yet. A read whose copy can't show the lane ran within the day
- * (laneStopped: no document, as when the copy read and its write both failed or the document was
- * lost, or one the lane last wrote more than a day ago, as for Check now before the lane's first run
+ * (laneStopped: no document, never written or lost, or one the lane last wrote more than a day ago,
+ * as for Check now before the lane's first run
  * back, Check now that read the document just before that run recorded it, or a run whose copy
  * write failed and whose second read finds the document as it was) reads as that first run back:
  * its resumedAt is now, so every pull request not seen whole since reads as a baseline, and it reads
@@ -734,8 +735,20 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   } catch (err) {
     console.warn(`[delivery] copy not recorded: ${err instanceof Error ? err.message.slice(0, 120) : "error"}`);
     // A write that answered with an error may have gone through: read the document again, so the run
-    // reads this copy as the document holds it (none, if that read fails too, is the lane coming back).
-    run.copy = lineCopyOf(await readDeliveryCopy(copyId, deps.controlDb).catch(() => null), facts, now, deps.readEnv, deps.heldBack);
+    // reads this copy as the document holds it. A run that can't read it either reads no task: it
+    // can't tell what the next run will count, and a reading of the build's commit and switches with
+    // a return no run recorded would be a base the next run moves from with the document's older
+    // count. Every task stays due, so the next run reads it first.
+    const again = await readDeliveryCopy(copyId, deps.controlDb).then(
+      (copy) => ({ copy }),
+      () => null,
+    );
+    if (!again) {
+      console.warn("[delivery] copy not read: no task read this run");
+      result.deferred = due.length;
+      return result;
+    }
+    run.copy = lineCopyOf(again.copy, facts, now, deps.readEnv, deps.heldBack);
   }
 
   // Plan every due task, then read them by installation: 4 at once, one call at a time within each.
@@ -802,7 +815,14 @@ export async function readTaskNow(task: WorkTask, opts: { deadlineMs: number; to
   const clock = deps.clock ?? Date.now;
   const facts = deps.facts ?? buildFacts();
   const app = deps.app === undefined ? githubAppConfig() : deps.app;
-  const copy = await readDeliveryCopy(deps.copyId ?? copyDocId(), deps.controlDb).catch(() => null);
+  // A copy read that fails reads nothing: Check now answers with the line as it is, and the lane
+  // reads the task on its own (as when the lane can't read or record this copy).
+  const read = await readDeliveryCopy(deps.copyId ?? copyDocId(), deps.controlDb).then(
+    (copy) => ({ copy }),
+    () => null,
+  );
+  if (!read) return { recorded: null, result: emptyLaneResult() };
+  const copy = read.copy;
   const run = newReadRun({
     stores: { regionDb: deps.regionDb, controlDb: deps.controlDb },
     app,

@@ -623,7 +623,34 @@ describe("a run", () => {
     expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toEqual(["merged", "checks", "in_this_copy", "on_for_users"]);
   });
 
-  it("reads as a baseline when it can neither read nor record the copy, and when Check now can't read it", async () => {
+  it("reads no task when it can neither record this copy nor read it, so a rollout's build is never read ahead of the count", async () => {
+    const COPY2 = "d".repeat(40);
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    gh.compare = (_base, head) => ({ status: head === COPY2 ? "ahead" : "diverged", ahead_by: 1, behind_by: head === COPY2 ? 0 : 1 });
+    const t = await addTask();
+    await lane();
+    const at = (k: number) => new Date(NOW.getTime() + k * 10 * 60_000);
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    await lane({ now: () => at(1) });
+    expect(stored(t).delivery).toMatchObject({ step: "merged", prs: [{ here: { state: "not_yet", comparedWith: COPY } }] });
+    // COPY2 rolls out with 118 in it. Its first run, and Check now on it, can't read this copy's
+    // document or record it (an id the store refuses fails both, as an outage would): nothing is read or written.
+    const rolled = { ...FACTS, commit: COPY2 };
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    gh.calls = [];
+    const now = await readTaskNow({ ...stored(t), id: t.id }, { deadlineMs: Date.now() + 8_000, tool: "check_now" }, deps({ now: () => at(2), facts: rolled, copyId: "Not a backend id" }));
+    expect(now.recorded).toBeNull();
+    await lane({ now: () => at(2), facts: rolled, copyId: "Not a backend id" });
+    expect(repoCalls()).toEqual([]);
+    expect(stored(t).delivery).toMatchObject({ step: "merged", prs: [{ here: { state: "not_yet", comparedWith: COPY } }] });
+    // The next runs count COPY2 on its second reading: the code comes into this copy once, and never leaves.
+    await lane({ now: () => at(3), facts: rolled });
+    await lane({ now: () => at(4), facts: rolled });
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", prs: [{ here: { state: "here", comparedWith: COPY2 } }] });
+    expect(dbs.us.dump(WORK_LOG).filter((x) => x.kind === "delivery").map((x) => x.moment)).toEqual(["merged", "checks", "in_this_copy", "on_for_users"]);
+  });
+
+  it("reads nothing when it can neither read nor record the copy, nor Check now when it can't read it, and the first run back reads a baseline", async () => {
     const check = { kind: "date" as const, at: "2026-12-09T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: T_CREATE, which: "first" as const, counted: null };
     const t = await addTask({
       typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }],
@@ -640,10 +667,13 @@ describe("a run", () => {
     const back = new Date(NOW.getTime() + 3 * 24 * 3_600_000);
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const failing = "Not a backend id";
+    const before = stored(t).delivery;
+    gh.calls = [];
     const r = await readTaskNow({ ...stored(t), id: t.id }, { deadlineMs: Date.now() + 8_000, tool: "check_now" }, deps({ now: () => back, copyId: failing }));
-    expect(r.recorded).toMatchObject({ ok: true });
-    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    expect(r.recorded).toBeNull();
     await lane({ now: () => new Date(back.getTime() + 5 * 60_000), copyId: failing });
+    expect(repoCalls()).toEqual([]);
+    expect(stored(t).delivery).toEqual(before);
     expect(control.raw("delivery_copy", "local")).toMatchObject({ laneRanAt: NOW.toISOString() });
     // The lane's first run back it records, and the next, keep it a baseline.
     await lane({ now: () => new Date(back.getTime() + 15 * 60_000) });

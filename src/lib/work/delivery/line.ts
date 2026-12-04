@@ -52,11 +52,12 @@ import {
  * - Evidence, one rule: a move is evidence only from a base, a reading seen whole since the lane
  *   last came back. The lane comes back (resumedAt) with any read whose copy can't show the lane ran
  *   within the last day (copy.ts laneStopped): its first run after it stopped for more than a day
- *   (the switch off, or a rollback), a run or Check now with no copy document (never written, lost,
- *   unreadable, or its read failed), and Check now or a run that couldn't record the copy while the
- *   document is more than a day old (Check now that read it just before the first run back recorded
- *   it, too). A run whose copy write answered with an error reads the document again, as the write
- *   left it or found it, so it never reads a count its own record moved on from. A read the lane
+ *   (the switch off, or a rollback), a run or Check now with no copy document (never written, or
+ *   lost), and Check now or a run that couldn't record the copy while the document is more than a
+ *   day old (Check now that read it just before the first run back recorded it, too). A run whose
+ *   copy write answered with an error reads the document again, as the write left it or found it,
+ *   so it never reads a count its own record moved on from, and a read that can't read the document
+ *   at all reads no task (lane.ts), as no run recorded the copy it would read. A read the lane
  *   comes back with is resumedAt itself, so it moves from no base, and it reads this copy as that
  *   return counts it: the build's commit and switches as they are, never the document's count from
  *   before the gap.

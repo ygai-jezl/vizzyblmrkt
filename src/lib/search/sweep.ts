@@ -270,11 +270,12 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
  * on their turn go first, since they get one turn in 6 hours; the rest take turns as before.
  *
  * Whether this is a check, and whose family turn it is, are judged at `startedMs`, when the tick
- * began, so a tick whose earlier jobs ran long keeps its slot. A family turn that runs out of time,
- * or that time ran out before, is noted on the brand's index (FamilyResume) and carried on at its
- * next check, first, for up to FAMILY_RESUMES checks in a row; each one is logged as a WARNING with
- * counts only (SEARCH_FAMILY_PARTIAL). With the family switch on, every brand's note is read once
- * a check.
+ * began, so a tick whose earlier jobs ran long keeps its slot. A family turn that runs out of time
+ * with records of the family left, or that time ran out before, is noted on the brand's index
+ * (FamilyResume) and carried on at a later check, for up to FAMILY_RESUMES checks in a row: one
+ * carried turn a check, the carried brands taking turns, after every other brand with the time they
+ * leave. Each is logged as a WARNING with counts only (SEARCH_FAMILY_PARTIAL). With the family
+ * switch on, every brand's note is read once a check.
  */
 export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: number }, deps: SweepsDeps = {}): Promise<SearchTickResult> {
   const result: SearchTickResult = { swept: 0, indexed: 0, removed: 0, failed: 0, scanned: false, notReached: 0, unfinished: [] };
@@ -299,19 +300,33 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
     }
   };
   const notes = family ? await mapLimit(tenants, RESUME_READS, noteOf) : tenants.map(() => ({ resume: null, had: false }));
-  const plans = tenants.flatMap((t, i) => {
+  const all = tenants.flatMap((t, i) => {
     const granted = tenantMayUse(t, "brand_search");
     const ownTurn = isFamilyTurn(t.id, now);
     const { resume, had } = notes[i] ?? { resume: null, had: false };
-    const turn = family && (ownTurn || resume !== null);
+    const onTurn = family && ownTurn;
+    const carried = family && !ownTurn && resume !== null;
     // Without brand_search, only the family, only on its turn (or its turn carried on).
-    if (!granted && !turn) return [];
+    if (!granted && !onTurn && !carried) return [];
     // People kinds (voice chats) on the brand's own turn, whatever the family switch says.
-    return [{ t, turn, resume, had, familyOnly: !granted, peopleNow: ownTurn }];
+    return [{ t, granted, onTurn, carried, resume, had, familyOnly: !granted, peopleNow: ownTurn }];
   });
-  const offset = plans.length ? Math.floor(now / (TICK_MS * SWEEP_EVERY)) % plans.length : 0;
-  const rotated = [...plans.slice(offset), ...plans.slice(0, offset)];
-  const ordered = [...rotated.filter((p) => p.turn), ...rotated.filter((p) => !p.turn)];
+  const checkNo = Math.floor(now / (TICK_MS * SWEEP_EVERY));
+  const offset = all.length ? checkNo % all.length : 0;
+  const rotated = [...all.slice(offset), ...all.slice(0, offset)];
+  // At most one turn carried on a check, the carried brands taking turns, and it runs after every
+  // other brand with the time they leave: a carry never takes a check from another brand. The
+  // others wait, their notes kept (a note lapses after NOTE_LIFE_MS). Brands on their own turn
+  // still go first, since they get one turn in 6 hours.
+  const carried = rotated.filter((p) => p.carried);
+  const pick = carried.length ? carried[checkNo % carried.length]! : null;
+  const plans = rotated.map((p) => ({ ...p, turn: p.onTurn || p === pick }));
+  const ordered = [
+    ...plans.filter((p) => p.onTurn),
+    // Brands checked as every check checks them, a carried one not picked among them when it has brand_search.
+    ...plans.filter((p) => !p.onTurn && !p.turn && p.granted),
+    ...plans.filter((p) => !p.onTurn && p.turn),
+  ];
 
   // After a family turn: carry it on at the next check when time ran out (up to FAMILY_RESUMES in a
   // row), else take away any note. Never throws: a note not kept leaves the brand to its own turn.

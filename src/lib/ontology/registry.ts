@@ -1915,6 +1915,30 @@ export const ONTOLOGY: readonly OntologyType[] = [
     madeBy: ["raise_write", "deck_outline", "canvas.raise_deck"],
   },
   {
+    id: "raise_update",
+    name: "Investor update",
+    description:
+      "A monthly update for the people on the brand's private updates list, one record per update beside the brand's decks: a subject, an opening, up to six number blocks (each with its source and date, and the same number in the last update sent), and three short lists: what went well, what's hard and how readers could help. Sending keeps the email as it went (with no person's address in it), its numbers and how many people it was for, and a sent update never changes. The list itself is a link only launch whose people confirm by email.",
+    place: "company",
+    status: "built",
+    home: "brand",
+    personal: "team",
+    stores: [regional("raise_docs", "kind \"update\" beside the decks, at most 60 per brand; `createdBy`, `updatedBy` and `sent.by` hold user ids; the kept email has \"#\" where each person's unsubscribe link was")],
+    links: [
+      { to: "idea", via: "the updates list: one launch marked raiseUpdates, link only and Just a list, whose sign-ups are the readers", many: false },
+      { to: "data_connection", via: "connectionId on a tool's number block, which a refresh reads again and no other", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [brandPath("deleteUpdate", "src/lib/raise/updates/store.ts", "an admin deletes a draft on its page")],
+      gaps: ["no path deletes a whole brand and everything it holds", "a sent update is kept, as what its readers were told"],
+    },
+    export: { paths: [{ fn: "readUpdate", file: "src/lib/raise/updates/store.ts", trigger: "member", when: "anyone on the team opens the update on its page" }] },
+    search: { none: "a short monthly email read whole on its page and by Vizzy, not searched" },
+    numbers: { meanings: [...MEASURE_KEYS], tool: "get_raise_update" },
+    madeBy: ["raise_write", "canvas.raise_update"],
+  },
+  {
     id: "next_action_card",
     name: "Your next action",
     description:

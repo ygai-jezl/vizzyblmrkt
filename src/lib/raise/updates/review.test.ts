@@ -4,12 +4,12 @@ import type { EmailJob } from "@/lib/types/emailJob";
 import type { Tenant } from "@/lib/types/tenant";
 import { metricReader } from "@/lib/raise/docs/metrics";
 import { ACME, NOW, block, weeksOf } from "@/lib/raise/docs/testing/fixtures";
-import { saveFromRequest, withCurrentComparisons } from "./adminApi";
+import { saveFromRequest, viewOf } from "./adminApi";
 import { figuresIn, termsIn, updateChecks } from "./checks";
 import { wordsFromAnswer } from "./draft";
 import { lockedListFields, listLaunch, setUpList } from "./list";
 import { comparisonsCurrent, draftNumbers, refreshNumbers, updateRequestOf } from "./numbers";
-import { fromLine, personalCopy, processRaiseUpdateJob, sendUpdate } from "./send";
+import { fromLine, personalCopy, previewHash, processRaiseUpdateJob, sendUpdate } from "./send";
 import { createUpdate, deleteUpdate, listAllUpdates, markSent, readUpdate, saveUpdate, type NewUpdate } from "./store";
 import { UNSUBSCRIBE_PLACEHOLDER, type RaiseUpdate, type Sent } from "./types";
 
@@ -60,13 +60,21 @@ describe("1. comparisons are always with the update sent last", () => {
     await sentUpdate("2026-11", 6200, "2026-12-02T00:00:00.000Z");
     const { list } = await setUpList(ACME, "Acme", { db, now: NOW });
     person("su_ann", list.id);
-    const refused = await sendUpdate(ACME, draft.id, { baseVersion: 1, by: "usr_admin" }, { db, loadTenant: async () => tenant });
+    const deps = { db, loadTenant: async () => tenant, limited: async () => false };
+    const refused = await sendUpdate(ACME, draft.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, draft, deps))! }, deps);
     expect(refused).toEqual({ ok: false, status: 409, error: "comparisons_changed" });
     expect(db.dump("email_jobs")).toEqual([]);
-    const opened = await withCurrentComparisons(ACME, draft, { db });
-    expect(opened.numbers[0]!.was).toEqual({ value: 6200, display: "$6,200", month: "2026-11" });
-    expect(opened.version).toBe(2);
-    expect((await sendUpdate(ACME, draft.id, { baseVersion: 2, by: "usr_admin" }, { db, loadTenant: async () => tenant })).ok).toBe(true);
+    // Opening shows the new comparison and writes nothing.
+    const view = await viewOf(ACME, draft, deps);
+    expect(view.update.numbers[0]!.was).toEqual({ value: 6200, display: "$6,200", month: "2026-11" });
+    expect(view.comparisonsStale).toBe(true);
+    expect((await readUpdate(ACME, draft.id, { db }))!).toMatchObject({ version: 1, numbers: [{ was: { month: "2026-10" } }] });
+    // A save keeps it; then Send goes.
+    expect((await saveFromRequest(ACME, draft.id, { baseVersion: 1, text: { title: draft.title, intro: draft.intro, wins: [], hard: [], help: [] } }, deps)).status).toBe(200);
+    const saved = (await readUpdate(ACME, draft.id, { db }))!;
+    expect(saved.version).toBe(2);
+    expect((await viewOf(ACME, saved, deps)).comparisonsStale).toBe(false);
+    expect((await sendUpdate(ACME, draft.id, { baseVersion: 2, by: "usr_admin", hash: (await previewHash(ACME, saved, deps))! }, deps)).ok).toBe(true);
   });
 
   it("a save of the words alone brings stale comparisons up to date", async () => {
@@ -88,7 +96,7 @@ describe("2. the From line sent is the one shown", () => {
     const { list } = await setUpList(ACME, "Acme", { db, now: NOW });
     person("su_ann", list.id);
     const u = await made();
-    const r = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, { db, loadTenant: async () => tenant });
+    const r = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, { db, loadTenant: async () => tenant }))! }, { db, loadTenant: async () => tenant });
     expect(r.ok).toBe(true);
     const send = vi.fn(async () => ({ sent: true, provider: "mandrill" }) as never);
     const job = { ...db.dump("email_jobs")[0]!, id: `raise_update:${u.id}:su_ann` } as unknown as EmailJob;
@@ -138,7 +146,7 @@ describe("9. and 10. the frozen email goes to exactly the frozen people", () => 
     person("su_ann", list.id);
     person("su_bo", list.id);
     const u = await made();
-    const r = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, { db, loadTenant: async () => tenant });
+    const r = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, { db, loadTenant: async () => tenant }))! }, { db, loadTenant: async () => tenant });
     expect(r.ok).toBe(true);
     const stored = (await readUpdate(ACME, u.id, { db }))!;
     expect(stored.sent!.to).toEqual(["su_ann", "su_bo"]);
@@ -149,10 +157,10 @@ describe("9. and 10. the frozen email goes to exactly the frozen people", () => 
     // A send stopped part way: only one of the two was queued.
     const raw = db.raw("raise_docs", u.id)!;
     db.seed("raise_docs", u.id, { ...raw, sent: { ...(raw.sent as Record<string, unknown>), queued: 1 } });
-    const finish = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, { db, loadTenant: async () => tenant });
+    const finish = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, { db, loadTenant: async () => tenant }))! }, { db, loadTenant: async () => tenant });
     expect(finish).toMatchObject({ ok: true, value: { queued: 2 } });
     expect(db.dump("email_jobs").map((j) => (j.payload as { signupId: string }).signupId).sort()).toEqual(["su_ann", "su_bo"]);
-    expect(await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, { db, loadTenant: async () => tenant })).toEqual({ ok: false, status: 409, error: "already_sent" });
+    expect(await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, { db, loadTenant: async () => tenant }))! }, { db, loadTenant: async () => tenant })).toEqual({ ok: false, status: 409, error: "already_sent" });
     // A job for someone not frozen sends nothing.
     const send = vi.fn(async () => ({ sent: true, provider: "mandrill" }) as never);
     await processRaiseUpdateJob(ACME, { id: "j", campaignId: list.id, payload: { updateId: u.id, signupId: "su_cy" } } as unknown as EmailJob, db, { send });
@@ -163,7 +171,7 @@ describe("9. and 10. the frozen email goes to exactly the frozen people", () => 
     const { list } = await setUpList(ACME, "Acme", { db, now: NOW });
     person("su_ann", list.id);
     const u = await made();
-    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, { db, loadTenant: async () => tenant });
+    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, { db, loadTenant: async () => tenant }))! }, { db, loadTenant: async () => tenant });
     const kept = (await readUpdate(ACME, u.id, { db }))!.sent!;
     const send = vi.fn(async () => ({ sent: true, provider: "mandrill" }) as never);
     const j = db.dump("email_jobs")[0]!;

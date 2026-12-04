@@ -21,7 +21,7 @@ import { draftUpdate, type UpdateDraftDeps } from "./draft";
 import { isRaiseUpdatesEnabled } from "./flags";
 import { findList, listPageUrl, listPeople, setUpList } from "./list";
 import { comparisonsCurrent, refreshNumbers, withWas } from "./numbers";
-import { brandOf, fromLine, sendState, sendTestUpdate, sendUpdate, type SendDeps } from "./send";
+import { brandOf, fromLine, sendCopy, sendState, sendTestUpdate, sendUpdate, type SendDeps } from "./send";
 import { deleteUpdate, lastSentOf, listAllUpdates, readUpdate, saveUpdate, summaryOf, type UpdateResult, type UpdateStoreDeps } from "./store";
 import { RAISE_UPDATE_LIMITS as L, type RaiseUpdate, type RaiseUpdateSummary, type UpdateNumber } from "./types";
 
@@ -82,7 +82,7 @@ const loadTenantOf = (deps: UpdatesApiDeps) => (id: string) => (deps.loadTenant 
 // ----- The overview ------------------------------------------------------------------------------
 
 export interface UpdatesOverview {
-  list: { id: string; url: string; confirmed: number; waiting: number; unsubscribed: number } | null;
+  list: { id: string; url: string; confirmed: number; waiting: number; unsubscribed: number; optedOut: number } | null;
   updates: RaiseUpdateSummary[];
   canAdmin: boolean;
 }
@@ -93,7 +93,7 @@ export async function loadOverview(ctx: TenantContext, deps: UpdatesApiDeps = {}
   const people = list ? await listPeople(ctx, list.id, deps.db) : null;
   const origin = deps.origin || platformOrigin();
   return {
-    list: list && people ? { id: list.id, url: listPageUrl(ctx, list.id, origin), confirmed: people.confirmed.length, waiting: people.waiting, unsubscribed: people.unsubscribed } : null,
+    list: list && people ? { id: list.id, url: listPageUrl(ctx, list.id, origin), confirmed: people.confirmed.length, waiting: people.waiting, unsubscribed: people.unsubscribed, optedOut: people.optedOut } : null,
     updates: updates.map(summaryOf),
     canAdmin: ctx.role === "admin",
   };
@@ -138,7 +138,15 @@ export interface AddableNumber {
 }
 
 export interface UpdateView {
+  /** The update as the page shows it: with its comparisons as they are now, and without who it went to or the kept email. */
   update: RaiseUpdate;
+  /**
+   * The update sent last changed since this draft was saved, so `update`'s comparisons are new and
+   * not saved yet: the page asks for a save before Send. Opening never writes.
+   */
+  comparisonsStale: boolean;
+  /** The hash of the email Send would freeze now (sendCopy); the page sends it back with Send. */
+  sendHash: string | null;
   /** Each number's source and date, as the page says it to the founder. */
   labels: Record<string, string>;
   checks: UpdateChecks;
@@ -172,12 +180,20 @@ async function addableOf(ctx: TenantContext, deps: UpdatesApiDeps): Promise<Adda
   }
 }
 
+/** An update for its page. Reads only: a draft's comparisons are made with the update sent last as of now, and saved with its next save. */
 export async function viewOf(ctx: TenantContext, u: RaiseUpdate, deps: UpdatesApiDeps = {}): Promise<UpdateView> {
   const state = await sendState(ctx, u, { ...deps, loadTenant: loadTenantOf(deps) });
   const now = deps.now?.() ?? new Date();
+  const last = u.status === "draft" ? lastSentOf(await listAllUpdates(ctx, deps), u.id) : null;
+  const stale = u.status === "draft" && u.numbers.length > 0 && !comparisonsCurrent(u.numbers, last);
+  const numbers = stale ? withWas(u.numbers.map((n) => n.block), last) : u.numbers;
+  const sent = u.sent ? (({ to: _to, html: _html, text: _text, ...rest }) => rest)(u.sent) : undefined;
+  const shown: RaiseUpdate = { ...u, numbers, ...(sent ? { sent } : {}) };
   return {
-    update: u,
-    labels: Object.fromEntries(u.numbers.map((n) => [n.block.id, labelWords(n.block, now)])),
+    update: shown,
+    comparisonsStale: stale,
+    sendHash: u.status === "draft" && ctx.role === "admin" && state.list ? sendCopy(u, state.tenant, state.list, now).hash : null,
+    labels: Object.fromEntries(numbers.map((n) => [n.block.id, labelWords(n.block, now)])),
     checks: state.checks,
     from: fromLine(state.tenant, state.list),
     privacyUrl: Boolean(resolvePrivacyUrl(state.tenant)),
@@ -190,22 +206,10 @@ export async function viewOf(ctx: TenantContext, u: RaiseUpdate, deps: UpdatesAp
   };
 }
 
-/**
- * A draft as it opens: when an update was sent since its numbers were compared, each comparison is
- * made again with that one and saved, so the page always shows what Send would send.
- */
-export async function withCurrentComparisons(ctx: TenantContext, u: RaiseUpdate, deps: UpdatesApiDeps = {}): Promise<RaiseUpdate> {
-  if (u.status !== "draft" || !u.numbers.length) return u;
-  const last = lastSentOf(await listAllUpdates(ctx, deps), u.id);
-  if (comparisonsCurrent(u.numbers, last)) return u;
-  const r = await saveUpdate(ctx, u.id, { baseVersion: u.version, numbers: withWas(u.numbers.map((n) => n.block), last), by: u.updatedBy }, deps);
-  return r.ok ? r.value.update : ((await readUpdate(ctx, u.id, deps)) ?? u);
-}
-
 export async function getFromRequest(ctx: TenantContext, id: string, deps: UpdatesApiDeps = {}): Promise<Response> {
   const u = await readUpdate(ctx, id, deps);
   if (!u) return json({ error: "not_found" }, 404);
-  return json(await viewOf(ctx, await withCurrentComparisons(ctx, u, deps), deps));
+  return json(await viewOf(ctx, u, deps));
 }
 
 const TextBody = z.object({
@@ -267,7 +271,6 @@ async function numbersOf(ctx: TenantContext, u: RaiseUpdate, edits: z.infer<type
   }
   if (!blocks.every((b) => MetricBlockSchema.safeParse(b).success)) return null;
   const last = lastSentOf(await listAllUpdates(ctx, deps), u.id);
-  // A kept number keeps its comparison; a new one is compared now.
   // Every number is compared with the update sent last as of now, kept ones too.
   return withWas(blocks, last);
 }
@@ -290,6 +293,8 @@ export async function saveFromRequest(ctx: TenantContext, id: string, body: unkn
 }
 
 const VersionBody = z.object({ baseVersion: z.number().int().min(1) }).strict();
+/** Send names the version and the hash of the email the page showed (UpdateView.sendHash). */
+const SendBody = z.object({ baseVersion: z.number().int().min(1), hash: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
 
 /** Refresh numbers: every number YouGrow fills, as of now, compared again. */
 export async function refreshFromRequest(ctx: TenantContext, id: string, body: unknown, deps: UpdatesApiDeps = {}): Promise<Response> {
@@ -319,10 +324,10 @@ export async function testFromRequest(ctx: TenantContext, id: string, deps: Upda
 
 /** Send: checked, frozen and queued for each confirmed person. A send stopped part way is finished. */
 export async function sendFromRequest(ctx: TenantContext, id: string, body: unknown, deps: UpdatesApiDeps = {}): Promise<Response> {
-  const p = VersionBody.safeParse(body);
+  const p = SendBody.safeParse(body);
   if (!p.success) return invalid(p.error.issues);
   if (await overLimit(ctx, UPDATE_SEND_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
-  const r = await sendUpdate(ctx, id, { baseVersion: p.data.baseVersion, by: ctx.userId ?? "admin" }, { ...deps, loadTenant: loadTenantOf(deps) });
+  const r = await sendUpdate(ctx, id, { baseVersion: p.data.baseVersion, by: ctx.userId ?? "admin", ...(p.data.hash ? { hash: p.data.hash } : {}) }, { ...deps, loadTenant: loadTenantOf(deps) });
   if (!r.ok) return failed(r);
   return json({ ok: true, queued: r.value.queued, ...(await viewOf(ctx, r.value.update, deps)) });
 }

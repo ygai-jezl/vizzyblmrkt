@@ -37,6 +37,8 @@ const update = (over: Partial<RaiseUpdate> = {}): RaiseUpdate => ({
 });
 const view = (over: Partial<UpdateView> = {}): UpdateView => ({
   update: update(),
+  comparisonsStale: false,
+  sendHash: "a".repeat(64),
   labels: { mb_mrrmrrmr: "Seen by YouGrow, from Stripe, 26 Nov" },
   checks: { blocks: [], warnings: [], passes: [] },
   from: { line: "Acme <hello@acme.example>", verified: true },
@@ -79,6 +81,12 @@ describe("the update page", () => {
     expect(out).toContain(UPDATE_WORDS.fromHint);
   });
 
+  it("asks for a save before Send when the comparisons moved since this draft was saved", () => {
+    const out = editor(view({ comparisonsStale: true }));
+    expect(out).toContain(UPDATE_WORDS.comparisonsMoved);
+    expect(out).toMatch(/disabled="">Send…/);
+  });
+
   it("reads only once sent", () => {
     const out = editor(view({ update: update({ status: "sent", sent: { at: NOW.toISOString(), by: "usr_admin", recipients: 3, queued: 3, subject: "Acme, November 2026", html: "", text: "", from: "Acme <hello@acme.example>" } }) }));
     expect(out).toContain(UPDATE_WORDS.sentReadOnly("26 Nov", 3));
@@ -100,10 +108,11 @@ describe("the Updates tab", () => {
   });
 
   it("shows the link with who joined, and each update with its state", () => {
-    const out = tab(overview({ list: { id: "ul-abcdefghij0123456789", url: "https://app.example/waitlist/ul-abcdefghij0123456789?t=ten_acme", confirmed: 4, waiting: 1, unsubscribed: 0 }, updates: [{ id: "ru_bbbbbbbbbbbb", title: "Acme, October 2026", month: "2026-10", status: "sent", version: 3, updatedAt: NOW.toISOString(), sentAt: NOW.toISOString(), recipients: 3 }] }));
+    const out = tab(overview({ list: { id: "ul-abcdefghij0123456789", url: "https://app.example/waitlist/ul-abcdefghij0123456789?t=ten_acme", confirmed: 4, waiting: 1, unsubscribed: 0, optedOut: 2 }, updates: [{ id: "ru_bbbbbbbbbbbb", title: "Acme, October 2026", month: "2026-10", status: "sent", version: 3, updatedAt: NOW.toISOString(), sentAt: NOW.toISOString(), recipients: 3 }] }));
     expect(out).toContain("https://app.example/waitlist/ul-abcdefghij0123456789?t=ten_acme");
     expect(out).toContain(UPDATE_WORDS.confirmed(4));
     expect(out).toContain(UPDATE_WORDS.waiting(1));
+    expect(out).toContain(UPDATE_WORDS.optedOut(2));
     expect(out).toContain(UPDATE_WORDS.sentLine("26 Nov", 3));
     expect(out).toContain(UPDATE_WORDS.draftThisMonth);
     expect(tab(overview(), false)).not.toContain(UPDATE_WORDS.draftThisMonth);

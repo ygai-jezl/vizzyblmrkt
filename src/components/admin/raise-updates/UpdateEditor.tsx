@@ -8,6 +8,7 @@ import { updateChecks } from "@/lib/raise/updates/checks";
 import { changeWords } from "@/lib/raise/updates/numberText";
 import { UPDATES_API, UPDATES_HREF } from "@/lib/raise/updates/paths";
 import { RAISE_UPDATE_LIMITS as L, UPDATE_SECTIONS, type UpdateSection, type UpdateText } from "@/lib/raise/updates/types";
+import { refusalOf } from "@/lib/raise/updates/refusal";
 import { UPDATE_ERRORS, UPDATE_WORDS } from "@/lib/raise/updates/words";
 import { dayWords } from "@/lib/raise/docs/text";
 
@@ -38,8 +39,12 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
   const [typed, setTyped] = useState(blankTyped);
   // What stopped the last Send on the server, said as the server said it.
   const [serverBlocks, setServerBlocks] = useState<string[]>([]);
+  // The update changed elsewhere (another save, another update sent, its look or From line): the
+  // person's edits stay on screen until they choose to read it again.
+  const [outdated, setOutdated] = useState<string | null>(null);
   const sent = u.status === "sent";
-  const dirty = JSON.stringify(text) !== JSON.stringify({ title: u.title, intro: u.intro, wins: u.wins, hard: u.hard, help: u.help });
+  // New comparisons the server made on opening count as a change to save before Send.
+  const dirty = view.comparisonsStale || JSON.stringify(text) !== JSON.stringify({ title: u.title, intro: u.intro, wins: u.wins, hard: u.hard, help: u.help });
   // The words' checks as typed, with the send state the server last gave.
   const live = updateChecks({ ...u, ...text }, view.canAdmin ? { listSetUp: view.listSetUp, privacyUrl: view.privacyUrl, recipients: view.recipients, max: L.recipients } : null, now);
 
@@ -49,13 +54,15 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
     return body as { error?: string; blocks?: unknown } | null;
   };
 
-  /** Read the update again as the server has it now (a comparison may have changed). */
+  /** Read the update again as the server has it now, only when the person chooses to: their edits go. */
   async function reload() {
     const res = await fetch(`${UPDATES_API}/${u.id}`).catch(() => null);
     if (!res?.ok) return;
     const next = (await res.json()) as UpdateView;
     setView(next);
     setText({ title: next.update.title, intro: next.update.intro, wins: next.update.wins, hard: next.update.hard, help: next.update.help });
+    setOutdated(null);
+    setError(null);
   }
 
   async function call(path: string, method: string, body?: unknown): Promise<UpdateView | null> {
@@ -66,7 +73,12 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
     if (!res?.ok) {
       const err = await fail(res);
       if (Array.isArray(err?.blocks)) setServerBlocks(err.blocks.filter((b): b is string => typeof b === "string"));
-      if (err?.error === "comparisons_changed" || err?.error === "stale_version") await reload();
+      // Changed elsewhere: keep the person's edits, say so, and let them read it again by choice.
+      const refused = refusalOf(err?.error);
+      if (refused.banner) {
+        setOutdated(refused.banner);
+        setError(null);
+      }
       return null;
     }
     return (await res.json()) as UpdateView;
@@ -111,7 +123,7 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
 
   async function send() {
     setBusy("send");
-    const next = await call("/send", "POST", { baseVersion: view.update.version });
+    const next = await call("/send", "POST", { baseVersion: view.update.version, ...(view.sendHash ? { hash: view.sendHash } : {}) });
     setBusy(null);
     setDialog(false);
     if (next) setView(next);
@@ -143,6 +155,17 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
             {UPDATE_WORDS.listTitle}
           </Link>
         </p>
+        {outdated ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+            <span className="min-w-0 flex-1">
+              {outdated} {UPDATE_WORDS.editsKept}
+            </span>
+            <button type="button" className={btn} onClick={reload}>
+              {UPDATE_WORDS.reload}
+            </button>
+          </div>
+        ) : null}
+        {view.comparisonsStale && !sent ? <p className="rounded-md border border-blue-300 bg-blue-50 p-3 text-sm dark:border-blue-900 dark:bg-blue-950/30">{UPDATE_WORDS.comparisonsMoved}</p> : null}
         {error ? <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{error}</p> : null}
         {notice ? <p className="rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300">{notice}</p> : null}
         {sent && u.sent ? <p className="rounded-md border border-neutral-300 bg-neutral-50 p-3 text-sm dark:border-neutral-700 dark:bg-neutral-900">{UPDATE_WORDS.sentReadOnly(dayWords(u.sent.at, now), u.sent.recipients)}</p> : null}

@@ -11,7 +11,7 @@ import { draftUpdate, updateMonth, wordsFromAnswer } from "./draft";
 import { LIST_ID, findList, listPeople, setUpList } from "./list";
 import { changeWords, emailLabel, withWas } from "./numberText";
 import { renderUpdateEmail, updateBodyHtml } from "./render";
-import { processRaiseUpdateJob, sendTestUpdate, sendUpdate } from "./send";
+import { previewHash, processRaiseUpdateJob, sendTestUpdate, sendUpdate } from "./send";
 import { createUpdate, deleteUpdate, lastSentOf, listAllUpdates, markSent, readUpdate, saveUpdate, type NewUpdate } from "./store";
 import type { RaiseUpdate, Sent } from "./types";
 
@@ -221,7 +221,7 @@ describe("the list", () => {
     const listId = await listWithPeople();
     const p = await listPeople(ACME, listId, db);
     expect(p.confirmed.map((s) => s.id)).toEqual(["su_ann", "su_bo"]);
-    expect(p).toMatchObject({ waiting: 1, unsubscribed: 2 });
+    expect(p).toMatchObject({ waiting: 1, unsubscribed: 1, optedOut: 1 });
   });
 });
 
@@ -231,19 +231,19 @@ describe("sending", () => {
   it("refuses without a privacy policy, with terms, or from a stale copy", async () => {
     await listWithPeople();
     const u = await made();
-    const noPol = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, sendDeps({ loadTenant: async () => noPrivacy }));
+    const noPol = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: "x" }, sendDeps({ loadTenant: async () => noPrivacy }));
     expect(noPol).toMatchObject({ ok: false, status: 422, error: "cant_send" });
     expect((noPol as { blocks: string[] }).blocks.join(" ")).toContain("privacy policy");
     const terms = await made({ intro: "Closing at a $8m cap." });
-    expect(await sendUpdate(ACME, terms.id, { baseVersion: 1, by: "usr_admin" }, sendDeps())).toMatchObject({ ok: false, status: 422 });
-    expect(await sendUpdate(ACME, u.id, { baseVersion: 3, by: "usr_admin" }, sendDeps())).toMatchObject({ ok: false, status: 409, error: "stale_version" });
+    expect(await sendUpdate(ACME, terms.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, terms, sendDeps())) ?? "x" }, sendDeps())).toMatchObject({ ok: false, status: 422 });
+    expect(await sendUpdate(ACME, u.id, { baseVersion: 3, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps())).toMatchObject({ ok: false, status: 409, error: "stale_version" });
     expect(db.dump("email_jobs")).toEqual([]);
   });
 
   it("freezes the update and queues one job per confirmed person, once", async () => {
     const listId = await listWithPeople();
     const u = await made();
-    const r = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, sendDeps());
+    const r = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps());
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.value.queued).toBe(2);
@@ -257,14 +257,14 @@ describe("sending", () => {
     expect(jobs.every((j) => j.campaignId === listId && j.type === "raise_update")).toBe(true);
     // Numbers never change after: a refresh is refused, and a second Send queues nothing.
     expect(await saveUpdate(ACME, u.id, { baseVersion: 1, numbers: [{ block: mrr(9999) }], by: "x" }, { db })).toMatchObject({ ok: false, error: "already_sent" });
-    expect(await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, sendDeps())).toEqual({ ok: false, status: 409, error: "already_sent" });
+    expect(await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps())).toEqual({ ok: false, status: 409, error: "already_sent" });
     expect(db.dump("email_jobs")).toHaveLength(2);
   });
 
   it("sends each job to its person only while they're still confirmed, and holds while updates are off", async () => {
     await listWithPeople();
     const u = await made();
-    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, sendDeps());
+    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps());
     const send = vi.fn(async () => ({ sent: true, provider: "mandrill", id: "m1" }) as never);
     const jobs = db.dump("email_jobs").map((j) => ({ ...j, id: j.dedupeKey })) as unknown as EmailJob[];
     const ann = jobs.find((j) => j.payload.signupId === "su_ann")!;

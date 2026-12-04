@@ -100,7 +100,13 @@ export interface ListPeople {
   /** Confirmed, never unsubscribed, not suppressed, with an email: who an update goes to. */
   confirmed: Signup[];
   waiting: number;
+  /** Unsubscribed from the updates. */
   unsubscribed: number;
+  /**
+   * Confirmed on the list but unsubscribed from all the brand's emails before: joining the updates
+   * never lifts that, so they get no update.
+   */
+  optedOut: number;
 }
 
 /** Who is on the list, read whole (it holds at most a few hundred people). */
@@ -108,6 +114,7 @@ export async function listPeople(ctx: TenantContext, campaignId: string, db?: Fi
   const rows = await forTenant(ctx, db).signups.find({ where: [["campaignId", "==", campaignId]], limit: L.recipients * 2 + 100 });
   let waiting = 0;
   let unsubscribed = 0;
+  let optedOut = 0;
   const confirmed: Signup[] = [];
   for (const s of rows) {
     if (s.status === "deleted" || s.status === "offboarded") continue;
@@ -121,11 +128,11 @@ export async function listPeople(ctx: TenantContext, campaignId: string, db?: Fi
     }
     if (s.status !== "verified_active" || !s.email) continue;
     if (await isSuppressed(ctx, s.email, db)) {
-      unsubscribed += 1;
+      optedOut += 1;
       continue;
     }
     confirmed.push(s);
   }
   confirmed.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-  return { confirmed, waiting, unsubscribed };
+  return { confirmed, waiting, unsubscribed, optedOut };
 }

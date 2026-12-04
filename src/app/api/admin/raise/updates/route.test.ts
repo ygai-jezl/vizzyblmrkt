@@ -136,12 +136,15 @@ describe("/api/admin/raise/updates", () => {
     expect(mail.sendEmail).toHaveBeenCalledTimes(1);
     expect((mail.sendEmail.mock.calls[0] as unknown[])[0]).toMatchObject({ to: "founder@example.com" });
 
-    const current = (await (await one.GET(req(`/${id}`, "GET"), params(id))).json()).update.version;
-    const sent = await send.POST(req(`/${id}/send`, "POST", { baseVersion: current }), params(id));
+    const shown = await (await one.GET(req(`/${id}`, "GET"), params(id))).json();
+    const current = shown.update.version;
+    expect(shown.sendHash).toMatch(/^[a-f0-9]{64}$/);
+    expect((await send.POST(req(`/${id}/send`, "POST", { baseVersion: current, hash: "0".repeat(64) }), params(id))).status).toBe(409);
+    const sent = await send.POST(req(`/${id}/send`, "POST", { baseVersion: current, hash: shown.sendHash }), params(id));
     expect(sent.status).toBe(200);
     expect(await sent.json()).toMatchObject({ ok: true, queued: 1, update: { status: "sent", sent: { recipients: 1 } } });
     expect(db.dump("email_jobs").map((j) => j.payload)).toEqual([{ updateId: id, signupId: "su_ann" }]);
-    expect((await send.POST(req(`/${id}/send`, "POST", { baseVersion: current }), params(id))).status).toBe(409);
+    expect((await send.POST(req(`/${id}/send`, "POST", { baseVersion: current, hash: shown.sendHash }), params(id))).status).toBe(409);
     expect((await one.DELETE(req(`/${id}`, "DELETE"), params(id))).status).toBe(409);
   });
 
@@ -149,7 +152,8 @@ describe("/api/admin/raise/updates", () => {
     db.seed("tenants", "ten_acme", tenantRow("ten_acme", false));
     await setup.POST(req("/setup", "POST"));
     const id = await draft();
-    const out = await send.POST(req(`/${id}/send`, "POST", { baseVersion: 1 }), params(id));
+    const hash = (await (await one.GET(req(`/${id}`, "GET"), params(id))).json()).sendHash;
+    const out = await send.POST(req(`/${id}/send`, "POST", { baseVersion: 1, hash }), params(id));
     expect(out.status).toBe(422);
     const body = await out.json();
     expect(body.error).toBe("cant_send");

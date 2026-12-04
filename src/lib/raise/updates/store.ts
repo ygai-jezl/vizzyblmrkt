@@ -204,6 +204,30 @@ export async function markSent(ctx: TenantContext, id: string, baseVersion: numb
   return outcome;
 }
 
+/**
+ * A person's erase: their sign-up ids come off every sent update's recipients (`sent.to`), as each
+ * id is a hash of the list and their address. How many it went to stays as it was.
+ */
+export async function removeFromSentUpdates(ctx: TenantContext, signupIds: readonly string[], deps: UpdateStoreDeps = {}): Promise<number> {
+  const gone = new Set(signupIds);
+  if (!gone.size) return 0;
+  const repo = repoOf(ctx, deps);
+  const rows = await repo.find({ where: [...UPDATES_ONLY, ["status", "==", "sent"]], limit: L.listed, select: ["sent.to"] });
+  let changed = 0;
+  for (const row of rows) {
+    const to = (row as { sent?: { to?: unknown } }).sent?.to;
+    if (!Array.isArray(to) || !to.some((id) => gone.has(String(id)))) continue;
+    const written = await repo.claim(row.id, (raw) => {
+      const u = parseRaiseUpdate(raw);
+      if (!u?.sent?.to) return null;
+      const left = u.sent.to.filter((id) => !gone.has(id));
+      return left.length === u.sent.to.length ? null : { sent: { ...u.sent, to: left } };
+    });
+    if (written) changed += 1;
+  }
+  return changed;
+}
+
 /** How many of a sent update's people are queued, once more of them are. Never lowers it. */
 export async function setQueued(ctx: TenantContext, id: string, queued: number, deps: UpdateStoreDeps = {}): Promise<void> {
   await repoOf(ctx, deps).claim(id, (raw) => {

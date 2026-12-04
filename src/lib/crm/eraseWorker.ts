@@ -8,6 +8,7 @@ import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { isOneViewEnabled } from "@/lib/audience/flags";
 import { productUserPersonId } from "@/lib/ontology/erase";
 import { stripSignupFromThemes } from "@/lib/voiceInsights/themeRecords";
+import { removeFromSentUpdates } from "@/lib/raise/updates/store";
 
 /**
  * Process a `contact_erase` job — the GDPR Art.17 cascade (§H2). Idempotent and
@@ -56,6 +57,9 @@ export async function processContactEraseJob(
   //    Mandrill-webhook `email_events` stream. A queued send for a deleted sign-up
   //    drops when it runs.
   const signupIds = await signupIdsOf(ctx, contact, db);
+  // Their sign-up ids come off every investor update sent to them (each id is a hash of the list
+  // and their address); how many each update went to stays.
+  await removeFromSentUpdates(ctx, signupIds, { db });
   let messagesDeleted = 0;
   let signupsDeleted = 0;
   for (const sid of signupIds) {

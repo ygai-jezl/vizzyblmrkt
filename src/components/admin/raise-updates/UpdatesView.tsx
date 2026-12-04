@@ -79,6 +79,7 @@ export function UpdatesView({ initial, granted, now = new Date() }: { initial: U
             <span>{UPDATE_WORDS.confirmed(data.list.confirmed)}</span>
             <span>{UPDATE_WORDS.waiting(data.list.waiting)}</span>
             <span>{UPDATE_WORDS.unsubscribed(data.list.unsubscribed)}</span>
+            {data.list.optedOut ? <span>{UPDATE_WORDS.optedOut(data.list.optedOut)}</span> : null}
             <Link href="/admin/crm" className="font-medium text-blue-700 hover:underline dark:text-blue-300">
               {UPDATE_WORDS.seePeople}
             </Link>

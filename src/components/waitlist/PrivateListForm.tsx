@@ -8,13 +8,14 @@ import { UPDATE_WORDS } from "@/lib/raise/updates/words";
 /**
  * The form on a link only list's page (an updates list, RAISE_UPDATES_ENABLED): name, email and an
  * optional firm, posted to the launch's own sign-up route with reCAPTCHA as any launch is. The
- * answer says only whether to check email: never a count, a position or a referral link.
+ * answer is the same whoever is on the list: check your email. Never a count, a position or a
+ * referral link.
  */
 export function PrivateListForm({ campaignId, firmQuestion, buttonColor }: { campaignId: string; firmQuestion: string | null; buttonColor: string }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [firm, setFirm] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "check" | "already" | "error">("idle");
+  const [state, setState] = useState<"idle" | "sending" | "check" | "error">("idle");
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -30,16 +31,15 @@ export function PrivateListForm({ campaignId, firmQuestion, buttonColor }: { cam
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = (await res.json().catch(() => ({}))) as { alreadyJoined?: boolean; needsVerification?: boolean };
+      // The answer is the same for a new address and one already on the list, so it says nothing about who is on it.
       if (!res.ok) return setState("error");
-      setState(data.alreadyJoined && !data.needsVerification ? "already" : "check");
+      setState("check");
     } catch {
       setState("error");
     }
   }
 
   if (state === "check") return <p className="rounded-xl border border-neutral-200 p-5 text-center text-sm dark:border-neutral-800">{UPDATE_WORDS.pageCheckEmail}</p>;
-  if (state === "already") return <p className="rounded-xl border border-neutral-200 p-5 text-center text-sm dark:border-neutral-800">{UPDATE_WORDS.pageAlready}</p>;
 
   const field = "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100";
   return (

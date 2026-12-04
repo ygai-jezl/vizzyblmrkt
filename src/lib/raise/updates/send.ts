@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sendEmail } from "@/lib/email";
 import { escapeHtml } from "@/lib/email/emailRender";
 import { recordEmailEvent } from "@/lib/email/events";
@@ -66,27 +67,57 @@ export function fromLine(tenant: Tenant | null | undefined, list: Campaign | nul
 export async function sendState(ctx: TenantContext, u: RaiseUpdate, deps: SendDeps = {}): Promise<{ checks: UpdateChecks; list: Campaign | null; tenant: Tenant | null; recipients: number; waiting: number; to: string[] }> {
   const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const list = await findList(ctx, deps.db);
-  const people = list ? await listPeople(ctx, list.id, deps.db) : { confirmed: [], waiting: 0, unsubscribed: 0 };
+  const people = list ? await listPeople(ctx, list.id, deps.db) : { confirmed: [], waiting: 0, unsubscribed: 0, optedOut: 0 };
   const checks = updateChecks(u, { listSetUp: Boolean(list), privacyUrl: Boolean(resolvePrivacyUrl(tenant)), recipients: people.confirmed.length, max: L.recipients }, deps.now?.() ?? new Date());
   return { checks, list, tenant, recipients: people.confirmed.length, waiting: people.waiting, to: people.confirmed.map((p) => p.id) };
 }
 
 const jobKey = (updateId: string, signupId: string) => `raise_update:${updateId}:${signupId}`;
 
-/** Queue a job for each frozen recipient. Idempotent: a second run finds the jobs there. */
+/**
+ * Queue a job for each frozen recipient. Idempotent: a second run finds the jobs there. Once it has
+ * run through every id still frozen (an erased person's id is gone), the send is finished.
+ */
 async function queueAll(ctx: TenantContext, u: RaiseUpdate, list: Campaign, deps: SendDeps): Promise<number> {
   const to = u.sent?.to ?? [];
   for (const id of to) {
     await enqueueEmailJob(ctx, { type: "raise_update", campaignId: list.id, dedupeKey: jobKey(u.id, id), payload: { updateId: u.id, signupId: id } }, deps.db);
   }
-  await setQueued(ctx, u.id, to.length, deps);
+  await setQueued(ctx, u.id, u.sent?.recipients ?? to.length, deps);
   return to.length;
+}
+
+/**
+ * The email as Send would freeze it now, with its From line and privacy policy, and a hash of all of
+ * it. The page shows the hash's update; Send renders again and refuses when the hash differs, so a
+ * From line, look, privacy link or comparison that changed in between is never sent unseen.
+ */
+export function sendCopy(u: RaiseUpdate, tenant: Tenant | null, list: Campaign, now: Date) {
+  const from = fromLine(tenant, list);
+  const privacyUrl = resolvePrivacyUrl(tenant);
+  const kept = renderUpdateEmail({
+    update: u,
+    brand: brandOf(tenant, list),
+    campaign: list,
+    footer: journeyFooterValues({ tenant, campaign: list, unsubscribeUrl: UNSUBSCRIBE_PLACEHOLDER }),
+    style: resolveEmailStyle(tenant),
+    now,
+  });
+  const hash = createHash("sha256").update(JSON.stringify([kept.subject, kept.html, kept.text, from.line, from.name, from.email ?? "", from.replyTo ?? "", privacyUrl])).digest("hex");
+  return { kept, from, privacyUrl, hash };
+}
+
+/** The hash of the email Send would freeze now, for the page to send back with Send. Null without a list. */
+export async function previewHash(ctx: TenantContext, u: RaiseUpdate, deps: SendDeps = {}): Promise<string | null> {
+  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+  const list = await findList(ctx, deps.db);
+  return list ? sendCopy(u, tenant, list, deps.now?.() ?? new Date()).hash : null;
 }
 
 export type SendOutcome = { update: RaiseUpdate; queued: number };
 
 /** Check, freeze and queue. A sent update that wasn't all queued is finished instead. */
-export async function sendUpdate(ctx: TenantContext, id: string, input: { baseVersion: number; by: string }, deps: SendDeps = {}): Promise<UpdateResult<SendOutcome> & { blocks?: string[] }> {
+export async function sendUpdate(ctx: TenantContext, id: string, input: { baseVersion: number; by: string; hash?: string }, deps: SendDeps = {}): Promise<UpdateResult<SendOutcome> & { blocks?: string[] }> {
   const u = await readUpdate(ctx, id, deps);
   if (!u) return { ok: false, status: 404, error: "not_found" };
   if (u.status === "sent") {
@@ -96,6 +127,7 @@ export async function sendUpdate(ctx: TenantContext, id: string, input: { baseVe
     const queued = await queueAll(ctx, u, list, deps);
     return { ok: true, value: { update: (await readUpdate(ctx, id, deps)) ?? u, queued } };
   }
+  if (!input.hash) return { ok: false, status: 400, error: "invalid_input" };
   if (u.version !== input.baseVersion) return { ok: false, status: 409, error: "stale_version", version: u.version };
   // Never send something other than what the admin saw: a newer update sent since changes what
   // each number compares with, and the page shows the new comparison once it is opened again.
@@ -103,16 +135,8 @@ export async function sendUpdate(ctx: TenantContext, id: string, input: { baseVe
   const state = await sendState(ctx, u, deps);
   if (state.checks.blocks.length || !state.list) return { ok: false, status: 422, error: "cant_send", blocks: state.checks.blocks };
   const now = deps.now?.() ?? new Date();
-  const from = fromLine(state.tenant, state.list);
-  const privacyUrl = resolvePrivacyUrl(state.tenant);
-  const kept = renderUpdateEmail({
-    update: u,
-    brand: brandOf(state.tenant, state.list),
-    campaign: state.list,
-    footer: journeyFooterValues({ tenant: state.tenant, campaign: state.list, unsubscribeUrl: UNSUBSCRIBE_PLACEHOLDER }),
-    style: resolveEmailStyle(state.tenant),
-    now,
-  });
+  const { kept, from, privacyUrl, hash } = sendCopy(u, state.tenant, state.list, now);
+  if (hash !== input.hash) return { ok: false, status: 409, error: "changed_since_viewed" };
   const to = state.to.slice(0, L.recipients);
   const sent: Sent = {
     at: now.toISOString(),

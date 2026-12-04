@@ -1923,15 +1923,18 @@ export const ONTOLOGY: readonly OntologyType[] = [
     status: "built",
     home: "brand",
     personal: "team",
-    stores: [regional("raise_docs", "kind \"update\" beside the decks, at most 20 drafts per brand and every sent one kept; `createdBy`, `updatedBy` and `sent.by` hold user ids, `sent.to` the sign-up ids it went to; the kept email holds a placeholder where each person's unsubscribe link goes")],
+    stores: [regional("raise_docs", "kind \"update\" beside the decks, at most 20 drafts per brand and every sent one kept; `createdBy`, `updatedBy` and `sent.by` hold user ids, `sent.to` the sign-up ids it went to, taken off on a person's erase; the kept email holds a placeholder where each person's unsubscribe link goes")],
     links: [
       { to: "idea", via: "the updates list: one launch marked raiseUpdates, link only and Just a list, whose sign-ups are the readers", many: false },
       { to: "data_connection", via: "connectionId on a tool's number block, which a refresh reads again and no other", many: true },
     ],
     events: [],
     erase: {
-      paths: [brandPath("deleteUpdate", "src/lib/raise/updates/store.ts", "an admin deletes a draft on its page")],
-      gaps: ["no path deletes a whole brand and everything it holds", "a sent update is kept, as what its readers were told, with the sign-up ids it went to; a person's erase leaves their id there"],
+      paths: [
+        brandPath("deleteUpdate", "src/lib/raise/updates/store.ts", "an admin deletes a draft on its page"),
+        { ...CONTACT_ERASE, when: "a person's erase takes their sign-up ids off every sent update's recipients (removeFromSentUpdates); how many it went to stays" },
+      ],
+      gaps: ["no path deletes a whole brand and everything it holds", "a sent update is kept, as what its readers were told"],
     },
     export: { paths: [{ fn: "readUpdate", file: "src/lib/raise/updates/store.ts", trigger: "member", when: "anyone on the team opens the update on its page" }] },
     search: { none: "a short monthly email read whole on its page and by Vizzy, not searched" },

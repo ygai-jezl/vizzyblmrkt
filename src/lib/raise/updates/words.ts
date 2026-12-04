@@ -28,6 +28,7 @@ export const UPDATE_WORDS = {
   confirmed: (n: number) => `${n} confirmed`,
   waiting: (n: number) => `${n} waiting to confirm`,
   unsubscribed: (n: number) => `${n} unsubscribed`,
+  optedOut: (n: number) => `${n} can't get updates: they unsubscribed from all your brand's emails before`,
   seePeople: "See them in People",
   setUpTitle: "Set up updates",
   setUpHint: "One press makes a private list and its page, with your logo and privacy policy. People join from the link and confirm by email.",
@@ -83,6 +84,9 @@ export const UPDATE_WORDS = {
   sentReadOnly: (day: string, n: number) => `Sent ${day} to ${n} ${n === 1 ? "person" : "people"}. A sent update can't change.`,
   finishSending: "Finish sending",
   deleteDraft: "Delete draft",
+  reload: "Reload",
+  editsKept: "Your edits are still here: copy anything you want to keep, then choose Reload.",
+  comparisonsMoved: "Another update was sent since this one was saved, so each number now compares with that one. Save to keep it before you send.",
 
   // The send dialog.
   sendTitle: (title: string) => `Send ${title}?`,
@@ -105,7 +109,6 @@ export const UPDATE_WORDS = {
   pageFine: "We'll email you to confirm. Every update has an unsubscribe link.",
   pagePrivacy: "Privacy policy",
   pageCheckEmail: "Check your email and press Confirm. Updates start with the next one we send.",
-  pageAlready: "You're already on the list.",
   pageConfirmed: "You're confirmed. Updates start with the next one we send.",
   pageError: "That didn't work. Check your email address and try again.",
   nameLabel: "Your name",
@@ -164,6 +167,7 @@ export const UPDATE_ERRORS: Record<string, string> = {
   send_failed: "The email didn't go. Try again in a minute.",
   list_exists: "Your updates list is already set up.",
   comparisons_changed: "Another update was sent since you opened this one, so each number now compares with that one. Check the numbers, then send.",
+  changed_since_viewed: "This update would go out different from what you see, as its From line, look, privacy policy or numbers changed since you opened it.",
   figures: "Updates keep figures in Numbers, where they show their source and date.",
   updates_list_locked: "This is your investor updates list, so it always asks people to confirm and shows no counts, leaderboard or voice chat.",
 };

@@ -32,10 +32,21 @@ export function termsIn(u: Pick<RaiseUpdate, "title" | "intro" | "wins" | "hard"
   return [...new Set(printedLines(u).filter((l) => TERMS.some((re) => re.test(l))))];
 }
 
+/**
+ * A figure with a suffix: "$50k", "12k", "$80K", "3x", "2.5m", "1bn". The deck's numbersIn leaves
+ * these out (a digit followed by a letter); updates catch them too. Decks keep their own rule.
+ */
+const SUFFIXED = /(?<![\p{L}\p{N}_])[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:bn|[kKmMbBxX])(?![\p{L}\p{N}_])/gu;
+
+/** The figures in some words: plain ones as decks find them, and suffixed ones. Pure. */
+export function updateNumbersIn(text: string): string[] {
+  return [...new Set([...numbersIn(text), ...[...text.matchAll(SUFFIXED)].map((m) => m[0])])];
+}
+
 /** The lines of the words (not the numbers) that write a figure of their own, which no number block shows. Pure. */
 export function figuresIn(u: Pick<RaiseUpdate, "title" | "intro" | "wins" | "hard" | "help">): string[] {
   const lines = [u.title, ...u.intro.split(/\n+/), ...UPDATE_SECTIONS.flatMap((k) => u[k])].map((l) => l.trim()).filter(Boolean);
-  return [...new Set(lines.filter((l) => numbersIn(l).length > 0))];
+  return [...new Set(lines.filter((l) => updateNumbersIn(l).length > 0))];
 }
 
 export interface SendState {

@@ -183,7 +183,7 @@ export default function InvestorUpdatesHelp({ ideaWords }: HelpBodyProps = {}) {
           [UPDATE_ERRORS.comparisons_changed!, "Read the numbers again on the page, then choose Send again."],
           [UPDATE_ERRORS.draft_limit!, "Send or delete a draft you no longer need, then draft again."],
           [UPDATE_ERRORS.updates_list_locked!, "Change the list's name or colours as you like; these settings stay as they are."],
-          [UPDATE_WORDS.pageAlready, "That person is on the list already; nothing else to do."],
+          [UPDATE_ERRORS.changed_since_viewed!, "Your edits stay on the page. Choose Reload to see the update as it is now, then send."],
         ]}
       />
 

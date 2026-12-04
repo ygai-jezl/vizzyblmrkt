@@ -242,7 +242,7 @@ export function readCaseWords(source: RetroSource, state: RetroRead["sources"][R
       case "no_app":
       case "classic":
       case "not_installed":
-        return `${repo} isn't read: no GitHub connection of ${o.orgName}'s lists it.`;
+        return `${repo} isn't read: no GitHub connection of ${possessive(o.orgName)} lists it.`;
     }
     if (state.state === "partial") {
       const how = state.why === "slow_down" || state.why === "reserve" ? "GitHub asked to slow down" : state.why === "deadline" ? "the read ran out of time" : "GitHub didn't answer every call";
@@ -272,7 +272,7 @@ export function readLineWords(read: RetroRead, o: { orgName: string; regions: nu
     const cover = !c ? "" : c.reported !== undefined && c.listed !== undefined ? ` (${c.reported} of ${c.listed} brands reported)` : c.all ? " (all brands reported)" : " (some brands haven't reported yet)";
     parts.push(`Counts across brands${cover}`);
   }
-  if (s.work.state === "read" || s.work.state === "partial") parts.push(`${o.orgName}'s Work${o.regions > 1 ? ` (${o.regions} regions)` : ""}`);
+  if (s.work.state === "read" || s.work.state === "partial") parts.push(`${possessive(o.orgName)} Work${o.regions > 1 ? ` (${o.regions} regions)` : ""}`);
   if (s.delivery.state === "read" || s.delivery.state === "partial") parts.push("Work's delivery line");
   parts.push("the learning registry");
   if ((s.repo.state === "read" || s.repo.state === "partial") && read.repo) {

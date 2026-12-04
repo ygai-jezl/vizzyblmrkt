@@ -234,6 +234,14 @@ describe("the retro's templates", () => {
     expect(line({ all: false })).toMatch(/^Counts across brands \(some brands haven't reported yet\)/);
     expect(line({ all: true, reported: 52, listed: 52 })).toMatch(/^Counts across brands \(52 of 52 brands reported\)/);
   });
+
+  it("spell an organisation's possessive one way, as the panel and cards do", () => {
+    const sources = Object.fromEntries(RETRO_SOURCES.map((s) => [s, s === "vizzy_fleet" ? { state: "not_yet" } : { state: "read" }])) as RetroRead["sources"];
+    const line = readLineWords({ sources, regionsMissing: [], repo: null, counted: null, coverage: null }, { orgName: "Lumens", regions: 2, merged: null });
+    expect(line).toContain("Lumens' Work (2 regions)");
+    expect(readCaseWords("repo", { state: "off", why: "no_app" }, { repo: "acme/app", account: "acme", orgName: "Lumens", counted: null })).toBe("acme/app isn't read: no GitHub connection of Lumens' lists it.");
+    expect(pickHomeLabel("Lumens")).toBe("Write it into Lumens' Work");
+  });
 });
 
 describe("the screens' words", () => {

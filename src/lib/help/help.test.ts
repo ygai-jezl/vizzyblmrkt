@@ -50,6 +50,7 @@ import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/l
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEEDS, THEIR_OWN_RESEARCH, namesLine, readsMonthText } from "@/lib/publishers/words";
 import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
+import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, pressBadge } from "@/lib/publishers/pressWords";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { changeWords, lookWords, WORK_COPY } from "@/lib/work/screenWords";
 import { alreadyAddedLine } from "@/lib/work/suggestion";
@@ -134,6 +135,8 @@ vi.hoisted(() => {
   process.env.PUBLISHER_ARTICLES_ENABLED = "true";
   // Suggested publishers: where they come from, and Dismiss, in the same section.
   process.env.PUBLISHER_SUGGEST_ENABLED = "true";
+  // The press in the article: What the press says on Write and schedule's #write.
+  process.env.PUBLISHER_SOURCES_ENABLED = "true";
   process.env.BLOG_DATES_ENABLED = "true";
   process.env.BLOG_FRESHNESS_ENABLED = "true";
   process.env.BLOG_REFRESH_ENABLED = "true";
@@ -1224,6 +1227,23 @@ describe("Search", () => {
     for (const gone of ["What they wrote", "Reads used this month", THEIR_OWN_RESEARCH]) expect(off).not.toContain(gone);
     expect(plan()).not.toContain("publisher articles read");
     expect(plan()).not.toContain("And how many of their articles are read each month");
+    vi.unstubAllEnvs();
+  });
+
+  it("explains What the press says on Write and schedule, only with PUBLISHER_SOURCES_ENABLED on", () => {
+    const md = () => docToMarkdown(HELP_BODIES["write-and-schedule"]!({}), "https://app.example.com");
+    // The #write section: from its heading to the next one.
+    const write = (text: string) => {
+      const at = text.indexOf("## Write a draft");
+      return text.slice(at, text.indexOf("\n## ", at + 1));
+    };
+    const on = write(md());
+    // The screen's own words, quoted exactly.
+    for (const words of [PRESS_TITLE, PRESS_SOURCES_TITLE, READ_FIGURE_FOUND, PRESS_LEFT_OUT_TITLE, pressBadge(5, 4, "checked")]) expect(on).toContain(`**${words}**`);
+    expect(on).toContain(`**${leftOutLine({ figure: "20%", via: "Runners Weekly", domain: "heelclinic.example", reason: "competitor", name: "Heel Clinic" })}**`);
+    expect(on).toContain("the publishers it watches ([Your brand](https://app.example.com/help/your-brand.md))");
+    vi.stubEnv("PUBLISHER_SOURCES_ENABLED", "");
+    expect(write(md())).not.toContain(PRESS_TITLE);
     vi.unstubAllEnvs();
   });
 

@@ -5,10 +5,12 @@ import {
   type BlogCrawlerCheck,
   type BlogEntity,
   type BlogLink,
+  type BlogPress,
   type BlogQuestion,
   type BlogSource,
   type BlogTheirCoverage,
 } from "@/lib/types/contentPlan";
+import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
 import { isTheirFiguresEnabled } from "./flags";
 import type { FigureReference } from "./figures";
 
@@ -61,9 +63,32 @@ export function isCodeHostUrl(raw: string): boolean {
   return /^(github\.com|gitlab\.com|bitbucket\.org)$/.test(hostOf(raw));
 }
 
-/** The sources the writer is given: checked on the page, or put there by a person. */
+/**
+ * The sources the writer is given: checked on the page, or put there by a person. With
+ * PUBLISHER_SOURCES_ENABLED, also the press's originals research kept on the brief (each read at
+ * the original, with the figure found there), after the brief's own and once each. Off: the
+ * brief's own alone, exactly as before, whatever the brief holds.
+ */
 export function usableSources(brief: BlogBrief): BlogSource[] {
-  return brief.sources.filter((s) => s.status !== "unverified" && s.url && s.fact.trim());
+  const own = brief.sources.filter((s) => s.status !== "unverified" && s.url && s.fact.trim());
+  const press = pressSourcesOf(brief);
+  if (!press.length) return own;
+  const seen = new Set(own.map((s) => `${normalizeUrl(s.url)}|${textKey(s.fact)}`));
+  return [...own, ...press.filter((s) => {
+    const key = `${normalizeUrl(s.url)}|${textKey(s.fact)}`;
+    return seen.has(key) ? false : (seen.add(key), true);
+  })];
+}
+
+/**
+ * The press's sources as sources the writer may cite (PUBLISHER_SOURCES_ENABLED): checked at the
+ * original, so `verified`, and found on the web. None while off. Pure.
+ */
+export function pressSourcesOf(brief: { press?: BlogPress }): BlogSource[] {
+  if (!isPublisherSourcesEnabled()) return [];
+  return (brief.press?.sources ?? [])
+    .filter((s) => s.url && s.fact.trim())
+    .map((s) => ({ url: s.url, title: s.title, publisher: s.publisher, year: s.year, fact: s.fact, status: "verified", origin: "web" }));
 }
 
 /**
@@ -223,25 +248,28 @@ export function agentWritten(brief: BlogBrief, spark: string): BlogBrief {
   return suggested.length ? { ...brief, suggested } : brief;
 }
 
-type ServerWords = { theirFigures?: string[]; suggested?: string[]; researchQuestions?: string[]; theirCoverage?: BlogTheirCoverage };
+type ServerWords = { theirFigures?: string[]; suggested?: string[]; researchQuestions?: string[]; theirCoverage?: BlogTheirCoverage; press?: BlogPress };
 
 /**
  * A brief a page saves, with the stored brief's competitor numbers, its marks of suggested text and
- * research's questions, and what competitors' articles on its question cover, never the ones the
- * page sent (all four are the server's). Pure.
+ * research's questions, what competitors' articles on its question cover, and what the press says
+ * on it, never the ones the page sent (all five are the server's: a page can't add a source the
+ * press never led to). Pure.
  */
 export function keptTheirFigures<B extends ServerWords>(sent: B, stored: ServerWords | null | undefined): B {
-  const { theirFigures: _figures, suggested: _suggested, researchQuestions: _research, theirCoverage: _coverage, ...rest } = sent;
+  const { theirFigures: _figures, suggested: _suggested, researchQuestions: _research, theirCoverage: _coverage, press: _press, ...rest } = sent;
   void _figures;
   void _suggested;
   void _research;
   void _coverage;
+  void _press;
   return {
     ...rest,
     ...(stored?.theirFigures !== undefined ? { theirFigures: stored.theirFigures } : {}),
     ...(stored?.suggested !== undefined ? { suggested: stored.suggested } : {}),
     ...(stored?.researchQuestions !== undefined ? { researchQuestions: stored.researchQuestions } : {}),
     ...(stored?.theirCoverage !== undefined ? { theirCoverage: stored.theirCoverage } : {}),
+    ...(stored?.press !== undefined ? { press: stored.press } : {}),
   } as B;
 }
 

@@ -268,6 +268,8 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
           [LIST_ERRORS.no_live_stage!, "Bring back a stage, or add one, before you save."],
           [LIST_ERRORS.archived_list!, "Bring the list back from Archived lists on the Lists tab."],
           [LIST_REVIEW.gone, "Nothing to do. Ask Vizzy again if you still want it."],
+          [LIST_ERRORS.stage_gone!, "Dismiss the card, then ask Vizzy again, naming a stage in use."],
+          [LIST_ERRORS.views_busy!, "Wait a minute, then add again."],
         ]}
       />
 

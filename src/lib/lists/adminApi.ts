@@ -504,6 +504,16 @@ export async function readCardRequest(ctx: TenantContext, id: string, deps: List
 
 const CardBody = z.object({ action: z.enum(["add", "dismiss"]), rev: z.number().int().min(1) }).strict();
 
+/**
+ * What a card's refusal answers: gone 404; changed meanwhile, its stage no longer in use or a list of
+ * the other kind 409; team views busy 429; a list, view or group it named that isn't there 404.
+ */
+export function cardErrorStatus(error: string): number {
+  if (error === "views_busy") return 429;
+  if (error === "changed" || error === "stage_gone" || error === "wrong_object" || error === "nothing_to_add") return 409;
+  return 404;
+}
+
 /** Add a card's people now, found again from its reference, or dismiss it (admins). Never adds consent. */
 export async function decideCardRequest(ctx: TenantContext, id: string, raw: unknown, deps: ListsDeps = {}): Promise<ApiResult> {
   if (!isListsVizzyEnabled()) return VIZZY_OFF;
@@ -514,12 +524,12 @@ export async function decideCardRequest(ctx: TenantContext, id: string, raw: unk
   const opts = { db: deps.db, nowMs: deps.now?.().getTime() };
   if (body.data.action === "dismiss") {
     const r = await dismissCard(ctx, id, body.data.rev, opts);
-    return r.ok ? { status: 200, body: r } : { status: r.error === "changed" ? 409 : 404, body: { error: r.error } };
+    return r.ok ? { status: 200, body: r } : { status: cardErrorStatus(r.error), body: { error: r.error } };
   }
   if (await brandEntriesFull(ctx, deps.db)) return LIMITED;
   const r = await addFromCard(ctx, id, body.data.rev, opts);
   if (r.ok && "added" in r) await spendBrandEntries(ctx, r.added, deps.db);
-  return r.ok ? { status: 200, body: r } : { status: r.error === "changed" ? 409 : 404, body: { error: r.error } };
+  return r.ok ? { status: 200, body: r } : { status: cardErrorStatus(r.error), body: { error: r.error } };
 }
 
 const MoveBody = z.object({ decision: z.enum(["confirm", "dismiss", "undo"]), rev: z.number().int().min(1) }).strict();

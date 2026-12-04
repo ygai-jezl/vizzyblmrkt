@@ -196,6 +196,12 @@ export const LIST_ERRORS: Record<string, string> = {
   rate_limited: "That's a lot of changes at once. Wait a minute and try again.",
   too_many: `Up to ${n(LIST_LIMITS.addFromSource)} at once.`,
   source_not_found: "That view, group or stage isn't there any more.",
+  view_not_found: "That view isn't there any more.",
+  list_not_found: "This list isn't here any more. It may have been archived.",
+  stage_gone: "That stage is no longer in use, so nobody was added. Dismiss this card and ask Vizzy again with a stage in use.",
+  views_busy: "Team views are busy just now. Try again in a minute.",
+  changed: "This changed since you opened it. Open it again.",
+  card_gone: "This card is no longer waiting: it was added, dismissed or ran out of time.",
   failed: LIST_MESSAGES.failed,
 };
 

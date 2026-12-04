@@ -6,7 +6,9 @@ import { processContactEraseJob } from "@/lib/crm/eraseWorker";
 import { authorListDraft } from "@/lib/canvas/kinds/listDraft";
 import { authorListEntries } from "@/lib/canvas/kinds/listEntries";
 import type { EmailJob } from "@/lib/types/emailJob";
-import { createList, readableList } from "./definitions";
+import { changeList, createList, readableList } from "./definitions";
+import { cardErrorStatus, decideCardRequest } from "./adminApi";
+import { LIST_MESSAGES, listErrorText } from "./words";
 import { closeListDraft, draftList, readListDraft } from "./drafts";
 import { addFromCard, decideMove, listReviewItems, proposeListEntries, readAddCard } from "./proposals";
 
@@ -105,6 +107,22 @@ describe("propose_list_entries", () => {
     expect(await forTenant(admin, db).agentActions.getById(r.action.id)).toMatchObject({ state: "acted" });
     // Done once: a second press finds nothing waiting.
     expect(await addFromCard({ ...admin, source: "idtoken" }, r.action.id, card!.action.rev, { db })).toEqual({ ok: false, error: "card_gone" });
+  });
+
+  it("answers a card whose stage went 409 with its own words, not 404", async () => {
+    const { db, list } = await world();
+    person(db, 1);
+    const r = await proposeListEntries(admin, { list: "Beta testers", stage: "Accepted", source: { kind: "idea", name: "Agency audits" } }, { db, nowMs: T0 });
+    if (!r.ok || r.kind !== "add") throw new Error("setup");
+    const stages = list.stage.options.map((s) => (s.label === "Accepted" ? { ...s, archivedAt: new Date(T0).toISOString() } : s));
+    expect((await changeList({ ...admin, source: "idtoken" }, list.key, { version: list.version, stages }, db)).ok).toBe(true);
+    const ctx = { ...admin, source: "idtoken" as const };
+    const answer = await decideCardRequest(ctx, r.action.id, { action: "add", rev: r.action.rev }, { db, now: () => new Date(T0 + 60_000) });
+    expect(answer).toEqual({ status: 409, body: { error: "stage_gone" } });
+    expect(listErrorText("stage_gone")).not.toBe(LIST_MESSAGES.failed);
+    expect(cardErrorStatus("views_busy")).toBe(429);
+    expect(cardErrorStatus("wrong_object")).toBe(409);
+    expect(cardErrorStatus("card_gone")).toBe(404);
   });
 
   it("refuses an add with nothing new, a list or source it can't find, and a move without the person in view", async () => {

@@ -277,7 +277,7 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     from: ["vizzy_chat"],
   },
   work_retro: {
-    title: "From the weekly retro",
+    title: WORK_REVIEW_COPY.fromTheWeeklyRetro,
     description: "What this copy's weekly retro found, for the people who run it. Nothing goes on the list until someone adds it, as written or edited.",
     // LOOPS_RETRO_ENABLED, learning loops step 6: up to 3 a week, shown only to the people LOOPS_OPERATOR_EMAILS names.
     from: ["retro_pick", "retro_measure"],

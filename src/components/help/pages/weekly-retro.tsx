@@ -4,7 +4,7 @@ import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/compo
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { RETRO_CARD_COPY, RETRO_COPY, RETRO_PANEL_COPY, RETRO_RUNG_WORDS } from "@/lib/loops/retro/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { REVIEW_SECTIONS } from "@/lib/review/summary";
+import { WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { DECLINE_WHY_LABEL } from "@/lib/work/screenWords";
 import { NOT_NOW_DAYS } from "@/lib/work/suggestion";
 
@@ -77,7 +77,7 @@ export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled() }: 
       <H2 id="who-sees">Who sees what</H2>
       <UL>
         <li>
-          Only the people whose addresses are in this copy&apos;s operator setting see the entry, the {REVIEW_SECTIONS.work_retro.title}{" "}
+          Only the people whose addresses are in this copy&apos;s operator setting see the entry, the {WORK_REVIEW_COPY.fromTheWeeklyRetro}{" "}
           section in Review and the evidence on each card. With no address set, nobody does.
         </li>
         <li>
@@ -118,7 +118,7 @@ export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled() }: 
       </P>
       <Steps>
         <li>
-          In <Open href="/admin/approvals">Review</Open>, under <strong>{REVIEW_SECTIONS.work_retro.title}</strong>, read the card.
+          In <Open href="/admin/approvals">Review</Open>, under <strong>{WORK_REVIEW_COPY.fromTheWeeklyRetro}</strong>, read the card.
         </li>
         <li>
           Press <strong>Add to Work</strong> to add it as the retro wrote it.

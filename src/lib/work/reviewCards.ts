@@ -152,6 +152,8 @@ export const WORK_REVIEW_COPY = {
   offReview: "It's off Review until then.",
   wholeBusiness: "Whole business",
   fromYourAgents: "From your coding agents",
+  /** Review's section for the weekly retro's cards (LOOPS_RETRO_ENABLED); the help pages read it here, as a client import can't reach Review's server code. */
+  fromTheWeeklyRetro: "From the weekly retro",
   approve: "Approve",
   changeIt: "Change it",
   notNow: "Not now",

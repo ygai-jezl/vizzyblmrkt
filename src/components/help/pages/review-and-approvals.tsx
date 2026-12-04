@@ -16,7 +16,6 @@ import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import { isWorkEnabled, isWorkKeysEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
-import { REVIEW_SECTIONS } from "@/lib/review/summary";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { hookAlertTitle } from "@/lib/work/sessions/transcriptWords";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
@@ -156,7 +155,7 @@ export default function ReviewAndApprovalsHelp({
         ) : null}
         {work && loopsRetro ? (
           <li>
-            <strong>{REVIEW_SECTIONS.work_retro.title}</strong>: up to 3 tasks a week that this copy&apos;s weekly retro suggests, with
+            <strong>{WORK_REVIEW_COPY.fromTheWeeklyRetro}</strong>: up to 3 tasks a week that this copy&apos;s weekly retro suggests, with
             Add to Work, Edit then add and Dismiss. Only the people who run this copy of YouGrow see them, and nothing goes on Work
             until one of them adds it (<Open href="/help/weekly-retro">The weekly retro</Open>).
           </li>

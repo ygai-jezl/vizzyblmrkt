@@ -262,7 +262,7 @@ export interface NearestHit {
 
 /**
  * The scheduled check's note that a brand's family turn ran out of time, or wasn't reached, so its
- * next check reads the family again rather than waiting about 6 hours for its turn (ADR-0025, 4 Dec
+ * family is read again at a later check rather than waiting about 6 hours for its turn (ADR-0025, 4 Dec
  * addendum). `resumes`: how many checks in a row it has been carried on (FAMILY_RESUMES at most).
  */
 export interface FamilyResume {
@@ -310,7 +310,7 @@ export interface SearchStore {
   /** Delete everything this brand has in the index; returns how many chunks went. */
   clear(): Promise<number>;
   /**
-   * The scheduled check's note to read the brand's family again on its next check, or null. Kept
+   * The scheduled check's note to read the brand's family again at a later check, or null. Kept
    * beside the manifests, under an id no manifest has, and never listed as one.
    */
   familyResume(): Promise<FamilyResume | null>;

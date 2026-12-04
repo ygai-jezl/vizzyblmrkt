@@ -84,7 +84,7 @@ export function searchManifestId(sourceKey: string): string {
 }
 
 /**
- * The scheduled check's note to read a brand's family again on its next check (FamilyResume, ADR-0025
+ * The scheduled check's note to read a brand's family again at a later check (FamilyResume, ADR-0025
  * 4 Dec addendum), kept in search_sources beside the manifests. No manifest's id is this (theirs
  * start `s_`), and it has no kind or sourceKey, so listManifests never lists it and clear() takes it
  * with the rest.

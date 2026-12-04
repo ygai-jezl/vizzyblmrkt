@@ -21,7 +21,7 @@ import { INDEX_CHANGES, isPeopleSearchKind, type FamilyResume, type IndexChange,
  * brand_search, and the brand map family (the map, notes and competitors) is read on the brand's
  * family turn, about every 6 hours: write-through keeps it current between turns. A brand without
  * brand_search is checked only on its turn, and only for the family. A turn that runs out of time
- * is carried on at the brand's next check (runSearchSweeps, ADR-0025 4 Dec addendum).
+ * is carried on at a later check, after the other brands (runSearchSweeps, ADR-0025 4 Dec addendum).
  */
 
 /** How long a record kept without vectors waits before the check tries to embed it again. */
@@ -237,7 +237,7 @@ export interface UnfinishedCheck {
   leftKinds: IndexKind[];
   /** The kinds whose read failed: nothing of them was indexed or removed. */
   unread: IndexKind[];
-  /** Its family is read again on the next check, not on its turn about 6 hours on. */
+  /** Its family is carried on at a later check (one carried turn a check), not left to its turn about 6 hours on. */
   familyNext: boolean;
 }
 
@@ -348,7 +348,7 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
     ...plans.filter((p) => !p.onTurn && p.turn),
   ];
 
-  // After a family turn: carry it on at the next check when time ran out (up to FAMILY_RESUMES in a
+  // After a family turn: carry it on at a later check when time ran out (up to FAMILY_RESUMES in a
   // row), else take away any note. Never throws: a note not kept leaves the brand to its own turn.
   let gaveUp = 0;
   const afterTurn = async (p: (typeof ordered)[number], ranOut: boolean): Promise<boolean> => {
@@ -389,7 +389,7 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
       if (p.had) await afterTurn(p, false);
     }
   }
-  // Time ran out before these: a family turn is carried on at the next check, the rest wait for it anyway.
+  // Time ran out before these: a family turn is carried on at a later check, the rest wait for the next anyway.
   const missed = ordered.slice(started);
   result.notReached = missed.length;
   const missedTurns = missed.filter((p) => p.turn);
@@ -405,7 +405,7 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
     console.warn(
       JSON.stringify({
         severity: "WARNING",
-        message: `[search] ${ranOut.length} family ${ranOut.length === 1 ? "turn" : "turns"} ran out of time (${ranOut.length - reached} not begun); ${again} carried on at the next check, ${gaveUp} left to their own turn`,
+        message: `[search] ${ranOut.length} family ${ranOut.length === 1 ? "turn" : "turns"} ran out of time (${ranOut.length - reached} not begun); ${again} carried on at a later check, ${gaveUp} left to their own turn`,
         event: "search_family_partial",
         code: "SEARCH_FAMILY_PARTIAL",
         partial: reached,

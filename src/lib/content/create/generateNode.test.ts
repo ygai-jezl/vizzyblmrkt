@@ -21,11 +21,16 @@ vi.mock("@/lib/plans/meter", async (importOriginal) => {
 });
 
 // What they cover (COMPETITOR_COVERAGE_ENABLED): the meaning check and the brand's grant, watched.
-const coverage = vi.hoisted(() => ({ coveredIn: vi.fn(), granted: { on: true } }));
+const coverage = vi.hoisted(() => ({ coveredIn: vi.fn(), granted: { on: true }, press: { on: true } }));
 vi.mock("@/lib/competitors/points", async (importOriginal) => ({ ...(await importOriginal<object>()), coveredIn: coverage.coveredIn }));
 vi.mock("@/lib/plans/brandAccess", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/plans/brandAccess")>();
-  return { ...real, brandCanUse: vi.fn(async (ctx: never, feature: never) => (feature === "competitor_articles" ? coverage.granted.on : real.brandCanUse(ctx, feature))) };
+  return {
+    ...real,
+    brandCanUse: vi.fn(async (ctx: never, feature: never) =>
+      feature === "competitor_articles" ? coverage.granted.on : feature === "publisher_articles" ? coverage.press.on : real.brandCanUse(ctx, feature),
+    ),
+  };
 });
 
 import { generateNode, writingPurposeOf, type GenerateNodeInput } from "./generateNode";
@@ -722,5 +727,63 @@ describe("generateNode: which of their points the article covers (COMPETITOR_COV
     coverage.granted.on = false;
     expect((await write()).blog).not.toHaveProperty("theirPoints");
     expect(coverage.coveredIn).not.toHaveBeenCalled();
+  });
+});
+
+describe("generateNode: what the press says (PUBLISHER_SOURCES_ENABLED)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    coverage.press.on = true;
+  });
+  const on = () => {
+    for (const k of ["CREATE_BLOG_CITABLE_ENABLED", "COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED", "PUBLISHERS_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "PUBLISHER_SOURCES_ENABLED"]) vi.stubEnv(k, "true");
+  };
+  const hub = node({ type: "hub", channel: "blog", brief: "Explain it." });
+  const theirCoverage = { points: [{ text: "Strengthen the quads and glutes first", by: ["Knee Co"] }], pages: [], at: "2026-11-29T10:00:00.000Z" };
+  const press = {
+    points: [{ text: "Clicking without pain is usually harmless", by: ["Runners Weekly"] }],
+    pages: [],
+    sources: [],
+    leftOut: [],
+    at: "2026-11-29T10:00:00.000Z",
+  };
+  const blogPlan: ContentPlan = {
+    ...plan([hub], { objective: "brand_visibility", hubUrl: "https://acmephysio.example/blog/knees" }),
+    topology: { hubChannel: "blog", spokeChannels: [] },
+    blog: BlogBriefSchema.parse({ primaryQuestion: "Why does my knee click when I squat?", publisherName: "Acme Physio", theirCoverage, press }),
+  };
+  const write = async () => {
+    const draftBlog = vi.fn(async (_input: { brief: { press?: unknown } }) => ({ body: "# Why does my knee click?\n\n## Build strength\n\nStrengthen the quads first.", meta: BlogArticleMetaSchema.parse({ slug: "knees" }), warnings: [], report: {} }));
+    const patch = await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan, node: hub, quick: true }, noRag, undefined, draftBlog as never, (async () => null) as never);
+    return { patch, brief: draftBlog.mock.calls[0]![0].brief };
+  };
+
+  it("checks the press's points in the same batch as theirs, and keeps each answer apart", async () => {
+    on();
+    coverage.coveredIn.mockReset();
+    coverage.coveredIn.mockResolvedValueOnce({ covered: ["Clicking without pain is usually harmless"], missing: ["Strengthen the quads and glutes first"] });
+    const { patch, brief } = await write();
+    expect(brief.press).toEqual(press);
+    expect(coverage.coveredIn).toHaveBeenCalledTimes(1);
+    expect(coverage.coveredIn).toHaveBeenCalledWith(ctx, ["Strengthen the quads and glutes first", "Clicking without pain is usually harmless"], expect.any(String));
+    expect(patch.blog?.theirPoints).toMatchObject({ covered: [], missing: ["Strengthen the quads and glutes first"] });
+    expect(patch.blog?.pressPoints).toMatchObject({ covered: ["Clicking without pain is usually harmless"], missing: [] });
+  });
+
+  it("writes from the press only for a brand with publisher articles, and with the switch on", async () => {
+    on();
+    coverage.press.on = false;
+    coverage.coveredIn.mockReset();
+    coverage.coveredIn.mockResolvedValueOnce({ covered: [], missing: ["Strengthen the quads and glutes first"] });
+    const denied = await write();
+    expect(denied.brief).not.toHaveProperty("press");
+    expect(coverage.coveredIn).toHaveBeenCalledWith(ctx, ["Strengthen the quads and glutes first"], expect.any(String));
+    expect(denied.patch.blog).not.toHaveProperty("pressPoints");
+    coverage.press.on = true;
+    vi.stubEnv("PUBLISHER_SOURCES_ENABLED", "");
+    coverage.coveredIn.mockResolvedValueOnce({ covered: [], missing: ["Strengthen the quads and glutes first"] });
+    const off = await write();
+    expect(off.brief).not.toHaveProperty("press");
+    expect(off.patch.blog).not.toHaveProperty("pressPoints");
   });
 });

@@ -17,10 +17,12 @@ import {
   type BlogEntity,
   type BlogLink,
   type BlogQuestion,
+  type BlogPress,
   type BlogSource,
   type BlogTheirCoverage,
   type BlogTheirPoints,
 } from "@/lib/types/contentPlan";
+import { NO_PRESS_SOURCES, PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, PRESS_WORDS_LINE, leftOutLine, pressBadge, pressOriginLine } from "@/lib/publishers/pressWords";
 import { dayMonth } from "@/lib/nextUp/chipText";
 import { hostOf, normalizeUrl } from "@/lib/content/blog/brief";
 import { mapQuestion, withSubject, type ArticleMap } from "@/lib/content/blog/articleMap";
@@ -1290,6 +1292,110 @@ export function TheirCoverageBox({ coverage, checked }: { coverage: BlogTheirCov
   );
 }
 
+/** A point's mark: ✓ covered, ○ missing, · not checked. */
+function PointRow({ text, by, covered, missing }: { text: string; by: string[]; covered: boolean; missing: boolean }) {
+  const mark = covered ? "✓" : missing ? "○" : "·";
+  return (
+    <li className="flex items-start gap-2 text-xs text-neutral-800 dark:text-neutral-200">
+      <span aria-hidden className={`w-3 shrink-0 ${mark === "✓" ? "text-emerald-700 dark:text-emerald-300" : "text-neutral-500"}`}>
+        {mark}
+      </span>
+      <span className="min-w-0 flex-1">
+        {text}
+        {missing ? <span className="ml-1 text-[11px] text-amber-700 dark:text-amber-400">(missing)</span> : null}
+        {covered ? <span className="sr-only"> (covered)</span> : null}
+      </span>
+      <span className={`shrink-0 text-right ${HINT}`}>{makers(by)}</span>
+    </li>
+  );
+}
+
+/**
+ * What the press says (PUBLISHER_SOURCES_ENABLED, and the brand has publisher articles): the points
+ * the publisher articles on this question make, in our words, with who makes each and, once written,
+ * whether this article covers it (✓) or not (○); their articles; the sources the article may cite,
+ * each its original (a publication's own research, or the page it named, read with the figure found
+ * on it); and each figure left out, with why. The count is over the points shown now, and is left out
+ * while the last check is older than them.
+ */
+export function PressBox({ press, checked }: { press: BlogPress; checked: BlogTheirPoints | null }) {
+  const covered = new Set(checked?.covered ?? []);
+  const missing = new Set(checked?.missing ?? []);
+  const coveredNow = press.points.filter((p) => covered.has(p.text)).length;
+  const older = Boolean(checked && press.at && checked.at < press.at);
+  const badge = pressBadge(press.points.length, coveredNow, !checked ? "unchecked" : older ? "older" : "checked");
+  return (
+    <section aria-label={PRESS_TITLE} className="space-y-2.5 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100">{PRESS_TITLE}</span>
+        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
+          {badge}
+        </span>
+      </div>
+      {press.points.length ? (
+        <ul className="space-y-1">
+          {press.points.map((p) => (
+            <PointRow key={p.text} text={p.text} by={p.by} covered={covered.has(p.text)} missing={missing.has(p.text)} />
+          ))}
+        </ul>
+      ) : null}
+      {press.pages.length ? (
+        <p className="text-xs text-neutral-800 dark:text-neutral-200">
+          <b className="font-medium">Their articles:</b>{" "}
+          {press.pages.map((p, i) => {
+            const day = dayMonth(p.publishedAt);
+            const label = `${p.publisher} “${p.title}”${day ? ` (${day})` : ""}`;
+            return (
+              <span key={`pp-${p.url}-${i}`}>
+                {i ? " · " : null}
+                {isWebLink(p.url) ? (
+                  <a href={p.url} target="_blank" rel="noopener noreferrer" className="underline decoration-neutral-300 underline-offset-2 hover:decoration-neutral-600">
+                    {label} ↗
+                  </a>
+                ) : (
+                  label
+                )}
+              </span>
+            );
+          })}
+        </p>
+      ) : null}
+      <div className="space-y-1">
+        <p className="text-xs font-medium text-neutral-800 dark:text-neutral-100">{PRESS_SOURCES_TITLE}</p>
+        {press.sources.length ? (
+          <ul className="space-y-1.5">
+            {press.sources.map((s, i) => (
+              <li key={`ps-${s.url}-${i}`} className="text-xs text-neutral-800 dark:text-neutral-200">
+                <a href={s.url} target="_blank" rel="noopener noreferrer" className="font-medium underline decoration-neutral-300 underline-offset-2 hover:decoration-neutral-600">
+                  {s.publisher || hostOf(s.url)}
+                  {s.year ? `, ${s.year}` : ""} ↗
+                </a>{" "}
+                “{s.fact}”
+                <span className={`block ${HINT}`}>{pressOriginLine(s)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={HINT}>{NO_PRESS_SOURCES}</p>
+        )}
+      </div>
+      {press.leftOut.length ? (
+        <div className="space-y-0.5">
+          <p className="text-xs font-medium text-neutral-800 dark:text-neutral-100">{PRESS_LEFT_OUT_TITLE}</p>
+          <ul className="space-y-0.5">
+            {press.leftOut.map((l, i) => (
+              <li key={`pl-${i}`} className={HINT}>
+                {leftOutLine(l)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <p className={HINT}>{PRESS_WORDS_LINE}</p>
+    </section>
+  );
+}
+
 export function BlogBriefPanel({ controls, disabled }: { controls: BlogHubControls; disabled?: boolean }) {
   const id = useId();
   const { brief, busy } = controls;
@@ -1377,6 +1483,8 @@ export function BlogBriefPanel({ controls, disabled }: { controls: BlogHubContro
       ) : null}
 
       {controls.theirCoverage && brief.theirCoverage ? <TheirCoverageBox coverage={brief.theirCoverage} checked={controls.theirCoverage.checked} /> : null}
+
+      {controls.press && brief.press ? <PressBox press={brief.press} checked={controls.press.checked} /> : null}
 
       <div className="flex flex-wrap items-center gap-2">
         <button

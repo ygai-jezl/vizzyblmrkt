@@ -795,6 +795,8 @@ export const BlogArticleMetaSchema = z.object({
   theirFigures: TheirFiguresSchema,
   /** Which of their points the copy covers, as last written (COMPETITOR_COVERAGE_ENABLED). The writer's: a canvas save keeps it. Absent = not checked. */
   theirPoints: BlogTheirPointsSchema.optional().catch(undefined),
+  /** Which of the press's points the copy covers, as last written (PUBLISHER_SOURCES_ENABLED). The writer's: a canvas save keeps it. Absent = not checked. */
+  pressPoints: BlogTheirPointsSchema.optional().catch(undefined),
   /** When the fact check last ran on this copy (ISO); null = not yet. */
   checkedAt: z.string().nullable().default(null),
   /** What the fact check changed, for the operator to see. */

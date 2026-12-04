@@ -33,7 +33,8 @@ went to lists (#335), so this is 0042.
    and the week (`retroRowId`) and is created only if free. Run it now asks for the next lane run
    once the week is ready. A run that doesn't finish writes no entry and tries again at most once an
    hour and 6 times a UTC day; picks are kept first (`pending`, organisation and week), so a retry
-   reuses them, and an entry found already written moves the document on.
+   reuses them and names a card a cut off try wrote by its own title, and an entry found already
+   written moves the document on.
 3. **It writes into one home organisation**, picked in Settings › Loops by one of its owners who
    runs the copy (or the brand's admin where there is no organisation record), kept on
    `loop_lane/retro` with one user id. Every run checks the brand, its Work home, the owner and the
@@ -41,14 +42,17 @@ went to lists (#335), so this is 0042.
    losing the home clears `pending`, `lastWeek`, Run it now and the tries, and last week's entry is
    read by its id, so nothing carries from one home to the next. A move to another brand of the same
    organisation keeps `lastWeek`, and the week's entry and the 8 before it are read by id in every
-   region, so a week is written once wherever the home moved. Taking an organisation id up again
-   clears a home that names it.
+   region, so a week is written once wherever the home moved; a region that doesn't answer those
+   reads fails the try, which runs again an hour on. Taking an organisation id up again clears a
+   home that names it.
 4. **Seven sources, each soft:** counts across brands (the Loops section's reader, never
    `fleet_cells` directly), the home organisation's Work, its delivery line, the retro's own cards
    and Vizzy's and coding agents' task suggestions, the learning registry, this copy's repo, and the
    home brand's own Vizzy week. A source that is off, not set up, slow or down is left out or read
-   in part, and the entry's Read line says which and why. Vizzy across brands reads "not read yet"
-   until 6b.
+   in part, and the entry's Read line says which and why. Tasks are read by id, 60 a run, each kind
+   with its share (the week's Worse reads, the tasks `held_off` watches, the cards' tasks, the
+   week's other rows), so none uses up the others'. Vizzy across brands reads "not read yet" until
+   6b.
 5. **The repo is read through the delivery line's own token, never contents (ADR-0030 and ADR-0038
    decision 5 stand unamended).** `installationDeliveryGate` and `deliveryToken` mint one repository
    with metadata, pull requests, checks and statuses read. The new readers in `githubDelivery.ts`
@@ -85,7 +89,8 @@ went to lists (#335), so this is 0042.
    counts, and a card that fails becomes a line. Under 10 organisations a card names neither the
    kind nor the plan. Only task, log and pull request refs reach the task. A card keeps the
    organisation it was made for, and Review and Add show it only there, so a brand that moves
-   organisation takes no card along. The retro never adds or changes a task, drafts a decision or
+   organisation takes no card along; picked as a home again there, its retro passes over the old
+   cards' ids, which hold nothing. The retro never adds or changes a task, drafts a decision or
    opens a pull request.
 10. **Follow ups count from On for users.** Every reading starts at Work's own `lookStart`, as
     Work's check does, using only closed weeks from that day, for 26 weeks, which the entry's
@@ -96,9 +101,11 @@ went to lists (#335), so this is 0042.
 11. **Operators only, and nothing under 10 leaves the Loops section.** The entry, the Review
     section, each card's evidence and the retro's reading on a task's check show only to the
     addresses in `LOOPS_OPERATOR_EMAILS`, as a person, with the switch on; off, stored entries stay
-    and nobody sees them. The Log's `mineOf` drops retro rows for anyone else, Work's evidence check
-    drops a retro row the same way, and Review's count key carries the operator. Every count of
-    organisations under 10 is written "fewer than 10" once, in `words.ts`; nothing stored holds one.
+    and nobody sees them. A follow up Work reads itself (a Worse read's, or a task held off) gets no
+    line from the retro on its check, for anyone. The Log's `mineOf` drops retro rows for anyone
+    else, Work's evidence check drops a retro row the same way, and Review's count key carries the
+    operator. Every count of organisations under 10 is written "fewer than 10" once, in
+    `words.ts`; nothing stored holds one.
 12. **Names are kept as ids and turned into names when read**, in the Log, Review and `get_retro`
     alike, so a person who leaves shows as Former team member.
 13. **The Log reads lean.** `listWorkLog` names its fields and leaves an entry's body out of every

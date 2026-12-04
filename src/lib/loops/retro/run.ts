@@ -443,7 +443,15 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   const cellIds = new Set<string>();
   for (const r of last?.resting ?? []) for (const c of r.cells ?? []) cellIds.add(c.id);
   for (const c of followCards) for (const cell of cardCells(c)) for (const x of [cell, ...cellsAt([cell], week)]) cellIds.add(x.id);
-  const fleetRows: ReadonlyMap<string, unknown> = loopsOn && cellIds.size ? await readLoopsRowsById([...cellIds], deps.controlDb).catch(() => new Map<string, unknown>()) : new Map<string, unknown>();
+  // A read that fails reads nothing: a follow up then says the counts weren't read, never a made up reading.
+  let fleetRowsFailed = false;
+  const fleetRows: ReadonlyMap<string, unknown> =
+    loopsOn && cellIds.size
+      ? await readLoopsRowsById([...cellIds], deps.controlDb).catch(() => {
+          fleetRowsFailed = true;
+          return new Map<string, unknown>();
+        })
+      : new Map<string, unknown>();
 
   // Which rests began when: the newest earlier week each kind rested in.
   const lastRested = new Map<RetroCardSignal, string>();
@@ -566,7 +574,9 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     };
     if (c.signal === "plan_stall" || c.signal === "learner_failing" || c.signal === "stamps_lost" || c.signal === "lane_behind") {
       const cells = cardCells(c);
-      if (loopsOn && cells.length) input.fleet = { cells, rows: fleetRows };
+      if (!loopsOn) input.fleetUnread = "off";
+      else if (fleetRowsFailed) input.fleetUnread = "failed";
+      else if (cells.length) input.fleet = { cells, rows: fleetRows };
     }
     if (c.signal === "held_off") {
       const original = taskOfKey(c.key);

@@ -448,7 +448,7 @@ export function followWhat(key: string, stepLabel: (step: string) => string): st
   }
 }
 
-const CALL_WORDS: Record<Exclude<RetroCall, "not_on_yet" | "too_few">, string> = { better: "Better", same: "Same", worse: "Worse" };
+const CALL_WORDS: Record<Exclude<RetroCall, "not_on_yet" | "too_few" | "not_read">, string> = { better: "Better", same: "Same", worse: "Worse" };
 
 /** Whether a follow up's key counts a share (lost stamps, brands not visited) rather than organisations. */
 export const isShareKey = (key: string): boolean => /^(?:stamps_lost|lane_behind)(?::|$)/.test(key);
@@ -457,7 +457,7 @@ export const isShareKey = (key: string): boolean => /^(?:stamps_lost|lane_behind
  * Which way a follow up moved, before "than" or "as when it suggested this": "fewer organisations
  * stuck at Stamped", "about as many ...", or for a share "a smaller share of saves that lost their stamp".
  */
-export function followWay(call: Exclude<RetroCall, "not_on_yet" | "too_few">, what: string, share: boolean): string {
+export function followWay(call: Exclude<RetroCall, "not_on_yet" | "too_few" | "not_read">, what: string, share: boolean): string {
   if (share) return call === "better" ? `a smaller share of ${what} than` : call === "worse" ? `a larger share of ${what} than` : `about the same share of ${what} as`;
   return call === "better" ? `fewer ${what} than` : call === "worse" ? `more ${what} than` : `about as many ${what} as`;
 }
@@ -481,6 +481,7 @@ export const tooFewMergesWords = (): string => `Too few to tell yet: the first r
  */
 export function checkLineWords(fu: RetroFollowUp, what: string): string {
   if (fu.call === "not_on_yet") return `Done ${dayWords(fu.from)}, not on for users yet. The weekly retro reads it once it is.`;
+  if (fu.call === "not_read") return "The weekly retro didn't read it this week: counts across brands weren't read.";
   if (fu.repo) {
     const r = fu.repo;
     const since = r.pr ? `since #${r.pr} merged` : "since it was done";
@@ -516,10 +517,11 @@ export const FOLLOW_WORDS = {
   doneWin: "Done is the win, so it has no check. It shows here only.",
   noWeekYet: "no week has closed since it was done yet, so the retro reads it next week.",
   counted: (what: string, was: string, now: string, share = false) => `${share ? `the share of ${what}` : what} ${was}, now ${now}.`,
-  floored: (what: string, call: Exclude<RetroCall, "not_on_yet" | "too_few">, both: boolean, share = false) =>
+  fleetUnread: (why: "off" | "failed") => (why === "off" ? "not read this week, since counts across brands are off." : "not read this week, since counts across brands couldn't be read."),
+  floored: (what: string, call: Exclude<RetroCall, "not_on_yet" | "too_few" | "not_read">, both: boolean, share = false) =>
     `${share ? `the share of ${what}, fewer than 10 organisations behind it` : both ? `fewer than 10 ${what} then and now` : `${what} under 10 then or now`}; the retro reads it ${CALL_WORDS[call]}. ${RETRO_COPY.loopsHasCounts}`,
   process: (name: string, before: { hits: number; n: number }, after: { hits: number; n: number }, call: RetroCall | undefined) =>
-    `merges with ${checkWords(name)} failing, ${tallyWords(before)} in the 4 weeks before, ${tallyWords(after)} since. ${!call || call === "too_few" ? tooFewMergesWords() : `The retro reads it ${CALL_WORDS[call as keyof typeof CALL_WORDS]}.`}`,
+    `merges with ${checkWords(name)} failing, ${tallyWords(before)} in the 4 weeks before, ${tallyWords(after)} since. ${!call || !(call in CALL_WORDS) ? tooFewMergesWords() : `The retro reads it ${CALL_WORDS[call as keyof typeof CALL_WORDS]}.`}`,
   heldOff: (ref: number, state: "on" | "dropped" | "held") => (state === "on" ? `#${ref} is on for users now.` : state === "dropped" ? `#${ref} was dropped.` : `#${ref} is still held off.`),
   workReads: (read: "better" | "same" | "worse" | "too_soon" | null, day: string | null) =>
     read ? `Work's check read it ${read === "too_soon" ? "Too soon to tell" : CALL_WORDS[read]}${day ? ` on ${dayWords(day)}` : ""}.` : day ? `Work's check is due ${dayWords(day)}.` : "Work's check reads it.",

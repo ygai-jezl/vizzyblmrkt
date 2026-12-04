@@ -57,6 +57,8 @@ export interface FollowInput {
   week: string;
   /** For a count across brands: the cells the card began at (from its fleet_cell refs) and the rows read, both weeks. */
   fleet?: { cells: readonly RetroCell[]; rows: ReadonlyMap<string, unknown> };
+  /** For a count across brands, when they weren't read this week: off on this copy, or the read failed. No reading then. */
+  fleetUnread?: "off" | "failed";
   /** For a task held off: the task it followed, by ref, and what became of it. */
   original?: { ref: number; state: "on" | "dropped" | "held" };
   /** For checks_failing: the check, the task's own pull request and when it merged, and the weeks' repo counts. */
@@ -87,7 +89,7 @@ function keep(kind: RetroCardSignal, raw: number, orgs: number): RetroValue | nu
 }
 
 /** Lower is better for every number the retro follows: a share moves only past the process band. */
-function callOf(kind: RetroCardSignal, was: number, now: number): Exclude<RetroCall, "too_few" | "not_on_yet"> {
+function callOf(kind: RetroCardSignal, was: number, now: number): Exclude<RetroCall, "too_few" | "not_on_yet" | "not_read"> {
   const band = isShare(kind) ? LOOP_RULES.processBand : 0;
   if (now < was - band) return "better";
   if (now > was + band) return "worse";
@@ -181,6 +183,8 @@ export function followUp(i: FollowInput): RetroFollowUp | null {
     return make({ was: null, now: null, ...(read ? { call: READ_CALL[read] } : {}) }, FOLLOW_WORDS.workReads(read, read ? null : i.work.due ? day(i.work.due) : null));
   }
 
+  // A count across brands not read this week: no reading, and the words say why.
+  if (i.fleetUnread) return make({ was: null, now: null, call: "not_read" }, FOLLOW_WORDS.fleetUnread(i.fleetUnread));
   // A count across brands: no reading until a week has closed that starts on or after `from`.
   if (!i.fleet || weekMonday(i.week) < from) return make({ was: null, now: null, call: "too_few" }, FOLLOW_WORDS.noWeekYet);
   const then = i.fleet.cells;

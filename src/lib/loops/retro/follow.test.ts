@@ -89,6 +89,19 @@ describe("a follow up of a count across brands", () => {
     for (const fu of [same, counted, floored]) expect(house(`${fu.words} ${checkLineWords(fu, followWhat(fu.key, (s) => s))}`)).toEqual([]);
   });
 
+  it("gives no reading, and says why, when the counts across brands weren't read: off on this copy, or a read that failed", () => {
+    const off = followUp(input("plan_stall", { fleet: undefined, fleetUnread: "off" }))!;
+    expect(off).toMatchObject({ was: null, now: null, call: "not_read" });
+    expect(off.words).toMatch(/: not read this week, since counts across brands are off\.$/);
+    const failed = followUp(input("plan_stall", { fleet: undefined, fleetUnread: "failed" }))!;
+    expect(failed).toMatchObject({ was: null, now: null, call: "not_read" });
+    expect(failed.words).toMatch(/: not read this week, since counts across brands couldn't be read\.$/);
+    expect(RetroFollowUpSchema.safeParse(failed).success).toBe(true);
+    expect(checkLineWords(off, "organisations stuck at Stamped")).toBe("The weekly retro didn't read it this week: counts across brands weren't read.");
+    // A follow up Work counts doesn't need the counts across brands.
+    expect(followUp(input("read_worse", { fleet: undefined, fleetUnread: "off" }))!.call).not.toBe("not_read");
+  });
+
   it("gives no reading until a week that starts on or after lookStart has closed, nor while it isn't on for users", () => {
     const early = followUp(input("plan_stall", { lookStart: "2027-05-18T09:00:00.000Z" }))!;
     expect(early).toMatchObject({ from: "2027-05-18", call: "too_few", was: null, now: null });

@@ -165,6 +165,8 @@ export function fleetFreeFollowWords(fu: Pick<RetroFollowUp, "ref" | "key" | "ca
   switch (fu.call) {
     case "not_on_yet":
       return `#${fu.ref} is done, not on for users yet. The retro reads it once it is.`;
+    case "not_read":
+      return `#${fu.ref} wasn't read this week: counts across brands weren't read.`;
     case "better":
       return `#${fu.ref} reads Better: ${followWay("better", what, isShareKey(fu.key))} when the retro suggested it. ${RETRO_COPY.loopsHasCounts}`;
     case "worse":

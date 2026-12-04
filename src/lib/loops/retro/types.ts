@@ -157,8 +157,12 @@ export type RetroLineState = (typeof RETRO_LINE_STATES)[number];
 export const RETRO_OUTCOMES = ["added", "edited", "dismissed", "expired", "open"] as const;
 export type RetroOutcome = (typeof RETRO_OUTCOMES)[number];
 
-/** The retro's reading on a task it led to, from when it went on for users (Work's lookStart). */
-export const RETRO_CALLS = ["better", "same", "worse", "too_few", "not_on_yet"] as const;
+/**
+ * The retro's reading on a task it led to, from when it went on for users (Work's lookStart).
+ * `not_read`: a follow up of a count across brands in a week those counts weren't read (off on this
+ * copy, or the read failed), so it has no reading at all.
+ */
+export const RETRO_CALLS = ["better", "same", "worse", "too_few", "not_on_yet", "not_read"] as const;
 export type RetroCall = (typeof RETRO_CALLS)[number];
 
 /** Why the home was lost: its setter is no longer an owner, the brand moved organisation, the setter no longer runs the copy, or the brand is gone. */

@@ -8,6 +8,7 @@ import {
   movedCheck,
   nextDelivery,
   pullDue,
+  pullPlanOf,
   readsFit,
   stepWords,
   watchOf,
@@ -195,6 +196,29 @@ describe("each rung, read from evidence", () => {
       expect(next.delivery?.step).toBe("on_for_users");
       expect(next.rows.map((r) => r.moment)).toEqual(["on_for_users"]);
     }
+  });
+
+  it("never moves the step up past a closed pull request this run didn't see closed, from where it was, though another merges", () => {
+    // 118 open, 119 closed: In review.
+    let task = taskOf({ typedLinks: [PR, PR2] });
+    task = after(task, run(task, { [KEY]: { pull: pull() }, [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, { now: at(-DAY) }));
+    task = after(task, run(task, { [KEY]: { pull: pull() }, [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) } }, { now: at(-HOUR) }));
+    expect(task.delivery?.step).toBe("in_review");
+    // 118 merges and is in this copy; 119 isn't read this run, and may be open or a draft again on GitHub: the step stays In review.
+    const out = run(task, { [KEY]: { pull: merged(at(-MIN)), checks: checks("merge", MERGE, "passing"), here: here() } });
+    expect(out.delivery?.step).toBe("in_review");
+    expect(out.rows.map((r) => r.moment)).toEqual(["merged", "checks", "in_this_copy"]);
+    // The next run reads 119, as the step could move up past it, and moves the step once it sees it closed.
+    const next = after(task, out);
+    const plan = pullPlanOf(next, copyOf(), at(10 * MIN), false);
+    expect(pullDue(next.delivery!.prs.find((p) => p.key === KEY2), plan)).toBe(true);
+    const seen = run(next, { [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) } }, { now: at(10 * MIN) });
+    expect(seen.delivery?.step).toBe("on_for_users");
+    expect(seen.rows.map((r) => r.moment)).toEqual(["on_for_users"]);
+    // From no step at all: a pull request linked beside one held closed doesn't move it either.
+    const closedOnly = after(taskOf({ typedLinks: [PR2] }), run(taskOf({ typedLinks: [PR2] }), { [KEY2]: { pull: pull({ state: "closed" }) } }, { now: at(-HOUR) }));
+    const linked = run({ ...closedOnly, typedLinks: [PR2, PR] }, { [KEY]: { pull: pull() } });
+    expect(linked.delivery?.step).toBeNull();
   });
 
   it("takes the least advanced pull request for the task, and one never read keeps it short of In this copy", () => {

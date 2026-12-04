@@ -76,9 +76,9 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    A task with several pull requests is at the least advanced open or merged one; a closed one is
    left out of the step. GitHub lets a closed pull request be reopened, so its pull is read until it
    merges, once a day and in any run where the task's step could move up past it, and one not seen
-   closed in a run holds the step below In this copy as a hold does. A
-   pull request from any repo but this copy's own ends at Merged. A GitLab merge request stays a
-   link.
+   closed in a run holds the step where it was: it may be open, or a draft, again, so the step
+   never moves up past it, wherever it was. A pull request from any repo but this copy's own ends
+   at Merged. A GitLab merge request stays a link.
 2. **One copy reports what it knows.** "This copy" is the backend serving the page. It learns its
    commit at build time, from `.build-commit` (repo, commit and branch), else from git, else not at
    all, and `next.config.ts` bakes that in as `BUILD_*`, read only by
@@ -286,8 +286,8 @@ copy's own repo, with the build's repo as the fallback.
   a step at In this copy or On for users stays where it is; the step never moves up past one not
   read in that run. When a run's own reads would move the step up past a closed one (a merge, or a
   compare that places the code), the next run reads it and moves the step, a run later than
-  without it. One that can't be read any more (access to its repo ended) holds the task below In
-  this copy, as it may have been reopened, until it can be read again or is unlinked. A pull
+  without it. One that can't be read any more (access to its repo ended) holds the task's step
+  where it was, as it may have been reopened, until it can be read again or is unlinked. A pull
   request left open on a finished task is likewise read once a day on its own.
 - A finished line keeps one look a day, with no GitHub call (a closed pull request on it is read,
   above), for as long as it keeps a title, so

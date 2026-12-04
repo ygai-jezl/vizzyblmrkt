@@ -37,7 +37,8 @@ import {
  *   left out of the step, and one never read keeps the task short of In this copy. GitHub lets a
  *   closed pull request be reopened, so its pull is read until it merges: once a day on its own, and
  *   in any run where the task's step could move up past it (pullDue), and one not seen closed this
- *   run holds the step as below, so the step never moves up past a pull request open again.
+ *   run holds the step where it was (capOf), so the step never moves up past a pull request open, or
+ *   a draft, again.
  * - In this copy is about the commit this copy runs as counted, never another: code last seen here
  *   in an earlier commit (this copy counted a new one, or a read with no copy document compared with
  *   the build's), or through a reading that can't say, holds the step where it was, or at Merged,
@@ -330,14 +331,14 @@ function finishedAt(task: Pick<LineTask, "status" | "closedAt">, now: Date): boo
 
 /**
  * Whether the task's step could move up this run from what the line holds: the step its stored
- * readings and this copy's switches give is above where a hold keeps it. A closed pull request
- * holds the step until a run sees it closed, so such a run reads it.
+ * readings and this copy's switches give is above the step it holds. A closed pull request holds the
+ * step where it was until a run sees it closed, so such a run reads it.
  */
 export function stepCouldRise(task: Pick<LineTask, "typedLinks" | "delivery">, copy: LineCopy): boolean {
   const d = task.delivery ?? null;
   if (!d) return false;
   const links = prLinksOf(task.typedLinks);
-  return rankOf(freeStepOf(links, d.prs, switchesOf(task, links, d.prs, copy)).step) > rankOf(heldAt(d.step));
+  return rankOf(freeStepOf(links, d.prs, switchesOf(task, links, d.prs, copy)).step) > rankOf(d.step);
 }
 
 /**
@@ -360,15 +361,20 @@ export function checksDue(
 }
 
 /**
- * A reading that can't move the task's step up, so it holds the step: code last seen here in another
- * commit than the one this copy runs, or through a reading that can't say, and a closed pull request
- * not seen closed this run (`at`), as GitHub lets it be reopened.
+ * The highest rung a pull request's reading lets the task's step move up to this run, or undefined
+ * when it holds nothing; the step was `was`, and `at` is this run. One rule: a reading that can't
+ * say where the pull request is caps the step at the highest rung it may still be on.
+ * - A closed pull request not seen closed this run: GitHub lets it be reopened, as a draft too, so
+ *   the step doesn't move up at all: it stays where it was.
+ * - Code last seen here in another commit than the one this copy runs, or through a reading that
+ *   can't say: the pull request is merged, so the step may reach Merged, or stay where it was above
+ *   that, never move into In this copy or On for users.
  */
-const holdsStep = (pr: Pick<DeliveryPr, "here" | "state" | "seenAt">, copy: Pick<LineCopy, "commit">, at: string): boolean =>
-  (pr.here?.state === "here" && (pr.here.why !== undefined || pr.here.comparedWith !== copy.commit)) || (pr.state === "closed" && pr.seenAt !== at);
-
-/** Where a hold keeps the task's step: where it was, or Merged. */
-const heldAt = (was: DeliveryStep | null): DeliveryStep => (rankOf(was) > rankOf("merged") ? was! : "merged");
+function capOf(pr: Pick<DeliveryPr, "here" | "state" | "seenAt">, copy: Pick<LineCopy, "commit">, at: string, was: DeliveryStep | null): DeliveryStep | null | undefined {
+  if (pr.state === "closed" && pr.seenAt !== at) return was;
+  if (pr.here?.state === "here" && (pr.here.why !== undefined || pr.here.comparedWith !== copy.commit)) return rankOf(was) > rankOf("merged") ? was : "merged";
+  return undefined;
+}
 
 /** The switches the task names as this copy reads them, once a pull request in this copy's own repo was read through the brand's own App. */
 function switchesOf(task: Pick<LineTask, "typedLinks">, links: readonly PrLink[], prs: readonly DeliveryPr[], copy: LineCopy): DeliverySwitch[] {
@@ -805,13 +811,19 @@ export function nextDelivery(input: LineInput): LineOutcome {
   const free = freeStepOf(links, prs, switches);
   const { live } = free;
   let step = free.step;
-  // Code is in this copy only where a compare with the commit this copy runs said so. Code last seen
-  // here for another commit, or through a reading that can't say, holds the step where it was (or
-  // at Merged) until a compare answers: never a move into In this copy or On for users. Code last
-  // seen here waits on that compare, whatever the pull request's age (compareDue). A closed pull
-  // request not seen closed this run holds it too: it may be open again.
-  const held = rankOf(step) > rankOf(heldAt(current?.step ?? null)) && prs.some((p) => holdsStep(p, copy, at));
-  if (held) step = heldAt(current?.step ?? null);
+  // A reading that can't say where a pull request is caps the step at the highest rung it may still
+  // be on (capOf). Code is in this copy only where a compare with the commit this copy runs said so:
+  // code last seen here for another commit, or through a reading that can't say, holds the step
+  // where it was (or at Merged) until a compare answers, never a move into In this copy or On for
+  // users, and it waits on that compare whatever the pull request's age (compareDue). A closed pull
+  // request not seen closed this run holds the step where it was: it may be open, or a draft, again.
+  const was = current?.step ?? null;
+  const cap = prs.reduce<DeliveryStep | null | undefined>((a, p) => {
+    const c = capOf(p, copy, at, was);
+    return c === undefined || (a !== undefined && rankOf(a) <= rankOf(c)) ? a : c;
+  }, undefined);
+  const held = cap !== undefined && rankOf(step) > rankOf(cap);
+  if (held) step = cap;
 
   const wasOn = current?.step === "on_for_users";
   const isOn = step === "on_for_users";
@@ -867,7 +879,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
   for (const link of links) {
     const pr = prs.find((p) => p.key === typedLinkKey(link));
     // A closed pull request not seen closed this run that held the step is read at the next run.
-    let n = prNextAt(link, pr, watch, copy, now, finished, held && pr !== undefined && holdsStep(pr, copy, at));
+    let n = prNextAt(link, pr, watch, copy, now, finished, held && pr?.state === "closed" && pr.seenAt !== at);
     const slow = input.reads.get(typedLinkKey(link))?.slowDownUntil ?? null;
     if (n !== null && slow !== null) n = later(n, slow);
     if (n !== null && (nextAt === null || n < nextAt)) nextAt = n;

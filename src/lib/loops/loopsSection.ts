@@ -190,6 +190,24 @@ export async function readLoopsWeeks(weeks: readonly string[], db?: FirestoreLik
   });
 }
 
+/** A row's id across brands as fleetCellId builds it: `fh:<kind>:<week>`, or one of the copy's own rows. */
+const ROW_ID = /^fh:[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)?:\d{4}-W\d{2}$/;
+/** Rows read by id at once, at most: a run's rests and follow ups name a few dozen. */
+export const LOOPS_ROWS_BY_ID_MAX = 100;
+
+/**
+ * Rows across brands by id (the weekly retro's rests and follow ups name the cells they began at,
+ * learning loops step 6), in one batched read: ids that aren't a row's are left out, and each id
+ * is read once. A row with no counts maps to undefined. The lane reads them and passes them in, so
+ * the retro imports nothing from fleet_cells' store.
+ */
+export async function readLoopsRowsById(ids: readonly string[], db?: FirestoreLike): Promise<Map<string, unknown>> {
+  const wanted = [...new Set(ids.filter((id) => ROW_ID.test(id)))].slice(0, LOOPS_ROWS_BY_ID_MAX);
+  if (!wanted.length) return new Map();
+  const docs = await readFleetCells(wanted, db);
+  return new Map(wanted.map((id, i) => [id, docs[i]?.n]));
+}
+
 const PAGE = "/admin/account/loops";
 
 /**

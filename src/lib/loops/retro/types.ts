@@ -373,6 +373,7 @@ export type RetroRest = z.infer<typeof RetroRestSchema>;
 
 /** A task `held_off` follows, from the week it was first seen merged or in this copy. */
 export const RetroWatchSchema = z.object({ taskId: TaskId, ref: TaskRef, since: Day }).strict();
+export type RetroWatch = z.infer<typeof RetroWatchSchema>;
 
 const RefCount = z.object({ n: Count, refs: z.array(TaskRef).max(RETRO_LIMITS.deliveryRefs) }).strict();
 
@@ -409,6 +410,7 @@ export const RetroDeliverySchema = z
     pushesFailing: Count,
   })
   .strict();
+export type RetroDelivery = z.infer<typeof RetroDeliverySchema>;
 
 /** Vizzy in the home brand this week, from its own `vw:` week: counts only, no words. */
 export const RetroVizzyHomeSchema = z
@@ -420,6 +422,7 @@ export const RetroVizzyHomeSchema = z
     toolErrors: z.array(z.object({ name: z.string().regex(NAME_RE), calls: Count, errors: Count }).strict()).max(RETRO_LIMITS.vizzyTools),
   })
   .strict();
+export type RetroVizzyHome = z.infer<typeof RetroVizzyHomeSchema>;
 
 export const RetroRegistrySchema = z
   .object({
@@ -431,6 +434,7 @@ export const RetroRegistrySchema = z
     gapKeys: z.array(z.string().regex(/^[a-z][a-z0-9_.]{0,63}$/)).max(RETRO_LIMITS.gapKeys),
   })
   .strict();
+export type RetroRegistry = z.infer<typeof RetroRegistrySchema>;
 
 /**
  * One weekly entry. Lists are capped so an entry at every maximum stays under

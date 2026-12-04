@@ -138,7 +138,8 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
       <UL>
         <li>
           On {area}, tick people, or filter the list, and press the button that adds them, such as{" "}
-          <strong>{LIST_WORDS.addAll(12)}</strong>.
+          <strong>{LIST_WORDS.addAll(12)}</strong>. A team view adds everyone it finds as it is saved, so with changes not saved
+          it says &quot;{LIST_WORDS.saveViewFirst}&quot;
         </li>
         <li>
           On a person&apos;s or a company&apos;s page, press <strong>{LIST_WORDS.addToList}</strong> under In lists.

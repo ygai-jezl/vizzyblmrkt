@@ -31,6 +31,16 @@ import { bringBackView, changeView, removeView, runView, saveView, viewRows, typ
  * running the view. A view with no group of 5,000 or fewer to start from says so.
  */
 
+/**
+ * Add all N to a list (LISTS_ENABLED) on a saved team view: the server runs the view as it is saved,
+ * so while it has changes not saved the button waits ("save_first"), and none shows for a view of
+ * your own, an archived one, an unsaved one or a search inside the view. Pure.
+ */
+export function addAllFor(saved: Pick<ShownView, "scope" | "archived"> | null, dirty: boolean, searching: boolean): "add" | "save_first" | null {
+  if (!saved || saved.scope !== "team" || saved.archived || searching) return null;
+  return dirty ? "save_first" : "add";
+}
+
 /** A view as it opens: from the list's group (unsaved), or a saved one. */
 export interface OpenView {
   match: ViewMatch;
@@ -404,14 +414,16 @@ export function PeopleView({
         <span className="text-sm font-medium">
           {running && !answer ? "Counting…" : answer ? `${answer.count.toLocaleString("en-GB")} ${answer.count === 1 ? "person matches" : "people match"}` : null}
         </span>
-        {onAddAll && open.saved?.scope === "team" && answer && !q.trim() ? (
+        {onAddAll && answer && saved && addAllFor(saved, dirty, !!q.trim()) === "add" ? (
           <button
             type="button"
-            onClick={() => onAddAll(open.saved!, answer.count)}
+            onClick={() => onAddAll(saved, answer.count)}
             className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
           >
             {LIST_WORDS.addAll(Math.min(answer.count, LIST_LIMITS.addFromSource))}
           </button>
+        ) : onAddAll && answer && addAllFor(saved, dirty, !!q.trim()) === "save_first" ? (
+          <span className="text-xs text-neutral-500">{LIST_WORDS.saveViewFirst}</span>
         ) : null}
         {newPersonButton ? <span className="ml-auto">{newPersonButton}</span> : null}
       </div>

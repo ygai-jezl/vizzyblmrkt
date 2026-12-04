@@ -73,6 +73,7 @@ export const LIST_WORDS = {
   addToListShort: "Add to list",
   since: (day: string, days: number) => `since ${day}, ${days === 1 ? "1 day" : `${n(days)} days`}`,
   addAll: (count: number) => `Add all ${n(count)} to a list`,
+  saveViewFirst: "Save the view to add everyone in it to a list.",
   chooseList: "Choose a list",
   atStage: "At stage",
   addN: (object: RecordFieldObject, count: number) => `Add ${n(count)} ${recordNoun(object, count)}`,

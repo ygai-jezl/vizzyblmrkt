@@ -6,7 +6,7 @@ import { BUILT_IN_FILTERS, emptyView, type ViewDefinition } from "@/lib/views/ty
 import { VIEW_MESSAGES, type ViewNames } from "@/lib/views/words";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }) }));
-const { PeopleView } = await import("./PeopleView");
+const { PeopleView, addAllFor } = await import("./PeopleView");
 const { SaveViewDialog } = await import("./SaveViewDialog");
 const { ColumnList, moveColumn } = await import("./ColumnPicker");
 const { FilterBuilder, blankDraft, draftOf, filterOf, newDraft } = await import("./FilterBuilder");
@@ -206,5 +206,18 @@ describe("Save view", () => {
     expect(radio("me")).toContain('checked=""');
     expect(radio("me")).not.toContain("disabled");
     expect(html).toContain(VIEW_MESSAGES.admins_only);
+  });
+});
+
+describe("Add all to a list on a team view (piece E)", () => {
+  it("adds only a saved team view as it is saved: with changes not saved it asks to save first", () => {
+    const team = { scope: "team" as const, archived: false };
+    expect(addAllFor(team, false, false)).toBe("add");
+    // The server runs the saved definition, so an edited view would add other people than it shows.
+    expect(addAllFor(team, true, false)).toBe("save_first");
+    expect(addAllFor({ scope: "me", archived: false }, false, false)).toBeNull();
+    expect(addAllFor({ ...team, archived: true }, false, false)).toBeNull();
+    expect(addAllFor(team, false, true)).toBeNull();
+    expect(addAllFor(null, true, false)).toBeNull();
   });
 });

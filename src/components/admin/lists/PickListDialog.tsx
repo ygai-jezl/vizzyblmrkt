@@ -12,6 +12,26 @@ import { addEntries, errorWords, loadIndex, type IndexList, type ListSource } fr
  * in the group or team view it shows (up to 2,000, resolved on the server), into a list of people at
  * a stage. Safe to repeat; joining a list never adds consent and no email goes to a list.
  */
+/** The dialog's buttons: Cancel and Add to list, or once added, Done alone. */
+export function PickButtons({ done, canAdd, onClose, onAdd }: { done: boolean; canAdd: boolean; onClose: () => void; onAdd: () => void }) {
+  return (
+    <div className="flex justify-end gap-2">
+      {done ? (
+        <Button tone="primary" onClick={onClose}>
+          {LIST_WORDS.done}
+        </Button>
+      ) : (
+        <>
+          <Button onClick={onClose}>{LIST_WORDS.cancel}</Button>
+          <Button tone="primary" disabled={!canAdd} onClick={onAdd}>
+            {LIST_WORDS.addToListShort}
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function PickListDialog({
   object,
   title,
@@ -31,6 +51,8 @@ export function PickListDialog({
   const [stage, setStage] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  // Once added, the dialog shows what happened and a Done button: nothing to add twice.
+  const [done, setDone] = useState(false);
 
   useEffect(() => {
     void loadIndex().then((r) => setLists(r.ok ? r.data.lists.filter((l) => l.object === object) : []));
@@ -44,6 +66,7 @@ export function PickListDialog({
     setBusy(false);
     if (!r.ok) return setMsg({ tone: "err", text: errorWords(r.data) });
     setMsg({ tone: "ok", text: `${addedText(object, r.data.added, r.data.already)}${r.data.capped ? ` ${LIST_MESSAGES.addCap}` : ""}` });
+    setDone(true);
     onAdded?.();
   }
 
@@ -78,12 +101,7 @@ export function PickListDialog({
         {"source" in what ? <p className="text-xs text-neutral-500">{LIST_MESSAGES.addCap}</p> : null}
         <p className="text-xs text-neutral-500">{LIST_MESSAGES.consent}</p>
         {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>{LIST_WORDS.cancel}</Button>
-          <Button tone="primary" disabled={!list || busy} onClick={() => void add()}>
-            {LIST_WORDS.addToListShort}
-          </Button>
-        </div>
+        <PickButtons done={done} canAdd={!!list && !busy} onClose={onClose} onAdd={() => void add()} />
       </div>
     </Modal>
   );

@@ -1,7 +1,7 @@
 import { countStaleEntries, forgetEntriesOfGoneRecords, forTenant, type TenantContext, type WhereClause } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { deterministicListEntryId } from "@/lib/crm/identifiers";
-import { queryToken } from "@/lib/crm/searchTokens";
+import { matchesSearch, searchPlan } from "@/lib/crm/searchTokens";
 import { isFieldId, sameFieldValue, type FieldValue, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import { LIST_LIMITS, liveStages, type ListDefinition, type ListEntry, type ListStage } from "@/lib/types/list";
 import { STALE_DAYS, staysOpen, type StageRole } from "./stages";
@@ -269,6 +269,24 @@ function compareValues(field: RecordField | undefined, a: FieldValue | undefined
   return String(Array.isArray(a) ? a.join(",") : a).localeCompare(String(Array.isArray(b) ? b.join(",") : b));
 }
 
+/** The most records one Find reads before matching its words in memory. */
+export const FIND_READ = 200;
+
+/**
+ * People or companies a Find box's text names, newest first: People's own search tokens, with text
+ * of several words matched word by word (searchPlan), over at most `read` records. Null for no text.
+ */
+export async function findRecords(ctx: TenantContext, object: RecordFieldObject, q: string, read: number, db?: FirestoreLike): Promise<Array<{ id: string }> | null> {
+  const plan = searchPlan(q.slice(0, 200));
+  if (!plan) return null;
+  const repo = forTenant(ctx, db);
+  const rows =
+    object === "person"
+      ? await repo.contacts.findFields(["sortKey", "searchTokens"] as const, { where: [["searchTokens", "array-contains", plan.token]], orderBy: [["sortKey", "desc"]], limit: read })
+      : await repo.companies.findFields(["updatedAt", "searchTokens"] as const, { where: [["searchTokens", "array-contains", plan.token]], orderBy: [["updatedAt", "desc"]], limit: read });
+  return rows.filter((r) => matchesSearch((r as { searchTokens?: string[] }).searchTokens, plan)).map((r) => ({ id: r.id }));
+}
+
 /** Whether an entry's value holds the option a filter names. */
 function holds(v: FieldValue | undefined, option: string): boolean {
   if (Array.isArray(v)) return v.includes(option);
@@ -284,13 +302,8 @@ function holds(v: FieldValue | undefined, option: string): boolean {
 export async function readTable(ctx: TenantContext, list: ListDefinition, query: TableQuery, db?: FirestoreLike): Promise<TablePage> {
   const entries = forTenant(ctx, db).listEntries;
   if (query.q) {
-    const token = queryToken(query.q);
-    if (!token) return { rows: [], next: null, sorted: false, found: 0 };
-    const repo = forTenant(ctx, db);
-    const matches =
-      list.object === "person"
-        ? await repo.contacts.findFields(["sortKey"] as const, { where: [["searchTokens", "array-contains", token]], orderBy: [["sortKey", "desc"]], limit: 200 })
-        : await repo.companies.findFields(["updatedAt"] as const, { where: [["searchTokens", "array-contains", token]], orderBy: [["updatedAt", "desc"]], limit: 200 });
+    const matches = await findRecords(ctx, list.object, query.q, FIND_READ, db);
+    if (!matches) return { rows: [], next: null, sorted: false, found: 0 };
     const found = await Promise.all(matches.map((m) => entries.getById(deterministicListEntryId(ctx.tenantId, list.key, m.id))));
     const inList = found.filter((e): e is ListEntry => !!e && e.listId === list.key).slice(0, LIST_LIMITS.page);
     return { rows: await rowsOf(ctx, list, inList, db, { shown: true }), next: null, sorted: false, found: matches.length };
@@ -359,6 +372,7 @@ export async function entriesOfRecord(
   by: { personId: string } | { companyId: string },
   lists: readonly ListDefinition[],
   db?: FirestoreLike,
+  opts: { archived?: boolean } = {},
 ): Promise<Array<{ entry: ListEntry; list: ListDefinition }>> {
   const where: WhereClause = "personId" in by ? ["personId", "==", by.personId] : ["companyId", "==", by.companyId];
   const rows = await forTenant(ctx, db).listEntries.find({ where: [where], limit: RECORD_ENTRIES });
@@ -366,7 +380,7 @@ export async function entriesOfRecord(
   return rows
     .flatMap((entry) => {
       const list = byKey.get(entry.listId);
-      return list && !list.archivedAt ? [{ entry, list }] : [];
+      return list && (opts.archived || !list.archivedAt) ? [{ entry, list }] : [];
     })
     .sort((a, b) => a.list.label.localeCompare(b.list.label));
 }

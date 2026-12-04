@@ -49,6 +49,8 @@ export function ListPage({
   const [pasting, setPasting] = useState<{ stage: string | null } | null>(null);
   const [version, setVersion] = useState(0);
   const [settingsDraft, setSettingsDraft] = useState<ListDraft | null>(null);
+  /** The version List settings just saved, so the form opened again on it says "Saved.". */
+  const [savedVersion, setSavedVersion] = useState<number | null>(null);
   const [card, setCard] = useState<string | null>(addCardId);
 
   useEffect(() => {
@@ -119,6 +121,7 @@ export function ListPage({
           key={`settings:${list.version}:${settingsDraft?.id ?? ""}`}
           list={list}
           draftId={settingsDraft?.id ?? null}
+          justSaved={savedVersion === list.version}
           initial={
             settingsDraft
               ? {
@@ -131,6 +134,7 @@ export function ListPage({
               : null
           }
           onSaved={(next: ListDefinition) => {
+            setSavedVersion(next.version);
             setData({ ...data, list: next });
             refresh();
           }}

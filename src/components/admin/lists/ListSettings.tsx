@@ -27,14 +27,20 @@ export function optionsFrom(text: string, newId: () => string = newStageId): Arr
   return [...new Set(text.split(/[\n,]/).map((s) => s.trim()).filter(Boolean))].slice(0, 50).map((label) => ({ id: newId(), label: label.slice(0, 60) }));
 }
 
+/** A field's type tag, as on People's Data model (src/components/admin/audience/DataModel.tsx). */
+const TYPE_TAG = "rounded border border-neutral-200 px-1.5 py-0.5 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400";
+
 export function ListSettings({
   list,
   onSaved,
   onArchived,
   initial,
   draftId = null,
+  justSaved = false,
 }: {
   list: ListDefinition;
+  /** This version was just saved here: the form opens again on it saying "Saved.", as Settings does. */
+  justSaved?: boolean;
   onSaved: (list: ListDefinition) => void;
   onArchived: () => void;
   /** What a Vizzy draft filled in, over the list as it is (group 8). */
@@ -101,7 +107,7 @@ export function ListSettings({
     });
     setBusy(false);
     if (!r.ok) return setMsg({ tone: "err", text: errorWords(r.data) });
-    setMsg({ tone: "ok", text: LIST_WORDS.saved });
+    // The page opens the form again on the saved version, with justSaved: it says "Saved." there.
     onSaved(r.data.list);
   }
 
@@ -185,11 +191,10 @@ export function ListSettings({
           {fields.map((f) => (
             <li key={f.key} className={`${row} ${f.archivedAt ? "opacity-60" : ""}`}>
               <input aria-label="Field name" value={f.label} maxLength={60} onChange={(e) => setField(f.key, { label: e.target.value })} className={`${inputClass} w-48`} />
-              <span className="text-xs text-neutral-500">
-                {FIELD_TYPE_LABEL[f.type]}
-                {f.currency ? `, ${f.currency}` : ""}
-                {f.options ? `, ${f.options.filter((o) => !o.archivedAt).length} options` : ""}
-              </span>
+              {/* The type as People's Data model shows it: its label in a tag, then its currency or options. */}
+              <span className={TYPE_TAG}>{FIELD_TYPE_LABEL[f.type]}</span>
+              {f.currency ? <span className="text-xs text-neutral-500">{f.currency}</span> : null}
+              {f.options ? <span className="text-xs text-neutral-500">{LIST_WORDS.optionCount(f.options.filter((o) => !o.archivedAt).length)}</span> : null}
               <Button className="ml-auto" onClick={() => setField(f.key, { archivedAt: f.archivedAt ? null : now() })}>
                 {f.archivedAt ? LIST_WORDS.restoreItem : LIST_WORDS.archiveItem}
               </Button>
@@ -221,9 +226,12 @@ export function ListSettings({
         <Button tone="danger" onClick={() => void archive()} disabled={busy}>
           {LIST_WORDS.archive}
         </Button>
-        <Button tone="primary" onClick={() => void save()} disabled={busy}>
-          {LIST_WORDS.save}
-        </Button>
+        <span className="flex items-center gap-2">
+          {justSaved && !busy ? <span className="text-xs text-green-600 dark:text-green-400">{LIST_WORDS.saved}</span> : null}
+          <Button tone="primary" onClick={() => void save()} disabled={busy}>
+            {LIST_WORDS.save}
+          </Button>
+        </span>
       </div>
     </div>
   );

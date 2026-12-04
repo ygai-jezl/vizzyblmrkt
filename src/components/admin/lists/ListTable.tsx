@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useDebounced } from "./useDebounced";
 import Link from "next/link";
 import { personHref } from "@/lib/audience/paths";
 import { inStageText, listValueText, stageName } from "@/lib/lists/display";
@@ -27,7 +28,8 @@ export function ListTable({ list, team, total, stageCounts }: { list: ListDefini
   const [stage, setStage] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort>(null);
   const [q, setQ] = useState("");
-  const [find, setFind] = useState("");
+  // Find in this list searches as you type, a moment after the last key, as People's search does.
+  const find = useDebounced(q.trim());
   const [rows, setRows] = useState<EntryRow[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [sorted, setSorted] = useState(false);
@@ -70,15 +72,7 @@ export function ListTable({ list, team, total, stageCounts }: { list: ListDefini
             {s.label} {(stageCounts[s.id] ?? 0).toLocaleString("en-GB")}
           </button>
         ))}
-        <form
-          className="ml-auto"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setFind(q.trim());
-          }}
-        >
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={LIST_WORDS.findInList} aria-label={LIST_WORDS.findInList} className={`${inputClass} w-56`} />
-        </form>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={LIST_WORDS.findInListHint} aria-label={LIST_WORDS.findInList} className={`${inputClass} ml-auto w-56`} />
       </div>
       {sorted ? <p className="text-xs text-neutral-500">{LIST_MESSAGES.sorted}</p> : null}
       {error ? <Banner tone="err">{error}</Banner> : null}

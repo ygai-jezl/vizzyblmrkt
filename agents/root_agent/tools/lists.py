@@ -54,7 +54,8 @@ def draft_list(
 
     Args:
         name: the list's name, as the operator said it (up to 60 characters).
-        holds: "people" or "companies". Fixed once the list is made.
+        holds: "people" unless the request names companies, businesses, firms, shops or accounts:
+            design partners and beta testers are people. Fixed once the list is made.
         purpose: what the list is for, in one sentence.
         stages: the board's columns in order, each {"name": ..., "role": ...} where role is one of
             "not_started", "in_play", "won" or "out".
@@ -64,7 +65,8 @@ def draft_list(
         list_id: to change an existing list instead: its `listId` from get_lists.
 
     Returns:
-        A status dict to relay, with a card the chat shows ("Open the form").
+        A status dict to relay. The chat shows its card, with "Open the form", under your reply:
+        never write the form's link or address yourself.
     """
     state = getattr(tool_context, "state", None) or {}
     return client.draft(state, name, holds, purpose, stages, fields, list_id)

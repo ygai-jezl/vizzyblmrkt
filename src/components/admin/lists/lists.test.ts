@@ -12,7 +12,7 @@ vi.mock("next/link", () => ({
 const { BoardColumns } = await import("../boards/BoardView");
 const { boardColumns, withMove } = await import("./ListBoard");
 const { cardLine } = await import("./ListsIndex");
-const { optionsFrom } = await import("./ListSettings");
+const { optionsFrom, ListSettings } = await import("./ListSettings");
 
 // Made-up cafes a made-up bakery supplies.
 const row = (id: string, stage: string, name: string) => ({ entryId: id, recordId: `co_${id}`, name, sub: null, gone: false, stage, stageAt: "2026-11-01T09:00:00.000Z", addedAt: "2026-11-01T09:00:00.000Z", how: "hand", values: {} });
@@ -86,5 +86,58 @@ describe("Lists' cards and settings", () => {
     expect(listValueText(field({ type: "team_member" }), "u_maya", [{ id: "u_maya", name: "Maya" }])).toBe("Maya");
     expect(listValueText(field({ type: "date" }), "2026-12-09")).toBe("9 Dec 2026");
     expect(listValueText(field({ type: "text" }), null)).toBeNull();
+  });
+});
+
+describe("List settings (polish)", () => {
+  const at = "2026-12-01T09:00:00.000Z";
+  const list = {
+    key: "lst_000000000001",
+    label: "Beta testers",
+    object: "person",
+    description: null,
+    stage: { options: [{ id: "opt_0000000a", label: "Invited", role: "open", archivedAt: null }] },
+    fields: [{ key: "fld_000000000001", label: "Device", type: "select", object: "person", options: [{ id: "opt_00000001", label: "Desktop" }, { id: "opt_00000002", label: "Phone" }, { id: "opt_00000003", label: "Tablet" }], archivedAt: null, createdAt: at, createdBy: null }],
+    template: "beta_testers",
+    version: 2,
+    createdAt: at,
+    createdBy: "u_admin",
+    changedAt: at,
+    changedBy: "u_admin",
+    archivedAt: null,
+    archivedBy: null,
+  } as never;
+  const html = (justSaved: boolean) => renderToStaticMarkup(createElement(ListSettings, { list, justSaved, onSaved: () => {}, onArchived: () => {} }));
+
+  it("says Saved. beside Save once the version it saved opens again, as Settings does", () => {
+    expect(html(true)).toContain(`>${LIST_WORDS.saved}</span>`);
+    expect(html(false)).not.toContain(`>${LIST_WORDS.saved}</span>`);
+  });
+
+  it("shows a field's type as People's Data model does, a tag, with its options counted apart", () => {
+    const out = html(false);
+    expect(out).toMatch(/<span class="rounded border[^"]*">select<\/span>/);
+    expect(out).toContain(">3 options</span>");
+    expect(out).not.toContain("select, 3 options");
+  });
+});
+
+describe("the Lists tab with every list archived", () => {
+  it("says where the archived lists are instead of No lists yet", async () => {
+    const { emptyLine } = await import("./ListsIndex");
+    expect(emptyLine(0)).toBe(LIST_WORDS.empty);
+    expect(emptyLine(1)).toBe(LIST_WORDS.emptyAllArchived);
+  });
+});
+
+describe("the Add to list dialog once it has added", () => {
+  it("shows Done alone, with no Add to list to press again", async () => {
+    const { PickButtons } = await import("./PickListDialog");
+    const before = renderToStaticMarkup(createElement(PickButtons, { done: false, canAdd: true, onClose: () => {}, onAdd: () => {} }));
+    expect(before).toContain(LIST_WORDS.addToListShort);
+    expect(before).toContain(LIST_WORDS.cancel);
+    const after = renderToStaticMarkup(createElement(PickButtons, { done: true, canAdd: true, onClose: () => {}, onAdd: () => {} }));
+    expect(after).toContain(`>${LIST_WORDS.done}</button>`);
+    expect(after).not.toContain(LIST_WORDS.addToListShort);
   });
 });

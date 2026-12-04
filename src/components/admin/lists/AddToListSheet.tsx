@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { addedText, LIST_MESSAGES, LIST_WORDS } from "@/lib/lists/words";
 import { liveStages, type ListDefinition } from "@/lib/types/list";
 import { api } from "../connect/api";
 import { Banner, Button, inputClass } from "../connect/ui";
 import { Modal } from "../email/Modal";
 import { addEntries, errorWords, findCandidates, loadIndex, type Candidate, type IndexList, type ListSource } from "./listsApi";
+import { useDebounced } from "./useDebounced";
 
 /**
  * Add to a list (piece E, admins): three ways in. Find by name; everyone in a team view, an idea's
@@ -61,13 +62,24 @@ export function AddToListSheet({ list, onClose, onAdded, onPaste }: { list: List
     if (tab === "source" && sources === null) void loadSources(list).then(setSources);
   }, [tab, sources, list]);
 
-  async function search(e: FormEvent) {
-    e.preventDefault();
-    const r = await findCandidates(list.key, q);
-    if (!r.ok) return setMsg({ tone: "err", text: errorWords(r.data) });
-    setFound(r.data.candidates);
-    setPicked(new Set());
-  }
+  // Find searches as you type, a moment after the last key, as People's search does.
+  const typed = useDebounced(q.trim());
+  useEffect(() => {
+    if (!typed) {
+      setFound(null);
+      return;
+    }
+    let current = true;
+    void findCandidates(list.key, typed).then((r) => {
+      if (!current) return;
+      if (!r.ok) return setMsg({ tone: "err", text: errorWords(r.data) });
+      setFound(r.data.candidates);
+      setPicked(new Set());
+    });
+    return () => {
+      current = false;
+    };
+  }, [typed, list.key]);
 
   async function add() {
     setBusy(true);
@@ -102,9 +114,7 @@ export function AddToListSheet({ list, onClose, onAdded, onPaste }: { list: List
 
         {tab === "find" ? (
           <div className="space-y-2">
-            <form onSubmit={(e) => void search(e)}>
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={LIST_WORDS.findTab} aria-label={LIST_WORDS.findTab} className={inputClass} />
-            </form>
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={LIST_WORDS.findHint} aria-label={LIST_WORDS.findTab} className={inputClass} />
             {found ? (
               <ul className="max-h-64 divide-y divide-neutral-100 overflow-y-auto rounded-md border border-neutral-200 dark:divide-neutral-900 dark:border-neutral-800">
                 {found.length ? (

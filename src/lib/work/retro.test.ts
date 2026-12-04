@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendRetroRow, RETRO_LOG_TOOL, retroRowId } from "@/lib/tenant";
+import { appendRetroRow, RETRO_LOG_TOOL, retroRowId, WORK_LOG } from "@/lib/tenant";
 import { setRetroHome } from "@/lib/tenant/loopLane";
 import type { TenantContext } from "@/lib/tenant/types";
 import { retroActionId } from "@/lib/loops/retro/pick";
@@ -289,6 +289,23 @@ describe("a task's check line", () => {
       "The weekly retro reads it Better: fewer organisations stuck at Signalled than when it suggested this. Both counts are under 10, so they show only in the Loops section.",
     );
     vi.stubEnv("LOOPS_RETRO_ENABLED", "");
+    expect(await retroCheckLine(nina, task, w.deps)).toBeNull();
+  });
+
+  it("gives no reading of its own for a follow up Work counts: a Worse read's, before and after Work's read, and a task held off", async () => {
+    const task = await added();
+    await setRetroHome({ organisationId: ORG, brandId: LUMEN_US, setBy: NINA, setAt: "2026-11-01T09:00:00.000Z" }, w.control);
+    const nina = await w.scope(PEOPLE.nina);
+    const head = `#${task.ref} (from the retro of 2 Nov, done 10 Nov)`;
+    // Before Work's own read: no call, no counts.
+    await writeEntry("2026-W46", { followUps: [{ taskId: task.id, ref: task.ref, key: KEY, from: "2026-11-10", was: null, now: null, words: `${head}: Work's check is due 24 Nov.` }] });
+    expect(await retroCheckLine(nina, task, w.deps)).toBeNull();
+    // After a Worse read: the call is Work's own.
+    await w.us.collection(WORK_LOG).doc(retroRowId(ORG, "2026-W46")).delete();
+    await writeEntry("2026-W46", { followUps: [{ taskId: task.id, ref: task.ref, key: KEY, from: "2026-11-10", was: null, now: null, call: "worse", words: `${head}: Work's check read it Worse on 18 Nov.` }] });
+    expect(await retroCheckLine(nina, task, w.deps)).toBeNull();
+    await w.us.collection(WORK_LOG).doc(retroRowId(ORG, "2026-W46")).delete();
+    await writeEntry("2026-W46", { followUps: [{ taskId: task.id, ref: task.ref, key: `held_off:${ORIGINAL}`, from: "2026-11-10", was: null, now: null, words: `${head}: #40 is still held off.` }] });
     expect(await retroCheckLine(nina, task, w.deps)).toBeNull();
   });
 });

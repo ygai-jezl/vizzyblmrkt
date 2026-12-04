@@ -129,6 +129,9 @@ export async function retroLogView(scope: WorkScope, rows: readonly WorkLogRow[]
   }
 }
 
+/** Follow ups the retro gives no reading of its own for: Work counts a Worse read's follow up, and a task held off is Done is the win. */
+const workReadsIt = (key: string): boolean => /^(?:read_worse|held_off):/.test(key);
+
 /** Whether a task was added from one of the weekly retro's cards. */
 export const fromRetroCard = (t: Pick<WorkTask, "origin">): boolean => t.origin.kind === "suggestion" && t.origin.agent === "retro";
 
@@ -151,7 +154,8 @@ export async function retroCheckLine(scope: WorkScope, task: Pick<WorkTask, "id"
     for (const week of [last, addWeeks(last, -1)]) {
       const row = await getWorkLogRow(scope.organisationId, retroRowId(scope.organisationId, week), region, deps);
       const fu = row?.kind === "retro" ? row.retro?.followUps.find((f) => f.taskId === task.id) : undefined;
-      if (fu) return checkLineWords(fu, followWhat(fu.key, (s) => RETRO_STEP_WORDS[s] ?? s));
+      // A follow up of a Worse read is Work's own check, and a task held off has none: Work's line says it all.
+      if (fu) return workReadsIt(fu.key) ? null : checkLineWords(fu, followWhat(fu.key, (s) => RETRO_STEP_WORDS[s] ?? s));
     }
     return null;
   } catch {

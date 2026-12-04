@@ -36,7 +36,7 @@ import { dayIn, zoneOf } from "../schedule";
 import { mapLimit } from "../scope";
 import { typedLinkKey, type DeliveryPr, type DeliveryReadWhy, type DeliveryTool, type TypedLink, type WorkTask } from "../types";
 import { buildFacts, copyDocId, laneStopped, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
-import { checksDue, compareDue, DELIVERY_CADENCE, isOwnPr, nextDelivery, pullDue, pullPlanOf, readsFit, watchOf, type LineCopy, type LineWatch, type PrFetch, type PullPlan } from "./line";
+import { checksDue, compareDue, DELIVERY_CADENCE, followsSwitches, isOwnPr, nextDelivery, pullDue, pullPlanOf, readsFit, switchesUnread, watchOf, type LineCopy, type LineWatch, type PrFetch, type PullPlan } from "./line";
 
 /**
  * Work's delivery lane (ADR-0038), run by the lifecycle tick (src/app/api/admin/lifecycle/tick/
@@ -53,8 +53,8 @@ import { checksDue, compareDue, DELIVERY_CADENCE, isOwnPr, nextDelivery, pullDue
  * 4. The due tasks: 100 a page, at most 3 pages a region, oldest first. A stored task that doesn't
  *    parse is put off a day by id, so it never holds the front of the queue.
  * 5. This copy, read once and recorded (copy.ts): its commit, and the switches named by the due
- *    tasks whose pull request in this copy's own repo the line has read through the brand's own App,
- *    at most 50 an organisation a run (each name kept 30 days from when a task last asked about it,
+ *    tasks whose pull request in this copy's own repo the line has read through the brand's own App
+ *    and whose line follows its switches (line.ts followsSwitches), at most 50 an organisation a run (each name kept 30 days from when a task last asked about it,
  *    and never in place of one a task asked about since). A record that answers with an error may
  *    have gone through, so the run reads the document again and reads this copy as it holds it then;
  *    a run that can't read it either reads no task, and every task stays due.
@@ -505,12 +505,15 @@ export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> 
 
 /**
  * Read one planned task from GitHub and write its line. Returns done false when it was left for
- * later, with what left it (the deadline, or which fair share said no), and true when it was
- * written or found unchanged.
+ * later, with what left it (the deadline, which fair share said no, or a switch this read can't say
+ * about), and true when it was written or found unchanged.
  */
-export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Shares): Promise<{ done: boolean; left?: ShareRefusal | "deadline"; recorded?: DeliveryRecorded }> {
+export async function readPlannedTask(run: ReadRun, plan: TaskPlan, shares?: Shares): Promise<{ done: boolean; left?: ShareRefusal | "deadline" | "unread"; recorded?: DeliveryRecorded }> {
   const { task } = plan;
   if (timeLeft(run) < DELIVERY_LANE.MIN_LEFT_MS) return { done: false, left: "deadline" };
+  // A switch this read can't say about (switchesUnread): its write can't land, so no GitHub read is
+  // spent on it. It keeps its due time, and the next run reads it first.
+  if (switchesUnread(task, run.copy)) return { done: false, left: "unread" };
   const reads = new Map<string, PrFetch>();
   const gated: Array<TaskPlan["prs"][number] & { access: Extract<RepoAccess, { ok: true }> }> = [];
   for (const p of plan.prs) {
@@ -704,11 +707,13 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   // This copy, recorded once: the switches the due tasks name, and the seed cursors with it. Only a
   // task whose pull request in this copy's own repo the line has read through the brand's own App
   // has its switches read here (switchesOf), so another product's switch names, or a link's name
-  // alone, are never asked about, and one organisation asks about at most 50 a run.
+  // alone, are never asked about, and one organisation asks about at most 50 a run. Only a line that
+  // follows its switches asks (its task open, or a merge within its watch): a finished line's daily
+  // look never keeps a name, so names only resting lines give leave after 30 days.
   const named = new Map<string, Set<string>>();
   for (const t of due) {
     const read = t.typedLinks.some((l) => l.kind === "pull_request" && isOwnPr(l, run.copy) && (t.delivery?.prs.find((p) => p.key === typedLinkKey(l))?.state ?? null) !== null);
-    if (!read) continue;
+    if (!read || !followsSwitches(t, run.copy, now)) continue;
     const names = named.get(t.organisationId) ?? new Set<string>();
     for (const l of t.typedLinks) if (l.kind === "switch" && l.name && names.size < DELIVERY_LANE.ORG_SWITCH_NAMES) names.add(l.name);
     named.set(t.organisationId, names);

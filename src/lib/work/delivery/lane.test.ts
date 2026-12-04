@@ -289,6 +289,24 @@ describe("a run", () => {
     expect(switches().every((n) => n.startsWith("PART_"))).toBe(true);
   });
 
+  it("keeps a switch name only while a line that follows it asks, so a finished line past its watch lets it go after 30 days", async () => {
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    // Done with nothing to measure: once On for users, the line is watched 30 days, then rests.
+    const t = await addTask({ typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }], status: "done", closedAt: "2026-12-01T11:30:00.000Z" });
+    const kept = () => Object.keys((control.raw("delivery_copy", "local") as { switches: Record<string, unknown> }).switches);
+    await lane();
+    // On for users is read every third run: the next read asks about the name.
+    await lane({ now: () => new Date(NOW.getTime() + 30 * 60_000) });
+    expect(kept()).toEqual(["SHARED_NOTEBOOKS_ENABLED"]);
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users" });
+    // 40 days on, at its daily look: it no longer asks, so this copy lets the name go, and the line
+    // reads it as this copy has it.
+    await lane({ now: () => new Date(NOW.getTime() + 40 * 24 * 3_600_000) });
+    expect(kept()).toEqual([]);
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users", switches: [{ name: "SHARED_NOTEBOOKS_ENABLED", state: "on" }] });
+  });
+
   it("keeps switch readings in this copy only for names that tasks linking this copy's own repo ask about", async () => {
     gh.pulls.set("hearth/ovens#5", openPull("Oven timers"));
     await addTask({ typedLinks: [PR(), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }] });
@@ -305,9 +323,12 @@ describe("a run", () => {
     const COPY2 = "d".repeat(40);
     gh.pulls.set("acme/yougrow#119", openPull("Team spaces"));
     const t = await addTask({ typedLinks: [PR(119), { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" }] });
-    // The new build's first run: this copy still counts COPY, whose switches that build can't speak for.
+    // The new build's first run: this copy still counts COPY, whose switches that build can't speak
+    // for, so it reads nothing from GitHub for the task either.
     const later = new Date(NOW.getTime() + 10 * 60_000);
+    gh.calls = [];
     await lane({ now: () => later, facts: { ...FACTS, commit: COPY2 } });
+    expect(repoCalls()).not.toContain("GET /repos/acme/yougrow/pulls/119");
     const copy = control.raw("delivery_copy", "local") as { commit: string; switches: Record<string, unknown> };
     expect(copy.commit).toBe(COPY);
     expect(copy.switches).toEqual({});

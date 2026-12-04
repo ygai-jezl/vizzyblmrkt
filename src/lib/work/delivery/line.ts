@@ -32,7 +32,10 @@ import {
  *   another repo stops at Merged. Switches are read only once a pull request in this copy's own
  *   repo was read through the brand's own App, never from a link's name alone, and only for the
  *   commit this copy counts: an instance of another build can't say about a name the copy doesn't
- *   keep yet, and its read writes nothing, so the lane reads the task again at its next run.
+ *   keep yet, and its read writes nothing and reads nothing on GitHub (switchesUnread), so the lane
+ *   reads the task again at its next run. The copy keeps names for lines that follow their switches
+ *   (followsSwitches: the task open, or a merge within its watch); a finished line past its watch
+ *   reads them as the copy has them, live once no such line asks.
  * - Several pull requests: the task's step is the least advanced open or merged one; a closed one is
  *   left out of the step, and one never read keeps the task short of In this copy. GitHub lets a
  *   closed pull request be reopened, so its pull is read until it merges: once a day on its own, and
@@ -427,6 +430,33 @@ export function watchOf(task: Pick<LineTask, "delivery" | "status" | "check">): 
 }
 
 /**
+ * Whether the line follows the switches its task names, so this copy keeps them for it (lane.ts asks
+ * this copy about them, each name 30 days from the last time one did): while its task is open
+ * (workTaskOpen), or a merged pull request in this copy's own repo is within its watch (inWatch). A
+ * finished line past its watch reads them as this copy has them, live from a build of the commit it
+ * counts once no line that follows them asks, so names that only resting lines give leave this copy
+ * after 30 days and make room for new ones.
+ */
+export function followsSwitches(task: Pick<LineTask, "typedLinks" | "delivery" | "status" | "check">, copy: Pick<LineCopy, "ownRepo">, now: Date): boolean {
+  const watch = watchOf(task);
+  if (watch.open) return true;
+  return prLinksOf(task.typedLinks).some((l) => {
+    const pr = task.delivery?.prs.find((p) => p.key === typedLinkKey(l));
+    return pr?.state === "merged" && isOwnPr(l, copy) && inWatch(pr, watch, now);
+  });
+}
+
+/**
+ * Whether this read can't say how a switch the task names stands for the commit this copy counts, on
+ * a task in this copy's own repo: the line writes nothing (nextDelivery), and the lane reads nothing
+ * on GitHub for it, so no switch reading, step or row comes from another build's switches and no
+ * read is spent on a write that can't land. The task stays due, and the next run reads it.
+ */
+export function switchesUnread(task: Pick<LineTask, "typedLinks">, copy: LineCopy): boolean {
+  return prLinksOf(task.typedLinks).some((l) => isOwnPr(l, copy)) && namedSwitches(task).some((n) => copy.switchOf(n) === null);
+}
+
+/**
  * Whether a line past its watch is still live, so code last seen here is compared with each commit
  * this copy counts: its task is open, and it keeps the pull request's title (access to it hasn't
  * been gone 30 days). A finished task's line, or one that can't be read any more, rests with the
@@ -778,9 +808,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
   if (!links.length) return { delivery: current ? { ...current, prs: [], switches: [], step: null, forSomeBrands: false } : null, rows: [], nextAt: null, moveCheck: null };
   // A switch this read can't say about for the commit this copy counts, on a task in its own repo:
   // nothing is written, so no step, row or switch reading comes from another build's switches.
-  if (links.some((l) => isOwnPr(l, copy)) && namedSwitches(task).some((n) => copy.switchOf(n) === null)) {
-    return { delivery: current, rows: [], nextAt: null, moveCheck: null, unread: true };
-  }
+  if (switchesUnread(task, copy)) return { delivery: current, rows: [], nextAt: null, moveCheck: null, unread: true };
 
   const rows: NewDeliveryRow[] = [];
   const prs: DeliveryPr[] = [];

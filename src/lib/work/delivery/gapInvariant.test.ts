@@ -101,7 +101,8 @@ import { checksDue, compareDue, nextDelivery, pullDue, pullPlanOf, readsFit, wat
  *   on GitHub, slow_down, a compare with this commit that couldn't say, a merge past its watch whose
  *   code no compare with this commit placed).
  * - Its own record of the switch names this copy keeps (recorded through observeCopy itself): those
- *   a due task whose pull request the line has read asked about within 30 days. And the two readings rule from what each lane run read,
+ *   a due task whose pull request the line has read, and whose line follows its switches (its task
+ *   open, or a merge within its watch), asked about within 30 days. And the two readings rule from what each lane run read,
  *   never from the count, both ways: a value this copy keeps changes exactly on two readings in a row of it (on
  *   leaves once two in a row aren't on, the latest counting), on only on a reading of the commit it
  *   counts, and a first reading counts on only where the build of that commit lists the switch.
@@ -1275,6 +1276,7 @@ const COVERS = [
   "code last placed here compared with a new commit past the line's watch",
   "a switch name aged out of this copy, no task asking about it for 30 days",
   "a switch name asked again after it aged out of this copy",
+  "a finished line past its watch asking this copy about no switch name",
   "a switch read for the first time from a build of a commit this copy doesn't count",
   "a task edited between a lane run's reads and its write",
   "a lane run's transaction run again on the line it wrote",
@@ -1770,11 +1772,23 @@ function worldChange(s: State, e: WorldEv, at: number): State {
  * counts the copy itself.
  */
 function recordRun(s: State, at: number, problems: Problem[], build = s.world.deployed, due = true): State {
-  // The names the run's due tasks ask about: the task's, while it is due and links a pull request
-  // (all in this copy's own repo) the line has read. By the oracle's own record, this copy keeps a
-  // name 30 days from the last run a task asked about it, listed by the build or not.
-  const read = s.world.order.some((i) => (s.task.delivery?.prs.find((p) => p.key === KEYS[i])?.state ?? null) !== null);
-  const asked = due && read ? s.world.named : [];
+  // The names the run's due tasks ask about: the task's, while it is due, links a pull request (all
+  // in this copy's own repo) the line has read, and its line follows its switches: the task open
+  // (not Done, or Done with its measure's check to come), or a merged pull request the line holds
+  // within its watch (90 days from the merge, or 30 days from the latest time the task went On for
+  // users for code last placed here), on the oracle's own clocks. By the oracle's own record, this
+  // copy keeps a name 30 days from the last run a task asked about it, listed by the build or not.
+  const d = s.task.delivery ?? null;
+  const read = s.world.order.some((i) => (d?.prs.find((p) => p.key === KEYS[i])?.state ?? null) !== null);
+  const open = s.world.status !== "done" || s.task.check?.setBy === "measure";
+  const watched = s.world.order.some((i) => {
+    const p = d?.prs.find((x) => x.key === KEYS[i]);
+    if (p?.state !== "merged" || !p.mergedAt) return false;
+    if (d?.step === "on_for_users" && s.lastSaid[i] === "here") return s.onAt !== null && at - s.onAt < ON_WATCH_MS;
+    return at - Date.parse(p.mergedAt) <= WATCH_MS;
+  });
+  if (due && read && !open && !watched && s.world.named.length) reach("a finished line past its watch asking this copy about no switch name");
+  const asked = due && read && (open || watched) ? s.world.named : [];
   const askedAt: Record<string, number> = {};
   for (const [n, t] of Object.entries(s.askedAt)) if (at - t <= NAME_KEEP_MS) askedAt[n] = t;
   for (const n of asked) askedAt[n] = at;

@@ -12,8 +12,9 @@ import { COPY_FROM, COPY_SWITCH_KEEP_MS, MAX_COPY_SWITCHES, type CopySwitch, typ
  * a name a task gives, such as a secret's, is never looked up: it reads not_here. The copy keeps a
  * name its build doesn't list as not here (null), so a build that adds or drops a switch counts it
  * on two readings, as the commit it comes with. It keeps only names that tasks whose pull request in
- * this copy's own repo the line has read ask about, each for 30 days from when one last did, never
- * dropping one for a name new to it.
+ * this copy's own repo the line has read, and whose line follows its switches (line.ts
+ * followsSwitches), ask about, each for 30 days from when one last did, never dropping one for a
+ * name new to it.
  */
 
 export type CopyFrom = (typeof COPY_FROM)[number];

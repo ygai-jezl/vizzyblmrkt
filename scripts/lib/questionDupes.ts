@@ -1,22 +1,18 @@
 /**
  * The made-up texts and the report of scripts/measure-question-dupes.ts: for each cut-off a reader
  * uses, pairs that should count as close and pairs that shouldn't, each side embedded the way that
- * reader embeds it on each model (ADR-0025):
- *   - old: text-embedding-005, as brand_map_vectors stores them (fixed titles per kind);
- *   - new: gemini-embedding-001, as brand search's indexer stores them (each record's own title).
- * A query side is embedded as a query on both. Pure apart from the embedder it is given.
+ * reader embeds it on brand search (gemini-embedding-001, ADR-0025): a document as the indexer
+ * stores it (each record's own title), a query as a query. Pure apart from the embedder it is given.
  */
-
-export type Model = "old" | "new";
 
 /** How one side is embedded: as a query, or as a document with this title. */
 export type Embedding = { task: "query" } | { task: "document"; title: string };
 
 export interface Side {
   text: string;
-  as: Record<Model, Embedding>;
-  /** The text each store embeds, when it is more than `text` (a subject's questions, a situation's parts). */
-  texts?: Record<Model, string>;
+  as: Embedding;
+  /** The text the indexer embeds, when it is more than `text` (a subject's questions, a situation's parts). */
+  body?: string;
 }
 
 export interface Group {
@@ -30,42 +26,35 @@ export interface Group {
 /** Embeds texts with one task; per-item titles for documents. A slot is null when it failed. */
 export type Embedder = (items: Array<{ content: string; title?: string }>, task: "query" | "document") => Promise<Array<number[] | null>>;
 
-/** The brand notes store's QUESTION_TITLE, the old store's title for a question asked of the team. */
-export const OLD_QUESTION_TITLE = "A question for the team";
-
-const query = (text: string): Side => ({ text, as: { old: { task: "query" }, new: { task: "query" } } });
+const query = (text: string): Side => ({ text, as: { task: "query" } });
 const lines = (...parts: string[]) => parts.filter((p) => p.trim()).join("\n\n");
 
-/** A subject as each store embeds it: old by name and questions under "Subject", new by name, then questions, under its name. */
+/** A subject as the indexer embeds it: its name, then its questions, under its name. */
 export function subjectSide(name: string, questions: string[]): Side {
-  return { text: name, as: { old: { task: "document", title: "Subject" }, new: { task: "document", title: name } }, texts: { old: [name, ...questions].join("\n"), new: lines(name, ...questions) } };
+  return { text: name, as: { task: "document", title: name }, body: lines(name, ...questions) };
 }
 
-/** A search or a PDF's question placed on the map (nearestSubjectsMany): a document titled "Question" on both. */
+/** A search or a PDF's question placed on the map (nearestSubjectsMany): a document titled "Question". */
 export function questionDocSide(text: string): Side {
-  return { text, as: { old: { task: "document", title: "Question" }, new: { task: "document", title: "Question" } } };
+  return { text, as: { task: "document", title: "Question" } };
 }
 
-/** A buying situation: old as its words under "Buying situation", new as the indexer writes it under its words. */
+/** A buying situation as the indexer writes it, under its words. */
 export function situationSide(s: { text: string; who: string; want: string; wText?: string }): Side {
-  return {
-    text: s.text,
-    as: { old: { task: "document", title: "Buying situation" }, new: { task: "document", title: s.text } },
-    texts: { old: [s.text, s.who, s.wText ?? "", s.want].filter(Boolean).join("\n"), new: lines(s.text, `Who: ${s.who}`, `Wants: ${s.want}`, s.wText ?? "") },
-  };
+  return { text: s.text, as: { task: "document", title: s.text }, body: lines(s.text, `Who: ${s.who}`, `Wants: ${s.want}`, s.wText ?? "") };
 }
 
-/** A question for the team about to be asked, or kept: old under QUESTION_TITLE, new under the question itself (as the indexer titles it). */
+/** A question for the team about to be asked, or kept: under the question itself, as the indexer titles it. */
 export function teamQuestionSide(question: string): Side {
-  return { text: question, as: { old: { task: "document", title: OLD_QUESTION_TITLE }, new: { task: "document", title: question } } };
+  return { text: question, as: { task: "document", title: question } };
 }
 
-/** A kept note: old under "What we've seen", new under its first 120 characters (as the indexer titles it). */
+/** A kept note: under its first 120 characters, as the indexer titles it. */
 export function noteSide(text: string): Side {
-  return { text, as: { old: { task: "document", title: "What we've seen" }, new: { task: "document", title: text.slice(0, 120) } } };
+  return { text, as: { task: "document", title: text.slice(0, 120) } };
 }
 
-const textOf = (side: Side, model: Model) => side.texts?.[model] ?? side.text;
+const textOf = (side: Side) => side.body ?? side.text;
 
 // ── The made-up pairs ────────────────────────────────────────────────────────────────────────
 
@@ -218,16 +207,9 @@ export const OPEN_QUESTIONS: Group = {
   apart: DIFFERENT.map(([a, b]) => [query(a), teamQuestionSide(b)]),
 };
 
-/**
- * A competitor article: old as its title, question, angle and summary under "Competitor article";
- * new as the indexer writes it, under "{competitor}: {title}".
- */
+/** A competitor article as the indexer writes it, under "{competitor}: {title}". */
 export function articleSide(a: { competitor: string; title: string; question: string; angle: string; summary: string }): Side {
-  return {
-    text: a.title,
-    as: { old: { task: "document", title: "Competitor article" }, new: { task: "document", title: `${a.competitor}: ${a.title}` } },
-    texts: { old: [a.title, a.question, a.angle, a.summary].join("\n"), new: lines(a.summary, `Answers: ${a.question}`, `Angle: ${a.angle}`) },
-  };
+  return { text: a.title, as: { task: "document", title: `${a.competitor}: ${a.title}` }, body: lines(a.summary, `Answers: ${a.question}`, `Angle: ${a.angle}`) };
 }
 
 const REPOT_GUIDE = articleSide({ competitor: "Leafy Shop", title: "How to repot a fiddle leaf fig", question: "When should you repot a fiddle leaf fig?", angle: "Step by step, with photos", summary: "Repot in spring when roots circle the pot, one size up, with fast draining soil." });
@@ -270,39 +252,39 @@ export const cosine = (x: number[], y: number[]): number => {
   return nx && ny ? dot / Math.sqrt(nx * ny) : 0;
 };
 
-/** Each side's vector on one model: queries in one call, documents (with their titles) in another. */
-async function embedSides(sides: Side[], model: Model, embed: Embedder): Promise<number[][]> {
+/** Each side's vector: queries in one call, documents (with their titles) in another. */
+async function embedSides(sides: Side[], embed: Embedder): Promise<number[][]> {
   const out: Array<number[] | null> = sides.map(() => null);
   for (const task of ["query", "document"] as const) {
-    const at = sides.map((s, i) => (s.as[model].task === task ? i : -1)).filter((i) => i >= 0);
+    const at = sides.map((s, i) => (s.as.task === task ? i : -1)).filter((i) => i >= 0);
     if (!at.length) continue;
     const vectors = await embed(
       at.map((i) => {
-        const e = sides[i]!.as[model];
-        return { content: textOf(sides[i]!, model), ...(e.task === "document" ? { title: e.title } : {}) };
+        const e = sides[i]!.as;
+        return { content: textOf(sides[i]!), ...(e.task === "document" ? { title: e.title } : {}) };
       }),
       task,
     );
     at.forEach((i, k) => (out[i] = vectors[k] ?? null));
   }
-  if (out.some((v) => !v)) throw new Error("embedding failed: is GOOGLE_CLOUD_PROJECT (or, for --model new on a laptop, GEMINI_API_KEY) set, and are you logged in with ADC?");
+  if (out.some((v) => !v)) throw new Error("embedding failed: is GOOGLE_CLOUD_PROJECT (or, on a laptop, GEMINI_API_KEY) set, and are you logged in with ADC?");
   return out as number[][];
 }
 
-async function sims(pairs: Array<[Side, Side]>, model: Model, embed: Embedder): Promise<number[]> {
-  const left = await embedSides(pairs.map(([a]) => a), model, embed);
-  const right = await embedSides(pairs.map(([, b]) => b), model, embed);
+async function sims(pairs: Array<[Side, Side]>, embed: Embedder): Promise<number[]> {
+  const left = await embedSides(pairs.map(([a]) => a), embed);
+  const right = await embedSides(pairs.map(([, b]) => b), embed);
   return pairs.map((_, i) => cosine(left[i]!, right[i]!));
 }
 
 const range = (xs: number[]) => `${Math.min(...xs).toFixed(3)} to ${Math.max(...xs).toFixed(3)}`;
 
 /** One group's lines: both ranges and where a cut-off would separate them, or that none does. */
-export function reportLines(group: Pick<Group, "name" | "cutOff">, model: Model, repeats: number[], apart: number[]): string[] {
+export function reportLines(group: Pick<Group, "name" | "cutOff">, repeats: number[], apart: number[]): string[] {
   const lo = Math.min(...repeats);
   const hi = Math.max(...apart);
   return [
-    `${group.name}, ${model} model: ${group.cutOff}`,
+    `${group.name}: ${group.cutOff}`,
     `  close:     ${range(repeats)}   ${repeats.map((x) => x.toFixed(3)).join(" ")}`,
     `  different: ${range(apart)}   ${apart.map((x) => x.toFixed(3)).join(" ")}`,
     lo > hi
@@ -311,9 +293,9 @@ export function reportLines(group: Pick<Group, "name" | "cutOff">, model: Model,
   ];
 }
 
-/** The report for these groups on one model. */
-export async function measure(groups: Group[], model: Model, embed: Embedder): Promise<string[]> {
+/** The report for these groups. */
+export async function measure(groups: Group[], embed: Embedder): Promise<string[]> {
   const out: string[] = [];
-  for (const g of groups) out.push("", ...reportLines(g, model, await sims(g.repeats, model, embed), await sims(g.apart, model, embed)));
+  for (const g of groups) out.push("", ...reportLines(g, await sims(g.repeats, embed), await sims(g.apart, embed)));
   return out;
 }

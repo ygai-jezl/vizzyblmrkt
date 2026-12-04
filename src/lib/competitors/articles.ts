@@ -226,6 +226,20 @@ export async function listReadArticles(ctx: TenantContext, deps: ArticleStoreDep
   return (await repoOf(ctx, deps).find({ where: [["status", "==", "read"]], limit: LIST_MAX })).sort(newest);
 }
 
+/** Articles being read again that brand search reads at most in one check (a few are read a run). */
+const REREAD_MAX = 200;
+
+/**
+ * The articles brand search keeps (its scheduled check, ADR-0025 4 Dec addendum): every one read,
+ * and one being read again (`reading` with an earlier read), which keeps its entry meanwhile.
+ * Without it, the check took that entry out as gone, and a read again that saved nothing new put
+ * the article back to `read` with nothing in brand search until its next change.
+ */
+export async function listSearchableArticles(ctx: TenantContext, deps: ArticleStoreDeps = {}): Promise<CompetitorArticle[]> {
+  const [read, reading] = await Promise.all([listReadArticles(ctx, deps), repoOf(ctx, deps).find({ where: [["status", "==", "reading"]], limit: REREAD_MAX })]);
+  return [...read, ...reading.filter((a) => a.readAt)];
+}
+
 /** Articles read on one of the brand's subjects, newest first. */
 export async function articlesOnSubject(ctx: TenantContext, subjectId: string, deps: ArticleStoreDeps = {}): Promise<CompetitorArticle[]> {
   const found = await repoOf(ctx, deps).find({ where: [["subjectIds", "array-contains", subjectId]], limit: 200 });

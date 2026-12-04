@@ -87,4 +87,29 @@ describe("a brand without brand search, on its family turn", () => {
     expect(await store.getManifest(`competitor:${competitorId}`)).toBeNull();
     expect((await store.listManifests()).map((m) => `${m.sourceKey}:${m.status}`).sort()).toEqual([`competitor:${competitorId}/art_repot:kept`, `subject:${subjectId}:decided`]);
   });
+
+  it("keeps an article's entry while it is read again, and after a read again that saved nothing new (4 Dec addendum)", async () => {
+    const { competitorId } = await plantShop();
+    const db = shared.db as FakeFirestore;
+    const articles = forTenant(A, db).competitorArticles;
+    await articles.update("art_repot", { readAt: "2026-11-17T01:00:00.000Z" } as never);
+    const store = new MemorySearchIndex().storeFor(A);
+    await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed });
+    const key = `competitor:${competitorId}/art_repot`;
+    expect(await store.getManifest(key)).not.toBeNull();
+    // Taken to read again by a newer reader (claimArticle with refresh): `reading`, its earlier read kept.
+    await articles.update("art_repot", { status: "reading", leaseId: "lease_1", leaseUntil: "2026-11-20T10:01:30.000Z" } as never);
+    const during = await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed });
+    expect(during).toMatchObject({ removed: 0, failed: 0 });
+    expect(await store.getManifest(key)).not.toBeNull();
+    // The read again saved nothing new: back to read, and still found, with nothing embedded again.
+    await articles.update("art_repot", { status: "read", leaseId: null, leaseUntil: null } as never);
+    embed.mockClear();
+    expect(await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed })).toMatchObject({ changed: 0, removed: 0 });
+    expect(embed).not.toHaveBeenCalled();
+    // A first read in progress (no earlier read) is not in brand search.
+    await articles.create("art_new", { competitorId, url: "https://leafy.example/blog/new", title: "New post", publishedAt: "2026-11-19", queuedAt: "2026-11-19T00:00:00.000Z", status: "reading", readAt: null, summary: "", question: "", angle: "", subjectIds: [] } as never);
+    await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed });
+    expect(await store.getManifest(`competitor:${competitorId}/art_new`)).toBeNull();
+  });
 });

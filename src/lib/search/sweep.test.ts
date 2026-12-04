@@ -167,6 +167,24 @@ describe("sweepBrand", () => {
       expect(await store.getManifest("subject:sub_1")).toBeNull();
     });
 
+    it("never removes as gone a record written through after it listed the index (4 Dec addendum)", async () => {
+      const store = await setup();
+      // An article read again and written through after the listing: the read missed it.
+      const writing: SearchStore = {
+        ...store,
+        listManifests: async () => {
+          const listed = await store.listManifests();
+          await indexSource(ctx, { ...before, title: "Repotting figs, read again", body: "Repotting figs, read again" }, { store, embed: unitEmbed, granted: true, now: later });
+          return listed;
+        },
+      };
+      const c = await sweepBrand(ctx, {}, { store: writing, embed: unitEmbed, read: reader([], ["subject"]) });
+      expect(c.removed).toBe(0);
+      expect(textOf("sub_1")).toEqual(["Repotting figs, read again"]);
+      // Next time it is gone for real, and goes.
+      expect((await sweepBrand(ctx, {}, { store, embed: unitEmbed, read: reader([], ["subject"]), clock: () => Date.now() + 5000 })).removed).toBe(1);
+    });
+
     it("on a family turn, never puts back a record removed while it read the brand", async () => {
       vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
       const store = await setup();

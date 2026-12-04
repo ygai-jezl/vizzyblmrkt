@@ -7,7 +7,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { listNotes } from "@/lib/brandNotes/store";
 import { listImports } from "@/lib/brandMap/imports";
 import { listCompetitors } from "@/lib/competitors/store";
-import { listReadArticles } from "@/lib/competitors/articles";
+import { listSearchableArticles } from "@/lib/competitors/articles";
 import { isBrandSignalsEnabled } from "@/lib/signals/flags";
 import { marketLabel } from "@/lib/signals/markets";
 import { readySignals } from "@/lib/signals/store";
@@ -547,7 +547,8 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
     ...(await imageLookStubs(ctx)),
   ]);
   await read(["competitor"], async () => {
-    const [competitors, articles] = await Promise.all([listCompetitors(ctx), listReadArticles(ctx)]);
+    // An article being read again is still there: its entry stays while it is read.
+    const [competitors, articles] = await Promise.all([listCompetitors(ctx), listSearchableArticles(ctx)]);
     return competitors.flatMap((c) => competitorSources(c, articles, { family })).map(stubOf);
   });
   await read(["repo_map"], async () => {

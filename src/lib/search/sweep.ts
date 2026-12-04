@@ -119,6 +119,10 @@ async function sweepOnce(ctx: TenantContext, opts: SweepOptions, deps: SweepDeps
   }
 
   for (const m of gone) {
+    // Its manifest again, just before removing it: one written since this check began reading (a
+    // save, an article read again and written through) stands, and one already removed is done.
+    const current = await store.getManifest(m.sourceKey).catch(() => m);
+    if (!current || writtenSince(current)) continue;
     try {
       await store.removeSource(m.sourceKey);
       counts.removed += 1;

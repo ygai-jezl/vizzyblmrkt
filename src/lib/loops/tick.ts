@@ -12,13 +12,15 @@ import { clearOldCopy, hasOldCopy } from "./oldCopy";
 import { readAttention } from "./attention";
 import { expireGoBackCards, goBackOf, openGoBackCards, soonestExpiry } from "./cards";
 import { loopWeekOf } from "./count";
-import { isLoopsEnabled } from "./flags";
+import { isLoopsEnabled, isLoopsRetroOn } from "./flags";
 import { foldClosedWeeks, lastClosedWeek } from "./fold";
 import { FleetBuffer, heartbeat, type HeartbeatDeps } from "./heartbeat";
 import { runImageVerdicts, newVerdictRun, type VerdictRun } from "./imageVerdict";
 import { isHolding, newLearnRun, readLoopCounts, runVotesLearner, type HoldState, type LearnRun, type VotesLearnerDeps, type VotesLearnerResult } from "./learners/votes";
 import { LOOP_RULES } from "./registry";
 import { seedBrand } from "./seed";
+import type { RetroRunDeps } from "./retro/run";
+import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
 
 /**
  * The loops lane (learning loops steps 4 and 5, 4.5 and 4.6 of the plan for steps 4 and 5), run
@@ -62,6 +64,12 @@ import { seedBrand } from "./seed";
  *   LANE.GAP_HOURS ago starts it again from its own week too: the loops may have been off between.
  * - Logs: the route adds "brands=<n> rows=<n> heapDeltaMiB=<n>" to its "[tick] loops <ms>ms"
  *   line, and "[loops] fold behind <days>" shows a fold more than 42 days behind.
+ * - The weekly retro (LOOPS_RETRO_ENABLED, learning loops step 6, src/lib/loops/retro/run.ts) runs
+ *   first when its switch is on, under its own RETRO_BUDGET_MS and never past the tick's end; the
+ *   brand work then gets its own budget from when the retro ends. Most runs it reads one document
+ *   and finds nothing due. With the retro the only switch on, the run is the retro alone: it visits
+ *   no brand and never writes the lane document, so `loopsOnFrom` and the gap rule keep their
+ *   meaning. The route adds "retro=<week|none>" to its line.
  * Nothing is kept between brands. Server only.
  */
 
@@ -186,6 +194,13 @@ export interface LoopsLaneDeps {
   openCards?: typeof openGoBackCards;
   /** A brand's usage meter for a month (usageThisMonth by default), for the heartbeat's calls, for tests. */
   usage?: HeartbeatDeps["usage"];
+  /**
+   * The weekly retro's read of this copy's repo (src/lib/work/delivery/sourceRepo.ts), which the
+   * tick route passes in, so nothing under src/lib/loops calls GitHub.
+   */
+  readSourceRepo?: ReadSourceRepo;
+  /** The weekly retro's other dependencies (tests): each region's database, and the operator lookup. */
+  retro?: Pick<RetroRunDeps, "regionDb" | "operatorLookup" | "sourceRepoDeps">;
 }
 
 export interface LoopsLaneResult {
@@ -205,6 +220,11 @@ export interface LoopsLaneResult {
   /** Rows of the counts across brands the run added to. */
   cells: number;
   heapDeltaMiB: number;
+  /**
+   * The weekly retro, with its switch on: the week whose entry this run wrote (or found written),
+   * or null when nothing was written. Left out with the switch off.
+   */
+  retro?: string | null;
 }
 
 interface BrandVisit {
@@ -407,11 +427,20 @@ async function pool<T>(items: readonly T[], n: number, fn: (item: T) => Promise<
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
 }
 
-/** The lane's run: its brands, their visits, the lane document moved on, and the run's counts across brands written. */
-export async function runLoopsLane(opts: { deadlineMs: number }, deps: LoopsLaneDeps = {}): Promise<LoopsLaneResult> {
+/**
+ * The lane's run: the weekly retro first when its switch is on, then its brands, their visits, the
+ * lane document moved on, and the run's counts across brands written.
+ *
+ * `deadlineMs` is when the brand work stops. With `tickEndMs` (the tick's own end) the retro gets
+ * the sooner of that and RETRO_BUDGET_MS from now, and the brand work then gets the sooner of the
+ * tick's end and `budgetMs` (or what `deadlineMs` left) from when the retro ends.
+ */
+export async function runLoopsLane(opts: { deadlineMs: number; tickEndMs?: number; budgetMs?: number }, deps: LoopsLaneDeps = {}): Promise<LoopsLaneResult> {
   const result: LoopsLaneResult = { brands: 0, idle: 0, rows: 0, learned: 0, verdicts: 0, visited: [], reported: 0, late: 0, cells: 0, heapDeltaMiB: 0 };
   const loopsOn = isLoopsEnabled();
-  if (!isImageStyleVersionsOn() && !loopsOn) return { ...result, skipped: "switch" };
+  const brandWork = isImageStyleVersionsOn() || loopsOn;
+  const retroOn = isLoopsRetroOn();
+  if (!brandWork && !retroOn) return { ...result, skipped: "switch" };
   const now = (deps.now ?? (() => new Date()))();
   const clock = deps.clock ?? Date.now;
   if (!deps.anyTick && !isLoopsTick(now.getTime())) return { ...result, skipped: "tick" };
@@ -420,6 +449,31 @@ export async function runLoopsLane(opts: { deadlineMs: number }, deps: LoopsLane
   if (memoryTooHigh(before.rss, (deps.memoryLimit ?? containerMemoryLimit)())) {
     console.log("[loops] skipped: memory");
     return { ...result, skipped: "memory" };
+  }
+
+  // The weekly retro first, on its own budget: most runs it reads one document and stops.
+  let deadlineMs = opts.deadlineMs;
+  if (retroOn) {
+    const startedMs = clock();
+    const tickEnd = opts.tickEndMs ?? opts.deadlineMs;
+    try {
+      const { runRetro, RETRO_BUDGET_MS } = await import("./retro/run");
+      const r = await runRetro(
+        { deadlineMs: Math.min(tickEnd, clock() + RETRO_BUDGET_MS) },
+        { controlDb: deps.controlDb, regionDb: deps.retro?.regionDb ?? (deps.db ? () => deps.db! : undefined), now: () => now, clock, readSourceRepo: deps.readSourceRepo, operatorLookup: deps.retro?.operatorLookup, sourceRepoDeps: deps.retro?.sourceRepoDeps },
+      );
+      result.retro = r.outcome === "written" || r.outcome === "found" ? r.week : null;
+    } catch (err) {
+      result.retro = null;
+      console.warn(`[loops] retro failed: ${err instanceof Error ? err.name : "error"}`);
+    }
+    // The brand work gets its own budget from when the retro ended, never past the tick's end.
+    if (opts.tickEndMs !== undefined) deadlineMs = Math.min(opts.tickEndMs, clock() + (opts.budgetMs ?? Math.max(0, opts.deadlineMs - startedMs)));
+  }
+  // A retro only run visits no brand and keeps no lane document.
+  if (!brandWork) {
+    result.heapDeltaMiB = Math.round(((memory().heapUsed - before.heapUsed) / MIB) * 10) / 10;
+    return result;
   }
 
   const doc = await readLoopLane(deps.controlDb);
@@ -446,9 +500,9 @@ export async function runLoopsLane(opts: { deadlineMs: number }, deps: LoopsLane
   const gap = Number.isFinite(lastRunMs) && now.getTime() - lastRunMs > LANE.GAP_HOURS * HOUR_MS;
   const loopsOnFrom = loopsOn ? ((gap ? undefined : doc.loopsOnFrom) ?? loopWeekOf(now)) : undefined;
   const fleet = new FleetBuffer();
-  const run = { learn: newLearnRun({ deadlineMs: opts.deadlineMs, callsToday }), verdicts: newVerdictRun(), deadlineMs: opts.deadlineMs, fleet, loopsOnFrom };
+  const run = { learn: newLearnRun({ deadlineMs, callsToday }), verdicts: newVerdictRun(), deadlineMs, fleet, loopsOnFrom };
   await pool(brands, LANE.AT_ONCE, async (row) => {
-    if (row.status === "suspended" || opts.deadlineMs - clock() < LANE.MIN_LEFT_MS) return;
+    if (row.status === "suspended" || deadlineMs - clock() < LANE.MIN_LEFT_MS) return;
     result.brands += 1;
     result.visited.push(row.id);
     try {

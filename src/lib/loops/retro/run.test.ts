@@ -1,0 +1,255 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createWorkTask, retroRowId, WORK_LOG } from "@/lib/tenant";
+import { LOOP_LANE, readRetroLane, setRetroHome, updateRetroLane } from "@/lib/tenant/loopLane";
+import { aTask, aWrite, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
+import { FERNHILL, makeWorld, PRIYA, type World } from "@/lib/work/testing/world";
+import { MeasureSchema, type WorkLogRowOf, type WorkTask } from "@/lib/work/types";
+import { retroActionId } from "./pick";
+import { notDueWhy, retroReadyAt, runRetro, type RetroRunDeps } from "./run";
+import { RETRO_SUGGEST_ACTION, type RetroLaneDoc } from "./types";
+
+/**
+ * The weekly retro's run (learning loops step 6) against fake databases: when it is due, the home
+ * checked every run, one entry and one set of cards per week across a run that was cut off, and
+ * nothing at all with the switch off. Made up: Lumen (Lumen Notes in New York, the home) and
+ * Fernhill Plants; the week of 16 Nov 2026 (2026-W47), read on Tuesday 24 Nov.
+ */
+
+const tenant = vi.hoisted(() => ({ failEntry: false }));
+vi.mock("@/lib/tenant", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/tenant")>();
+  return {
+    ...real,
+    appendRetroRow: (...a: Parameters<typeof real.appendRetroRow>) => (tenant.failEntry ? Promise.reject(new Error("write failed")) : real.appendRetroRow(...a)),
+  };
+});
+
+const WEEK = "2026-W47";
+/** Tuesday 24 Nov 2026, 14:00 UTC: 09:00 in New York, after the week is ready there at 13:00 UTC. */
+const READY = "2026-11-24T14:00:00.000Z";
+const SET_AT = "2026-11-01T09:00:00.000Z";
+const ADDRESSES: Record<string, string> = { [NINA]: "nina@lumen.example", [PRIYA]: "priya@fernhill.example" };
+
+let w: World;
+let original: WorkTask;
+
+beforeEach(async () => {
+  vi.stubEnv("WORK_ENABLED", "true");
+  vi.stubEnv("LOOPS_RETRO_ENABLED", "true");
+  vi.stubEnv("LOOPS_OPERATOR_EMAILS", "nina@lumen.example, priya@fernhill.example");
+  tenant.failEntry = false;
+  w = makeWorld(READY);
+  // #104, done on 9 Nov with a measure, read Worse on 18 Nov by Nina.
+  original = (
+    await createWorkTask(
+      aTask({
+        ref: 104,
+        title: "Shorter first questions in onboarding",
+        status: "done",
+        closedAt: "2026-11-09T15:00:00.000Z",
+        measure: MeasureSchema.parse({ kind: "runs_better", what: "errors", look: { days: 7 }, setBy: NINA, setAt: "2026-11-01T09:00:00.000Z", proposed: null, then: null }),
+      }),
+      aWrite(),
+      w.deps,
+    )
+  ).task;
+  const read: WorkLogRowOf<"check"> = {
+    id: `wl_${"a".repeat(24)}`,
+    organisationId: ORG,
+    brandId: LUMEN_US,
+    region: "us",
+    day: "2026-11-18",
+    at: "2026-11-18T15:00:00.000Z",
+    source: { who: { kind: "person", id: NINA }, tool: "work_page", session: null },
+    kind: "check",
+    taskId: original.id,
+    check: { action: "read", kind: "date", at: "2026-11-16T13:00:00.000Z", next: null, measureKind: "runs_better", which: "first", counted: null, read: "worse" },
+  };
+  const { id, ...doc } = read;
+  w.us.seed(WORK_LOG, id, doc);
+  await setRetroHome({ organisationId: ORG, brandId: LUMEN_US, setBy: NINA, setAt: SET_AT }, w.control);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+const deps = (over: Partial<RetroRunDeps> = {}): RetroRunDeps => ({
+  controlDb: w.control,
+  regionDb: w.dbOf,
+  now: () => w.deps.now!(),
+  operatorLookup: async (uid) => ADDRESSES[uid] ?? null,
+  ...over,
+});
+const run = (over: Partial<RetroRunDeps> = {}) => runRetro({ deadlineMs: Date.now() + 60_000 }, deps(over));
+const retroCards = () => w.us.dump("agent_actions").filter((a) => a.action === RETRO_SUGGEST_ACTION);
+const entryOf = (org: string = ORG, db = w.us) => db.raw(WORK_LOG, retroRowId(org, WEEK)) as { retro?: { week: string; suggested: Array<{ agentActionId: string; key: string }>; lines: Array<{ signal: string; state: string }> } } | undefined;
+
+describe("when it is due", () => {
+  it("waits for Tuesday 08:00 in the home brand's time zone, and never runs before Tuesday 00:00 UTC", () => {
+    expect(retroReadyAt(WEEK, "America/New_York")).toBe("2026-11-24T13:00:00.000Z");
+    // Ahead of UTC, the local 08:00 comes first: the UTC floor holds.
+    expect(retroReadyAt(WEEK, "Pacific/Auckland")).toBe("2026-11-24T00:00:00.000Z");
+    expect(retroReadyAt(WEEK, "Europe/London")).toBe("2026-11-24T08:00:00.000Z");
+  });
+
+  it("is not due once the week is written, before the floor, past 6 tries a day, or within an hour of the last", () => {
+    const laneDoc = (over: Partial<RetroLaneDoc> = {}): RetroLaneDoc => ({ failedDays: 0, ...over });
+    const now = new Date(READY);
+    expect(notDueWhy(laneDoc(), WEEK, now)).toBeNull();
+    expect(notDueWhy(laneDoc({ lastWeek: WEEK }), WEEK, now)).toBe("written");
+    expect(notDueWhy(laneDoc(), WEEK, new Date("2026-11-23T23:59:00.000Z"))).toBe("early");
+    expect(notDueWhy(laneDoc({ tries: { day: "2026-11-24", count: 6, nextAt: "2026-11-25T00:00:00.000Z" } }), WEEK, now)).toBe("tries");
+    expect(notDueWhy(laneDoc({ tries: { day: "2026-11-24", count: 1, nextAt: "2026-11-24T14:30:00.000Z" } }), WEEK, now)).toBe("retry");
+    // Run it now skips the hour, never the 6 a day.
+    expect(notDueWhy(laneDoc({ due: { at: READY }, tries: { day: "2026-11-24", count: 1, nextAt: "2026-11-24T14:30:00.000Z" } }), WEEK, now)).toBeNull();
+  });
+
+  it("reads one document and stops before the week is ready where the home brand is", async () => {
+    w.at("2026-11-24T12:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "not_due", week: WEEK });
+    expect(retroCards()).toEqual([]);
+    expect(entryOf()).toBeUndefined();
+    expect((await readRetroLane(w.control)).tries).toBeUndefined();
+  });
+});
+
+describe("one run per week", () => {
+  it("writes the week's entry and its card once, and the next run finds nothing due", async () => {
+    const first = await run();
+    expect(first).toMatchObject({ outcome: "written", week: WEEK, suggested: 1 });
+    const key = `read_worse:${original.id}`;
+    const id = retroActionId(LUMEN_US, key, 0);
+    expect(retroCards()).toHaveLength(1);
+    expect(w.us.raw("agent_actions", id)).toMatchObject({ agent: "retro", review: { kind: "work_retro" }, requestedBy: { type: "agent", id: "retro" } });
+    const entry = entryOf()!.retro!;
+    expect(entry.week).toBe(WEEK);
+    expect(entry.suggested).toEqual([expect.objectContaining({ agentActionId: id, key })]);
+    expect(entry.lines.find((l) => l.signal === "read_worse")?.state).toBe("suggested");
+    // The entry is the system's, about no brand, and names no person by name.
+    expect(w.us.raw(WORK_LOG, retroRowId(ORG, WEEK))).toMatchObject({ brandId: null, source: { who: { kind: "system", id: null }, tool: "loops_retro" } });
+    expect(JSON.stringify(entryOf())).not.toMatch(/Nina/);
+    // The scope the cards are checked with carries the user id "retro", which no stored row names as a person.
+    for (const db of [w.us, w.eu, w.control]) for (const c of ["work_log", "work_tasks", "agent_actions"]) expect(JSON.stringify(db.dump(c))).not.toMatch(/"kind":"person","id":"retro"|"type":"member","id":"retro"/);
+    const doc = await readRetroLane(w.control);
+    expect(doc).toMatchObject({ lastWeek: WEEK, failedDays: 0 });
+    expect(doc.pending).toBeUndefined();
+    expect(doc.tries).toBeUndefined();
+
+    w.at("2026-11-24T18:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "not_due" });
+    expect(retroCards()).toHaveLength(1);
+  });
+
+  it("across a run cut off after its picks, reuses them for the same week: one card, one entry", async () => {
+    tenant.failEntry = true;
+    expect(await run()).toMatchObject({ outcome: "failed", week: WEEK });
+    expect(entryOf()).toBeUndefined();
+    const cut = await readRetroLane(w.control);
+    expect(cut.pending).toMatchObject({ organisationId: ORG, week: WEEK, picks: [{ signal: "read_worse", key: `read_worse:${original.id}` }] });
+    expect(cut.tries).toEqual({ day: "2026-11-24", count: 1, nextAt: "2026-11-24T15:00:00.000Z" });
+    expect(cut.failedDays).toBe(1);
+    expect(cut.lastWeek).toBeUndefined();
+    expect(retroCards()).toHaveLength(1);
+
+    // Ten minutes on, the next lane run waits for the hour.
+    tenant.failEntry = false;
+    w.at("2026-11-24T14:10:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "not_due" });
+
+    w.at("2026-11-24T15:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "written", week: WEEK });
+    expect(retroCards()).toHaveLength(1);
+    const id = retroActionId(LUMEN_US, `read_worse:${original.id}`, 0);
+    expect(entryOf()!.retro!.suggested.map((x) => x.agentActionId)).toEqual([id]);
+    expect(w.us.raw("agent_actions", id)).toBeDefined();
+    const doc = await readRetroLane(w.control);
+    expect(doc).toMatchObject({ lastWeek: WEEK, failedDays: 0 });
+    expect(doc.pending).toBeUndefined();
+    expect(doc.lastFailure).toBeUndefined();
+  });
+
+  it("finds an entry written before the document moved on, and moves it on without writing again", async () => {
+    await run();
+    await updateRetroLane((d) => {
+      const { lastWeek: _w, ...rest } = d;
+      return rest;
+    }, w.control);
+    w.at("2026-11-24T16:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "found", week: WEEK });
+    expect((await readRetroLane(w.control)).lastWeek).toBe(WEEK);
+    expect(w.us.dump(WORK_LOG).filter((r) => r.kind === "retro")).toHaveLength(1);
+    expect(await run()).toMatchObject({ outcome: "not_due" });
+  });
+});
+
+describe("the home", () => {
+  async function inFlight() {
+    await updateRetroLane(
+      (d) => ({
+        ...d,
+        lastWeek: "2026-W46",
+        due: { at: READY },
+        pending: { organisationId: ORG, week: WEEK, picks: [{ signal: "read_worse", key: `read_worse:${original.id}`, actionId: retroActionId(LUMEN_US, `read_worse:${original.id}`, 0) }] },
+        tries: { day: "2026-11-24", count: 1, nextAt: "2026-11-24T13:00:00.000Z" },
+      }),
+      w.control,
+    );
+  }
+
+  it("lost: the setter no longer owns the organisation, so nothing is written and the home and what it carried go", async () => {
+    // With plans on, only an owner of the organisation may hold the home.
+    vi.stubEnv("PLANS_ENABLED", "true");
+    await inFlight();
+    w.control.seed("organisations", ORG, { ...(w.control.raw("organisations", ORG) as object), ownerIds: [] });
+    expect(await run()).toMatchObject({ outcome: "home_lost", reason: "not_owner" });
+    const doc = await readRetroLane(w.control);
+    expect(doc.home).toBeUndefined();
+    expect(doc.homeLost).toEqual({ reason: "not_owner", at: READY });
+    for (const k of ["pending", "lastWeek", "due", "tries"] as const) expect(doc[k], k).toBeUndefined();
+    expect(retroCards()).toEqual([]);
+    expect(entryOf()).toBeUndefined();
+  });
+
+  it("lost: the setter no longer runs the copy, read live", async () => {
+    expect(await run({ operatorLookup: async () => null })).toMatchObject({ outcome: "home_lost", reason: "not_operator" });
+    expect((await readRetroLane(w.control)).homeLost?.reason).toBe("not_operator");
+  });
+
+  it("lost: the brand moved to another organisation", async () => {
+    w.control.seed("tenants", LUMEN_US, { ...(w.control.raw("tenants", LUMEN_US) as object), organisationId: OTHER_ORG });
+    expect(await run()).toMatchObject({ outcome: "home_lost", reason: "brand_moved" });
+  });
+
+  it("changed: the new home never reuses the old home's picks or reads its entries", async () => {
+    await run();
+    await inFlight();
+    // Fernhill's admin, who runs the copy, picks Fernhill (plans are off on this copy).
+    await setRetroHome({ organisationId: OTHER_ORG, brandId: FERNHILL, setBy: PRIYA, setAt: "2026-11-24T14:05:00.000Z" }, w.control);
+    const doc = await readRetroLane(w.control);
+    for (const k of ["pending", "lastWeek", "due", "tries"] as const) expect(doc[k], k).toBeUndefined();
+    w.at("2026-11-24T14:10:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "written", week: WEEK, suggested: 0 });
+    // Fernhill's own entry, in its own region; Lumen's stays as it was.
+    expect(entryOf(OTHER_ORG, w.eu)?.retro?.week).toBe(WEEK);
+    expect(entryOf(OTHER_ORG, w.eu)?.retro?.suggested).toEqual([]);
+    expect(w.eu.dump("agent_actions").filter((a) => a.action === RETRO_SUGGEST_ACTION)).toEqual([]);
+  });
+});
+
+describe("the switch off", () => {
+  it("runs nothing and writes nothing, even with a home picked and a week due", async () => {
+    vi.stubEnv("LOOPS_RETRO_ENABLED", "");
+    const before = JSON.stringify(w.control.raw(LOOP_LANE, "retro"));
+    expect(await run()).toMatchObject({ outcome: "off" });
+    expect(JSON.stringify(w.control.raw(LOOP_LANE, "retro"))).toBe(before);
+    expect(retroCards()).toEqual([]);
+    expect(entryOf()).toBeUndefined();
+  });
+
+  it("needs Work: with WORK_ENABLED off it runs nothing", async () => {
+    vi.stubEnv("WORK_ENABLED", "");
+    expect(await run()).toMatchObject({ outcome: "off" });
+    expect(entryOf()).toBeUndefined();
+  });
+});

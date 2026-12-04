@@ -42,6 +42,8 @@ export async function forgetGonePersonHistory(
   if (person.outcome !== "deleted" && person.outcome !== "none") return { events: 0, agentActions: 0 };
   // Their list entries (piece E) go with them too, whatever any switch says.
   await eraseListEntries(ctx, { personId: person.personId }, { db: opts.db });
+  const { forgetInPastedLists } = await import("@/lib/crm/paste/review");
+  await forgetInPastedLists(ctx, person.personId, { db: opts.db });
   return eraseHistory(ctx, { personId: person.personId }, { db: opts.db });
 }
 

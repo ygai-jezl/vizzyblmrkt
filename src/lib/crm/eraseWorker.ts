@@ -9,6 +9,7 @@ import { isOneViewEnabled } from "@/lib/audience/flags";
 import { productUserPersonId } from "@/lib/ontology/erase";
 import { stripSignupFromThemes } from "@/lib/voiceInsights/themeRecords";
 import { removeFromSentUpdates } from "@/lib/raise/updates/store";
+import { forgetInPastedLists } from "@/lib/crm/paste/review";
 
 /**
  * Process a `contact_erase` job — the GDPR Art.17 cascade (§H2). Idempotent and
@@ -126,8 +127,10 @@ export async function processContactEraseJob(
   }
 
   // 4b. Once more just before the contact goes, for an entry added while the job ran: with the
-  //     contact gone, no add can find them. Their record.list_* rows go with their history.
+  //     contact gone, no add can find them. Their record.list_* rows go with their history. And
+  //     their id comes off pasted lists still waiting to add them to a list (piece E).
   listEntries += await eraseListEntries(ctx, { personId: contactId }, { db });
+  await forgetInPastedLists(ctx, contactId, { db });
 
   // 5. Hard-delete the contact record (true erasure — a later signup re-creates
   //    a fresh contact with new consent). A person who only used products may
@@ -145,6 +148,7 @@ export async function processContactEraseJob(
       await repo.companies.delete(companyId).catch(() => {});
       // The company's list entries and its own history, and the agent actions about it, go with it.
       await eraseListEntries(ctx, { companyId }, { db });
+      await forgetInPastedLists(ctx, companyId, { db });
       const h = await eraseHistory(ctx, { recordKey: `company:${companyId}` }, { db });
       history.events += h.events;
       history.agentActions += h.agentActions;

@@ -11,6 +11,9 @@ import { addPasteBatch } from "./apply";
 import { batchViewOf, PasteProposalSchema, readPaste } from "./batch";
 import { DONE_WHEN_TSV } from "./testing/samples";
 
+// The external audience is out of scope for the erase below.
+vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
+
 /**
  * Paste a list's "Add them to a list" (piece E, LISTS_ENABLED): the card becomes version 2 with a
  * list and a stage, the rows already in People join the list too, by id only, and a version 1 card
@@ -84,6 +87,26 @@ describe("Paste a list into a list", () => {
     expect(added).toMatchObject({ ok: true, added: { people: 10 } });
     expect((added as { list?: unknown }).list).toBeUndefined();
     expect(await forTenant(admin, db).listEntries.count()).toBe(0);
+  });
+
+  it("lets an erase take a person's id off a list still waiting, leaving the rest of it", async () => {
+    const { db, list } = await world();
+    const p = parseNewPerson({ email: "jo@northfield-ventures.test" });
+    if (!p.ok) throw new Error("setup");
+    await addPerson(admin, p.value, { db, nowIso: new Date(T0).toISOString() });
+    const jo = personIdOf(TENANT_ID, "jo@northfield-ventures.test");
+    const r = await readPaste(admin, { text: DONE_WHEN_TSV, source: "A conference sheet", from: "box", list: { listId: list.key, stage: null } }, { db, nowMs: T0 });
+    if (!r.ok || r.outcome !== "ready") throw new Error("setup");
+    const { processContactEraseJob } = await import("@/lib/crm/eraseWorker");
+    await processContactEraseJob(ctx, { id: "erase_1", payload: { contactId: jo } } as never, db);
+    const waiting = (await forTenant(admin, db).agentActions.getById(r.batch.id))!;
+    expect(waiting.state).toBe("proposed");
+    expect((waiting.proposal as { existing: string[] }).existing).toEqual([]);
+    expect(((waiting.proposal as { rows: unknown[] }).rows ?? []).length).toBeGreaterThan(0);
+    // The rest still adds, and the erased person is in no list.
+    const added = await addPasteBatch(admin, r.batch.id, waiting.rev, { db, nowMs: T0 + 60_000 });
+    expect(added).toMatchObject({ ok: true, list: { added: 9, already: 0 } });
+    expect(await forTenant(admin, db).listEntries.getById(deterministicListEntryId(TENANT_ID, list.key, jo))).toBeNull();
   });
 
   it("still reads and adds a version 1 card, with no list", async () => {

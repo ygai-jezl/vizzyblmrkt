@@ -1,4 +1,5 @@
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { dropIdFromOpenProposal, forTenant } from "@/lib/tenant";
 import { agentActionReviewItem, listOpenAgentActions } from "@/lib/ontology/agentActions";
 import type { ReviewItem } from "@/lib/review/summary";
 import type { AgentAction } from "@/lib/types/agentAction";
@@ -20,6 +21,31 @@ const REVIEW_READ = 20;
 /** Where a pasted list opens: People, with the list's id only. */
 export function pasteHref(id: string): string {
   return `/admin/crm?paste=${encodeURIComponent(id)}`;
+}
+
+/** Waiting lists read for an erase's scrub: a brand never has many, each waits 7 days. */
+const SCRUB_READ = 200;
+
+/**
+ * A person's or company's erase (or a company's removal) takes their record id off every pasted
+ * list still waiting that names it among the rows already here (version 2's `existing`, piece E),
+ * whatever any switch says. The rest of each list waits as it was. A count only.
+ */
+export async function forgetInPastedLists(ctx: TenantContext, recordId: string, opts: { db?: FirestoreLike } = {}): Promise<number> {
+  const open = await forTenant(ctx, opts.db).agentActions.find({
+    where: [
+      ["action", "==", PASTE_ACTION],
+      ["state", "==", "proposed"],
+    ],
+    orderBy: [["createdAt", "desc"]],
+    limit: SCRUB_READ,
+  });
+  let scrubbed = 0;
+  for (const a of open) {
+    const existing = (a.proposal as { existing?: unknown } | null)?.existing;
+    if (Array.isArray(existing) && existing.includes(recordId) && (await dropIdFromOpenProposal(ctx, a.id, "existing", recordId, opts))) scrubbed += 1;
+  }
+  return scrubbed;
 }
 
 /** This brand's pasted list: the action, aimed at the brand itself. */

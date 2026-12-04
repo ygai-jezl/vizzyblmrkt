@@ -200,6 +200,7 @@ export {
   proposeAgentAction,
   transitionAgentAction,
   clearAgentActionDetails,
+  dropIdFromOpenProposal,
   expireAgentActions,
   blankFieldInAgentActions,
   countFieldAgentActions,

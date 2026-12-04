@@ -704,32 +704,50 @@ named after the backend, but every backend on a database shares its tasks. Two b
 database would each write the same tasks' lines, so a task would show whichever read last. Give each
 backend its own Firestore database, such as a dev copy and a live copy in separate projects.
 
-**Brand search takes over from the old vectors.** The brand map's duplicate checks, What we've seen's
-matching and the competitor article checks find things by meaning in `brand_map_vectors`, embedded
-with `text-embedding-005`, which Google retires on Vertex AI on 1 April 2027. They move onto brand
-search (ADR-0025). On a copy with `addon:search`, run `npm run selfhost -- --project <id> --apply
-addon:search` again: it turns on `SEARCH_FAMILY_INDEX_ENABLED`, which keeps the brand map, the notes
-and competitor articles in brand search for every brand, with what each is (proposed, decided,
-kept, asked or answered). People's search still shows only what it showed before. Then:
+**Brand search holds the brand map's meaning.** The brand map's duplicate checks, What we've seen's
+matching and repeat checks, and the competitor article checks find things by meaning in brand search
+(ADR-0025, ADR-0040), through `SEARCH_FAMILY_INDEX_ENABLED`, which `addon:search` turns on. It keeps
+the brand map, the notes and competitor articles in brand search for every brand, with what each is
+(proposed, decided, kept, asked or answered). People's search still shows only what it showed
+before. On a copy whose `addon:search` was set up before this switch, run
+`npm run selfhost -- --project <id> --apply addon:search` again, then:
 
 1. Roll the new settings out first: until your app runs with the family switch on, its scheduled
-   check takes out what the fill writes. Then fill it: `npx tsx scripts/search-backfill.ts
-   --settings apphosting.live.yaml --all-brands --kinds subject,situation,note,question,competitor`
-   prints each brand's chunks, tokens and cost; run it again with `--apply`. It follows the
-   switches in the settings file you name, and refuses to run without one or `--all-brands`.
-2. Turn on `SEARCH_SUBJECT_READS_ENABLED`, `SEARCH_NOTE_READS_ENABLED` and
-   `SEARCH_COMPETITOR_READS_ENABLED` in your settings file and roll out. The old store is still
-   written, so turning one off sends its readers straight back.
-3. After about two weeks, turn on `SEARCH_OLD_VECTORS_RETIRED_ENABLED`: the old store stops being
-   written. Then run `npx tsx scripts/retire-old-vectors.ts --settings apphosting.live.yaml` (it
-   counts, per region, brand and kind), and the same with `--apply`, which refuses unless all of
-   these switches are on in that file and every brand's notes and articles are in brand search
-   with what each is. Notes brand search never holds, such as those that name a customer, go
-   with the rest.
-   **The delete can't be undone.**
+   check takes out what the fill writes.
+2. Fill it: `npx tsx scripts/search-backfill.ts --settings apphosting.live.yaml --all-brands --kinds
+   subject,situation,note,question,competitor` prints each brand's chunks, tokens and cost; run it
+   again with `--apply`. It follows the switches in the settings file you name, and refuses to run
+   without one or `--all-brands`. Until it has run, the checks find less than they will.
 
-With note reads on, a note ticked as naming a customer reaches an article only through its subject.
-A copy without `addon:search` keeps the old store; a later release gives it a fallback before April 2027.
+Without `addon:search`, or with the family switch off, nothing is embedded for these checks and the
+duplicate checks work by shared words (decision 43): a proposed subject is marked as looking like one
+on your map when their names are close in wording, the nearest subjects are those sharing the most
+words with the text, and an article's new questions for your team skip any whose wording is close to
+one already asked. Notes then reach an article only through the subjects they are linked to, and
+the competitor article checks say they can't tell rather than guess. Either way, a note ticked as
+naming a customer reaches an article only through its subject.
+
+**Coming from a version with `brand_map_vectors`.** Earlier versions kept this meaning in
+`brand_map_vectors`, embedded with `text-embedding-005`, which Google retires on Vertex AI on
+1 April 2027. This version never reads, writes or deletes it, and its four switches are gone:
+delete `SEARCH_SUBJECT_READS_ENABLED`, `SEARCH_NOTE_READS_ENABLED`, `SEARCH_COMPETITOR_READS_ENABLED`
+and `SEARCH_OLD_VECTORS_RETIRED_ENABLED` from your settings file (left in, they do nothing). On a
+copy with `addon:search`, fill brand search as above before you upgrade, so the checks have it from
+the start. Then empty the old store, which nothing reads any more:
+
+1. With `addon:search`, before you upgrade: on the version you run now, turn on the three read
+   switches, then `SEARCH_OLD_VECTORS_RETIRED_ENABLED`, and run that version's delete script,
+   `retire-old-vectors.ts` in its scripts folder, with `--settings apphosting.live.yaml`, then
+   again with `--apply`. It counts what each brand holds first, and refuses while a brand's notes
+   or articles are missing from brand search.
+2. Otherwise, or after you upgrade: delete the `brand_map_vectors` collection in each of your
+   databases (`(default)`, and `signups-eu` and `signups-asia` with the regions add-on), in the
+   Firebase console or with
+   `firebase firestore:delete brand_map_vectors --recursive --database <database> --project <id>`.
+
+**The delete can't be undone.** The old store's vector index has left the index file too:
+deploying the file without `--force` leaves it in place, so delete it in the Firebase console, under
+each database's indexes.
 
 ### An App made before this version
 

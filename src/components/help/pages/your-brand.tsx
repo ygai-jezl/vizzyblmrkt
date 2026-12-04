@@ -29,8 +29,8 @@ import {
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch's emails are waitlist emails,
  * as Brand voice says. "Such as a launch or an award" is the general sense and stays. A note that
  * names a customer reaches an article only through its subject (decision 40, ADR-0025): never in
- * brand search, and without it no note is matched by meaning at all (ADR-0040). With the watch limits per plan (WATCH_LIMITS_ENABLED), how many
- * competitors a brand watches follows its plan. With Publishers (PUBLISHERS_ENABLED) the card is Who
+ * brand search, and without it no note is matched by meaning at all (ADR-0040). With the watch
+ * limits per plan (WATCH_LIMITS_ENABLED), how many competitors a brand watches follows its plan. With Publishers (PUBLISHERS_ENABLED) the card is Who
  * we watch, with a Publishers tab beside Competitors, and its own section; with publisher reads
  * (PUBLISHER_ARTICLES_ENABLED) that section says how the posts on your subjects are read, and with
  * Suggested publishers (PUBLISHER_SUGGEST_ENABLED) where suggestions come from, and Dismiss.

@@ -17,6 +17,7 @@ import { setFieldValues } from "./fields";
 import { handAddedOf, optOutsOf, summarize, withCarriedTags } from "./personLinks";
 import { optOutRowsFor, personIdOf, sortKeyOf, syncPersonSafe } from "./personSync";
 import { EMAIL_RE, WITHDRAWN_HOW, type ConsentWay, type NewPerson, type NewPersonInfo } from "./newPerson";
+import { linkedinKey, linkedinProfile } from "./linkedin";
 
 /**
  * Adding someone by hand (AUDIENCE_ADD_PERSON_ENABLED; the routes check the switch). The person is
@@ -54,11 +55,19 @@ export type PastedPerson = Omit<NewPerson, "via" | "agreed" | "draftId"> & {
   /** The admin's answer to "Where is this list from?", 1 to 80 characters. */
   source: string;
   agentActionId: AgentActionId;
+  /**
+   * Their LinkedIn profile from the list (PASTE_KEEP_ALL_ENABLED), tidy. With no email or phone it
+   * is their key (`li:<handle>`); with one, it is kept on them. Nothing ever sends to it.
+   */
+  linkedin?: string | null;
+  /** The firm on their row (PASTE_KEEP_ALL_ENABLED): links them to it, before a work address's domain. */
+  companyId?: string | null;
 };
 
-/** The person key the form's details give: the address, else the trimmed phone. */
-export function newPersonKey(p: Pick<NewPerson, "email" | "phone">): string | null {
-  return (p.email ? normalizeEmail(p.email) : null) || p.phone?.trim() || null;
+/** The person key the form's details give: the address, else the trimmed phone, else (a pasted row) their LinkedIn profile. */
+export function newPersonKey(p: Pick<NewPerson, "email" | "phone"> & { linkedin?: string | null }): string | null {
+  const profile = p.linkedin ? linkedinProfile(p.linkedin) : null;
+  return (p.email ? normalizeEmail(p.email) : null) || p.phone?.trim() || (profile ? linkedinKey(profile) : null);
 }
 
 /** The consent entry kept on the record: the current state. Its consent.recorded event is the proof. */
@@ -92,7 +101,7 @@ export async function addPerson(
 ): Promise<AddPersonResult> {
   const key = newPersonKey(input);
   const userId = ctx.userId;
-  if (!key) throw new Error("addPerson needs an email or a phone");
+  if (!key) throw new Error("addPerson needs an email, a phone or (pasted) a LinkedIn profile");
   if (!userId || userId.includes("@")) return { outcome: "rejected", error: "no_user" };
   const personId = personIdOf(ctx.tenantId, key);
   if (!isContactPersonId(personId)) throw new Error("not a person id");
@@ -106,8 +115,10 @@ export async function addPerson(
   const phone = input.phone?.trim() || null;
   const emailDomain = email ? domainFromEmail(email) : null;
   const isCorporate = !!email && !!emailDomain && !isPublicEmailProvider(email);
-  const companyId = isCorporate && emailDomain ? deterministicCompanyId(ctx.tenantId, emailDomain) : null;
   const pasted = input.via === "paste" ? input : null;
+  // The firm on a pasted row first, else a work address's domain.
+  const companyId = pasted?.companyId || (isCorporate && emailDomain ? deterministicCompanyId(ctx.tenantId, emailDomain) : null);
+  const profile = pasted?.linkedin ? linkedinProfile(pasted.linkedin) : null;
   const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via: input.via, ...(pasted ? { source: pasted.source } : {}) };
   const consent = input.agreed ? { marketing_email: consentEntry(input.agreed, userId, nowIso) } : undefined;
   // Read before the transaction: an address that unsubscribed keeps them unreachable from the start.
@@ -118,6 +129,7 @@ export async function addPerson(
     contactKey: key,
     email,
     phone,
+    ...(profile ? { linkedin: profile.url } : {}),
     firstName: input.firstName,
     lastName: input.lastName,
     status: "active",
@@ -131,7 +143,7 @@ export async function addPerson(
     totalReferred: 0,
     // Never enriched: enrichment needs a confirmed sign-up.
     enrichment: { status: email && !isCorporate ? "skipped" : "none", companyId, domain: emailDomain },
-    searchTokens: buildSearchTokens([input.firstName, input.lastName, email, emailDomain, email ? null : phone]),
+    searchTokens: buildSearchTokens([input.firstName, input.lastName, email, emailDomain, email ? null : phone, profile?.handle]),
     retentionUntil: null,
     addedBy,
     ...(consent ? { consent } : {}),

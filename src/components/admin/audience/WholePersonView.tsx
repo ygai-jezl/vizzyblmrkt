@@ -1,5 +1,6 @@
 "use client";
 
+import { LINKEDIN_WORDS } from "@/lib/audience/linkedin";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Download, Sparkles, Trash2 } from "lucide-react";
@@ -279,7 +280,7 @@ export function WholePersonView({
 
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1.5">
-          <h1 className="text-lg font-semibold">{p.name ?? p.email ?? p.phone ?? "Unnamed person"}</h1>
+          <h1 className="text-lg font-semibold">{p.name ?? p.email ?? p.phone ?? (p.linkedin ? LINKEDIN_WORDS.only : "Unnamed person")}</h1>
           <p className="break-words text-sm text-neutral-500">
             {[p.name ? (p.email ?? p.phone) : null, `Known since ${day(p.firstSeenAt)}`, p.activeAt ? `last active ${ago(p.activeAt)}` : null].filter(Boolean).join(" · ")}
           </p>
@@ -287,6 +288,7 @@ export function WholePersonView({
             <Chip tone={reach.tone} title={p.blocked ? BLOCKED[p.blocked] : undefined}>
               {reach.chip}
             </Chip>
+            {p.linkedin && !p.email && !p.phone ? <Chip>{LINKEDIN_WORDS.only}</Chip> : null}
             {p.launches.map((l) => (
               <Chip key={l.campaignId}>{l.name}</Chip>
             ))}
@@ -296,6 +298,15 @@ export function WholePersonView({
               </Chip>
             ))}
           </div>
+          {p.linkedin ? (
+            <p className="text-xs text-neutral-500">
+              {LINKEDIN_WORDS.label}:{" "}
+              <a href={p.linkedin} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                {p.linkedin.replace(/^https:\/\/www\./, "")}
+              </a>
+              {!p.email && !p.phone ? ` · ${LINKEDIN_WORDS.onlyNote}` : null}
+            </p>
+          ) : null}
           {sources.length ? (
             <p className="text-xs text-neutral-500">
               Built from {sources.join(" and ")}

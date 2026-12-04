@@ -6,7 +6,7 @@ import { UtmSchema } from "./signup";
 /**
  * Contact — the Unified CRM person record. Lives in the tenant-scoped regional
  * `contacts` collection (PII residency, like signups). Deduped across every
- * launch by `contactKey` (normalizeEmail(email) ?? phone), so one person who
+ * launch by `contactKey` (normalizeEmail(email) ?? phone ?? li:<handle>), so one person who
  * joined three waitlists is ONE contact with three campaign links. Built to be
  * trivially enrichable: a structured `enrichment` sub-object + open-ended
  * future fields, never a flat smear. See src/lib/crm/contactService.ts.
@@ -163,11 +163,21 @@ export type ContactConsent = z.infer<typeof ContactConsentSchema>;
 export const ContactSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
-  /** The dedupe key: normalizeEmail(email) ?? phone. Immutable for this contact. */
+  /**
+   * The dedupe key: normalizeEmail(email) ?? phone, `pu:<id>` for a product user with no address,
+   * or `li:<handle>` for someone pasted with only a LinkedIn profile (src/lib/audience/linkedin.ts).
+   * Immutable for this contact.
+   */
   contactKey: z.string(),
 
   email: z.string().nullable().optional(),
   phone: z.string().nullable().optional(),
+  /**
+   * Their LinkedIn profile, tidy (https://www.linkedin.com/in/<handle>), from a pasted list
+   * (PASTE_KEEP_ALL_ENABLED). A way to reach them by hand only: nothing sends to it, and reach
+   * still needs an email address.
+   */
+  linkedin: z.string().nullable().optional(),
   firstName: z.string().nullable().optional(),
   lastName: z.string().nullable().optional(),
 

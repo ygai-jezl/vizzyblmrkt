@@ -338,7 +338,8 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
   // other brand with the time they leave: a carry never takes a check from another brand. The
   // others wait, their notes kept (a note lapses after NOTE_LIFE_MS). Brands on their own turn
   // still go first, since they get one turn in 6 hours.
-  const carried = rotated.filter((p) => p.carried);
+  // In the brands' own order, so each check picks the next carried brand.
+  const carried = all.filter((p) => p.carried);
   const pick = carried.length ? carried[checkNo % carried.length]! : null;
   const plans = rotated.map((p) => ({ ...p, turn: p.onTurn || p === pick }));
   const ordered = [

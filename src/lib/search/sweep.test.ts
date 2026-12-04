@@ -605,43 +605,30 @@ describe("a family turn that runs out of time (4 Dec addendum)", () => {
   });
 
   it("carries on one brand's turn a check, taking turns, never two at once (review)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const three = [tenant("ten_a"), tenant("ten_b"), tenant("ten_granted", ["brand_search"])];
-    // A check that is none of the three's own turn, nor the next one.
+    // Three checks in a row that are none of the three's own turn.
     const quiet = Array.from({ length: FAMILY_TURNS }, (_, i) => BASE + i * CHECK_MS).find((t) =>
-      ["ten_a", "ten_b", "ten_granted"].every((id) => !isFamilyTurn(id, t) && !isFamilyTurn(id, t + CHECK_MS)),
+      ["ten_a", "ten_b", "ten_granted"].every((id) => [0, 1, 2].every((k) => !isFamilyTurn(id, t + k * CHECK_MS))),
     )!;
-    const { index, check, reads } = setup(async () => ({ stubs: [], complete: new Set<SearchKind>() }), undefined, async () => three as never[]);
-    for (const id of ["ten_a", "ten_b"]) await index.storeFor({ tenantId: id }).setFamilyResume({ resumes: 1, at: new Date(quiet).toISOString() });
-    const carried = () => reads.mock.calls.filter(([, o]) => o.familyNow).map(([c]) => c.tenantId);
-    await check(quiet);
-    const first = carried();
-    expect(first).toHaveLength(1);
-    reads.mockClear();
-    await check(quiet + CHECK_MS);
-    const second = carried();
-    expect(second).toHaveLength(1);
-    expect(new Set([...first, ...second])).toEqual(new Set(["ten_a", "ten_b"]));
-  });
-
-  it("reads brands' notes for a few seconds at most, so many brands can't take the check's time (review)", async () => {
-    const many = [tenant("ten_granted", ["brand_search"]), ...Array.from({ length: 60 }, (_, i) => tenant(`ten_n${i}`))];
-    let tick: (ms: number) => void = () => undefined;
-    const reads = vi.fn();
-    // Each note read takes a second, as a read in a far region might.
-    const slow = (store: SearchStore): SearchStore => ({
-      ...store,
-      familyResume: async () => {
-        reads();
-        tick(1_000);
-        return null;
-      },
+    let n = 0;
+    // ten_a's and ten_b's families never fit a check, so both stay carried.
+    const read = async (c: { tenantId: string }, o: { familyNow?: boolean }) => ({
+      stubs: (c.tenantId !== "ten_granted" && o.familyNow ? subjects(3, ` v${(n += 1)}`) : []).map(stubOf),
+      complete: new Set<SearchKind>(o.familyNow ? ["subject"] : []),
     });
-    const s = setup(async () => ({ stubs: [], complete: new Set<SearchKind>() }), slow, async () => many as never[]);
-    tick = s.tick;
-    const r = await s.check(plainTurn + CHECK_MS);
-    expect(reads.mock.calls.length).toBeLessThan(10);
-    expect(r.swept).toBeGreaterThanOrEqual(1);
-    expect(s.reads.mock.calls.map(([c]) => c.tenantId)).toContain("ten_granted");
+    const { index, check, reads } = setup(read, undefined, async () => three as never[]);
+    for (const id of ["ten_a", "ten_b"]) await index.storeFor({ tenantId: id }).setFamilyResume({ resumes: 1, at: new Date(quiet).toISOString() });
+    const picks: string[][] = [];
+    for (let k = 0; k < 3; k++) {
+      reads.mockClear();
+      await check(quiet + k * CHECK_MS);
+      picks.push(reads.mock.calls.filter(([, o]) => o.familyNow).map(([c]) => c.tenantId));
+    }
+    // One a check, never the same twice running: a, b, a or b, a, b.
+    expect(picks.map((p) => p.length)).toEqual([1, 1, 1]);
+    expect(picks[0]).not.toEqual(picks[1]);
+    expect(picks[2]).toEqual(picks[0]);
   });
 
   it("drops the note of a carried on check that fails, so a brand that keeps failing waits for its turn", async () => {

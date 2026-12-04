@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
+import type { AgentAction } from "@/lib/types/agentAction";
 import { aStoredTask, LUMEN_EU, LUMEN_US, NINA, ORG, SAM } from "@/lib/work/testing/fixtures";
 import { PLAN_APPROVAL_OPTIONS, PLAN_APPROVAL_QUESTION, WorkLogRowSchema, type WorkLogRow, type WorkRead, type WorkTask } from "@/lib/work/types";
+import { retroActionId } from "./pick";
 import { RETRO_KEY, RetroRefSchema, RetroWhoSchema, type RetroSignal } from "./types";
 import { whoOf, workSignals, type WorkWeekInput } from "./work";
 
@@ -65,6 +66,7 @@ function decisionRow(over: Record<string, unknown>, at = "2027-05-05T10:00:00.00
 
 const input = (over: Partial<WorkWeekInput> = {}): WorkWeekInput => ({
   homeRegion: "us",
+  homeBrandId: LUMEN_US,
   orgName: "Lumen",
   rows: [],
   tasks: new Map(),
@@ -120,10 +122,25 @@ describe("a Worse read", () => {
     expect(JSON.stringify(signals)).not.toContain("Secret European title");
   });
 
-  it("on a task the retro itself suggested is listed, never suggested again", () => {
-    const t = task(126, { origin: { kind: "suggestion", agent: "retro", agentActionId: `aa_${"2".repeat(40)}` as AgentActionId, evidence: [], by: NINA } });
+  it("on a task from the retro's own follow up of a Worse read is listed, never suggested again", () => {
+    const original = tid();
+    // Round 1 of the follow up of the original's Worse read, in the home brand: the card's id is its key's.
+    const t = task(126, { origin: { kind: "suggestion", agent: "retro", agentActionId: retroActionId(LUMEN_US, `read_worse:${original}`, 1), evidence: [{ kind: "work_task", ref: original }], by: NINA } });
     const [s] = of(workSignals(input({ rows: [readRow(t, "worse")], tasks: tasksOf(t) })), "read_worse");
     expect(s).toMatchObject({ fires: false, words: "#126 Task 126 read Worse on 6 May. It came from the weekly retro, which follows it up." });
+  });
+
+  it("on a task from any other retro card is a follow up card like any other", () => {
+    // A learning stall's card: its task keeps no work_task evidence.
+    const stall = task(131, { title: "Turn on Edit mode learning for Pro", origin: { kind: "suggestion", agent: "retro", agentActionId: retroActionId(LUMEN_US, "plan_stall:edit_mode:pro:signalled", 0), evidence: [], by: NINA } });
+    // A task held off's card names the original as evidence too, but under its own key.
+    const original = tid();
+    const held = task(132, { origin: { kind: "suggestion", agent: "retro", agentActionId: retroActionId(LUMEN_US, `held_off:${original}`, 0), evidence: [{ kind: "work_task", ref: original }], by: NINA } });
+    const signals = of(workSignals(input({ rows: [readRow(stall, "worse"), readRow(held, "worse")], tasks: tasksOf(stall, held) })), "read_worse");
+    expect(signals.map((s) => [s.key, s.fires, s.words])).toEqual([
+      [`read_worse:${stall.id}`, true, "Follow up #131 Turn on Edit mode learning for Pro: read Worse on 6 May."],
+      [`read_worse:${held.id}`, true, "Follow up #132 Task 132: read Worse on 6 May."],
+    ]);
   });
 
   it("is passed over when its task wasn't read, and counts every Worse read as the kind's number", () => {

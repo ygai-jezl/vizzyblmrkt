@@ -384,6 +384,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   const learning: LearningRead = fleetWeeks ? learningSignals(fleetWeeks) : { hasCounts: false, signals: [], loops: [], coverage: null };
   const work = workSignals({
     homeRegion: region,
+    homeBrandId: home.brandId,
     orgName,
     rows,
     tasks,

@@ -1,7 +1,8 @@
 import { DECLINE_WHY_LABEL } from "@/lib/work/screenWords";
 import { SET_BY_MEASURE, type WorkLogRow, type WorkLogRowOf, type WorkRead, type WorkTask, type WorkWho } from "@/lib/work/types";
-import type { AgentAction } from "@/lib/types/agentAction";
+import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
+import { roundForAction } from "./pick";
 import { RETRO_IDS, RETRO_LIMITS, type RetroRef, type RetroSignal, type RetroWho } from "./types";
 import { dayWords, fitLine, listWords, plural, refsWords, regionWords } from "./words";
 
@@ -11,8 +12,10 @@ import { dayWords, fitLine, listWords, plural, refsWords, regionWords } from "./
  * name (read by id), its unread checks, its task suggestions and its coding sessions.
  *
  * - `read_worse`, a card signal: a measure's check read Worse this week, on a task in the home
- *   brand's region, oldest first. A Worse read on a task that came from the retro itself is listed,
- *   never suggested: the retro already follows that task up.
+ *   brand's region, oldest first. A Worse read on a task that came from the retro's own follow up of
+ *   a Worse read is listed, never suggested (follow ups of follow ups, plan section 4): the card's
+ *   id is its key's (`read_worse:<original>`, in the home brand), found from the original the
+ *   task's evidence names. A task from any other retro card is followed up like any other.
  * - Lines: a Worse read in another region (by ref and region only: text is copied only from the
  *   home brand's region), wins, the week's reads, checks unread more than 7 days after they came
  *   due, decisions where the recommended pick was overruled, plans sent back, task suggestions from
@@ -39,12 +42,21 @@ export function whoOf(w: WorkWho): RetroWho | null {
 const taskRef = (id: string): RetroRef => ({ kind: "work_task", ref: id });
 const logRef = (id: string): RetroRef => ({ kind: "work_log", ref: id });
 
-/** Whether a task was added from one of the retro's own cards. */
-const fromRetro = (t: WorkTask): boolean => t.origin.kind === "suggestion" && t.origin.agent === "retro";
+/**
+ * Whether a task was added from the retro's own follow up of a Worse read: its card's id is round
+ * r of `read_worse:<original>` in the home brand, for an original the task's evidence names.
+ */
+function fromRetroFollowUp(t: WorkTask, homeBrandId: string): boolean {
+  const o = t.origin;
+  if (o.kind !== "suggestion" || o.agent !== "retro") return false;
+  return o.evidence.some((e) => e.kind === "work_task" && roundForAction(homeBrandId, `read_worse:${e.ref}`, o.agentActionId as AgentActionId) !== null);
+}
 
 export interface WorkWeekInput {
   /** The home brand's region: only its tasks' words are copied. */
   homeRegion: Region;
+  /** The home brand, whose agent_actions hold the retro's cards. */
+  homeBrandId: string;
   /** The home organisation's name, as the Log shows it ("Acme"). */
   orgName: string;
   /** The closed week's Log rows, every region, lean. */
@@ -87,7 +99,7 @@ function readSignals(input: WorkWeekInput): RetroSignal[] {
     const day = dayWords(r.day);
     if (t.region !== input.homeRegion) {
       out.push({ ...base, signal: "worse_elsewhere", key: `worse_elsewhere:${t.id}`, words: fitLine(`#${t.ref}, in ${regionWords(t.region)}, read Worse on ${day}. Open it in ${brandOf(t, input.brandNames)} to follow it up.`), fires: false });
-    } else if (fromRetro(t)) {
+    } else if (fromRetroFollowUp(t, input.homeBrandId)) {
       out.push({ ...base, signal: "read_worse", key: `read_worse:${t.id}`, words: fitLine(`#${t.ref} ${t.title} read Worse on ${day}. It came from the weekly retro, which follows it up.`), fires: false });
     } else {
       out.push({

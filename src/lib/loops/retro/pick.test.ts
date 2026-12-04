@@ -148,7 +148,7 @@ describe("the week of 3 May, as the mockup draws it", () => {
       taskId: t104.id,
       check: { action: "read", kind: "date", at: "2027-05-06T08:00:00.000Z", next: null, measureKind: "used", which: "first", counted: null, read: "worse" },
     });
-    const work = workSignals({ homeRegion: "us", orgName: "Acme", rows: [read], tasks: new Map([[t104.id, t104]]), brandNames: new Map([[LUMEN_US, "Acme"]]), checks: [], suggestions: [], sessions: null, window: { from: "2027-05-03T00:00:00.000Z", to: "2027-05-10T00:00:00.000Z" }, now: NOW });
+    const work = workSignals({ homeRegion: "us", homeBrandId: HOME, orgName: "Acme", rows: [read], tasks: new Map([[t104.id, t104]]), brandNames: new Map([[LUMEN_US, "Acme"]]), checks: [], suggestions: [], sessions: null, window: { from: "2027-05-03T00:00:00.000Z", to: "2027-05-10T00:00:00.000Z" }, now: NOW });
     const t118 = aStoredTask({
       id: "wt_aaaaaaaaaaaaaaaaaaad",
       ref: 118,

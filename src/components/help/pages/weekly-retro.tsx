@@ -112,7 +112,10 @@ export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled() }: 
           {RETRO_RUNG_WORDS[2]}&quot; After that &quot;{RETRO_RUNG_WORDS[3]}&quot;
         </li>
       </UL>
-      <P>Everything else it saw is a line in the entry.</P>
+      <P>
+        Everything else it saw is a line in the entry, and so is a Worse read on a task that came from the retro&apos;s own follow up
+        of a Worse read.
+      </P>
       <Steps>
         <li>
           In <Open href="/admin/approvals">Review</Open>, under <strong>{REVIEW_SECTIONS.work_retro.title}</strong>, read the card.

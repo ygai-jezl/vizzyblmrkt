@@ -208,6 +208,8 @@ describe("each rung, read from evidence", () => {
     const out = run(task, { [KEY]: { pull: merged(at(-MIN)), checks: checks("merge", MERGE, "passing"), here: here() } });
     expect(out.delivery?.step).toBe("in_review");
     expect(out.rows.map((r) => r.moment)).toEqual(["merged", "checks", "in_this_copy"]);
+    // Due at once, so the next run reads it ahead of the tasks this run read or left.
+    expect(out.nextAt).toBe(T0.toISOString());
     // The next run reads 119, as the step could move up past it, and moves the step once it sees it closed.
     const next = after(task, out);
     const plan = pullPlanOf(next, copyOf(), at(10 * MIN), false);

@@ -285,7 +285,8 @@ copy's own repo, with the build's repo as the fallback.
   closed one, spends a read a day on it. A reopen shows at that read, within a day, and until then
   a step at In this copy or On for users stays where it is; the step never moves up past one not
   read in that run. When a run's own reads would move the step up past a closed one (a merge, or a
-  compare that places the code), the next run reads it and moves the step, a run later than
+  compare that places the code), the task is due at once, so the next run reads it ahead of the
+  tasks that run read or its organisation's share left, and moves the step, a run later than
   without it. One that can't be read any more (access to its repo ended) holds the task's step
   where it was, as it may have been reopened, until it can be read again or is unlinked. A pull
   request left open on a finished task is likewise read once a day on its own.

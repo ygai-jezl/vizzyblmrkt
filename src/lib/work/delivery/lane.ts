@@ -71,7 +71,8 @@ import { checksDue, compareDue, DELIVERY_CADENCE, isOwnPr, nextDelivery, pullDue
  *    tasks waits for ever. An organisation with more than a region's 300 due at once still fills
  *    that region's list, and another organisation's task there waits about a run for each 300 of
  *    its tasks due before it (ADR-0038, Gaps we accept). A task the run's own limits left keeps its
- *    due time, so the next run reads it first.
+ *    due time, so the next run reads it first, and one whose step a closed pull request held is due
+ *    at once, so the next run reads that pull request ahead of the tasks this run read or left.
  * 9. At most 4 installations at once, one call at a time within each, inside the deadline.
  * 10. recordWorkDelivery per task, and the connection's note when an installation's acceptance
  *    changed (never for app_missing). A write lands only on the line its reads were planned from

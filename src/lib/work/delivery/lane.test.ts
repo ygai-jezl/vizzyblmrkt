@@ -848,6 +848,37 @@ describe("fair shares", () => {
     for (let k = 1; k < runs.length; k += 1) expect(new Set([...runs[k - 1]!, ...runs[k]!]).size).toBe(11);
   });
 
+  it("reads a closed pull request that held its task's step at the next run, ahead of the tasks its organisation's share left", async () => {
+    // 118 merged and not in COPY, 117 closed beside it; 25 open pull requests of the same organisation every run.
+    const COPY2 = "d".repeat(40);
+    gh.checkRuns.set(MERGE, [{ status: "completed", conclusion: "success" }]);
+    gh.pulls.set("acme/yougrow#118", mergedPull());
+    gh.pulls.set("acme/yougrow#117", { ...openPull(), state: "closed" });
+    gh.compare = (_base, head) => ({ status: head === COPY2 ? "ahead" : "diverged", ahead_by: 1, behind_by: head === COPY2 ? 0 : 1 });
+    const t = await addTask({ typedLinks: [PR(118), PR(117)] });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "merged" });
+    for (let i = 0; i < 25; i += 1) {
+      gh.pulls.set(`acme/yougrow#${300 + i}`, openPull());
+      await addTask({ typedLinks: [PR(300 + i)] });
+    }
+    // COPY2 rolls out, with 118 in it. Runs until the one whose compare places 118 here, holding the
+    // step at Merged as 117 wasn't read in it.
+    const rolled = { ...FACTS, commit: COPY2 };
+    const at = (k: number) => new Date(NOW.getTime() + k * 10 * 60_000);
+    let k = 1;
+    for (; k < 12; k += 1) {
+      await lane({ now: () => at(k), facts: rolled });
+      if (stored(t).delivery?.prs.find((p) => p.key.endsWith("#118"))?.here?.comparedWith === COPY2) break;
+    }
+    expect(stored(t).delivery).toMatchObject({ step: "merged" });
+    // The next run reads 117 first, though the organisation's share left 16 tasks just after that run.
+    const from = gh.calls.length;
+    await lane({ now: () => at(k + 1), facts: rolled });
+    expect(gh.calls.slice(from)).toContain("GET /repos/acme/yougrow/pulls/117");
+    expect(stored(t).delivery).toMatchObject({ step: "on_for_users" });
+  });
+
   /** The pull request numbers each of `count` runs, 10 minutes apart, read from GitHub. */
   async function pullsReadIn(count: number): Promise<Array<Set<number>>> {
     const runs: Array<Set<number>> = [];

@@ -95,8 +95,9 @@ import {
  *   open pull requests every run (once a day on a task Done or Dropped more than 30 days ago, so
  *   one left open on a finished task doesn't spend its organisation's reads), a closed one once a
  *   day on its own while it keeps its title, at once after the lane came back, for Check now and in
- *   a run where the task's step could move up past it (it holds the step until read, so the next
- *   run reads it when this run's reads would move the step), each whatever else on the task is
+ *   a run where the task's step could move up past it (it holds the step until read, and the task
+ *   is due at once when this run's reads would move the step, so the next run reads it ahead of the
+ *   tasks this run read or its organisation's share left), each whatever else on the task is
  *   read, a merged one's merge commit checks until they settle, and where its code is (a compare
  *   once for each commit this copy counts) for 90 days after the merge, or for 30 days from the
  *   latest time the task went On for users for code here on a task On for users (read every third
@@ -713,9 +714,10 @@ function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch
   // Its own daily read (pullDue): a day after its last answer (never later than a day from now), or at the next run when that is over.
   const daily = iso(Math.max(Math.min(Date.parse(pr.readAt), t) + DELIVERY_CADENCE.closedMs, t + DELIVERY_CADENCE.everyRunMs));
   if (pr.state === "open" || pr.state === "draft") return finished ? daily : iso(t + DELIVERY_CADENCE.everyRunMs);
-  // Closed: once a day on its own while it keeps its title, as GitHub lets it be reopened, and at the
-  // next run while it holds the task's step, which reads it then (stepCouldRise).
-  if (pr.state === "closed") return pr.title === null ? null : holding ? iso(t + DELIVERY_CADENCE.everyRunMs) : daily;
+  // Closed: once a day on its own while it keeps its title, as GitHub lets it be reopened, and due at
+  // once while it holds the task's step, so the next run reads it (stepCouldRise) ahead of every task
+  // that run's due list holds from this run, those its organisation's share left too.
+  if (pr.state === "closed") return pr.title === null ? null : holding ? iso(t) : daily;
   // Merged: its merge commit's checks until they settle, then only this copy's own repo goes on.
   if (checksDue(pr, now)) return iso(t + DELIVERY_CADENCE.everyRunMs);
   if (!isOwnPr(link, copy)) return null;

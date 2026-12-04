@@ -26,6 +26,8 @@ import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
 import { recordSignupContact } from "@/lib/crm/contactService";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
+import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
+import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,6 +115,8 @@ export async function POST(
   });
 
   const result = await createSignup(ctx, campaign, parsed.data, {
+    // A link only list always asks people to confirm, whatever its settings say.
+    ...(campaign.linkOnly ? { requireVerification: true } : {}),
     hostedPageBaseUrl: origin,
     captchaValid: captcha.ok && !captcha.skipped,
     tenantId: linkTenantId,
@@ -127,10 +131,12 @@ export async function POST(
     result.signup.email &&
     result.signup.verificationToken
   ) {
-    const verifyUrl = appendTenantParam(
-      `${origin}/api/waitlist/${campaign.id}/verify?token=${encodeURIComponent(result.signup.verificationToken)}`,
-      linkTenantId,
-    );
+    // A link only list's email opens the Confirm subscription page, where only pressing the button
+    // confirms, so a mail scanner that opens links can't confirm for someone (with that page on).
+    const verifyUrl =
+      campaign.linkOnly && isSiteSignupsEnabled()
+        ? `${origin}${confirmPagePath(campaign.id, { token: result.signup.verificationToken }, linkTenantId)}`
+        : appendTenantParam(`${origin}/api/waitlist/${campaign.id}/verify?token=${encodeURIComponent(result.signup.verificationToken)}`, linkTenantId);
     let emailSent = false;
     try {
       const email = {

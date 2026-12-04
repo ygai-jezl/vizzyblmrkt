@@ -274,4 +274,27 @@ describe("POST /api/waitlist/[campaignId]/signup: a link only list (investor upd
     expect(sent.text).toContain("Please confirm you want to get Example Co updates");
     expect(sent.text.replace(/https?:\S+/g, "")).not.toMatch(/waitlist|spot/i);
   });
+
+  it("always asks people to confirm, whatever the list's settings say", async () => {
+    m.campaign = { ...CAMPAIGN, usesSignupVerification: false, linkOnly: true, raiseUpdates: true };
+    await post({ email: "maya@example.com" });
+    expect(m.createSignup.mock.calls[0]![3]).toMatchObject({ requireVerification: true });
+    m.createSignup.mockClear();
+    m.campaign = null;
+    await post({ email: "maya@example.com" });
+    expect(m.createSignup.mock.calls[0]![3]).not.toHaveProperty("requireVerification");
+  });
+
+  it("links to the Confirm subscription page, where only pressing the button confirms, while that page is on", async () => {
+    m.campaign = { ...CAMPAIGN, linkOnly: true, raiseUpdates: true };
+    vi.stubEnv("LAUNCH_SITE_SIGNUPS_ENABLED", "true");
+    await post({ email: "maya@example.com" });
+    const on = m.sendEmail.mock.calls[0]![0] as { text: string };
+    expect(on.text).toContain("https://waitlist.example.com/waitlist/camp_1/confirm?token=tok+abc%2F123&t=ten_A");
+    expect(on.text).not.toContain("/verify?");
+    m.sendEmail.mockClear();
+    vi.stubEnv("LAUNCH_SITE_SIGNUPS_ENABLED", "false");
+    await post({ email: "maya@example.com" });
+    expect((m.sendEmail.mock.calls[0]![0] as { text: string }).text).toContain("/api/waitlist/camp_1/verify?token=");
+  });
 });

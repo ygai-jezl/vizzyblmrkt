@@ -202,7 +202,10 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
      request was a base before the run and the task names the switches the line was last written
      with. Otherwise it is kept as not observed: a first reading, a reading of the gap, or a
      person's edit to the switch links (a name fixed, renamed or taken off) may be all that moved
-     the step.
+     the step. A return to On for users while users kept it is the same On, with no row, no moved
+     check and its start kept: the step left only for a pull request that isn't merged (reopened
+     on GitHub, or linked since) and no read since showed users without it, a switch not on, code
+     not here for this copy's commit, or a pull request merged since (`onKept`).
    - Off for users needs evidence, a switch seen going off or the code seen leaving this copy, and
      the On it leaves read whole since the lane came back: every linked pull request the line held
      a base, and the line written since then (a pull request on it, linked or not, a base), so its

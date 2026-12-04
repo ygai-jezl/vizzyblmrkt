@@ -1188,6 +1188,33 @@ describe("a measure's check", () => {
     expect(out.moveCheck).toMatchObject({ at: "2026-12-08T08:00:00.000Z", setBy: "measure", which: "first", counted: null });
   });
 
+  it("says On for users again with no row and no moved check when a pull request that never merged is reopened and closed again", () => {
+    // Done on 29 November with a 7 day measure; 119 closed, 118 merged and in this copy, the switch
+    // on: On for users at the first reading, a baseline.
+    const copy = copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "on" } });
+    const task = doneTask(new Date("2026-11-29T12:00:00.000Z"), checkAt("2026-12-06T08:00:00.000Z"), { typedLinks: [PR2, PR, SWITCH] });
+    const first = after(task, run(task, { [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) }, [KEY]: { pull: merged(at(-DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy, now: at(-HOUR) }));
+    expect(first.delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false });
+    // 119 reopened on GitHub: In review, with no row, as users still have 118 and the switch.
+    const reopened = after(first, run(first, { [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, { copy, now: T0 }));
+    expect(reopened.delivery?.step).toBe("in_review");
+    // Closed again: On for users as it was, users having had it throughout. No row, no moved check,
+    // and where it went on stays.
+    const closed = run(reopened, { [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) } }, { copy, now: at(HOUR) });
+    expect(closed.delivery).toMatchObject({ step: "on_for_users", onForUsersObserved: false, onForUsersAt: at(-HOUR).toISOString(), lastOnAt: at(-HOUR).toISOString() });
+    expect(closed.rows.map((r) => r.moment)).toEqual(["closed"]);
+    expect(closed.moveCheck).toBeNull();
+    // Reopened and merged instead: new code reached users, a move with its row and the check moved.
+    const merged119 = pull({ state: "merged", merged: true, mergedAt: at(HOUR - MIN).toISOString(), mergeCommit: MERGE, headSha: HEAD2 });
+    const mergedOn = run(reopened, { [KEY2]: { pull: merged119, checks: checks("merge", MERGE, "passing"), here: here() } }, { copy, now: at(HOUR) });
+    expect(mergedOn.rows.map((r) => r.moment)).toEqual(["merged", "checks", "in_this_copy", "on_for_users"]);
+    expect(mergedOn.moveCheck).toMatchObject({ at: "2026-12-08T08:00:00.000Z" });
+    // The switch read off while 119 was open: users lost it, so On for users again is a move.
+    const off = after(reopened, run(reopened, { [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, { copy: copyOf({ switches: { SHARED_NOTEBOOKS_ENABLED: "off" } }), now: at(30 * MIN) }));
+    const back = run(off, { [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) } }, { copy, now: at(HOUR) });
+    expect(back.rows.map((r) => r.moment)).toEqual(["closed", "on_for_users"]);
+  });
+
   it("reads On for users reached by naming, renaming or unnaming a switch as a baseline: no row and no moved check", () => {
     // Done on 29 November with a 7 day measure, the code here, and a switch named with a typo: not here.
     const typo: TypedLink = { kind: "switch", name: "SHARED_NOTEBOOK_ENABLED" };

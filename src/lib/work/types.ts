@@ -737,6 +737,12 @@ export const DeliverySchema = z
     step: z.enum(DELIVERY_STEPS).nullable(),
     /** The latest time the line went On for users, observed or not: the 30 day watch counts from it. */
     lastOnAt: Canonical.nullable().optional(),
+    /**
+     * The line said On for users and has read nothing since that shows users without it (a switch not
+     * on, code not here for this copy's commit, or a pull request merged since): a return to On for
+     * users while it holds is the same On, with no row.
+     */
+    onKept: z.boolean().optional(),
   })
   .superRefine((d, c) => {
     if (new Set(d.prs.map((p) => p.key)).size !== d.prs.length) c.addIssue({ code: "custom", path: ["prs"], message: "each pull request once" });

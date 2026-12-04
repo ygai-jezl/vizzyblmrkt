@@ -1052,6 +1052,11 @@ interface State {
   namedAt: readonly string[];
   /** The latest time the line went On for users, by the oracle's own record of its steps. */
   onAt: number | null;
+  /**
+   * The line said On for users and no write since read users without it (usersWithout): a return to
+   * On for users while this holds is the same On, by the oracle's own record.
+   */
+  onKept: boolean;
   /** A pause just under BASELINE_GAP_MS came and no gap since: the lane is still running. */
   pausedUnder: boolean;
   /** inGap from a gap until the first lane run that records this copy (the lane is back). */
@@ -1133,6 +1138,7 @@ function initial(world: World, check: WorkCheck | null): State {
     viewP: {},
     namedAt: [],
     onAt: null,
+    onKept: false,
     pausedUnder: false,
     phase: "normal",
     epoch: 0,
@@ -1277,6 +1283,7 @@ const COVERS = [
   "a switch name aged out of this copy, no task asking about it for 30 days",
   "a switch name asked again after it aged out of this copy",
   "a finished line past its watch asking this copy about no switch name",
+  "On for users said again with users keeping it throughout, the same On",
   "a switch read for the first time from a build of a commit this copy doesn't count",
   "a task edited between a lane run's reads and its write",
   "a lane run's transaction run again on the line it wrote",
@@ -1321,6 +1328,14 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
   const onRows = rowsOf("on_for_users");
   const offRows = rowsOf("off_for_users");
   const newlyObserved = !prevD?.onForUsersObserved && nextD?.onForUsersObserved === true;
+  // A return to On for users with users keeping it since the line last went on is the same On: no
+  // row, no moved check, and where it went on stays (one row per move the world made for users).
+  const resumed = resumes(s, prevD, nextD, linked, view);
+  if (resumed) {
+    reach("On for users said again with users keeping it throughout, the same On");
+    if (onRows.length || out.moveCheck || newlyObserved) fail("consistency", "On for users written again as a move though users kept it since the line last went on", `step ${stepWas} to ${stepNow}`);
+    if ((nextD?.onForUsersAt ?? null) !== (prevD?.onForUsersAt ?? null) || (nextD?.lastOnAt ?? null) !== (prevD?.lastOnAt ?? null)) fail("consistency", "where On for users went on moved, though users kept it since", `${prevD?.lastOnAt ?? "none"} to ${nextD?.lastOnAt ?? "none"}`);
+  }
   /** The task names the switches the line was last written with: no switch link was added, fixed or taken off since. */
   const sameNamed = s.namedAt.length === s.world.named.length && s.world.named.every((n) => s.namedAt.includes(n));
   /**
@@ -1591,7 +1606,7 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
       }
     }
     if (linked.length && linked.every(clean)) {
-      if (stepWas !== "on_for_users" && stepNow === "on_for_users" && sameNamed) {
+      if (stepWas !== "on_for_users" && stepNow === "on_for_users" && sameNamed && !resumed) {
         reach(`(${tag}) an on_for_users row asked`);
         if (s.pausedUnder) reach("a row asked after a pause just under BASELINE_GAP_MS");
         if (!onRows.length) fail(tag, "no on_for_users row for a move read against a whole reading", `step ${stepWas} to ${stepNow}`);
@@ -2022,9 +2037,32 @@ function readWrite(
     prevBlind: rc.blind,
     viewP,
     namedAt,
-    onAt: (out.delivery?.step ?? null) === "on_for_users" && (task.delivery?.step ?? null) !== "on_for_users" ? now : s.onAt,
+    onAt: (out.delivery?.step ?? null) === "on_for_users" && (task.delivery?.step ?? null) !== "on_for_users" && !resumes(s, task.delivery ?? null, out.delivery, linked, rc.view) ? now : s.onAt,
+    onKept: (out.delivery?.step ?? null) === "on_for_users" || (((task.delivery?.step ?? null) === "on_for_users" || s.onKept) && !usersWithout(s, task.delivery ?? null, out.delivery, linked, rc.view)),
   };
 }
+
+/**
+ * Whether a write's readings show users without the On the line last said, by the oracle's own
+ * rule from what the read found: a switch the task names that this copy, as the oracle counts it,
+ * doesn't read on, switch links changed since the line was last written, or a linked merged pull
+ * request whose code the read didn't place here for the counted commit (a compare that couldn't
+ * say included), or one merged since the line was last written.
+ */
+function usersWithout(s: State, prevD: WorkDelivery | null, nextD: WorkDelivery | null, linked: readonly number[], view: View): boolean {
+  const sameNamed = s.namedAt.length === s.world.named.length && s.world.named.every((n) => s.namedAt.includes(n));
+  if (!sameNamed || s.world.named.some((n) => view.sw(n) !== "on")) return true;
+  return linked.some((i) => {
+    const p = nextD?.prs.find((x) => x.key === KEYS[i]);
+    if (p?.state !== "merged") return false;
+    if (prevD?.prs.find((x) => x.key === KEYS[i])?.state !== "merged") return true;
+    return !(p.here?.state === "here" && p.here.why === undefined && p.here.comparedWith === view.commit);
+  });
+}
+
+/** A return to On for users the oracle reads as the same On: users kept it since the line last went on. */
+const resumes = (s: State, prevD: WorkDelivery | null, nextD: WorkDelivery | null, linked: readonly number[], view: View): boolean =>
+  s.onKept && (prevD?.step ?? null) !== "on_for_users" && (nextD?.step ?? null) === "on_for_users" && !usersWithout(s, prevD, nextD, linked, view);
 
 /** One event. Null prunes it: a fault no read reaches (the same as a full run), or Check now refused. */
 function step(s0: State, e: Ev, fam: Family): Outcome | null {

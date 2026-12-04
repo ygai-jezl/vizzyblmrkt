@@ -79,6 +79,10 @@ import {
  *     base before this run, and the task names the switches the line was last written with.
  *     Otherwise it is a baseline, kept as not observed, so turning the switch on never floods the
  *     Log, and fixing, renaming or taking off a switch link is never read as the switch going on.
+ *     A return to On for users while users kept it (onKept: the step left only for a pull request
+ *     that isn't merged, reopened or linked since, and no read since showed a switch not on, code
+ *     not here for this copy's commit, or a pull request merged since) is the same On: no row, no
+ *     moved check, and where it went on stays.
  *   - Off for users needs the On it leaves read whole since the lane came back: every linked pull
  *     request the line held a base, and the line written since then (a pull request on it, linked
  *     or not, a base), so its switch readings are too.
@@ -864,8 +868,27 @@ export function nextDelivery(input: LineInput): LineOutcome {
   let lastOnAt = current?.lastOnAt ?? onForUsersAt;
   const forSomeBrands = isOn && switches.some((s) => s.heldBack);
   const names = switches.map((s) => s.name);
+  // Users without the On the line last said, as this read finds them: a switch the task names not on
+  // (or the names changed), code of a merged pull request not said here for the commit this copy
+  // runs, or a pull request merged since the last read (code users didn't have). A step that left On
+  // for users only for a pull request that isn't merged (reopened on GitHub, or linked since) keeps
+  // it (onKept), and its return is the same On: no row, no moved check, its start kept.
+  const usersWithout =
+    !sameNames(current?.switches ?? [], names) ||
+    switches.some((s) => s.state !== "on") ||
+    links.some((l) => {
+      const p = prs.find((x) => x.key === typedLinkKey(l));
+      if (p?.state !== "merged") return false;
+      const before = current?.prs.find((x) => x.key === p.key);
+      return before?.state !== "merged" || (isOwnPr(l, copy) && !(p.here?.state === "here" && !p.here.why && p.here.comparedWith === copy.commit));
+    });
+  const resumed = isOn && !wasOn && current?.onKept === true && !usersWithout;
+  const onKept = isOn || ((wasOn || current?.onKept === true) && !usersWithout);
   let moveCheck: WorkCheck | null = null;
-  if (isOn && !wasOn) {
+  if (resumed) {
+    // The same On for users: nothing reached users that they didn't have.
+    offForUsersAt = null;
+  } else if (isOn && !wasOn) {
     // Observed only when every linked pull request was a base and the task names the switches the
     // line was written with: otherwise a first reading, a reading of the gap, or a person's edit to
     // the switch links (a name fixed, renamed or taken off) may be all that moved the step, and it
@@ -901,7 +924,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
     }
   }
 
-  const delivery: WorkDelivery = { prs, switches, onForUsersAt, onForUsersObserved, offForUsersAt, forSomeBrands, step, lastOnAt };
+  const delivery: WorkDelivery = { prs, switches, onForUsersAt, onForUsersObserved, offForUsersAt, forSomeBrands, step, lastOnAt, ...(onKept ? { onKept } : {}) };
   // What the next run watches: this run's line.
   const watch: LineWatch = { step, lastOnAt, open: workTaskOpen(task) };
   // A task Done or Dropped more than 30 days ago: an open pull request or a draft left on it is read once a day.

@@ -15,12 +15,13 @@ import { RETRO_SUGGEST_ACTION, type RetroLaneDoc } from "./types";
  * Fernhill Plants; the week of 16 Nov 2026 (2026-W47), read on Tuesday 24 Nov.
  */
 
-const tenant = vi.hoisted(() => ({ failEntry: false }));
+const tenant = vi.hoisted(() => ({ failEntry: false, failBrandReads: 0 }));
 vi.mock("@/lib/tenant", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/tenant")>();
   return {
     ...real,
     appendRetroRow: (...a: Parameters<typeof real.appendRetroRow>) => (tenant.failEntry ? Promise.reject(new Error("write failed")) : real.appendRetroRow(...a)),
+    getTenantById: (...a: Parameters<typeof real.getTenantById>) => (tenant.failBrandReads > 0 ? (tenant.failBrandReads--, Promise.reject(new Error("read failed"))) : real.getTenantById(...a)),
   };
 });
 
@@ -38,6 +39,7 @@ beforeEach(async () => {
   vi.stubEnv("LOOPS_RETRO_ENABLED", "true");
   vi.stubEnv("LOOPS_OPERATOR_EMAILS", "nina@lumen.example, priya@fernhill.example");
   tenant.failEntry = false;
+  tenant.failBrandReads = 0;
   w = makeWorld(READY);
   // #104, done on 9 Nov with a measure, read Worse on 18 Nov by Nina.
   original = (
@@ -167,6 +169,17 @@ describe("one run per week", () => {
     expect(doc).toMatchObject({ lastWeek: WEEK, failedDays: 0 });
     expect(doc.pending).toBeUndefined();
     expect(doc.lastFailure).toBeUndefined();
+  });
+
+  it("a store that fails before the read counts as a try: it never throws, keeps why, and waits an hour", async () => {
+    tenant.failBrandReads = 1;
+    expect(await run()).toMatchObject({ outcome: "failed", week: WEEK, reason: "error" });
+    const doc = await readRetroLane(w.control);
+    expect(doc.tries).toEqual({ day: "2026-11-24", count: 1, nextAt: "2026-11-24T15:00:00.000Z" });
+    expect(doc.lastFailure).toEqual({ reason: "error", at: READY });
+    expect(doc.failedDays).toBe(1);
+    w.at("2026-11-24T14:10:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "not_due" });
   });
 
   it("finds an entry written before the document moved on, and moves it on without writing again", async () => {

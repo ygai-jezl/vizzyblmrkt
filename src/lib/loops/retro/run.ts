@@ -247,21 +247,30 @@ export async function runRetro(opts: { deadlineMs: number }, deps: RetroRunDeps 
   if (!isLoopsRetroOn() || !isWorkEnabled()) return result("off");
 
   const db = deps.controlDb;
-  const doc = await readRetroLane(db);
+  let doc: RetroLaneDoc;
+  try {
+    doc = await readRetroLane(db);
+  } catch {
+    // Nothing can be kept without the document: the next lane run reads it again.
+    console.warn("[loops] retro failed: lane_read");
+    return result("failed", { reason: "lane_read" });
+  }
   const home = doc.home;
   if (!home) return result("no_home");
   const week = lastClosedWeek(now);
   if (notDueWhy(doc, week, now)) return result("not_due", { week });
 
-  // The home brand's time zone places the week's start; a brand gone is a home lost, below.
-  const brand0 = await getTenantById(home.brandId, db);
-  if (brand0 && now.toISOString() < retroReadyAt(week, brand0.timeZone ?? "UTC")) return result("not_due", { week });
-
   const stores: WorkStores = { controlDb: db, regionDb: deps.regionDb };
-  // The try counts from here, so a run that never ends, or a store or Auth that doesn't answer,
-  // still waits an hour for the next.
-  await updateRetroLane((d) => (sameHome(d, home) ? withTry(d, now) : null), db);
+  let tried = false;
   try {
+    // The home brand's time zone places the week's start; a brand gone is a home lost, below.
+    const brand0 = await getTenantById(home.brandId, db);
+    if (brand0 && now.toISOString() < retroReadyAt(week, brand0.timeZone ?? "UTC")) return result("not_due", { week });
+
+    // The try counts from here, so a run that never ends, or a store or Auth that doesn't answer,
+    // still waits an hour for the next.
+    await updateRetroLane((d) => (sameHome(d, home) ? withTry(d, now) : null), db);
+    tried = true;
     const checked = await checkRetroHome(home, { controlDb: db, operatorLookup: deps.operatorLookup });
     if (!checked.ok) {
       await clearRetroHome(checked.lost, now.toISOString(), db, { setAt: home.setAt });
@@ -288,7 +297,8 @@ export async function runRetro(opts: { deadlineMs: number }, deps: RetroRunDeps 
   } catch (err) {
     const reason = err instanceof RetroStop ? err.reason : "error";
     console.warn(`[loops] retro failed: ${reason}`);
-    await updateRetroLane((d) => (sameHome(d, home) ? withFailure(d, reason, now) : null), db).catch(() => undefined);
+    // A failure before the try was kept counts as one too, so the next waits an hour.
+    await updateRetroLane((d) => (sameHome(d, home) ? withFailure(tried ? d : withTry(d, now), reason, now) : null), db).catch(() => undefined);
     return result("failed", { week, reason });
   }
 }

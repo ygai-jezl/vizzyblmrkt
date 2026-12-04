@@ -587,17 +587,25 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     const { proposeRetroSuggestion } = await import("@/lib/work/suggestions");
     const workDeps = { ...stores, now: () => now };
     const firing = candidates(all);
+    /** A card this organisation's retro made for this very week, by its own title; null for any other. */
+    const madeThisWeek = (a: AgentAction | undefined): string | null => {
+      const made = a ? (a.proposal as { retro?: { week?: unknown; organisationId?: unknown }; task?: { title?: unknown } } | null) : null;
+      return made?.retro?.week === week && made.retro.organisationId === org && typeof made.task?.title === "string" ? made.task.title : null;
+    };
     for (const p of pick.picks) {
       beforeDeadline("cards");
+      // A card a cut off try of this week wrote is this week's suggestion whatever this try reads:
+      // it waits in Review, so the entry names it by the card's own title, and nothing is built or
+      // proposed again (its signal may be gone, or Work's own checks may refuse it now).
+      const already = pending ? madeThisWeek(actionOf.get(p.actionId as AgentActionId)) : null;
+      if (already !== null) {
+        suggested.push({ agentActionId: p.actionId, key: p.key, title: already });
+        continue;
+      }
       const signal = firing.find((s) => s.key === p.key) ?? all.find((s) => s.key === p.key);
       const round = roundForAction(home.brandId, p.key, p.actionId as AgentActionId);
       if (!signal || round === null) {
-        // A card a cut off try of this week wrote is this week's suggestion whatever this try reads:
-        // it waits in Review, so the entry names it, from the card's own title.
-        const made = pending ? actionOf.get(p.actionId as AgentActionId) : undefined;
-        const madeRetro = made ? (made.proposal as { retro?: { week?: unknown }; task?: { title?: unknown } } | null) : null;
-        if (madeRetro?.retro?.week === week && typeof madeRetro.task?.title === "string") suggested.push({ agentActionId: p.actionId, key: p.key, title: madeRetro.task.title });
-        else heldBack.add(p.key);
+        heldBack.add(p.key);
         continue;
       }
       // Times before, not entries: one burst fires in entries of weeks in a row.
@@ -620,13 +628,14 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
         heldBack.add(p.key);
         continue;
       }
-      // An id taken by an earlier week's card is that card, not this week's: it is listed.
-      const madeWeek = (made.r.value.action.proposal as { retro?: { week?: unknown } } | null)?.retro?.week;
-      if (made.r.value.outcome !== "created" && madeWeek !== week) {
+      // An id taken already is that card: this week's keeps its own title, and an earlier week's is
+      // that card, not this week's, so it is listed.
+      const title = made.r.value.outcome === "created" ? made.built.task.task.title : madeThisWeek(made.r.value.action);
+      if (title === null) {
         heldBack.add(p.key);
         continue;
       }
-      suggested.push({ agentActionId: p.actionId, key: p.key, title: made.built.task.task.title });
+      suggested.push({ agentActionId: p.actionId, key: p.key, title });
     }
   }
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendRetroRow, createWorkTask, RETRO_LOG_TOOL, retroRowId, WORK_LOG } from "@/lib/tenant";
+import { appendRetroRow, createWorkTask, RETRO_LOG_TOOL, retroRowId, WORK_LOG, WORK_TASKS } from "@/lib/tenant";
 import { LOOP_LANE, readRetroLane, setRetroHome, updateRetroLane } from "@/lib/tenant/loopLane";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
 import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
@@ -21,13 +21,22 @@ import { RETRO_SUGGEST_ACTION, type RetroLaneDoc } from "./types";
  * Fernhill Plants; the week of 16 Nov 2026 (2026-W47), read on Tuesday 24 Nov.
  */
 
-const tenant = vi.hoisted(() => ({ failEntry: false, failBrandReads: 0 }));
+const tenant = vi.hoisted(() => ({ failEntry: false, failBrandReads: 0, refuseCards: false }));
 vi.mock("@/lib/tenant", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/tenant")>();
   return {
     ...real,
     appendRetroRow: (...a: Parameters<typeof real.appendRetroRow>) => (tenant.failEntry ? Promise.reject(new Error("write failed")) : real.appendRetroRow(...a)),
     getTenantById: (...a: Parameters<typeof real.getTenantById>) => (tenant.failBrandReads > 0 ? (tenant.failBrandReads--, Promise.reject(new Error("read failed"))) : real.getTenantById(...a)),
+  };
+});
+vi.mock("@/lib/work/suggestions", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/work/suggestions")>();
+  return {
+    ...real,
+    // Work's own checks refusing a card, as a measure check that changed between two tries would.
+    proposeRetroSuggestion: (...a: Parameters<typeof real.proposeRetroSuggestion>) =>
+      tenant.refuseCards ? Promise.resolve({ ok: false as const, status: 400, error: "invalid_input" as const, message: "Refused." }) : real.proposeRetroSuggestion(...a),
   };
 });
 
@@ -46,6 +55,7 @@ beforeEach(async () => {
   vi.stubEnv("LOOPS_OPERATOR_EMAILS", "nina@lumen.example, priya@fernhill.example");
   tenant.failEntry = false;
   tenant.failBrandReads = 0;
+  tenant.refuseCards = false;
   w = makeWorld(READY);
   // #104, done on 9 Nov with a measure, read Worse on 18 Nov by Nina.
   original = (
@@ -193,6 +203,36 @@ describe("one run per week", () => {
     w.at("2026-11-24T15:00:00.000Z");
     expect(await run()).toMatchObject({ outcome: "written", week: WEEK, suggested: 1 });
     expect(entryOf()!.retro!.suggested).toEqual([{ agentActionId: id, key: `read_worse:${original.id}`, title: (w.us.raw("agent_actions", id) as { proposal: { task: { title: string } } }).proposal.task.title }]);
+    expect(retroCards()).toHaveLength(1);
+  });
+
+  it("a card a cut off try wrote stays the week's suggestion when Work's checks refuse it on the retry", async () => {
+    tenant.failEntry = true;
+    expect(await run()).toMatchObject({ outcome: "failed" });
+    const id = retroActionId(LUMEN_US, `read_worse:${original.id}`, 0);
+    const title = (w.us.raw("agent_actions", id) as { proposal: { task: { title: string } } }).proposal.task.title;
+    // An hour on, the signal still fires, but Work's own checks would refuse the card now.
+    tenant.failEntry = false;
+    tenant.refuseCards = true;
+    w.at("2026-11-24T15:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "written", week: WEEK, suggested: 1 });
+    expect(entryOf()!.retro!.suggested).toEqual([{ agentActionId: id, key: `read_worse:${original.id}`, title }]);
+    expect(entryOf()!.retro!.lines.find((l) => l.signal === "read_worse")?.state).toBe("suggested");
+    expect(retroCards()).toHaveLength(1);
+  });
+
+  it("a card a cut off try wrote keeps its own title in the entry, though the retry would word it otherwise", async () => {
+    tenant.failEntry = true;
+    expect(await run()).toMatchObject({ outcome: "failed" });
+    const id = retroActionId(LUMEN_US, `read_worse:${original.id}`, 0);
+    const title = (w.us.raw("agent_actions", id) as { proposal: { task: { title: string } } }).proposal.task.title;
+    expect(title).toContain("Shorter first questions in onboarding");
+    // Within the hour, #104 is renamed: a card built again would carry the new title.
+    w.us.seed(WORK_TASKS, original.id, { ...(w.us.raw(WORK_TASKS, original.id) as object), title: "Fewer first questions in onboarding" });
+    tenant.failEntry = false;
+    w.at("2026-11-24T15:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "written", week: WEEK, suggested: 1 });
+    expect(entryOf()!.retro!.suggested).toEqual([{ agentActionId: id, key: `read_worse:${original.id}`, title }]);
     expect(retroCards()).toHaveLength(1);
   });
 

@@ -286,10 +286,12 @@ def company_read(company: str, tool_context: ToolContext) -> dict:
     """Read ONE of the brand's companies: its name, web address, how many people are linked, and its fields.
 
     Each field you can read comes with its value (null when unset) and the value in
-    words. A text value has any email address taken out ([email]) and is at most 500
-    characters, with "cut": true when it was longer. It never holds anything about a
-    person. When several companies share the name, it returns their names and web
-    addresses with status "several": ask the operator which one. Read only.
+    words. A text value has email addresses ([email]), phone numbers ([phone]) and the
+    names of the people linked to the company ([name]) taken out, and is at most 500
+    characters, with "cut": true when it was longer. You are told how many people are
+    linked, never who they are; text can still name someone else, so never repeat a
+    person's details from it. When several companies share the name, it returns their
+    names and web addresses with status "several": ask the operator which one. Read only.
 
     Args:
         company: The company's name ("Meadow Seed Fund"), its web address
@@ -303,9 +305,10 @@ def companies_filter(conditions: List[dict], tool_context: ToolContext, limit: i
 
     Call company_fields_list first for the field ids and options. Returns how many match
     (`total`), up to `limit` of them (each with its name, web address, how many people are
-    linked and its values of the fields you asked about), how many companies were read
-    (`scanned`) and `complete`: false when the brand has more companies than one read
-    covers, so say the count is of the first ones read. Never anything about a person. Read only.
+    linked and its values of the fields you asked about; a text field only as true or false
+    for whether it is set), how many companies were read (`scanned`, at most 1,000) and
+    `complete`: false when the brand has more companies than one read covers, so say the
+    count is of the first 1,000. Never who the people are. Read only.
 
     Args:
         conditions: Up to 10, each {"field": "<field id>", and one test}: "is" an option

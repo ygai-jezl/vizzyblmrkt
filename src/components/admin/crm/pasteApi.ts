@@ -34,8 +34,8 @@ export interface AddAnswer {
   added: { people: number; companies: number };
   already: { people: number; companies: number };
   fieldsNotSaved: number;
-  /** Keep-all: fields made, options added, values filled, people joined. */
-  keep?: { fieldsMade: number; optionsAdded: number; filled: { people: number; companies: number; values: number }; joined: number };
+  /** Keep-all: fields made, options added, values filled, people joined or kept apart, values left out. */
+  keep?: { fieldsMade: number; optionsAdded: number; filled: { people: number; companies: number; values: number }; joined: number; keptApart: number; notKept: number };
   error?: string;
   /** name_taken: the card's columns whose new field names are in use. */
   items?: string[];

@@ -284,12 +284,16 @@ export function keepAddWords(fields: number, people: number, companies: number, 
   return `Add ${parts.length ? `${parts.join(", ")} and ${last}` : last}`;
 }
 /** After a keep-all add: fields made, values filled, people joined. */
-export function keepAddedLines(k: { fieldsMade: number; optionsAdded: number; filled: { values: number }; joined: number }): string[] {
+export function keepAddedLines(k: { fieldsMade: number; optionsAdded: number; filled: { values: number }; joined: number; keptApart?: number; notKept?: number }): string[] {
   return [
     k.fieldsMade ? `Made ${plural(k.fieldsMade, "field", "fields")}, as one change in Settings › History.` : null,
     k.optionsAdded ? `Added ${plural(k.optionsAdded, "option", "options")} to fields you have.` : null,
     k.filled.values ? `Filled ${plural(k.filled.values, "empty value", "empty values")} on records already here.` : null,
     k.joined ? `Joined ${plural(k.joined, "LinkedIn only person", "LinkedIn only people")} to the person with their email.` : null,
+    k.keptApart
+      ? `Kept ${plural(k.keptApart, "LinkedIn only person", "LinkedIn only people")} apart from the person with their email, as consent is recorded on them. Their LinkedIn stays on their own record.`
+      : null,
+    k.notKept ? `Left out ${plural(k.notKept, "value", "values")}: two columns disagreed, a value didn't fit its field, or a field had 50 options.` : null,
   ].filter((l): l is string => !!l);
 }
 
@@ -317,5 +321,5 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   fillsWords({ people: 2, companies: 47, values: 312 })!,
   linkedinOnlyWords(12)!,
   keepAddWords(6, 47, 47, 0),
-  ...keepAddedLines({ fieldsMade: 6, optionsAdded: 4, filled: { values: 312 }, joined: 1 }),
+  ...keepAddedLines({ fieldsMade: 6, optionsAdded: 4, filled: { values: 312 }, joined: 1, keptApart: 1, notKept: 2 }),
 ];

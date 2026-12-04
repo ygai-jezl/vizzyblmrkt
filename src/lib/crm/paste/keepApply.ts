@@ -272,6 +272,22 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
 
   // 3: firms first, then people.
   const repo = forTenant(ctx, deps.db);
+
+  /** Who holds a profile now, when its LinkedIn only person is gone: one id, or null. */
+  async function profileHolder(raw: string): Promise<string | null> {
+    const profile = linkedinProfile(raw);
+    if (!profile || (await repo.contacts.getById(personIdOf(ctx.tenantId, linkedinKey(profile))))) return null;
+    const holders = await repo.contacts.find({ where: [["linkedin", "==", profile.url]], limit: 1 });
+    return holders[0]?.id ?? null;
+  }
+
+  /** Put a profile on a person who has none, when nobody else holds it. */
+  async function giveProfile(personId: string, profile: { url: string; handle: string }): Promise<void> {
+    const held = (await repo.contacts.getById(personId)) as Contact | null;
+    if (!held || held.linkedin) return;
+    if ((await repo.contacts.find({ where: [["linkedin", "==", profile.url]], limit: 1 })).length) return;
+    await repo.contacts.update(personId, { linkedin: profile.url, searchTokens: buildSearchTokens([...(held.searchTokens ?? []), profile.handle]), updatedAt: nowIso });
+  }
   const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via: "paste", source };
   const counts = { added: { people: 0, companies: 0 }, already: { people: 0, companies: 0 }, fieldsNotSaved: 0 };
   const filled = { people: 0, companies: 0, values: 0 };
@@ -346,9 +362,15 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     const firm = firmId && (await repo.companies.getById(firmId)) ? firmId : null;
     let personId: string;
     let created = false;
-    if (r.target) {
+    // A row that joins a LinkedIn only person takes their profile from the join, never before it,
+    // so a join that keeps them apart leaves the profile on one record only.
+    const profileNow = r.fold ? null : r.linkedin;
+    // A LinkedIn only row on a card read before that person was joined into an address: the
+    // profile is on the person they are now, so that person is filled rather than made again.
+    const target = r.target ?? (!r.email && !r.phone && r.linkedin ? await profileHolder(r.linkedin) : null);
+    if (target) {
       // Someone already in People with this LinkedIn: only what their record has none of.
-      personId = r.target;
+      personId = target;
     } else {
       const input: PastedPerson = {
         email: r.email,
@@ -361,7 +383,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
         draftId: null,
         source,
         agentActionId: a.id,
-        linkedin: r.linkedin,
+        linkedin: profileNow,
         companyId: firm,
       };
       let added = await addPerson(ctx, input, { db: deps.db, nowIso, fields: Object.keys(values).length > 0 });
@@ -393,7 +415,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
           else counts.fieldsNotSaved += 1;
         }
         const patch: Partial<Contact> = {};
-        const profile = r.linkedin ? linkedinProfile(r.linkedin) : null;
+        const profile = profileNow ? linkedinProfile(profileNow) : null;
         if (profile && !held.linkedin) {
           patch.linkedin = profile.url;
           patch.searchTokens = buildSearchTokens([...(held.searchTokens ?? []), profile.handle]);
@@ -455,6 +477,9 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       joined += 1;
       if (before?.companyId) touched.add(before.companyId);
     }
+    // Nobody to join (erased, or joined by an earlier press): the row's profile goes on its person
+    // now, unless someone else holds it.
+    if (j.outcome === "gone") await giveProfile(f.personId, profile);
   }
 
   // Add them to a list (piece E, LISTS_ENABLED): everyone on the card of the list's kind joins it,

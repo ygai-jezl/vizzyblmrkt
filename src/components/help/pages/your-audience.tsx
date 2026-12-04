@@ -21,7 +21,6 @@ import { ideaWord, peopleArea } from "@/lib/nav/terms";
 import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { VIEW_MESSAGES } from "@/lib/views/words";
-import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { isKeepAllEnabled, isPasteEnabled } from "@/lib/crm/paste/flags";
 import { addFieldWarning, MATCH_WORDS } from "@/lib/audience/fieldMatch";

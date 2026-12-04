@@ -26,6 +26,7 @@ const entries = await import("./[listId]/entries/route");
 const entry = await import("./[listId]/entries/[entryId]/route");
 const history = await import("./[listId]/entries/[entryId]/history/route");
 const personLists = await import("../audience/everyone/[personId]/lists/route");
+const newPerson = await import("../audience/everyone/route");
 
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u_admin", role: "admin" };
 const member = { ...admin, userId: "u_member", role: "member" };
@@ -195,6 +196,20 @@ describe("the lists routes", () => {
     expect((await entry.DELETE(req(`/api/admin/lists/${list.key}/entries/${e}`, "DELETE"), pe(list.key, e))).status).toBe(404);
     expect(((await (await index.GET(req("/api/admin/lists"))).json()) as { lists: unknown[] }).lists).toEqual([]);
     expect(((await (await personLists.GET(req(`/api/admin/audience/everyone/${sam}/lists`), { params: Promise.resolve({ personId: sam }) })).json()) as { entries: unknown[] }).entries).toEqual([]);
+  });
+
+  it("let New person put someone in a list at a stage, and refuse a list while lists are off", async () => {
+    vi.stubEnv("AUDIENCE_ADD_PERSON_ENABLED", "true");
+    const list = await makeList();
+    const stage = list.stage.options[2]!.id;
+    const r = await newPerson.POST(req("/api/admin/audience/everyone", "POST", { email: "dana@example.com", list: { listId: list.key, stage } }));
+    expect(r.status).toBe(201);
+    const body = (await r.json()) as { personId: string; list: string };
+    expect(body.list).toBe("added");
+    expect(await forTenant(admin as never, db).listEntries.getById(deterministicListEntryId("ten_A", list.key, body.personId))).toMatchObject({ stage, how: "new_person" });
+    vi.stubEnv("LISTS_ENABLED", "false");
+    expect((await newPerson.POST(req("/api/admin/audience/everyone", "POST", { email: "eli@example.com", list: { listId: list.key, stage } }))).status).toBe(400);
+    expect((await newPerson.POST(req("/api/admin/audience/everyone", "POST", { email: "eli@example.com" }))).status).toBe(201);
   });
 
   it("check the plan's allowance only before making a list or bringing one back", () => {

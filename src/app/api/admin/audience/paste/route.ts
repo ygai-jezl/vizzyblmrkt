@@ -11,7 +11,14 @@ const noStore = { "cache-control": "no-store" };
 /** A team reading a few lists in a sitting, never a script. */
 const READ_LIMIT = { prefix: "paste_read", burstLimit: 10, hourlyLimit: 60 };
 
-const Body = z.object({ text: z.string(), source: z.string().max(200) }).strict();
+/** `list` (LISTS_ENABLED): add them to a list at a stage, too. */
+const Body = z
+  .object({
+    text: z.string(),
+    source: z.string().max(200),
+    list: z.object({ listId: z.string().max(40), stage: z.string().max(40).nullable() }).strict().nullable().optional(),
+  })
+  .strict();
 
 /**
  * Paste a list (RAISE_PASTE_ENABLED), admins only: read pasted rows into one card waiting in
@@ -31,8 +38,8 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(read.body);
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: noStore });
   try {
-    const r = await readPaste(ctx, { text: parsed.data.text, source: parsed.data.source, from: "box" });
-    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.error === "too_long" ? 413 : 400, headers: noStore });
+    const r = await readPaste(ctx, { text: parsed.data.text, source: parsed.data.source, from: "box", list: parsed.data.list ?? null });
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.error === "too_long" ? 413 : r.error === "list_not_found" ? 404 : 400, headers: noStore });
     if (r.outcome === "nothing_to_add") return NextResponse.json({ batch: null, skipped: r.skipped, warning: null, error: "nothing_to_add" }, { headers: noStore });
     return NextResponse.json({ batch: r.batch, skipped: r.skipped, warning: r.warning }, { status: 201, headers: noStore });
   } catch (err) {

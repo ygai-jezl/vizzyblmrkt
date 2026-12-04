@@ -61,6 +61,8 @@ export const PASTE_MESSAGES = {
   consent_not_allowed: "Nobody can be added as agreeing to emails from a pasted list. Record that on their page.",
   invalid_input: "Check the list and try again.",
   failed: "That didn't work. Try again.",
+  // Add them to a list (piece E): the list was archived or a stage taken out of use meanwhile.
+  list_not_found: "That list or stage isn't in use any more. Pick another, or paste without a list.",
 } as const;
 export type PasteMessage = keyof typeof PASTE_MESSAGES;
 

@@ -20,7 +20,8 @@ import { readableList } from "./definitions";
  * company list. A view or a group is read as People shows it today (only people in Everyone).
  */
 
-const GROUP_TAG = /^(?:launch|group|product|stage|via|field):[A-Za-z0-9_.:-]{1,300}$/;
+/** Everyone, or a group People shows: an idea, a product, a stage, how they joined, a field's option or a product group. */
+const GROUP_TAG = /^(?:all|(?:launch|group|product|stage|via|field|quiet):[A-Za-z0-9_.:-]{1,300})$/;
 
 export const ListSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("view"), viewId: z.string().refine(isViewId) }).strict(),

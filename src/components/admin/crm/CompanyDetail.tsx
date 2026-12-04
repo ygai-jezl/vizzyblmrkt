@@ -6,6 +6,7 @@ import type { Company } from "@/lib/types/company";
 import { Modal } from "@/components/admin/email/Modal";
 import { COMPANY_REMOVE, companyPastedLine } from "@/lib/crm/paste/words";
 import { FieldsPanel } from "../audience/FieldsPanel";
+import { InLists } from "../lists/InLists";
 import { Banner } from "../connect/ui";
 import { day } from "../people/format";
 import { removeCompany, removeError } from "./pasteApi";
@@ -36,6 +37,7 @@ export function CompanyDetail({
   fields = false,
   canRemove = false,
   onRemoved,
+  lists = false,
 }: {
   companyId: string;
   isAdmin: boolean;
@@ -46,6 +48,8 @@ export function CompanyDetail({
   canRemove?: boolean;
   /** The company was removed: the list drops its row. */
   onRemoved?: (id: string) => void;
+  /** Lists are on (LISTS_ENABLED): In lists, under its fields. */
+  lists?: boolean;
 }) {
   const [data, setData] = useState<DetailResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -154,6 +158,7 @@ export function CompanyDetail({
           )}
 
           {fields ? <FieldsPanel object="company" recordId={company.id} initialValues={company.fields ?? {}} canEdit={isAdmin} title="Company fields" /> : null}
+          {lists ? <InLists object="company" recordId={company.id} /> : null}
 
           <div>
             <div className="mb-1 text-xs uppercase tracking-wide text-neutral-400">

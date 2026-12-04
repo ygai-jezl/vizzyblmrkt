@@ -39,8 +39,8 @@ export interface AddAnswer {
 const listPath = (id: string) => `/api/admin/audience/paste/${encodeURIComponent(id)}`;
 
 /** Read the pasted rows into one card waiting in Review. */
-export function readList(text: string, source: string): Promise<ApiResponse<ReadAnswer>> {
-  return api<ReadAnswer>("/api/admin/audience/paste", { method: "POST", body: JSON.stringify({ text, source }) });
+export function readList(text: string, source: string, list: { listId: string; stage: string | null } | null = null): Promise<ApiResponse<ReadAnswer>> {
+  return api<ReadAnswer>("/api/admin/audience/paste", { method: "POST", body: JSON.stringify({ text, source, ...(list ? { list } : {}) }) });
 }
 
 /** A waiting list, as Review's link and Vizzy's card open it. */

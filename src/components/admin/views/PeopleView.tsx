@@ -1,5 +1,7 @@
 "use client";
 
+import { LIST_WORDS } from "@/lib/lists/words";
+import { LIST_LIMITS } from "@/lib/types/list";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -90,6 +92,7 @@ export function PeopleView({
   onOpen,
   onSaved,
   onBringBack,
+  onAddAll,
 }: {
   open: OpenView;
   names: ViewNames;
@@ -104,6 +107,8 @@ export function PeopleView({
   /** After a save, rename, archive, bring back or delete: the view now open, or null when it was taken away. */
   onSaved: (view: ShownView | null) => void;
   onBringBack: (view: ShownView) => void;
+  /** Lists (LISTS_ENABLED, admins): Add all N to a list, for a saved team view as it is saved (the server runs it). */
+  onAddAll?: (view: ShownView, count: number) => void;
 }) {
   const router = useRouter();
   const [match, setMatch] = useState<ViewMatch>(open.match);
@@ -399,6 +404,15 @@ export function PeopleView({
         <span className="text-sm font-medium">
           {running && !answer ? "Counting…" : answer ? `${answer.count.toLocaleString("en-GB")} ${answer.count === 1 ? "person matches" : "people match"}` : null}
         </span>
+        {onAddAll && open.saved?.scope === "team" && answer && !q.trim() ? (
+          <button
+            type="button"
+            onClick={() => onAddAll(open.saved!, answer.count)}
+            className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          >
+            {LIST_WORDS.addAll(Math.min(answer.count, LIST_LIMITS.addFromSource))}
+          </button>
+        ) : null}
         {newPersonButton ? <span className="ml-auto">{newPersonButton}</span> : null}
       </div>
 

@@ -109,6 +109,22 @@ export const LIST_WORDS = {
   confirm: "Confirm",
   dismiss: "Dismiss",
   draftBanner: "Vizzy filled this in. Nothing is made until you save it.",
+  pasteHint: "Code reads the rows. One card waits in Review until an admin adds them, into People or Companies and into this list.",
+  nobodyFound: "Nobody by that name.",
+  noneHere: (object: RecordFieldObject) => `No ${object === "company" ? "companies" : "people"} here yet.`,
+  noneFound: (q: string) => `No one called "${q}" in this list.`,
+  notInAny: "Not in any list yet.",
+  edit: "Edit",
+  archiveConfirm: (name: string) => `Archive ${name}? It leaves Lists, everyone stays in it, and you can bring it back.`,
+  startFrom: "Start from",
+  addSome: (object: RecordFieldObject) => (object === "company" ? "Add companies" : "Add people"),
+  howListsWork: "How lists work",
+  pasteIntoList: "Add them to a list",
+  pasteNoList: "No list, only People and Companies",
+  addToNamed: (list: string) => `Add to ${list}`,
+  listLabel: "List",
+  openList: (name: string) => `Open list: ${name}`,
+  noList: "No list",
 } as const;
 
 /** Fixed messages people read: the help page quotes each one. */
@@ -136,6 +152,13 @@ export const LIST_MESSAGES = {
  */
 export function limitNotice(plan: string, limit: number, used: number): string {
   return `${plan} keeps ${n(limit)} lists. You have ${n(used)}. Archive one you no longer use to make a new one, or see Plan and usage. Your lists keep working, and adding people or moving cards never stops at a limit.`;
+}
+
+/** What Paste a list says when the rows join a list too (piece E). */
+export function pasteJoinsLine(list: string, stage?: string | null, existing = 0): string {
+  const at = stage ? ` at ${stage}` : "";
+  const already = existing ? ` ${existing === 1 ? "1 row already in People or Companies joins" : `${n(existing)} rows already in People or Companies join`} it too.` : "";
+  return `They join ${list}${at}.${already}`;
 }
 
 /** The Free notice as the help page quotes it. */

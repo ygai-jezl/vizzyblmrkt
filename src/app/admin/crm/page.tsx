@@ -23,6 +23,7 @@ import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 import { boardKind, raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { NOUNS } from "@/lib/raise/pipeline/words";
 import type { TenantContext } from "@/lib/tenant";
+import { isListsEnabled } from "@/lib/lists/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +65,7 @@ export default async function CrmPage({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string; launch?: string; tab?: string; group?: string; new?: string; draft?: string; view?: string; paste?: string }>;
+  // ?tab=lists opens People › Lists (LISTS_ENABLED); ?new=list opens New list there (⌘K).
 }) {
   const ctx = await requireAdminContext();
   const sp = await searchParams;
@@ -147,6 +149,7 @@ export default async function CrmPage({
         investors={investors}
         canPaste={canPasteList}
         pasteBatchId={pasteBatchId}
+        lists={oneView && isListsEnabled() ? { raiseOn: isRaisePipelineEnabled(), openNew: ctx.role === "admin" && sp.new === "list" } : null}
       />
     </div>
   );

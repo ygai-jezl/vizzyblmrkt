@@ -3,6 +3,7 @@
 import { ClipboardPaste } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { BoardColumns, MoveMenu as SharedMoveMenu, type CardDrag } from "../boards/BoardView";
 import { personHref } from "@/lib/audience/paths";
 import { boardStageHint, PASTE_WORDS } from "@/lib/crm/paste/words";
 import { dueReasons, dueTallies } from "@/lib/raise/pipeline/due";
@@ -107,41 +108,13 @@ export function movedCard(board: BoardAnswer, card: BoardCard, to: string, reaso
   return { ...card, stageOptionId: to, passReason, due: role && role !== "archived" ? dueReasons(card, role, board.today) : [] };
 }
 
-const menuClass =
-  "mt-2 w-full cursor-pointer list-none rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-950 [&::-webkit-details-marker]:hidden";
-const stageButtonClass =
-  "block w-full rounded px-2 py-1 text-left text-xs hover:bg-neutral-100 focus-visible:bg-neutral-100 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800";
-
 /**
- * A card's Move to menu: a disclosure that opens a list of its stages, each a real button, so only
- * pressing one moves the card (Enter, Space, a click or a tap). Opening, closing or moving through
- * the list moves nothing. No hooks, so a test can call it and press its buttons.
+ * A card's Move to menu (the shared board's, src/components/admin/boards/BoardView.tsx): a
+ * disclosure that opens a list of its stages, each a real button, so only pressing one moves the
+ * card. No hooks, so a test can call it and press its buttons.
  */
 export function MoveMenu({ card, title, targets, onMove }: { card: BoardCard; title: string; targets: readonly BoardColumn[]; onMove: (card: BoardCard, to: string) => void }) {
-  return (
-    <details className="mt-2">
-      <summary aria-label={`${BOARD_WORDS.moveTo}: ${title}`} className={menuClass}>
-        {BOARD_WORDS.moveTo}
-      </summary>
-      <ul className="mt-1 space-y-0.5 rounded-md border border-neutral-200 bg-white p-1 dark:border-neutral-800 dark:bg-neutral-950">
-        {targets.map((c) => (
-          <li key={c.optionId}>
-            <button
-              type="button"
-              className={stageButtonClass}
-              onClick={(e) => {
-                // Close the menu, then move: the card reloads in its new column.
-                e.currentTarget.closest("details")?.removeAttribute("open");
-                onMove(card, c.optionId);
-              }}
-            >
-              {c.label}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
+  return SharedMoveMenu({ card, title, targets, onMove, word: BOARD_WORDS.moveTo });
 }
 
 function CardView({
@@ -150,31 +123,21 @@ function CardView({
   targets,
   canMove,
   dragging,
+  drag,
   onMove,
-  onDrag,
 }: {
   card: BoardCard;
   today: string;
   targets: BoardColumn[];
   canMove: boolean;
   dragging: boolean;
+  drag: CardDrag;
   onMove?: (card: BoardCard, to: string) => void;
-  onDrag: (card: BoardCard | null) => void;
 }) {
   const lines = cardLines(card, today);
   return (
     <li
-      draggable={canMove}
-      onDragStart={
-        canMove
-          ? (e) => {
-              e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("text/plain", card.id);
-              onDrag(card);
-            }
-          : undefined
-      }
-      onDragEnd={canMove ? () => onDrag(null) : undefined}
+      {...drag}
       className={`rounded-md border border-neutral-200 bg-white p-2.5 text-sm shadow-sm dark:border-neutral-800 dark:bg-neutral-950 ${canMove ? "cursor-grab active:cursor-grabbing" : ""} ${dragging ? "opacity-50" : ""}`}
     >
       <Link href={personHref(card.id)} draggable={false} className="block truncate font-medium hover:underline">
@@ -250,12 +213,7 @@ export function BoardView({
 }) {
   const empty = board.totals.people === 0;
   const canMove = board.canMove && !!onMove;
-  const [dragging, setDragging] = useState<BoardCard | null>(null);
-  const [over, setOver] = useState<string | null>(null);
-  const drag = (card: BoardCard | null) => {
-    setDragging(card);
-    if (!card) setOver(null);
-  };
+  const byId = new Map(board.columns.map((c) => [c.optionId, c]));
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -280,69 +238,25 @@ export function BoardView({
           {onPaste ? <p className="mt-1">{boardStageHint(board.fields.stage?.label ?? "Stage")}</p> : null}
         </div>
       ) : null}
-      <div className="flex gap-3 overflow-x-auto pb-2">
-        {board.columns.map((col) => {
-          const droppable = canMove && !!dragging && isLive(col) && col.optionId !== dragging.stageOptionId;
-          return (
-            <section
-              key={col.optionId}
-              aria-label={col.label}
-              onDragOver={
-                droppable
-                  ? (e) => {
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = "move";
-                      if (over !== col.optionId) setOver(col.optionId);
-                    }
-                  : undefined
-              }
-              onDragLeave={
-                droppable
-                  ? (e) => {
-                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
-                    }
-                  : undefined
-              }
-              onDrop={
-                droppable
-                  ? (e) => {
-                      e.preventDefault();
-                      const card = dragging;
-                      drag(null);
-                      if (card && onMove) onMove(card, col.optionId);
-                    }
-                  : undefined
-              }
-              className={`flex w-64 shrink-0 flex-col rounded-lg border bg-neutral-50 dark:bg-neutral-900/40 ${
-                over === col.optionId ? "border-neutral-900 dark:border-white" : "border-neutral-200 dark:border-neutral-800"
-              }`}
-            >
-              <header className="flex items-baseline justify-between gap-2 px-3 py-2">
-                <h3 className={`truncate text-sm font-medium ${isLive(col) ? "" : "text-neutral-500"}`}>{col.label}</h3>
-                <span className="text-xs tabular-nums text-neutral-500">{col.count.toLocaleString("en-GB")}</span>
-              </header>
-              <ul className="max-h-[70vh] space-y-2 overflow-y-auto px-2 pb-2">
-                {col.cards.length ? (
-                  col.cards.map((card) => (
-                    <CardView
-                      key={card.id}
-                      card={card}
-                      today={board.today}
-                      targets={moveTargets(board.columns, card)}
-                      canMove={canMove}
-                      dragging={dragging?.id === card.id}
-                      onMove={onMove}
-                      onDrag={drag}
-                    />
-                  ))
-                ) : (
-                  <li className="px-1 py-2 text-xs text-neutral-500">{BOARD_WORDS.emptyColumn}</li>
-                )}
-              </ul>
-            </section>
-          );
-        })}
-      </div>
+      <BoardColumns
+        columns={board.columns.map((c) => ({ ...c, live: isLive(c) }))}
+        canMove={canMove}
+        stageOf={(card) => card.stageOptionId}
+        onMove={onMove}
+        emptyText={BOARD_WORDS.emptyColumn}
+        renderCard={(card, o) => (
+          <CardView
+            key={card.id}
+            card={card}
+            today={board.today}
+            targets={o.targets.map((t) => byId.get(t.optionId)!).filter(Boolean)}
+            canMove={canMove}
+            dragging={o.dragging}
+            drag={o.drag}
+            onMove={onMove}
+          />
+        )}
+      />
     </div>
   );
 }

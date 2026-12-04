@@ -94,20 +94,35 @@ _ERRORS = {
     "unauthorized": "My session to the app expired. Please send your message again.",
     "currency_needed": "Which currency is that amount in: GBP, USD or EUR? Ask the person, then pass it",
     "unreadable": "I couldn't read the brand's numbers just now. Please try again.",
+}
+
+# Investor updates have their own words: none of the deck's.
+_UPDATE_OFF = "Investor updates from chat aren't switched on in this environment yet."
+_UPDATE_ERRORS = {
+    "unavailable": _UPDATE_OFF,
+    "http_404": _UPDATE_OFF,
+    "not_included": "The Raise kit isn't included in this brand's plan, so I can't draft an update.",
+    "forbidden": "Only someone on the brand's team can draft or change an update.",
     "update_not_found": "I couldn't find that update. Ask me to list your updates.",
-    "update_limit": "This brand has 60 updates, the most it can keep. Delete a draft to make another.",
-    "already_sent": "That update was sent, so it can't change. Draft next month's instead.",
-    "terms": "Updates never offer shares or terms, so I left that out. Keep terms for the lawyer's documents",
+    "draft_limit": "This brand has 20 draft updates. Send or delete one, then I can draft another.",
+    "already_sent": "That update was sent, so it can't change. I can draft next month's instead.",
+    "stale_version": "Someone saved a newer version of this update. I'll read it again before changing it.",
+    "rate_limited": "I've drafted or changed several updates just now. Please try again in a few minutes.",
+    "terms": "I didn't save that: updates never offer shares or terms. Take the terms out and I'll save the rest",
+    "figures": "I didn't save that: updates keep figures in their numbers, each with its source and date. Leave the figure out of the words, or the person can type it as a number on the update's page",
+    "invalid_input": "The request was missing something",
+    "canvas_auth_unconfigured": "Investor updates from chat aren't set up in this environment yet.",
+    "unauthorized": "My session to the app expired. Please send your message again.",
 }
 
 
-def error_result(status_code: int, body: dict) -> dict:
+def error_result(status_code: int, body: dict, messages: "dict | None" = None) -> dict:
     # A 404 that names no error is a copy without these routes (http_404), not a missing deck.
     code = body.get("error") or f"http_{status_code}"
     issues = body.get("issues") or []
     if not isinstance(issues, list):
         issues = []
-    base = _ERRORS.get(code, "I couldn't do that just now. Please try again.")
+    base = (messages or _ERRORS).get(code, "I couldn't do that just now. Please try again.")
     detail = "; ".join(str(i) for i in issues[:8])
     return {
         "status": "error",
@@ -361,6 +376,16 @@ _UPDATE_ID = re.compile(r"^ru_[a-z0-9]{12}$")
 _ITEMS = 5
 
 
+def _update_base_and_token(state: "dict | None") -> "tuple[str, str] | dict":
+    token = (state or {}).get("ctxToken")
+    if not token:
+        return {"status": "unavailable", "message": "Investor updates from chat aren't available in this session yet."}
+    base = os.environ.get("CANVAS_CALLBACK_URL", "").rstrip("/")
+    if not base:
+        return {"status": "unavailable", "message": "Investor updates from chat aren't set up in this environment yet."}
+    return base, token
+
+
 def _update_id(state: "dict | None", update_id: str) -> str:
     wanted = (update_id or "").strip() or str((state or {}).get("raiseUpdateId") or "")
     return wanted if _UPDATE_ID.match(wanted) else ""
@@ -379,11 +404,11 @@ def parse_update_response(status_code: int, body_text: str) -> dict:
             "card": card,
             "message": body.get("summary") or "Saved the update as a draft.",
         }
-    return error_result(status_code, body)
+    return error_result(status_code, body, _UPDATE_ERRORS)
 
 
 def draft_update(state: "dict | None", brief: str = "") -> dict:
-    got = _base_and_token(state)
+    got = _update_base_and_token(state)
     if isinstance(got, dict):
         return got
     base, token = got
@@ -395,7 +420,7 @@ def draft_update(state: "dict | None", brief: str = "") -> dict:
 
 
 def get_update(state: "dict | None", update_id: str = "") -> dict:
-    got = _base_and_token(state)
+    got = _update_base_and_token(state)
     if isinstance(got, dict):
         return got
     base, token = got
@@ -405,7 +430,7 @@ def get_update(state: "dict | None", update_id: str = "") -> dict:
     body = _json(body_text)
     if 200 <= status_code < 300:
         return {"status": "success", **body}
-    return error_result(status_code, body)
+    return error_result(status_code, body, _UPDATE_ERRORS)
 
 
 def _lines(items: "list | None") -> "list[str] | None":
@@ -426,7 +451,7 @@ def revise_update(
 ) -> dict:
     if int(version or 0) <= 0:
         return {"status": "needs_version", "message": "Read the update with get_raise_update first, then pass the version it shows."}
-    got = _base_and_token(state)
+    got = _update_base_and_token(state)
     if isinstance(got, dict):
         return got
     base, token = got

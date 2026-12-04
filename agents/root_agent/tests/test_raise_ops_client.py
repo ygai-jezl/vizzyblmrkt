@@ -283,3 +283,38 @@ def test_update_revise_needs_a_version_and_explains_terms(monkeypatch):
     monkeypatch.setattr(rc, "_request", lambda *a, **k: (422, json.dumps({"error": "terms", "issues": ["Closing at a $8m cap."]})))
     out = rc.revise_update({"ctxToken": "tok"}, 2, intro="Closing at a $8m cap.")
     assert out["status"] == "error" and out["code"] == "terms" and "never offer shares or terms" in out["message"]
+    assert "I didn't save that" in out["message"] and "left that out" not in out["message"]
+
+
+def test_update_errors_speak_of_updates_never_decks(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example")
+    state = {"ctxToken": "tok"}
+    answers = {
+        "unavailable": (503, {"error": "unavailable"}),
+        "missing_route": (404, {}),
+        "update_not_found": (404, {"error": "update_not_found"}),
+        "not_included": (403, {"error": "not_included"}),
+        "rate_limited": (429, {"error": "rate_limited"}),
+        "stale_version": (409, {"error": "stale_version"}),
+        "forbidden": (403, {"error": "forbidden"}),
+        "figures": (422, {"error": "figures", "issues": ["We grew to 41 customers."]}),
+    }
+    seen = {}
+    for name, (code, body) in answers.items():
+        monkeypatch.setattr(rc, "_request", lambda *a, _c=code, _b=body, **k: (_c, json.dumps(_b)))
+        seen[name] = rc.get_update(state, "ru_aaaaaaaaaaaa") if name in ("unavailable", "missing_route", "update_not_found") else rc.draft_update(state, "x") if name in ("not_included", "rate_limited", "forbidden") else rc.revise_update(state, 2, intro="We grew to 41 customers.")
+    for name, out in seen.items():
+        assert out["status"] == "error", name
+        assert "deck" not in out["message"].lower(), (name, out["message"])
+    assert seen["unavailable"]["message"] == "Investor updates from chat aren't switched on in this environment yet."
+    assert seen["missing_route"]["message"] == seen["unavailable"]["message"]
+    assert seen["update_not_found"]["message"].startswith("I couldn't find that update")
+    assert "Raise kit isn't included" in seen["not_included"]["message"]
+    assert "updates" in seen["rate_limited"]["message"]
+    assert "this update" in seen["stale_version"]["message"]
+    assert "figures" in seen["figures"]["message"] and "We grew to 41 customers." in seen["figures"]["message"]
+
+
+def test_update_tools_without_a_session_say_updates():
+    assert rc.get_update({}, "")["message"] == "Investor updates from chat aren't available in this session yet."
+    assert rc.draft_update({}, "")["status"] == "unavailable"

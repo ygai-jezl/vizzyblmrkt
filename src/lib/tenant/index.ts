@@ -233,7 +233,7 @@ export { setRecordFieldValues, repairFieldTags, moveRecordFieldValues, eraseFiel
 export type { SetFieldValuesInput, SetFieldValuesResult, SetFieldValuesError, EraseFieldValuesPage } from "./recordFieldWrites";
 export type { VersionCollection, ConnectionRecords, ActivityLog, ListEntryCollection } from "./repository";
 // List entries (piece E): the one writer, each write with its events in one transaction.
-export { addListEntries, moveListEntry, setListEntryValues, removeListEntry, undoListEntryRemoval, moveListEntries, eraseListEntries, ENTRY_BYTE_BUDGET } from "./listEntries";
+export { addListEntries, moveListEntry, setListEntryValues, removeListEntry, undoListEntryRemoval, moveListEntries, eraseListEntries, countStaleEntries, ENTRY_BYTE_BUDGET } from "./listEntries";
 export type { AddEntriesInput, AddEntriesResult, AddEntriesError, MoveEntryInput, MoveEntryResult, EntryWriteError, SetEntryValuesInput, SetEntryValuesResult, RemoveEntryResult, UndoRemovalResult, MoveListEntriesResult } from "./listEntries";
 // Connected data: a connection and its activity in one transaction (read the records through forTenant).
 export {

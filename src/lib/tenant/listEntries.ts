@@ -630,3 +630,25 @@ export async function eraseListEntries(ctx: TenantContext, by: { personId: strin
     if (snap.docs.length < 400) return deleted;
   }
 }
+
+// --- Counting ----------------------------------------------------------------------------------
+
+/**
+ * How many entries have sat in one stage since before `before` (14 days, the stale count): a
+ * count() ordered newest in stage first, so it reads the board's own index, (tenantId, listId,
+ * stage, stageAt DESC), in its own direction. A read only.
+ */
+export async function countStaleEntries(ctx: TenantContext, input: { listId: string; stage: string; before: string }, opts: { db?: FirestoreLike } = {}): Promise<number> {
+  if (!isListId(input.listId)) return 0;
+  const store = regionalStoreFor(ctx, opts.db);
+  const snap = await store
+    .collection(LIST_ENTRIES)
+    .where(TENANT_FIELD, "==", ctx.tenantId)
+    .where("listId", "==", input.listId)
+    .where("stage", "==", input.stage)
+    .where("stageAt", "<", input.before)
+    .orderBy("stageAt", "desc")
+    .count()
+    .get();
+  return snap.data().count;
+}

@@ -101,6 +101,7 @@ export const LIST_WORDS = {
   addStage: "Add a stage",
   fieldsTitle: "Fields",
   fieldsHint: "Fields only in this list. A field's type is fixed once made.",
+  optionCount: (count: number) => (count === 1 ? "1 option" : `${n(count)} options`),
   addField: "Add a field",
   archiveItem: "Archive",
   restoreItem: "Bring back",

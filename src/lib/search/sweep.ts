@@ -9,7 +9,7 @@ import type { embedForSearch } from "@/lib/agents/embeddings";
 import { FAMILY_TURN_KINDS, readBrandStubs, type BrandStubs, type StubsOptions } from "./feeders";
 import { isSearchFamilyIndexEnabled, isSearchIndexEnabled } from "./flags";
 import { estimateIndex, indexChange, indexSource, storedSourceKey } from "./indexer";
-import { INDEX_CHANGES, isPeopleSearchKind, type IndexChange, type IndexKind, type SearchManifest, type SearchStore } from "./types";
+import { INDEX_CHANGES, isPeopleSearchKind, type FamilyResume, type IndexChange, type IndexKind, type SearchManifest, type SearchStore } from "./types";
 
 /**
  * The scheduled check: compares what a brand has with what its index holds, indexes what is new
@@ -197,6 +197,12 @@ export const FAMILY_TURNS = 36;
  */
 export const FAMILY_RESUMES = 6;
 
+/**
+ * A note kept longer ago than this counts as none: every carry it allows would have run by then.
+ * So a note that can't be taken away (its delete keeps failing) stops being carried all the same.
+ */
+const NOTE_LIFE_MS = (FAMILY_RESUMES + 1) * TICK_MS * SWEEP_EVERY;
+
 /** Brands whose note (FamilyResume) is read at once, before a check plans its brands. */
 const RESUME_READS = 16;
 
@@ -281,24 +287,27 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
   const storeOf = (ctx: TenantContext) => deps.storeFor?.(ctx) ?? deps.store ?? searchStoreFor(ctx);
   const ctxOf = (t: Tenant): TenantContext => ({ tenantId: t.id, region: t.region, source: "system" });
   const tenants = await (deps.listTenants ?? listAllTenants)();
-  // A brand's family turn carried on from an earlier check. A note that can't be read counts as none.
-  const noteOf = async (t: Tenant) => {
+  // A brand's family turn carried on from an earlier check. A note that can't be read, or that was
+  // kept longer ago than its carries could be (NOTE_LIFE_MS, judged by its `at`), counts as none;
+  // one that is there at all is taken away once the brand's family is done.
+  const noteOf = async (t: Tenant): Promise<{ resume: FamilyResume | null; had: boolean }> => {
     try {
-      return await storeOf(ctxOf(t)).familyResume();
+      const note = await storeOf(ctxOf(t)).familyResume();
+      return { resume: note && now - (Date.parse(note.at) || 0) <= NOTE_LIFE_MS ? note : null, had: note !== null };
     } catch {
-      return null;
+      return { resume: null, had: false };
     }
   };
-  const resumes = family ? await mapLimit(tenants, RESUME_READS, noteOf) : tenants.map(() => null);
+  const notes = family ? await mapLimit(tenants, RESUME_READS, noteOf) : tenants.map(() => ({ resume: null, had: false }));
   const plans = tenants.flatMap((t, i) => {
     const granted = tenantMayUse(t, "brand_search");
     const ownTurn = isFamilyTurn(t.id, now);
-    const resume = resumes[i] ?? null;
+    const { resume, had } = notes[i] ?? { resume: null, had: false };
     const turn = family && (ownTurn || resume !== null);
     // Without brand_search, only the family, only on its turn (or its turn carried on).
     if (!granted && !turn) return [];
     // People kinds (voice chats) on the brand's own turn, whatever the family switch says.
-    return [{ t, turn, resume, familyOnly: !granted, peopleNow: ownTurn }];
+    return [{ t, turn, resume, had, familyOnly: !granted, peopleNow: ownTurn }];
   });
   const offset = plans.length ? Math.floor(now / (TICK_MS * SWEEP_EVERY)) % plans.length : 0;
   const rotated = [...plans.slice(offset), ...plans.slice(0, offset)];
@@ -314,7 +323,7 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
     try {
       const store = storeOf(ctxOf(p.t));
       if (again) await store.setFamilyResume({ resumes, at: new Date(clock()).toISOString() });
-      else if (p.resume) await store.setFamilyResume(null);
+      else if (p.had) await store.setFamilyResume(null);
       return again;
     } catch {
       return false;
@@ -342,7 +351,7 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
       result.failed += 1;
       console.warn(`[search] check failed for ${t.id} (${t.region}): ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
       // A check that failed isn't carried on: its note goes, so a brand that keeps failing waits for its turn.
-      if (p.resume) await afterTurn(p, false);
+      if (p.had) await afterTurn(p, false);
     }
   }
   // Time ran out before these: a family turn is carried on at the next check, the rest wait for it anyway.

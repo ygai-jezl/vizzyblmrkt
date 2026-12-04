@@ -431,7 +431,11 @@ describe("a family turn that runs out of time (4 Dec addendum)", () => {
   const subjects = (n: number, tag = "") => Array.from({ length: n }, (_, i): SearchSource => ({ kind: "subject", ref: `sub_${i}`, title: `Subject ${i}${tag}`, body: `Subject ${i}${tag}`, status: "decided" }));
 
   /** A check at `startedMs` with 30 s, where each embedding takes 15 s. */
-  function setup(read: (ctx: { tenantId: string }, opts: { familyNow?: boolean }) => Promise<{ stubs: ReturnType<typeof stubOf>[]; complete: Set<SearchKind> }>) {
+  function setup(
+    read: (ctx: { tenantId: string }, opts: { familyNow?: boolean }) => Promise<{ stubs: ReturnType<typeof stubOf>[]; complete: Set<SearchKind> }>,
+    wrap: (store: SearchStore) => SearchStore = (store) => store,
+    tenantList: () => Promise<never[]> = listTenants,
+  ) {
     const index = new MemorySearchIndex();
     let now = 0;
     const embed = vi.fn(async (items: unknown[]) => {
@@ -441,10 +445,10 @@ describe("a family turn that runs out of time (4 Dec addendum)", () => {
     const reads = vi.fn(read);
     const check = (startedMs: number, budget = 30_000) => {
       now = startedMs;
-      return runSearchSweeps({ deadlineMs: startedMs + budget, startedMs }, { listTenants, clock: () => now, read: reads, embed, storeFor: (ctx) => index.storeFor(ctx) });
+      return runSearchSweeps({ deadlineMs: startedMs + budget, startedMs }, { listTenants: tenantList, clock: () => now, read: reads, embed, storeFor: (ctx) => wrap(index.storeFor(ctx)) });
     };
     const familyReads = () => reads.mock.calls.filter(([c, o]) => c.tenantId === "ten_plain" && o.familyNow).length;
-    return { index, check, reads, familyReads };
+    return { index, check, reads, familyReads, tick: (ms: number) => (now += ms) };
   }
   const plainRead = (stubs: () => SearchSource[]) => async (c: { tenantId: string }, o: { familyNow?: boolean }) => ({
     stubs: c.tenantId === "ten_plain" && o.familyNow ? stubs().map(stubOf) : [],
@@ -548,12 +552,35 @@ describe("a family turn that runs out of time (4 Dec addendum)", () => {
     expect(await left.index.storeFor({ tenantId: "ten_granted" }).familyResume()).toMatchObject({ resumes: 1 });
   });
 
+  it("takes a note older than its carries could be as none, so one that can't be taken away still stops (review)", async () => {
+    // Taking a note away fails; keeping one works.
+    const stuck = (store: SearchStore): SearchStore => ({
+      ...store,
+      setFamilyResume: async (r) => {
+        if (r === null) throw new Error("unavailable");
+        return store.setFamilyResume(r);
+      },
+    });
+    const { index, check, familyReads } = setup(plainRead(() => []), stuck);
+    await index.storeFor({ tenantId: "ten_plain" }).setFamilyResume({ resumes: 1, at: new Date(plainTurn).toISOString() });
+    for (let i = 1; i <= 12; i++) await check(plainTurn + i * CHECK_MS);
+    // Within (FAMILY_RESUMES + 1) checks of when it was kept, then never again.
+    expect(familyReads()).toBe(FAMILY_RESUMES + 1);
+    // A note kept two hours ago, or with no time, is none.
+    for (const at of [new Date(plainTurn - 2 * 3600_000).toISOString(), ""]) {
+      const old = setup(plainRead(() => []));
+      await old.index.storeFor({ tenantId: "ten_plain" }).setFamilyResume({ resumes: 1, at });
+      await old.check(plainTurn + CHECK_MS);
+      expect(old.familyReads()).toBe(0);
+    }
+  });
+
   it("drops the note of a carried on check that fails, so a brand that keeps failing waits for its turn", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { index, check, familyReads } = setup(async () => {
       throw new Error("unavailable");
     });
-    await index.storeFor({ tenantId: "ten_plain" }).setFamilyResume({ resumes: 2, at: "2030-01-01T00:00:00.000Z" });
+    await index.storeFor({ tenantId: "ten_plain" }).setFamilyResume({ resumes: 2, at: new Date(plainTurn).toISOString() });
     const r = await check(plainTurn + CHECK_MS);
     expect(r.failed).toBeGreaterThan(0);
     expect(familyReads()).toBe(1);

@@ -21,7 +21,7 @@ import { candidates, entryLines, pickWeek, retroCardOf, RETRO_MAX_ROUNDS, roundF
 import { registryWeek } from "./registry";
 import { checkEpisodesBefore, checkKey, repoSignals, repoWeek } from "./repo";
 import { retroScope } from "./scope";
-import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readVizzyHome, readWorkWeek, type HomeBrand, type SoftRead } from "./sources";
+import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readVizzyHome, readWorkWeek, RETRO_READS, RETRO_TASK_SHARES, type HomeBrand, type SoftRead } from "./sources";
 import { buildCard } from "./task";
 import {
   RETRO_LIMITS,
@@ -196,21 +196,44 @@ const taskOfKey = (key: string): string | null => {
 };
 
 /**
- * The tasks a run reads by id, in the order they matter, since readTasks reads only the first
- * RETRO_READS.tasks: the tasks `held_off` watches (in their region once known), the tasks the
- * retro's own cards became and the originals its held_off cards name (in the home region, the only
- * one a card is made in), then the tasks the week's checks and delivery moves name.
+ * The tasks a run reads by id, each once, since readTasks reads only the first RETRO_READS.tasks:
+ * those the week's Worse reads name (they give the first card), those `held_off` watches (in their
+ * region once known), those the retro's own cards became and the originals its held_off cards name
+ * (in the home region, the only one a card is made in), then those the week's other checks and
+ * delivery moves name. Each kind first takes up to its share (RETRO_TASK_SHARES), so months of cards
+ * never leave the week's own rows unread; what a kind leaves unused goes to the others in that
+ * order, and whatever is left comes after, past the cap.
  */
 export function taskReads(i: { watching: readonly RetroWatch[]; cards: ReadonlyArray<Pick<RetroCard, "signal" | "key" | "taskId">>; rows: readonly WorkLogRow[]; homeRegion: Region }): Array<{ id: string; region?: Region }> {
-  const out: Array<{ id: string; region?: Region }> = [];
-  for (const w of i.watching) out.push(w.region ? { id: w.taskId, region: w.region } : { id: w.taskId });
+  const byId = new Map<string, { id: string; region?: Region }>();
+  const kinds = [RETRO_TASK_SHARES.worse, RETRO_TASK_SHARES.watching, RETRO_TASK_SHARES.cards, RETRO_TASK_SHARES.week].map((share) => ({ share, ids: [] as string[] }));
+  const add = (kind: number, id: string, region?: Region) => {
+    const was = byId.get(id);
+    if (was) {
+      if (region && !was.region) was.region = region;
+      return;
+    }
+    byId.set(id, region ? { id, region } : { id });
+    kinds[kind]!.ids.push(id);
+  };
+  for (const r of i.rows) if (r.kind === "check" && r.taskId && r.check.action === "read" && r.check.read === "worse") add(0, r.taskId, r.region);
+  for (const w of i.watching) add(1, w.taskId, w.region);
   for (const c of i.cards) {
-    if (c.taskId) out.push({ id: c.taskId, region: i.homeRegion });
+    if (c.taskId) add(2, c.taskId, i.homeRegion);
     const original = c.signal === "held_off" ? taskOfKey(c.key) : null;
-    if (original) out.push({ id: original, region: i.homeRegion });
+    if (original) add(2, original, i.homeRegion);
   }
-  for (const r of i.rows) if ((r.kind === "check" || r.kind === "delivery") && r.taskId) out.push({ id: r.taskId, region: r.region });
-  return out;
+  for (const r of i.rows) if ((r.kind === "check" || r.kind === "delivery") && r.taskId) add(3, r.taskId, r.region);
+
+  const taken = kinds.map((k) => Math.min(k.share, k.ids.length));
+  let spare = RETRO_READS.tasks - taken.reduce((a, b) => a + b, 0);
+  kinds.forEach((k, n) => {
+    const more = Math.max(0, Math.min(spare, k.ids.length - taken[n]!));
+    taken[n] = taken[n]! + more;
+    spare -= more;
+  });
+  const ids = [...kinds.flatMap((k, n) => k.ids.slice(0, taken[n])), ...kinds.flatMap((k, n) => k.ids.slice(taken[n]))];
+  return ids.map((id) => byId.get(id)!);
 }
 
 /**

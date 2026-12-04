@@ -50,6 +50,14 @@ export const RETRO_READS = {
   suggestions: 200,
 } as const;
 
+/**
+ * Each kind of task's share of RETRO_READS.tasks, so no kind uses up the others' reads: the tasks
+ * the week's Worse reads name (they give the first card), the tasks `held_off` watches, the tasks
+ * the retro's own cards became and the originals they hold off, then the tasks the week's other
+ * checks and delivery moves name. A share a kind leaves unused goes to the others in that order.
+ */
+export const RETRO_TASK_SHARES = { worse: 10, watching: 20, cards: 15, week: 15 } as const;
+
 const SUGGEST_ACTION = "work_task.suggest";
 const SUGGEST_STATES: readonly AgentActionState[] = ["proposed", "acted", "declined"];
 

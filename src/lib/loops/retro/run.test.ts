@@ -9,6 +9,7 @@ import { FERNHILL, makeWorld, PRIYA, type World } from "@/lib/work/testing/world
 import { MeasureSchema, type WorkLogRowOf, type WorkTask } from "@/lib/work/types";
 import { retroActionId } from "./pick";
 import { notDueWhy, retroReadyAt, runRetro, taskReads, type RetroRunDeps } from "./run";
+import { RETRO_READS, RETRO_TASK_SHARES } from "./sources";
 import { retroEntry } from "./testing/entry";
 import { RETRO_SUGGEST_ACTION, type RetroLaneDoc } from "./types";
 
@@ -220,19 +221,27 @@ describe("one run per week", () => {
 });
 
 describe("the tasks a run reads by id", () => {
-  it("come in the order they matter: those it watches, then its own cards' and the originals they hold off, then the week's rows", () => {
-    const t = (n: number) => `wt_${String.fromCharCode(97 + n).repeat(20)}`;
+  const t = (n: number) => `wt_${String.fromCharCode(97 + n).repeat(20)}`;
+  /** A task id from a number, 20 base32 characters. */
+  const tn = (n: number) => `wt_${[...String(n).padStart(4, "0")].map((d) => "abcdefghij"[Number(d)]).join("").padStart(20, "z")}`;
+  type Rows = Parameters<typeof taskReads>[0]["rows"];
+  type Cards = Parameters<typeof taskReads>[0]["cards"];
+  const readRow = (taskId: string, read: "worse" | "better", region: Region = "us") => ({ kind: "check", taskId, region, check: { action: "read", read } });
+
+  it("come in the order they matter: the week's Worse reads, those it watches, its own cards' and the originals they hold off, then the week's other rows", () => {
     const rows = [
-      { kind: "check", taskId: t(5), region: "eu" },
+      { kind: "check", taskId: t(5), region: "eu", check: { action: "set", read: null } },
       { kind: "delivery", taskId: t(6), region: "us" },
       { kind: "entry", taskId: t(7), region: "us" },
-    ] as unknown as Parameters<typeof taskReads>[0]["rows"];
+      readRow(t(8), "worse", "eu"),
+    ] as unknown as Rows;
     const cards = [
       { signal: "held_off", key: `held_off:${t(3)}`, taskId: t(2) },
       { signal: "plan_stall", key: "plan_stall:edit_mode:pro:signalled", taskId: t(4) },
-    ] as unknown as Parameters<typeof taskReads>[0]["cards"];
+    ] as unknown as Cards;
     const watching = [{ taskId: t(1), ref: 1, since: "2026-11-01", region: "eu" as const }, { taskId: t(0), ref: 2, since: "2026-11-01" }];
     expect(taskReads({ watching, cards, rows, homeRegion: "us" })).toEqual([
+      { id: t(8), region: "eu" },
       { id: t(1), region: "eu" },
       { id: t(0) },
       { id: t(2), region: "us" },
@@ -241,6 +250,34 @@ describe("the tasks a run reads by id", () => {
       { id: t(5), region: "eu" },
       { id: t(6), region: "us" },
     ]);
+  });
+
+  it("give each kind its share of the reads, so months of cards never leave the week's own rows unread", () => {
+    expect(Object.values(RETRO_TASK_SHARES).reduce((a, b) => a + b, 0)).toBe(RETRO_READS.tasks);
+    // 30 tasks watched and 100 cards added over months, against a week with one Worse read, one win and one merge.
+    const watching = Array.from({ length: 30 }, (_, n) => ({ taskId: tn(n), ref: n + 1, since: "2026-11-01", region: "us" as const }));
+    const cards = Array.from({ length: 100 }, (_, n) => ({ signal: "plan_stall", key: `plan_stall:k${n}`, taskId: tn(100 + n) })) as unknown as Cards;
+    const worse = tn(500);
+    const win = tn(501);
+    const merged = tn(502);
+    const rows = [readRow(worse, "worse"), readRow(win, "better"), { kind: "delivery", taskId: merged, region: "us" }] as unknown as Rows;
+    const read = taskReads({ watching, cards, rows, homeRegion: "us" })
+      .slice(0, RETRO_READS.tasks)
+      .map((x) => x.id);
+    expect(read).toEqual(expect.arrayContaining([worse, win, merged]));
+    // What the week's rows leave unused goes to the others: watched first, then the cards.
+    expect(read.filter((id) => watching.some((x) => x.taskId === id))).toHaveLength(30);
+    expect(read.filter((id) => cards.some((c) => c.taskId === id))).toHaveLength(RETRO_READS.tasks - 33);
+    // And a busy week can't use up the reads of the tasks watched or the cards.
+    const busyIds = Array.from({ length: 80 }, (_, n) => tn(600 + n));
+    const busy = busyIds.map((id, n) => readRow(id, n < 40 ? "worse" : "better")) as unknown as Rows;
+    const shared = taskReads({ watching, cards, rows: busy, homeRegion: "us" })
+      .slice(0, RETRO_READS.tasks)
+      .map((x) => x.id);
+    expect(shared.filter((id) => watching.some((x) => x.taskId === id))).toHaveLength(RETRO_TASK_SHARES.watching);
+    expect(shared.filter((id) => cards.some((c) => c.taskId === id))).toHaveLength(RETRO_TASK_SHARES.cards);
+    expect(shared.filter((id) => busyIds.slice(0, 40).includes(id))).toHaveLength(RETRO_TASK_SHARES.worse);
+    expect(shared.filter((id) => busyIds.slice(40).includes(id))).toHaveLength(RETRO_TASK_SHARES.week);
   });
 });
 

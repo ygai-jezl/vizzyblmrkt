@@ -892,8 +892,8 @@ async function withCoverage(ctx: TenantContext, brief: BlogBrief, coverage: Thei
 
 /**
  * The brief with what the press says (PUBLISHER_SOURCES_ENABLED): replaced each time research runs,
- * gone when nothing answers the question now or the brand hasn't publisher articles, and kept as it
- * was when the look couldn't be told (failed, or not in time).
+ * gone when nothing answers the question now, the brand hasn't publisher articles or brand search
+ * keeps none, and kept as it was when the look couldn't be told (failed, or not in time).
  */
 export function withPress(brief: BlogBrief, press: PressOutcome): BlogBrief {
   if (press === null) return brief;

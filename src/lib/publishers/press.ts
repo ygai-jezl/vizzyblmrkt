@@ -301,17 +301,19 @@ interface Candidate {
 
 /**
  * What the press says on a question (PUBLISHER_SOURCES_ENABLED and the brand granted publisher
- * articles). NO_PRESS for a brand without the feature, an empty question, or when no article answers
- * it; null while off, or when the articles, the index or the competitors' list couldn't be read, so a
- * caller keeps what it had rather than guess.
+ * articles). NO_PRESS for a brand without the feature, an empty question, brand search's family off
+ * (no publisher article is kept anywhere to find), or when no article answers it; null while off, or
+ * when the articles, the index or the competitors' list couldn't be read, so a caller keeps what it
+ * had rather than guess.
  */
 export async function pressOn(ctx: TenantContext, question: string, deps: PressDeps = {}): Promise<PressOutcome> {
   if (!isPublisherSourcesEnabled()) return null;
   if (!(await (deps.canUse ?? ((c) => brandCanUse(c, "publisher_articles")))(ctx).catch(() => false))) return NO_PRESS;
   const text = one(question).slice(0, 2000);
   if (!text) return NO_PRESS;
-  // Publisher articles are kept in brand search only with its family on: off, nobody can look.
-  if (!isSearchFamilyIndexEnabled()) return null;
+  // Publisher articles are kept in brand search only with its family on: off, there are none to find,
+  // which is no press, not a failure (so Vizzy's read lists nothing missing).
+  if (!isSearchFamilyIndexEnabled()) return NO_PRESS;
   const found = await pressArticlesAnswering(ctx, text, deps);
   if (!found) return null;
   if (!found.length) return NO_PRESS;

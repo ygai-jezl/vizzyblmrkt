@@ -309,7 +309,7 @@ describe("what the press says on a question (PUBLISHER_SOURCES_ENABLED)", () => 
     expect(isPress(theirs) && theirs.points.map((p) => p.text)).toEqual(["B's knee point"]);
   });
 
-  it("can't be told when meaning, the index or the competitors can't be read, or brand search's family is off", async () => {
+  it("can't be told when meaning, the index or the competitors can't be read; with brand search's family off there is none", async () => {
     on();
     seedPublishers();
     await article(A, RW, "7123456789abcdef", { points: ["Clicking without pain is usually harmless"] });
@@ -318,7 +318,7 @@ describe("what the press says on a question (PUBLISHER_SOURCES_ENABLED)", () => 
     expect(await pressOn(A, QUESTION, deps({ search: { ...index.storeFor(A), nearest: down } as never }))).toBeNull();
     expect(await pressOn(A, QUESTION, deps({ competitors: async () => null }))).toBeNull();
     vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "");
-    expect(await pressOn(A, QUESTION, deps())).toBeNull();
+    expect(await pressOn(A, QUESTION, deps())).toBe(NO_PRESS);
     // Nothing near the question: none.
     on();
     expect(await pressOn(A, "Which bread flour is best?", deps())).toBe(NO_PRESS);

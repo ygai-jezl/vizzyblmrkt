@@ -16,6 +16,7 @@ import { situationKey } from "@/lib/brandMap/keys";
 import { StrategySchema } from "@/lib/types/brandStrategy";
 import { addLearned } from "@/lib/autopilot/learned";
 import { agentContextPack, COVERAGE_NOTE, NOTE, PRESS_NOTE } from "./agentApi";
+import { pressOn } from "@/lib/publishers/press";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const NOW = Date.parse("2026-11-18T10:00:00.000Z");
@@ -479,6 +480,16 @@ describe("Vizzy reads what the press says on the question (PUBLISHER_SOURCES_ENA
     const failed = (await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps)).body as { missing: string[] };
     expect(failed).not.toHaveProperty("press");
     expect(failed.missing).toContain("What the press says couldn't be read just now.");
+  });
+
+  it("says nothing is missing when brand search keeps no publisher articles to find", async () => {
+    on();
+    const deps = await setup(false);
+    // The real look, with brand search's family off: no press, and nothing failed.
+    deps.press = (c, q) => pressOn(c, q, { canUse: async () => true });
+    const body = (await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps)).body as { missing: string[] };
+    expect(body).not.toHaveProperty("press");
+    expect(body.missing.join(" ")).not.toContain("press");
   });
 });
 

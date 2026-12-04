@@ -8,8 +8,8 @@ import type { Tenant } from "@/lib/types/tenant";
 import type { embedForSearch } from "@/lib/agents/embeddings";
 import { readBrandStubs, type BrandStubs, type StubsOptions } from "./feeders";
 import { isSearchFamilyIndexEnabled, isSearchIndexEnabled } from "./flags";
-import { estimateIndex, indexSource, storedSourceKey } from "./indexer";
-import { isPeopleSearchKind, type IndexKind, type SearchManifest, type SearchStore } from "./types";
+import { estimateIndex, indexChange, indexSource, storedSourceKey } from "./indexer";
+import { INDEX_CHANGES, isPeopleSearchKind, type IndexChange, type IndexKind, type SearchManifest, type SearchStore } from "./types";
 
 /**
  * The scheduled check: compares what a brand has with what its index holds, indexes what is new
@@ -43,6 +43,11 @@ export interface SweepCounts {
    * 4 to a token) and how many records would only have their status rewritten.
    */
   estimate?: { chunks: number; chars: number; statusOnly: number };
+  /**
+   * On a dry run: why each changed record counts as changed (INDEX_CHANGES), so a backfill shows
+   * whether "would index" means embedding or only a version or status written.
+   */
+  why?: Record<IndexChange, number>;
 }
 
 export interface SweepDeps {
@@ -92,18 +97,21 @@ async function sweepOnce(ctx: TenantContext, opts: SweepOptions, deps: SweepDeps
   counts.changed = changed.length;
   if (opts.dryRun) {
     counts.removed = gone.length;
-    if (opts.estimate) {
-      const est = { chunks: 0, chars: 0, statusOnly: 0 };
-      for (const st of changed) {
-        const source = await st.load().catch(() => null);
-        if (!source) continue;
-        const e = estimateIndex(source, manifests.get(storedSourceKey(st.kind, st.ref)) ?? null);
-        est.chunks += e.chunks;
-        est.chars += e.chars;
-        if (e.action === "status") est.statusOnly += 1;
-      }
-      counts.estimate = est;
+    const why = Object.fromEntries(INDEX_CHANGES.map((c) => [c, 0])) as Record<IndexChange, number>;
+    const est = { chunks: 0, chars: 0, statusOnly: 0 };
+    for (const st of changed) {
+      const prev = manifests.get(storedSourceKey(st.kind, st.ref)) ?? null;
+      // A record with no entry needs no read to say why, only to count what it would embed.
+      const source = prev || opts.estimate ? await st.load().catch(() => null) : null;
+      why[indexChange(source, prev)] += 1;
+      if (!opts.estimate || !source) continue;
+      const e = estimateIndex(source, prev);
+      est.chunks += e.chunks;
+      est.chars += e.chars;
+      if (e.action === "status") est.statusOnly += 1;
     }
+    counts.why = why;
+    if (opts.estimate) counts.estimate = est;
     return counts;
   }
 

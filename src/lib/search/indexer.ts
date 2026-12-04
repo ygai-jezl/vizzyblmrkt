@@ -7,7 +7,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { isFamilyRecord } from "./family";
 import { isSearchFamilyIndexEnabled, isSearchIndexEnabled, isSearchKindIdeaBoardEnabled } from "./flags";
 import { chunkText, contentHash, sourceVersion, toPlainText } from "./text";
-import type { IndexKind, SearchChunkDoc, SearchManifest, SearchSource, SearchStore, StoredSearchKind, StoredSearchManifest } from "./types";
+import type { IndexChange, IndexKind, SearchChunkDoc, SearchManifest, SearchSource, SearchStore, StoredSearchKind, StoredSearchManifest } from "./types";
 import { sourceKeyOf, storedKindsFor } from "./types";
 
 /**
@@ -105,6 +105,17 @@ export function estimateIndex(source: SearchSource, prev: SearchManifest | null)
   if (!pieces.length) return { action: prev ? "remove" : "none", chunks: 0, chars: 0 };
   if (prev && prev.hash === hash && prev.embedded) return { action: (prev.status ?? null) !== (source.status ?? null) ? "status" : "none", chunks: 0, chars: 0 };
   return { action: "embed", chunks: pieces.length, chars: pieces.reduce((n, p) => n + p.text.length + p.title.length, 0) };
+}
+
+/** Which of INDEX_CHANGES a changed record is, given its manifest and its source (null: couldn't be read, or is gone). */
+export function indexChange(source: SearchSource | null, prev: SearchManifest | null): IndexChange {
+  if (!prev) return "no_entry";
+  if (!source) return "other";
+  const { pieces, hash } = piecesOf(source);
+  if (!pieces.length) return "other";
+  if (prev.hash !== hash) return "text";
+  if (!prev.embedded) return "no_vectors";
+  return (prev.status ?? null) !== (source.status ?? null) ? "status" : "version";
 }
 
 /**

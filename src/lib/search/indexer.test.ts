@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubOf } from "./feeders";
-import { estimateIndex, indexInBackground, indexSource, indexSources, removeFromIndex, storedKindOf, storedSourceKey } from "./indexer";
+import { estimateIndex, indexChange, indexInBackground, indexSource, indexSources, removeFromIndex, storedKindOf, storedSourceKey } from "./indexer";
 import { MemorySearchIndex } from "./memoryStore";
 import { sourceVersion } from "./text";
 import type { SearchSource } from "./types";
@@ -358,6 +358,20 @@ describe("the brand map family and statuses (ADR-0025)", () => {
       const { parts: _p, ...plain } = deck;
       expect(sourceVersion(plain)).toBe(stubOf(plain).version);
     });
+  });
+
+  it("says why a changed record would be indexed: no entry, text, status, version, no vectors or other", async () => {
+    const store = new MemorySearchIndex().storeFor(ctxA);
+    const { embed } = fakeEmbed();
+    expect(indexChange(subject, null)).toBe("no_entry");
+    await indexSource(ctxA, subject, { store, embed, granted: true });
+    const m = (await store.getManifest("subject:sub_1"))!;
+    expect(indexChange({ ...subject, body: "Repotting figs in spring" }, m)).toBe("text");
+    expect(indexChange({ ...subject, status: "decided" }, m)).toBe("status");
+    expect(indexChange(subject, m)).toBe("version");
+    expect(indexChange(subject, { ...m, embedded: false })).toBe("no_vectors");
+    expect(indexChange(null, m)).toBe("other");
+    expect(indexChange({ ...subject, title: "", body: "" }, m)).toBe("other");
   });
 
   it("says what --apply would do on a dry run: embed, rewrite the status only, or nothing", async () => {

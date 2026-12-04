@@ -187,6 +187,16 @@ export interface SearchStub {
   load(): Promise<SearchSource | null>;
 }
 
+/**
+ * Why the scheduled check would index a record it found changed, for a dry run's breakdown
+ * (scripts/search-backfill.ts): it has no entry yet; its text changed (embedded again); only its
+ * status moved; only its version did (one manifest write, nothing embedded); it was kept without
+ * vectors (embedded again); or `other`, nothing to index now (it would be removed) or it couldn't
+ * be read. The indexer's indexChange says which.
+ */
+export const INDEX_CHANGES = ["no_entry", "text", "status", "version", "no_vectors", "other"] as const;
+export type IndexChange = (typeof INDEX_CHANGES)[number];
+
 /** One stored chunk (brands/{tenantId}/search_docs/{id}). */
 export interface SearchChunkDoc {
   tenantId: string;

@@ -223,6 +223,31 @@ describe("sweepBrand", () => {
     expect(await store.listManifests()).toEqual([]);
   });
 
+  it("says on a dry run why each changed record would be indexed (4 Dec addendum)", async () => {
+    const store = new MemorySearchIndex().storeFor(ctx);
+    const sub = (ref: string, body: string, status: "proposed" | "decided" = "proposed"): SearchSource => ({ kind: "subject", ref, title: ref, body, status });
+    const t0 = Date.parse("2026-12-04T09:00:00Z");
+    const now = () => new Date(t0);
+    await indexSources(ctx, [sub("same", "a"), sub("text", "old words"), sub("status", "c"), sub("version", "d"), sub("gone", "e")], { store, embed: unitEmbed, now, granted: true });
+    await indexSources(ctx, [sub("novec", "f")], { store, embed: async (items: unknown[]) => items.map(() => null), now, granted: true });
+    // An entry written before write-through kept versions.
+    const { version: _v, ...old } = (await store.getManifest("subject:version"))!;
+    await store.putManifest(old);
+    const read = async () => ({
+      stubs: [
+        ...[sub("same", "a"), sub("text", "new words"), sub("status", "c", "decided"), sub("version", "d"), sub("novec", "f"), sub("new", "g")].map(stubOf),
+        { ...stubOf(sub("gone", "e changed")), load: async () => null },
+      ],
+      complete: new Set<SearchKind>(["subject"]),
+    });
+    unitEmbed.mockClear();
+    const dry = await sweepBrand(ctx, { dryRun: true }, { store, embed: unitEmbed, read, clock: () => t0 + 7 * 3600_000 });
+    expect(dry.changed).toBe(6);
+    expect(dry.why).toEqual({ no_entry: 1, text: 1, status: 1, version: 1, no_vectors: 1, other: 1 });
+    expect(dry.estimate).toBeUndefined();
+    expect(unitEmbed).not.toHaveBeenCalled();
+  });
+
   it("stops at the deadline and carries on next time", async () => {
     const index = new MemorySearchIndex();
     const store = index.storeFor(ctx);

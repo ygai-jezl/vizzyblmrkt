@@ -1,0 +1,363 @@
+import { fetchHtml, mayFetch, robotsFor, type FetchDeps, type Robots } from "@/lib/competitors/fetch";
+import { groupByMeaning, type PointDeps } from "@/lib/competitors/points";
+import { decodeEntities } from "@/lib/competitors/titles";
+import { figureSet, wordingShared, wordsOf } from "@/lib/content/blog/figures";
+import { OLD_SOURCE_YEARS, oldFigureYears } from "@/lib/content/blog/freshness";
+import { htmlToText } from "@/lib/content/create/siteText";
+import { siteOf } from "@/lib/knowledge/site";
+import { brandCanUse } from "@/lib/plans/brandAccess";
+import { embeddingBatch } from "@/lib/plans/meter";
+import { articleIdOfRef } from "@/lib/search/family";
+import { embedForFamily, nearestFamily, type FamilyDeps } from "@/lib/search/familyIndex";
+import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
+import { forTenant } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { ArticleStat } from "@/lib/types/competitor";
+import {
+  BlogPressSchema,
+  MAX_PRESS_SOURCES,
+  type BlogPress,
+  type PressLeftOut,
+  type PressSource,
+} from "@/lib/types/contentPlan";
+import { parsePublisherArticle, type Publisher, type PublisherArticle } from "@/lib/types/publisher";
+import { watchedCompetitorSites, type WatchedCompetitorSite } from "./competitorNames";
+import { isPublisherSourcesEnabled } from "./flags";
+import { isPlatform } from "./platforms";
+import { listPublishers } from "./store";
+
+/**
+ * The press in the article (PUBLISHER_SOURCES_ENABLED): what the publisher articles a brand had read
+ * say on one question, for research to keep on the brief, the writer to cover and cite, and Vizzy to
+ * read.
+ *
+ * 1. Which articles: those near the question in meaning in brand search, under the `publisher` kind,
+ *    named (it is never in the default kinds), at PRESS_SIM, from publishers still watched, read, the
+ *    nearest MAX_PRESS_ARTICLES. Another brand's index and records are never read (forTenant(ctx)).
+ * 2. Their points, grouped by meaning as competitors' are (src/lib/competitors/points.ts), in our
+ *    words with no figures, with the publishers that make each; and their pages.
+ * 3. Sources, always the original. A figure from the publication's own survey, study or data
+ *    (`theirOwn`) is cited to its own article, as its own sentence. A figure it took from a page it
+ *    names is cited to that page, and only once we have read the page (its robots.txt allowing it)
+ *    and found the figure on it: the page's own sentence holding it is the fact. A figure with
+ *    neither is no source. MAX_PRESS_FETCHES pages a look at most.
+ * 4. Never kept: a watched competitor's site, as the original or as the publisher (then nothing from
+ *    that article is used), and a big platform (isPlatform); nor a figure from two or more years ago.
+ *    Each figure left out is kept with why (`leftOut`), so the brief can say it.
+ *
+ * Everything here came from other people's pages: callers fence it as UNTRUSTED DATA.
+ */
+
+/**
+ * How close in meaning an article must be to answer the question: MIN_SIM's brand search value in
+ * src/lib/competitors/planning.ts (0.66, measured with scripts/measure-question-dupes.ts, ADR-0025),
+ * the cut-off competitorArticlesAnswering uses there. Publisher articles are only ever in brand search,
+ * so its value for brand_map_vectors never applies. press.test.ts keeps the two the same.
+ */
+export const PRESS_SIM = 0.66;
+/** Their articles on one question read for what they say, at most. */
+export const MAX_PRESS_ARTICLES = 5;
+/** Pages a publication names fetched in one look, at most, so research stays fast. */
+export const MAX_PRESS_FETCHES = 6;
+/** The look waited on this long at most, by research and by Vizzy's read. */
+export const PRESS_MS = 20_000;
+/** Sources kept from one page, at most: one page should not be the article's only witness. */
+const MAX_PER_PAGE = 2;
+/** Figures left out kept on the brief, at most. */
+const MAX_LEFT_OUT = 12;
+/** Pages fetched side by side. */
+const FETCHES_AT_ONCE = 6;
+/** An address a brief's source may have (its schema's HttpsUrl). */
+const CITABLE_URL = /^https:\/\/[^\s<>"']+$/i;
+
+export interface PressDeps extends FamilyDeps, PointDeps, FetchDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+  /** Whether this brand has publisher articles (tests). */
+  canUse?: (ctx: TenantContext) => Promise<boolean>;
+  /** The competitors the brand watches, by site (tests); null when they can't be read. */
+  competitors?: (ctx: TenantContext) => Promise<WatchedCompetitorSite[] | null>;
+}
+
+/** What the press says, `NO_PRESS` when the look succeeded and there is nothing (or the brand hasn't the feature), null when it couldn't be told. */
+export const NO_PRESS = "none" as const;
+export type PressOutcome = BlogPress | typeof NO_PRESS | null;
+
+/** Whether the look found what the press says (not none, not unknown). */
+export const isPress = (p: PressOutcome | undefined): p is BlogPress => typeof p === "object" && p !== null;
+
+const one = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** A publisher article that answers the question, with its publisher. */
+export interface PressArticle {
+  article: PublisherArticle;
+  publisher: Pick<Publisher, "id" | "name" | "site">;
+}
+
+/**
+ * The publisher articles that answer a question: brand search's `publisher` kind, named, at PRESS_SIM,
+ * nearest first, read and from publishers still watched, MAX_PRESS_ARTICLES at most. Null when
+ * meaning, the index, the publishers or an article couldn't be read, so a failed look is never taken
+ * for "none answer it". No switch or grant is checked here: callers check their own.
+ */
+export async function pressArticlesAnswering(ctx: TenantContext, text: string, deps: PressDeps = {}): Promise<PressArticle[] | null> {
+  // One lookup batch on the meter (embedForFamily's own batch joins it).
+  const [vector] = await embeddingBatch(ctx, "search_lookup", () => embedForFamily(ctx, [text], { query: true }, deps), { db: deps.db }).catch(() => [null]);
+  if (!vector) return null;
+  const hits = await nearestFamily(ctx, ["publisher"], vector, { statuses: ["kept"], limit: MAX_PRESS_ARTICLES * 2, minScore: PRESS_SIM, keep: (h) => articleIdOfRef(h.ref) !== null }, deps).catch(
+    () => null,
+  );
+  if (!hits) return null;
+  if (!hits.length) return [];
+  const publishers = await listPublishers(ctx, { db: deps.db }).catch(() => null);
+  if (!publishers) return null;
+  const watched = new Map(publishers.map((p) => [p.id, p]));
+  const repo = forTenant(ctx, deps.db).publisherArticles;
+  let failed = false;
+  const found = await Promise.all(
+    hits.map(async (h) => {
+      const id = articleIdOfRef(h.ref)!;
+      const publisherId = h.ref.slice(0, h.ref.indexOf("/"));
+      const publisher = watched.get(publisherId);
+      if (!publisher) return null;
+      const raw = await repo.getById(id).catch(() => {
+        failed = true;
+        return null;
+      });
+      const article = raw ? parsePublisherArticle({ ...raw, tenantId: ctx.tenantId }) : null;
+      return article && article.status === "read" && article.publisherId === publisherId ? { article, publisher: { id: publisher.id, name: publisher.name, site: publisher.site } } : null;
+    }),
+  );
+  if (failed) return null;
+  const seen = new Set<string>();
+  return found.filter((f): f is PressArticle => f !== null && !seen.has(f.article.id) && Boolean(seen.add(f.article.id))).slice(0, MAX_PRESS_ARTICLES);
+}
+
+/** A meta tag's content, whichever order its attributes come in (as research reads one). */
+function metaContent(html: string, key: string): string {
+  const k = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m =
+    new RegExp(`<meta[^>]+(?:property|name|itemprop)=["']${k}["'][^>]*\\scontent=(["'])((?:(?!\\1)[^<>])*)\\1`, "i").exec(html) ??
+    new RegExp(`<meta[^>]+content=(["'])((?:(?!\\1)[^<>])*)\\1[^>]*\\s(?:property|name|itemprop)=["']${k}["']`, "i").exec(html);
+  return m?.[2] ? one(decodeEntities(m[2])) : "";
+}
+
+/** An original page's own name, title and the year it says it was published (null when it doesn't). Pure. */
+export function originalMeta(html: string, now = new Date()): { title: string; siteName: string; year: number | null } {
+  const titleTag = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "";
+  const title = (metaContent(html, "og:title") || one(decodeEntities(titleTag))).slice(0, 200);
+  const dated = metaContent(html, "article:published_time") || metaContent(html, "datePublished") || /"datePublished"\s*:\s*"(\d{4}-\d{2}-\d{2})/i.exec(html)?.[1] || "";
+  const y = Number(/^(\d{4})\b/.exec(dated)?.[1]);
+  const year = Number.isInteger(y) && y >= 1990 && y <= now.getUTCFullYear() + 1 ? y : null;
+  return { title, siteName: metaContent(html, "og:site_name").slice(0, 120), year };
+}
+
+/**
+ * The page's own sentence that holds every number of `figure`, the one sharing most of its wording
+ * with `hint` (what the publication said the figure is about); null when no sentence holds it, so
+ * the figure is not on the page. Pure.
+ */
+export function sentenceWith(text: string, figure: string, hint: string): string | null {
+  const wanted = [...figureSet(figure)];
+  if (!wanted.length) return null;
+  const sentences = text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map(one)
+    .filter((s) => s.length >= 12 && s.length <= 600);
+  const holding = sentences.filter((s) => {
+    const have = figureSet(s);
+    return wanted.every((f) => have.has(f));
+  });
+  if (!holding.length) return null;
+  return holding.map((s, i) => ({ s, i, score: wordingShared(hint, wordsOf(s)) })).sort((a, b) => b.score - a.score || a.i - b.i)[0]!.s;
+}
+
+/** What reading an original gave: its text and names, or that it couldn't be read. */
+type Read = { ok: true; url: string; text: string; title: string; siteName: string; year: number | null } | { ok: false };
+
+/**
+ * Read one page a publication names: its robots.txt first (a site we couldn't ask is kept out), then
+ * the page through the shared safe fetch. A page that moved to another site is read there only if
+ * that site's robots.txt allows it too. Never throws.
+ */
+async function readOriginal(url: string, robots: (origin: string) => Promise<Robots>, deps: PressDeps, now: Date): Promise<Read> {
+  try {
+    const origin = new URL(url).origin;
+    if (!mayFetch(await robots(origin), url)) return { ok: false };
+    const got = await fetchHtml(url, deps);
+    if (!got.ok) return { ok: false };
+    const at = got.url || url;
+    const landed = new URL(at).origin;
+    if (landed !== origin && !mayFetch(await robots(landed), at)) return { ok: false };
+    return { ok: true, url: at, text: htmlToText(got.text), ...originalMeta(got.text, now) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
+
+/** A figure the press reported, and the page it would be cited to. */
+interface Candidate {
+  stat: ArticleStat;
+  from: PressArticle;
+  kind: PressSource["kind"];
+  url: string;
+}
+
+/**
+ * What the press says on a question (PUBLISHER_SOURCES_ENABLED and the brand granted publisher
+ * articles). NO_PRESS for a brand without the feature, an empty question, or when no article answers
+ * it; null while off, or when the articles, the index or the competitors' list couldn't be read, so a
+ * caller keeps what it had rather than guess.
+ */
+export async function pressOn(ctx: TenantContext, question: string, deps: PressDeps = {}): Promise<PressOutcome> {
+  if (!isPublisherSourcesEnabled()) return null;
+  if (!(await (deps.canUse ?? ((c) => brandCanUse(c, "publisher_articles")))(ctx).catch(() => false))) return NO_PRESS;
+  const text = one(question).slice(0, 2000);
+  if (!text) return NO_PRESS;
+  // Publisher articles are kept in brand search only with its family on: off, nobody can look.
+  if (!isSearchFamilyIndexEnabled()) return null;
+  const found = await pressArticlesAnswering(ctx, text, deps);
+  if (!found) return null;
+  if (!found.length) return NO_PRESS;
+  const competitors = await (deps.competitors ?? ((c) => watchedCompetitorSites(c, { db: deps.db })))(ctx).catch(() => null);
+  if (!competitors) return null;
+  const now = (deps.now ?? (() => new Date()))();
+  const rival = new Map(competitors.map((c) => [c.site, c.name]));
+  const leftOut: PressLeftOut[] = [];
+
+  // A publisher that is also a competitor's site: nothing from its articles is used.
+  const usable = found.filter((f) => {
+    const site = f.publisher.site || siteOf(f.article.url);
+    const name = rival.get(site);
+    if (name) leftOut.push({ figure: "", via: f.publisher.name.slice(0, 120), url: f.article.url.slice(0, 2000), domain: hostOf(f.article.url) || site, reason: "competitor_publisher", name: name.slice(0, 120) });
+    return !name;
+  });
+
+  const points = await groupByMeaning(
+    ctx,
+    usable.flatMap((f) => f.article.points.map((p) => ({ text: p, by: f.publisher.name }))),
+    deps,
+  ).catch(() => []);
+  const pages = usable.map((f) => ({ title: one(f.article.title).slice(0, 300), publisher: f.publisher.name.slice(0, 120), publishedAt: f.article.publishedAt, url: f.article.url.slice(0, 2000) }));
+
+  // Each figure once, the nearest article's first; a figure with neither its own research nor a page named is no source.
+  const candidates: Candidate[] = [];
+  const keys = new Set<string>();
+  for (const f of usable) {
+    for (const stat of f.article.stats) {
+      const url = stat.theirOwn ? f.article.url : (stat.source?.url ?? "");
+      if (!url) continue;
+      const key = `${url}|${[...figureSet(stat.figure)].sort().join(",")}`;
+      if (keys.has(key)) continue;
+      keys.add(key);
+      candidates.push({ stat, from: f, kind: stat.theirOwn ? "their_own" : "named", url });
+    }
+  }
+  const left = (c: Candidate, reason: PressLeftOut["reason"], extra: Partial<PressLeftOut> = {}) => {
+    leftOut.push({ figure: c.stat.figure.slice(0, 40), via: c.from.publisher.name.slice(0, 120), url: c.url.slice(0, 2000), domain: hostOf(c.url).slice(0, 253), reason, name: "", ...extra });
+  };
+  /** A page that may never be cited (a competitor's or a platform's), left out with why. */
+  const refused = (c: Candidate, url: string): boolean => {
+    const site = siteOf(url);
+    const name = rival.get(site);
+    if (name) left(c, "competitor", { name: name.slice(0, 120), domain: hostOf(url).slice(0, 253), url: url.slice(0, 2000) });
+    else if (isPlatform(site)) left(c, "platform", { domain: hostOf(url).slice(0, 253), url: url.slice(0, 2000) });
+    return Boolean(name) || isPlatform(site);
+  };
+
+  // The pages named, read once each, MAX_PRESS_FETCHES at most; the rest are left out as not checked.
+  const allowed = candidates.filter((c) => !refused(c, c.url));
+  const toRead = [...new Set(allowed.filter((c) => c.kind === "named" && c.url.startsWith("https://")).map((c) => c.url))].slice(0, MAX_PRESS_FETCHES);
+  const robotsAt = new Map<string, Promise<Robots>>();
+  const robots = (origin: string) => {
+    if (!robotsAt.has(origin)) robotsAt.set(origin, robotsFor(origin, deps));
+    return robotsAt.get(origin)!;
+  };
+  const reads = new Map<string, Read>();
+  for (let i = 0; i < toRead.length; i += FETCHES_AT_ONCE) {
+    const batch = toRead.slice(i, i + FETCHES_AT_ONCE);
+    const got = await Promise.all(batch.map((url) => readOriginal(url, robots, deps, now)));
+    batch.forEach((url, j) => reads.set(url, got[j]!));
+  }
+
+  const sources: PressSource[] = [];
+  const perPage = new Map<string, number>();
+  const oldYear = now.getUTCFullYear() - OLD_SOURCE_YEARS;
+  for (const c of allowed) {
+    if (sources.length >= MAX_PRESS_SOURCES) break;
+    let source: PressSource;
+    if (c.kind === "their_own") {
+      if (!c.url.startsWith("https://")) {
+        left(c, "not_read");
+        continue;
+      }
+      const fact = one(c.stat.quote) || one(`${c.stat.figure} ${c.stat.about}`);
+      const year = Number((c.from.article.publishedAt ?? c.from.article.day).slice(0, 4));
+      source = {
+        url: c.url.slice(0, 2000),
+        title: one(c.from.article.title).slice(0, 200),
+        publisher: c.from.publisher.name.slice(0, 120),
+        year: Number.isInteger(year) && year >= 1990 && year <= 2100 ? year : null,
+        fact: fact.slice(0, 600),
+        figure: c.stat.figure.slice(0, 40),
+        kind: "their_own",
+        via: { publisher: c.from.publisher.name.slice(0, 120), title: one(c.from.article.title).slice(0, 300), url: c.from.article.url.slice(0, 2000) },
+      };
+    } else {
+      const read = reads.get(c.url);
+      if (!read) {
+        left(c, c.url.startsWith("https://") ? "not_checked" : "not_read");
+        continue;
+      }
+      if (!read.ok) {
+        left(c, "not_read");
+        continue;
+      }
+      // Moved to another site: that site may never be cited either.
+      if (siteOf(read.url) !== siteOf(c.url) && refused(c, read.url)) continue;
+      const sentence = sentenceWith(read.text, c.stat.figure, `${c.stat.about} ${c.stat.quote}`);
+      if (!sentence) {
+        left(c, "not_on_page");
+        continue;
+      }
+      source = {
+        url: read.url.slice(0, 2000),
+        title: (read.title || hostOf(read.url)).slice(0, 200),
+        publisher: (read.siteName || hostOf(read.url)).slice(0, 120),
+        year: read.year,
+        fact: sentence.slice(0, 600),
+        figure: c.stat.figure.slice(0, 40),
+        kind: "named",
+        via: { publisher: c.from.publisher.name.slice(0, 120), title: one(c.from.article.title).slice(0, 300), url: c.from.article.url.slice(0, 2000) },
+      };
+    }
+    // Two or more years old never reaches the writer, as research's own facts (withoutOldFacts).
+    if ((source.year !== null && source.year <= oldYear) || oldFigureYears(source.fact, now).length) {
+      left(c, "old");
+      continue;
+    }
+    // Only an address the brief can hold (an https URL with nothing a page could break out of).
+    if (!CITABLE_URL.test(source.url)) continue;
+    const used = perPage.get(source.url) ?? 0;
+    if (used >= MAX_PER_PAGE) continue;
+    perPage.set(source.url, used + 1);
+    sources.push(source);
+  }
+
+  const press = BlogPressSchema.safeParse({
+    points: points.slice(0, 12).map((p) => ({ text: p.text.slice(0, 160), by: p.by.slice(0, 5).map((b) => b.slice(0, 120)) })),
+    pages: pages.slice(0, 5),
+    sources,
+    leftOut: leftOut.slice(0, MAX_LEFT_OUT),
+    at: now.toISOString(),
+  });
+  return press.success ? press.data : null;
+}

@@ -913,22 +913,54 @@ export async function countWorkTasks(organisationId: string, stores: WorkStores 
 }
 
 /**
+ * The fields listWorkLog reads from a row: every field a log row has but the weekly retro's entry
+ * body (`retro`, learning loops step 6), which a year of the Log's reads would otherwise load once
+ * a week each. A retro row comes back as its base fields and kind, and parses as one with no body;
+ * only a read by id loads it. src/lib/tenant/work.test.ts fails when a row field other than `retro`
+ * is missing here, so a new field is never left out of the Log.
+ */
+export const WORK_LOG_LEAN_FIELDS = [
+  ORG_FIELD,
+  "brandId",
+  "region",
+  "day",
+  "at",
+  "source",
+  "kind",
+  "taskId",
+  "workstream",
+  "state",
+  "note",
+  "links",
+  "sessionId",
+  "field",
+  "before",
+  "after",
+  "check",
+  "decision",
+  "moment",
+  "detail",
+] as const;
+
+/**
  * The organisation's log between two times, newest first, in every region (organisationId, at
  * desc), up to `limit` in each, with the regions that didn't answer and those that gave `limit`
- * rows (`full`: older rows there weren't read). Brand view filters by brand in memory.
+ * rows (`full`: older rows there weren't read). Brand view filters by brand in memory. Lean: the
+ * rows come back with WORK_LOG_LEAN_FIELDS only, so a retro row has no body.
  */
 export async function listWorkLog(organisationId: string, opts: { from: string; to: string; limit?: number }, stores: WorkStores = {}): Promise<WorkRead<WorkLogRow>> {
   if (!organisationId) return { rows: [], unanswered: [], unreadable: 0, full: [] };
   const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? 2000)), 5000);
   const r = await acrossRegions(async (region) => {
-    const snap = await regionStore(region, stores)
+    let q: QueryLike = regionStore(region, stores)
       .collection(WORK_LOG)
       .where(ORG_FIELD, "==", organisationId)
       .where("at", ">=", opts.from)
       .where("at", "<", opts.to)
       .orderBy("at", "desc")
-      .limit(limit)
-      .get();
+      .limit(limit);
+    if (q.select) q = q.select(...WORK_LOG_LEAN_FIELDS);
+    const snap = await q.get();
     return {
       ...logRowsOf(
         organisationId,

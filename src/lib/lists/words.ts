@@ -113,6 +113,7 @@ export const LIST_WORDS = {
   save: "Save",
   saved: "Saved.",
   cancel: "Cancel",
+  done: "Done",
   vizzySuggests: "Vizzy suggests",
   suggestionLine: (to: string, list: string, from: string) => `Move to ${to} in ${list}, from ${from}.`,
   suggestionDone: (to: string, list: string) => `Moved to ${to} in ${list}, as Vizzy suggested.`,
@@ -227,6 +228,8 @@ export function addedText(object: RecordFieldObject, added: number, already: num
 
 export const LIST_TIMELINE = {
   added: (list: string, stage: string) => `Added to ${list} at ${stage}`,
+  /** An Undo of a removal (record.list_added with how "undo"). */
+  broughtBack: (list: string, stage: string) => `Brought back to ${list} at ${stage}`,
   moved: (stage: string, list: string) => `Moved to ${stage} in ${list}`,
   removed: (list: string) => `Removed from ${list}`,
   valueSet: (field: string, list: string) => `${field} set in ${list}`,

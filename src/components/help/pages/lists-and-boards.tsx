@@ -143,7 +143,8 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
           it says &quot;{LIST_WORDS.saveViewFirst}&quot;
         </li>
         <li>
-          On a person&apos;s or a company&apos;s page, press <strong>{LIST_WORDS.addToList}</strong> under In lists.
+          On a person&apos;s or a company&apos;s page, under In lists, pick the list in <strong>{LIST_WORDS.addToList}</strong> and its
+          stage, then press <strong>{LIST_WORDS.addToListShort}</strong>.
         </li>
         <li>
           New person has a <strong>{LIST_WORDS.listLabel}</strong> to pick, so someone you add by hand joins a list at once.

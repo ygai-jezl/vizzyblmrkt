@@ -129,3 +129,15 @@ describe("the Lists tab with every list archived", () => {
     expect(emptyLine(1)).toBe(LIST_WORDS.emptyAllArchived);
   });
 });
+
+describe("the Add to list dialog once it has added", () => {
+  it("shows Done alone, with no Add to list to press again", async () => {
+    const { PickButtons } = await import("./PickListDialog");
+    const before = renderToStaticMarkup(createElement(PickButtons, { done: false, canAdd: true, onClose: () => {}, onAdd: () => {} }));
+    expect(before).toContain(LIST_WORDS.addToListShort);
+    expect(before).toContain(LIST_WORDS.cancel);
+    const after = renderToStaticMarkup(createElement(PickButtons, { done: true, canAdd: true, onClose: () => {}, onAdd: () => {} }));
+    expect(after).toContain(`>${LIST_WORDS.done}</button>`);
+    expect(after).not.toContain(LIST_WORDS.addToListShort);
+  });
+});

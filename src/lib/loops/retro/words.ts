@@ -450,6 +450,18 @@ export function followWhat(key: string, stepLabel: (step: string) => string): st
 
 const CALL_WORDS: Record<Exclude<RetroCall, "not_on_yet" | "too_few">, string> = { better: "Better", same: "Same", worse: "Worse" };
 
+/** Whether a follow up's key counts a share (lost stamps, brands not visited) rather than organisations. */
+export const isShareKey = (key: string): boolean => /^(?:stamps_lost|lane_behind)(?::|$)/.test(key);
+
+/**
+ * Which way a follow up moved, before "than" or "as when it suggested this": "fewer organisations
+ * stuck at Stamped", "about as many ...", or for a share "a smaller share of saves that lost their stamp".
+ */
+export function followWay(call: Exclude<RetroCall, "not_on_yet" | "too_few">, what: string, share: boolean): string {
+  if (share) return call === "better" ? `a smaller share of ${what} than` : call === "worse" ? `a larger share of ${what} than` : `about the same share of ${what} as`;
+  return call === "better" ? `fewer ${what} than` : call === "worse" ? `more ${what} than` : `about as many ${what} as`;
+}
+
 /** A kept value as a person reads it: a count, a share, or "fewer than 10". */
 export function valueWords(v: RetroValue | null): string {
   if (v === null) return "not read";
@@ -476,12 +488,18 @@ export function checkLineWords(fu: RetroFollowUp, what: string): string {
     if (fu.call === "too_few" || !fu.call) return `${head} ${tooFewMergesWords()}`;
     return `${head} It reads it ${CALL_WORDS[fu.call]}.`;
   }
+  const share = isShareKey(fu.key);
   const counted = fu.was !== null && fu.now !== null && fu.was !== "fewer_than_10" && fu.now !== "fewer_than_10";
+  if (counted && share) return `The weekly retro read the share of ${what} at ${valueWords(fu.now)} now, against ${valueWords(fu.was)} when it suggested this.`;
   if (counted) return `The weekly retro counted ${valueWords(fu.now)} ${what} now, against ${valueWords(fu.was)} when it suggested this.`;
   if (!fu.call || fu.call === "too_few") return "The weekly retro reads it once a week has closed since it was done.";
   const both = fu.was === "fewer_than_10" && fu.now === "fewer_than_10";
-  const way = fu.call === "better" ? "fewer" : fu.call === "worse" ? "more" : "as many";
-  return `The weekly retro reads it ${CALL_WORDS[fu.call]}: ${way} ${what} than when it suggested this. ${both ? "Both counts are under 10, so they show only in the Loops section." : "A count is under 10, so the counts show only in the Loops section."}`;
+  const floor = share
+    ? "Fewer than 10 organisations are behind it, so the shares show only in the Loops section."
+    : both
+      ? "Both counts are under 10, so they show only in the Loops section."
+      : "A count is under 10, so the counts show only in the Loops section.";
+  return `The weekly retro reads it ${CALL_WORDS[fu.call]}: ${followWay(fu.call, what, share)} when it suggested this. ${floor}`;
 }
 
 /** How a follow up's line starts: "#97 Title (from the retro of 5 Apr, done 19 Apr, on for users 21 Apr)". */
@@ -497,9 +515,9 @@ export const FOLLOW_WORDS = {
   notOnYet: "not on for users yet. The retro reads it once it is.",
   doneWin: "Done is the win, so it has no check. It shows here only.",
   noWeekYet: "no week has closed since it was done yet, so the retro reads it next week.",
-  counted: (what: string, was: string, now: string) => `${what} ${was}, now ${now}.`,
-  floored: (what: string, call: Exclude<RetroCall, "not_on_yet" | "too_few">, both: boolean) =>
-    `${both ? `fewer than 10 ${what} then and now` : `${what} under 10 then or now`}; the retro reads it ${CALL_WORDS[call]}. ${RETRO_COPY.loopsHasCounts}`,
+  counted: (what: string, was: string, now: string, share = false) => `${share ? `the share of ${what}` : what} ${was}, now ${now}.`,
+  floored: (what: string, call: Exclude<RetroCall, "not_on_yet" | "too_few">, both: boolean, share = false) =>
+    `${share ? `the share of ${what}, fewer than 10 organisations behind it` : both ? `fewer than 10 ${what} then and now` : `${what} under 10 then or now`}; the retro reads it ${CALL_WORDS[call]}. ${RETRO_COPY.loopsHasCounts}`,
   process: (name: string, before: { hits: number; n: number }, after: { hits: number; n: number }, call: RetroCall | undefined) =>
     `merges with ${checkWords(name)} failing, ${tallyWords(before)} in the 4 weeks before, ${tallyWords(after)} since. ${!call || call === "too_few" ? tooFewMergesWords() : `The retro reads it ${CALL_WORDS[call as keyof typeof CALL_WORDS]}.`}`,
   heldOff: (ref: number, state: "on" | "dropped" | "held") => (state === "on" ? `#${ref} is on for users now.` : state === "dropped" ? `#${ref} was dropped.` : `#${ref} is still held off.`),

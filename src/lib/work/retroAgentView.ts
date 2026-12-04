@@ -7,7 +7,9 @@ import {
   declineShareWords,
   editedTitleWords,
   entryTitle,
+  followWay,
   followWhat,
+  isShareKey,
   readCaseWords,
   readLineWords,
   regionMissingWords,
@@ -164,11 +166,11 @@ export function fleetFreeFollowWords(fu: Pick<RetroFollowUp, "ref" | "key" | "ca
     case "not_on_yet":
       return `#${fu.ref} is done, not on for users yet. The retro reads it once it is.`;
     case "better":
-      return `#${fu.ref} reads Better: fewer ${what} than when the retro suggested it. ${RETRO_COPY.loopsHasCounts}`;
+      return `#${fu.ref} reads Better: ${followWay("better", what, isShareKey(fu.key))} when the retro suggested it. ${RETRO_COPY.loopsHasCounts}`;
     case "worse":
-      return `#${fu.ref} reads Worse: more ${what} than when the retro suggested it. ${RETRO_COPY.loopsHasCounts}`;
+      return `#${fu.ref} reads Worse: ${followWay("worse", what, isShareKey(fu.key))} when the retro suggested it. ${RETRO_COPY.loopsHasCounts}`;
     case "same":
-      return `#${fu.ref} reads Same: about as many ${what} as when the retro suggested it. ${RETRO_COPY.loopsHasCounts}`;
+      return `#${fu.ref} reads Same: ${followWay("same", what, isShareKey(fu.key))} when the retro suggested it. ${RETRO_COPY.loopsHasCounts}`;
     case "too_few":
       return `#${fu.ref} has no reading yet: no week has closed since it was done.`;
     default:

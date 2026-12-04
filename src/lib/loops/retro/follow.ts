@@ -192,7 +192,7 @@ export function followUp(i: FollowInput): RetroFollowUp | null {
   const call = callOf(kind, wasRaw, nowRaw);
   const what = followWhat(i.card.key, (s) => RETRO_STEP_WORDS[s] ?? s);
   const shown = was !== null && now !== null && was !== "fewer_than_10" && now !== "fewer_than_10";
-  const reading = shown ? FOLLOW_WORDS.counted(what, valueWords(was), valueWords(now)) : FOLLOW_WORDS.floored(what, call, was === "fewer_than_10" && now === "fewer_than_10");
+  const reading = shown ? FOLLOW_WORDS.counted(what, valueWords(was), valueWords(now), isShare(kind)) : FOLLOW_WORDS.floored(what, call, was === "fewer_than_10" && now === "fewer_than_10", isShare(kind));
   return make({ was, now, call }, reading);
 }
 

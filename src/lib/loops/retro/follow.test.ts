@@ -63,6 +63,32 @@ describe("a follow up of a count across brands", () => {
     expect(mixed.words).not.toMatch(/\b4\b/);
   });
 
+  it("says a Same reading as many as, and a share as a share, on the check line and in the entry", () => {
+    const same = followUp(input("plan_stall", { fleet: { cells: CELLS, rows: rows(6, 6) } }))!;
+    expect(checkLineWords(same, followWhat(same.key, (s) => RETRO_STEP_WORDS[s] ?? s))).toBe(
+      "The weekly retro reads it Same: about as many organisations stuck at Stamped as when it suggested this. Both counts are under 10, so they show only in the Loops section.",
+    );
+    const STAMPS = "stamps_lost:post_image";
+    const stampCells = [{ id: "fh:post_image:2027-W14", cell: "cov.stamped" }, { id: "fh:post_image:2027-W14", cell: "cov.unstamped" }, { id: "fh:post_image:2027-W14", cell: "cov.lost" }];
+    const stampRows = (orgs: number, lostThen: number, lostNow: number) =>
+      new Map<string, unknown>([
+        ["fh:post_image:2027-W14", { cov: { stamped: 100 - lostThen, unstamped: 0, lost: lostThen, orgs } }],
+        [`fh:post_image:${WEEK}`, { cov: { stamped: 100 - lostNow, unstamped: 0, lost: lostNow, orgs } }],
+      ]);
+    const what = followWhat(STAMPS, (s) => s);
+    const counted = followUp(input("stamps_lost", { card: { key: STAMPS, signal: "stamps_lost", week: "2027-W14" }, fleet: { cells: stampCells, rows: stampRows(31, 5, 3) } }))!;
+    expect(counted).toMatchObject({ was: { share: 0.05 }, now: { share: 0.03 }, call: "same" });
+    expect(counted.words).toMatch(/: the share of saves that lost their stamp 5%, now 3%\.$/);
+    expect(checkLineWords(counted, what)).toBe("The weekly retro read the share of saves that lost their stamp at 3% now, against 5% when it suggested this.");
+    const floored = followUp(input("stamps_lost", { card: { key: STAMPS, signal: "stamps_lost", week: "2027-W14" }, fleet: { cells: stampCells, rows: stampRows(6, 20, 5) } }))!;
+    expect(floored).toMatchObject({ was: null, now: null, call: "better" });
+    expect(floored.words).toMatch(/: the share of saves that lost their stamp, fewer than 10 organisations behind it; the retro reads it Better\. Open the Loops section for the counts\.$/);
+    expect(checkLineWords(floored, what)).toBe(
+      "The weekly retro reads it Better: a smaller share of saves that lost their stamp than when it suggested this. Fewer than 10 organisations are behind it, so the shares show only in the Loops section.",
+    );
+    for (const fu of [same, counted, floored]) expect(house(`${fu.words} ${checkLineWords(fu, followWhat(fu.key, (s) => s))}`)).toEqual([]);
+  });
+
   it("gives no reading until a week that starts on or after lookStart has closed, nor while it isn't on for users", () => {
     const early = followUp(input("plan_stall", { lookStart: "2027-05-18T09:00:00.000Z" }))!;
     expect(early).toMatchObject({ from: "2027-05-18", call: "too_few", was: null, now: null });

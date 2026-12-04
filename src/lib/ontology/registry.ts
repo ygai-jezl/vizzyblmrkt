@@ -1046,17 +1046,20 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "content_plan",
     name: "Content",
     description:
-      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers.",
+      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). Public pages and names, never a person.",
     place: "content",
     status: "built",
-    madeBy: ["blog_research", "autopilot_research", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation", "competitor_points"],
+    madeBy: ["blog_research", "autopilot_research", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation", "competitor_points", "press_sources"],
     home: "brand",
     personal: "none",
     stores: [
       side("content_plans", WORKSPACE_CONTENT, { path: "workspaces/{workspaceId}/content_plans" }),
       regional("translations", "an article in other languages, with its draft, approved words, address and live check"),
     ],
-    links: [{ to: "workspace", via: "workspaceId", many: false }],
+    links: [
+      { to: "workspace", via: "workspaceId", many: false },
+      { to: "publisher", via: "the press on an article's brief (PUBLISHER_SOURCES_ENABLED)", many: true },
+    ],
     events: [],
     erase: { paths: [brandPath("deleteContentPlan", WORKSPACE_CONTENT), brandPath("removePlanPage", "src/lib/content/blog/pageActions.ts")] },
     export: { none: NOT_PERSONAL },

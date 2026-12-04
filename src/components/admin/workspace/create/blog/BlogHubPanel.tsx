@@ -126,7 +126,7 @@ export function BlogHubReview({
         />
       ) : null}
 
-      <CitableChecklist markdown={node.body} brief={controls.brief} meta={node.blog} pageUrl={controls.pageUrl} map={controls.map ?? null} />
+      <CitableChecklist markdown={node.body} brief={controls.brief} meta={node.blog} pageUrl={controls.pageUrl} map={controls.map ?? null} press={Boolean(controls.press)} />
 
       {controls.hero ? <BlogHeroCard node={node} controls={controls.hero} disabled={disabled} /> : null}
 

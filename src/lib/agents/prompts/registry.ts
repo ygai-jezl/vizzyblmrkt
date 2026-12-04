@@ -464,7 +464,7 @@ QUESTIONS BUYERS ASK NEXT — give each a section, in the order a buyer would as
 [[questions]]
 
 [[buyer_context]]
-[[entities]][[brand_map]][[competitors]]
+[[entities]][[brand_map]][[competitors]][[press]]
 [[knowledge_context]]
 [[proof_assets]]
 
@@ -547,7 +547,7 @@ QUESTIONS A READER ASKS NEXT, on the way to acting on the answer. Use the ones t
 [[questions]]
 
 [[buyer_context]]
-[[entities]][[brand_map]][[competitors]]
+[[entities]][[brand_map]][[competitors]][[press]]
 [[knowledge_context]]
 [[proof_assets]]
 [[seen]]

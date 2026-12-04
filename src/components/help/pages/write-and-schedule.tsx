@@ -17,6 +17,9 @@ import { isAutopilotEnabled } from "@/lib/autopilot/flags";
 import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
+import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
+import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
+import { MAX_PRESS_LEFT_OUT, MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES } from "@/lib/types/contentPlan";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
@@ -138,6 +141,23 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           says how many of their points the article covers, such as <strong>You cover 6 of 8 of their points</strong>, with ✓
           beside each point covered and ○ beside each one missing. An article of theirs read before we kept points shows its
           headings instead, for you only: the writer never sees them.
+        </P>
+      ) : null}
+      {isPublisherSourcesEnabled() ? (
+        <P>
+          When your brand reads the articles of the publishers it watches (<Open href="/help/your-brand#publishers">Your brand</Open>),
+          a blog article&apos;s brief has a <strong>{PRESS_TITLE}</strong> section after research. It lists the points their
+          articles on its question make, in our own words, with who makes each, and their articles, with links. Under{" "}
+          <strong>{PRESS_SOURCES_TITLE}</strong> are the figures your article may use, each cited to its original: the
+          publication&apos;s own research, or the page it took the figure from once we read that page and found the figure on it,
+          marked <strong>{READ_FIGURE_FOUND}</strong>. The writer covers the points that matter to your reader in its own words
+          and cites only those sources, with their links. A figure whose original is a competitor or a big platform, one that
+          names a competitor as the research behind it, or one that isn&apos;t on the page it came from, is listed under <strong>{PRESS_LEFT_OUT_TITLE}</strong> with why, such as{" "}
+          <strong>{leftOutLine({ figure: "20%", via: "Runners Weekly", domain: "heelclinic.example", reason: "competitor", name: "Heel Clinic" })}</strong>{" "}
+          So is a figure the article doesn&apos;t need: once it has {MAX_PRESS_SOURCES} sources from the press, or {MAX_PRESS_PER_PAGE} from
+          one page. Past {MAX_PRESS_LEFT_OUT} figures, the list says how many more, such as <strong>{leftOutMoreLine(3)}</strong>{" "}
+          After each draft the section says how many of the press&apos;s points the article covers, such as{" "}
+          <strong>{pressBadge(5, 4, "checked")}</strong>, with ✓ and ○ beside each point.
         </P>
       ) : null}
       {isApprovedExamplesEnabled() ? (

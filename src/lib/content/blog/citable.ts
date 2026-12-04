@@ -88,6 +88,9 @@ export interface CitableContext {
   /** Add the hero image item (BLOG_HERO_ENABLED; the inspector only). A warning at most,
    *  never a rewrite, and outside the score, which is about the copy. */
   heroCheck?: boolean;
+  /** The press's sources count as the brief's checked sources (PUBLISHER_SOURCES_ENABLED, the brand
+   *  granted): the server's answer, passed down, as the browser can't read the switch. */
+  press?: boolean;
 }
 
 /**
@@ -276,7 +279,7 @@ export function evaluateCitable(markdown: string, context: CitableContext = {}):
 
   // Which links go where: the brand's own pages, a cited third party, or neither.
   const own = ownHosts(brief, [context.pageUrl]);
-  const sourceHosts = new Set(usableSources(brief).map((s) => hostOf(s.url)));
+  const sourceHosts = new Set(usableSources(brief, { press: context.press }).map((s) => hostOf(s.url)));
   const convert = new Set(brief.links.filter((l) => l.intent === "convert").map((l) => normalizeUrl(l.url)));
   const hrefs = [...new Set(o.links.map((l) => normalizeUrl(l.href)).filter(Boolean))];
   const internal = hrefs.filter((h) => own.has(hostOf(h)));

@@ -69,6 +69,7 @@ export const RULE_DECISIONS = {
   paste_columns: { label: "Pasted columns read as fields", file: "src/lib/crm/paste/columns.ts" },
   list_templates: { label: "Starting stages and fields for a new list", file: "src/lib/lists/templates.ts" },
   publisher_suggest: { label: "Suggested publishers", file: "src/lib/publishers/suggest.ts" },
+  press_sources: { label: "Press figures an article may cite", file: "src/lib/publishers/press.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -351,6 +352,7 @@ export const LOOPS = {
   paste_columns: none("Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row."),
   list_templates: none("A new list starts from the same stages and fields for every brand, and the team changes them in List settings, so it is a starting point rather than a choice YouGrow keeps making."),
   publisher_suggest: own("press_signals", "A site your team dismissed from Suggested publishers is kept with the newest 50 and never suggested again, and one it watches is never suggested."),
+  press_sources: none("A figure the press reported is kept only when its original states it, the publication's own research or a page we read with the figure on it, a fact anyone can check there, so there is no taste in it."),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),

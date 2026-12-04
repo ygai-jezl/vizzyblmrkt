@@ -141,6 +141,7 @@ export function ContentCanvas({
   seenRestOn = false,
   theirCoverageOn = false,
   theirPointsOn = false,
+  pressOn = false,
 }: {
   workspaceId: string;
   initial: ContentPlan;
@@ -185,6 +186,8 @@ export function ContentCanvas({
   theirCoverageOn?: boolean;
   /** Keep up with them (REFRESH_THEIR_POINTS_ENABLED and both grants): the Freshness card shows a competitor's new points. */
   theirPointsOn?: boolean;
+  /** What the press says on a blog article's question (PUBLISHER_SOURCES_ENABLED, the brand granted publisher articles). */
+  pressOn?: boolean;
 }) {
   // React Flow has its own theming; follow the admin theme switch (System = OS).
   const colorMode = useAdminColorMode();
@@ -1163,6 +1166,7 @@ export function ContentCanvas({
           ...(seenOn && seenQuestionsOn ? { answers: { save: answers.save, done: answers.done, state: answers.state } } : {}),
           ...(seenOn && seenQuestionsOn && seenRestOn ? { seenRest: true } : {}),
           ...(theirCoverageOn ? { theirCoverage: { checked: selectedCn.blog?.theirPoints ?? null } } : {}),
+          ...(pressOn ? { press: { checked: selectedCn.blog?.pressPoints ?? null } } : {}),
           ...(heroOn
             ? {
                 hero: {
@@ -1365,7 +1369,7 @@ export function ContentCanvas({
             checks={
               citableBlog && isBlog
                 ? (markdown) => (
-                    <CitableChecklist markdown={markdown} brief={blogBrief} meta={editNode.blog} pageUrl={pageUrl} map={brandMap ?? null} />
+                    <CitableChecklist markdown={markdown} brief={blogBrief} meta={editNode.blog} pageUrl={pageUrl} map={brandMap ?? null} press={pressOn} />
                   )
                 : undefined
             }

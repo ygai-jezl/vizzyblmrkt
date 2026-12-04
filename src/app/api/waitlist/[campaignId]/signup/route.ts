@@ -140,6 +140,8 @@ export async function POST(
         firstName: result.signup.firstName,
         verifyUrl,
         locale: visitorLocale,
+        // A link only list confirms a subscription, never a place on a waitlist.
+        ...(campaign.linkOnly ? { kind: "newsletter" as const } : {}),
       };
       // With EMAIL_STYLE_TRANSACTIONAL_ENABLED, the Email style's colour header, button colour
       // and card. A styled render that throws sends today's plain email instead: a throw here
@@ -241,6 +243,21 @@ export async function POST(
     await recordSignupContact(ctx, campaign, result.signup);
   } catch (err) {
     console.warn(`[crm] contact upsert on signup failed for ${campaign.id}:`, err);
+  }
+
+  // A link only list (an updates list, RAISE_UPDATES_ENABLED) says only whether to check email:
+  // never how many joined, a position or a referral link.
+  if (campaign.linkOnly) {
+    return NextResponse.json(
+      {
+        alreadyJoined: result.alreadyJoined,
+        needsVerification: result.signup.status === "unverified",
+        ...(process.env.FIRESTORE_EMULATOR_HOST && result.signup.verificationToken
+          ? { _devVerificationToken: result.signup.verificationToken }
+          : {}),
+      },
+      { status: result.alreadyJoined ? 200 : 201 },
+    );
   }
 
   // Gamified payoff: the verified user's live position + a ready-to-share message

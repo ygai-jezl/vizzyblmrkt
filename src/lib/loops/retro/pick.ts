@@ -294,6 +294,11 @@ export interface PickInput {
   lastRested?: ReadonlyMap<RetroCardSignal, string>;
   /** Picks kept before a cut off run wrote its cards: reused only for the same organisation and week. */
   pending?: { organisationId: string; week: string; picks: readonly RetroPick[] } | null;
+  /**
+   * The round each key's next card takes at least: past the ids another organisation's cards hold
+   * in the home brand (made before the brand moved), which are never this organisation's cards.
+   */
+  floors?: ReadonlyMap<string, number>;
 }
 
 /** A signal and its line's state this week. */
@@ -378,7 +383,7 @@ export function pickWeek(input: PickInput): PickResult {
     if (h?.hold) states.set(s, HOLD_STATE[h.hold]);
     else if (rested.has(kind)) states.set(s, "resting");
     else if (!pending && picks.length < slots && !families.has(RETRO_CARD_SIGNALS[kind].family)) {
-      const round = h?.next ?? 0;
+      const round = Math.max(h?.next ?? 0, input.floors?.get(s.key) ?? 0);
       if (round >= RETRO_MAX_ROUNDS) {
         states.set(s, "dismissed");
         continue;

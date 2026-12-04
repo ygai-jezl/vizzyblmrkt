@@ -295,6 +295,9 @@ describe("the pick", () => {
     expect(roundOf("work_task.suggest|x|r1")).toBeNull();
     expect(roundForAction(HOME, work1.key, retroActionId(HOME, work1.key, 4))).toBe(4);
     expect(roundForAction(HOME, work1.key, `aa_${"0".repeat(40)}` as AgentActionId)).toBeNull();
+    // A round another organisation's card holds in the home brand is passed over: the floor, or the next round if later.
+    expect(pickWeek(input({ signals: [work1], floors: new Map([[work1.key, 2]]) })).picks.map((p) => p.actionId)).toEqual([retroActionId(HOME, work1.key, 2)]);
+    expect(pickWeek(input({ signals: [work1], cards: [card("read_worse", work1.key, "2027-W15", { round: 3 })], floors: new Map([[work1.key, 2]]) })).picks.map((p) => p.actionId)).toEqual([retroActionId(HOME, work1.key, 4)]);
   });
 
   it("reads each earlier card's outcome, and the declined share over 8 weeks", () => {

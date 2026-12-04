@@ -5,6 +5,7 @@ import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/w
 import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
 import type { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Region } from "@/lib/types/tenant";
+import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
 import { FERNHILL, makeWorld, PRIYA, type World } from "@/lib/work/testing/world";
 import { MeasureSchema, type WorkLogRowOf, type WorkTask } from "@/lib/work/types";
 import { retroActionId } from "./pick";
@@ -517,6 +518,47 @@ describe("the home", () => {
     expect(await run()).toMatchObject({ outcome: "written", week: "2026-W48" });
     const next = w.eu.raw(WORK_LOG, retroRowId(ORG, "2026-W48")) as { retro: { watching: Array<{ taskId: string }> } };
     expect(next.retro.watching.map((x) => x.taskId)).toEqual([watched]);
+  });
+
+  it("moved to another organisation and picked again: the old organisation's cards hold nothing there, and a key takes the next free round", async () => {
+    // acme/app's unit tests check fails on 3 merges into main in each week read.
+    const readSourceRepo: ReadSourceRepo = async (input) => {
+      const at = new Date(Date.parse(input.window.from) + 2 * 86_400_000).toISOString();
+      const merges = [501, 502, 503].map((n) => ({ number: n, title: `Change ${n}`, headRef: `feat/${n}`, headInRepo: true, base: "main", mergedAt: at }));
+      return {
+        state: "read",
+        why: null,
+        repo: "acme/app",
+        pulls: merges,
+        branch: "main",
+        week: { branch: "main", merges, promotions: 0, fromForks: 0, fixes: 0, reverts: [] },
+        checks: { failed: new Map(merges.map((p) => [p.number, ["unit tests"]])), skipped: 0, statuses: null },
+        counted: { merges: 3, of: 3 },
+        statusesRead: null,
+        calls: 2,
+      };
+    };
+    expect(await run({ readSourceRepo })).toMatchObject({ outcome: "written", week: WEEK });
+    const key = (entryOf()!.retro!.suggested.find((s) => s.key.startsWith("checks_failing:")) ?? { key: "" }).key;
+    expect(key).toMatch(/^checks_failing:/);
+    const old = retroActionId(LUMEN_US, key, 0);
+    expect(w.us.raw("agent_actions", old)).toMatchObject({ state: "proposed", proposal: { retro: { organisationId: ORG } } });
+
+    // Lumen Notes moves to Fernhill's organisation, which Nina owns, and she picks it again as the home there.
+    w.control.seed("tenants", LUMEN_US, { ...(w.control.raw("tenants", LUMEN_US) as object), organisationId: OTHER_ORG });
+    w.control.seed("organisations", ORG, { ...(w.control.raw("organisations", ORG) as object), brandIds: [LUMEN_EU] });
+    w.control.seed("organisations", OTHER_ORG, { ...(w.control.raw("organisations", OTHER_ORG) as object), brandIds: [FERNHILL, LUMEN_US], ownerIds: [NINA] });
+    await setRetroHome({ organisationId: OTHER_ORG, brandId: LUMEN_US, setBy: NINA, setAt: "2026-11-25T09:00:00.000Z" }, w.control);
+    w.at("2026-12-01T14:00:00.000Z");
+    expect(await run({ readSourceRepo })).toMatchObject({ outcome: "written", week: "2026-W48", suggested: 1 });
+    const entry = (w.us.raw(WORK_LOG, retroRowId(OTHER_ORG, "2026-W48")) as { retro: { suggested: Array<{ agentActionId: string }>; outcomes: unknown[]; lines: Array<{ key: string; state: string }> } }).retro;
+    // The old card, still open in Acme's Review, neither holds the key nor shows in this organisation's entry.
+    const next = retroActionId(LUMEN_US, key, 1);
+    expect(entry.suggested.map((s) => s.agentActionId)).toEqual([next]);
+    expect(entry.lines.find((l) => l.key === key)?.state).toBe("suggested");
+    expect(JSON.stringify(entry)).not.toContain(old);
+    expect(w.us.raw("agent_actions", next)).toMatchObject({ state: "proposed", proposal: { retro: { organisationId: OTHER_ORG, week: "2026-W48" } } });
+    expect(w.us.raw("agent_actions", old)).toMatchObject({ state: "proposed", proposal: { retro: { organisationId: ORG, week: WEEK } } });
   });
 
   it("changed: the new home never reuses the old home's picks or reads its entries", async () => {

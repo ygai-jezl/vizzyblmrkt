@@ -532,24 +532,41 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   // --- The pick -----------------------------------------------------------------------------------
   // The rounds a key has had come from the store, not only from the history the entries carry
   // (their 36 newest outcomes): a pick whose id is taken already is that key's earlier card, so it
-  // joins the cards and the week is picked again, until every fresh pick is a free id.
+  // joins the cards and the week is picked again, until every fresh pick is a free id. A card id
+  // is the brand's, the key's and the round's only, so one another organisation's retro made in the
+  // home brand (before the brand moved) is never this organisation's card: it holds nothing, gives
+  // no outcome, and the key's next card takes the round after it (`floors`).
   const known = new Map<AgentActionId, AgentAction>(actions.map((a) => [a.id, a]));
   const free = new Set<AgentActionId>();
+  const floors = new Map<string, number>();
   const pickNow = (): PickResult =>
-    pickWeek({ week, now, organisationId: org, homeBrandId: home.brandId, signals: all, cards: [...known.values()], settled, rests: prior?.resting ?? [], restRows: fleetRows, lastRested, pending });
+    pickWeek({ week, now, organisationId: org, homeBrandId: home.brandId, signals: all, cards: [...known.values()], settled, rests: prior?.resting ?? [], restRows: fleetRows, lastRested, pending, floors });
   let pick = pickNow();
   for (let n = 0; !pending && n < RETRO_MAX_ROUNDS; n++) {
     const unseen = pick.picks.map((p) => p.actionId as AgentActionId).filter((id) => !known.has(id) && !free.has(id));
     if (!unseen.length) break;
     const found = await readRetroActions(homeBrand, unseen, regionDb(region));
     if (found.state !== "read" && found.state !== "partial") throw new RetroStop("cards");
+    const keyOf = new Map(pick.picks.map((p) => [p.actionId as AgentActionId, p.key]));
     const earlier: AgentAction[] = [];
+    let passed = false;
     for (const id of unseen) {
       const a = found.value.get(id);
-      if (a) earlier.push(a);
-      else free.add(id);
+      if (!a) {
+        free.add(id);
+        continue;
+      }
+      const key = keyOf.get(id);
+      const round = key ? roundForAction(home.brandId, key, id) : null;
+      const madeFor = (a.proposal as { retro?: { organisationId?: unknown } } | null)?.retro?.organisationId;
+      if (key && round !== null && madeFor !== org) {
+        floors.set(key, Math.max(floors.get(key) ?? 0, round + 1));
+        passed = true;
+        continue;
+      }
+      earlier.push(a);
     }
-    if (!earlier.length) break;
+    if (!earlier.length && !passed) break;
     for (const a of earlier) {
       known.set(a.id, a);
       const c = retroCardOf(a, now);

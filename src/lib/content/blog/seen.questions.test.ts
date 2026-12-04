@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Removals from brand search are forced whatever the switches say (ADR-0025): an in-memory index stands in.
 vi.mock("@/lib/tenant/searchIndex", async (original) => (await import("@/lib/search/testing/memorySearch")).withMemorySearch(await original<object>()));
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
+import { MemorySearchIndex } from "@/lib/search/memoryStore";
+import type { SearchKind, SearchStatus, SearchStore } from "@/lib/search/types";
 import { BlogBriefSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { answerQuestion, askQuestions, createNote, getNote, listNotes, removeNote } from "@/lib/brandNotes/store";
 import { keepArticleSeen, matchSeen, parseReuse, refreshAnswers, type SeenDeps } from "./seen";
@@ -19,30 +21,30 @@ const brief = (over: Record<string, unknown> = {}) =>
 
 const ASKS = "ASK: When have you seen answers change week to week?\nASK: What did daily checks cost you?\nASK: Which change was worth catching the same day?";
 
-/** Vectors by kind: what a search of each kind finds, nearest first. */
-function vectorsOf(rows: Array<{ kind: string; ref: string; status: string; tenantId?: string }>): KnowledgeCollectionLike {
-  const search = (kind: string | null): KnowledgeCollectionLike => ({
-    where: (field, _op, value) => search(field === "kind" ? String(value) : kind),
-    findNearest: () => ({
-      get: async () => {
-        const docs = rows
-          .filter((r) => r.kind === kind)
-          .map((r, i) => ({ id: `v${i}`, data: () => ({ tenantId: "ten_A", _distance: 0.1 + i * 0.01, ...r }) }));
-        return { empty: docs.length === 0, size: docs.length, docs };
-      },
-    }),
-  });
-  return search(null);
+/**
+ * Brand search by kind (ADR-0025): what a search of each kind finds, nearest first, an open
+ * question under note_{id}. Writes go to an in-memory index.
+ */
+function searchOf(rows: Array<{ kind: string; ref: string; status: string }>): SearchStore {
+  return {
+    ...new MemorySearchIndex().storeFor(A),
+    nearest: async (kinds, _vector, opts) =>
+      rows
+        .filter((r) => (kinds as string[]).includes(r.kind) && (opts.statuses as string[]).includes(r.status))
+        .map((r, i) => {
+          const ref = r.kind === "question" ? `note_${r.ref}` : r.ref;
+          return { sourceKey: `${r.kind}:${ref}`, kind: r.kind as SearchKind, ref, status: r.status as SearchStatus, score: 0.9 - i * 0.01 };
+        }),
+  };
 }
 
-function setup(rows: Parameters<typeof vectorsOf>[0] = []) {
+function setup(rows: Parameters<typeof searchOf>[0] = []) {
   const db = new FakeFirestore();
   const generate = vi.fn(async (prompt: string) => (prompt.includes("<open>") ? "REUSE: 1\nASK: What did daily checks cost you?\nASK: Which change was worth catching the same day?" : ASKS));
   const deps: SeenDeps & { db: FakeFirestore } = {
     db,
-    embed: vi.fn(async (items: unknown[]) => items.map(() => [0.1])),
-    query: async () => [1],
-    vectors: vectorsOf(rows),
+    embedSearch: vi.fn(async (items: unknown[]) => items.map(() => [0.1])),
+    search: searchOf(rows),
     generate,
   };
   return { db, deps, generate };
@@ -51,6 +53,8 @@ function setup(rows: Parameters<typeof vectorsOf>[0] = []) {
 beforeEach(() => {
   vi.stubEnv("BRAND_NOTES_ENABLED", "true");
   vi.stubEnv("BRAND_NOTES_QUESTIONS_ENABLED", "true");
+  vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+  vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -88,7 +92,7 @@ describe("an article's questions for its team, kept as open questions", () => {
     const first = await matchSeen(A, { plan, brief: brief(), brandName: "Acme", article }, deps);
     const id = first.questions![0]!.id;
     await answerQuestion(A, id, "In March answers changed three weeks running.", {}, deps);
-    deps.vectors = vectorsOf([{ kind: "note", ref: id, status: "kept" }]);
+    deps.search = searchOf([{ kind: "note", ref: id, status: "kept" }]);
     deps.generate = vi.fn(async () => "[1]: STRONG");
     const again = await matchSeen(A, { plan, brief: await refreshAnswers(A, brief({ seen: first }), deps), brandName: "Acme", article }, deps);
     expect(again.notes).toEqual([]);
@@ -97,7 +101,7 @@ describe("an article's questions for its team, kept as open questions", () => {
   it("reuses an open question another article asked when it fits, linking it to this one too", async () => {
     const pre = setup();
     const [open] = await askQuestions(A, { questions: ["When did a weekly check miss a change that mattered?"], article: other }, pre.deps);
-    const { deps, generate } = { ...pre, deps: { ...pre.deps, vectors: vectorsOf([{ kind: "question", ref: open!.id, status: "asked" }]) } };
+    const { deps, generate } = { ...pre, deps: { ...pre.deps, search: searchOf([{ kind: "question", ref: open!.id, status: "asked" }]) } };
     const seen = await matchSeen(A, { plan, brief: brief(), brandName: "Acme", article }, deps);
     expect(seen.questions?.map((q) => q.question)).toEqual([
       "When did a weekly check miss a change that mattered?",

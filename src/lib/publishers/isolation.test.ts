@@ -244,7 +244,6 @@ describe("publisher reads and competitors stay apart", () => {
   it("leaves questionsNobodyCovers and competitorArticlesNear exactly as they are, with publisher articles indexed", async () => {
     vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
     vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
-    vi.stubEnv("SEARCH_COMPETITOR_READS_ENABLED", "true");
     const { db, index, deps } = await brand();
     // One competitor article, about sleep, read and in brand search under competitor.
     db.seed("competitor_articles", "art_sleep01", { tenantId: "ten_A", competitorId: "cmp_heelclinic01", status: "read", title: "Sleep and recovery", summary: "Sleep helps recovery.", question: "Does sleep help recovery?", angle: "Rest more.", readMonth: "2026-12" });

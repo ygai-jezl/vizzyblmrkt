@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant } from "@/lib/tenant";
-import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
+import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { BlogBriefSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import type { NoteUse } from "@/lib/types/brandNote";
 import { createNote, getNote, markNotesUsed } from "@/lib/brandNotes/store";
@@ -28,19 +29,14 @@ const model = (verdicts: Record<string, string>) =>
 
 async function setup() {
   const db = new FakeFirestore();
-  const rows: Array<{ kind: string; ref: string; status: string }> = [];
-  const vectors: KnowledgeCollectionLike = {
-    where: () => vectors,
-    findNearest: () => ({
-      get: async () => ({ empty: rows.length === 0, size: rows.length, docs: rows.map((r, i) => ({ id: `v${i}`, data: () => ({ tenantId: "ten_A", _distance: 0.1 + i * 0.01, ...r }) })) }),
-    }),
-  };
+  const rows: Array<{ kind: "note"; ref: string; status: "kept" }> = [];
+  // Brand search (ADR-0025) finds every kept note, nearest first.
+  const search = { ...new MemorySearchIndex().storeFor(A), nearest: async (kinds: readonly string[]) => rows.filter((r) => kinds.includes(r.kind)).map((r, i) => ({ sourceKey: `note:${r.ref}`, ...r, score: 0.9 - i * 0.01 })) };
   const deps: SeenDeps & { db: FakeFirestore } = {
     db,
     now: () => NOW,
-    embed: vi.fn(async (items: unknown[]) => items.map(() => [0.1])),
-    query: async () => [1],
-    vectors,
+    embedSearch: vi.fn(async (items: unknown[]) => items.map(() => [0.1])),
+    search,
     generate: model({ "dropped out": "STRONG", "competitor's page": "STRONG", "daily for a month": "STRONG", "own name": "WEAK" }),
   };
   const make = async (text: string, uses: NoteUse[] = [], usedBy = uses.filter((u) => u.written).map((u) => u.ref)) => {
@@ -54,7 +50,7 @@ async function setup() {
 }
 
 beforeEach(() => {
-  for (const v of ["BRAND_NOTES_ENABLED", "BRAND_NOTES_QUESTIONS_ENABLED", "BRAND_NOTES_REST_ENABLED"]) vi.stubEnv(v, "true");
+  for (const v of ["BRAND_NOTES_ENABLED", "BRAND_NOTES_QUESTIONS_ENABLED", "BRAND_NOTES_REST_ENABLED", "SEARCH_INDEX_ENABLED", "SEARCH_FAMILY_INDEX_ENABLED"]) vi.stubEnv(v, "true");
 });
 afterEach(() => vi.unstubAllEnvs());
 

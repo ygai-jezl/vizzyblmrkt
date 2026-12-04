@@ -13,7 +13,7 @@ import { createSituation, editSituation, listSituations, proposeSituation, readS
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const NOW = Date.parse("2026-10-15T10:00:00.000Z");
-const quiet = { embed: async () => [] };
+const quiet = { embedSearch: async () => [] };
 
 beforeEach(() => {
   vi.stubEnv("BRAND_MAP_ENABLED", "true");
@@ -63,7 +63,7 @@ describe("buying situations", () => {
     const db = await setup();
     const search = new MemorySearchIndex().storeFor(ctx);
     const embedSearch = vi.fn(async (items: unknown[]) => items.map(() => [1, 0, 0]));
-    const deps = { db, nowMs: NOW, embed: { embed: async () => [], search, embedSearch } };
+    const deps = { db, nowMs: NOW, embed: { search, embedSearch } };
     const made = await createSituation(ctx, { text: "My fig has outgrown its pot" }, deps);
     const id = made.ok ? made.value.id : "";
     const body = async () => (await search.listManifests()).length && embedSearch.mock.calls.at(-1)![0];

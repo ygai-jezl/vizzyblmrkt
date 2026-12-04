@@ -10,8 +10,7 @@ import { addArticlesLeft, dropArticlesLeft, readBrandState } from "./brandState"
 /**
  * Publisher articles in brand search (PUBLISHER_ARTICLES_ENABLED): each one read is kept under its
  * own kind, `publisher` (ref `{publisherId}/{articleId}`), found only when a reader names it, never
- * under `competitor` and never in brand_map_vectors. It follows the switches competitor articles
- * follow: written only with SEARCH_FAMILY_INDEX_ENABLED (and SEARCH_INDEX_ENABLED, which the
+ * under `competitor`. It follows the switches competitor articles follow: written only with SEARCH_FAMILY_INDEX_ENABLED (and SEARCH_INDEX_ENABLED, which the
  * indexer checks), and removed at once, forced, whatever any switch says.
  */
 

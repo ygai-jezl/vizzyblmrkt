@@ -594,7 +594,6 @@ describe("Ideas in place of Launches", () => {
     connectorSignals: true,
     brandMapScale: true,
     searchFamily: true,
-    searchNoteReads: true,
     ideas: true,
     work: true,
     workVizzy: true,
@@ -1165,11 +1164,10 @@ describe("Search", () => {
     expect(off).not.toContain(SEARCH_TEXT_HELP.why);
   });
 
-  it("says on Your brand that a note naming a customer reaches articles only by its subject, only with note reads on (ADR-0025)", () => {
-    const md = (searchNoteReads: boolean) => docToMarkdown(HELP_BODIES["your-brand"]!({ searchNoteReads }), "https://app.example.com");
+  it("says on Your brand that a note naming a customer reaches articles only by its subject (ADR-0025, ADR-0040)", () => {
     vi.stubEnv("NEXT_PUBLIC_BRAND_NOTES_ENABLED", "true");
-    expect(md(true)).toContain("A note ticked as naming a customer goes into an article only when it is linked to the article's subject");
-    expect(md(false)).not.toContain("A note ticked as naming a customer");
+    const md = docToMarkdown(HELP_BODIES["your-brand"]!({}), "https://app.example.com");
+    expect(md).toContain("A note ticked as naming a customer goes into an article only when it is linked to the article's subject");
     vi.unstubAllEnvs();
   });
 

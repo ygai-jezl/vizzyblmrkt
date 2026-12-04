@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { isStoredTimestamp, timestampFirestore } from "@/lib/tenant/testing/timestampFirestore";
 import { forTenant, transitionAgentAction, type TenantContext } from "@/lib/tenant";
@@ -232,39 +232,31 @@ describe("looking at a connection", () => {
     expect((await load()).collect!.detectedOn).toBe("2026-11-23");
   });
 
-  it("maps a search to a subject at the cut-off of the store subject readers use, switch off and on (ADR-0025)", async () => {
-    // Two different values, so detection wired to the other store's cut-off can't pass.
-    const was = { ...NEAR_SUBJECT };
-    Object.assign(NEAR_SUBJECT, { old: 0.75, new: 0.65 });
-    onTestFinished(() => void Object.assign(NEAR_SUBJECT, was));
-    // Every search sits at 0.7 from its subject: between the two.
-    const between = mapView({ nearest: async (texts) => texts.map((t) => (t.includes("pet") ? { ref: "sub_pets00000000", sim: 0.7 } : t.includes("monstera") ? { ref: "sub_water0000000", sim: 0.7 } : null)) });
-    const look = async () => {
+  it("maps a search to a subject at brand search's cut-off (ADR-0025)", async () => {
+    // Every search sits just under or just over the cut-off from its subject.
+    const at = (sim: number) =>
+      mapView({ nearest: async (texts) => texts.map((t) => (t.includes("pet") ? { ref: "sub_pets00000000", sim } : t.includes("monstera") ? { ref: "sub_water0000000", sim } : null)) });
+    const look = async (sim: number) => {
       db = new FakeFirestore();
       await seedSearchConsole(A, db, ID);
       await topics();
       await rolledTopics();
-      await detectConnection(A, await load(), [], { db, now: NOW, map: async () => between });
+      await detectConnection(A, await load(), [], { db, now: NOW, map: async () => at(sim) });
       const rising = (await rows()).find((x) => x.rule === "rising_search");
       const lines = (db.raw("metric_snapshots", planningId(ID, 0, "search_performance", "subject"))!.rows as Array<{ key: string }>).map((r) => r.key);
       return { subject: rising?.subjectId ?? null, lines };
     };
 
-    // Off: brand_map_vectors' cut-off, which 0.7 doesn't reach.
-    expect(await look()).toEqual({ subject: null, lines: [] });
-    // On: brand search's, which it does.
-    for (const k of ["SEARCH_INDEX_ENABLED", "SEARCH_FAMILY_INDEX_ENABLED", "SEARCH_SUBJECT_READS_ENABLED"]) vi.stubEnv(k, "true");
-    expect(await look()).toEqual({ subject: "sub_pets00000000", lines: ["sub_water0000000", "sub_pets00000000"] });
+    expect(await look(NEAR_SUBJECT - 0.01)).toEqual({ subject: null, lines: [] });
+    expect(await look(NEAR_SUBJECT + 0.01)).toEqual({ subject: "sub_pets00000000", lines: ["sub_water0000000", "sub_pets00000000"] });
   });
 
-  it("keeps the word cut-off for a match by shared words, whichever store subject readers use", async () => {
-    // Meaning cut-offs on both sides of 0.65, the word cut-off under it: only a word match counts.
-    const was = { ...NEAR_SUBJECT };
-    Object.assign(NEAR_SUBJECT, { old: 0.75, new: 0.7 });
-    onTestFinished(() => void Object.assign(NEAR_SUBJECT, was));
-    expect(NEAR_SUBJECT_WORDS).toBeLessThan(0.65);
+  it("keeps the word cut-off for a match by shared words (decision 43's fallback, or a small map)", async () => {
+    // Between the two cut-offs: only a word match counts.
+    const between = (NEAR_SUBJECT_WORDS + NEAR_SUBJECT) / 2;
+    expect(NEAR_SUBJECT_WORDS).toBeLessThan(NEAR_SUBJECT);
     const view = (byWords: boolean) =>
-      mapView({ nearest: async (texts) => texts.map((t) => (t.includes("pet") ? { ref: "sub_pets00000000", sim: 0.65, ...(byWords ? { byWords } : {}) } : null)) });
+      mapView({ nearest: async (texts) => texts.map((t) => (t.includes("pet") ? { ref: "sub_pets00000000", sim: between, ...(byWords ? { byWords } : {}) } : null)) });
     const look = async (byWords: boolean) => {
       db = new FakeFirestore();
       await seedSearchConsole(A, db, ID);
@@ -274,9 +266,6 @@ describe("looking at a connection", () => {
       return (await rows()).find((x) => x.rule === "rising_search")?.subjectId ?? null;
     };
 
-    expect(await look(true)).toBe("sub_pets00000000");
-    expect(await look(false)).toBeNull();
-    for (const k of ["SEARCH_INDEX_ENABLED", "SEARCH_FAMILY_INDEX_ENABLED", "SEARCH_SUBJECT_READS_ENABLED"]) vi.stubEnv(k, "true");
     expect(await look(true)).toBe("sub_pets00000000");
     expect(await look(false)).toBeNull();
   });

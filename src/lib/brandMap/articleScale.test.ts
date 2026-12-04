@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
-import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
+import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import { BrandMapPageFactsSchema } from "@/lib/types/brandMapPage";
 import { withDerivedFacts } from "@/lib/content/blog/pageRow";
@@ -57,7 +58,7 @@ describe("what an article sees of a map at any size", () => {
   it("reads the article's buying situation by id, while situations are on", async () => {
     vi.stubEnv("BRAND_MAP_SITUATIONS_ENABLED", "true");
     const db = await moved();
-    const sit = await createSituation(ctx, { text: "Our clicks from Google are falling", who: "Head of SEO", want: "Win them back" }, { db, nowMs: NOW, embed: { embed: async () => [] } });
+    const sit = await createSituation(ctx, { text: "Our clicks from Google are falling", who: "Head of SEO", want: "Win them back" }, { db, nowMs: NOW, embed: { embedSearch: async () => [] } });
     const id = sit.ok ? sit.value.id : "";
     const map = await loadArticleMap(ctx, { db }, { ask: { situationId: id } });
     expect(map?.situation).toEqual({ id, text: "Our clicks from Google are falling", who: "Head of SEO", want: "Win them back", feel: "", moment: "" });
@@ -80,17 +81,11 @@ describe("what an article sees of a map at any size", () => {
     const db = await moved();
     const read = await readBrandMap(ctx, db);
     const map = read.state === "ok" ? read.map : null;
-    const near: KnowledgeCollectionLike = {
-      where: () => near,
-      findNearest: () => ({
-        get: async () => ({
-          empty: false,
-          size: 1,
-          docs: [{ id: "v0", data: () => ({ tenantId: "ten_A", kind: "subject", ref: "sub_bbbbbbbb", status: "decided", _distance: 0.1 }) }],
-        }),
-      }),
-    };
-    const article = await articleMapAtScale(ctx, map!, { ask: { text: "Where do AI answers get their sources?" }, pages: true }, { db, query: async () => [1, 0], vectors: near });
+    // Brand search finds the subject by meaning (ADR-0025).
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
+    const search = { ...new MemorySearchIndex().storeFor(ctx), nearest: async () => [{ sourceKey: "subject:sub_bbbbbbbb", kind: "subject" as const, ref: "sub_bbbbbbbb", status: "decided" as const, score: 0.9 }] };
+    const article = await articleMapAtScale(ctx, map!, { ask: { text: "Where do AI answers get their sources?" }, pages: true }, { db, search, embedSearch: async (items) => items.map(() => [1, 0]) });
     expect(article.subjects.map((s) => s.name)).toEqual(["Citations"]);
     expect(article.answered).toEqual({});
   });

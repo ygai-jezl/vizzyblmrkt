@@ -6,8 +6,6 @@ import { proposedQuestion } from "@/lib/brandMap/proposals";
 import { subjectQuestions } from "@/lib/brandMap/records";
 import { readBrandMap } from "@/lib/brandMap/store";
 import { meaningWords } from "@/lib/content/blog/coverage";
-import { cutOff, type CutOff } from "@/lib/search/family";
-import { isSearchSubjectReadsEnabled } from "@/lib/search/flags";
 import { listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { changeDataConnection, proposeAgentAction, transitionAgentAction, type TenantContext } from "@/lib/tenant";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
@@ -74,22 +72,20 @@ export const CAPS = { newPerDay: 5, open: 15 } as const;
 /** The searches mapped to subjects for the subject planning doc. */
 export const TOP_SEARCHES = 100;
 /**
- * A search this close in meaning to a subject counts as near it: on brand_map_vectors (`old`), or
- * on brand search once SEARCH_SUBJECT_READS_ENABLED is on (`new`, measured with
- * scripts/measure-question-dupes.ts --model new on 2026-11-27, ADR-0025). On the new model a
- * search about the subject scored 0.870 to 0.916 and one about something else 0.599 to 0.662, so
- * 0.7 sits low in that gap. On the old model 0.6 sits below its gap (0.635 to 0.870), so it lets
- * some unrelated searches through.
+ * A search this close in meaning to a subject counts as near it, on brand search (measured with
+ * scripts/measure-question-dupes.ts on gemini-embedding-001 on 2026-11-27, ADR-0025): a search
+ * about the subject scored 0.870 to 0.916 and one about something else 0.599 to 0.662, so 0.7 sits
+ * low in that gap.
  */
-export const NEAR_SUBJECT: CutOff = { old: 0.6, new: 0.7 };
+export const NEAR_SUBJECT = 0.7;
 /**
  * A search sharing this share of a subject name's words counts as near it, when the match is by
- * words (a small map, or when meaning can't be had). Word share is neither store's score, so it
- * keeps the cut-off it had before ADR-0025, whichever store the readers use.
+ * words (a small map, a copy without the family in brand search, or when meaning can't be had).
+ * Word share is not brand search's score, so it keeps the cut-off it had before ADR-0025.
  */
 export const NEAR_SUBJECT_WORDS = 0.6;
-/** The cut-off for one match: by words, or by meaning on the store nearestSubjectsMany reads now. */
-const nearSubject = (hit: { byWords?: boolean }) => (hit.byWords ? NEAR_SUBJECT_WORDS : cutOff(NEAR_SUBJECT, isSearchSubjectReadsEnabled()));
+/** The cut-off for one match: by words, or by meaning in brand search. */
+const nearSubject = (hit: { byWords?: boolean }) => (hit.byWords ? NEAR_SUBJECT_WORDS : NEAR_SUBJECT);
 /** A rising search this close in meaning to a question on the map is already answered by it. */
 export const NEAR_QUESTION = 0.85;
 /** Rows one rule writes in a run, strongest first. */

@@ -5,12 +5,11 @@ import { CHUNK_CHARS } from "./text";
 import type { IndexKind, SearchKind, SearchSource, SearchStatus } from "./types";
 
 /**
- * The brand map family (ADR-0025): what brand_map_vectors holds, kept in brand search for every
- * brand while SEARCH_FAMILY_INDEX_ENABLED is on, so the readers that match by meaning can move to
- * gemini-embedding-001 before text-embedding-005 retires. Subjects and situations (decided or
- * proposed), kept notes, the questions asked of the team (asked or answered) and competitor
- * articles. The brand map's own questions and competitors' summaries share two of these kinds but
- * stay for brands granted brand_search only.
+ * The brand map family (ADR-0025): what the readers that match by meaning read, kept in brand
+ * search for every brand while SEARCH_FAMILY_INDEX_ENABLED is on (it replaced brand_map_vectors,
+ * ADR-0040). Subjects and situations (decided or proposed), kept notes, the questions asked of the
+ * team (asked or answered) and competitor articles. The brand map's own questions and competitors'
+ * summaries share two of these kinds but stay for brands granted brand_search only.
  *
  * Pure: no store, so the indexer, the feeders, write-through and the readers can all share it
  * (the feeders read the whole brand, and importing them from a writer would go round in a circle).
@@ -44,8 +43,7 @@ export const publisherArticleRef = (publisherId: string, articleId: string): str
 /**
  * Whether a record is one every brand keeps while SEARCH_FAMILY_INDEX_ENABLED is on, with or without
  * brand_search: the brand map family (not a brand map question or a competitor's summary), and a
- * publisher article, which is kept beside it under its own kind, found only when named, and never
- * in brand_map_vectors.
+ * publisher article, which is kept beside it under its own kind and found only when named.
  */
 export function isFamilyRecord(kind: IndexKind, ref: string): boolean {
   if (kind === "subject" || kind === "situation" || kind === "note") return true;
@@ -53,15 +51,6 @@ export function isFamilyRecord(kind: IndexKind, ref: string): boolean {
   if (kind === "competitor" || kind === "publisher") return articleIdOfRef(ref) !== null;
   return false;
 }
-
-/** A cut-off measured on each model: `old` for text-embedding-005 (brand_map_vectors), `new` for gemini-embedding-001 (brand search). */
-export interface CutOff {
-  old: number;
-  new: number;
-}
-
-/** The cut-off for the store a reader uses now. */
-export const cutOff = (pair: CutOff, onIndex: boolean): number => (onIndex ? pair.new : pair.old);
 
 const s = (v: unknown): string => (typeof v === "string" ? v : "");
 const lines = (...parts: Array<string | null | undefined | false>) => parts.filter((p): p is string => Boolean(p && p.trim())).join("\n\n");
@@ -73,7 +62,7 @@ const MAP_URL = "/admin/brand-kit/map";
 /** A brand map record as stored: its own id (`ref`) and its fields. */
 type MapRecord = { ref: string } & Record<string, unknown>;
 
-/** How many of a subject's questions its text carries, as brand_map_vectors did. */
+/** How many of a subject's questions its text carries. */
 export const SUBJECT_QUESTIONS = 10;
 
 /** A record on the map or proposed for it: its family status, or null (dismissed, merged away). */
@@ -109,7 +98,7 @@ export function firstQuestions(questions: ReadonlyArray<Record<string, unknown>>
  * description, then its first questions, cut to one chunk so the subject has one vector, with its
  * status. A decided subject is shown to people, so its text carries decided questions only and no
  * proposal reaches people's search through it; a proposed one carries its proposed questions too,
- * so "looks like" compares it as brand_map_vectors did. The sweep and write-through both make it
+ * so "looks like" compares it with them. The sweep and write-through both make it
  * here, so their text is the same. Null when it is dismissed or merged away.
  */
 export function subjectSearchSource(r: MapRecord, questions: ReadonlyArray<Record<string, unknown>>): SearchSource | null {

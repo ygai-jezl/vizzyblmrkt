@@ -14,10 +14,8 @@ import { sortIntoGroups, type SortDeps } from "./sortGroups";
 import { listSituations, recountSituations } from "./situations";
 import { isRateLimited } from "@/lib/tenant/rateLimit";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
-import { removeBrandMapVector, setBrandMapVectorStatus } from "@/lib/tenant/brandMapVectors";
 import { situationSearchSource } from "@/lib/search/family";
 import { indexFamily, removeFamily, type FamilyDeps } from "@/lib/search/familyIndex";
-import { isOldVectorsRetired } from "@/lib/search/flags";
 import {
   addQuestion,
   createGroup,
@@ -105,17 +103,12 @@ export async function proposalsFromRequest(ctx: TenantContext, body: unknown, de
   const r = await decideProposals(ctx, parsed.data, deps);
   if (r.touched.length || r.groups.length) await afterRecordsChange(ctx, { subjects: r.touched, groups: r.groups }, deps);
   if (r.situations.length) await recountSituations(ctx, r.situations, deps);
-  // A situation's meaning carries its status, so nearest lookups only find decided ones.
+  // A situation's meaning in brand search carries its status, so nearest lookups only find decided ones.
   const situations = [...new Set([...(parsed.data.accept?.situations ?? []), ...(parsed.data.dismiss?.situations ?? [])])];
   if (situations.length) {
     const store = brandMapRecords(ctx, deps.db);
     const rows = await store.getMany("sit", situations).catch(() => []);
-    for (const s of rows) {
-      // A dismissed one's meaning goes: nearest lookups never find it, and it never crowds out the rest.
-      if (s.status === "dismissed") await removeBrandMapVector(ctx, "situation", s.id, deps.db).catch(() => undefined);
-      else if (typeof s.status === "string" && !isOldVectorsRetired()) await setBrandMapVectorStatus(ctx, { kind: "situation", ref: s.id, status: s.status }, deps.db).catch(() => undefined);
-    }
-    // Brand search's twin: a dismissed one leaves it at once; the rest get their status (no embedding when the text is the same).
+    // A dismissed one leaves it at once, so it never crowds out the rest; the others get their status (no embedding when the text is the same).
     const dismissed = rows.filter((s) => s.status === "dismissed").map((s) => s.id);
     if (dismissed.length) await removeFamily(ctx, "situation", dismissed, deps);
     await indexFamily(ctx, rows.flatMap((s) => situationSearchSource(s) ?? []), deps);

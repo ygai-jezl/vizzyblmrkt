@@ -60,7 +60,7 @@ describe("research for the brand map, end to end", () => {
     });
     await saveBrandMap(ctx, { baseRev: 0, decided }, { db });
     const grounded = vi.fn(async (_prompt: string) => ({ text: ANSWER, model: "m", sources: [], supports: [] }));
-    const res = await researchFromRequest(ctx, { db, propose: { ...propose, grounded: grounded as never }, embed: { embed: async () => [], query: async () => null } });
+    const res = await researchFromRequest(ctx, { db, propose: { ...propose, grounded: grounded as never }, embed: { embedSearch: async () => [] } });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { filed: number; proposed: number; summary: string };
     // The subject moved into its record first, and research was told it is on the map.

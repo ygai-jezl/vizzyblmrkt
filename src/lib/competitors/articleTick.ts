@@ -9,7 +9,6 @@ import { decidedBrandMap } from "@/lib/brandMap/store";
 import { projectArticleMap, type ArticleMap } from "@/lib/content/blog/articleMap";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import { forTenant } from "@/lib/tenant";
-import { removeBrandMapVector } from "@/lib/tenant/brandMapVectors";
 import { listAllTenants } from "@/lib/tenant/registry";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandMap } from "@/lib/types/brandMap";
@@ -223,14 +222,10 @@ export async function readOneArticle(
     await countMade(ctx, "competitor_articles", (await learnedFor(ctx, "competitor_articles")).stamp, { type: "competitor", db: deps.db });
   };
   // A page that only lists other posts (a category or tag page) is no article: skipped, also on a
-  // read again, and its meaning leaves the brand map's vectors.
+  // read again, and its meaning leaves brand search at once, forced (ADR-0025).
   const listing = async (readBy: "direct" | "google") => {
     await finishArticle(ctx, a.id, leaseId, { status: "skipped", problem: "listing", readMonth: monthOf(now), version: readerVersion(readBy) }, deps);
-    if (refresh) {
-      await removeBrandMapVector(ctx, "competitor_article", a.id, deps.db).catch(() => undefined);
-      // And from brand search, at once and forced (ADR-0025).
-      await unindexArticle(ctx, a, deps);
-    }
+    if (refresh) await unindexArticle(ctx, a, deps);
     return "skipped" as const;
   };
   const title = (t: string) => cleanTitle(t, [c.name, c.site]);

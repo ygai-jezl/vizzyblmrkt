@@ -1316,27 +1316,6 @@
       ]
     },
     {
-      "collectionGroup": "brand_map_vectors",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "tenantId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "kind",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "embedding",
-          "vectorConfig": {
-            "dimension": 768,
-            "flat": {}
-          }
-        }
-      ]
-    },
-    {
       "collectionGroup": "ontology_events",
       "queryScope": "COLLECTION",
       "fields": [

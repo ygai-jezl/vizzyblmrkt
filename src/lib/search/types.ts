@@ -58,7 +58,7 @@ export function isPeopleSearchKind(value: unknown): value is PeopleSearchKind {
  * publisher articles a brand had read (`publisher`, ref `{publisherId}/{articleId}`). Never in the
  * default kinds, so people's search, Vizzy's search, Next up, planning and the competitor readers
  * (questionsNobodyCovers, competitorArticlesNear) never see one; only a reader that asks for it by
- * name does. Never in brand_map_vectors.
+ * name does.
  */
 export const NAMED_SEARCH_KINDS = ["publisher"] as const;
 export type NamedSearchKind = (typeof NAMED_SEARCH_KINDS)[number];

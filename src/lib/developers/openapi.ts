@@ -20,6 +20,8 @@ import { STATE_NOTES, USER_ID_NOTES } from "./userFields";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { SITE_SIGNUP_LIMITS, SITE_SIGNUPS_PATH, SiteSignupReplySchema, SiteSignupRequestSchema } from "@/lib/waitlist/siteSignupContract";
 import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
+import { isListsApiEnabled } from "@/lib/lists/flags";
+import { LIST_KEY_ERRORS, LIST_KEY_TOOLS, LIST_REST_READS } from "@/lib/lists/keyTools";
 import { inputSchemaOf, KEY_TOOLS } from "@/lib/work/keyTools";
 import { keyNote } from "@/lib/work/keys/words";
 import { TRANSCRIPT_LIMITS } from "@/lib/work/sessions/transcriptWords";
@@ -458,8 +460,70 @@ function hookPaths(): Json {
   };
 }
 
+/**
+ * GET /api/v2/lists...: a brand's lists and their entries with a person's Work key
+ * (LISTS_API_ENABLED, piece E; listed only while on). Each runs the list tool of the same name on
+ * the key's MCP server. Never a name or an address: entries come by id with their record's id.
+ */
+function listsPaths(): Json {
+  const gate = WORK_GATE_ERRORS.filter((e) => e.where === "both");
+  const own: WorkErrorRow[] = [
+    { code: "invalid_input", status: 400, message: LIST_KEY_ERRORS.cursor_bad, where: "both" },
+    { code: "list_not_found", status: 404, message: LIST_KEY_ERRORS.list_not_found, where: "both" },
+    { code: "entry_not_found", status: 404, message: LIST_KEY_ERRORS.entry_not_found, where: "both" },
+  ];
+  const pathWords: Record<string, string> = { listId: "The list's id: lst_ and 12 letters or digits.", entryId: "The entry's id: le_ and 40 hex characters." };
+  const out: Json = {};
+  for (const r of LIST_REST_READS) {
+    const tool = LIST_KEY_TOOLS.find((t) => t.name === r.tool)!;
+    const props = (inputSchemaOf(tool).properties ?? {}) as Record<string, Json>;
+    const query = r.query.map((name) => {
+      const { description, ...schema } = props[name] ?? {};
+      return { name, in: "query", required: false, ...(typeof description === "string" ? { description } : {}), schema };
+    });
+    const path = r.pathParams.map((name) => ({ name, in: "path", required: true, description: pathWords[name], schema: { type: "string" } }));
+    const rows = [...gate, ...own.filter((e) => e.code !== "entry_not_found" || r.tool === "entry_history").filter((e) => e.code !== "invalid_input" || r.tool === "list_entries")];
+    const byStatus = new Map<number, WorkErrorRow[]>();
+    for (const e of rows) byStatus.set(e.status, [...(byStatus.get(e.status) ?? []), e]);
+    const refusals = Object.fromEntries(
+      [...byStatus].sort(([a], [b]) => a - b).map(([status, list]) => [
+        String(status),
+        {
+          description: status === 404 ? "Lists over API v2 aren't switched on in this copy, or there's no list or entry by that id in the key's brand." : WORK_STATUS_WORDS[status]!,
+          ...(status === 429 || status === 503 ? { headers: { "Retry-After": { description: "Seconds to wait before trying again.", schema: { type: "integer", minimum: 0 } } } } : {}),
+          content: body("Error", Object.fromEntries(list.map((e) => [e.code, { summary: e.code, value: { error: e.code, message: e.message } }]))),
+        },
+      ]),
+    );
+    const pascal = r.tool.replace(/(^|_)([a-z])/g, (_m, _s, c: string) => c.toUpperCase());
+    out[r.path] = {
+      get: {
+        operationId: `lists${pascal}`,
+        tags: ["Lists"],
+        security: [{ workKeyAuth: [] }],
+        summary: r.summary,
+        description: `The \`${r.tool}\` tool of the Work key's MCP server, for a script. ${tool.description}`,
+        parameters: [...path, ...query],
+        responses: {
+          "200": {
+            description: "The tool's answer, as JSON.",
+            content: { "application/json": { schema: { type: "object", required: ["note"], properties: { note: { type: "string", description: `Every answer carries it: "${keyNote(isWorkDeliveryEnabled())}"` } } } } },
+          },
+          ...refusals,
+        },
+      },
+    };
+  }
+  return out;
+}
+
 function paths(): Json {
-  return { ...apiPaths(), ...(isSiteSignupsEnabled() ? siteSignupPath() : {}), ...(isWorkKeysEnabled() ? { ...workPaths(), ...hookPaths() } : {}) };
+  return {
+    ...apiPaths(),
+    ...(isSiteSignupsEnabled() ? siteSignupPath() : {}),
+    ...(isWorkKeysEnabled() ? { ...workPaths(), ...hookPaths() } : {}),
+    ...(isListsApiEnabled() ? listsPaths() : {}),
+  };
 }
 
 function apiPaths(): Json {
@@ -786,6 +850,9 @@ export function openApiSpec(origin: string): Json {
             },
           ]
         : []),
+      ...(isListsApiEnabled()
+        ? [{ name: "Lists", description: "Read a brand's lists, their stages and their entries with a person's Work key. Reads only, and never a name or an address." }]
+        : []),
     ],
     paths: paths(),
     webhooks: webhooks(o),
@@ -815,7 +882,7 @@ export function openApiSpec(origin: string): Json {
               workKeyAuth: {
                 type: "http",
                 scheme: "bearer",
-                description: "For /api/v2/work only: a person's Work key (`ygw_…`), made on Work keys in the app, as `Authorization: Bearer`. It reads what its person sees in Work. HTTPS only, from your own computer.",
+                description: `For /api/v2/work${isListsApiEnabled() ? " and /api/v2/lists" : ""} only: a person's Work key (\`ygw_…\`), made on Work keys in the app, as \`Authorization: Bearer\`. It reads what its person sees in Work. HTTPS only, from your own computer.`,
               },
             }
           : {}),

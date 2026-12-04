@@ -8,6 +8,7 @@ import UsersDocs from "@/app/developers/users/page";
 import SiteSignupsDocs from "@/app/developers/site-signups/page";
 import WebhooksDocs from "@/app/developers/webhooks/page";
 import WorkDocs from "@/app/developers/work/page";
+import ListsDocs from "@/app/developers/lists/page";
 import { hasMarkdown, markdownPath, shownDocPages } from "./docs";
 import { isHelpPagesEnabled } from "@/lib/help/flags";
 import { docsOrigin, isDevelopersDocsEnabled } from "./flags";
@@ -30,6 +31,7 @@ const RENDER: Record<string, () => ReactNode> = {
   webhooks: WebhooksDocs,
   security: SecurityDocs,
   work: WorkDocs,
+  lists: ListsDocs,
   "open-source": OpenSourceDocs,
 };
 

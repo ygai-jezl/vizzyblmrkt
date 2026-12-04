@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { checkKey, checkRung, classifyWeek, inferBranch, isFixPull, promotionHeads, repoSignals, repoWeek, repoWeekWords, revertOf, type RepoChecks, type RepoPull } from "./repo";
+import { checkEpisodesBefore, checkKey, checkRung, classifyWeek, inferBranch, isFixPull, promotionHeads, repoSignals, repoWeek, repoWeekWords, revertOf, type RepoChecks, type RepoPull } from "./repo";
 import { RETRO_KEY, RetroLineSchema, type RetroRepo } from "./types";
 
 /**
@@ -168,5 +168,17 @@ describe("the checks_failing signal", () => {
 
   it("climbs the ladder: a note, then an AGENTS.md line or skill step, then a test", () => {
     expect([0, 1, 2, 5].map(checkRung)).toEqual([1, 2, 3, 3]);
+  });
+
+  it("counts earlier episodes, not entries: one burst fires in two entries in a row, since the window is 2 weeks", () => {
+    const fired = (...weeks: string[]) => new Set(weeks);
+    // One burst in W18 fired in the W18 and W19 entries: W22's is the second time, not the third.
+    expect(checkEpisodesBefore("2027-W22", fired("2027-W18", "2027-W19"))).toBe(1);
+    expect(checkRung(checkEpisodesBefore("2027-W22", fired("2027-W18", "2027-W19")))).toBe(2);
+    // W19 carries on W18's burst: still the first time.
+    expect(checkEpisodesBefore("2027-W19", fired("2027-W18"))).toBe(0);
+    // Two bursts before: the third time.
+    expect(checkEpisodesBefore("2027-W22", fired("2027-W14", "2027-W15", "2027-W18", "2027-W19"))).toBe(2);
+    expect(checkEpisodesBefore("2027-W22", fired())).toBe(0);
   });
 });

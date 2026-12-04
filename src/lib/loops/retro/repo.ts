@@ -1,6 +1,6 @@
 import { LOOP_RULES } from "../registry";
 import { RETRO_LIMITS, type RetroRef, type RetroRepo, type RetroRung, type RetroSignal } from "./types";
-import { fitLine, listWords, plural, quoted, refsWords } from "./words";
+import { addWeeks, fitLine, listWords, plural, quoted, refsWords } from "./words";
 
 /**
  * The weekly retro's repo reading (learning loops step 6, section 5 of the plan), pure: it
@@ -176,9 +176,22 @@ export function checkKey(name: string): string {
   return `${fnv(0x811c9dc5)}${fnv(0x01000193)}`;
 }
 
-/** The step a checks_failing card suggests, from how many of the last 8 weeks' entries the same check fired in before this week. */
+/** The step a checks_failing card suggests, from how many times in the last 8 weeks the same check fired before this week (checkEpisodesBefore). */
 export function checkRung(firedBefore: number): RetroRung {
   return firedBefore <= 0 ? 1 : firedBefore === 1 ? 2 : 3;
+}
+
+/**
+ * How many times a check fired before this week, from the weeks of the earlier entries it fired in:
+ * the window is LOOP_RULES.repoWeeks closed weeks, so one burst of failures fires in entries of weeks
+ * in a row. Each run of weeks in a row counts once, and the run this week carries on (last week
+ * fired too) is this week's own, not an earlier time.
+ */
+export function checkEpisodesBefore(week: string, firedWeeks: ReadonlySet<string>): number {
+  let n = 0;
+  for (const w of firedWeeks) if (w < week && !firedWeeks.has(addWeeks(w, -1))) n += 1;
+  if (firedWeeks.has(addWeeks(week, -1))) n -= 1;
+  return Math.max(0, n);
 }
 
 const pullRefs = (prs: readonly number[]): RetroRef[] => newestPrs(prs).map((n) => ({ kind: "repo_pull", ref: `github:${n}` }));

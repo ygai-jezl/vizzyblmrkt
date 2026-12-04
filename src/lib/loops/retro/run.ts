@@ -19,7 +19,7 @@ import { checkRetroHome, type RetroHome } from "./home";
 import { learningSignals, type LearningRead } from "./learning";
 import { candidates, entryLines, pickWeek, retroCardOf, RETRO_MAX_ROUNDS, roundForAction, type PickResult, type RetroCard } from "./pick";
 import { registryWeek } from "./registry";
-import { checkKey, repoSignals, repoWeek } from "./repo";
+import { checkEpisodesBefore, checkKey, repoSignals, repoWeek } from "./repo";
 import { retroScope } from "./scope";
 import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readVizzyHome, readWorkWeek, type HomeBrand, type SoftRead } from "./sources";
 import { buildCard } from "./task";
@@ -534,7 +534,8 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
         else heldBack.add(p.key);
         continue;
       }
-      const firedBefore = p.signal === "checks_failing" ? [...entries.values()].filter((e) => e.lines.some((l) => l.key === p.key && l.signal === "checks_failing")).length : undefined;
+      // Times before, not entries: one burst fires in entries of weeks in a row.
+      const firedBefore = p.signal === "checks_failing" ? checkEpisodesBefore(week, new Set([...entries].filter(([, e]) => e.lines.some((l) => l.key === p.key && l.signal === "checks_failing")).map(([w]) => w))) : undefined;
       const propose = async (originalRefused: boolean) => {
         const built = buildCard(signal, { week, weekEnds, deliveryOn, ...(firedBefore !== undefined ? { firedBefore } : {}), ...(originalRefused ? { originalRefused } : {}) });
         if (!built.ok) return null;

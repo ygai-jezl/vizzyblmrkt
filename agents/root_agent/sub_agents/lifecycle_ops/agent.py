@@ -22,6 +22,9 @@ from google.adk.agents import LlmAgent
 
 from .instruction_builder import build_lifecycle_ops_instruction
 from .tools.lifecycle_tools import (
+    companies_filter,
+    company_fields_list,
+    company_read,
     draft_lifecycle_journey,
     get_lifecycle_context,
     get_lifecycle_journey,
@@ -49,7 +52,9 @@ lifecycle_ops_agent = LlmAgent(
         "as drafts for human review. Delegate here for anything about product users, "
         "onboarding progress, lifecycle email or a journey page under Lifecycle, and for "
         "anything about one person's fields (their plan, seats, status and the like), "
-        "including suggesting changes for the team to confirm, and for counts on the "
+        "including suggesting changes for the team to confirm, for reading the brand's "
+        "companies' fields (one company, or the companies that match, such as which firms "
+        "invest at Seed in Fintech), and for counts on the "
         "brand's investor or funding board (by stage, why people passed, how many are overdue)."
     ),
     instruction=build_lifecycle_ops_instruction,
@@ -72,6 +77,11 @@ lifecycle_ops_agent = LlmAgent(
         people_fields_list,
         person_fields_read,
         person_fields_propose,
+        # The brand's companies: one by name or web address, or those whose fields match, by the
+        # same field rules as People. Read only, never a person.
+        company_fields_list,
+        company_read,
+        companies_filter,
         # The brand's investor or funding board on People, as counts by stage and reason: never a
         # name, read only.
         get_raise_pipeline,

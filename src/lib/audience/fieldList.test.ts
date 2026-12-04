@@ -291,6 +291,18 @@ describe("the field list", () => {
     expect(applyFieldListChange("company", company.items, { op: "vizzy_reads", key: "fld_00000000000c", on: true }, opts)).toEqual({ ok: false, error: "invalid_field" });
   });
 
+  it("lets a company's text field take the Vizzy mark only while Vizzy reads company fields", () => {
+    const opts = { nowIso: T1, userId: "u_admin", newFieldId: ids("fld"), newOptionId: ids("opt") };
+    const on = { ...opts, companyText: true };
+    const added = applyFieldListChange("company", [], { op: "add", label: "Thesis", type: "text", vizzyReads: true }, on);
+    expect(added.ok && added.items[0]).toMatchObject({ object: "company", type: "text", vizzyReads: true });
+    expect(applyFieldListChange("company", [], { op: "add", label: "Site", type: "link", vizzyReads: true }, on)).toEqual({ ok: false, error: "invalid_field" });
+    const plain = applyFieldListChange("company", [], { op: "add", label: "Notes", type: "text" }, { ...on, newFieldId: () => "fld_00000000000d" });
+    if (!plain.ok) throw new Error(plain.error);
+    expect(applyFieldListChange("company", plain.items, { op: "vizzy_reads", key: "fld_00000000000d", on: true }, on)).toMatchObject({ ok: true, message: "Let Vizzy read ‘Notes’" });
+    expect(applyFieldListChange("company", plain.items, { op: "vizzy_reads", key: "fld_00000000000d", on: true }, opts)).toEqual({ ok: false, error: "invalid_field" });
+  });
+
   it("never turns Vizzy reading on with Bring back", async () => {
     const db = new FakeFirestore();
     await save(db, { op: "add", label: "Job Title", type: "text", vizzyReads: true }, { fld: () => "fld_000000000001" });

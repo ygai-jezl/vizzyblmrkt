@@ -15,7 +15,8 @@ session: the app only names the person in view while it can), it adds how to rea
 the rules for it; and where a plan can be drafted for that person (`personPlansEnabled`,
 written by the same reads and by each brief), how to write one. Where that person's own fields
 can be read (a `personId` in the session, or `personFieldsEnabled` from a fields read, unless a
-read said they are off), how to read and suggest them. Last, what the brand told Vizzy about its
+read said they are off), how to read and suggest them; and once a company read worked
+(`companyFieldsEnabled`), how to read the brand's companies. Last, what the brand told Vizzy about its
 business when the root has it cached (context/business_profile.py). Pure / ADK-free — ReadonlyContext stays under TYPE_CHECKING — so
 it remains unit-testable without ADK.
 """
@@ -35,6 +36,7 @@ from .prompts.instruction import (
     JOURNEY_LINKS_ADDENDUM,
     JOURNEY_STYLE_ADDENDUM,
     LIFECYCLE_OPS_INSTRUCTION,
+    COMPANY_FIELDS_ADDENDUM,
     PERSON_BRIEF_ADDENDUM,
     PERSON_FIELDS_ADDENDUM,
     PERSON_PLANS_ADDENDUM,
@@ -102,6 +104,9 @@ def build_lifecycle_ops_instruction(ctx: "ReadonlyContext") -> str:
     fields_rules = fields_state is not False and bool(person_id or fields_state)
     if fields_rules:
         parts.append(PERSON_FIELDS_ADDENDUM)
+    # The brand's companies: after a company read worked, until one says they are switched off.
+    if state and state.get("companyFieldsEnabled"):
+        parts.append(COMPANY_FIELDS_ADDENDUM)
     if person_id:
         reads = "read them with get_person_brief (leave product_user_id empty)"
         if fields_rules:

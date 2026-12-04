@@ -252,6 +252,7 @@ export const FREE_PURPOSES: Partial<Record<ResourcePurpose, string>> = {
   knowledge: "Reading your knowledge as you add it is part of setting up.",
   publisher_titles: "Sorting a publisher's posts by subject, so only those on your subjects count, is the system's own work.",
   publisher_site: "Reading a publisher's feed through Google, when its site turns our reader away, is part of watching it.",
+  paste_fields: "Matching a pasted list's columns to your fields is advice the system gives before you add anything.",
   other: "Small calls with no feature of their own.",
 };
 

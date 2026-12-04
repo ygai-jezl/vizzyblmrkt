@@ -1,4 +1,4 @@
-import { canAddPeople, isAddPersonEnabled, isVizzyAddPersonEnabled } from "@/lib/audience/peopleFlags";
+import { canAddPeople, isAddPersonEnabled, isFieldsEnabled, isVizzyAddPersonEnabled } from "@/lib/audience/peopleFlags";
 
 /**
  * Paste a list on People (RAISE_PASTE_ENABLED, needs New person): an admin pastes rows from a
@@ -25,4 +25,27 @@ export function isVizzyPasteEnabled(): boolean {
 /** Whether someone with this role can paste a list here: an admin, with People on screen (canAddPeople). */
 export function canPaste(role: string | null | undefined): boolean {
   return isPasteEnabled() && canAddPeople(role);
+}
+
+/**
+ * Paste keeps everything (PASTE_KEEP_ALL_ENABLED): every pasted column goes somewhere (a field the
+ * brand has, a combined Location, or a new field an admin ticks), a LinkedIn profile is enough to
+ * add a person (who is never emailed), a re-paste fills empty values, and one look-alike check
+ * guards every new field. Off unless "true": the paste and Settings › Data model behave as before.
+ */
+export function isKeepAllEnabled(): boolean {
+  return process.env.PASTE_KEEP_ALL_ENABLED === "true";
+}
+
+/** Pasting with every column kept: Paste a list on, and keep-all on. */
+export function isPasteKeepAllEnabled(): boolean {
+  return isPasteEnabled() && isKeepAllEnabled();
+}
+
+/**
+ * Whether a paste really keeps every column: keep-all on with fields on, since it makes and fills
+ * fields. The words (the box, Vizzy's tool, help) follow this, so they never say what isn't so.
+ */
+export function isPasteKeepAllActive(): boolean {
+  return isPasteKeepAllEnabled() && isFieldsEnabled();
 }

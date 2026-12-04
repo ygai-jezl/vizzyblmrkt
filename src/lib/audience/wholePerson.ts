@@ -48,6 +48,8 @@ export interface WholePerson {
   name: string | null;
   email: string | null;
   phone: string | null;
+  /** Their LinkedIn profile from a pasted list (PASTE_KEEP_ALL_ENABLED), tidy; null when none. Nothing sends to it. */
+  linkedin: string | null;
   reach: "yes" | "limited" | "no";
   blocked: "unsubscribe" | "spam" | "hard_bounce" | null;
   optedOutOf: string[];
@@ -167,6 +169,7 @@ export async function loadWholePerson(
     name: [contact.firstName, contact.lastName].filter(Boolean).join(" ").trim() || null,
     email: contact.email ?? null,
     phone: contact.phone ?? null,
+    linkedin: contact.linkedin ?? null,
     reach: contact.reach ?? "no",
     blocked: contact.optOuts?.blocked ?? null,
     optedOutOf: contact.optOuts?.categories ?? [],

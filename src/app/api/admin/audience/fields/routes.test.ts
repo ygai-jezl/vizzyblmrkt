@@ -156,4 +156,16 @@ describe("letting Vizzy read a text field", () => {
     expect((await fields.POST(listReq("POST", { object: "company", baseRev: 0, change: { op: "add", label: "Sector", type: "text", vizzyReads: true } }))).status).toBe(400);
     expect((await patch(1, { op: "vizzy_reads", key: "fld_999999999999", on: true })).status).toBe(404);
   });
+
+  it("lets a company's text field take it only while Vizzy reads company fields", async () => {
+    textOn();
+    const company = (on: boolean) => {
+      vi.stubEnv("VIZZY_COMPANY_FIELDS_ENABLED", on ? "true" : "false");
+      return fields.POST(listReq("POST", { object: "company", baseRev: 0, change: { op: "add", label: "Thesis", type: "text", vizzyReads: true } }));
+    };
+    expect((await company(false)).status).toBe(400);
+    const res = await company(true);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ list: { items: [{ label: "Thesis", object: "company", vizzyReads: true }] } });
+  });
 });

@@ -89,6 +89,23 @@ export function isVizzyTextFieldsEnabled(): boolean {
 }
 
 /**
+ * Vizzy reads Companies fields (VIZZY_COMPANY_FIELDS_ENABLED, needs Vizzy's fields), by the rules
+ * it reads People fields with (vizzyReadsCompanyField): one company by name or web address, and
+ * companies matching conditions on the seven types. Read only, and never a person's details. A
+ * company text field can be ticked "Vizzy can read this field" while text fields are on too, and
+ * a pasted firm column made a text field starts ticked. Off: the company routes answer
+ * unavailable, the tick can't be set on a company field, and the paste says Vizzy can't read them yet.
+ */
+export function isVizzyCompanyFieldsEnabled(): boolean {
+  return isVizzyFieldsEnabled() && process.env.VIZZY_COMPANY_FIELDS_ENABLED === "true";
+}
+
+/** Vizzy reads company text fields an admin let it read: company fields and text fields both on. */
+export function isVizzyCompanyTextEnabled(): boolean {
+  return isVizzyCompanyFieldsEnabled() && isVizzyTextFieldsEnabled();
+}
+
+/**
  * Whether Vizzy is told which person is open: while it can read their situation (the lifecycle
  * person brief) or their fields (AUDIENCE_VIZZY_FIELDS_ENABLED). The admin layout passes it to the
  * shell and the chat route checks it again, so the id never leaves the app otherwise.

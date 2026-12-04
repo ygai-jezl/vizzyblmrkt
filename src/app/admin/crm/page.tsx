@@ -13,7 +13,7 @@ import { forTenant } from "@/lib/tenant";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { isViewId } from "@/lib/types/savedView";
 import { isAgentActionId } from "@/lib/types/agentAction";
-import { canPaste } from "@/lib/crm/paste/flags";
+import { canPaste, isPasteKeepAllActive } from "@/lib/crm/paste/flags";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
 import { withInviteStages } from "@/lib/invites/audience";
 import { loadFunnel } from "@/lib/invites/funnel";
@@ -150,6 +150,7 @@ export default async function CrmPage({
         views={views}
         investors={investors}
         canPaste={canPasteList}
+        pasteKeepAll={canPasteList && isPasteKeepAllActive()}
         pasteBatchId={pasteBatchId}
         lists={oneView && isListsEnabled() ? { raiseOn: isRaisePipelineEnabled(), openNew: ctx.role === "admin" && sp.new === "list", draftId: listDraftId } : null}
       />

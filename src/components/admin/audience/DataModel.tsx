@@ -1,5 +1,6 @@
 "use client";
 
+import { addFieldWarning, comparableFields, lookalikePairs, matchField, matchReasonWords, MATCH_WORDS } from "@/lib/audience/fieldMatch";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type { FieldListChange } from "@/lib/audience/fieldList";
@@ -12,6 +13,7 @@ import {
   canVizzyReadText,
   hasOptions,
   isFilterType,
+  vizzyReadsCompanyField,
   vizzyReadsField,
   type FieldType,
   type RecordField,
@@ -54,8 +56,10 @@ export function DataModel({
   readOnly,
   filters = false,
   vizzyText = false,
+  vizzyCompanies = false,
   historyTab = false,
   eraseOwner = false,
+  lookalikes = false,
 }: {
   canEdit: boolean;
   /** The fields from elsewhere, worked out on the server. */
@@ -64,6 +68,8 @@ export function DataModel({
   filters?: boolean;
   /** Vizzy reads text fields an admin let it read (AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED, from the server). */
   vizzyText?: boolean;
+  /** Vizzy reads Companies fields too (VIZZY_COMPANY_FIELDS_ENABLED, from the server): Companies show the column and the tick. */
+  vizzyCompanies?: boolean;
   /** Settings › History is on (SETTINGS_HISTORY_ENABLED, from the server): the Changes line points there. */
   historyTab?: boolean;
   /**
@@ -73,6 +79,11 @@ export function DataModel({
    * values are being erased or were erased, which is why Bring back is gone or would bring it back empty.
    */
   eraseOwner?: boolean;
+  /**
+   * The look-alike check (PASTE_KEEP_ALL_ENABLED, from the server): Add field says when a name looks
+   * like a field the brand has, and a list shows the pairs it has already.
+   */
+  lookalikes?: boolean;
 }) {
   const [object, setObject] = useState<RecordFieldObject>("person");
   const [lists, setLists] = useState<Record<RecordFieldObject, StoredFieldList> | null>(null);
@@ -101,7 +112,9 @@ export function DataModel({
   const archived = list.items.filter((f) => f.archivedAt);
   const words = OBJECT_WORD[object];
   const filterable = (f: RecordField) => filters && object === "person" && isFilterType(f.type);
-  const columns = vizzyText ? 6 : 5;
+  // The "Vizzy reads" column and the tick: People with text fields on, Companies with company fields too.
+  const vizzyHere = object === "company" ? vizzyText && vizzyCompanies : vizzyText;
+  const columns = vizzyHere ? 6 : 5;
 
   async function apply(change: FieldListChange): Promise<boolean> {
     setBusy(true);
@@ -143,14 +156,14 @@ export function DataModel({
         <h2 className="text-base font-semibold">Fields on {words.tab}</h2>
         {error ? <Banner tone="err">{error}</Banner> : null}
         <div className="overflow-x-auto rounded-md border border-neutral-200 dark:border-neutral-800">
-          <table className={`w-full text-sm ${vizzyText ? "min-w-[640px]" : "min-w-[560px]"}`}>
+          <table className={`w-full text-sm ${vizzyHere ? "min-w-[640px]" : "min-w-[560px]"}`}>
             <thead className="text-left text-xs text-neutral-500">
               <tr className="border-b border-neutral-200 dark:border-neutral-800">
                 <th className="px-3 py-2 font-medium">Field</th>
                 <th className="px-3 py-2 font-medium">Type</th>
                 <th className="px-3 py-2 font-medium">Comes from</th>
                 <th className="px-3 py-2 font-medium">In filters</th>
-                {vizzyText ? <th className="px-3 py-2 font-medium">Vizzy reads</th> : null}
+                {vizzyHere ? <th className="px-3 py-2 font-medium">Vizzy reads</th> : null}
                 <th className="px-3 py-2 font-medium">
                   <span className="sr-only">Actions</span>
                 </th>
@@ -162,7 +175,7 @@ export function DataModel({
                   key={f.key}
                   field={f}
                   inFilters={filterable(f)}
-                  vizzyText={vizzyText}
+                  vizzyText={vizzyHere}
                   columns={columns}
                   canEdit={canEdit}
                   open={editing === f.key}
@@ -181,7 +194,7 @@ export function DataModel({
                     {d.source} <span className="ml-1 text-xs text-neutral-500">read only</span>
                   </td>
                   <td className={`px-3 py-2 ${d.inFilters === "Yes" ? "" : "text-neutral-500"}`}>{d.inFilters}</td>
-                  {vizzyText ? <td /> : null}
+                  {vizzyHere ? <td /> : null}
                   <td />
                 </tr>
               ))}
@@ -233,7 +246,8 @@ export function DataModel({
       </div>
 
       <aside className="flex w-full flex-col gap-4 lg:w-72">
-        {canEdit ? <AddField object={object} busy={busy} filters={filters} vizzyText={vizzyText} apply={apply} /> : null}
+        {canEdit ? <AddField object={object} busy={busy} filters={filters} vizzyText={vizzyHere} apply={apply} lookalikes={lookalikes ? list.items : null} onUse={(key) => setEditing(key)} /> : null}
+        {lookalikes ? <LookalikeList fields={list.items} /> : null}
         <section className="space-y-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
           <h3 className="text-sm font-semibold">Changes</h3>
           {!history ? (
@@ -293,7 +307,7 @@ function FieldRow({
   const [label, setLabel] = useState(field.label);
   const [option, setOption] = useState("");
   const [type, setType] = useState<FieldType>(field.type);
-  const read = vizzyReadsField(field, true);
+  const read = field.object === "company" ? vizzyReadsCompanyField(field, true) : vizzyReadsField(field, true);
   return (
     <>
       <tr>
@@ -395,21 +409,57 @@ function FieldRow({
   );
 }
 
+/** The pairs of fields on this list that look like the same thing (the look-alike check), with what each is. */
+function LookalikeList({ fields }: { fields: readonly RecordField[] }) {
+  const pairs = lookalikePairs(fields);
+  return (
+    <section className="space-y-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800" aria-label={MATCH_WORDS.lookalikesTitle}>
+      <h3 className="text-sm font-semibold">{MATCH_WORDS.lookalikesTitle}</h3>
+      {pairs.length ? (
+        <>
+          <p className="text-xs text-neutral-500">{MATCH_WORDS.lookalikesLead}</p>
+          <ul className="space-y-1.5 text-sm">
+            {pairs.slice(0, 20).map((p) => (
+              <li key={`${p.a.key}:${p.b.key}`}>
+                <div>
+                  {p.a.label} <span className={typeTag}>{FIELD_TYPE_LABEL[p.a.type]}</span> · {p.b.label} <span className={typeTag}>{FIELD_TYPE_LABEL[p.b.type]}</span>
+                </div>
+                <div className="text-xs text-neutral-500">{matchReasonWords(p, p.a.label, p.b.label)}</div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="text-xs text-neutral-500">{MATCH_WORDS.lookalikesNone}</p>
+      )}
+    </section>
+  );
+}
+
 function AddField({
   object,
   busy,
   filters,
   vizzyText,
   apply,
+  lookalikes = null,
+  onUse,
 }: {
   object: RecordFieldObject;
   busy: boolean;
   filters: boolean;
   vizzyText: boolean;
   apply: (change: FieldListChange) => Promise<boolean>;
+  /** The list's fields, when the look-alike check is on: a name like one of them is asked about first. */
+  lookalikes?: readonly RecordField[] | null;
+  /** Open a field the brand has (Use it), instead of making a twin. */
+  onUse?: (key: string) => void;
 }) {
   const [label, setLabel] = useState("");
   const [type, setType] = useState<FieldType>("text");
+  const [anyway, setAnyway] = useState<string | null>(null);
+  const twin = lookalikes && label.trim() ? matchField({ label, type }, comparableFields(lookalikes, object)) : null;
+  const asked = twin && twin.kind !== "none" && twin.field && anyway !== `${label.trim().toLowerCase()}:${twin.field.key}` ? twin : null;
   const [options, setOptions] = useState("");
   const [currency, setCurrency] = useState("");
   const [vizzyReads, setVizzyReads] = useState(false);
@@ -418,7 +468,7 @@ function AddField({
     .split("\n")
     .map((s) => s.trim())
     .filter(Boolean);
-  const ready = !!label.trim() && (type !== "currency" || CURRENCY_CODE.test(currency.trim().toUpperCase())) && (!hasOptions(type) || optionList.length > 0);
+  const ready = !!label.trim() && (type !== "currency" || CURRENCY_CODE.test(currency.trim().toUpperCase())) && (!hasOptions(type) || optionList.length > 0) && !asked;
   async function add() {
     const ok = await apply({
       op: "add",
@@ -442,6 +492,23 @@ function AddField({
         <span className="text-xs text-neutral-500">Name</span>
         <input value={label} maxLength={FIELD_LIMITS.labelChars} onChange={(e) => setLabel(e.target.value)} className={inputClass} />
       </label>
+      {asked?.field ? (
+        <div className="space-y-1.5 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/30" role="status">
+          <p className="font-medium">{addFieldWarning(asked.field)}</p>
+          <p className="text-neutral-600 dark:text-neutral-400">{asked.kind === "same" ? MATCH_WORDS.sameNameHint : matchReasonWords(asked, label.trim(), asked.field.label)}</p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              onClick={() => {
+                onUse?.(asked.field!.key);
+                setLabel("");
+              }}
+            >
+              {MATCH_WORDS.keepExisting(asked.field.label)}
+            </Button>
+            {asked.kind === "same" ? null : <Button onClick={() => setAnyway(`${label.trim().toLowerCase()}:${asked.field!.key}`)}>{MATCH_WORDS.createAnyway(label.trim())}</Button>}
+          </div>
+        </div>
+      ) : null}
       <span className="block text-xs text-neutral-500">Type, fixed once the field is made</span>
       <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Type">
         {FIELD_TYPES.map((t) => (

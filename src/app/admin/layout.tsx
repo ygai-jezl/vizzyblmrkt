@@ -27,17 +27,7 @@ import { isEmailJourneyStyleEnabled, isEmailStyleEnabled } from "@/lib/email/fla
 import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled } from "@/lib/nav/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
-import {
-  canAddPeople,
-  isAddPersonEnabled,
-  isFieldFiltersEnabled,
-  isFieldsEnabled,
-  isTimelineEnabled,
-  isPersonInContextEnabled,
-  isVizzyAddPersonEnabled,
-  isVizzyFieldsEnabled,
-  isVizzyTextFieldsEnabled,
-} from "@/lib/audience/peopleFlags";
+import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
 import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
@@ -57,7 +47,7 @@ import { isAssetTranslationsEnabled, isLanguageReadersEnabled, isPageLanguagesEn
 import { isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
-import { isPasteEnabled, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
+import { isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isWorkDeliveryEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
@@ -250,6 +240,7 @@ export default async function AdminLayout({
               timeline={isTimelineEnabled()}
               vizzyFields={isVizzyFieldsEnabled()}
               vizzyTextFields={isVizzyTextFieldsEnabled()}
+              vizzyCompanies={isVizzyCompanyFieldsEnabled()}
               vizzyAddPerson={isVizzyAddPersonEnabled()}
               views={isViewsEnabled()}
               catalogHistory={isCatalogHistoryEnabled()}
@@ -285,6 +276,7 @@ export default async function AdminLayout({
               vizzyPaste={isVizzyPasteEnabled()}
               lists={isListsEnabled()}
               listsVizzy={isListsVizzyEnabled()}
+              pasteKeepAll={isPasteKeepAllActive()}
               assetTranslations={isAssetTranslationsEnabled()}
               pageLanguages={isPageLanguagesEnabled()}
               vizzyChatDays={vizzyChatExpiryDays()}

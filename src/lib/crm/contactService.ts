@@ -1,3 +1,4 @@
+import { signupPhoneKey } from "@/lib/audience/personKeys";
 import { forTenant, TenantIsolationError } from "@/lib/tenant";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
@@ -57,7 +58,7 @@ interface Derived {
 
 function derive(ctx: TenantContext, signup: Signup): Derived {
   const email = signup.email ? normalizeEmail(signup.email) : null;
-  const phone = signup.phone?.trim() || null;
+  const phone = signupPhoneKey(signup.phone);
   const contactKey = email ?? phone;
   const emailDomain = email ? domainFromEmail(email) : null;
   const isCorporate = !!email && !!emailDomain && !isPublicEmailProvider(email);
@@ -332,7 +333,7 @@ export async function recordSignupContactStatus(
   opts: { remove?: boolean; db?: FirestoreLike; now?: string } = {},
 ): Promise<Contact | null> {
   const email = signup.email ? normalizeEmail(signup.email) : null;
-  const contactKey = email ?? signup.phone?.trim() ?? null;
+  const contactKey = email ?? signupPhoneKey(signup.phone);
   if (!contactKey) return null;
 
   const repo = forTenant(ctx, opts.db);

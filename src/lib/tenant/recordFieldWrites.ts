@@ -538,3 +538,94 @@ export async function repairFieldTags(
     return "updated";
   });
 }
+
+export type JoinContactResult =
+  | { outcome: "joined"; moved: string[]; carried: Array<"firstName" | "lastName" | "linkedin" | "companyId"> }
+  | { outcome: "gone" }
+  | { outcome: "no_target" }
+  | { outcome: "kept_apart"; reason: "consent" };
+
+/**
+ * A person known only by their LinkedIn profile (`from`, keyed li:) joins the person who now has
+ * their email (`to`), in ONE transaction (Paste keeps everything, PASTE_KEEP_ALL_ENABLED):
+ * - every field value `to` has none for moves to it, the board's Stage included (`to`'s own values
+ *   win), with its field tags in step; a field whose values are being erased is left out. No new
+ *   record.field_changed row is written: `from`'s own rows, re-filed onto `to` by the caller, are
+ *   the one entry for each change;
+ * - first and last name, LinkedIn and firm fill only what `to` lacks, and its search words gain
+ *   `from`'s;
+ * - `from` is deleted. Its history is re-filed by the caller (repointHistoryPage), after.
+ *
+ * A `from` already gone answers `gone`, so a retry or a second join writes nothing. A `from` with
+ * consent recorded is never joined (`kept_apart`): carrying it would raise `to`'s reach, and
+ * leaving it behind would leave its consent rows on a record that says nothing of them.
+ */
+export async function joinIntoContact(ctx: TenantContext, input: { from: string; to: string; nowIso?: string }, opts: { db?: FirestoreLike } = {}): Promise<JoinContactResult> {
+  if (!isContactPersonId(input.from) || !isContactPersonId(input.to)) throw new TenantValidationError("joinIntoContact takes two person ids");
+  if (input.from === input.to) return { outcome: "gone" };
+  const nowIso = now(input.nowIso);
+  const store = regionalStoreFor(ctx, opts.db);
+  const listRef = store.collection(RECORD_FIELD_LISTS).doc(settingsDocId(ctx.tenantId, FIELD_LIST_SUBJECT.person));
+  const fromRef = store.collection("contacts").doc(input.from);
+  const toRef = store.collection("contacts").doc(input.to);
+  return retryOnceOnExists(() =>
+    store.runTransaction(async (txn): Promise<JoinContactResult> => {
+      const listSnap = await txn.get(listRef);
+      const fromSnap = await txn.get(fromRef);
+      const toSnap = await txn.get(toRef);
+      if (!fromSnap.exists) return { outcome: "gone" };
+      const old = fromSnap.data() ?? {};
+      if (old[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`contacts/${input.from} belongs to another tenant`);
+      if (!toSnap.exists) return { outcome: "no_target" };
+      const record = toSnap.data() ?? {};
+      if (record[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`contacts/${input.to} belongs to another tenant`);
+      const consent = old.consent && typeof old.consent === "object" ? (old.consent as Record<string, unknown>) : null;
+      if (consent && Object.keys(consent).length) return { outcome: "kept_apart", reason: "consent" };
+      let fields: RecordField[] = [];
+      if (listSnap.exists) {
+        const data = listSnap.data() ?? {};
+        if (data[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`${RECORD_FIELD_LISTS}/${listRef.id} belongs to another tenant`);
+        fields = Array.isArray(data.items) ? (data.items as RecordField[]) : [];
+      }
+      const erasing = new Set(fields.filter((f) => f.erasingSince).map((f) => f.key));
+      const oldValues = (old.fields && typeof old.fields === "object" ? old.fields : {}) as FieldValues;
+      const newValues: FieldValues = { ...((record.fields && typeof record.fields === "object" ? record.fields : {}) as FieldValues) };
+      const toPatch: Record<string, unknown> = {};
+      const moved: string[] = [];
+      for (const id of Object.keys(oldValues).filter(isFieldId).sort()) {
+        if (erasing.has(id) || newValues[id] !== undefined) continue;
+        newValues[id] = oldValues[id]!;
+        toPatch[`fields.${id}`] = oldValues[id];
+        if (jsonBytes(applied(record, newValues, toPatch)) > RECORD_BYTE_BUDGET) {
+          delete newValues[id];
+          delete toPatch[`fields.${id}`];
+          continue;
+        }
+        moved.push(id);
+      }
+      const carried: Array<"firstName" | "lastName" | "linkedin" | "companyId"> = [];
+      for (const k of ["firstName", "lastName", "linkedin", "companyId"] as const) {
+        const theirs = record[k];
+        const mine = old[k];
+        if ((theirs === null || theirs === undefined || theirs === "") && typeof mine === "string" && mine) {
+          toPatch[k] = mine;
+          carried.push(k);
+        }
+      }
+      const tokens = [...new Set([...(Array.isArray(record.searchTokens) ? (record.searchTokens as string[]) : []), ...(Array.isArray(old.searchTokens) ? (old.searchTokens as string[]) : [])])];
+      if (tokens.length !== (Array.isArray(record.searchTokens) ? record.searchTokens.length : 0)) toPatch.searchTokens = tokens.slice(0, 60);
+      if (moved.length) {
+        const current = Array.isArray(record.memberOf) ? (record.memberOf as string[]) : [];
+        const next = fieldTagsForPerson(fields, newValues, current);
+        if (!sameFieldTags(current, next.tags)) {
+          toPatch.memberOf = withFieldTags(current, next.tags);
+          toPatch.changedAt = nowIso;
+        }
+      }
+      if (Object.keys(toPatch).length) toPatch.updatedAt = nowIso;
+      if (Object.keys(toPatch).length) txn.update(toRef, toPatch);
+      txn.delete(fromRef);
+      return { outcome: "joined", moved, carried };
+    }),
+  );
+}

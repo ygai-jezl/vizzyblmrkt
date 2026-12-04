@@ -7,6 +7,7 @@ import {
   PASTE_NOTES,
   PASTE_WORDS,
   pasteErrorText,
+  keepAddedLines,
   readSummary,
   rowReasonLine,
 } from "@/lib/crm/paste/words";
@@ -33,8 +34,19 @@ export interface AddAnswer {
   added: { people: number; companies: number };
   already: { people: number; companies: number };
   fieldsNotSaved: number;
+  /** Keep-all: fields made, options added, values filled, people joined or kept apart, values left out. */
+  keep?: { fieldsMade: number; optionsAdded: number; filled: { people: number; companies: number; values: number }; joined: number; keptApart: number; notKept: number };
   error?: string;
+  /** name_taken: the card's columns whose new field names are in use. */
+  items?: string[];
 }
+
+/** A keep-all card's answer for one column: a new field, the field the brand has, or nothing, and a new field's name. */
+export interface KeepChoice {
+  use: "new" | "existing" | "skip";
+  label: string;
+}
+export type KeepChoices = Record<string, KeepChoice>;
 
 const listPath = (id: string) => `/api/admin/audience/paste/${encodeURIComponent(id)}`;
 
@@ -48,9 +60,35 @@ export function openList(id: string): Promise<ApiResponse<{ batch?: PasteBatchVi
   return api(listPath(id));
 }
 
-/** Add everyone on a waiting list. `rev`: the list as the sheet shows it. */
-export function addList(id: string, rev: number): Promise<ApiResponse<AddAnswer>> {
-  return api<AddAnswer>(listPath(id), { method: "POST", body: JSON.stringify({ action: "add", rev }) });
+/** Add everyone on a waiting list. `rev`: the list as the sheet shows it. `choices`: a keep-all card's answers. */
+export function addList(id: string, rev: number, choices?: Record<string, { use: KeepChoice["use"]; label?: string }>): Promise<ApiResponse<AddAnswer>> {
+  return api<AddAnswer>(listPath(id), { method: "POST", body: JSON.stringify({ action: "add", rev, ...(choices ? { choices } : {}) }) });
+}
+
+/** The answers a keep-all card starts with: new fields ticked unless mostly empty, close matches on the field the brand has. */
+export function initialChoices(keep: NonNullable<PasteBatchView["keep"]>): KeepChoices {
+  return Object.fromEntries(keep.items.map((i) => [i.id, { use: i.kind === "new" ? (i.ticked ? "new" : "skip") : i.kind === "ask" ? i.defaultUse : "existing", label: i.label }]));
+}
+
+/** New fields the choices would make, per list (one per distinct name). */
+export function newFieldCounts(keep: NonNullable<PasteBatchView["keep"]>, choices: KeepChoices): Record<"person" | "company", number> {
+  const names = { person: new Set<string>(), company: new Set<string>() };
+  for (const i of keep.items) {
+    const c = choices[i.id];
+    if (c?.use === "new") names[i.object].add((c.label.trim() || i.label).toLowerCase());
+  }
+  return { person: names.person.size, company: names.company.size };
+}
+
+/** The choices as the route takes them: only what differs from the card, names trimmed. */
+export function choicesToSend(keep: NonNullable<PasteBatchView["keep"]>, choices: KeepChoices): Record<string, { use: KeepChoice["use"]; label?: string }> {
+  return Object.fromEntries(
+    keep.items.map((i) => {
+      const c = choices[i.id] ?? { use: "existing", label: i.label };
+      const label = c.label.replace(/\s+/g, " ").trim().slice(0, 60);
+      return [i.id, { use: c.use, ...(c.use === "new" && label && label !== i.label ? { label } : {}) }];
+    }),
+  );
 }
 
 /** Dismiss a waiting list: nobody is added and its rows are cleared. */
@@ -91,9 +129,9 @@ export function viewSummary(view: Pick<PasteBatchView, "counts">): string {
   return readSummary(c.read, c.people, c.companies, notAdded(view));
 }
 
-/** "Row 7: Needs an email, a phone or a web address", one line per row, in row order. */
-export function skippedLines(skipped: readonly Skipped[]): string[] {
-  return [...skipped].sort((a, b) => a.row - b.row).map((s) => rowReasonLine(s.row, s.reason));
+/** "Row 7: Needs an email, a phone or a web address", one line per row, in row order. `keep`: every column kept, LinkedIn counts. */
+export function skippedLines(skipped: readonly Skipped[], keep = false): string[] {
+  return [...skipped].sort((a, b) => a.row - b.row).map((s) => rowReasonLine(s.row, s.reason, keep));
 }
 
 /** "Person" or "Company". */
@@ -112,8 +150,15 @@ export function noteLines(view: Pick<PasteBatchView, "notes" | "counts">): strin
 }
 
 /** After the add: who was added, who was already here, and values that didn't save. */
-export function addedLines(r: Pick<AddAnswer, "added" | "already" | "fieldsNotSaved">): string[] {
+export function addedLines(r: Pick<AddAnswer, "added" | "already" | "fieldsNotSaved" | "keep">): string[] {
   const already = r.already.people + r.already.companies;
+  if (r.keep) {
+    return [
+      addedWords(r.added),
+      ...keepAddedLines(r.keep),
+      ...(r.fieldsNotSaved ? [PASTE_NOTES.values_left_out] : []),
+    ];
+  }
   return [addedWords(r.added), ...(already ? [alreadyAtAdd(already)] : []), ...(r.fieldsNotSaved ? [PASTE_NOTES.values_left_out] : [])];
 }
 

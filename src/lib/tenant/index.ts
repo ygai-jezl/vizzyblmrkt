@@ -224,13 +224,14 @@ export type { ClaimResult, CommitResult, NextActionWrite, OutcomeInput, OutcomeE
 export { markTranslationsQueued, clearTranslationsQueued, takeTranslationCall } from "./translations";
 export { takeVoiceInsightCall } from "./voiceInsights";
 // The settings log: a setting and its version in one transaction (read the versions through forTenant).
-export { commitSettingsChange, readSetting, settingsDocId, settingsVersionId } from "./settingsLog";
+export { commitSettingsChange, commitSettingsChanges, readSetting, settingsDocId, settingsVersionId } from "./settingsLog";
 export type { SettingsChange, SettingsCommit, StoredSetting } from "./settingsLog";
 // Only me views on People (piece C): the signed in member's own, saved with a rev check.
 export { readMemberViews, commitMemberViews, memberViewsDocId } from "./memberViews";
 export type { StoredMemberViews, MemberViewsCommit } from "./memberViews";
 // Field values: the one writer, with their events, tags and an agent action's decision in one transaction.
-export { setRecordFieldValues, repairFieldTags, moveRecordFieldValues, eraseFieldValuesPage, RECORD_BYTE_BUDGET } from "./recordFieldWrites";
+export { setRecordFieldValues, repairFieldTags, moveRecordFieldValues, joinIntoContact, eraseFieldValuesPage, RECORD_BYTE_BUDGET } from "./recordFieldWrites";
+export type { JoinContactResult } from "./recordFieldWrites";
 export type { SetFieldValuesInput, SetFieldValuesResult, SetFieldValuesError, EraseFieldValuesPage } from "./recordFieldWrites";
 export type { VersionCollection, ConnectionRecords, ActivityLog, ListEntryCollection } from "./repository";
 // List entries (piece E): the one writer, each write with its events in one transaction.

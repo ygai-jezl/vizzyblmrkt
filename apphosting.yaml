@@ -688,6 +688,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Vizzy reads Companies fields by the same rules: one company by name or web address, and
+  # companies matching select, multi select, status, checkbox, number, currency or date
+  # conditions; text only where ticked and AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED is on. Read only,
+  # never a person's details (needs AUDIENCE_VIZZY_FIELDS_ENABLED).
+  - variable: VIZZY_COMPANY_FIELDS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Vizzy fills in the New person form for an admin to confirm; consent is always recorded by a
   # person (needs AUDIENCE_ADD_PERSON_ENABLED). Drafts are kept 7 days at most. Off in production until the DPA.
   - variable: AUDIENCE_VIZZY_ADD_PERSON_ENABLED
@@ -748,6 +756,14 @@ env:
   # Lists read with a person's Work key over API v2 and MCP, never a name or an address (needs
   # LISTS_ENABLED and WORK_KEYS_ENABLED).
   - variable: LISTS_API_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Paste keeps everything: every pasted column goes to a field you have, a combined Location or a
+  # new field you tick, a LinkedIn profile is enough to add a person (never emailed), and one
+  # look-alike check guards every new field, Add field in Settings included (needs RAISE_PASTE_ENABLED
+  # for the paste and AUDIENCE_FIELDS_ENABLED for the fields).
+  - variable: PASTE_KEEP_ALL_ENABLED
     value: "false"
     availability:
       - RUNTIME

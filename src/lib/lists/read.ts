@@ -372,6 +372,7 @@ export async function entriesOfRecord(
   by: { personId: string } | { companyId: string },
   lists: readonly ListDefinition[],
   db?: FirestoreLike,
+  opts: { archived?: boolean } = {},
 ): Promise<Array<{ entry: ListEntry; list: ListDefinition }>> {
   const where: WhereClause = "personId" in by ? ["personId", "==", by.personId] : ["companyId", "==", by.companyId];
   const rows = await forTenant(ctx, db).listEntries.find({ where: [where], limit: RECORD_ENTRIES });
@@ -379,7 +380,7 @@ export async function entriesOfRecord(
   return rows
     .flatMap((entry) => {
       const list = byKey.get(entry.listId);
-      return list && !list.archivedAt ? [{ entry, list }] : [];
+      return list && (opts.archived || !list.archivedAt) ? [{ entry, list }] : [];
     })
     .sort((a, b) => a.list.label.localeCompare(b.list.label));
 }

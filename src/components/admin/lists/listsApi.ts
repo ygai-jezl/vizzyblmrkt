@@ -125,6 +125,8 @@ export interface RecordListsAnswer {
     stageAt: string;
     addedAt: string;
     values: Record<string, FieldValue>;
+    /** The list is archived: shown marked, read only, with no moves. */
+    archived?: boolean;
   }>;
   lists: Array<{ id: string; name: string; stages: ListStage[] }>;
   team: Team;

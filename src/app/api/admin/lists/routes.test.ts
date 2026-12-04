@@ -204,6 +204,17 @@ describe("the lists routes", () => {
     expect(table.rows.map((r) => r.recordId)).toEqual([id]);
   });
 
+  it("show a person's place in an archived list on their page, marked archived", async () => {
+    const list = await makeList();
+    const sam = person(1);
+    await entries.POST(req(`/api/admin/lists/${list.key}/entries`, "POST", { recordIds: [sam] }), p(list.key));
+    expect((await one.PATCH(req(`/api/admin/lists/${list.key}`, "PATCH", { version: 1, archived: true }), p(list.key))).status).toBe(200);
+    const body = (await (await personLists.GET(req(`/api/admin/audience/everyone/${sam}/lists`), { params: Promise.resolve({ personId: sam }) })).json()) as { entries: Array<{ list: { id: string }; archived: boolean }>; lists: Array<{ id: string }> };
+    expect(body.entries).toEqual([expect.objectContaining({ list: expect.objectContaining({ id: list.key }), archived: true })]);
+    // An archived list isn't one to join.
+    expect(body.lists.map((l) => l.id)).not.toContain(list.key);
+  });
+
   it("answer 429 past the rate limits", async () => {
     const list = await makeList();
     for (let i = 0; i < LIMITS.reads.burstLimit; i++) await board.GET(req(`/api/admin/lists/${list.key}/board`), p(list.key));

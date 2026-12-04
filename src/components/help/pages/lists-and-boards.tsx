@@ -190,7 +190,8 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
       <P>
         Their page shows <strong>{LIST_WORDS.inLists}</strong>: each list they are in, their stage and how long they have been
         in it. Admins can move them to another stage or press <strong>{LIST_WORDS.removeFromList}</strong>, then{" "}
-        <strong>{LIST_WORDS.undo}</strong> if it was a mistake. {LIST_MESSAGES.neverSends}
+        <strong>{LIST_WORDS.undo}</strong> if it was a mistake. A list that was archived still shows, marked{" "}
+        <strong>{LIST_WORDS.archivedTag}</strong>, to read only: bring the list back to change it. {LIST_MESSAGES.neverSends}
       </P>
       <P>
         Their <Open href="/help/your-audience#timeline">timeline</Open> keeps each join, move and removal, such as &quot;

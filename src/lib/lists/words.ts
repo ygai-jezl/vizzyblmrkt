@@ -37,6 +37,10 @@ export const LIST_WORDS = {
   investorsCard: "The board from Set up for raising, kept on People fields. It moves into a list with the round.",
   openBoard: "Open the board",
   empty: "No lists yet. Make one to keep people or companies in a process, each list with its own stages and fields.",
+  /** The Lists tab with every list archived. */
+  emptyAllArchived: "No lists in use. Bring one back from Archived lists below, or make a new one.",
+  /** Beside an archived list a person or company is still in, on their page. */
+  archivedTag: "Archived",
   archived: (count: number) => `Archived lists (${n(count)})`,
   show: "Show",
   hide: "Hide",

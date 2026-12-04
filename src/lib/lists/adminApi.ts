@@ -446,8 +446,10 @@ export async function entryEvents(ctx: TenantContext, list: ListDefinition, entr
 export async function recordListsRequest(ctx: TenantContext, object: RecordFieldObject, recordId: string, deps: ListsDeps = {}): Promise<ApiResult> {
   if (!isRecordIdFor(object, recordId)) return NOT_FOUND;
   if (await limited([[memberKey(ctx), LIMITS.reads]], deps.db)) return LIMITED;
-  const lists = await readableLists(ctx, {}, deps.db);
-  const rows = await entriesOfRecord(ctx, object === "person" ? { personId: recordId } : { companyId: recordId }, lists, deps.db);
+  // Archived lists too: they are still in them, shown marked archived and read only.
+  const all = await readableLists(ctx, { archived: true }, deps.db);
+  const lists = all.filter((l) => !l.archivedAt);
+  const rows = await entriesOfRecord(ctx, object === "person" ? { personId: recordId } : { companyId: recordId }, all, deps.db, { archived: true });
   const [people, suggestions] = await Promise.all([
     team(ctx, deps.db),
     // Vizzy's suggested moves for this person (LISTS_VIZZY_ENABLED): open ones, and confirmed ones to undo.
@@ -464,6 +466,7 @@ export async function recordListsRequest(ctx: TenantContext, object: RecordField
         stageAt: entry.stageAt,
         addedAt: entry.addedAt,
         values: entry.values ?? {},
+        archived: !!list.archivedAt,
       })),
       // The lists of this kind it could join, for Add to a list.
       lists: lists.filter((l) => l.object === object && !rows.some((r) => r.list.key === l.key)).map((l) => ({ id: l.key, name: l.label, stages: l.stage.options.filter((s) => !s.archivedAt) })),

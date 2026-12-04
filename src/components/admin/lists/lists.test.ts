@@ -121,3 +121,11 @@ describe("List settings (polish)", () => {
     expect(out).not.toContain("select, 3 options");
   });
 });
+
+describe("the Lists tab with every list archived", () => {
+  it("says where the archived lists are instead of No lists yet", async () => {
+    const { emptyLine } = await import("./ListsIndex");
+    expect(emptyLine(0)).toBe(LIST_WORDS.empty);
+    expect(emptyLine(1)).toBe(LIST_WORDS.emptyAllArchived);
+  });
+});

@@ -36,6 +36,8 @@ import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
  * - Which brands: a page of K brands in document id order (listTenantPage), from the cursor kept
  *   on `loop_lane`'s `lane` document: 1 read and 1 write a run. K is N / 144, kept between 5 and
  *   100, with N the registry counted about weekly, so each brand is visited about once a day.
+ *   A run whose weekly retro used the time up (`skipped: "deadline"`) reads no page and keeps the
+ *   cursor, so no brand waits a day for a visit it never had.
  * - Per brand, 4 at a time, each step stopping at the deadline:
  *   1. the idle check, one batched read of `lb:`, `ls:` and (for the image parts) the open week's
  *      5 shards: a brand folded, with no closed week left to report, and, with image style
@@ -204,7 +206,7 @@ export interface LoopsLaneDeps {
 }
 
 export interface LoopsLaneResult {
-  skipped?: "switch" | "tick" | "memory";
+  skipped?: "switch" | "tick" | "memory" | "deadline";
   /** Brands visited, idle ones included. */
   brands: number;
   idle: number;
@@ -474,6 +476,12 @@ export async function runLoopsLane(opts: { deadlineMs: number; tickEndMs?: numbe
   if (!brandWork) {
     result.heapDeltaMiB = Math.round(((memory().heapUsed - before.heapUsed) / MIB) * 10) / 10;
     return result;
+  }
+  // A retro that used the time up leaves the page for the next run: read nothing and keep the
+  // lane document as it was, so its cursor never moves past brands no one visited.
+  if (retroOn && deadlineMs - clock() < LANE.MIN_LEFT_MS) {
+    result.heapDeltaMiB = Math.round(((memory().heapUsed - before.heapUsed) / MIB) * 10) / 10;
+    return { ...result, skipped: "deadline" };
   }
 
   const doc = await readLoopLane(deps.controlDb);

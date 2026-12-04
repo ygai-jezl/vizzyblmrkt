@@ -476,6 +476,17 @@ describe("the weekly retro in the lane (LOOPS_RETRO_ENABLED, step 6)", () => {
     expect(late).toMatchObject({ brands: 0 });
   });
 
+  it("when the retro leaves the brands no time, reads no page and keeps the lane document as it was, so no brand waits a day", async () => {
+    brand("ten_hearth");
+    const t = 1_000_000;
+    const r = await runLoopsLane(
+      { deadlineMs: t + 20_000, tickEndMs: t + 1_000, budgetMs: 20_000 },
+      { db, controlDb: db, now: () => NOW, anyTick: true, clock: () => t, memory: () => ({ rss: 200 * MIB, heapUsed: 50 * MIB }), memoryLimit: () => null },
+    );
+    expect(r).toMatchObject({ brands: 0, visited: [], skipped: "deadline" });
+    expect(db.raw(LOOP_LANE, LANE_DOC_ID)).toBeUndefined();
+  });
+
   it("leaves the retro out of the result with its switch off", async () => {
     vi.stubEnv("LOOPS_RETRO_ENABLED", "");
     brand("ten_hearth");

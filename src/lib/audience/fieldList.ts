@@ -32,8 +32,10 @@ import {
  *   changing it makes a new field with the same label and archives the old one with `replacedBy`.
  *   Values under an archived field stay on each record and come back with a restore.
  * - A list that would break a cap answers `field_list_full` (400).
- * - "Vizzy can read this field" (`vizzyReads`) is only for a People text field in use, set by an
- *   admin with the `vizzy_reads` change or when adding one. A restore can turn it off, never on.
+ * - "Vizzy can read this field" (`vizzyReads`) is only for a text field in use: a People one, or a
+ *   Companies one while Vizzy reads company fields (`companyText`), set by an admin with the
+ *   `vizzy_reads` change or when adding one. Unticking needs no switch. A restore can turn it off,
+ *   never on.
  */
 
 export type FieldListChange =
@@ -245,7 +247,8 @@ export function applyFieldListChange(object: RecordFieldObject, items: readonly 
       const i = find(change.key);
       if (i < 0) return { ok: false, error: "field_not_found" };
       const f = items[i]!;
-      if (f.archivedAt || !mayTick(f, opts) || typeof change.on !== "boolean") return { ok: false, error: "invalid_field" };
+      // Ticking needs the switches; unticking any text field that carries it never does.
+      if (f.archivedAt || typeof change.on !== "boolean" || !(change.on ? mayTick(f, opts) : canVizzyReadText(f))) return { ok: false, error: "invalid_field" };
       const message = change.on ? `Let Vizzy read ‘${f.label}’` : `Stopped Vizzy reading ‘${f.label}’`;
       // Already so: nothing changes, and no version is written.
       if ((f.vizzyReads === true) === change.on) return done([...items], message);

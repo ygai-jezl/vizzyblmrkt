@@ -411,7 +411,8 @@ export default function YourAudienceHelp({
               For a text field on People, such as a job title{vizzyFirms ? ", or on Companies, such as a firm's thesis" : ""}, an admin can tick{" "}
               <strong>Vizzy can read this field</strong> in{" "}
               <strong>Add field</strong> or under <strong>Edit</strong>, so <Open href="/help/your-audience#vizzy">Vizzy</Open> reads
-              it and can suggest values. It starts unticked, and beside it Data model says: &quot;{VIZZY_READS_HINT}&quot; The{" "}
+              it and can suggest values. It starts unticked when added here{pasteKeepAll ? " (a pasted list's new text field may start ticked, and its sheet has a box to change that before Add)" : ""}, and
+              beside it Data model says: &quot;{VIZZY_READS_HINT}&quot; The{" "}
               <strong>Vizzy reads</strong> column shows every field Vizzy can read. Bring back and restoring an older
               list never tick it again; an admin ticks it again if it should be.
             </P>
@@ -515,8 +516,10 @@ export default function YourAudienceHelp({
             {vizzyFirms ? (
               <li>
                 Vizzy reads your Companies fields by the same rules. Ask about one company by its name or web address, or which
-                companies match, for example &quot;Which investors back Seed in Fintech?&quot; It says how many match and names up to 50.
-                It only reads them: it never changes a company, and never sees who works at one.
+                companies match, for example &quot;Which investors back Seed in Fintech?&quot; It says how many match and names up to 50,
+                among the first 1,000 companies, and says when you have more. It only reads them and never changes a company. It is
+                told how many people are linked to a company, never who they are: a firm&apos;s text it reads has email addresses,
+                phone numbers and the names of the people linked to that firm taken out, so tick only text about the firm itself.
               </li>
             ) : null}
           </UL>

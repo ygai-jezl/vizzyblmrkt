@@ -16,7 +16,11 @@ describe("help with Vizzy reading Companies fields", () => {
   it("your-audience says Vizzy reads companies by the same rules, read only, and a firm's text field can be ticked", () => {
     const on = md("your-audience", true);
     expect(on).toContain("Vizzy reads your Companies fields by the same rules");
-    expect(on).toContain("never sees who works at one");
+    expect(on).toContain("never who they are");
+    expect(on).toContain("among the first 1,000 companies");
+    expect(on).toContain("phone numbers and the names of the people linked to that firm taken out");
+    expect(on).not.toContain("never sees who works at one");
+    expect(on).toContain("a pasted list's new text field may start ticked");
     expect(on).toContain("or on Companies, such as a firm's thesis");
     const off = md("your-audience", false);
     expect(off).not.toContain("Companies fields by the same rules");
@@ -24,7 +28,11 @@ describe("help with Vizzy reading Companies fields", () => {
   });
 
   it("paste-a-list says Yes for a firm's fields when on, and quotes the sheet's note when off", () => {
-    expect(md("paste-a-list", true)).toContain("Vizzy reads a firm's fields by the same rules as a person's");
+    const on = md("paste-a-list", true);
+    expect(on).toContain("Vizzy reads a firm's fields by the same rules as a person's");
+    expect(on).toContain("which you can change before Add");
+    expect(on).toContain("Notes, Comments and other text start unticked");
+    expect(on).not.toContain("a firm column made a text field starts ticked");
     expect(md("paste-a-list", false)).toContain(COMPANY_VIZZY_NOTE);
   });
 

@@ -97,6 +97,20 @@ describe("identityScrubber", () => {
   });
 });
 
+describe("identityScrubber, addresses written another way", () => {
+  const scrub = identityScrubber({ name: "Jane Okafor", email: "jane@meadow.test" });
+
+  it("takes out an address typed with a full-width @, spaced, written (at) or [at], or HTML-encoded", () => {
+    for (const v of ["a jane＠meadow.test b", "a jane @ meadow.test b", "a jane(at)meadow.test b", "a jane [at] meadow [dot] test b", "a jane&#64;meadow.test b", "a jane&#x40;meadow.test b", "a JANE@MEADOW.TEST b"]) {
+      expect(scrub(v), v).toBe("a [email] b");
+    }
+  });
+
+  it("leaves text with no address exactly as it was, compatibility characters and all", () => {
+    for (const v of ["Ｆｕｌｌ width words", "ﬁne print", "Meet at 5 (at the door)", "Plan: Pro @ 12 seats"]) expect(scrub(v), v).toBe(v);
+  });
+});
+
 describe("holdsScrubbedMark", () => {
   it("finds each mark the scrubber leaves, in any case, and nothing else", () => {
     const scrub = identityScrubber({ name: "Jo Okafor", email: "jo@okafor.example.com", userId: "user_123456" });

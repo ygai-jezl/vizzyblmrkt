@@ -175,7 +175,22 @@ export function PasteKeepPreview({
                         {i.options ? ` (${i.options})` : ""}
                       </td>
                       <td className={`${cell} max-w-[14rem] break-words text-xs text-neutral-600 dark:text-neutral-400`}>{i.example ?? ""}</td>
-                      <td className={`${cell} text-xs ${i.vizzy ? "text-emerald-700 dark:text-emerald-400" : "text-neutral-500"}`}>{i.vizzy ? PASTE_KEEP_WORDS.yes : (i.vizzyNote ?? PASTE_KEEP_WORDS.no)}</td>
+                      {i.vizzyToggle && c.use === "new" ? (
+                        <td className={`${cell} text-xs`}>
+                          <label className="inline-flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`${PASTE_KEEP_WORDS.colVizzy}: ${c.label || i.label}`}
+                              checked={c.vizzyReads === true}
+                              disabled={busy}
+                              onChange={(e) => set(i.id, { vizzyReads: e.target.checked })}
+                            />
+                            {c.vizzyReads ? PASTE_KEEP_WORDS.yes : PASTE_KEEP_WORDS.no}
+                          </label>
+                        </td>
+                      ) : (
+                        <td className={`${cell} text-xs ${i.vizzy ? "text-emerald-700 dark:text-emerald-400" : "text-neutral-500"}`}>{i.vizzy ? PASTE_KEEP_WORDS.yes : (i.vizzyNote ?? PASTE_KEEP_WORDS.no)}</td>
+                      )}
                     </tr>
                   );
                 })}

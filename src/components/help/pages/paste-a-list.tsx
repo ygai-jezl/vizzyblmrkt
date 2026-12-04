@@ -200,7 +200,7 @@ export default function PasteAListHelp({
             With every column kept, the sheet shows <strong>{PASTE_KEEP_WORDS.whereTitle}</strong> before anyone is added: each
             column, the field it goes to, its type, an example and whether Vizzy reads it.{" "}
             {vizzyCompanies
-              ? "Vizzy reads a firm's fields by the same rules as a person's, and a firm column made a text field starts ticked Vizzy can read this field."
+              ? "Vizzy reads a firm's fields by the same rules as a person's. A new text field shows a box for whether Vizzy reads it, which you can change before Add: a firm's starts ticked only when its name says something about the firm itself, such as where it is based, its sector or the rounds it invests in, and no row carries a person. Notes, Comments and other text start unticked."
               : `Beside a firm's fields it says "${COMPANY_VIZZY_NOTE}": Vizzy reads People fields only.`}{" "}
             Every column gets a place. A value a
             field can&apos;t hold, a value past a field&apos;s 50 options, or a second column&apos;s value on a row where two columns of one

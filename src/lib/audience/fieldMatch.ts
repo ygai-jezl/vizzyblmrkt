@@ -82,7 +82,7 @@ function wordKey(w: string): string {
 }
 
 /** A name's words, lower case, accents off, plurals off, with the words that never say anything left out. */
-function lightWords(label: string): string[] {
+export function lightWords(label: string): string[] {
   return label
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")

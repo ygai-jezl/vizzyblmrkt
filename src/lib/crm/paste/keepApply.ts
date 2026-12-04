@@ -5,7 +5,7 @@ import { applyFieldListChange, readFieldList, type FieldListChange, type StoredF
 import { setFieldValues } from "@/lib/audience/fields";
 import { comparableFields, matchOption, optionKey, sameNameField } from "@/lib/audience/fieldMatch";
 import { linkedinKey, linkedinProfile } from "@/lib/audience/linkedin";
-import { isVizzyCompanyFieldsEnabled } from "@/lib/audience/peopleFlags";
+import { isVizzyCompanyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { personIdOf } from "@/lib/audience/personSync";
 import { deterministicCompanyId, domainFromEmail } from "@/lib/crm/identifiers";
 import { buildSearchTokens } from "@/lib/crm/searchTokens";
@@ -43,7 +43,7 @@ import { followInPastedLists } from "./review";
 
 export const KeepChoicesSchema = z.record(
   z.string().regex(/^c\d{1,3}$/),
-  z.object({ use: z.enum(["new", "existing", "skip"]).optional(), label: z.string().max(FIELD_LIMITS.labelChars).optional() }).strict(),
+  z.object({ use: z.enum(["new", "existing", "skip"]).optional(), label: z.string().max(FIELD_LIMITS.labelChars).optional(), vizzyReads: z.boolean().optional() }).strict(),
 );
 export type KeepChoices = z.infer<typeof KeepChoicesSchema>;
 
@@ -58,7 +58,8 @@ export interface KeepAddCounts {
   notKept: number;
 }
 
-type Use = { item: PlanItem; field: RecordField | null; make: { label: string } | null };
+/** `vizzyReads`: a new text field's "Vizzy can read this field", the admin's box or the plan's default. */
+type Use = { item: PlanItem; field: RecordField | null; make: { label: string } | null; vizzyReads: boolean };
 
 /** What each item uses, by the choices: an existing field, a new one to make, or nothing. */
 function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record<RecordFieldObject, StoredFieldList>): Use[] | { error: "name_taken"; items: string[] } {
@@ -67,20 +68,21 @@ function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record
   const clashes: string[] = [];
   for (const item of items) {
     const c = choices[item.id] ?? {};
+    const vizzyReads = c.vizzyReads ?? item.vizzyReads;
     const list = lists[item.object].items;
     const live = (key: string | null) => (key ? list.find((f) => f.key === key && fillable(f)) ?? null : null);
     const fallback = item.kind === "new" ? (item.ticked ? "new" : "skip") : item.kind === "ask" ? (item.defaultUse ?? "existing") : "existing";
     let use: "new" | "existing" | "skip" = c.use ?? fallback;
     if (use === "existing" && item.kind === "new") use = "new";
     if (use === "skip") {
-      out.push({ item, field: null, make: null });
+      out.push({ item, field: null, make: null, vizzyReads });
       continue;
     }
     if (use === "existing") {
       const f = live(item.fieldKey);
       if (f) {
         taken[item.object].add(f.key);
-        out.push({ item, field: f, make: null });
+        out.push({ item, field: f, make: null, vizzyReads });
         continue;
       }
       use = "new";
@@ -96,10 +98,10 @@ function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record
         continue;
       }
       taken[item.object].add(twin.key);
-      out.push({ item, field: twin, make: null });
+      out.push({ item, field: twin, make: null, vizzyReads });
       continue;
     }
-    out.push({ item, field: null, make: { label } });
+    out.push({ item, field: null, make: { label }, vizzyReads });
   }
   if (clashes.length) return { error: "name_taken", items: clashes };
   // Two new fields of one name in one paste are one field (planListChanges makes it once).
@@ -120,7 +122,7 @@ function planListChanges(
   current: StoredFieldList,
   uses: readonly Use[],
   cells: Record<string, Record<string, string>>,
-  opts: { nowIso: string; userId: string | null; companyText?: boolean },
+  opts: { nowIso: string; userId: string | null; companyText?: boolean; textOn?: boolean },
 ): { items: RecordField[]; madeKeys: Map<string, string>; fieldsMade: number; optionsAdded: number; overflow: number } | { error: "fields_full" | "options_full" } {
   let items = [...current.items];
   const madeKeys = new Map<string, string>();
@@ -142,7 +144,7 @@ function planListChanges(
       continue;
     }
     const options = ["select", "multi_select", "status"].includes(u.item.type) ? u.item.options.slice(0, FIELD_LIMITS.options) : undefined;
-    const ok = apply({ op: "add", label: u.make.label, type: u.item.type, ...(options ? { options } : {}), ...((object === "person" || opts.companyText) && u.item.type === "text" && u.item.vizzyReads ? { vizzyReads: true } : {}) });
+    const ok = apply({ op: "add", label: u.make.label, type: u.item.type, ...(options ? { options } : {}), ...(u.item.type === "text" && u.vizzyReads && (object === "person" || (opts.companyText && opts.textOn)) ? { vizzyReads: true } : {}) });
     if (!ok) return { error: "fields_full" };
     const made = items[items.length - 1]!;
     madeKeys.set(u.item.id, made.key);
@@ -235,11 +237,13 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   const resolved = resolve(items, choices, lists);
   if ("error" in resolved) return { ok: false, error: "name_taken", items: resolved.items };
   const uses = resolved;
-  // A firm's new text field starts readable by Vizzy only while it reads company fields.
+  // A firm's new text field is marked only while Vizzy reads company fields and text fields, the
+  // only time the sheet showed the box, so it never becomes readable later without anyone choosing it.
   const companyText = isVizzyCompanyFieldsEnabled();
+  const textOn = isVizzyTextFieldsEnabled();
   const planned = {
     person: planListChanges("person", lists.person, uses, cells, { nowIso, userId }),
-    company: planListChanges("company", lists.company, uses, cells, { nowIso, userId, companyText }),
+    company: planListChanges("company", lists.company, uses, cells, { nowIso, userId, companyText, textOn }),
   };
   for (const o of ["person", "company"] as const) {
     const p = planned[o];

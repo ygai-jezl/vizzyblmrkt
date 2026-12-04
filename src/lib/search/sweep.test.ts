@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubOf } from "./feeders";
 import { indexSource, indexSources } from "./indexer";
 import { MemorySearchIndex } from "./memoryStore";
-import { FAMILY_TURNS, isFamilyTurn, isSweepTick, runSearchSweeps, sweepBrand } from "./sweep";
+import { FAMILY_RESUMES, FAMILY_TURNS, isFamilyTurn, isSweepTick, runSearchSweeps, sweepBrand } from "./sweep";
 import type { SearchKind, SearchSource, SearchStore } from "./types";
 
 vi.mock("@/lib/tenant/searchIndex", () => ({
@@ -387,3 +387,119 @@ describe("the brand map family's turn (ADR-0025)", () => {
   });
 });
 
+
+describe("a family turn that runs out of time (4 Dec addendum)", () => {
+  beforeEach(() => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "brand_search");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+  const CHECK_MS = 600_000;
+  const tenant = (id: string, grantedFeatures: string[] = []) => ({ id, region: "us", grantedFeatures }) as never;
+  const tenants = [tenant("ten_granted", ["brand_search"]), tenant("ten_plain")];
+  const listTenants = async () => tenants;
+  const turnFor = (id: string) => (t: number) => isFamilyTurn(id, t);
+  // Checks after now: the indexer stamps entries with the real time, and an entry stamped after a
+  // check began reading is left alone by it. A whole number of 6 hour cycles, so slots don't move.
+  const BASE = Date.parse("2030-01-01T00:00:00.000Z");
+  // ten_plain's turn, with the two checks after it nobody's turn.
+  const plainTurn = Array.from({ length: FAMILY_TURNS }, (_, i) => BASE + i * CHECK_MS).find(
+    (t) => turnFor("ten_plain")(t) && [t, t + CHECK_MS, t + 2 * CHECK_MS].every((x) => !turnFor("ten_granted")(x)) && !turnFor("ten_plain")(t + CHECK_MS) && !turnFor("ten_plain")(t + 2 * CHECK_MS),
+  )!;
+  const subjects = (n: number, tag = "") => Array.from({ length: n }, (_, i): SearchSource => ({ kind: "subject", ref: `sub_${i}`, title: `Subject ${i}${tag}`, body: `Subject ${i}${tag}`, status: "decided" }));
+
+  /** A check at `startedMs` with 30 s, where each embedding takes 15 s. */
+  function setup(read: (ctx: { tenantId: string }, opts: { familyNow?: boolean }) => Promise<{ stubs: ReturnType<typeof stubOf>[]; complete: Set<SearchKind> }>) {
+    const index = new MemorySearchIndex();
+    let now = 0;
+    const embed = vi.fn(async (items: unknown[]) => {
+      now += 15_000;
+      return items.map(() => [1, 0, 0]);
+    });
+    const reads = vi.fn(read);
+    const check = (startedMs: number, budget = 30_000) => {
+      now = startedMs;
+      return runSearchSweeps({ deadlineMs: startedMs + budget, startedMs }, { listTenants, clock: () => now, read: reads, embed, storeFor: (ctx) => index.storeFor(ctx) });
+    };
+    const familyReads = () => reads.mock.calls.filter(([c, o]) => c.tenantId === "ten_plain" && o.familyNow).length;
+    return { index, check, reads, familyReads };
+  }
+  const plainRead = (stubs: () => SearchSource[]) => async (c: { tenantId: string }, o: { familyNow?: boolean }) => ({
+    stubs: c.tenantId === "ten_plain" && o.familyNow ? stubs().map(stubOf) : [],
+    complete: new Set<SearchKind>(o.familyNow ? ["subject"] : []),
+  });
+
+  it("carries the brand's partial check and its records left in the result, and logs a WARNING with counts only", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { check } = setup(plainRead(() => subjects(3)));
+    const r = await check(plainTurn);
+    expect(r).toMatchObject({ scanned: true, swept: 1, indexed: 2, notReached: 1 });
+    expect(r.unfinished).toEqual([{ tenantId: "ten_plain", family: true, reached: true, partial: true, left: 1, unread: [], familyNext: true }]);
+    const lines = warn.mock.calls.map(([line]) => String(line)).filter((l) => l.includes("SEARCH_FAMILY_PARTIAL"));
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toMatchObject({ severity: "WARNING", code: "SEARCH_FAMILY_PARTIAL", partial: 1, notBegun: 0, left: 1, carriedOn: 1, leftToTurn: 0 });
+    expect(lines[0]).not.toContain("ten_");
+    expect(lines[0]).not.toContain("Subject");
+  });
+
+  it("says which kinds a brand's check couldn't read", async () => {
+    const { check } = setup(async (c) => ({ stubs: [], complete: new Set<SearchKind>(), ...(c.tenantId === "ten_granted" ? { failed: new Set<SearchKind>(["note"]) } : {}) }));
+    const r = await check(plainTurn + CHECK_MS);
+    expect(r.unfinished).toEqual([{ tenantId: "ten_granted", family: false, reached: true, partial: false, left: 0, unread: ["note"], familyNext: false }]);
+  });
+
+  it("reads the family again at the brand's next check, first, and stops once it is done", async () => {
+    const { index, check, reads, familyReads } = setup(plainRead(() => subjects(3)));
+    await check(plainTurn);
+    expect(await index.storeFor({ tenantId: "ten_plain" }).familyResume()).toMatchObject({ resumes: 1 });
+    reads.mockClear();
+    const next = await check(plainTurn + CHECK_MS);
+    expect(reads.mock.calls[0]).toEqual([expect.objectContaining({ tenantId: "ten_plain" }), expect.objectContaining({ familyOnly: true, familyNow: true })]);
+    expect(next).toMatchObject({ indexed: 1, unfinished: [] });
+    expect(await index.storeFor({ tenantId: "ten_plain" }).familyResume()).toBeNull();
+    reads.mockClear();
+    await check(plainTurn + 2 * CHECK_MS);
+    expect(familyReads()).toBe(0);
+  });
+
+  it("carries on a family turn time ran out before it began", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { check, familyReads } = setup(plainRead(() => subjects(1)));
+    const r = await check(plainTurn, 5_000);
+    expect(r).toMatchObject({ swept: 0, notReached: 2 });
+    expect(r.unfinished).toEqual([{ tenantId: "ten_plain", family: true, reached: false, partial: true, left: 0, unread: [], familyNext: true }]);
+    expect(JSON.parse(warn.mock.calls.map(([l]) => String(l)).find((l) => l.includes("SEARCH_FAMILY_PARTIAL"))!)).toMatchObject({ partial: 0, notBegun: 1, carriedOn: 1 });
+    await check(plainTurn + CHECK_MS);
+    expect(familyReads()).toBe(1);
+  });
+
+  it(`leaves a brand whose family never fits a check to its own turn after ${FAMILY_RESUMES} checks`, async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let n = 0;
+    // Every read finds every subject changed, so no check ever finishes.
+    const { index, check, familyReads } = setup(plainRead(() => subjects(3, ` v${(n += 1)}`)));
+    const results = [];
+    for (let i = 0; i <= FAMILY_RESUMES + 1; i++) results.push(await check(plainTurn + i * CHECK_MS));
+    expect(familyReads()).toBe(1 + FAMILY_RESUMES);
+    expect(results.map((r) => r.unfinished[0]?.familyNext ?? null)).toEqual([...Array.from({ length: FAMILY_RESUMES }, () => true), false, null]);
+    expect(await index.storeFor({ tenantId: "ten_plain" }).familyResume()).toBeNull();
+  });
+
+  it("judges the check and the family turn when the tick began, not when the search job starts", async () => {
+    const { check, reads } = setup(plainRead(() => []));
+    const store = new MemorySearchIndex();
+    // The journeys before it took 130 s: the job starts in a 2 minute slot that isn't a check.
+    const late = plainTurn + 130_000;
+    expect(isSweepTick(late)).toBe(false);
+    expect((await runSearchSweeps({ deadlineMs: late + 30_000 }, { listTenants, clock: () => late, read: reads, storeFor: (ctx) => store.storeFor(ctx) })).scanned).toBe(false);
+    reads.mockClear();
+    expect((await check(plainTurn)).scanned).toBe(true);
+    const late2 = await runSearchSweeps({ deadlineMs: late + 30_000, startedMs: plainTurn }, { listTenants, clock: () => late, read: reads, storeFor: (ctx) => store.storeFor(ctx) });
+    expect(late2.scanned).toBe(true);
+    expect(reads.mock.calls.filter(([c, o]) => c.tenantId === "ten_plain" && o.familyNow)).toHaveLength(2);
+  });
+});

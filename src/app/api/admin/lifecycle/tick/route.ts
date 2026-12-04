@@ -205,7 +205,9 @@ export async function POST(req: Request) {
         ? timedTickJob("search", async () => {
             const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + SEARCH_BUDGET_MS);
             const { runSearchSweeps } = await import("@/lib/search/sweep");
-            return runSearchSweeps({ deadlineMs });
+            // Whether this is a check, and whose family turn, judged when the tick began: the
+            // journeys before it can take up to 80 s.
+            return runSearchSweeps({ deadlineMs, startedMs: started });
           }).catch((err: unknown) => {
             console.warn(`[search] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
             return null;

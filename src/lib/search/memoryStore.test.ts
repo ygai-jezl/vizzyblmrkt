@@ -112,3 +112,21 @@ describe("setStatus and vectorOf", () => {
     expect(await store.vectorOf("subject:sub_none")).toBeNull();
   });
 });
+
+describe("the scheduled check's note to carry a family turn on", () => {
+  it("is each brand's own, is never a manifest, and goes when the brand's index is cleared", async () => {
+    const index = new MemorySearchIndex();
+    const a = index.storeFor(ctx);
+    const b = index.storeFor({ tenantId: "ten_other" });
+    expect(await a.familyResume()).toBeNull();
+    await a.setFamilyResume({ resumes: 1, at: "2026-12-04T10:00:00.000Z" });
+    expect(await a.familyResume()).toEqual({ resumes: 1, at: "2026-12-04T10:00:00.000Z" });
+    expect(await b.familyResume()).toBeNull();
+    expect(await a.listManifests()).toEqual([]);
+    await a.setFamilyResume(null);
+    expect(await a.familyResume()).toBeNull();
+    await a.setFamilyResume({ resumes: 2, at: "2026-12-04T10:10:00.000Z" });
+    await a.clear();
+    expect(await a.familyResume()).toBeNull();
+  });
+});

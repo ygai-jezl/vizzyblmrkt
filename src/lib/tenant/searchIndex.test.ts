@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { readSearchKind, SEARCH_KIND_ALIASES, storedKindsFor } from "@/lib/search/types";
-import { bestPerRecord, brandRoot, manifestFrom, nearestFrom, rankedFrom, resultId, searchChunkId, searchManifestId, searchStoreFor } from "./searchIndex";
+import { bestPerRecord, brandRoot, FAMILY_RESUME_ID, familyResumeFrom, manifestFrom, nearestFrom, rankedFrom, resultId, searchChunkId, searchManifestId, searchStoreFor } from "./searchIndex";
 import { SEARCH_DATABASE_IDS, searchDatabaseIdForRegion } from "./region";
 
 // @google-cloud/firestore 9 and its pipelines, recording when each loads and which clients are made.
@@ -120,6 +120,20 @@ describe("statuses (ADR-0025)", () => {
       ["subject:a", 0.9],
       ["subject:b", 0.7],
     ]);
+  });
+});
+
+describe("the scheduled check's note to carry a family turn on (ADR-0025, 4 Dec addendum)", () => {
+  it("is read for its own brand only, and is never listed as a manifest", () => {
+    const note = { tenantId: "ten_A", resumes: 2, at: "2026-12-04T10:00:00.000Z" };
+    expect(familyResumeFrom(note, "ten_A")).toEqual({ resumes: 2, at: "2026-12-04T10:00:00.000Z" });
+    expect(familyResumeFrom(note, "ten_B")).toBeNull();
+    expect(familyResumeFrom({ ...note, resumes: "2" }, "ten_A")).toBeNull();
+    expect(familyResumeFrom(undefined, "ten_A")).toBeNull();
+    expect(manifestFrom(note)).toBeNull();
+    // Manifests' ids start s_, so the note's id is never one of theirs.
+    expect(searchManifestId("subject:sub_1").startsWith("s_")).toBe(true);
+    expect(FAMILY_RESUME_ID.startsWith("s_")).toBe(false);
   });
 });
 

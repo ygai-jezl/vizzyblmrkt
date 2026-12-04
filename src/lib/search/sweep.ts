@@ -20,7 +20,8 @@ import { INDEX_CHANGES, isPeopleSearchKind, type IndexChange, type IndexKind, ty
  * With SEARCH_FAMILY_INDEX_ENABLED (ADR-0025) every brand is checked, not only those granted
  * brand_search, and the brand map family (the map, notes and competitors) is read on the brand's
  * family turn, about every 6 hours: write-through keeps it current between turns. A brand without
- * brand_search is checked only on its turn, and only for the family.
+ * brand_search is checked only on its turn, and only for the family. A turn that runs out of time
+ * is carried on at the brand's next check (runSearchSweeps, ADR-0025 4 Dec addendum).
  */
 
 /** How long a record kept without vectors waits before the check tries to embed it again. */
@@ -35,6 +36,8 @@ export interface SweepCounts {
   failed: number;
   /** True when time ran out before every changed record was indexed (the next check carries on). */
   partial: boolean;
+  /** The changed records time ran out before (0 unless partial). */
+  left: number;
   /** The kinds whose read failed: nothing of them was indexed or removed (scripts/search-backfill.ts counts them as failures). */
   unread: IndexKind[];
   byKind: Partial<Record<IndexKind, number>>;
@@ -80,7 +83,7 @@ async function sweepOnce(ctx: TenantContext, opts: SweepOptions, deps: SweepDeps
   const before = familyRead ? new Set((await store.listManifests()).map((m) => m.sourceKey)) : null;
   const { stubs, complete, failed: unread } = await (deps.read ?? readBrandStubs)(ctx, { familyOnly: opts.familyOnly, familyNow: opts.familyNow, kinds: opts.kinds, peopleNow: opts.peopleNow });
   const manifests = new Map((await store.listManifests()).map((m) => [m.sourceKey, m]));
-  const counts: SweepCounts = { records: stubs.length, changed: 0, indexed: 0, unchanged: 0, removed: 0, failed: 0, partial: false, unread: [...(unread ?? [])].sort(), byKind: {} };
+  const counts: SweepCounts = { records: stubs.length, changed: 0, indexed: 0, unchanged: 0, removed: 0, failed: 0, partial: false, left: 0, unread: [...(unread ?? [])].sort(), byKind: {} };
   for (const st of stubs) counts.byKind[st.kind] = (counts.byKind[st.kind] ?? 0) + 1;
 
   // Keys under the name each kind is written as now: an entry stored under another name is gone,
@@ -123,9 +126,10 @@ async function sweepOnce(ctx: TenantContext, opts: SweepOptions, deps: SweepDeps
       counts.failed += 1;
     }
   }
-  for (const st of changed) {
+  for (const [i, st] of changed.entries()) {
     if (opts.deadlineMs !== undefined && clock() >= opts.deadlineMs) {
       counts.partial = true;
+      counts.left = changed.length - i;
       break;
     }
     const key = storedSourceKey(st.kind, st.ref);
@@ -180,6 +184,16 @@ export function isSweepTick(nowMs: number): boolean {
 export const FAMILY_TURNS = 36;
 
 /**
+ * Checks in a row a family turn that ran out of time is carried on (about an hour): past this the
+ * brand waits for its own turn, so a brand whose family never fits a check's time can't read it
+ * every 10 minutes.
+ */
+export const FAMILY_RESUMES = 6;
+
+/** Brands whose note (FamilyResume) is read at once, before a check plans its brands. */
+const RESUME_READS = 16;
+
+/**
  * Whether this check is the brand's family turn: one check in FAMILY_TURNS, picked from the brand's
  * id, so brands' turns spread across the 6 hours.
  */
@@ -188,54 +202,153 @@ export function isFamilyTurn(tenantId: string, nowMs: number): boolean {
   return Math.floor(nowMs / (TICK_MS * SWEEP_EVERY)) % FAMILY_TURNS === slot;
 }
 
+/** A brand whose check didn't finish: time ran out, or a kind couldn't be read. */
+export interface UnfinishedCheck {
+  tenantId: string;
+  /** Whether this check read its family (its turn, or its turn carried on). */
+  family: boolean;
+  /** False when time ran out before its check began. */
+  reached: boolean;
+  /** Time ran out before every changed record was indexed, or before its check began. */
+  partial: boolean;
+  /** Changed records time ran out before (0 when it wasn't reached: they weren't counted). */
+  left: number;
+  /** The kinds whose read failed: nothing of them was indexed or removed. */
+  unread: IndexKind[];
+  /** Its family is read again on the next check, not on its turn about 6 hours on. */
+  familyNext: boolean;
+}
+
 export interface SearchTickResult {
   swept: number;
   indexed: number;
   removed: number;
   failed: number;
   scanned: boolean;
+  /** Brands planned for this check that time ran out before. */
+  notReached: number;
+  /** The brands whose check ran out of time or couldn't read a kind, and what happens next. */
+  unfinished: UnfinishedCheck[];
+}
+
+/** Each brand's index: `storeFor` when a test gives one, else the store given, else the brand's own. */
+type SweepsDeps = SweepDeps & { listTenants?: () => Promise<Tenant[]>; storeFor?: (ctx: TenantContext) => SearchStore };
+
+/** Run `fn` over `items`, `limit` at a time, keeping order. */
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]!);
+      }
+    }),
+  );
+  return out;
 }
 
 /**
  * From the lifecycle tick (worker secret only): check each brand that may use search, taking turns.
  * With the family switch on, also each other brand on its family turn, for the family only. Brands
  * on their turn go first, since they get one turn in 6 hours; the rest take turns as before.
+ *
+ * Whether this is a check, and whose family turn it is, are judged at `startedMs`, when the tick
+ * began, so a tick whose earlier jobs ran long keeps its slot. A family turn that runs out of time,
+ * or that time ran out before, is noted on the brand's index (FamilyResume) and carried on at its
+ * next check, first, for up to FAMILY_RESUMES checks in a row; each one is logged as a WARNING with
+ * counts only (SEARCH_FAMILY_PARTIAL). With the family switch on, every brand's note is read once
+ * a check.
  */
-export async function runSearchSweeps(
-  opts: { deadlineMs: number },
-  deps: SweepDeps & { listTenants?: () => Promise<Tenant[]> } = {},
-): Promise<SearchTickResult> {
-  const result: SearchTickResult = { swept: 0, indexed: 0, removed: 0, failed: 0, scanned: false };
+export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: number }, deps: SweepsDeps = {}): Promise<SearchTickResult> {
+  const result: SearchTickResult = { swept: 0, indexed: 0, removed: 0, failed: 0, scanned: false, notReached: 0, unfinished: [] };
   if (!isSearchIndexEnabled()) return result;
   const clock = deps.clock ?? Date.now;
-  if (!isSweepTick(clock())) return result;
+  const now = opts.startedMs ?? clock();
+  if (!isSweepTick(now)) return result;
   result.scanned = true;
   const family = isSearchFamilyIndexEnabled();
-  const now = clock();
-  const plans = (await (deps.listTenants ?? listAllTenants)()).flatMap((t) => {
+  const storeOf = (ctx: TenantContext) => deps.storeFor?.(ctx) ?? deps.store ?? searchStoreFor(ctx);
+  const ctxOf = (t: Tenant): TenantContext => ({ tenantId: t.id, region: t.region, source: "system" });
+  const tenants = await (deps.listTenants ?? listAllTenants)();
+  // A brand's family turn carried on from an earlier check. A note that can't be read counts as none.
+  const resumes = family ? await mapLimit(tenants, RESUME_READS, (t) => storeOf(ctxOf(t)).familyResume().catch(() => null)) : tenants.map(() => null);
+  const plans = tenants.flatMap((t, i) => {
     const granted = tenantMayUse(t, "brand_search");
     const ownTurn = isFamilyTurn(t.id, now);
-    const turn = family && ownTurn;
-    // Without brand_search, only the family, only on its turn.
+    const resume = resumes[i] ?? null;
+    const turn = family && (ownTurn || resume !== null);
+    // Without brand_search, only the family, only on its turn (or its turn carried on).
     if (!granted && !turn) return [];
     // People kinds (voice chats) on the brand's own turn, whatever the family switch says.
-    return [{ t, turn, familyOnly: !granted, peopleNow: ownTurn }];
+    return [{ t, turn, resume, familyOnly: !granted, peopleNow: ownTurn }];
   });
   const offset = plans.length ? Math.floor(now / (TICK_MS * SWEEP_EVERY)) % plans.length : 0;
   const rotated = [...plans.slice(offset), ...plans.slice(0, offset)];
-  for (const { t, turn, familyOnly, peopleNow } of [...rotated.filter((p) => p.turn), ...rotated.filter((p) => !p.turn)]) {
+  const ordered = [...rotated.filter((p) => p.turn), ...rotated.filter((p) => !p.turn)];
+
+  // After a family turn: carry it on at the next check when time ran out (up to FAMILY_RESUMES in a
+  // row), else take away any note. Never throws: a note not kept leaves the brand to its own turn.
+  let gaveUp = 0;
+  const afterTurn = async (p: (typeof ordered)[number], ranOut: boolean): Promise<boolean> => {
+    const store = storeOf(ctxOf(p.t));
+    const resumes = (p.resume?.resumes ?? 0) + 1;
+    if (ranOut && resumes <= FAMILY_RESUMES) {
+      return store
+        .setFamilyResume({ resumes, at: new Date(clock()).toISOString() })
+        .then(() => true)
+        .catch(() => false);
+    }
+    if (ranOut) gaveUp += 1;
+    if (p.resume) await store.setFamilyResume(null).catch(() => undefined);
+    return false;
+  };
+
+  let started = 0;
+  for (const p of ordered) {
     if (opts.deadlineMs - clock() < MIN_LEFT_MS) break;
-    const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
+    started += 1;
+    const { t, turn, familyOnly, peopleNow } = p;
+    const ctx = ctxOf(t);
     try {
-      const c = await sweepBrand(ctx, { deadlineMs: opts.deadlineMs - MIN_LEFT_MS / 2, familyOnly, familyNow: turn, peopleNow }, deps);
+      const c = await sweepBrand(ctx, { deadlineMs: opts.deadlineMs - MIN_LEFT_MS / 2, familyOnly, familyNow: turn, peopleNow }, { ...deps, store: storeOf(ctx) });
       result.swept += 1;
       result.indexed += c.indexed;
       result.removed += c.removed;
       result.failed += c.failed;
+      const familyNext = turn ? await afterTurn(p, c.partial) : false;
+      if (c.partial || c.unread.length) result.unfinished.push({ tenantId: t.id, family: turn, reached: true, partial: c.partial, left: c.left, unread: c.unread, familyNext });
     } catch (err) {
       result.failed += 1;
       console.warn(`[search] check failed for ${t.id} (${t.region}): ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     }
+  }
+  // Time ran out before these: a family turn is carried on at the next check, the rest wait for it anyway.
+  const missed = ordered.slice(started);
+  result.notReached = missed.length;
+  const missedTurns = missed.filter((p) => p.turn);
+  const next = await mapLimit(missedTurns, RESUME_READS, (p) => afterTurn(p, true));
+  missedTurns.forEach((p, i) => result.unfinished.push({ tenantId: p.t.id, family: true, reached: false, partial: true, left: 0, unread: [], familyNext: next[i]! }));
+
+  const ranOut = result.unfinished.filter((u) => u.family && u.partial);
+  if (ranOut.length) {
+    const reached = ranOut.filter((u) => u.reached).length;
+    const again = ranOut.filter((u) => u.familyNext).length;
+    // Counts only: no brand, record or text.
+    console.warn(
+      JSON.stringify({
+        severity: "WARNING",
+        message: `[search] ${ranOut.length} family ${ranOut.length === 1 ? "turn" : "turns"} ran out of time (${ranOut.length - reached} not begun); ${again} carried on at the next check, ${gaveUp} left to their own turn`,
+        event: "search_family_partial",
+        code: "SEARCH_FAMILY_PARTIAL",
+        partial: reached,
+        notBegun: ranOut.length - reached,
+        left: ranOut.reduce((n, u) => n + u.left, 0),
+        carriedOn: again,
+        leftToTurn: gaveUp,
+      }),
+    );
   }
   return result;
 }

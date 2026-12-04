@@ -498,7 +498,8 @@ export async function dismissDraftRequest(ctx: TenantContext, id: string, deps: 
 export async function readCardRequest(ctx: TenantContext, id: string, deps: ListsDeps = {}): Promise<ApiResult> {
   if (!isListsVizzyEnabled()) return VIZZY_OFF;
   if (!isAdmin(ctx)) return FORBIDDEN;
-  const card = await readAddCard(ctx, id, { db: deps.db, nowMs: deps.now?.().getTime() });
+  // The admin who opens it sees who a card about one person adds, read now.
+  const card = await readAddCard(ctx, id, { db: deps.db, nowMs: deps.now?.().getTime(), named: true });
   return card ? { status: 200, body: { card: card.view } } : { status: 404, body: { error: "card_gone" } };
 }
 

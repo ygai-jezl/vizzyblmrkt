@@ -7,7 +7,7 @@ import { authorListDraft } from "@/lib/canvas/kinds/listDraft";
 import { authorListEntries } from "@/lib/canvas/kinds/listEntries";
 import type { EmailJob } from "@/lib/types/emailJob";
 import { changeList, createList, readableList } from "./definitions";
-import { cardErrorStatus, decideCardRequest } from "./adminApi";
+import { cardErrorStatus, decideCardRequest, readCardRequest } from "./adminApi";
 import { LIST_MESSAGES, listErrorText } from "./words";
 import { closeListDraft, draftList, readListDraft } from "./drafts";
 import { addFromCard, decideMove, listReviewItems, proposeListEntries, readAddCard } from "./proposals";
@@ -151,6 +151,34 @@ describe("propose_list_entries", () => {
     expect(await decideMove(ctx, action.id, "undo", acted.rev, { db, nowMs: T0 })).toEqual({ ok: true });
     expect(await forTenant(admin, db).listEntries.getById(entryId)).toMatchObject({ stage: list.stage.options[0]!.id });
     expect(await forTenant(admin, db).agentActions.getById(action.id)).toMatchObject({ state: "undone" });
+  });
+
+  it("names the person a card is about for the admin who opens it, read now, never stored or sent to Vizzy", async () => {
+    const { db, list } = await world();
+    const priya = person(db, 1);
+    db.seed("contacts", priya, { ...db.raw("contacts", priya)!, firstName: "Priya", lastName: "Shah" });
+    const told = await authorListEntries({ ctx: admin, input: { kind: "list_entries", action: "save_draft", list: "Beta testers", source: { kind: "person" }, personId: priya }, brief: "", made }, { db, nowMs: T0 });
+    expect(told.ok).toBe(true);
+    // What Vizzy gets back holds no name and no address.
+    expect(JSON.stringify(told)).not.toContain("Priya");
+    expect(JSON.stringify(told)).not.toContain("@example.com");
+    const action = (await forTenant(admin, db).agentActions.find({ where: [["action", "==", "list_entries.add"]] }))[0]!;
+    expect(JSON.stringify(action.proposal)).not.toContain("Priya");
+    const ctx = { ...admin, source: "idtoken" as const };
+    const opened = await readCardRequest(ctx, action.id, { db, now: () => new Date(T0) });
+    expect(opened).toMatchObject({ status: 200, body: { card: { from: "Priya Shah (p1@example.com), the person Vizzy was asked about" } } });
+    const items = await listReviewItems(admin, db);
+    expect(items.find((i) => i.kind === "list_add")).toMatchObject({ detail: "Priya Shah (p1@example.com), the person Vizzy was asked about", action: "Open on the list", href: expect.stringContaining(`/admin/crm/lists/${list.key}`) });
+  });
+
+  it("names the person in Review's move suggestion for the admin", async () => {
+    const { db, list } = await world();
+    const priya = person(db, 1);
+    db.seed("contacts", priya, { ...db.raw("contacts", priya)!, firstName: "Priya" });
+    await addListEntries({ ...admin, source: "idtoken" }, { listId: list.key, recordIds: [priya], by: { type: "member", id: "u_admin" }, how: "hand" }, { db });
+    await authorListEntries({ ctx: admin, input: { kind: "list_entry", action: "save_draft", list: "Beta testers", moveTo: "Gave feedback", personId: priya }, brief: "", made }, { db, nowMs: T0 });
+    const items = await listReviewItems(admin, db);
+    expect(items.find((i) => i.title.startsWith("Move to"))?.detail).toBe("For Priya (p1@example.com). Vizzy suggested it on their page. Nothing moves until an admin confirms.");
   });
 
   it("goes with the person's erase when it is about them", async () => {

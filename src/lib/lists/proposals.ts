@@ -15,6 +15,7 @@ import { listSavedViews } from "@/lib/views/savedViews";
 import { LIST_LIMITS, liveStages, type ListDefinition, type ListStage } from "@/lib/types/list";
 import { readableList, readableLists } from "./definitions";
 import { resolveSource, type ListSource } from "./sources";
+import { recordLabels } from "./read";
 import { LIST_REVIEW, recordNoun } from "./words";
 
 /**
@@ -236,8 +237,30 @@ function sourceLine(p: AddProposal): string | null {
   return LIST_REVIEW.fromGroup;
 }
 
-/** An open add card, with its list's names as they are now; null once it is decided, gone or another brand's. */
-export async function readAddCard(ctx: TenantContext, id: string, deps: { db?: FirestoreLike; nowMs?: number } = {}): Promise<{ action: AgentAction; view: AddCardView; proposal: AddProposal; list: ListDefinition } | null> {
+/**
+ * A person as an admin reads them on a card: "Priya Shah (priya@example.com)", their name or their
+ * address, read by id now. Null when they are gone. Only for screens an admin opens (the card, Review):
+ * never stored on a card and never sent to Vizzy.
+ */
+export async function personWords(ctx: TenantContext, personId: string, db?: FirestoreLike): Promise<string | null> {
+  if (!isContactPersonId(personId)) return null;
+  const label = (await recordLabels(ctx, "person", [personId], db).catch(() => new Map())).get(personId);
+  if (!label) return null;
+  return label.name && label.sub ? `${label.name} (${label.sub})` : (label.name ?? label.sub ?? null);
+}
+
+/** An add card's source line for an admin: a person card names the person, read by id now. */
+async function namedSourceLine(ctx: TenantContext, p: AddProposal, db?: FirestoreLike): Promise<string | null> {
+  if (p.source.kind !== "person") return sourceLine(p);
+  const who = await personWords(ctx, p.source.personId, db);
+  return who ? LIST_REVIEW.fromPersonNamed(who) : LIST_REVIEW.fromPerson;
+}
+
+/**
+ * An open add card, with its list's names as they are now; null once it is decided, gone or another
+ * brand's. `named`: for the admin who opens it, a card about one person names them (read now).
+ */
+export async function readAddCard(ctx: TenantContext, id: string, deps: { db?: FirestoreLike; nowMs?: number; named?: boolean } = {}): Promise<{ action: AgentAction; view: AddCardView; proposal: AddProposal; list: ListDefinition } | null> {
   if (!isAgentActionId(id)) return null;
   const a = await getAgentAction(ctx, id, { db: deps.db });
   const at = new Date(deps.nowMs ?? Date.now()).toISOString();
@@ -251,7 +274,7 @@ export async function readAddCard(ctx: TenantContext, id: string, deps: { db?: F
     action: a,
     proposal: p.data,
     list,
-    view: { id: a.id, rev: a.rev, expiresAt: a.expiresAt, listId: list.key, list: list.label, stage: stage?.label ?? "", object: list.object, count: p.data.count, from: sourceLine(p.data) },
+    view: { id: a.id, rev: a.rev, expiresAt: a.expiresAt, listId: list.key, list: list.label, stage: stage?.label ?? "", object: list.object, count: p.data.count, from: deps.named ? await namedSourceLine(ctx, p.data, deps.db) : sourceLine(p.data) },
   };
 }
 
@@ -371,7 +394,10 @@ export async function decideMove(ctx: TenantContext, id: string, decision: "conf
 
 // --- Review ------------------------------------------------------------------------------------
 
-/** Open add cards and move suggestions as Review items: the list and the stage, never a person. */
+/**
+ * Open add cards and move suggestions as Review items for admins: the list and the stage in the
+ * title, and a card about one person names them in its detail, read by id now (never stored).
+ */
 export async function listReviewItems(ctx: TenantContext, db?: FirestoreLike): Promise<ReviewItem[]> {
   const [adds, moves, drafts, lists] = await Promise.all([
     listOpenAgentActions(ctx, { action: LIST_ADD_ACTION, limit: 20, db }),
@@ -386,14 +412,15 @@ export async function listReviewItems(ctx: TenantContext, db?: FirestoreLike): P
     const list = p.success ? byKey.get(p.data.listId) : undefined;
     if (!p.success || !list) continue;
     const stage = list.stage.options.find((s) => s.id === p.data.stage)?.label ?? "";
-    items.push(agentActionReviewItem(a, { title: LIST_REVIEW.addTitle(p.data.count, list.object, list.label, stage), detail: sourceLine(p.data) ?? "", action: LIST_REVIEW.addAction }));
+    items.push(agentActionReviewItem(a, { title: LIST_REVIEW.addTitle(p.data.count, list.object, list.label, stage), detail: (await namedSourceLine(ctx, p.data, db)) ?? "", action: LIST_REVIEW.addAction }));
   }
   for (const a of moves) {
     const p = MoveProposalSchema.safeParse(a.proposal);
     const list = p.success ? byKey.get(p.data.listId) : undefined;
     if (!p.success || !list) continue;
     const stage = list.stage.options.find((s) => s.id === p.data.to)?.label ?? "";
-    items.push(agentActionReviewItem(a, { title: LIST_REVIEW.moveTitle(list.label, stage), detail: LIST_REVIEW.moveDetail, action: LIST_REVIEW.moveAction }));
+    const who = a.personId ? await personWords(ctx, a.personId, db) : null;
+    items.push(agentActionReviewItem(a, { title: LIST_REVIEW.moveTitle(list.label, stage), detail: who ? LIST_REVIEW.moveDetailNamed(who) : LIST_REVIEW.moveDetail, action: LIST_REVIEW.moveAction }));
   }
   for (const a of drafts) {
     const p = a.proposal as { name?: unknown; listId?: unknown; object?: unknown } | null;

@@ -1,4 +1,5 @@
 import { LINKEDIN_KEY_PREFIX } from "./linkedin";
+import { signupPhoneKey as signupPhoneKeyOf } from "./personKeys";
 import { appendEvents, forTenant, repairFieldTags, type WhereClause } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Contact, ContactCampaignLink, PersonProductLink } from "@/lib/types/contact";
@@ -72,9 +73,11 @@ export function personKeyOf(user: Pick<ProductUser, "id" | "emailNormalized">): 
   return user.emailNormalized ? user.emailNormalized : `${PRODUCT_USER_KEY_PREFIX}${user.id}`;
 }
 
+export { signupPhoneKey } from "./personKeys";
+
 /** The person key for a sign-up: its address, or its phone when it has no address. */
 export function signupPersonKey(signup: Pick<Signup, "email" | "phone">): string | null {
-  return (signup.email ? normalizeEmail(signup.email) : null) ?? (signup.phone?.trim() || null);
+  return (signup.email ? normalizeEmail(signup.email) : null) ?? signupPhoneKeyOf(signup.phone);
 }
 
 /** The person record's id for a key (the contact id). */

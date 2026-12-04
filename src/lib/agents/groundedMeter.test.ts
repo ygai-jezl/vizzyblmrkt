@@ -306,6 +306,7 @@ const UNSTAMPED: Record<string, UnstampedReason> = {
   "src/lib/loops/learners/votes.ts": "learner",
   "src/lib/distribute/feedback/patterns.ts": "learner",
   "src/lib/content/create/styleProfile.ts": "learner",
+  "src/app/api/agent/audience/companies/filter/route.ts": "reads_only",
   "src/app/api/agent/connectors/live/route.ts": "reads_only",
   "src/app/api/agent/connectors/numbers/route.ts": "reads_only",
   "src/app/api/agent/connectors/suggestions/route.ts": "reads_only",

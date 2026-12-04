@@ -31,7 +31,7 @@ const VALUE_SHAPES =
 /** How a text value is written, added while text fields are on. */
 const TEXT_SHAPE = ` Text takes plain words, at most ${VIZZY_TEXT_CHARS} characters. A text value marked "cut" was longer and shows only its start, so a new value for it is refused; null still clears it. [name], [email] and [id] stand for what was taken out about the person: never write them in a value.`;
 
-const valueShapes = (textFields: boolean) => (textFields ? `${VALUE_SHAPES}${TEXT_SHAPE}` : VALUE_SHAPES);
+export const valueShapes = (textFields: boolean) => (textFields ? `${VALUE_SHAPES}${TEXT_SHAPE}` : VALUE_SHAPES);
 
 /** 503 while off or without the signing key, 401 for a token that doesn't verify; the brand comes from the token. */
 export function vizzyFieldsAgentGate(req: Request): { ok: true; ctx: TenantContext } | { ok: false; result: ApiResult } {
@@ -51,7 +51,7 @@ export function vizzyFields(items: readonly RecordField[], textFields: boolean =
 }
 
 /** A field as Vizzy reads it: its id, name, type, live options and currency. Scrubbed when it is about one person. */
-function describe(f: RecordField, scrub: (s: string) => string = (s) => s) {
+export function describe(f: RecordField, scrub: (s: string) => string = (s) => s) {
   return {
     id: f.key,
     label: scrub(f.label),
@@ -62,7 +62,7 @@ function describe(f: RecordField, scrub: (s: string) => string = (s) => s) {
 }
 
 /** A value as Vizzy reads it: a date stays a day, the rest in words. */
-function words(f: RecordField, v: FieldValue): string {
+export function words(f: RecordField, v: FieldValue): string {
   return f.type === "date" ? String(v) : valueText(f, v);
 }
 

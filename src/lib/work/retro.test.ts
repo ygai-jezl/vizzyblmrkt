@@ -300,12 +300,19 @@ describe("a task's check line", () => {
     // Before Work's own read: no call, no counts.
     await writeEntry("2026-W46", { followUps: [{ taskId: task.id, ref: task.ref, key: KEY, from: "2026-11-10", was: null, now: null, words: `${head}: Work's check is due 24 Nov.` }] });
     expect(await retroCheckLine(nina, task, w.deps)).toBeNull();
+    // The same entry as a later week would hold it: the row written again in place.
+    const rewrite = (followUps: RetroEntry["followUps"]) => {
+      const id = retroRowId(ORG, "2026-W46");
+      const row = w.us.raw(WORK_LOG, id) as { retro: RetroEntry };
+      w.us.seed(WORK_LOG, id, { ...row, retro: { ...row.retro, followUps } });
+    };
     // After a Worse read: the call is Work's own.
-    await w.us.collection(WORK_LOG).doc(retroRowId(ORG, "2026-W46")).delete();
-    await writeEntry("2026-W46", { followUps: [{ taskId: task.id, ref: task.ref, key: KEY, from: "2026-11-10", was: null, now: null, call: "worse", words: `${head}: Work's check read it Worse on 18 Nov.` }] });
+    rewrite([{ taskId: task.id, ref: task.ref, key: KEY, from: "2026-11-10", was: null, now: null, call: "worse", words: `${head}: Work's check read it Worse on 18 Nov.` }]);
     expect(await retroCheckLine(nina, task, w.deps)).toBeNull();
-    await w.us.collection(WORK_LOG).doc(retroRowId(ORG, "2026-W46")).delete();
-    await writeEntry("2026-W46", { followUps: [{ taskId: task.id, ref: task.ref, key: `held_off:${ORIGINAL}`, from: "2026-11-10", was: null, now: null, words: `${head}: #40 is still held off.` }] });
+    rewrite([{ taskId: task.id, ref: task.ref, key: `held_off:${ORIGINAL}`, from: "2026-11-10", was: null, now: null, words: `${head}: #40 is still held off.` }]);
     expect(await retroCheckLine(nina, task, w.deps)).toBeNull();
+    // A follow up the retro counts itself still gets its line.
+    rewrite([{ taskId: task.id, ref: task.ref, key: "plan_stall:edit_mode:pro:signalled", from: "2026-11-10", was: "fewer_than_10", now: "fewer_than_10", call: "better", words: `${head}: fewer than 10.` }]);
+    expect(await retroCheckLine(nina, task, w.deps)).toMatch(/^The weekly retro reads it Better/);
   });
 });

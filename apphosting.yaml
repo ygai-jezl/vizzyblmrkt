@@ -751,6 +751,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Paste keeps everything: every pasted column goes to a field you have, a combined Location or a
+  # new field you tick, a LinkedIn profile is enough to add a person (never emailed), and one
+  # look-alike check guards every new field, Add field in Settings included (needs RAISE_PASTE_ENABLED
+  # for the paste and AUDIENCE_FIELDS_ENABLED for the fields).
+  - variable: PASTE_KEEP_ALL_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Email style ==
   # A logo, name and colours on branded emails, then header options, themes, web fonts

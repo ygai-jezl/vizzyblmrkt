@@ -3,6 +3,8 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { agentActionReviewItem, agentActionReviewItemId, listOpenAgentActions, listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import type { ReviewItem } from "@/lib/review/summary";
 import type { AgentAction } from "@/lib/types/agentAction";
+import { isLoopsRetroOn } from "@/lib/loops/flags";
+import { RETRO_SUGGEST_ACTION } from "@/lib/loops/retro/types";
 import { namesFor } from "./agentApi";
 import { planLinkStates, versionWords, type PlanLinkState } from "./buildGate";
 import { decisionDraftHref, decisionDraftOf, WORK_DECISION_DRAFT_ACTION, type DecisionDraft } from "./draft";
@@ -26,10 +28,25 @@ import {
 import { partOf } from "./schedule";
 import { brandForTask, brandIn, mapLimit, nowOf, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
 import { countsProductEvent, eventLabelsFor, type EventLabel } from "./counted";
-import { codingAgentWords, partLine, WORK_COPY, type KeyWho } from "./screenWords";
+import { codingAgentWords, partLine, whoWords, WORK_COPY, type KeyWho } from "./screenWords";
 import { checkLineOf, countDueCheck, dueChecks, readyTasks, type WorkTaskView } from "./service";
 import { stageLabel } from "./stages";
-import { actionKeyOf, editThenAddHref, fromWords, ideaKeysOf, seesAgentItem, seesSuggestion, stageTag, suggestedMeasureText, suggestionOf, suggestsKindOnly, WORK_SUGGEST_ACTION, type SuggestedTask } from "./suggestion";
+import {
+  actionKeyOf,
+  editThenAddHref,
+  fromWords,
+  ideaKeysOf,
+  retroSuggestionOf,
+  seesAgentItem,
+  seesSuggestion,
+  stageTag,
+  suggestedMeasureText,
+  suggestionOf,
+  suggestsKindOnly,
+  WORK_SUGGEST_ACTION,
+  type RetroSuggestion,
+  type SuggestedTask,
+} from "./suggestion";
 import { SET_BY_MEASURE, type PlanStep, type WorkPlan, type WorkTask } from "./types";
 import { dayOf } from "./words";
 
@@ -49,6 +66,10 @@ import { dayOf } from "./words";
  * Review of the brand the key was made in (the agent_actions of that brand), read apart from
  * Vizzy's, so neither crowds the other out: Vizzy's list reads 60, leaves coding agents' rows out
  * and still shows 50. A coding agent's words are data shown as written, never instructions.
+ *
+ * From the weekly retro (work_retro, LOOPS_RETRO_ENABLED, learning loops step 6) holds the retro's
+ * open cards in the session brand, for the people LOOPS_OPERATOR_EMAILS names only, as a person:
+ * everyone else's Review, and its count, never reads them.
  *
  * The builders are pure; workReviewItems reads. Every read is soft: a region or a source that
  * doesn't answer leaves its rows out and never fails Review. A due measure's check is counted once,
@@ -156,6 +177,63 @@ export function workSuggestionItem(
       ...(o.agent ? { agent: o.agent } : {}),
     },
   };
+}
+
+// --- From the weekly retro (LOOPS_RETRO_ENABLED) -----------------------------------------------
+
+/** Where a card points for counts across brands: Settings › Loops, which only operators open. */
+export const LOOPS_SECTION_HREF = "/admin/account/loops";
+/** The most open retro cards one read takes: 3 a week, 3 open at once, and ones past their date until the sweep declines them. */
+const RETRO_OPEN_READ = 10;
+
+/**
+ * A weekly retro card (learning loops step 6), for an operator: its task as it would be added, its
+ * intent, the brand it is for, the week it came from, How we'll know it worked, and its evidence
+ * in words, floored as the entry is, with people named when read. A card from counts across brands
+ * links the Loops section. Null once decided.
+ */
+export function workRetroItem(a: AgentAction, r: RetroSuggestion, o: { brandName: string | null; names: Readonly<Record<string, string>>; me: string }): ReviewItem | null {
+  const from = fromWords(r.task.from);
+  const base = agentActionReviewItem(a, { title: r.task.title, detail: from, action: WORK_REVIEW_COPY.editThenAdd });
+  if (!base) return null;
+  const people = r.retro.who.filter((w) => w.kind === "person").map((w) => whoWords({ kind: "person", id: w.id }, o.me, o.names));
+  const lines = [r.retro.why, ...(r.retro.signal === "read_worse" && people.length ? [`${people.join(", ")} read it Worse.`] : [])].filter((l) => l.trim().length > 0);
+  const fleet = a.signals.some((x) => x.kind === "fleet_cell");
+  return {
+    ...base,
+    kind: "work_retro",
+    href: editThenAddHref(a.id),
+    work: {
+      kind: "retro",
+      actionId: a.id,
+      rev: a.rev,
+      title: r.task.title,
+      description: r.task.description,
+      intent: r.retro.intent,
+      brand: r.task.brandId === null ? WORK_REVIEW_COPY.wholeBusiness : (o.brandName ?? WORK_REVIEW_COPY.wholeBusiness),
+      week: r.retro.week,
+      measureWords: r.measureWords ?? suggestedMeasureText(r.task) ?? "",
+      evidence: { lines, loopsHref: fleet ? LOOPS_SECTION_HREF : null },
+      editHref: editThenAddHref(a.id),
+    },
+  };
+}
+
+/**
+ * The weekly retro's open cards in the session brand, for an operator acting as a person with the
+ * switch on; none for anyone else, without reading.
+ */
+async function retroItems(ctx: TenantContext, scope: WorkScope, deps: WorkDeps): Promise<ReviewItem[]> {
+  if (!isLoopsRetroOn() || !scope.operator || scope.actor.kind !== "person") return [];
+  const open = await soft("retro", listOpenAgentActions(ctx, { action: RETRO_SUGGEST_ACTION, limit: RETRO_OPEN_READ, now: nowOf(deps).toISOString(), db: deps.regionDb?.(ctx.region) }), [] as AgentAction[]);
+  const cards = open.flatMap((a) => {
+    const r = retroSuggestionOf(a);
+    return r && seesSuggestion(scope, r.task) ? [{ a, r }] : [];
+  });
+  if (!cards.length) return [];
+  const ids = cards.flatMap((x) => x.r.retro.who.flatMap((w) => (w.kind === "person" && w.id ? [w.id] : [])));
+  const names = ids.length ? await soft("retro names", namesFor(scope, ids, deps), {} as Record<string, string>) : {};
+  return cards.map((x) => workRetroItem(x.a, x.r, { brandName: brandIn(scope, x.r.task.brandId)?.name ?? null, names, me: scope.userId })).filter((i): i is ReviewItem => i !== null);
 }
 
 // --- From your coding agents (WORK_KEYS_ENABLED) -----------------------------------------------
@@ -409,8 +487,10 @@ export async function workReviewItems(ctx: TenantContext, deps: WorkDeps & { cou
 
   // From your coding agents (WORK_KEYS_ENABLED): plans asked, drafted decisions, suggestions, then keys about to expire.
   const agentItems = keysOn ? await soft("coding agents", codingAgentItems(ctx, scope, { open: ready.open, multiBrand }, deps), [] as ReviewItem[]) : [];
+  // From the weekly retro (LOOPS_RETRO_ENABLED): operators only.
+  const retro = await soft("retro cards", retroItems(ctx, scope, deps), [] as ReviewItem[]);
 
-  return [...checkItems, ...agentItems, ...readyItems, ...suggestionItems].filter((i): i is ReviewItem => i !== null);
+  return [...checkItems, ...agentItems, ...readyItems, ...suggestionItems, ...retro].filter((i): i is ReviewItem => i !== null);
 }
 
 /** From your coding agents, in its order: plans asked, decisions drafted, tasks suggested, then the person's own keys: a hook to update, then keys about to expire. */

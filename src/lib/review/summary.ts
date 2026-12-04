@@ -73,6 +73,8 @@ import type { LoopKind } from "@/lib/loops/registry";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { learnedReviewItems } from "@/lib/loops/cards";
 import { isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
+import { isLoopsRetroOn } from "@/lib/loops/flags";
+import { isLoopsOperator } from "@/lib/loops/operators";
 import { workReviewItems } from "@/lib/work/review";
 import { WORK_REVIEW_COPY, type WorkReviewPayload } from "@/lib/work/reviewCards";
 import { isStrategyCheckEnabled, isStrategySuggestEnabled } from "@/lib/brandStrategy/flags";
@@ -1236,9 +1238,11 @@ const countCache = new Map<string, { at: number; total: number }>();
  * organisation's Work and everyone else in a multi brand organisation only their brand's. While
  * Work keys are on (WORK_KEYS_ENABLED) it is per person too: From your coding agents shows each
  * item to its key's person and the owners only, and a key about to expire to its person only.
+ * While the weekly retro is on (LOOPS_RETRO_ENABLED), whether the person runs the copy, since From
+ * the weekly retro counts for the people LOOPS_OPERATOR_EMAILS names only.
  */
-export function countKey(tenantId: string, role: TenantContext["role"], owner?: boolean, userId?: string): string {
-  return `${tenantId}|${role === "admin" ? "admin" : "member"}${owner === undefined ? "" : owner ? "|owner" : "|not_owner"}${userId ? `|${userId}` : ""}`;
+export function countKey(tenantId: string, role: TenantContext["role"], owner?: boolean, userId?: string, operator?: boolean): string {
+  return `${tenantId}|${role === "admin" ? "admin" : "member"}${owner === undefined ? "" : owner ? "|owner" : "|not_owner"}${userId ? `|${userId}` : ""}${operator ? "|operator" : ""}`;
 }
 
 /** Whether the person owns the brand's organisation, read live: undefined while Work is off, "unread" when it can't be read. */
@@ -1261,7 +1265,9 @@ export async function countReview(
   const owner = await ownerFlag(ctx, db);
   // Who the person is couldn't be read: count fresh, and keep it for no one else.
   const person = isWorkKeysEnabled() ? ctx.userId : undefined;
-  const key = owner === "unread" ? null : countKey(ctx.tenantId, ctx.role, owner, person);
+  // The weekly retro's cards count for the people who run the copy only.
+  const operator = isWorkEnabled() && isLoopsRetroOn() && isLoopsOperator(ctx);
+  const key = owner === "unread" ? null : countKey(ctx.tenantId, ctx.role, owner, person, operator);
   const hit = key ? countCache.get(key) : undefined;
   if (hit && now - hit.at < COUNT_TTL_MS) return hit.total;
   const review = await loadReview(ctx, { lifecycle: opts.lifecycle, includeContent: !db, workCount: false }, db);

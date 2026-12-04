@@ -518,7 +518,8 @@ export function runsBetterHint(what: RunsBetterWhat): string {
  * Where a task came from, as two parts the task page sets apart: "Added by Nina" and "on 18 Nov."
  * A task from a Vizzy suggestion says where Vizzy wrote it from and whether it was edited before
  * adding, when the suggestion can be read: "From Vizzy: from today's log. Added by you on 18 Nov,
- * edited before adding."
+ * edited before adding." A task from the weekly retro's card says so, never Vizzy: "From the weekly
+ * retro of 3 May. Added by Nina on 11 May, edited before adding."
  */
 export function originParts(
   origin: WorkOrigin,
@@ -529,6 +530,11 @@ export function originParts(
   suggested?: { from: string; edited: boolean } | null,
 ): { from: string; rest: string } {
   const day = dayOf(createdAt, timeZone);
+  if (origin.kind === "suggestion" && origin.agent === "retro") {
+    const by = whoInline({ kind: "person", id: origin.by }, me, names);
+    if (suggested) return { from: `${suggested.from.charAt(0).toUpperCase()}${suggested.from.slice(1)}.`, rest: `Added by ${by} on ${day}${suggested.edited ? ", edited before adding" : ""}.` };
+    return { from: "From the weekly retro:", rest: `added from its suggestion by ${by} on ${day}.` };
+  }
   if (origin.kind === "suggestion" && suggested) {
     return { from: origin.agent === "coding_agent" ? "From a coding agent:" : "From Vizzy:", rest: `${suggested.from}. Added by ${whoInline({ kind: "person", id: origin.by }, me, names)} on ${day}${suggested.edited ? ", edited before adding" : ""}.` };
   }

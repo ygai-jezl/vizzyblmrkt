@@ -1,0 +1,116 @@
+import { getWorkLogRow, retroRowId } from "@/lib/tenant";
+import { readRetroLane } from "@/lib/tenant/loopLane";
+import { getAgentAction } from "@/lib/ontology/agentActions";
+import { isLoopsRetroOn } from "@/lib/loops/flags";
+import { retroCardOf } from "@/lib/loops/retro/pick";
+import type { RetroEntry, RetroOutcome } from "@/lib/loops/retro/types";
+import { addWeeks, checkLineWords, followWhat, RETRO_COPY, RETRO_STEP_WORDS, weekOf } from "@/lib/loops/retro/words";
+import type { AgentActionId, DeclineWhy } from "@/lib/types/agentAction";
+import { dayIn } from "./schedule";
+import { brandIn, nowOf, type WorkDeps, type WorkScope } from "./scope";
+import type { WorkLogRow, WorkTask } from "./types";
+
+/**
+ * The weekly retro as Work shows it (LOOPS_RETRO_ENABLED, learning loops step 6), for the people
+ * LOOPS_OPERATOR_EMAILS names only. Server only; every read is through src/lib/tenant.
+ *
+ * - The Log: a retro row shows only to an operator, as a person, with the switch on (seesRetroRow,
+ *   which the Log's own filter and Work's evidence check both use); off, stored entries stay and
+ *   nobody sees them, operators included. The shown day's entry is read by its id, whole, since
+ *   the Log's year long reads leave its body out.
+ * - A task added from a retro card: an operator's task page reads the home organisation's newest
+ *   two entries by id and says the retro's reading of it; anyone else's page reads no entry and
+ *   says only that the people who run the copy see the count.
+ */
+
+/** Whether this person sees the weekly retro: an operator, as a person (never a coding agent's key), with the switch on. */
+export function seesRetro(scope: Pick<WorkScope, "operator" | "actor">): boolean {
+  return isLoopsRetroOn() && scope.operator && scope.actor.kind === "person";
+}
+
+/** Whether a Log row shows to this person: every row but a retro entry, which only seesRetro shows. */
+export function seesRetroRow(scope: Pick<WorkScope, "operator" | "actor">, row: Pick<WorkLogRow, "kind">): boolean {
+  return row.kind !== "retro" || seesRetro(scope);
+}
+
+/** What became of a card the entry suggested, read live where the person is; absent when it isn't there. */
+export interface RetroCardState {
+  outcome: RetroOutcome;
+  why?: DeclineWhy;
+  /** The task it became, once added. */
+  taskId?: string;
+}
+
+/** The weekly retro's entry on a day of the Log, for an operator. */
+export interface RetroLogView {
+  /** The row's id, and when it was written. */
+  id: string;
+  at: string;
+  entry: RetroEntry;
+  /**
+   * Each suggested card's state now, by its action id, read in the session brand: a card waits in
+   * the home brand's Review, so from another brand its state isn't read and it is left out.
+   */
+  cards: Record<string, RetroCardState>;
+}
+
+/**
+ * The retro entry written on the shown day, for an operator: the newest retro row among the day's
+ * rows (lean, so with no body), read again by its id, whole, in its region (one read), with each
+ * suggested card's state read live. Null for anyone else, on a day with none, or when the row
+ * can't be read.
+ */
+export async function retroLogView(scope: WorkScope, rows: readonly WorkLogRow[], shown: string, deps: WorkDeps = {}): Promise<RetroLogView | null> {
+  if (!seesRetro(scope)) return null;
+  const tz = scope.session.timeZone;
+  const lean = rows.filter((r) => r.kind === "retro" && dayIn(r.at, tz) === shown).sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (!lean) return null;
+  try {
+    const row = await getWorkLogRow(scope.organisationId, lean.id, lean.region, deps);
+    if (!row || row.kind !== "retro" || !row.retro) return null;
+    const now = nowOf(deps);
+    const cards: Record<string, RetroCardState> = {};
+    for (const s of row.retro.suggested) {
+      try {
+        const a = await getAgentAction(scope.ctx, s.agentActionId as AgentActionId, { db: deps.regionDb?.(scope.ctx.region) });
+        const c = a ? retroCardOf(a, now) : null;
+        if (c) cards[s.agentActionId] = { outcome: c.outcome, ...(c.why ? { why: c.why } : {}), ...(c.taskId ? { taskId: c.taskId } : {}) };
+      } catch {
+        // A card that can't be read shows its title only.
+      }
+    }
+    return { id: row.id, at: row.at, entry: row.retro, cards };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a task was added from one of the weekly retro's cards. */
+export const fromRetroCard = (t: Pick<WorkTask, "origin">): boolean => t.origin.kind === "suggestion" && t.origin.agent === "retro";
+
+/**
+ * The retro's reading of a task it led to, beside Work's own check line (decision 9 of the plan):
+ * - for an operator, from the newest of the home organisation's last two entries, read by id in the
+ *   home brand's region, that follows this task up: the retro's count or its reading, floored, or
+ *   null when no entry follows it;
+ * - for anyone else, the line that says only the people who run the copy see the count, with no read;
+ * - null for a task that didn't come from a retro card, or with the switch off.
+ */
+export async function retroCheckLine(scope: WorkScope, task: Pick<WorkTask, "id" | "origin" | "region">, deps: WorkDeps = {}): Promise<string | null> {
+  if (!isLoopsRetroOn() || !fromRetroCard(task)) return null;
+  if (!seesRetro(scope)) return RETRO_COPY.checkLineOthers;
+  try {
+    const home = (await readRetroLane(deps.controlDb)).home;
+    if (!home || home.organisationId !== scope.organisationId) return null;
+    const region = brandIn(scope, home.brandId)?.region ?? task.region;
+    const last = addWeeks(weekOf(nowOf(deps).toISOString()), -1);
+    for (const week of [last, addWeeks(last, -1)]) {
+      const row = await getWorkLogRow(scope.organisationId, retroRowId(scope.organisationId, week), region, deps);
+      const fu = row?.kind === "retro" ? row.retro?.followUps.find((f) => f.taskId === task.id) : undefined;
+      if (fu) return checkLineWords(fu, followWhat(fu.key, (s) => RETRO_STEP_WORDS[s] ?? s));
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

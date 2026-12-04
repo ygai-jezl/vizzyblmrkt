@@ -25,7 +25,8 @@ import { namesFor } from "./agentApi";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { stageLabel } from "./stages";
-import { seesSuggestion, suggestedMeasureText, suggestionOf } from "./suggestion";
+import { retroSuggestionOf, seesSuggestion, suggestedMeasureText, suggestionOf } from "./suggestion";
+import { retroCheckLine } from "./retro";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { onOpenList, SET_BY_MEASURE, type WorkStatus, type WorkTask } from "./types";
 import { WORK_MESSAGES } from "./words";
@@ -350,6 +351,11 @@ export interface SuggestionScreen extends AddScreen {
     from: string;
     /** A coding agent's suggestion (K's Work slice): who sent it ("Claude Code, with your key") and its app. Left out for Vizzy's. */
     agent?: { words: string; app: string };
+    /**
+     * A weekly retro card (LOOPS_RETRO_ENABLED, an operator's only): the week it came from, its
+     * intent and why the retro suggests it, so the page says "New task from the weekly retro".
+     */
+    retro?: { week: string; intent: "fix" | "enhance"; why: string };
   };
 }
 
@@ -395,6 +401,7 @@ export async function suggestionScreen(
         measure: s.measure,
         from: s.from,
         ...(agent ? { agent } : {}),
+        ...(r.value.retro ? { retro: r.value.retro } : {}),
       },
     },
   };
@@ -434,6 +441,12 @@ export interface TaskScreen extends WorkChrome {
    * and switch readings, or null while off or with no pull request link.
    */
   delivery: DeliveryView | null;
+  /**
+   * On a task added from the weekly retro's card (LOOPS_RETRO_ENABLED): for an operator, the retro's
+   * own reading of it from its newest entries (null when none follows it yet); for anyone else, the
+   * line that says only the people who run the copy see the count. Null on any other task.
+   */
+  retroCheck: string | null;
 }
 
 /** A decision Vizzy or a coding agent drafted, as the task page offers it: the person chooses, and it saves. */
@@ -457,7 +470,8 @@ async function suggestedOf(scope: WorkScope, task: WorkTask, deps: WorkDeps): Pr
   if (task.origin.kind !== "suggestion" || !brandIn(scope, task.addedFrom)) return null;
   try {
     const a = await getAgentAction({ tenantId: task.addedFrom, region: task.region, source: "system" }, task.origin.agentActionId, { db: deps.regionDb?.(task.region) });
-    const s = a ? suggestionOf(a) : null;
+    // A weekly retro card's task: the words it wrote are everyone's who sees the task; its evidence stays on the card.
+    const s = a ? (task.origin.agent === "retro" ? (retroSuggestionOf(a)?.task ?? null) : suggestionOf(a)) : null;
     if (!a || !s || a.target.id !== task.id) return null;
     const raw = (a.result as { edited?: unknown } | null)?.edited;
     const edited = Array.isArray(raw) ? raw.filter((f): f is string => typeof f === "string" && Object.hasOwn(SUGGESTED_FIELD_LABEL, f)) : [];
@@ -472,7 +486,7 @@ async function suggestedOf(scope: WorkScope, task: WorkTask, deps: WorkDeps): Pr
     // The Log lists the suggestion on the day it was made while the record and Vizzy's Work tools are on, to those who see it.
     // A coding agent's isn't on the Log's Drafts from Vizzy (logDrafts.ts), so it links no row there.
     const logDay = dayIn(new Date(a.createdAt), scope.session.timeZone);
-    const log = a.agent !== "coding_agent" && isAgentRecordEnabled() && isWorkVizzyEnabled() && seesSuggestion(scope, s) ? { day: logDay, href: logDraftHref(logDay, a.id) } : null;
+    const log = a.agent === "vizzy" && isAgentRecordEnabled() && isWorkVizzyEnabled() && seesSuggestion(scope, s) ? { day: logDay, href: logDraftHref(logDay, a.id) } : null;
     return { from: s.from, edited: edited.map((f) => ({ label: SUGGESTED_FIELD_LABEL[f]!, was: was(f) })), log };
   } catch {
     return null;
@@ -520,13 +534,14 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
   const current = [task.measure, task.measure && task.measure.kind !== "done" ? task.measure.then : null].find((p) => p && p.kind === "moves");
   // The delivery line's summary is on the page only while its switch is on (viewOf).
   const summary = isWorkDeliveryEnabled() ? page.delivery : null;
-  const [names, options, suggested, draftedDecision, agents, copy] = await Promise.all([
+  const [names, options, suggested, draftedDecision, agents, copy, retroCheck] = await Promise.all([
     ideaNames(scope, ideasOf(task), deps),
     formOptions(scope, deps, { self: task, current: current && current.kind === "moves" ? current.meaning : null }),
     suggestedOf(scope, task, deps),
     draftedDecisionOf(scope, task, opts.decisionDraft, deps),
     taskAgentsFor(scope, page, deps, { drafts: opts.agentDrafts === true, skipDraft: opts.decisionDraft ?? null }),
     summary ? deliveryCopyOf(deps) : Promise.resolve(null),
+    retroCheckLine(scope, task, deps),
   ]);
   // The repo and commit this copy runs are for owners and admins only.
   const admin = scope.owner || scope.canDelete;
@@ -557,6 +572,7 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
     draftedDecision,
     agents: agents.agents,
     delivery,
+    retroCheck,
   };
 }
 
@@ -657,6 +673,8 @@ export async function logScreen(scope: WorkScope, day: string | null, deps: Work
     ...rest.moved.flatMap((m) => m.rows.map((row) => row.source.who.id)),
     // Who asked for each of Vizzy's drafts, and who decided it.
     ...(rest.drafts ?? []).flatMap((d) => [d.requestedBy, d.decidedBy, d.later?.decidedBy].flatMap((a) => (a?.type === "member" && a.id ? [a.id] : []))),
+    // The people the weekly retro's lines name, by id, named only now (an operator's Log only).
+    ...(rest.retro?.entry.lines ?? []).flatMap((l) => l.who.flatMap((w) => (w.kind === "person" && w.id ? [w.id] : []))),
   ];
   const names: Record<string, string> = {};
   for (const b of scope.brands.slice(0, 5)) {

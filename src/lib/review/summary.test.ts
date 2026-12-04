@@ -1068,6 +1068,14 @@ describe("Work in Review (WORK_ENABLED)", () => {
     expect(countKey("ten_A", "admin", false, "uid_sam").startsWith("ten_A|")).toBe(true);
   });
 
+  it("keeps an operator's count apart while the weekly retro is on, so its cards never reach anyone else's count", async () => {
+    const { countKey } = await import("./summary");
+    expect(countKey("ten_A", "admin", true, undefined, true)).toBe("ten_A|admin|owner|operator");
+    expect(countKey("ten_A", "admin", true, undefined, false)).toBe("ten_A|admin|owner");
+    expect(countKey("ten_A", "admin", true, undefined, true)).not.toBe(countKey("ten_A", "admin", true));
+    expect(countKey("ten_A", "admin", true, "uid_nina", true).startsWith("ten_A|")).toBe(true);
+  });
+
   it("counts From your coding agents per person while Work keys are on, so Sam's agent's ask never reaches Tom's count", { timeout: 30_000 }, async () => {
     vi.stubEnv("WORK_ENABLED", "true");
     vi.stubEnv("WORK_KEYS_ENABLED", "true");

@@ -110,6 +110,12 @@ export interface PlanItemView {
   vizzy: boolean;
   /** Why Vizzy won't read it, when that isn't plain (a company field). */
   vizzyNote: string | null;
+  /**
+   * A new text field Vizzy could read once ticked, under the switches in force: the sheet offers a
+   * Vizzy reads box for it, which starts as `vizzyDefault` (the plan's vizzyReads).
+   */
+  vizzyToggle: boolean;
+  vizzyDefault: boolean;
   /** For an ask: what Add does unless the admin chooses. */
   defaultUse: "existing" | "new";
   /** Rows where two of its columns disagreed: the first value is kept. */
@@ -198,6 +204,8 @@ export function planItemView(it: PlanItem, ctx: { lists: PlanLists; cells: KeepP
     example: it.example,
     vizzy: vizzyWouldRead(it, existing, ctx.flags),
     vizzyNote: it.object === "company" && !ctx.flags.companies ? COMPANY_VIZZY_NOTE : null,
+    vizzyToggle: it.kind !== "existing" && it.type === "text" && ctx.flags.fields && ctx.flags.textFields && (it.object === "person" || ctx.flags.companies === true),
+    vizzyDefault: it.vizzyReads,
     defaultUse,
     conflicts: it.conflicts ?? 0,
     optionBudgets,

@@ -236,10 +236,10 @@ export const PASTE_KEEP_WORDS = {
   renameHere: "That name is in use. Type a name of its own here, then press Add again.",
 } as const;
 
-/** Why a row's LinkedIn was joined, left off or kept apart, as "Row 7: …". */
 /** Why Vizzy can't read a firm's field on the paste sheet: it reads People fields only while company fields are off. */
 export const COMPANY_VIZZY_NOTE = "No: Vizzy can't read company fields yet";
 
+/** Why a row's LinkedIn was joined, left off or kept apart, as "Row 7: …". */
 export const KEEP_ROW_NOTES = {
   joined_in_paste: "Joined to the row with their email or phone",
   same_linkedin: "Same LinkedIn as an earlier row, so it was left off this one",

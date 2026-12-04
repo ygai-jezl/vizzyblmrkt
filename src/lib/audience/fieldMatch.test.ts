@@ -237,3 +237,37 @@ describe("words", () => {
     for (const s of all) expect([...dashesIn(s), ...aiTellsIn(s)]).toEqual([]);
   });
 });
+
+describe("review fixes", () => {
+  it("B1: company size, fund size and a bare Size stay apart", () => {
+    expect(meaningOf("Fund size")).toBe(meaningOf("AUM"));
+    expect(meaningOf("Company Size")).toBe(meaningOf("Employees"));
+    expect(meaningOf("Company Size")).not.toBe(meaningOf("Fund size"));
+    expect(meaningOf("Size")).toBeNull();
+    expect(meaningOf("Size of fund")).toBe(meaningOf("Fund size"));
+    expect(matchField({ label: "Company Size" }, [field("Fund size", "number")]).kind).not.toBe("meaning");
+    expect(matchField({ label: "AUM" }, [field("Company size", "number")]).kind).toBe("none");
+    // The record's own word is dropped only when the name means nothing with it.
+    expect(meaningOf("Fund HQ")).toBe(meaningOf("Headquarters"));
+  });
+
+  it("a city is not where a firm is based, and a People City never takes Location", () => {
+    expect(meaningOf("City")).not.toBe(meaningOf("Location"));
+    expect(matchField({ label: "Location", type: "text" }, [field("City", "text", "person")]).kind).toBe("none");
+    expect(matchField({ label: "Fund HQ", type: "text" }, [field("HQ city")]).kind).toBe("meaning");
+  });
+
+  it("names that share only a general word are not close", () => {
+    expect(matchField({ label: "Start date" }, [field("End date", "date")]).kind).toBe("none");
+    expect(matchField({ label: "First name" }, [field("Last name")]).kind).toBe("none");
+    expect(lookalikePairs([field("Start date", "date"), field("End date", "date"), field("Company size", "number"), field("Fund size", "number")])).toEqual([]);
+  });
+
+  it("finds the field in use with the same name", async () => {
+    const { sameNameField } = await import("./fieldMatch");
+    const s = field("Sectors", "multi_select", "company", { options: opts("A") });
+    expect(sameNameField("sector", [s])).toBe(s);
+    expect(sameNameField("Sector focus", [s])).toBeNull();
+    expect(sameNameField("Sectors", [{ ...s, archivedAt: "2026-12-02T00:00:00.000Z" }])).toBeNull();
+  });
+});

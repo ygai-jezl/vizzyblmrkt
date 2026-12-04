@@ -65,60 +65,39 @@ export function nameKey(label: string): string {
   return p.length > 3 && p.endsWith("s") && !p.endsWith("ss") ? p.slice(0, -1) : p;
 }
 
-/** Words that say little about what a field holds: left out when names are compared. */
-const FILLER = new Set([
-  "a",
-  "an",
-  "the",
-  "of",
-  "and",
-  "or",
-  "for",
-  "in",
-  "on",
-  "at",
-  "to",
-  "by",
-  "per",
-  "our",
-  "your",
-  "my",
-  "their",
-  "its",
-  "s",
-  "number",
-  "total",
-  "no",
-  "count",
-  "investor",
-  "company",
-  "firm",
-  "fund",
-  "organisation",
-  "organization",
-  "business",
-  "url",
-  "link",
-  "page",
-  "profile",
-]);
+/** Words that never say what a field holds: left out of every comparison. */
+const LIGHT_FILLER = new Set(["a", "an", "the", "of", "and", "or", "for", "in", "on", "at", "to", "by", "per", "our", "your", "my", "their", "its", "s", "number", "total", "no", "count"]);
+/**
+ * Words that name the record rather than the fact ("Fund HQ" is where it is based): left out when
+ * the name means nothing without them, never first. "Company size" and "Fund size" keep them, so
+ * they stay apart.
+ */
+const OBJECT_FILLER = new Set(["investor", "company", "firm", "fund", "organisation", "organization", "business", "url", "link", "page", "profile"]);
+/** Words too general to make two names close on their own ("Start date" and "End date"). */
+const GENERIC_WORDS = new Set(["date", "name", "first", "last", "start", "end", "id", "type", "time", "day", "year", "month", "code", "value", "status", "info", "detail", "other", "note", "size", "amount"]);
 
 /** A word as compared: lower case, accents off, a plural s taken off. */
 function wordKey(w: string): string {
   return nameKey(w);
 }
 
-/** The words of a name that say what it holds, in order. */
-export function contentWords(label: string): string[] {
+/** A name's words, lower case, accents off, plurals off, with the words that never say anything left out. */
+function lightWords(label: string): string[] {
   return label
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replace(/&/g, " and ")
+    .replace(/['’]s\b/g, "")
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
     .map(wordKey)
-    .filter((w) => !FILLER.has(w));
+    .filter((w) => !LIGHT_FILLER.has(w));
+}
+
+/** The words of a name that say what it holds, in order: the record's own words left out too. */
+export function contentWords(label: string): string[] {
+  return lightWords(label).filter((w) => !OBJECT_FILLER.has(w));
 }
 
 /**
@@ -127,32 +106,41 @@ export function contentWords(label: string): string[] {
  * what the reason names.
  */
 export const SYNONYMS: ReadonlyArray<{ meaning: string; names: readonly string[] }> = [
-  { meaning: "where it is based", names: ["hq", "headquarter", "head office", "based", "based in", "location", "located", "hq city", "hq location", "office", "office location", "city", "town"] },
+  { meaning: "where it is based", names: ["hq", "headquarters", "head office", "based", "based in", "location", "located", "hq city", "hq location", "office location", "fund hq", "company hq", "firm hq"] },
+  { meaning: "a city", names: ["city", "town"] },
   { meaning: "a country", names: ["country", "nation", "country of origin"] },
   { meaning: "a region", names: ["state", "region", "province", "county"] },
-  { meaning: "a sector", names: ["sector", "industry", "focus", "vertical", "category", "market", "space", "theme", "sector focus", "industry focus"] },
+  { meaning: "a sector", names: ["sector", "industry", "focus", "vertical", "category", "sector focus", "industry focus", "investment focus", "focus area"] },
   { meaning: "a job title", names: ["title", "job title", "role", "position", "job", "designation"] },
-  { meaning: "the rounds it invests in", names: ["stage", "round", "investment stage", "invests at", "stage focus", "funding stage", "investment round", "preferred stage"] },
-  { meaning: "a web address", names: ["website", "site", "web", "homepage", "domain", "web address"] },
+  { meaning: "the rounds it invests in", names: ["stages", "round", "rounds", "investment stage", "invests at", "stage focus", "funding stage", "investment round", "preferred stage"] },
+  { meaning: "a web address", names: ["website", "site", "web", "homepage", "web address"] },
   { meaning: "a LinkedIn page", names: ["linkedin", "linkedin profile"] },
   { meaning: "an X account", names: ["twitter", "x", "twitter handle", "x handle"] },
-  { meaning: "how many people work there", names: ["size", "employee", "headcount", "team size", "staff", "people"] },
+  { meaning: "how many people work there", names: ["company size", "team size", "employees", "employee count", "headcount", "staff", "number of employees"] },
   { meaning: "a cheque size", names: ["cheque", "check", "check size", "cheque size", "ticket", "ticket size", "investment size", "typical check", "typical cheque"] },
-  { meaning: "the money it manages", names: ["aum", "assets under management", "size of fund"] },
-  { meaning: "how many investments it made", names: ["investment", "investments made", "investment made", "portfolio size", "portfolio count", "deal", "deal count", "deals made"] },
-  { meaning: "its recent investments", names: ["recent investment", "latest investment", "recent deal", "portfolio company", "recent portfolio company"] },
+  { meaning: "the money it manages", names: ["aum", "assets under management", "fund size", "size of fund"] },
+  { meaning: "how many investments it made", names: ["investments", "investments made", "portfolio size", "portfolio count", "deals", "deal count", "deals made", "number of investments", "total investments"] },
+  { meaning: "its recent investments", names: ["recent investments", "latest investments", "recent deals", "portfolio companies", "recent portfolio companies"] },
   { meaning: "a description", names: ["description", "about", "bio", "summary", "overview"] },
   { meaning: "when it started", names: ["founded", "year founded", "founding year", "established", "year established"] },
 ];
 
-/** Each synonym's words as contentWords gives them ("Invests at" is "invest"), so names compare as they are written. */
-const MEANING_OF = new Map<string, string>(SYNONYMS.flatMap((g) => g.names.map((n) => [contentWords(n).join(" "), g.meaning] as const).filter(([k]) => !!k)));
+/** Each synonym's words, plurals and filler off ("Invests at" is "invest"), so names compare as they are written. */
+const MEANING_OF = new Map<string, string>(SYNONYMS.flatMap((g) => g.names.map((n) => [lightWords(n).join(" "), g.meaning] as const).filter(([k]) => !!k)));
 
-/** The meaning a name has in SYNONYMS, or null. */
+/**
+ * The meaning a name has in SYNONYMS, or null: by its words as written first ("Fund size" is the
+ * money a fund manages, "Company size" how many people work there), and only then without the
+ * record's own words ("Fund HQ" is where it is based). A word alone that could mean either, such
+ * as "Size", means nothing here.
+ */
 export function meaningOf(label: string): string | null {
-  const words = contentWords(label);
-  if (!words.length) return null;
-  return MEANING_OF.get(words.join(" ")) ?? null;
+  const light = lightWords(label);
+  if (!light.length) return null;
+  const whole = MEANING_OF.get(light.join(" "));
+  if (whole) return whole;
+  const bare = light.filter((w) => !OBJECT_FILLER.has(w));
+  return bare.length && bare.length < light.length ? (MEANING_OF.get(bare.join(" ")) ?? null) : null;
 }
 
 // --- Options -------------------------------------------------------------------------------------
@@ -263,7 +251,7 @@ function matchOne(c: MatchCandidate, f: RecordField): FieldMatch {
 
   const a = contentWords(c.label);
   const b = contentWords(f.label);
-  const shared = a.find((w) => w.length >= 3 && b.includes(w));
+  const shared = a.find((w) => w.length >= 3 && !GENERIC_WORDS.has(w) && b.includes(w));
   if (shared) return { kind: "close", field: f, reason: "shared_word", word: shared };
 
   const ka = nameKey(c.label);
@@ -276,6 +264,16 @@ function matchOne(c: MatchCandidate, f: RecordField): FieldMatch {
 /** The fields a candidate is checked against: in use, on the list, never an email, phone or team member field. */
 export function comparableFields(fields: readonly RecordField[], object?: RecordFieldObject): RecordField[] {
   return fields.filter((f) => !f.archivedAt && !f.erasingSince && (!object || f.object === object) && f.type !== "team_member" && f.type !== "email" && f.type !== "phone");
+}
+
+/**
+ * The field in use with the same name, ignoring case, spaces, accents and a plural s, or null: a
+ * new field never takes the name of one there already (the guard's first step).
+ */
+export function sameNameField(label: string, fields: readonly RecordField[], object?: RecordFieldObject): RecordField | null {
+  const k = nameKey(label);
+  if (!k) return null;
+  return fields.find((f) => !f.archivedAt && !f.erasingSince && (!object || f.object === object) && nameKey(f.label) === k) ?? null;
 }
 
 /**

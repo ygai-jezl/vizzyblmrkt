@@ -19,6 +19,7 @@ const { forTenant } = await import("@/lib/tenant");
 const { ensureMoved } = await import("@/lib/brandMap/move");
 const { addQuestion, createSubject } = await import("@/lib/brandMap/records");
 const { monitorCompetitor } = await import("@/lib/competitors/store");
+const { indexPublisherArticle } = await import("@/lib/publishers/articleIndex");
 const { readBrandStubs } = await import("./feeders");
 const { MemorySearchIndex } = await import("./memoryStore");
 const { sweepBrand } = await import("./sweep");
@@ -111,5 +112,41 @@ describe("a brand without brand search, on its family turn", () => {
     await articles.create("art_new", { competitorId, url: "https://leafy.example/blog/new", title: "New post", publishedAt: "2026-11-19", queuedAt: "2026-11-19T00:00:00.000Z", status: "reading", readAt: null, summary: "", question: "", angle: "", subjectIds: [] } as never);
     await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed });
     expect(await store.getManifest(`competitor:${competitorId}/art_new`)).toBeNull();
+  });
+
+  it("reads publisher articles on its family turn: a missed write is put right, as write-through writes it, and a gone publisher's entries go (4 Dec addendum)", async () => {
+    const db = shared.db as FakeFirestore;
+    const PUB = { id: "pub_aaaaaaaaaaaa", name: "The Garden Desk" };
+    const article = { id: "pa_pub_aaaaaaaaaaaa_0123456789abcdef", title: "Repot in spring", summary: "Spring is the time to repot.", question: "When should I repot a fig?", angle: "Roots first" };
+    const ref = `${PUB.id}/${article.id}`;
+    db.seed("publishers", PUB.id, { tenantId: A.tenantId, name: PUB.name });
+    db.seed("publisher_articles", article.id, { tenantId: A.tenantId, publisherId: PUB.id, status: "read", ...article });
+    // A first read in progress: nothing to keep yet.
+    db.seed("publisher_articles", "pa_pub_aaaaaaaaaaaa_fedcba9876543210", { tenantId: A.tenantId, publisherId: PUB.id, status: "reading", title: "Next one", summary: "" });
+
+    const { stubs, complete } = await readBrandStubs(A, { familyOnly: true, familyNow: true });
+    expect(stubs.filter((st) => st.kind === "publisher").map((st) => st.ref)).toEqual([ref]);
+    expect(complete.has("publisher")).toBe(true);
+    // Off its turn, neither read nor removed.
+    expect((await readBrandStubs(A, { familyNow: false })).complete.has("publisher")).toBe(false);
+
+    // The write after the read was missed: the turn writes what write-through would have, version too.
+    const store = new MemorySearchIndex().storeFor(A);
+    expect(await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed })).toMatchObject({ failed: 0, unread: [] });
+    const swept = await store.getManifest(`publisher:${ref}`);
+    expect(swept).toMatchObject({ kind: "publisher", status: "kept" });
+    const through = new MemorySearchIndex().storeFor(A);
+    await indexPublisherArticle(A, PUB, article, { search: through, embedSearch: embed });
+    expect((await through.getManifest(`publisher:${ref}`))?.version).toBe(swept?.version);
+    expect(await sweepBrand(A, { familyOnly: true, familyNow: true }, { store: through, embed })).toMatchObject({ changed: 0 });
+
+    // Its publisher gone, its records left for the daily clean up: its entry goes on the next turn.
+    await forTenant(A, db).publishers.delete(PUB.id);
+    expect(await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed })).toMatchObject({ removed: 1 });
+    expect(await store.getManifest(`publisher:${ref}`)).toBeNull();
+
+    // Without the family switch they are never read, as write-through never writes them.
+    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "false");
+    expect((await readBrandStubs(A, {})).complete.has("publisher")).toBe(false);
   });
 });

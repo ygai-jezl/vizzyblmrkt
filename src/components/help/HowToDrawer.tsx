@@ -77,6 +77,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     pageLanguages: shell?.pageLanguages ?? false,
     vizzyChatDays: shell?.vizzyChatDays ?? null,
     vizzyTrace: shell?.vizzyTrace ?? false,
+    loopsRetro: shell?.loopsRetro ?? false,
   };
 }
 

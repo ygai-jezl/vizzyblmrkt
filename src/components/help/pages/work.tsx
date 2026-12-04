@@ -3,7 +3,7 @@ import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { planLinkStates } from "@/lib/work/buildGate";
@@ -37,6 +37,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * (WORK_DELIVERY_ENABLED, passed as `workDelivery`, ADR-0038), #delivery says where a task's pull
  * requests are and what each step reads, the links and the measure point there, and the messages add
  * every line Delivery, the list and Check now can show, quoted from src/lib/work/delivery/words.ts.
+ * With the weekly retro on (LOOPS_RETRO_ENABLED, passed as `loopsRetro`, ADR-0042), Work in Review
+ * says a copy's own weekly retro can suggest tasks there, and links /help/weekly-retro.
  */
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -103,6 +105,7 @@ export default function WorkHelp({
   workKeys = isWorkKeysEnabled(),
   agentRecord = isAgentRecordEnabled(),
   workDelivery = isWorkDeliveryEnabled(),
+  loopsRetro = isLoopsRetroOn(),
 }: HelpBodyProps = {}) {
   const word = ideaWord(ideaWords);
   const reasons = DECLINE_WHY_CHOICES.map((r) => r.label);
@@ -621,6 +624,12 @@ export default function WorkHelp({
           </li>
         ) : null}
       </UL>
+      {loopsRetro ? (
+        <P>
+          If you run your own copy of YouGrow, its weekly retro can suggest tasks here. See{" "}
+          <Open href="/help/weekly-retro">The weekly retro</Open>.
+        </P>
+      ) : null}
       {workVizzy ? (
         <>
           <P>

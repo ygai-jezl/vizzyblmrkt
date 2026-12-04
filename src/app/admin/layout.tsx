@@ -40,7 +40,7 @@ import { WordsProvider } from "@/components/admin/nav/WordsProvider";
 import { isOnboardingEnabled, isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
 import { isSettingsHistoryEnabled } from "@/lib/settings/flags";
 import { isNextActionCardEnabled } from "@/lib/nextAction/flags";
-import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isAssetTranslationsEnabled, isLanguageReadersEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
@@ -281,6 +281,7 @@ export default async function AdminLayout({
               pageLanguages={isPageLanguagesEnabled()}
               vizzyChatDays={vizzyChatExpiryDays()}
               vizzyTrace={isVizzyTraceEnabled()}
+              loopsRetro={isLoopsRetroOn()}
             >
               {shell}
             </ShellProvider>

@@ -17,6 +17,7 @@ import {
   RecordFieldSchema,
   sameFieldValue,
   VIZZY_FIELD_TYPES,
+  vizzyReadsCompanyField,
   vizzyReadsField,
   type RecordField,
 } from "./recordField";
@@ -56,9 +57,11 @@ describe("a field", () => {
     expect(RecordFieldSchema.safeParse(field({ type: "select", options: [opt(1), opt(1)] })).success).toBe(false);
   });
 
-  it("lets Vizzy read only a People text field, and stores the mark only as true", () => {
+  it("lets Vizzy read only a text field, on People or Companies, and stores the mark only as true", () => {
     expect(RecordFieldSchema.safeParse(field({ type: "text", vizzyReads: true })).success).toBe(true);
-    expect(RecordFieldSchema.safeParse(field({ type: "text", object: "company", vizzyReads: true })).success).toBe(false);
+    // A company's text field takes it too (set only while VIZZY_COMPANY_FIELDS_ENABLED is on).
+    expect(RecordFieldSchema.safeParse(field({ type: "text", object: "company", vizzyReads: true })).success).toBe(true);
+    expect(RecordFieldSchema.safeParse(field({ type: "link", object: "company", vizzyReads: true })).success).toBe(false);
     for (const type of ["email", "phone", "link", "team_member", "number"] as const) {
       expect(RecordFieldSchema.safeParse(field({ type, vizzyReads: true })).success, type).toBe(false);
     }
@@ -98,6 +101,16 @@ describe("what Vizzy may read", () => {
     }
     expect(vizzyReadsField(field({ type: "select", object: "company", options: [opt(1)] }), true)).toBe(false);
     expect(vizzyReadsField({ ...field({ type: "text", object: "company" }), vizzyReads: true }, true)).toBe(false);
+    // A company's field only by the company rule, which is the same rule on Companies.
+    expect(vizzyReadsCompanyField(field({ type: "select", object: "company", options: [opt(1)] }), false)).toBe(true);
+    expect(vizzyReadsCompanyField({ ...field({ type: "text", object: "company" }), vizzyReads: true }, true)).toBe(true);
+    expect(vizzyReadsCompanyField({ ...field({ type: "text", object: "company" }), vizzyReads: true }, false)).toBe(false);
+    expect(vizzyReadsCompanyField(field({ type: "text", object: "company" }), true)).toBe(false);
+    for (const type of ["email", "phone", "link", "team_member"] as const) {
+      expect(vizzyReadsCompanyField({ ...field({ type, object: "company" }), vizzyReads: true }, true), type).toBe(false);
+    }
+    expect(vizzyReadsCompanyField(field({ type: "number", object: "company", archivedAt: AT }), true)).toBe(false);
+    expect(vizzyReadsCompanyField(field({ type: "number" }), true)).toBe(false);
     expect(vizzyReadsField(field({ type: "number", archivedAt: AT }), true)).toBe(false);
     expect(vizzyReadsField(field({ type: "text", vizzyReads: true, archivedAt: AT }), true)).toBe(false);
     expect(vizzyReadsField({ ...field(), type: "nope" } as unknown as RecordField, true)).toBe(false);

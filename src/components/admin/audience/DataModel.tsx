@@ -13,6 +13,7 @@ import {
   canVizzyReadText,
   hasOptions,
   isFilterType,
+  vizzyReadsCompanyField,
   vizzyReadsField,
   type FieldType,
   type RecordField,
@@ -55,6 +56,7 @@ export function DataModel({
   readOnly,
   filters = false,
   vizzyText = false,
+  vizzyCompanies = false,
   historyTab = false,
   eraseOwner = false,
   lookalikes = false,
@@ -66,6 +68,8 @@ export function DataModel({
   filters?: boolean;
   /** Vizzy reads text fields an admin let it read (AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED, from the server). */
   vizzyText?: boolean;
+  /** Vizzy reads Companies fields too (VIZZY_COMPANY_FIELDS_ENABLED, from the server): Companies show the column and the tick. */
+  vizzyCompanies?: boolean;
   /** Settings › History is on (SETTINGS_HISTORY_ENABLED, from the server): the Changes line points there. */
   historyTab?: boolean;
   /**
@@ -108,7 +112,9 @@ export function DataModel({
   const archived = list.items.filter((f) => f.archivedAt);
   const words = OBJECT_WORD[object];
   const filterable = (f: RecordField) => filters && object === "person" && isFilterType(f.type);
-  const columns = vizzyText ? 6 : 5;
+  // The "Vizzy reads" column and the tick: People with text fields on, Companies with company fields too.
+  const vizzyHere = object === "company" ? vizzyText && vizzyCompanies : vizzyText;
+  const columns = vizzyHere ? 6 : 5;
 
   async function apply(change: FieldListChange): Promise<boolean> {
     setBusy(true);
@@ -150,14 +156,14 @@ export function DataModel({
         <h2 className="text-base font-semibold">Fields on {words.tab}</h2>
         {error ? <Banner tone="err">{error}</Banner> : null}
         <div className="overflow-x-auto rounded-md border border-neutral-200 dark:border-neutral-800">
-          <table className={`w-full text-sm ${vizzyText ? "min-w-[640px]" : "min-w-[560px]"}`}>
+          <table className={`w-full text-sm ${vizzyHere ? "min-w-[640px]" : "min-w-[560px]"}`}>
             <thead className="text-left text-xs text-neutral-500">
               <tr className="border-b border-neutral-200 dark:border-neutral-800">
                 <th className="px-3 py-2 font-medium">Field</th>
                 <th className="px-3 py-2 font-medium">Type</th>
                 <th className="px-3 py-2 font-medium">Comes from</th>
                 <th className="px-3 py-2 font-medium">In filters</th>
-                {vizzyText ? <th className="px-3 py-2 font-medium">Vizzy reads</th> : null}
+                {vizzyHere ? <th className="px-3 py-2 font-medium">Vizzy reads</th> : null}
                 <th className="px-3 py-2 font-medium">
                   <span className="sr-only">Actions</span>
                 </th>
@@ -169,7 +175,7 @@ export function DataModel({
                   key={f.key}
                   field={f}
                   inFilters={filterable(f)}
-                  vizzyText={vizzyText}
+                  vizzyText={vizzyHere}
                   columns={columns}
                   canEdit={canEdit}
                   open={editing === f.key}
@@ -188,7 +194,7 @@ export function DataModel({
                     {d.source} <span className="ml-1 text-xs text-neutral-500">read only</span>
                   </td>
                   <td className={`px-3 py-2 ${d.inFilters === "Yes" ? "" : "text-neutral-500"}`}>{d.inFilters}</td>
-                  {vizzyText ? <td /> : null}
+                  {vizzyHere ? <td /> : null}
                   <td />
                 </tr>
               ))}
@@ -240,7 +246,7 @@ export function DataModel({
       </div>
 
       <aside className="flex w-full flex-col gap-4 lg:w-72">
-        {canEdit ? <AddField object={object} busy={busy} filters={filters} vizzyText={vizzyText} apply={apply} lookalikes={lookalikes ? list.items : null} onUse={(key) => setEditing(key)} /> : null}
+        {canEdit ? <AddField object={object} busy={busy} filters={filters} vizzyText={vizzyHere} apply={apply} lookalikes={lookalikes ? list.items : null} onUse={(key) => setEditing(key)} /> : null}
         {lookalikes ? <LookalikeList fields={list.items} /> : null}
         <section className="space-y-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
           <h3 className="text-sm font-semibold">Changes</h3>
@@ -301,7 +307,7 @@ function FieldRow({
   const [label, setLabel] = useState(field.label);
   const [option, setOption] = useState("");
   const [type, setType] = useState<FieldType>(field.type);
-  const read = vizzyReadsField(field, true);
+  const read = field.object === "company" ? vizzyReadsCompanyField(field, true) : vizzyReadsField(field, true);
   return (
     <>
       <tr>

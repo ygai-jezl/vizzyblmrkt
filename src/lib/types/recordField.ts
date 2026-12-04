@@ -89,11 +89,12 @@ export function isVizzyFieldType(type: FieldType): boolean {
 }
 
 /**
- * Whether a field can carry "Vizzy can read this field": a text field on People. Email, phone,
- * link and team member fields never can, whatever is set, and nor can a company's fields.
+ * Whether a field can carry "Vizzy can read this field": a text field on People, or on Companies
+ * (set only while VIZZY_COMPANY_FIELDS_ENABLED is on, read by vizzyReadsCompanyField). Email,
+ * phone, link and team member fields never can, whatever is set.
  */
 export function canVizzyReadText(field: { type?: unknown; object?: unknown }): boolean {
-  return field.type === "text" && field.object === "person";
+  return field.type === "text" && (field.object === "person" || field.object === "company");
 }
 
 /**
@@ -104,7 +105,20 @@ export function canVizzyReadText(field: { type?: unknown; object?: unknown }): b
  * doesn't parse is kept as it is.
  */
 export function vizzyReadsField(field: { type?: unknown; object?: unknown; archivedAt?: unknown; vizzyReads?: unknown } | null | undefined, textFields: boolean): boolean {
-  if (!field || field.object !== "person" || field.archivedAt) return false;
+  return readsOn("person", field, textFields);
+}
+
+/**
+ * The same rule for a Companies field (VIZZY_COMPANY_FIELDS_ENABLED, checked by the caller): in
+ * use, of the seven types, or a text field an admin let Vizzy read while text fields are on.
+ * Never email, phone, link or team member fields.
+ */
+export function vizzyReadsCompanyField(field: { type?: unknown; object?: unknown; archivedAt?: unknown; vizzyReads?: unknown } | null | undefined, textFields: boolean): boolean {
+  return readsOn("company", field, textFields);
+}
+
+function readsOn(object: RecordFieldObject, field: { type?: unknown; object?: unknown; archivedAt?: unknown; vizzyReads?: unknown } | null | undefined, textFields: boolean): boolean {
+  if (!field || field.object !== object || field.archivedAt) return false;
   if (typeof field.type === "string" && isVizzyFieldType(field.type as FieldType)) return true;
   return textFields === true && canVizzyReadText(field) && field.vizzyReads === true;
 }
@@ -183,7 +197,7 @@ export type FieldOption = z.infer<typeof FieldOptionSchema>;
 /**
  * One field. `key` is its id (the settings log calls an item's id its key). Options are for
  * select, multi select and status, in the order they show (a status's order is its steps).
- * `vizzyReads` is set only on a People text field an admin let Vizzy read; it is left out
+ * `vizzyReads` is set only on a text field an admin let Vizzy read; it is left out
  * otherwise, never stored as false.
  */
 export const RecordFieldSchema = z
@@ -223,7 +237,7 @@ export const RecordFieldSchema = z
       c.addIssue({ code: "custom", path: ["options"], message: "options_only_on_select_multi_select_or_status" });
     }
     if ((f.type === "currency") !== (f.currency !== undefined)) c.addIssue({ code: "custom", path: ["currency"], message: "currency_only_and_always_on_currency" });
-    if (f.vizzyReads !== undefined && !canVizzyReadText(f)) c.addIssue({ code: "custom", path: ["vizzyReads"], message: "vizzy_reads_only_on_a_person_text_field" });
+    if (f.vizzyReads !== undefined && !canVizzyReadText(f)) c.addIssue({ code: "custom", path: ["vizzyReads"], message: "vizzy_reads_only_on_a_text_field" });
   });
 export type RecordField = z.infer<typeof RecordFieldSchema>;
 

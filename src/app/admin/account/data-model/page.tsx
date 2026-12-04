@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getAdminContextWithHome, requireAdminContext } from "@/lib/auth/session";
-import { isFieldFiltersEnabled, isFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
+import { isFieldFiltersEnabled, isFieldsEnabled, isVizzyCompanyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { loadPeopleConnections } from "@/lib/audience/personSync";
 import { readOnlyFieldDefs } from "@/lib/audience/readOnlyFields";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -19,7 +19,8 @@ export const dynamic = "force-dynamic";
  * Settings › Data model (AUDIENCE_FIELDS_ENABLED): the fields on People and Companies. The fields
  * from elsewhere are worked out here, from the brand's launches and products; the brand's own
  * fields load in the browser. Admins change them; members read. The "Vizzy reads" column and
- * "Vizzy can read this field" show while AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED is on. The Changes
+ * "Vizzy can read this field" show while AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED is on, on Companies too
+ * while VIZZY_COMPANY_FIELDS_ENABLED is. The Changes
  * box points to Settings › History while SETTINGS_HISTORY_ENABLED is on, and an owner with an admin
  * row sees Erase values on archived fields while SETTINGS_ERASE_ENABLED is on. Admins see the
  * Ready-made fields box above the list (Set up for raising or funding) while RAISE_PIPELINE_ENABLED is on.
@@ -50,6 +51,7 @@ export default async function DataModelPage() {
       canEdit={ctx.role === "admin"}
       filters={isFieldFiltersEnabled()}
       vizzyText={isVizzyTextFieldsEnabled()}
+      vizzyCompanies={isVizzyCompanyFieldsEnabled()}
       historyTab={isSettingsHistoryEnabled()}
       eraseOwner={eraseOwner}
       lookalikes={isKeepAllEnabled()}

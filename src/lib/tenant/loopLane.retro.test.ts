@@ -64,7 +64,8 @@ describe("the retro's document", () => {
     expect((await readRetroLane(db)).home).toEqual(acme);
     expect(await clearRetroHome("brand_moved", AT, db, { organisationId: lumen.organisationId })).toBe(false);
     expect(await clearRetroHome("not_owner", AT, db, { setAt: acme.setAt })).toBe(true);
-    expect(await readRetroLane(db)).toEqual({ homeLost: { reason: "not_owner", at: AT }, branch: "main", failedDays: 0 });
+    // It keeps whose home it was, by id, so Settings › Loops can say so.
+    expect(await readRetroLane(db)).toEqual({ homeLost: { reason: "not_owner", at: AT, organisationId: acme.organisationId, setBy: acme.setBy }, branch: "main", failedDays: 0 });
     // Picking a home again forgets why the last was lost.
     expect(await setRetroHome(acme, db)).toEqual({ home: acme, branch: "main", failedDays: 0 });
   });

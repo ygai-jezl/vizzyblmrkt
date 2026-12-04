@@ -156,7 +156,8 @@ export async function setRetroHome(home: NonNullable<RetroLaneDoc["home"]>, db?:
 
 /**
  * Lose the home: clear it with everything a home carries (picks, last week, Run it now, tries)
- * and keep why, so Settings › Loops can ask an operator to pick it again. With `onlyIf`, only when
+ * and keep why, with the organisation it was and who had picked it (ids only), so Settings › Loops
+ * can ask an operator to pick it again and say whose home it was. With `onlyIf`, only when
  * the home is still that one (its organisation, or the very pick by its time), so a home picked
  * meanwhile stays. Answers whether it cleared one.
  */
@@ -169,7 +170,7 @@ export async function clearRetroHome(reason: RetroHomeLost, at: string, db?: Fir
     if (onlyIf?.setAt !== undefined && home.setAt !== onlyIf.setAt) return null;
     cleared = true;
     const { home: _home, ...rest } = withoutRun(doc);
-    return { ...rest, homeLost: { reason, at } };
+    return { ...rest, homeLost: { reason, at, organisationId: home.organisationId, setBy: home.setBy } };
   }, db);
   return cleared;
 }

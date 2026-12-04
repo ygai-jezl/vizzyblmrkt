@@ -205,7 +205,7 @@ describe("the home", () => {
     expect(await run()).toMatchObject({ outcome: "home_lost", reason: "not_owner" });
     const doc = await readRetroLane(w.control);
     expect(doc.home).toBeUndefined();
-    expect(doc.homeLost).toEqual({ reason: "not_owner", at: READY });
+    expect(doc.homeLost).toEqual({ reason: "not_owner", at: READY, organisationId: ORG, setBy: NINA });
     for (const k of ["pending", "lastWeek", "due", "tries"] as const) expect(doc[k], k).toBeUndefined();
     expect(retroCards()).toEqual([]);
     expect(entryOf()).toBeUndefined();

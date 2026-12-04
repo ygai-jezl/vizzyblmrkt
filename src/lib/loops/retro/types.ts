@@ -538,8 +538,19 @@ export const RetroLaneDocSchema = z
       })
       .strict()
       .optional(),
-    /** Why the last home was cleared, until a new one is set. */
-    homeLost: z.object({ reason: z.enum(RETRO_HOME_LOST), at: Canonical }).strict().optional(),
+    /**
+     * Why the last home was cleared, until a new one is set, with the organisation it was and who
+     * had picked it (ids only, the home's own), so Settings › Loops can say whose home was lost.
+     */
+    homeLost: z
+      .object({
+        reason: z.enum(RETRO_HOME_LOST),
+        at: Canonical,
+        organisationId: z.string().regex(RETRO_IDS.organisation).optional(),
+        setBy: z.string().regex(RETRO_IDS.member).optional(),
+      })
+      .strict()
+      .optional(),
     /** An operator's pick of branch; otherwise the most common base of the window's merges. */
     branch: z.string().regex(BRANCH).optional(),
     /** Whether the repo uses commit statuses, and when that was read (again every 4 weeks). */

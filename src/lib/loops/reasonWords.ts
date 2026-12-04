@@ -27,6 +27,7 @@ export const CANVAS_TITLES: Record<CanvasKindName, string> = {
   person_fields: "Field changes for a person",
   new_person: "New person form",
   raise_deck: "Deck or lender pack",
+  raise_update: "Investor update",
 };
 
 /** Each connector rule by what it flags. */

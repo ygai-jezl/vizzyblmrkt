@@ -1,0 +1,101 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { ACME, ACME_MEMBER, FERNHILL, NOW, block } from "@/lib/raise/docs/testing/fixtures";
+import { agentRaiseUpdates } from "@/lib/raise/updates/agentApi";
+import { createUpdate, markSent, readUpdate } from "@/lib/raise/updates/store";
+import type { Tenant } from "@/lib/types/tenant";
+import { authorRaiseUpdate, type RaiseUpdateDeps } from "./raiseUpdate";
+
+// Vizzy and investor updates (VIZZY_RAISE_ENABLED with RAISE_UPDATES_ENABLED): drafts and word
+// changes only, never a send; terms refused; another brand's update simply not found.
+
+let db: FakeFirestore;
+const tenant = { id: "ten_acme", tenantName: "Acme" } as unknown as Tenant;
+const generate = vi.fn(async () => JSON.stringify({ title: "Acme, November 2026", intro: "Sharing shipped.", wins: ["Shipped sharing."], hard: [], help: ["Intros to agencies."] }));
+const deps = (over: Partial<RaiseUpdateDeps> = {}): RaiseUpdateDeps => ({
+  db,
+  now: () => new Date("2026-12-04T00:00:00Z"),
+  granted: async () => true,
+  limited: async () => false,
+  draft: { loadTenant: async () => tenant, generate, metrics: { weekly: async () => [], launches: async () => [], catalog: async () => [] } as never },
+  ...over,
+});
+const args = (input: Record<string, unknown>, ctx = ACME, brief = "") => ({ ctx, input, brief, made: { unstamped: "loops_off" } as never });
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  generate.mockClear();
+  for (const n of ["RAISE_KIT_ENABLED", "VIZZY_RAISE_ENABLED", "RAISE_UPDATES_ENABLED"]) vi.stubEnv(n, "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+async function draft(ctx = ACME) {
+  const r = await createUpdate(ctx, { month: "2026-11", title: "Acme, November 2026", intro: "Hi.", wins: [], hard: [], help: [], numbers: [{ block: block() }], by: "usr_admin" }, { db, now: () => NOW });
+  if (!r.ok) throw new Error(r.error);
+  return r.value;
+}
+
+describe("the raise_update canvas", () => {
+  it("is off without its switches, and fails closed on a token without a role", async () => {
+    vi.stubEnv("RAISE_UPDATES_ENABLED", "false");
+    expect(await authorRaiseUpdate(args({ mode: "draft" }), deps())).toEqual({ ok: false, status: 503, error: "unavailable" });
+    vi.stubEnv("RAISE_UPDATES_ENABLED", "true");
+    vi.stubEnv("VIZZY_RAISE_ENABLED", "false");
+    expect(await authorRaiseUpdate(args({ mode: "draft" }), deps())).toMatchObject({ status: 503 });
+    vi.stubEnv("VIZZY_RAISE_ENABLED", "true");
+    expect(await authorRaiseUpdate(args({ mode: "draft" }, { ...ACME, role: undefined } as never), deps())).toMatchObject({ status: 403, error: "forbidden" });
+  });
+
+  it("drafts for any member with the Raise kit, never sending", async () => {
+    expect(await authorRaiseUpdate(args({ mode: "draft" }), deps({ granted: async () => false }))).toMatchObject({ status: 403, error: "not_included" });
+    const out = await authorRaiseUpdate(args({ mode: "draft" }, ACME_MEMBER, "We shipped sharing."), deps());
+    expect(out).toMatchObject({ ok: true, status: "draft", saved: "created", card: { kind: "raise_update", cta: "Open the update" } });
+    expect((out as { summary: string }).summary).toContain("an admin checks it and sends it");
+    expect(db.dump("email_jobs")).toEqual([]);
+  });
+
+  it("changes only the words, from the version read, and refuses terms or a sent update", async () => {
+    const u = await draft();
+    expect(await authorRaiseUpdate(args({ mode: "revise" }), deps())).toMatchObject({ status: 400 });
+    expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, intro: "We're closing at a $10m cap." }), deps())).toMatchObject({ status: 422, error: "terms", issues: ["We're closing at a $10m cap."] });
+    const ok = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, intro: "A better opening." }), deps());
+    expect(ok).toMatchObject({ ok: true, saved: "rewritten" });
+    const stored = (await readUpdate(ACME, u.id, { db }))!;
+    expect(stored).toMatchObject({ intro: "A better opening.", version: 2, updatedBy: "vizzy" });
+    expect(stored.numbers).toEqual(u.numbers);
+    expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, intro: "Stale." }), deps())).toMatchObject({ status: 409, error: "stale_version" });
+    await markSent(ACME, u.id, 2, { at: NOW.toISOString(), by: "usr_admin", recipients: 1, queued: 1, subject: "s", html: "h", text: "t", from: "f" }, { db });
+    expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 2, scope: { updateId: u.id }, intro: "Late." }), deps())).toMatchObject({ status: 409, error: "already_sent" });
+  });
+
+  it("never finds another brand's update", async () => {
+    const u = await draft();
+    expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, intro: "Taken." }, FERNHILL), deps())).toMatchObject({ status: 404 });
+    expect(await agentRaiseUpdates(FERNHILL, u.id, { db })).toEqual({ status: 404, body: { error: "update_not_found" } });
+  });
+});
+
+describe("get_raise_update", () => {
+  it("gives the newest draft with each number's figure, change and source, or says there are none", async () => {
+    expect((await agentRaiseUpdates(ACME, null, { db })).body).toMatchObject({ updates: [], note: expect.stringContaining("draft_raise_update") });
+    const u = await draft();
+    const r = await agentRaiseUpdates(ACME, null, { db });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ update: { id: u.id, version: 1, numbers: [{ name: "Sign-ups to your launches", figure: "4,310", change: null }] }, note: expect.stringContaining("never write a figure") });
+    expect(await agentRaiseUpdates(ACME, "rd_notanupdate", { db })).toEqual({ status: 400, body: { error: "invalid_input" } });
+  });
+});
+
+describe("the agent read route's gate", () => {
+  it("is off without its switches, and refuses a request without the signed token", async () => {
+    const { updatesAgentGate } = await import("@/lib/raise/updates/agentApi");
+    const req = () => new Request("http://localhost/api/agent/raise/updates", { headers: { "x-canvas-context": "not-a-token" } });
+    vi.stubEnv("RAISE_UPDATES_ENABLED", "false");
+    expect(await updatesAgentGate(req())).toEqual({ ok: false, result: { status: 503, body: { error: "unavailable" } } });
+    vi.stubEnv("RAISE_UPDATES_ENABLED", "true");
+    vi.stubEnv("CANVAS_CONTEXT_SECRET", "a-test-secret-that-is-long-enough-to-sign-with-0123456789");
+    const r = await updatesAgentGate(req(), { limited: async () => false });
+    expect(r.ok).toBe(false);
+    expect((r as { result: { status: number } }).result.status).toBeGreaterThanOrEqual(401);
+  });
+});

@@ -20,6 +20,7 @@ export const CANVAS_KIND_NAMES = [
   "person_fields",
   "new_person",
   "raise_deck",
+  "raise_update",
 ] as const;
 
 export type CanvasKindName = (typeof CANVAS_KIND_NAMES)[number];

@@ -298,6 +298,9 @@ export const CANVAS_LINES: Readonly<Record<CanvasKindName, { action: RecordActio
   raise_deck: {
     none: "not recorded yet: a deck has no approve step and stays a draft, and what a person does next (a later save, Put this version back) shows only in the deck's own changes list, which get_raise_doc reads, and a deleted deck keeps none",
   },
+  raise_update: {
+    none: "not recorded yet: an update stays a draft until an admin sends it from its page, and the sent copy, kept on the update, is what it said",
+  },
 };
 
 /** Superseded, stale and expired are the system's: never a person's no. */

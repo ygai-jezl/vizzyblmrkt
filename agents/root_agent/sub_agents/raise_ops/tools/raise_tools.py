@@ -167,3 +167,62 @@ def revise_raise_doc(
         series_labels=series_labels, series_values=series_values, evidence=evidence, tool=tool,
     )
     return client.revise(_state(tool_context), op, note, version, doc_id)
+
+
+def draft_raise_update(tool_context: ToolContext, brief: str = "") -> dict:
+    """Draft this month's investor update and save it as a DRAFT on Content › Raise kit › Updates.
+
+    The server fills up to four numbers the brand holds (revenue first), each with where it came
+    from and how it moved since the last update sent, then writes a subject, an opening and three
+    short lists (what went well, what's hard, how readers could help) from the person's notes and
+    the last update. It never writes a figure, terms or anything about raising. You never send it:
+    an admin checks it and sends it from its page, after the UK reminder.
+
+    Args:
+        brief: The person's own words about the month: what shipped, what was hard, where they
+            want help.
+
+    Returns:
+        {"status": "success", "updateId", "version", "url", "card", "message"} to relay, or an
+        error with a plain message.
+    """
+    return client.draft_update(_state(tool_context), brief)
+
+
+def get_raise_update(tool_context: ToolContext, update_id: str = "") -> dict:
+    """Read an investor update before changing it: its subject, opening, lists, version, checks
+    and numbers (each with its `figure`, `change` and `source`, as the server filled them). Read
+    only. With no update_id it reads the newest draft, or lists the updates.
+
+    Args:
+        update_id: The update's id (ru_...). Leave empty for the newest draft.
+    """
+    return client.get_update(_state(tool_context), update_id)
+
+
+def revise_raise_update(
+    version: int,
+    tool_context: ToolContext,
+    update_id: str = "",
+    title: str = "",
+    intro: Optional[str] = None,
+    wins: Optional[list[str]] = None,
+    hard: Optional[list[str]] = None,
+    help_lines: Optional[list[str]] = None,
+) -> dict:
+    """Change the words of a DRAFT investor update and save a new version. Read it with
+    get_raise_update first and pass the version you read. Pass only what changes: a list you pass
+    replaces that whole list (at most 5 lines, each at most 280 characters). You can't change its
+    numbers, which YouGrow fills, and you never send it. Words that offer shares or terms are
+    refused.
+
+    Args:
+        version: The version you read.
+        update_id: The update's id (ru_...). Leave empty for the newest draft.
+        title: A new subject.
+        intro: A new opening.
+        wins: What went well, as the whole list.
+        hard: What's hard, as the whole list.
+        help_lines: How readers could help, as the whole list.
+    """
+    return client.revise_update(_state(tool_context), version, update_id, title or None, intro, wins, hard, help_lines)

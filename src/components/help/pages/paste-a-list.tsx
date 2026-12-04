@@ -197,7 +197,7 @@ export default function PasteAListHelp({
           <P>
             With every column kept, the sheet shows <strong>{PASTE_KEEP_WORDS.whereTitle}</strong> before anyone is added: each
             column, the field it goes to, its type, an example and whether Vizzy reads it. Every column gets a place. A value a
-            field can't hold, a value past a field&apos;s 50 options, or a second column&apos;s value on a row where two columns of one
+            field can&apos;t hold, a value past a field&apos;s 50 options, or a second column&apos;s value on a row where two columns of one
             field disagree is listed on the sheet and counted, never dropped without a word.
           </P>
           <Steps>

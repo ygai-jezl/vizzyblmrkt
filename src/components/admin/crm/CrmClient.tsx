@@ -102,7 +102,7 @@ export function CrmClient({
    * whether New list offers Investors (the investor board is on here). Null: no tab, and ?tab=lists
    * lands on People.
    */
-  lists?: { raiseOn: boolean; openNew?: boolean } | null;
+  lists?: { raiseOn: boolean; openNew?: boolean; draftId?: string | null } | null;
 }) {
   /** AUDIENCE_ONE_VIEW_ENABLED: one People tab in place of Signups and Product users. */
   const oneView = Boolean(audience?.oneView);
@@ -227,7 +227,7 @@ export function CrmClient({
       ) : tab === "product" ? (
         personView ? <PeopleList /> : <ProductUsersView />
       ) : tab === "lists" && lists ? (
-        <ListsIndex key={`lists:${added}`} investors={investors} raiseOn={lists.raiseOn} openNew={lists.openNew} />
+        <ListsIndex key={`lists:${added}`} investors={investors} raiseOn={lists.raiseOn} openNew={lists.openNew} draftId={lists.draftId ?? null} />
       ) : tab === "investors" && investors ? (
         <InvestorBoard key={`investors:${added}`} onPaste={canPaste ? (openPublicList) => setPasting({ batchId: null, openPublicList }) : undefined} />
       ) : tab === "companies" ? (

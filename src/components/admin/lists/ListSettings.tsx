@@ -32,12 +32,15 @@ export function ListSettings({
   onSaved,
   onArchived,
   initial,
+  draftId = null,
 }: {
   list: ListDefinition;
   onSaved: (list: ListDefinition) => void;
   onArchived: () => void;
   /** What a Vizzy draft filled in, over the list as it is (group 8). */
   initial?: { name?: string; description?: string | null; stages?: ListStage[]; fields?: RecordField[] } | null;
+  /** The Vizzy draft the form was filled in from: closed once saved. */
+  draftId?: string | null;
 }) {
   const [name, setName] = useState(initial?.name ?? list.label);
   const [purpose, setPurpose] = useState(initial?.description ?? list.description ?? "");
@@ -94,6 +97,7 @@ export function ListSettings({
       description: purpose.trim() || null,
       stages: stages.map((s) => ({ id: s.id, label: s.label, role: s.role, archivedAt: s.archivedAt ?? null })),
       fields: fields.map(({ optionText: _t, ...f }) => f),
+      ...(draftId ? { draftId } : {}),
     });
     setBusy(false);
     if (!r.ok) return setMsg({ tone: "err", text: errorWords(r.data) });
@@ -112,6 +116,7 @@ export function ListSettings({
 
   return (
     <div className="max-w-3xl space-y-5 text-sm">
+      {draftId ? <Banner tone="info">{LIST_WORDS.draftBanner}</Banner> : null}
       <div className="space-y-1">
         <label className={label} htmlFor="ls-name">
           {LIST_WORDS.name}

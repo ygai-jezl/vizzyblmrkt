@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { HOLDS, LIST_MESSAGES, LIST_WORDS } from "@/lib/lists/words";
+import { HOLDS, LIST_MESSAGES, LIST_REVIEW, LIST_WORDS } from "@/lib/lists/words";
 import { HowToLink } from "@/components/help/HowToLink";
 import { Banner, Button } from "../connect/ui";
-import { errorWords, listHref, loadIndex, saveList, type IndexAnswer, type IndexList } from "./listsApi";
+import { errorWords, listHref, loadDraft, loadIndex, saveList, type IndexAnswer, type IndexList, type ListDraft } from "./listsApi";
 import { NewListDialog } from "./NewListDialog";
 
 /**
@@ -54,18 +54,32 @@ export function ListsIndex({
   investors = null,
   raiseOn = false,
   openNew = false,
+  draftId = null,
 }: {
   /** The investor or funding board, once set up: its tab's name. */
   investors?: { tab: string } | null;
   /** The investor board is switched on here (RAISE_PIPELINE_ENABLED): New list offers Investors. */
   raiseOn?: boolean;
   openNew?: boolean;
+  /** A New list form Vizzy filled in (?draft=, LISTS_VIZZY_ENABLED): it opens filled in. */
+  draftId?: string | null;
 }) {
   const [data, setData] = useState<IndexAnswer | null>(null);
   const [failed, setFailed] = useState(false);
   const [creating, setCreating] = useState(openNew);
   const [showArchived, setShowArchived] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [draft, setDraft] = useState<ListDraft | null>(null);
+
+  useEffect(() => {
+    if (!draftId) return;
+    void loadDraft(draftId).then((r) => {
+      if (r.ok) {
+        setDraft(r.data.draft);
+        setCreating(true);
+      } else setMsg({ tone: "err", text: LIST_REVIEW.gone });
+    });
+  }, [draftId]);
 
   const reload = useCallback(() => {
     void loadIndex().then((r) => (r.ok ? setData(r.data) : setFailed(true)));
@@ -135,7 +149,18 @@ export function ListsIndex({
           ))}
         </ul>
       ) : null}
-      {creating ? <NewListDialog room={data.room} investors={investorsHref ? { href: investorsHref } : null} onClose={() => setCreating(false)} /> : null}
+      {creating ? (
+        <NewListDialog
+          key={draft?.id ?? "new"}
+          room={data.room}
+          investors={investorsHref ? { href: investorsHref } : null}
+          draft={draft}
+          onClose={() => {
+            setCreating(false);
+            setDraft(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

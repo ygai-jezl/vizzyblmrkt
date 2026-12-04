@@ -11,7 +11,8 @@ import { AddToListSheet } from "./AddToListSheet";
 import { ListBoard } from "./ListBoard";
 import { ListSettings } from "./ListSettings";
 import { ListTable } from "./ListTable";
-import { listHref, loadList, type ListAnswer } from "./listsApi";
+import { listHref, loadDraft, loadList, type ListAnswer, type ListDraft } from "./listsApi";
+import { AddCardSheet } from "./AddCardSheet";
 
 /**
  * One list (piece E): its name, what it holds and how many, Table or Board, Add, and List settings
@@ -25,7 +26,21 @@ const pill = (active: boolean) =>
 
 type View = "table" | "board" | "settings";
 
-export function ListPage({ listId, initialView, canPaste = false, settingsDraft = null }: { listId: string; initialView: View; canPaste?: boolean; settingsDraft?: Parameters<typeof ListSettings>[0]["initial"] }) {
+export function ListPage({
+  listId,
+  initialView,
+  canPaste = false,
+  draftId = null,
+  addCardId = null,
+}: {
+  listId: string;
+  initialView: View;
+  canPaste?: boolean;
+  /** List settings filled in by Vizzy (?draft=, LISTS_VIZZY_ENABLED). */
+  draftId?: string | null;
+  /** An add card from Review (?add=, LISTS_VIZZY_ENABLED). */
+  addCardId?: string | null;
+}) {
   const router = useRouter();
   const [data, setData] = useState<ListAnswer | null>(null);
   const [failed, setFailed] = useState(false);
@@ -33,6 +48,13 @@ export function ListPage({ listId, initialView, canPaste = false, settingsDraft 
   const [adding, setAdding] = useState(false);
   const [pasting, setPasting] = useState<{ stage: string | null } | null>(null);
   const [version, setVersion] = useState(0);
+  const [settingsDraft, setSettingsDraft] = useState<ListDraft | null>(null);
+  const [card, setCard] = useState<string | null>(addCardId);
+
+  useEffect(() => {
+    if (!draftId) return;
+    void loadDraft(draftId).then((r) => r.ok && r.data.draft.listId === listId && setSettingsDraft(r.data.draft));
+  }, [draftId, listId]);
 
   const load = useCallback(() => {
     void loadList(listId).then((r) => (r.ok ? setData(r.data) : setFailed(true)));
@@ -94,9 +116,20 @@ export function ListPage({ listId, initialView, canPaste = false, settingsDraft 
       {!canChange ? <p className="text-xs text-neutral-500">{LIST_MESSAGES.adminsOnly}</p> : null}
       {view === "settings" && canChange ? (
         <ListSettings
-          key={`settings:${list.version}`}
+          key={`settings:${list.version}:${settingsDraft?.id ?? ""}`}
           list={list}
-          initial={settingsDraft}
+          draftId={settingsDraft?.id ?? null}
+          initial={
+            settingsDraft
+              ? {
+                  name: settingsDraft.name ?? undefined,
+                  description: settingsDraft.description,
+                  // Vizzy's stages and fields join the list's own: nothing it had is lost.
+                  stages: settingsDraft.stages ? [...list.stage.options, ...settingsDraft.stages.filter((s) => !list.stage.options.some((x) => x.label === s.label))] : undefined,
+                  fields: settingsDraft.fields ? [...list.fields, ...settingsDraft.fields.filter((f) => !list.fields.some((x) => x.label === f.label))] : undefined,
+                }
+              : null
+          }
           onSaved={(next: ListDefinition) => {
             setData({ ...data, list: next });
             refresh();
@@ -123,6 +156,7 @@ export function ListPage({ listId, initialView, canPaste = false, settingsDraft 
           }
         />
       ) : null}
+      {card ? <AddCardSheet id={card} onClose={() => setCard(null)} onAdded={refresh} /> : null}
       {pasting ? <PasteListSheet open batchId={null} target={{ listId: list.key, stage: pasting.stage, name: list.label }} onClose={() => setPasting(null)} onAdded={refresh} /> : null}
     </div>
   );

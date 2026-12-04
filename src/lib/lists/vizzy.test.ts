@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { addListEntries, expireAgentActions, forTenant, type TenantContext } from "@/lib/tenant";
+import { deterministicContactId, deterministicListEntryId } from "@/lib/crm/identifiers";
+import { processContactEraseJob } from "@/lib/crm/eraseWorker";
+import { authorListDraft } from "@/lib/canvas/kinds/listDraft";
+import { authorListEntries } from "@/lib/canvas/kinds/listEntries";
+import type { EmailJob } from "@/lib/types/emailJob";
+import { createList, readableList } from "./definitions";
+import { closeListDraft, draftList, readListDraft } from "./drafts";
+import { addFromCard, decideMove, listReviewItems, proposeListEntries, readAddCard } from "./proposals";
+
+vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
+
+/**
+ * Vizzy's list drafts and proposals (LISTS_VIZZY_ENABLED): nothing is written to a list until an
+ * admin acts; a draft and a card last 7 days and clear what they held when they close; an add
+ * card finds its people again when it is added; a move goes through the entries' one writer.
+ */
+
+const admin: TenantContext = { tenantId: "ten_A", region: "eu", source: "agent", role: "admin", userId: "u_admin" };
+const member: TenantContext = { ...admin, role: "member", userId: "u_member" };
+const T0 = Date.parse("2026-12-01T09:00:00.000Z");
+const DAY = 86_400_000;
+const ON = { AUDIENCE_PERSON_LINKS_ENABLED: "true", AUDIENCE_ONE_VIEW_ENABLED: "true", ONTOLOGY_PERSON_IDS_ENABLED: "true", AUDIENCE_FIELDS_ENABLED: "true", LISTS_ENABLED: "true", LISTS_VIZZY_ENABLED: "true" };
+const made = { unstamped: "loops_off" } as never;
+
+beforeEach(() => {
+  for (const [k, v] of Object.entries(ON)) vi.stubEnv(k, v);
+});
+afterEach(() => vi.unstubAllEnvs());
+
+let k = 0;
+const id = () => `lst_${String((k += 1)).padStart(12, "0")}`;
+const person = (db: FakeFirestore, n: number) => {
+  const pid = deterministicContactId("ten_A", `p${n}@example.com`);
+  db.seed("contacts", pid, { tenantId: "ten_A", contactKey: `p${n}@example.com`, email: `p${n}@example.com`, memberOf: ["all", "launch:camp1"], campaigns: [], sortKey: `2026-11-0${n % 9}|${pid}` });
+  return pid;
+};
+
+async function world() {
+  const db = new FakeFirestore();
+  db.seed("campaigns", "camp1", { tenantId: "ten_A", waitlistName: "Agency audits" });
+  const r = await createList({ ...admin, source: "idtoken" }, { template: "beta_testers", currency: "GBP", nowIso: new Date(T0).toISOString(), newId: id }, db);
+  if (!r.ok) throw new Error(r.error);
+  return { db, list: r.list };
+}
+
+describe("draft_list", () => {
+  it("fills in New list for an admin, holding no one, kept 7 days, cleared when saved", async () => {
+    const { db } = await world();
+    const r = await draftList(admin, { name: "Design partners", holds: "people", stages: [{ name: "Asked", role: "in_play" }, { name: "Onboarded", role: "won" }], fields: [{ name: "Calls held", type: "number" }] }, { db, nowMs: T0 });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.action.expiresAt).toBe(new Date(T0 + 7 * DAY).toISOString());
+    // Nothing is made until an admin saves the form.
+    expect((await readableList(admin, "lst_000000000002", db))).toBeNull();
+    const view = await readListDraft(admin, r.action.id, { db, nowMs: T0 });
+    expect(view).toMatchObject({ name: "Design partners", object: "person", listId: null });
+    expect(view?.stages?.map((s) => [s.label, s.role])).toEqual([["Asked", "active"], ["Onboarded", "won"]]);
+    expect(await closeListDraft({ ...admin, source: "idtoken" }, r.action.id, "lst_000000000009", { db, nowMs: T0 })).toBe(true);
+    const closed = await forTenant(admin, db).agentActions.getById(r.action.id);
+    expect(closed).toMatchObject({ state: "acted", proposal: null, result: { listId: "lst_000000000009" } });
+  });
+
+  it("is refused while LISTS_VIZZY_ENABLED is off, to a member, and when it tries to send or add consent", async () => {
+    const { db } = await world();
+    const args = (ctx: TenantContext, input: Record<string, unknown>) => ({ ctx, input: { kind: "list_draft", action: "save_draft", ...input }, brief: "", made });
+    expect(await authorListDraft(args(member, { name: "X" }), { db })).toMatchObject({ ok: false, status: 403 });
+    expect(await authorListDraft(args(admin, { name: "X", consent: true }), { db })).toMatchObject({ ok: false, status: 400 });
+    vi.stubEnv("LISTS_VIZZY_ENABLED", "false");
+    expect(await authorListDraft(args(admin, { name: "X" }), { db })).toMatchObject({ ok: false, status: 503, error: "lists_vizzy_unavailable" });
+  });
+
+  it("expires after 7 days with its details cleared", async () => {
+    const { db } = await world();
+    const r = await draftList(admin, { name: "Design partners" }, { db, nowMs: T0 });
+    if (!r.ok) throw new Error(r.error);
+    await expireAgentActions(admin, { now: new Date(T0 + 8 * DAY).toISOString(), db });
+    expect(await forTenant(admin, db).agentActions.getById(r.action.id)).toMatchObject({ state: "declined", proposal: null });
+    expect(await readListDraft(admin, r.action.id, { db, nowMs: T0 + 8 * DAY })).toBeNull();
+  });
+});
+
+describe("propose_list_entries", () => {
+  it("counts an idea's sign-ups now, writes nothing, and adds who is there when an admin adds the card", async () => {
+    const { db, list } = await world();
+    person(db, 1);
+    person(db, 2);
+    const r = await proposeListEntries(admin, { list: "Beta testers", stage: "Accepted", source: { kind: "idea", name: "Agency audits" } }, { db, nowMs: T0 });
+    expect(r).toMatchObject({ ok: true, kind: "add", count: 2 });
+    if (!r.ok || r.kind !== "add") return;
+    expect(await forTenant(admin, db).listEntries.count()).toBe(0);
+    // Review's title names the list and the stage, never a person.
+    const items = await listReviewItems(admin, db);
+    expect(items.map((i) => [i.kind, i.title])).toEqual([["list_add", "Add 2 people to Beta testers at Accepted"]]);
+    expect(JSON.stringify(items)).not.toContain("@example.com");
+    // Someone joins the idea before the admin adds: found again now.
+    person(db, 3);
+    const card = await readAddCard(admin, r.action.id, { db, nowMs: T0 });
+    const added = await addFromCard({ ...admin, source: "idtoken" }, r.action.id, card!.action.rev, { db, nowMs: T0 + 60_000 });
+    expect(added).toEqual({ ok: true, added: 3, already: 0 });
+    const accepted = list.stage.options.find((s) => s.label === "Accepted")!.id;
+    expect(await forTenant(admin, db).listEntries.count([["stage", "==", accepted]])).toBe(3);
+    expect(await forTenant(admin, db).agentActions.getById(r.action.id)).toMatchObject({ state: "acted" });
+    // Done once: a second press finds nothing waiting.
+    expect(await addFromCard({ ...admin, source: "idtoken" }, r.action.id, card!.action.rev, { db })).toEqual({ ok: false, error: "card_gone" });
+  });
+
+  it("refuses an add with nothing new, a list or source it can't find, and a move without the person in view", async () => {
+    const { db } = await world();
+    expect(await proposeListEntries(admin, { list: "Nope", source: { kind: "idea", name: "Agency audits" } }, { db })).toEqual({ ok: false, error: "list_not_found" });
+    expect(await proposeListEntries(admin, { list: "Beta testers", source: { kind: "view", name: "Nope" } }, { db })).toEqual({ ok: false, error: "view_not_found" });
+    expect(await proposeListEntries(admin, { list: "Beta testers", source: { kind: "idea", name: "Agency audits" } }, { db })).toEqual({ ok: false, error: "nothing_to_add" });
+    expect(await proposeListEntries(admin, { list: "Beta testers", moveTo: "Active" }, { db })).toEqual({ ok: false, error: "needs_person" });
+  });
+
+  it("suggests a move of the person in view, which an admin confirms and undoes through the one writer", async () => {
+    const { db, list } = await world();
+    const priya = person(db, 1);
+    await addListEntries({ ...admin, source: "idtoken" }, { listId: list.key, recordIds: [priya], by: { type: "member", id: "u_admin" }, how: "hand" }, { db });
+    const r = await authorListEntries({ ctx: admin, input: { kind: "list_entry", action: "save_draft", list: "Beta testers", moveTo: "Gave feedback", personId: priya }, brief: "", made }, { db, nowMs: T0 });
+    expect(r).toMatchObject({ ok: true, status: "suggested" });
+    const action = (await forTenant(admin, db).agentActions.find({ where: [["action", "==", "list_entry.suggest"]] }))[0]!;
+    expect(action).toMatchObject({ personId: priya, target: { type: "person", id: priya } });
+    const entryId = deterministicListEntryId("ten_A", list.key, priya);
+    expect(await forTenant(admin, db).listEntries.getById(entryId)).toMatchObject({ stage: list.stage.options[0]!.id });
+    const ctx = { ...admin, source: "idtoken" as const };
+    expect(await decideMove(ctx, action.id, "confirm", action.rev, { db, nowMs: T0 })).toEqual({ ok: true });
+    const feedback = list.stage.options.find((s) => s.label === "Gave feedback")!.id;
+    expect(await forTenant(admin, db).listEntries.getById(entryId)).toMatchObject({ stage: feedback });
+    const acted = (await forTenant(admin, db).agentActions.getById(action.id))!;
+    expect(await decideMove(ctx, action.id, "undo", acted.rev, { db, nowMs: T0 })).toEqual({ ok: true });
+    expect(await forTenant(admin, db).listEntries.getById(entryId)).toMatchObject({ stage: list.stage.options[0]!.id });
+    expect(await forTenant(admin, db).agentActions.getById(action.id)).toMatchObject({ state: "undone" });
+  });
+
+  it("goes with the person's erase when it is about them", async () => {
+    const { db } = await world();
+    const priya = person(db, 1);
+    const r = await proposeListEntries(admin, { list: "Beta testers", source: { kind: "person" }, personId: priya }, { db, nowMs: T0 });
+    expect(r.ok).toBe(true);
+    await processContactEraseJob({ tenantId: "ten_A", region: "eu", source: "system" }, { id: "e1", payload: { contactId: priya } } as unknown as EmailJob, db);
+    expect(await forTenant(admin, db).agentActions.count([["personId", "==", priya]])).toBe(0);
+  });
+});

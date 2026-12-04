@@ -7,7 +7,7 @@ import { LIST_MESSAGES, LIST_WORDS } from "@/lib/lists/words";
 import { sameFieldValue, type FieldValue, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import { Banner, Button, inputClass, Section } from "../connect/ui";
 import { FieldInput } from "../audience/FieldsPanel";
-import { addEntries, errorWords, listHref, loadRecordLists, moveEntry, removeEntry, setEntryValues, undoRemoval, type RecordListsAnswer } from "./listsApi";
+import { addEntries, decideSuggestion, errorWords, listHref, loadRecordLists, moveEntry, removeEntry, setEntryValues, undoRemoval, type RecordListsAnswer } from "./listsApi";
 
 /**
  * In lists (piece E), on a person's page under Fields and on a company: each list they are in with
@@ -96,6 +96,12 @@ export function InLists({ object, recordId, onChanged }: { object: RecordFieldOb
     changed();
   }
 
+  async function decide(id: string, decision: "confirm" | "dismiss" | "undo", rev: number) {
+    const r = await decideSuggestion(id, decision, rev);
+    setMsg(r.ok ? null : { tone: "err", text: r.data?.error === "stale" ? LIST_MESSAGES.stale : errorWords(r.data) });
+    changed();
+  }
+
   async function add() {
     if (!adding.listId) return;
     const r = await addEntries(adding.listId, { recordIds: [recordId], stage: adding.stage || null });
@@ -116,6 +122,30 @@ export function InLists({ object, recordId, onChanged }: { object: RecordFieldOb
         </p>
       ) : null}
       {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
+      {data.suggestions?.length ? (
+        <ul className="space-y-1.5">
+          {data.suggestions.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-sm dark:border-violet-900 dark:bg-violet-950/30">
+              <span className="text-xs font-medium text-violet-800 dark:text-violet-300">{LIST_WORDS.vizzySuggests}</span>
+              <span>{s.state === "acted" ? LIST_WORDS.suggestionDone(s.to, s.list) : LIST_WORDS.suggestionLine(s.to, s.list, s.from)}</span>
+              {data.canChange ? (
+                <span className="ml-auto flex gap-2">
+                  {s.state === "acted" ? (
+                    <Button onClick={() => void decide(s.id, "undo", s.rev)}>{LIST_WORDS.undo}</Button>
+                  ) : (
+                    <>
+                      <Button tone="primary" onClick={() => void decide(s.id, "confirm", s.rev)}>
+                        {LIST_WORDS.confirm}
+                      </Button>
+                      <Button onClick={() => void decide(s.id, "dismiss", s.rev)}>{LIST_WORDS.dismiss}</Button>
+                    </>
+                  )}
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {data.entries.length ? (
         <ul className="space-y-3">
           {data.entries.map((e) => {

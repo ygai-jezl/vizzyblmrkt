@@ -2697,7 +2697,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "Records in a process with their own stages and fields (LISTS_ENABLED): beta testers, conference contacts, wholesale accounts or event partners, people or companies, fixed once made. Every list of a brand is one item of the settings subject lists, kept in the settings log, archived and never removed, with its stages (each with a role: not started, in play, won or out) and its own fields from People's twelve types; a field's type is fixed. Caps: 50 in use and 200 in all a brand, under 200 KB. An entry is one record in one list, with its stage, when it entered it, its own values, and when and how it was added; its id is a hash of the brand, the list and the record, so a record is in a list once. Joining a list never adds marketing consent, and no email goes to a list. The investor and funding board stays on People fields until it moves into a list with the round.",
     place: "customers",
     status: "built",
-    madeBy: [],
+    // The starting stages a new list gets, and Vizzy's drafts, adds and moves an admin decided.
+    madeBy: ["list_templates", "canvas.list_draft", "canvas.list_entries", "canvas.list_entry"],
     home: "brand",
     personal: "people",
     stores: [

@@ -81,7 +81,43 @@ export interface TableAnswer {
   found?: number;
 }
 
+/** A move Vizzy suggested for the person in view (LISTS_VIZZY_ENABLED). */
+export interface MoveSuggestion {
+  id: string;
+  rev: number;
+  state: string;
+  listId: string;
+  entryId: string;
+  list: string;
+  from: string;
+  to: string;
+}
+
+/** A list Vizzy filled in, as the form opens it. */
+export interface ListDraft {
+  id: string;
+  listId: string | null;
+  name: string | null;
+  object: RecordFieldObject | null;
+  description: string | null;
+  stages: ListStage[] | null;
+  fields: RecordField[] | null;
+}
+
+/** An add card Vizzy put in Review. */
+export interface AddCard {
+  id: string;
+  rev: number;
+  listId: string;
+  list: string;
+  stage: string;
+  object: RecordFieldObject;
+  count: number;
+  from: string | null;
+}
+
 export interface RecordListsAnswer {
+  suggestions?: MoveSuggestion[];
   entries: Array<{
     entryId: string;
     list: { id: string; name: string; version: number; stages: ListStage[]; fields: RecordField[] };
@@ -144,3 +180,11 @@ export function errorWords(data: unknown): string {
 
 /** The list page's address, on the board or the table. */
 export const listHref = (listId: string, view?: "board" | "settings") => `/admin/crm/lists/${encodeURIComponent(listId)}${view ? `?view=${view}` : ""}`;
+
+export const loadDraft = (id: string) => api<{ draft: ListDraft; error?: string }>(`/api/admin/lists/drafts/${encodeURIComponent(id)}`);
+export const dismissDraft = (id: string) => api<{ dismissed?: boolean; error?: string }>(`/api/admin/lists/drafts/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const loadCard = (id: string) => api<{ card: AddCard; error?: string }>(`/api/admin/lists/cards/${encodeURIComponent(id)}`);
+export const decideCard = (id: string, action: "add" | "dismiss", rev: number) =>
+  api<{ added?: number; already?: number; dismissed?: boolean; error?: string }>(`/api/admin/lists/cards/${encodeURIComponent(id)}`, json("POST", { action, rev }));
+export const decideSuggestion = (id: string, decision: "confirm" | "dismiss" | "undo", rev: number) =>
+  api<{ ok?: boolean; error?: string }>(`/api/admin/lists/suggestions/${encodeURIComponent(id)}`, json("POST", { decision, rev }));

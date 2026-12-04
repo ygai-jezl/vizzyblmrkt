@@ -23,7 +23,7 @@ import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 import { boardKind, raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { NOUNS } from "@/lib/raise/pipeline/words";
 import type { TenantContext } from "@/lib/tenant";
-import { isListsEnabled } from "@/lib/lists/flags";
+import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -91,7 +91,9 @@ export default async function CrmPage({
   // New person, for admins: the button on People, and the form open when ⌘K sends ?new=person.
   const canAddPerson = oneView && canAddPeople(ctx.role);
   // A New person form Vizzy filled in (?draft=, only its id): the form opens with what it holds.
-  const newPersonDraft = canAddPerson && isVizzyAddPersonEnabled() && sp.draft ? sp.draft.slice(0, 64) : null;
+  // People › Lists has its own drafts (?tab=lists&draft=, LISTS_VIZZY_ENABLED): there the id is a list's.
+  const newPersonDraft = canAddPerson && isVizzyAddPersonEnabled() && sp.draft && sp.tab !== "lists" ? sp.draft.slice(0, 64) : null;
+  const listDraftId = ctx.role === "admin" && isListsVizzyEnabled() && sp.tab === "lists" && sp.draft ? sp.draft.slice(0, 64) : null;
   // Paste a list, for admins (RAISE_PASTE_ENABLED): the button beside the tabs, and the sheet open on
   // a waiting list when Review or Vizzy's card sends ?paste= (only its id).
   const canPasteList = phase3 && canPaste(ctx.role);
@@ -149,7 +151,7 @@ export default async function CrmPage({
         investors={investors}
         canPaste={canPasteList}
         pasteBatchId={pasteBatchId}
-        lists={oneView && isListsEnabled() ? { raiseOn: isRaisePipelineEnabled(), openNew: ctx.role === "admin" && sp.new === "list" } : null}
+        lists={oneView && isListsEnabled() ? { raiseOn: isRaisePipelineEnabled(), openNew: ctx.role === "admin" && sp.new === "list", draftId: listDraftId } : null}
       />
     </div>
   );

@@ -67,6 +67,7 @@ export const RULE_DECISIONS = {
   investor_quiet: { label: "Investor follow-ups", file: "src/lib/raise/pipeline/due.ts" },
   deck_outline: { label: "Deck sections by kind and stage", file: "src/lib/raise/docs/outlines.ts" },
   paste_columns: { label: "Pasted columns read as fields", file: "src/lib/crm/paste/columns.ts" },
+  list_templates: { label: "Starting stages and fields for a new list", file: "src/lib/lists/templates.ts" },
   publisher_suggest: { label: "Suggested publishers", file: "src/lib/publishers/suggest.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
@@ -295,6 +296,9 @@ export const LOOPS = {
   "canvas.new_person": none("Vizzy copies details from the chat into the New person form, and a person checks the facts and records consent, so no taste is involved."),
   "canvas.raise_deck": none("The deck only gathers slides, and the words on each slide are counted under Writing decks, which says how they learn."),
   "canvas.raise_update": none("An investor update holds the numbers YouGrow filled and the founder's own words for one month, and a person checks and sends each one, so there is no stream of choices to learn a taste from."),
+  "canvas.list_draft": gap("Vizzy picks stages and fields, and the team edits them before making the list; it doesn't learn from those edits yet.", "2027-06-01"),
+  "canvas.list_entries": none("Who joins a list is a fact a person confirms when they add the card, so it is right or wrong rather than a taste."),
+  "canvas.list_entry": none("A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
 
   // ----- Connector rules (src/lib/types/dataSignal.ts) -----
   rising_search: gap("A rising search your team plans or dismisses in Review stays away for 30 days, and one proposed as a question on a large brand map never comes back, but neither changes which searches count as rising.", LATER),
@@ -345,6 +349,7 @@ export const LOOPS = {
   investor_quiet: gap("A follow-up comes up after 14 quiet days or a past next step date, and the follow-ups your team dismisses never change that rule.", LATER),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),
   paste_columns: none("Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row."),
+  list_templates: none("A new list starts from the same stages and fields for every brand, and the team changes them in List settings, so it is a starting point rather than a choice YouGrow keeps making."),
   publisher_suggest: own("press_signals", "A site your team dismissed from Suggested publishers is kept with the newest 50 and never suggested again, and one it watches is never suggested."),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----

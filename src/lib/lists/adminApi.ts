@@ -25,6 +25,9 @@ import { roomForAList } from "./allowance";
 import { archiveList, changeList, createList, LIST_DEFINITION_STATUS, readableList, readableLists, restoreList, type ListSaveResult } from "./definitions";
 import { countsForLists, decodeCursor, entriesOfRecord, listCounts, readBoard, readTable, recordLabels, rowsOf, stagePage, type TableQuery } from "./read";
 import { ListSourceSchema, resolveSource } from "./sources";
+import { closeListDraft, dismissListDraft, readListDraft } from "./drafts";
+import { addFromCard, decideMove, dismissCard, moveSuggestionsFor, readAddCard } from "./proposals";
+import { isListsVizzyEnabled } from "./flags";
 
 /**
  * The lists routes' work (piece E, LISTS_ENABLED), after listsAdmin (the switch, same origin, a
@@ -112,6 +115,8 @@ const CreateBody = z
     object: z.enum(RECORD_FIELD_OBJECTS).optional(),
     stages: z.array(z.unknown()).max(LIST_LIMITS.totalStages).optional(),
     fields: z.array(z.unknown()).max(LIST_LIMITS.totalFields).optional(),
+    /** The Vizzy draft this form came from: closed once the list is made. */
+    draftId: z.string().max(64).optional(),
   })
   .strict();
 
@@ -138,6 +143,7 @@ export async function createListRequest(ctx: TenantContext, raw: unknown, deps: 
     },
     deps.db,
   );
+  if (r.ok && body.data.draftId) await closeListDraft(ctx, body.data.draftId, r.list.key, { db: deps.db }).catch(() => false);
   return saved(r);
 }
 
@@ -161,6 +167,7 @@ const ChangeBody = z
     fields: z.array(z.unknown()).max(LIST_LIMITS.totalFields).optional(),
     archived: z.boolean().optional(),
     object: z.unknown().optional(),
+    draftId: z.string().max(64).optional(),
   })
   .strict();
 
@@ -188,6 +195,7 @@ export async function changeListRequest(ctx: TenantContext, listId: string, raw:
   }
   if (d.object !== undefined) return { status: 400, body: { error: "object_fixed" } };
   const r = await changeList(ctx, listId, { version: d.version, label: d.name, description: d.description, stages: d.stages, fields: d.fields, nowIso }, deps.db);
+  if (r.ok && d.draftId) await closeListDraft(ctx, d.draftId, r.list.key, { db: deps.db }).catch(() => false);
   return saved(r);
 }
 
@@ -422,10 +430,15 @@ export async function recordListsRequest(ctx: TenantContext, object: RecordField
   if (await limited([[memberKey(ctx), LIMITS.reads]], deps.db)) return LIMITED;
   const lists = await readableLists(ctx, {}, deps.db);
   const rows = await entriesOfRecord(ctx, object === "person" ? { personId: recordId } : { companyId: recordId }, lists, deps.db);
-  const [people] = await Promise.all([team(ctx, deps.db)]);
+  const [people, suggestions] = await Promise.all([
+    team(ctx, deps.db),
+    // Vizzy's suggested moves for this person (LISTS_VIZZY_ENABLED): open ones, and confirmed ones to undo.
+    object === "person" && isListsVizzyEnabled() ? moveSuggestionsFor(ctx, recordId, { db: deps.db, nowMs: deps.now?.().getTime() }) : Promise.resolve([]),
+  ]);
   return {
     status: 200,
     body: {
+      suggestions,
       entries: rows.map(({ entry, list }) => ({
         entryId: entry.id,
         list: { id: list.key, name: list.label, version: list.version, stages: list.stage.options, fields: list.fields },
@@ -440,4 +453,64 @@ export async function recordListsRequest(ctx: TenantContext, object: RecordField
       canChange: isAdmin(ctx),
     },
   };
+}
+
+// --- Vizzy's drafts, cards and suggestions (LISTS_VIZZY_ENABLED) ---------------------------------
+
+const VIZZY_OFF: ApiResult = { status: 404, body: { error: "not_found" } };
+
+/** A list draft Vizzy filled in, as New list or List settings opens it (admins). */
+export async function readDraftRequest(ctx: TenantContext, id: string, deps: ListsDeps = {}): Promise<ApiResult> {
+  if (!isListsVizzyEnabled()) return VIZZY_OFF;
+  if (!isAdmin(ctx)) return FORBIDDEN;
+  const draft = await readListDraft(ctx, id, { db: deps.db, nowMs: deps.now?.().getTime() });
+  return draft ? { status: 200, body: { draft } } : { status: 404, body: { error: "draft_gone" } };
+}
+
+/** Dismiss a list draft (admins): nothing is made, and what it held is cleared. */
+export async function dismissDraftRequest(ctx: TenantContext, id: string, deps: ListsDeps = {}): Promise<ApiResult> {
+  if (!isListsVizzyEnabled()) return VIZZY_OFF;
+  if (!isAdmin(ctx)) return FORBIDDEN;
+  return (await dismissListDraft(ctx, id, { db: deps.db, nowMs: deps.now?.().getTime() })) ? { status: 200, body: { dismissed: true } } : { status: 404, body: { error: "draft_gone" } };
+}
+
+/** An add card waiting in Review (admins): the list, the stage, how many, and where they are from. */
+export async function readCardRequest(ctx: TenantContext, id: string, deps: ListsDeps = {}): Promise<ApiResult> {
+  if (!isListsVizzyEnabled()) return VIZZY_OFF;
+  if (!isAdmin(ctx)) return FORBIDDEN;
+  const card = await readAddCard(ctx, id, { db: deps.db, nowMs: deps.now?.().getTime() });
+  return card ? { status: 200, body: { card: card.view } } : { status: 404, body: { error: "card_gone" } };
+}
+
+const CardBody = z.object({ action: z.enum(["add", "dismiss"]), rev: z.number().int().min(1) }).strict();
+
+/** Add a card's people now, found again from its reference, or dismiss it (admins). Never adds consent. */
+export async function decideCardRequest(ctx: TenantContext, id: string, raw: unknown, deps: ListsDeps = {}): Promise<ApiResult> {
+  if (!isListsVizzyEnabled()) return VIZZY_OFF;
+  if (!isAdmin(ctx)) return FORBIDDEN;
+  const body = CardBody.safeParse(raw);
+  if (!body.success) return bad();
+  if (await limited([[memberKey(ctx), LIMITS.adds]], deps.db)) return LIMITED;
+  const opts = { db: deps.db, nowMs: deps.now?.().getTime() };
+  if (body.data.action === "dismiss") {
+    const r = await dismissCard(ctx, id, body.data.rev, opts);
+    return r.ok ? { status: 200, body: r } : { status: r.error === "changed" ? 409 : 404, body: { error: r.error } };
+  }
+  const card = await readAddCard(ctx, id, opts);
+  if (card && (await overBrandEntries(ctx, card.proposal.count, deps.db))) return LIMITED;
+  const r = await addFromCard(ctx, id, body.data.rev, opts);
+  return r.ok ? { status: 200, body: r } : { status: r.error === "changed" ? 409 : 404, body: { error: r.error } };
+}
+
+const MoveBody = z.object({ decision: z.enum(["confirm", "dismiss", "undo"]), rev: z.number().int().min(1) }).strict();
+
+/** Confirm, dismiss or undo a move Vizzy suggested on a person's page (admins). */
+export async function decideMoveRequest(ctx: TenantContext, id: string, raw: unknown, deps: ListsDeps = {}): Promise<ApiResult> {
+  if (!isListsVizzyEnabled()) return VIZZY_OFF;
+  if (!isAdmin(ctx)) return FORBIDDEN;
+  const body = MoveBody.safeParse(raw);
+  if (!body.success) return bad();
+  if (await limited([[memberKey(ctx), LIMITS.moves]], deps.db)) return LIMITED;
+  const r = await decideMove(ctx, id, body.data.decision, body.data.rev, { db: deps.db, nowMs: deps.now?.().getTime() });
+  return r.ok ? { status: 200, body: { ok: true } } : { status: r.error === "card_gone" ? 404 : 409, body: { error: r.error } };
 }

@@ -639,6 +639,46 @@ export async function appendWorkLogOnce(rows: ReadonlyArray<Omit<WorkLogRowOf<"e
   return written;
 }
 
+/** The tool the weekly retro's entries are written with. */
+export const RETRO_LOG_TOOL = "loops_retro";
+
+/**
+ * The weekly retro's entry id for an organisation and ISO week (learning loops step 6): `wl_` and
+ * 24 hex of a hash of the two, as Carry over builds its ids, so a week has one entry whoever writes
+ * it and however often, and last week's is read by its id, never through a stored row id.
+ */
+export function retroRowId(organisationId: string, week: string): string {
+  return `wl_${createHash("sha256").update(`${RETRO_LOG_TOOL}\n${organisationId}\n${week}`).digest("hex").slice(0, 24)}`;
+}
+
+/**
+ * Append the weekly retro's entry (LOOPS_RETRO_ENABLED), the only writer of a `retro` row: once per
+ * organisation and week, by its id (retroRowId), created only if no row has that id yet, in the home
+ * brand's region. The system writes it, about no brand and no task. A kept id that is another
+ * organisation's is refused (TenantIsolationError). Answers whether it wrote the row, or found it
+ * written already (a run cut off after writing it, or two at once).
+ */
+export async function appendRetroRow(row: WorkLogRowOf<"retro">, stores: WorkStores = {}): Promise<{ written: boolean; row: WorkLogRow }> {
+  if (row.kind !== "retro" || !row.retro) invalid("log:a retro row holds its entry");
+  if (row.brandId !== null) invalid("log:a retro row is about no brand");
+  if (row.source.who.kind !== "system" || row.source.who.id !== null || row.source.tool !== RETRO_LOG_TOOL) invalid("log:the system writes the retro's entry");
+  if (row.id !== retroRowId(row.organisationId, row.retro.week)) invalid("log:a retro row's id is its organisation's and week's");
+  const parsed = parsedRow({ ...row });
+  const store = regionStore(parsed.region, stores);
+  return retryOnceOnExists(() =>
+    store.runTransaction(async (txn) => {
+      const ref = store.collection(WORK_LOG).doc(parsed.id);
+      const kept = await txn.get(ref);
+      if (kept.exists) {
+        if (kept.data()?.[ORG_FIELD] !== parsed.organisationId) throw new TenantIsolationError(`${WORK_LOG}/${parsed.id} belongs to another organisation`);
+        return { written: false, row: parsed };
+      }
+      stageRow(txn, store, parsed);
+      return { written: true, row: parsed };
+    }),
+  );
+}
+
 /** How a person's save of a note or decision Vizzy drafted moves the draft, written with the row. */
 export interface DraftAccept {
   id: AgentActionId;
@@ -841,6 +881,16 @@ export async function findWorkLogRow(organisationId: string, id: string, stores:
     return snap.exists ? logRowsOf(organisationId, [{ id, data: snap.data() ?? {} }]) : { rows: [], unreadable: 0 };
   });
   return { row: found.rows[0] ?? null, unanswered: found.unanswered };
+}
+
+/**
+ * A log row by id in one region, whole: the weekly retro's entry with its body, which the Log's
+ * lean reads leave out. Null when missing, another organisation's or unreadable.
+ */
+export async function getWorkLogRow(organisationId: string, id: string, region: Region, stores: WorkStores = {}): Promise<WorkLogRow | null> {
+  if (!WORK_LOG_ID.test(id) || !organisationId) return null;
+  const snap = await regionStore(region, stores).collection(WORK_LOG).doc(id).get();
+  return snap.exists ? (logRowsOf(organisationId, [{ id, data: snap.data() ?? {} }]).rows[0] ?? null) : null;
 }
 
 /** A task by its ref (equality on organisationId and ref, in every region), with the regions that couldn't be read. */

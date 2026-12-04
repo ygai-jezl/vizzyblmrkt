@@ -2,6 +2,7 @@ import { TenantValidationError } from "./errors";
 import { getDb } from "./firestore";
 import type { DocRefLike, FirestoreLike, TransactionLike } from "./types";
 import { LaneDocSchema, LaneMarkSchema, type LaneDoc, type LaneMark } from "@/lib/types/loopLane";
+import { RETRO_DOC_ID, RetroLaneDocSchema, type RetroHomeLost, type RetroLaneDoc } from "@/lib/loops/retro/types";
 
 /**
  * The loops lane's control plane bookkeeping (`loop_lane`, learning loops steps 4 to 6). It is
@@ -86,4 +87,89 @@ export async function readLaneMarkTx(txn: TransactionLike, markId: string, db?: 
 /** Inside runLaneTransaction, after its reads: replace an organisation's mark with its newest week. */
 export function writeLaneMarkTx(txn: TransactionLike, markId: string, mark: LaneMark, db?: FirestoreLike): void {
   txn.set(markRef(markId, db), { d: LaneMarkSchema.parse(mark) });
+}
+
+// --- The weekly retro's document (step 6) ------------------------------------------------------
+
+/** A retro document as kept: undefined fields left out, since Firestore keeps no undefined. */
+function storedRetroDoc(doc: RetroLaneDoc): Record<string, unknown> {
+  const parsed = RetroLaneDocSchema.parse(doc);
+  return Object.fromEntries(Object.entries(parsed).filter(([, v]) => v !== undefined));
+}
+
+const freshRetroDoc = (): RetroLaneDoc => RetroLaneDocSchema.parse({});
+
+function retroRef(db?: FirestoreLike): DocRefLike {
+  return controlDb(db).collection(LOOP_LANE).doc(RETRO_DOC_ID);
+}
+
+const retroDocOf = (data: Record<string, unknown> | undefined): RetroLaneDoc => {
+  const p = RetroLaneDocSchema.safeParse(data?.d ?? {});
+  return p.success ? p.data : freshRetroDoc();
+};
+
+/**
+ * The weekly retro's document (LOOPS_RETRO_ENABLED), or a fresh one with no home when there is
+ * none or what is stored can't be read: the retro then writes nothing until an operator picks the
+ * home again. One read, which the loops lane makes each run.
+ */
+export async function readRetroLane(db?: FirestoreLike): Promise<RetroLaneDoc> {
+  const snap = await retroRef(db).get();
+  return retroDocOf(snap.exists ? snap.data() : undefined);
+}
+
+/**
+ * Change the retro's document in one transaction on its freshest copy: `change` gets it as kept
+ * and gives the new one, or null to leave it as it is. Answers the document as it now is.
+ */
+export async function updateRetroLane(change: (doc: RetroLaneDoc) => RetroLaneDoc | null, db?: FirestoreLike): Promise<RetroLaneDoc> {
+  const ref = retroRef(db);
+  return runLaneTransaction(async (txn) => {
+    const snap = await txn.get(ref);
+    const current = retroDocOf(snap.exists ? snap.data() : undefined);
+    const next = change(current);
+    if (!next) return current;
+    const stored = storedRetroDoc(next);
+    txn.set(ref, { d: stored });
+    return RetroLaneDocSchema.parse(stored);
+  }, db);
+}
+
+/** What a new, changed or lost home clears, so nothing carries from one home to the next. */
+function withoutRun(doc: RetroLaneDoc): RetroLaneDoc {
+  const { pending: _pending, lastWeek: _lastWeek, lastRunAt: _lastRunAt, due: _due, tries: _tries, lastFailure: _lastFailure, ...rest } = doc;
+  return { ...rest, failedDays: 0 };
+}
+
+/**
+ * Set where the retro writes: the home organisation and brand, and the user id of the owner who
+ * runs the copy and picked it (the caller has checked both). Setting or changing the home clears
+ * the picks in flight, the last week written, a Run it now and the tries, and forgets why an
+ * earlier home was lost. The branch and the commit statuses reading stay: they are the copy's repo's.
+ */
+export async function setRetroHome(home: NonNullable<RetroLaneDoc["home"]>, db?: FirestoreLike): Promise<RetroLaneDoc> {
+  return updateRetroLane((doc) => {
+    const { homeLost: _lost, ...rest } = withoutRun(doc);
+    return { ...rest, home };
+  }, db);
+}
+
+/**
+ * Lose the home: clear it with everything a home carries (picks, last week, Run it now, tries)
+ * and keep why, so Settings › Loops can ask an operator to pick it again. With `onlyIf`, only when
+ * the home is still that one (its organisation, or the very pick by its time), so a home picked
+ * meanwhile stays. Answers whether it cleared one.
+ */
+export async function clearRetroHome(reason: RetroHomeLost, at: string, db?: FirestoreLike, onlyIf?: { organisationId?: string; setAt?: string }): Promise<boolean> {
+  let cleared = false;
+  await updateRetroLane((doc) => {
+    const home = doc.home;
+    if (!home) return null;
+    if (onlyIf?.organisationId !== undefined && home.organisationId !== onlyIf.organisationId) return null;
+    if (onlyIf?.setAt !== undefined && home.setAt !== onlyIf.setAt) return null;
+    cleared = true;
+    const { home: _home, ...rest } = withoutRun(doc);
+    return { ...rest, homeLost: { reason, at } };
+  }, db);
+  return cleared;
 }

@@ -331,6 +331,11 @@ export {
   createSuggestedWorkTask,
   saveDraftedWorkLog,
   findWorkLogRow,
+  getWorkLogRow,
+  // The weekly retro's entry (learning loops step 6): written once per organisation and week by the loops lane.
+  RETRO_LOG_TOOL,
+  retroRowId,
+  appendRetroRow,
   // Work's delivery line (ADR-0038): written only by the delivery lane, read across organisations by it alone.
   wakesDelivery,
   recordWorkDelivery,

@@ -32,6 +32,22 @@ export function isLoopsOperator(ctx: Pick<TenantContext, "email" | "emailVerifie
   return list(process.env.LOOPS_OPERATOR_EMAILS).includes(email);
 }
 
+/**
+ * A person by user id is a loops operator now: Firebase Auth holds a verified address for them,
+ * their account is on, and LOOPS_OPERATOR_EMAILS names that address, ignoring case. For the weekly
+ * retro (learning loops step 6), which has no session to read: each run checks that the person who
+ * picked where it writes still runs the copy, and Vizzy's get_retro checks the person it reads
+ * for. Throws when Auth can't be read, so nothing is decided on it. False with the setting empty,
+ * without reading Auth. `lookup` is for tests; Auth is loaded only when it is asked.
+ */
+export async function isLoopsOperatorUser(uid: string, lookup?: (uid: string) => Promise<string | null>): Promise<boolean> {
+  const operators = list(process.env.LOOPS_OPERATOR_EMAILS);
+  if (!uid || !operators.length) return false;
+  const read = lookup ?? (await import("@/lib/auth/liveAccount")).liveAddressOf;
+  const email = (await read(uid))?.trim().toLowerCase() ?? "";
+  return Boolean(email) && operators.includes(email);
+}
+
 /** This copy's own source repo as its connection names it (owner/name or a GitLab path), lower cased; null when unset. */
 export function loopsSourceRepo(): string | null {
   const repo = (process.env.LOOPS_SOURCE_REPO ?? "").trim().toLowerCase();

@@ -16,7 +16,7 @@ import { countMade } from "@/lib/loops/count";
 import { rootOf } from "@/lib/loops/made";
 import { learnedFor } from "@/lib/loops/read";
 import { isBlogCitableEnabled } from "./flags";
-import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
+import { briefWithPress, type PressDeps } from "@/lib/publishers/press";
 import { researchBlogBrief, type BlogResearchDeps, type BlogResearchResult } from "./research";
 import { askOfPlan, fileArticleSuggestions, loadArticleMap, type MapDeps } from "./mapActions";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
@@ -130,7 +130,7 @@ export async function checkPlanBlogFacts(
     /** False for an autopilot draft: its notes count as used only once a person approves it (keepApprovedSeen). */
     keepSeen?: boolean;
   },
-  deps: FactCheckDeps & MapDeps & { retrieve?: typeof retrieveSemanticKnowledgeContext } = {},
+  deps: FactCheckDeps & MapDeps & { retrieve?: typeof retrieveSemanticKnowledgeContext; canUsePress?: PressDeps["canUse"] } = {},
 ): Promise<BlogCheckOutcome> {
   const { workspace, plan } = args;
   if (!isBlogCitableEnabled()) return { ok: false, status: 503, error: "unavailable" };
@@ -146,8 +146,9 @@ export async function checkPlanBlogFacts(
   }
 
   // The same grounding the writer had (same question, same number of chunks), and the live
-  // answers to the questions it asked its team.
-  const brief = await refreshAnswers(ctx, briefOf(plan), { db: deps.db }, `${workspace.id}/${plan.id}`);
+  // answers to the questions it asked its team. What the press says counts only as it did for the
+  // writer: with PUBLISHER_SOURCES_ENABLED, for a brand granted publisher articles.
+  const brief = await briefWithPress(ctx, await refreshAnswers(ctx, briefOf(plan), { db: deps.db }, `${workspace.id}/${plan.id}`), { canUse: deps.canUsePress });
   const scopedTopic = plan.knowledge.groundingScope === "scoped" ? plan.scope.topics[0] : undefined;
   const req: ContextRetrievalRequest = {
     ctx,
@@ -176,14 +177,14 @@ export async function checkPlanBlogFacts(
       proofBlock: fenceProof(plan.knowledge.proofAssets ?? []),
       timeoutMs: args.timeoutMs,
       usage: aiUsage(ctx, "fact_check", { db: deps.db }),
-      ...(isPublisherSourcesEnabled() ? { press: true } : {}),
+      ...(brief.press ? { press: true } : {}),
     },
     deps,
   );
   if (!result.checked) return { ok: false, status: 502, error: "check_unavailable" };
 
   // Refresh the warnings the checks own; leave any other warning as it was.
-  const report = evaluateCitable(result.body, { brief, meta: result.meta, pageUrl: plan.strategy.hubUrl, map, ...(isPublisherSourcesEnabled() ? { press: true } : {}) });
+  const report = evaluateCitable(result.body, { brief, meta: result.meta, pageUrl: plan.strategy.hubUrl, map, ...(brief.press ? { press: true } : {}) });
   const owned = new Set<string>(BLOG_WARNINGS);
   const warnings = [...node.warnings.filter((w) => !owned.has(w)), ...blogWarnings(result.meta, report)];
   // The checked copy is the check's, grown from the draft it started from (`root`). Words already

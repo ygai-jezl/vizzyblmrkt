@@ -247,6 +247,43 @@ describe("blog hub actions", () => {
     expect(unusedForWeek([week]).get("blog_write")).toBe(0);
   });
 
+  it("accepts the press's figures and links only for a brand granted publisher articles, with the switch on", async () => {
+    for (const k of ["COMPETITORS_ENABLED", "PUBLISHERS_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "PUBLISHER_SOURCES_ENABLED"]) vi.stubEnv(k, "true");
+    const original = "https://research.example.org/sov-2026";
+    const press = {
+      sources: [
+        {
+          url: original,
+          title: "Share of voice study",
+          publisher: "Example Research",
+          year: 2026,
+          fact: "In the study, 41% of brands tracked share of voice monthly.",
+          figure: "41%",
+          kind: "named",
+          via: { publisher: "Search Weekly", title: "Share of voice in AI answers", url: "https://search-weekly.example/sov" },
+        },
+      ],
+      at: "2026-10-07T09:00:00.000Z",
+    };
+    const body = `${SAMPLE_ARTICLE}\n\nIn one study, [41% of brands tracked share of voice monthly](${original}).`;
+    const run = async (granted: boolean) => {
+      const db = new FakeFirestore();
+      const plan = seed(db, { blog: BlogBriefSchema.parse({ ...SAMPLE_BRIEF, press }) }, hub({ body }));
+      const generate = vi.fn(async (_prompt: string) => "OK");
+      await checkPlanBlogFacts(ctx, { workspace: ws, plan, nodeId: "hub" }, { db, generate, retrieve, now, canUsePress: async () => granted });
+      return { saved: (db.raw(KEY, "p1")!.graph as ContentPlan["graph"]).nodes[0]!, prompt: String(generate.mock.calls[0]![0]) };
+    };
+    const denied = await run(false);
+    expect(denied.prompt).not.toContain("In the study, 41% of brands");
+    expect(denied.saved.blog!.unsupportedFigures).toContain("41%");
+    expect(denied.saved.blog!.removedLinks).toContain(original);
+    const granted = await run(true);
+    expect(granted.prompt).toContain("It says: In the study, 41% of brands tracked share of voice monthly.");
+    expect(granted.saved.blog!.unsupportedFigures).not.toContain("41%");
+    expect(granted.saved.blog!.removedLinks).not.toContain(original);
+    expect(granted.saved.body).toContain(`](${original})`);
+  });
+
   it("counts a check of a person's own words as the check's made thing", async () => {
     vi.stubEnv("LOOPS_ENABLED", "true");
     const db = new FakeFirestore();

@@ -105,6 +105,7 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "onboarding.voice": "the welcome's own voice call",
   "voice_chat.insight": "sums up a sign-up's voice chat in the language the person spoke",
   "voice_chat.themes": "names themes in the language the chat summaries are written in",
+  "paste.field_meaning": "answers only with column ids and field keys, never words people read",
   "conversation.golden_data": "the waitlist voice chat, already in the visitor's launch language (languageDirective)",
   // A deck stays in English for now: its checks, talk time and the words around its numbers read English and words
   // split by spaces, and a change must keep the deck's own language. Decks follow the brand's language in a later piece.

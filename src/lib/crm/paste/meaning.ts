@@ -2,6 +2,8 @@ import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { comparableFields, typeFits } from "@/lib/audience/fieldMatch";
 import { aiUsage } from "@/lib/plans/meter";
+import { countMade } from "@/lib/loops/count";
+import { learnedFor } from "@/lib/loops/read";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { RecordField } from "@/lib/types/recordField";
 import type { PlanItem, PlanLists } from "./keep";
@@ -100,6 +102,12 @@ export async function meaningCheck(
     if (!it || !f || f.object !== it.object || !typeFits(it.type, f.type) || used.has(it.id)) continue;
     used.add(it.id);
     out.push({ item: it.id, fieldKey: f.key });
+  }
+  // Counted made (learning loops): the questions it raised go on the paste's card, whose Add or
+  // Dismiss the paste's own stamp counts. Nothing learns from it (LOOPS.paste_fields is none).
+  if (out.length) {
+    const { stamp } = await learnedFor(ctx, "paste_fields", { promptId: FIELD_MEANING_PROMPT }).catch(() => ({ stamp: null }));
+    if (stamp) await countMade(ctx, "paste_fields", stamp, { type: "agent_action", db: deps.db }).catch(() => undefined);
   }
   return out;
 }

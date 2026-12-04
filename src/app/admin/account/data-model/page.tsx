@@ -7,6 +7,7 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ENVIRONMENT_LABEL, environmentOf, productNameOf } from "@/lib/connect/environments";
 import { forTenant } from "@/lib/tenant";
 import { DataModel } from "@/components/admin/audience/DataModel";
+import { isKeepAllEnabled } from "@/lib/crm/paste/flags";
 import { isSettingsEraseEnabled, isSettingsHistoryEnabled } from "@/lib/settings/flags";
 import { mayMoveBrand, verifiedPersonOf } from "@/lib/tenant";
 import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
@@ -51,6 +52,7 @@ export default async function DataModelPage() {
       vizzyText={isVizzyTextFieldsEnabled()}
       historyTab={isSettingsHistoryEnabled()}
       eraseOwner={eraseOwner}
+      lookalikes={isKeepAllEnabled()}
       readOnly={{ person: readOnlyFieldDefs("person", sources, ideas), company: readOnlyFieldDefs("company", sources, ideas) }}
     />
   );

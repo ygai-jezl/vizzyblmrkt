@@ -19,6 +19,8 @@ import {
 import { boardKind, raiseFieldsOf } from "./fields";
 import { currencyFor, isRaiseKit, kitFields, kitOptions, labelMatches, sameLabel, type FieldPreset, type RaiseKit } from "./presets";
 import { SETUP_WORDS, setupMessage } from "./words";
+import { comparableFields, matchField } from "@/lib/audience/fieldMatch";
+import { isKeepAllEnabled } from "@/lib/crm/paste/flags";
 
 /**
  * Set up for raising, or Set up for funding (RAISE_PIPELINE_ENABLED): one press adds the board's
@@ -62,6 +64,12 @@ export interface PlanOptions {
   userId: string | null;
   newFieldId?: () => string;
   newOptionId?: () => string;
+  /**
+   * The look-alike check (PASTE_KEEP_ALL_ENABLED): before adding a ready-made field, a team field
+   * that looks like the same thing is named in the plan's notes, so the team can rename or archive
+   * one. The board still adds its own field: it needs one it can mark.
+   */
+  lookalikes?: boolean;
 }
 
 const markerOf = (x: { preset?: unknown }) => (typeof x.preset === "string" ? x.preset : null);
@@ -127,6 +135,10 @@ export function planRaiseSetup(items: readonly RecordField[], kit: RaiseKit, opt
         madeNow.add(next[i]!.key);
         plan.addFields.push({ label: p.label, type: p.make });
         plan.added.fields += 1;
+        if (opts.lookalikes) {
+          const twin = matchField({ label: p.label, type: p.make }, comparableFields(next.filter((x) => people(x) && !markerOf(x) && !claimed.has(x.key) && x.key !== next[i]!.key), "person"));
+          if (twin.kind !== "none" && twin.field) plan.kept.push({ label: twin.field.label, note: SETUP_WORDS.lookalike(twin.field.label, p.label) });
+        }
         for (const o of next[i]!.options ?? []) plan.addOptions.push({ field: p.label, label: o.label });
         plan.added.options += next[i]!.options?.length ?? 0;
       }
@@ -216,7 +228,7 @@ export async function applyRaiseSetup(
   const userId = input.by.type === "member" && input.by.id ? input.by.id : null;
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const list = await readFieldList(ctx, "person", db);
-    const plan = planRaiseSetup(list.items, input.kit, { currency: input.currency, nowIso, userId, newFieldId: input.newFieldId, newOptionId: input.newOptionId });
+    const plan = planRaiseSetup(list.items, input.kit, { currency: input.currency, nowIso, userId, newFieldId: input.newFieldId, newOptionId: input.newOptionId, lookalikes: isKeepAllEnabled() });
     if (!plan.ok) return plan;
     if (plan.nothing) return { ok: true, plan, rev: list.rev, message: SETUP_WORDS.nothing };
     const r = await commitSettingsChange<FieldList>(
@@ -282,7 +294,7 @@ export async function setupPreviewRequest(ctx: TenantContext, query: Record<stri
   const firstKit = firstKitOf(tenant);
   const kit = q.data.kit ?? firstKit;
   const currency = q.data.currency ?? currencyFor(tenant?.timeZone);
-  const plan = planRaiseSetup(list.items, kit, { currency, nowIso: deps.nowIso ?? new Date().toISOString(), userId: ctx.userId ?? null, newFieldId: deps.newFieldId, newOptionId: deps.newOptionId });
+  const plan = planRaiseSetup(list.items, kit, { currency, nowIso: deps.nowIso ?? new Date().toISOString(), userId: ctx.userId ?? null, newFieldId: deps.newFieldId, newOptionId: deps.newOptionId, lookalikes: isKeepAllEnabled() });
   if (!plan.ok) return { status: STATUS[plan.error], body: { error: plan.error } };
   return { status: 200, body: { kit, currency, plan: shownPlan(plan), firstKit } };
 }

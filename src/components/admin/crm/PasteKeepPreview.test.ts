@@ -1,0 +1,98 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { PASTE_KEEP_WORDS, budgetWords, createNewWords, existingFieldWords, fillsWords, keepAddWords, linkedinOnlyWords } from "@/lib/crm/paste/words";
+import type { AgentActionId } from "@/lib/types/agentAction";
+import { PasteKeepPreview } from "./PasteKeepPreview";
+import { PasteListSheet } from "./PasteListSheet";
+import { choicesToSend, initialChoices, newFieldCounts, type PasteBatchView } from "./pasteApi";
+
+/** A keep-all card with made-up people and firms. */
+
+const noop = () => undefined;
+const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el).replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+
+const item = (over: Partial<NonNullable<PasteBatchView["keep"]>["items"][number]>) => ({
+  id: "c0",
+  headers: ["Title"],
+  object: "person" as const,
+  kind: "new" as const,
+  fieldLabel: null,
+  why: "",
+  label: "Title",
+  type: "text" as const,
+  typeLabel: "text",
+  options: 0,
+  ticked: true,
+  filled: 2,
+  example: "Partner",
+  vizzy: true,
+  ...over,
+});
+
+const VIEW: PasteBatchView & { keep: NonNullable<PasteBatchView["keep"]> } = {
+  id: "aa_0123456789abcdef0123456789abcdef" as AgentActionId,
+  rev: 1,
+  expiresAt: "2026-12-11T10:00:00.000Z",
+  source: "A test list",
+  rows: [
+    { row: 2, kind: "person", name: "Jo Example", contact: "linkedin.com/in/jo-example", fields: 2, firm: "meadowseed.test", here: false, reach: "linkedin" },
+    { row: 2, kind: "company", name: "Meadow Seed Fund", contact: "meadowseed.test", fields: 3, here: false },
+  ],
+  counts: { read: 1, people: 1, companies: 1, left: 0, already: 0 },
+  columns: { read: [{ header: "First Name", as: "First name" }, { header: "Personal Linkedin URL", as: "LinkedIn" }, { header: "Title", as: "Title" }], left: [] },
+  notes: [],
+  keep: {
+    items: [
+      item({}),
+      item({ id: "c1", headers: ["Fund HQ"], object: "company", kind: "ask", fieldLabel: "HQ city", why: "Fund HQ and HQ city both name where it is based.", label: "Headquarters", vizzy: false }),
+      item({ id: "c2", headers: ["Sectors"], object: "company", kind: "existing", fieldLabel: "Sectors", why: "Same name as your field Sectors.", label: "Sectors", type: "multi_select", typeLabel: "multi select", vizzy: false }),
+      item({ id: "c3", headers: ["Notes 2"], label: "Notes 2", ticked: false, filled: 1 }),
+    ],
+    budget: { person: { live: 9, adds: 1, limit: 100 }, company: { live: 12, adds: 0, limit: 100 } },
+    fills: { people: 0, companies: 2, values: 5 },
+    linkedinOnly: 1,
+    cut: false,
+  },
+};
+
+describe("PasteKeepPreview", () => {
+  it("shows where each column goes, asks about close matches, and counts against the limits", () => {
+    const out = html(createElement(PasteKeepPreview, { view: VIEW, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+    for (const w of [
+      PASTE_KEEP_WORDS.whereTitle,
+      PASTE_KEEP_WORDS.closeMatch,
+      existingFieldWords("HQ city"),
+      createNewWords("Headquarters"),
+      "Fund HQ and HQ city both name where it is based.",
+      PASTE_KEEP_WORDS.yourField,
+      PASTE_KEEP_WORDS.mostlyEmpty,
+      budgetWords("person", 9, 100, 1),
+      budgetWords("company", 12, 100, 0),
+      fillsWords(VIEW.keep.fills)!,
+      linkedinOnlyWords(1)!,
+      PASTE_KEEP_WORDS.reachLinkedIn,
+      PASTE_KEEP_WORDS.addsPersonFirm,
+      keepAddWords(1, 1, 1, 5),
+    ]) {
+      expect(out).toContain(w);
+    }
+  });
+
+  it("starts from the card's own answers, and sends only what differs", () => {
+    const c = initialChoices(VIEW.keep);
+    expect(c).toEqual({
+      c0: { use: "new", label: "Title" },
+      c1: { use: "existing", label: "Headquarters" },
+      c2: { use: "existing", label: "Sectors" },
+      c3: { use: "skip", label: "Notes 2" },
+    });
+    expect(newFieldCounts(VIEW.keep, c)).toEqual({ person: 1, company: 0 });
+    const changed = { ...c, c1: { use: "new" as const, label: "  Base  " }, c0: { use: "new" as const, label: "Title" } };
+    expect(choicesToSend(VIEW.keep, changed)).toEqual({ c0: { use: "new" }, c1: { use: "new", label: "Base" }, c2: { use: "existing" }, c3: { use: "skip" } });
+  });
+
+  it("the box says every column is kept when the switch is on", () => {
+    expect(html(createElement(PasteListSheet, { open: true, onClose: noop, keepAll: true }))).toContain(PASTE_KEEP_WORDS.lead);
+  });
+});

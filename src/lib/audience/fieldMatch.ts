@@ -356,7 +356,7 @@ export function addFieldWarning(field: Pick<RecordField, "label" | "object">): s
 
 /** The words of the look-alike check, for the help page and the house style test. */
 export const MATCH_WORDS = {
-  useExisting: (label: string) => `Use ${label}`,
+  keepExisting: (label: string) => `Use ${label}`,
   createAnyway: (label: string) => `Create ${label} anyway`,
   lookalikesTitle: "Look-alike fields",
   lookalikesLead: "These pairs look like the same thing. Rename or archive one if they are. Merging two fields comes later.",

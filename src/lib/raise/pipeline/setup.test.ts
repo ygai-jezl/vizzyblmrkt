@@ -298,3 +298,15 @@ describe("the setup requests", () => {
     expect(firstKitOf({ businessProfile: { answers: { run: "service" } } } as never)).toBe("funding");
   });
 });
+
+describe("planRaiseSetup with the look-alike check (PASTE_KEEP_ALL_ENABLED)", () => {
+  it("names a team field that looks like a ready-made one it adds, and still adds the board's own", () => {
+    const mine = { key: "fld_0000000mytie", label: "Investor tier", type: "select", object: "person", options: [{ id: "opt_0000000a", label: "A" }], archivedAt: null, createdAt: "2026-12-01T00:00:00.000Z", createdBy: "u1" } as never;
+    const plan = planRaiseSetup([mine], "raising", { currency: "GBP", nowIso: "2026-12-04T00:00:00.000Z", userId: "u1", lookalikes: true });
+    if ("ok" in plan && plan.ok === false) throw new Error("refused");
+    const p = plan as Exclude<typeof plan, { ok: false }>;
+    expect(p.kept.some((k) => k.note.includes("Investor tier") && k.note.includes("rename or archive one"))).toBe(true);
+    const off = planRaiseSetup([mine], "raising", { currency: "GBP", nowIso: "2026-12-04T00:00:00.000Z", userId: "u1" }) as Exclude<typeof plan, { ok: false }>;
+    expect(off.kept.some((k) => k.note.includes("rename or archive one"))).toBe(false);
+  });
+});

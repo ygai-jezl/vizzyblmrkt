@@ -228,7 +228,7 @@ describe("words", () => {
         matchReasonWords({ reason: r as never, word: "x", overlap: { matched: 1, of: 2 } }, "A", "B"),
       ),
       addFieldWarning({ label: "B", object: "person" }),
-      MATCH_WORDS.useExisting("B"),
+      MATCH_WORDS.keepExisting("B"),
       MATCH_WORDS.createAnyway("A"),
       MATCH_WORDS.lookalikesTitle,
       MATCH_WORDS.lookalikesLead,

@@ -1,8 +1,5 @@
 import {
-  brandWorkHome,
   deferWorkDeliveries,
-  getOrganisation,
-  getTenantById,
   listDueWorkDeliveries,
   noteTenantGitDelivery,
   pageWorkTasksForDeliverySeed,
@@ -35,6 +32,7 @@ import { isWorkDeliveryEnabled } from "../flags";
 import { dayIn, zoneOf } from "../schedule";
 import { mapLimit } from "../scope";
 import { typedLinkKey, type DeliveryPr, type DeliveryReadWhy, type DeliveryTool, type TypedLink, type WorkTask } from "../types";
+import { cached, repoAccess, tenantOf, type RepoAccess } from "./access";
 import { buildFacts, copyDocId, laneStopped, observeCopy, ownRepo, SEED_RESTART_MS, SEED_SWEEP_MS, switchReading, type BuildFacts, type EnvReader } from "./copy";
 import { checksDue, compareDue, DELIVERY_CADENCE, followsSwitches, isOwnPr, nextDelivery, pullDue, pullPlanOf, readsFit, switchesUnread, watchOf, type LineCopy, type LineWatch, type PrFetch, type PullPlan } from "./line";
 
@@ -58,8 +56,8 @@ import { checksDue, compareDue, DELIVERY_CADENCE, followsSwitches, isOwnPr, next
  *    and never in place of one a task asked about since). A record that answers with an error may
  *    have gone through, so the run reads the document again and reads this copy as it holds it then;
  *    a run that can't read it either reads no task, and every task stays due.
- * 6. Each pull request's connection: the task's brand, or for a whole business task the brand it was
- *    added from, then its organisation's brands. A brand is used only when its Work is kept under
+ * 6. Each pull request's connection (repoAccess, ./access.ts): the task's brand, or for a whole
+ *    business task the brand it was added from, then its organisation's brands. A brand is used only when its Work is kept under
  *    the task's organisation (brandWorkHome), it isn't suspended, and its GitHub App connection's
  *    list of repositories (seenRepos) names the repo. Never another organisation's brand.
  * 7. Access, once per installation a run: the App asks for the reads (else app_missing), the
@@ -207,11 +205,6 @@ export function lineCopyOf(copy: DeliveryCopy | null, facts: BuildFacts, now: Da
 
 type PrLink = Extract<TypedLink, { kind: "pull_request" }>;
 
-/** Where one repository is read from: a brand's App installation and GitHub's id for it, or why there is none. */
-type RepoAccess =
-  | { ok: true; brandId: string; installationId: number; repoId: number; accepted: boolean | null }
-  | { ok: false; why: DeliveryReadWhy; brandLeft?: boolean };
-
 /** What one run (or one Check now) shares: GitHub, this copy, caches and counts. */
 export interface ReadRun {
   stores: WorkStores;
@@ -276,56 +269,6 @@ export function newReadRun(opts: {
     noted: new Set(),
     slowUntil: new Map(),
   };
-}
-
-function cached<K, V>(map: Map<K, Promise<V>>, key: K, load: () => Promise<V>): Promise<V> {
-  let p = map.get(key);
-  if (!p) {
-    p = load();
-    map.set(key, p);
-  }
-  return p;
-}
-
-const tenantOf = (run: ReadRun, id: string) => cached(run.tenants, id, () => getTenantById(id, run.stores.controlDb).catch(() => null));
-const homeOf = (run: ReadRun, t: Tenant) => cached(run.homes, t.id, () => brandWorkHome(t, run.stores.controlDb).catch(() => null));
-const brandsOfOrg = (run: ReadRun, organisationId: string) =>
-  cached(run.orgBrands, organisationId, async () => (await getOrganisation(organisationId, run.stores.controlDb).catch(() => null))?.brandIds ?? []);
-
-const WHY_RANK: Record<"no_app" | "classic" | "not_installed", number> = { no_app: 0, classic: 1, not_installed: 2 };
-
-/**
- * The connection one pull request is read through. The task's brand, or for a whole business task
- * the brand it was added from and then its organisation's brands, each used only when its Work is
- * kept under the task's organisation, it isn't suspended, and its App connection lists the repo.
- */
-async function accessFor(run: ReadRun, task: WorkTask, link: PrLink): Promise<RepoAccess> {
-  if (link.provider !== "github") return { ok: false, why: "gitlab" };
-  const ids = task.brandId ? [task.brandId] : [...new Set([task.addedFrom, ...(await brandsOfOrg(run, task.organisationId))])];
-  const wanted = link.repo.trim().toLowerCase();
-  let why: keyof typeof WHY_RANK = "no_app";
-  let brandLeft = false;
-  for (const id of ids) {
-    const t = await tenantOf(run, id);
-    if (!t || t.status === "suspended") continue;
-    if ((await homeOf(run, t)) !== task.organisationId) {
-      if (task.brandId) brandLeft = true;
-      continue;
-    }
-    const conn = t.gitConnections?.github;
-    if (!conn) continue;
-    if (conn.kind !== "app" || !conn.installationId) {
-      if (WHY_RANK.classic > WHY_RANK[why]) why = "classic";
-      continue;
-    }
-    const repo = conn.seenRepos?.repos.find((r) => r.fullPath.toLowerCase() === wanted);
-    if (!repo) {
-      why = "not_installed";
-      continue;
-    }
-    return { ok: true, brandId: t.id, installationId: conn.installationId, repoId: repo.id, accepted: conn.delivery?.accepted ?? null };
-  }
-  return { ok: false, why, ...(brandLeft ? { brandLeft } : {}) };
 }
 
 /** The installation's gate, once a run, and the connection's note when its acceptance changed. */
@@ -489,13 +432,13 @@ export async function planTask(run: ReadRun, task: WorkTask): Promise<TaskPlan> 
       // keeps with no GitHub call, so it is cleared 30 days after access ends.
       let local: PrFetch | null = null;
       if (prev && prev.title !== null) {
-        const access = await accessFor(run, task, l);
+        const access = await repoAccess(run, task, l);
         local = access.ok ? { reached: { accepted: access.accepted } } : { failed: { why: access.why, ...(access.brandLeft ? { brandLeft: true } : {}) } };
       }
       prs.push({ key, link: l, prev, local, access: null });
       continue;
     }
-    const access = await accessFor(run, task, l);
+    const access = await repoAccess(run, task, l);
     if (!access.ok) {
       prs.push({ key, link: l, prev, local: { failed: { why: access.why, ...(access.brandLeft ? { brandLeft: true } : {}) } }, access: null });
       continue;

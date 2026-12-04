@@ -1079,6 +1079,38 @@ describe("what the line watches", () => {
     expect(compareDue(PR as PrLink, waiting, c2, at(89 * DAY), watchOf(t))).not.toBeNull();
     expect(compareDue(PR as PrLink, waiting, c2, at(91 * DAY), watchOf(t))).toBeNull();
   });
+
+  it("stops comparing past its watch once the task is finished, its measure read or none, and Check now compares it again", () => {
+    const c2 = copyOf({ commit: COPY2 });
+    const measured = { ...onAt(copyOf()), status: "done" as const, closedAt: at(2 * HOUR).toISOString(), check: null };
+    // Within its 30 day watch it is still compared with a new commit.
+    expect(laneRun(measured, {}, c2, at(29 * DAY)).compared).toEqual([KEY]);
+    // Past it, with nothing left to look at, it rests with the step it last read, looked at once a day with no GitHub call.
+    const r = laneRun(measured, { [KEY]: { reached: { accepted: true } } }, c2, at(40 * DAY));
+    expect(r.compared).toEqual([]);
+    expect(r.out.delivery?.step).toBe("on_for_users");
+    expect(r.out.rows).toEqual([]);
+    expect(r.out.nextAt).toBe(dailyLook(at(40 * DAY)));
+    expect(compareDue(PR as PrLink, measured.delivery!.prs[0]!, c2, at(40 * DAY), watchOf(measured), { checkNow: true })).not.toBeNull();
+    // A Done task whose measure's check is still to come is open: compared as before.
+    const looking = { ...measured, check: { kind: "date" as const, at: at(60 * DAY).toISOString(), taskId: null, note: "", setBy: "measure", setAt: T0.toISOString(), which: "first" as const, counted: null } };
+    expect(laneRun(looking, {}, c2, at(40 * DAY)).compared).toEqual([KEY]);
+  });
+
+  it("stops a line past its watch 30 days after access to its pull request ends, its title cleared, whatever commit this copy counts", () => {
+    let t = onAt(copyOf());
+    const commits = [COPY2, "f".repeat(40), "9".repeat(40), "8".repeat(40), "7".repeat(40)];
+    let out: LineOutcome | null = null;
+    for (let day = 31; day <= 91; day += 1) {
+      const copy = copyOf({ commit: commits[Math.floor((day - 31) / 12)]! });
+      out = run(t, { [KEY]: { failed: { why: "not_installed" } } }, { copy, now: at(day * DAY) });
+      t = after(t, out);
+      if (out.nextAt === null) break;
+    }
+    expect(t.delivery?.prs[0]).toMatchObject({ title: null, read: { ok: false, why: "not_installed", since: at(31 * DAY).toISOString() } });
+    expect(out?.nextAt).toBeNull();
+    expect(compareDue(PR as PrLink, t.delivery!.prs[0]!, copyOf({ commit: "6".repeat(40) }), at(92 * DAY), watchOf(t))).toBeNull();
+  });
 });
 
 describe("a write that lands after another", () => {

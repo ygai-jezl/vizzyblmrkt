@@ -380,7 +380,7 @@ async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | und
   run.result.prs += 1;
 
   // The pull request itself, while it is new or open.
-  let pr: Pick<DeliveryPr, "state" | "headSha" | "mergeCommit" | "mergedAt" | "checks" | "here"> = prev ?? { state: null, headSha: null, mergeCommit: null, mergedAt: null, checks: null, here: null };
+  let pr: Pick<DeliveryPr, "state" | "headSha" | "mergeCommit" | "mergedAt" | "checks" | "here" | "title"> = prev ?? { state: null, headSha: null, mergeCommit: null, mergedAt: null, checks: null, here: null, title: null };
   if (pullDue(prev)) {
     const r = await readPull(owner, name, link.number, prev?.etag.pr, opts);
     if (r.kind === "not_found") return stop("not_found");
@@ -389,7 +389,7 @@ async function readFromGitHub(run: ReadRun, link: PrLink, prev: DeliveryPr | und
     slow = r.slowDownUntil;
     if (r.kind === "ok") {
       out.pull = { value: r.value, etag: r.etag };
-      pr = { ...pr, state: r.value.state, headSha: r.value.headSha, mergeCommit: r.value.mergeCommit, mergedAt: r.value.mergedAt };
+      pr = { ...pr, state: r.value.state, headSha: r.value.headSha, mergeCommit: r.value.mergeCommit, mergedAt: r.value.mergedAt, title: r.value.title };
     } else {
       out.pull = "unchanged";
     }
@@ -731,7 +731,7 @@ export async function runDeliveryLane(opts: { deadlineMs: number }, deps: Delive
   const plans = await mapLimit(due, 8, (t) =>
     planTask(run, t).catch((err: unknown): TaskPlan => {
       console.warn(`[delivery] task not planned: ${err instanceof Error ? err.message.slice(0, 120) : "error"}`);
-      return { task: t, prs: [], installationId: null, skip: true, watch: { step: null, lastOnAt: null } };
+      return { task: t, prs: [], installationId: null, skip: true, watch: { step: null, lastOnAt: null, open: true } };
     }),
   );
   const groups = new Map<string, TaskPlan[]>();

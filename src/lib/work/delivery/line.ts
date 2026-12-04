@@ -16,6 +16,7 @@ import {
   type WorkCheck,
   type WorkDelivery,
   type WorkTask,
+  workTaskOpen,
 } from "../types";
 
 /**
@@ -41,9 +42,11 @@ import {
  *   the build's), or through a reading that can't say, holds the step where it was, or at Merged,
  *   until a compare with this copy's commit answers. It never moves the task into In this copy or On
  *   for users, so an on_for_users row always names a commit a compare said holds every pull request.
- *   Code last seen here waits on that compare whatever the pull request's age, so a hold always
- *   ends, and a line resting at In this copy or On for users is never left there for a commit no
- *   compare placed the code in.
+ *   Code last seen here waits on that compare whatever the pull request's age while the line is
+ *   live (its task open and its title kept), so a hold always ends, and a live line resting at In
+ *   this copy or On for users is never left there for a commit no compare placed the code in. Past
+ *   its watch, a line that isn't live (its task Done with its measure read or none, or Dropped, or
+ *   its title cleared) rests with the step it last read, until Check now or a new link reads it.
  * - Evidence, one rule: a move is evidence only from a base, a reading seen whole since the lane
  *   last came back. The lane comes back (resumedAt) with any read whose copy can't show the lane ran
  *   within the last day (copy.ts laneStopped): its first run after it stopped for more than a day
@@ -60,8 +63,8 @@ import {
  *   needs only its pull; a merged one its merge commit's checks while due and a compare with that
  *   commit that said here or not yet. Code last compared with another commit isn't seen whole, even
  *   when nothing asks for the new commit's compare (code not here, past the line's watch), so a
- *   gap's rollout or rollback is never read as a base that way. Code last seen here is compared
- *   with each commit, so after a gap it is seen whole again and its moves write rows.
+ *   gap's rollout or rollback is never read as a base that way. Code last seen here on a live line
+ *   is compared with each commit, so after a gap it is seen whole again and its moves write rows.
  *   - A pull request's rows need its own reading to be a base: until it is seen whole (for the
  *     first time, or for the first time since the gap) its readings write none, however many runs
  *     that takes (a read that failed, was cut short or was left, or a compare that couldn't say,
@@ -93,15 +96,16 @@ import {
  *   commit checks until they settle, and where its code is (a compare once for each commit this
  *   copy counts) for 90 days after the merge, or for 30 days from the latest time the task went On
  *   for users for code here on a task On for users (read every third run), and for code last seen
- *   here whatever its age (past its watch, at the daily look). A pull request GitHub can't find is
- *   tried once a day for 30 days, then left until Check now or a new link reads it.
+ *   here whatever its age while the line is live (past its watch, at the daily look). A pull request
+ *   GitHub can't find is tried once a day for 30 days, then left until Check now or a new link reads
+ *   it.
  * - A measure's check that isn't due moves to look from On for users, once, in the same write as the
  *   on_for_users row, and only ever later.
  * - A pull request's title (and its stamp) is cleared 30 days after access to it ends or GitHub
  *   stops finding it, or at once when the brand that read it no longer works under the task's
  *   organisation. A line with nothing more to read on GitHub still looks at access once a day while
- *   it keeps a title, with no GitHub call unless this copy counted a commit its code last seen here
- *   wasn't compared with.
+ *   it keeps a title, with no GitHub call unless the line is live and this copy counted a commit its
+ *   code last seen here wasn't compared with.
  */
 
 const MINUTE = 60_000;
@@ -120,7 +124,7 @@ export const DELIVERY_CADENCE = {
   everyThirdRunMs: 25 * MINUTE,
   /** A merged pull request's merge commit checks are read until they settle, at most this long. */
   mergeChecksMs: DAY,
-  /** Own repo: waiting for this copy, or for a switch, at most this long after the merge (code last seen here is compared with each new commit whatever its age). */
+  /** Own repo: waiting for this copy, or for a switch, at most this long after the merge (code last seen here on a live line is compared with each new commit whatever its age). */
   waitHereMs: 90 * DAY,
   /** On for users: watched for a switch going off or the code leaving, this long, with a compare for each new commit. */
   onWatchMs: 30 * DAY,
@@ -350,19 +354,29 @@ function freeStepOf(links: readonly PrLink[], prs: readonly DeliveryPr[], switch
 }
 
 /**
- * What the line watches, from a task's line: its step and the latest time it went On for users. A
- * run's reads are planned from the task as stored, by the lane and the line alike.
+ * What the line watches, from a task's line: its step, the latest time it went On for users, and
+ * whether the task is open (workTaskOpen: not Done or Dropped, or Done with its measure's check to
+ * come). A run's reads are planned from the task as stored, by the lane and the line alike.
  */
 export interface LineWatch {
   step: DeliveryStep | null;
   lastOnAt: string | null;
+  open: boolean;
 }
 
 /** The watch of the task's line as stored. */
-export function watchOf(task: Pick<LineTask, "delivery">): LineWatch {
+export function watchOf(task: Pick<LineTask, "delivery" | "status" | "check">): LineWatch {
   const d = task.delivery ?? null;
-  return { step: d?.step ?? null, lastOnAt: d?.lastOnAt ?? d?.onForUsersAt ?? null };
+  return { step: d?.step ?? null, lastOnAt: d?.lastOnAt ?? d?.onForUsersAt ?? null, open: workTaskOpen(task) };
 }
+
+/**
+ * Whether a line past its watch is still live, so code last seen here is compared with each commit
+ * this copy counts: its task is open, and it keeps the pull request's title (access to it hasn't
+ * been gone 30 days). A finished task's line, or one that can't be read any more, rests with the
+ * step it last read, until Check now or a new link reads it.
+ */
+const live = (pr: Pick<DeliveryPr, "title">, watch: LineWatch): boolean => watch.open && pr.title !== null;
 
 /**
  * Whether a merged pull request is within its watch: code here on a task On for users for 30 days
@@ -382,17 +396,18 @@ function inWatch(pr: Pick<DeliveryPr, "mergedAt" | "here">, watch: LineWatch, no
 /**
  * Whether to compare a merged pull request in this copy's own repo with this copy's commit: until a
  * compare said where its code is for each commit this copy counts, while the line watches it
- * (inWatch), and whatever its age for code last seen here. In this copy and On for users hold only
- * for the commit this copy runs, so code last seen here always waits on that compare: a hold always
- * ends, a line past its watch never says In this copy for a commit no compare placed the code in,
- * and after a gap it is seen whole again. Code not here past its watch waits no longer. A compare
- * that couldn't say for this commit (a merge commit or commit GitHub doesn't know, a refusal, an
- * answer that couldn't be read) is asked again once its wait is over (hereAfter), and at once by
- * Check now.
+ * (inWatch), and past that for code last seen here while the line is live (its task open and its
+ * title kept). In this copy and On for users hold only for the commit this copy runs, so code last
+ * seen here on a live line always waits on that compare: a hold always ends, a live line past its
+ * watch never says In this copy for a commit no compare placed the code in, and after a gap it is
+ * seen whole again. Code not here past its watch waits no longer, nor does a finished line, nor one
+ * that can't be read any more. A compare that couldn't say for this commit (a merge commit or commit
+ * GitHub doesn't know, a refusal, an answer that couldn't be read) is asked again once its wait is
+ * over (hereAfter). Check now asks either at once.
  */
 export function compareDue(
   link: Pick<PrLink, "provider" | "repo">,
-  pr: Pick<DeliveryPr, "state" | "mergeCommit" | "mergedAt" | "here">,
+  pr: Pick<DeliveryPr, "state" | "mergeCommit" | "mergedAt" | "here" | "title">,
   copy: Pick<LineCopy, "commit" | "ownRepo">,
   now: Date,
   watch: LineWatch,
@@ -404,7 +419,7 @@ export function compareDue(
   if (h && !h.why && h.comparedWith === copy.commit) return null;
   // Tried with this commit and it couldn't say: not again until its wait is over, unless Check now asks.
   if (h?.why && h.triedWith === copy.commit && !opts.checkNow && (h.retryAt ?? "") > now.toISOString()) return null;
-  if (h?.state !== "here" && !inWatch(pr, watch, now)) return null;
+  if (!inWatch(pr, watch, now) && (h?.state !== "here" || (!opts.checkNow && !live(pr, watch)))) return null;
   return { base: pr.mergeCommit, head: copy.commit };
 }
 
@@ -653,12 +668,12 @@ function wantedNextAt(link: PrLink, pr: DeliveryPr | undefined, watch: LineWatch
     const slow = watch.step === "on_for_users" || pr.here?.why === "commit_unknown";
     return iso(t + (slow ? DELIVERY_CADENCE.everyThirdRunMs : DELIVERY_CADENCE.everyRunMs));
   }
-  // Past its watch, code last seen here waits on a compare with each commit this copy counts: the
-  // next run while one is due, or when a compare that couldn't say is asked again. A commit counted
-  // later is compared at the line's daily look.
+  // Past its watch, code last seen here on a live line waits on a compare with each commit this
+  // copy counts: the next run while one is due, or when a compare that couldn't say is asked again.
+  // A commit counted later is compared at the line's daily look.
   if (compareDue(link, pr, copy, now, watch)) return iso(t + DELIVERY_CADENCE.everyRunMs);
   const h = pr.here;
-  if (h?.state === "here" && h.why && h.triedWith === copy.commit && h.retryAt) return h.retryAt;
+  if (h?.state === "here" && live(pr, watch) && h.why && h.triedWith === copy.commit && h.retryAt) return h.retryAt;
   return null;
 }
 
@@ -793,7 +808,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
 
   const delivery: WorkDelivery = { prs, switches, onForUsersAt, onForUsersObserved, offForUsersAt, forSomeBrands, step, lastOnAt };
   // What the next run watches: this run's line.
-  const watch: LineWatch = { step, lastOnAt };
+  const watch: LineWatch = { step, lastOnAt, open: workTaskOpen(task) };
   // A task Done or Dropped more than 30 days ago: an open pull request or a draft left on it is read once a day.
   const closedAt = task.closedAt ? Date.parse(task.closedAt) : NaN;
   const finished = isClosedStatus(task.status) && Number.isFinite(closedAt) && now.getTime() - closedAt > DELIVERY_CADENCE.finishedOpenMs;

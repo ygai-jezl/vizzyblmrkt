@@ -19,7 +19,9 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  * (c) With no gap at all, every move read against a state read whole writes its row, and a row,
  *     On for users kept as observed or a moved check comes only from a state read whole: never from
  *     a first reading, or one read only in part.
- * Truth: the line never says In this copy or On for users for code not in the commit this copy runs.
+ * Truth: the line never says In this copy or On for users for code not in the commit this copy runs,
+ *     while it is live: past its watch, a line whose task is finished (Done with its measure read or
+ *     none) or whose title was cleared rests with the step it last read (ADR-0038, Gaps we accept).
  *
  * The world runs through the pure layer, as the lane would: observeCopy records this copy on a lane
  * run with the switches the due task names (or doesn't, for a run whose copy write failed), its
@@ -79,9 +81,10 @@ import { checksDue, compareDue, nextDelivery, pullDue, readsFit, watchOf, type L
  *   the line's constants: a read that met no fault compares a merged pull request with the commit
  *   the oracle counts unless a compare with it said already, or one with it couldn't say and its
  *   wait (an hour, then a day while it can't say for that commit) isn't over, which Check now
- *   doesn't wait for, and only while where its code is, is watched (90 days after the merge, or
- *   whatever its age for code the last compare that said placed here); asked when not due fails
- *   too. Such a read has a merged pull request's merge checks as the world has them at its first
+ *   doesn't wait for, and only while where its code is, is watched (90 days after the merge, or 30
+ *   days from the latest time the task went On for users for code here, and past that, for code
+ *   the last compare that said placed here, while the task is open and the line keeps its title, or
+ *   for Check now); asked when not due fails too. Such a read has a merged pull request's merge checks as the world has them at its first
  *   merged reading and within the day of the merge. Every write's next read comes within a minute
  *   for an open pull request or a draft after a read that met no fault (a day on a task Done more
  *   than 30 days ago, or after a fault), and within a day for a closed one or a merged one still
@@ -195,11 +198,14 @@ const DAY = 24 * HOUR;
 /**
  * The oracle's own reading of ADR-0038's clocks, never the line's constants: a switch name no task
  * asked about for 30 days leaves this copy; where a merged pull request's code is, is watched 90 days
- * after the merge (and whatever its age for code last placed here); merge checks are read for a day;
- * a compare that couldn't say is asked again an hour on, then once a day for the same commit.
+ * after the merge, or 30 days from the latest time the task went On for users for code here (and
+ * past that, for code last placed here, while the task is open and the line keeps its title); merge
+ * checks are read for a day; a compare that couldn't say is asked again an hour on, then once a day
+ * for the same commit.
  */
 const NAME_KEEP_MS = 30 * DAY;
 const WATCH_MS = 90 * DAY;
+const ON_WATCH_MS = 30 * DAY;
 const MERGE_CHECKS_MS = DAY;
 const FINISHED_MS = 30 * DAY;
 const RUN_MS = 10 * MIN;
@@ -664,7 +670,7 @@ function checksOf(state: "running" | "passing") {
 const linkedOf = (w: World, fam: Family) => w.order.filter((i) => i < fam.prs);
 const linksOf = (w: World, fam: Family): TypedLink[] => [...linkedOf(w, fam).map((i) => PRS[i]!), ...w.named.map((name): TypedLink => ({ kind: "switch", name }))];
 
-const EMPTY_PR = { state: null, headSha: null, mergeCommit: null, mergedAt: null, checks: null, here: null } as const;
+const EMPTY_PR = { state: null, headSha: null, mergeCommit: null, mergedAt: null, checks: null, here: null, title: null } as const;
 
 const UNSAID_ANSWER: Partial<Record<Kind, CompareHere>> = {
   unknown: { state: "unknown", why: "commit_not_on_github" },
@@ -805,7 +811,7 @@ function readsFor(
       continue;
     }
     const out: PrFetch = {};
-    let pr: Pick<DeliveryPr, "state" | "headSha" | "mergeCommit" | "mergedAt" | "checks" | "here"> = prev ?? EMPTY_PR;
+    let pr: Pick<DeliveryPr, "state" | "headSha" | "mergeCommit" | "mergedAt" | "checks" | "here" | "title"> = prev ?? EMPTY_PR;
     if (needPull) {
       const v = pullOf(w, i);
       if (etags && prev?.etag.pr && prev.state === v.state && prev.headSha === v.headSha && prev.mergeCommit === v.mergeCommit) {
@@ -813,7 +819,7 @@ function readsFor(
         notModified = true;
       } else {
         out.pull = { value: v, etag: `W/"p${i}"` };
-        pr = { ...pr, state: v.state, headSha: v.headSha, mergeCommit: v.mergeCommit, mergedAt: v.mergedAt };
+        pr = { ...pr, state: v.state, headSha: v.headSha, mergeCommit: v.mergeCommit, mergedAt: v.mergedAt, title: v.title };
       }
       saw[i]!.push("state");
     }
@@ -1015,6 +1021,8 @@ interface State {
    * was read, else none. A person's edit to them moves the step with no move in the world.
    */
   namedAt: readonly string[];
+  /** The latest time the line went On for users, by the oracle's own record of its steps. */
+  onAt: number | null;
   /** A pause just under BASELINE_GAP_MS came and no gap since: the lane is still running. */
   pausedUnder: boolean;
   /** inGap from a gap until the first lane run that records this copy (the lane is back). */
@@ -1089,6 +1097,7 @@ function initial(world: World, check: WorkCheck | null): State {
     prevBlind: false,
     viewP: {},
     namedAt: [],
+    onAt: null,
     pausedUnder: false,
     phase: "normal",
     epoch: 0,
@@ -1237,6 +1246,8 @@ const COVERS = [
   "Check now served by an instance still on the build before",
   "a write left for the next run while this read can't say how a switch the task names stands",
   "On for users reached by an edit to the task's switch links",
+  "code last placed here left uncompared with a new commit past the watch of a line that isn't live",
+  "a line past its watch that isn't live, resting with the step it last read",
 ] as const;
 type Cover = (typeof COVERS)[number];
 const cover = new Map<Cover, number>();
@@ -1264,6 +1275,20 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
   const newlyObserved = !prevD?.onForUsersObserved && nextD?.onForUsersObserved === true;
   /** The task names the switches the line was last written with: no switch link was added, fixed or taken off since. */
   const sameNamed = s.namedAt.length === s.world.named.length && s.world.named.every((n) => s.namedAt.includes(n));
+  /**
+   * Where a merged pull request's code is, as the line watches it from the task as stored, by the
+   * oracle's own clocks: within its watch (90 days after the merge, or 30 days from the latest time
+   * the task went On for users for code here), and past it for code last placed here only while the
+   * line is live (the task open: not Done, or Done with its measure's check to come; and its title
+   * kept), or for Check now. A line past its watch that isn't live rests with the step it last read.
+   */
+  const taskOpen = s.world.status !== "done" || task.check?.setBy === "measure";
+  const watchOfPr = (i: number, mergedAt: number): { inWatch: boolean; watched: boolean } => {
+    const placedHere = s.lastSaid[i] === "here";
+    const inWatch = placedHere && stepWas === "on_for_users" ? s.onAt !== null && now - s.onAt < ON_WATCH_MS : now - mergedAt <= WATCH_MS;
+    const title = prOf(prevD, i)?.title ?? null;
+    return { inWatch, watched: inWatch || (placedHere && (checkNow || (taskOpen && title !== null))) };
+  };
   /** Read whole since the lane last came back, before this read: the oracle's base. */
   const clean = (i: number) => i >= 0 && s.lastClean[i] === s.epoch && prOf(prevD, i) !== undefined;
   if (linked.some((i) => s.world.prs[i]!.state === "draft")) reach("a draft on the line");
@@ -1412,6 +1437,11 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
       const p = readWorld.prs[i]!;
       if (p.state === "closed") return false;
       if (p.state === "merged" && commitHas(readWorld, view.commit, i)) return false;
+      if (p.state === "merged" && p.mergedAt !== null && s.lastSaid[i] === "here" && !watchOfPr(i, p.mergedAt).watched) {
+        // ADR-0038's Gaps we accept: a finished line, or one that can't be read any more, past its watch.
+        reach("a line past its watch that isn't live, resting with the step it last read");
+        return false;
+      }
       return !after.waited[i] && !(after.unsaid[i] && after.compared[i] === counted);
     });
     if (stale.length) {
@@ -1468,8 +1498,8 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
   // A compare, by the oracle's own rule and never compareDue's: a read that met no fault compares a
   // merged pull request with the commit this copy counts unless a compare with that commit said
   // already, or one with it couldn't say and its wait (an hour, then a day) isn't over, which Check
-  // now doesn't wait for; and only while where its code is, is watched: 90 days after the merge, or
-  // whatever its age for code the last compare that said placed here.
+  // now doesn't wait for; and only while where its code is, is watched (watchOfPr): within the line's
+  // watch, or past it for code the last compare that said placed here while the line is live.
   if (full) {
     const counted = COMMITS.indexOf(view.commit);
     for (const i of linked) {
@@ -1477,11 +1507,12 @@ function checkRead(s: State, r: ReadCtx): Problem[] {
       if (p.state !== "merged" || p.mergedAt === null || after.waited[i]) continue;
       const saidAlready = s.saidWith[i] === counted;
       const waits = s.tried[i] === counted && s.retryAt[i] !== null && s.retryAt[i]! > now && !checkNow;
-      const watched = s.lastSaid[i] === "here" || now - p.mergedAt <= WATCH_MS;
+      const { inWatch, watched } = watchOfPr(i, p.mergedAt);
       const due = !saidAlready && !waits && watched;
+      if (!saidAlready && !waits && !watched && s.lastSaid[i] === "here") reach("code last placed here left uncompared with a new commit past the watch of a line that isn't live");
       if (due && s.tried[i] === counted) reach("a compare that couldn't say asked again for the same commit once its wait is over");
       if (!saidAlready && waits && watched) reach("a compare that couldn't say left until its wait is over");
-      if (due && s.lastSaid[i] === "here" && now - p.mergedAt > WATCH_MS) reach("code last placed here compared with a new commit past the line's watch");
+      if (due && s.lastSaid[i] === "here" && !inWatch) reach("code last placed here compared with a new commit past the line's watch");
       const where = `#${NUMS[i]}, this copy counts ${commitName(view.commit)}, last said with ${s.saidWith[i] === null ? "none" : COMMIT_NAMES[s.saidWith[i]!]}, last couldn't say with ${s.tried[i] === null ? "none" : `${COMMIT_NAMES[s.tried[i]!]} (asked again ${iso(s.retryAt[i]!)})`}, merged ${Math.round((now - p.mergedAt) / DAY)} days ago${s.lastSaid[i] === "here" ? ", code last placed here" : ""}`;
       if (due && !after.askedCompare[i]) fail("compare", "a compare due by the oracle's own rule wasn't asked, after a read that met no fault", where);
       if (!due && after.askedCompare[i]) fail("compare", "a compare asked that the oracle's own rule says isn't due", where);
@@ -1839,6 +1870,7 @@ function readWrite(
     prevBlind: rc.blind,
     viewP,
     namedAt,
+    onAt: (out.delivery?.step ?? null) === "on_for_users" && (task.delivery?.step ?? null) !== "on_for_users" ? now : s.onAt,
   };
 }
 
@@ -2204,6 +2236,8 @@ const WATCH_SETUPS: Setup[] = [
   { name: "#118 On for users observed, S1 on, S2 off and may be named, a month may pass", family: { ...one([S1], [], [S2]), months: true }, world: world([open()], [true], { [S1]: true, [S2]: false }, [[]], { named: [S1] }), events: [RUN, { t: "merge", pr: 0, checks: "passing" }, { t: "deploy" }, RUN, RUN], depth: 5, maxGaps: 1, faults: ONE_FAULT },
   { name: "#118 On for users observed (C2, C1 without it) a month ago, S1 on, S2 off and may be named", family: one([S1], [], [S2]), world: world([open()], [true], { [S1]: true, [S2]: false }, [[]], { named: [S1] }), events: ON_THEN_MONTH, depth: 5, maxGaps: 1, faults: ONE_FAULT },
   { name: "#118 On for users observed (C2) a month ago, rolled back to C1 without it during a gap, the lane back, S1 on, S2 off and may be named", family: one([S1], [], [S2]), world: world([open()], [true], { [S1]: true, [S2]: false }, [[]], { named: [S1] }), events: [...ON_THEN_MONTH, { t: "gap" }, { t: "rollback" }, RUN], depth: 4, maxGaps: 1, faults: ONE_FAULT },
+  // A finished line past its watch rests: the task Done with no measure's check to come, unless it is reopened.
+  { name: "#118 On for users observed (C2, C1 without it) a month ago, its task Done with nothing left to measure, S1 on", family: { ...one([S1]), status: true }, world: world([open()], [true], { [S1]: true }, [[]]), check: null, events: ON_THEN_MONTH, depth: 5, maxGaps: 1, faults: ONE_FAULT },
 ];
 
 // ---------------------------------------------------------------- enumeration

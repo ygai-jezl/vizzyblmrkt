@@ -64,8 +64,10 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    - **In this copy:** a GitHub compare of the merge commit with the commit this copy runs, and
      only that commit: once this copy counts another, the step holds where it was (or at Merged)
      until a compare with the new one answers. Code last seen here waits on that compare whatever
-     the pull request's age, so a hold always ends, and a line resting at In this copy or On for
-     users never says so for a commit no compare placed the code in.
+     the pull request's age while the line is live (its task open, as `workTaskOpen` says, and its
+     title kept), so a hold always ends, and a live line resting at In this copy or On for users
+     never says so for a commit no compare placed the code in. A line past its watch that isn't
+     live rests with the step it last read (Gaps we accept).
    - **On for users:** the code is in this copy, and every switch the task names is a real switch
      here and is on. A pull request with no switch link counts as none, so it is On for users once
      the code is here. A switch held for some brands reads On for users, for brands that have it.
@@ -112,7 +114,8 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    compare once for each new commit this copy runs) is read while the line watches it: for 90 days
    after the merge while it waits for this copy or a switch, for 30 days from the latest time the
    task went On for users (read every third run), and for code last seen here whatever its age
-   (past its watch, at the line's daily look). Reads and due times are planned from one watch (`watchOf`). Every read sends its ETag,
+   while the line is live: its task open (not Done with its measure read or none, nor Dropped) and
+   its title kept (past its watch, at the line's daily look). Reads and due times are planned from one watch (`watchOf`). Every read sends its ETag,
    so an unchanged answer costs no rate limit. **Check now** (`POST /api/admin/work/delivery`) reads
    one task within 8 seconds, once a minute per task and 30 times an hour per organisation, and is
    refused with no GitHub call while GitHub has asked to slow down. The lane logs `open=` so we can
@@ -165,8 +168,9 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
    runs that said here or not yet), or there was nothing to ask, and where its code is was said for
    that commit. Code last compared with another commit isn't seen whole, even when nothing asks for
    the new commit's compare (code not here, past the line's watch, decision 3), so a rollout or
-   rollback during a gap is never read as a base that way. Code last seen here is compared with each
-   commit whatever its age, so after a gap it is seen whole again and its moves write rows. The lane comes back with any read whose copy can't show the lane
+   rollback during a gap is never read as a base that way. Code last seen here on a live line is
+   compared with each commit whatever its age, so after a gap it is seen whole again and its moves
+   write rows. The lane comes back with any read whose copy can't show the lane
    ran within the last day: its first run after it stopped for more than a day (the switch off, or
    a rollback), a read with no copy document at all (the first run ever, a document lost,
    unreadable or under another backend's id, or a copy read that failed), and a Check now or a run
@@ -231,8 +235,9 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
     `permission`) or GitHub stops finding it (`not_found`), or at once when the brand that read it
     no longer works under the task's organisation. A line with nothing more to read on GitHub
     (merged and settled, or past its watch) still looks at access once a day while it keeps a
-    title, from what YouGrow keeps and with no GitHub call (unless this copy counted a commit its
-    code last seen here wasn't compared with, decision 3), and stops once no title is kept. A closed
+    title, from what YouGrow keeps and with no GitHub call (unless the line is live and this copy
+    counted a commit its code last seen here wasn't compared with, decision 3), and stops once no
+    title is kept: a line past its watch compares nothing once its title is cleared. A closed
     pull request is read on GitHub once a day while it keeps a title (decision 1). A description is read only for its `Work task:`
     line, then dropped; an author, comments or code are never read.
 
@@ -250,10 +255,11 @@ copy's own repo, with the build's repo as the fallback.
 
 - A line runs up to about 20 minutes behind (10 minute runs plus two readings) while its
   organisation's due reads fit its 10 a run. Each counted commit makes every own repo line in its
-  watch due for its own compare, and every line whose code was last seen here, whatever its age,
-  at its next daily look, so after a rollout an organisation with more such lines catches up 10 a
-  run, its open pull requests in the same queue: about a run for each 10 of them, hours for a few
-  hundred. A dev copy that rolls out on every merge keeps a busy organisation behind through
+  watch due for its own compare, and every live line whose code was last seen here, whatever its
+  age, at its next daily look, so after a rollout an organisation with more such lines catches up
+  10 a run, its open pull requests in the same queue: about a run for each 10 of them, hours for a
+  few hundred. Only open tasks' lines are compared past their watch, so those lines grow with the
+  organisation's open work, not with every pull request it ever merged. A dev copy that rolls out on every merge keeps a busy organisation behind through
   the day. One compare of the copy's old commit with its new one, carried to every pull request
   seen here in the old one, would make that one call; it is a later piece. Each copy polls on its
   own, so a dev copy and a live copy each spend their own GitHub calls.
@@ -263,6 +269,12 @@ copy's own repo, with the build's repo as the fallback.
   daily look, so for up to a day after a rollout or rollback it may still say In this copy or On
   for users for the commit before, unless Check now reads it. A line whose title was cleared has
   no look, and keeps its step.
+- A line past its watch that isn't live, because its task is Done with its measure read (or none)
+  or Dropped, or its title was cleared 30 days after access ended, compares no new commit: it rests
+  with the step it last read, so after a later rollback it may still say In this copy or On for
+  users for code this copy no longer runs. The task page says when it last read GitHub, and Check
+  now, a reopened task or a new link compares it again. This keeps the lane's compares to the
+  lines someone still acts on.
 - A closed pull request is read with every read of its task and once a day on its own while it
   keeps a title, each read with its ETag and counted in its organisation's 10 a run, so a task that
   replaced one pull request with another reads both. A reopen shows at the next read, within a

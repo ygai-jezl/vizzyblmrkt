@@ -79,7 +79,8 @@ export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs,
     if (!r.ok) return refused(r.status, r.error);
     const u = r.value.update;
     const words = r.value.drafted ? `Drafted the ${longMonth(u.month)} update with ${u.numbers.length} numbers YouGrow filled.` : `Started the ${longMonth(u.month)} update with ${u.numbers.length} numbers; add the words on its page.`;
-    return saved(u, `${words} It's a draft: an admin checks it and sends it from its page.`, "created");
+    // The words count under raise_write where draftUpdate saves them, so the canvas counts none of its own.
+    return saved(u, `${words} It's a draft: an admin checks it and sends it from its page.`, "none");
   }
 
   if (req.baseVersion === undefined) return refused(400, "invalid_input", ["baseVersion: read the update first"]);

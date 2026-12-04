@@ -2,6 +2,8 @@ import { z } from "zod";
 import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
 import { TEXT_MODEL } from "@/lib/agents/modelConfig";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
+import { countMade } from "@/lib/loops/count";
+import { learnedFor } from "@/lib/loops/read";
 import { aiUsage, countAction } from "@/lib/plans/meter";
 import { metricReader, type MetricDeps } from "@/lib/raise/docs/metrics";
 import { lastFullMonth } from "@/lib/raise/docs/text";
@@ -131,12 +133,17 @@ export async function draftUpdate(ctx: TenantContext, input: UpdateDraftInput, d
   }
 
   const text: UpdateText = words?.text ?? { title: fallbackTitle, intro: "", wins: [], hard: [], help: [] };
+  // What made the words (LOOPS_ENABLED, learning loops step 5): raise_write, by Vizzy when the chat
+  // asked. Nothing learns for updates yet, so reading after the call changes no prompt.
+  const made = words ? (await learnedFor(ctx, "raise_write", { promptId: UPDATE_DRAFT_PROMPT.id, ...(input.by === "vizzy" ? { by: "vizzy" as const } : {}) }, { now })).stamp : null;
   const saved = await createUpdate(
     ctx,
     { ...text, month, numbers, ...(words ? { made: { promptId: UPDATE_DRAFT_PROMPT.id, version: UPDATE_DRAFT_PROMPT.version, model: TEXT_MODEL } } : {}), by: words ? "vizzy" : input.by },
     deps,
   );
   if (!saved.ok) return saved;
+  // Counted made once, as the update is saved with the model's words.
+  if (made) await countMade(ctx, "raise_write", made, { type: "raise_update", db: deps.db, now });
   // AI credits: a draft saved with the model's words counts once; numbers alone cost nothing.
   if (words) await countAction(ctx, "update_draft", 1, { db: deps.db, now: () => now });
   return { ok: true, value: { update: saved.value, drafted: Boolean(words), dropped: words?.dropped ?? 0 } };

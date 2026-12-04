@@ -1276,7 +1276,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "brand_map",
     name: "Brand map",
-    description: "The brand's names and subjects, groups and buying situations that every article is written from, with its pages, runs and embeddings.",
+    description: "The brand's names and subjects, groups and buying situations that every article is written from, with its pages and runs. Their meaning is kept in brand search (search_index).",
     place: "content",
     status: "built",
     madeBy: ["brand_map_research", "situations", "situation_questions", "canvas.brand_map", "blog_research", "autopilot_research", "judge", "competitor_topics"],
@@ -1291,9 +1291,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
       regional("brand_map_situations"),
       regional("brand_map_runs"),
       side("brand_map_groups", "src/lib/tenant/brandMapRecords.ts", { note: "paged reads of every record kind" }),
-      side("brand_map_vectors", "src/lib/tenant/brandMapVectors.ts", {
-        note: "until retired: subjects and situations move to brand search (search_index), SEARCH_OLD_VECTORS_RETIRED_ENABLED stops its writes and scripts/retire-old-vectors.ts empties it (ADR-0025)",
-      }),
+      {
+        collection: "search_docs",
+        db: "search",
+        definedIn: "src/lib/tenant/searchIndex.ts",
+        path: "brands/{tenantId}/search_docs",
+        note: "each subject's and buying situation's meaning, with its status, for every brand while SEARCH_FAMILY_INDEX_ENABLED is on; brand_map_vectors is gone (ADR-0025, ADR-0040)",
+      },
     ],
     links: [
       { to: "brand_question", via: "subject and situation ids", many: true },
@@ -1472,9 +1476,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
         db: "search",
         definedIn: "src/lib/tenant/searchIndex.ts",
         path: "brands/{tenantId}/search_docs",
-        note: "kept notes and the questions asked of the team, with their statuses, never a note that may name a customer (ADR-0025)",
+        note: "kept notes and the questions asked of the team, with their statuses, never a note that may name a customer (ADR-0025, ADR-0040)",
       },
-      side("brand_map_vectors", "src/lib/tenant/brandMapVectors.ts", { note: "each note's and question's embedding, until retired (ADR-0025)" }),
     ],
     links: [{ to: "content_plan", via: "the articles it informed", many: true }],
     events: [],

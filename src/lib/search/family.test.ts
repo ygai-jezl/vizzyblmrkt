@@ -6,7 +6,7 @@ import { CANDIDATE_MIN_SIM, DUP_NOTE_SIM, DUP_QUESTION_SIM } from "@/lib/content
 import { MIN_SIM } from "@/lib/competitors/planning";
 import { COVERED_SIM } from "@/lib/competitors/planningApi";
 import { articleIdOfRef, competitorArticleRef, competitorArticleSource, noteIdOfQuestionRef, noteQuestionRef, noteSearchSources } from "./family";
-import { isSearchCompetitorReadsEnabled, isSearchFamilyIndexEnabled, isSearchNoteReadsEnabled, isSearchSubjectReadsEnabled } from "./flags";
+import { isSearchFamilyIndexEnabled } from "./flags";
 
 // The brand map family's refs, cut-offs and switches (ADR-0025).
 afterEach(() => vi.unstubAllEnvs());
@@ -71,21 +71,12 @@ describe("cut-offs", () => {
 });
 
 describe("switches", () => {
-  it("need what they say they need: the family the index, the subject reads the family", () => {
+  it("need what they say they need: the family the index", () => {
     vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
-    vi.stubEnv("SEARCH_SUBJECT_READS_ENABLED", "true");
     expect(isSearchFamilyIndexEnabled()).toBe(false);
-    expect(isSearchSubjectReadsEnabled()).toBe(false);
     vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
     expect(isSearchFamilyIndexEnabled()).toBe(true);
-    expect(isSearchSubjectReadsEnabled()).toBe(true);
-    vi.stubEnv("SEARCH_NOTE_READS_ENABLED", "true");
-    expect(isSearchNoteReadsEnabled()).toBe(true);
-    vi.stubEnv("SEARCH_COMPETITOR_READS_ENABLED", "true");
-    expect(isSearchCompetitorReadsEnabled()).toBe(true);
     vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "false");
-    expect(isSearchSubjectReadsEnabled()).toBe(false);
-    expect(isSearchNoteReadsEnabled()).toBe(false);
-    expect(isSearchCompetitorReadsEnabled()).toBe(false);
+    expect(isSearchFamilyIndexEnabled()).toBe(false);
   });
 });

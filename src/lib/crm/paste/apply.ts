@@ -241,8 +241,10 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
     fieldsNotSaved: outcomes.filter((o) => o.fieldsNotSaved).length,
   };
   // Version 2 (piece E): everyone on the card of the list's kind joins the list at its stage, those
-  // already here too, through the entries' one writer. Safe to repeat; never adds consent.
-  if (parsed.data.v === 2) {
+  // already here too, through the entries' one writer. Safe to repeat; never adds consent. With
+  // LISTS_ENABLED off since the card was made, the rows are still added, to no list.
+  const { isListsEnabled } = await import("@/lib/lists/flags");
+  if (parsed.data.v === 2 && isListsEnabled()) {
     const target = parsed.data.list;
     const { readableList } = await import("@/lib/lists/definitions");
     const list = await readableList(ctx, target.listId, deps.db).catch(() => null);

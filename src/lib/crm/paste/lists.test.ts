@@ -75,6 +75,17 @@ describe("Paste a list into a list", () => {
     expect(await readPaste(admin, { text: DONE_WHEN_TSV, source: "x", from: "box", list: { listId: list.key, stage: null } }, { db, nowMs: T0 })).toEqual({ ok: false, error: "list_not_found" });
   });
 
+  it("adds a version 2 card's people but nobody to the list once lists are switched off", async () => {
+    const { db, list } = await world();
+    const r = await readPaste(admin, { text: DONE_WHEN_TSV, source: "A conference sheet", from: "box", list: { listId: list.key, stage: null } }, { db, nowMs: T0 });
+    if (!r.ok || r.outcome !== "ready") throw new Error("setup");
+    vi.stubEnv("LISTS_ENABLED", "false");
+    const added = await addPasteBatch(admin, r.batch.id, r.batch.rev, { db, nowMs: T0 + 60_000 });
+    expect(added).toMatchObject({ ok: true, added: { people: 10 } });
+    expect((added as { list?: unknown }).list).toBeUndefined();
+    expect(await forTenant(admin, db).listEntries.count()).toBe(0);
+  });
+
   it("still reads and adds a version 1 card, with no list", async () => {
     const { db } = await world();
     const r = await readPaste(admin, { text: DONE_WHEN_TSV, source: "Our advisers' sheet", from: "box" }, { db, nowMs: T0 });

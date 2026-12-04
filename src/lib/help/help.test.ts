@@ -1803,6 +1803,10 @@ describe("The weekly retro (LOOPS_RETRO_ENABLED)", () => {
     const vizzy = section(text, "Ask Vizzy");
     expect(vizzy).toContain("without giving it");
     expect(vizzy).toContain("Vizzy across brands: not read yet.");
+    // Vizzy's own week in your brand is read only while its weekly counts are on.
+    const ownWeek = "In your own brand the retro reads how Vizzy did that week";
+    expect(section(md("weekly-retro", { vizzyTrace: true }), "Ask Vizzy")).toContain(ownWeek);
+    expect(section(md("weekly-retro", { vizzyTrace: false }), "Ask Vizzy")).not.toContain(ownWeek);
     expect(section(text, "What it keeps")).toContain("Never titles, descriptions, authors, file paths, commit ids or code.");
   });
 

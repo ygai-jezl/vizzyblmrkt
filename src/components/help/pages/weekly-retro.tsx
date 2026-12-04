@@ -1,7 +1,9 @@
 import { H1, H2, Lead, Note, P, UL } from "@/components/developers/Doc";
+import { isVizzyTraceEnabled } from "@/lib/agents/flags";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { RETRO_CARD_COPY, RETRO_COPY, RETRO_PANEL_COPY, RETRO_RUNG_WORDS } from "@/lib/loops/retro/words";
+import type { HelpBodyProps } from "@/lib/help/pages";
 import { REVIEW_SECTIONS } from "@/lib/review/summary";
 import { DECLINE_WHY_LABEL } from "@/lib/work/screenWords";
 import { NOT_NOW_DAYS } from "@/lib/work/suggestion";
@@ -17,9 +19,11 @@ import { NOT_NOW_DAYS } from "@/lib/work/suggestion";
  * delivery line and never as code; Vizzy, which reads it in the brand it writes into with no count
  * across brands, and "Vizzy across brands: not read yet"; what it keeps; and its messages, which
  * help.test.ts checks are the app's. Made up businesses only: a software team's copy (Acme) and a
- * bakery's own (Hearth Bakery). Served and listed only while the switch is on.
+ * bakery's own (Hearth Bakery). Served and listed only while the switch is on. The line on Vizzy's
+ * own week in your brand shows only while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED,
+ * `vizzyTrace`), since the retro reads that week only then.
  */
-export default function WeeklyRetroHelp() {
+export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled() }: HelpBodyProps = {}) {
   const reasons = Object.values(DECLINE_WHY_LABEL);
   const rule = LOOP_RULES;
   return (
@@ -179,7 +183,7 @@ export default function WeeklyRetroHelp() {
         it: those counts stay in the Loops section. Vizzy only reads: you add, edit or dismiss each suggestion in Review.
       </P>
       <UL>
-        <li>In your own brand the retro reads how Vizzy did that week: its chat turns, its versions and the tools that replied with an error.</li>
+        {vizzyTrace ? <li>In your own brand the retro reads how Vizzy did that week: its chat turns, its versions and the tools that replied with an error.</li> : null}
         <li>{RETRO_COPY.vizzyFleet}</li>
       </UL>
 

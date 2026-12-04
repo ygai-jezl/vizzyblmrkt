@@ -205,7 +205,10 @@ secret, dependency, IAM change or rules change. Two field exemptions in `firesto
      the step. A return to On for users while users kept it is the same On, with no row, no moved
      check and its start kept: the step left only for a pull request that isn't merged (reopened
      on GitHub, or linked since) and no read since showed users without it, a switch not on, code
-     not here for this copy's commit, or a pull request merged since (`onKept`).
+     a compare said isn't here, or a pull request merged since (`onKept`). A read that can't say
+     where the code is for the commit this copy counts (none yet, or a compare that failed, was
+     cut short, refused or couldn't be read) shows nothing either way: it keeps the On, and the
+     step stays below In this copy until a compare with that commit answers.
    - Off for users needs evidence, a switch seen going off or the code seen leaving this copy, and
      the On it leaves read whole since the lane came back: every linked pull request the line held
      a base, and the line written since then (a pull request on it, linked or not, a base), so its

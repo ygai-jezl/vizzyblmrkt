@@ -81,8 +81,9 @@ import {
  *     Log, and fixing, renaming or taking off a switch link is never read as the switch going on.
  *     A return to On for users while users kept it (onKept: the step left only for a pull request
  *     that isn't merged, reopened or linked since, and no read since showed a switch not on, code
- *     not here for this copy's commit, or a pull request merged since) is the same On: no row, no
- *     moved check, and where it went on stays.
+ *     a compare said isn't here, or a pull request merged since) is the same On: no row, no moved
+ *     check, and where it went on stays. A read that can't say where the code is for the commit
+ *     this copy counts shows nothing either way.
  *   - Off for users needs the On it leaves read whole since the lane came back: every linked pull
  *     request the line held a base, and the line written since then (a pull request on it, linked
  *     or not, a base), so its switch readings are too.
@@ -869,10 +870,13 @@ export function nextDelivery(input: LineInput): LineOutcome {
   const forSomeBrands = isOn && switches.some((s) => s.heldBack);
   const names = switches.map((s) => s.name);
   // Users without the On the line last said, as this read finds them: a switch the task names not on
-  // (or the names changed), code of a merged pull request not said here for the commit this copy
-  // runs, or a pull request merged since the last read (code users didn't have). A step that left On
-  // for users only for a pull request that isn't merged (reopened on GitHub, or linked since) keeps
-  // it (onKept), and its return is the same On: no row, no moved check, its start kept.
+  // (or the names changed), code of a merged pull request a compare said isn't here, or a pull
+  // request merged since the last read (code users didn't have). A read that can't say where the
+  // code is (none for the commit this copy counts, or one that failed, was cut short, refused or
+  // couldn't be read) shows nothing: it keeps where a compare placed the code, and capOf already
+  // holds the step below In this copy until a compare with this copy's commit answers. A step that
+  // left On for users only for a pull request that isn't merged (reopened on GitHub, or linked
+  // since) keeps it (onKept), and its return is the same On: no row, no moved check, its start kept.
   const usersWithout =
     !sameNames(current?.switches ?? [], names) ||
     switches.some((s) => s.state !== "on") ||
@@ -880,7 +884,7 @@ export function nextDelivery(input: LineInput): LineOutcome {
       const p = prs.find((x) => x.key === typedLinkKey(l));
       if (p?.state !== "merged") return false;
       const before = current?.prs.find((x) => x.key === p.key);
-      return before?.state !== "merged" || (isOwnPr(l, copy) && !(p.here?.state === "here" && !p.here.why && p.here.comparedWith === copy.commit));
+      return before?.state !== "merged" || (isOwnPr(l, copy) && p.here?.state !== "here");
     });
   const resumed = isOn && !wasOn && current?.onKept === true && !usersWithout;
   const onKept = isOn || ((wasOn || current?.onKept === true) && !usersWithout);

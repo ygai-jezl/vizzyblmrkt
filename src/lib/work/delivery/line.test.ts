@@ -1215,6 +1215,43 @@ describe("a measure's check", () => {
     expect(back.rows.map((r) => r.moment)).toEqual(["closed", "on_for_users"]);
   });
 
+  it("keeps the same On through a read that couldn't say where the code is for a new commit, and a compare saying not yet ends it", () => {
+    // As above: On for users at the first reading (118 here in COPY, the switch on), then 119 reopened.
+    const on = (commit: string) => copyOf({ commit, switches: { SHARED_NOTEBOOKS_ENABLED: "on" } });
+    const task = doneTask(new Date("2026-11-29T12:00:00.000Z"), checkAt("2026-12-06T08:00:00.000Z"), { typedLinks: [PR2, PR, SWITCH] });
+    const first = after(task, run(task, { [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) }, [KEY]: { pull: merged(at(-DAY)), checks: checks("merge", MERGE, "passing"), here: here() } }, { copy: on(COPY), now: at(-HOUR) }));
+    const reopened = after(first, run(first, { [KEY2]: { pull: pull({ headSha: HEAD2 }) } }, { copy: on(COPY), now: T0 }));
+    expect(reopened.delivery?.step).toBe("in_review");
+    // This copy counts COPY2, which still holds 118, and the run can't say where 118's code is for
+    // it: cut short, a failed read, slow_down, a compare GitHub refused, couldn't place or couldn't
+    // read, or none at all. That shows users nothing: the next compare places it here, and 119
+    // closed again is the same On, with no row, no moved check and its start kept.
+    const unsaid: Array<[string, PrFetch | undefined]> = [
+      ["cut short", { cut: true }],
+      ["a failed read", { failed: { why: "error" } }],
+      ["slow_down", { failed: { why: "slow_down", until: at(20 * MIN).toISOString() } }],
+      ["a refusal", { here: { result: { state: "unknown", why: "compare_off" }, comparedWith: COPY2 } }],
+      ["a commit GitHub doesn't have", { here: { result: { state: "unknown", why: "commit_not_on_github" }, comparedWith: COPY2 } }],
+      ["an answer that couldn't be read", { here: { result: { state: "unknown" }, comparedWith: COPY2 } }],
+      ["no read", undefined],
+    ];
+    for (const [what, read] of unsaid) {
+      const blind = after(reopened, run(reopened, { [KEY2]: { pull: pull({ headSha: HEAD2 }) }, ...(read ? { [KEY]: read } : {}) }, { copy: on(COPY2), now: at(10 * MIN) }));
+      const placed = after(blind, run(blind, { [KEY2]: { pull: pull({ headSha: HEAD2 }) }, [KEY]: { here: here(COPY2) } }, { copy: on(COPY2), now: at(20 * MIN) }));
+      expect(placed.delivery?.step, what).toBe("in_review");
+      const closed = run(placed, { [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) } }, { copy: on(COPY2), now: at(HOUR) });
+      expect(closed.delivery, what).toMatchObject({ step: "on_for_users", onForUsersObserved: false, onForUsersAt: at(-HOUR).toISOString(), lastOnAt: at(-HOUR).toISOString() });
+      expect(closed.rows.map((r) => r.moment), what).toEqual(["closed"]);
+      expect(closed.moveCheck, what).toBeNull();
+    }
+    // A compare that says COPY2 doesn't hold 118 shows users without it: its return is a move.
+    const left = after(reopened, run(reopened, { [KEY2]: { pull: pull({ headSha: HEAD2 }) }, [KEY]: { here: notYet(COPY2) } }, { copy: on(COPY2), now: at(10 * MIN) }));
+    expect(left.delivery?.prs.find((p) => p.key === KEY)?.here?.state).toBe("left");
+    const back = after(left, run(left, { [KEY2]: { pull: pull({ headSha: HEAD2 }) }, [KEY]: { here: here(COPY2) } }, { copy: on(COPY2), now: at(20 * MIN) }));
+    const closed = run(back, { [KEY2]: { pull: pull({ state: "closed", headSha: HEAD2 }) } }, { copy: on(COPY2), now: at(HOUR) });
+    expect(closed.rows.map((r) => r.moment)).toEqual(["closed", "on_for_users"]);
+  });
+
   it("reads On for users reached by naming, renaming or unnaming a switch as a baseline: no row and no moved check", () => {
     // Done on 29 November with a 7 day measure, the code here, and a switch named with a typo: not here.
     const typo: TypedLink = { kind: "switch", name: "SHARED_NOTEBOOK_ENABLED" };

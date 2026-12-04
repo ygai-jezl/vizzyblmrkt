@@ -1,0 +1,153 @@
+import { z } from "zod";
+import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
+import { TEXT_MODEL } from "@/lib/agents/modelConfig";
+import { renderPrompt } from "@/lib/agents/prompts/registry";
+import { countMade } from "@/lib/loops/count";
+import { learnedFor } from "@/lib/loops/read";
+import { aiUsage, countAction } from "@/lib/plans/meter";
+import { metricReader, type MetricDeps } from "@/lib/raise/docs/metrics";
+import { lastFullMonth } from "@/lib/raise/docs/text";
+import { getTenantById } from "@/lib/tenant";
+import type { TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
+import { figuresIn, termsIn } from "./checks";
+import { brandOf } from "./send";
+import { changeWords, draftNumbers, withWas } from "./numbers";
+import { createUpdate, lastSentOf, listAllUpdates, type UpdateResult, type UpdateStoreDeps } from "./store";
+import { RAISE_UPDATE_LIMITS as L, UPDATE_SECTIONS, type RaiseUpdate, type UpdateText } from "./types";
+import { longMonth } from "./words";
+
+/**
+ * Draft this month's update. The server fills the numbers first (the last update sent's, read again,
+ * then the brand's own up to four, each compared with the last update sent); then, with `ai`, one model call writes the words from the
+ * founder's notes and the last update (raise.update_draft, counted under raise_write and as one
+ * "Update drafted by Vizzy"). The model never writes a figure, and any line that offers shares or
+ * terms is dropped before the draft is saved. Without the model, or on any failure, the draft is
+ * saved with its numbers and a subject only. Nothing is sent.
+ */
+
+export const UPDATE_DRAFT_PROMPT = { id: "raise.update_draft", version: 1 } as const;
+export const UPDATE_DRAFT_TIMEOUT_MS = 45_000;
+
+export interface UpdateDraftDeps extends UpdateStoreDeps {
+  loadTenant?: (id: string) => Promise<Tenant | null>;
+  metrics?: MetricDeps;
+  generate?: typeof generateJsonWithSchema;
+}
+
+export interface UpdateDraftInput {
+  /** The founder's own notes: untrusted, fenced in the prompt. */
+  brief?: string | null;
+  /** Write the words with the model (the caller checked the plan). */
+  ai: boolean;
+  /** "vizzy" or the person's user id. */
+  by: string;
+}
+
+/** The month a new update is about: the one just ended until the 20th, then this one. Pure. */
+export function updateMonth(now: Date): string {
+  if (now.getUTCDate() <= 20) return lastFullMonth(now);
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+const clip = (s: unknown, n: number) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, n) : "");
+const fenced = (s: string) => s.replace(/<\/?(notes|last)>/gi, "");
+
+const ModelAnswer = z.object({
+  title: z.string().optional(),
+  intro: z.string().optional(),
+  wins: z.array(z.string()).optional(),
+  hard: z.array(z.string()).optional(),
+  help: z.array(z.string()).optional(),
+});
+
+export function updateResponseSchema(): Record<string, unknown> {
+  const text = { type: "string" };
+  const list = { type: "array", items: text };
+  return { type: "object", properties: { title: text, intro: text, wins: list, hard: list, help: list }, required: ["title", "intro", "wins", "hard", "help"] };
+}
+
+/**
+ * The model's words, cut to their limits, with any line that offers shares or terms, or writes a
+ * figure of its own (the update's numbers are blocks the server fills), taken out. Pure.
+ */
+export function wordsFromAnswer(raw: unknown, fallbackTitle: string): { text: UpdateText; dropped: number } | null {
+  const p = ModelAnswer.safeParse(raw);
+  if (!p.success) return null;
+  const list = (v: string[] | undefined) => (v ?? []).map((l) => clip(l, L.item)).filter(Boolean).slice(0, 3);
+  const text: UpdateText = {
+    title: clip(p.data.title, L.subject) || fallbackTitle,
+    intro: clip(p.data.intro, L.intro),
+    wins: list(p.data.wins),
+    hard: list(p.data.hard),
+    help: list(p.data.help),
+  };
+  const bad = new Set([...termsIn(text), ...figuresIn(text)]);
+  const keep = (l: string) => !bad.has(l.trim());
+  const dropped = bad.size;
+  if (!keep(text.title)) text.title = fallbackTitle;
+  if (!keep(text.intro)) text.intro = "";
+  for (const k of UPDATE_SECTIONS) text[k] = text[k].filter(keep);
+  if (!text.intro && !UPDATE_SECTIONS.some((k) => text[k].length)) return null;
+  return { text, dropped };
+}
+
+/** The last update sent, as the prompt shows it: its words only. */
+function lastText(u: RaiseUpdate | null): string {
+  if (!u) return "(none: this is the first update)";
+  const lines = [`Subject: ${u.title}`, u.intro, ...UPDATE_SECTIONS.flatMap((k) => u[k].map((l) => `${k}: ${l}`))];
+  return fenced(lines.filter(Boolean).join("\n")).slice(0, 3000);
+}
+
+export async function draftUpdate(ctx: TenantContext, input: UpdateDraftInput, deps: UpdateDraftDeps = {}): Promise<UpdateResult<{ update: RaiseUpdate; drafted: boolean; dropped: number }>> {
+  const now = deps.now?.() ?? new Date();
+  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+  const brand = brandOf(tenant);
+  const month = updateMonth(now);
+  const all = await listAllUpdates(ctx, deps);
+  if (all.filter((u) => u.status === "draft").length >= L.drafts) return { ok: false, status: 409, error: "draft_limit" };
+  const last = lastSentOf(all);
+  const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
+  const blocks = await draftNumbers(reader, last).catch((err) => {
+    console.warn("[raise updates] numbers unavailable:", err instanceof Error ? err.message.slice(0, 200) : "error");
+    return [];
+  });
+  const numbers = withWas(blocks, last);
+  const fallbackTitle = `${brand}, ${longMonth(month)}`.slice(0, L.subject);
+
+  let words: { text: UpdateText; dropped: number } | null = null;
+  if (input.ai) {
+    const numberLines = numbers.map((n) => `- ${n.block.name}${changeWords(n) ? `: ${changeWords(n)!.replace(/ from .*? in /, " since ")}` : ""}`).join("\n") || "(none)";
+    const prompt = renderPrompt(UPDATE_DRAFT_PROMPT.id, {
+      brand_name: brand.replace(/"/g, "'"),
+      month_words: longMonth(month),
+      numbers: numberLines,
+      last_update: lastText(last),
+      brief: fenced(clip(input.brief, L.brief)) || "(none)",
+      today: now.toISOString().slice(0, 10),
+    });
+    const raw = await (deps.generate ?? generateJsonWithSchema)(prompt, {
+      schema: updateResponseSchema(),
+      timeoutMs: UPDATE_DRAFT_TIMEOUT_MS,
+      temperature: 0.4,
+      usage: aiUsage(ctx, "raise_write", { db: deps.db, tenant }),
+    }).catch(() => null);
+    words = raw ? wordsFromAnswer(parseFirstJson(raw), fallbackTitle) : null;
+  }
+
+  const text: UpdateText = words?.text ?? { title: fallbackTitle, intro: "", wins: [], hard: [], help: [] };
+  // What made the words (LOOPS_ENABLED, learning loops step 5): raise_write, by Vizzy when the chat
+  // asked. Nothing learns for updates yet, so reading after the call changes no prompt.
+  const made = words ? (await learnedFor(ctx, "raise_write", { promptId: UPDATE_DRAFT_PROMPT.id, ...(input.by === "vizzy" ? { by: "vizzy" as const } : {}) }, { now })).stamp : null;
+  const saved = await createUpdate(
+    ctx,
+    { ...text, month, numbers, ...(words ? { made: { promptId: UPDATE_DRAFT_PROMPT.id, version: UPDATE_DRAFT_PROMPT.version, model: TEXT_MODEL } } : {}), by: words ? "vizzy" : input.by },
+    deps,
+  );
+  if (!saved.ok) return saved;
+  // Counted made once, as the update is saved with the model's words.
+  if (made) await countMade(ctx, "raise_write", made, { type: "raise_update", db: deps.db, now });
+  // AI credits: a draft saved with the model's words counts once; numbers alone cost nothing.
+  if (words) await countAction(ctx, "update_draft", 1, { db: deps.db, now: () => now });
+  return { ok: true, value: { update: saved.value, drafted: Boolean(words), dropped: words?.dropped ?? 0 } };
+}

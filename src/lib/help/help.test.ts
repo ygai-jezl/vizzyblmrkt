@@ -191,6 +191,8 @@ vi.hoisted(() => {
   // Content › Raise kit, with its help page, and real numbers in its decks.
   process.env.RAISE_KIT_ENABLED = "true";
   process.env.RAISE_NUMBERS_ENABLED = "true";
+  // Investor updates (S4), with their help page.
+  process.env.RAISE_UPDATES_ENABLED = "true";
   // Connected accounts' GitHub link steps and messages (ADR-0030), so the messages it quotes are checked.
   process.env.GITHUB_APP_LINK_ENABLED = "true";
   // Voice chat insights (ADR-0032): the launch's box, the summary on a person's page, themes and the search kind.

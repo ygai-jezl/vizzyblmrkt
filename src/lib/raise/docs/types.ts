@@ -44,7 +44,8 @@ export const RAISE_DOC_LIMITS = {
 
 const L = RAISE_DOC_LIMITS;
 
-export const RAISE_DOC_KINDS = ["deck"] as const;
+/** A deck (this file), or an investor update (src/lib/raise/updates/types.ts, RAISE_UPDATES_ENABLED). */
+export const RAISE_DOC_KINDS = ["deck", "update"] as const;
 export type RaiseDocKind = (typeof RAISE_DOC_KINDS)[number];
 
 export const DECK_AUDIENCES = ["investor", "lender"] as const;
@@ -283,7 +284,8 @@ export type DeckChange = z.infer<typeof DeckChangeSchema>;
 export const RaiseDocSchema = z.object({
   id: z.string().regex(RAISE_DOC_ID),
   tenantId: z.string().min(1),
-  kind: z.enum(RAISE_DOC_KINDS),
+  /** Always "deck" here: an update is its own record in the same store (src/lib/raise/updates/types.ts). */
+  kind: z.literal("deck"),
   audience: z.enum(DECK_AUDIENCES),
   stage: z.enum(DECK_STAGES),
   title: Text(L.title),

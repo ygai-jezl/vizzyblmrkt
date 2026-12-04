@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-119 types: 99 built and 20 planned.
+120 types: 100 built and 20 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -1481,6 +1481,27 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, `talkSeconds`, through `get_raise_doc`
 - Made by: `raise_write`, `deck_outline`, `canvas.raise_deck` (see Learning)
 
+### Investor update (`raise_update`)
+
+A monthly update for the people on the brand's private updates list, one record per update beside the brand's decks: a subject, an opening, up to six number blocks (each with its source and date, and the same number in the update sent last), and three short lists: what went well, what's hard and how readers could help. Sending keeps the email as it went (with no person's address in it), its numbers, its From line and the sign-ups it went to, and a sent update never changes and is never deleted. The list itself is a link only launch whose people confirm by email.
+
+- Status: built
+- Home: the brand's region
+- Personal: the brand's own team
+- Stores:
+  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Kind "update" beside the decks, at most 20 drafts per brand and every sent one kept; `createdBy`, `updatedBy` and `sent.by` hold user ids, `sent.to` the sign-up ids it went to, taken off on a person's erase; the kept email holds a placeholder where each person's unsubscribe link goes.
+- Links: `idea` through the updates list: one launch marked raiseUpdates, link only and Just a list, whose sign-ups are the readers; `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many)
+- Erase:
+  - `deleteUpdate` in `src/lib/raise/updates/store.ts`, on removing the record (an admin deletes a draft on its page)
+  - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (a person's erase takes their sign-up ids off every sent update's recipients (removeFromSentUpdates); how many it went to stays)
+  - Gap: no path deletes a whole brand and everything it holds
+  - Gap: a sent update is kept, as what its readers were told
+- Export:
+  - `readUpdate` in `src/lib/raise/updates/store.ts`, on the team member themselves (anyone on the team opens the update on its page)
+- Search: none. A short monthly email read whole on its page and by Vizzy, not searched.
+- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, through `get_raise_update`
+- Made by: `raise_write`, `canvas.raise_update` (see Learning)
+
 ### Work task (`work_task`)
 
 One task on an organisation's Work list (ADR-0020): anything the business has to do, at any stage of the Path. It holds a title, a description and notes, a status (To do, In progress, Waiting, Done or Dropped), a stage, Must have, the brand it names or none for the whole business, free links, typed links (a pull request, a switch, an idea, a loop line or a plan), the tasks blocking it, one check, how the team will know it worked (with the kind the rule or Vizzy proposed beside the one chosen), where it came from (a person, an import, a Vizzy suggestion and its evidence) and its last 20 changes. With the delivery line on (ADR-0038), a task that links a GitHub pull request also keeps what Work read from GitHub about it (its number, title, state, branch, commit ids and check counts, never its description, comments, author or code), where its code is in this copy, and the switches it names as this copy reads them; a title is cleared 30 days after access to its pull request ends. Numbered per organisation by a counter in the control plane. Kept in the regional database of the brand it names, or for a whole business task of the brand it was added from, and never moved; the list reads every provisioned region by organisationId. Written only through `src/lib/tenant/work.ts`, each change with its log row in the same transaction.
@@ -2262,6 +2283,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Raise document (`raise_doc`):
   - Erase: no path deletes a whole brand and everything it holds
   - Erase: a team member's erase does not find a team slide that names them: it is free text
+- Investor update (`raise_update`):
+  - Erase: no path deletes a whole brand and everything it holds
+  - Erase: a sent update is kept, as what its readers were told
 - Your next action (`next_action_card`):
   - Erase: no path deletes a whole brand and everything it holds
   - Erase: a person's erase does not find a reason that names them: it is free text
@@ -2383,11 +2407,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-120 kinds: 5 learn, 0 fleet only, 24 own, 39 gap and 52 none.
+121 kinds: 5 learn, 0 fleet only, 24 own, 39 gap and 53 none.
 
-161 call sites: 8 learn, 0 fleet only, 34 own, 46 gap and 73 none.
+163 call sites: 8 learn, 0 fleet only, 34 own, 47 gap and 74 none.
 
-Not learning: 119 of 161 call sites, under gap and none lines.
+Not learning: 121 of 163 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2531,6 +2555,7 @@ No line says this yet.
 - `raise_write` (AI purpose, Writing decks), look again by 2027-05-01. Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.
   - `src/lib/raise/docs/draft.ts`
   - `src/lib/raise/docs/revise.ts`
+  - `src/lib/raise/updates/draft.ts`
 - `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-05-01. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.
   - `src/lib/publishers/match.ts`
 - `canvas.journey` (canvas), look again by 2027-05-01. Vizzy's launch email copy gets changed on the canvas before it goes live, and with the agent record on whether a person changed it is kept, but not what they changed, so nothing learns from it yet.
@@ -2670,6 +2695,8 @@ No line says this yet.
   - `src/lib/canvas/kinds/newPerson.ts`
 - `canvas.raise_deck` (canvas). The deck only gathers slides, and the words on each slide are counted under Writing decks, which says how they learn.
   - `src/lib/canvas/kinds/raiseDeck.ts`
+- `canvas.raise_update` (canvas). An investor update holds the numbers YouGrow filled and the founder's own words for one month, and a person checks and sends each one, so there is no stream of choices to learn a taste from.
+  - `src/lib/canvas/kinds/raiseUpdate.ts`
 - `ab_split` (rule, Email test split). The split between versions has to stay a fair, stable coin toss per person, or the test can no longer say which email did better.
   - `src/lib/journey/allocation.ts`
 - `journey_next_step` (rule, Journey next step). The next step is the path a person drew on the journey, and the walk follows it rather than picking a branch of its own.

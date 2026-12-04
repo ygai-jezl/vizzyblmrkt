@@ -26,6 +26,7 @@ import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
 import { recordSignupContact } from "@/lib/crm/contactService";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
+import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,6 +114,8 @@ export async function POST(
   });
 
   const result = await createSignup(ctx, campaign, parsed.data, {
+    // A link only list always asks people to confirm, whatever its settings say.
+    ...(campaign.linkOnly ? { requireVerification: true } : {}),
     hostedPageBaseUrl: origin,
     captchaValid: captcha.ok && !captcha.skipped,
     tenantId: linkTenantId,
@@ -127,10 +130,12 @@ export async function POST(
     result.signup.email &&
     result.signup.verificationToken
   ) {
-    const verifyUrl = appendTenantParam(
-      `${origin}/api/waitlist/${campaign.id}/verify?token=${encodeURIComponent(result.signup.verificationToken)}`,
-      linkTenantId,
-    );
+    // A link only list's email always opens the Confirm subscription page, where only pressing the
+    // button confirms, so a mail scanner that opens links can't confirm for someone.
+    const verifyUrl =
+      campaign.linkOnly
+        ? `${origin}${confirmPagePath(campaign.id, { token: result.signup.verificationToken }, linkTenantId)}`
+        : appendTenantParam(`${origin}/api/waitlist/${campaign.id}/verify?token=${encodeURIComponent(result.signup.verificationToken)}`, linkTenantId);
     let emailSent = false;
     try {
       const email = {
@@ -140,6 +145,8 @@ export async function POST(
         firstName: result.signup.firstName,
         verifyUrl,
         locale: visitorLocale,
+        // A link only list confirms a subscription, never a place on a waitlist.
+        ...(campaign.linkOnly ? { kind: "newsletter" as const } : {}),
       };
       // With EMAIL_STYLE_TRANSACTIONAL_ENABLED, the Email style's colour header, button colour
       // and card. A styled render that throws sends today's plain email instead: a throw here
@@ -241,6 +248,21 @@ export async function POST(
     await recordSignupContact(ctx, campaign, result.signup);
   } catch (err) {
     console.warn(`[crm] contact upsert on signup failed for ${campaign.id}:`, err);
+  }
+
+  // A link only list (an updates list, RAISE_UPDATES_ENABLED) answers the same for a new address
+  // and one already on it, so the answer never says who is on the list: never a count, a position
+  // or a referral link either.
+  if (campaign.linkOnly) {
+    return NextResponse.json(
+      {
+        ok: true,
+        ...(process.env.FIRESTORE_EMULATOR_HOST && !result.alreadyJoined && result.signup.verificationToken
+          ? { _devVerificationToken: result.signup.verificationToken }
+          : {}),
+      },
+      { status: 202 },
+    );
   }
 
   // Gamified payoff: the verified user's live position + a ready-to-share message

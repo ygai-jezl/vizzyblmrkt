@@ -23,6 +23,11 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import { getMessage, getWidgetMessages, formatNumber, pluralText } from "@/lib/i18n/messages";
 import { waitlistNameSizeClass, signupCountSizeClass } from "@/lib/widget/textSize";
+import { PrivateListForm } from "@/components/waitlist/PrivateListForm";
+import { resolvePrivacyUrl } from "@/lib/email/footer";
+import { resolveFooterBrand } from "@/lib/email/sender";
+import { UPDATE_WORDS } from "@/lib/raise/updates/words";
+import type { Tenant } from "@/lib/types/tenant";
 
 type Search = Record<string, string | string[] | undefined>;
 
@@ -62,9 +67,11 @@ function pagePath(ctx: TenantContext, campaign: Pick<Campaign, "id">, lang: stri
 
 /** The page's title and, with page languages on, its canonical, language tags and robots. */
 export async function hostedMetadata(campaignId: string, sp: Search, pathLang: string | null): Promise<Metadata> {
-  if (!isPageLanguagesEnabled()) return {};
   const origin = originFromHeaders(await headers());
   const loaded = await loadHosted(campaignId, typeof sp.t === "string" ? sp.t : undefined, origin);
+  // A link only list (an updates list): kept out of search, and sends no Referer anywhere.
+  if (loaded?.campaign.linkOnly) return { title: loaded.campaign.waitlistName, robots: { index: false, follow: false }, referrer: "no-referrer" };
+  if (!isPageLanguagesEnabled()) return {};
   if (!loaded?.languages) return {};
   const { ctx, campaign, tenant, languages } = loaded;
   if (pathLang && !languages.offered.includes(pathLang)) return {};
@@ -101,6 +108,11 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
   const loaded = await loadHosted(campaignId, tenantId, origin);
   if (!loaded) notFound();
   const { ctx, campaign, tenant, languages } = loaded;
+  // A link only list has one page, in its own words, with no counts, leaderboard or status check.
+  if (campaign.linkOnly) {
+    if (pathLang) notFound();
+    return renderLinkOnly(campaign, tenant, justVerified);
+  }
   const repo = forTenant(ctx);
   // A language address only exists with page languages on, and only for an offered language.
   if (pathLang && (!languages || !languages.offered.includes(pathLang))) notFound();
@@ -307,6 +319,45 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
           </ol>
         </section>
       ) : null}
+    </main>
+  );
+}
+
+/**
+ * A link only list's page (an updates list, RAISE_UPDATES_ENABLED): the brand, one line on what the
+ * emails are, the form and the privacy policy. It never says the brand is raising, and it shows no
+ * counts, leaderboard, referral link or status check. A list made while updates were on keeps this
+ * page whatever the switch says, so a private link never turns into a public page.
+ */
+function renderLinkOnly(campaign: Campaign, tenant: Tenant | null, justVerified: boolean) {
+  const brand = resolveFooterBrand(tenant, campaign);
+  const privacy = resolvePrivacyUrl(tenant);
+  const buttonColor = campaign.configurationStyleJson.widgetButtonColor ?? "#111827";
+  const firm = campaign.questions.find((q) => q.optional)?.question_value ?? null;
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 px-6 py-16 text-center">
+      <header className="space-y-2">
+        <h1 className="text-2xl font-semibold tracking-tight">{campaign.waitlistName || UPDATE_WORDS.pageTitle(brand)}</h1>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">{UPDATE_WORDS.pageLine}</p>
+      </header>
+      {justVerified ? (
+        <p className="rounded-xl border border-green-300 bg-green-50 p-5 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300">{UPDATE_WORDS.pageConfirmed}</p>
+      ) : isClosed(campaign) ? (
+        <WaitlistClosed message={getMessage("en", "widget.closed.message")} />
+      ) : (
+        <PrivateListForm campaignId={campaign.id} firmQuestion={firm} buttonColor={buttonColor} />
+      )}
+      <p className="text-xs text-neutral-500">
+        {UPDATE_WORDS.pageFine}
+        {privacy ? (
+          <>
+            {" "}
+            <a href={privacy} className="underline" rel="noopener noreferrer" target="_blank">
+              {UPDATE_WORDS.pagePrivacy}
+            </a>
+          </>
+        ) : null}
+      </p>
     </main>
   );
 }

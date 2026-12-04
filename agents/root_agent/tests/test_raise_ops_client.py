@@ -240,3 +240,81 @@ def test_a_missing_currency_and_a_month_not_in_their_words_become_plain_messages
     assert out["message"].startswith("That number isn't in what the person said.") and "5900" in out["message"]
     _capture(monkeypatch, status=503, body={"error": "unreadable"})
     assert rc.evidence({"ctxToken": "tok"}, "seed")["message"] == "I couldn't read the brand's numbers just now. Please try again."
+
+
+# ----- Investor updates ---------------------------------------------------------------------------
+
+
+def test_update_tools_send_their_canvas_kind_and_never_a_send(monkeypatch):
+    calls = []
+
+    def fake(method, url, token, payload=None):
+        calls.append((method, url, payload))
+        if method == "GET":
+            return 200, json.dumps({"update": {"id": "ru_aaaaaaaaaaaa", "version": 2}, "note": "n"})
+        return 200, json.dumps({"ok": True, "id": "ru_aaaaaaaaaaaa", "url": "/admin/raise/updates/ru_aaaaaaaaaaaa", "summary": "Saved.", "card": {"stats": [{"label": "version", "value": 3}]}})
+
+    monkeypatch.setattr(rc, "_request", fake)
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example")
+    state = {"ctxToken": "tok"}
+    out = rc.draft_update(state, "We shipped sharing.")
+    assert out["status"] == "success" and out["updateId"] == "ru_aaaaaaaaaaaa" and out["version"] == 3
+    assert calls[-1][2] == {"kind": "raise_update", "action": "save_draft", "mode": "draft", "brief": "We shipped sharing."}
+    got = rc.get_update(state, "ru_aaaaaaaaaaaa")
+    assert got["status"] == "success" and calls[-1][1] == "https://app.example/api/agent/raise/updates?updateId=ru_aaaaaaaaaaaa"
+    rc.get_update(state, "not-an-id")
+    assert calls[-1][1] == "https://app.example/api/agent/raise/updates"
+    rc.revise_update(state, 2, "ru_aaaaaaaaaaaa", intro="New opening.", wins=[" One ", "", "Two"])
+    assert calls[-1][2] == {
+        "kind": "raise_update",
+        "action": "save_draft",
+        "mode": "revise",
+        "baseVersion": 2,
+        "scope": {"kind": "raise_update", "updateId": "ru_aaaaaaaaaaaa"},
+        "intro": "New opening.",
+        "wins": ["One", "Two"],
+    }
+    assert all("send" not in str(c[1]) for c in calls)
+
+
+def test_update_revise_needs_a_version_and_explains_terms(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example")
+    assert rc.revise_update({"ctxToken": "tok"}, 0)["status"] == "needs_version"
+    monkeypatch.setattr(rc, "_request", lambda *a, **k: (422, json.dumps({"error": "terms", "issues": ["Closing at a $8m cap."]})))
+    out = rc.revise_update({"ctxToken": "tok"}, 2, intro="Closing at a $8m cap.")
+    assert out["status"] == "error" and out["code"] == "terms" and "never offer shares or terms" in out["message"]
+    assert "I didn't save that" in out["message"] and "left that out" not in out["message"]
+
+
+def test_update_errors_speak_of_updates_never_decks(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example")
+    state = {"ctxToken": "tok"}
+    answers = {
+        "unavailable": (503, {"error": "unavailable"}),
+        "missing_route": (404, {}),
+        "update_not_found": (404, {"error": "update_not_found"}),
+        "not_included": (403, {"error": "not_included"}),
+        "rate_limited": (429, {"error": "rate_limited"}),
+        "stale_version": (409, {"error": "stale_version"}),
+        "forbidden": (403, {"error": "forbidden"}),
+        "figures": (422, {"error": "figures", "issues": ["We grew to 41 customers."]}),
+    }
+    seen = {}
+    for name, (code, body) in answers.items():
+        monkeypatch.setattr(rc, "_request", lambda *a, _c=code, _b=body, **k: (_c, json.dumps(_b)))
+        seen[name] = rc.get_update(state, "ru_aaaaaaaaaaaa") if name in ("unavailable", "missing_route", "update_not_found") else rc.draft_update(state, "x") if name in ("not_included", "rate_limited", "forbidden") else rc.revise_update(state, 2, intro="We grew to 41 customers.")
+    for name, out in seen.items():
+        assert out["status"] == "error", name
+        assert "deck" not in out["message"].lower(), (name, out["message"])
+    assert seen["unavailable"]["message"] == "Investor updates from chat aren't switched on in this environment yet."
+    assert seen["missing_route"]["message"] == seen["unavailable"]["message"]
+    assert seen["update_not_found"]["message"].startswith("I couldn't find that update")
+    assert "Raise kit isn't included" in seen["not_included"]["message"]
+    assert "updates" in seen["rate_limited"]["message"]
+    assert "this update" in seen["stale_version"]["message"]
+    assert "figures" in seen["figures"]["message"] and "We grew to 41 customers." in seen["figures"]["message"]
+
+
+def test_update_tools_without_a_session_say_updates():
+    assert rc.get_update({}, "")["message"] == "Investor updates from chat aren't available in this session yet."
+    assert rc.draft_update({}, "")["status"] == "unavailable"

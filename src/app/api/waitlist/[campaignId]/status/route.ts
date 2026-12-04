@@ -55,7 +55,9 @@ export async function POST(
   }
 
   const campaign = await forTenant(ctx).campaigns.getById(campaignId);
-  if (!campaign) {
+  // A link only list (an investor updates list) answers as if it weren't there: no lookup of who
+  // is on it, no rank or referral link, no leaderboard and no voice chat.
+  if (!campaign || campaign.linkOnly) {
     return NextResponse.json({ error: "campaign_not_found" }, { status: 404 });
   }
 

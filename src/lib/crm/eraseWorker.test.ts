@@ -436,4 +436,23 @@ describe("Vizzy's New person drafts on an erase, with its switch off", () => {
     expect(JSON.stringify(left)).not.toContain("ada@example.test");
     expect(left[0]).toMatchObject({ personId: deterministicContactId("ten_demo", "bob@example.test") });
   });
+
+});
+
+describe("an erase and investor updates", () => {
+  it("takes the person's sign-up ids off every investor update sent to them, keeping how many it went to", async () => {
+    const db = new FakeFirestore();
+    db.seed("contacts", "ct_1", { tenantId: "ten_A", email: "ada@example.test", companyId: null, campaigns: [{ campaignId: "ul-abcdefghij0123456789", signupId: "s1" }] });
+    db.seed("signups", "s1", { tenantId: "ten_A", campaignId: "ul-abcdefghij0123456789", email: "ada@example.test", firstName: "Ada" });
+    const at = "2026-11-02T00:00:00.000Z";
+    db.seed("raise_docs", "ru_aaaaaaaaaaaa", {
+      tenantId: "ten_A", kind: "update", status: "sent", month: "2026-10", title: "Acme, October", intro: "Hi.", numbers: [], wins: [], hard: [], help: [], version: 1,
+      sent: { at, by: "usr_admin", recipients: 2, queued: 2, to: ["s1", "s2"], subject: "Acme, October", html: "<p>h</p>", text: "t", from: "Acme <x@acme.example>" },
+      createdAt: at, createdBy: "usr_admin", updatedAt: at, updatedBy: "usr_admin",
+    });
+    expect(await processContactEraseJob(ctx, job, db)).toBe("done");
+    const sent = (db.raw("raise_docs", "ru_aaaaaaaaaaaa") as { sent: { to: string[]; recipients: number } }).sent;
+    expect(sent.to).toEqual(["s2"]);
+    expect(sent.recipients).toBe(2);
+  });
 });

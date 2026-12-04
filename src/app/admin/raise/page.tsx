@@ -5,20 +5,45 @@ import { canUseRaiseKit, newDeckEvidence } from "@/lib/raise/docs/adminApi";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { listRaiseDocs } from "@/lib/raise/docs/store";
 import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
+import { loadOverview } from "@/lib/raise/updates/adminApi";
+import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { RaiseKitList } from "@/components/admin/raise-deck/RaiseKitList";
+import { RaiseTabs } from "@/components/admin/raise-updates/RaiseTabs";
+import { UpdatesView } from "@/components/admin/raise-updates/UpdatesView";
 
 export const dynamic = "force-dynamic";
+
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 /**
  * Content › Raise kit (RAISE_KIT_ENABLED): the brand's decks and New deck. Not found while the switch
  * is off. With RAISE_NUMBERS_ENABLED, New deck shows what each kind of deck's readers look for, read
- * once for all three (kept docs only, so no tool is called).
+ * once for all three (kept docs only, so no tool is called). With RAISE_UPDATES_ENABLED, a second
+ * tab (?tab=updates) holds investor updates.
  */
-export default async function RaiseKitPage() {
+export default async function RaiseKitPage({ searchParams }: Props) {
   if (!isRaiseKitEnabled()) notFound();
   const ctx = await requireAdminContext();
+  const updates = isRaiseUpdatesEnabled();
+  const tab = (await searchParams).tab;
+  if (updates && tab === "updates") {
+    const [overview, granted] = await Promise.all([loadOverview(ctx), canUseRaiseKit(ctx).catch(() => false)]);
+    return (
+      <div className="max-w-4xl space-y-6">
+        <RaiseTabs on="updates" />
+        <UpdatesView initial={overview} granted={granted} />
+      </div>
+    );
+  }
   const [docs, granted] = await Promise.all([listRaiseDocs(ctx).catch(() => []), canUseRaiseKit(ctx).catch(() => false)]);
   const canMake = ctx.role === "admin" && granted && docs.length < RAISE_DOC_LIMITS.decks;
   const evidence = canMake ? await newDeckEvidence(ctx) : null;
-  return <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} />;
+  const list = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} />;
+  if (!updates) return list;
+  return (
+    <div className="max-w-4xl space-y-6">
+      <RaiseTabs on="decks" />
+      {list}
+    </div>
+  );
 }

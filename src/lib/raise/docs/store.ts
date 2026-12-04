@@ -2,6 +2,7 @@ import { z } from "zod";
 import { forTenant } from "@/lib/tenant";
 import { TenantIsolationError } from "@/lib/tenant/errors";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { WhereClause } from "@/lib/tenant";
 import { kindLabel } from "./outlines";
 import { indexDeckAfterSave, removeDeckAfterDelete, type SearchableDeck } from "./search";
 import { talkSeconds, wordsOf } from "./text";
@@ -138,6 +139,9 @@ export function withVersion(doc: RaiseDoc, v: NextVersion): RaiseDoc {
 
 // ----- Reads -----------------------------------------------------------------------------------
 
+/** Decks only: the store also holds investor updates (src/lib/raise/updates/store.ts), which never count against the 20. */
+const DECKS_ONLY: WhereClause[] = [["kind", "==", "deck"]];
+
 const SummaryRow = z.object({
   id: z.string().refine(isRaiseDocId),
   title: z.string(),
@@ -152,7 +156,7 @@ const SummaryRow = z.object({
 
 /** The brand's decks for a list, newest first: a projection, never the versions. */
 export async function listRaiseDocs(ctx: TenantContext, deps: StoreDeps = {}): Promise<RaiseDocSummary[]> {
-  const rows = await repoOf(ctx, deps).find({ limit: L.decks + 10, select: [...SUMMARY_FIELDS] });
+  const rows = await repoOf(ctx, deps).find({ where: DECKS_ONLY, limit: L.decks + 10, select: [...SUMMARY_FIELDS] });
   return rows
     .flatMap((r) => {
       const p = SummaryRow.safeParse(r);
@@ -171,7 +175,7 @@ const SearchRow = z.object({
 
 /** The brand's decks for the search sweep: title, current slides and version only. */
 export async function listDecksForSearch(ctx: TenantContext, deps: StoreDeps = {}): Promise<SearchableDeck[]> {
-  const rows = await repoOf(ctx, deps).find({ limit: L.decks + 10, select: ["title", "current", "version"] });
+  const rows = await repoOf(ctx, deps).find({ where: DECKS_ONLY, limit: L.decks + 10, select: ["title", "current", "version"] });
   return rows.flatMap((r) => {
     const p = SearchRow.safeParse(r);
     return p.success ? [p.data] : [];
@@ -179,7 +183,7 @@ export async function listDecksForSearch(ctx: TenantContext, deps: StoreDeps = {
 }
 
 export async function countRaiseDocs(ctx: TenantContext, deps: StoreDeps = {}): Promise<number> {
-  return repoOf(ctx, deps).count();
+  return repoOf(ctx, deps).count(DECKS_ONLY);
 }
 
 /** One deck by id, or null when it isn't this brand's or can't be read. */
@@ -206,7 +210,7 @@ export interface NewDeck {
 /** Version 1 of a new deck. Refused at 20 decks. */
 export async function createRaiseDoc(ctx: TenantContext, input: NewDeck, deps: StoreDeps = {}): Promise<RaiseResult<RaiseDoc>> {
   const repo = repoOf(ctx, deps);
-  if ((await repo.count()) >= L.decks) return fail(409, "deck_limit");
+  if ((await repo.count(DECKS_ONLY)) >= L.decks) return fail(409, "deck_limit");
   const at = nowOf(deps);
   const title = input.title.trim().slice(0, L.title) || "Untitled deck";
   const creator = ctx.userId ?? input.by;

@@ -50,6 +50,7 @@ import {
 import { processContactEnrichJob } from "@/lib/crm/enrichWorker";
 import { processContactEraseJob } from "@/lib/crm/eraseWorker";
 import { markInviteFailed, processInviteJob } from "@/lib/invites/send";
+import { processRaiseUpdateJob } from "@/lib/raise/updates/send";
 import type { EndedReason, HeldReason } from "@/lib/types/emailJob";
 import { isHoldOnPauseEnabled } from "@/lib/journey/flags";
 import { personIdForSignup } from "@/lib/ontology/personRef";
@@ -200,6 +201,9 @@ export async function processEmailJobs(
           break;
         case "person_repoint":
           outcome = await processPersonRepointJob(ctx, job, db);
+          break;
+        case "raise_update":
+          outcome = await processRaiseUpdateJob(ctx, job, db);
           break;
         default: {
           const _exhaustive: never = job.type;

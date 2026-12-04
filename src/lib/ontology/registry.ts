@@ -1915,6 +1915,33 @@ export const ONTOLOGY: readonly OntologyType[] = [
     madeBy: ["raise_write", "deck_outline", "canvas.raise_deck"],
   },
   {
+    id: "raise_update",
+    name: "Investor update",
+    description:
+      "A monthly update for the people on the brand's private updates list, one record per update beside the brand's decks: a subject, an opening, up to six number blocks (each with its source and date, and the same number in the update sent last), and three short lists: what went well, what's hard and how readers could help. Sending keeps the email as it went (with no person's address in it), its numbers, its From line and the sign-ups it went to, and a sent update never changes and is never deleted. The list itself is a link only launch whose people confirm by email.",
+    place: "company",
+    status: "built",
+    home: "brand",
+    personal: "team",
+    stores: [regional("raise_docs", "kind \"update\" beside the decks, at most 20 drafts per brand and every sent one kept; `createdBy`, `updatedBy` and `sent.by` hold user ids, `sent.to` the sign-up ids it went to, taken off on a person's erase; the kept email holds a placeholder where each person's unsubscribe link goes")],
+    links: [
+      { to: "idea", via: "the updates list: one launch marked raiseUpdates, link only and Just a list, whose sign-ups are the readers", many: false },
+      { to: "data_connection", via: "connectionId on a tool's number block, which a refresh reads again and no other", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("deleteUpdate", "src/lib/raise/updates/store.ts", "an admin deletes a draft on its page"),
+        { ...CONTACT_ERASE, when: "a person's erase takes their sign-up ids off every sent update's recipients (removeFromSentUpdates); how many it went to stays" },
+      ],
+      gaps: ["no path deletes a whole brand and everything it holds", "a sent update is kept, as what its readers were told"],
+    },
+    export: { paths: [{ fn: "readUpdate", file: "src/lib/raise/updates/store.ts", trigger: "member", when: "anyone on the team opens the update on its page" }] },
+    search: { none: "a short monthly email read whole on its page and by Vizzy, not searched" },
+    numbers: { meanings: [...MEASURE_KEYS], tool: "get_raise_update" },
+    madeBy: ["raise_write", "canvas.raise_update"],
+  },
+  {
     id: "next_action_card",
     name: "Your next action",
     description:

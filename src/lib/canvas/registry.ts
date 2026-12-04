@@ -12,6 +12,7 @@ import { imageStyleCanvasKind } from "./kinds/imageStyle";
 import { personFieldsCanvasKind } from "./kinds/personFields";
 import { newPersonCanvasKind } from "./kinds/newPerson";
 import { raiseDeckCanvasKind } from "./kinds/raiseDeck";
+import { raiseUpdateCanvasKind } from "./kinds/raiseUpdate";
 
 /**
  * The registry of agent-authorable canvas kinds. To add another canvas: put its name in
@@ -32,6 +33,7 @@ const KINDS = {
   person_fields: personFieldsCanvasKind,
   new_person: newPersonCanvasKind,
   raise_deck: raiseDeckCanvasKind,
+  raise_update: raiseUpdateCanvasKind,
 } as const satisfies { readonly [K in CanvasKindName]: CanvasKind<K> };
 
 export function getCanvasKind(kind: string): CanvasKind | null {

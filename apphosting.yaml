@@ -1142,6 +1142,12 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Investor updates in the Raise kit: a private link-only list, a monthly update drafted from real
+  # numbers, frozen when an admin sends it to the people who confirmed (needs RAISE_KIT_ENABLED).
+  - variable: RAISE_UPDATES_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

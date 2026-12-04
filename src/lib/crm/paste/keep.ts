@@ -1,6 +1,6 @@
 import { NAME_MAX, parseNewPerson } from "@/lib/audience/newPerson";
 import { isLinkedInCompanyPage, linkedinKey, linkedinProfile } from "@/lib/audience/linkedin";
-import { comparableFields, matchField, matchOption, meaningOf, nameKey, optionKey, optionOverlap, plainName, sameNameField, type MatchReason } from "@/lib/audience/fieldMatch";
+import { comparableFields, contentWords, lightWords, matchField, matchOption, meaningOf, nameKey, optionKey, optionOverlap, plainName, sameNameField, type MatchReason } from "@/lib/audience/fieldMatch";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { FIELD_LIMITS, FIELD_TYPE_LABEL, isCalendarDay, liveOptions, type FieldType, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import { convertValue, headerKey, isPersonOnlyHeader, isProfileHeader, plainNumber, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS, type StandardColumn } from "./columns";
@@ -51,8 +51,12 @@ export interface PlanItem {
   /** A new select or multi select's options, in the order found. */
   options: string[];
   /**
-   * A new text field Vizzy may read once made: a People one, or a firm's (a firm column is never
-   * about a person) while Vizzy reads company fields (VIZZY_COMPANY_FIELDS_ENABLED, at Add).
+   * Whether a new text field starts ticked "Vizzy can read this field" on the sheet, where the admin
+   * can change it before Add: a People one does. A firm's does only when its name says something
+   * about the firm itself (firmMeaning: where it is based, its sector, the rounds it invests in and
+   * the like) and no row of the paste carries a person; generic free text (Notes, Comments, Other)
+   * starts unticked. Stored on a firm's field only while Vizzy reads company fields and text fields
+   * (VIZZY_COMPANY_FIELDS_ENABLED, AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED, at Add).
    */
   vizzyReads: boolean;
   /** A new field is made unless unticked; an ask uses the field the brand has unless "new" is chosen. */
@@ -250,6 +254,38 @@ function columnValues(sheet: Pick<Sheet, "rows">, i: number): string[] {
   return sheet.rows.map((r) => r.cells[i]).filter((c): c is string => typeof c === "string" && c.trim() !== "").map((c) => c.trim());
 }
 
+/** The guard's meanings (fieldMatch's SYNONYMS) that are about a firm itself, never a person. */
+const FIRM_MEANINGS = new Set([
+  "where it is based",
+  "a city",
+  "a country",
+  "a region",
+  "a sector",
+  "the rounds it invests in",
+  "how many people work there",
+  "a cheque size",
+  "the money it manages",
+  "how many investments it made",
+  "its recent investments",
+  "when it started",
+]);
+
+/** The standard columns that say who a person is. */
+const PERSON_COLUMNS: ReadonlySet<StandardColumn> = new Set(["email", "phone", "first_name", "last_name", "full_name"]);
+
+/**
+ * Whether a column's name says something about the firm itself, by the guard's meanings: where it
+ * is based, its sector, the rounds it invests in, its size, its investments and when it started. A
+ * description only when the name says whose ("Fund description"); a bare Description, About or Bio
+ * could be about anyone. Notes, Comments, Other and names it doesn't know are not.
+ */
+export function firmMeaning(header: string): boolean {
+  const meaning = meaningOf(header);
+  if (!meaning) return false;
+  if (meaning === "a description") return contentWords(header).length < lightWords(header).length;
+  return FIRM_MEANINGS.has(meaning);
+}
+
 /** Where each column of a sheet goes. */
 export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
   const header = sheet.header;
@@ -261,6 +297,8 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
   const shown = (h: string) => h.slice(0, PASTE_LIMITS.headerChars);
   let linkedin = false;
   let known = false;
+  // Whether the rows carry a person (an address, a phone, a name or a LinkedIn profile).
+  let peopleOnRows = false;
   const taken = { person: new Set<string>(), company: new Set<string>() };
 
   // The standard columns first, as before: a field of the same name wins only for Business, Shop and Store.
@@ -292,6 +330,8 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
       known = true;
     }
   });
+
+  peopleOnRows = linkedin || dest.some((d) => d.kind === "standard" && PERSON_COLUMNS.has(d.column));
 
   // City, State and Country: one Location on People, when two or more are there.
   const places = header.map((h, i) => (dest[i]!.kind === "left" ? placePart(h) : null));
@@ -365,7 +405,7 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
       label,
       type,
       options: options.slice(0, FIELD_LIMITS.options),
-      vizzyReads: type === "text",
+      vizzyReads: type === "text" && (object === "person" || (!peopleOnRows && headers.every(firmMeaning))),
       filled,
       example: exampleOf(values),
     };

@@ -45,6 +45,8 @@ export interface AddAnswer {
 export interface KeepChoice {
   use: "new" | "existing" | "skip";
   label: string;
+  /** A new text field's "Vizzy can read this field", where the sheet offers it (vizzyToggle). */
+  vizzyReads?: boolean;
 }
 export type KeepChoices = Record<string, KeepChoice>;
 
@@ -67,7 +69,9 @@ export function addList(id: string, rev: number, choices?: Record<string, { use:
 
 /** The answers a keep-all card starts with: new fields ticked unless mostly empty, close matches on the field the brand has. */
 export function initialChoices(keep: NonNullable<PasteBatchView["keep"]>): KeepChoices {
-  return Object.fromEntries(keep.items.map((i) => [i.id, { use: i.kind === "new" ? (i.ticked ? "new" : "skip") : i.kind === "ask" ? i.defaultUse : "existing", label: i.label }]));
+  return Object.fromEntries(
+    keep.items.map((i) => [i.id, { use: i.kind === "new" ? (i.ticked ? "new" : "skip") : i.kind === "ask" ? i.defaultUse : "existing", label: i.label, ...(i.vizzyToggle ? { vizzyReads: i.vizzyDefault } : {}) }]),
+  );
 }
 
 /** New fields the choices would make, per list (one per distinct name). */
@@ -81,12 +85,13 @@ export function newFieldCounts(keep: NonNullable<PasteBatchView["keep"]>, choice
 }
 
 /** The choices as the route takes them: only what differs from the card, names trimmed. */
-export function choicesToSend(keep: NonNullable<PasteBatchView["keep"]>, choices: KeepChoices): Record<string, { use: KeepChoice["use"]; label?: string }> {
+export function choicesToSend(keep: NonNullable<PasteBatchView["keep"]>, choices: KeepChoices): Record<string, { use: KeepChoice["use"]; label?: string; vizzyReads?: boolean }> {
   return Object.fromEntries(
     keep.items.map((i) => {
       const c = choices[i.id] ?? { use: "existing", label: i.label };
       const label = c.label.replace(/\s+/g, " ").trim().slice(0, 60);
-      return [i.id, { use: c.use, ...(c.use === "new" && label && label !== i.label ? { label } : {}) }];
+      const vizzy = c.use === "new" && i.vizzyToggle && c.vizzyReads !== undefined && c.vizzyReads !== i.vizzyDefault ? { vizzyReads: c.vizzyReads } : {};
+      return [i.id, { use: c.use, ...(c.use === "new" && label && label !== i.label ? { label } : {}), ...vizzy }];
     }),
   );
 }

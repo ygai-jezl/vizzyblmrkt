@@ -176,6 +176,7 @@ export function DataModel({
                   field={f}
                   inFilters={filterable(f)}
                   vizzyText={vizzyHere}
+                  untickOnly={object === "company" && vizzyText && !vizzyCompanies}
                   columns={columns}
                   canEdit={canEdit}
                   open={editing === f.key}
@@ -286,6 +287,7 @@ function FieldRow({
   field,
   inFilters,
   vizzyText,
+  untickOnly = false,
   columns,
   canEdit,
   open,
@@ -297,6 +299,11 @@ function FieldRow({
   inFilters: boolean;
   /** Show the "Vizzy reads" column and the tick (AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED). */
   vizzyText: boolean;
+  /**
+   * A Companies field while Vizzy doesn't read them (VIZZY_COMPANY_FIELDS_ENABLED off) but text
+   * fields are on: a tick set before still shows under Edit, so an admin can take it off.
+   */
+  untickOnly?: boolean;
   columns: number;
   canEdit: boolean;
   open: boolean;
@@ -367,7 +374,7 @@ function FieldRow({
                 </div>
               </div>
             ) : null}
-            {vizzyText && canVizzyReadText(field) ? (
+            {canVizzyReadText(field) && (vizzyText || (untickOnly && field.vizzyReads === true)) ? (
               <div className="space-y-0.5">
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={field.vizzyReads === true} disabled={busy} onChange={(e) => void apply({ op: "vizzy_reads", key: field.key, on: e.target.checked })} />

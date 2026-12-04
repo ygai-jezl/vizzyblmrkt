@@ -8,8 +8,10 @@ Every call carries the signed capability token (`ctxToken` in session state) as
 `X-Canvas-Context`; the app takes the brand from that token, never from here. The
 app only ever sends a company's name, web address, how many people are linked to it
 and its values of the field types Vizzy may read (select, multi select, status,
-checkbox, number, currency and date, and text fields the brand lets it read), and
-never anything about a person. Nothing here writes. `companyFieldsEnabled` is written
+checkbox, number, currency and date, and text fields the brand lets it read). It never
+says who the people are; a text value has email addresses, phone numbers and the names
+of the people linked to the company taken out, and a filter sends only whether a text
+field is set. Nothing here writes. `companyFieldsEnabled` is written
 on every answer that shows whether the switch is on, so the instruction builder's
 companies rule comes and goes with it.
 """
@@ -34,10 +36,11 @@ _ERRORS = {
     "unauthorized": "My session to the app expired. Please send your message again.",
     "rate_limited": "I've read a lot of companies in the last hour. Please try again a bit later.",
     "company_not_found": "I couldn't find a company by that name or web address in this account.",
+    "company_id_not_found": "I couldn't find a company with that id in this account. Try its name or web address.",
     "field_not_allowed": "I can only filter by the companies' select, multi select, status, checkbox, number, currency and date fields, and text fields the brand lets me read. Let me read the fields again.",
     "invalid_condition": "One of the conditions doesn't fit its field. Use is for select, status and checkbox, has or any for multi select, min and max for numbers, amounts and days, and set for any field.",
     "unknown_option": "One of those options isn't on the field. Let me read the fields again.",
-    "invalid_input": "The request was missing something",
+    "invalid_input": "The request was missing something.",
 }
 
 
@@ -87,7 +90,7 @@ def _error(state: "dict | None", status_code: int, body: dict) -> dict:
     message = _ERRORS.get(code, "I couldn't do that just now. Please try again.")
     issues = body.get("issues") or []
     if code == "invalid_input" and issues:
-        message = f"{message}: " + "; ".join(str(i) for i in issues[:4])
+        message = message.rstrip(".") + ": " + "; ".join(str(i) for i in issues[:4]) + "."
     return {"status": "error", "code": code, "message": message}
 
 
@@ -118,6 +121,8 @@ def read_company(state: "dict | None", company: str) -> dict:
     url = base + COMPANY_PATH + "?" + urllib.parse.urlencode({key: asked})
     status_code, body_text = _request("GET", url, token)
     body = _json(body_text)
+    if key == "companyId" and body.get("error") == "company_not_found":
+        body = {**body, "error": "company_id_not_found"}
     if 200 <= status_code < 300:
         _ok(state)
         if body.get("status") == "several":

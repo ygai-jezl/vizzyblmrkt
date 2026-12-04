@@ -44,6 +44,8 @@ const item = (over: Partial<NonNullable<PasteBatchView["keep"]>["items"][number]
   defaultUse: "new" as const,
   conflicts: 0,
   optionBudgets: { existing: null, new: null },
+  vizzyToggle: false,
+  vizzyDefault: false,
   ...over,
 });
 
@@ -154,3 +156,17 @@ describe("PasteKeepPreview into a list", () => {
     expect(html(createElement(PasteKeepPreview, { view: onlyHere, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }))).toContain(LIST_WORDS.addToNamed("Conference contacts"));
   });
 });
+
+describe("PasteKeepPreview, Vizzy reads on a new text field", () => {
+  it("shows a box the admin can change before Add, and sends it only when it differs", () => {
+    const notes = item({ id: "c9", headers: ["Notes"], object: "company", label: "Notes", vizzy: false, vizzyToggle: true, vizzyDefault: false });
+    const view = { ...VIEW, keep: { ...VIEW.keep, items: [notes] } };
+    const out = html(createElement(PasteKeepPreview, { view, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+    expect(out).toContain(`aria-label="${PASTE_KEEP_WORDS.colVizzy}: Notes"`);
+    const choices = initialChoices(view.keep);
+    expect(choices.c9).toMatchObject({ use: "new", vizzyReads: false });
+    expect(choicesToSend(view.keep, choices).c9).toEqual({ use: "new" });
+    expect(choicesToSend(view.keep, { c9: { ...choices.c9!, vizzyReads: true } }).c9).toEqual({ use: "new", vizzyReads: true });
+  });
+});
+

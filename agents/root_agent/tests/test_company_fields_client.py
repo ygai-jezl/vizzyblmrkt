@@ -77,7 +77,17 @@ def test_plain_words_for_each_refusal(monkeypatch):
         out = cf.filter_companies({"ctxToken": "tok"}, [{"field": "fld_1", "set": True}])
         assert out["code"] == code and out["message"] == cf._ERRORS[code]
     _capture(monkeypatch, status=400, body={"error": "invalid_input", "issues": ["where.0.field: Invalid"]})
-    assert cf.filter_companies({"ctxToken": "tok"}, [{"field": "x"}])["message"].endswith("where.0.field: Invalid")
+    assert cf.filter_companies({"ctxToken": "tok"}, [{"field": "x"}])["message"] == "The request was missing something: where.0.field: Invalid."
+    _capture(monkeypatch, status=400, body={"error": "invalid_input"})
+    assert cf.filter_companies({"ctxToken": "tok"}, [{"field": "x"}])["message"] == "The request was missing something."
+
+
+def test_an_id_that_isnt_found_says_so_and_a_name_that_isnt_says_so(monkeypatch):
+    _capture(monkeypatch, status=404, body={"error": "company_not_found"})
+    by_id = cf.read_company({"ctxToken": "tok"}, "co_" + "b" * 40)
+    assert by_id["code"] == "company_id_not_found" and "with that id" in by_id["message"]
+    by_name = cf.read_company({"ctxToken": "tok"}, "Nowhere Partners")
+    assert by_name["code"] == "company_not_found" and "by that name or web address" in by_name["message"]
 
 
 def test_without_a_session_or_callback_it_never_calls(monkeypatch):

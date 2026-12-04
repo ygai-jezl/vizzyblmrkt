@@ -439,4 +439,4 @@ def test_the_companies_rule_after_a_company_read_until_one_says_they_are_off():
     assert COMPANY_FIELDS_ADDENDUM in build_lifecycle_ops_instruction(_ctx({"companyFieldsEnabled": True}))
     assert COMPANY_FIELDS_ADDENDUM not in build_lifecycle_ops_instruction(_ctx({"companyFieldsEnabled": False}))
     text = " ".join(COMPANY_FIELDS_ADDENDUM.split())
-    assert "never anything about a person" in text and "only read" in text
+    assert "never who they are" in text and "only read" in text

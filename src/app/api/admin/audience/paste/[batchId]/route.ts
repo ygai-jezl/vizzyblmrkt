@@ -55,6 +55,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ batchId
     if (!r.ok) {
       if (r.error === "changed") return NextResponse.json({ error: "changed" }, { status: 409, headers: noStore });
       if (r.error === "fields_full" || r.error === "options_full") return NextResponse.json({ error: r.error }, { status: 400, headers: noStore });
+      // The card stays: the sheet opens the rename step on these columns.
+      if (r.error === "name_taken") return NextResponse.json({ error: "name_taken", items: r.items }, { status: 409, headers: noStore });
       if (r.error === "no_user") return NextResponse.json({ error: "forbidden" }, { status: 403, headers: noStore });
       return NextResponse.json({ error: "paste_gone" }, { status: 404, headers: noStore });
     }

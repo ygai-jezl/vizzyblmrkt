@@ -46,7 +46,9 @@ export interface AddPasteCounts {
 
 export type AddPasteResult =
   | ({ ok: true } & AddPasteCounts & { keep?: KeepAddCounts })
-  | { ok: false; error: "paste_gone" | "changed" | "no_user" | "fields_full" | "options_full" | "name_taken" };
+  | { ok: false; error: "paste_gone" | "changed" | "no_user" | "fields_full" | "options_full" }
+  /** New fields whose names are in use, by the card's column ids: the admin renames them and adds again. */
+  | { ok: false; error: "name_taken"; items: string[] };
 
 /** Rows added at once. */
 const AT_ONCE = 4;

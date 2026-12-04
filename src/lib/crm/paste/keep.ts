@@ -330,6 +330,21 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
   function addItem(headers: string[], object: RecordFieldObject, label: string, type: FieldType, options: string[], values: string[], filled: number): number {
     const list = comparableFields(lists[object], object);
     const candidate = { label: headers.length > 1 ? label : headers[0]!, type, values: type === "select" || type === "multi_select" ? values.flatMap(partsOf) : values };
+    const join = (i: number): number => {
+      // Two columns into one field: its headers both, the rows they disagree on counted.
+      const it = items[i]!;
+      it.headers.push(...headers);
+      it.filled = Math.max(it.filled, filled);
+      if (!it.example) it.example = exampleOf(values);
+      return i;
+    };
+    // Step 1, across the whole list: a column named like a field another column already fills joins
+    // that column, never a new field with a name that's taken.
+    const named = sameNameField(candidate.label, list, object) ?? (plainName(label) !== plainName(candidate.label) ? sameNameField(label, list, object) : null);
+    if (named && taken[object].has(named.key)) {
+      const at = items.findIndex((it) => it.object === object && it.fieldKey === named.key);
+      if (at >= 0) return join(at);
+    }
     let m = matchField(candidate, list, { exclude: taken[object] });
     // The suggested name may match where the header didn't (Fund HQ and Headquarters).
     if (m.kind === "none" && plainName(label) !== plainName(candidate.label)) m = matchField({ ...candidate, label }, list, { exclude: taken[object] });
@@ -338,13 +353,7 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
       const own = items.flatMap((it, i) => (it.kind === "new" && it.object === object ? [{ i, f: pseudoField(it) }] : []));
       const twin = matchField({ ...candidate, label }, own.map((o) => o.f));
       const at = twin.kind === "same" || twin.kind === "meaning" ? own.find((o) => o.f.key === twin.field!.key) : undefined;
-      if (at) {
-        const it = items[at.i]!;
-        it.headers.push(...headers);
-        it.filled = Math.max(it.filled, filled);
-        if (!it.example) it.example = exampleOf(values);
-        return at.i;
-      }
+      if (at) return join(at.i);
     }
     const base = {
       id: `c${items.length}`,
@@ -358,25 +367,45 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
       example: exampleOf(values),
     };
     const mostlyEmpty = rows > 0 && filled / rows < 0.1;
-    let item: PlanItem;
     const why = (x: typeof m) => ({ reason: x.reason, ...(x.overlap ? { overlap: x.overlap } : {}), ...(x.word ? { word: x.word } : {}) });
-    // A field the brand has that can't hold most of the values is never the default: Add makes a
-    // new one with a name of its own unless the admin picks the field.
+    // A field the brand has that can't hold most of the values is never the default.
     const fits = m.field ? fitsField(values, m.field) : false;
-    // Create on a question never takes the field's own name: a type in brackets when they differ, else "(new)".
-    const ownName = (f: RecordField) => (sameNameField(label, [f]) ? `${label} (${f.type === type ? "new" : FIELD_TYPE_LABEL[type]})`.slice(0, FIELD_LIMITS.labelChars) : label);
+    if (m.field && !fits) {
+      // A field an earlier paste made for this column ("Title (text)" beside a Title select) that
+      // holds the values is the one to fill: a second paste of a list fills, never asks again.
+      const variant = list.find(
+        (f) => f.key !== m.field!.key && !taken[object].has(f.key) && !f.preset && plainName(f.label).startsWith(plainName(label)) && plainName(f.label) !== plainName(label) && fitsField(values, f),
+      );
+      if (variant) {
+        taken[object].add(variant.key);
+        items.push({ ...base, kind: "existing", fieldKey: variant.key, fieldLabel: variant.label, reason: "made_before", ticked: true });
+        return items.length - 1;
+      }
+    }
+    let item: PlanItem;
     if ((m.kind === "same" || m.kind === "meaning") && fits) {
       taken[object].add(m.field!.key);
       item = { ...base, kind: "existing", fieldKey: m.field!.key, fieldLabel: m.field!.label, ...why(m), ticked: true };
     } else if (m.kind !== "none") {
-      // One question per field: a later column never asks about the same one.
+      // One question per field: a later column never asks about the same one. Create always has a
+      // name of its own: a type in brackets when they differ, else "(new)", unique on the list.
       taken[object].add(m.field!.key);
-      item = { ...base, label: ownName(m.field!), kind: "ask", fieldKey: m.field!.key, fieldLabel: m.field!.label, ...why(m), ticked: true, defaultUse: fits ? "existing" : "new" };
+      const suggested = sameNameField(label, [m.field!]) ? `${label} (${m.field!.type === type ? "new" : FIELD_TYPE_LABEL[type]})` : label;
+      item = { ...base, label: uniqueName(suggested, object), kind: "ask", fieldKey: m.field!.key, fieldLabel: m.field!.label, ...why(m), ticked: true, defaultUse: fits ? "existing" : "new" };
     } else {
-      item = { ...base, kind: "new", fieldKey: null, fieldLabel: null, reason: null, ticked: !mostlyEmpty };
+      item = { ...base, label: uniqueName(label, object), kind: "new", fieldKey: null, fieldLabel: null, reason: null, ticked: !mostlyEmpty };
     }
     items.push(item);
     return items.length - 1;
+  }
+
+  /** A new field's name that no field in use and no other new field of this paste has: "Title (text) 2". */
+  function uniqueName(want: string, object: RecordFieldObject): string {
+    const inUse = (n: string) => !!sameNameField(n, lists[object], object) || items.some((it) => it.object === object && it.kind !== "existing" && nameKey(it.label) === nameKey(n));
+    const base = want.slice(0, FIELD_LIMITS.labelChars - 3).trim();
+    let name = want.slice(0, FIELD_LIMITS.labelChars);
+    for (let k = 2; inUse(name) && k < 100; k++) name = `${base} ${k}`;
+    return name;
   }
 }
 
@@ -414,6 +443,8 @@ export interface KeepPersonRow {
   cells: Record<string, string>;
   /** A person already in People this row fills, found by their LinkedIn (set when the card is read). */
   target?: string | null;
+  /** Their LinkedIn only person joins them at Add (set when the card is read). */
+  fold?: boolean;
 }
 
 /** Why a row's LinkedIn was joined, left off or kept apart: shown as "Row 7: …". */
@@ -595,12 +626,19 @@ export function readKeepRows(sheet: Sheet, plan: ColumnPlan): KeepRowsRead {
       rows.push({ row, kind: "company", domain, name, cells: c.out });
     }
   }
-  // One person per LinkedIn profile in a paste: the first row with an email or phone keeps it; a
-  // row with only that profile joins that row (filling what it lacks); a later row with another
-  // email keeps its own person and leaves the profile off.
-  const notes: KeepRowsRead["notes"] = [];
+  return { rows, left, cut, notes: [] };
+}
+
+/**
+ * One person per LinkedIn profile within a paste, decided after People was looked at (a row whose
+ * profile is someone else's has it off by then): the first row with an email or phone keeps the
+ * profile; a row with only that profile, and no one in People to fill, joins that row (filling
+ * what it lacks); a later row with another email keeps its own person and leaves the profile off.
+ */
+export function joinWithinPaste(rows: KeepRow[]): { rows: KeepRow[]; notes: Array<{ row: number; note: KeepRowNote }> } {
+  const notes: Array<{ row: number; note: KeepRowNote }> = [];
   const groups = new Map<string, KeepPersonRow[]>();
-  for (const r of rows) if (r.kind === "person" && r.linkedin) groups.set(r.linkedin, [...(groups.get(r.linkedin) ?? []), r]);
+  for (const r of rows) if (r.kind === "person" && r.linkedin && !r.target) groups.set(r.linkedin, [...(groups.get(r.linkedin) ?? []), r]);
   const dropped = new Set<KeepPersonRow>();
   for (const group of groups.values()) {
     const reachable = group.filter((r) => r.email || r.phone);
@@ -608,6 +646,7 @@ export function readKeepRows(sheet: Sheet, plan: ColumnPlan): KeepRowsRead {
     const keeper = reachable[0]!;
     for (const other of reachable.slice(1)) {
       other.linkedin = null;
+      other.fold = false;
       notes.push({ row: other.row, note: "same_linkedin" });
     }
     for (const only of group.filter((r) => !r.email && !r.phone)) {
@@ -619,7 +658,7 @@ export function readKeepRows(sheet: Sheet, plan: ColumnPlan): KeepRowsRead {
       notes.push({ row: only.row, note: "joined_in_paste" });
     }
   }
-  return { rows: rows.filter((r) => !(r.kind === "person" && dropped.has(r))), left, cut, notes: notes.sort((a, b) => a.row - b.row) };
+  return { rows: rows.filter((r) => !(r.kind === "person" && dropped.has(r))), notes };
 }
 
 // --- Values --------------------------------------------------------------------------------------------

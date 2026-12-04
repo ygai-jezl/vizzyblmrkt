@@ -8,7 +8,7 @@ import { FIELD_LIMITS, FIELD_TYPE_LABEL, FIELD_TYPES, isVizzyFieldType, vizzyRea
 import type { Contact } from "@/lib/types/contact";
 import type { Company } from "@/lib/types/company";
 import type { AgentAction } from "@/lib/types/agentAction";
-import { missingOptions, partsOf, planColumns, readKeepRows, withVizzyMatches, type ColumnPlan, type KeepRow, type KeepRowNote, type PlanItem, type PlanLists } from "./keep";
+import { joinWithinPaste, missingOptions, partsOf, planColumns, readKeepRows, withVizzyMatches, type ColumnPlan, type KeepPersonRow, type KeepRow, type KeepRowNote, type PlanItem, type PlanLists } from "./keep";
 import { meaningCheck, type MeaningDeps } from "./meaning";
 import type { Sheet } from "./parse";
 import { PASTE_LIMITS } from "./parse";
@@ -109,8 +109,19 @@ export interface PlanItemView {
   defaultUse: "existing" | "new";
   /** Rows where two of its columns disagreed: the first value is kept. */
   conflicts: number;
-  /** For a field with options: its options now, how many this adds, the cap, and values that won't fit. */
-  optionBudget: { field: string; now: number; adds: number; limit: number; overflow: string[] } | null;
+  /**
+   * For each choice that fills a field with options: its options now, how many this adds, the cap,
+   * and values that won't fit. The sheet shows the one for the choice picked.
+   */
+  optionBudgets: { existing: OptionBudget | null; new: OptionBudget | null };
+}
+
+export interface OptionBudget {
+  field: string;
+  now: number;
+  adds: number;
+  limit: number;
+  overflow: string[];
 }
 
 export interface KeepView {
@@ -147,16 +158,18 @@ export function vizzyWouldRead(it: Pick<PlanItem, "object" | "type" | "vizzyRead
 export function planItemView(it: PlanItem, ctx: { lists: PlanLists; cells: KeepProposal["cells"]; flags: VizzyFlags }): PlanItemView {
   const why = it.fieldLabel && it.reason ? matchReasonWords({ reason: it.reason as MatchReason, ...(it.overlap ? { overlap: it.overlap } : {}), ...(it.word ? { word: it.word } : {}) }, it.headers.join(", "), it.fieldLabel) : "";
   const defaultUse = it.kind === "ask" ? (it.defaultUse ?? "existing") : it.kind === "existing" ? "existing" : "new";
-  const existing = defaultUse === "existing" && it.fieldKey ? (ctx.lists[it.object].find((f) => f.key === it.fieldKey && !f.archivedAt) ?? null) : null;
+  const theirs = it.fieldKey ? (ctx.lists[it.object].find((f) => f.key === it.fieldKey && !f.archivedAt) ?? null) : null;
+  const existing = defaultUse === "existing" ? theirs : null;
   const raws = Object.values(ctx.cells[it.id] ?? {});
-  let optionBudget: PlanItemView["optionBudget"] = null;
-  if (existing && ["select", "multi_select", "status"].includes(existing.type)) {
-    const now = existing.options?.length ?? 0;
-    const adds = optionsToAdd(existing, raws);
+  const optionBudgets: PlanItemView["optionBudgets"] = { existing: null, new: null };
+  if (theirs && ["select", "multi_select", "status"].includes(theirs.type)) {
+    const now = theirs.options?.length ?? 0;
+    const adds = optionsToAdd(theirs, raws);
     const room = Math.max(0, FIELD_LIMITS.options - now);
-    optionBudget = { field: existing.label, now, adds: Math.min(adds.length, room), limit: FIELD_LIMITS.options, overflow: adds.slice(room) };
-  } else if (!existing && (it.type === "select" || it.type === "multi_select")) {
-    optionBudget = { field: it.label, now: 0, adds: it.options.length, limit: FIELD_LIMITS.options, overflow: [] };
+    optionBudgets.existing = { field: theirs.label, now, adds: Math.min(adds.length, room), limit: FIELD_LIMITS.options, overflow: adds.slice(room) };
+  }
+  if (it.kind !== "existing" && (it.type === "select" || it.type === "multi_select")) {
+    optionBudgets.new = { field: it.label, now: 0, adds: it.options.length, limit: FIELD_LIMITS.options, overflow: [] };
   }
   return {
     id: it.id,
@@ -176,7 +189,7 @@ export function planItemView(it: PlanItem, ctx: { lists: PlanLists; cells: KeepP
     vizzyNote: it.object === "company" ? COMPANY_VIZZY_NOTE : null,
     defaultUse,
     conflicts: it.conflicts ?? 0,
-    optionBudget,
+    optionBudgets,
   };
 }
 
@@ -260,14 +273,23 @@ export async function readKeep(
   const read = readKeepRows(sheet, plan);
 
   const repo = forTenant(ctx, deps.db);
-  const notes: KeepRead["notes"] = [...read.notes];
+  const notes: KeepRead["notes"] = [];
   // One person per LinkedIn profile across People too. A profile already on someone with an email:
   // a row with only that profile fills them; a row with another email keeps its own person and
   // leaves the profile off. A LinkedIn only person whose email now comes on a row joins them at
   // Add, unless consent was recorded on them (kept apart, said on the card).
-  const folds = await Promise.all(
-    read.rows.map(async (r): Promise<boolean> => {
-      if (r.kind !== "person" || !r.linkedin) return false;
+  await Promise.all(
+    read.rows.map(async (r): Promise<void> => {
+      if (r.kind !== "person" || !r.linkedin) return;
+      r.fold = await foldOf(r);
+    }),
+  );
+  // Then one person per profile within the paste, with what People said already applied.
+  const within = joinWithinPaste(read.rows);
+  notes.push(...within.notes);
+  read.rows = within.rows;
+  async function foldOf(r: KeepPersonRow): Promise<boolean> {
+    {
       const profile = linkedinProfile(r.linkedin);
       if (!profile) return false;
       const liId = personIdOf(ctx.tenantId, linkedinKey(profile));
@@ -285,12 +307,14 @@ export async function readKeep(
       }
       if (!li || li.id === ownId) return false;
       if (li.consent && Object.keys(li.consent).length) {
+        // Kept apart: the profile stays on the LinkedIn only person alone, never on two records.
+        r.linkedin = null;
         notes.push({ row: r.row, note: "kept_apart_consent" });
         return false;
       }
       return true;
-    }),
-  );
+    }
+  }
   const here = await Promise.all(
     read.rows.map(async (r): Promise<Contact | Company | null> =>
       r.kind === "person" ? repo.contacts.getById(r.target ?? personIdOf(ctx.tenantId, r.key)) : repo.companies.getById(deterministicCompanyId(ctx.tenantId, r.domain)),
@@ -304,7 +328,7 @@ export async function readKeep(
   const left: KeepRead["left"] = [...read.left];
   read.rows.forEach((r: KeepRow, i) => {
     const held = here[i];
-    const fold = folds[i] ?? false;
+    const fold = r.kind === "person" && r.fold === true;
     let keep = true;
     if (held) {
       let n = fillCount(r.cells, plan.items, (held as { fields?: Record<string, unknown> }).fields);

@@ -59,9 +59,10 @@ export interface KeepAddCounts {
 type Use = { item: PlanItem; field: RecordField | null; make: { label: string } | null };
 
 /** What each item uses, by the choices: an existing field, a new one to make, or nothing. */
-function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record<RecordFieldObject, StoredFieldList>): Use[] | { error: "name_taken"; item: string } {
+function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record<RecordFieldObject, StoredFieldList>): Use[] | { error: "name_taken"; items: string[] } {
   const taken = { person: new Set<string>(), company: new Set<string>() };
   const out: Use[] = [];
+  const clashes: string[] = [];
   for (const item of items) {
     const c = choices[item.id] ?? {};
     const list = lists[item.object].items;
@@ -88,13 +89,17 @@ function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record
       // A new field never takes the name of one in use. The admin chose Create on a question, or
       // renamed it to a name that's taken: refused, so they pick another. A plain new field whose
       // name someone made meanwhile uses that field, never a twin.
-      if (item.kind === "ask" || c.label !== undefined || !fillable(twin) || taken[item.object].has(twin.key)) return { error: "name_taken", item: item.id };
+      if (item.kind === "ask" || c.label !== undefined || !fillable(twin) || taken[item.object].has(twin.key)) {
+        clashes.push(item.id);
+        continue;
+      }
       taken[item.object].add(twin.key);
       out.push({ item, field: twin, make: null });
       continue;
     }
     out.push({ item, field: null, make: { label } });
   }
+  if (clashes.length) return { error: "name_taken", items: clashes };
   // Two new fields of one name in one paste are one field (planListChanges makes it once).
   return out;
 }
@@ -226,7 +231,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   // 1 and 2: the fields, one settings change per list, checked before anything is written.
   const lists = { person: await readFieldList(ctx, "person", deps.db), company: await readFieldList(ctx, "company", deps.db) };
   const resolved = resolve(items, choices, lists);
-  if ("error" in resolved) return { ok: false, error: "name_taken" };
+  if ("error" in resolved) return { ok: false, error: "name_taken", items: resolved.items };
   const uses = resolved;
   const planned = { person: planListChanges("person", lists.person, uses, cells, { nowIso, userId }), company: planListChanges("company", lists.company, uses, cells, { nowIso, userId }) };
   for (const o of ["person", "company"] as const) {

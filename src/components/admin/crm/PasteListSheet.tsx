@@ -88,6 +88,8 @@ export function PasteListSheet({
   /** Add them to a list (piece E): the list picked in the box, or the one the sheet was opened from. */
   const [lists, setLists] = useState<Array<{ id: string; name: string }> | null>(null);
   const [listId, setListId] = useState<string>(target?.listId ?? "");
+  /** Columns whose new field names are in use (name_taken): the sheet asks for a name of their own. */
+  const [clash, setClash] = useState<string[]>([]);
   const added = useRef(false);
 
   useEffect(() => {
@@ -161,6 +163,7 @@ export function PasteListSheet({
     setError(null);
     setPhase("adding");
     const r = await addList(view.id, view.rev, choices && view.keep ? choicesToSend(view.keep, choices) : undefined);
+    setClash(r.data?.error === "name_taken" ? (r.data.items ?? []) : []);
     if (r.ok && r.data.added) {
       added.current = true;
       setResult(r.data);
@@ -281,6 +284,7 @@ export function PasteListSheet({
             warning={warning}
             busy={busy}
             adding={phase === "adding"}
+            clash={clash}
             onAdd={(c) => void add(c)}
             onDismiss={() => void dismiss()}
           />

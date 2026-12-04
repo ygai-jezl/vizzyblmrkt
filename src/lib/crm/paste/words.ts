@@ -233,6 +233,7 @@ export const PASTE_KEEP_WORDS = {
   reachPhone: "Phone",
   reachLinkedIn: "LinkedIn only",
   linkedinNever: "LinkedIn profiles are kept as a way to reach people. Nobody is emailed without an email address.",
+  renameHere: "That name is in use. Type a name of its own here, then press Add again.",
 } as const;
 
 /** Why a row's LinkedIn was joined, left off or kept apart, as "Row 7: …". */

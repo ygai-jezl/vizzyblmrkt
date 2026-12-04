@@ -150,6 +150,20 @@ describe("POST add with every column kept (PASTE_KEEP_ALL_ENABLED)", () => {
     expect(body).toMatchObject({ added: { people: 2, companies: 2 }, keep: { fieldsMade: 1 } });
   });
 
+  it("answers 409 name_taken with the columns to rename, and keeps the card", async () => {
+    vi.stubEnv("PASTE_KEEP_ALL_ENABLED", "true");
+    vi.stubEnv("AUDIENCE_FIELDS_ENABLED", "true");
+    const { addField } = await import("@/lib/crm/paste/testing/world");
+    await addField(admin as never, db, "company", "fld_0000000found", "Founded", "date");
+    const r = await readPaste(admin, { text: "Website,Founded\na.test,2015\nb.test,2019", source: "An event", from: "box" }, { db, meaning: false });
+    if (!r.ok || r.outcome !== "ready") throw new Error("not ready");
+    const it0 = r.batch.keep!.items[0]!;
+    const res = await post(r.batch.id, { action: "add", rev: r.batch.rev, choices: { [it0.id]: { use: "new", label: "Founded" } } });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "name_taken", items: [it0.id] });
+    expect((await get(r.batch.id)).status).toBe(200);
+  });
+
   it("refuses choices it can't read, and a member", async () => {
     const b = await keepCard();
     expect((await post(b.id, { action: "add", rev: b.rev, choices: { c0: { use: "maybe" } } })).status).toBe(400);

@@ -233,7 +233,7 @@ describe("B: the look-alike check and the types", () => {
     const r = await paste(db, "Website,Founded\na.test,2015\nb.test,2019");
     const it0 = r.batch.keep!.items[0]!;
     expect(it0).toMatchObject({ kind: "ask", defaultUse: "new", label: "Founded (number)" });
-    expect(await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 1000, fields: true, choices: { [it0.id]: { use: "new", label: "Founded" } } })).toEqual({
+    expect(await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 1000, fields: true, choices: { [it0.id]: { use: "new", label: "Founded" } } })).toMatchObject({
       ok: false,
       error: "name_taken",
     });
@@ -252,7 +252,7 @@ describe("B: the look-alike check and the types", () => {
     const r = await paste(db, 'Website,Sectors\na.test,"AI, SaaS"\nb.test,"Health, Climate"\nc.test,"AI, Health"\nd.test,"Consumer, SaaS"');
     const it0 = r.batch.keep!.items[0]!;
     expect(it0.kind).toBe("ask");
-    expect(await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 1000, fields: true, choices: { [it0.id]: { use: "new", label: "Sectors" } } })).toEqual({
+    expect(await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 1000, fields: true, choices: { [it0.id]: { use: "new", label: "Sectors" } } })).toMatchObject({
       ok: false,
       error: "name_taken",
     });
@@ -293,7 +293,7 @@ describe("B: the look-alike check and the types", () => {
     const rows = ['a.test,"Seed opt 1, Seed opt 2, New A"', 'b.test,"Seed opt 3, New B"', 'c.test,"Seed opt 4, New C"', 'd.test,"Seed opt 5, Seed opt 6"'];
     const r = await paste(db, ["Website,Sectors", ...rows].join("\n"));
     const it0 = r.batch.keep!.items[0]!;
-    expect(it0.optionBudget).toMatchObject({ field: "Sectors", now: 48, adds: 2, limit: 50, overflow: ["New C"] });
+    expect(it0.optionBudgets.existing).toMatchObject({ field: "Sectors", now: 48, adds: 2, limit: 50, overflow: ["New C"] });
     const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 1000, fields: true });
     expect(add).toMatchObject({ ok: true, keep: { optionsAdded: 2 } });
     expect((add as { keep: { notKept: number } }).keep.notKept).toBeGreaterThanOrEqual(1);

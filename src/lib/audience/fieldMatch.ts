@@ -26,7 +26,7 @@ import { liveOptions, type FieldOption, type FieldType, type RecordField, type R
  */
 
 export type MatchKind = "same" | "meaning" | "close" | "none";
-export type MatchReason = "same_name" | "same_name_other_options" | "synonym" | "options" | "some_options" | "shared_word" | "typo" | "vizzy";
+export type MatchReason = "same_name" | "same_name_other_options" | "synonym" | "options" | "some_options" | "shared_word" | "typo" | "vizzy" | "made_before";
 
 export interface MatchCandidate {
   label: string;
@@ -342,6 +342,8 @@ export function matchReasonWords(m: Pick<FieldMatch, "reason" | "overlap" | "wor
       return `${candidate} is a letter or two from ${field}.`;
     case "vizzy":
       return `Vizzy thinks ${candidate} may mean the same as ${field}.`;
+    case "made_before":
+      return `${field} was made for ${candidate} by an earlier paste.`;
     default:
       return "";
   }

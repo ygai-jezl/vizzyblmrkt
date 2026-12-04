@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   PASTE_KEEP_WORDS,
   PASTE_WORDS,
@@ -38,10 +38,13 @@ export function PasteKeepPreview({
   warning,
   busy,
   adding = false,
+  clash = [],
   onAdd,
   onDismiss,
 }: {
   view: PasteBatchView & { keep: NonNullable<PasteBatchView["keep"]> };
+  /** Columns whose new field names are in use: each opens on Create with its name to change. */
+  clash?: readonly string[];
   skipped: readonly Skipped[] | null;
   warning: string | null;
   busy: boolean;
@@ -51,6 +54,11 @@ export function PasteKeepPreview({
 }) {
   const keep = view.keep;
   const [choices, setChoices] = useState<KeepChoices>(() => initialChoices(keep));
+  // A refused name opens its column on Create, so the name box is there to change.
+  useEffect(() => {
+    if (!clash.length) return;
+    setChoices((c) => Object.fromEntries(Object.entries(c).map(([id, ch]) => [id, clash.includes(id) && ch.use !== "skip" ? { ...ch, use: "new" as const } : ch])));
+  }, [clash]);
   const set = (id: string, patch: Partial<KeepChoices[string]>) => setChoices((c) => ({ ...c, [id]: { ...c[id]!, ...patch } }));
   const counts = newFieldCounts(keep, choices);
   const adds = counts.person + counts.company;
@@ -102,9 +110,10 @@ export function PasteKeepPreview({
                       maxLength={60}
                       disabled={busy || c.use !== "new"}
                       onChange={(e) => set(i.id, { label: e.target.value })}
-                      className={`${inputClass} h-7 py-0 text-sm`}
+                      className={`${inputClass} h-7 py-0 text-sm ${clash.includes(i.id) ? "border-red-500 ring-1 ring-red-500" : ""}`}
                     />
                   );
+                  const refused = clash.includes(i.id) ? <span className="block text-xs text-red-600 dark:text-red-400">{PASTE_KEEP_WORDS.renameHere}</span> : null;
                   return (
                     <tr key={i.id} className={`border-b border-neutral-100 last:border-0 dark:border-neutral-900 ${i.kind === "ask" ? "bg-amber-50 dark:bg-amber-950/30" : ""}`}>
                       <td className={cell}>
@@ -124,7 +133,7 @@ export function PasteKeepPreview({
                           <span>
                             <span className="font-medium">{i.fieldLabel}</span> <span className="text-xs text-neutral-500">{PASTE_KEEP_WORDS.yourField}</span>
                             {i.why ? <span className="block text-xs text-neutral-500">{i.why}</span> : null}
-                            <ItemNotes item={i} />
+                            <ItemNotes item={i} use="existing" />
                           </span>
                         ) : i.kind === "ask" ? (
                           <fieldset className="space-y-1">
@@ -138,18 +147,20 @@ export function PasteKeepPreview({
                               {createNewWords(c.label)}
                             </label>
                             {c.use === "new" ? name : null}
+                            {refused}
                             {i.why ? <span className="block text-xs text-neutral-500">{i.why}</span> : null}
-                            {c.use === "existing" ? <ItemNotes item={i} /> : null}
+                            {c.use === "skip" ? null : <ItemNotes item={i} use={c.use} />}
                           </fieldset>
                         ) : (
                           <span className="space-y-0.5">
                             {name}
+                            {refused}
                             <span className="block text-xs text-neutral-500">
                               {newTag}
                               {i.headers.length > 1 && i.label === "Location" ? `, ${PASTE_KEEP_WORDS.location}` : ""}
                               {i.ticked ? "" : `. ${PASTE_KEEP_WORDS.mostlyEmpty}`}
                             </span>
-                            <ItemNotes item={i} />
+                            {c.use === "new" ? <ItemNotes item={i} use="new" /> : null}
                           </span>
                         )}
                       </td>
@@ -244,8 +255,8 @@ export function PasteKeepPreview({
 }
 
 /** Under an item: its options against their limit, values that won't fit, and columns that disagreed. */
-function ItemNotes({ item }: { item: NonNullable<PasteBatchView["keep"]>["items"][number] }) {
-  const b = item.optionBudget;
+function ItemNotes({ item, use }: { item: NonNullable<PasteBatchView["keep"]>["items"][number]; use: "existing" | "new" }) {
+  const b = item.optionBudgets[use];
   return (
     <>
       {b ? <span className="block text-xs text-neutral-500">{optionBudgetWords(b.field, b.now, b.limit, b.adds)}</span> : null}

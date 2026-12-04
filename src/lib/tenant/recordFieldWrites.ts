@@ -549,8 +549,9 @@ export type JoinContactResult =
  * A person known only by their LinkedIn profile (`from`, keyed li:) joins the person who now has
  * their email (`to`), in ONE transaction (Paste keeps everything, PASTE_KEEP_ALL_ENABLED):
  * - every field value `to` has none for moves to it, the board's Stage included (`to`'s own values
- *   win), with a record.field_changed row on `to` and its field tags in step; a field whose values
- *   are being erased is left out;
+ *   win), with its field tags in step; a field whose values are being erased is left out. No new
+ *   record.field_changed row is written: `from`'s own rows, re-filed onto `to` by the caller, are
+ *   the one entry for each change;
  * - first and last name, LinkedIn and firm fill only what `to` lacks, and its search words gain
  *   `from`'s;
  * - `from` is deleted. Its history is re-filed by the caller (repointHistoryPage), after.
@@ -567,9 +568,6 @@ export async function joinIntoContact(ctx: TenantContext, input: { from: string;
   const listRef = store.collection(RECORD_FIELD_LISTS).doc(settingsDocId(ctx.tenantId, FIELD_LIST_SUBJECT.person));
   const fromRef = store.collection("contacts").doc(input.from);
   const toRef = store.collection("contacts").doc(input.to);
-  const to = input.to as `ct_${string}`;
-  const system: EventActor = { type: "system", id: null };
-
   return retryOnceOnExists(() =>
     store.runTransaction(async (txn): Promise<JoinContactResult> => {
       const listSnap = await txn.get(listRef);
@@ -625,14 +623,8 @@ export async function joinIntoContact(ctx: TenantContext, input: { from: string;
         }
       }
       if (Object.keys(toPatch).length) toPatch.updatedAt = nowIso;
-      const key = (id: string) => `fieldjoin|${input.from}|${to}|${id}|${nowIso}`;
-      const events = moved.map((id) =>
-        fieldChangedEvent({ subject: { type: "person", id: to }, personId: to, fieldId: id, object: "person", before: null, after: oldValues[id], source: "sync", actor: system, at: nowIso, key: key(id) }),
-      );
-      const { fresh } = await prepareEventsTx(txn, store, ctx, events);
       if (Object.keys(toPatch).length) txn.update(toRef, toPatch);
       txn.delete(fromRef);
-      for (const e of fresh) stageEvent(txn, store, ctx, e, nowIso);
       return { outcome: "joined", moved, carried };
     }),
   );

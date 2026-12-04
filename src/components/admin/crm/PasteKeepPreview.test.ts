@@ -42,7 +42,7 @@ const item = (over: Partial<NonNullable<PasteBatchView["keep"]>["items"][number]
   vizzyNote: null,
   defaultUse: "new" as const,
   conflicts: 0,
-  optionBudget: null,
+  optionBudgets: { existing: null, new: null },
   ...over,
 });
 
@@ -75,7 +75,7 @@ const VIEW: PasteBatchView & { keep: NonNullable<PasteBatchView["keep"]> } = {
         vizzy: false,
         vizzyNote: "No: Vizzy can't read company fields yet",
         defaultUse: "existing",
-        optionBudget: { field: "Sectors", now: 48, adds: 2, limit: 50, overflow: ["New C"] },
+        optionBudgets: { existing: { field: "Sectors", now: 48, adds: 2, limit: 50, overflow: ["New C"] }, new: null },
       }),
       item({ id: "c3", headers: ["Notes 2"], label: "Notes 2", ticked: false, filled: 1 }),
     ],
@@ -130,5 +130,13 @@ describe("PasteKeepPreview", () => {
 
   it("the box says every column is kept when the switch is on", () => {
     expect(html(createElement(PasteListSheet, { open: true, onClose: noop, keepAll: true }))).toContain(PASTE_KEEP_WORDS.lead);
+  });
+});
+
+describe("PasteKeepPreview after a refused name", () => {
+  it("marks each column whose new name is in use, with where to type a name of its own", () => {
+    const out = html(createElement(PasteKeepPreview, { view: VIEW, skipped: [], warning: null, busy: false, clash: ["c1"], onAdd: noop, onDismiss: noop }));
+    expect(out).toContain(PASTE_KEEP_WORDS.renameHere);
+    expect(out.split(PASTE_KEEP_WORDS.renameHere)).toHaveLength(2);
   });
 });

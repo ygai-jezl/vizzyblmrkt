@@ -37,6 +37,8 @@ export interface AddAnswer {
   /** Keep-all: fields made, options added, values filled, people joined. */
   keep?: { fieldsMade: number; optionsAdded: number; filled: { people: number; companies: number; values: number }; joined: number };
   error?: string;
+  /** name_taken: the card's columns whose new field names are in use. */
+  items?: string[];
 }
 
 /** A keep-all card's answer for one column: a new field, the field the brand has, or nothing, and a new field's name. */

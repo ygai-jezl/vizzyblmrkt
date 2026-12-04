@@ -506,6 +506,8 @@ export interface StubsOptions {
 
 /** The reads that feed the brand map family's kinds, and publisher articles beside them: read on the family turn. */
 const FAMILY_READS: ReadonlyArray<readonly IndexKind[]> = [["subject", "question", "situation", "note"], ["competitor"], ["publisher"]];
+/** The kinds a family turn reads: a turn that ran out of time is carried on only when one of these was left. */
+export const FAMILY_TURN_KINDS: ReadonlySet<IndexKind> = new Set(FAMILY_READS.flat());
 const isFamilyRead = (kinds: readonly IndexKind[]) => FAMILY_READS.some((f) => f.length === kinds.length && f.every((k) => kinds.includes(k)));
 
 /**

@@ -456,7 +456,7 @@ describe("a family turn that runs out of time (4 Dec addendum)", () => {
     const { check } = setup(plainRead(() => subjects(3)));
     const r = await check(plainTurn);
     expect(r).toMatchObject({ scanned: true, swept: 1, indexed: 2, notReached: 1 });
-    expect(r.unfinished).toEqual([{ tenantId: "ten_plain", family: true, reached: true, partial: true, left: 1, unread: [], familyNext: true }]);
+    expect(r.unfinished).toEqual([{ tenantId: "ten_plain", family: true, reached: true, partial: true, left: 1, leftKinds: ["subject"], unread: [], familyNext: true }]);
     const lines = warn.mock.calls.map(([line]) => String(line)).filter((l) => l.includes("SEARCH_FAMILY_PARTIAL"));
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0]!)).toMatchObject({ severity: "WARNING", code: "SEARCH_FAMILY_PARTIAL", partial: 1, notBegun: 0, left: 1, carriedOn: 1, leftToTurn: 0 });
@@ -467,7 +467,7 @@ describe("a family turn that runs out of time (4 Dec addendum)", () => {
   it("says which kinds a brand's check couldn't read", async () => {
     const { check } = setup(async (c) => ({ stubs: [], complete: new Set<SearchKind>(), ...(c.tenantId === "ten_granted" ? { failed: new Set<SearchKind>(["note"]) } : {}) }));
     const r = await check(plainTurn + CHECK_MS);
-    expect(r.unfinished).toEqual([{ tenantId: "ten_granted", family: false, reached: true, partial: false, left: 0, unread: ["note"], familyNext: false }]);
+    expect(r.unfinished).toEqual([{ tenantId: "ten_granted", family: false, reached: true, partial: false, left: 0, leftKinds: [], unread: ["note"], familyNext: false }]);
   });
 
   it("reads the family again at the brand's next check, first, and stops once it is done", async () => {
@@ -489,7 +489,7 @@ describe("a family turn that runs out of time (4 Dec addendum)", () => {
     const { check, familyReads } = setup(plainRead(() => subjects(1)));
     const r = await check(plainTurn, 5_000);
     expect(r).toMatchObject({ swept: 0, notReached: 2 });
-    expect(r.unfinished).toEqual([{ tenantId: "ten_plain", family: true, reached: false, partial: true, left: 0, unread: [], familyNext: true }]);
+    expect(r.unfinished).toEqual([{ tenantId: "ten_plain", family: true, reached: false, partial: true, left: 0, leftKinds: [], unread: [], familyNext: true }]);
     expect(JSON.parse(warn.mock.calls.map(([l]) => String(l)).find((l) => l.includes("SEARCH_FAMILY_PARTIAL"))!)).toMatchObject({ partial: 0, notBegun: 1, carriedOn: 1 });
     await check(plainTurn + CHECK_MS);
     expect(familyReads()).toBe(1);
@@ -521,7 +521,31 @@ describe("a family turn that runs out of time (4 Dec addendum)", () => {
     });
     const read = plainRead(() => subjects(1));
     const r = await runSearchSweeps({ deadlineMs: plainTurn + 5_000, startedMs: plainTurn }, { listTenants, clock: () => plainTurn, read, storeFor: broken });
-    expect(r.unfinished).toEqual([{ tenantId: "ten_plain", family: true, reached: false, partial: true, left: 0, unread: [], familyNext: false }]);
+    expect(r.unfinished).toEqual([{ tenantId: "ten_plain", family: true, reached: false, partial: true, left: 0, leftKinds: [], unread: [], familyNext: false }]);
+  });
+
+  it("carries a turn on only when records of the family were left, not other kinds (review)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // ten_granted's turn, with the check after it nobody's.
+    const grantedTurn = Array.from({ length: FAMILY_TURNS }, (_, i) => BASE + i * CHECK_MS).find(
+      (t) => turnFor("ten_granted")(t) && !turnFor("ten_plain")(t) && !turnFor("ten_granted")(t + CHECK_MS) && !turnFor("ten_plain")(t + CHECK_MS),
+    )!;
+    const images = [1, 2, 3].map((i): SearchSource => ({ kind: "image", ref: `img_${i}`, title: `Image ${i}`, body: `A fig in a pot, ${i}` }));
+    const grantedRead = (family: (now: boolean) => SearchSource[]) => async (c: { tenantId: string }, o: { familyNow?: boolean }) => ({
+      stubs: c.tenantId === "ten_granted" ? family(Boolean(o.familyNow)).map(stubOf) : [],
+      complete: new Set<SearchKind>(["image", ...(o.familyNow ? (["subject"] as const) : [])]),
+    });
+    // The family first: it is done, and only images are left when time runs out.
+    const done = setup(grantedRead((now) => [...(now ? subjects(1) : []), ...images]));
+    const r = await done.check(grantedTurn);
+    expect(r.unfinished).toEqual([{ tenantId: "ten_granted", family: true, reached: true, partial: true, left: 2, leftKinds: ["image"], unread: [], familyNext: false }]);
+    expect(await done.index.storeFor({ tenantId: "ten_granted" }).familyResume()).toBeNull();
+    expect(warn.mock.calls.filter(([l]) => String(l).includes("SEARCH_FAMILY_PARTIAL"))).toHaveLength(0);
+    // Images first: a subject is left too, so the family is carried on.
+    const left = setup(grantedRead((now) => [...images, ...(now ? subjects(1) : [])]));
+    const again = await left.check(grantedTurn);
+    expect(again.unfinished).toEqual([{ tenantId: "ten_granted", family: true, reached: true, partial: true, left: 2, leftKinds: ["image", "subject"], unread: [], familyNext: true }]);
+    expect(await left.index.storeFor({ tenantId: "ten_granted" }).familyResume()).toMatchObject({ resumes: 1 });
   });
 
   it("drops the note of a carried on check that fails, so a brand that keeps failing waits for its turn", async () => {

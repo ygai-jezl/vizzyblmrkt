@@ -6,7 +6,7 @@ import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import type { embedForSearch } from "@/lib/agents/embeddings";
-import { readBrandStubs, type BrandStubs, type StubsOptions } from "./feeders";
+import { FAMILY_TURN_KINDS, readBrandStubs, type BrandStubs, type StubsOptions } from "./feeders";
 import { isSearchFamilyIndexEnabled, isSearchIndexEnabled } from "./flags";
 import { estimateIndex, indexChange, indexSource, storedSourceKey } from "./indexer";
 import { INDEX_CHANGES, isPeopleSearchKind, type IndexChange, type IndexKind, type SearchManifest, type SearchStore } from "./types";
@@ -38,6 +38,8 @@ export interface SweepCounts {
   partial: boolean;
   /** The changed records time ran out before (0 unless partial). */
   left: number;
+  /** Their kinds, each once (empty unless partial). */
+  leftKinds: IndexKind[];
   /** The kinds whose read failed: nothing of them was indexed or removed (scripts/search-backfill.ts counts them as failures). */
   unread: IndexKind[];
   byKind: Partial<Record<IndexKind, number>>;
@@ -83,7 +85,7 @@ async function sweepOnce(ctx: TenantContext, opts: SweepOptions, deps: SweepDeps
   const before = familyRead ? new Set((await store.listManifests()).map((m) => m.sourceKey)) : null;
   const { stubs, complete, failed: unread } = await (deps.read ?? readBrandStubs)(ctx, { familyOnly: opts.familyOnly, familyNow: opts.familyNow, kinds: opts.kinds, peopleNow: opts.peopleNow });
   const manifests = new Map((await store.listManifests()).map((m) => [m.sourceKey, m]));
-  const counts: SweepCounts = { records: stubs.length, changed: 0, indexed: 0, unchanged: 0, removed: 0, failed: 0, partial: false, left: 0, unread: [...(unread ?? [])].sort(), byKind: {} };
+  const counts: SweepCounts = { records: stubs.length, changed: 0, indexed: 0, unchanged: 0, removed: 0, failed: 0, partial: false, left: 0, leftKinds: [], unread: [...(unread ?? [])].sort(), byKind: {} };
   for (const st of stubs) counts.byKind[st.kind] = (counts.byKind[st.kind] ?? 0) + 1;
 
   // Keys under the name each kind is written as now: an entry stored under another name is gone,
@@ -134,6 +136,7 @@ async function sweepOnce(ctx: TenantContext, opts: SweepOptions, deps: SweepDeps
     if (opts.deadlineMs !== undefined && clock() >= opts.deadlineMs) {
       counts.partial = true;
       counts.left = changed.length - i;
+      counts.leftKinds = [...new Set(changed.slice(i).map((x) => x.kind))].sort();
       break;
     }
     const key = storedSourceKey(st.kind, st.ref);
@@ -217,6 +220,8 @@ export interface UnfinishedCheck {
   partial: boolean;
   /** Changed records time ran out before (0 when it wasn't reached: they weren't counted). */
   left: number;
+  /** Their kinds: the family is carried on only when one of FAMILY_TURN_KINDS was left. */
+  leftKinds: IndexKind[];
   /** The kinds whose read failed: nothing of them was indexed or removed. */
   unread: IndexKind[];
   /** Its family is read again on the next check, not on its turn about 6 hours on. */
@@ -328,8 +333,11 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
       result.indexed += c.indexed;
       result.removed += c.removed;
       result.failed += c.failed;
-      const familyNext = turn ? await afterTurn(p, c.partial) : false;
-      if (c.partial || c.unread.length) result.unfinished.push({ tenantId: t.id, family: turn, reached: true, partial: c.partial, left: c.left, unread: c.unread, familyNext });
+      // Carried on only when records of the family were left: other kinds are read every check
+      // (for a brand with brand_search) or not at all (one without), whatever its turn.
+      const familyLeft = c.leftKinds.some((k) => FAMILY_TURN_KINDS.has(k));
+      const familyNext = turn ? await afterTurn(p, familyLeft) : false;
+      if (c.partial || c.unread.length) result.unfinished.push({ tenantId: t.id, family: turn, reached: true, partial: c.partial, left: c.left, leftKinds: c.leftKinds, unread: c.unread, familyNext });
     } catch (err) {
       result.failed += 1;
       console.warn(`[search] check failed for ${t.id} (${t.region}): ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
@@ -342,9 +350,10 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
   result.notReached = missed.length;
   const missedTurns = missed.filter((p) => p.turn);
   const next = await mapLimit(missedTurns, RESUME_READS, (p) => afterTurn(p, true));
-  missedTurns.forEach((p, i) => result.unfinished.push({ tenantId: p.t.id, family: true, reached: false, partial: true, left: 0, unread: [], familyNext: next[i]! }));
+  missedTurns.forEach((p, i) => result.unfinished.push({ tenantId: p.t.id, family: true, reached: false, partial: true, left: 0, leftKinds: [], unread: [], familyNext: next[i]! }));
 
-  const ranOut = result.unfinished.filter((u) => u.family && u.partial);
+  // Family turns that ran out of time before their family was done, or before they began.
+  const ranOut = result.unfinished.filter((u) => u.family && (!u.reached || u.leftKinds.some((k) => FAMILY_TURN_KINDS.has(k))));
   if (ranOut.length) {
     const reached = ranOut.filter((u) => u.reached).length;
     const again = ranOut.filter((u) => u.familyNext).length;

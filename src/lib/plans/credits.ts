@@ -173,11 +173,23 @@ const TABLE_2026_11: CreditTable = {
 };
 
 /**
+ * December 2026 (provisional): November's table with Ask Vizzy, thinking at 12, not 6.
+ *
+ * Prod counts on two brands for 1 to 4 December put a thinking chat at about $0.084 at Google's
+ * prices now: $0.014 a credit at 6, over the anchor of about a cent. Flash text doubles on
+ * 1 January 2027 (modelPrices.ts), which makes it about $0.17 a chat, so the price rises now, ahead
+ * of January, to keep the margin. It takes effect in the month it went in, not a whole month ahead
+ * (decision 28), because the prices are still provisional and nothing is charged yet.
+ */
+const TABLE_2026_12: CreditTable = { ...TABLE_2026_11, vizzy_thinking: 12 };
+
+/**
  * Every price table, keyed by the month it takes effect ("YYYY-MM", UTC). A new table goes in
  * with a month at least one whole calendar month ahead, so people get notice (decision 28).
  */
 export const CREDIT_TABLES: Readonly<Record<string, CreditTable>> = {
   "2026-11": TABLE_2026_11,
+  "2026-12": TABLE_2026_12,
 };
 
 /** Whether the table in force is still the starting pick, not yet signed off. */

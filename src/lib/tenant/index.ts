@@ -82,6 +82,7 @@ export {
   deleteTenantGitConnection,
   setTenantGitRepos,
   refreshTenantGitAppAccount,
+  noteTenantGitDelivery,
   setTenantGitSeenRepos,
   pruneTenantGitSeenRepos,
   swapTenantGitToken,
@@ -325,8 +326,36 @@ export {
   createSuggestedWorkTask,
   saveDraftedWorkLog,
   findWorkLogRow,
+  // Work's delivery line (ADR-0038): written only by the delivery lane, read across organisations by it alone.
+  wakesDelivery,
+  recordWorkDelivery,
+  listDueWorkDeliveries,
+  deferWorkDeliveries,
+  pageWorkTasksForDeliverySeed,
 } from "./work";
-export type { WorkStores, WorkWrite, NewWorkTask, WorkTaskPatch, WorkChangePlan, WorkChangeResult, NewWorkLogRow, WorkRead, WorkEraseCounts, SuggestionAccept, SuggestedTaskResult, DraftAccept, DraftedRowResult, NewWorkPlanVersion, WorkPlanSaved, WorkPlanTextRemoved } from "./work";
+export type {
+  WorkStores,
+  WorkWrite,
+  WorkWriteOpts,
+  NewWorkTask,
+  WorkTaskPatch,
+  WorkChangePlan,
+  WorkChangeResult,
+  NewWorkLogRow,
+  WorkRead,
+  WorkEraseCounts,
+  SuggestionAccept,
+  SuggestedTaskResult,
+  DraftAccept,
+  DraftedRowResult,
+  NewWorkPlanVersion,
+  WorkPlanSaved,
+  WorkPlanTextRemoved,
+  NewDeliveryRow,
+  DeliveryPlan,
+  DeliveryRecorded,
+  DueCursor,
+} from "./work";
 // Coding sessions (K's Work slice): one Claude Code chat recorded through a person's Work key, and
 // its summaries and notes, in the regional database of the key's brand.
 export {
@@ -356,6 +385,8 @@ export { WORK_KEYS, createWorkKey, getWorkKey, listWorkKeysByUser, listWorkKeysB
 export { TRANSCRIPT_BUCKET_ENV, transcriptBucketFor, transcriptPartName, transcriptStoreOf, gcsTranscriptStore, localTranscriptStore, deleteSessionTranscript } from "./workTranscripts";
 export type { TranscriptStore, TranscriptStores, TranscriptPartInfo, TranscriptPartMeta } from "./workTranscripts";
 export type { WorkKeyRevoke, WorkKeyReservation } from "./workKeys";
+// Work's delivery line (ADR-0038): what this copy knows about itself, one control plane document per backend.
+export { DELIVERY_COPY, readDeliveryCopy, writeDeliveryCopy } from "./deliveryCopy";
 export { WORK_REFS, IMPORT_HOLD_MS, allocateWorkRefs, raiseWorkRefs, peekWorkRefs, peekImportRefs, claimImportRefs, releaseImportRefs, deleteWorkRefs } from "./workRefs";
 export type { ImportRefsPeek } from "./workRefs";
 // Who may act for an organisation, read live.

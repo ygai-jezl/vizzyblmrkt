@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { logTickMemory, tickMemoryLine, timedTickJob } from "./tickLog";
+import { containerMemoryLimit, logTickMemory, memoryTooHigh, tickMemoryLine, timedTickJob } from "./tickLog";
 
 const MIB = 1024 * 1024;
 
@@ -62,5 +62,27 @@ describe("a timed tick job", () => {
     });
     order.push("caller");
     expect(order).toEqual(["job", "caller"]);
+  });
+});
+
+describe("the lanes' memory guard", () => {
+  it("skips above 600 MiB or 60% of the container's limit unless a lane gives its own thresholds", () => {
+    expect(memoryTooHigh(601 * MIB, null)).toBe(true);
+    expect(memoryTooHigh(599 * MIB, null)).toBe(false);
+    expect(memoryTooHigh(400 * MIB, 512 * MIB)).toBe(true);
+    expect(memoryTooHigh(300 * MIB, 1024 * MIB)).toBe(false);
+    expect(memoryTooHigh(450 * MIB, null, { maxMiB: 400 })).toBe(true);
+    expect(memoryTooHigh(300 * MIB, 1024 * MIB, { share: 0.25 })).toBe(true);
+  });
+
+  it("reads the container's limit from cgroup v2, and none when it is unlimited or can't be read", () => {
+    expect(containerMemoryLimit(() => "max\n")).toBeNull();
+    expect(containerMemoryLimit(() => "1073741824\n")).toBe(1024 * MIB);
+    expect(containerMemoryLimit(() => "0")).toBeNull();
+    expect(
+      containerMemoryLimit(() => {
+        throw new Error("no cgroup");
+      }),
+    ).toBeNull();
   });
 });

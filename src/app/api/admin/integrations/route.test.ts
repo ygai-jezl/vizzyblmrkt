@@ -5,7 +5,7 @@ import { generateKeyPairSync } from "node:crypto";
 // hide what a member can't use. Never a token, sealed or not.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
-const tenant = vi.hoisted(() => ({ getTenantById: vi.fn(), refreshTenantGitAppAccount: vi.fn(async () => true) }));
+const tenant = vi.hoisted(() => ({ getTenantById: vi.fn(), refreshTenantGitAppAccount: vi.fn(async () => true), readDeliveryCopy: vi.fn(async (): Promise<unknown> => null) }));
 vi.mock("@/lib/tenant", () => tenant);
 
 const { GET } = await import("./route");
@@ -245,5 +245,62 @@ describe("GET /api/admin/integrations: GitHub's manage link", () => {
     expect((await github()).manageUrl).toBeNull();
     tenant.getTenantById.mockResolvedValue({ id: "ten_A", gitConnections: {} });
     expect((await github()).manageUrl).toBeNull();
+  });
+});
+
+describe("GET /api/admin/integrations: Work's delivery line on the GitHub row (ADR-0038)", () => {
+  const KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+  const appConn = (over: Record<string, unknown> = {}) => ({
+    id: "ten_A",
+    gitConnections: { github: { provider: "github", kind: "app", installationId: 9, accountLogin: "lumen-example", accountType: "Organization", connectedAt: "2026-11-01T00:00:00.000Z", ...over } },
+  });
+  const copyWith = (appReads: { ok: boolean; at: string } | null) => ({ commit: null, repo: null, provider: "github", branch: null, from: "none", since: null, seenAt: null, pending: null, knownToGitHub: null, appReads, switches: {}, seed: {}, laneRanAt: null, updatedAt: null });
+  const github = async () => ((await (await GET(req())).json()) as { providers: Record<string, Record<string, unknown>> }).providers.github!;
+  const fetchSpy = vi.fn();
+  beforeEach(() => {
+    vi.stubEnv("GITHUB_APP_ID", "12345");
+    vi.stubEnv("GITHUB_APP_SLUG", "yougrow-test");
+    vi.stubEnv("GITHUB_APP_CLIENT_ID", "Iv1.test");
+    vi.stubEnv("GITHUB_APP_CLIENT_SECRET", "test-only-secret");
+    vi.stubEnv("GITHUB_APP_PRIVATE_KEY", KEY);
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+    tenant.readDeliveryCopy.mockResolvedValue(null);
+    vi.stubGlobal("fetch", fetchSpy);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("says when this copy's GitHub App doesn't ask for the pull request reads", async () => {
+    tenant.readDeliveryCopy.mockResolvedValue(copyWith({ ok: false, at: "2026-12-01T10:00:00.000Z" }));
+    tenant.getTenantById.mockResolvedValue(appConn({ delivery: { accepted: true, at: "2026-12-01T10:00:00.000Z" } }));
+    expect((await github()).delivery).toEqual({ app: false });
+  });
+
+  it("says whether this installation accepted the reads, from the lane's note", async () => {
+    tenant.readDeliveryCopy.mockResolvedValue(copyWith({ ok: true, at: "2026-12-01T10:00:00.000Z" }));
+    tenant.getTenantById.mockResolvedValue(appConn({ delivery: { accepted: false, at: "2026-12-01T10:00:00.000Z" } }));
+    expect((await github()).delivery).toEqual({ accepted: false });
+    tenant.getTenantById.mockResolvedValue(appConn({ delivery: { accepted: true, at: "2026-12-01T10:00:00.000Z" } }));
+    expect((await github()).delivery).toEqual({ accepted: true });
+  });
+
+  it("adds nothing before the lane knows, for a classic connection, or with the switch off", async () => {
+    tenant.getTenantById.mockResolvedValue(appConn());
+    expect(await github()).not.toHaveProperty("delivery");
+    tenant.getTenantById.mockResolvedValue({ id: "ten_A", gitConnections: { github: { provider: "github", kind: "oauth", connectedAt: "2026-11-01T00:00:00.000Z", delivery: { accepted: true, at: "2026-12-01T10:00:00.000Z" } } } });
+    expect(await github()).not.toHaveProperty("delivery");
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "false");
+    tenant.readDeliveryCopy.mockClear();
+    tenant.readDeliveryCopy.mockResolvedValue(copyWith({ ok: false, at: "2026-12-01T10:00:00.000Z" }));
+    tenant.getTenantById.mockResolvedValue(appConn({ delivery: { accepted: false, at: "2026-12-01T10:00:00.000Z" } }));
+    expect(await github()).not.toHaveProperty("delivery");
+    expect(tenant.readDeliveryCopy).not.toHaveBeenCalled();
+  });
+
+  it("still answers when this copy's note can't be read, and asks GitHub nothing for it", async () => {
+    tenant.readDeliveryCopy.mockRejectedValue(new Error("unavailable"));
+    tenant.getTenantById.mockResolvedValue(appConn({ delivery: { accepted: true, at: "2026-12-01T10:00:00.000Z" } }));
+    expect((await github()).delivery).toEqual({ accepted: true });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

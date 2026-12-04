@@ -1,5 +1,5 @@
 import { addDaysToKey, localDateKey, resolveTimezone, wallTimeToUtc } from "@/lib/lifecycle/sendWindow";
-import { SET_BY_MEASURE, type Measure, type MeasureWhich, type ThenMeasure, type WorkCheck, type WorkRead } from "./types";
+import { SET_BY_MEASURE, type Measure, type MeasureWhich, type ThenMeasure, type WorkCheck, type WorkRead, type WorkTask } from "./types";
 
 /**
  * When Work's checks fall due (ADR-0020). Pure: no clock (`now` is passed in) and no network, so
@@ -15,6 +15,8 @@ import { SET_BY_MEASURE, type Measure, type MeasureWhich, type ThenMeasure, type
  *   the check.
  * - Too soon to tell sets no then's check: the same measure's check moves 7 days on (or to the day
  *   the person picks), so the read stays possible.
+ * - With Work's delivery line on (ADR-0038), a measure looks from the later of Done and On for
+ *   users (lookStart). Off, or with no delivery reading, it looks from Done, as before.
  */
 
 export const CHECK_HOUR = 8;
@@ -44,6 +46,19 @@ export function tomorrowMorning(now: Date, timeZone: string): string {
 /** A measure's check asking about the first measure or its then, at `at`. */
 function measureCheck(which: MeasureWhich, at: string, now: Date): WorkCheck {
   return { kind: "date", at, taskId: null, note: "", setBy: SET_BY_MEASURE, setAt: now.toISOString(), which, counted: null };
+}
+
+/**
+ * Where a measure looks from: null while the task is open; closedAt with the delivery line off;
+ * with it on, the later of closedAt and when the task's code went On for users, but only when that
+ * was seen happen (never the line's first reading, the baseline).
+ */
+export function lookStart(t: Pick<WorkTask, "closedAt" | "delivery">, opts: { delivery: boolean }): string | null {
+  if (!t.closedAt) return null;
+  if (!opts.delivery) return t.closedAt;
+  const d = t.delivery;
+  const on = d?.onForUsersObserved ? d.onForUsersAt : null;
+  return on && on > t.closedAt ? on : t.closedAt;
 }
 
 /** The part of a measure a check asks about: the first, or its then; null when there is none to ask about. */

@@ -1,4 +1,4 @@
-import { forTenant, peekWorkRefs, type TenantContext } from "@/lib/tenant";
+import { forTenant, peekWorkRefs, readDeliveryCopy, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -8,9 +8,12 @@ import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isUsageMeterEnabled } from "@/lib/plans/flags";
 import { teamMemberNames } from "@/lib/team/names";
 import type { Region } from "@/lib/types/tenant";
-import { isWorkVizzyEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkVizzyEnabled } from "./flags";
+import { buildFacts, copyDocId, ownRepo } from "./delivery/copy";
+import { deliveryView, deliveryWorkFacts, type DeliveryCopyFacts, type DeliveryView } from "./delivery/view";
+import { DELIVERY_WORDS, permissionLine } from "./delivery/words";
 import { filtersOf, type WorkFilters } from "./inputs";
-import { anyFilter, rowOf, type WorkRow } from "./list";
+import { anyFilter, rowOf, type RowView, type WorkRow } from "./list";
 import { logDay, type LogDayView } from "./log";
 import { meaningChoices, typedLinkWords } from "./form";
 import { dayIn, partOf } from "./schedule";
@@ -71,6 +74,8 @@ export interface WorkChrome {
   workVizzy: boolean;
   /** Launches are called ideas (isIdeaWordsEnabled()). */
   ideaWords: boolean;
+  /** Work's delivery line is on (WORK_DELIVERY_ENABLED, ADR-0038): the screens show where pull requests are. */
+  workDelivery: boolean;
   me: string;
 }
 
@@ -88,6 +93,7 @@ function chromeOf(scope: WorkScope): WorkChrome {
     canDelete: scope.canDelete,
     workVizzy: isWorkVizzyEnabled(),
     ideaWords: isIdeaWordsEnabled(),
+    workDelivery: isWorkDeliveryEnabled(),
     me: scope.userId,
   };
 }
@@ -132,6 +138,21 @@ export interface ListScreen extends WorkChrome {
   empty: boolean;
   /** The organisation builds software (K's Work slice, decision 23): Connect an AI app and the foot line about Work keys show. */
   buildsSoftware: boolean;
+  /**
+   * Owners and admins, while the delivery line is on (ADR-0038): one line when a pull request on
+   * the list can't be read because the GitHub App doesn't ask for the reads, or an installation
+   * hasn't accepted them. Null otherwise.
+   */
+  deliveryAccess: string | null;
+}
+
+/** The list's one line about GitHub access, for owners and admins: the App first, then an installation. */
+export function deliveryAccessLine(scope: Pick<WorkScope, "owner" | "canDelete">, views: ReadonlyArray<Pick<RowView, "delivery">>): string | null {
+  if (!(scope.owner || scope.canDelete)) return null;
+  const waits = views.flatMap((v) => v.delivery?.prs ?? []).filter((p) => p.waiting);
+  if (waits.some((p) => p.waiting!.why === "app_missing")) return DELIVERY_WORDS.appMissing;
+  const permission = waits.find((p) => p.waiting!.why === "permission");
+  return permission ? permissionLine(permission.account) : null;
 }
 
 /** The list's filters from the address, as the list uses them: a brand the person can't use is dropped, and the brand view has none. */
@@ -181,6 +202,7 @@ export async function listScreen(scope: WorkScope, params: URLSearchParams, deps
     unreadable: list.unreadable,
     empty,
     buildsSoftware: agents.buildsSoftware,
+    deliveryAccess: isWorkDeliveryEnabled() ? deliveryAccessLine(scope, list.tasks) : null,
   };
 }
 
@@ -407,6 +429,11 @@ export interface TaskScreen extends WorkChrome {
   draftedDecision: DraftedDecision | { gone: string } | null;
   /** Coding agents on the task (K's Work slice, WORK_KEYS_ENABLED; NO_AGENTS while off). */
   agents: TaskAgents;
+  /**
+   * Where the task's pull requests are (WORK_DELIVERY_ENABLED, ADR-0038): the line's rungs, notes
+   * and switch readings, or null while off or with no pull request link.
+   */
+  delivery: DeliveryView | null;
 }
 
 /** A decision Vizzy or a coding agent drafted, as the task page offers it: the person chooses, and it saves. */
@@ -463,6 +490,17 @@ async function draftedDecisionOf(scope: WorkScope, task: WorkTask, id: string | 
   return { id: r.value.actionId, rev: r.value.rev, question: d.question, options: d.options, recommended: d.recommended, by };
 }
 
+/**
+ * This copy's own repo and the commit it runs, for the delivery line (ADR-0038): the commit the
+ * lane counted in this copy's delivery_copy document, else the build's own. Its own repo is
+ * LOOPS_SOURCE_REPO, else the build's. A failed read never fails the page.
+ */
+async function deliveryCopyOf(deps: WorkDeps): Promise<DeliveryCopyFacts> {
+  const facts = buildFacts();
+  const stored = await readDeliveryCopy(copyDocId(), deps.controlDb).catch(() => null);
+  return { repo: ownRepo(facts), commit: stored?.commit ?? facts.commit, branch: stored?.branch ?? facts.branch, from: stored?.commit ? stored.from : facts.from };
+}
+
 /** One task the person sees, with what its forms offer, or null (not found, never forbidden). */
 export async function taskScreen(scope: WorkScope, ref: number, deps: WorkDeps = {}, opts: { decisionDraft?: string | null } = {}): Promise<TaskScreen | null> {
   const r = await readTaskScreen(scope, ref, deps, { ...opts, agentDrafts: true });
@@ -480,13 +518,22 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
   const page = r.value;
   const task = page.task;
   const current = [task.measure, task.measure && task.measure.kind !== "done" ? task.measure.then : null].find((p) => p && p.kind === "moves");
-  const [names, options, suggested, draftedDecision, agents] = await Promise.all([
+  // The delivery line's summary is on the page only while its switch is on (viewOf).
+  const summary = isWorkDeliveryEnabled() ? page.delivery : null;
+  const [names, options, suggested, draftedDecision, agents, copy] = await Promise.all([
     ideaNames(scope, ideasOf(task), deps),
     formOptions(scope, deps, { self: task, current: current && current.kind === "moves" ? current.meaning : null }),
     suggestedOf(scope, task, deps),
     draftedDecisionOf(scope, task, opts.decisionDraft, deps),
     taskAgentsFor(scope, page, deps, { drafts: opts.agentDrafts === true, skipDraft: opts.decisionDraft ?? null }),
+    summary ? deliveryCopyOf(deps) : Promise.resolve(null),
   ]);
+  // The repo and commit this copy runs are for owners and admins only.
+  const admin = scope.owner || scope.canDelete;
+  const delivery =
+    summary && copy
+      ? deliveryView(summary, admin ? copy : null, { timeZone: page.timeZone, admin, now: nowOf(deps), ref: task.ref, ownRepo: copy.repo, work: deliveryWorkFacts(task, page.planLinks) })
+      : null;
   const brand = brandForTask(scope, task);
   const choices = brandChoices(scope);
   const sameRegion = choices.brands.filter((b) => b.region === task.region);
@@ -509,6 +556,7 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
     suggested,
     draftedDecision,
     agents: agents.agents,
+    delivery,
   };
 }
 

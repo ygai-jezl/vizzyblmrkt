@@ -98,7 +98,8 @@ env:
   #     FEATURE_MONTHLY_LIMITS                                      next_up=100,competitor_articles=200
   #     PLANS_NEW_ORGANISATION_PLAN                                 free (unset: self_hosted, everything open)
   #     LOOPS_OPERATOR_EMAILS                                       who sees this copy's own learning loop
-  #     LOOPS_SOURCE_REPO                                           this copy's own repo, as owner/name
+  #     LOOPS_SOURCE_REPO                                           this copy's own repo, as owner/name; also
+  #                                                                 the repo Work's delivery line follows here
   #     DATAFORSEO_USERNAME, DATAFORSEO_PASSWORD                    secrets, with SIGNALS_DATAFORSEO_ENABLED
   #   Connections
   #     GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_APP_CLIENT_ID        your read only GitHub App
@@ -452,6 +453,16 @@ env:
   # on a prompt, a stop, a notification or an error, and shown in place of "last active" while fresh.
   # Needs WORK_KEYS_ENABLED. Off: status events are taken and dropped, and rows show last active.
   - variable: WORK_SESSION_STATUS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Work's delivery line: a task's pull request read through the read only GitHub App, from
+  # Building to In review, Merged, In this copy and On for users. Needs WORK_ENABLED and the read only
+  # GitHub App with read access to pull requests, checks and commit statuses. Off: no lane, no Check
+  # now (404, checked before the Work gate), no delivery in any Work response or screen, the list chip
+  # stays #118, no Connections line, no developer page rows, no stored deliveryNextAt on new links, and
+  # measures look from Done exactly as v1. Stored fields and rows stay.
+  - variable: WORK_DELIVERY_ENABLED
     value: "false"
     availability:
       - RUNTIME

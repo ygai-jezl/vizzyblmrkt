@@ -13,8 +13,10 @@ describe("findPrivatePaths", () => {
       "ops/runbooks/rollout.md",
       ".github/workflows/yougrow-deploy.yml",
       ".claude/skills/yougrow-release/SKILL.md",
+      ".build-commit",
     ]);
     expect(hits.map((h) => h.path)).toEqual([
+      ".build-commit",
       ".claude/skills/yougrow-release/SKILL.md",
       ".firebaserc",
       ".github/workflows/yougrow-deploy.yml",
@@ -37,6 +39,8 @@ describe("findPrivatePaths", () => {
         ".github/workflows/ci.yml",
         ".claude/skills/other/SKILL.md",
         "sub/.firebaserc",
+        "scripts/lib/build-values.mjs",
+        "docs/.build-commit.md",
       ]),
     ).toEqual([]);
   });

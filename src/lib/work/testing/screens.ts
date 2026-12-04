@@ -83,6 +83,7 @@ const chrome = {
   canDelete: true,
   workVizzy: false,
   ideaWords: true,
+  workDelivery: false,
 };
 
 export const PLAIN: TaskScreen = {
@@ -111,6 +112,7 @@ export const PLAIN: TaskScreen = {
     waiting: false,
     checkTask: null,
     fromVizzy: false,
+    delivery: null,
     decisions: [],
     plans: [],
     planLinks: [],
@@ -137,6 +139,7 @@ export const PLAIN: TaskScreen = {
   suggested: null,
   draftedDecision: null,
   agents: NO_AGENTS,
+  delivery: null,
 };
 
 const decision = (over: Partial<WorkLogRowOf<"decision">["decision"]>, at: string, n: string): WorkLogRowOf<"decision"> => ({
@@ -254,6 +257,7 @@ export const DUE: TaskScreen = {
     waiting: true,
     checkTask: null,
     fromVizzy: true,
+    delivery: null,
     decisions: [
       decision({}, "2026-11-12T16:00:00.000Z", "a"),
       decision(
@@ -315,6 +319,7 @@ export const DUE: TaskScreen = {
   suggested: { from: "from your numbers", edited: [{ label: "Title", was: "Templates for notes" }], log: null },
   draftedDecision: null,
   agents: NO_AGENTS,
+  delivery: null,
 };
 
 export const MEMBER: TaskScreen = {
@@ -353,6 +358,7 @@ export const MEMBER: TaskScreen = {
     waiting: true,
     checkTask: { id: id("d"), ref: 18, title: "Template gallery page", status: "in_progress" },
     fromVizzy: false,
+    delivery: null,
     decisions: [],
     plans: [],
     planLinks: [],
@@ -392,6 +398,7 @@ export const MEMBER: TaskScreen = {
   suggested: null,
   draftedDecision: null,
   agents: NO_AGENTS,
+  delivery: null,
 };
 
 /** The three tasks as list rows, in the list's order: the due check first, then Must have. */
@@ -534,6 +541,7 @@ export const BUILD: TaskScreen = {
     waiting: false,
     checkTask: null,
     fromVizzy: false,
+    delivery: null,
     decisions: [CHANGE_IT],
     plans: planLinkStates(BUILD_LINKS, [CHANGE_IT]).filter((p): p is OutsidePlanState => p.url !== null),
     planLinks: planLinkStates(BUILD_LINKS, [CHANGE_IT]),
@@ -590,6 +598,7 @@ export const BUILD: TaskScreen = {
       more: 0,
     },
   },
+  delivery: null,
 };
 
 /** BUILD as a list row: its plan waits for Nina. */

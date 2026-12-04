@@ -159,6 +159,11 @@ describe("the guards", () => {
     expect((await lane({ memory: () => ({ rss: 400 * MIB, heapUsed: 0 }), memoryLimit: () => 512 * MIB })).skipped).toBe("memory");
     expect(log).toHaveBeenCalledWith("[loops] skipped: memory");
     expect(memoryTooHigh(300 * MIB, 1024 * MIB)).toBe(false);
+    // The thresholds through this lane stay 600 MiB and 60% of the container's limit.
+    expect(memoryTooHigh(601 * MIB, null)).toBe(true);
+    expect(memoryTooHigh(599 * MIB, null)).toBe(false);
+    expect(memoryTooHigh(481 * MIB, 800 * MIB)).toBe(true);
+    expect(memoryTooHigh(479 * MIB, 800 * MIB)).toBe(false);
     expect(containerMemoryLimit(() => "max\n")).toBeNull();
     expect(containerMemoryLimit(() => "1073741824\n")).toBe(1024 * MIB);
     expect(containerMemoryLimit(() => {

@@ -8,6 +8,7 @@ import { connectErrorMessage } from "./connectErrors";
 import { GitHubAccountChooser, type ChooseResult } from "./connect/GitHubAccountChooser";
 import { HELD_BACK_COPY } from "./connect/GitHubRepoChooser";
 import { GitHubRefreshCard } from "./connect/GitHubRefreshCard";
+import { DELIVERY_WORDS, permissionLine } from "@/lib/work/delivery/words";
 
 interface ProviderStatus {
   label: string;
@@ -33,6 +34,32 @@ interface ProviderStatus {
   relink?: boolean;
   /** GitHub only: an admin may connect again, to make a fresh list of the repositories this brand reads. */
   linkAgain?: boolean;
+  /**
+   * GitHub App only, with Work's delivery line on: this copy's App doesn't ask for the pull request
+   * reads (`app: false`), or whether this installation has accepted them.
+   */
+  delivery?: { app: false } | { accepted: boolean };
+}
+
+/** Work's delivery line on the GitHub row: the App's reads, or this installation's acceptance. */
+export function DeliveryAccessLine({ s, canEdit }: { s: Pick<ProviderStatus, "delivery" | "accountLogin" | "manageUrl">; canEdit: boolean }) {
+  const d = s.delivery;
+  if (!d) return null;
+  if ("app" in d) return <span className="mt-1 block text-amber-700 dark:text-amber-400">{DELIVERY_WORDS.appMissing}</span>;
+  if (d.accepted) return <span className="mt-1 block text-neutral-500">{DELIVERY_WORDS.accepted}</span>;
+  return (
+    <span className="mt-1 block text-amber-700 dark:text-amber-400">
+      {permissionLine(s.accountLogin)}
+      {canEdit && s.manageUrl ? (
+        <>
+          {" "}
+          <a className="underline" href={s.manageUrl} target="_blank" rel="noreferrer">
+            {DELIVERY_WORDS.reviewOnGitHub}
+          </a>
+        </>
+      ) : null}
+    </span>
+  );
 }
 
 const GIT_IDS = new Set(["github", "gitlab"]);
@@ -282,6 +309,7 @@ export function ConnectionsPanel() {
                           )}
                         </span>
                       ) : null}
+                      <DeliveryAccessLine s={s} canEdit={canEdit} />
                       {s.upgradeAvailable ? (
                         <span className="mt-1 block text-amber-700 dark:text-amber-400">
                           This older connection can also write to your repos. Switch to read-only access, as we only ever read your code.

@@ -8,7 +8,7 @@ import type { Region } from "@/lib/types/tenant";
 import { proposedByRule } from "./measureKind";
 import { invalidInput, refuse, type WorkRefused } from "./result";
 import { brandIn, seesTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
-import { MeasureSchema, startingDirection, WORK_LIMITS, type Measure, type ProposedKind, type TypedLink, type WorkTask } from "./types";
+import { MeasureSchema, startingDirection, typedLinkKey, WORK_LIMITS, type Measure, type ProposedKind, type TypedLink, type WorkTask } from "./types";
 import type { MeasureInput, ThenInput } from "./inputs";
 import type { CompanyStage } from "./stages";
 
@@ -61,25 +61,9 @@ export function placeForChange(scope: WorkScope, task: Pick<WorkTask, "region">,
 
 // --- Typed links -------------------------------------------------------------------------------
 
-/**
- * One typed link's identity, so a list keeps each once and an old link isn't checked again. An
- * outside plan page saved as a step keys with it: one page and version may be both the Plan and the
- * Build plan.
- */
-export function typedLinkKey(l: TypedLink): string {
-  switch (l.kind) {
-    case "pull_request":
-      return `pr:${l.provider}:${l.repo.toLowerCase()}#${l.number}`;
-    case "switch":
-      return `switch:${l.name ?? `none:${l.none}`}`;
-    case "idea":
-      return `idea:${l.brandId}:${l.ideaId}`;
-    case "loop_line":
-      return `loop:${l.loopKind ?? `none:${l.none}`}`;
-    case "plan":
-      return l.planId ? `plan:${l.planId}` : `plan:${l.url}@${l.version ?? ""}#${l.step ?? ""}`;
-  }
-}
+// typedLinkKey lives in ./types, which the tenant layer can import without a cycle; it stays
+// importable from here. taskForCompare is beside it.
+export { taskForCompare, typedLinkKey } from "./types";
 
 /** The repos a task may link a pull request from: its brand's, or for a whole business task any brand's of the organisation. */
 export function reposFor(scope: WorkScope, brand: WorkBrand | undefined): WorkBrand["repos"] {

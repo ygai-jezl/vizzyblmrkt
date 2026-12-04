@@ -136,6 +136,10 @@ export const KEPT_OFF = {
   KNOWLEDGE_RAG_ENABLED: { addon: "knowledge", why: "needs the knowledge worker" },
   GIT_REPO_SELECTION_ENABLED: { addon: "github-app", why: "needs a connected repo (the read-only GitHub App)" },
   GITHUB_APP_LINK_ENABLED: { addon: "github-app", why: "links a read-only GitHub App already installed on an account, so it needs the app" },
+  WORK_DELIVERY_ENABLED: {
+    addon: "github-app",
+    why: "Work's delivery line reads pull requests, checks and commit statuses through the read only GitHub App; an App made before this version needs those three reads added on GitHub",
+  },
   CONNECTOR_REVOKE_X_ENABLED: {
     addon: null,
     why: "Disconnect may end another brand's X access when two brands share one X account; turn it on after checking that",

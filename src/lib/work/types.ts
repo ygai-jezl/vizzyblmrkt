@@ -292,6 +292,27 @@ export function withoutLoopLines<T extends { kind: string }>(links: readonly T[]
   return links.filter((l) => l.kind !== "loop_line");
 }
 
+/**
+ * One typed link's identity, so a list keeps each once and an old link isn't checked again. An
+ * outside plan page saved as a step keys with it: one page and version may be both the Plan and the
+ * Build plan. A pull request's key (`pr:github:acme/yougrow#118`) also names its entry on the
+ * task's delivery line. Here, not in validate.ts, so the tenant layer can use it without a cycle.
+ */
+export function typedLinkKey(l: TypedLink): string {
+  switch (l.kind) {
+    case "pull_request":
+      return `pr:${l.provider}:${l.repo.toLowerCase()}#${l.number}`;
+    case "switch":
+      return `switch:${l.name ?? `none:${l.none}`}`;
+    case "idea":
+      return `idea:${l.brandId}:${l.ideaId}`;
+    case "loop_line":
+      return `loop:${l.loopKind ?? `none:${l.none}`}`;
+    case "plan":
+      return l.planId ? `plan:${l.planId}` : `plan:${l.url}@${l.version ?? ""}#${l.step ?? ""}`;
+  }
+}
+
 // --- How we'll know it worked ------------------------------------------------------------------
 
 export const MEASURE_KINDS = ["used", "moves", "runs_better", "done"] as const;
@@ -559,6 +580,196 @@ const ShortValue = z.union([z.string().max(WORK_LIMITS.recentValue), z.number(),
 export const RecentSchema = z.object({ at: Canonical, field: z.enum(WORK_CHANGE_FIELDS), who: WhoSchema, before: ShortValue.optional(), after: ShortValue.optional() });
 export type WorkRecent = z.infer<typeof RecentSchema>;
 
+// --- Delivery (ADR-0038) -----------------------------------------------------------------------
+
+/**
+ * Work's delivery line: where a task's pull requests are, from Building through In review, Merged,
+ * In this copy and On for users, each read from evidence by the delivery lane
+ * (src/lib/work/delivery/). Kept on the task as `delivery` and `deliveryNextAt`, written by the
+ * lane through src/lib/tenant/work.ts (recordWorkDelivery, and deferWorkDeliveries for the next
+ * read alone), and never by a person's change; a task writer only sets deliveryNextAt to now when
+ * its caller watches delivery and the task gains a pull request or changes a switch. Lenient on read: a
+ * value this code can't read is dropped, so it never makes a task unreadable. Never sent as it is
+ * kept: every Work response drops both fields, and a view carries a DeliverySummary instead.
+ *
+ * It keeps a pull request's number, title, state, branch, commit ids and check counts, never its
+ * description, comments, author or code. Planned and Measured come from Work's own rows.
+ */
+export const DELIVERY_LIMITS = {
+  /** Pull requests a task's line follows: one per pull request link. */
+  prs: WORK_LIMITS.typedLinks,
+  /** Switch readings a task keeps: one per switch link. */
+  switches: WORK_LIMITS.typedLinks,
+  title: 200,
+  base: 100,
+  etag: 200,
+  account: 100,
+  /** A delivery row's value before and after. */
+  value: 40,
+} as const;
+
+/**
+ * Why a pull request couldn't be read: the brand has no GitHub connection (no_app) or a classic one
+ * (classic), it is a GitLab merge request (gitlab), the three cases of GitHub access (app_missing,
+ * permission, not_installed), or GitHub's own answer (not_found, slow_down, error).
+ */
+export const DELIVERY_READ_WHY = ["no_app", "classic", "gitlab", "app_missing", "permission", "not_installed", "not_found", "slow_down", "error"] as const;
+export type DeliveryReadWhy = (typeof DELIVERY_READ_WHY)[number];
+
+/** The rungs the line reads from GitHub and this copy; Planned and Measured are Work's own. */
+export const DELIVERY_STEPS = ["building", "in_review", "merged", "in_this_copy", "on_for_users"] as const;
+export type DeliveryStep = (typeof DELIVERY_STEPS)[number];
+
+/** The moments a delivery row records: one row per move, never one per push. */
+export const DELIVERY_MOMENTS = ["merged", "closed", "checks", "in_this_copy", "left_this_copy", "on_for_users", "off_for_users"] as const;
+export type DeliveryMoment = (typeof DELIVERY_MOMENTS)[number];
+
+/** The tools that write the line: the lane in the tick, and a person's Check now. */
+export const DELIVERY_TOOLS = ["delivery_lane", "check_now"] as const;
+export type DeliveryTool = (typeof DELIVERY_TOOLS)[number];
+
+export const DELIVERY_PR_STATES = ["draft", "open", "merged", "closed"] as const;
+export const DELIVERY_CHECK_STATES = ["none", "running", "waiting", "passing", "failing"] as const;
+export const DELIVERY_HERE_STATES = ["unknown", "not_yet", "here", "left"] as const;
+/**
+ * Why where the code is can't be said: this copy's commit unknown, a commit GitHub doesn't have, no
+ * own repo, a repository GitHub won't compare, or a compare whose answer couldn't be read.
+ */
+export const DELIVERY_HERE_WHY = ["commit_unknown", "commit_not_on_github", "no_own_repo", "compare_off", "compare_unreadable"] as const;
+export const DELIVERY_SWITCH_STATES = ["on", "off", "not_here"] as const;
+
+const Sha = z.string().regex(/^[0-9a-f]{40}$/);
+const Count = z.number().int().min(0).max(1_000_000);
+const Etag = z.string().max(DELIVERY_LIMITS.etag);
+/** A pull request link's key, as typedLinkKey gives it. */
+const PR_KEY = /^pr:(?:github|gitlab):[a-z0-9_.-]+(?:\/[a-z0-9_.-]+){1,9}#[1-9]\d{0,9}$/;
+
+/** A read that worked, or why it didn't: since when, until when for slow_down, and the GitHub account (owners and admins only). */
+export const DeliveryReadSchema = z.union([
+  z.object({ ok: z.literal(true) }),
+  z.object({
+    ok: z.literal(false),
+    why: z.enum(DELIVERY_READ_WHY),
+    since: Canonical,
+    until: Canonical.optional(),
+    account: z.string().max(DELIVERY_LIMITS.account).optional(),
+  }),
+]);
+export type DeliveryRead = z.infer<typeof DeliveryReadSchema>;
+
+/** One commit's checks, counted: the head commit's while open, then the merge commit's until they settle. */
+export const DeliveryChecksSchema = z.object({
+  on: z.enum(["head", "merge"]),
+  sha: Sha,
+  state: z.enum(DELIVERY_CHECK_STATES),
+  passed: Count,
+  failed: Count,
+  running: Count,
+  total: Count,
+  at: Canonical,
+  settledAt: Canonical.nullable(),
+});
+export type DeliveryChecks = z.infer<typeof DeliveryChecksSchema>;
+
+/** Whether this copy runs the merge commit: null for another repo's pull request. */
+export const DeliveryHereSchema = z.object({
+  state: z.enum(DELIVERY_HERE_STATES),
+  since: Canonical.nullable(),
+  /** This copy's commit the last compare that said where the code is was made with: where it was placed. */
+  comparedWith: Sha.nullable(),
+  why: z.enum(DELIVERY_HERE_WHY).optional(),
+  /** The commit a compare that couldn't say was last made with, kept apart from where the code was placed. */
+  triedWith: Sha.optional(),
+  /** When that compare is asked again, for code a compare placed: an hour after the first, then a day. None for code no compare placed, asked again only with a new commit (Check now asks at once). */
+  retryAt: Canonical.optional(),
+});
+export type DeliveryHere = z.infer<typeof DeliveryHereSchema>;
+
+/** One pull request on the line. */
+export const DeliveryPrSchema = z.object({
+  key: z.string().max(240).regex(PR_KEY),
+  read: DeliveryReadSchema,
+  /** GitHub's words, one line; cleared 30 days after access to the pull request ends. */
+  title: oneLine(DELIVERY_LIMITS.title).nullable(),
+  state: z.enum(DELIVERY_PR_STATES).nullable(),
+  base: oneLine(DELIVERY_LIMITS.base).nullable(),
+  headSha: Sha.nullable(),
+  mergeCommit: Sha.nullable(),
+  mergedAt: Canonical.nullable(),
+  checks: DeliveryChecksSchema.nullable(),
+  /** Pushes whose checks were read, and how many of them failed: a counter only, never a row. */
+  pushes: z.object({ checked: Count, failing: Count }),
+  /** Whether its description names this task (a `Work task:` line); null until read. */
+  stamped: z.boolean().nullable(),
+  here: DeliveryHereSchema.nullable(),
+  etag: z.object({ pr: Etag.optional(), runs: Etag.optional(), suites: Etag.optional(), status: Etag.optional() }),
+  /** When GitHub last answered a read of it. */
+  readAt: Canonical,
+  /**
+   * The last run that saw it whole: GitHub answered all the line needs (an open pull request's
+   * pull, a merged one's due checks and a compare), or there was nothing to ask, and where its code
+   * is was said. Only a reading seen whole since the lane's first run after a gap (resumedAt) is a
+   * base that rows move from.
+   */
+  seenAt: Canonical.optional(),
+});
+export type DeliveryPr = z.infer<typeof DeliveryPrSchema>;
+
+/** A switch the task names, as this copy reads it: only for a pull request from this copy's own repo. */
+export const DeliverySwitchSchema = z.object({
+  name: z.string().regex(SWITCH_NAME),
+  state: z.enum(DELIVERY_SWITCH_STATES),
+  /** On here, but its feature is kept for some brands (GRANTED_ONLY_FEATURES or plans). */
+  heldBack: z.boolean(),
+  since: Canonical.nullable(),
+});
+export type DeliverySwitch = z.infer<typeof DeliverySwitchSchema>;
+
+export const DeliverySchema = z
+  .object({
+    prs: z.array(DeliveryPrSchema).max(DELIVERY_LIMITS.prs),
+    switches: z.array(DeliverySwitchSchema).max(DELIVERY_LIMITS.switches),
+    onForUsersAt: Canonical.nullable(),
+    /** False when On for users was the first reading (the baseline), which moves no check. */
+    onForUsersObserved: z.boolean(),
+    offForUsersAt: Canonical.nullable(),
+    forSomeBrands: z.boolean(),
+    step: z.enum(DELIVERY_STEPS).nullable(),
+    /** The latest time the line went On for users, observed or not: the 30 day watch counts from it. */
+    lastOnAt: Canonical.nullable().optional(),
+    /**
+     * The line said On for users and has read nothing since that shows users without it (a switch not
+     * on, code not here for this copy's commit, or a pull request merged since): a return to On for
+     * users while it holds is the same On, with no row.
+     */
+    onKept: z.boolean().optional(),
+  })
+  .superRefine((d, c) => {
+    if (new Set(d.prs.map((p) => p.key)).size !== d.prs.length) c.addIssue({ code: "custom", path: ["prs"], message: "each pull request once" });
+    if (new Set(d.switches.map((s) => s.name)).size !== d.switches.length) c.addIssue({ code: "custom", path: ["switches"], message: "each switch once" });
+  });
+export type WorkDelivery = z.infer<typeof DeliverySchema>;
+
+/** What a delivery row says about the move: the pull request, the switches, the commit or the check counts. Never a title. */
+export const DeliveryDetailSchema = z.object({
+  pr: z
+    .object({
+      provider: z.enum(["github", "gitlab"]),
+      repo: z.string().max(200).regex(REPO_PATH),
+      number: z.number().int().min(1).max(2_147_483_647),
+    })
+    .nullable(),
+  switches: z.array(z.string().regex(SWITCH_NAME)).max(DELIVERY_LIMITS.switches).optional(),
+  commit: Sha.optional(),
+  sha: Sha.optional(),
+  passed: Count.optional(),
+  failed: Count.optional(),
+  forSomeBrands: z.boolean().optional(),
+  /** When GitHub says it happened (a merge's merged_at). */
+  githubAt: Canonical.optional(),
+});
+export type DeliveryDetail = z.infer<typeof DeliveryDetailSchema>;
+
 // --- Tasks -------------------------------------------------------------------------------------
 
 /**
@@ -620,6 +831,13 @@ export const WorkTaskSchema = z
     updatedAt: Canonical,
     /** When it went Done or Dropped; null while open (never missing: the list orders by it). */
     closedAt: Canonical.nullable(),
+    /**
+     * The delivery line (ADR-0038), written only by the lane's recordWorkDelivery. Missing on tasks
+     * with no pull request read yet; dropped on read when this code can't read it.
+     */
+    delivery: DeliverySchema.nullable().optional().catch(undefined),
+    /** When the delivery lane reads this task next; null stops it. Missing on tasks it never read. */
+    deliveryNextAt: Canonical.nullable().optional().catch(undefined),
   })
   .superRefine((t, c) => {
     const issue = (path: string, message: string) => c.addIssue({ code: "custom", path: [path], message });
@@ -632,6 +850,12 @@ export const WorkTaskSchema = z
     if (t.check?.setBy === SET_BY_MEASURE && (!t.measure || t.measure.kind === "done")) issue("check", "a measure's check needs a measure that isn't Done is the win");
   });
 export type WorkTask = z.infer<typeof WorkTaskSchema>;
+
+/** The task without its delivery fields, which the lane writes on its own: what a person's edit compares against. */
+export function taskForCompare<T extends Partial<Pick<WorkTask, "delivery" | "deliveryNextAt">>>(t: T): Omit<T, "delivery" | "deliveryNextAt"> {
+  const { delivery: _delivery, deliveryNextAt: _next, ...rest } = t;
+  return rest;
+}
 
 // --- Decisions ---------------------------------------------------------------------------------
 
@@ -715,7 +939,7 @@ export type WorkDecision = z.infer<typeof DecisionSchema>;
 
 // --- Log rows ----------------------------------------------------------------------------------
 
-export const WORK_LOG_KINDS = ["entry", "change", "check", "decision"] as const;
+export const WORK_LOG_KINDS = ["entry", "change", "check", "decision", "delivery"] as const;
 export type WorkLogKind = (typeof WORK_LOG_KINDS)[number];
 
 export const ENTRY_STATES = ["doing", "done", "blocked", "waiting"] as const;
@@ -782,6 +1006,20 @@ export const WorkLogRowSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ ...RowBase, kind: z.literal("check"), taskId: WorkTaskIdSchema, check: CheckRowSchema }),
   z.object({ ...RowBase, kind: z.literal("decision"), taskId: WorkTaskIdSchema, decision: DecisionSchema }),
+  /**
+   * A move on the delivery line (ADR-0038), written by the system through recordWorkDelivery: a
+   * pull request merged or closed, its merge commit's checks settled, its code in or out of this
+   * copy, or its switches on or off for users. One row per move, never one per push.
+   */
+  z.object({
+    ...RowBase,
+    kind: z.literal("delivery"),
+    taskId: WorkTaskIdSchema,
+    moment: z.enum(DELIVERY_MOMENTS),
+    before: z.string().max(DELIVERY_LIMITS.value).nullable(),
+    after: z.string().max(DELIVERY_LIMITS.value),
+    detail: DeliveryDetailSchema,
+  }),
 ]);
 export type WorkLogRow = z.infer<typeof WorkLogRowSchema>;
 export type WorkLogRowOf<K extends WorkLogKind> = Extract<WorkLogRow, { kind: K }>;

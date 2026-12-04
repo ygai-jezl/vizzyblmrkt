@@ -14,6 +14,7 @@ export const PRIVATE_PATHS = [
   { glob: "legal/**", why: "our privacy policy, terms and DPA" },
   { glob: ".github/workflows/yougrow-*", why: "our deployment workflows" },
   { glob: ".claude/skills/yougrow-*/**", why: "our deployment skills" },
+  { glob: ".build-commit", why: "a deployment's own build commit, written by its sync or its local deploy" },
 ].map((p) => ({ ...p, re: globToRegExp(p.glob) }));
 
 /**

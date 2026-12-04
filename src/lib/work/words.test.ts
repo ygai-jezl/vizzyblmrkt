@@ -20,6 +20,7 @@ import {
   WORK_STATUS_LABEL,
 } from "./words";
 import type { CountedLineInput } from "./words";
+import { refuse } from "./result";
 
 function stringsIn(value: unknown, out: string[] = []): string[] {
   if (typeof value === "string") out.push(value);
@@ -59,6 +60,15 @@ const LOOPS_LINES: CountedLineInput[] = [
   { part: purpose, counted: { from: "2026-12-01T10:00:00.000Z", to: "2026-12-03T13:00:00.000Z", at: "2026-12-04T09:00:00.000Z", weeks: { read: 0, shown: 0, open: 1, openFrom: "2026-11-30T00:00:00.000Z", older: 0 } }, brandName: null, timeZone: "UTC", loopsOn: true },
   { part: { kind: "used", counts: { loopKind: "post_image" }, look: { days: 14 } } as CountedLineInput["part"], counted: { ...weeksSpan, n: 160, weeks: { read: 2, shown: 2, orgs: 11, open: 0, older: 0, row: "image_style" } }, brandName: null, timeZone: "UTC", loopsOn: true },
 ];
+
+describe("the delivery line's refusals (ADR-0038)", () => {
+  it("answer Check now's limits with 429 and the line while it is off with 404, each with its words", () => {
+    expect(refuse("delivery_too_soon")).toEqual({ ok: false, status: 429, error: "delivery_too_soon", message: WORK_MESSAGES.delivery_too_soon });
+    expect(refuse("delivery_org_busy")).toMatchObject({ status: 429, message: WORK_MESSAGES.delivery_org_busy });
+    expect(refuse("delivery_off")).toMatchObject({ status: 404, message: WORK_MESSAGES.delivery_off });
+    expect(refuse("delivery_slow_down")).toMatchObject({ status: 429, message: WORK_MESSAGES.delivery_slow_down });
+  });
+});
 
 describe("Work's words", () => {
   it("keep the house style: no dashes as punctuation and no AI tells", () => {

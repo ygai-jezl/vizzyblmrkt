@@ -68,10 +68,19 @@ describe("the price table", () => {
     expect(CREDIT_ACTIONS.map((a) => a.id).sort()).toEqual([...CREDIT_ACTION_IDS].sort());
   });
 
-  it("keeps the starting picks the plan names", () => {
-    const price = Object.fromEntries(CREDIT_ACTIONS.map((a) => [a.id, a.credits]));
-    expect(price).toMatchObject({ vizzy_message: 4, vizzy_thinking: 6, vizzy_build: 20, post_or_email: 3, image: 4, image_detailed: 8, blog_hero: 12, blog_article: 35, autopilot_article: 45, research_google: 10, add_competitor: 50, waitlist_voice: 20 });
+  it("keeps the starting picks the plan names in the first table", () => {
+    expect(CREDIT_TABLES["2026-11"]).toMatchObject({ vizzy_message: 4, vizzy_thinking: 6, vizzy_build: 20, post_or_email: 3, image: 4, image_detailed: 8, blog_hero: 12, blog_article: 35, autopilot_article: 45, research_google: 10, add_competitor: 50, waitlist_voice: 20 });
     expect(CREDIT_ACTIONS.filter((a) => a.headline)).toHaveLength(12);
+  });
+
+  it("prices Ask Vizzy, thinking at 12 from December 2026, every other price as November's", () => {
+    const nov = creditTableFor("2026-11");
+    const dec = creditTableFor("2026-12");
+    expect(nov.vizzy_thinking).toBe(6);
+    expect(dec.vizzy_thinking).toBe(12);
+    expect({ ...dec, vizzy_thinking: nov.vizzy_thinking }).toEqual(nov);
+    // What things cost shows the table in force now.
+    expect(CREDIT_ACTIONS.find((a) => a.id === "vizzy_thinking")?.credits).toBe(12);
   });
 
   it("prices adding a publisher at 20, under Publisher articles, never a headline price", () => {
@@ -96,9 +105,13 @@ describe("the price table", () => {
 describe("pricing a month", () => {
   it("prices a month with the table in force on its 1st, so a later table never moves it", () => {
     expect(creditTableFor("2026-11")).toBe(CREDIT_TABLES["2026-11"]);
-    // A month before the first table, and one after, read the table in force for them.
+    expect(creditTableFor("2026-12")).toBe(CREDIT_TABLES["2026-12"]);
+    // A month before the first table, and one after the last, read the table in force for them.
     expect(creditTableFor("2026-01")).toBe(CREDIT_TABLES["2026-11"]);
-    expect(creditTableFor("2027-03")).toBe(CREDIT_TABLES["2026-11"]);
+    expect(creditTableFor("2027-03")).toBe(CREDIT_TABLES["2026-12"]);
+    // December's price never moves November: the same thinking chats cost 6 each there, 12 after.
+    expect(creditsOf({ actions: { vizzy_thinking: 2 } }, "2026-11").total).toBe(12);
+    expect(creditsOf({ actions: { vizzy_thinking: 2 } }, "2026-12").total).toBe(24);
     const month = creditsOf({ actions: { blog_article: 3, vizzy_message: 21, image: 4, research_google: 1, retired_action: 2 } }, "2026-11");
     expect(month.total).toBe(3 * 35 + 21 * 4 + 4 * 4 + 10);
     expect(month.byAction.map((a) => [a.label, a.count, a.credits])).toEqual([

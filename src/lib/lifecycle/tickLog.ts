@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 /**
  * The scheduler tick's own log lines: how long each job took, and how much memory the instance
  * holds once the tick is done. There is one memory line per scheduler tick, from the instance
@@ -6,9 +8,32 @@
  * sample only the instances that took a tick.
  *
  * Neither line carries personal data or brand ids: only job names, times and byte counts.
+ *
+ * It also holds the lanes' memory guard (containerMemoryLimit and memoryTooHigh), with each lane's
+ * thresholds passed in, so a lane can use it without loading another lane's code.
  */
 
 const MIB = 1024 * 1024;
+
+/** The container's memory limit in bytes (cgroup v2), or null where it can't be read or is unlimited. */
+export function containerMemoryLimit(read: (path: string) => string = (p) => readFileSync(p, "utf8")): number | null {
+  try {
+    const raw = read("/sys/fs/cgroup/memory.max").trim();
+    const n = Number(raw);
+    return raw !== "max" && Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the instance holds too much memory for a lane to start: more than `maxMiB` (600 unless
+ * given), or more than `share` (60% unless given) of the container's limit where that can be read.
+ */
+export function memoryTooHigh(rss: number, limit: number | null, { maxMiB = 600, share = 0.6 }: { maxMiB?: number; share?: number } = {}): boolean {
+  if (rss > maxMiB * MIB) return true;
+  return limit !== null && rss > limit * share;
+}
 
 /** Bytes as MiB, to one decimal place. */
 function mib(bytes: number): number {

@@ -1,6 +1,21 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tenant } from "@/lib/types/tenant";
-import { brandCanUse, FEATURE_NEEDS, grantedOnlyFeatures, mayReachWith, METERED_FEATURES, tenantMayUse } from "./brandAccess";
+import {
+  brandCanUse,
+  CREDIT_CHECKED_FEATURES,
+  FEATURE_NEEDS,
+  FEATURE_SWITCHES,
+  featureOfSwitch,
+  featuresOfSwitch,
+  grantedOnlyFeatures,
+  heldBackHere,
+  mayReachWith,
+  METERED_FEATURES,
+  tenantMayUse,
+  TWO_FEATURE_SWITCHES,
+} from "./brandAccess";
 import { INCLUDED_IN_EVERY_PLAN } from "./catalog";
 
 const ctx = { tenantId: "ten_test" };
@@ -253,5 +268,132 @@ describe("brand access with the watch limits (WATCH_LIMITS_ENABLED)", () => {
     expect(await brandCanUse(ctx, "competitors", async () => on("free", ["competitors"]) as Tenant)).toBe(true);
     // Articles aren't held back here, so the plan's watch block opens them.
     expect(tenantMayUse(on("free"), "competitor_articles")).toBe(true);
+  });
+});
+
+describe("the switches each metered feature sits behind (Work's delivery line, ADR-0038)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const listed = new Set([...readFileSync(join(process.cwd(), "apphosting.yaml"), "utf8").matchAll(/- variable: ([A-Z0-9_]+)/g)].map((m) => m[1]!));
+
+  it("names at least one switch for every metered feature but the four checked with AI credits, each one apphosting.yaml lists", () => {
+    const withSwitches = METERED_FEATURES.filter((f) => !(CREDIT_CHECKED_FEATURES as readonly string[]).includes(f));
+    expect(Object.keys(FEATURE_SWITCHES).sort()).toEqual([...withSwitches].sort());
+    for (const [feature, names] of Object.entries(FEATURE_SWITCHES)) {
+      expect(names.length, feature).toBeGreaterThan(0);
+      for (const n of names) expect(listed.has(n), `${feature}: ${n}`).toBe(true);
+    }
+  });
+
+  it("finds a switch's feature, and none for a switch no metered feature sits behind", () => {
+    expect(featureOfSwitch("COMPETITORS_ENABLED")).toBe("competitors");
+    expect(featureOfSwitch("NEXT_PUBLIC_COMPETITORS_ENABLED")).toBe("competitors");
+    // Each browser copy is listed with its feature: the Search panel and card find nothing without brand_search.
+    expect(featureOfSwitch("NEXT_PUBLIC_SEARCH_ENABLED")).toBe("brand_search");
+    expect(featureOfSwitch("RAISE_KIT_ENABLED")).toBe("raise_kit");
+    expect(featureOfSwitch("PUBLISHER_ARTICLES_ENABLED")).toBe("publisher_articles");
+    expect(featureOfSwitch("WORK_DELIVERY_ENABLED")).toBeNull();
+    expect(featureOfSwitch("GEMINI_API_KEY")).toBeNull();
+  });
+
+  it("finds the feature for a switch that turns on part of it, checked per brand by that feature", () => {
+    // Suggested publishers check publishers, planning from competitors' articles and what they cover
+    // check competitor_articles, pages in other languages check translations, and Vizzy's competitor
+    // tools check competitors.
+    expect(featureOfSwitch("PUBLISHER_SUGGEST_ENABLED")).toBe("publishers");
+    expect(featureOfSwitch("COMPETITOR_ARTICLES_PLANNING_ENABLED")).toBe("competitor_articles");
+    expect(featureOfSwitch("COMPETITOR_COVERAGE_ENABLED")).toBe("competitor_articles");
+    expect(featureOfSwitch("PAGE_LANGUAGES_ENABLED")).toBe("translations");
+    expect(featureOfSwitch("COMPETITORS_CHAT_ENABLED")).toBe("competitors");
+    // Vizzy's brand search checks brand_search, Google lookups next_up, and Edit mode learning
+    // that follows Vizzy edit_vizzy.
+    expect(featureOfSwitch("VIZZY_SEARCH_ENABLED")).toBe("brand_search");
+    expect(featureOfSwitch("SIGNALS_DATAFORSEO_ENABLED")).toBe("next_up");
+    expect(featureOfSwitch("EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED")).toBe("edit_vizzy");
+    // Parts that run only inside their feature: Vizzy's article review starts a refresh, Vizzy's
+    // deck drafting lives in Raise kit decks, Stop repeats, Keep up and the content plan's picks
+    // live in Next up, reranking in brand search, themes in voice chat summaries, and session
+    // names, status and transcripts in sessions only keys that write back record.
+    const parts: Array<[string, string]> = [
+      ["BLOG_REFRESH_CHAT_ENABLED", "article_refresh"],
+      ["VIZZY_RAISE_ENABLED", "raise_kit"],
+      ["NEXT_UP_REPEATS_ENABLED", "next_up"],
+      ["NEXT_UP_KEEP_UP_ENABLED", "next_up"],
+      ["CONTENT_STRATEGY_NEXT_UP_ENABLED", "next_up"],
+      ["SEARCH_RERANK_ENABLED", "brand_search"],
+      ["VOICE_INSIGHTS_THEMES_ENABLED", "voice_insights"],
+      ["WORK_SESSION_TITLES_ENABLED", "work_keys_write"],
+      ["WORK_SESSION_STATUS_ENABLED", "work_keys_write"],
+      ["WORK_TRANSCRIPTS_ENABLED", "work_keys_write"],
+    ];
+    for (const [name, feature] of parts) expect(featureOfSwitch(name), name).toBe(feature);
+    // Real numbers reach every brand through Vizzy's get_raise_evidence, which never asks for raise_kit.
+    expect(featureOfSwitch("RAISE_NUMBERS_ENABLED")).toBeNull();
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers");
+    expect(heldBackHere(featureOfSwitch("PUBLISHER_SUGGEST_ENABLED")!)).toBe(true);
+  });
+
+  it("lists each switch under one feature only", () => {
+    const all = Object.values(FEATURE_SWITCHES).flat();
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it("finds both features for a part that checks two, each switch one apphosting.yaml lists and no other list names", () => {
+    expect(featuresOfSwitch("REFRESH_THEIR_POINTS_ENABLED")).toEqual(["article_refresh", "competitor_articles"]);
+    expect(featuresOfSwitch("STRATEGY_CHECK_ENABLED")).toEqual(["competitors", "competitor_articles"]);
+    // Voice chats in search: summed up only for brands with voice_insights, then indexed and found
+    // only for brands with brand_search.
+    expect(featureOfSwitch("SEARCH_KIND_VOICE_CHAT_ENABLED")).toBeNull();
+    expect(featuresOfSwitch("SEARCH_KIND_VOICE_CHAT_ENABLED")).toEqual(["voice_insights", "brand_search"]);
+    expect(featuresOfSwitch("COMPETITORS_ENABLED")).toEqual(["competitors"]);
+    expect(featuresOfSwitch("WORK_DELIVERY_ENABLED")).toEqual([]);
+    const single = new Set(Object.values(FEATURE_SWITCHES).flat());
+    for (const [name, features] of Object.entries(TWO_FEATURE_SWITCHES)) {
+      expect(listed.has(name), name).toBe(true);
+      expect(single.has(name), name).toBe(false);
+      expect(new Set(features).size, name).toBe(2);
+      for (const f of features) expect(METERED_FEATURES, `${name}: ${f}`).toContain(f);
+    }
+  });
+
+  it("holds a feature back here when what it needs is held back, as brands reach it", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "publishers,next_up");
+    expect(heldBackHere("publisher_articles")).toBe(true);
+    expect(heldBackHere("article_autopilot")).toBe(true);
+    // A plain brand can't reach either, so a switch for them is on only for brands that have them.
+    expect(mayReachWith({}, "publisher_articles", false)).toBe(false);
+    expect(mayReachWith({}, "article_autopilot", false)).toBe(false);
+    for (const f of METERED_FEATURES) {
+      const needs = FEATURE_NEEDS[f];
+      if (!needs) continue;
+      vi.stubEnv("GRANTED_ONLY_FEATURES", needs);
+      expect(heldBackHere(f), f).toBe(true);
+      vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+      expect(heldBackHere(f), f).toBe(false);
+    }
+  });
+
+  it("holds competitors' articles back with competitors, leaving Plan and usage as they were", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "competitors");
+    expect(heldBackHere("competitor_articles")).toBe(true);
+    // Brands read their articles only with competitors too; what Plan and usage reports stays.
+    expect(FEATURE_NEEDS.competitor_articles).toBeUndefined();
+    expect(mayReachWith({}, "competitor_articles", false)).toBe(true);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "competitor_articles");
+    expect(heldBackHere("competitors")).toBe(false);
+  });
+
+  it("holds a feature back here when GRANTED_ONLY_FEATURES names it, or plans are on and not every plan has it", () => {
+    vi.stubEnv("PLANS_ENABLED", "");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    for (const f of METERED_FEATURES) expect(heldBackHere(f), f).toBe(false);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "raise_kit");
+    expect(heldBackHere("raise_kit")).toBe(true);
+    expect(heldBackHere("competitors")).toBe(false);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    for (const f of METERED_FEATURES) expect(heldBackHere(f), f).toBe(!INCLUDED_IN_EVERY_PLAN.includes(f));
   });
 });

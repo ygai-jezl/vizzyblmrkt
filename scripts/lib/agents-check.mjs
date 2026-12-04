@@ -300,6 +300,14 @@ export const ENV_NOT_SETTINGS = {
   YOUGROW_KEY_ID: "a connected product's setting, shown in code samples",
   YOUGROW_SECRET: "a connected product's setting, shown in code samples",
   YOUGROW_ORIGIN: "a connected product's setting, shown in code samples",
+  // Build values, not settings: next.config.ts sets them at build time (scripts/lib/build-values.mjs),
+  // and src/lib/work/delivery/copy.ts reads them for Work's delivery line.
+  BUILD_COMMIT: "set by next.config.ts at build",
+  BUILD_REPO: "set by next.config.ts at build",
+  BUILD_BRANCH: "set by next.config.ts at build",
+  BUILD_FROM: "set by next.config.ts at build",
+  BUILD_SWITCHES: "set by next.config.ts at build",
+  K_SERVICE: "Cloud Run's: the App Hosting backend id",
 };
 
 const ENV_READ = /process\.env(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]\s*\])/g;

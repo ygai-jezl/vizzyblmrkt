@@ -12,9 +12,23 @@ import type { GitConnection } from "@/lib/types/tenant";
 import { isXConfigured } from "@/lib/social/x/oauth";
 import { isLinkedInConfigured, isLinkedInCMConfigured } from "@/lib/social/linkedin/oauth";
 import { isSocialCryptoConfigured } from "@/lib/social/crypto";
+import { isWorkDeliveryEnabled } from "@/lib/work/flags";
+import { readThisCopy } from "@/lib/work/delivery/copy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/**
+ * Work's delivery line on the GitHub row (WORK_DELIVERY_ENABLED, ADR-0038), for an App connection:
+ * `{ app: false }` while this copy's GitHub App doesn't ask for the pull request reads (as the
+ * delivery lane last found), else whether this installation has accepted them, once the lane has
+ * seen. Nothing before either is known, and nothing when the copy can't be read.
+ */
+async function deliveryNote(gh: GitConnection): Promise<{ app: false } | { accepted: boolean } | null> {
+  const copy = await readThisCopy().catch(() => null);
+  if (copy?.appReads?.ok === false) return { app: false };
+  return gh.delivery ? { accepted: gh.delivery.accepted } : null;
+}
 
 /** Per-provider git connection status for the current tenant (never the token). Members can read it. */
 export async function GET(req: Request) {
@@ -39,6 +53,7 @@ export async function GET(req: Request) {
     const fresh = ask ? await freshInstallAccount(ctx.tenantId, gh, app, { timeoutMs: QUICK_LOOKUP_MS }) : null;
     githubManageUrl = manageUrlFor(gh, app, fresh);
   }
+  const githubDelivery = app && gh?.kind === "app" && isWorkDeliveryEnabled() ? await deliveryNote(gh) : null;
 
   const providers: Record<string, unknown> = {};
   (Object.keys(PROVIDERS) as GitProvider[]).forEach((p) => {
@@ -62,6 +77,7 @@ export async function GET(req: Request) {
       ...(appMode && c?.kind === "app" && isGitHubAppLinkEnabled() ? (c.seenRepos ? { linkAgain: true } : { relink: true }) : {}),
       appInstall: appMode,
       manageUrl: appMode ? githubManageUrl : null,
+      ...(p === "github" && githubDelivery ? { delivery: githubDelivery } : {}),
       // Repo selection: null = legacy "any repo"; otherwise the chosen repos. A GitHub
       // App connection's repos are chosen on GitHub's install screen instead.
       ...(repoSelection && c?.kind !== "app"

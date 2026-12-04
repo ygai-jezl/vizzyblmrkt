@@ -84,6 +84,85 @@ export function meteredFeaturesInForce(
   return METERED_FEATURES.filter((f) => (creditsOn || !isCreditChecked(f)) && (publishersOn || f !== "publishers") && (publisherArticlesOn || f !== "publisher_articles"));
 }
 
+/**
+ * The switches each metered feature sits behind (its own, the browser copy when it has one, and a
+ * switch for a part of it whose code checks the feature per brand, or that runs only inside what
+ * does: Stop repeats inside Next up, themes inside voice chat summaries, session names inside the
+ * sessions only keys that write back record), so Work's delivery line can say a switch that is on
+ * here is still kept for some brands. Each switch is listed under one feature (a part that checks
+ * two is in TWO_FEATURE_SWITCHES). A switch whose code reaches brands through either of two
+ * features, such as COMPETITORS_GOOGLE_READER_ENABLED (competitors' and publishers' sites), is
+ * listed under neither, and so is one with a path to every brand: RAISE_NUMBERS_ENABLED, whose
+ * numbers Vizzy's get_raise_evidence reads for any brand without asking for raise_kit. The four
+ * checked with AI credits have no switch of their own. Complete at compile time: a new metered
+ * feature can't be added without its switches.
+ */
+export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditCheckedFeature>, readonly string[]>> = {
+  edit_vizzy: ["NEXT_PUBLIC_EDIT_MODE_VIZZY_ENABLED", "EDIT_MODE_LEARNING_FOLLOWS_VIZZY_ENABLED"],
+  edit_vizzy_learning: ["EDIT_MODE_VIZZY_LEARNING_ENABLED", "DISTRIBUTE_LEARN_FROM_EDITS_ENABLED"],
+  competitors: ["COMPETITORS_ENABLED", "NEXT_PUBLIC_COMPETITORS_ENABLED", "COMPETITORS_CHAT_ENABLED"],
+  competitor_articles: ["COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED"],
+  competitor_finder: ["COMPETITOR_FINDER_ENABLED"],
+  brand_search: ["SEARCH_ENABLED", "NEXT_PUBLIC_SEARCH_ENABLED", "VIZZY_SEARCH_ENABLED", "SEARCH_RERANK_ENABLED"],
+  next_up: ["BRAND_MAP_NEXT_UP_ENABLED", "SIGNALS_DATAFORSEO_ENABLED", "NEXT_UP_REPEATS_ENABLED", "NEXT_UP_KEEP_UP_ENABLED", "CONTENT_STRATEGY_NEXT_UP_ENABLED"],
+  article_autopilot: ["CREATE_ARTICLE_AUTOPILOT_ENABLED"],
+  article_refresh: ["BLOG_REFRESH_ENABLED", "NEXT_PUBLIC_BLOG_REFRESH_ENABLED", "BLOG_REFRESH_CHAT_ENABLED"],
+  onboarding_voice: ["ONBOARDING_VOICE_ENABLED"],
+  raise_kit: ["RAISE_KIT_ENABLED", "VIZZY_RAISE_ENABLED"],
+  translations: ["ASSET_TRANSLATIONS_ENABLED", "PAGE_LANGUAGES_ENABLED"],
+  voice_insights: ["VOICE_INSIGHTS_ENABLED", "VOICE_INSIGHTS_THEMES_ENABLED"],
+  work_keys_write: ["WORK_KEYS_ENABLED", "WORK_SESSION_TITLES_ENABLED", "WORK_SESSION_STATUS_ENABLED", "WORK_TRANSCRIPTS_ENABLED"],
+  publishers: ["PUBLISHERS_ENABLED", "PUBLISHER_SUGGEST_ENABLED"],
+  publisher_articles: ["PUBLISHER_ARTICLES_ENABLED"],
+};
+
+/**
+ * Switches for a part whose code checks two metered features per brand, so it reaches only brands
+ * that may use both: Keep up with them (the refresh and competitors' articles,
+ * src/lib/content/blog/freshnessWatch.ts), the weekly strategy check (competitors and their
+ * articles, src/lib/brandStrategy/check.ts), and voice chats in brand search (summed up only with
+ * voice_insights, src/lib/search/feeders.ts, then indexed and found only with brand_search,
+ * src/lib/search/sweep.ts and query.ts). Listed here, not in FEATURE_SWITCHES.
+ */
+export const TWO_FEATURE_SWITCHES: Readonly<Record<string, readonly [MeteredFeature, MeteredFeature]>> = {
+  REFRESH_THEIR_POINTS_ENABLED: ["article_refresh", "competitor_articles"],
+  STRATEGY_CHECK_ENABLED: ["competitors", "competitor_articles"],
+  SEARCH_KIND_VOICE_CHAT_ENABLED: ["voice_insights", "brand_search"],
+};
+
+/** The metered feature a switch turns on, or null for a switch no metered feature sits behind. */
+export function featureOfSwitch(name: string): Exclude<MeteredFeature, CreditCheckedFeature> | null {
+  for (const [feature, names] of Object.entries(FEATURE_SWITCHES) as Array<[Exclude<MeteredFeature, CreditCheckedFeature>, readonly string[]]>) {
+    if (names.includes(name)) return feature;
+  }
+  return null;
+}
+
+/** Every metered feature a switch's code checks per brand: its one feature, or the two of a TWO_FEATURE_SWITCHES part. */
+export function featuresOfSwitch(name: string): MeteredFeature[] {
+  const one = featureOfSwitch(name);
+  return [...(one ? [one] : []), ...(TWO_FEATURE_SWITCHES[name] ?? [])];
+}
+
+/**
+ * What a feature needs besides FEATURE_NEEDS, for heldBackHere only: competitors' articles are read
+ * only for brands that may use competitors too (src/lib/competitors/articleTick.ts,
+ * src/lib/brandStrategy/competitorsView.ts). Kept out of FEATURE_NEEDS, which Plan and usage and
+ * the plan dry runs read, so they report exactly as before.
+ */
+const HELD_BACK_NEEDS: Partial<Record<MeteredFeature, MeteredFeature>> = { competitor_articles: "competitors" };
+
+/**
+ * Whether this copy keeps the feature from some brands: GRANTED_ONLY_FEATURES names it, or plans
+ * are on and not every plan includes it (the same test brandCanUse makes before it reads a brand),
+ * or what it needs (FEATURE_NEEDS, HELD_BACK_NEEDS) is kept, since a brand reaches it only with
+ * that too.
+ */
+export function heldBackHere(feature: MeteredFeature): boolean {
+  if (grantedOnlyFeatures().has(feature) || (isPlansEnabled() && !INCLUDED_IN_EVERY_PLAN.includes(feature))) return true;
+  return [FEATURE_NEEDS[feature], HELD_BACK_NEEDS[feature]].some((needs) => needs !== undefined && heldBackHere(needs));
+}
+
 /** The features this deployment keeps for granted brands. */
 export function grantedOnlyFeatures(): Set<string> {
   return new Set(

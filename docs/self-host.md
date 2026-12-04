@@ -122,7 +122,7 @@ npm run selfhost -- --project <your-project-id> --apply addon:<name>
 | `addon:email` | Real email through Mandrill or Resend, from your own address | Automated. Asks for the API key in your terminal |
 | `addon:vizzy` | Vizzy, the chat agent, on Agent Runtime | Automated. Needs Python 3.10+ (it prints the two setup lines) |
 | `addon:knowledge` | Reading websites and repos into a brand's knowledge | Automated |
-| `addon:github-app` | A read-only GitHub App, so YouGrow can learn a product from its repo | Opens GitHub in your browser, where you click Create |
+| `addon:github-app` | A read-only GitHub App, so YouGrow can learn a product from its repo, and Work's delivery line can follow a task's pull request into your copy (`WORK_DELIVERY_ENABLED`) | Opens GitHub in your browser, where you click Create. It also turns on `WORK_DELIVERY_ENABLED`. An App made before this version needs three reads added by hand: see [An App made before this version](#an-app-made-before-this-version) |
 | `addon:linkedin`, `addon:x` | Posting to LinkedIn or X | You create the app on their developer site; then automated, asking for its keys in your terminal |
 | `addon:regions` | EU and Asia databases, for workspaces whose data must stay there | Automated. Each database bills on its own |
 | `addon:bigquery` | Analytics breakdowns from BigQuery, with anything deleted from YouGrow anonymised in its copy twice a day (`BQ_ANONYMISE_DELETED_ENABLED`) | Automated. The extensions deploy may ask you to accept their permissions. It also lets the app rewrite rows of the two changelog tables (a custom role on those tables only) and sets each dataset's time travel to 2 days. |
@@ -678,6 +678,32 @@ On a copy set up before it, deploy the index file first, as for image style vers
 with `--force`: it exempts the counts (`fleet_cells.n`) and each record's stamp
 (`email_sends.made`, `campaign_scheduled_posts.made` and `agent_actions.made`) from indexing.
 
+**Upgrading to Work's delivery line.** `WORK_DELIVERY_ENABLED` shows where each Work task's GitHub
+pull request is: Building, In review, Merged, In this copy and On for users (ADR-0038; the how-to is
+`/help/work#delivery`). It reads through your read-only GitHub App, with a token narrowed to one
+repository that asks for pull requests, checks, commit statuses and metadata, all read only, and never
+for code. It runs on the lifecycle tick, so it needs the tick's Cloud Scheduler job, and it needs
+`WORK_ENABLED`. `addon:github-app` turns it on with a new App. On a copy whose App was made before
+it, do these first, then turn it on yourself:
+
+1. Deploy the index file, as for collected numbers above, never with `--force`:
+   `firebase deploy --only firestore:indexes --non-interactive --project <id>`. It exempts each task's
+   line (`work_tasks.delivery`) and each Log row's detail (`work_log.detail`) from indexing.
+2. Add the three reads to your App and accept them on your own installation
+   ([An App made before this version](#an-app-made-before-this-version)).
+3. Say in your privacy policy what Work keeps from a pull request linked to a task: its number,
+   title, state, branch, commit ids and check counts, never its description, comments, author or
+   code, with the title cleared 30 days after YouGrow can no longer read it. A title from a private
+   repository is kept with its task, in that task's region ([Your privacy policy, terms and DPA](#your-privacy-policy-terms-and-dpa)).
+4. If your pull requests are in a repo other than the one your copy builds from, set
+   `LOOPS_SOURCE_REPO` to it, as owner/name ([Building from another repo](#building-from-another-repo)).
+5. Set the switch to `"true"` in your settings file and roll out.
+
+**One backend per database.** Each backend keeps what it runs in its own `delivery_copy` document,
+named after the backend, but every backend on a database shares its tasks. Two backends on one
+database would each write the same tasks' lines, so a task would show whichever read last. Give each
+backend its own Firestore database, such as a dev copy and a live copy in separate projects.
+
 **Brand search takes over from the old vectors.** The brand map's duplicate checks, What we've seen's
 matching and the competitor article checks find things by meaning in `brand_map_vectors`, embedded
 with `text-embedding-005`, which Google retires on Vertex AI on 1 April 2027. They move onto brand
@@ -704,6 +730,60 @@ kept, asked or answered). People's search still shows only what it showed before
 
 With note reads on, a note ticked as naming a customer reaches an article only through its subject.
 A copy without `addon:search` keeps the old store; a later release gives it a fallback before April 2027.
+
+### An App made before this version
+
+`infra/github-app/create-app.mjs` makes an App that asks for five reads: contents, metadata, pull
+requests, checks and commit statuses. An App made before this version asks for the first two only,
+and `addon:github-app` counts as done once `GITHUB_APP_ID` is set, so running it again leaves your
+App as it is. Until the App asks for the three new reads, owners and admins see "This copy's GitHub
+App doesn't ask for pull request reads yet. Its owner adds them on GitHub." on Work and in Settings ›
+Connections. Knowledge and Learn from repo keep working. To add them:
+
+1. On GitHub, open the App's settings: **Settings › Developer settings › GitHub Apps** on the
+   account or organisation that owns it, then **Edit** next to the App, then **Permissions & events**.
+2. Under **Repository permissions**, set **Pull requests**, **Checks** and **Commit statuses** to
+   **Read-only**. Leave **Contents** and **Metadata** as they are, and the webhook off. Save.
+3. GitHub asks every installation to accept the new permissions, your customers' too, so do this
+   once your privacy policy says what Work keeps (above). An owner of each account accepts them on
+   the installation's settings page. Until one does, that brand's GitHub row in Settings ›
+   Connections says it is waiting, with **Review on GitHub** for its admins.
+4. Change the App's description to say what it reads, if you like: "Read-only access so YouGrow can
+   learn how your product works and follow your pull requests and their checks. YouGrow never
+   changes your code."
+
+### Building from another repo
+
+Work's delivery line says In this copy once the commit your copy runs has a pull request's merge, so
+each build needs to know its commit. It looks, in this order:
+
+1. A `.build-commit` file at the root of the folder being built:
+
+   ```
+   repo acme/yougrow
+   commit <the 40 character commit id>
+   branch main
+   ```
+
+   The `branch` line is optional.
+2. Git: the checkout's commit, its branch and its `origin` remote on GitHub.
+3. Nothing, and the line stops at Merged.
+
+Each build prints which it used, such as `[build] commit from file, .git missing`. The build log is in
+the Firebase console: App Hosting, your backend, Rollouts.
+
+- **A deployment repo** that merges this one, with your settings beside the code, builds its own
+  merge commits, which GitHub doesn't know in this repo. Its sync writes `.build-commit` on every
+  merge from upstream, naming this repo and the upstream commit it merged, and commits it to the
+  deployment repo only. Never commit `.build-commit` to a public fork: `npm run check:private-paths`
+  fails if you do. Set `LOOPS_SOURCE_REPO` to the repo your pull requests are in, such as
+  `acme/yougrow`, since the build's own repo is the deployment repo.
+- **`npm run selfhost`'s local source deploy** uploads the folder without `.git`. Before the upload
+  it writes `.build-commit` from your git and removes it after, but only when there is none: one
+  already there is left as it is, and the step says which commit it names. The file it writes starts
+  with a line saying `npm run selfhost` wrote it, so one left behind by an upload you stopped is
+  replaced by the next upload, and a build that has `.git`, such as `npm run local`, uses git over it.
+- **A build that has the repo's `.git` folder** needs nothing more.
 
 ### Enterprise features
 
@@ -740,6 +820,7 @@ npm run doctor -- --cloud --project <your-project-id>
 | Emails go to the log, not to people | No provider yet (`addon:email`). Product journeys also need `LIFECYCLE_MODE_CEILING` set to `"live"` |
 | Scheduled jobs fail with 401 | The job's secret doesn't match the app's: `--apply scheduler`, then roll out |
 | The backend doesn't read your settings file | Its environment name must match the file: App Hosting, your backend, Settings, Environment |
+| Work's delivery line stops at Merged on your own repo's pull requests | The build log's `[build] commit from` line says where the build found its commit: with `none`, see [Building from another repo](#building-from-another-repo). When the pull request says "This pull request is in another repository, not the one this copy runs, so its line ends at Merged.", the copy counts another repo as its own: set `LOOPS_SOURCE_REPO` to the repo your pull requests are in, as owner/name. Owners and admins see which repo and commit the copy runs under the line only on a pull request in the repo it counts as its own. A private repo stops at Merged, because GitHub compares its commits only with code access, which the line never asks for |
 
 The build log for each rollout is in the Firebase console: App Hosting, your backend,
 Rollouts.

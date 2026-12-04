@@ -14,7 +14,7 @@ import { isDay, isOperatorCounted, withoutLoopLines, WORK_LIMITS, type WorkLogRo
 import { placeForNew } from "./validate";
 import { REGION_CONFIGS } from "@/lib/tenant";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
-import { isWorkVizzyEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkVizzyEnabled } from "./flags";
 import { logDrafts, type LogDraft } from "./logDrafts";
 
 /**
@@ -65,8 +65,12 @@ function logWindow(shown: string, tz: string): { readFrom: string; from: string;
   };
 }
 
-/** The rows of a read this person sees: all of them in the organisation view, their brand's in the brand view. */
-const mineOf = (scope: WorkScope) => (r: WorkLogRow) => scope.view === "organisation" || r.brandId === scope.session.id;
+/**
+ * The rows of a read this person sees: all of them in the organisation view, their brand's in the
+ * brand view. The delivery line's rows (ADR-0038) show only while WORK_DELIVERY_ENABLED is on; off,
+ * they stay stored and the Log is as it was before.
+ */
+const mineOf = (scope: WorkScope, delivery = isWorkDeliveryEnabled()) => (r: WorkLogRow) => (scope.view === "organisation" || r.brandId === scope.session.id) && (delivery || r.kind !== "delivery");
 
 /**
  * What Carry over logs today for this person: carryOverOn's workstreams that they can log, each
@@ -113,14 +117,40 @@ function linksWithoutLoopLines(v: unknown): unknown {
   return Array.isArray(v) ? withoutLoopLines(v as Array<{ kind: string }>) : v;
 }
 
+/** A delivery row's detail as the Log reads it: the pull request, switches and check counts, never a commit id or GitHub's time. */
+function deliveryDetailForViewer(d: WorkLogRowOf<"delivery">["detail"]): WorkLogRowOf<"delivery">["detail"] {
+  return {
+    pr: d.pr,
+    ...(d.switches ? { switches: d.switches } : {}),
+    ...(d.forSomeBrands !== undefined ? { forSomeBrands: d.forSomeBrands } : {}),
+    ...(d.passed !== undefined ? { passed: d.passed } : {}),
+    ...(d.failed !== undefined ? { failed: d.failed } : {}),
+  };
+}
+
+/**
+ * A delivery row for someone who isn't an operator: its detail as the Log reads it, and a move in
+ * or out of this copy with where the code is ("here", "left") in place of this copy's commit ids.
+ */
+function deliveryRowForViewer(row: WorkLogRowOf<"delivery">): WorkLogRowOf<"delivery"> {
+  const detail = deliveryDetailForViewer(row.detail);
+  if (row.moment === "in_this_copy") return { ...row, after: "here", detail };
+  if (row.moment === "left_this_copy") return { ...row, before: "here", after: "left", detail };
+  return { ...row, detail };
+}
+
 /**
  * A row as someone who isn't an operator gets it: a count of this copy's own purposes, types or
  * loop kinds (a purpose's units, or the learning loops' weeks), kept on a read's row or in a
  * check's value before and after, and a loop line link in a typed links change, are for
- * operators only (decision 14).
+ * operators only (decision 14). A delivery row names a pull request by its number and repo, never
+ * its title, and keeps only what the Log reads: this copy's commit (in its detail, and as the
+ * value of a move in or out of this copy) and the merge's commit stay on the stored row, for
+ * operators.
  */
 export function rowForViewer(scope: Pick<WorkScope, "operator">, row: WorkLogRow): WorkLogRow {
   if (scope.operator) return row;
+  if (row.kind === "delivery") return deliveryRowForViewer(row);
   if (row.kind === "check" && isOperatorCounted(row.check.counted)) return { ...row, check: { ...row.check, counted: null } };
   if (row.kind === "change" && row.field === "check") return { ...row, before: withoutOperatorCount(row.before), after: withoutOperatorCount(row.after) };
   if (row.kind === "change" && row.field === "typedLinks") return { ...row, before: linksWithoutLoopLines(row.before), after: linksWithoutLoopLines(row.after) };

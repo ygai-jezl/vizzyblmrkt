@@ -1,4 +1,4 @@
-import { countStaleEntries, forTenant, type TenantContext, type WhereClause } from "@/lib/tenant";
+import { countStaleEntries, forgetEntriesOfGoneRecords, forTenant, type TenantContext, type WhereClause } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { deterministicListEntryId } from "@/lib/crm/identifiers";
 import { queryToken } from "@/lib/crm/searchTokens";
@@ -123,7 +123,7 @@ export interface EntryRow {
   recordId: string;
   name: string | null;
   sub: string | null;
-  /** The record is gone (erased since): the entry is left until its next read removes it from view. */
+  /** The record is gone (deleted since): a board or table leaves the row out and deletes its entry. */
   gone: boolean;
   stage: string;
   stageAt: string;
@@ -132,10 +132,14 @@ export interface EntryRow {
   values: Record<string, FieldValue>;
 }
 
-/** Entries as rows, with their records' names, in the order given. */
-export async function rowsOf(ctx: TenantContext, list: ListDefinition, entries: readonly ListEntry[], db?: FirestoreLike): Promise<EntryRow[]> {
+/**
+ * Entries as rows, with their records' names, in the order given. For a board or a table
+ * (`shown`), rows whose record is gone are left out, and their entries are deleted once the record
+ * is read again and really isn't there, so they don't linger.
+ */
+export async function rowsOf(ctx: TenantContext, list: ListDefinition, entries: readonly ListEntry[], db?: FirestoreLike, opts: { shown?: boolean } = {}): Promise<EntryRow[]> {
   const labels = await recordLabels(ctx, list.object, entries.map((e) => e.recordId), db);
-  return entries.map((e) => {
+  const rows = entries.map((e) => {
     const label = labels.get(e.recordId) ?? null;
     return {
       entryId: e.id,
@@ -150,6 +154,10 @@ export async function rowsOf(ctx: TenantContext, list: ListDefinition, entries: 
       values: (e.values ?? {}) as Record<string, FieldValue>,
     };
   });
+  if (!opts.shown) return rows;
+  const gone = rows.filter((r) => r.gone).map((r) => r.recordId);
+  if (gone.length) await forgetEntriesOfGoneRecords(ctx, list.object, gone, { db }).catch(() => 0);
+  return rows.filter((r) => !r.gone);
 }
 
 // --- The board -------------------------------------------------------------------------------
@@ -198,7 +206,7 @@ export async function stagePage(ctx: TenantContext, list: ListDefinition, stageI
   });
   const shown = page.slice(0, LIST_LIMITS.page);
   const last = shown[shown.length - 1];
-  return { rows: await rowsOf(ctx, list, shown, db), next: page.length > LIST_LIMITS.page && last ? encodeCursor(last.stageAt, last.id) : null };
+  return { rows: await rowsOf(ctx, list, shown, db, { shown: true }), next: page.length > LIST_LIMITS.page && last ? encodeCursor(last.stageAt, last.id) : null };
 }
 
 /**
@@ -216,7 +224,7 @@ export async function readBoard(ctx: TenantContext, list: ListDefinition, opts: 
     const archived = new Set(list.stage.options.filter((s) => s.archivedAt).map((s) => s.id));
     const recent = await forTenant(ctx, opts.db).listEntries.find({ where: [["listId", "==", list.key]], orderBy: [["addedAt", "desc"]], limit: LIST_LIMITS.sortRead });
     const inArchived = recent.filter((e) => archived.has(e.stage) || !list.stage.options.some((s) => s.id === e.stage)).slice(0, LIST_LIMITS.page);
-    columns.push({ id: "archived", label: "", role: "archived", count: counts.archivedStages, stale: null, rows: await rowsOf(ctx, list, inArchived, opts.db), next: null });
+    columns.push({ id: "archived", label: "", role: "archived", count: counts.archivedStages, stale: null, rows: await rowsOf(ctx, list, inArchived, opts.db, { shown: true }), next: null });
   }
   return { columns, total: counts.total, stale: counts.stale };
 }
@@ -285,7 +293,7 @@ export async function readTable(ctx: TenantContext, list: ListDefinition, query:
         : await repo.companies.findFields(["updatedAt"] as const, { where: [["searchTokens", "array-contains", token]], orderBy: [["updatedAt", "desc"]], limit: 200 });
     const found = await Promise.all(matches.map((m) => entries.getById(deterministicListEntryId(ctx.tenantId, list.key, m.id))));
     const inList = found.filter((e): e is ListEntry => !!e && e.listId === list.key).slice(0, LIST_LIMITS.page);
-    return { rows: await rowsOf(ctx, list, inList, db), next: null, sorted: false, found: matches.length };
+    return { rows: await rowsOf(ctx, list, inList, db, { shown: true }), next: null, sorted: false, found: matches.length };
   }
   const cursor = decodeCursor(query.cursor);
   const sort = query.sort ?? null;
@@ -306,7 +314,7 @@ export async function readTable(ctx: TenantContext, list: ListDefinition, query:
     });
     const shown = page.slice(0, LIST_LIMITS.page);
     const last = shown[shown.length - 1];
-    return { rows: await rowsOf(ctx, list, shown, db), next: page.length > LIST_LIMITS.page && last ? encodeCursor(last.addedAt, last.id) : null, sorted: false };
+    return { rows: await rowsOf(ctx, list, shown, db, { shown: true }), next: page.length > LIST_LIMITS.page && last ? encodeCursor(last.addedAt, last.id) : null, sorted: false };
   }
   // Sorted or filtered: the 2,000 newest, in memory (decision 13).
   const where: WhereClause[] = [["listId", "==", list.key]];
@@ -337,7 +345,7 @@ export async function readTable(ctx: TenantContext, list: ListDefinition, query:
   const offset = cursor && /^\d{1,5}$/.test(cursor[0]) ? Number(cursor[0]) : 0;
   const shown = rows.slice(offset, offset + LIST_LIMITS.page);
   const more = rows.length > offset + LIST_LIMITS.page;
-  return { rows: await rowsOf(ctx, list, shown, db), next: more ? encodeCursor(String(offset + LIST_LIMITS.page), "") : null, sorted: true };
+  return { rows: await rowsOf(ctx, list, shown, db, { shown: true }), next: more ? encodeCursor(String(offset + LIST_LIMITS.page), "") : null, sorted: true };
 }
 
 // --- A record's lists ------------------------------------------------------------------------

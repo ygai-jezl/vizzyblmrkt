@@ -332,9 +332,15 @@ export async function syncPerson(ctx: TenantContext, rawKey: string, deps: SyncD
     if (!existing) return { personId, outcome: "none", added: [], removed: [], changedAt: null };
     // A record that only ever came from products goes with its last product user. One with
     // sign-up history stays, marked deleted, as contacts always have (erase is the way to remove it),
-    // and so does one holding the team's field values, except on a product user's erase.
+    // and so does one holding the team's field values or in a list (piece E), except on a product
+    // user's erase, which takes its entries too (forgetGonePersonHistory).
     // Someone added by hand is live, so never reaches here; addedBy spares them all the same.
-    if (existing.consentStatus === "none" && !(existing.campaigns ?? []).length && !existing.addedBy && (deps.erase || !holdsFieldValues(existing))) {
+    if (
+      existing.consentStatus === "none" &&
+      !(existing.campaigns ?? []).length &&
+      !existing.addedBy &&
+      (deps.erase || (!holdsFieldValues(existing) && !(await inAList(repo, personId))))
+    ) {
       if (!deps.dryRun) await repo.contacts.delete(personId);
       return { personId, outcome: "deleted", added: [], removed: existing.memberOf ?? [], changedAt: deps.dryRun ? null : nowIso };
     }
@@ -404,6 +410,14 @@ export async function syncPerson(ctx: TenantContext, rawKey: string, deps: SyncD
 /** Whether a record holds any of the team's field values (`fields.<fieldId>`). */
 function holdsFieldValues(record: Pick<Contact, "fields">): boolean {
   return !!record.fields && Object.keys(record.fields).length > 0;
+}
+
+/**
+ * Whether a person is in any list (piece E): a sync keeps their record, out of Everyone, so their
+ * entries never name a person with no record. Equality only. A count that fails keeps the record.
+ */
+async function inAList(repo: ReturnType<typeof forTenant>, personId: string): Promise<boolean> {
+  return (await repo.listEntries.count([["personId", "==", personId]]).catch(() => 1)) > 0;
 }
 
 /** The fields of a person who so far only uses a product: no consent from a sign-up, no company. */

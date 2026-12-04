@@ -603,6 +603,24 @@ export async function moveListEntries(ctx: TenantContext, input: { from: string;
 // --- Erasing -----------------------------------------------------------------------------------
 
 /**
+ * Delete the entries of records that are gone: a board or table read found rows whose person or
+ * company isn't there (deleted by a path that didn't take its entries). Each record is read again
+ * here, so only one that really isn't there loses its entries; a read error leaves them. Up to 50
+ * records a call. A count only.
+ */
+export async function forgetEntriesOfGoneRecords(ctx: TenantContext, object: "person" | "company", recordIds: readonly string[], opts: { db?: FirestoreLike } = {}): Promise<number> {
+  const store = regionalStoreFor(ctx, opts.db);
+  let deleted = 0;
+  for (const id of [...new Set(recordIds)].slice(0, 50)) {
+    if (!isRecordIdFor(object, id)) continue;
+    const snap = await (object === "person" ? store.collection("contacts").doc(id) : store.collection("companies").doc(id)).get();
+    if (snap.exists) continue;
+    deleted += await eraseListEntries(ctx, object === "person" ? { personId: id } : { companyId: id }, opts);
+  }
+  return deleted;
+}
+
+/**
  * Delete every list entry of one person or one company, whatever any switch says: a person's erase
  * (src/lib/crm/eraseWorker.ts), a company's removal, the last person's erase taking their company,
  * and a person who goes with their last product user. Equality only, so no composite index. Their

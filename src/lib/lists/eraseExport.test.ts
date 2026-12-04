@@ -112,3 +112,19 @@ describe("a person's timeline", () => {
     ]);
   });
 });
+
+describe("a board or table that finds an entry whose record is gone", () => {
+  it("leaves the row out and deletes the entry, keeping the rest", async () => {
+    const db = new FakeFirestore();
+    const { people } = await world(db);
+    // Deleted by a path that didn't take its entries.
+    await forTenant(admin, db).contacts.delete(PRIYA);
+    const { readBoard, readTable } = await import("./read");
+    const board = await readBoard(admin, people, { db });
+    expect(board.columns.flatMap((c) => c.rows.map((r) => r.recordId))).toEqual([SAM]);
+    expect(await forTenant(admin, db).listEntries.getById(deterministicListEntryId("ten_A", people.key, PRIYA))).toBeNull();
+    const table = await readTable(admin, people, { stage: null, sort: null, dir: "desc", filter: null, q: null, cursor: null }, db);
+    expect(table.rows.map((r) => r.recordId)).toEqual([SAM]);
+    expect(await forTenant(admin, db).listEntries.getById(deterministicListEntryId("ten_A", people.key, SAM))).not.toBeNull();
+  });
+});

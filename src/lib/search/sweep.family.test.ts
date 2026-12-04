@@ -20,6 +20,7 @@ const { ensureMoved } = await import("@/lib/brandMap/move");
 const { addQuestion, createSubject } = await import("@/lib/brandMap/records");
 const { monitorCompetitor } = await import("@/lib/competitors/store");
 const { indexPublisherArticle } = await import("@/lib/publishers/articleIndex");
+const { parsePublisher } = await import("@/lib/types/publisher");
 const { readBrandStubs } = await import("./feeders");
 const { MemorySearchIndex } = await import("./memoryStore");
 const { sweepBrand } = await import("./sweep");
@@ -149,4 +150,21 @@ describe("a brand without brand search, on its family turn", () => {
     vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "false");
     expect((await readBrandStubs(A, {})).complete.has("publisher")).toBe(false);
   });
+
+  it("names a publisher's articles as write-through does when the publisher has no name, so nothing is embedded again (review)", async () => {
+    const db = shared.db as FakeFirestore;
+    const article = { id: "pa_pub_bbbbbbbbbbbb_0123456789abcdef", title: "Repot in spring", summary: "Spring is the time to repot.", question: "", angle: "" };
+    const stored = { id: "pub_bbbbbbbbbbbb", tenantId: A.tenantId, name: "", site: "garden-desk.example" };
+    db.seed("publishers", stored.id, stored);
+    db.seed("publisher_articles", article.id, { tenantId: A.tenantId, publisherId: stored.id, status: "read", ...article });
+    // Write-through gets the publisher as the read lane parses it: no name, so its site.
+    const parsed = parsePublisher(stored)!;
+    expect(parsed.name).toBe("garden-desk.example");
+    const store = new MemorySearchIndex().storeFor(A);
+    await indexPublisherArticle(A, parsed, article, { search: store, embedSearch: embed });
+    embed.mockClear();
+    expect(await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed })).toMatchObject({ changed: 0 });
+    expect(embed).not.toHaveBeenCalled();
+  });
 });
+

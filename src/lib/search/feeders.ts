@@ -10,6 +10,7 @@ import { listCompetitors } from "@/lib/competitors/store";
 import { listSearchableArticles } from "@/lib/competitors/articles";
 import { readArticlesForSearch } from "@/lib/publishers/articleStore";
 import { MAX_WATCHED } from "@/lib/plans/limits";
+import { parsePublisher } from "@/lib/types/publisher";
 import { isBrandSignalsEnabled } from "@/lib/signals/flags";
 import { marketLabel } from "@/lib/signals/markets";
 import { readySignals } from "@/lib/signals/store";
@@ -370,15 +371,20 @@ export function competitorSources(c: Competitor, articles: CompetitorArticle[], 
 
 /**
  * The publisher articles a brand has read (kind `publisher`, PUBLISHER_ARTICLES_ENABLED), each with
- * its publisher's name as write-through titles it (indexPublisherArticle), so the family's turn puts
- * right a write that was missed. An article whose publisher is gone (its records left for the daily
- * clean up) has no stub, so its entry goes. More publishers than any plan watches: not read in full.
+ * its publisher's name as write-through titles it (indexPublisherArticle, given the publisher as
+ * parsePublisher reads it: no name, its site), so the family's turn puts right a write that was
+ * missed and finds a written one unchanged. An article whose publisher is gone (its records left for
+ * the daily clean up) has no stub, so its entry goes. More publishers than any plan watches: not
+ * read in full.
  */
 export async function publisherArticleStubs(ctx: TenantContext, deps: { db?: FirestoreLike } = {}): Promise<SearchStub[]> {
   const most = MAX_WATCHED.publishers + 10;
-  const [publishers, articles] = await Promise.all([forTenant(ctx, deps.db).publishers.findFields(["name"], { limit: most }), readArticlesForSearch(ctx, deps)]);
+  const [publishers, articles] = await Promise.all([forTenant(ctx, deps.db).publishers.findFields(["name", "site"], { limit: most }), readArticlesForSearch(ctx, deps)]);
   if (publishers.length >= most) throw new Error("publishers_too_many");
-  const names = new Map(publishers.map((p) => [p.id, typeof p.name === "string" ? p.name : ""]));
+  const names = new Map(publishers.flatMap((row) => {
+    const p = parsePublisher({ ...row, tenantId: ctx.tenantId });
+    return p ? [[p.id, p.name] as const] : [];
+  }));
   return articles.flatMap((a) => {
     const name = names.get(a.publisherId);
     const src = name === undefined ? null : publisherArticleSource({ id: a.publisherId, name }, a);

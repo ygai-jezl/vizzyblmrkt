@@ -6,8 +6,27 @@ import type { ProductUser } from "@/lib/types/productUser";
  * Pure.
  */
 
-/** Anything shaped like an email address, in any script, with its "@" typed or URL-encoded. */
-const EMAIL_LIKE = /[\p{L}\p{N}._%+-]+(?:@|%40)[\p{L}\p{N}.-]+\.\p{L}{2,}/giu;
+/** An address's "@": typed (spaces around it too), URL- or HTML-encoded, or written (at) or [at]. */
+const AT = String.raw`(?:\s*(?:@|%40|&#0*64;|&#x0*40;)\s*|\s*[([]\s*at\s*[)\]]\s*)`;
+/** A dot in an address's domain: typed, or written (dot) or [dot]. */
+const DOT = String.raw`(?:\.|\s*[([]\s*dot\s*[)\]]\s*)`;
+/**
+ * Anything shaped like an email address, in any script, with its "@" typed, spaced, encoded or
+ * written out ("jane @ x.test", "jane%40x.test", "jane&#64;x.test", "jane(at)x.test").
+ */
+const EMAIL_LIKE = new RegExp(String.raw`[\p{L}\p{N}._%+-]+${AT}[\p{L}\p{N}-]+(?:${DOT}[\p{L}\p{N}-]+)*${DOT}\p{L}{2,}`, "giu");
+
+/**
+ * A string as the scrubber reads it: NFC, as before, unless its compatibility form (NFKC) shows an
+ * address the NFC one hides, such as one typed with a full-width "＠": then that form, so the
+ * address goes. Text with no such address is read exactly as it was.
+ */
+function readable(value: string): string {
+  const nfc = value.normalize("NFC");
+  const nfkc = value.normalize("NFKC");
+  if (nfkc === nfc) return nfc;
+  return (nfkc.match(EMAIL_LIKE)?.length ?? 0) > (nfc.match(EMAIL_LIKE)?.length ?? 0) ? nfkc : nfc;
+}
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A run of letters, marks and digits: a word, in any script. */
@@ -163,14 +182,14 @@ export function identityScrubber(person: {
   };
 
   const scrub = (value: string, hidden?: Set<string>): string => {
-    const noAddress = value.normalize("NFC").replace(EMAIL_LIKE, "[email]");
+    const noAddress = readable(value).replace(EMAIL_LIKE, "[email]");
     return withoutName(
       ids.reduce((out, re) => out.replace(re, "[id]"), noAddress),
       hidden,
     );
   };
   const names = (value: string): boolean => {
-    const text = value.normalize("NFC");
+    const text = readable(value);
     if (text.search(EMAIL_LIKE) !== -1 || fullUnspaced.some((name) => text.includes(name))) return true;
     const { tokens, part, beside } = read(text);
     return tokens.some((t, i) => together.has(t.f) || (part[i] && beside(i, i + 1)));

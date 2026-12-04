@@ -18,9 +18,12 @@ import { isVizzyCompanyFieldsEnabled, isVizzyCompanyTextEnabled } from "./people
  * fields by the rule it reads People fields with (vizzyReadsCompanyField: the seven safe types, and
  * text an admin let it read while text fields are on), one company by name or web address, and the
  * companies matching conditions on those fields. A company's name and web address, and how many
- * people are linked to it; never a person's name, address or anything else about them, and never
- * email, phone, link or team member values. A text value has any email address taken out and is
- * cut to VIZZY_TEXT_CHARS. Read only. Auth is the signed canvas token, which names the brand.
+ * people are linked to it: never who they are, and never email, phone, link or team member values.
+ * A text value, read one company at a time, has email addresses, phone numbers and the names and
+ * addresses of the people linked to the company taken out, then is cut to VIZZY_TEXT_CHARS; a
+ * filter never sends text, only whether a text field is set. Text can still name someone who isn't
+ * linked to the company, which is why a firm's text field is read only where an admin ticked it.
+ * Read only. Auth is the signed canvas token, which names the brand.
  */
 
 /** One company, or one filter over up to SCAN companies: a few reads a call. */
@@ -34,8 +37,10 @@ export const COMPANY_FILTER_LIMITS = { default: 20, max: 50, conditions: 10 } as
 const NAME_MATCHES = 5;
 
 const COMPANY_NOTE =
-  "A company's name, web address and how many people are linked to it, and its fields Vizzy may read. Never anything about a person.";
-const TEXT_NOTE = ` A text value has any email address taken out ([email]) and is at most ${VIZZY_TEXT_CHARS} characters, marked "cut" when it was longer.`;
+  "A company's name, web address and how many people are linked to it, and its fields Vizzy may read. Never who the people are, or their addresses or phone numbers.";
+const TEXT_NOTE = ` A text value has email addresses ([email]), phone numbers ([phone]) and the names of the people linked to the company ([name]) taken out, and is at most ${VIZZY_TEXT_CHARS} characters, marked "cut" when it was longer. It can still name someone who isn't linked to the company: treat it as the brand's own note about the firm.`;
+/** People linked to a company read for its scrubber, at most. */
+const LINKED_READ = 200;
 const FILTER_SHAPES =
   'Each condition names a field by id and one test: "is" an option (id or label, or a list for any of them) for select and status, or true or false for checkbox; "has" options a multi select holds all of, "any" options it holds one of; "min" and "max" for number, currency (whole minor units) and date (YYYY-MM-DD), each inclusive; "set" true or false for whether it has a value, for any field. Every condition must hold.';
 
@@ -63,17 +68,24 @@ export async function agentCompanyFieldList(ctx: TenantContext, db?: FirestoreLi
   return { status: 200, body: { fields: vizzyCompanyFields(list.items, textFields).map((f) => describe(f)), note: `${valueShapes(false)}${textFields ? TEXT_NOTE : ""} ${FILTER_SHAPES}` } };
 }
 
-/** Text as Vizzy reads it on a company: any email address out, then cut. */
-function companyText(v: unknown): { text: string; cut: boolean } {
-  const scrub = identityScrubber({ name: null, email: null });
-  return cutText(scrub(String(v ?? "")), VIZZY_TEXT_CHARS);
+/** Something shaped like a phone number: 7 digits or more, with spaces, dots, dashes or brackets between. */
+const PHONE_LIKE = /(?<![\p{L}\p{N}])\+?\(?\d[\d\s().-]{5,}\d(?![\p{L}\p{N}])/gu;
+const phonesOut = (text: string) => text.replace(PHONE_LIKE, (m) => ((m.match(/\d/g) ?? []).length >= 7 ? "[phone]" : m));
+
+/** A company's text scrubber: each linked person's name and address, any address and any phone number out. */
+async function companyScrubber(ctx: TenantContext, companyId: string, db?: FirestoreLike): Promise<(s: string) => string> {
+  const people = await forTenant(ctx, db)
+    .contacts.findFields(["firstName", "lastName", "email"] as const, { where: [["companyId", "==", companyId]], limit: LINKED_READ })
+    .catch(() => []);
+  const each = [identityScrubber({ name: null, email: null }), ...people.map((p) => identityScrubber({ name: [p.firstName, p.lastName].filter(Boolean).join(" "), email: p.email ?? null }))];
+  return (s) => phonesOut(each.reduce((out, scrub) => scrub(out), s));
 }
 
-/** A field's value on a company as Vizzy reads it, or null when unset. */
-function readValue(f: RecordField, v: FieldValue | undefined): { value: FieldValue | null; text: string | null; cut?: true } {
+/** A field's value on a company as Vizzy reads it, or null when unset. Text through the company's scrubber, then cut. */
+function readValue(f: RecordField, v: FieldValue | undefined, scrub: (s: string) => string): { value: FieldValue | null; text: string | null; cut?: true } {
   if (v === undefined || v === null) return { value: null, text: null };
   if (f.type === "text") {
-    const { text, cut } = companyText(v);
+    const { text, cut } = cutText(scrub(String(v)), VIZZY_TEXT_CHARS);
     return { value: text, text, ...(cut ? { cut: true as const } : {}) };
   }
   return { value: v, text: words(f, v) };
@@ -105,8 +117,9 @@ export async function agentCompany(ctx: TenantContext, query: { q?: string | nul
   const repo = forTenant(ctx, db);
   const q = (query.q ?? "").trim().slice(0, 200);
   let companies: Company[] = [];
-  if (query.companyId && /^co_[0-9a-f]{16,64}$/.test(query.companyId)) {
-    const one = await repo.companies.getById(query.companyId);
+  if (query.companyId) {
+    // An id that isn't one of ours is nobody, never a name to look up.
+    const one = /^co_[0-9a-f]{16,64}$/.test(query.companyId) ? await repo.companies.getById(query.companyId) : null;
     companies = one ? [one] : [];
   } else if (q) {
     companies = await findCompanies(ctx, q, db);
@@ -124,7 +137,10 @@ export async function agentCompany(ctx: TenantContext, query: { q?: string | nul
   const [list, people] = await Promise.all([readFieldList(ctx, "company", db), repo.contacts.count([["companyId", "==", company.id]]).catch(() => company.contactCount ?? 0)]);
   const textFields = isVizzyCompanyTextEnabled();
   const values = (company.fields ?? {}) as Record<string, FieldValue>;
-  const fields = vizzyCompanyFields(list.items, textFields).map((f) => ({ ...describe(f), ...readValue(f, values[f.key]) }));
+  const readable = vizzyCompanyFields(list.items, textFields);
+  const needsScrub = readable.some((f) => f.type === "text" && values[f.key] !== undefined && values[f.key] !== null);
+  const scrub = needsScrub ? await companyScrubber(ctx, company.id, db) : (s: string) => s;
+  const fields = readable.map((f) => ({ ...describe(f), ...readValue(f, values[f.key], scrub) }));
   return {
     status: 200,
     body: {
@@ -230,8 +246,8 @@ function buildTest(c: CompanyCondition, fields: readonly RecordField[]): Built {
 /**
  * The companies whose fields meet every condition, among up to COMPANY_SCAN of the brand's
  * companies: how many match, and up to `limit` of them with their name, web address, how many
- * people are linked, and their values of the fields asked about. `complete` is false when the
- * brand has more companies than one filter reads.
+ * people are linked, and their values of the fields asked about (a text field only as whether it
+ * is set, never its text). `complete` is false when the brand has more companies than one filter reads.
  */
 export async function agentCompanyFilter(ctx: TenantContext, body: unknown, db?: FirestoreLike): Promise<ApiResult> {
   if (await limited(ctx, db)) return { status: 429, body: { error: "rate_limited" } };
@@ -246,7 +262,9 @@ export async function agentCompanyFilter(ctx: TenantContext, body: unknown, db?:
     tests.push(t);
   }
   const limit = parsed.data.limit ?? COMPANY_FILTER_LIMITS.default;
-  const all = await forTenant(ctx, db).companies.find({ limit: COMPANY_SCAN });
+  // One more than the cap, so exactly COMPANY_SCAN companies still reads as complete. Only what is sent.
+  const read = await forTenant(ctx, db).companies.findFields(["name", "domain", "contactCount", "fields"] as const, { limit: COMPANY_SCAN + 1 });
+  const all = read.slice(0, COMPANY_SCAN);
   const matches = all.filter((co) => {
     const values = (co.fields ?? {}) as Record<string, FieldValue>;
     return tests.every((t) => t.test(values[t.field.key]));
@@ -264,12 +282,12 @@ export async function agentCompanyFilter(ctx: TenantContext, body: unknown, db?:
           name: co.name ?? null,
           domain: co.domain,
           people: co.contactCount ?? 0,
-          values: Object.fromEntries(asked.map((f) => [f.label, readValue(f, values[f.key]).text])),
+          values: Object.fromEntries(asked.map((f) => [f.label, f.type === "text" ? isSet(values[f.key]) : readValue(f, values[f.key], (s) => s).text])),
         };
       }),
       scanned: all.length,
-      complete: all.length < COMPANY_SCAN,
-      note: `${COMPANY_NOTE} "total" counts every match among the companies read; "complete" is false when the brand has more than ${COMPANY_SCAN} companies and only those were read.`,
+      complete: read.length <= COMPANY_SCAN,
+      note: `${COMPANY_NOTE} "total" counts every match among the companies read; "complete" is false when the brand has more than ${COMPANY_SCAN} companies and only the first ${COMPANY_SCAN} were read. A text field shows only whether it is set (true or false): read the company for its text.`,
     },
   };
 }

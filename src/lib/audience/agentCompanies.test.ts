@@ -238,3 +238,34 @@ describe("companies that match", () => {
     expect(JSON.stringify(theirs.body)).not.toContain(deterministicCompanyId("ten_B", "meadowseed.test"));
   });
 });
+
+describe("the final review of company reads", () => {
+  it("takes the linked people's names, phone numbers and addresses out of a firm's text", async () => {
+    vi.stubEnv("AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED", "true");
+    const id = deterministicCompanyId("ten_A", "meadowseed.test");
+    const raw = (db.raw("companies", id) as { fields: Record<string, unknown> }).fields;
+    db.seed("companies", id, { ...(db.raw("companies", id) as object), fields: { ...raw, [F.thesis]: "Ask Jo Example on +44 20 7946 0123 or jo＠meadowseed.test, or JO@MEADOWSEED.TEST" } });
+    const r = await agentCompany(ctx, { companyId: id }, db);
+    const thesis = (r.body as { fields: Array<{ id: string; text: string }> }).fields.find((f) => f.id === F.thesis)!.text;
+    expect(thesis).toBe("Ask [name] [name] on [phone] or [email], or [email]");
+  });
+
+  it("never sends a text field's text from a filter, only whether it is set", async () => {
+    vi.stubEnv("AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED", "true");
+    const r = await agentCompanyFilter(ctx, { where: [{ field: F.thesis, set: true }] }, db);
+    expect((r.body as { companies: Array<{ values: Record<string, unknown> }> }).companies).toEqual([expect.objectContaining({ name: "Meadow Seed Fund", values: { Thesis: true } })]);
+    expect(JSON.stringify(r.body)).not.toContain("payments");
+  });
+
+  it("reads exactly 1,000 companies as complete", async () => {
+    for (let i = 0; i < COMPANY_SCAN - 4; i++) company("ten_A", `fund${i}.test`, `Fund ${i}`, {});
+    expect((await agentCompanyFilter(ctx, { where: [{ field: F.sector, set: false }] }, db)).body).toMatchObject({ scanned: COMPANY_SCAN, complete: true });
+    company("ten_A", "one-more.test", "One More", {});
+    expect((await agentCompanyFilter(ctx, { where: [{ field: F.sector, set: false }] }, db)).body).toMatchObject({ scanned: COMPANY_SCAN, complete: false });
+  });
+
+  it("finds nobody for an id that isn't one of ours, rather than asking for a name", async () => {
+    expect(await agentCompany(ctx, { companyId: "co_not-an-id" }, db)).toEqual({ status: 404, body: { error: "company_not_found" } });
+  });
+});
+

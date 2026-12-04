@@ -3,10 +3,25 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { PERSON_ONLY_HEADERS, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS } from "@/lib/crm/paste/columns";
-import { isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
+import { isKeepAllEnabled, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
+import { LINKEDIN_WORDS } from "@/lib/audience/linkedin";
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { PUBLIC_LIST, type PublicLink } from "@/lib/crm/paste/publicLists";
-import { COMPANY_REMOVE, PASTE_MESSAGES, PASTE_NOTES, PASTE_TIMELINE, PASTE_WORDS, ROW_REASONS } from "@/lib/crm/paste/words";
+import {
+  budgetWords,
+  COMPANY_REMOVE,
+  createNewWords,
+  existingFieldWords,
+  fillsWords,
+  KEEP_NO_CONTACT,
+  manyNewWords,
+  PASTE_KEEP_WORDS,
+  PASTE_MESSAGES,
+  PASTE_NOTES,
+  PASTE_TIMELINE,
+  PASTE_WORDS,
+  ROW_REASONS,
+} from "@/lib/crm/paste/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { peopleArea } from "@/lib/nav/terms";
 import { isListsEnabled } from "@/lib/lists/flags";
@@ -19,6 +34,8 @@ import { LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
  * answers. With People on (`people`) the area is People, as the sidebar says. With chat expiry on
  * (`vizzyChatDays`, VIZZY_CHAT_EXPIRY_ENABLED) it says when the chat holding a paste is deleted.
  * With lists on (`lists`, LISTS_ENABLED, piece E) the rows can join a list too.
+ * With Paste keeps everything (`pasteKeepAll`, PASTE_KEEP_ALL_ENABLED) every column is kept, a
+ * LinkedIn profile is enough for a person, and the look-alike check guards each new field.
  *
  * Every word the sheet, the card and the messages show is quoted from src/lib/crm/paste/, so the
  * page says what the screen says. This page and the card are the only product copy that names the
@@ -37,6 +54,7 @@ export default function PasteAListHelp({
   vizzyPaste = isVizzyPasteEnabled(),
   vizzyChatDays = vizzyChatExpiryDays(),
   lists = isListsEnabled(),
+  pasteKeepAll = isKeepAllEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   return (
@@ -85,20 +103,40 @@ export default function PasteAListHelp({
       </P>
 
       <H2 id="rows">What each row becomes</H2>
-      <Pairs
-        head={["The row has", "It becomes"]}
-        rows={[
-          ["An email or a phone", "A person, with their name if the row has one"],
-          ["Only a firm's own web address", "A company, with its name if the row has one"],
-          ["Neither", `Left out: "${ROW_REASONS.no_contact}"`],
-        ]}
-      />
-      <P>
-        A firm row keeps only the company name, its web address
-        {fields ? " and your company fields" : ""}. The list says: &quot;{PASTE_NOTES.firms_left_out}&quot; Profile links are
-        never kept, on any row. A row that repeats an earlier one is left out, so several partners at one firm make one
-        company. Someone already in People, or a company already in Companies, is left as it is.
-      </P>
+      {pasteKeepAll ? (
+        <>
+          <Pairs
+            head={["The row has", "It becomes"]}
+            rows={[
+              ["An email, a phone or a LinkedIn profile", "A person, with their name if the row has one"],
+              ["A firm's own web address", "A company, with its name if the row has one, and the person on the same row is linked to it"],
+              ["None of these", `Left out: "${KEEP_NO_CONTACT}"`],
+            ]}
+          />
+          <P>
+            Email comes first: a row with an email is that person, and their LinkedIn profile is kept on them. A person with only a
+            LinkedIn profile shows <strong>{LINKEDIN_WORDS.only}</strong> on their page and is never emailed, by any journey, update
+            or broadcast: &quot;{LINKEDIN_WORDS.onlyNote}&quot; Several partners at one firm make one company, each person linked to it.
+          </P>
+        </>
+      ) : (
+        <>
+          <Pairs
+            head={["The row has", "It becomes"]}
+            rows={[
+              ["An email or a phone", "A person, with their name if the row has one"],
+              ["Only a firm's own web address", "A company, with its name if the row has one"],
+              ["Neither", `Left out: "${ROW_REASONS.no_contact}"`],
+            ]}
+          />
+          <P>
+            A firm row keeps only the company name, its web address
+            {fields ? " and your company fields" : ""}. The list says: &quot;{PASTE_NOTES.firms_left_out}&quot; Profile links are
+            never kept, on any row. A row that repeats an earlier one is left out, so several partners at one firm make one
+            company. Someone already in People, or a company already in Companies, is left as it is.
+          </P>
+        </>
+      )}
       <P>
         For example, Fernhill Plants, a plant shop raising a loan, pastes six local lenders. Four rows have an email, so they
         become four people. Two have only the lender&apos;s web address, so they become two companies.
@@ -114,7 +152,11 @@ export default function PasteAListHelp({
         <li>
           <strong>Name</strong> is split at its first space, and used only when there is no First Name or Last Name.
         </li>
-        <li>Profile links are never kept: any column with LinkedIn, Twitter, Facebook, Instagram, Crunchbase or AngelList in its header, and Profile, Profile Url, Profile Link, Social or Socials.</li>
+        {pasteKeepAll ? (
+          <li>A person&apos;s LinkedIn profile is kept as a way to reach them, and other profile links as link fields: see Every column kept.</li>
+        ) : (
+          <li>Profile links are never kept: any column with LinkedIn, Twitter, Facebook, Instagram, Crunchbase or AngelList in its header, and Profile, Profile Url, Profile Link, Social or Socials.</li>
+        )}
         <li>
           A firm&apos;s web address must be its own site. A short link, or a page on a site many firms share, such as Google
           Sites, a site builder or a newsletter host, is left out, so firms there never become one company.
@@ -132,12 +174,54 @@ export default function PasteAListHelp({
         ) : null}
       </UL>
       <P>
-        From The AI Fundraising Kit: Company Name and Website are kept. First Name and Last Name are kept only on a row where
-        you added an email or a phone yourself, and the LinkedIn columns are never kept.
-        {fields
+        {pasteKeepAll
+          ? "From The AI Fundraising Kit, with every column kept: each row becomes the partner, by their LinkedIn profile, and their firm, linked. Title and the city, state and country go on the partner; Fund HQ, the investment counts, recent investments, sectors and stages go on the firm, into your fields or new ones."
+          : "From The AI Fundraising Kit: Company Name and Website are kept. First Name and Last Name are kept only on a row where you added an email or a phone yourself, and the LinkedIn columns are never kept."}
+        {!pasteKeepAll && fields
           ? " Title and the investor's city, state and country fill People fields of those names on a person. Stages, Sectors, Fund HQ and the investment counts fill company fields of those names on a company. On a person, Stages also fills a People field named Stage when you have no People field called Stages, after your own Stage column if the list has one, and a field with options, such as a board's Stage, keeps only a cell that is one of them."
           : ""}
       </P>
+
+      {pasteKeepAll ? (
+        <>
+          <H2 id="keep">Every column kept</H2>
+          <P>
+            With every column kept, the sheet shows <strong>{PASTE_KEEP_WORDS.whereTitle}</strong> before anyone is added: each
+            column, the field it goes to, its type, an example and whether Vizzy reads it. Nothing in a column is left out.
+          </P>
+          <Steps>
+            <li>
+              A column with the same name as one of your fields, or the same meaning (Fund HQ and Headquarters, Industries and
+              Sectors, or most of its values already options of a field), goes into that field, marked {PASTE_KEEP_WORDS.yourField}, with
+              the reason.
+            </li>
+            <li>
+              A column that only looks close to one of your fields is asked: <strong>{existingFieldWords("HQ city")}</strong> or{" "}
+              <strong>{createNewWords("Headquarters")}</strong>. The field you have is picked unless you choose. Each of your fields is asked
+              about once.
+            </li>
+            <li>
+              Any other column becomes a new field, ticked, with its type worked out from the values: a number, a date, a link, a
+              select or a multi select with the options found, or text. Click its name to rename it, or untick it. A column filled in
+              fewer than 1 row in 10 starts unticked.
+            </li>
+            <li>City, State and Country, with Investor before them or not, become one People field, Location.</li>
+            <li>A person&apos;s LinkedIn column is how to reach them. A firm&apos;s LinkedIn page, and other profile links, become link fields.</li>
+          </Steps>
+          <P>
+            When the rules find nothing, Vizzy makes one small check of a list&apos;s new columns against your fields. It sees the
+            column names, their types and a few values with no addresses, phone numbers or links, and never anyone&apos;s details. A
+            match it finds is only ever asked, never applied. Your board&apos;s own fields, such as Stage, are only ever filled by a
+            column of exactly their name.
+          </P>
+          <P>
+            The sheet counts the fields against their limit, such as &quot;{budgetWords("company", 12, 100, 4)}&quot;, and says &quot;
+            {manyNewWords(7)}&quot; when one list would add more than 5. Every new field and option on a list is made as one change,
+            which you can see in Settings › History. Pasting a list again fills what is empty and never changes what is there:
+            &quot;{fillsWords({ people: 0, companies: 47, values: 312 })}&quot;
+          </P>
+        </>
+      ) : null}
 
       <H2 id="source">Where the list is from</H2>
       <P>
@@ -245,6 +329,13 @@ export default function PasteAListHelp({
       <Messages
         rows={[
           [ROW_REASONS.no_contact, "Add an email or a phone for a person, or the firm's own web address for a company, then paste the row again."],
+          ...(pasteKeepAll
+            ? ([
+                [KEEP_NO_CONTACT, "Add an email, a phone or a LinkedIn profile for a person, or the firm's own web address for a company, then paste the row again."],
+                [PASTE_MESSAGES.fields_full, "Untick some new fields, or archive fields you don't use in Settings › Data model, then press Add again."],
+                [PASTE_MESSAGES.options_full, "Untick that column, or archive options you don't use in Settings › Data model, then press Add again."],
+              ] as Array<[string, string]>)
+            : []),
           [ROW_REASONS.bad_email, "Fix the address in your sheet and paste the row again."],
           [ROW_REASONS.bad_phone, "Use digits, with + and spaces if you like, then paste the row again."],
           [ROW_REASONS.not_a_firm_site, "Put the firm's own website in the row, not its LinkedIn, Notion or directory page, a short link or a page on a shared site."],

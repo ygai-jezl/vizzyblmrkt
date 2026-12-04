@@ -23,6 +23,8 @@ import { isViewsEnabled } from "@/lib/views/flags";
 import { VIEW_MESSAGES } from "@/lib/views/words";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
+import { isKeepAllEnabled, isPasteEnabled } from "@/lib/crm/paste/flags";
+import { addFieldWarning, MATCH_WORDS } from "@/lib/audience/fieldMatch";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { fromVoiceChat, SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/lib/voiceInsights/words";
 
@@ -56,6 +58,7 @@ export default function YourAudienceHelp({
   settingsHistory = isSettingsHistoryEnabled(),
   paste = isPasteEnabled(),
   lists = isListsEnabled(),
+  pasteKeepAll = isKeepAllEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   const w = ideaWord(ideaWords);
@@ -392,6 +395,15 @@ export default function YourAudienceHelp({
               <strong>Edit</strong> beside it to set a value. A team member field lists the people on your team.
             </li>
           </Steps>
+          {pasteKeepAll ? (
+            <P>
+              Before a field is made, Add field checks it against the fields you have. A name like one of them shows &quot;
+              {addFieldWarning({ label: "HQ city", object: "company" })}&quot; with why, and{" "}
+              <strong>{MATCH_WORDS.keepExisting("HQ city")}</strong> opens that field instead, or{" "}
+              <strong>{MATCH_WORDS.createAnyway("Headquarters")}</strong> makes the new one. Under <strong>{MATCH_WORDS.lookalikesTitle}</strong>,
+              Data model lists pairs you already have that look like the same thing: &quot;{MATCH_WORDS.lookalikesLead}&quot;
+            </P>
+          ) : null}
           <P>
             To rename a field, add or archive an option, or change its type, press <strong>Edit</strong> beside it in Data model.
             Changing the type makes a new field with the same name and archives the old one with its values.{" "}

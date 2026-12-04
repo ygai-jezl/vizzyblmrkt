@@ -136,6 +136,8 @@ export interface HelpBodyProps {
   lists?: boolean;
   /** Vizzy drafts lists and proposes entries for an admin to add (isListsVizzyEnabled(), a server switch: the drawer gets it from the admin shell). */
   listsVizzy?: boolean;
+  /** Paste keeps every column and the look-alike check guards new fields (isKeepAllEnabled(), PASTE_KEEP_ALL_ENABLED). */
+  pasteKeepAll?: boolean;
   /** Journey emails in each reader's language (isAssetTranslationsEnabled(), a server switch: the drawer gets it from the admin shell). */
   assetTranslations?: boolean;
   /** Articles and launch pages at their own address per language (isPageLanguagesEnabled(), a server switch: the drawer gets it from the admin shell). */

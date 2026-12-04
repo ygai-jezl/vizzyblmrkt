@@ -71,6 +71,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     vizzyPaste: shell?.vizzyPaste ?? false,
     lists: shell?.lists ?? false,
     listsVizzy: shell?.listsVizzy ?? false,
+    pasteKeepAll: shell?.pasteKeepAll ?? false,
     assetTranslations: shell?.assetTranslations ?? false,
     pageLanguages: shell?.pageLanguages ?? false,
     vizzyChatDays: shell?.vizzyChatDays ?? null,

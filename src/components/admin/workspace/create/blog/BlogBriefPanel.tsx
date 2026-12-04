@@ -22,7 +22,7 @@ import {
   type BlogTheirCoverage,
   type BlogTheirPoints,
 } from "@/lib/types/contentPlan";
-import { NO_PRESS_SOURCES, PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, PRESS_WORDS_LINE, leftOutLine, pressBadge, pressOriginLine } from "@/lib/publishers/pressWords";
+import { NO_PRESS_SOURCES, PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, PRESS_WORDS_LINE, leftOutLine, leftOutMoreLine, pressBadge, pressOriginLine } from "@/lib/publishers/pressWords";
 import { dayMonth } from "@/lib/nextUp/chipText";
 import { hostOf, normalizeUrl } from "@/lib/content/blog/brief";
 import { mapQuestion, withSubject, type ArticleMap } from "@/lib/content/blog/articleMap";
@@ -1388,6 +1388,7 @@ export function PressBox({ press, checked }: { press: BlogPress; checked: BlogTh
                 {leftOutLine(l)}
               </li>
             ))}
+            {press.leftOutMore ? <li className={HINT}>{leftOutMoreLine(press.leftOutMore)}</li> : null}
           </ul>
         </div>
       ) : null}

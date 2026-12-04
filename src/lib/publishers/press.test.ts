@@ -226,6 +226,41 @@ describe("what the press says on a question (PUBLISHER_SOURCES_ENABLED)", () => 
     expect(press.leftOut.map((l) => l.reason)).toEqual(["not_on_page", "not_on_page", "not_checked", "not_checked"]);
   });
 
+  it("says why for every figure not kept: a page that gave two, an address it can't cite, enough already", async () => {
+    on();
+    seedPublishers();
+    const own = (n: number) => stat(`${n}%`, { theirOwn: true, quote: `In our survey, ${n}% of runners said their knees click.` });
+    const odd = "https://research.example.org/it's-knees";
+    // Nearest first, by hash: two of the first article's three figures, then an address no brief can hold, then more.
+    await article(A, RW, "1000000000000000", { stats: [own(10), own(11), own(12)] });
+    await article(A, RW, "2000000000000000", { stats: [named("62%", odd, { about: "people with clicking knees who reported no pain" })] });
+    await article(A, RW, "3000000000000000", { stats: [own(20), own(21), own(22)] });
+    await article(A, RW, "4000000000000000", { stats: [own(30), own(31)] });
+    await article(A, RW, "5000000000000000", { stats: [own(40)] });
+    const { fetch } = sites({ [odd]: { status: 200, body: ORIGINAL_HTML, type: "text/html" } });
+    const press = await pressOn(A, QUESTION, deps({ fetch: fetch as never }));
+    if (!isPress(press)) throw new Error("expected the press");
+    expect(press.sources.map((x) => x.figure)).toEqual(["10%", "11%", "20%", "21%", "30%", "31%"]);
+    expect(press.leftOut.map((l) => [l.figure, l.reason])).toEqual([
+      ["12%", "page_full"],
+      ["62%", "address"],
+      ["22%", "page_full"],
+      ["40%", "enough"],
+    ]);
+    expect(press).not.toHaveProperty("leftOutMore");
+  });
+
+  it("lists at most 12 figures left out, and says how many more", async () => {
+    on();
+    seedPublishers();
+    await article(A, RW, "d123456789abcdef", { stats: Array.from({ length: 15 }, (_, i) => named(`${20 + i}%`, `https://www.heelclinic.example/blog/${i}`)) });
+    const press = await pressOn(A, QUESTION, deps({ fetch: sites().fetch as never }));
+    if (!isPress(press)) throw new Error("expected the press");
+    expect(press.leftOut).toHaveLength(12);
+    expect(press.leftOutMore).toBe(3);
+    expect(BlogPressSchema.parse(press)).toEqual(press);
+  });
+
   it("leaves out a figure from two or more years ago", async () => {
     on();
     seedPublishers();

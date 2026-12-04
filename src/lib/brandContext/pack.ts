@@ -29,7 +29,7 @@ import { readBrandStrategy, type Strategy } from "@/lib/brandStrategy/store";
 import { parseSituation } from "@/lib/brandMap/situations";
 import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
 import { isPress, pressOn, type PressOutcome } from "@/lib/publishers/press";
-import { leftOutLine } from "@/lib/publishers/pressWords";
+import { leftOutLine, leftOutMoreLine } from "@/lib/publishers/pressWords";
 import type { PressPage, PressSource } from "@/lib/types/contentPlan";
 
 /**
@@ -443,7 +443,10 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
 
   // What the press says, when asked: as research keeps it, each left out figure as a line. Read only.
   const press = await pressP;
-  if (isPress(press)) pack.press = { points: press.points, pages: press.pages, sources: press.sources, leftOut: press.leftOut.map(leftOutLine) };
+  if (isPress(press)) {
+    const more = press.leftOutMore ? [leftOutMoreLine(press.leftOutMore)] : [];
+    pack.press = { points: press.points, pages: press.pages, sources: press.sources, leftOut: [...press.leftOut.map(leftOutLine), ...more] };
+  }
   else if (pressAsked && press === null) missing.push("What the press says couldn't be read just now.");
 
   // Learned: what the brand's people skipped, moved or added back before (CREATE_AUTOPILOT_LEARNING_ENABLED).

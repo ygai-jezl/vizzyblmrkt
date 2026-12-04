@@ -93,6 +93,12 @@ describe("What the press says in the article's brief (PUBLISHER_SOURCES_ENABLED)
     expect(html(controls({ press: { checked: { ...checked, at: "2026-12-03T10:00:00.000Z" } } }))).toContain("Checked again when the article is next written");
   });
 
+  it("says how many more were left out than it lists", () => {
+    const out = renderToStaticMarkup(createElement(PressBox, { press: { ...press, leftOutMore: 3 }, checked: null }));
+    expect(out).toContain("And 3 more.");
+    expect(renderToStaticMarkup(createElement(PressBox, { press, checked: null }))).not.toContain("more.");
+  });
+
   it("says so when no figure was kept", () => {
     const out = renderToStaticMarkup(createElement(PressBox, { press: { ...press, sources: [] }, checked: null }));
     expect(out).toContain(NO_PRESS_SOURCES);

@@ -15,6 +15,8 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ArticleStat } from "@/lib/types/competitor";
 import {
   BlogPressSchema,
+  MAX_PRESS_LEFT_OUT,
+  MAX_PRESS_PER_PAGE,
   MAX_PRESS_SOURCES,
   type BlogPress,
   type PressLeftOut,
@@ -61,10 +63,6 @@ export const MAX_PRESS_ARTICLES = 5;
 export const MAX_PRESS_FETCHES = 6;
 /** The look waited on this long at most, by research and by Vizzy's read. */
 export const PRESS_MS = 20_000;
-/** Sources kept from one page, at most: one page should not be the article's only witness. */
-const MAX_PER_PAGE = 2;
-/** Figures left out kept on the brief, at most. */
-const MAX_LEFT_OUT = 12;
 /** Pages fetched side by side. */
 const FETCHES_AT_ONCE = 6;
 /** An address a brief's source may have (its schema's HttpsUrl). */
@@ -367,7 +365,11 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
   const perPage = new Map<string, number>();
   const oldYear = now.getUTCFullYear() - OLD_SOURCE_YEARS;
   for (const c of allowed) {
-    if (sources.length >= MAX_PRESS_SOURCES) break;
+    // Enough already: said, never checked.
+    if (sources.length >= MAX_PRESS_SOURCES) {
+      left(c, "enough");
+      continue;
+    }
     let source: PressSource;
     if (c.kind === "their_own") {
       if (!c.url.startsWith("https://")) {
@@ -420,9 +422,15 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
       continue;
     }
     // Only an address the brief can hold (an https URL with nothing a page could break out of).
-    if (!CITABLE_URL.test(source.url)) continue;
+    if (!CITABLE_URL.test(source.url)) {
+      left(c, "address");
+      continue;
+    }
     const used = perPage.get(source.url) ?? 0;
-    if (used >= MAX_PER_PAGE) continue;
+    if (used >= MAX_PRESS_PER_PAGE) {
+      left(c, "page_full");
+      continue;
+    }
     perPage.set(source.url, used + 1);
     sources.push(source);
   }
@@ -431,7 +439,8 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
     points: points.slice(0, 12).map((p) => ({ text: p.text.slice(0, 160), by: p.by.slice(0, 5).map((b) => b.slice(0, 120)) })),
     pages: pages.slice(0, 5),
     sources,
-    leftOut: leftOut.slice(0, MAX_LEFT_OUT),
+    leftOut: leftOut.slice(0, MAX_PRESS_LEFT_OUT),
+    ...(leftOut.length > MAX_PRESS_LEFT_OUT ? { leftOutMore: Math.min(leftOut.length - MAX_PRESS_LEFT_OUT, 10_000) } : {}),
     at: now.toISOString(),
   });
   return press.success ? press.data : null;

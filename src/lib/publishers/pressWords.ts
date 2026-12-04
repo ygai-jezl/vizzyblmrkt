@@ -1,4 +1,4 @@
-import type { PressLeftOut } from "@/lib/types/contentPlan";
+import { MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES, type PressLeftOut } from "@/lib/types/contentPlan";
 
 /**
  * What an article's brief says about the press (PUBLISHER_SOURCES_ENABLED): its section's words, and
@@ -38,7 +38,18 @@ export function leftOutLine(l: Pick<PressLeftOut, "figure" | "via" | "domain" | 
       return `${what}: not checked, as research reads only the first few pages the press names.`;
     case "old":
       return `${what}: two or more years old.`;
+    case "enough":
+      return `${what}: not needed, as the article already has ${MAX_PRESS_SOURCES} sources from the press.`;
+    case "address":
+      return `${what}: its address can't be cited.`;
+    case "page_full":
+      return `${what}: its page already gives the article ${MAX_PRESS_PER_PAGE} figures.`;
   }
+}
+
+/** Under the left out lines, when there were more than the brief lists. */
+export function leftOutMoreLine(n: number): string {
+  return `And ${n} more.`;
 }
 
 /** The section's badge: how many of the press's points the article covers, once it is written. */

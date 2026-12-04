@@ -463,11 +463,15 @@ export const BlogTheirPointsSchema = z.object({
 export type BlogTheirPoints = z.infer<typeof BlogTheirPointsSchema>;
 
 /** Why a figure the press reported was left out of the sources an article may cite (PUBLISHER_SOURCES_ENABLED). */
-export const PRESS_LEFT_OUT_REASONS = ["competitor", "competitor_publisher", "platform", "not_on_page", "not_read", "not_checked", "old"] as const;
+export const PRESS_LEFT_OUT_REASONS = ["competitor", "competitor_publisher", "platform", "not_on_page", "not_read", "not_checked", "old", "enough", "address", "page_full"] as const;
 export type PressLeftOutReason = (typeof PRESS_LEFT_OUT_REASONS)[number];
 
 /** Press sources kept on a brief, at most. */
 export const MAX_PRESS_SOURCES = 6;
+/** Press sources from one page, at most: one page should not be the article's only witness. */
+export const MAX_PRESS_PER_PAGE = 2;
+/** Figures left out listed on a brief, at most; past it, only how many more. */
+export const MAX_PRESS_LEFT_OUT = 12;
 
 /** One of the publisher articles on an article's question: a page the press wrote. */
 export const PressPageSchema = z.object({
@@ -527,7 +531,9 @@ export const BlogPressSchema = z.object({
   points: z.array(TheirPointSchema).max(12).default([]),
   pages: z.array(PressPageSchema).max(5).default([]),
   sources: z.array(PressSourceSchema).max(MAX_PRESS_SOURCES).default([]),
-  leftOut: z.array(PressLeftOutSchema).max(12).default([]),
+  leftOut: z.array(PressLeftOutSchema).max(MAX_PRESS_LEFT_OUT).default([]),
+  /** How many more figures were left out than `leftOut` lists. Absent = none. */
+  leftOutMore: z.number().int().min(1).max(10_000).optional(),
   /** When it was worked out (ISO). */
   at: z.string().max(40).default(""),
 });

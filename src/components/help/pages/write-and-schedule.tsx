@@ -18,7 +18,8 @@ import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled,
 import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
-import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, pressBadge } from "@/lib/publishers/pressWords";
+import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
+import { MAX_PRESS_LEFT_OUT, MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES } from "@/lib/types/contentPlan";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
@@ -153,6 +154,8 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           and cites only those sources, with their links. A figure whose original is a competitor or a big platform, or that
           isn&apos;t on the page it came from, is listed under <strong>{PRESS_LEFT_OUT_TITLE}</strong> with why, such as{" "}
           <strong>{leftOutLine({ figure: "20%", via: "Runners Weekly", domain: "heelclinic.example", reason: "competitor", name: "Heel Clinic" })}</strong>{" "}
+          So is a figure the article doesn&apos;t need: once it has {MAX_PRESS_SOURCES} sources from the press, or {MAX_PRESS_PER_PAGE} from
+          one page. Past {MAX_PRESS_LEFT_OUT} figures, the list says how many more, such as <strong>{leftOutMoreLine(3)}</strong>{" "}
           After each draft the section says how many of the press&apos;s points the article covers, such as{" "}
           <strong>{pressBadge(5, 4, "checked")}</strong>, with ✓ and ○ beside each point.
         </P>

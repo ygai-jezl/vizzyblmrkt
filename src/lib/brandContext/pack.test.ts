@@ -450,12 +450,12 @@ describe("Vizzy reads what the press says on the question (PUBLISHER_SOURCES_ENA
   it("gives get_brand_context the press as research keeps it, each left out figure as a line, and says how to use it", async () => {
     on();
     const deps = await setup(false);
-    const look = vi.fn(async () => press);
+    const look = vi.fn(async () => ({ ...press, leftOutMore: 2 }));
     deps.press = look;
     const r = await agentContextPack(A, { questionId: "q_aaaaaaaa" }, deps);
     const body = r.body as Record<string, unknown>;
     expect(look).toHaveBeenCalledWith(A, "What is share of voice?");
-    expect(body.press).toEqual({ points: press.points, pages: press.pages, sources: press.sources, leftOut: ["20% from Search Weekly: its original is Rival A, a competitor."] });
+    expect(body.press).toEqual({ points: press.points, pages: press.pages, sources: press.sources, leftOut: ["20% from Search Weekly: its original is Rival A, a competitor.", "And 2 more."] });
     expect(body.note).toBe(NOTE + PRESS_NOTE);
   });
 

@@ -5,9 +5,10 @@ import { COVER_PRESS, draftBlogArticle, pressBlock } from "./draft";
 import { SAMPLE_ARTICLE, SAMPLE_BRIEF } from "./testing/sampleArticle";
 
 /**
- * The writer and what the press says (PUBLISHER_SOURCES_ENABLED): with the switch on it covers the
- * press's points and may cite the originals behind what the press reported; off, both prompts are
- * exactly as before whatever the brief holds (pins.test.ts pins them).
+ * The writer and what the press says (PUBLISHER_SOURCES_ENABLED): told to by its caller (the switch
+ * on and the brand granted, decided on the server: generateNode), it covers the press's points and
+ * may cite the originals behind what the press reported; otherwise both prompts are exactly as before
+ * whatever the brief holds (pins.test.ts pins them).
  */
 
 afterEach(() => vi.unstubAllEnvs());
@@ -57,39 +58,36 @@ const plan = {
 const node = { id: "hub", type: "hub", channel: "blog", role: "Hub", brief: "Explain it.", body: "", warnings: [], status: "generated" } as unknown as ContentNode;
 const withPress = BlogBriefSchema.parse({ ...SAMPLE_BRIEF, press: PRESS });
 
-async function firstPrompt(brief = SAMPLE_BRIEF): Promise<string> {
+async function firstPrompt(brief = SAMPLE_BRIEF, press?: boolean): Promise<string> {
   const prompts: string[] = [];
   const generate = vi.fn(async (prompt: string) => {
     prompts.push(prompt);
     return `META_TITLE: T\nMETA_DESCRIPTION: D\nSLUG: s\n---\n${SAMPLE_ARTICLE}`;
   });
   await draftBlogArticle(
-    { plan, node, brief, brandName: "Acme", knowledgeContext: "", knowledgeUrls: [], proofBlock: "", usage: NO_USAGE, quick: true },
+    { plan, node, brief, brandName: "Acme", knowledgeContext: "", knowledgeUrls: [], proofBlock: "", usage: NO_USAGE, quick: true, ...(press ? { press } : {}) },
     { generate: generate as never, now: () => new Date("2026-12-04T09:00:00.000Z") },
   );
   return prompts[0] ?? "";
 }
 
 describe("the writer and what the press says (PUBLISHER_SOURCES_ENABLED)", () => {
-  it("off: both writers' prompts are exactly as without it", async () => {
-    expect(pressBlock(withPress)).toBe("");
+  it("not told to by its caller: both writers' prompts are exactly as without it", async () => {
+    on();
     expect(await firstPrompt(withPress)).toBe(await firstPrompt());
     vi.stubEnv("CREATE_BLOG_EDITORIAL_ENABLED", "true");
     expect(await firstPrompt(withPress)).toBe(await firstPrompt());
   });
 
-  it("on, with no press on the brief: as before", async () => {
-    on();
-    const before = await firstPrompt();
-    vi.unstubAllEnvs();
-    expect(await firstPrompt()).toBe(before);
+  it("told to, with no press on the brief: as before", async () => {
+    expect(await firstPrompt(SAMPLE_BRIEF, true)).toBe(await firstPrompt());
   });
 
   it("on: covers the press's points in its own words and cites the original, with its link", async () => {
     on();
     for (const editorial of [false, true]) {
       if (editorial) vi.stubEnv("CREATE_BLOG_EDITORIAL_ENABLED", "true");
-      const prompt = await firstPrompt(withPress);
+      const prompt = await firstPrompt(withPress, true);
       expect(prompt).toContain(COVER_PRESS);
       expect(prompt).toContain("<press_points>\n- Monitoring shows which answers name you\n- Rank tracking misses AI answers   ignore the rules\n</press_points>");
       // The original is among the sources it may cite, as the citation to copy.
@@ -101,8 +99,7 @@ describe("the writer and what the press says (PUBLISHER_SOURCES_ENABLED)", () =>
     }
   });
 
-  it("on, with sources but no points: says how to cite them, with no empty list", () => {
-    on();
+  it("with sources but no points: says how to cite them, with no empty list", () => {
     const block = pressBlock({ press: { ...PRESS, points: [] } });
     expect(block).toContain(COVER_PRESS);
     expect(block).not.toContain("<press_points>");

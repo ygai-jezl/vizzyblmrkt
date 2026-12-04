@@ -52,6 +52,8 @@ export interface FactCheckInput {
   map?: ArticleMap | null;
   /** The brand's usage: the check's tokens are counted. */
   usage: AiUsage;
+  /** The brief's press sources count (PUBLISHER_SOURCES_ENABLED and the brand granted), as the caller decided on the server. */
+  press?: boolean;
 }
 
 export interface FactCheckDeps {
@@ -149,7 +151,7 @@ function materialOf(input: FactCheckInput, editorial = false): string {
     input.proofBlock,
     `The operator's angle: ${plan.scope.spark}`,
     brief.buyerQuestions ? `What the operator says buyers ask: ${brief.buyerQuestions}` : "",
-    `Third-party sources the article may cite:\n${formatSources(usableSources(brief))}`,
+    `Third-party sources the article may cite:\n${formatSources(usableSources(brief, { press: input.press }))}`,
     `The brand's own pages:\n${formatLinks(brief.links)}`,
     brief.entities.length
       ? `Entities the article may name, and how each relates to the brand:\n${formatEntities(brief.entities)}`
@@ -186,6 +188,7 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
     extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : ""].filter(Boolean).join("\n"),
     // The competitors' numbers the writer was shown beyond the brief's, as its check read them.
     theirFigures: current.theirFigures,
+    press: input.press,
   });
   const figuresBefore = unsupportedFigures(copy, reference, { ignoreYears: [year] });
 
@@ -204,7 +207,7 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
 
   const { body: corrected, applied } = applyCorrections(copy, parseCorrections(raw));
   // Code keeps the last word on links and figures, whatever the corrections said.
-  const allowed = allowedUrls(brief, [plan.strategy.hubUrl, ...input.knowledgeUrls.filter((u) => !isCodeHostUrl(u))]);
+  const allowed = allowedUrls(brief, [plan.strategy.hubUrl, ...input.knowledgeUrls.filter((u) => !isCodeHostUrl(u))], { press: input.press });
   const linked = enforceLinks(corrected, allowed);
   const meta = BlogArticleMetaSchema.parse({
     ...current,

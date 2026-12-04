@@ -323,6 +323,8 @@ export async function generateNode(
       // The competitors' numbers the writer sees now (CONTENT_THEIR_FIGURES_ENABLED): kept on the article's meta,
       // and both checks read them with the brief's. Their points carry none by design; read the same way all the same.
       ...(isTheirFiguresEnabled() ? { theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures, theirFiguresIn(coveredPoints(coverage))) } : {}),
+      // The brief keeps its press only with the switch on and the brand granted (briefWithPress above).
+      ...(brief.press ? { press: true } : {}),
       usage,
     }).catch(() => null);
     if (!drafted) {

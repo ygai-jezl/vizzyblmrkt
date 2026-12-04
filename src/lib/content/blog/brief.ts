@@ -10,7 +10,6 @@ import {
   type BlogSource,
   type BlogTheirCoverage,
 } from "@/lib/types/contentPlan";
-import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
 import { isTheirFiguresEnabled } from "./flags";
 import type { FigureReference } from "./figures";
 
@@ -64,14 +63,23 @@ export function isCodeHostUrl(raw: string): boolean {
 }
 
 /**
- * The sources the writer is given: checked on the page, or put there by a person. With
- * PUBLISHER_SOURCES_ENABLED, also the press's originals research kept on the brief (each read at
- * the original, with the figure found there), after the brief's own and once each. Off: the
- * brief's own alone, exactly as before, whatever the brief holds.
+ * Whether the press's sources count (PUBLISHER_SOURCES_ENABLED and the brand granted publisher
+ * articles), as the server decided it: this module runs in the browser too, where no server switch
+ * can be read, so callers pass the answer. Left out: they don't count.
  */
-export function usableSources(brief: BlogBrief): BlogSource[] {
+export interface PressOption {
+  press?: boolean;
+}
+
+/**
+ * The sources the writer is given: checked on the page, or put there by a person. With `press`
+ * (the server's answer, PressOption), also the press's originals research kept on the brief (each
+ * read at the original, with the figure found there), after the brief's own and once each.
+ * Without: the brief's own alone, exactly as before, whatever the brief holds.
+ */
+export function usableSources(brief: BlogBrief, opts: PressOption = {}): BlogSource[] {
   const own = brief.sources.filter((s) => s.status !== "unverified" && s.url && s.fact.trim());
-  const press = pressSourcesOf(brief);
+  const press = opts.press ? pressSourcesOf(brief) : [];
   if (!press.length) return own;
   const seen = new Set(own.map((s) => `${normalizeUrl(s.url)}|${textKey(s.fact)}`));
   return [...own, ...press.filter((s) => {
@@ -81,11 +89,10 @@ export function usableSources(brief: BlogBrief): BlogSource[] {
 }
 
 /**
- * The press's sources as sources the writer may cite (PUBLISHER_SOURCES_ENABLED): checked at the
- * original, so `verified`, and found on the web. None while off. Pure.
+ * The press's sources as sources the writer may cite: checked at the original, so `verified`, and
+ * found on the web. Whether they count is the caller's (PressOption). Pure.
  */
 export function pressSourcesOf(brief: { press?: BlogPress }): BlogSource[] {
-  if (!isPublisherSourcesEnabled()) return [];
   return (brief.press?.sources ?? [])
     .filter((s) => s.url && s.fact.trim())
     .map((s) => ({ url: s.url, title: s.title, publisher: s.publisher, year: s.year, fact: s.fact, status: "verified", origin: "web" }));
@@ -97,9 +104,9 @@ export function pressSourcesOf(brief: { press?: BlogPress }): BlogSource[] {
  * knowledge search returned — minus any on a code host, which are the brand's source
  * files, not pages to send a reader to.
  */
-export function allowedUrls(brief: BlogBrief, extra: (string | null | undefined)[] = []): Set<string> {
+export function allowedUrls(brief: BlogBrief, extra: (string | null | undefined)[] = [], opts: PressOption = {}): Set<string> {
   const out = new Set<string>();
-  for (const raw of [...brief.links.map((l) => l.url), ...usableSources(brief).map((s) => s.url)]) {
+  for (const raw of [...brief.links.map((l) => l.url), ...usableSources(brief, opts).map((s) => s.url)]) {
     const n = normalizeUrl(raw);
     if (n) out.add(n);
   }
@@ -321,12 +328,14 @@ export function blogReference(args: {
   extra?: string;
   /** The competitors' numbers the writer was shown at draft time (kept on the article's meta), read with the brief's. */
   theirFigures?: readonly string[];
+  /** The press's sources count (PressOption): the server's answer. */
+  press?: boolean;
 }): FigureReference {
   const { plan, brief } = args;
   const own = [
     args.knowledgeContext,
     args.proofBlock,
-    ...usableSources(brief).map((s) => `${s.fact} ${s.year ?? ""} ${s.title}`),
+    ...usableSources(brief, { press: args.press }).map((s) => `${s.fact} ${s.year ?? ""} ${s.title}`),
     plan.strategy.subscriberCount != null ? String(plan.strategy.subscriberCount) : "",
     args.extra ?? "",
   ];

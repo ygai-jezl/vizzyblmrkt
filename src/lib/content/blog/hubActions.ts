@@ -16,6 +16,7 @@ import { countMade } from "@/lib/loops/count";
 import { rootOf } from "@/lib/loops/made";
 import { learnedFor } from "@/lib/loops/read";
 import { isBlogCitableEnabled } from "./flags";
+import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
 import { researchBlogBrief, type BlogResearchDeps, type BlogResearchResult } from "./research";
 import { askOfPlan, fileArticleSuggestions, loadArticleMap, type MapDeps } from "./mapActions";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
@@ -175,13 +176,14 @@ export async function checkPlanBlogFacts(
       proofBlock: fenceProof(plan.knowledge.proofAssets ?? []),
       timeoutMs: args.timeoutMs,
       usage: aiUsage(ctx, "fact_check", { db: deps.db }),
+      ...(isPublisherSourcesEnabled() ? { press: true } : {}),
     },
     deps,
   );
   if (!result.checked) return { ok: false, status: 502, error: "check_unavailable" };
 
   // Refresh the warnings the checks own; leave any other warning as it was.
-  const report = evaluateCitable(result.body, { brief, meta: result.meta, pageUrl: plan.strategy.hubUrl, map });
+  const report = evaluateCitable(result.body, { brief, meta: result.meta, pageUrl: plan.strategy.hubUrl, map, ...(isPublisherSourcesEnabled() ? { press: true } : {}) });
   const owned = new Set<string>(BLOG_WARNINGS);
   const warnings = [...node.warnings.filter((w) => !owned.has(w)), ...blogWarnings(result.meta, report)];
   // The checked copy is the check's, grown from the draft it started from (`root`). Words already

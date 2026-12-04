@@ -1369,7 +1369,7 @@ export function ContentCanvas({
             checks={
               citableBlog && isBlog
                 ? (markdown) => (
-                    <CitableChecklist markdown={markdown} brief={blogBrief} meta={editNode.blog} pageUrl={pageUrl} map={brandMap ?? null} />
+                    <CitableChecklist markdown={markdown} brief={blogBrief} meta={editNode.blog} pageUrl={pageUrl} map={brandMap ?? null} press={pressOn} />
                   )
                 : undefined
             }

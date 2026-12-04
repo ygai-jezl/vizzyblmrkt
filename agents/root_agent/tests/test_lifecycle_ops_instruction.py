@@ -430,3 +430,13 @@ def test_reads_the_investor_board_as_counts_only_and_its_names_as_data():
     # A shop's loan is the second example, and the section is part of the base instruction.
     assert "a plant shop's bank loan" in section
     assert build_lifecycle_ops_instruction(_ctx({})) == LIFECYCLE_OPS_INSTRUCTION
+
+
+def test_the_companies_rule_after_a_company_read_until_one_says_they_are_off():
+    from root_agent_pkg.sub_agents.lifecycle_ops.prompts.instruction import COMPANY_FIELDS_ADDENDUM
+
+    assert COMPANY_FIELDS_ADDENDUM not in build_lifecycle_ops_instruction(_ctx({}))
+    assert COMPANY_FIELDS_ADDENDUM in build_lifecycle_ops_instruction(_ctx({"companyFieldsEnabled": True}))
+    assert COMPANY_FIELDS_ADDENDUM not in build_lifecycle_ops_instruction(_ctx({"companyFieldsEnabled": False}))
+    text = " ".join(COMPANY_FIELDS_ADDENDUM.split())
+    assert "never anything about a person" in text and "only read" in text

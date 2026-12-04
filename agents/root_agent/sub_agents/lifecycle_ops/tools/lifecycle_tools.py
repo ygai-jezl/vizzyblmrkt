@@ -7,10 +7,11 @@ import, and this module must NOT use `from __future__ import annotations`.
 The pure logic lives in lifecycle_client.py so it stays unit-testable without ADK.
 """
 
-from typing import Optional
+from typing import List, Optional
 
 from google.adk.tools import ToolContext
 
+from . import company_fields_client as companies_client
 from . import lifecycle_client as client
 from . import people_fields_client as fields_client
 
@@ -267,3 +268,52 @@ def person_fields_propose(changes: dict, why: str, tool_context: ToolContext, pe
         A status dict to relay (with a card the chat shows, linking to their page).
     """
     return fields_client.propose(_state(tool_context), changes, why, person_id)
+
+
+def company_fields_list(tool_context: ToolContext) -> dict:
+    """List the brand's own Companies fields you can read and filter by, with their options.
+
+    Only select, multi select, status, checkbox, number, currency and date fields, and
+    text fields the brand lets you read, the ones in use: never other text fields, or
+    email, phone, link or team member fields. No values. Each has an id, a label, a
+    type, its options (each with an id) and, for currency, its code. The note says how
+    values are written and how to filter. Read only.
+    """
+    return companies_client.list_fields(_state(tool_context))
+
+
+def company_read(company: str, tool_context: ToolContext) -> dict:
+    """Read ONE of the brand's companies: its name, web address, how many people are linked, and its fields.
+
+    Each field you can read comes with its value (null when unset) and the value in
+    words. A text value has any email address taken out ([email]) and is at most 500
+    characters, with "cut": true when it was longer. It never holds anything about a
+    person. When several companies share the name, it returns their names and web
+    addresses with status "several": ask the operator which one. Read only.
+
+    Args:
+        company: The company's name ("Meadow Seed Fund"), its web address
+            ("meadowseed.com") or its id from an earlier answer (co_...).
+    """
+    return companies_client.read_company(_state(tool_context), company)
+
+
+def companies_filter(conditions: List[dict], tool_context: ToolContext, limit: int = 0) -> dict:
+    """Find the brand's companies whose fields meet EVERY condition ("investors at Seed in Fintech").
+
+    Call company_fields_list first for the field ids and options. Returns how many match
+    (`total`), up to `limit` of them (each with its name, web address, how many people are
+    linked and its values of the fields you asked about), how many companies were read
+    (`scanned`) and `complete`: false when the brand has more companies than one read
+    covers, so say the count is of the first ones read. Never anything about a person. Read only.
+
+    Args:
+        conditions: Up to 10, each {"field": "<field id>", and one test}: "is" an option
+            (id or label, or a list for any of them) for select and status, or true or
+            false for checkbox; "has" a list of options a multi select holds all of; "any"
+            a list it holds one of; "min" and/or "max" for number, currency (whole minor
+            units) and date (YYYY-MM-DD), inclusive; "set" true or false for whether a
+            field has a value.
+        limit: How many companies to list, 1 to 50 (20 when 0).
+    """
+    return companies_client.filter_companies(_state(tool_context), conditions, limit)

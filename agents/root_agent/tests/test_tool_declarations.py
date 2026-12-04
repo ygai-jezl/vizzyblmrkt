@@ -252,6 +252,26 @@ def test_lifecycle_ops_can_read_and_suggest_a_persons_fields():
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
+def test_lifecycle_ops_reads_the_brands_companies_and_never_writes():
+    from root_agent_pkg.sub_agents.lifecycle_ops.agent import lifecycle_ops_agent
+    from root_agent_pkg.sub_agents.lifecycle_ops.tools.lifecycle_tools import (
+        companies_filter,
+        company_fields_list,
+        company_read,
+    )
+
+    for fn in (company_fields_list, company_read, companies_filter):
+        assert fn in lifecycle_ops_agent.tools
+        assert inspect.signature(fn).parameters["tool_context"].annotation is ToolContext
+    props, required = _params(FunctionTool(company_fields_list)._get_declaration())
+    assert not props and not required
+    props, required = _params(FunctionTool(company_read)._get_declaration())
+    assert set(props) == {"company"} and required == ["company"]
+    props, required = _params(FunctionTool(companies_filter)._get_declaration())
+    assert set(props) == {"conditions", "limit"} and required == ["conditions"]
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
 def test_the_root_agent_reads_its_own_learning_and_never_names_a_brand():
     from root_agent_pkg.agent import root_agent
 

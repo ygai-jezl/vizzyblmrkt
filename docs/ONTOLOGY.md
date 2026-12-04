@@ -1827,7 +1827,7 @@ One record per suggestion an agent makes for the brand: what it proposes and on 
   - Gap: an open pasted list has no export path; its rows clear when an admin adds or dismisses it, or within 7 days
 - Search: none. Found on Review and Work's Log; personal data, kept out of brand search until the data processing agreement covers it.
 - Numbers: none. No numbers an agent reads.
-- Made by: `canvas.person_fields`, `canvas.new_person`, `rising_search`, `losing_page`, `within_reach`, `canvas.journey`, `canvas.lifecycle`, `canvas.invite_wave`, `canvas.content_plan`, `canvas.email_style`, `canvas.image_style`, `canvas.journey_style`, `canvas.brand_map`, `vizzy_chat`, `brand_map_research`, `product_map`, `autopilot`, `investor_quiet`, `paste_columns`, `loop_learn`, `voice_insights` (see Learning)
+- Made by: `canvas.person_fields`, `canvas.new_person`, `rising_search`, `losing_page`, `within_reach`, `canvas.journey`, `canvas.lifecycle`, `canvas.invite_wave`, `canvas.content_plan`, `canvas.email_style`, `canvas.image_style`, `canvas.journey_style`, `canvas.brand_map`, `vizzy_chat`, `brand_map_research`, `product_map`, `autopilot`, `investor_quiet`, `paste_columns`, `paste_fields`, `loop_learn`, `voice_insights` (see Learning)
 
 ## Platform
 
@@ -2421,11 +2421,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-126 kinds: 5 learn, 0 fleet only, 24 own, 40 gap and 57 none.
+127 kinds: 5 learn, 0 fleet only, 24 own, 40 gap and 58 none.
 
-169 call sites: 8 learn, 0 fleet only, 34 own, 48 gap and 79 none.
+170 call sites: 8 learn, 0 fleet only, 34 own, 48 gap and 80 none.
 
-Not learning: 127 of 169 call sites, under gap and none lines.
+Not learning: 128 of 170 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2659,6 +2659,8 @@ No line says this yet.
 - `voice_insights` (AI purpose, Voice chat insights). It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary.
   - `src/lib/voiceInsights/read.ts`
   - `src/lib/voiceInsights/themes.ts`
+- `paste_fields` (AI purpose, Matching pasted columns to your fields). It only asks: a column it thinks matches one of your fields is shown as a question, and the admin picks the field or a new one before anything is added.
+  - `src/lib/crm/paste/meaning.ts`
 - `publisher_site` (AI purpose, Reading a publisher's feed through Google). It copies a publisher's feed file through Google when its site turns our reader away, the same addresses in and nothing chosen.
   - `src/lib/publishers/steps.ts`
 - `publisher_articles` (AI purpose, Publisher articles). It records what each publisher article on your subjects says and who it names, a fact about their page rather than a choice made for you.

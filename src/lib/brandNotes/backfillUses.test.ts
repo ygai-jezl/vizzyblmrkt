@@ -44,7 +44,7 @@ function plan(db: FakeFirestore, id: string, name: string, checkedAt: string | n
 
 async function setup(usedBy: string[]) {
   const db = new FakeFirestore();
-  const made = await createNote(A, { text: "Daily swings were mostly noise.", kind: "tested", subjectIds: [], canName: false }, { source: "typed" }, { db, embed: async () => [] });
+  const made = await createNote(A, { text: "Daily swings were mostly noise.", kind: "tested", subjectIds: [], canName: false }, { source: "typed" }, { db });
   if (!made.ok) throw new Error("not made");
   await forTenant(A, db).brandNotes.update(made.value.id, { usedBy });
   return { db, id: made.value.id };

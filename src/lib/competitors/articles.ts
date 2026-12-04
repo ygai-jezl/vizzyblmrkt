@@ -1,11 +1,8 @@
-import { embedDocuments, embedQuery } from "@/lib/agents/embeddings";
-import { embeddingBatch } from "@/lib/plans/meter";
 import { articleIdOfRef, competitorArticleRef, competitorArticleSource } from "@/lib/search/family";
 import { embedForFamily, indexFamily, nearestFamily, removeFamily, type FamilyDeps } from "@/lib/search/familyIndex";
-import { isOldVectorsRetired, isSearchCompetitorReadsEnabled, isSearchFamilyIndexEnabled } from "@/lib/search/flags";
+import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
 import { forTenant } from "@/lib/tenant";
-import { nearestBrandMapRecords, removeBrandMapVector, writeBrandMapVector } from "@/lib/tenant/brandMapVectors";
-import type { FirestoreLike, KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { brandMonthlyLimit } from "@/lib/plans/limits";
 import type { Competitor, CompetitorArticle, CompetitorPost } from "@/lib/types/competitor";
 import type { Tenant } from "@/lib/types/tenant";
@@ -20,19 +17,16 @@ import { readByOlderReader, readerVersion } from "./articleRead";
  * index. Totals are worked out from the records when a page asks, never stored, so two runs can't
  * lose a count.
  *
- * Meaning (ADR-0025): a read article is embedded in brand_map_vectors and, with
- * SEARCH_FAMILY_INDEX_ENABLED, in brand search (kind competitor, ref {competitorId}/{articleId},
- * status kept). With SEARCH_COMPETITOR_READS_ENABLED the readers use brand search only, and keep
- * only refs with a slash: a competitor's own summary never answers "which article covers this".
+ * Meaning (ADR-0025, ADR-0040): with SEARCH_FAMILY_INDEX_ENABLED a read article is kept in brand
+ * search (kind competitor, ref {competitorId}/{articleId}, status kept), and the readers keep only
+ * refs with a slash: a competitor's own summary never answers "which article covers this". Without
+ * the family in brand search (a copy without the search add-on), the readers can't tell, and say so
+ * (decision 43): nothing is called uncovered by mistake.
  */
 
 export interface ArticleStoreDeps extends FamilyDeps {
   db?: FirestoreLike;
   now?: () => Date;
-  /** Test seams. */
-  embed?: typeof embedDocuments;
-  query?: typeof embedQuery;
-  vectors?: KnowledgeCollectionLike;
   /** Reads the brand record for its cap (src/lib/plans/limits.ts). */
   loadTenant?: (id: string) => Promise<Tenant | null>;
 }
@@ -284,28 +278,24 @@ export async function linkTopicArticles(
 }
 
 /**
- * Stop watching: a competitor's articles and their vectors go too, and their entries in brand
- * search (with the competitor's summary) at once, forced, whatever any switch says.
+ * Stop watching: a competitor's articles go too, and their entries in brand search (with the
+ * competitor's summary) at once, forced, whatever any switch says.
  */
 export async function removeArticles(ctx: TenantContext, competitorId: string, deps: ArticleStoreDeps = {}): Promise<number> {
   const repo = repoOf(ctx, deps);
   const rows = await repo.find({ where: [["competitorId", "==", competitorId]], limit: 5_000 });
   const read = rows.filter((a) => a.status === "read");
-  for (const a of read) await removeBrandMapVector(ctx, "competitor_article", a.id, deps.db).catch(() => undefined);
   await removeFamily(ctx, "competitor", [competitorId, ...read.map((a) => competitorArticleRef(competitorId, a.id))], deps);
   return repo.deleteWhere([["competitorId", "==", competitorId]]);
 }
 
 // ---------------------------------------------------------------------------------------------
-// Meaning: each read article sits beside the brand map's vectors
+// Meaning: each read article sits in brand search beside the brand map
 // ---------------------------------------------------------------------------------------------
 
-const articleText = (a: Pick<CompetitorArticle, "title" | "question" | "angle" | "summary">) =>
-  [a.title, a.question, a.angle, a.summary].filter((s) => s?.trim()).join("\n");
-
 /**
- * Embed what an article covers (best effort: a read is kept even when this fails), in both stores
- * (ADR-0025). Brand search titles it with its competitor's name, read when not given.
+ * Write what an article covers to brand search (best effort: a read is kept even when this fails),
+ * titled with its competitor's name, read when not given. False without the family in brand search.
  */
 export async function embedArticle(
   ctx: TenantContext,
@@ -313,23 +303,10 @@ export async function embedArticle(
   deps: ArticleStoreDeps = {},
   competitor?: Pick<Competitor, "id" | "name">,
 ): Promise<boolean> {
-  let indexed = false;
-  if (isSearchFamilyIndexEnabled()) {
-    const c = competitor ?? (await forTenant(ctx, deps.db).competitors.getById(a.competitorId).catch(() => null));
-    const src = c ? competitorArticleSource(c, a, { family: true }) : null;
-    if (src) indexed = Boolean((await indexFamily(ctx, [src], deps))[0]?.vector);
-  }
-  // Retired (ADR-0025): nothing is embedded for brand_map_vectors.
-  if (isOldVectorsRetired()) return indexed;
-  try {
-    const [vector] = await embeddingBatch(ctx, "search_index", () => (deps.embed ?? embedDocuments)([{ content: articleText(a), title: "Competitor article" }], ctx.region));
-    if (!vector) return indexed;
-    await writeBrandMapVector(ctx, { kind: "competitor_article", ref: a.id, status: "kept" }, vector, deps.db);
-    return true;
-  } catch (err) {
-    console.warn("[competitors] embedding an article failed", err instanceof Error ? err.message.slice(0, 200) : "error");
-    return indexed;
-  }
+  if (!isSearchFamilyIndexEnabled()) return false;
+  const c = competitor ?? (await forTenant(ctx, deps.db).competitors.getById(a.competitorId).catch(() => null));
+  const src = c ? competitorArticleSource(c, a, { family: true }) : null;
+  return src ? Boolean((await indexFamily(ctx, [src], deps))[0]?.vector) : false;
 }
 
 /** An article's entry in brand search taken out at once, forced (a listing page read again). */
@@ -346,7 +323,8 @@ const articleHits = (hits: Array<{ ref: string; score: number }>) =>
 
 /**
  * Which of these questions no competitor article is near in meaning (their ids, in order). Null when
- * meaning can't be checked for one of them: nothing is called uncovered by mistake.
+ * meaning can't be checked for one of them, or without the family in brand search (decision 43):
+ * nothing is called uncovered by mistake.
  */
 export async function questionsNobodyCovers(
   ctx: TenantContext,
@@ -354,35 +332,21 @@ export async function questionsNobodyCovers(
   minSim: number,
   deps: ArticleStoreDeps = {},
 ): Promise<string[] | null> {
-  if (isSearchCompetitorReadsEnabled()) {
-    const vectors = await embedForFamily(ctx, questions.map((q) => q.text), { query: true }, deps);
-    const checked = await Promise.all(
-      questions.map(async (q, i) => {
-        const vector = vectors[i];
-        if (!vector) return null;
-        const near = await nearestFamily(ctx, ["competitor"], vector, { statuses: ["kept"], limit: 1, minScore: minSim, keep: (h) => articleIdOfRef(h.ref) !== null }, deps).catch(() => null);
-        return near ? { id: q.id, covered: near.length > 0 } : null;
-      }),
-    );
-    if (checked.some((c) => c === null)) return null;
-    return checked.flatMap((c) => (c && !c.covered ? [c.id] : []));
-  }
-  // One lookup batch on the meter for all the questions.
-  const checked = await embeddingBatch(ctx, "search_lookup", () =>
-    Promise.all(
-      questions.map(async (q) => {
-        const vector = await (deps.query ?? embedQuery)(q.text.slice(0, 2000), ctx.region).catch(() => null);
-        if (!vector) return null;
-        const near = await nearestBrandMapRecords(ctx, { kind: "competitor_article", vector, limit: 1, statuses: ["kept"], minSim }, deps.vectors).catch(() => null);
-        return near ? { id: q.id, covered: near.length > 0 } : null;
-      }),
-    ),
+  if (!isSearchFamilyIndexEnabled()) return null;
+  const vectors = await embedForFamily(ctx, questions.map((q) => q.text), { query: true }, deps);
+  const checked = await Promise.all(
+    questions.map(async (q, i) => {
+      const vector = vectors[i];
+      if (!vector) return null;
+      const near = await nearestFamily(ctx, ["competitor"], vector, { statuses: ["kept"], limit: 1, minScore: minSim, keep: (h) => articleIdOfRef(h.ref) !== null }, deps).catch(() => null);
+      return near ? { id: q.id, covered: near.length > 0 } : null;
+    }),
   );
   if (checked.some((c) => c === null)) return null;
   return checked.flatMap((c) => (c && !c.covered ? [c.id] : []));
 }
 
-/** Competitor articles nearest some text in meaning, most similar first; [] when embeddings are down. */
+/** Competitor articles nearest some text in meaning, most similar first; [] when meaning can't be had. */
 export async function nearestCompetitorArticles(
   ctx: TenantContext,
   text: string,
@@ -392,23 +356,22 @@ export async function nearestCompetitorArticles(
   return (await competitorArticlesNear(ctx, text, opts, deps)) ?? [];
 }
 
-/** As nearestCompetitorArticles, but null when meaning or the index can't be read, so "none near" is never a guess. */
+/**
+ * As nearestCompetitorArticles, but null when meaning or the index can't be read, or without the
+ * family in brand search (decision 43), so "none near" is never a guess.
+ */
 export async function competitorArticlesNear(
   ctx: TenantContext,
   text: string,
   opts: { limit: number; minSim?: number },
   deps: ArticleStoreDeps = {},
 ): Promise<Array<{ article: CompetitorArticle; sim: number }> | null> {
-  const onIndex = isSearchCompetitorReadsEnabled();
-  const [vector] = onIndex
-    ? await embedForFamily(ctx, [text], { query: true }, deps)
-    : [await embeddingBatch(ctx, "search_lookup", () => (deps.query ?? embedQuery)(text.slice(0, 2000), ctx.region)).catch(() => null)];
+  if (!isSearchFamilyIndexEnabled()) return null;
+  const [vector] = await embedForFamily(ctx, [text], { query: true }, deps);
   if (!vector) return null;
-  const near = onIndex
-    ? await nearestFamily(ctx, ["competitor"], vector, { statuses: ["kept"], limit: opts.limit, minScore: opts.minSim, keep: (h) => articleIdOfRef(h.ref) !== null }, deps)
-        .then(articleHits)
-        .catch(() => null)
-    : await nearestBrandMapRecords(ctx, { kind: "competitor_article", vector, limit: opts.limit, statuses: ["kept"], minSim: opts.minSim }, deps.vectors).catch(() => null);
+  const near = await nearestFamily(ctx, ["competitor"], vector, { statuses: ["kept"], limit: opts.limit, minScore: opts.minSim, keep: (h) => articleIdOfRef(h.ref) !== null }, deps)
+    .then(articleHits)
+    .catch(() => null);
   if (!near) return null;
   const repo = repoOf(ctx, deps);
   const found = await Promise.all(near.map(async (n) => ({ article: await repo.getById(n.ref), sim: n.sim })));

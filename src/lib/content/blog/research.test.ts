@@ -16,6 +16,7 @@ import {
   type BlogResearchDeps,
   type FetchedPage,
 } from "./research";
+import { MIN_SIM } from "@/lib/competitors/planning";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import { projectArticleMap } from "./articleMap";
 import { blogReference } from "./brief";
@@ -1034,7 +1035,7 @@ describe("what they cover, in research (COMPETITOR_COVERAGE_ENABLED)", () => {
     expect(prompt).not.toContain("Heel Clinic");
     expect(prompt).not.toContain("Knee clicking explained");
     const questions = r.brief.questions.map((q) => q.question);
-    expect(uncovered).toHaveBeenCalledWith(ctx, questions.map((text, i) => ({ id: String(i), text })), 0.65);
+    expect(uncovered).toHaveBeenCalledWith(ctx, questions.map((text, i) => ({ id: String(i), text })), MIN_SIM);
     expect(r.brief.theirCoverage).toEqual({ ...COVERAGE, nobody: [questions[1]] });
     // Their points hold no figures, so none join the brief's list of theirs.
     expect(r.brief).not.toHaveProperty("theirFigures");

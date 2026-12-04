@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemorySearchIndex } from "@/lib/search/memoryStore";
+import type { NearestHit } from "@/lib/search/types";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
 import { BlogBriefSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { createNote, getNote, listNotes } from "@/lib/brandNotes/store";
 import { ADDED_BY_YOU, keepArticleSeen, matchSeen, parseAsks, parseVerdicts, type SeenDeps } from "./seen";
@@ -10,9 +12,17 @@ const plan = { name: "Visibility", scope: { spark: "Weekly is enough for most te
 const brief = (over: Record<string, unknown> = {}) =>
   BlogBriefSchema.parse({ primaryQuestion: "How often should you check your AI search visibility?", subjectId: "sub_cadence", ...over });
 
+// Notes are found by meaning in brand search (ADR-0025).
+beforeEach(() => {
+  vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+  vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
 async function setup() {
   const db = new FakeFirestore();
-  const base: SeenDeps = { db, embed: vi.fn(async (items: unknown[]) => items.map(() => [0.1])) };
+  const search = new MemorySearchIndex().storeFor(A);
+  const base: SeenDeps = { db, search, embedSearch: vi.fn(async (items: unknown[]) => items.map(() => [0.1])) };
   const make = async (text: string, subjectIds: string[] = []) => {
     const r = await createNote(A, { text, kind: "tested", subjectIds, canName: false }, { source: "typed" }, base);
     if (!r.ok) throw new Error("not made");
@@ -22,12 +32,10 @@ async function setup() {
   const close = await make("A brand dropped out of answers for two weeks after a rival's page.");
   const same = await make("Teams track their own name only.");
   const far = await make("Our onboarding call takes twenty minutes.");
-  const rows = [close, same, far, linked].map((n, i) => ({ tenantId: "ten_A", kind: "note", ref: n.id, status: "kept", _distance: 0.1 + i * 0.05 }));
-  const vectors: KnowledgeCollectionLike = {
-    where: () => vectors,
-    findNearest: () => ({ get: async () => ({ empty: false, size: rows.length, docs: rows.map((r, i) => ({ id: `v${i}`, data: () => r })) }) }),
-  };
-  return { db, base, linked, close, same, far, vectors };
+  // Brand search answers with every note, nearest first.
+  const hits: NearestHit[] = [close, same, far, linked].map((n, i) => ({ sourceKey: `note:${n.id}`, kind: "note", ref: n.id, status: "kept", score: 0.9 - i * 0.05 }));
+  const near = { ...search, nearest: async () => hits };
+  return { db, base, linked, close, same, far, near };
 }
 
 /** A model that rates notes by what they say, and writes three questions when asked for them. */
@@ -45,7 +53,7 @@ describe("an article's notes from What we've seen", () => {
   it("puts in notes linked to its subject and notes the check calls strong; keeps weaker ones aside", async () => {
     const s = await setup();
     const generate = model({ "dropped out": "STRONG", "own name": "WEAK", onboarding: "NO" });
-    const seen = await matchSeen(A, { plan, brief: brief(), brandName: "Acme" }, { ...s.base, vectors: s.vectors, query: async () => [1], generate });
+    const seen = await matchSeen(A, { plan, brief: brief(), brandName: "Acme" }, { ...s.base, search: s.near, generate });
     expect(seen.notes.map((n) => [n.id, n.why])).toEqual([
       [s.linked.id, "Linked to this article's subject"],
       [s.close.id, "Close in meaning, and it bears on this question"],
@@ -67,7 +75,7 @@ describe("an article's notes from What we've seen", () => {
         brief: brief({ seen: { removed: [s.linked.id], notes: [{ id: s.far.id, text: s.far.text, why: ADDED_BY_YOU }] } }),
         brandName: "Acme",
       },
-      { ...s.base, vectors: s.vectors, query: async () => [1], generate },
+      { ...s.base, search: s.near, generate },
     );
     expect(seen.notes.map((n) => n.id)).toEqual([s.far.id, s.close.id]);
     expect(seen.removed).toEqual([s.linked.id]);
@@ -77,8 +85,7 @@ describe("an article's notes from What we've seen", () => {
     const s = await setup();
     const seen = await matchSeen(A, { plan, brief: brief({ subjectId: null }), brandName: "Acme" }, {
       ...s.base,
-      vectors: s.vectors,
-      query: async () => [1],
+      search: s.near,
       generate: async () => null,
     });
     expect(seen.notes).toEqual([]);
@@ -90,8 +97,8 @@ describe("an article's notes from What we've seen", () => {
     const s = await setup();
     const seen = await matchSeen(A, { plan, brief: brief({ subjectId: null }), brandName: "Acme" }, {
       ...s.base,
-      vectors: s.vectors,
-      query: async () => null,
+      search: s.near,
+      embedSearch: async () => [null],
       generate: model({}),
     });
     expect(seen.notes).toEqual([]);

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant } from "@/lib/tenant";
-import type { KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
 import { BlogBriefSchema, type ContentPlan } from "@/lib/types/contentPlan";
-import { answerQuestion, askQuestions, createNote, listNotes, QUESTION_TITLE } from "@/lib/brandNotes/store";
+import { answerQuestion, askQuestions, createNote, listNotes } from "@/lib/brandNotes/store";
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import type { SearchKind, SearchStore } from "@/lib/search/types";
 import { CANDIDATE_MIN_SIM, DUP_NOTE_SIM, DUP_QUESTION_SIM, matchSeen, uniqueQuestions, type SeenDeps } from "./seen";
@@ -26,29 +26,13 @@ const QUERY = at(1);
 /** Anything else embedded points its own way, unrelated to all the rest. */
 const apart = (k: number) => Array.from({ length: 12 }, (_, i) => (i === 3 + (k % 9) ? 1 : 0));
 
-/** Vectors scored by meaning: a search finds its kind's rows by cosine to the query vector. */
-function vectorsByMeaning(rows: Array<{ kind: string; ref: string; status: string; embedding: number[] }>): KnowledgeCollectionLike {
-  const search = (kind: string | null): KnowledgeCollectionLike => ({
-    where: (field, _op, value) => search(field === "kind" ? String(value) : kind),
-    findNearest: (opts) => ({
-      get: async () => {
-        const q = (opts as { queryVector: number[] }).queryVector;
-        const docs = rows
-          .filter((r) => r.kind === kind)
-          .map((r, i) => ({ id: `v${i}`, data: () => ({ tenantId: "ten_A", kind: r.kind, ref: r.ref, status: r.status, _distance: 1 - cos(q, r.embedding) }) }))
-          .sort((x, y) => x.data()._distance - y.data()._distance);
-        return { empty: docs.length === 0, size: docs.length, docs };
-      },
-    }),
-  });
-  return search(null);
-}
+type Row = { kind: string; ref: string; status: string; embedding: number[] };
 
 /**
- * The same rows as brand search holds them (ADR-0025): its writes go to an in-memory index, and its
+ * The rows as brand search holds them (ADR-0025): its writes go to an in-memory index, and its
  * nearest scores the rows by cosine, an open question under note_{id}.
  */
-function searchByMeaning(rows: Array<{ kind: string; ref: string; status: string; embedding: number[] }>): SearchStore {
+function searchByMeaning(rows: Row[]): SearchStore {
   return {
     ...new MemorySearchIndex().storeFor(A),
     nearest: async (kinds, vector, opts) =>
@@ -73,7 +57,7 @@ const CANDIDATES = [
 
 function setup(meaning: Record<string, number[]> = {}) {
   const db = new FakeFirestore();
-  const rows: Parameters<typeof vectorsByMeaning>[0] = [];
+  const rows: Row[] = [];
   const generate = vi.fn(async (prompt: string) =>
     prompt.includes("[1]") && !prompt.includes("<open>") ? "[1]: STRONG" : CANDIDATES.map((q) => `ASK: ${q}`).join("\n"),
   );
@@ -81,10 +65,7 @@ function setup(meaning: Record<string, number[]> = {}) {
   const deps: SeenDeps & { db: FakeFirestore } = {
     db,
     now: () => new Date("2026-10-29T12:00:00.000Z"),
-    embed: vi.fn(async (items: Array<{ content: string; title?: string }>) => items.map((i) => meaning[i.content] ?? apart(k++))),
-    query: async () => QUERY,
-    vectors: vectorsByMeaning(rows),
-    // Brand search's model sees the same meanings: a query is the article's question.
+    // Brand search's model: a query is the article's question; anything else points its own way unless given a meaning.
     embedSearch: vi.fn(async (items: Array<{ content: string; title?: string }>, _region: string, task: string) =>
       items.map((i) => (task === "RETRIEVAL_QUERY" ? QUERY : (meaning[i.content] ?? apart(k++)))),
     ),
@@ -96,18 +77,12 @@ function setup(meaning: Record<string, number[]> = {}) {
 
 beforeEach(() => {
   for (const v of ["BRAND_NOTES_ENABLED", "BRAND_NOTES_QUESTIONS_ENABLED", "BRAND_NOTES_REST_ENABLED"]) vi.stubEnv(v, "true");
+  // The note readers find by meaning in brand search (ADR-0025).
+  for (const v of ["SEARCH_INDEX_ENABLED", "SEARCH_FAMILY_INDEX_ENABLED"]) vi.stubEnv(v, "true");
 });
 afterEach(() => vi.unstubAllEnvs());
 
-describe.each([
-  ["brand_map_vectors", false],
-  ["brand search", true],
-])("every article asks its team for something new, when notes rest after use, read from %s", (_store, onIndex) => {
-  beforeEach(() => {
-    // ADR-0025: the same fixtures with the note readers on brand search.
-    for (const v of ["SEARCH_INDEX_ENABLED", "SEARCH_FAMILY_INDEX_ENABLED", "SEARCH_NOTE_READS_ENABLED"]) vi.stubEnv(v, onIndex ? "true" : "false");
-  });
-
+describe("every article asks its team for something new, when notes rest after use", () => {
   it("asks three new questions even when a note matched, shown what the brand already has", async () => {
     const { deps, rows, generate } = setup();
     const made = await createNote(A, { text: "A brand dropped out of answers for two weeks.", kind: "tested", subjectIds: [], canName: false }, { source: "typed" }, deps);
@@ -164,60 +139,55 @@ describe.each([
 });
 
 describe("uniqueQuestions", () => {
-  it("keeps the first ones when embeddings are down, and saves their vectors with them otherwise", async () => {
+  it("keeps the first ones when embeddings are down, and embeds them as brand search's indexer does otherwise", async () => {
     const { deps } = setup();
-    expect(await uniqueQuestions(A, CANDIDATES, 2, { ...deps, embed: vi.fn(async () => Promise.reject(new Error("down"))) })).toEqual({
-      questions: CANDIDATES.slice(0, 2),
-      vectors: null,
-    });
+    expect(await uniqueQuestions(A, CANDIDATES, 2, { ...deps, embedSearch: vi.fn(async () => Promise.reject(new Error("down"))) })).toEqual({ questions: CANDIDATES.slice(0, 2) });
     const r = await uniqueQuestions(A, CANDIDATES, 3, deps);
     expect(r.questions).toEqual(CANDIDATES.slice(0, 3));
-    expect(r.vectors).toHaveLength(3);
-    expect(deps.embed).toHaveBeenLastCalledWith(CANDIDATES.map((content) => ({ content, title: QUESTION_TITLE })), "us");
+    expect(deps.embedSearch).toHaveBeenCalledWith(CANDIDATES.map((content) => ({ content, title: content })), "us", "RETRIEVAL_DOCUMENT");
   });
 
-  it("treats two questions as the same from the cutoff up, and keeps them apart below it", async () => {
-    const near = (sim: number) => at(sim);
-    const { deps } = setup({ a: near(1), b: near(DUP_QUESTION_SIM.old + 0.001), c: near(DUP_QUESTION_SIM.old - 0.05) });
+  it("treats two questions as the same from the cut-off up, and keeps them apart below it", async () => {
+    const { deps } = setup({ a: at(1), b: at(DUP_QUESTION_SIM + 0.001), c: at(DUP_QUESTION_SIM - 0.05) });
     expect((await uniqueQuestions(A, ["a", "b", "c"], 3, deps)).questions).toEqual(["a", "c"]);
+  });
+
+  it("drops a question a kept note answers from DUP_NOTE_SIM up", async () => {
+    const above = setup({ a: at(1) });
+    above.rows.push({ kind: "note", ref: "bn_answers0001", status: "kept", embedding: at(DUP_NOTE_SIM + 0.01) });
+    expect((await uniqueQuestions(A, ["a"], 1, above.deps)).questions).toEqual([]);
+    const below = setup({ a: at(1) });
+    below.rows.push({ kind: "note", ref: "bn_answers0001", status: "kept", embedding: at(DUP_NOTE_SIM - 0.01) });
+    expect((await uniqueQuestions(A, ["a"], 1, below.deps)).questions).toEqual(["a"]);
+  });
+
+  it("without the family in brand search, drops a question close in wording to one asked before or another it wrote (decision 43)", async () => {
+    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "false");
+    const { deps } = setup();
+    const [asked] = await askQuestions(A, { questions: ["What did a client expect monitoring to show that it couldn't?"], article: { ref: "ws1/p9", title: "Older" } }, deps);
+    await answerQuestion(A, asked!.id, "They expected it to say why a rival was named.", {}, deps);
+    const candidates = [
+      "Which prompt did you stop tracking, and why?",
+      "Why did you stop tracking that prompt?",
+      "What did a client expect monitoring to show?",
+      "When did checking less often miss something that mattered?",
+    ];
+    expect((await uniqueQuestions(A, candidates, 3, deps)).questions).toEqual([candidates[0], candidates[3]]);
+    expect(deps.embedSearch).not.toHaveBeenCalled();
   });
 });
 
-describe.each([
-  ["brand_map_vectors", false],
-  ["brand search", true],
-])("each cut-off is the one for the store the note readers use, read from %s (ADR-0025)", (_store, onIndex) => {
-  // Two different values in each pair, so a reader wired to the other store's cut-off can't pass.
-  beforeEach(() => {
-    for (const v of ["SEARCH_INDEX_ENABLED", "SEARCH_FAMILY_INDEX_ENABLED", "SEARCH_NOTE_READS_ENABLED"]) vi.stubEnv(v, onIndex ? "true" : "false");
-    const was = [{ ...CANDIDATE_MIN_SIM }, { ...DUP_QUESTION_SIM }, { ...DUP_NOTE_SIM }] as const;
-    Object.assign(CANDIDATE_MIN_SIM, { old: 0.7, new: 0.5 });
-    Object.assign(DUP_QUESTION_SIM, { old: 0.95, new: 0.85 });
-    Object.assign(DUP_NOTE_SIM, { old: 0.95, new: 0.85 });
-    return () => {
-      Object.assign(CANDIDATE_MIN_SIM, was[0]);
-      Object.assign(DUP_QUESTION_SIM, was[1]);
-      Object.assign(DUP_NOTE_SIM, was[2]);
+describe("each cut-off on brand search (ADR-0025)", () => {
+  it("offers a note from CANDIDATE_MIN_SIM up", async () => {
+    const look = async (sim: number) => {
+      const { deps, rows } = setup();
+      const made = await createNote(A, { text: "Weekly checks caught every change that mattered.", kind: "tested", subjectIds: [], canName: false }, { source: "typed" }, deps);
+      if (!made.ok) throw new Error("not made");
+      rows.push({ kind: "note", ref: made.value.id, status: "kept", embedding: at(sim) });
+      const seen = await matchSeen(A, { plan, brief: brief(), brandName: "Acme", article: P1, rest: REST }, deps);
+      return seen.notes.map((n) => n.id).length;
     };
-  });
-
-  it("offers a note at 0.6 only at brand search's cut-off (CANDIDATE_MIN_SIM)", async () => {
-    const { deps, rows } = setup();
-    const made = await createNote(A, { text: "Weekly checks caught every change that mattered.", kind: "tested", subjectIds: [], canName: false }, { source: "typed" }, deps);
-    if (!made.ok) throw new Error("not made");
-    rows.push({ kind: "note", ref: made.value.id, status: "kept", embedding: at(0.6) });
-    const seen = await matchSeen(A, { plan, brief: brief(), brandName: "Acme", article: P1, rest: REST }, deps);
-    expect(seen.notes.map((n) => n.id)).toEqual(onIndex ? [made.value.id] : []);
-  });
-
-  it("treats two new questions at 0.9 as the same only at brand search's cut-off (DUP_QUESTION_SIM)", async () => {
-    const { deps } = setup({ a: at(1), b: at(0.9) });
-    expect((await uniqueQuestions(A, ["a", "b"], 2, deps)).questions).toEqual(onIndex ? ["a"] : ["a", "b"]);
-  });
-
-  it("drops a question a kept note at 0.9 answers only at brand search's cut-off (DUP_NOTE_SIM)", async () => {
-    const { deps, rows } = setup({ a: at(1) });
-    rows.push({ kind: "note", ref: "bn_answers0001", status: "kept", embedding: at(0.9) });
-    expect((await uniqueQuestions(A, ["a"], 1, deps)).questions).toEqual(onIndex ? [] : ["a"]);
+    expect(await look(CANDIDATE_MIN_SIM + 0.01)).toBe(1);
+    expect(await look(CANDIDATE_MIN_SIM - 0.01)).toBe(0);
   });
 });

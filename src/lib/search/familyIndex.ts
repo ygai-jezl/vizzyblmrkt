@@ -7,8 +7,9 @@ import { indexSources, removeFromIndex, type IndexResult } from "./indexer";
 import type { IndexKind, NearestHit, ReaderKind, SearchSource, SearchStatus, SearchStore } from "./types";
 
 /**
- * The brand map family's write-through and reads (ADR-0025). Writers call these beside their
- * writes to brand_map_vectors; readers call nearestFamily once their read switch is on. Never throws.
+ * The brand map family's write-through and reads (ADR-0025, ADR-0040). Writers call these as they
+ * save; readers call nearestFamily while SEARCH_FAMILY_INDEX_ENABLED is on, and without it fall back
+ * as decision 43 says (src/lib/brandMap/embed.ts). Never throws.
  */
 
 type Ctx = Pick<TenantContext, "tenantId" | "region">;

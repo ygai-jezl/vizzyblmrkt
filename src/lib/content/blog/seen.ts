@@ -5,8 +5,8 @@ import { learnedFor } from "@/lib/loops/read";
 import { aiUsage } from "@/lib/plans/meter";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import { cutOff, type CutOff } from "@/lib/search/family";
-import { isSearchNoteReadsEnabled } from "@/lib/search/flags";
+import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
+import { close } from "./coverage";
 import {
   BlogSeenSchema,
   SEEN_ADDED_BY_YOU,
@@ -24,6 +24,7 @@ import {
   askQuestions,
   createNote,
   holdNotes,
+  listNotes,
   markNotesUsed,
   nearestNotes,
   nearestOpenQuestions,
@@ -75,15 +76,13 @@ const RESTING_NOTES = 5;
  * related notes per question never reached the check; the check called 13 notes strong and
  * none of them wrongly. So the cutoff stays low and the check stays strict.
  *
- * Each cut-off here is a pair (ADR-0025): `old` for brand_map_vectors (text-embedding-005), `new` for
- * brand search (gemini-embedding-001) once SEARCH_NOTE_READS_ENABLED is on. The `new` value was
- * measured with scripts/measure-question-dupes.ts --model new on 2026-11-27 (ADR-0025): notes that answer the question scored 0.728 to 0.798, ones that
- * don't 0.600 to 0.668, open questions 0.745 to 0.893 against 0.531 to 0.803. The new model scores
- * these pairs higher than the old one, so 0.55 is still a low floor and the check still decides.
+ * On brand search (gemini-embedding-001), measured with scripts/measure-question-dupes.ts on
+ * 2026-11-27 (ADR-0025): notes that answer the question scored 0.728 to 0.798, ones that don't
+ * 0.600 to 0.668, open questions 0.745 to 0.893 against 0.531 to 0.803. That model scores these
+ * pairs higher than text-embedding-005 did (where the floor was 0.5), so 0.55 is still a low floor
+ * and the check still decides.
  */
-export const CANDIDATE_MIN_SIM: CutOff = { old: 0.5, new: 0.55 };
-/** The cut-offs for the store the note readers use now. */
-const notesOnIndex = () => isSearchNoteReadsEnabled();
+export const CANDIDATE_MIN_SIM = 0.55;
 
 export const ADDED_BY_YOU = SEEN_ADDED_BY_YOU;
 const WHY_LINKED = "Linked to this article's subject";
@@ -188,9 +187,9 @@ export async function matchSeen(
   const brand = args.brandName.replace(/["\n]/g, " ").slice(0, 120);
   const spark = oneLine(args.plan.scope.spark).slice(0, 600) || "(none)";
   const about = [question, args.plan.scope.spark].filter(Boolean).join("\n");
-  // With open questions, one query vector serves both searches, made for the store the readers use.
+  // With open questions, one query vector serves both searches.
   const vector = article ? ((await noteVectors(ctx, [about.slice(0, 2000)], "query", deps).catch(() => []))[0] ?? null) : undefined;
-  const minSim = cutOff(CANDIDATE_MIN_SIM, notesOnIndex());
+  const minSim = CANDIDATE_MIN_SIM;
 
   const [linked, near] = await Promise.all([
     args.brief.subjectId ? notesForSubjects(ctx, [args.brief.subjectId], deps).catch(() => []) : Promise.resolve([] as BrandNote[]),
@@ -309,7 +308,7 @@ function asQuestion(n: BrandNote, article?: string): BlogSeenQuestion {
   };
 }
 /** How close in meaning an open question must be to be offered for reuse; the model decides. */
-const OPEN_MIN_SIM: CutOff = CANDIDATE_MIN_SIM;
+const OPEN_MIN_SIM = CANDIDATE_MIN_SIM;
 const OPEN_CANDIDATES = 5;
 /** Questions asked for beyond the ones needed, so one that repeats what the brand has can be dropped. */
 const SPARE_QUESTIONS = 2;
@@ -320,25 +319,20 @@ const ASKED_ALREADY = 6;
  * How close in meaning (cosine, both embedded as documents) a new question may come to one
  * already asked or answered, or to a kept note, before it counts as asking for the same thing.
  * A backstop: the prompt is shown what is close already, and this catches what slips through.
- * Measured with scripts/measure-question-dupes.ts on text-embedding-005 (2026-10-29), re-run it
- * before changing either:
- *   - question to question: the same ask reworded scored 0.848 to 0.981 (seven of eight at 0.939
- *     or more), a different ask on the same subject 0.720 to 0.915. At 0.93 seven of eight repeats
- *     are dropped and no different question is.
- *   - question to note: a note that answers it scored 0.726 to 0.873, one on the same subject
- *     that doesn't 0.643 to 0.773. No cutoff separates them, so 0.85 drops only the closest and
- *     never a question a note leaves open.
- * Both are pairs (ADR-0025), as CANDIDATE_MIN_SIM is: the numbers above are `old`. The `new` values
- * were measured with scripts/measure-question-dupes.ts --model new on 2026-11-27 (ADR-0025):
+ * Measured on brand search (gemini-embedding-001) with scripts/measure-question-dupes.ts on
+ * 2026-11-27 (ADR-0025); re-run it before changing either:
  *   - question to question: repeats 0.862 to 0.982, different asks 0.733 to 0.919. At 0.93 six of
  *     eight repeats are dropped and no different question is.
  *   - question to note: a note that answers it 0.768 to 0.857, one that doesn't 0.701 to 0.757.
- *     A wrong drop loses a question nobody sees, so 0.83 keeps the old margin above the highest
- *     note that doesn't answer (0.077): it drops one of four, and never a question a note leaves
- *     open. Measure answered notes ("Asked: ..." with the answer) before going lower.
+ *     A wrong drop loses a question nobody sees, so 0.83 keeps the margin text-embedding-005 had
+ *     above the highest note that doesn't answer (0.077): it drops one of four, and never a
+ *     question a note leaves open. Measure answered notes ("Asked: ..." with the answer) before
+ *     going lower.
+ * Without the family in brand search (decision 43), a question repeats one already asked or
+ * answered, or another about to be, when its wording is close (`close` in ./coverage.ts) instead.
  */
-export const DUP_QUESTION_SIM: CutOff = { old: 0.93, new: 0.93 };
-export const DUP_NOTE_SIM: CutOff = { old: 0.85, new: 0.83 };
+export const DUP_QUESTION_SIM = 0.93;
+export const DUP_NOTE_SIM = 0.83;
 
 /**
  * An article's questions for its team, kept as open questions (BRAND_NOTES_QUESTIONS_ENABLED).
@@ -384,7 +378,7 @@ async function articleQuestions(
 
   const keep = new Set(answered.map((q) => q.id));
   const open = (
-    a.vector ? await nearestOpenQuestions(ctx, a.vector, { limit: OPEN_CANDIDATES, minSim: cutOff(OPEN_MIN_SIM, a.vector.onIndex), exclude: keep }, deps).catch(() => []) : []
+    a.vector ? await nearestOpenQuestions(ctx, a.vector, { limit: OPEN_CANDIDATES, minSim: OPEN_MIN_SIM, exclude: keep }, deps).catch(() => []) : []
   ).filter((o) => !a.rest || (o.note.askedFor?.length ?? 0) < a.rest.maxUses);
   if (a.rest) return freshQuestions(ctx, { ...a, answered, room, open }, deps);
   const vars = { brand_name: a.brand, question: a.question, spark: a.spark, audience: a.audience };
@@ -430,7 +424,7 @@ async function freshQuestions(
     ? await nearestOpenQuestions(
         ctx,
         a.vector,
-        { limit: ASKED_ALREADY, minSim: cutOff(OPEN_MIN_SIM, a.vector.onIndex), exclude: [...a.answered.map((q) => q.id), ...openIds], statuses: ["asked", "answered"] },
+        { limit: ASKED_ALREADY, minSim: OPEN_MIN_SIM, exclude: [...a.answered.map((q) => q.id), ...openIds], statuses: ["asked", "answered"] },
         deps,
       ).catch(() => [])
     : [];
@@ -462,7 +456,7 @@ async function freshQuestions(
   const unique = await uniqueQuestions(ctx, candidates, a.room - reused.length, deps);
   const [linked, made] = await Promise.all([
     Promise.all(reused.map((n) => addAskedFor(ctx, n.id, a.article, deps).catch(() => n))),
-    unique.questions.length ? askQuestions(ctx, { questions: unique.questions, article: a.article, vectors: unique.vectors }, deps).catch(() => []) : Promise.resolve([] as BrandNote[]),
+    unique.questions.length ? askQuestions(ctx, { questions: unique.questions, article: a.article }, deps).catch(() => []) : Promise.resolve([] as BrandNote[]),
   ]);
   return {
     questions: [...a.answered, ...linked.map((n, i) => asQuestion(n ?? reused[i]!, a.article.ref)), ...made.map((n) => asQuestion(n, a.article.ref))],
@@ -484,31 +478,41 @@ const cosine = (x: number[], y: number[]) => {
 
 /**
  * The first `want` questions that repeat, by meaning, nothing on What we've seen and none of the
- * others, with their vectors (made once by noteVectors for the store the readers use, kept with
- * the questions). Embeddings down: the first `want` as they are, so an article still asks.
+ * others (their vectors made once by noteVectors). Embeddings down: the first `want` as they are,
+ * so an article still asks. Without the family in brand search, by close wording (decision 43).
  */
-export async function uniqueQuestions(
-  ctx: TenantContext,
-  candidates: string[],
-  want: number,
-  deps: NotesDeps = {},
-): Promise<{ questions: string[]; vectors: NoteVector[] | null }> {
-  if (want <= 0 || !candidates.length) return { questions: [], vectors: null };
+export async function uniqueQuestions(ctx: TenantContext, candidates: string[], want: number, deps: NotesDeps = {}): Promise<{ questions: string[] }> {
+  if (want <= 0 || !candidates.length) return { questions: [] };
+  if (!isSearchFamilyIndexEnabled()) return uniqueByWords(ctx, candidates, want, deps);
   const made = await noteVectors(ctx, candidates, "question", deps).catch(() => null);
-  if (!made || made.length !== candidates.length || made.some((v) => !v)) return { questions: candidates.slice(0, want), vectors: null };
+  if (!made || made.length !== candidates.length || made.some((v) => !v)) return { questions: candidates.slice(0, want) };
   const vectors = made as NoteVector[];
-  const onIndex = vectors[0]!.onIndex;
-  const same = cutOff(DUP_QUESTION_SIM, onIndex);
-  const onFile = await Promise.all(vectors.map((v) => alreadyOnFile(ctx, v, { questionSim: same, noteSim: cutOff(DUP_NOTE_SIM, onIndex) }, deps)));
+  const onFile = await Promise.all(vectors.map((v) => alreadyOnFile(ctx, v, { questionSim: DUP_QUESTION_SIM, noteSim: DUP_NOTE_SIM }, deps)));
   const questions: string[] = [];
   const kept: NoteVector[] = [];
   candidates.forEach((q, i) => {
     const v = vectors[i]!;
-    if (questions.length === want || onFile[i] || kept.some((k) => cosine(k.values, v.values) >= same)) return;
+    if (questions.length === want || onFile[i] || kept.some((k) => cosine(k, v) >= DUP_QUESTION_SIM)) return;
     questions.push(q);
     kept.push(v);
   });
-  return { questions, vectors: kept };
+  return { questions };
+}
+
+/**
+ * Decision 43's fallback, without the family in brand search: a question repeats one the team was
+ * already asked (open or answered), or one before it, when its wording is close. Notes can't be
+ * read, so an article still asks.
+ */
+async function uniqueByWords(ctx: TenantContext, candidates: string[], want: number, deps: NotesDeps): Promise<{ questions: string[] }> {
+  const asked = (await listNotes(ctx, deps).catch(() => [] as BrandNote[])).flatMap((n) => (n.source === "question" && n.question && (n.status === "asked" || n.status === "kept") ? [n.question] : []));
+  const questions: string[] = [];
+  for (const q of candidates) {
+    if (questions.length === want) break;
+    if ([...asked, ...questions].some((x) => close(q, x))) continue;
+    questions.push(q);
+  }
+  return { questions };
 }
 
 /**

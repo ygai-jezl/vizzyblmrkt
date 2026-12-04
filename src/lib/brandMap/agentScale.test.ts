@@ -23,7 +23,7 @@ const LOOPS_OFF = { unstamped: "loops_off" } as const;
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "usr_admin", role: "admin" };
 const NOW = Date.parse("2026-10-15T10:00:00.000Z");
-const quiet = { embed: async () => [], query: async () => null };
+const quiet = { embedSearch: async () => [] };
 
 beforeEach(() => {
   __resetRateLimitState();

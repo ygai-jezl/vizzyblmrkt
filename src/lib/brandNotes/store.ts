@@ -1,12 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { embedDocuments, embedQuery } from "@/lib/agents/embeddings";
-import { embeddingBatch } from "@/lib/plans/meter";
 import { noteIdOfQuestionRef, noteQuestionRef, noteSearchSources } from "@/lib/search/family";
 import { embedForFamily, indexFamily, nearestFamily, removeFamily, type FamilyDeps } from "@/lib/search/familyIndex";
-import { isOldVectorsRetired, isSearchFamilyIndexEnabled, isSearchNoteReadsEnabled } from "@/lib/search/flags";
+import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
 import { forTenant, getTenantById } from "@/lib/tenant";
-import { nearestBrandMapRecords, removeBrandMapVector, setBrandMapVectorStatus, writeBrandMapVector } from "@/lib/tenant/brandMapVectors";
-import type { FirestoreLike, KnowledgeCollectionLike, TenantContext } from "@/lib/tenant/types";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import {
   BRAND_NOTE_LIMITS,
   type BrandNote,
@@ -24,30 +21,27 @@ import { noteRest, usesOf } from "./rest";
 
 /**
  * What we've seen (BRAND_NOTES_ENABLED): the brand's own first-hand notes. Each note is one
- * document in `brand_notes`; its meaning is one embedding in `brand_map_vectors` (kind `note`,
- * the same index as the brand map's subjects), so an article can find the notes close to its
- * question among hundreds. Embedding is best effort: a note without one is still listed and
- * can still be matched by the subject it is linked to.
+ * document in `brand_notes`; its meaning is kept in brand search (kind `note`, beside the brand
+ * map's subjects, ADR-0025), so an article can find the notes close to its question among
+ * hundreds. Best effort: a note brand search doesn't hold is still listed and can still be matched
+ * by the subject it is linked to.
  *
  * Open questions (BRAND_NOTES_QUESTIONS_ENABLED): a question an article asked its team is a note
  * of its own (source `question`, status `asked`, no text), linked to every article that asked it.
- * Its question is embedded apart (kind `question`) so another article can find and reuse it.
- * Answered, it becomes a kept note like any other, embedded with its question.
+ * Its question is kept apart (kind `question`, ref `note_{id}`) so another article can find and
+ * reuse it. Answered, it becomes a kept note like any other, kept with its question.
  *
- * Brand search (ADR-0025): with SEARCH_FAMILY_INDEX_ENABLED every note and question is written there
- * too (noteSearchSources), beside brand_map_vectors. With SEARCH_NOTE_READS_ENABLED the readers use
- * brand search only. A note that may name a customer is never there (decision 40), so it is then
- * found only through its subject link. Removing a note, or ticking that it names a customer, takes
- * its entries out at once, forced, whatever any switch says.
+ * Brand search only (ADR-0040), while SEARCH_FAMILY_INDEX_ENABLED is on (noteSearchSources). A note
+ * that may name a customer is never there (decision 40), so it is found only through its subject
+ * link. Removing a note, or ticking that it names a customer, takes its entries out at once, forced,
+ * whatever any switch says. Without the family in brand search (a copy without the search add-on),
+ * notes reach an article only through their subject link, and a question about to be asked is
+ * checked against those already asked by close wording (decision 43, uniqueQuestions in seen.ts).
  */
 
 export interface NotesDeps extends FamilyDeps {
   db?: FirestoreLike;
   now?: () => Date;
-  /** Test seams. */
-  embed?: typeof embedDocuments;
-  query?: typeof embedQuery;
-  vectors?: KnowledgeCollectionLike;
 }
 
 export { summariseNotes, type NotesSummary } from "./summary";
@@ -67,26 +61,6 @@ export async function getNote(ctx: TenantContext, id: string, deps: NotesDeps = 
   return notesOf(ctx, deps).getById(id);
 }
 
-/** Embed a note's text (after the question it answers, if any) beside the brand map's vectors (best effort). */
-export async function embedNote(
-  ctx: TenantContext,
-  note: Pick<BrandNote, "id" | "text" | "status"> & { question?: string | null },
-  deps: NotesDeps = {},
-): Promise<boolean> {
-  // Retired (ADR-0025): brand search holds the note's meaning; nothing is embedded here.
-  if (isOldVectorsRetired()) return false;
-  try {
-    const content = [note.question, note.text].filter((s) => s?.trim()).join("\n");
-    const [vector] = await embeddingBatch(ctx, "search_index", () => (deps.embed ?? embedDocuments)([{ content, title: "What we've seen" }], ctx.region));
-    if (!vector) return false;
-    await writeBrandMapVector(ctx, { kind: "note", ref: note.id, status: note.status }, vector, deps.db);
-    return true;
-  } catch (err) {
-    console.warn("[brand-notes] embedding a note failed", err instanceof Error ? err.message.slice(0, 200) : "error");
-    return false;
-  }
-}
-
 export interface NoteOrigin {
   source: BrandNoteSource;
   sourceRef?: string | null;
@@ -94,35 +68,20 @@ export interface NoteOrigin {
   createdBy?: string | null;
 }
 
-/**
- * A vector for the note readers, made by noteVectors, with the store whose model made it. A reader
- * given a vector from the other store finds nothing rather than compare two models.
- */
-export interface NoteVector {
-  onIndex: boolean;
-  values: number[];
-}
-
-/** Whether the note readers use brand search now. */
-const readsIndex = () => isSearchNoteReadsEnabled();
-/** The numbers of a vector made for the store the readers use now, or null. */
-const usable = (v: NoteVector | null | undefined): number[] | null => (v && v.onIndex === readsIndex() ? v.values : null);
+/** A vector for the note readers, made by noteVectors the way brand search's readers compare it. */
+export type NoteVector = number[];
 
 /**
- * Vectors the note readers can be given, made the way the store they use embeds: `query` for an
- * article's question asked of notes and questions, `question` for a question about to be asked,
- * compared with those already asked (documents titled QUESTION_TITLE on brand_map_vectors, titled
- * with the question itself on brand search, as its indexer titles them). A slot is null when that
- * text couldn't be embedded.
+ * Vectors the note readers can be given: `query` for an article's question asked of notes and
+ * questions, `question` for a question about to be asked, compared with those already asked as a
+ * document titled with the question itself, as brand search's indexer titles them. A slot is null
+ * when that text couldn't be embedded, and every slot is null without the family in brand search
+ * (decision 43): there is nothing to compare them with.
  */
 export async function noteVectors(ctx: TenantContext, texts: string[], as: "query" | "question", deps: NotesDeps = {}): Promise<Array<NoteVector | null>> {
   if (!texts.length) return [];
-  const tag = (onIndex: boolean) => (v: number[] | null | undefined): NoteVector | null => (v?.length ? { onIndex, values: v } : null);
-  if (readsIndex()) return (await embedForFamily(ctx, texts, as === "query" ? { query: true } : { title: (t) => t }, deps)).map(tag(true));
-  // One lookup batch on the meter for all the texts.
-  if (as === "query") return embeddingBatch(ctx, "search_lookup", () => Promise.all(texts.map(async (t) => tag(false)(await (deps.query ?? embedQuery)(t.slice(0, 2000), ctx.region).catch(() => null)))));
-  const made = await embeddingBatch(ctx, "search_lookup", () => (deps.embed ?? embedDocuments)(texts.map((content) => ({ content, title: QUESTION_TITLE })), ctx.region)).catch(() => texts.map(() => null));
-  return texts.map((_, i) => tag(false)(made[i]));
+  if (!isSearchFamilyIndexEnabled()) return texts.map(() => null);
+  return (await embedForFamily(ctx, texts, as === "query" ? { query: true } : { title: (t) => t }, deps)).map((v) => (v?.length ? v : null));
 }
 
 /** A note's entries in brand search follow it (SEARCH_FAMILY_INDEX_ENABLED): what it should have is written, the rest taken out. */
@@ -159,7 +118,6 @@ export async function createNote(ctx: TenantContext, input: BrandNoteInput, orig
     createdAt: at,
     updatedAt: at,
   });
-  await embedNote(ctx, note, deps);
   await indexNote(ctx, note, deps);
   return { ok: true, value: note };
 }
@@ -182,10 +140,7 @@ export async function updateNote(ctx: TenantContext, id: string, patch: BrandNot
     updatedAt: at,
   }));
   if (!updated) return { ok: false, status: 404, error: "not_found" };
-  if (answering && !isOldVectorsRetired()) await setBrandMapVectorStatus(ctx, { kind: "question", ref: id, status: "answered" }, deps.db).catch(() => undefined);
-  // Its meaning, or whether articles may use it, changed: the stored embedding follows.
-  if (updated.status !== "asked" && (patch.text !== undefined || patch.status !== undefined)) await embedNote(ctx, updated, deps);
-  // Brand search: a note ticked as naming a customer leaves it at once (decision 40); otherwise it follows.
+  // Brand search: a note ticked as naming a customer leaves it at once (decision 40); otherwise its meaning, or whether articles may use it, follows.
   if (updated.canName) {
     if (patch.canName === true) await unindexNote(ctx, id, deps);
   } else if (patch.text !== undefined || patch.status !== undefined || patch.canName !== undefined) await indexNote(ctx, updated, deps);
@@ -195,8 +150,6 @@ export async function updateNote(ctx: TenantContext, id: string, patch: BrandNot
 export async function removeNote(ctx: TenantContext, id: string, deps: NotesDeps = {}): Promise<NotesResult<null>> {
   if (!(await getNote(ctx, id, deps))) return { ok: false, status: 404, error: "not_found" };
   await notesOf(ctx, deps).delete(id);
-  await removeBrandMapVector(ctx, "note", id, deps.db).catch(() => undefined);
-  await removeBrandMapVector(ctx, "question", id, deps.db).catch(() => undefined);
   await unindexNote(ctx, id, deps);
   return { ok: true, value: null };
 }
@@ -306,9 +259,10 @@ export async function notesForSubjects(ctx: TenantContext, subjectIds: string[],
 }
 
 /**
- * The kept notes nearest some text in meaning (or a query vector already made from it by noteVectors,
- * null when that failed), most similar first; [] when embeddings are down. On brand search a note
- * that may name a customer is never among them (decision 40).
+ * The kept notes nearest some text in meaning in brand search (or a query vector already made from
+ * it by noteVectors, null when that failed), most similar first; [] when meaning can't be had or
+ * without the family in brand search (decision 43). A note that may name a customer is never among
+ * them (decision 40).
  */
 export async function nearestNotes(
   ctx: TenantContext,
@@ -316,14 +270,12 @@ export async function nearestNotes(
   opts: { limit: number; minSim?: number; vector?: NoteVector | null },
   deps: NotesDeps = {},
 ): Promise<Array<{ note: BrandNote; sim: number }>> {
-  const onIndex = readsIndex();
-  const vector = opts.vector !== undefined ? usable(opts.vector) : usable((await noteVectors(ctx, [text], "query", deps))[0]);
+  if (!isSearchFamilyIndexEnabled()) return [];
+  const vector = opts.vector !== undefined ? opts.vector : (await noteVectors(ctx, [text], "query", deps))[0];
   if (!vector) return [];
-  const near = onIndex
-    ? (await nearestFamily(ctx, ["note"], vector, { statuses: ["kept"], limit: opts.limit, minScore: opts.minSim }, deps).catch(() => [])).map((h) => ({ ref: h.ref, sim: h.score }))
-    : await nearestBrandMapRecords(ctx, { kind: "note", vector, limit: opts.limit, statuses: ["kept"], minSim: opts.minSim }, deps.vectors).catch(() => []);
-  const notes = await Promise.all(near.map(async (n) => ({ note: await getNote(ctx, n.ref, deps), sim: n.sim })));
-  return notes.filter((n): n is { note: BrandNote; sim: number } => n.note !== null && n.note.status === "kept" && !(onIndex && n.note.canName));
+  const near = await nearestFamily(ctx, ["note"], vector, { statuses: ["kept"], limit: opts.limit, minScore: opts.minSim }, deps).catch(() => []);
+  const notes = await Promise.all(near.map(async (h) => ({ note: await getNote(ctx, h.ref, deps), sim: h.score })));
+  return notes.filter((n): n is { note: BrandNote; sim: number } => n.note !== null && n.note.status === "kept" && !n.note.canName);
 }
 
 /** Questions aren't saved when the brand is this close to its backstop: room stays for real notes. */
@@ -334,51 +286,19 @@ const asArticle = (a: NoteArticle): NoteArticle => ({
   title: oneLine(a.title).slice(0, BRAND_NOTE_LIMITS.MAX_ARTICLE_TITLE),
 });
 
-/** How a question is embedded, so a question about to be asked compares like for like with one kept. */
-export const QUESTION_TITLE = "A question for the team";
-
 /**
- * Embed open questions' questions in one call (best effort) for brand_map_vectors, each searched by
- * whether it is answered. Vectors already made for the same questions on that store's model
- * (`given`, by question) are used as they are; brand search's never are.
+ * The title a question is embedded under when questions are compared with each other in memory
+ * (Next up's repeats, the content strategy's grouping), so they compare like for like.
  */
-async function embedQuestions(ctx: TenantContext, notes: BrandNote[], deps: NotesDeps, given?: Map<string, number[]>): Promise<void> {
-  if (!notes.length || isOldVectorsRetired()) return;
-  try {
-    const all = given && notes.every((n) => given.has(n.question ?? ""));
-    const vectors = all
-      ? notes.map((n) => given.get(n.question ?? "")!)
-      : await embeddingBatch(ctx, "search_index", () =>
-          (deps.embed ?? embedDocuments)(
-            notes.map((n) => ({ content: n.question ?? "", title: QUESTION_TITLE })),
-            ctx.region,
-          ),
-        );
-    await Promise.all(
-      notes.map((n, i) => {
-        const v = vectors[i];
-        return v ? writeBrandMapVector(ctx, { kind: "question", ref: n.id, status: n.status === "asked" ? "asked" : "answered" }, v, deps.db) : null;
-      }),
-    );
-  } catch (err) {
-    console.warn("[brand-notes] embedding questions failed", err instanceof Error ? err.message.slice(0, 200) : "error");
-  }
-}
+export const QUESTION_TITLE = "A question for the team";
 
 /**
  * Keep an article's questions for its team as open questions, linked to it. [] when the brand is
  * near its backstop: the article still shows them, they just aren't kept.
  */
-export async function askQuestions(
-  ctx: TenantContext,
-  args: { questions: string[]; article: NoteArticle; /** Their vectors (noteVectors "question"), in the same order, when already made. */ vectors?: NoteVector[] | null },
-  deps: NotesDeps = {},
-): Promise<BrandNote[]> {
+export async function askQuestions(ctx: TenantContext, args: { questions: string[]; article: NoteArticle }, deps: NotesDeps = {}): Promise<BrandNote[]> {
   const notes = notesOf(ctx, deps);
   const clean = (q: string) => oneLine(q).slice(0, BRAND_NOTE_LIMITS.MAX_QUESTION);
-  // Only the old store's own vectors are reused for it; with note reads on it embeds apart.
-  const oldModel = args.vectors?.length === args.questions.length && args.vectors.every((v) => !v.onIndex);
-  const given = oldModel ? new Map(args.questions.map((q, i) => [clean(q), args.vectors![i]!.values])) : undefined;
   const questions = [...new Set(args.questions.map(clean).filter(Boolean))];
   if (!questions.length) return [];
   if ((await notes.count()) + questions.length > BRAND_NOTE_LIMITS.MAX_NOTES - QUESTION_HEADROOM) return [];
@@ -404,7 +324,6 @@ export async function askQuestions(
       }),
     ),
   );
-  await embedQuestions(ctx, made, deps, given);
   if (isSearchFamilyIndexEnabled()) await indexFamily(ctx, made.flatMap((n) => noteSearchSources(n)), deps);
   return made;
 }
@@ -429,8 +348,8 @@ export const askedByArticle = (note: Pick<BrandNote, "source" | "askedFor">, ref
 /**
  * Answer an open question, or change or clear its answer. With 12 characters or more it is a kept
  * note (its kind suggested from the answer the first time, and linked to the article's subject);
- * cleared, it is an open question again. The answer's meaning is embedded when the person is done
- * typing (`done`) or when it first becomes a note, never on every keystroke.
+ * cleared, it is an open question again. The answer's meaning is written to brand search when the
+ * person is done typing (`done`) or when it first becomes a note, never on every keystroke.
  */
 export async function answerQuestion(
   ctx: TenantContext,
@@ -457,38 +376,31 @@ export async function answerQuestion(
     };
   });
   if (!updated) return { ok: false, status: 404, error: "not_found" };
-  if (wasOpen !== !answered && !isOldVectorsRetired()) {
-    await setBrandMapVectorStatus(ctx, { kind: "question", ref: id, status: answered ? "answered" : "asked" }, deps.db).catch(() => undefined);
-  }
-  if (!answered) await removeBrandMapVector(ctx, "note", id, deps.db).catch(() => undefined);
-  else if (wasOpen || opts.done) await embedNote(ctx, updated, deps);
-  // Brand search follows on the same beats: its question's status moves with no embedding, and its note comes or goes.
+  // Brand search follows: its question's status moves with no embedding, and its note comes or goes.
   if (wasOpen !== !answered || (answered && opts.done)) await indexNote(ctx, updated, deps);
   return { ok: true, value: updated };
 }
 
 /**
  * Questions close in meaning to a query vector (noteVectors "query"), most similar first, leaving
- * out some ids: open ones by default, or answered ones too (`statuses`).
+ * out some ids: open ones by default, or answered ones too (`statuses`). None without the family in
+ * brand search.
  */
 export async function nearestOpenQuestions(
   ctx: TenantContext,
-  given: NoteVector,
+  vector: NoteVector,
   opts: { limit: number; minSim?: number; exclude?: Iterable<string>; statuses?: Array<"asked" | "answered"> },
   deps: NotesDeps = {},
 ): Promise<Array<{ note: BrandNote; sim: number }>> {
-  const vector = usable(given);
-  if (!vector) return [];
+  if (!vector.length || !isSearchFamilyIndexEnabled()) return [];
   const exclude = new Set(opts.exclude ?? []);
   const statuses = opts.statuses ?? ["asked"];
   const limit = opts.limit + exclude.size;
-  // On brand search a question's ref is note_{id}; the brand map's own questions are never kept here.
-  const near = readsIndex()
-    ? (await nearestFamily(ctx, ["question"], vector, { statuses, limit, minScore: opts.minSim, keep: (h) => noteIdOfQuestionRef(h.ref) !== null }, deps).catch(() => [])).map((h) => ({
-        ref: noteIdOfQuestionRef(h.ref)!,
-        sim: h.score,
-      }))
-    : await nearestBrandMapRecords(ctx, { kind: "question", vector, limit, statuses, minSim: opts.minSim }, deps.vectors).catch(() => []);
+  // A question's ref is note_{id}; the brand map's own questions never come back here.
+  const near = (await nearestFamily(ctx, ["question"], vector, { statuses, limit, minScore: opts.minSim, keep: (h) => noteIdOfQuestionRef(h.ref) !== null }, deps).catch(() => [])).map((h) => ({
+    ref: noteIdOfQuestionRef(h.ref)!,
+    sim: h.score,
+  }));
   const found = await Promise.all(near.filter((n) => !exclude.has(n.ref)).map(async (n) => ({ note: await getNote(ctx, n.ref, deps), sim: n.sim })));
   const wanted = (n: BrandNote | null) =>
     n?.source === "question" && ((n.status === "asked" && statuses.includes("asked")) || (n.status === "kept" && statuses.includes("answered")));
@@ -502,22 +414,14 @@ export async function nearestOpenQuestions(
  */
 export async function alreadyOnFile(
   ctx: TenantContext,
-  given: NoteVector,
+  vector: NoteVector,
   opts: { questionSim: number; noteSim: number },
   deps: NotesDeps = {},
 ): Promise<boolean> {
-  const vector = usable(given);
-  if (!vector) return false;
-  if (readsIndex()) {
-    const [questions, notes] = await Promise.all([
-      nearestFamily(ctx, ["question"], vector, { statuses: ["asked", "answered"], limit: 1, minScore: opts.questionSim, keep: (h) => noteIdOfQuestionRef(h.ref) !== null }, deps).catch(() => []),
-      nearestFamily(ctx, ["note"], vector, { statuses: ["kept"], limit: 1, minScore: opts.noteSim }, deps).catch(() => []),
-    ]);
-    return questions.length > 0 || notes.length > 0;
-  }
+  if (!vector.length || !isSearchFamilyIndexEnabled()) return false;
   const [questions, notes] = await Promise.all([
-    nearestBrandMapRecords(ctx, { kind: "question", vector, limit: 1, statuses: ["asked", "answered"], minSim: opts.questionSim }, deps.vectors).catch(() => []),
-    nearestBrandMapRecords(ctx, { kind: "note", vector, limit: 1, statuses: ["kept"], minSim: opts.noteSim }, deps.vectors).catch(() => []),
+    nearestFamily(ctx, ["question"], vector, { statuses: ["asked", "answered"], limit: 1, minScore: opts.questionSim, keep: (h) => noteIdOfQuestionRef(h.ref) !== null }, deps).catch(() => []),
+    nearestFamily(ctx, ["note"], vector, { statuses: ["kept"], limit: 1, minScore: opts.noteSim }, deps).catch(() => []),
   ]);
   return questions.length > 0 || notes.length > 0;
 }

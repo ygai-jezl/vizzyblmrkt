@@ -12,7 +12,7 @@ import { BlogBriefSchema, ContentPlanSchema, type ContentNode, type ContentPlan 
 import { checkPlanBlogFacts, isCitableBlogPlan, matchPlanSeen, researchPlanBlog } from "./hubActions";
 import { forTenant } from "@/lib/tenant";
 import { createNote } from "@/lib/brandNotes/store";
-import type { KnowledgeCollectionLike } from "@/lib/tenant/types";
+import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { SAMPLE_ARTICLE, SAMPLE_BRIEF } from "./testing/sampleArticle";
 import { readBrandMap, saveBrandMap } from "@/lib/brandMap/store";
 import { countDraftOutcome, countMade, loopWeekOf } from "@/lib/loops/count";
@@ -280,14 +280,17 @@ describe("blog hub actions", () => {
     for (const v of ["CREATE_BLOG_EDITORIAL_ENABLED", "BRAND_NOTES_ENABLED", "BRAND_NOTES_QUESTIONS_ENABLED", "BRAND_NOTES_REST_ENABLED"]) vi.stubEnv(v, "true");
     const db = new FakeFirestore();
     const plan = seed(db);
-    const made = await createNote(ctx, { text: "A client's visibility jumped after a rival's page went offline.", kind: "customer_story", subjectIds: [], canName: false }, { source: "typed" }, { db, embed: async () => [] });
+    // The note is found by meaning in brand search (ADR-0025).
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
+    const index = new MemorySearchIndex().storeFor(ctx);
+    const made = await createNote(ctx, { text: "A client's visibility jumped after a rival's page went offline.", kind: "customer_story", subjectIds: [], canName: false }, { source: "typed" }, { db, search: index, embedSearch: async () => [] });
     if (!made.ok) throw new Error("not made");
     const at = new Date(Date.now() - 6 * 86_400_000).toISOString();
     await forTenant(ctx, db).brandNotes.update(made.value.id, { usedBy: ["ws1/other"], uses: [{ ref: "ws1/other", title: "Another article", at, written: true }] });
-    const row = { tenantId: "ten_A", kind: "note", ref: made.value.id, status: "kept", _distance: 0.1 };
-    const vectors: KnowledgeCollectionLike = { where: () => vectors, findNearest: () => ({ get: async () => ({ empty: false, size: 1, docs: [{ id: "v0", data: () => row }] }) }) };
+    const search = { ...index, nearest: async () => [{ sourceKey: `note:${made.value.id}`, kind: "note" as const, ref: made.value.id, status: "kept" as const, score: 0.9 }] };
     const generate = vi.fn(async (prompt: string) => (prompt.includes("ASK:") ? "ASK: When did a result change what you published?" : "[1]: STRONG"));
-    const deps = { db, vectors, generate, query: async () => [1], embed: async () => [] };
+    const deps = { db, search, generate, embedSearch: async (items: unknown[]) => items.map(() => [1]) };
 
     const resting = await matchPlanSeen(ctx, { workspace: ws, plan }, deps);
     expect(resting).toMatchObject({ ok: true, seen: { notes: [], resting: [{ id: made.value.id, reason: "recent", byTitle: "Another article" }] } });

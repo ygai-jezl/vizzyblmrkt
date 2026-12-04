@@ -2,8 +2,6 @@ import { competitorContext, isCoverage, MIN_SIM, NONE_COVER, questionsBlock, sta
 import { inTime } from "@/lib/competitors/points";
 import { questionsNobodyCovers } from "@/lib/competitors/articles";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
-import { cutOff } from "@/lib/search/family";
-import { isSearchCompetitorReadsEnabled } from "@/lib/search/flags";
 import { contextPack, packOwnUrls, packPromptBlock, type ContextPack } from "@/lib/brandContext/pack";
 import { isBrandContextEnabled } from "@/lib/brandContext/flags";
 import { isResearchContextEnabled } from "@/lib/autopilot/flags";
@@ -878,7 +876,7 @@ async function withCoverage(ctx: TenantContext, brief: BlogBrief, coverage: Thei
   let nobody: string[] | null = null;
   if (questions.length && leftMs >= NOBODY_MIN_MS) {
     const uncovered = deps.uncovered ?? ((c, qs, m) => questionsNobodyCovers(c, qs, m));
-    const ids = await inTime(() => uncovered(ctx, questions, cutOff(MIN_SIM, isSearchCompetitorReadsEnabled())), leftMs - NOBODY_SPARE_MS);
+    const ids = await inTime(() => uncovered(ctx, questions, MIN_SIM), leftMs - NOBODY_SPARE_MS);
     if (ids) nobody = questions.filter((q) => ids.includes(q.id)).map((q) => q.text.slice(0, 300)).slice(0, 10);
   }
   return { ...brief, theirCoverage: { ...coverage, ...(nobody ? { nobody } : {}) } };

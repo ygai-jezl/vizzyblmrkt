@@ -29,7 +29,7 @@ const article = (title: string) =>
 type Page = { status?: number; body: string; type?: string };
 let web: Map<string, Page>;
 let db: FakeFirestore;
-let deps: ArticleTickDeps & { generate: ReturnType<typeof vi.fn>; embed: ReturnType<typeof vi.fn> };
+let deps: ArticleTickDeps & { generate: ReturnType<typeof vi.fn>; embedSearch: ReturnType<typeof vi.fn> };
 
 const ANSWER = {
   summary: "Sign ups rose with better forms.",
@@ -102,11 +102,14 @@ beforeEach(() => {
     clock: () => NOW,
     now: () => new Date(NOW),
     generate: vi.fn(async () => JSON.stringify(ANSWER)),
-    embed: vi.fn(async (items: Array<{ content: string }>) => items.map(() => [0.1, 0.2])),
+    // A read article's meaning goes to brand search (ADR-0025).
+    embedSearch: vi.fn(async (items: Array<{ content: string }>) => items.map(() => [0.1, 0.2])),
     loadMap: async () => MAP,
   };
   vi.stubEnv("COMPETITORS_ENABLED", "true");
   vi.stubEnv("COMPETITOR_ARTICLES_ENABLED", "true");
+  vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+  vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -143,7 +146,7 @@ describe("runArticleReads", () => {
       stats: [{ figure: "3x", theirOwn: true }],
       leaseId: null,
     });
-    expect(deps.embed).toHaveBeenCalledTimes(3);
+    expect(deps.embedSearch).toHaveBeenCalledTimes(3);
 
     // Nothing new was checked, so nothing more is queued; three more are read.
     expect(await tick()).toMatchObject({ queued: 0, read: 3 });

@@ -19,7 +19,7 @@ vi.mock("@/lib/plans/meter", async (importOriginal) => ({
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
 const NOW = Date.parse("2026-10-15T10:00:00.000Z");
 // No meaning to be had: the nearest subjects come from shared words.
-const embed = { embed: async () => [], query: async () => null };
+const embed = { embedSearch: async () => [] };
 
 beforeEach(() => {
   vi.stubEnv("BRAND_MAP_ENABLED", "true");

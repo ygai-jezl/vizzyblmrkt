@@ -12,7 +12,8 @@ import { retroActionId } from "./pick";
 import { notDueWhy, retroReadyAt, runRetro, taskReads, type RetroRunDeps } from "./run";
 import { RETRO_READS, RETRO_TASK_SHARES } from "./sources";
 import { retroEntry } from "./testing/entry";
-import { RETRO_SUGGEST_ACTION, type RetroLaneDoc } from "./types";
+import { RETRO_LIMITS, RETRO_SUGGEST_ACTION, type RetroLaneDoc } from "./types";
+import { addWeeks } from "./words";
 
 /**
  * The weekly retro's run (learning loops step 6) against fake databases: when it is due, the home
@@ -281,7 +282,7 @@ describe("the tasks a run reads by id", () => {
       { signal: "plan_stall", key: "plan_stall:edit_mode:pro:signalled", taskId: t(4) },
     ] as unknown as Cards;
     const watching = [{ taskId: t(1), ref: 1, since: "2026-11-01", region: "eu" as const }, { taskId: t(0), ref: 2, since: "2026-11-01" }];
-    expect(taskReads({ watching, cards, rows, homeRegion: "us" })).toEqual([
+    expect(taskReads({ week: WEEK, watching, cards, rows, homeRegion: "us" })).toEqual([
       { id: t(8), region: "eu" },
       { id: t(1), region: "eu" },
       { id: t(0) },
@@ -302,23 +303,55 @@ describe("the tasks a run reads by id", () => {
     const win = tn(501);
     const merged = tn(502);
     const rows = [readRow(worse, "worse"), readRow(win, "better"), { kind: "delivery", taskId: merged, region: "us" }] as unknown as Rows;
-    const read = taskReads({ watching, cards, rows, homeRegion: "us" })
+    const read = taskReads({ week: WEEK, watching, cards, rows, homeRegion: "us" })
       .slice(0, RETRO_READS.tasks)
       .map((x) => x.id);
     expect(read).toEqual(expect.arrayContaining([worse, win, merged]));
-    // What the week's rows leave unused goes to the others: watched first, then the cards.
+    // What the week's rows leave unused goes to the cards.
     expect(read.filter((id) => watching.some((x) => x.taskId === id))).toHaveLength(30);
     expect(read.filter((id) => cards.some((c) => c.taskId === id))).toHaveLength(RETRO_READS.tasks - 33);
     // And a busy week can't use up the reads of the tasks watched or the cards.
     const busyIds = Array.from({ length: 80 }, (_, n) => tn(600 + n));
     const busy = busyIds.map((id, n) => readRow(id, n < 40 ? "worse" : "better")) as unknown as Rows;
-    const shared = taskReads({ watching, cards, rows: busy, homeRegion: "us" })
+    const shared = taskReads({ week: WEEK, watching, cards, rows: busy, homeRegion: "us" })
       .slice(0, RETRO_READS.tasks)
       .map((x) => x.id);
     expect(shared.filter((id) => watching.some((x) => x.taskId === id))).toHaveLength(RETRO_TASK_SHARES.watching);
     expect(shared.filter((id) => cards.some((c) => c.taskId === id))).toHaveLength(RETRO_TASK_SHARES.cards);
     expect(shared.filter((id) => busyIds.slice(0, 40).includes(id))).toHaveLength(RETRO_TASK_SHARES.worse);
     expect(shared.filter((id) => busyIds.slice(40).includes(id))).toHaveLength(RETRO_TASK_SHARES.week);
+  });
+
+  it("read every task held_off watches every run, and each card's task within a few weeks, however busy the week", () => {
+    // held_off watches at most RETRO_LIMITS.watching tasks, so its share reads them all.
+    expect(RETRO_TASK_SHARES.watching).toBeGreaterThanOrEqual(RETRO_LIMITS.watching);
+    // 30 tasks watched and 40 cards whose tasks are followed, against a busy week: 40 Worse reads and
+    // 40 other reads. The last 10 Worse reads are on tasks watched and on cards' tasks.
+    const watching = Array.from({ length: RETRO_LIMITS.watching }, (_, n) => ({ taskId: tn(n), ref: n + 1, since: "2026-11-01", region: "us" as const }));
+    const cards = Array.from({ length: 40 }, (_, n) => ({ signal: "plan_stall", key: `plan_stall:k${n}`, taskId: tn(100 + n) })) as unknown as Cards;
+    const cardTasks = Array.from({ length: 40 }, (_, n) => tn(100 + n));
+    const fresh = Array.from({ length: 30 }, (_, n) => tn(600 + n));
+    const others = Array.from({ length: 40 }, (_, n) => tn(700 + n));
+    const worse = [...fresh, ...watching.slice(25).map((x) => x.taskId), ...cardTasks.slice(35)];
+    const rows = [...worse.map((id) => readRow(id, "worse")), ...others.map((id) => readRow(id, "better"))] as unknown as Rows;
+    const weeks = Math.ceil(cardTasks.length / RETRO_TASK_SHARES.cards);
+    const seen = new Set<string>();
+    for (let n = 0; n < weeks; n++) {
+      const read = taskReads({ week: addWeeks(WEEK, n), watching, cards, rows, homeRegion: "us" })
+        .slice(0, RETRO_READS.tasks)
+        .map((x) => x.id);
+      expect(new Set(read).size).toBe(RETRO_READS.tasks);
+      // Every task watched, every run, its own Worse read or not.
+      expect(watching.map((x) => x.taskId).filter((id) => !read.includes(id))).toEqual([]);
+      // The week's own rows keep their shares.
+      expect(read.filter((id) => fresh.includes(id)).length).toBeGreaterThanOrEqual(RETRO_TASK_SHARES.worse);
+      expect(read.filter((id) => others.includes(id)).length).toBeGreaterThanOrEqual(RETRO_TASK_SHARES.week);
+      for (const id of read) seen.add(id);
+    }
+    // Each card's task is read within those weeks: the cards take turns by the ISO week.
+    expect(cardTasks.filter((id) => !seen.has(id))).toEqual([]);
+    // The same week reads the same tasks, so a try an hour on reads what the first did.
+    expect(taskReads({ week: WEEK, watching, cards, rows, homeRegion: "us" })).toEqual(taskReads({ week: WEEK, watching, cards, rows, homeRegion: "us" }));
   });
 });
 

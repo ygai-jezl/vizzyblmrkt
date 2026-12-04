@@ -19,7 +19,7 @@ import type { Region } from "@/lib/types/tenant";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
 import { mapLimit } from "@/lib/work/scope";
 import type { WorkLogRow, WorkTask } from "@/lib/work/types";
-import type { RetroReadState } from "./types";
+import { RETRO_LIMITS, type RetroReadState } from "./types";
 
 /**
  * The weekly retro's soft readers over YouGrow's own stores (learning loops step 6, section 5 of
@@ -52,11 +52,12 @@ export const RETRO_READS = {
 
 /**
  * Each kind of task's share of RETRO_READS.tasks, so no kind uses up the others' reads: the tasks
- * the week's Worse reads name (they give the first card), the tasks `held_off` watches, the tasks
- * the retro's own cards became and the originals they hold off, then the tasks the week's other
+ * the week's Worse reads name (they give the first card), the tasks `held_off` watches (all of
+ * them: the entry keeps at most RETRO_LIMITS.watching), the tasks the retro's own cards became and
+ * the originals they hold off (taking turns by the ISO week), then the tasks the week's other
  * checks and delivery moves name. A share a kind leaves unused goes to the others in that order.
  */
-export const RETRO_TASK_SHARES = { worse: 10, watching: 20, cards: 15, week: 15 } as const;
+export const RETRO_TASK_SHARES = { worse: 10, watching: RETRO_LIMITS.watching, cards: 10, week: 10 } as const;
 
 const SUGGEST_ACTION = "work_task.suggest";
 const SUGGEST_STATES: readonly AgentActionState[] = ["proposed", "acted", "declined"];

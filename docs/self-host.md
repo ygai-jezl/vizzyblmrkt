@@ -715,8 +715,8 @@ before. On a copy whose `addon:search` was set up before this switch, run
 1. Roll the new settings out first: until your app runs with the family switch on, its scheduled
    check takes out what the fill writes.
 2. Fill it: `npx tsx scripts/search-backfill.ts --settings apphosting.live.yaml --all-brands --kinds
-   subject,situation,note,question,competitor` prints each brand's chunks, tokens and cost; run it
-   again with `--apply`. It follows the switches in the settings file you name, and refuses to run
+   subject,situation,note,question,competitor` prints each brand's chunks, tokens and cost, and why
+   each record would be indexed; run it again with `--apply`. It follows the switches in the settings file you name, and refuses to run
    without one or `--all-brands`. Until it has run, the checks find less than they will.
 
 Without `addon:search`, or with the family switch off, nothing is embedded for these checks and the

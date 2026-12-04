@@ -19,7 +19,7 @@ import {
 import { boardKind, raiseFieldsOf } from "./fields";
 import { currencyFor, isRaiseKit, kitFields, kitOptions, labelMatches, sameLabel, type FieldPreset, type RaiseKit } from "./presets";
 import { SETUP_WORDS, setupMessage } from "./words";
-import { comparableFields, matchField } from "@/lib/audience/fieldMatch";
+import { comparableFields, matchField, sameNameField } from "@/lib/audience/fieldMatch";
 import { isKeepAllEnabled } from "@/lib/crm/paste/flags";
 
 /**
@@ -114,6 +114,8 @@ export function planRaiseSetup(items: readonly RecordField[], kit: RaiseKit, opt
       const fits = (f: RecordField) => p.adopt.includes(f.type);
       i = next.findIndex((f) => free(f) && fits(f) && sameLabel(f.label, p.label));
       if (i < 0) i = next.findIndex((f) => free(f) && fits(f) && labelMatches(f.label, p));
+      // The look-alike check's first step: the same name with a plural ("Next steps") is the field.
+      if (i < 0 && opts.lookalikes) i = next.findIndex((f) => free(f) && fits(f) && !!sameNameField(p.label, [f]));
       if (i >= 0) {
         next = next.map((f, j) => (j === i ? ({ ...f, preset: p.preset } as RecordField) : f));
         adopted.set(next[i]!.key, p.preset);
@@ -136,8 +138,13 @@ export function planRaiseSetup(items: readonly RecordField[], kit: RaiseKit, opt
         plan.addFields.push({ label: p.label, type: p.make });
         plan.added.fields += 1;
         if (opts.lookalikes) {
+          // A board field matches only by its exact name, so a meaning ("Round" and Stage) is never
+          // said; a shared word or a near name is noted, once per team field.
           const twin = matchField({ label: p.label, type: p.make }, comparableFields(next.filter((x) => people(x) && !markerOf(x) && !claimed.has(x.key) && x.key !== next[i]!.key), "person"));
-          if (twin.kind !== "none" && twin.field) plan.kept.push({ label: twin.field.label, note: SETUP_WORDS.lookalike(twin.field.label, p.label) });
+          const noted = new Set(plan.kept.map((k) => k.label));
+          if (twin.field && twin.kind === "close" && (twin.reason === "shared_word" || twin.reason === "typo") && !noted.has(twin.field.label)) {
+            plan.kept.push({ label: twin.field.label, note: SETUP_WORDS.lookalike(twin.field.label, p.label) });
+          }
         }
         for (const o of next[i]!.options ?? []) plan.addOptions.push({ field: p.label, label: o.label });
         plan.added.options += next[i]!.options?.length ?? 0;

@@ -158,13 +158,22 @@ export interface FigureToken {
 }
 
 const NUMBER = /\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g;
-/** "1 in 3", "2 out of 5": one figure, read as a ratio, never as two numbers. */
+/**
+ * "1 in 3", "2 out of 5": one figure, read as a ratio, never as two numbers. Not when the second looks
+ * like a year ("grew to 500 in 2025") or isn't the larger ("5 in 3"): those are two numbers.
+ */
 const RATIO = /\b(\d+(?:\.\d+)?)\s+(?:in|out\s+of)\s+(\d+(?:\.\d+)?)\b/gi;
+const isRatio = (a: string, b: string) => {
+  const [n, m] = [Number(a), Number(b)];
+  return n < m && !(Number.isInteger(m) && m >= 1900 && m <= 2100);
+};
 const CURRENCY_BEFORE = /([$€£¥])\s?$/;
+/** What joins the two ends of a range: "40-50%", "40 to 50%" (a hyphen, an en dash or "to"). */
+const RANGE_JOIN = /^\s?(?:-|\u2013|to)\s?$/i;
 /** Units read after a number, each as one spelling (as articleFigures reads %, x and scale, with times of day too). */
 const UNITS: ReadonlyArray<[RegExp, string]> = [
   [/^\s?percentage\s+points?\b/i, "pp"],
-  [/^\s?(?:%|percent\b|per\s?cent\b)/i, "%"],
+  [/^\s?(?:%|pc\b|percent\b|per\s?cent\b)/i, "%"],
   [/^(?:\s?(?:x\b|×|times\b)|-?\s?fold\b)/i, "x"],
   [/^\s?(?:k\b|thousand\b)/i, "k"],
   [/^\s?(?:m\b|mn\b|million\b)/i, "m"],
@@ -181,16 +190,19 @@ const UNITS: ReadonlyArray<[RegExp, string]> = [
 
 /**
  * The figures in a text as tokens: each number with its unit and currency, and "N in M" as one ratio.
+ * The two ends of a range share its unit and currency ("40-50%" is 40% and 50%, "$4-5m" $4m and $5m).
  * A number that is part of a word or a name ("B2B", "GA4", "2nd") is none, as articleFigures reads
  * them. Pure.
  */
 export function figureTokens(text: string): FigureToken[] {
-  const out: FigureToken[] = [];
+  const ratios: FigureToken[] = [];
   let rest = text ?? "";
   rest = rest.replace(RATIO, (whole, a: string, b: string) => {
-    out.push({ core: `${normalizeFigure(a)}/${normalizeFigure(b)}`, unit: "ratio", currency: "" });
+    if (!isRatio(a, b)) return whole;
+    ratios.push({ core: `${normalizeFigure(a)}/${normalizeFigure(b)}`, unit: "ratio", currency: "" });
     return " ".repeat(whole.length);
   });
+  const found: Array<FigureToken & { start: number; end: number }> = [];
   for (const m of rest.matchAll(NUMBER)) {
     const start = m.index ?? 0;
     const end = start + m[0].length;
@@ -199,14 +211,23 @@ export function figureTokens(text: string): FigureToken[] {
     const unit = UNITS.find(([re]) => re.test(after))?.[1] ?? "";
     if (!unit && /[A-Za-z_]/.test(rest[end] ?? "")) continue;
     const currency = CURRENCY_BEFORE.exec(rest.slice(Math.max(0, start - 2), start))?.[1] ?? "";
-    out.push({ core: normalizeFigure(m[0]), unit, currency });
+    found.push({ core: normalizeFigure(m[0]), unit, currency, start, end });
   }
-  return out;
+  for (let i = 0; i + 1 < found.length; i++) {
+    const [a, b] = [found[i]!, found[i + 1]!];
+    if (!RANGE_JOIN.test(rest.slice(a.end, b.start))) continue;
+    if (!a.unit) a.unit = b.unit;
+    if (!b.currency) b.currency = a.currency;
+  }
+  return [...ratios, ...found.map(({ core, unit, currency }) => ({ core, unit, currency }))];
 }
 
 /** Words too common to say two sentences are about the same thing. */
 const COMMON = new Set(["with", "that", "this", "from", "have", "were", "they", "them", "their", "there", "what", "when", "which", "about", "into", "than", "then", "also", "more", "most", "said", "says", "found", "these", "those", "some", "over", "only", "just", "each", "such", "will", "would", "could", "been", "being", "while", "where", "other"].map((w) => w.slice(0, 5)));
-const meaningful = (text: string) => new Set([...wordsOf(text)].filter((w) => !COMMON.has(w) && !/^\d+$/.test(w)));
+/** A short name in capitals ("AI", "SEO", "CRM", "B2B"): too short for wordsOf, but it carries meaning. */
+const ACRONYM = /(?<![\p{L}\p{N}])[A-Z][A-Z0-9]{1,3}(?![\p{L}\p{N}])/gu;
+const meaningful = (text: string) =>
+  new Set([...[...wordsOf(text)].filter((w) => !COMMON.has(w) && !/^\d+$/.test(w)), ...[...(text ?? "").matchAll(ACRONYM)].map((m) => m[0].toLowerCase())]);
 
 /** At least this many words in common, and they are at least SAME_WORDING of the smaller side's words. */
 const MIN_SHARED_WORDS = 2;
@@ -221,20 +242,41 @@ export function saysTheSame(sentence: string, hint: string): boolean {
   return shared >= MIN_SHARED_WORDS && shared / Math.min(a.size, b.size) >= SAME_WORDING;
 }
 
+/** Abbreviations a sentence doesn't end at ("40% of U.S. adults", "AI answers vs. search"). */
+const ABBREVIATION_END = [/(?<![\p{L}\p{N}])(?:u\.s|u\.k|e\.g|i\.e|vs|etc|approx)\.$/iu, /(?<![\p{L}\p{N}])(?:Inc|Ltd|Dr|No)\.$/u];
+
+/** A text's sentences: split at . ! or ? and a space, and at line ends, never after an abbreviation. Pure. */
+export function sentencesOf(text: string): string[] {
+  const out: string[] = [];
+  for (const line of (text ?? "").split(/\n+/)) {
+    let cur = "";
+    for (const part of line.split(/(?<=[.!?])\s+/)) {
+      cur = cur ? `${cur} ${part}` : part;
+      if (!ABBREVIATION_END.some((re) => re.test(cur))) {
+        out.push(cur);
+        cur = "";
+      }
+    }
+    if (cur) out.push(cur);
+  }
+  return out;
+}
+
 /**
- * The page's own sentence that states `figure`: every one of its numbers with the same unit and
- * currency ("40%" is never "40 offices", "5 minutes" never "$5 million"), worded as the publication
- * described it (`hint`, its about and its quote: saysTheSame). A bare single digit with no unit is
- * never a figure to find ("3" says nothing on its own). Of those that qualify, the one sharing most
- * of the hint's wording. Null when none does: the figure is not on the page. Pure.
+ * The page's own sentence that states `figure`: every one of its numbers with the same unit ("40%"
+ * is never "40 offices", "5 minutes" never "$5 million"), and its currency when it gives one (a
+ * figure with none matches a page that gives one: "5 million" is "$5 million", but "$5 million" is
+ * never "€5 million"), worded as the publication described it (`hint`, its about and its quote:
+ * saysTheSame). A bare single digit with no unit is never a figure to find ("3" says nothing on its
+ * own). Of those that qualify, the one sharing most of the hint's wording. Null when none does: the
+ * figure is not on the page. Pure.
  */
 export function sentenceWith(text: string, figure: string, hint: string): string | null {
   const wanted = figureTokens(figure);
   if (!wanted.length) return null;
   if (wanted.some((t) => !t.unit && !t.currency && /^\d$/.test(t.core))) return null;
-  const same = (x: FigureToken, y: FigureToken) => x.core === y.core && x.unit === y.unit && x.currency === y.currency;
-  const sentences = text
-    .split(/(?<=[.!?])\s+|\n+/)
+  const same = (w: FigureToken, h: FigureToken) => w.core === h.core && w.unit === h.unit && (!w.currency || w.currency === h.currency);
+  const sentences = sentencesOf(text)
     .map(one)
     .filter((s) => s.length >= 12 && s.length <= 600);
   const holding = sentences.filter((s) => {

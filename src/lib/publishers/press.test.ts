@@ -6,7 +6,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { BlogBriefSchema, BlogPressSchema } from "@/lib/types/contentPlan";
 import { publisherArticleId } from "@/lib/types/publisher";
 import { indexPublisherArticle } from "./articleIndex";
-import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, figureTokens, isPress, namedCompetitor, originalMeta, pressOn, saysTheSame, sentenceWith, type PressDeps } from "./press";
+import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, figureTokens, isPress, namedCompetitor, originalMeta, pressOn, saysTheSame, sentenceWith, sentencesOf, type PressDeps } from "./press";
 
 /**
  * The press in the article (PUBLISHER_SOURCES_ENABLED), on made-up publishers writing about knees for
@@ -350,6 +350,39 @@ describe("reading an original", () => {
     // A bare single digit says nothing on its own: never a figure to find.
     expect(sentenceWith("About 3 runners in the group reported knee pain.", "3", "runners who report knee pain")).toBeNull();
     expect(sentenceWith("About 30 runners in the group reported knee pain.", "3", "runners who report knee pain")).toBeNull();
+  });
+
+  it("finds the true matches people write: abbreviations, a year after a number, a currency, pc, ranges, short names in capitals", () => {
+    // An abbreviation doesn't end the sentence.
+    expect(sentenceWith("Some 40% of U.S. adults use AI answers weekly. Others don't.", "40%", "U.S. adults who use AI answers weekly")).toBe("Some 40% of U.S. adults use AI answers weekly.");
+    expect(sentenceWith("AI answers vs. search results saw 2.5x more clicks than links.", "2.5x", "more clicks from AI answers than search results")).toBe("AI answers vs. search results saw 2.5x more clicks than links.");
+    expect(sentencesOf("Acme Inc. grew. It did, e.g. in Spain. Done.")).toEqual(["Acme Inc. grew.", "It did, e.g. in Spain.", "Done."]);
+    // "500 in 2025" is a number and a year, not a ratio; "5 in 3" isn't one either.
+    expect(sentenceWith("Signups grew to 500 in 2025, the clinic said.", "500", "clinic signups grew")).toBe("Signups grew to 500 in 2025, the clinic said.");
+    expect(figureTokens("grew to 500 in 2025, and 5 in 3")).toEqual([
+      { core: "500", unit: "", currency: "" },
+      { core: "2025", unit: "", currency: "" },
+      { core: "5", unit: "", currency: "" },
+      { core: "3", unit: "", currency: "" },
+    ]);
+    // A figure with no currency matches a page that gives one; one with a currency only that currency.
+    expect(sentenceWith("The clinic network earned $5 million in revenue last year.", "5 million", "revenue the clinic network earned")).toBe("The clinic network earned $5 million in revenue last year.");
+    expect(sentenceWith("The clinic network earned €5 million in revenue last year.", "$5 million", "revenue the clinic network earned")).toBeNull();
+    expect(sentenceWith("The clinic network earned $5m in revenue last year.", "£5m", "revenue the clinic network earned")).toBeNull();
+    // "pc" is percent.
+    expect(sentenceWith("Some 40pc of firms now track AI answers.", "40%", "firms that track AI answers")).toBe("Some 40pc of firms now track AI answers.");
+    // A range reads as its two ends, each with the unit.
+    expect(figureTokens("40-50%")).toEqual([
+      { core: "40", unit: "%", currency: "" },
+      { core: "50", unit: "%", currency: "" },
+    ]);
+    expect(sentenceWith("Between 40% to 50% of firms track AI answers.", "40-50%", "firms that track AI answers")).toBe("Between 40% to 50% of firms track AI answers.");
+    // A short name in capitals counts as a word: two shared words where only one is four letters long.
+    expect(sentenceWith("Of those asked, 62% of buyers use AI.", "62%", "buyers who use AI tools")).toBe("Of those asked, 62% of buyers use AI.");
+    // And the earlier false matches stay refused.
+    expect(sentenceWith("Our team of 3 engineers built it in a week.", "3x", "how much faster teams ship")).toBeNull();
+    expect(sentenceWith("Revenue hit $5 million last year.", "5 minutes", "time it takes to set up")).toBeNull();
+    expect(sentenceWith("About 13 runners in the group reported knee pain.", "1 in 3", "runners who report knee pain")).toBeNull();
   });
 
   it("reads each figure with its unit and currency, and a ratio as one", () => {

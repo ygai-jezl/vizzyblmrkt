@@ -20,6 +20,11 @@ import { stampedRefs } from "@/lib/work/delivery/stamp";
  *   stops at Merged, and code a compare placed keeps where it was. The compare's body is read as a
  *   stream, at most 64 KB, until its status and two counts are found, then cancelled; it is never
  *   logged or kept.
+ * - The weekly retro (learning loops step 6) reads this copy's own repo with the same token, never
+ *   code: listClosedPulls (a pull request's number, base, merge time and merge commit, with its
+ *   title and head branch only to classify it), readCheckNames and readStatusContexts (only the
+ *   names of checks that failed). Each body is read to LIST_PAGE_BYTES at most, and an answer with
+ *   fewer requests left than the caller's reserve ends its read, so the delivery line keeps its share.
  */
 
 type Fetch = typeof fetch;
@@ -519,4 +524,269 @@ export function compareHere(read: CompareRead): CompareHere | null {
     default:
       return null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// The weekly retro's reads (learning loops step 6): merged pull requests and the names of checks
+// that failed on their merge commits, with the same delivery token (never contents, ADR-0030).
+// ---------------------------------------------------------------------------
+
+/** One page's body is read to at most this many bytes; past it the page is dropped and the read is in part. */
+export const LIST_PAGE_BYTES = 5 * 1024 * 1024;
+/** A check name or status context is kept to this many characters, on one line. */
+export const MAX_CHECK_NAME = 100;
+const MAX_HEAD_REF = 200;
+const HEAD_REF = /^[A-Za-z0-9._/-]{1,200}$/;
+
+export interface ListReadOpts extends DeliveryReadOpts {
+  /**
+   * The installation's requests to leave for everything else: an answer that says fewer are left
+   * ends the read after it (`belowReserve`, or a list's cut `reserve`), so the caller never starves
+   * the delivery line.
+   */
+  reserve?: number;
+  /** The most bytes one answer's body is read to (LIST_PAGE_BYTES by default). */
+  maxBytes?: number;
+}
+
+/**
+ * What the retro takes from one closed pull request: enough to classify it, nothing else. Never its
+ * description, author, labels, reviewers or files. The title and head branch are only for telling a
+ * fix, a revert or a promotion apart, and are never kept by the retro.
+ */
+export interface ClosedPull {
+  number: number;
+  /** One line, at most MAX_TITLE characters. */
+  title: string;
+  /** The head branch, or null when it isn't a plain branch name. */
+  headRef: string | null;
+  /** Whether the head branch is in this repository: false for a fork, or one whose fork is gone. */
+  headInRepo: boolean;
+  base: string | null;
+  mergedAt: string | null;
+  mergeCommit: string | null;
+  updatedAt: string | null;
+}
+
+/** Why a list read stopped before its window ended: its page cap, a page past the byte cap, the reserve, GitHub asking to slow down, the deadline, or an error. */
+export type ListCut = "pages" | "size" | "reserve" | "slow_down" | "deadline" | "error";
+
+export type ClosedPullsRead =
+  | {
+      kind: "ok";
+      pulls: ClosedPull[];
+      pages: number;
+      cut: ListCut | null;
+      /** The last answer said fewer requests are left than the reserve: the caller reads no more this run. */
+      belowReserve: boolean;
+      slowDownUntil: string | null;
+    }
+  | DeliveryReadFailure;
+
+export type CheckNamesRead =
+  | {
+      kind: "ok";
+      /** Names of check runs that concluded failure or timed_out, each once, one line, at most MAX_CHECK_NAME characters. */
+      failed: string[];
+      /** Check runs GitHub lists for the commit. */
+      total: number;
+      belowReserve: boolean;
+      slowDownUntil: string | null;
+    }
+  | DeliveryReadFailure;
+
+export type StatusContextsRead =
+  | {
+      kind: "ok";
+      /** Whether the commit has any commit status at all: a repository that uses them. */
+      uses: boolean;
+      /** Contexts whose state is failure or error, each once, one line, at most MAX_CHECK_NAME characters. */
+      failed: string[];
+      belowReserve: boolean;
+      slowDownUntil: string | null;
+    }
+  | DeliveryReadFailure;
+
+type CappedRaw = { kind: "ok"; res: Response; body: unknown } | { kind: "too_big"; res: Response } | DeliveryReadFailure;
+
+/** One GET whose body is read as text up to `maxBytes`; past that the body is cancelled and dropped. No ETag. */
+async function getCapped(path: string, what: string, opts: ListReadOpts): Promise<CappedRaw> {
+  const now = opts.now ?? Date.now;
+  const left = opts.deadline === undefined ? 10_000 : Math.min(10_000, opts.deadline - now());
+  if (left <= 0) return { kind: "error", code: `github_${what}_failed:deadline` };
+  let res: Response;
+  try {
+    res = await (opts.fetch ?? fetch)(`${API}${path}`, {
+      headers: { ...HEADERS, Authorization: `Bearer ${opts.token}` },
+      signal: AbortSignal.timeout(left),
+    });
+  } catch (e) {
+    return { kind: "error", code: `github_${what}_failed:${failureOf(e, left)}` };
+  }
+  const drop = () => res.body?.cancel().catch(() => {});
+  if (!res.ok) {
+    await drop();
+    const until = rateLimitedUntil(res, now());
+    if (until) return { kind: "slow_down", until, code: `github_${what}_failed:${res.status}` };
+    if (res.status === 401) opts.onUnauthorized?.();
+    if (res.status === 404) return { kind: "not_found", code: `github_${what}_failed:404` };
+    return { kind: "error", code: `github_${what}_failed:${res.status}` };
+  }
+  const max = opts.maxBytes ?? LIST_PAGE_BYTES;
+  const reader = res.body?.getReader();
+  if (!reader) return { kind: "error", code: `github_${what}_failed:body` };
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > max) return { kind: "too_big", res };
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    text += decoder.decode();
+  } catch (e) {
+    const why = failureOf(e, left);
+    return { kind: "error", code: `github_${what}_failed:${why === "network" ? "body" : why}` };
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  try {
+    return { kind: "ok", res, body: JSON.parse(text) as unknown };
+  } catch {
+    return { kind: "error", code: `github_${what}_failed:body` };
+  }
+}
+
+/** Whether an answer says fewer requests are left in the hour than the caller's reserve. */
+function belowReserve(res: Response, reserve: number | undefined): boolean {
+  if (!reserve) return false;
+  const remaining = Number(res.headers.get("x-ratelimit-remaining") ?? NaN);
+  return Number.isFinite(remaining) && remaining < reserve;
+}
+
+const cutOf = (f: DeliveryReadFailure): ListCut => (f.kind === "slow_down" ? "slow_down" : isDeadlineCut(f.code) ? "deadline" : "error");
+
+/** One closed pull request from GitHub's list, or null when it doesn't read as one. Only these fields leave. */
+function closedPullOf(v: unknown): ClosedPull | null {
+  const b = (v ?? {}) as {
+    number?: unknown;
+    title?: unknown;
+    merged_at?: unknown;
+    merge_commit_sha?: unknown;
+    updated_at?: unknown;
+    head?: { ref?: unknown; repo?: { id?: unknown } | null } | null;
+    base?: { ref?: unknown; repo?: { id?: unknown } | null } | null;
+  };
+  if (typeof b.number !== "number" || !Number.isInteger(b.number) || b.number <= 0) return null;
+  const mergedAt = isoOf(b.merged_at);
+  const headRef = typeof b.head?.ref === "string" && b.head.ref.length <= MAX_HEAD_REF && HEAD_REF.test(b.head.ref) ? b.head.ref : null;
+  const headRepo = b.head?.repo?.id;
+  const baseRepo = b.base?.repo?.id;
+  return {
+    number: b.number,
+    title: oneLineTitle(b.title),
+    headRef,
+    headInRepo: typeof headRepo === "number" && headRepo === baseRepo,
+    base: typeof b.base?.ref === "string" && b.base.ref.length <= MAX_BASE ? b.base.ref : null,
+    mergedAt,
+    mergeCommit: mergedAt ? shaOf(b.merge_commit_sha) : null,
+    updatedAt: isoOf(b.updated_at),
+  };
+}
+
+/**
+ * The repository's closed pull requests, most recently updated first (GET .../pulls?state=closed
+ * &sort=updated&direction=desc, 100 a page), until the last on a page was updated before `since`, a
+ * page comes back short, or `maxPages` are read. Each page's body is read to LIST_PAGE_BYTES at most:
+ * past that the page is dropped and the read ends in part (`size`). An answer under the reserve ends
+ * it after that page (`reserve`); a slow down, an error or the deadline on a later page ends it in
+ * part with the pages read; on the first page they are the answer. Only ClosedPull's fields leave.
+ */
+export async function listClosedPulls(owner: string, repo: string, since: string, opts: ListReadOpts & { maxPages: number }): Promise<ClosedPullsRead> {
+  const base = repoPath(owner, repo);
+  const sinceMs = Date.parse(since);
+  if (!base || !Number.isFinite(sinceMs) || !Number.isInteger(opts.maxPages) || opts.maxPages < 1) return { kind: "error", code: "github_pulls_refused" };
+  const pulls: ClosedPull[] = [];
+  let cut: ListCut | null = null;
+  let last: Response | null = null;
+  let pages = 0;
+  let low = false;
+  for (let page = 1; page <= opts.maxPages; page += 1) {
+    const r = await getCapped(`${base}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`, "pulls", opts);
+    if (r.kind === "not_found" || r.kind === "slow_down" || r.kind === "error") {
+      if (page === 1) return r;
+      cut = cutOf(r);
+      break;
+    }
+    last = r.res;
+    if (r.kind === "too_big") {
+      cut = "size";
+      break;
+    }
+    pages += 1;
+    const items = Array.isArray(r.body) ? r.body : [];
+    for (const item of items) {
+      const p = closedPullOf(item);
+      if (p) pulls.push(p);
+    }
+    const oldest = items.length ? isoOf((items[items.length - 1] as { updated_at?: unknown } | null)?.updated_at) : null;
+    const done = items.length < 100 || (oldest !== null && Date.parse(oldest) < sinceMs);
+    if (belowReserve(r.res, opts.reserve)) {
+      low = true;
+      if (!done) cut = "reserve";
+      break;
+    }
+    if (done) break;
+    if (page === opts.maxPages) cut = "pages";
+  }
+  return { kind: "ok", pulls, pages, cut, belowReserve: low, slowDownUntil: last ? lowRateUntil(last, (opts.now ?? Date.now)()) : null };
+}
+
+/** Names from a list, each once, one line and capped, empty ones left out. */
+function namesOf(values: unknown[]): string[] {
+  const out = new Set<string>();
+  for (const v of values) {
+    const name = oneLineTitle(v, MAX_CHECK_NAME);
+    if (name) out.add(name);
+  }
+  return [...out];
+}
+
+/**
+ * The names of a commit's check runs that failed (GET .../commits/{sha}/check-runs?filter=latest,
+ * the first 100): runs whose conclusion is failure or timed_out. Only the names leave, one line and
+ * at most MAX_CHECK_NAME characters each: never a run's output, text or annotations.
+ */
+export async function readCheckNames(owner: string, repo: string, sha: string, opts: ListReadOpts): Promise<CheckNamesRead> {
+  const base = repoPath(owner, repo);
+  if (!base || !SHA.test(sha)) return { kind: "error", code: "github_check_names_refused" };
+  const r = await getCapped(`${base}/commits/${sha}/check-runs?filter=latest&per_page=100`, "check_names", opts);
+  if (r.kind === "too_big") return { kind: "error", code: "github_check_names_failed:size" };
+  if (r.kind !== "ok") return r;
+  const b = (r.body ?? {}) as { total_count?: unknown; check_runs?: Array<{ name?: unknown; status?: unknown; conclusion?: unknown } | null> };
+  const runs = Array.isArray(b.check_runs) ? b.check_runs : [];
+  const failed = namesOf(runs.filter((run) => run?.status === "completed" && (run.conclusion === "failure" || run.conclusion === "timed_out")).map((run) => run!.name));
+  const total = typeof b.total_count === "number" && b.total_count >= runs.length ? b.total_count : runs.length;
+  return { kind: "ok", failed, total, belowReserve: belowReserve(r.res, opts.reserve), slowDownUntil: lowRateUntil(r.res, (opts.now ?? Date.now)()) };
+}
+
+/**
+ * A commit's combined status (GET .../commits/{sha}/status, the first 100): whether the repository
+ * uses commit statuses at all, and the contexts whose state is failure or error. Only the context
+ * names leave, one line and capped: never a description or a target URL.
+ */
+export async function readStatusContexts(owner: string, repo: string, sha: string, opts: ListReadOpts): Promise<StatusContextsRead> {
+  const base = repoPath(owner, repo);
+  if (!base || !SHA.test(sha)) return { kind: "error", code: "github_status_refused" };
+  const r = await getCapped(`${base}/commits/${sha}/status?per_page=100`, "status", opts);
+  if (r.kind === "too_big") return { kind: "error", code: "github_status_failed:size" };
+  if (r.kind !== "ok") return r;
+  const b = (r.body ?? {}) as { total_count?: unknown; statuses?: Array<{ context?: unknown; state?: unknown } | null> };
+  const statuses = Array.isArray(b.statuses) ? b.statuses : [];
+  const uses = typeof b.total_count === "number" && b.total_count > 0;
+  const failed = uses ? namesOf(statuses.filter((s) => s?.state === "failure" || s?.state === "error").map((s) => s!.context)) : [];
+  return { kind: "ok", uses, failed, belowReserve: belowReserve(r.res, opts.reserve), slowDownUntil: lowRateUntil(r.res, (opts.now ?? Date.now)()) };
 }

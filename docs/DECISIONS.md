@@ -39,7 +39,9 @@ went to lists (#335), so this is 0042.
    `loop_lane/retro` with one user id. Every run checks the brand, its Work home, the owner and the
    operator again; any failure clears the home with why and writes nothing. Setting, changing or
    losing the home clears `pending`, `lastWeek`, Run it now and the tries, and last week's entry is
-   read by its id, so nothing carries from one home to the next. Taking an organisation id up again
+   read by its id, so nothing carries from one home to the next. A move to another brand of the same
+   organisation keeps `lastWeek`, and the week's entry and the 8 before it are read by id in every
+   region, so a week is written once wherever the home moved. Taking an organisation id up again
    clears a home that names it.
 4. **Seven sources, each soft:** counts across brands (the Loops section's reader, never
    `fleet_cells` directly), the home organisation's Work, its delivery line, the retro's own cards
@@ -67,7 +69,10 @@ went to lists (#335), so this is 0042.
    `stamps_lost`, `lane_behind`) and the repo (`checks_failing`, one check failing on 3 or more
    merges in 2 weeks, whose card climbs from a note to an AGENTS.md line to a test). At most one per
    family, 3 a week and 3 open at once; everything else is a line. A signal open, added and not yet
-   checked, or dismissed for any reason but Not now is listed, not suggested, while it holds.
+   checked, or dismissed for any reason but Not now is listed, not suggested, while it holds; a
+   key's rounds are read from the store by id, not only from the outcomes the entries carry. A Worse
+   read on a task from the retro's own follow up of a Worse read is listed, never suggested. The
+   failing check's ladder counts the times it fired, not the entries: one burst fills two weeks.
 8. **Resting, with cell refs.** A kind dismissed or left to expire more than half the time over 4
    weeks rests 4 weeks, and wakes when its number reaches the larger of twice its number when the
    rest began and the signal's own firing line. A rest of a count across brands keeps the cells it
@@ -78,11 +83,15 @@ went to lists (#335), so this is 0042.
    paths. `retroTask` in `task.ts` builds everything a card can put on a task, and its input type has
    no field for a count across brands; `noFleetNumbers` checks the result for the signal's own raw
    counts, and a card that fails becomes a line. Under 10 organisations a card names neither the
-   kind nor the plan. Only task, log and pull request refs reach the task. The retro never adds or
-   changes a task, drafts a decision or opens a pull request.
+   kind nor the plan. Only task, log and pull request refs reach the task. A card keeps the
+   organisation it was made for, and Review and Add show it only there, so a brand that moves
+   organisation takes no card along. The retro never adds or changes a task, drafts a decision or
+   opens a pull request.
 10. **Follow ups count from On for users.** Every reading starts at Work's own `lookStart`, as
-    Work's check does, using only closed weeks from that day, for 26 weeks; a task below On for
-    users says so and gives no reading. A `checks_failing` task counts merges from its own pull
+    Work's check does, using only closed weeks from that day, for 26 weeks, which the entry's
+    `following` list of card ids carries past its 36 newest outcomes; a task below On for users
+    says so and gives no reading, and with the counts across brands off or unread a follow up of
+    one says so and gives none either. A `checks_failing` task counts merges from its own pull
     request's merge, through the verdict's `compare` at its looks with a band of 0.05.
 11. **Operators only, and nothing under 10 leaves the Loops section.** The entry, the Review
     section, each card's evidence and the retro's reading on a task's check show only to the
@@ -95,8 +104,8 @@ went to lists (#335), so this is 0042.
 13. **The Log reads lean.** `listWorkLog` names its fields and leaves an entry's body out of every
     year long read (the Log, Carry over, `list_decisions` and the retro's own); only a read by id
     (the day shown, last week's entry, a task page, `get_retro`) loads it.
-14. **Vizzy reads it through `get_retro` only, in the home brand only, with no count across brands
-    of any size.** This narrows ADR-0020 decision 5 ("Vizzy is never an operator") for this one
+14. **Vizzy reads it through `get_retro` only, in the home brand only, in the organisation view
+    as the Log shows the entry, with no count across brands of any size.** This narrows ADR-0020 decision 5 ("Vizzy is never an operator") for this one
     read: the route reads the person's verified address by user id (`isLoopsOperatorUser`, through
     `liveAddressOf`; `LiveAccount` is unchanged, so a Work key's check never reads an address). Its
     own reader (`retroAgentView.ts`) says every line about counts across brands again from its key,

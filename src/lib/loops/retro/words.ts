@@ -255,7 +255,10 @@ export function readCaseWords(source: RetroSource, state: RetroRead["sources"][R
     if (state.state === "partial") return state.why === "tasks_cut" ? "Work was read in part: the week named more tasks than one run reads, so some are left out." : null;
     return "Work couldn't be read this week, so nothing is suggested.";
   }
-  if (source === "suggestions") return "Earlier suggestions couldn't all be read, so how the team took them is left out.";
+  if (source === "suggestions")
+    return state.why === "suggestions_cut"
+      ? "Task suggestions were read in part: more were made than one run reads, so their counts may be short."
+      : "Earlier suggestions couldn't all be read, so how the team took them is left out.";
   return null;
 }
 

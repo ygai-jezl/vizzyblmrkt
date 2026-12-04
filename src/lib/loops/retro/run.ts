@@ -647,7 +647,13 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     ...(checksRead.state === "read" || checksRead.state === "partial" ? checksRead.unanswered : []),
   ]);
   const suggestionsState: { state: RetroReadState; why?: string } =
-    actionsRead.state === "failed" || suggestionsRead.state === "failed" ? { state: "failed", why: "error" } : actionsRead.state === "partial" || suggestionsRead.state === "partial" ? { state: "partial" } : { state: "read" };
+    actionsRead.state === "failed" || suggestionsRead.state === "failed"
+      ? { state: "failed", why: "error" }
+      : actionsRead.state === "partial" || (suggestionsRead.state === "partial" && suggestionsRead.unanswered.length)
+        ? { state: "partial" }
+        : suggestionsRead.state === "partial"
+          ? { state: "partial", why: "suggestions_cut" }
+          : { state: "read" };
   const sources: Record<RetroSource, { state: RetroReadState; why?: string }> = {
     fleet: loopsOn ? (fleetWeeks ? { state: "read" } : { state: "failed", why: "error" }) : { state: "off", why: "loops_off" },
     // More tasks than a run reads: the Read line says Work was read in part.

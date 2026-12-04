@@ -163,6 +163,19 @@ describe("suggestions, the retro's own cards and Vizzy's week", () => {
     expect(r.state === "read" && r.value.map((a) => (a.proposal?.task as { title: string }).title)).toEqual(["Suggestion 2"]);
   });
 
+  it("reads at most its 200 suggestions in all, a share per brand and state, and says when a share came back full", async () => {
+    for (let n = 10; n < 80; n += 1) await suggest(n, `2026-11-18T09:${String(n % 60).padStart(2, "0")}:00.000Z`);
+    const brands = await readHomeBrands({ organisationId: ORG, brandId: LUMEN_US }, stores);
+    if (brands.state !== "read") throw new Error("brands");
+    // Two brands and three states: 33 each, so 198 at most are read, and Lumen's proposed share is full.
+    const r = await readTaskSuggestions(brands.value, "2026-11-15T00:00:00.000Z", (reg) => dbs[reg]);
+    expect(r.state).toBe("partial");
+    if (r.state !== "partial") return;
+    expect(r.value).toHaveLength(33);
+    expect(r.cut).toBe(1);
+    expect(r.unanswered).toEqual([]);
+  });
+
   it("reads the retro's own cards by id, a card gone as null", async () => {
     const { action } = await suggest(3, "2026-11-18T09:00:00.000Z");
     const gone = `aa_${"9".repeat(40)}` as AgentActionId;

@@ -167,24 +167,36 @@ export const brandContext = (b: Pick<HomeBrand, "id" | "region">): TenantContext
 /**
  * Task suggestions from Vizzy and coding agents (`work_task.suggest`) at the home organisation's
  * brands, made since `since`, through the agent_actions (tenantId, action, state, createdAt desc)
- * index: one read per brand and state, RETRO_READS.suggestions in all, newest first. A brand whose
- * read fails is left out and the read is in part.
+ * index: one read per brand and state, each its share of RETRO_READS.suggestions, so no more than
+ * that are read in all, newest first. A share that comes back full may have left some out, and a
+ * brand whose read fails is left out: either way the read is in part (`cut` counts the full shares).
  */
 export async function readTaskSuggestions(brands: readonly HomeBrand[], since: string, db?: (region: Region) => FirestoreLike): Promise<SoftRead<AgentAction[]>> {
   const out: AgentAction[] = [];
   const unanswered = new Set<Region>();
-  for (const b of brands) {
-    if (b.suspended) continue;
+  const live = brands.filter((b) => !b.suspended);
+  const share = Math.max(1, Math.floor(RETRO_READS.suggestions / Math.max(1, live.length * SUGGEST_STATES.length)));
+  let taken = 0;
+  let cut = 0;
+  for (const b of live) {
     for (const state of SUGGEST_STATES) {
+      // An organisation of more than 66 brands reads a share of 1 each, and stops at the cap.
+      if (taken >= RETRO_READS.suggestions) {
+        cut += 1;
+        continue;
+      }
       try {
-        out.push(...(await listRecentAgentActions(brandContext(b), { action: SUGGEST_ACTION, state, createdFrom: since, limit: RETRO_READS.suggestions, db: db?.(b.region) })));
+        const rows = await listRecentAgentActions(brandContext(b), { action: SUGGEST_ACTION, state, createdFrom: since, limit: share, db: db?.(b.region) });
+        taken += rows.length;
+        if (rows.length >= share) cut += 1;
+        out.push(...rows);
       } catch {
         unanswered.add(b.region);
       }
     }
   }
   out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-  return read(out.slice(0, RETRO_READS.suggestions), [...unanswered]);
+  return cut > 0 ? { state: "partial", value: out, unanswered: [...unanswered], cut } : read(out, [...unanswered]);
 }
 
 /** The retro's own cards by id, in the home brand: a card gone (erased) maps to null. */

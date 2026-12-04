@@ -1,7 +1,7 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
-import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
+import { isFieldsEnabled, isVizzyCompanyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { PERSON_ONLY_HEADERS, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS } from "@/lib/crm/paste/columns";
 import { isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { LINKEDIN_WORDS } from "@/lib/audience/linkedin";
@@ -10,6 +10,7 @@ import { PUBLIC_LIST, type PublicLink } from "@/lib/crm/paste/publicLists";
 import {
   budgetWords,
   COMPANY_REMOVE,
+  COMPANY_VIZZY_NOTE,
   createNewWords,
   existingFieldWords,
   fillsWords,
@@ -57,6 +58,7 @@ export default function PasteAListHelp({
   vizzyChatDays = vizzyChatExpiryDays(),
   lists = isListsEnabled(),
   pasteKeepAll = isPasteKeepAllActive(),
+  vizzyCompanies = isVizzyCompanyFieldsEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   return (
@@ -196,7 +198,11 @@ export default function PasteAListHelp({
           <H2 id="keep">Every column kept</H2>
           <P>
             With every column kept, the sheet shows <strong>{PASTE_KEEP_WORDS.whereTitle}</strong> before anyone is added: each
-            column, the field it goes to, its type, an example and whether Vizzy reads it. Every column gets a place. A value a
+            column, the field it goes to, its type, an example and whether Vizzy reads it.{" "}
+            {vizzyCompanies
+              ? "Vizzy reads a firm's fields by the same rules as a person's, and a firm column made a text field starts ticked Vizzy can read this field."
+              : `Beside a firm's fields it says "${COMPANY_VIZZY_NOTE}": Vizzy reads People fields only.`}{" "}
+            Every column gets a place. A value a
             field can&apos;t hold, a value past a field&apos;s 50 options, or a second column&apos;s value on a row where two columns of one
             field disagree is listed on the sheet and counted, never dropped without a word.
           </P>

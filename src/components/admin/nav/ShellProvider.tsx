@@ -39,6 +39,8 @@ interface Shell {
   vizzyFields: boolean;
   /** Vizzy also reads text fields an admin let it read (isVizzyTextFieldsEnabled(), from the server), for the How to drawer. */
   vizzyTextFields: boolean;
+  /** Vizzy reads Companies fields too (isVizzyCompanyFieldsEnabled(), from the server), for the How to drawer. */
+  vizzyCompanies: boolean;
   /** Vizzy fills in the New person form (isVizzyAddPersonEnabled(), from the server), for the How to drawer. */
   vizzyAddPerson: boolean;
   /** Views on People are on (isViewsEnabled(), from the server), for the How to drawer. */
@@ -164,6 +166,7 @@ export function ShellProvider({
   timeline = false,
   vizzyFields = false,
   vizzyTextFields = false,
+  vizzyCompanies = false,
   vizzyAddPerson = false,
   views = false,
   catalogHistory = false,
@@ -231,6 +234,8 @@ export function ShellProvider({
   vizzyFields?: boolean;
   /** Vizzy's text fields are on (isVizzyTextFieldsEnabled(), from the server): the How to drawer explains the opt-in. */
   vizzyTextFields?: boolean;
+  /** Vizzy reads Companies fields (isVizzyCompanyFieldsEnabled(), from the server): the How to drawer says so. */
+  vizzyCompanies?: boolean;
   /** Vizzy's New person drafts are on (isVizzyAddPersonEnabled(), from the server): the How to drawer shows their help. */
   vizzyAddPerson?: boolean;
   /** Views on People are on (isViewsEnabled(), from the server): the How to drawer shows their help. */
@@ -390,6 +395,7 @@ export function ShellProvider({
       timeline,
       vizzyFields,
       vizzyTextFields,
+      vizzyCompanies,
       vizzyAddPerson,
       views,
       catalogHistory,
@@ -431,7 +437,7 @@ export function ShellProvider({
       vizzyTrace,
       onCanvasSaved: journeyInContext || personInContext || raiseInContext ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyAddPerson, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

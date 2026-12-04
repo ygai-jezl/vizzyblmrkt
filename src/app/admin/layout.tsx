@@ -27,17 +27,7 @@ import { isEmailJourneyStyleEnabled, isEmailStyleEnabled } from "@/lib/email/fla
 import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled } from "@/lib/nav/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
-import {
-  canAddPeople,
-  isAddPersonEnabled,
-  isFieldFiltersEnabled,
-  isFieldsEnabled,
-  isTimelineEnabled,
-  isPersonInContextEnabled,
-  isVizzyAddPersonEnabled,
-  isVizzyFieldsEnabled,
-  isVizzyTextFieldsEnabled,
-} from "@/lib/audience/peopleFlags";
+import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
 import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
@@ -250,6 +240,7 @@ export default async function AdminLayout({
               timeline={isTimelineEnabled()}
               vizzyFields={isVizzyFieldsEnabled()}
               vizzyTextFields={isVizzyTextFieldsEnabled()}
+              vizzyCompanies={isVizzyCompanyFieldsEnabled()}
               vizzyAddPerson={isVizzyAddPersonEnabled()}
               views={isViewsEnabled()}
               catalogHistory={isCatalogHistoryEnabled()}

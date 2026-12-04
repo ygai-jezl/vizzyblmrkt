@@ -37,6 +37,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     timeline: shell?.timeline ?? false,
     vizzyFields: shell?.vizzyFields ?? false,
     vizzyTextFields: shell?.vizzyTextFields ?? false,
+    vizzyCompanies: shell?.vizzyCompanies ?? false,
     vizzyAddPerson: shell?.vizzyAddPerson ?? false,
     views: shell?.views ?? false,
     catalogHistory: shell?.catalogHistory ?? false,

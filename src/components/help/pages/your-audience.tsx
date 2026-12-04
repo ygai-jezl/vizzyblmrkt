@@ -1,15 +1,7 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
-import {
-  isAddPersonEnabled,
-  isFieldFiltersEnabled,
-  isFieldsEnabled,
-  isTimelineEnabled,
-  isVizzyAddPersonEnabled,
-  isVizzyFieldsEnabled,
-  isVizzyTextFieldsEnabled,
-} from "@/lib/audience/peopleFlags";
+import { isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { SUGGESTION_MESSAGES, SUGGESTION_NOTES } from "@/lib/audience/suggestionWords";
 import { TIMELINE_EMPTY } from "@/lib/audience/timelineWords";
 import { FIELD_MESSAGES, VIZZY_READS_HINT } from "@/components/admin/audience/fieldsApi";
@@ -34,7 +26,8 @@ import { fromVoiceChat, SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/
  * AUDIENCE_FIELD_FILTERS_ENABLED is too. Adding someone by hand shows while
  * AUDIENCE_ADD_PERSON_ENABLED is on, and the timeline while AUDIENCE_TIMELINE_ENABLED is. Vizzy
  * and their fields shows while AUDIENCE_VIZZY_FIELDS_ENABLED is on, with "Vizzy can read this field"
- * for text fields while AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED is too, and Vizzy filling in New person
+ * for text fields while AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED is too, Vizzy reading Companies fields
+ * while VIZZY_COMPANY_FIELDS_ENABLED is (`vizzyCompanies`), and Vizzy filling in New person
  * while AUDIENCE_VIZZY_ADD_PERSON_ENABLED is. In more than one launch shows while
  * LAUNCH_IDEAS_ENABLED is on. With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch
  * is called an idea, and the messages quoted are the ones the screens show then. Views on People
@@ -50,6 +43,7 @@ export default function YourAudienceHelp({
   timeline = isTimelineEnabled(),
   vizzyFields = isVizzyFieldsEnabled(),
   vizzyTextFields = isVizzyTextFieldsEnabled(),
+  vizzyCompanies = isVizzyCompanyFieldsEnabled(),
   vizzyAddPerson = isVizzyAddPersonEnabled(),
   ideas = isIdeasEnabled(),
   ideaWords = isIdeaWordsEnabled(),
@@ -63,6 +57,8 @@ export default function YourAudienceHelp({
   const w = ideaWord(ideaWords);
   // Text fields Vizzy may read need Vizzy's fields, which need fields.
   const vizzyText = fields && vizzyFields && vizzyTextFields;
+  // Companies fields Vizzy may read need Vizzy's fields too.
+  const vizzyFirms = fields && vizzyFields && vizzyCompanies;
   // Vizzy's New person drafts need New person.
   const vizzyAdds = addPerson && vizzyAddPerson;
   // Views need fields (CRM_VIEWS_ENABLED needs AUDIENCE_FIELDS_ENABLED).
@@ -412,7 +408,8 @@ export default function YourAudienceHelp({
           </P>
           {vizzyText ? (
             <P>
-              For a text field on People, such as a job title, an admin can tick <strong>Vizzy can read this field</strong> in{" "}
+              For a text field on People, such as a job title{vizzyFirms ? ", or on Companies, such as a firm's thesis" : ""}, an admin can tick{" "}
+              <strong>Vizzy can read this field</strong> in{" "}
               <strong>Add field</strong> or under <strong>Edit</strong>, so <Open href="/help/your-audience#vizzy">Vizzy</Open> reads
               it and can suggest values. It starts unticked, and beside it Data model says: &quot;{VIZZY_READS_HINT}&quot; The{" "}
               <strong>Vizzy reads</strong> column shows every field Vizzy can read. Bring back and restoring an older
@@ -515,6 +512,13 @@ export default function YourAudienceHelp({
               </li>
             )}
             <li>It works for anyone in People, including people who only joined {w.a} or were added by hand.</li>
+            {vizzyFirms ? (
+              <li>
+                Vizzy reads your Companies fields by the same rules. Ask about one company by its name or web address, or which
+                companies match, for example &quot;Which investors back Seed in Fintech?&quot; It says how many match and names up to 50.
+                It only reads them: it never changes a company, and never sees who works at one.
+              </li>
+            ) : null}
           </UL>
           <Steps>
             <li>Ask Vizzy, for example &quot;Suggest a status for them&quot;. It reads their fields and saves a suggestion.</li>

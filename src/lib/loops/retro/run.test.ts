@@ -171,6 +171,20 @@ describe("one run per week", () => {
     expect(doc.lastFailure).toBeUndefined();
   });
 
+  it("a card a cut off try wrote stays the week's suggestion even when its signal is gone on the retry", async () => {
+    tenant.failEntry = true;
+    expect(await run()).toMatchObject({ outcome: "failed" });
+    const id = retroActionId(LUMEN_US, `read_worse:${original.id}`, 0);
+    expect(w.us.raw("agent_actions", id)).toBeDefined();
+    // An hour on, the Worse read that gave the signal can't be read: the signal doesn't fire.
+    tenant.failEntry = false;
+    await w.us.collection(WORK_LOG).doc(`wl_${"a".repeat(24)}`).delete();
+    w.at("2026-11-24T15:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "written", week: WEEK, suggested: 1 });
+    expect(entryOf()!.retro!.suggested).toEqual([{ agentActionId: id, key: `read_worse:${original.id}`, title: (w.us.raw("agent_actions", id) as { proposal: { task: { title: string } } }).proposal.task.title }]);
+    expect(retroCards()).toHaveLength(1);
+  });
+
   it("a store that fails before the read counts as a try: it never throws, keeps why, and waits an hour", async () => {
     tenant.failBrandReads = 1;
     expect(await run()).toMatchObject({ outcome: "failed", week: WEEK, reason: "error" });

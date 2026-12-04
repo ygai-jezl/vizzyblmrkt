@@ -520,7 +520,12 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
       const signal = firing.find((s) => s.key === p.key) ?? all.find((s) => s.key === p.key);
       const round = roundForAction(home.brandId, p.key, p.actionId as AgentActionId);
       if (!signal || round === null) {
-        heldBack.add(p.key);
+        // A card a cut off try of this week wrote is this week's suggestion whatever this try reads:
+        // it waits in Review, so the entry names it, from the card's own title.
+        const made = pending ? actionOf.get(p.actionId as AgentActionId) : undefined;
+        const madeRetro = made ? (made.proposal as { retro?: { week?: unknown }; task?: { title?: unknown } } | null) : null;
+        if (madeRetro?.retro?.week === week && typeof madeRetro.task?.title === "string") suggested.push({ agentActionId: p.actionId, key: p.key, title: madeRetro.task.title });
+        else heldBack.add(p.key);
         continue;
       }
       const firedBefore = p.signal === "checks_failing" ? [...entries.values()].filter((e) => e.lines.some((l) => l.key === p.key && l.signal === "checks_failing")).length : undefined;

@@ -153,7 +153,7 @@ export function tookOutcomes(entry: Pick<RetroEntry, "week" | "outcomes">): Retr
 }
 
 /** How the cards of a kind went over the last 4 weeks, for a rest that began this week. */
-function restTallyOf(signal: string, outcomes: readonly RetroOutcomeRow[]): RestTally | null {
+export function restTallyOf(signal: string, outcomes: readonly RetroOutcomeRow[]): RestTally | null {
   const decided = outcomes.filter((o) => signalOfKey(o.key) === signal && o.outcome !== "open");
   if (!decided.length) return null;
   const dismissed: RestTally["dismissed"] = {};

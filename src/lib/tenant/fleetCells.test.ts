@@ -103,7 +103,9 @@ describe("reading fleet cells", () => {
 });
 
 describe("who reads counts across brands", () => {
-  it("is only the lane, the Loops section and Work's Used counts: never Vizzy's routes, API v2 or a brand's pages", () => {
+  // get_retro (src/app/api/agent/retro/route.ts) is the one agent path to the weekly retro: it reads the retro's
+  // entry, never fleet_cells, and gives Vizzy no count across brands. src/lib/work/retroAgent.test.ts pins that path.
+  it("is only the lane, the Loops section and Work's Used counts: no agent route, API v2 or brand page, get_retro included, which reads the retro's entry with no count across brands", () => {
     const readers = sourceFiles("src", ROOT).filter((file) => /from\s+["']@\/lib\/tenant\/fleetCells["']|from\s+["']\.\/fleetCells["']/.test(stripComments(readFileSync(join(ROOT, file), "utf8"))));
     const allowed = /^src\/(?:lib\/loops\/|app\/admin\/account\/loops\/|lib\/work\/)/;
     expect(readers.filter((f) => !allowed.test(f))).toEqual([]);

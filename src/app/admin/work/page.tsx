@@ -34,6 +34,9 @@ export const dynamic = "force-dynamic";
  *
  * With WORK_ADD_TOAST_ENABLED, quick add says a task was added in a toast and keeps its box open
  * with focus in it; off, it shows its Added line under the box.
+ *
+ * With Work's delivery line on (WORK_DELIVERY_ENABLED), each pull request chip says where it is,
+ * and owners and admins see one line when GitHub won't let Work read the list's pull requests.
  */
 export default async function WorkPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (!isWorkEnabled()) notFound();
@@ -73,6 +76,7 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
       {s.regionsDown.length ? <WorkNote tone="warn">{regionsDownText(s.regionsDown)}</WorkNote> : null}
       {s.regionsFull.length ? <WorkNote tone="warn">{regionsFullText(s.regionsFull)}</WorkNote> : null}
       {s.unreadable ? <WorkNote tone="warn">{unreadableText(s.unreadable)}</WorkNote> : null}
+      {s.deliveryAccess ? <WorkNote tone="warn">{s.deliveryAccess}</WorkNote> : null}
       {s.empty ? (
         <EmptyWork name={name} multiBrand={s.multiBrand} canImport={s.canImport} workVizzy={s.workVizzy} brands={s.brands} wholeBusiness={s.view === "organisation" && !s.oneBrand} />
       ) : quick ? (

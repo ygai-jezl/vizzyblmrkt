@@ -58,7 +58,7 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteEnabled, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
-import { isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 
 export const dynamic = "force-dynamic";
@@ -268,6 +268,7 @@ export default async function AdminLayout({
               workVizzy={isWorkVizzyEnabled()}
               workQuickEdit={isWorkQuickEditEnabled()}
               workKeys={isWorkKeysEnabled()}
+              workDelivery={isWorkDeliveryEnabled()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}

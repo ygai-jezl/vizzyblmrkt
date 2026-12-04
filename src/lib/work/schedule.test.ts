@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkAfterRead, checkOnDone, dayIn, lookAgain, morningOf, partOf, tomorrowMorning, zoneOf } from "./schedule";
+import { checkAfterRead, checkOnDone, dayIn, lookAgain, lookStart, morningOf, partOf, tomorrowMorning, zoneOf } from "./schedule";
 import type { Measure, WorkCheck } from "./types";
 
 const NOW = new Date("2026-11-20T15:00:00.000Z");
@@ -109,5 +109,23 @@ describe("look again", () => {
     expect(lookAgain(after, { by: "uid_nina", timeZone: "UTC", now: NOW })).toMatchObject({ kind: "date", taskId: null, at: "2026-11-21T08:00:00.000Z" });
     const m = checkOnDone(used14, NOW.toISOString(), "UTC", NOW)!;
     expect(lookAgain({ ...m, counted: { n: 3, from: "x", to: "y", at: "z" } }, { by: "uid_nina", timeZone: "UTC", now: NOW })).toMatchObject({ setBy: "measure", which: "first", counted: null });
+  });
+});
+
+describe("where a measure looks from (lookStart, ADR-0038)", () => {
+  const closedAt = "2026-11-20T10:00:00.000Z";
+  const line = (onForUsersAt: string | null, observed: boolean) => ({ prs: [], switches: [], onForUsersAt, onForUsersObserved: observed, offForUsersAt: null, forSomeBrands: false, step: null });
+
+  it("is nothing while the task is open, and Done with the delivery line off, whatever the line says", () => {
+    expect(lookStart({ closedAt: null, delivery: line("2026-11-25T00:00:00.000Z", true) }, { delivery: true })).toBeNull();
+    expect(lookStart({ closedAt, delivery: line("2026-11-25T00:00:00.000Z", true) }, { delivery: false })).toBe(closedAt);
+    expect(lookStart({ closedAt }, { delivery: true })).toBe(closedAt);
+  });
+
+  it("is the later of Done and On for users, only when On for users was seen happen", () => {
+    expect(lookStart({ closedAt, delivery: line("2026-11-25T00:00:00.000Z", true) }, { delivery: true })).toBe("2026-11-25T00:00:00.000Z");
+    expect(lookStart({ closedAt, delivery: line("2026-11-18T00:00:00.000Z", true) }, { delivery: true })).toBe(closedAt);
+    expect(lookStart({ closedAt, delivery: line("2026-11-25T00:00:00.000Z", false) }, { delivery: true })).toBe(closedAt);
+    expect(lookStart({ closedAt, delivery: line(null, true) }, { delivery: true })).toBe(closedAt);
   });
 });

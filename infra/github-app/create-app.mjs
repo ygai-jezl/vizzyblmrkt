@@ -16,8 +16,10 @@
  *
  * What happens:
  *  1. A one-off page on 127.0.0.1 opens GitHub's "create app" screen, pre-filled:
- *     Contents: read + Metadata: read ONLY, no webhook, your callback,
- *     "request user authorization during installation" on, installable by anyone.
+ *     Contents, Metadata, Pull requests, Checks and Commit statuses, each read
+ *     ONLY, no webhook, your callback, "request user authorization during
+ *     installation" on, installable by anyone. The last three are for Work's
+ *     delivery line (ADR-0038), whose token never reads code.
  *  2. You review it (you can edit the name) and click Create.
  *  3. GitHub returns a one-time code to this script, which exchanges it for the
  *     app's credentials and writes the PRIVATE KEY and CLIENT SECRET directly to
@@ -94,14 +96,17 @@ export function buildManifest({ name, origin, homepage, redirectUrl }) {
   return {
     name,
     url: homepage,
-    description: "Read-only access so YouGrow can learn how your product works. YouGrow never changes your code.",
+    description:
+      "Read-only access so YouGrow can learn how your product works and follow your pull requests and their checks. YouGrow never changes your code.",
     public: true,
     redirect_url: redirectUrl,
     callback_urls: [`${origin}/api/admin/integrations/github/callback`],
     request_oauth_on_install: true,
     setup_on_update: true,
     hook_attributes: { url: `${origin}/api/github/unused-webhook`, active: false },
-    default_permissions: { contents: "read", metadata: "read" },
+    // Every one read only. An App made before pull_requests, checks and statuses were added gets
+    // them by hand on GitHub (docs/self-host.md); this reaches new Apps only.
+    default_permissions: { contents: "read", metadata: "read", pull_requests: "read", checks: "read", statuses: "read" },
     default_events: [],
   };
 }

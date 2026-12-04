@@ -14,7 +14,7 @@ import { usedAcrossBrands, USED_WEEKS_MAX, type UsedAsk } from "@/lib/loops/used
 import type { ResourceId } from "@/lib/plans/resources";
 import type { Region } from "@/lib/types/tenant";
 import { EVENT_TTL_MS } from "@/lib/connect/ingest";
-import { partOf } from "./schedule";
+import { lookStart, partOf } from "./schedule";
 import { purposeResource } from "./words";
 import type { WorkBrand, WorkDeps } from "./scope";
 import { SET_BY_MEASURE, type Counted, type CountedWeeks, type WorkTask } from "./types";
@@ -214,20 +214,23 @@ export async function purposeCount(purpose: string, months: readonly string[], d
 
 /**
  * What a due measure's check counted, to keep on it, or null when the measure has no number Work
- * can count (or the meter is off). From closedAt (or when the check was set) to the check's time,
- * or now when earlier. A product event's count reads only the events still kept when it runs (each
+ * can count (or the meter is off). From where the measure looks from (lookStart: closedAt, or with
+ * the delivery line on the later of closedAt and On for users), or when the check was set, to the
+ * check's time, or now when earlier. The caller reads the delivery switch. A product event's count reads only the events still kept when it runs (each
  * goes 90 days after it arrives), and it runs when the check first shows, which may be well after
  * it fell due: `backTo` says where it starts when that is after `from`, and `gone` says none of the
  * time is left to count. With LOOPS_ENABLED on, a purpose, a type or a LOOPS kind is counted from
  * the loops' weekly counts over the same time (loopsCountForCheck); with it off, a purpose walks
  * every brand's meter as Work v1 did (purposeCount).
  */
-export async function countForCheck(task: WorkTask, brand: WorkBrand | undefined, deps: WorkDeps, now: Date): Promise<Counted | null> {
+export async function countForCheck(task: WorkTask, brand: WorkBrand | undefined, deps: WorkDeps, now: Date, opts: { delivery?: boolean } = {}): Promise<Counted | null> {
   const check = task.check;
   const part = partOf(task.measure, check?.which ?? null);
   if (!check || check.at === null || !part || part.kind !== "used") return null;
-  const from = task.closedAt ?? check.setAt;
   const to = new Date(Math.min(Date.parse(check.at), now.getTime())).toISOString();
+  // A check that fell due before the code went On for users kept its time: it counts from Done.
+  const start = lookStart(task, { delivery: opts.delivery === true });
+  const from = (start !== null && start <= to ? start : task.closedAt) ?? check.setAt;
   const at = now.toISOString();
   const c = part.counts;
   if ("productEvent" in c) {

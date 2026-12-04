@@ -3,8 +3,20 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warnin
 import type { ReactNode } from "react";
 import { isConnectorRevokeEnabled, isConnectorRevokeXEnabled, isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
 import { isConnectorsScreenEnabled } from "@/lib/connectors/flags";
+import type { HelpBodyProps } from "@/lib/help/pages";
+import { isWorkDeliveryEnabled } from "@/lib/work/flags";
+import { DELIVERY_WORDS, permissionLine } from "@/lib/work/delivery/words";
 
-export default function ConnectedAccountsHelp() {
+/** The GitHub row's line while an install hasn't accepted the delivery reads, for a made-up account. */
+const PERMISSION_EXAMPLE = permissionLine("acme");
+
+/**
+ * /help/connected-accounts. With Work's delivery line on (WORK_DELIVERY_ENABLED, ADR-0038, a server
+ * switch the How to drawer passes as `workDelivery`), #github says the YouGrow app also reads pull
+ * requests, checks and commit statuses for Work, how an owner accepts them on GitHub, and what the
+ * GitHub row on Settings › Connections then says, quoting its lines.
+ */
+export default function ConnectedAccountsHelp({ workDelivery = isWorkDeliveryEnabled() }: HelpBodyProps = {}) {
   // Connecting GitHub authorises first and offers Which GitHub account? (GITHUB_APP_LINK_ENABLED).
   const linking = isGitHubAppLinkEnabled();
   const linkMessages: Array<[string, ReactNode]> = linking
@@ -159,6 +171,33 @@ export default function ConnectedAccountsHelp() {
           GitHub is gone from YouGrow at once.
         </P>
       ) : null}
+      {workDelivery ? (
+        <>
+          <P>
+            The YouGrow app also asks GitHub for three more reads: pull requests, checks and commit statuses. They are read
+            only, and only Work&apos;s delivery line uses them, to show where a task&apos;s pull request is (
+            <Open href="/help/work#delivery">Delivery</Open>). Knowledge and Learn from repo keep working without them.
+          </P>
+          <Steps>
+            <li>
+              When the app first asks, GitHub asks an owner of each account or organisation it&apos;s installed on to accept.
+              Until one does, the GitHub row says &quot;{PERMISSION_EXAMPLE}&quot;
+            </li>
+            <li>
+              An admin presses <strong>{DELIVERY_WORDS.reviewOnGitHub}</strong> on that row. It opens the install&apos;s page on
+              GitHub, where an owner reviews the new permissions and accepts them.
+            </li>
+            <li>
+              Once accepted, the row says &quot;{DELIVERY_WORDS.accepted}&quot; Work reads them within a day, or at once when
+              someone presses Check now on a task.
+            </li>
+          </Steps>
+          <P>
+            If the YouGrow app itself doesn&apos;t ask for them yet, the row says &quot;{DELIVERY_WORDS.appMissing}&quot; Whoever
+            runs your copy of YouGrow adds them to its GitHub App.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="check">Check it worked</H2>
       <Checks>
@@ -237,6 +276,18 @@ export default function ConnectedAccountsHelp() {
             "This older connection can also write to your repos.",
             "An admin presses Switch now to move to the read-only YouGrow app.",
           ],
+          ...(workDelivery
+            ? ([
+                ...[PERMISSION_EXAMPLE, permissionLine(null)].map((line): [string, ReactNode] => [
+                  line,
+                  "An owner of that GitHub account or organisation accepts the new read permissions on GitHub. An admin presses Review on GitHub on the GitHub row to open the page.",
+                ]),
+                [
+                  DELIVERY_WORDS.appMissing,
+                  "Whoever runs your copy of YouGrow adds Pull requests, Checks and Commit statuses, each Read-only, to its GitHub App on GitHub.",
+                ],
+              ] as Array<[string, ReactNode]>)
+            : []),
           [
             "This connection needs reconnecting.",
             "The service no longer accepts YouGrow's access, or an older GitLab connection needs renewing. An admin presses Reconnect next to it. Chosen repos stay chosen.",

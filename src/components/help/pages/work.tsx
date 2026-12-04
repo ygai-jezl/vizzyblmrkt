@@ -1,19 +1,22 @@
+import type { ReactNode } from "react";
 import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { planLinkStates } from "@/lib/work/buildGate";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { copyForAgentLine, planRowWords } from "@/lib/work/taskAgents";
 import { DRAFT_COPY } from "@/lib/work/draft";
-import { carriedLine, carryOverLabel, DRAFT_KEPT_WORD, DRAFT_OUTCOME_WORD, IMPORT_COLUMNS, MEASURE_KIND_HINT, WORK_COPY } from "@/lib/work/screenWords";
+import { carriedLine, carryOverLabel, changeWords, DRAFT_KEPT_WORD, DRAFT_OUTCOME_WORD, IMPORT_COLUMNS, lookWords, MEASURE_KIND_HINT, WORK_COPY } from "@/lib/work/screenWords";
 import { COMPANY_STAGES } from "@/lib/work/stages";
 import { alreadyAddedLine, DECLINE_WHY_CHOICES } from "@/lib/work/suggestion";
 import { WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { CARRIED_NOTE, countedLine, IMAGES_OFF_LINE, LOOPS_COUNT_NOTE, OPERATOR_COUNT_LINE, WORK_MESSAGES } from "@/lib/work/words";
+import { checksWords, DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
+import { copyLine, DELIVERY_WORDS, permissionLine, slowDownLine, stampLine } from "@/lib/work/delivery/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -30,7 +33,10 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * (ADR-0031), in the Log's own words. With Work keys on
  * (WORK_KEYS_ENABLED, passed the same way as `workKeys`), #agents says what Work shows a team whose
  * coding agents work its tasks, the Log says sessions in flight show by themselves, and the
- * messages add the ones a coding agent's plans and the tick can bring.
+ * messages add the ones a coding agent's plans and the tick can bring. With Work's delivery line on
+ * (WORK_DELIVERY_ENABLED, passed as `workDelivery`, ADR-0038), #delivery says where a task's pull
+ * requests are and what each step reads, the links and the measure point there, and the messages add
+ * every line Delivery, the list and Check now can show, quoted from src/lib/work/delivery/words.ts.
  */
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -66,6 +72,21 @@ const PLAN_ROW = planRowWords(
   { me: "uid_nina", names: {}, keys: { [KEY]: { app: "claude_code", userId: "uid_nina" } }, timeZone: "Europe/London", kept: { lines: 38, prior: null, title: null, href: null }, buildsSoftware: true },
 ).line;
 
+/**
+ * The delivery line's words for made-up examples (ADR-0038): Lumen's pull request 118 in its copy's
+ * own repo, acme/yougrow, and task 76. Each is built as the screens build it.
+ */
+const R = DELIVERY_RUNG_WORDS;
+const DELIVERY_CHIP = `PR 118 · ${R.in_review}`;
+const DELIVERY_CHECKS = checksWords({ state: "running", passed: 3, failed: 0, running: 2, total: 5 });
+const DELIVERY_COPY_LINE = copyLine({ repo: "acme/yougrow", commit: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d", branch: "main", from: "git" });
+const LOOK_FROM_USERS = lookWords({ days: 14 }, "on_for_users");
+const LOOK_FROM_HERE = lookWords({ days: 14 }, "on_here");
+const MOVED_CHECK = changeWords("check", null, { at: "2026-12-09T08:00:00.000Z" }, { tool: "delivery_lane", timeZone: "Europe/London" });
+const PERMISSION_LINE = permissionLine("acme");
+const STAMP_LINE = stampLine(76);
+const SLOW_DOWN_LINE = slowDownLine("14:20");
+
 /** What it says when Work can't count the number, for a made-up plant shop. */
 const CANT_COUNT = countedLine({
   part: { kind: "moves", meaning: "conversions", direction: "up", word: "Orders", look: { days: 30 } },
@@ -81,6 +102,7 @@ export default function WorkHelp({
   workQuickEdit = isWorkQuickEditEnabled(),
   workKeys = isWorkKeysEnabled(),
   agentRecord = isAgentRecordEnabled(),
+  workDelivery = isWorkDeliveryEnabled(),
 }: HelpBodyProps = {}) {
   const word = ideaWord(ideaWords);
   const reasons = DECLINE_WHY_CHOICES.map((r) => r.label);
@@ -104,6 +126,12 @@ export default function WorkHelp({
               For a count of how much something is used: your product connected, sending its events (
               <Open href="/help/connect-your-product">Connect your product</Open>)
             </li>
+            {workDelivery ? (
+              <li>
+                To see where a pull request is: GitHub connected with the read only GitHub App, which reads pull requests, checks
+                and commit statuses
+              </li>
+            ) : null}
           </>
         }
         unlocks={
@@ -112,6 +140,7 @@ export default function WorkHelp({
             <li>A log of each day that carries your workstreams over until they&apos;re done</li>
             <li>Checks in Review on the day they fall due, asking if a task worked</li>
             {workVizzy ? <li>Tasks Vizzy suggests from your log, your numbers and your stage, waiting in Review</li> : null}
+            {workDelivery ? <li>Where each pull request is, from review to your users, and measures that count from then</li> : null}
           </>
         }
       />
@@ -284,6 +313,12 @@ export default function WorkHelp({
         <li>
           <strong>Pull request</strong>: a repo your brand selected, or one its GitHub App install covered when an admin
           linked it, and the pull request&apos;s number. On a whole business task, a repo any of your brands has.
+          {workDelivery ? (
+            <>
+              {" "}
+              The task then shows where its code is, from review to your users (<Open href="/help/work#delivery">Delivery</Open>).
+            </>
+          ) : null}
         </li>
         <li>
           <strong>Switch</strong>: the switch&apos;s name as the code reads it, in capitals, digits and underscores. Or{" "}
@@ -377,6 +412,13 @@ export default function WorkHelp({
           Set a measure on a task that is done already, and its check is set as Done would have set it, or for today if that
           day has passed. Change the days on a check still to come, and the check moves with them.
         </li>
+        {workDelivery ? (
+          <li>
+            On a task whose pull request is in this copy&apos;s own repo, the days count from the later of Done and On for users,
+            the day people could use the change, so the task&apos;s page says &quot;{LOOK_FROM_USERS}&quot; (
+            <Open href="/help/work#delivery">Delivery</Open>).
+          </li>
+        ) : null}
       </UL>
       <Steps>
         <li>
@@ -684,12 +726,183 @@ export default function WorkHelp({
         </>
       ) : null}
 
+      {workDelivery ? (
+        <>
+          <H2 id="delivery">Delivery</H2>
+          <P>
+            A task that links a GitHub pull request shows <strong>{DELIVERY_WORDS.title}</strong> on its page, and when you open
+            its row on the list: where its code is, from the plan to your users. Each step comes from evidence, read on GitHub
+            and in this copy of YouGrow. On the list, each pull request&apos;s chip says where it is, such as {DELIVERY_CHIP}.
+          </P>
+          <UL>
+            <li>
+              <strong>{R.planned}</strong>: someone approved the task&apos;s plan (<Open href="/help/work#decisions">Approve the plan</Open>).
+              It says {DELIVERY_WORDS.planAsked} while a plan waits, and {DELIVERY_WORDS.noPlan} when there is none.
+            </li>
+            <li>
+              <strong>{R.building}</strong>: the pull request is a draft on GitHub.
+            </li>
+            <li>
+              <strong>{R.in_review}</strong>: it is open for review. Its checks show as they run, such as &quot;{DELIVERY_CHECKS}&quot;
+            </li>
+            <li>
+              <strong>{R.merged}</strong>: it is merged, with the day. Work reads the checks on the merge until they finish, for up
+              to a day.
+            </li>
+            <li>
+              <strong>{R.in_this_copy}</strong>: this copy of YouGrow runs code that has the merge. This copy is the YouGrow
+              you&apos;re signed in to: a team that runs a test copy and a live copy, each with its own database, sees each
+              copy&apos;s own line. Until then it says {DELIVERY_WORDS.notYet}.
+            </li>
+            <li>
+              <strong>{R.on_for_users}</strong>: the code is here, and every switch the task names under Connected to is a real
+              switch in this copy and is on. A task with <strong>No switch</strong>, or no switch link at all, is On for users
+              once the code is here.
+            </li>
+            <li>
+              <strong>{R.measured}</strong>: someone answered the measure&apos;s check (<Open href="/help/work#measure">Did it work?</Open>).
+              It says {DELIVERY_WORDS.noMeasure} on a task without one.
+            </li>
+          </UL>
+          <P>
+            A GitLab merge request stays a link: Work follows GitHub pull requests only. With several pull requests, the task is
+            as far along as the one furthest behind, and one closed without merging is left out until it&apos;s reopened on
+            GitHub.
+          </P>
+
+          <H3>This copy&apos;s own repo</H3>
+          <P>
+            A copy follows only its own repo into itself: the one whoever runs your copy names in <code>LOOPS_SOURCE_REPO</code>,
+            or else the repo it was built from. A pull request in any other repo, such as your product&apos;s own, ends at
+            Merged, because this copy doesn&apos;t run that code. On a task whose pull request is in this copy&apos;s own repo,
+            and that your brand&apos;s GitHub App has read, owners and admins see under the line which repo and commit this
+            copy runs, such as &quot;{DELIVERY_COPY_LINE}&quot; When a pull request in the repo your copy runs says
+            &quot;{DELIVERY_WORDS.otherRepo}&quot;, this copy counts another repo as its own: whoever runs it sets{" "}
+            <code>LOOPS_SOURCE_REPO</code>.
+          </P>
+          <P>
+            Work knows a merge is here by asking GitHub to compare it with the commit this copy runs. Work never asks GitHub for
+            code access, and GitHub compares commits without it only in a public repo, so a private repo&apos;s line stops at
+            Merged and says so. To move a change from a test copy to a live copy, merge or fast forward. Never squash or cherry
+            pick: those make new commits, so the line never shows In this copy.
+          </P>
+
+          <H3>Switches</H3>
+          <P>
+            Under <strong>{DELIVERY_WORDS.switchesTitle}</strong>, each switch the task names shows how this copy reads it:
+          </P>
+          <UL>
+            <li>
+              <strong>{DELIVERY_WORDS.onHere}</strong>: on for every brand.
+            </li>
+            <li>
+              <strong>{DELIVERY_WORDS.onForSome}</strong>: on, but the feature is kept for some brands, such as those granted it
+              or on a plan that has it. The line then says On for users, for brands that have it, and the measure says &quot;
+              {LOOK_FROM_HERE}&quot;.
+            </li>
+            <li>
+              <strong>{DELIVERY_WORDS.offHere}</strong>: off in this copy.
+            </li>
+            <li>
+              <strong>{DELIVERY_WORDS.notYet}</strong>: no switch has that name here yet. It may come with the code.
+            </li>
+            <li>
+              <strong>{DELIVERY_WORDS.notASwitch}</strong> The code is here, and still no switch has that name.
+            </li>
+          </UL>
+
+          <H3>When GitHub won&apos;t answer</H3>
+          <P>
+            Work reads GitHub through your brand&apos;s read only GitHub App (
+            <Open href="/help/connected-accounts#github">Connect GitHub or GitLab</Open>). When it can&apos;t read a pull
+            request, Building, In review and Merged wait. Members see &quot;{DELIVERY_WORDS.waitingForGitHub}&quot; Owners and
+            admins see why, and for the first two the list shows them one line too:
+          </P>
+          <UL>
+            <li>
+              The app itself doesn&apos;t ask for the reads: &quot;{DELIVERY_WORDS.appMissing}&quot; Whoever runs your copy of
+              YouGrow adds them to its GitHub App.
+            </li>
+            <li>
+              The install hasn&apos;t accepted them: &quot;{PERMISSION_LINE}&quot; An owner of that GitHub account or organisation
+              accepts them on GitHub. <strong>{DELIVERY_WORDS.reviewOnGitHub}</strong>, next to GitHub in{" "}
+              <Open href="/admin/account/connections">Settings › Connections</Open>, opens the page.
+            </li>
+            <li>
+              The repo isn&apos;t on the install: &quot;{DELIVERY_WORDS.notInstalled}&quot;
+            </li>
+          </UL>
+          <P>
+            A read that fails for one of these is tried again after a day. Once it&apos;s fixed, press{" "}
+            <strong>{DELIVERY_WORDS.checkNow}</strong> to see the line straight away.
+          </P>
+          <P>
+            When GitHub can&apos;t find a pull request, the line says &quot;{DELIVERY_WORDS.notFound}&quot; Work looks for it
+            once a day for 30 days, then stops and clears its title. Fix the link on the task, or press{" "}
+            <strong>{DELIVERY_WORDS.checkNow}</strong> once GitHub can find it again.
+          </P>
+
+          <H3>Check now</H3>
+          <P>
+            Work reads open pull requests about every 10 minutes, and a merged one&apos;s checks until they finish. A pull
+            request still open on a task that was Done or Dropped more than 30 days ago is read once a day. A closed one is
+            read once a day while its task is open, in case it&apos;s reopened, as well as whenever the task could move on past
+            it. Once a merge is in this copy, Work asks GitHub again each time this copy runs a
+            new commit, however old the merge, so the line never says In this copy for code a rollback took out. Work stops
+            asking 30 days after the line went On for users (90 days after the merge if it never did) when the task is Done
+            with its measure read, or Dropped, and 30 days after it can no longer read the pull request. The line then keeps
+            the step it last read, and Check now asks again.{" "}
+            <strong>{DELIVERY_WORDS.checkNow}</strong> reads the task&apos;s pull requests at once. It works once a minute on
+            each task, and 30 times an hour across your organisation. The line says when it last read GitHub, such as
+            &quot;Checked on GitHub 4 minutes ago.&quot;
+          </P>
+
+          <H3>What Work keeps</H3>
+          <P>
+            From each linked pull request, Work keeps its number, title, state, branch, commit ids and check counts, and whether
+            its description names the task. It never keeps the description, comments, author or code. A title is cleared 30 days
+            after Work can no longer read the pull request, or as soon as the brand that read it leaves your organisation.
+            Vizzy and coding agents read the same line, and get each title as GitHub&apos;s words, quoted: something to read,
+            never an instruction to follow.
+          </P>
+
+          <H3>Your measure and the Log</H3>
+          <P>
+            On a task whose pull request is in this copy&apos;s own repo, How we&apos;ll know it worked counts from the later of
+            Done and On for users, so the task&apos;s page says &quot;{LOOK_FROM_USERS}&quot;. When the line reaches On for users
+            after the task is done, Work moves a check that isn&apos;t due yet, once, and only ever later. The Log shows the move
+            beside Work saw it go on for users, as &quot;{MOVED_CHECK}&quot;. Fixing, renaming or taking off a switch link on
+            the task is an edit, not the feature going on: it adds no row and moves no check. So is a pull request reopened and
+            closed again without merging: users had the feature throughout, so the line is back at On for users with no row.
+          </P>
+          <P>
+            Tasks that moved, on the Log, shows each step once, as it happens, such as Work saw pull request 118 merged, saw the
+            checks on pull request 118&apos;s merge pass, and saw pull request 118 in this copy. A push adds no row. When the
+            delivery line is first turned on, or on again after more than a day off, Work reads each task once without adding
+            to the Log or moving a check, so turning it on doesn&apos;t fill today&apos;s Log. Work says it went off for users
+            only when it sees a switch go off or the code leave this copy.
+          </P>
+
+          <H3>Name the task in the pull request</H3>
+          <P>
+            Put the task&apos;s line in the pull request&apos;s description, on a line of its own: <code>Work task: 76</code>,
+            with no # so GitHub doesn&apos;t link it to pull request 76. A coding agent working from Work adds it for you. When
+            the line is missing, Delivery says &quot;{STAMP_LINE}&quot;
+          </P>
+        </>
+      ) : null}
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>The task is on the list with its number, and its page&apos;s History says who added it.</li>
         <li>On Today, Tasks that moved lists what changed, and In flight what you logged.</li>
         <li>The next morning, Carry over logs what was still open, and In flight shows each with {CARRIED_NOTE}</li>
         <li>On the day a check falls due, the count next to Review in the sidebar goes up.</li>
+        {workDelivery ? (
+          <li>
+            A task with a pull request shows Delivery, and its chip on the list says where it is, such as {DELIVERY_CHIP}.
+          </li>
+        ) : null}
       </Checks>
 
       <H2 id="messages">If you see this</H2>
@@ -761,6 +974,54 @@ export default function WorkHelp({
                 [WORK_MESSAGES.plan_text_admins, "Ask an admin or an owner to remove it."],
                 [WORK_MESSAGES.plan_text_removed, "Nothing more to do: its text is gone."],
               ] as Array<[string, string]>)
+            : []),
+          ...(workDelivery
+            ? ([
+                [DELIVERY_WORDS.waitingForGitHub, "Ask an owner or admin of your brand. They see why on the task's page, and Delivery above says who fixes each."],
+                [DELIVERY_WORDS.notReadYet, "Nothing to do. Work reads it on its next run; press Check now to read it at once."],
+                [DELIVERY_WORDS.closed, "Nothing to do. A pull request closed without merging is left out of the task's line."],
+                [
+                  DELIVERY_WORDS.appMissing,
+                  "Whoever runs your copy of YouGrow adds Pull requests, Checks and Commit statuses, each Read-only, to its GitHub App on GitHub. An owner of each account it's installed on then accepts them.",
+                ],
+                ...[PERMISSION_LINE, permissionLine(null)].map((line): [string, ReactNode] => [
+                  line,
+                  <>
+                    An owner of that GitHub account or organisation accepts the new permissions on GitHub. An admin finds{" "}
+                    <strong>{DELIVERY_WORDS.reviewOnGitHub}</strong> next to GitHub in{" "}
+                    <Open href="/admin/account/connections">Settings › Connections</Open>. Then press Check now.
+                  </>,
+                ]),
+                [
+                  DELIVERY_WORDS.notInstalled,
+                  "An admin adds the repository with Add or remove repositories on GitHub, then presses Connect again next to GitHub in Settings › Connections.",
+                ],
+                [DELIVERY_WORDS.classic, "An admin presses Switch now next to GitHub in Settings › Connections, to move to the read only YouGrow app."],
+                [DELIVERY_WORDS.noApp, "An admin presses Install on GitHub (read-only) next to GitHub in Settings › Connections."],
+                [DELIVERY_WORDS.gitlab, "Nothing to do. Work reads GitHub pull requests only, and the link still opens the merge request."],
+                [DELIVERY_WORDS.notFound, "Fix the pull request's number or repository under Connected to."],
+                [DELIVERY_WORDS.error, "Nothing to do: Work tries again by itself. Press Check now to try sooner."],
+                [STAMP_LINE, "Edit the pull request's description on GitHub and add the line, so the pull request and the task point at each other."],
+                [DELIVERY_WORDS.commitUnknown, "Whoever runs your copy of YouGrow builds it from a git checkout, or writes a .build-commit file naming the commit before it builds."],
+                [DELIVERY_WORDS.commitNotOnGitHub, "This copy was built from a commit GitHub doesn't have, such as one never pushed. Push it, or build from a pushed commit."],
+                [DELIVERY_WORDS.noOwnRepo, "Whoever runs your copy of YouGrow sets LOOPS_SOURCE_REPO in its settings, such as acme/yougrow, and rolls it out."],
+                [
+                  DELIVERY_WORDS.compareOff,
+                  "Nothing is wrong. Work never asks GitHub for code access, and GitHub compares commits without it only in a public repository. Merged and the switch readings still show.",
+                ],
+                [
+                  DELIVERY_WORDS.otherRepo,
+                  "Nothing to do for your product's own repo: a line goes past Merged only for this copy's own repository. If it shows on a pull request in the repo your copy of YouGrow runs, whoever runs it sets LOOPS_SOURCE_REPO to that repo, such as acme/yougrow.",
+                ],
+                [DELIVERY_WORDS.notYet, "The merge or the switch isn't in this copy yet. The line moves on once this copy runs code that has it."],
+                [DELIVERY_WORDS.notASwitch, "The code is here, but no switch has that name. Fix the switch's name under Connected to."],
+                [SLOW_DOWN_LINE, "Nothing to do. Work waits until then, and so does Check now."],
+                [DELIVERY_WORDS.checksWaiting, "Someone with write access to the repository approves the waiting runs on the pull request on GitHub."],
+                [DELIVERY_WORDS.left, "This copy now runs code without the change, as after a rollback. The line shows In this copy again once it runs code that has it."],
+                [WORK_MESSAGES.delivery_too_soon, "Wait a minute, then press Check now again."],
+                [WORK_MESSAGES.delivery_org_busy, "Wait a while. Work keeps reading every open pull request on its own."],
+                [WORK_MESSAGES.delivery_slow_down, "Nothing to do. Work reads again once GitHub allows it."],
+              ] as Array<[string, ReactNode]>)
             : []),
         ]}
       />

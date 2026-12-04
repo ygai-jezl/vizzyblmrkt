@@ -1,7 +1,52 @@
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import type { NextConfig } from "next";
+
+type BuildValues = {
+  commit: string | null;
+  repo: string | null;
+  branch: string | null;
+  from: "file" | "git" | "none";
+  switches: string[];
+  gitPresent: boolean;
+};
+
+const NO_BUILD_VALUES = { BUILD_COMMIT: "", BUILD_REPO: "", BUILD_BRANCH: "", BUILD_FROM: "", BUILD_SWITCHES: "" };
+let buildLinePrinted = false;
+
+/**
+ * This build's commit, repo, branch and switch names for Work's delivery line (ADR-0038), baked
+ * in as BUILD_* and read on the server only (src/lib/work/delivery/copy.ts; a test keeps client
+ * code from reaching it). The helper is loaded with require inside try, never a static import, so a
+ * helper that can't load gives empty values and the config still loads. Under Vitest it is empty
+ * and runs no git. Prints one line a process when building for production, saying where the
+ * commit came from.
+ */
+function buildEnv(): Record<string, string> {
+  if (process.env.VITEST) return { ...NO_BUILD_VALUES };
+  try {
+    const helper = createRequire(join(process.cwd(), "package.json"))("./scripts/lib/build-values.mjs") as { buildValues: () => BuildValues };
+    const v = helper.buildValues();
+    if (!buildLinePrinted && process.env.NODE_ENV === "production") {
+      buildLinePrinted = true;
+      console.log(`[build] commit from ${v.from}, .git ${v.gitPresent ? "there" : "missing"}`);
+    }
+    return {
+      BUILD_COMMIT: v.commit ?? "",
+      BUILD_REPO: v.repo ?? "",
+      BUILD_BRANCH: v.branch ?? "",
+      BUILD_FROM: v.from,
+      BUILD_SWITCHES: v.switches.join(","),
+    };
+  } catch {
+    return { ...NO_BUILD_VALUES };
+  }
+}
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Build values, not settings: see buildEnv. Next inlines them into any bundle that reads them.
+  env: buildEnv(),
   experimental: {
     // Load each route when it is first asked for, not every route at start. Next 15 preloads
     // them all by default, which filled a 512 MiB instance within seconds of "Ready". Measured on

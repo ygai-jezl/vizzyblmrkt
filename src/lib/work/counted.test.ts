@@ -257,6 +257,21 @@ describe("what a due measure's check counts", () => {
     );
   });
 
+  it("with the delivery line on, counts from On for users when it came after Done; off, or at the baseline, from Done as before", async () => {
+    const us = new FakeFirestore();
+    seedEvents(us, 10, "2026-11-25T00:00:00.000Z");
+    const onAt = "2026-11-25T00:03:30.000Z";
+    const line = (observed: boolean) => ({ prs: [], switches: [], onForUsersAt: onAt, onForUsersObserved: observed, offForUsersAt: null, forSomeBrands: false, step: "on_for_users" as const });
+    const task = (observed: boolean) => aStoredTask({ status: "done", open: true, closedAt: "2026-11-20T10:00:00.000Z", measure: used, check, hasCheck: true, delivery: line(observed) });
+    const now = new Date("2026-12-05T00:00:00.000Z");
+    expect(await countForCheck(task(true), lumen, { regionDb: () => us }, now, { delivery: true })).toMatchObject({ n: 5, from: onAt });
+    expect(await countForCheck(task(true), lumen, { regionDb: () => us }, now)).toMatchObject({ n: 9, from: "2026-11-20T10:00:00.000Z" });
+    expect(await countForCheck(task(false), lumen, { regionDb: () => us }, now, { delivery: true })).toMatchObject({ n: 9, from: "2026-11-20T10:00:00.000Z" });
+    // A check that fell due before the code went On for users counts from Done.
+    const late = aStoredTask({ status: "done", open: true, closedAt: "2026-11-20T10:00:00.000Z", measure: used, check, hasCheck: true, delivery: { ...line(true), onForUsersAt: "2026-12-04T09:00:00.000Z" } });
+    expect(await countForCheck(late, lumen, { regionDb: () => us }, now, { delivery: true })).toMatchObject({ n: 9, from: "2026-11-20T10:00:00.000Z" });
+  });
+
   it("counts from closedAt, not from when the check was set: a then's check, or one Too soon to tell moved on", async () => {
     const us = new FakeFirestore();
     // 5 events after Done and before either check was set, 4 after.

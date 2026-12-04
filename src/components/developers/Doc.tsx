@@ -71,8 +71,8 @@ export function Fields({ rows, head = ["Field", "Type", "Notes"] }: { rows: Arra
           </tr>
         </thead>
         <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
-          {rows.map(([name, type, notes]) => (
-            <tr key={`${name} ${type}`} className="align-top">
+          {rows.map(([name, type, notes], i) => (
+            <tr key={`${i} ${name} ${type}`} className="align-top">
               <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{name}</td>
               <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-neutral-500">{type}</td>
               <td className="px-3 py-2 leading-6 text-neutral-700 dark:text-neutral-300">{notes}</td>

@@ -25,10 +25,12 @@ import { suggestAfterLook } from "./suggestRules";
  * How it went's scheduled side (STRATEGY_RESULTS_ENABLED). It rides the lifecycle tick (every 2
  * minutes, worker secret only) and runs about every 30 minutes, at a tick of its own: offset 4 of
  * 15, so it never adds to the competitors' scan (0), brand search (0, 5, 10), connected data's lane
- * (7) or the weekly check (11). From the 2nd of each month, each run adds up last month for no more
- * than 3 brands with an approved strategy that don't have it yet, the one waiting longest first,
- * within its budget. Every brand with the strategy gets it: no model call, and the connector reads
- * are the brand's own scheduled job. One brand's failure never stops the rest: it is tried again a
+ * (7) or the weekly check (11). Work's delivery lane runs every 5th tick at offset 4 (5@4), so every
+ * one of these ticks is also one of its runs (one in three of the lane's), each within its own
+ * budget. From the 2nd of each month, each run adds up last month for no more than 3 brands with an
+ * approved strategy that don't have it yet, the one waiting longest first, within its budget. Every
+ * brand with the strategy gets it: no model call, and the connector reads are the brand's own
+ * scheduled job. One brand's failure never stops the rest: it is tried again a
  * day later. A connected tool that can't be read holds the month back a day, twice at most; the
  * third look keeps it with that kind marked failed. A month is written once and never changed, on
  * the strategy record without moving its revision. A brand's look starts only with time left for

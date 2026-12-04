@@ -70,12 +70,13 @@ export const EVENT_KINDS = [
   // Work (ADR-0020), mapped from work_log rows by fromWorkLog, never stored as events: a task added
   // (with its origin's kind) or changed (with its value before and after), a log entry, a check
   // marked or read (with the measure's kind and the read), and a decision (saying when it approves a
-  // plan).
+  // plan), and a move on a task's delivery line (ADR-0038: its moment, before and after only).
   "work.task_added",
   "work.task_changed",
   "work.logged",
   "work.checked",
   "work.decided",
+  "work.delivered",
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
@@ -313,6 +314,9 @@ export function fromWorkLog(row: WorkLogRow): OntologyEvent {
           replaces: row.decision.replaces,
         },
       };
+    case "delivery":
+      // The moment and its values only: never the pull request's repo or title.
+      return { ...base, kind: "work.delivered", properties: { moment: row.moment, before: row.before, after: row.after } };
     default: {
       const unknown: never = row;
       throw new Error(`unknown_work_log_kind:${String((unknown as { kind?: unknown }).kind)}`);

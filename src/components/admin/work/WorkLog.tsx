@@ -39,6 +39,7 @@ import { timeOf } from "@/lib/work/words";
 import type { DraftedNote, LogScreen } from "@/lib/work/screens";
 import { DRAFT_COPY } from "@/lib/work/draft";
 import { carryOffer, type MovedTask } from "@/lib/work/day";
+import { deliveryRowWords } from "@/lib/work/delivery/view";
 import type { LogDraft } from "@/lib/work/logDrafts";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import type { InFlightSession, LogAgents } from "@/lib/work/taskAgents";
@@ -47,16 +48,22 @@ import { CheckActions } from "./CheckActions";
 
 /**
  * What moved on a task that day, in words: "Nina moved it from To do to In progress; you set the
- * check". The idea's brand, which changes with the idea, goes unsaid, as in History.
+ * check". The idea's brand, which changes with the idea, goes unsaid, as in History. A move on the
+ * delivery line (ADR-0038) names its pull request by number: "Work saw pull request 118 merged".
  */
 export function movedWords(
   m: MovedTask,
-  o: { me: string; names: Readonly<Record<string, string>>; brandName: (id: string) => string | undefined; ideaWords?: boolean; keys?: Readonly<Record<string, KeyWho>> },
+  o: { me: string; names: Readonly<Record<string, string>>; brandName: (id: string) => string | undefined; ideaWords?: boolean; keys?: Readonly<Record<string, KeyWho>>; timeZone?: string },
 ): string {
-  const rows = m.rows.filter((r) => r.kind === "check" || r.field !== "ideaBrandId");
+  const rows = m.rows.filter((r) => r.kind !== "change" || r.field !== "ideaBrandId");
   const shown = rows.slice(-3).map((r, i) => {
     const who = i === 0 ? whoWords(r.source.who, o.me, o.names, o.keys) : whoInline(r.source.who, o.me, o.names, o.keys);
-    const what = r.kind === "check" ? changeWords("check", null, r.check.read ?? r.check.action) : changeWords(r.field, r.before, r.after, { brandName: o.brandName, tool: r.source.tool, ideaWords: o.ideaWords });
+    const what =
+      r.kind === "check"
+        ? changeWords("check", null, r.check.read ?? r.check.action)
+        : r.kind === "delivery"
+          ? deliveryRowWords(r)
+          : changeWords(r.field, r.before, r.after, { brandName: o.brandName, tool: r.source.tool, ideaWords: o.ideaWords, timeZone: o.timeZone });
     return `${who} ${what}`;
   });
   const more = rows.length - shown.length;
@@ -332,7 +339,7 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
                         ) : (
                           <span className="font-medium text-neutral-500">{WORK_COPY.hiddenTask}</span>
                         )}
-                        <span className="block text-xs text-neutral-500">{movedWords(m, { me, names, brandName, ideaWords: screen.ideaWords, keys })}</span>
+                        <span className="block text-xs text-neutral-500">{movedWords(m, { me, names, brandName, ideaWords: screen.ideaWords, keys, timeZone: screen.day.timeZone })}</span>
                       </span>
                       <span className="shrink-0 text-xs tabular-nums text-neutral-500">{timeOf(m.at, tz)}</span>
                     </li>

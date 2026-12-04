@@ -23,6 +23,7 @@ import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { isBqAnonymiseDeletedEnabled } from "@/lib/analytics/flags";
+import { isWorkDeliveryEnabled } from "@/lib/work/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -85,6 +86,10 @@ export const dynamic = "force-dynamic";
  * own budget: a page of each granted brand's chats marked due, under its daily cap
  * (src/lib/voiceInsights/tick.ts).
  *
+ * Work's delivery lane (WORK_DELIVERY_ENABLED, ADR-0038) runs every 5th tick at offset 4 (5@4), within
+ * its own 15 second budget: the pull requests linked to Work tasks that are due, read through each
+ * brand's read only GitHub App, a few installations at once (src/lib/work/delivery/lane.ts).
+ *
  * Anonymising deleted rows in the BigQuery mirror (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036) runs in
  * two windows a day, 03:00 to 05:00 and 15:00 to 17:00 UTC, judged by when the tick started. It
  * starts with the tick, beside the journeys, because it only submits BigQuery jobs and waits for
@@ -137,6 +142,8 @@ const TRANSLATIONS_BUDGET_MS = 95_000;
 const VOICE_INSIGHTS_BUDGET_MS = 70_000;
 /** The BigQuery mirror's deleted rows (BQ_ANONYMISE_DELETED_ENABLED): waits for its jobs up to 100 s from the tick's start. */
 const BQ_ANONYMISE_BUDGET_MS = 100_000;
+/** Work's delivery lane (WORK_DELIVERY_ENABLED): every 5th tick at offset 4, at most 60 pull requests a run. */
+const DELIVERY_BUDGET_MS = 15_000;
 
 export async function POST(req: Request) {
   const started = Date.now();
@@ -162,8 +169,9 @@ export async function POST(req: Request) {
   const strategyMonth = isStrategyResultsEnabled();
   const voiceInsights = isVoiceInsightsEnabled();
   const bqAnonymise = isBqAnonymiseDeletedEnabled();
+  const delivery = isWorkDeliveryEnabled();
   const journeys = product || waitlist || people;
-  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise))) {
+  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise || delivery))) {
     return machine
       ? NextResponse.json({ ok: true, skipped: "lifecycle_disabled" })
       : NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -348,6 +356,21 @@ export async function POST(req: Request) {
             return null;
           })
         : Promise.resolve(null);
+      const deliveryRun = delivery
+        ? timedTickJob(
+            "delivery",
+            async () => {
+              const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + DELIVERY_BUDGET_MS);
+              const { runDeliveryLane } = await import("@/lib/work/delivery/lane");
+              return runDeliveryLane({ deadlineMs });
+            },
+            Date.now,
+            (r) => (r.skipped === "tick" ? "" : `prs=${r.prs} calls=${r.calls} notModified=${r.notModified} failed=${r.failedReads} open=${r.open}${r.skipped ? ` skipped=${r.skipped}` : ""}`),
+          ).catch((err: unknown) => {
+            console.warn(`[delivery] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+            return null;
+          })
+        : Promise.resolve(null);
       if (competitors) {
         // The checks, the article reads, the strategy check and the publishers run side by side, each within its own budget.
         const [checks, reads, strategy, publisherRun] = await Promise.all([
@@ -419,6 +442,7 @@ export async function POST(req: Request) {
       const strategyMonthResult = await strategyMonthRun;
       const voiceInsightsResult = await voiceInsightsRun;
       const bqAnonymiseResult = await bqAnonymiseRun;
+      const deliveryResult = await deliveryRun;
       return NextResponse.json({
         ok: true,
         mode: "all_tenants",
@@ -444,6 +468,9 @@ export async function POST(req: Request) {
         ...(translationsResult?.brands ? { translations: translationsResult } : {}),
         ...(strategyMonthResult?.brands ? { strategyMonth: strategyMonthResult } : {}),
         ...(voiceInsightsResult?.brands ? { voiceInsights: voiceInsightsResult } : {}),
+        ...(deliveryResult && !deliveryResult.skipped
+          ? { delivery: { regions: deliveryResult.regions, tasks: deliveryResult.tasks, prs: deliveryResult.prs, calls: deliveryResult.calls, failed: deliveryResult.failedReads, open: deliveryResult.open } }
+          : {}),
         ...(bqAnonymiseResult ? { bqAnonymise: { window: bqAnonymiseResult.window, docs: bqAnonymiseResult.docs, rows: bqAnonymiseResult.rows, left: bqAnonymiseResult.left } } : {}),
       });
     } finally {

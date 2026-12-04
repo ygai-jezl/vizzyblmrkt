@@ -5,7 +5,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import { refusingAggregates } from "@/lib/tenant/testing/refusingAggregates";
-import { countWorkLog, listWorkPlans } from "@/lib/tenant/work";
+import { countWorkLog, listDueWorkDeliveries, listWorkPlans } from "@/lib/tenant/work";
 import { countWorkSessionsOfKey, countWorkSessionsStarted, listUnlinkedWorkSessions, listWorkSessionNotes, listWorkSessionsOfKey, listWorkSessionsOfTask, sumWorkTranscriptBytes } from "@/lib/tenant/workSessions";
 import { countOpenAgentActions, listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { hasLiveWorkKeyIn } from "@/lib/tenant/workKeys";
@@ -130,14 +130,31 @@ describe("the exact Used count's index", () => {
  * measure.proposed, check.counted and decision.plan need no lines of their own.
  */
 const EXEMPT: Record<string, string[]> = {
-  work_tasks: ["description", "notes", "recent", "links", "typedLinks", "origin", "measure", "check"],
-  work_log: ["note", "links", "before", "after", "decision", "check"],
+  // The delivery line (ADR-0038) is a map nobody queries; its due time, deliveryNextAt, keeps its
+  // automatic index, which serves the lane's due list (a range and an order on that one field).
+  work_tasks: ["description", "notes", "recent", "links", "typedLinks", "origin", "measure", "check", "delivery"],
+  work_log: ["note", "links", "before", "after", "decision", "check", "detail"],
   // A plan version kept in Work runs to 100,000 characters, and nothing queries its words (K's Work slice).
   work_plans: ["text"],
   // A coding session's newest 50 commits, and a summary of up to 40,000 characters: nothing queries them.
   work_sessions: ["commits"],
   work_session_notes: ["text"],
 };
+
+/**
+ * The delivery lane's due list (ADR-0038) is a range and an order on deliveryNextAt alone, then
+ * document id order, which the field's automatic single field index serves: no composite index,
+ * and deliveryNextAt must never be exempt from automatic indexing.
+ */
+describe("the delivery lane's due list", () => {
+  it("reads by deliveryNextAt alone, a field that keeps its automatic index", async () => {
+    const ops: string[] = [];
+    await listDueWorkDeliveries("us", new Date("2026-11-20T09:00:00.000Z"), {}, { regionDb: () => shapeRecordingFirestore(new FakeFirestore(), ops) });
+    expect(ops).toEqual(["where deliveryNextAt <=", "orderBy deliveryNextAt", "orderBy __name__"]);
+    expect(FILE.fieldOverrides.some((o) => o.collectionGroup === "work_tasks" && o.fieldPath === "deliveryNextAt")).toBe(false);
+    expect(FILE.indexes.some((i) => i.collectionGroup === "work_tasks" && i.fields.some((f) => f.fieldPath === "deliveryNextAt"))).toBe(false);
+  });
+});
 
 describe("the values Work stores", () => {
   it.each(Object.entries(EXEMPT).flatMap(([c, fields]) => fields.map((f) => [`${c}.${f}`, c, f] as const)))("%s is exempt from automatic indexing", (_name, collection, field) => {

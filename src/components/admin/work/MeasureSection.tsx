@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, Lightbulb, Sparkles } from "lucide-re
 import { Button } from "@/components/admin/connect/ui";
 import { draftOfMeasure, measureInputOf, measureProblems, type MeasureDraft } from "@/lib/work/form";
 import { suggestMeasureKind } from "@/lib/work/measureKind";
-import { lookWords, MEASURE_KIND_LABEL, measureHint, measureWhat, proposedLine, WORK_COPY, type OperatorCounting } from "@/lib/work/screenWords";
+import { lookWords, MEASURE_KIND_LABEL, measureHint, measureWhat, proposedLine, WORK_COPY, type LookFrom, type OperatorCounting } from "@/lib/work/screenWords";
 import type { Measure, ThenMeasure, WorkTask } from "@/lib/work/types";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import type { ProductOption } from "@/lib/work/screens";
@@ -15,7 +15,19 @@ import { useFocusSwap } from "./useFocusSwap";
 
 type Part = Exclude<Measure, { kind: "done" }> | ThenMeasure;
 
-function PartView({ p, label, connection, event }: { p: Part; label: string; connection: (id: string) => string | undefined; event: (connectionId: string, name: string) => string | undefined }) {
+function PartView({
+  p,
+  label,
+  connection,
+  event,
+  from,
+}: {
+  p: Part;
+  label: string;
+  connection: (id: string) => string | undefined;
+  event: (connectionId: string, name: string) => string | undefined;
+  from: LookFrom;
+}) {
   return (
     <div className="space-y-0.5">
       <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">{label}</p>
@@ -28,7 +40,7 @@ function PartView({ p, label, connection, event }: { p: Part; label: string; con
             {p.direction === "down" ? "Down" : "Up"}
           </span>
         ) : null}
-        <span>{lookWords(p.look)}</span>
+        <span>{lookWords(p.look, from)}</span>
       </p>
     </div>
   );
@@ -36,7 +48,8 @@ function PartView({ p, label, connection, event }: { p: Part; label: string; con
 
 /**
  * How we'll know it worked, on the task page: the kind of win, what it counts or the number and its
- * direction, when to look, the optional then, and the suggested kind beside the one kept. Change
+ * direction, when to look (from Done, or with Work's delivery line from the later of Done and On for
+ * users), the optional then, and the suggested kind beside the one kept. Change
  * opens the same picker as the add page, on the measure as it is now (never one read before the
  * page last read itself again); the server proposes the kind again and keeps both.
  */
@@ -52,6 +65,7 @@ export function MeasureSection({
   word,
   oneBrand,
   ideaWords,
+  from = "done",
 }: {
   task: WorkTask;
   onSave: (m: ReturnType<typeof measureInputOf>) => Promise<boolean>;
@@ -66,6 +80,8 @@ export function MeasureSection({
   oneBrand: boolean;
   /** This copy calls a launch an idea: the rule's reason says so. */
   ideaWords: boolean;
+  /** Where a look by days counts from: Done, or with the delivery line on the later of Done and On for users. */
+  from?: LookFrom;
 }) {
   const m = task.measure;
   const [editing, setEditing] = useState(false);
@@ -129,8 +145,8 @@ export function MeasureSection({
         </p>
       ) : (
         <>
-          <PartView p={m} label="Kind of win" connection={connection} event={event} />
-          {m.then ? <PartView p={m.then} label={`Then: ${MEASURE_KIND_LABEL[m.then.kind]}`} connection={connection} event={event} /> : null}
+          <PartView p={m} label="Kind of win" connection={connection} event={event} from={from} />
+          {m.then ? <PartView p={m.then} label={`Then: ${MEASURE_KIND_LABEL[m.then.kind]}`} connection={connection} event={event} from={from} /> : null}
           {hint ? <p className="text-xs text-neutral-500 dark:text-neutral-400">{hint}</p> : null}
         </>
       )}

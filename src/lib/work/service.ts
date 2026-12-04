@@ -31,14 +31,15 @@ import { teamMemberNames } from "@/lib/team/names";
 import { isUsageMeterEnabled } from "@/lib/plans/flags";
 import { countsFor } from "@/lib/loops/count";
 import { isLoopsEnabled } from "@/lib/loops/flags";
-import { isWorkKeysEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "./flags";
+import { deliverySummary, type DeliverySummary } from "./delivery/view";
 import type { Region } from "@/lib/types/tenant";
 import { buildGate, decisionOrder, nextWords, planLinkStates, type Gate, type PlanLinkState } from "./buildGate";
 import { countForCheck, type EventLabel } from "./counted";
 import { importFileName, matchColumns, parseSheet, readSheet, type ImportRow } from "./import";
 import type { AddTaskBody, CheckActionBody, CheckInput, DecisionBody, EditTaskBody, ImportBody, WorkFilters } from "./inputs";
 import { draftRefusal, invalidInput, ok, refuse, type DraftedSave, type WorkRefused, type WorkResult } from "./result";
-import { checkAfterRead, checkForDonePart, checkOnDone, dayIn, lookAgain, morningOf, partOf } from "./schedule";
+import { checkAfterRead, checkForDonePart, checkOnDone, dayIn, lookAgain, lookStart, morningOf, partOf } from "./schedule";
 import { brandForTask, brandIn, mapLimit, nowOf, regionName, seesTask, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
 import { stageById } from "./stages";
 import {
@@ -65,7 +66,7 @@ import {
   type WorkTask,
   withoutLoopLines,
 } from "./types";
-import { checkMeasure, checkMeasureBrand, checkTypedLinks, ideaExists, placeForChange, placeForNew, stableJson, tasksByRef } from "./validate";
+import { checkMeasure, checkMeasureBrand, checkTypedLinks, ideaExists, placeForChange, placeForNew, stableJson, taskForCompare, tasksByRef } from "./validate";
 import {
   askAgainNotice,
   countedLine,
@@ -309,6 +310,12 @@ export interface WorkTaskView {
   /** The task an after_task check waits for. */
   checkTask: TaskMention | null;
   fromVizzy: boolean;
+  /**
+   * Where the task's pull requests are (ADR-0038): while WORK_DELIVERY_ENABLED is on, the narrow
+   * summary for a task that links one, else null; never the stored line. With the switch off the
+   * key isn't there at all, so a Work answer is as it was before the line.
+   */
+  delivery?: DeliverySummary | null;
 }
 
 /** The measure a task's check asks about, when a measure set the check. */
@@ -326,12 +333,14 @@ export function isOperatorCount(part: ReturnType<typeof partOf>): boolean {
 }
 
 /**
- * The task as this person gets it: a loop line link and a count of this copy's own purposes only
- * for operators (decision 14). An edit by anyone else keeps the loop lines (checkTypedLinks).
+ * The task as this person gets it: never the stored delivery line (ADR-0038), for anyone, operators
+ * included, since every Work response passes through here (a view carries its DeliverySummary
+ * instead); a loop line link and a count of this copy's own purposes only for operators (decision
+ * 14). An edit by anyone else keeps the loop lines (checkTypedLinks).
  */
 export function taskForViewer(scope: WorkScope, task: WorkTask): WorkTask {
-  if (scope.operator) return task;
-  let out = task;
+  let out: WorkTask = "delivery" in task || "deliveryNextAt" in task ? (taskForCompare(task) as WorkTask) : task;
+  if (scope.operator) return out;
   if (task.typedLinks.some((l) => l.kind === "loop_line")) out = { ...out, typedLinks: withoutLoopLines(task.typedLinks) };
   if (task.check?.counted && isOperatorCount(checkPartOf(task))) out = { ...out, check: { ...task.check, counted: null } };
   return out;
@@ -351,6 +360,7 @@ function viewOf(scope: WorkScope, task: WorkTask, map: ReadonlyMap<string, WorkT
     }),
     checkTask: task.check?.taskId ? mention(scope, map, task.check.taskId) : null,
     fromVizzy: task.origin.kind === "suggestion" && task.origin.agent === "vizzy",
+    ...(isWorkDeliveryEnabled() ? { delivery: deliverySummary(task, { admin: scope.owner || scope.canDelete }) } : {}),
   };
 }
 
@@ -516,7 +526,7 @@ export async function countDueCheck(scope: WorkScope, task: WorkTask, deps: Work
   if (!scope.operator && isOperatorCount(checkPartOf(task))) return task;
   let counted;
   try {
-    counted = await countForCheck(task, brandForTask(scope, task), deps, now);
+    counted = await countForCheck(task, brandForTask(scope, task), deps, now, { delivery: isWorkDeliveryEnabled() });
   } catch (err) {
     console.warn("[work] counting a check failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");
     return task;
@@ -790,19 +800,21 @@ export function settle(
   const measureChanged = out.measure !== undefined && current !== null && stableJson(out.measure) !== stableJson(current.measure);
   if (liveCheck?.setBy === SET_BY_MEASURE && !partOf(measure, liveCheck.which)) liveCheck = null;
   else if (liveCheck?.setBy === SET_BY_MEASURE && measureChanged && liveCheck.counted) liveCheck = { ...liveCheck, counted: null };
-  if (status === "done" && before === "done" && measureChanged && current?.closedAt) {
+  // Where the measure looks from: Done, or with the delivery line on the later of Done and On for users.
+  const from = current ? lookStart(current, { delivery: isWorkDeliveryEnabled() }) : null;
+  if (status === "done" && before === "done" && measureChanged && current && from) {
     const pending = liveCheck?.setBy === SET_BY_MEASURE ? liveCheck : null;
     if (pending?.which) {
       const was = partOf(current.measure, pending.which);
       const part = partOf(measure, pending.which);
       const days = (p: typeof part) => (p && "days" in p.look ? p.look.days : null);
       if (part && days(part) !== null && days(part) !== days(was)) {
-        const moved = checkForDonePart(pending.which, part, current.closedAt, timeZone, now);
+        const moved = checkForDonePart(pending.which, part, from, timeZone, now);
         if (moved) liveCheck = setByDone = moved;
       }
     } else if (!pending) {
       const which = !read.first ? "first" : !read.then ? "then" : null;
-      const c = which ? checkForDonePart(which, partOf(measure, which), current.closedAt, timeZone, now) : null;
+      const c = which ? checkForDonePart(which, partOf(measure, which), from, timeZone, now) : null;
       if (c) {
         replaced = liveCheck !== null;
         liveCheck = setByDone = c;
@@ -888,7 +900,7 @@ export async function addTaskWith(
   const write = writeOf(scope, now, opts.tool ?? body.via ?? "work_page");
   let made: { task: WorkTask };
   if (opts.suggestion) {
-    const r = await createSuggestedWorkTask(scope.ctx, task, write, opts.suggestion.accept, deps);
+    const r = await createSuggestedWorkTask(scope.ctx, task, write, opts.suggestion.accept, deps, { watchDelivery: isWorkDeliveryEnabled() });
     if (!r.ok) {
       if (r.error === "other_region") return refuse("suggestion_other_region");
       if (r.error === "changed") return refuse("suggestion_changed");
@@ -897,7 +909,7 @@ export async function addTaskWith(
     }
     made = r;
   } else {
-    made = await createWorkTask(task, write, deps);
+    made = await createWorkTask(task, write, deps, { watchDelivery: isWorkDeliveryEnabled() });
   }
   const map = await lookupMap(scope, [made.task], wantedOf([made.task]), deps);
   return ok({ task: viewOf(scope, made.task, map, now), notice: settled.setByDone ? doneCheckNotice(settled.setByDone.at!, zone, settled.replaced) : null }, 201);
@@ -945,16 +957,18 @@ export async function editTask(scope: WorkScope, ref: number, body: EditTaskBody
   const zone = zoneForTask(scope, { brandId: place.brandId, addedFrom: found.addedFrom });
   const read = found.status === "done" && body.measure !== undefined ? await partsRead(scope, found, deps) : undefined;
   let settled: ReturnType<typeof settle> | null = null;
-  const seen = stableJson(found);
+  // The delivery line is left out of both sides: the lane writing it between the read and the save
+  // changes nothing the person sees, so it never refuses their edit.
+  const seen = stableJson(taskForCompare(found));
   const plan = (cur: WorkTask): WorkChangePlan | null => {
     // Checked against the task as it was read: one changed since is refused, never merged.
-    if (stableJson(cur) !== seen) throw new Changed();
+    if (stableJson(taskForCompare(cur)) !== seen) throw new Changed();
     settled = settle(cur, checked.value.patch, checked.value.check, zone, now, read);
     return { patch: settled.patch };
   };
   let r;
   try {
-    r = await changeWorkTask(scope.organisationId, found.id, found.region, plan, writeOf(scope, now, body.via), deps);
+    r = await changeWorkTask(scope.organisationId, found.id, found.region, plan, writeOf(scope, now, body.via), deps, { watchDelivery: isWorkDeliveryEnabled() });
   } catch (err) {
     if (err instanceof Changed) return refuse("changed");
     throw err;
@@ -1011,7 +1025,7 @@ export async function actOnCheck(scope: WorkScope, body: CheckActionBody, deps: 
     const onMeasure = c.setBy === SET_BY_MEASURE && part !== null;
     let next: WorkCheck | null = null;
     if (body.action === "look_again") next = lookAgain(c, { by: scope.userId, timeZone: zone, now, day: body.day, time: body.time });
-    if (body.action === "read") next = checkAfterRead(c, body.read!, { measure: cur.measure, closedAt: cur.closedAt, timeZone: zone, now, day: body.day, time: body.time });
+    if (body.action === "read") next = checkAfterRead(c, body.read!, { measure: cur.measure, closedAt: lookStart(cur, { delivery: isWorkDeliveryEnabled() }), timeZone: zone, now, day: body.day, time: body.time });
     const row: WorkCheckRow = {
       action: body.action,
       kind: c.kind,
@@ -1334,6 +1348,7 @@ async function writeImport(
         },
         write,
         deps,
+        { watchDelivery: isWorkDeliveryEnabled() },
       );
       imported += 1;
     } catch (err) {

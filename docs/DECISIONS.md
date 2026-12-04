@@ -42,6 +42,346 @@ read Stripe's real answers. No dependency, index, rules or infra change.
    and a Need that says which currency the tool gave and to type it. Widening the deck's currencies
    reaches Vizzy's typed numbers too, so it is its own piece.
 
+---
+
+## ADR-0038 · Work's delivery line: a task's pull request followed from review to users, from evidence (2026-12-03)
+
+Context: Work stopped at "PR linked" (ADR-0020). It couldn't see a pull request In review, Merged,
+running in this copy or on for users, so a measure started counting at Done even when the code
+reached users weeks later, and the retro (piece 4 of the autopilot plan) had nothing to read. This
+is piece 5 of that plan, approved on 3 Dec 2026, behind `WORK_DELIVERY_ENABLED` (server, off). It
+meets ADR-0034's departure 4: the dev to main promotion waited for the delivery line. Piece 2,
+Vizzy's version stamp, takes ADR-0037; numbers are taken at merge. No new service, scheduler job,
+secret, dependency, IAM change or rules change. Two field exemptions in `firestore.indexes.json`
+(`work_tasks.delivery`, `work_log.detail`), deployed only when asked.
+
+### Decided
+
+1. **Seven rungs, each from evidence.**
+   - **Planned:** Work's own plan approvals.
+   - **Building, In review, Merged:** one pull request read (a draft, open, merged). A merged pull
+     request's merge commit checks are read until they settle, 24 hours at most.
+   - **In this copy:** a GitHub compare of the merge commit with the commit this copy runs, and
+     only that commit: once this copy counts another, the step holds where it was (or at Merged)
+     until a compare with the new one answers. Code last seen here waits on that compare whatever
+     the pull request's age while the line is live (its task open, as `workTaskOpen` says, and its
+     title kept), so a hold always ends, and a live line resting at In this copy or On for users
+     never says so for a commit no compare placed the code in. A line past its watch that isn't
+     live rests with the step it last read (Gaps we accept).
+   - **On for users:** the code is in this copy, and every switch the task names is a real switch
+     here and is on. A pull request with no switch link counts as none, so it is On for users once
+     the code is here. A switch held for some brands reads On for users, for brands that have it.
+   - **Measured:** Work v1's read of the measure's check.
+
+   A task with several pull requests is at the least advanced open or merged one; a closed one is
+   left out of the step. GitHub lets a closed pull request be reopened, so its pull is read until it
+   merges, once a day while the line is live (its task open and its title kept) and in any run where
+   the task's step could move up past it, and one not seen closed in a run holds the step where it was: it may be open, or a draft, again, so the step
+   never moves up past it, wherever it was. A pull request from any repo but this copy's own ends
+   at Merged. A GitLab merge request stays a link.
+2. **One copy reports what it knows.** "This copy" is the backend serving the page. It learns its
+   commit at build time, from `.build-commit` (repo, commit and branch), else from git, else not at
+   all, and `next.config.ts` bakes that in as `BUILD_*`, read only by
+   `src/lib/work/delivery/copy.ts` on the server (a test walks every client module's imports, and
+   the release checks grep `.next/static` after a build). Its own repo is `LOOPS_SOURCE_REPO`, else the build's.
+   `.build-commit` is private only (`check:private-paths`): a deployment repo that merges this one
+   writes it on every sync, naming the public repo and the upstream commit it merged, so the private
+   repo never needs to be on any installation. `npm run selfhost`'s local source deploy writes one
+   only when none is there, marked as its own so an upload that was stopped leaves nothing the next
+   upload keeps. A new commit or switch value counts once two lane runs see it, and the values a
+   run reads when the lane comes back (decision 7) are a baseline. A switch the build's
+   `apphosting.yaml` doesn't list reads not here, one more value: the copy keeps every switch
+   named by tasks whose pull request in its own repo the line has read through the brand's own App
+   (the only ones whose switches it reads) and whose line follows its switches (the task open, as
+   `workTaskOpen` says, or a merge within the line's watch, decision 3), at most 50 an organisation
+   a run, listed or not and never read unlisted, so a build that adds or drops one moves it on two
+   readings too, and an instance still on the build before never flips it. Each name is kept 30
+   days from when a task last asked about it, and at most 200 are: a name new to the copy never
+   takes the place of one a task asked about within 30 days, so one organisation's names can't push
+   out another's, and it reads live from a build of the counted commit until there is room. A
+   finished line's daily look never asks, so names only resting lines give leave after 30 days and
+   make that room. A switch counts
+   on only on a reading of the commit counted with it, so on always comes from a build that lists
+   it, and on leaves once two readings in a row aren't on. A name is first kept only from a run of
+   the counted commit: a build of another (a rollout's first reading, or an instance still on the
+   build before) says nothing of that commit's switches, so a read there can't say how a name the
+   copy doesn't keep yet stands, writes nothing, and the lane reads the task again at its next run. The copy's state is `delivery_copy/{K_SERVICE | "local"}` in the
+   control database, holding no person data. One backend per database: two backends sharing one
+   would each write the same tasks.
+3. **Polling in the tick; a webhook later.** A lane in the lifecycle tick, every 5th tick at offset
+   4 (about every 10 minutes), within 15 seconds: at most 60 readable pull requests a run, 10 per
+   organisation, 4 installations at once. Due tasks are taken oldest first across regions; one its
+   organisation's share left waits just after the run in its place in that order, ahead of the
+   tasks it read, and one the run's own limits left keeps its due time. Open pull requests are read
+   every run, once a day on a task Done or Dropped more than 30 days ago (so pull requests left open
+   on finished tasks don't spend their organisation's 10 reads), a closed one once a day and at once
+   after the lane came back while the line is live (its task open and its title kept), and on any
+   line for Check now and in any run where the task's step could move up past it, each on its own
+   whatever else on the task is read (`pullDue`),
+   and a merged one until its checks settle. Where a merged pull request's code is (a
+   compare once for each new commit this copy runs) is read while the line watches it: for 90 days
+   after the merge while it waits for this copy or a switch, for 30 days from the latest time the
+   task went On for users (read every third run), and for code last seen here whatever its age
+   while the line is live: its task open (not Done with its measure read or none, nor Dropped) and
+   its title kept (past its watch, at the line's daily look). Reads and due times are planned from one watch (`watchOf`). Every read sends its ETag,
+   so an unchanged answer costs no rate limit. **Check now** (`POST /api/admin/work/delivery`) reads
+   one task within 8 seconds, once a minute per task and 30 times an hour per organisation, and is
+   refused with no GitHub call while GitHub has asked to slow down. The lane logs `open=` so we can
+   see when a webhook is worth it. Not in this decision, each a later pull request: the webhook,
+   the branch read ("on main, not rolled out here"), the build gate's wording after a merge, and a
+   provider aware loop line gate.
+4. **Three waiting cases, told apart.** Before a mint, `GET /app` says whether this copy's App asks
+   for the reads (`app_missing`, read once a run and kept 10 minutes), then
+   `GET /app/installations/{id}` whether the installation has accepted them (`permission`); a 422 on
+   the mint after both pass means the repository is off the install (`not_installed`). Each has its
+   own words; members see "Waiting for GitHub. An admin can see why." A failed read is tried again
+   after a day (an error after an hour, a slow down at its time), or at once with Check now, and
+   failed reads never use the run's budget. A pull request GitHub can't find (`not_found`) is tried
+   once a day for 30 days, then left with its title cleared until Check now or a new link reads it.
+   The GitHub connection keeps a `delivery` note (`accepted`, `at`), written only when an
+   installation's acceptance changes.
+5. **The delivery token reads one repository, and never code.** `mintDeliveryToken` asks for
+   `repository_ids: [id]` and `metadata`, `pull_requests`, `checks` and `statuses`, each read, and
+   never `contents`; it has no compare option. `mintInstallationToken` is unchanged. ADR-0030's
+   line "The app mints no token that reads code" stands as written: this does not amend it. The
+   compare uses the same token. GitHub documents that a public repository's compare needs no
+   contents permission, so the compare reads only a public repository's history with no code
+   permission. For a private repository GitHub refuses (403), and the compare reads `compare_off`,
+   one more compare that can't say (decision 7): code no compare placed reads
+   `{ state: unknown, why: compare_off }`, and the line says "GitHub won't compare commits in this
+   repository without code access, so the line stops at Merged." It is asked again only for a new
+   commit or by Check now, as GitHub refuses a private repository every time. Code a compare placed
+   keeps where it was, with that why and no such note, since a 403 can also be a rate limit GitHub
+   sends without a retry time, and the compare is asked again an hour on (decision 7).
+   The compare's body is read as a
+   stream and cancelled once its status and its two counts are parsed, or at 64 KB (then unknown);
+   it is never logged or kept, and only the status and the two counts are. New Apps
+   (`infra/github-app/create-app.mjs`) ask for the three reads. An existing App gets them by hand on
+   GitHub, which asks every installation, customers' too, to accept, so ours changes only once the
+   privacy line, the developer page and the prod flip are ready (`docs/self-host.md`, An App made
+   before this version).
+6. **Where it lives.** On the task, `delivery` (a map, lenient on read and exempt from indexing) and
+   `deliveryNextAt` (the automatic single field index; no composite). Only `recordWorkDelivery`
+   writes them, in one transaction in the task's region, and it never changes `updatedAt` unless it
+   moves a check; no person's patch sets them. A write lands only on the line its reads were planned
+   from (`readsFit`): when another write moved it since (Check now's, another run's, or a retry
+   after contention), its reads are older than the line and it writes nothing, so one move writes
+   one row. In the Log, a `delivery` row per move, never per push: `merged`, `closed`, `checks`
+   (one per pull request, when its merge commit's checks settle), `in_this_copy`, `left_this_copy`,
+   `on_for_users` and `off_for_users`, with an exempt `detail` map. The ontology event `work.delivered` carries the moment, before and after only,
+   never a repository or a title.
+7. **Rows only from a base, and no Review kind.** One rule decides every row: a move is evidence
+   only from a base, a pull request's reading seen whole since the lane last came back. Seen whole
+   (`seenAt`) means GitHub answered all the line needs (the pull of one not merged, closed
+   included, read that run; a merged one's merge commit checks while due and a compare with the commit this copy
+   runs that said here or not yet), or there was nothing to ask, and where its code is was said for
+   that commit. Code last compared with another commit isn't seen whole, even when nothing asks for
+   the new commit's compare (code not here, past the line's watch, decision 3), so a rollout or
+   rollback during a gap is never read as a base that way. Code last seen here on a live line is
+   compared with each commit whatever its age, so after a gap it is seen whole again and its moves
+   write rows. The lane comes back with any read whose copy can't show the lane
+   ran within the last day: its first run after it stopped for more than a day (the switch off, or
+   a rollback), a read with no copy document at all (the first run ever, or a document lost or
+   under another backend's id), and a Check now or a run that couldn't record the copy while the
+   document is more than a day old (Check now that read the document just before the first run back
+   recorded it, too). A run whose copy write answered with an error reads the document again, as
+   the write left it or found it, so it never reads a count its own record moved on from. A read
+   that can't read the document at all writes nothing from no copy any run recorded: a run that can
+   neither record this copy nor read it reads no task, and every task stays due, and Check now whose
+   copy read fails answers with the line as it is, with no GitHub call. A read the lane comes back with is
+   its `resumedAt` (`delivery_copy.resumedAt` once a run records it), so it moves from no base, and
+   it reads this copy as that return counts it: the build's commit and switches as they are, never
+   the document's count from before the gap. So what it sees whole was seen against what the lane
+   counts from its return, and a rollout or a switch changed while the lane was stopped is never a
+   move from it. A return no run records (Check now, or a run that couldn't record the copy) is no
+   base either: it sets no `seenAt`, so a move is evidence only from what the run that records the
+   return, or a read after it, saw whole. Check now just after that run started comes later than
+   the return it records, and an instance of another build (mid rollout) counts this copy
+   otherwise, so what it read is never a base.
+   While the lane never stopped, any reading seen whole since is a base. The task's due time plays
+   no part.
+   - A pull request's rows need its own reading to be a base. Until it is seen whole (for the first
+     time, or the first time since the gap) its readings write no row and move no check, however
+     many runs that takes: a read that failed, was cut short or was left for a later run, or a
+     compare that couldn't say, keeps it so. Turning the switch on never floods today's Log.
+   - On for users is observed (its row, and the measure's check moved) only when every linked pull
+     request was a base before the run and the task names the switches the line was last written
+     with. Otherwise it is kept as not observed: a first reading, a reading of the gap, or a
+     person's edit to the switch links (a name fixed, renamed or taken off) may be all that moved
+     the step. A return to On for users while users kept it is the same On, with no row, no moved
+     check and its start kept: the step left only for a pull request that isn't merged (reopened
+     on GitHub, or linked since) and no read since showed users without it, a switch not on, code
+     a compare said isn't here, or a pull request merged since (`onKept`). A read that can't say
+     where the code is for the commit this copy counts (none yet, or a compare that failed, was
+     cut short, refused or couldn't be read) shows nothing either way: it keeps the On, and the
+     step stays below In this copy until a compare with that commit answers.
+   - Off for users needs evidence, a switch seen going off or the code seen leaving this copy, and
+     the On it leaves read whole since the lane came back: every linked pull request the line held
+     a base, and the line written since then (a pull request on it, linked or not, a base), so its
+     switch readings are too.
+
+   A reading that can't say (this copy's commit unknown, a compare GitHub couldn't answer, refused,
+   `compare_off`, or whose answer couldn't be read, `compare_unreadable`) keeps where a compare last
+   placed the code and that compare's commit (`comparedWith`) with why, and the pull request isn't
+   seen whole again until a compare answers. A compare that couldn't say keeps its own commit apart
+   (`triedWith`), so a `left_this_copy` row always names the commit the code was placed in. For
+   code a compare placed, whose hold it ends, it is asked again an hour on, then once a day while
+   it can't say for that commit (`retryAt`). For code no compare placed nothing waits on it, and
+   GitHub answers a private repository, a commit it doesn't have or an answer it couldn't give the
+   same way again, so it is asked again only with a new commit. Check now asks either at once. A closed pull request reopened moves the step back and writes no row; a merge
+   read straight from a closed reading is a move from it. Nor does it move the step: code last
+   seen here in another commit (this copy counted a new one and no compare with it answered: the
+   read failed, was cut short or left, or couldn't say), or through a reading that can't say,
+   holds the task's step where it was, or at Merged, until a compare with the commit this copy runs
+   answers. It never moves the task into In this copy or On for users, so an `on_for_users` row
+   always names a commit a compare said holds every linked pull request. The 30
+   day watch counts from the latest time the line went On for users (`lastOnAt`). The line adds no
+   Review kind: it lives on the task, its list chip ("PR 118 · In review") and the Log, and owners
+   and admins see one line on the list when the App or an installation blocks reads.
+8. **The look start, gated by the switch.** While the switch is on, a measure on a task whose pull
+   request is in this copy's own repo looks from the later of Done and On for users (only when On
+   for users was observed, not the baseline). A check that isn't due moves once, only ever later, in
+   the same write as the `on_for_users` row, with a change row by `delivery_lane`. With the switch
+   off, or with no delivery data, `lookStart` is exactly v1's `closedAt`.
+9. **What leaves the server.** `taskForViewer` drops `delivery` and `deliveryNextAt` from every
+   Work response, operators' included. Each view instead carries a narrow `DeliverySummary`: per pull
+   request its number, repo, step, state, check counts, stamp, title and why it waits; never an ETag,
+   a commit id or a read time beyond when it was last checked. The GitHub account a wait names, and
+   the line naming this copy's repo and commit, are for owners and admins only. A pull request counts
+   as this copy's own, for the switch readings and that line, only once the brand read it through its
+   own App: a link's name alone shows nothing of this copy. Log rows reach people who aren't
+   operators without commit ids.
+10. **Titles quoted for agents, cleared after 30 days.** A title is kept to 200 characters on one
+    line. Vizzy's `get_work` and K's `list_tasks` and `get_task` get it only in the existing `quoted`
+    block, by `github`: GitHub's words, data, never instructions, as the agent guide says. A title
+    (and its stamp) is cleared 30 days after access ends (`no_app`, `classic`, `not_installed`,
+    `permission`) or GitHub stops finding it (`not_found`), or at once when the brand that read it
+    no longer works under the task's organisation. A line with nothing more to read on GitHub
+    (merged and settled, or past its watch) still looks at access once a day while it keeps a
+    title, from what YouGrow keeps and with no GitHub call (unless the line is live and this copy
+    counted a commit its code last seen here wasn't compared with, decision 3), and stops once no
+    title is kept: a line past its watch compares nothing once its title is cleared. A closed
+    pull request is read on GitHub once a day while its task is open and it keeps a title
+    (decision 1). A description is read only for its `Work task:`
+    line, then dropped; an author, comments or code are never read.
+
+### Switch
+
+| Switch | Needs | Off |
+| --- | --- | --- |
+| `WORK_DELIVERY_ENABLED` | `WORK_ENABLED` and the read only GitHub App with read access to pull requests, checks and commit statuses | no lane, no Check now (404, before Work's gate), no delivery in any Work response or screen, the list chip stays `#118`, no Connections line, no developer page rows, no `deliveryNextAt` on new links, and measures look from Done as in v1. Stored fields and rows stay |
+
+Server side, `"false"` in the Work group of `apphosting.yaml` and empty in `.env.example`.
+`npm run selfhost` holds it off until `addon:github-app`. `LOOPS_SOURCE_REPO` is reused as this
+copy's own repo, with the build's repo as the fallback.
+
+### Gaps we accept
+
+- A line runs up to about 20 minutes behind (10 minute runs plus two readings) while its
+  organisation's due reads fit its 10 a run. Each counted commit makes every own repo line in its
+  watch due for its own compare, and every live line whose code was last seen here, whatever its
+  age, at its next daily look, so after a rollout an organisation with more such lines catches up
+  10 a run, its open pull requests in the same queue: about a run for each 10 of them, hours for a
+  few hundred. Only open tasks' lines are compared past their watch, so those lines grow with the
+  organisation's open work, not with every pull request it ever merged. A dev copy that rolls out on every merge keeps a busy organisation behind through
+  the day. One compare of the copy's old commit with its new one, carried to every pull request
+  seen here in the old one, would make that one call; it is a later piece. Each copy polls on its
+  own, so a dev copy and a live copy each spend their own GitHub calls.
+- A pull request left open on a task Done or Dropped more than 30 days ago is read once a day, so a
+  merge there shows within a day, not within minutes, unless Check now reads it.
+- A line past its watch compares code last seen here with a newly counted commit only at its
+  daily look, so for up to a day after a rollout or rollback it may still say In this copy or On
+  for users for the commit before, unless Check now reads it. A line whose title was cleared has
+  no look, and keeps its step.
+- A line past its watch that isn't live, because its task is Done with its measure read (or none)
+  or Dropped, or its title was cleared 30 days after access ended, compares no new commit: it rests
+  with the step it last read, so after a later rollback it may still say In this copy or On for
+  users for code this copy no longer runs. The task page says when it last read GitHub, and Check
+  now, a reopened task or a new link compares it again. This keeps the lane's compares to the
+  lines someone still acts on.
+- A closed pull request is read once a day on its own while its task is open and it keeps a title,
+  and in any run where the task's step could move up past it, each read with its ETag and counted
+  in its organisation's 10 a run, so a task that replaced one pull request with another, or waits
+  for a switch beside a closed one, spends a read a day on it. A reopen shows at that read, within
+  a day, and until then
+  a step at In this copy or On for users stays where it is; the step never moves up past one not
+  read in that run. When a run's own reads would move the step up past a closed one (a merge, or a
+  compare that places the code), the task is due at once, so the next run reads it ahead of the
+  tasks that run read or its organisation's share left, and moves the step, a run later than
+  without it. One that can't be read any more (access to its repo ended) holds the task's step
+  where it was, as it may have been reopened, until it can be read again or is unlinked. A pull
+  request left open on a finished task is likewise read once a day on its own. On a line that isn't
+  live (its task Done with its measure read or none, or Dropped), a closed one rests as the line
+  does: read only by Check now or in a run where the step could move up past it, so its reads never
+  grow with every task the organisation finished, and a reopen there shows only then.
+- A finished line keeps one look a day, with no GitHub call (a closed pull request on it rests,
+  above), for as long as it keeps a title, so
+  each region's due list holds a look a day for every finished task with a title. Clearing titles
+  when a brand's GitHub connection drops the repo or the brand leaves the organisation, then
+  stopping the look, is a later piece.
+- A promotion that squashes or cherry picks never shows In this copy: promotions merge with history,
+  and the help says so. With automatic rollouts off, Merged and not in this copy yet is common in
+  prod.
+- A private own repository stops at Merged, since the compare never asks for code access. Each line
+  in its watch still spends one refused compare for each commit this copy counts; storing the
+  repository's privacy from the pull read, to skip them, is a later piece.
+- A switch a build retires or renames (the add-a-switch guide, section 7) reads not here once this
+  copy counts that build, so a line On for users that names it writes `off_for_users` and stays at
+  In this copy until the task names the new switch, or none. The line can't tell a retired switch
+  from one a build dropped while its code still reads it, which does leave the feature off.
+- A task that names a switch the copy doesn't keep yet, read on a build of another commit than the
+  one it counts (a rollout's first reading, an instance still on the build before, or Check now
+  served by one), reads nothing on GitHub and writes nothing: its line waits a run.
+- A finished line past its watch (its task Done with its measure read or none, or Dropped) doesn't
+  ask this copy to keep its switch names, so once no line that follows them does, it reads them
+  live from a build of the counted commit, on one reading: a rollout that only flips a switch may
+  show on such a line at its daily look with whichever build served it, and a later look corrects
+  it.
+- A merged pull request whose compare can't say (a private repository, a commit GitHub doesn't
+  have, an answer that couldn't be read, a copy that doesn't know its commit) isn't seen whole, so
+  after a gap it writes no rows until a compare answers: asked again an hour on and then once a
+  day for code a compare placed, and only with a new commit, or by Check now, for code none
+  placed. So a rate limit GitHub answers with a 403 and no retry time on a public repository's
+  first compare of a merge leaves its line at Merged until the next commit or Check now, and a
+  commit GitHub doesn't have costs each line whose code a compare placed a compare a day until a
+  new commit counts. Nor is one past its watch whose code isn't here and was last compared with another commit
+  than this copy's: it waits no longer, and stays at Merged.
+- Check now with no copy document (the document lost, or never written, and no run has recorded
+  it since) writes no row and moves no check, even for a move made while the lane ran: it can't
+  tell a gap from none. It reads this copy's commit and switches from the build as they are, not
+  counted on two readings, and sets no `seenAt`, so nothing it read is a base, even just after the
+  start of the run that records the document again. What it compared holds for the build's commit only, so it never makes
+  On for users for the commit the count names. A copy read that fails reads nothing: the lane's
+  run (when it can't record this copy either) reads no task, and Check now answers with the line
+  as it is, so an outage of the control database stops the line until it is back.
+- A copy document lost while the lane runs (deleted, unreadable, or a new backend id) starts the
+  lane afresh: the run that writes it again moves from no base, as after a gap.
+- A stale or missing `.build-commit` stops the line at Merged or shows an old commit; each build
+  prints `[build] commit from <file|git|none>` so the log shows where it came from.
+- An installation that never accepts waits, read once a day at one call per installation a run.
+- An organisation with more than 300 tasks due at once in one region fills that region's due list,
+  read 300 a run oldest first: another organisation's task there waits about a run for each 300 of
+  its tasks due before it. None waits for ever.
+- Two backends on one database show whichever wrote last.
+
+### Rollback
+
+Turning the switch off stops the lane, Check now and every screen and answer above; stored fields
+and rows stay, unused. Reverting the pull request: older code drops `delivery` and `deliveryNextAt`
+on read (the schema isn't strict), counts delivery Log rows as unreadable instead of failing, and
+`changeWorkTask` writes only the keys it patches, so a revert never erases them. Taking the three
+reads off the App is a separate step on GitHub.
+
+Where: `src/lib/integrations/githubApp.ts` (`appDeliveryReads`, `installationPermissions`,
+`mintDeliveryToken`) and `githubDelivery.ts`; `src/lib/work/delivery/` (`line.ts`, `lane.ts`,
+`checkNow.ts`, `copy.ts`, `view.ts`, `words.ts`, `stamp.ts`); `src/lib/tenant/work.ts`
+(`recordWorkDelivery` and the due list) and `deliveryCopy.ts`; `scripts/lib/build-values.mjs` and
+`next.config.ts`; the tick route; `src/app/api/admin/work/delivery/route.ts`;
+`src/components/admin/work/DeliveryLine.tsx` and `ConnectionsPanel.tsx`; help `/help/work#delivery`
+and `/help/connected-accounts#github`, `/developers/connect-your-code` and `docs/self-host.md`.
+
+---
+
 ## ADR-0037 · Vizzy's version: a stamp on every model reply, weekly counts by version, and traces as a safe deploy setting (2026-12-03)
 
 Context: nothing could tell which Vizzy answered a turn. There was no version, no trace and no

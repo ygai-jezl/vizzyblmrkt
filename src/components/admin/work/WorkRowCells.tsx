@@ -83,19 +83,19 @@ export function WorkRowCells({ row: r, multiBrand, ideaWords, quick }: { row: Wo
                 </Chip>,
               )
             : null}
-          {r.prs.map((pr) =>
+          {r.prs.map((pr, i) =>
             quick ? (
-              <span key={pr} data-cell="pr" className="inline-flex">
+              <span key={`${i}:${pr}`} data-cell="pr" className="inline-flex">
                 <Chip>
                   <GitPullRequest size={10} aria-hidden className="mr-0.5 inline" />
-                  <span className="sr-only">Pull request </span>
+                  {pr.startsWith("#") ? <span className="sr-only">Pull request </span> : null}
                   {pr}
                 </Chip>
               </span>
             ) : (
-              <Chip key={pr}>
+              <Chip key={`${i}:${pr}`}>
                 <GitPullRequest size={10} aria-hidden className="mr-0.5 inline" />
-                <span className="sr-only">Pull request </span>
+                {pr.startsWith("#") ? <span className="sr-only">Pull request </span> : null}
                 {pr}
               </Chip>
             ),

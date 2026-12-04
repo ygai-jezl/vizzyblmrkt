@@ -404,9 +404,22 @@ export function winLine(m: Measure | null): string | null {
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-/** "14 days after it's done", or "after 20 outputs". */
-export function lookWords(look: Look): string {
-  if ("days" in look) return look.days === 1 ? "1 day after it's done" : `${look.days} days after it's done`;
+/**
+ * Where a measure that looks by days counts from: Done, or, with Work's delivery line on a task
+ * whose pull request is in this copy's own repo (ADR-0038), the later of Done and On for users
+ * (on_here when the switch is on here for some brands only).
+ */
+export type LookFrom = "done" | "on_for_users" | "on_here";
+
+const LOOK_FROM: Record<LookFrom, string> = {
+  done: "it's done",
+  on_for_users: "it's done and on for users",
+  on_here: "it's done and on here",
+};
+
+/** "14 days after it's done" (or "after it's done and on for users"), or "after 20 outputs". */
+export function lookWords(look: Look, from: LookFrom = "done"): string {
+  if ("days" in look) return `${look.days === 1 ? "1 day" : `${look.days} days`} after ${LOOK_FROM[from]}`;
   return `after ${look.outputs} outputs`;
 }
 
@@ -577,7 +590,12 @@ export function noLinksText(repo: boolean, ideaWords: boolean): string {
  * One change in words, after who did it: "moved it from To do to In progress". `ideaWords` says
  * whether this copy calls a launch an idea.
  */
-export function changeWords(field: WorkChangeField, before: unknown, after: unknown, ctx: { brandName?: (id: string) => string | undefined; tool?: string; ideaWords?: boolean } = {}): string {
+export function changeWords(
+  field: WorkChangeField,
+  before: unknown,
+  after: unknown,
+  ctx: { brandName?: (id: string) => string | undefined; tool?: string; ideaWords?: boolean; timeZone?: string } = {},
+): string {
   const idea = ideaWord(ctx.ideaWords === true);
   const statusLabel = (v: unknown) => (typeof v === "string" && v in WORK_STATUS_LABEL ? WORK_STATUS_LABEL[v as WorkStatus] : "a status");
   const stage = (v: unknown) => (typeof v === "string" && stageById(v) ? stageLabel(v as CompanyStage) : null);
@@ -635,7 +653,7 @@ export function changeWords(field: WorkChangeField, before: unknown, after: unkn
     case "measure":
       return after === null ? "took off how we'll know it worked" : "set how we'll know it worked";
     case "check":
-      return checkChangeWords(after, ctx.tool);
+      return checkChangeWords(after, ctx.tool, ctx.timeZone);
     case "agentCanBuild":
       return after ? "ticked Agent can build" : "took off Agent can build";
     case "planText": {
@@ -652,9 +670,17 @@ export function changeWords(field: WorkChangeField, before: unknown, after: unkn
   }
 }
 
+/** The tools that write Work's delivery line (ADR-0038): the lane in the tick, and Check now. */
+const DELIVERY_LINE_TOOLS = new Set(["delivery_lane", "check_now"]);
+
 /** A check row's action, or a check set or cleared. */
-function checkChangeWords(after: unknown, tool?: string): string {
+function checkChangeWords(after: unknown, tool?: string, timeZone?: string): string {
   if (tool === "work_count") return "counted the check";
+  // The delivery line moves a measure's check that isn't due to look from On for users.
+  if (tool && DELIVERY_LINE_TOOLS.has(tool)) {
+    const at = after && typeof after === "object" ? (after as { at?: unknown }).at : undefined;
+    return typeof at === "string" && timeZone ? `moved the check to ${dayOf(at, timeZone)}: it looks from On for users` : "moved the check: it looks from On for users";
+  }
   switch (after) {
     case "checked":
       return "marked the check done";

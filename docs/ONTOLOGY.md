@@ -1484,14 +1484,15 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 
 ### Work task (`work_task`)
 
-One task on an organisation's Work list (ADR-0020): anything the business has to do, at any stage of the Path. It holds a title, a description and notes, a status (To do, In progress, Waiting, Done or Dropped), a stage, Must have, the brand it names or none for the whole business, free links, typed links (a pull request, a switch, an idea, a loop line or a plan), the tasks blocking it, one check, how the team will know it worked (with the kind the rule or Vizzy proposed beside the one chosen), where it came from (a person, an import, a Vizzy suggestion and its evidence) and its last 20 changes. Numbered per organisation by a counter in the control plane. Kept in the regional database of the brand it names, or for a whole business task of the brand it was added from, and never moved; the list reads every provisioned region by organisationId. Written only through `src/lib/tenant/work.ts`, each change with its log row in the same transaction.
+One task on an organisation's Work list (ADR-0020): anything the business has to do, at any stage of the Path. It holds a title, a description and notes, a status (To do, In progress, Waiting, Done or Dropped), a stage, Must have, the brand it names or none for the whole business, free links, typed links (a pull request, a switch, an idea, a loop line or a plan), the tasks blocking it, one check, how the team will know it worked (with the kind the rule or Vizzy proposed beside the one chosen), where it came from (a person, an import, a Vizzy suggestion and its evidence) and its last 20 changes. With the delivery line on (ADR-0038), a task that links a GitHub pull request also keeps what Work read from GitHub about it (its number, title, state, branch, commit ids and check counts, never its description, comments, author or code), where its code is in this copy, and the switches it names as this copy reads them; a title is cleared 30 days after access to its pull request ends. Numbered per organisation by a counter in the control plane. Kept in the regional database of the brand it names, or for a whole business task of the brand it was added from, and never moved; the list reads every provisioned region by organisationId. Written only through `src/lib/tenant/work.ts`, each change with its log row in the same transaction.
 
 - Status: built
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
 - Personal: the brand's own team
 - Stores:
-  - `work_tasks`, the brand's regional Firestore, in `src/lib/tenant/work.ts`. One record per task, read by id, by (organisationId, open, closedAt) for the list and by equality on organisationId with brandId, ref or hasCheck, in every provisioned region; titles and notes are the team's own words, which Vizzy reads as data and never as instructions; residency gap: a whole business task is kept in the region of the brand it was added from, and its owners read it from a session in any of the organisation's brands, so its words reach a server in another region.
+  - `work_tasks`, the brand's regional Firestore, in `src/lib/tenant/work.ts`. One record per task, read by id, by (organisationId, open, closedAt) for the list and by equality on organisationId with brandId, ref or hasCheck, in every provisioned region, and by the delivery lane alone across organisations by deliveryNextAt; titles and notes are the team's own words and pull request titles are GitHub's, which Vizzy reads as data and never as instructions; residency gap: a whole business task is kept in the region of the brand it was added from, and its owners read it from a session in any of the organisation's brands, so its words reach a server in another region.
   - `work_refs`, control plane Firestore, in `src/lib/tenant/workRefs.ts`. One counter per organisation, the next task number and an import's hold while it writes, read by id; no person data.
+  - `delivery_copy`, control plane Firestore, in `src/lib/tenant/deliveryCopy.ts`. One document per backend (its K_SERVICE, or local) for Work's delivery line: the commit this copy was built from, its repo and branch, the switch readings tasks ask about, whether its GitHub App asks for the delivery reads, and the lane's seed cursor per region; no person, brand or organisation data.
 - Links: `organisation` through organisationId; `brand` through brandId (none for a whole business task), and addedFrom; `idea` through ideaId when it became an idea, and its idea typed links (many); `agent_action` through origin.agentActionId, on a task added from a Vizzy suggestion; `work_log` through work_log.taskId: its change, check and decision rows (many); `member` through origin.by, a measure's and a check's setBy, and who on each recent change, as user ids (many); `work_task` through blockedBy, and an after_task check (many); `product` through a Used measure's product event, by its connectionId
 - Events: `work.task_added`, `work.task_changed`
 - States: `todo`, `in_progress`, `waiting`, `done`, `dropped`
@@ -1503,11 +1504,11 @@ One task on an organisation's Work list (ADR-0020): anything the business has to
 - Export: gap. Team member ids in origin, setBy and recent stay as ids, with no export by team member; the team reads its tasks on Work.
 - Search: none. Found on Work and by Vizzy's get_work.
 - Numbers: gap. The count a measure's check keeps has no meaning of its own yet, so an agent reads it only as the check's sentence.
-- Made by: `vizzy_chat`, `work_check_due`, `work_measure_kind` (see Learning)
+- Made by: `vizzy_chat`, `work_check_due`, `work_measure_kind`, `work_delivery` (see Learning)
 
 ### Work log (`work_log`)
 
-The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.
+The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.
 
 - Status: built
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
@@ -1515,7 +1516,7 @@ The organisation's daily log on Work (ADR-0020): what people write each day (a w
 - Stores:
   - `work_log`, the brand's regional Firestore, in `src/lib/tenant/work.ts`. Append only, read by (organisationId, at) for a day and by equality on organisationId with taskId and kind for one task, in every provisioned region; no ttlAt, and not in the time to live setup; residency gap: rows about a whole business task are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
 - Links: `organisation` through organisationId; `brand` through brandId, the brand the row is about (none for the whole business); `work_task` through taskId; `member` through source.who and a decision's chosen.by, as user ids (many); `agent_action` through the draft a person saved it from (draft_work_log, draft_work_decision): the draft's target is the row's id
-- Events: `work.task_added`, `work.task_changed`, `work.logged`, `work.checked`, `work.decided`
+- Events: `work.task_added`, `work.task_changed`, `work.logged`, `work.checked`, `work.decided`, `work.delivered`
 - Erase:
   - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (rows are kept until the organisation's Work is erased, with no time to live: an empty organisation id taken up again starts with no log)
   - Gap: no path deletes an organisation, so its log is kept for its life
@@ -1523,7 +1524,7 @@ The organisation's daily log on Work (ADR-0020): what people write each day (a w
 - Export: gap. Team member ids in source and chosen.by stay as ids, with no export by team member; the team reads its log on Work.
 - Search: none. Found on Work's Log and by Vizzy's get_work.
 - Numbers: none. A log holds what people wrote and what changed; the counts the loops take from it have no meanings yet.
-- Made by: `vizzy_chat` (see Learning)
+- Made by: `vizzy_chat`, `work_delivery` (see Learning)
 
 ### Work plan version (`work_plan`)
 
@@ -2383,11 +2384,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-119 kinds: 5 learn, 0 fleet only, 24 own, 39 gap and 51 none.
+120 kinds: 5 learn, 0 fleet only, 24 own, 39 gap and 52 none.
 
-166 call sites: 8 learn, 0 fleet only, 34 own, 46 gap and 78 none.
+167 call sites: 8 learn, 0 fleet only, 34 own, 46 gap and 79 none.
 
-Not learning: 124 of 166 call sites, under gap and none lines.
+Not learning: 125 of 167 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2698,8 +2699,10 @@ No line says this yet.
   - `src/lib/distribute/autoPlug.ts`
 - `sidebar_fit` (rule, Sidebar sections that wait). A section waits under Coming up only until the brand puts something in it or opens it early, and from then on it always shows, so the person's own choice is what is kept.
   - `src/lib/onboarding/sidebarFit.ts`
-- `work_check_due` (rule, Work check due). A person sets the date, the task to wait for or the measure; the rule only shows the check once it is due.
+- `work_check_due` (rule, Work check due). A person sets the date, the task to wait for or the measure; the rule only shows the check once it is due, and with the delivery line on a measure looks from the later of Done and On for users.
   - `src/lib/work/service.ts`
+- `work_delivery` (rule, Delivery line). Each rung on the delivery line reads evidence, GitHub's answer about a pull request and its checks or this copy's own commit and switches, so there is no choice in it for people to teach.
+  - `src/lib/work/delivery/line.ts`
 - `paste_columns` (rule, Pasted columns read as fields). Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row.
   - `src/lib/crm/paste/columns.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.

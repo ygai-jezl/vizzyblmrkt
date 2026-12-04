@@ -19,9 +19,9 @@ import { BATCH_ITEM_NOTES, BatchItemDocSchema, BatchRequestDocSchema, describePr
 import { STATE_NOTES, USER_ID_NOTES } from "./userFields";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { SITE_SIGNUP_LIMITS, SITE_SIGNUPS_PATH, SiteSignupReplySchema, SiteSignupRequestSchema } from "@/lib/waitlist/siteSignupContract";
-import { isWorkKeysEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { inputSchemaOf, KEY_TOOLS } from "@/lib/work/keyTools";
-import { KEY_NOTE } from "@/lib/work/keys/words";
+import { keyNote } from "@/lib/work/keys/words";
 import { TRANSCRIPT_LIMITS } from "@/lib/work/sessions/transcriptWords";
 import { HookEventSchema, WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { HOOK_ROUTES, WORK_GATE_ERRORS, WORK_REST_READS, WORK_STATUS_WORDS, WORK_TOOL_ERRORS, type WorkErrorRow } from "./workDocs";
@@ -380,7 +380,7 @@ function workPaths(): Json {
                   type: "object",
                   required: ["note"],
                   properties: {
-                    note: { type: "string", description: `Every answer carries it: "${KEY_NOTE}"` },
+                    note: { type: "string", description: `Every answer carries it: "${keyNote(isWorkDeliveryEnabled())}"` },
                     notice: { type: "string", description: "Once the key has 7 days or fewer left: when it expires, so a script can tell its person." },
                   },
                 },

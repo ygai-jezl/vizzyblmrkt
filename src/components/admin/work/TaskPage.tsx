@@ -12,6 +12,7 @@ import type { TaskScreen } from "@/lib/work/screens";
 import { workCall, workErrorText } from "./api";
 import { useFocusSwap } from "./useFocusSwap";
 import { Decisions } from "./Decisions";
+import { DeliveryLine } from "./DeliveryLine";
 import {
   AgentSection,
   BlockedByField,
@@ -61,6 +62,7 @@ export function textEdits(seed: TextFields, draft: TextFields): Partial<TextFiel
  * the open row on Work's list (src/components/admin/work/TaskSections.tsx). Where the organisation
  * builds software (K's Work slice), it also has a section for coding agents (Agent can build, Next
  * for the agent, Copy for your coding agent), its Sessions, and the decisions agents drafted on it.
+ * With Work's delivery line on, a task that links a pull request shows where it is after Links.
  */
 export function TaskPage({ screen }: { screen: TaskScreen }) {
   const router = useRouter();
@@ -190,6 +192,8 @@ export function TaskPage({ screen }: { screen: TaskScreen }) {
         </div>
 
         <LinksSection screen={screen} task={task} page={page} onTyped={(typedLinks) => void patch({ typedLinks })} onFree={(links) => void patch({ links })} />
+
+        {screen.workDelivery && screen.delivery ? <DeliveryLine view={screen.delivery} taskRef={task.ref} /> : null}
 
         <SessionsSection sessions={screen.agents.sessions} taskRef={task.ref} />
 

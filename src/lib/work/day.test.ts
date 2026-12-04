@@ -142,3 +142,38 @@ describe("a coding session's workstream (K's Work slice, decision S17)", () => {
     expect(carryOffer({ ...day, entries: [...day.entries, typed as never] })).toBe(0);
   });
 });
+
+describe("the delivery line's moves (ADR-0038)", () => {
+  const SYSTEM = (tool: string) => ({ who: { kind: "system" as const, id: null }, tool, session: null });
+  const moment = (at: string, taskId: string, m: "merged" | "closed" | "checks" | "in_this_copy" | "left_this_copy" | "on_for_users" | "off_for_users", tool = "delivery_lane"): WorkLogRow => ({
+    ...base(at),
+    source: SYSTEM(tool),
+    kind: "delivery",
+    taskId,
+    moment: m,
+    before: null,
+    after: m === "checks" ? "passing" : "on",
+    detail: { pr: { provider: "github", repo: "acme/yougrow", number: 118 } },
+  });
+  // A measure's check the line moved: an ordinary change row, written beside its on_for_users row.
+  const movedCheck = (at: string, taskId: string): WorkLogRow => ({ ...base(at), source: SYSTEM("delivery_lane"), kind: "change", taskId, field: "check", before: null, after: null });
+
+  it("count each moment as a move of its task, from the lane or Check now", () => {
+    for (const m of ["merged", "closed", "checks", "in_this_copy", "left_this_copy", "on_for_users", "off_for_users"] as const) {
+      const day = deriveDay([moment("2026-11-20T10:00:00.000Z", T1, m)], "2026-11-20", TZ, "2026-10-21");
+      expect(day.moved.map((x) => [x.taskId, x.rows.map((r) => r.kind)]), m).toEqual([[T1, ["delivery"]]]);
+      expect(day.rail[0]!.moved, m).toBe(1);
+    }
+    expect(deriveDay([moment("2026-11-20T10:00:00.000Z", T1, "merged", "check_now")], "2026-11-20", TZ, "2026-10-21").moved).toHaveLength(1);
+  });
+
+  it("keep the moved check beside On for users, and count the task once on the rail", () => {
+    const rows = [moment("2026-11-20T10:00:00.000Z", T1, "on_for_users"), movedCheck("2026-11-20T10:00:00.000Z", T1), moment("2026-11-20T09:00:00.000Z", T2, "merged")];
+    const day = deriveDay(rows, "2026-11-20", TZ, "2026-10-21");
+    expect(day.moved.map((m) => [m.taskId, m.rows.map((r) => (r.kind === "delivery" ? r.moment : r.kind))])).toEqual([
+      [T1, ["on_for_users", "change"]],
+      [T2, ["merged"]],
+    ]);
+    expect(day.rail[0]).toMatchObject({ day: "2026-11-20", moved: 2, entries: 0, decisions: 0 });
+  });
+});

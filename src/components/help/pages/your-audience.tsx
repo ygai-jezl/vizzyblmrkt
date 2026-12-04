@@ -22,6 +22,7 @@ import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { VIEW_MESSAGES } from "@/lib/views/words";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
+import { isListsEnabled } from "@/lib/lists/flags";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { fromVoiceChat, SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/lib/voiceInsights/words";
 
@@ -37,7 +38,8 @@ import { fromVoiceChat, SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/
  * LAUNCH_IDEAS_ENABLED is on. With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch
  * is called an idea, and the messages quoted are the ones the screens show then. Views on People
  * (filters, columns, sort and saved views) show while CRM_VIEWS_ENABLED is on (`views`). Adding
- * many at once points to Paste a list while RAISE_PASTE_ENABLED is on (`paste`).
+ * many at once points to Paste a list while RAISE_PASTE_ENABLED is on (`paste`). The Lists tab and a
+ * person's place in lists show while LISTS_ENABLED is on (`lists`, piece E).
  */
 export default function YourAudienceHelp({
   people = isPeopleNameEnabled(),
@@ -53,6 +55,7 @@ export default function YourAudienceHelp({
   views = isViewsEnabled(),
   settingsHistory = isSettingsHistoryEnabled(),
   paste = isPasteEnabled(),
+  lists = isListsEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   const w = ideaWord(ideaWords);
@@ -138,6 +141,13 @@ export default function YourAudienceHelp({
         is one row. Someone who only gave a phone number is a person of their own. A sign-up from your own site joins the
         list once they confirm their email.
       </P>
+      {lists ? (
+        <P>
+          Beside People, the <strong>Lists</strong> tab keeps people or companies in a process, each list with its own stages and
+          fields, as a table or a board. Tick people here to add them to a list. See{" "}
+          <Open href="/help/lists-and-boards">Lists and boards</Open>.
+        </P>
+      ) : null}
 
       {fieldFilters ? (
         <>
@@ -546,7 +556,7 @@ export default function YourAudienceHelp({
       <P>
         On their page, an admin can press <strong>Export their data</strong> for a file of everything held about them, or{" "}
         <strong>Erase everywhere</strong>. Erasing deletes their sign-ups on every {w.one}, their user record in every
-        product, their journeys and their email history. Their unsubscribe keeps working, without their address. It
+        product, their journeys{lists ? ", their place in every list" : ""} and their email history. Their unsubscribe keeps working, without their address. It
         can&apos;t be undone.
       </P>
       <P>

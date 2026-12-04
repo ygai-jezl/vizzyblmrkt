@@ -345,7 +345,9 @@ describe("the one writer", () => {
     for (const file of sourceFiles("src")) {
       if (ALLOWED.has(file) || /\.test\.tsx?$/.test(file) || file.includes("/testing/")) continue;
       const code = stripComments(readFileSync(join(process.cwd(), file), "utf8"));
-      if (/["'`]list_entries["'`]|\bLIST_ENTRIES\b/.test(code)) problems.push(`${file} names list_entries`);
+      // Vizzy's canvas kind and the Work key's read tool are called list_entries too: only a database
+      // path naming the store counts.
+      if (/\b(collection|collectionGroup|doc)\s*\(\s*["'`]list_entries\b|["'`]list_entries\/|\bLIST_ENTRIES\b/.test(code)) problems.push(`${file} names list_entries`);
       if (/\blistEntries\s*\.\s*(create|update|upsert|claim|set|delete|deleteWhere|updateWhere|increment)\s*\(/.test(code)) problems.push(`${file} writes listEntries`);
     }
     expect(problems).toEqual([]);

@@ -4,6 +4,8 @@ import { allowanceLabels, PLANS, planSummary, planWatch, WATCH_LABELS, watchByPl
 import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
 import { isEditModeLearningFollowsVizzyEnabled } from "@/lib/content/editor/flags";
 import { isAiCreditsUiEnabled, isOrganisationJoinEnabled, isUsageMeterUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
+import { isListsEnabled } from "@/lib/lists/flags";
+import { LIST_PLAN } from "@/lib/lists/words";
 import { CREDIT_ACTIONS, FREE_SUMMARY, PROVISIONAL_NOTE, PRICES_PROVISIONAL } from "@/lib/plans/credits";
 import { REPO_LEARN_NOT_INCLUDED } from "@/components/admin/connect/api";
 import { IMAGE_LIMIT_MESSAGE, PURPOSE_LABELS, WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
@@ -19,7 +21,8 @@ import { ideaWord } from "@/lib/nav/terms";
 
 /**
  * /help/plan-and-usage (NEXT_PUBLIC_PLANS_ENABLED): Settings › Plan and usage. No prices: they may change.
- * With ideas in the words (`ideaWords`) launches are ideas, as the page's own labels say.
+ * With ideas in the words (`ideaWords`) launches are ideas, as the page's own labels say. With lists on
+ * (`lists`, LISTS_ENABLED, piece E) the Lists line and Free's 3 show.
  */
 export default function PlanAndUsageHelp({
   people = isPeopleNameEnabled(),
@@ -28,6 +31,7 @@ export default function PlanAndUsageHelp({
   join = isOrganisationJoinEnabled(),
   ideaWords = isIdeaWordsEnabled(),
   onboardingVoice = isOnboardingVoiceEnabled(),
+  lists = isListsEnabled(),
 }: HelpBodyProps = {}) {
   const meter = isUsageMeterUiEnabled();
   // AI credits (NEXT_PUBLIC_AI_CREDITS_ENABLED): counted and shown, with every price.
@@ -132,6 +136,7 @@ export default function PlanAndUsageHelp({
           ["Users", "Everyone added to any of the plan's brands, counted once however many brands they are in."],
           ["People", `Everyone in each brand's ${people ? "People list" : "Audience"}, added up across the plan's brands.`],
           [allowanceLabels(ideaWords).liveIdeas, `Each brand's ${w.many} that aren't archived. This one is per brand, not shared.`],
+          ...(lists ? ([[LIST_PLAN.label, `Each brand's lists in use. Per brand, not shared. ${LIST_PLAN.freeLine}`]] as Array<[string, string]>) : []),
           ...(watch
             ? ([[WATCH_LABELS.competitors, "The competitors this brand watches, paused ones too, against how many your plan lets it watch. Per brand."]] as Array<[string, string]>)
             : []),
@@ -321,6 +326,12 @@ export default function PlanAndUsageHelp({
           </li>
         ) : null}
         <li>A plan that has all the brands it allows takes no more until there is room.</li>
+        {lists ? (
+          <li>
+            At Free&apos;s 3 lists, <Open href="/help/lists-and-boards#limits">New list</Open> says so and makes no more until you
+            archive one. Your lists keep working, and adding people or moving cards never stops at a limit.
+          </li>
+        ) : null}
         <li>Over a shared allowance, owners see it in the Your organisation box on Plan and usage.</li>
         {addPerson ? (
           <li>

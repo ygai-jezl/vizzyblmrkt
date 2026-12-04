@@ -4,6 +4,51 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0041 · Lists and boards: entries in their own store, list settings in the log, and lists that never send (2026-12-04)
+
+Context: piece E of the CRM build plan. A team keeps people or companies in a process with their own
+stages and fields (beta testers, conference contacts, wholesale accounts, event partners), works it as
+a table or a board, and asks Vizzy about it. Until now the only board was the investor and funding
+board on People fields (S2). Three switches, all off: `LISTS_ENABLED`, `LISTS_VIZZY_ENABLED` and
+`LISTS_API_ENABLED`. Two composite indexes on `list_entries` and one field exemption
+(`list_entries.values`). No dependency, rules or infra change.
+
+### Decided
+
+1. **A list's settings are one settings subject, `lists`, in the settings log** (`list_definitions`,
+   one document per brand holding every list, each save a version through `commitSettingsChange`).
+   History lists them as a kind, Lists, and restores one list at a time; a restore never touches who
+   is in a list. A brand keeps up to 50 lists in use and 200 in all, the document under 200 KB. A list
+   holds people or companies, fixed once made; a stage or field is archived, never deleted, and a
+   field's type is fixed once made. Each stage has one of four meanings (Not started, In play, Won,
+   Out) that counts, staleness and Vizzy read.
+2. **Entries live in their own regional store, `list_entries`**, one document per list and record with
+   a deterministic id (`le_` and a hash of brand, list and record), so an add is safe to repeat and a
+   record is in a list once. One writer (`src/lib/tenant/listEntries.ts`) adds, moves, sets values,
+   removes and undoes, each with its ontology event in the same transaction (`record.list_added`,
+   `record.list_removed`, and `record.field_changed` on `sys.list_stage` or a list field). A move
+   names the stage it saw: a move from a board that changed meanwhile writes nothing and the board
+   reloads. Erase, export, Remove company and the person repoint job reach entries whatever the
+   switches say.
+3. **Lists never send and never add consent.** Joining a list writes no consent and starts no email.
+   Emails to a list stage wait for journeys that start on a list stage (piece L) and consent in one
+   place (piece F).
+4. **The investor and funding board stays on People fields until R4a.** Lists shows it as a card that
+   opens the board, with no count; it moves into a list with the round.
+5. **Free keeps 3 lists in use per brand; other plans have no plan limit.** Archived lists don't count.
+   The allowance is checked only before a list is made or brought back (List settings, or a restore in
+   History), never on adding people, moving cards, a sign-up or an event.
+6. **Vizzy reads, drafts and proposes; a person decides.** `get_lists` gives counts by stage, how many
+   sat 14 days or more in a Not started or In play stage, and the person in view's lists with only the
+   values Vizzy may read, never a name or an address. With `LISTS_VIZZY_ENABLED`, `draft_list` fills
+   in New list or List settings and `propose_list_entries` makes one Review card (found again when an
+   admin adds it) or a move suggestion on a person's page; drafts and cards last 7 days.
+7. **API v2 and the Work key's MCP server read lists** (`LISTS_API_ENABLED`, needs Work keys):
+   `/api/v2/lists`, a list's entries a page at a time and an entry's stage moves, by id only, through
+   the Work key's gate and limits.
+
+---
+
 ## ADR-0040 · The brand map's old vectors go: brand search only, and decision 43's fallback (piece Q, the removal) (2026-12-04)
 
 Context: ADR-0025 moved the brand map family's readers onto brand search behind three read switches,

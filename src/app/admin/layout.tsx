@@ -25,7 +25,7 @@ import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability"
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
 import { isEmailJourneyStyleEnabled, isEmailStyleEnabled } from "@/lib/email/flags";
 import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled } from "@/lib/nav/flags";
-import { isListsEnabled } from "@/lib/lists/flags";
+import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import {
   canAddPeople,
@@ -283,6 +283,8 @@ export default async function AdminLayout({
               raiseNumbers={isRaiseNumbersEnabled()}
               paste={isPasteEnabled()}
               vizzyPaste={isVizzyPasteEnabled()}
+              lists={isListsEnabled()}
+              listsVizzy={isListsVizzyEnabled()}
               assetTranslations={isAssetTranslationsEnabled()}
               pageLanguages={isPageLanguagesEnabled()}
               vizzyChatDays={vizzyChatExpiryDays()}

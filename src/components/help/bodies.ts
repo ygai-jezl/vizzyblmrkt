@@ -30,6 +30,7 @@ import LanguagesHelp from "./pages/languages";
 import YourAudienceHelp from "./pages/your-audience";
 import InvestorsAndFundingHelp from "./pages/investors-and-funding";
 import PasteAListHelp from "./pages/paste-a-list";
+import ListsAndBoardsHelp from "./pages/lists-and-boards";
 import HistoryAndRestoreHelp from "./pages/history-and-restore";
 import TroubleshootingHelp from "./pages/troubleshooting";
 
@@ -65,6 +66,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "your-audience": YourAudienceHelp,
   "investors-and-funding": InvestorsAndFundingHelp,
   "paste-a-list": PasteAListHelp,
+  "lists-and-boards": ListsAndBoardsHelp,
   "history-and-restore": HistoryAndRestoreHelp,
   "troubleshooting": TroubleshootingHelp,
 };

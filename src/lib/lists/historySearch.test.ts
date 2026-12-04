@@ -7,7 +7,8 @@ import { restoreHistoryVersion } from "@/lib/settings/restore";
 import { KINDS, listHistory, parseHistorySubject, shownKinds } from "@/lib/settings/sources";
 import { KIND_GROUPS, KIND_LABEL, shownGroups } from "@/lib/search/labels";
 import { SEARCH_KINDS } from "@/lib/search/types";
-import { changeList, createList, readableList } from "./definitions";
+import { archiveList, changeList, createList, readableList } from "./definitions";
+import { FREE_NOTICE } from "./words";
 import { listSource, listStub } from "./search";
 
 const admin: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", role: "admin", userId: "u_admin" };
@@ -86,5 +87,34 @@ describe("lists in Settings › History", () => {
     expect(await forTenant(admin, db).listEntries.count([["listId", "==", made.list.key]])).toBe(1);
     // A save in between: 409, nothing written.
     expect((await restoreHistoryVersion(admin, { subject, rev: 1, base: 2 }, { db })).status).toBe(409);
+  });
+
+  it("count a list a restore brings back against Free's 3, in the preview and the restore", async () => {
+    const db = new FakeFirestore();
+    vi.stubEnv("SETTINGS_HISTORY_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    db.seed("tenants", "ten_A", { tenantName: "Loaf Lane", rootDomain: "loaflane.example.com", region: "eu", status: "active", organisationId: "org_ten_A", orgPlan: "free", allowedOrigins: [], ownerId: "u_admin", createdAt: T0, updatedAt: T0 });
+    db.seed("organisations", "org_ten_A", { name: "Loaf Lane", plan: "free", planSince: T0, brandIds: ["ten_A"], ownerIds: ["u_admin"], createdBy: "backfill", createdAt: T0, updatedAt: T0 });
+    const made = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await createList(admin, { template: "blank", currency: "GBP", label: `List ${i}`, nowIso: T0, newId: id }, db);
+      if (!r.ok) throw new Error(r.error);
+      made.push(r.list);
+    }
+    // Version 1 made List 0; archive it (version 4) and make another (version 5): 3 in use.
+    await archiveList(admin, made[0]!.key, { version: 1, nowIso: T1 }, db);
+    const fourth = await createList(admin, { template: "blank", currency: "GBP", label: "List 3", nowIso: T1, newId: id }, db);
+    if (!fourth.ok) throw new Error(fourth.error);
+    const subject = parseHistorySubject("lists")!;
+    const lookup = async (uids: string[]) => uids.map((uid) => ({ uid, displayName: "Maya Chen" }));
+    const preview = await previewRestore(admin, subject, 1, { db, lookup, nowIso: T1 });
+    expect(preview.ok && preview.preview).toMatchObject({ refused: FREE_NOTICE, base: null });
+    const r = await restoreHistoryVersion(admin, { subject, rev: 1, base: 5 }, { db });
+    expect(r).toMatchObject({ status: 409, body: { error: "lists_limit" } });
+    expect((await readableList(admin, made[0]!.key, db))?.archivedAt).not.toBeNull();
+    // On a plan with no limit, the same restore brings it back.
+    db.seed("organisations", "org_ten_A", { name: "Loaf Lane", plan: "pro", planSince: T0, brandIds: ["ten_A"], ownerIds: ["u_admin"], createdBy: "backfill", createdAt: T0, updatedAt: T0 });
+    expect(await restoreHistoryVersion(admin, { subject, rev: 1, base: 5 }, { db })).toMatchObject({ status: 200 });
+    expect((await readableList(admin, made[0]!.key, db))?.archivedAt).toBeNull();
   });
 });

@@ -10,7 +10,8 @@ import { LifecycleDraftSchema, type LifecycleDraft } from "@/lib/types/lifecycle
 import { ConnectionCatalogSchema } from "@/lib/types/productConnection";
 import { fieldListProblems, FIELD_LIST_SUBJECT, hasOptions, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import { readTeamViews, TEAM_VIEWS_SUBJECT } from "@/lib/views/savedViews";
-import { planListsRestore, readListsSetting, restoredLists } from "@/lib/lists/definitions";
+import { listsRestoreGrowth, planListsRestore, readListsSetting, restoredLists } from "@/lib/lists/definitions";
+import { roomForAList } from "@/lib/lists/allowance";
 import { LIST_LIMITS, LISTS_SUBJECT, type ListDefinition } from "@/lib/types/list";
 import { planTeamViewRestore, restoredViews } from "@/lib/views/versionRestore";
 import { sameView } from "@/lib/views/types";
@@ -272,11 +273,16 @@ async function listsPreview(ctx: TenantContext, rev: number, deps: PreviewDeps):
   if (!changes) rows.push({ label: "Changes back", lines: [`Nothing: ${one ? `${quote(plan.same[0]!.label)} is` : "they are"} as this version had ${one ? "it" : "them"}`] });
   rows.push({ label: "Stays as it is", lines: ["Every other list", "Who is in each list, their stages and their values"] });
   rows.push(never);
+  // Bringing lists back counts against the plan's lists allowance (Free: 3 in use): the preview says so first.
+  const more = changes && !plan.full ? listsRestoreGrowth(plan) : 0;
+  const room = more > 0 ? await roomForAList(ctx, deps.db ? { db: deps.db, dataDb: deps.db } : {}, more).catch(() => null) : null;
   const refused = !changes
     ? `${one ? `${quote(plan.same[0]!.label)} is` : "These lists are"} already as version ${rev} had ${one ? "it" : "them"}, so there is nothing to restore.`
     : plan.full
       ? `Restoring it would go past ${LIST_LIMITS.inUse} lists in use or ${LIST_LIMITS.total} in all, or a list's own limits. Archive a list first.`
-      : null;
+      : room && !room.ok
+        ? room.message
+        : null;
   return { ok: true, preview: { ...base, rows, refused, base: refused ? null : current.rev } };
 }
 

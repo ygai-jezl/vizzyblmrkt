@@ -120,7 +120,7 @@ async function entryHistory(call: KeyToolCall, input: z.output<typeof HistoryInp
   if (!list) return notFound("list");
   const repo = forTenant(ctx, db);
   const entry = await repo.listEntries.getById(input.entry_id);
-  // An entry removed since keeps its history: read it by the record the id was made from.
+  // An entry in the list now: a removed one answers entry_not_found here (its record's own history keeps it).
   const subject = entry && entry.listId === list.key ? `${entry.object}:${entry.recordId}` : null;
   if (!subject) return notFound("entry");
   const rows = await repo.ontologyEvents.find({ where: [["subjectKey", "==", subject]], orderBy: [["at", "desc"]], limit: LIST_HISTORY_ROWS });

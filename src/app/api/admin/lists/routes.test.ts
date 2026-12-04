@@ -212,11 +212,11 @@ describe("the lists routes", () => {
     expect((await newPerson.POST(req("/api/admin/audience/everyone", "POST", { email: "eli@example.com" }))).status).toBe(201);
   });
 
-  it("check the plan's allowance only before making a list or bringing one back", () => {
+  it("check the plan's allowance only before making a list or bringing one back, here or in History", () => {
     const callers = sourceFiles("src")
       .filter((f) => !/\.test\.tsx?$/.test(f))
       .filter((f) => /\broomForAList\s*\(|checkAllowance\([^)]*["']lists["']/.test(stripComments(readFileSync(join(process.cwd(), f), "utf8"))));
-    expect(callers.sort()).toEqual(["src/lib/lists/adminApi.ts", "src/lib/lists/allowance.ts"]);
+    expect(callers.sort()).toEqual(["src/lib/lists/adminApi.ts", "src/lib/lists/allowance.ts", "src/lib/settings/restore.ts", "src/lib/settings/restorePlan.ts"]);
     const api = stripComments(readFileSync(join(process.cwd(), "src/lib/lists/adminApi.ts"), "utf8"));
     const fns = api.split(/\nexport async function /).slice(1);
     const using = fns.filter((f) => /roomForAList\(/.test(f)).map((f) => f.slice(0, f.indexOf("(")));

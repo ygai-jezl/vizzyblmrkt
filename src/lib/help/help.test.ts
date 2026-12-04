@@ -26,6 +26,7 @@ import { VIZZY_READS_HINT } from "@/components/admin/audience/fieldsApi";
 import { drawerBodyProps } from "@/components/help/HowToDrawer";
 import { VIEW_MESSAGES } from "@/lib/views/words";
 import { RESTORE_MESSAGES } from "@/components/admin/settings/historyWords";
+import { FREE_NOTICE, LIST_MESSAGES, LIST_PLAN, LIST_REVIEW } from "@/lib/lists/words";
 import {
   ABOUT_WORDS,
   BASICS_WORDS,
@@ -200,6 +201,9 @@ vi.hoisted(() => {
   process.env.VOICE_INSIGHTS_THEMES_ENABLED = "true";
   process.env.SEARCH_INDEX_ENABLED = "true";
   process.env.SEARCH_KIND_VOICE_CHAT_ENABLED = "true";
+  // Lists and boards (piece E), with Vizzy's list drafts and cards, so its page and the lines that point to it are checked.
+  process.env.LISTS_ENABLED = "true";
+  process.env.LISTS_VIZZY_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -297,6 +301,8 @@ function isAppMessage(message: string): boolean {
   if (message === alreadyAddedLine(12, "Check the test accounts")) return true;
   // The delivery line's lines built from a made-up GitHub account, task and time (ADR-0038).
   if ([permissionLine("acme"), stampLine(76), slowDownLine("14:20")].includes(message)) return true;
+  // Lists' notices built from their limits (piece E): the Free notice, the 2,000 notice and the ceiling.
+  if ([FREE_NOTICE, LIST_MESSAGES.addCap, LIST_MESSAGES.ceiling].includes(message)) return true;
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
   if (RAISE_CLAIMS.includes(message)) return true;
   if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov")) return true;
@@ -2510,7 +2516,8 @@ describe("Paste a list (RAISE_PASTE_ENABLED)", () => {
     expect(md("paste-a-list", { vizzyPaste: true })).toContain("Vizzy sees the rows you paste in the chat and passes them, as pasted, to the same code");
     expect(ids({ vizzyPaste: false })).not.toContain("vizzy");
     expect(md("paste-a-list", { vizzyPaste: false })).not.toContain("Ask Vizzy");
-    expect(ids({ vizzyPaste: false })).toEqual(["paste", "rows", "columns", "source", "add", "public-list", "remove", "check", "messages"]);
+    expect(ids({ vizzyPaste: false, lists: false })).toEqual(["paste", "rows", "columns", "source", "add", "public-list", "remove", "check", "messages"]);
+    expect(ids({ vizzyPaste: false, lists: true })).toEqual(["paste", "rows", "columns", "source", "add", "list", "public-list", "remove", "check", "messages"]);
   });
 
   it("names your own fields only while fields are on", () => {
@@ -2664,5 +2671,81 @@ describe("How long Vizzy keeps chats (VIZZY_CHAT_EXPIRY_ENABLED)", () => {
     expect(kept(docToMarkdown(HELP_BODIES["what-yougrow-learned"]!({ imageVersions: true }), "https://app.example.com"))).toContain("deleted 90 days after it starts.");
     expect(drawerBodyProps({ vizzyChatDays: 180 } as never).vizzyChatDays).toBe(180);
     expect(drawerBodyProps(null as never).vizzyChatDays).toBeNull();
+  });
+});
+
+describe("Lists and boards (LISTS_ENABLED, piece E)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const page = () => HELP_PAGES.find((p) => p.slug === "lists-and-boards")!;
+  const md = (slug: string, props: HelpBodyProps = {}) => docToMarkdown(HELP_BODIES[slug]!(props), "https://app.example.com");
+  const ids = (props: HelpBodyProps) =>
+    elements(HELP_BODIES["lists-and-boards"]!(props))
+      .filter((e) => e.type === H2)
+      .map((e) => String(e.props.id));
+
+  it("is listed after Paste a list, and only while the switch is on", () => {
+    const slugs = HELP_PAGES.map((p) => p.slug);
+    expect(slugs.indexOf("lists-and-boards")).toBe(slugs.indexOf("paste-a-list") + 1);
+    expect(isHelpPageShown(page())).toBe(true);
+    vi.stubEnv("LISTS_ENABLED", "");
+    expect(isHelpPageShown(page())).toBe(false);
+    expect(shownHelpPages().map((p) => p.slug)).not.toContain("lists-and-boards");
+    // It needs fields too.
+    vi.stubEnv("LISTS_ENABLED", "true");
+    vi.stubEnv("AUDIENCE_FIELDS_ENABLED", "");
+    expect(isHelpPageShown(page())).toBe(false);
+  });
+
+  it("has the plan's sections, with Vizzy's drafts only while they are on", () => {
+    expect(ids({ listsVizzy: true })).toEqual(["make", "table", "board", "add", "settings", "person", "vizzy", "limits", "history", "check", "messages"]);
+    expect(md("lists-and-boards", { listsVizzy: true })).toContain("Nobody is added until an admin presses Add.");
+    expect(md("lists-and-boards", { listsVizzy: false })).not.toContain("presses Add");
+    expect(md("lists-and-boards", { listsVizzy: false })).toContain("It never sees a name or an address from a list.");
+  });
+
+  it("quotes every fixed message: the Free notice, the stale move, consent, admins only, the 2,000 notice and the ceiling", () => {
+    const text = md("lists-and-boards", { listsVizzy: true, people: true });
+    for (const m of [FREE_NOTICE, LIST_MESSAGES.stale, LIST_MESSAGES.consent, LIST_MESSAGES.adminsOnly, LIST_MESSAGES.addCap, LIST_MESSAGES.ceiling, LIST_PLAN.freeLine]) {
+      expect(text, m).toContain(m);
+    }
+    expect(text).toContain("Up to 2,000 at once.");
+    expect(text).toContain("A brand keeps up to 50 lists in use and 200 in all.");
+    for (const line of [...md("lists-and-boards", { listsVizzy: true, people: true }).split("\n"), ...md("lists-and-boards", { listsVizzy: false, people: false }).split("\n")]) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("opens from a list's own page, with People on too", () => {
+    expect(helpFor("/admin/crm/lists/lst_a1b2c3d4e5f6")).toBe("/help/lists-and-boards");
+    expect(helpFor("/admin/crm/lists/lst_a1b2c3d4e5f6", { people: true })).toBe("/help/lists-and-boards");
+    expect(helpFor("/admin/crm", { people: true })).toBe("/help/your-audience");
+  });
+
+  it("is pointed to from People, a person, the investor board, Paste a list, Plan and usage, Review, Search and History only while on", () => {
+    const pairs: Array<[string, HelpBodyProps, HelpBodyProps, string]> = [
+      ["your-audience", { people: true, lists: true }, { people: true, lists: false }, "the **Lists** tab keeps people or companies in a process"],
+      ["people", { people: true, lists: true }, { people: true, lists: false }, "**In lists**: the lists they are in"],
+      ["investors-and-funding", { lists: true }, { lists: false }, "It moves into a list with the round."],
+      ["paste-a-list", { lists: true }, { lists: false }, "## Into a list"],
+      ["plan-and-usage", { lists: true }, { lists: false }, LIST_PLAN.freeLine],
+      ["review-and-approvals", { listsVizzy: true }, { listsVizzy: false }, LIST_REVIEW.sectionAddDescription],
+      ["search", { lists: true }, { lists: false }, "never who is in them"],
+      ["history-and-restore", { lists: true }, { lists: false }, "## Lists"],
+    ];
+    for (const [slug, on, off, words] of pairs) {
+      expect(md(slug, on), slug).toContain(words);
+      expect(md(slug, off), slug).not.toContain(words);
+      for (const line of md(slug, on).split("\n")) {
+        expect(dashesIn(line), `${slug}: ${line}`).toEqual([]);
+        expect(aiTellsIn(line), `${slug}: ${line}`).toEqual([]);
+      }
+    }
+    expect(md("history-and-restore", { lists: true })).toContain(RESTORE_MESSAGES.lists_limit);
+  });
+
+  it("gets its switches from the shell in the drawer", () => {
+    expect(drawerBodyProps(null as never)).toMatchObject({ lists: false, listsVizzy: false });
+    expect(drawerBodyProps({ lists: true, listsVizzy: true } as never)).toMatchObject({ lists: true, listsVizzy: true });
   });
 });

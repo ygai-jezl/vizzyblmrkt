@@ -8,7 +8,8 @@ import { limitNotice } from "./words";
 /**
  * The plan's lists allowance (piece E, group 3): Free keeps 3 lists in use per brand; Pro, Ultra,
  * Enterprise and self-hosted have no plan limit. Archived lists don't count (decision 8). It is
- * checked before making a list or bringing one back, and nowhere else: never on adding people,
+ * checked before making a list or bringing one back (List settings, or a restore in Settings ›
+ * History), and nowhere else: never on adding people,
  * moving cards, a sign-up or an event, so a brand over the limit after a plan change keeps every
  * list working and only a new list waits. Plans off, or a count that fails, lets everything through.
  */
@@ -33,9 +34,9 @@ async function planNameOf(ctx: TenantContext, deps: UsageDeps): Promise<string |
   }
 }
 
-/** Whether the brand may have one more list in use, with the notice to show when it may not. */
-export async function roomForAList(ctx: TenantContext, deps: UsageDeps = {}): Promise<ListsRoom> {
-  const r = await checkAllowance(ctx, "lists", 1, deps);
+/** Whether the brand may have `more` (one unless said) more lists in use, with the notice to show when it may not. */
+export async function roomForAList(ctx: TenantContext, deps: UsageDeps = {}, more = 1): Promise<ListsRoom> {
+  const r = await checkAllowance(ctx, "lists", more, deps);
   if (r.allowed || r.used === null || r.limit === null) return { ok: true, used: r.used, limit: r.limit };
   const plan = await planNameOf(ctx, deps);
   return { ok: false, used: r.used, limit: r.limit, plan, message: limitNotice(plan ?? "Your plan", r.limit, r.used) };

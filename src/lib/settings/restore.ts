@@ -9,6 +9,7 @@ import { exportJourneyDocument } from "@/lib/lifecycle/transfer";
 import type { SettingsSubject } from "@/lib/types/settingsVersion";
 import { restoreTeamViewsVersion, TEAM_VIEWS_SUBJECT, type TeamViewsRestoreError } from "@/lib/views/savedViews";
 import { restoreListsVersion, type ListsRestoreError } from "@/lib/lists/definitions";
+import { roomForAList } from "@/lib/lists/allowance";
 import { LISTS_SUBJECT } from "@/lib/types/list";
 import { getSettingsVersion } from "./history";
 import { kindRestores, type HistorySubject } from "./sources";
@@ -54,6 +55,7 @@ const LISTS_RESTORE_STATUS: Record<ListsRestoreError, number> = {
   list_old_shape: 409,
   nothing_to_restore: 409,
   lists_full: 409,
+  lists_limit: 409,
 };
 
 const fieldObject = (subject: SettingsSubject) => (subject === "fields:person" ? "person" : subject === "fields:company" ? "company" : null);
@@ -75,7 +77,11 @@ export async function restoreHistoryVersion(
   }
   if (subject.store === "settings" && subject.subject === LISTS_SUBJECT) {
     if (typeof base !== "number" || !Number.isInteger(base) || base < 0) return { status: 400, body: { error: "invalid_input" } };
-    const r = await restoreListsVersion(ctx, { rev, baseRev: base, ...(deps.nowMs ? { nowIso: new Date(deps.nowMs).toISOString() } : {}) }, deps.db);
+    // Bringing lists back counts against the plan's lists allowance (Free: 3 in use), as List settings' Bring back does.
+    // A test's one database holds both the brand and its organisation; the routes pass none.
+    const usage = deps.db ? { db: deps.db, dataDb: deps.db } : {};
+    const room = async (more: number) => (await roomForAList(ctx, usage, more).catch(() => ({ ok: true }))).ok;
+    const r = await restoreListsVersion(ctx, { rev, baseRev: base, room, ...(deps.nowMs ? { nowIso: new Date(deps.nowMs).toISOString() } : {}) }, deps.db);
     if (!r.ok) return { status: LISTS_RESTORE_STATUS[r.error], body: { error: r.error === "admins_only" ? "forbidden" : r.error } };
     return { status: 200, body: { ok: true, rev: r.rev, message: r.message } };
   }

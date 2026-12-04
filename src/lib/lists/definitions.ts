@@ -465,15 +465,26 @@ export function listsRestoreMessage(plan: Pick<ListsRestorePlan, "lists" | "same
   return changed.length === 1 ? `Restored list ‘${changed[0]!.label}’ as it was in version ${rev}` : `Restored ${changed.length} lists as they were in version ${rev}`;
 }
 
-export type ListsRestoreError = "admins_only" | "lists_changed" | "version_not_found" | "list_old_shape" | "nothing_to_restore" | "lists_full";
+export type ListsRestoreError = "admins_only" | "lists_changed" | "version_not_found" | "list_old_shape" | "nothing_to_restore" | "lists_full" | "lists_limit";
+
+/** How many more lists a restore puts in use: those it brings back less those it archives. */
+export function listsRestoreGrowth(plan: Pick<ListsRestorePlan, "back" | "archived">): number {
+  return plan.back.length - plan.archived.length;
+}
 
 /**
  * Restore the lists a `lists` version names, as a new version on top (Settings › History): one list
  * at a time, every other list as it is now. Admins only, from the rev the preview showed: a save in
  * between answers `lists_changed` and writes nothing. Lists already as the version had them write
- * nothing either. Entries are never touched.
+ * nothing either. Entries are never touched. A restore that puts more lists in use asks `room`
+ * (the plan's lists allowance) first, as bringing one back from List settings does: no room answers
+ * `lists_limit` and writes nothing.
  */
-export async function restoreListsVersion(ctx: TenantContext, input: { rev: number; baseRev: number; nowIso?: string }, db?: FirestoreLike): Promise<{ ok: true; rev: number; message: string | null } | { ok: false; error: ListsRestoreError }> {
+export async function restoreListsVersion(
+  ctx: TenantContext,
+  input: { rev: number; baseRev: number; nowIso?: string; room?: (more: number) => Promise<boolean> },
+  db?: FirestoreLike,
+): Promise<{ ok: true; rev: number; message: string | null } | { ok: false; error: ListsRestoreError }> {
   if (ctx.role !== "admin" || !ctx.userId) return { ok: false, error: "admins_only" };
   const nowIso = input.nowIso ?? new Date().toISOString();
   const [current, target] = await Promise.all([readListsSetting(ctx, db), getSettingsVersion(ctx, LISTS_SUBJECT, input.rev, db)]);
@@ -483,6 +494,8 @@ export async function restoreListsVersion(ctx: TenantContext, input: { rev: numb
   if (!p.ok) return { ok: false, error: p.error };
   if (p.plan.full) return { ok: false, error: "lists_full" };
   if (!restoredLists(p.plan).length) return { ok: true, rev: current.rev, message: null };
+  const more = listsRestoreGrowth(p.plan);
+  if (more > 0 && input.room && !(await input.room(more))) return { ok: false, error: "lists_limit" };
   const message = listsRestoreMessage(p.plan, input.rev);
   const r = await commitSettingsChange<ListsSetting>(
     ctx,

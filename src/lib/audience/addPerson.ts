@@ -28,8 +28,8 @@ import { EMAIL_RE, WITHDRAWN_HOW, type ConsentWay, type NewPerson, type NewPerso
  * in one transaction (writeRecordWithEvents). The record is built from the hand-added summary
  * (group 3): live, tagged `all` and `added:hand`, and can be emailed only with recorded consent
  * and no brand-wide opt-out. Field values follow through the one writer once they are added.
- * Nothing sends to people added by hand yet: no journey or broadcast reads them until lists
- * (piece E) or consent (piece F) do.
+ * Nothing sends to people added by hand yet: lists (piece E) never send, and no journey or
+ * broadcast reads them until journeys from a list stage (piece L) or consent (piece F) do.
  */
 
 export type AddPersonResult =

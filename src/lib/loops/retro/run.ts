@@ -1,5 +1,5 @@
 import { addDaysToKey, wallTimeToUtc } from "@/lib/lifecycle/sendWindow";
-import { appendRetroRow, getTenantById, getWorkLogRow, getWorkTask, listTaskLog, RETRO_LOG_TOOL, retroRowId, type WorkStores } from "@/lib/tenant";
+import { appendRetroRow, findWorkLogRow, getTenantById, getWorkLogRow, getWorkTask, listTaskLog, RETRO_LOG_TOOL, retroRowId, type WorkStores } from "@/lib/tenant";
 import { clearRetroHome, readRetroLane, updateRetroLane } from "@/lib/tenant/loopLane";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
@@ -213,11 +213,16 @@ export function taskReads(i: { watching: readonly RetroWatch[]; cards: ReadonlyA
   return out;
 }
 
-/** The earlier entries a run reads, by week, newest first: whatever wasn't written is left out. */
-async function readEntries(organisationId: string, weeks: readonly string[], region: Region, stores: WorkStores): Promise<Map<string, RetroEntry>> {
+/**
+ * The earlier entries a run reads, by week, newest first: whatever wasn't written is left out. Each
+ * is read where it was written, which is the home brand's region unless the home moved within its
+ * organisation: by id in every region (findWorkLogRow), or in the home region alone for `region`.
+ */
+async function readEntries(organisationId: string, weeks: readonly string[], region: Region | "any", stores: WorkStores): Promise<Map<string, RetroEntry>> {
   const out = new Map<string, RetroEntry>();
   for (const week of weeks.slice(0, ENTRY_READS_MAX)) {
-    const row = await getWorkLogRow(organisationId, retroRowId(organisationId, week), region, stores);
+    const id = retroRowId(organisationId, week);
+    const row = region === "any" ? (await findWorkLogRow(organisationId, id, stores)).row : await getWorkLogRow(organisationId, id, region, stores);
     if (row?.kind === "retro" && row.retro) out.set(week, row.retro);
   }
   return out;
@@ -297,11 +302,11 @@ export async function runRetro(opts: { deadlineMs: number }, deps: RetroRunDeps 
       return result("home_lost", { week, reason: checked.lost });
     }
     const brand = checked.brand;
-    const homeRegion = brand.region;
     const entryId = retroRowId(home.organisationId, week);
 
-    // Written already: a run cut off after writing its entry. The document moves on, and that is all.
-    if (await getWorkLogRow(home.organisationId, entryId, homeRegion, stores)) {
+    // Written already: a run cut off after writing its entry, or a home since moved within its
+    // organisation, so the entry is looked for in every region. The document moves on, and that is all.
+    if ((await findWorkLogRow(home.organisationId, entryId, stores)).row) {
       await updateRetroLane((d) => (sameHome(d, home) ? withWeekDone(d, week, now, null) : null), db);
       return result("found", { week });
     }
@@ -359,7 +364,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
 
   // --- Earlier entries, by id ---------------------------------------------------------------------
   const earlierWeeks = Array.from({ length: ENTRY_WEEKS }, (_, n) => addWeeks(week, -(n + 1)));
-  const entries = await readEntries(org, earlierWeeks, region, stores);
+  const entries = await readEntries(org, earlierWeeks, "any", stores);
   // Last week's entry gives the repo's 2 week window only. What carries from week to week (the
   // tasks watched, the rests, the gap keys, the branch) comes from the newest earlier entry, so a
   // week with none (the switch off, the home picked again, every try failing) drops nothing.

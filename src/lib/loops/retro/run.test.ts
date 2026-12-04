@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendRetroRow, createWorkTask, RETRO_LOG_TOOL, retroRowId, WORK_LOG } from "@/lib/tenant";
 import { LOOP_LANE, readRetroLane, setRetroHome, updateRetroLane } from "@/lib/tenant/loopLane";
-import { aTask, aWrite, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
+import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
 import { FERNHILL, makeWorld, PRIYA, type World } from "@/lib/work/testing/world";
 import { MeasureSchema, type WorkLogRowOf, type WorkTask } from "@/lib/work/types";
 import { retroActionId } from "./pick";
@@ -179,7 +179,9 @@ describe("one run per week", () => {
     expect(w.us.raw("agent_actions", id)).toBeDefined();
     // An hour on, the Worse read that gave the signal can't be read: the signal doesn't fire.
     tenant.failEntry = false;
-    await w.us.collection(WORK_LOG).doc(`wl_${"a".repeat(24)}`).delete();
+    const readId = `wl_${"a".repeat(24)}`;
+    const readRow = w.us.raw(WORK_LOG, readId) as { check: Record<string, unknown> };
+    w.us.seed(WORK_LOG, readId, { ...readRow, check: { ...readRow.check, read: "better" } });
     w.at("2026-11-24T15:00:00.000Z");
     expect(await run()).toMatchObject({ outcome: "written", week: WEEK, suggested: 1 });
     expect(entryOf()!.retro!.suggested).toEqual([{ agentActionId: id, key: `read_worse:${original.id}`, title: (w.us.raw("agent_actions", id) as { proposal: { task: { title: string } } }).proposal.task.title }]);
@@ -392,6 +394,38 @@ describe("the home", () => {
   it("lost: the brand moved to another organisation", async () => {
     w.control.seed("tenants", LUMEN_US, { ...(w.control.raw("tenants", LUMEN_US) as object), organisationId: OTHER_ORG });
     expect(await run()).toMatchObject({ outcome: "home_lost", reason: "brand_moved" });
+  });
+
+  it("moved to another brand of the same organisation, in another region: the week stays written once", async () => {
+    await run();
+    // Nina moves the home to Lumen Europe the same week: the week written stays written.
+    await setRetroHome({ organisationId: ORG, brandId: LUMEN_EU, setBy: NINA, setAt: "2026-11-24T14:05:00.000Z" }, w.control);
+    expect((await readRetroLane(w.control)).lastWeek).toBe(WEEK);
+    w.at("2026-11-24T14:10:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "not_due" });
+    // Even with the week forgotten (the home lost and picked again), the entry is found where it was written.
+    await updateRetroLane((d) => {
+      const { lastWeek: _w, ...rest } = d;
+      return rest;
+    }, w.control);
+    expect(await run()).toMatchObject({ outcome: "found", week: WEEK });
+    expect(entryOf(ORG, w.eu)).toBeUndefined();
+    expect(w.eu.dump("agent_actions").filter((a) => a.action === RETRO_SUGGEST_ACTION)).toEqual([]);
+    expect(w.us.dump(WORK_LOG).filter((r) => r.kind === "retro")).toHaveLength(1);
+  });
+
+  it("moved within its organisation: next week reads the earlier entries where they were written", async () => {
+    await run();
+    const watched = "wt_aaaaaaaaaaaaaaaaaaaz";
+    // W47's entry, in the US, watches a task; the home then moves to Lumen Europe.
+    const id = retroRowId(ORG, WEEK);
+    const row = w.us.raw(WORK_LOG, id) as { retro: { watching: unknown[] } };
+    w.us.seed(WORK_LOG, id, { ...row, retro: { ...row.retro, watching: [{ taskId: watched, ref: 40, since: "2026-11-16" }] } });
+    await setRetroHome({ organisationId: ORG, brandId: LUMEN_EU, setBy: NINA, setAt: "2026-11-25T09:00:00.000Z" }, w.control);
+    w.at("2026-12-01T14:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "written", week: "2026-W48" });
+    const next = w.eu.raw(WORK_LOG, retroRowId(ORG, "2026-W48")) as { retro: { watching: Array<{ taskId: string }> } };
+    expect(next.retro.watching.map((x) => x.taskId)).toEqual([watched]);
   });
 
   it("changed: the new home never reuses the old home's picks or reads its entries", async () => {

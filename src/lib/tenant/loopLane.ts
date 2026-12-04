@@ -145,12 +145,15 @@ function withoutRun(doc: RetroLaneDoc): RetroLaneDoc {
  * Set where the retro writes: the home organisation and brand, and the user id of the owner who
  * runs the copy and picked it (the caller has checked both). Setting or changing the home clears
  * the picks in flight, the last week written, a Run it now and the tries, and forgets why an
- * earlier home was lost. The branch and the commit statuses reading stay: they are the copy's repo's.
+ * earlier home was lost. A move to another brand of the same organisation keeps the last week
+ * written: the entry's id is the organisation's and the week's, so that week is written once.
+ * The branch and the commit statuses reading stay: they are the copy's repo's.
  */
 export async function setRetroHome(home: NonNullable<RetroLaneDoc["home"]>, db?: FirestoreLike): Promise<RetroLaneDoc> {
   return updateRetroLane((doc) => {
+    const sameOrganisation = doc.home?.organisationId === home.organisationId;
     const { homeLost: _lost, ...rest } = withoutRun(doc);
-    return { ...rest, home };
+    return { ...rest, ...(sameOrganisation && doc.lastWeek ? { lastWeek: doc.lastWeek } : {}), ...(sameOrganisation && doc.lastRunAt ? { lastRunAt: doc.lastRunAt } : {}), home };
   }, db);
 }
 

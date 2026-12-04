@@ -112,6 +112,35 @@ function isCircuitOpen(now: number): boolean {
   return true;
 }
 
+/** Whether a window, moved on to `now`, is at a limit. Never counts anything. */
+function full(data: Partial<Window>, config: RateLimitConfig, now: number): boolean {
+  const burst = typeof data.burstStart === "number" && now - data.burstStart < BURST_WINDOW_MS ? (data.burstCount ?? 0) : 0;
+  const hourly = typeof data.hourlyStart === "number" && now - data.hourlyStart < HOURLY_WINDOW_MS ? (data.hourlyCount ?? 0) : 0;
+  return burst >= config.burstLimit || hourly >= config.hourlyLimit;
+}
+
+/**
+ * Whether `subject` is at a limit now, WITHOUT counting a request: for work whose cost is known only
+ * after it runs (count it then with isRateLimited, once per unit). Reads this instance's window and
+ * the shared counter; fails open on a Firestore error, as isRateLimited does.
+ */
+export async function isAtRateLimit(subject: string, config: RateLimitConfig, opts: { db?: FirestoreLike; now?: number } = {}): Promise<boolean> {
+  const now = opts.now ?? Date.now();
+  const id = counterId(subject, config.prefix);
+  const mem = memWindows.get(id);
+  if (mem && full(mem, config, now)) return true;
+  if (isCircuitOpen(now)) return false;
+  try {
+    const db = opts.db ?? (getDb() as unknown as FirestoreLike);
+    const snap = await db.collection(COLLECTION).doc(id).get();
+    return snap.exists ? full((snap.data() ?? {}) as Partial<Window>, config, now) : false;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.slice(0, 200) : "error";
+    console.error(`[rateLimit] Firestore read failed; allowing: ${msg}`);
+    return false;
+  }
+}
+
 /** Test helper: reset all per-instance state. */
 export function __resetRateLimitState(): void {
   memWindows.clear();

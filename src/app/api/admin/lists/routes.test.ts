@@ -183,6 +183,22 @@ describe("the lists routes", () => {
     expect((await entries.POST(req(`/api/admin/lists/${list.key}/entries`, "POST", { recordIds: [person(99)] }), p(list.key))).status).toBe(429);
   });
 
+  it("spend the brand's 2,000 entries an hour only on entries really added", async () => {
+    const list = await makeList();
+    const sam = person(1);
+    expect((await entries.POST(req(`/api/admin/lists/${list.key}/entries`, "POST", { recordIds: [sam] }), p(list.key))).status).toBe(200);
+    // More adds than the brand's units, from many admins (each under their own limit): someone already
+    // in the list, or ids that aren't records of this brand, add nobody and spend nothing.
+    for (let i = 0; i < LIMITS.addedBrand.hourlyLimit + 5; i++) {
+      session.getAdminContext.mockResolvedValue({ ...admin, userId: `u_admin${i}` });
+      const again = await entries.POST(req(`/api/admin/lists/${list.key}/entries`, "POST", { recordIds: [sam, deterministicContactId("ten_A", `nobody${i}@example.com`)] }), p(list.key));
+      expect(again.status, `add ${i}`).toBe(200);
+      expect(await again.json()).toMatchObject({ added: 0, already: 1, missing: 1 });
+    }
+    // Room is still there for a real add.
+    expect((await entries.POST(req(`/api/admin/lists/${list.key}/entries`, "POST", { recordIds: [person(2)] }), p(list.key))).status).toBe(200);
+  });
+
   it("never show or change another brand's list or entries", async () => {
     const list = await makeList();
     const sam = person(1);

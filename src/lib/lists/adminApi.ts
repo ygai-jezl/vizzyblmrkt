@@ -27,6 +27,7 @@ import { countsForLists, decodeCursor, entriesOfRecord, listCounts, readBoard, r
 import { ListSourceSchema, resolveSource } from "./sources";
 import { closeListDraft, dismissListDraft, readListDraft } from "./drafts";
 import { addFromCard, decideMove, dismissCard, moveSuggestionsFor, readAddCard } from "./proposals";
+import { isAtRateLimit } from "@/lib/tenant/rateLimit";
 import { isListsVizzyEnabled } from "./flags";
 
 /**
@@ -252,11 +253,17 @@ const AddBody = z
   .strict()
   .refine((b) => (b.recordIds ? 1 : 0) + (b.source ? 1 : 0) === 1, { message: "record_ids_or_source" });
 
-/** Units of 100 entries against the brand's 2,000 an hour. */
-async function overBrandEntries(ctx: TenantContext, entries: number, db?: FirestoreLike): Promise<boolean> {
-  const units = Math.max(1, Math.ceil(entries / 100));
-  for (let i = 0; i < units; i++) if (await isRateLimited(brandKey(ctx), LIMITS.addedBrand, { db })) return true;
-  return false;
+/** Whether the brand has used its 2,000 entries this hour, without spending any. */
+async function brandEntriesFull(ctx: TenantContext, db?: FirestoreLike): Promise<boolean> {
+  return isAtRateLimit(brandKey(ctx), LIMITS.addedBrand, { db });
+}
+
+/**
+ * Spend the brand's hourly entries on what an add really added, one unit a 100 rounded up: never on
+ * a refused add, someone already in the list, or an id that isn't a record of this brand.
+ */
+async function spendBrandEntries(ctx: TenantContext, added: number, db?: FirestoreLike): Promise<void> {
+  for (let i = 0; i < Math.ceil(added / 100); i++) await isRateLimited(brandKey(ctx), LIMITS.addedBrand, { db });
 }
 
 /**
@@ -283,9 +290,10 @@ export async function addEntriesRequest(ctx: TenantContext, listId: string, raw:
     how = "view";
   } else ids = body.data.recordIds!.filter((id) => isRecordIdFor(list.object, id));
   if (!ids.length) return { status: 200, body: { added: 0, already: 0, missing: (body.data.recordIds ?? []).length, capped } };
-  if (await overBrandEntries(ctx, ids.length, deps.db)) return LIMITED;
+  if (await brandEntriesFull(ctx, deps.db)) return LIMITED;
   const r = await addListEntries(ctx, { listId: list.key, recordIds: ids, stage: body.data.stage ?? null, by: by(ctx), how, nowIso: deps.now?.().toISOString() }, { db: deps.db });
   if (!r.ok) return { status: r.error === "list_not_found" ? 404 : r.error === "archived_list" ? 409 : 400, body: { error: r.error } };
+  await spendBrandEntries(ctx, r.added, deps.db);
   return { status: 200, body: { added: r.added, already: r.already, missing: r.missing + ((body.data.recordIds ?? []).length - ids.length), capped } };
 }
 
@@ -496,9 +504,9 @@ export async function decideCardRequest(ctx: TenantContext, id: string, raw: unk
     const r = await dismissCard(ctx, id, body.data.rev, opts);
     return r.ok ? { status: 200, body: r } : { status: r.error === "changed" ? 409 : 404, body: { error: r.error } };
   }
-  const card = await readAddCard(ctx, id, opts);
-  if (card && (await overBrandEntries(ctx, card.proposal.count, deps.db))) return LIMITED;
+  if (await brandEntriesFull(ctx, deps.db)) return LIMITED;
   const r = await addFromCard(ctx, id, body.data.rev, opts);
+  if (r.ok && "added" in r) await spendBrandEntries(ctx, r.added, deps.db);
   return r.ok ? { status: 200, body: r } : { status: r.error === "changed" ? 409 : 404, body: { error: r.error } };
 }
 

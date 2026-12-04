@@ -1322,6 +1322,15 @@ Both switches off, or a revert. The counts are raw and harmless; `formerBrands`,
 `aiCreditsOverride`, `orgParts`, `setupCountedAt` and `lastAdminVisitAt` are read only by this
 work.
 
+Update (2026-12-04, a thinking chat repriced): a second table, keyed `2026-12`, is November's with
+Ask Vizzy, thinking at 12 credits instead of 6. Prod counts on two brands for 1 to 4 December put a
+thinking chat at about $0.084 at Google's prices now, $0.014 a credit at 6 against the anchor of
+about $0.01, and Flash text doubles on 1 January 2027 ($1.50 and $7.50 per 1M tokens), which makes
+it about $0.17 a chat. The margin is kept at all times, so the price rises now, ahead of January.
+It takes effect in the month it went in, not a whole month ahead (decision 28), because the prices
+are still provisional (`PRICES_PROVISIONAL`) and nothing is charged yet. November's table is
+unchanged, so a November month still prices a thinking chat at 6.
+
 ---
 
 ## ADR-0032 · Voice chat insights: AI reads sign-up voice chats saved under a notice, for admins only (2026-11-30)

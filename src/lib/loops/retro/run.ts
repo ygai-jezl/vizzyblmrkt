@@ -217,12 +217,19 @@ export function taskReads(i: { watching: readonly RetroWatch[]; cards: ReadonlyA
  * The earlier entries a run reads, by week, newest first: whatever wasn't written is left out. Each
  * is read where it was written, which is the home brand's region unless the home moved within its
  * organisation: by id in every region (findWorkLogRow), or in the home region alone for `region`.
+ * A region that doesn't answer stops the run (RetroStop "entries"), as a failed read in the home
+ * region does: an entry left out would drop for good what it carries, so the try runs again an hour on.
  */
 async function readEntries(organisationId: string, weeks: readonly string[], region: Region | "any", stores: WorkStores): Promise<Map<string, RetroEntry>> {
   const out = new Map<string, RetroEntry>();
   for (const week of weeks.slice(0, ENTRY_READS_MAX)) {
     const id = retroRowId(organisationId, week);
-    const row = region === "any" ? (await findWorkLogRow(organisationId, id, stores)).row : await getWorkLogRow(organisationId, id, region, stores);
+    let row: WorkLogRow | null;
+    if (region === "any") {
+      const found = await findWorkLogRow(organisationId, id, stores);
+      if (!found.row && found.unanswered.length) throw new RetroStop("entries");
+      row = found.row;
+    } else row = await getWorkLogRow(organisationId, id, region, stores);
     if (row?.kind === "retro" && row.retro) out.set(week, row.retro);
   }
   return out;
@@ -306,10 +313,13 @@ export async function runRetro(opts: { deadlineMs: number }, deps: RetroRunDeps 
 
     // Written already: a run cut off after writing its entry, or a home since moved within its
     // organisation, so the entry is looked for in every region. The document moves on, and that is all.
-    if ((await findWorkLogRow(home.organisationId, entryId, stores)).row) {
+    // Not found while a region didn't answer: it may be there, so the try fails rather than write it twice.
+    const found = await findWorkLogRow(home.organisationId, entryId, stores);
+    if (found.row) {
       await updateRetroLane((d) => (sameHome(d, home) ? withWeekDone(d, week, now, null) : null), db);
       return result("found", { week });
     }
+    if (found.unanswered.length) throw new RetroStop("entry_read");
 
     const written = await weekRun({ home, doc, week, now, brand, organisation: checked.organisation, entryId, deadlineMs: opts.deadlineMs }, { ...deps, clock }, stores, (calls) => {
       github = calls;

@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendRetroRow, createWorkTask, RETRO_LOG_TOOL, retroRowId, WORK_LOG } from "@/lib/tenant";
 import { LOOP_LANE, readRetroLane, setRetroHome, updateRetroLane } from "@/lib/tenant/loopLane";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
+import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
+import type { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { Region } from "@/lib/types/tenant";
 import { FERNHILL, makeWorld, PRIYA, type World } from "@/lib/work/testing/world";
 import { MeasureSchema, type WorkLogRowOf, type WorkTask } from "@/lib/work/types";
 import { retroActionId } from "./pick";
@@ -85,6 +88,9 @@ const deps = (over: Partial<RetroRunDeps> = {}): RetroRunDeps => ({
   ...over,
 });
 const run = (over: Partial<RetroRunDeps> = {}) => runRetro({ deadlineMs: Date.now() + 60_000 }, deps(over));
+
+/** A region's database whose reads of these Log rows by id fail, as a region that doesn't answer. */
+const failingRows = (db: FakeFirestore, ids: readonly string[]): FakeFirestore => failingDocReads(db, WORK_LOG, ids);
 const retroCards = () => w.us.dump("agent_actions").filter((a) => a.action === RETRO_SUGGEST_ACTION);
 const entryOf = (org: string = ORG, db = w.us) => db.raw(WORK_LOG, retroRowId(org, WEEK)) as { retro?: { week: string; suggested: Array<{ agentActionId: string; key: string }>; lines: Array<{ signal: string; state: string }> } } | undefined;
 
@@ -264,6 +270,33 @@ describe("a week with no entry", () => {
     expect(entry.watching.map((x) => x.taskId)).toEqual([watched]);
     expect(retroCards()).toEqual([]);
   });
+
+  it("an earlier entry whose region doesn't answer fails the try, so nothing it carries is dropped for good", async () => {
+    const watched = "wt_aaaaaaaaaaaaaaaaaaaz";
+    await appendRetroRow(
+      {
+        id: retroRowId(ORG, "2026-W46"),
+        organisationId: ORG,
+        brandId: null,
+        region: "us",
+        day: "2026-11-17",
+        at: "2026-11-17T14:00:00.000Z",
+        source: { who: { kind: "system", id: null }, tool: RETRO_LOG_TOOL, session: null },
+        kind: "retro",
+        retro: retroEntry({ week: "2026-W46", weekEnds: "2026-11-15", lines: [], suggested: [], watching: [{ taskId: watched, ref: 40, since: "2026-11-09" }] }),
+      },
+      w.deps,
+    );
+    await updateRetroLane((d) => ({ ...d, lastWeek: "2026-W46" }), w.control);
+    const down = failingRows(w.us, [retroRowId(ORG, "2026-W46")]);
+    expect(await run({ regionDb: (r: Region) => (r === "us" ? down : w.dbOf(r)) })).toMatchObject({ outcome: "failed", week: WEEK, reason: "entries" });
+    expect(entryOf()).toBeUndefined();
+    // An hour on, W46 is read: the task it watches carries into W47.
+    w.at("2026-11-24T15:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "written", week: WEEK });
+    const entry = (w.us.raw(WORK_LOG, retroRowId(ORG, WEEK)) as { retro: { watching: Array<{ taskId: string }> } }).retro;
+    expect(entry.watching.map((x) => x.taskId)).toEqual([watched]);
+  });
 });
 
 describe("a task the retro led to, followed for its whole window", () => {
@@ -412,6 +445,27 @@ describe("the home", () => {
     expect(entryOf(ORG, w.eu)).toBeUndefined();
     expect(w.eu.dump("agent_actions").filter((a) => a.action === RETRO_SUGGEST_ACTION)).toEqual([]);
     expect(w.us.dump(WORK_LOG).filter((r) => r.kind === "retro")).toHaveLength(1);
+  });
+
+  it("moved within its organisation, with the old region not answering: the try fails and the week is never written twice", async () => {
+    await run();
+    await setRetroHome({ organisationId: ORG, brandId: LUMEN_EU, setBy: NINA, setAt: "2026-11-24T14:05:00.000Z" }, w.control);
+    await updateRetroLane((d) => {
+      const { lastWeek: _w, ...rest } = d;
+      return rest;
+    }, w.control);
+    w.at("2026-11-24T14:10:00.000Z");
+    // The US, where the week's entry was written, doesn't answer its read by id.
+    const down = failingRows(w.us, [retroRowId(ORG, WEEK)]);
+    const regionDb = (r: Region) => (r === "us" ? down : w.dbOf(r));
+    expect(await run({ regionDb })).toMatchObject({ outcome: "failed", week: WEEK, reason: "entry_read" });
+    expect(entryOf(ORG, w.eu)).toBeUndefined();
+    expect(w.eu.dump("agent_actions").filter((a) => a.action === RETRO_SUGGEST_ACTION)).toEqual([]);
+    expect((await readRetroLane(w.control)).tries?.count).toBe(1);
+    // An hour on, the US answers: the entry is found where it was written.
+    w.at("2026-11-24T15:10:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "found", week: WEEK });
+    expect(entryOf(ORG, w.eu)).toBeUndefined();
   });
 
   it("moved within its organisation: next week reads the earlier entries where they were written", async () => {

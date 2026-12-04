@@ -65,3 +65,34 @@ export function failingFirestore(
     },
   });
 }
+
+/**
+ * The fake database with reads by id of some documents failing, as a region that doesn't answer
+ * them would: a `get` on one of those documents in `collection` rejects, and every other read and
+ * every write is the fake's own.
+ */
+export function failingDocReads(db: FakeFirestore, collection: string, ids: readonly string[]): FakeFirestore {
+  const pass = (target: object, prop: string | symbol): unknown => {
+    const value = Reflect.get(target, prop) as unknown;
+    return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+  };
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop !== "collection") return pass(target, prop);
+      return (name: string) => {
+        const col = target.collection(name);
+        if (name !== collection) return col;
+        return new Proxy(col, {
+          get(c, p) {
+            if (p !== "doc") return pass(c, p);
+            return (id?: string) => {
+              const ref = c.doc(id);
+              if (!id || !ids.includes(id)) return ref;
+              return new Proxy(ref, { get: (r, q) => (q === "get" ? () => Promise.reject(new Error(`reading ${name}/${id} failed`)) : pass(r, q)) });
+            };
+          },
+        });
+      };
+    },
+  });
+}

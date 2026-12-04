@@ -183,6 +183,59 @@ describe("one run per week", () => {
   });
 });
 
+describe("a card the carried history no longer names", () => {
+  /** 2027-W04, nine weeks after W47: no entry the run reads by id carries W47's card. */
+  const LATER = "2027-W04";
+  const LATER_READY = "2027-02-02T14:00:00.000Z";
+
+  /** W47's card, written and then dismissed by Nina; then a new Worse read of #104 in 2027-W04. */
+  async function dismissedThenReadAgain(why: "not_for_us" | "not_now") {
+    await run();
+    const id = retroActionId(LUMEN_US, `read_worse:${original.id}`, 0);
+    w.at("2026-11-25T10:00:00.000Z");
+    const { dismissSuggestion } = await import("@/lib/work/suggestions");
+    const { PEOPLE } = await import("@/lib/work/testing/world");
+    const done = await dismissSuggestion(await w.scope(PEOPLE.nina), { actionId: id, rev: 1, why }, w.deps);
+    expect(done.ok).toBe(true);
+    const again: WorkLogRowOf<"check"> = {
+      id: `wl_${"b".repeat(24)}`,
+      organisationId: ORG,
+      brandId: LUMEN_US,
+      region: "us",
+      day: "2027-01-27",
+      at: "2027-01-27T15:00:00.000Z",
+      source: { who: { kind: "person", id: NINA }, tool: "work_page", session: null },
+      kind: "check",
+      taskId: original.id,
+      check: { action: "read", kind: "date", at: "2027-01-25T13:00:00.000Z", next: null, measureKind: "runs_better", which: "first", counted: null, read: "worse" },
+    };
+    const { id: rowId, ...doc } = again;
+    w.us.seed(WORK_LOG, rowId, doc);
+    w.at(LATER_READY);
+    return id;
+  }
+
+  it("dismissed for good: the store holds it back, so it is listed and no card is counted as suggested", async () => {
+    const id = await dismissedThenReadAgain("not_for_us");
+    expect(await run()).toMatchObject({ outcome: "written", week: LATER, suggested: 0 });
+    expect(retroCards()).toHaveLength(1);
+    expect(w.us.raw("agent_actions", id)).toMatchObject({ state: "declined" });
+    const entry = (w.us.raw(WORK_LOG, retroRowId(ORG, LATER)) as { retro: { suggested: unknown[]; lines: Array<{ signal: string; state: string }> } }).retro;
+    expect(entry.suggested).toEqual([]);
+    expect(entry.lines.find((l) => l.signal === "read_worse")?.state).toBe("dismissed");
+  });
+
+  it("Not now more than 30 days ago: the store gives the next round, so a new card is made", async () => {
+    await dismissedThenReadAgain("not_now");
+    const next = retroActionId(LUMEN_US, `read_worse:${original.id}`, 1);
+    expect(await run()).toMatchObject({ outcome: "written", week: LATER, suggested: 1 });
+    expect(retroCards()).toHaveLength(2);
+    expect(w.us.raw("agent_actions", next)).toMatchObject({ state: "proposed", agent: "retro" });
+    const entry = (w.us.raw(WORK_LOG, retroRowId(ORG, LATER)) as { retro: { suggested: Array<{ agentActionId: string }> } }).retro;
+    expect(entry.suggested.map((s) => s.agentActionId)).toEqual([next]);
+  });
+});
+
 describe("the home", () => {
   async function inFlight() {
     await updateRetroLane(

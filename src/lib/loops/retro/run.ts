@@ -1,5 +1,5 @@
 import { addDaysToKey, wallTimeToUtc } from "@/lib/lifecycle/sendWindow";
-import { appendRetroRow, getTenantById, getWorkLogRow, listTaskLog, RETRO_LOG_TOOL, retroRowId, type WorkStores } from "@/lib/tenant";
+import { appendRetroRow, getTenantById, getWorkLogRow, getWorkTask, listTaskLog, RETRO_LOG_TOOL, retroRowId, type WorkStores } from "@/lib/tenant";
 import { clearRetroHome, readRetroLane, updateRetroLane } from "@/lib/tenant/loopLane";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
@@ -17,7 +17,7 @@ import { deliveryLine, deliveryWeek, followedTask, heldOffSignals, nextWatching,
 import { cellsAt, followUp, followUps, type FollowInput, type RepoWeekCounts } from "./follow";
 import { checkRetroHome, type RetroHome } from "./home";
 import { learningSignals, type LearningRead } from "./learning";
-import { candidates, entryLines, pickWeek, retroCardOf, roundForAction, type PickResult, type RetroCard } from "./pick";
+import { candidates, entryLines, pickWeek, retroCardOf, RETRO_MAX_ROUNDS, roundForAction, type PickResult, type RetroCard } from "./pick";
 import { registryWeek } from "./registry";
 import { checkKey, repoSignals, repoWeek } from "./repo";
 import { retroScope } from "./scope";
@@ -450,25 +450,39 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   for (const [w, e] of entries) for (const r of e.resting) if (!lastRested.has(r.signal) || lastRested.get(r.signal)! < w) lastRested.set(r.signal, w);
   // Tasks a card became whose follow up is over: dropped, or closed with no check left to read.
   const settled = new Set<string>();
-  for (const c of followCards) {
-    const t = tasks.get(c.taskId!);
+  const settles = (t: WorkTask | null | undefined) => {
     if (t && (t.status === "dropped" || (t.closedAt && !t.check))) settled.add(t.id);
-  }
+  };
+  for (const c of followCards) settles(tasks.get(c.taskId!));
 
   // --- The pick -----------------------------------------------------------------------------------
-  const pick: PickResult = pickWeek({
-    week,
-    now,
-    organisationId: org,
-    homeBrandId: home.brandId,
-    signals: all,
-    cards: actions,
-    settled,
-    rests: last?.resting ?? [],
-    restRows: fleetRows,
-    lastRested,
-    pending,
-  });
+  // The rounds a key has had come from the store, not only from the history the entries carry
+  // (their 36 newest outcomes): a pick whose id is taken already is that key's earlier card, so it
+  // joins the cards and the week is picked again, until every fresh pick is a free id.
+  const known = new Map<AgentActionId, AgentAction>(actions.map((a) => [a.id, a]));
+  const free = new Set<AgentActionId>();
+  const pickNow = (): PickResult =>
+    pickWeek({ week, now, organisationId: org, homeBrandId: home.brandId, signals: all, cards: [...known.values()], settled, rests: last?.resting ?? [], restRows: fleetRows, lastRested, pending });
+  let pick = pickNow();
+  for (let n = 0; !pending && n < RETRO_MAX_ROUNDS; n++) {
+    const unseen = pick.picks.map((p) => p.actionId as AgentActionId).filter((id) => !known.has(id) && !free.has(id));
+    if (!unseen.length) break;
+    const found = await readRetroActions(homeBrand, unseen, regionDb(region));
+    if (found.state !== "read" && found.state !== "partial") throw new RetroStop("cards");
+    const earlier: AgentAction[] = [];
+    for (const id of unseen) {
+      const a = found.value.get(id);
+      if (a) earlier.push(a);
+      else free.add(id);
+    }
+    if (!earlier.length) break;
+    for (const a of earlier) {
+      known.set(a.id, a);
+      const c = retroCardOf(a, now);
+      if (c?.taskId && (c.outcome === "added" || c.outcome === "edited")) settles(await getWorkTask(org, c.taskId, region, stores).catch(() => null));
+    }
+    pick = pickNow();
+  }
   beforeDeadline("pick");
   // The picks are kept before any card is written, for this organisation and week only.
   if (!pending && pick.picks.length) {
@@ -506,6 +520,12 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
       if (made && !made.r.ok && p.signal === "read_worse" && made.built.task.task.measure) made = await propose(true);
       if (!made || !made.r.ok) {
         console.warn(`[loops] retro card held: ${p.signal}`);
+        heldBack.add(p.key);
+        continue;
+      }
+      // An id taken by an earlier week's card is that card, not this week's: it is listed.
+      const madeWeek = (made.r.value.action.proposal as { retro?: { week?: unknown } } | null)?.retro?.week;
+      if (made.r.value.outcome !== "created" && madeWeek !== week) {
         heldBack.add(p.key);
         continue;
       }

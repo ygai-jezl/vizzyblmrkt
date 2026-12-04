@@ -1,3 +1,4 @@
+import type { StageRole } from "@/lib/lists/stages";
 import type { FieldType } from "@/lib/types/recordField";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 
@@ -155,9 +156,9 @@ export function kitFields(_kit: RaiseKit): readonly FieldPreset[] {
 /**
  * What a Stage option means for the board, from its preset: not started yet (open), in play
  * (active), money in (won) or passed. An option with no preset, such as a team's own "Meeting", is
- * in play.
+ * in play. The roles themselves are shared with lists (src/lib/lists/stages.ts).
  */
-export type StageRole = "open" | "active" | "won" | "passed";
+export type { StageRole };
 
 const ROLE_OF: Record<string, StageRole> = {
   research: "open",

@@ -237,6 +237,30 @@ describe("one run per week", () => {
     expect(retroCards()).toHaveLength(1);
   });
 
+  it("a retry that can't read the cards while it holds picks fails the try, so the entry names a card the cut off try wrote", async () => {
+    tenant.failEntry = true;
+    expect(await run()).toMatchObject({ outcome: "failed" });
+    const key = `read_worse:${original.id}`;
+    const id = retroActionId(LUMEN_US, key, 0);
+    const title = (w.us.raw("agent_actions", id) as { proposal: { task: { title: string } } }).proposal.task.title;
+    // An hour on, the card can't be read, and Work's own checks would refuse it now.
+    tenant.failEntry = false;
+    tenant.refuseCards = true;
+    w.at("2026-11-24T15:00:00.000Z");
+    const down = failingDocReads(w.us, "agent_actions", [id]);
+    expect(await run({ regionDb: (r: Region) => (r === "us" ? down : w.dbOf(r)) })).toMatchObject({ outcome: "failed", week: WEEK, reason: "cards" });
+    expect(entryOf()).toBeUndefined();
+    const doc = await readRetroLane(w.control);
+    expect(doc.pending).toMatchObject({ organisationId: ORG, week: WEEK, picks: [{ key }] });
+    expect(doc.lastWeek).toBeUndefined();
+    // An hour on again, the card is read: the entry names it by its own title, and nothing is proposed again.
+    w.at("2026-11-24T16:00:00.000Z");
+    expect(await run()).toMatchObject({ outcome: "written", week: WEEK, suggested: 1 });
+    expect(entryOf()!.retro!.suggested).toEqual([{ agentActionId: id, key, title }]);
+    expect(entryOf()!.retro!.lines.find((l) => l.signal === "read_worse")?.state).toBe("suggested");
+    expect(retroCards()).toHaveLength(1);
+  });
+
   it("a store that fails before the read counts as a try: it never throws, keeps why, and waits an hour", async () => {
     tenant.failBrandReads = 1;
     expect(await run()).toMatchObject({ outcome: "failed", week: WEEK, reason: "error" });

@@ -33,8 +33,9 @@ went to lists (#335), so this is 0042.
    and the week (`retroRowId`) and is created only if free. Run it now asks for the next lane run
    once the week is ready. A run that doesn't finish writes no entry and tries again at most once an
    hour and 6 times a UTC day; picks are kept first (`pending`, organisation and week), so a retry
-   reuses them and names a card a cut off try wrote by its own title, and an entry found already
-   written moves the document on.
+   reuses them and names a card a cut off try wrote by its own title (a retry that can't read the
+   cards fails, and runs again an hour on), and an entry found already written moves the document
+   on.
 3. **It writes into one home organisation**, picked in Settings › Loops by one of its owners who
    runs the copy (or the brand's admin where there is no organisation record), kept on
    `loop_lane/retro` with one user id. Every run checks the brand, its Work home, the owner and the

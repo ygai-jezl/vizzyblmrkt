@@ -58,7 +58,8 @@ import { addWeeks, weekMonday, weekOf, weeksBetween } from "./words";
  * 3. The sources read, each soft (src/lib/loops/retro/sources.ts and the reader passed in): a
  *    source that is off, not set up, slow or down leaves its lines out and the Read line says so.
  * 4. Signals from the pure readers, then the pick (pick.ts), its picks kept on the document first
- *    (`pending`), so a try after a cut off run reuses them for the same organisation and week only.
+ *    (`pending`), so a try after a cut off run reuses them for the same organisation and week only;
+ *    one that can't read the retro's cards then fails, since it names the cards written from them.
  * 5. Written in order, each step idempotent: each card (proposeRetroSuggestion, its id the pick's),
  *    the entry (appendRetroRow, created only if its id is free), then the document (last week, and
  *    the picks, Run it now and tries cleared). A card held back (noFleetNumbers, or one Work's own
@@ -459,6 +460,10 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   }
   for (const p of pending?.picks ?? []) cardIds.add(p.actionId as AgentActionId);
   const actionsRead = await readRetroActions(homeBrand, [...cardIds], regionDb(region));
+  // A retry holding picks names a card the cut off try wrote only from this read: without it the
+  // pick would be proposed again, and one Work's checks refuse now would wait in Review with no
+  // entry naming it. So the try fails, and runs again an hour on.
+  if (pending?.picks.length && actionsRead.state !== "read" && actionsRead.state !== "partial") throw new RetroStop("cards");
   const actions: AgentAction[] = actionsRead.state === "read" || actionsRead.state === "partial" ? [...actionsRead.value.values()].filter((a): a is AgentAction => a !== null) : [];
   const cards: RetroCard[] = actions.map((a) => retroCardOf(a, now)).filter((c): c is RetroCard => c !== null && c.week < week);
   const actionOf = new Map(actions.map((a) => [a.id, a]));

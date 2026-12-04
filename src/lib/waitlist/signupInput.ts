@@ -2,8 +2,6 @@ import { z } from "zod";
 import type { Campaign } from "@/lib/types/campaign";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** A phone as New person takes it: digits, with + and spaces, brackets, dots or hyphens. */
-const PHONE_RE = /^\+?[0-9][0-9 ().-]{1,38}$/;
 
 export const SignupAnswerInput = z.object({
   question_value: z.string().min(1),
@@ -20,7 +18,7 @@ export const SignupInputSchema = z
     firstName: z.string().trim().min(1).max(100).optional(),
     lastName: z.string().trim().min(1).max(100).optional(),
     email: z.string().trim().max(320).regex(EMAIL_RE, "invalid email").optional(),
-    phone: z.string().trim().min(3).max(40).regex(PHONE_RE, "invalid phone").optional(),
+    phone: z.string().trim().min(3).max(40).optional(),
     answers: z.array(SignupAnswerInput).max(50).optional(),
     referredBySignupToken: z.string().trim().min(1).max(64).optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),

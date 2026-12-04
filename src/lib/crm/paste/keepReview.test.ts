@@ -96,10 +96,24 @@ describe("A: identity and privacy", () => {
     expect(contact(db, "jo@example.com")).toBeDefined();
   });
 
-  it("A3: a public sign-up's phone can never be a reserved key", async () => {
-    expect(SignupInputSchema.safeParse({ phone: "li:jo-example", firstName: "Stranger" }).success).toBe(false);
-    expect(SignupInputSchema.safeParse({ phone: "pu:abc123" }).success).toBe(false);
-    expect(SignupInputSchema.safeParse({ phone: "+44 7700 900123" }).success).toBe(true);
+  it("A3 and I1: a public sign-up takes every phone it took before, and none ever becomes a reserved key", async () => {
+    for (const phone of [
+      "(415) 555-1234",
+      "415.555.1234",
+      "+44 20 7946 0958",
+      "555-1234 x123",
+      "555-1234 ext. 12",
+      "030/1234567",
+      "+ 44 20 7946 0958",
+      "+44\u00a020 7946 0958",
+      "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669",
+      "1-800-FLOWERS",
+      "(0)20 7946 0958",
+      "+1 415 555 1234 #2",
+      "li:jo-example",
+    ]) {
+      expect(SignupInputSchema.safeParse({ email: "jo@example.com", phone }).success, phone).toBe(true);
+    }
     expect(signupPhoneKey("li:jo-example")).toBeNull();
     expect(signupPhoneKey("PU:abc")).toBeNull();
     expect(signupPersonKey({ email: null, phone: "li:jo-example" })).toBeNull();

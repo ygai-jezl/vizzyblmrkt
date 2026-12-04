@@ -236,7 +236,9 @@ const REREAD_MAX = 200;
  * the article back to `read` with nothing in brand search until its next change.
  */
 export async function listSearchableArticles(ctx: TenantContext, deps: ArticleStoreDeps = {}): Promise<CompetitorArticle[]> {
-  const [read, reading] = await Promise.all([listReadArticles(ctx, deps), repoOf(ctx, deps).find({ where: [["status", "==", "reading"]], limit: REREAD_MAX })]);
+  // Both as promises, so a read that fails at once never leaves the other's failure unhandled.
+  const readingAgain = async () => repoOf(ctx, deps).find({ where: [["status", "==", "reading"]], limit: REREAD_MAX });
+  const [read, reading] = await Promise.all([listReadArticles(ctx, deps), readingAgain()]);
   return [...read, ...reading.filter((a) => a.readAt)];
 }
 

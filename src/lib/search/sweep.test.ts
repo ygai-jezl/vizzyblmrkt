@@ -507,6 +507,37 @@ describe("a family turn that runs out of time (4 Dec addendum)", () => {
     expect(await index.storeFor({ tenantId: "ten_plain" }).familyResume()).toBeNull();
   });
 
+  it("never lets a note it can't read or keep stop the check", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const index = new MemorySearchIndex();
+    const broken = (ctx: { tenantId: string }): SearchStore => ({
+      ...index.storeFor(ctx),
+      familyResume: () => {
+        throw new Error("search_index_bad_tenant");
+      },
+      setFamilyResume: async () => {
+        throw new Error("unavailable");
+      },
+    });
+    const read = plainRead(() => subjects(1));
+    const r = await runSearchSweeps({ deadlineMs: plainTurn + 5_000, startedMs: plainTurn }, { listTenants, clock: () => plainTurn, read, storeFor: broken });
+    expect(r.unfinished).toEqual([{ tenantId: "ten_plain", family: true, reached: false, partial: true, left: 0, unread: [], familyNext: false }]);
+  });
+
+  it("drops the note of a carried on check that fails, so a brand that keeps failing waits for its turn", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { index, check, familyReads } = setup(async () => {
+      throw new Error("unavailable");
+    });
+    await index.storeFor({ tenantId: "ten_plain" }).setFamilyResume({ resumes: 2, at: "2030-01-01T00:00:00.000Z" });
+    const r = await check(plainTurn + CHECK_MS);
+    expect(r.failed).toBeGreaterThan(0);
+    expect(familyReads()).toBe(1);
+    expect(await index.storeFor({ tenantId: "ten_plain" }).familyResume()).toBeNull();
+    await check(plainTurn + 2 * CHECK_MS);
+    expect(familyReads()).toBe(1);
+  });
+
   it("judges the check and the family turn when the tick began, not when the search job starts", async () => {
     const { check, reads } = setup(plainRead(() => []));
     const store = new MemorySearchIndex();

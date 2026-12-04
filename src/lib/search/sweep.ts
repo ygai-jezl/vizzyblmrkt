@@ -277,7 +277,14 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
   const ctxOf = (t: Tenant): TenantContext => ({ tenantId: t.id, region: t.region, source: "system" });
   const tenants = await (deps.listTenants ?? listAllTenants)();
   // A brand's family turn carried on from an earlier check. A note that can't be read counts as none.
-  const resumes = family ? await mapLimit(tenants, RESUME_READS, (t) => storeOf(ctxOf(t)).familyResume().catch(() => null)) : tenants.map(() => null);
+  const noteOf = async (t: Tenant) => {
+    try {
+      return await storeOf(ctxOf(t)).familyResume();
+    } catch {
+      return null;
+    }
+  };
+  const resumes = family ? await mapLimit(tenants, RESUME_READS, noteOf) : tenants.map(() => null);
   const plans = tenants.flatMap((t, i) => {
     const granted = tenantMayUse(t, "brand_search");
     const ownTurn = isFamilyTurn(t.id, now);
@@ -296,17 +303,17 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
   // row), else take away any note. Never throws: a note not kept leaves the brand to its own turn.
   let gaveUp = 0;
   const afterTurn = async (p: (typeof ordered)[number], ranOut: boolean): Promise<boolean> => {
-    const store = storeOf(ctxOf(p.t));
     const resumes = (p.resume?.resumes ?? 0) + 1;
-    if (ranOut && resumes <= FAMILY_RESUMES) {
-      return store
-        .setFamilyResume({ resumes, at: new Date(clock()).toISOString() })
-        .then(() => true)
-        .catch(() => false);
+    const again = ranOut && resumes <= FAMILY_RESUMES;
+    if (ranOut && !again) gaveUp += 1;
+    try {
+      const store = storeOf(ctxOf(p.t));
+      if (again) await store.setFamilyResume({ resumes, at: new Date(clock()).toISOString() });
+      else if (p.resume) await store.setFamilyResume(null);
+      return again;
+    } catch {
+      return false;
     }
-    if (ranOut) gaveUp += 1;
-    if (p.resume) await store.setFamilyResume(null).catch(() => undefined);
-    return false;
   };
 
   let started = 0;
@@ -326,6 +333,8 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
     } catch (err) {
       result.failed += 1;
       console.warn(`[search] check failed for ${t.id} (${t.region}): ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+      // A check that failed isn't carried on: its note goes, so a brand that keeps failing waits for its turn.
+      if (p.resume) await afterTurn(p, false);
     }
   }
   // Time ran out before these: a family turn is carried on at the next check, the rest wait for it anyway.

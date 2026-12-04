@@ -91,6 +91,27 @@ export function todayIn(now: Date, timeZone: string): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+const QUARTER_HOUR = 15 * 60_000;
+
+/**
+ * The moment a day starts in a zone, as a UTC instant with no fraction (2026-11-01T00:00:00Z in
+ * UTC): the first quarter hour whose day there is that day. Every zone's offset and clock change
+ * falls on a quarter hour, so this holds where a day starts at 01:00 after clocks go forward.
+ */
+export function dayStartInstant(day: string, timeZone: string): string {
+  // No zone is more than 14 hours ahead of UTC, so the day can't start earlier than this.
+  const earliest = Date.parse(`${day}T00:00:00Z`) - 14 * 3_600_000;
+  for (let t = earliest; t < earliest + 40 * 3_600_000; t += QUARTER_HOUR) {
+    if (todayIn(new Date(t), timeZone) >= day) return new Date(t).toISOString().replace(/\.\d{3}Z$/, "Z");
+  }
+  return `${day}T00:00:00Z`;
+}
+
+/** The last second of a day in a zone, as a UTC instant (2026-11-30T23:59:59Z in UTC). */
+export function dayEndInstant(day: string, timeZone: string): string {
+  return new Date(Date.parse(dayStartInstant(addDays(day, 1), timeZone)) - 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 const UTC_ZONES: ReadonlySet<string> = new Set(["UTC", "Etc/UTC", "Etc/GMT", "GMT", "Etc/UCT", "UCT", "Etc/Universal", "Universal", "Etc/Zulu", "Zulu"]);
 
 /** A time zone as people say it: "Pacific time", "UTC", "Central European time". */

@@ -74,11 +74,15 @@ function balancedEnd(text: string, start: number): number {
   return -1;
 }
 
-/** The value at a path (`$` is the value itself), or undefined when the path isn't there. */
+/** The value at a path (`$` is the value itself; a number picks a place in a list), or undefined when the path isn't there. */
 export function valueAt(value: unknown, path: string): unknown {
   if (path === "$") return value;
   let cur: unknown = value;
   for (const name of path.split(".")) {
+    if (Array.isArray(cur) && /^\d+$/.test(name)) {
+      cur = cur[Number(name)];
+      continue;
+    }
     if (!cur || typeof cur !== "object" || Array.isArray(cur) || !Object.prototype.hasOwnProperty.call(cur, name)) return undefined;
     cur = (cur as Record<string, unknown>)[name];
   }
@@ -98,11 +102,49 @@ export function keyText(v: unknown): string | null {
   return clean ? clean.slice(0, MAX_KEY) : null;
 }
 
+/** A plain decimal written as text: digits, a minus sign and one point, nothing else ("1,250" and "12%" are not). */
+const PLAIN_DECIMAL = /^-?\d{1,18}(?:\.\d{1,12})?$/;
+
 /**
- * A number as a number, or null: never a string that looks like one. A path that names a list
- * counts its items, so a manifest can say how many engines or competitors a row lists.
+ * A number as a number, or null: never a string that looks like one, unless the stream says its
+ * tool sends numbers as text, and then only a plain decimal. A path that names a list counts its
+ * items, so a manifest can say how many engines or competitors a row lists.
  */
-export const numberAt = (v: unknown): number | null => (Array.isArray(v) ? v.length : typeof v === "number" && Number.isFinite(v) ? v : null);
+export const numberAt = (v: unknown, asText = false): number | null => {
+  if (Array.isArray(v)) return v.length;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (asText && typeof v === "string" && PLAIN_DECIMAL.test(v.trim())) return Number(v.trim());
+  return null;
+};
+
+/** Every currency code the runtime knows (ISO 4217), read once. */
+let known: ReadonlySet<string> | null = null;
+const knownCurrencies = () => (known ??= new Set(Intl.supportedValuesOf("currency")));
+
+/** A currency code as ISO 4217 writes it (GBP), or null for anything that isn't a known one. */
+export function currencyCode(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const code = v.trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(code) && knownCurrencies().has(code) ? code : null;
+}
+
+/**
+ * ISO 4217's minor unit for the currencies whose isn't 2 decimal places. A fixed list, so a
+ * runtime's own currency data (which writes HUF with none) never changes an amount.
+ */
+const ISO_DIGITS: Readonly<Record<string, number>> = {
+  BIF: 0, CLP: 0, DJF: 0, GNF: 0, ISK: 0, JPY: 0, KMF: 0, KRW: 0, PYG: 0, RWF: 0, UGX: 0, UYI: 0, VND: 0, VUV: 0, XAF: 0, XOF: 0, XPF: 0,
+  BHD: 3, IQD: 3, JOD: 3, KWD: 3, LYD: 3, OMR: 3, TND: 3,
+  CLF: 4, UYW: 4,
+};
+
+/** How many of a currency's smallest unit make one (100 for GBP, 1 for JPY, 1000 for KWD), as ISO 4217 sets it unless the tool says otherwise. */
+export function minorUnit(code: string, toolDigits?: Readonly<Record<string, number>>): number {
+  return 10 ** (toolDigits?.[code] ?? ISO_DIGITS[code] ?? 2);
+}
+
+/** A currency's place in a row is empty: no value at all, as against a code nobody knows. */
+const noCurrencyGiven = (v: unknown) => v === null || v === undefined || (typeof v === "string" && v.trim() === "");
 
 /**
  * What a key's place in the stream means for its value: a key that joins on page is one of the
@@ -116,6 +158,10 @@ export interface RowRules {
   /** The connection's account, a bare host for an MCP connector: the brand's own site. */
   account?: string;
   timeZone?: string;
+  /** The tool sends numbers as text: plain decimals are read as numbers. */
+  numbersAsText?: boolean;
+  /** For money: the key naming each row's currency, the stream's money measures, whether amounts are in minor units, and the account's own currency for a row that names none. */
+  money?: { currencyKey: string; measures: ReadonlySet<string>; minorUnits: boolean; digits?: Readonly<Record<string, number>>; accountCurrency: string | null };
 }
 
 /**
@@ -150,13 +196,29 @@ export function dayOf(value: string, timeZone = "UTC"): string | null {
 export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean } | null {
   const list = valueAt(data, block.rows);
   if (!Array.isArray(list)) return null;
+  const money = rules.money;
   const rows = list.map((item) => {
     const row: LiveRow = {};
     for (const [key, path] of Object.entries(block.keys)) {
+      if (money && key === money.currencyKey) {
+        // Only a row that names no currency takes the account's; a code nobody knows stays unknown.
+        const given = valueAt(item, path);
+        row[key] = currencyCode(given) ?? (noCurrencyGiven(given) ? money.accountCurrency : null);
+        continue;
+      }
       const text = keyText(valueAt(item, path));
       row[key] = text === null ? null : rules.pageKeys?.has(key) ? ownPage(text, rules.account ?? "") : rules.dayKeys?.has(key) ? dayOf(text, rules.timeZone) : text;
     }
-    for (const [measure, path] of Object.entries(block.measures)) row[measure] = numberAt(valueAt(item, path));
+    for (const [measure, path] of Object.entries(block.measures)) {
+      const n = numberAt(valueAt(item, path), rules.numbersAsText);
+      if (!money || !money.measures.has(measure)) {
+        row[measure] = n;
+        continue;
+      }
+      // Money is a number only with its currency, never a guess.
+      const currency = row[money.currencyKey];
+      row[measure] = n === null || typeof currency !== "string" ? null : money.minorUnits ? n / minorUnit(currency, money.digits) : n;
+    }
     return row;
   });
   return { rows, more: block.more ? valueAt(data, block.more) === true : false };
@@ -165,18 +227,41 @@ export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more"
 /** What a read fills its arguments from. */
 export type FillValues = Partial<Record<McpFill, string | number>>;
 
+/** Puts a value at an argument's name, a dotted name inside the objects it names (params.name). */
+function placeArg(out: Record<string, unknown>, name: string, value: unknown): void {
+  const parts = name.split(".");
+  // The schema refuses these names; placing never reaches a shared prototype even so.
+  if (parts.some((p) => p === "__proto__" || p === "constructor" || p === "prototype")) return;
+  let cur = out;
+  for (const part of parts.slice(0, -1)) {
+    const next = cur[part];
+    cur = next && typeof next === "object" && !Array.isArray(next) ? (next as Record<string, unknown>) : (cur[part] = {});
+  }
+  cur[parts.at(-1)!] = value;
+}
+
 /**
- * A call's arguments: the fixed ones, then the filled ones. Null when a fill has nothing to fill it
- * (a stream read for one page, asked without one).
+ * A call's arguments: the fixed ones, then the filled ones, a dotted name placed inside its object
+ * (params.name). Null when a fill has nothing to fill it (a stream read for one page, asked without
+ * one).
  */
 export function callArgs(block: Pick<McpStream, "args" | "fill">, values: FillValues): Record<string, unknown> | null {
-  const out: Record<string, unknown> = { ...(block.args ?? {}) };
+  const out: Record<string, unknown> = {};
+  for (const [name, v] of Object.entries(block.args ?? {})) placeArg(out, name, Array.isArray(v) ? [...v] : v);
   for (const [name, fill] of Object.entries(block.fill ?? {})) {
     const v = values[fill];
     if (v === undefined || v === "") return null;
-    out[name] = v;
+    placeArg(out, name, v);
   }
   return out;
+}
+
+/** True when a row of the tool's data names no currency of its own: the account's is needed. */
+export function rowsLackCurrency(data: unknown, block: Pick<McpStream, "rows" | "keys" | "currency">): boolean {
+  if (!block.currency) return false;
+  const path = block.keys[block.currency];
+  const list = valueAt(data, block.rows);
+  return Array.isArray(list) && !!path && list.some((item) => noCurrencyGiven(valueAt(item, path)));
 }
 
 /** True when a stream's call needs a page: it is read for one page only. */

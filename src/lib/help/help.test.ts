@@ -16,7 +16,7 @@ import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
 import { COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { CONNECTOR_ERRORS, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { helpLlmsTxt, helpPageMarkdown } from "./agentFiles";
 import { HELP_PAGES, helpGroups, helpPage, isHelpPageShown, nextHelpPage, shownHelpPages, type HelpBodyProps } from "./pages";
 import { helpMetadata } from "./metadata";
@@ -293,7 +293,7 @@ function isAppMessage(message: string): boolean {
   if (RAISE_CLAIMS.includes(message)) return true;
   if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov")) return true;
   return allConnectors().some((m) =>
-    [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message,
+    [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message,
   );
 }
 
@@ -1019,6 +1019,9 @@ describe("Connected data", () => {
     // A Reconnect with another account's key, only for a tool connected by key.
     expect(text).toContain(otherAccountKeyMessage("Vizzybl"));
     expect(text).not.toContain(otherAccountKeyMessage("Cloudflare"));
+    // A key whose check its MCP server refused: only for a connector that connects with a key.
+    expect(text).toContain(keyCheckRefusedMessage("Vizzybl"));
+    expect(text).not.toContain(keyCheckRefusedMessage("Cloudflare"));
   });
 
   it("lists only the statuses Connected shows, and says where a disconnected connection goes", () => {

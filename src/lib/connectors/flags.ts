@@ -43,6 +43,16 @@ export function isVizzyblConnectorEnabled(): boolean {
 }
 
 /**
+ * Stripe, read from Stripe's own MCP server with an agent API key (ADR-0019): recurring revenue,
+ * paying subscribers and payments taken, for the Raise kit's decks and Vizzy. Needs
+ * CONNECTORS_ENABLED here, and CONNECTOR_MCP_ENABLED for its way to connect, so it is listed only
+ * with both.
+ */
+export function isStripeConnectorEnabled(): boolean {
+  return isConnectorsEnabled() && process.env.CONNECTOR_STRIPE_ENABLED === "true";
+}
+
+/**
  * Google Search Console in the catalogue (Connectors 1b). Needs CONNECTORS_ENABLED, and a Google
  * sign in client (CONNECTOR_GOOGLE_CLIENT_ID and its secret) before Sign in with Google is offered.
  */

@@ -63,7 +63,8 @@ describe("the real numbers help switch", () => {
     // Every number by its short words; the help says waitlist for one launch's people, whatever ideas are called.
     for (const e of MEASURES) expect(lower, e.key).toContain(e.key === "launchSignups" ? "people on one of your waitlists" : BLOCK_SHORT[e.key]);
     expect(kit).toContain("| From YouGrow: your sign-ups, People and invites |");
-    expect(kit).toContain("| From your tools, once they are connected | Visits, search clicks, key actions. |");
+    // A payments tool (Stripe) gives revenue, so it reads from tools, not typed.
+    expect(kit).toContain("| From your tools, once they are connected | Visits, search clicks, key actions, monthly recurring revenue, revenue by month, paying customers. |");
     expect(kit).toContain(`${LABEL_WORDS.seen}, ${LABEL_WORDS.from("Search Console")}, 26 Nov`);
     expect(kit).toContain(needCalloutOnly("monthly recurring revenue"));
     expect(kit).toContain(needCalloutOnly("sales for each of the last 12 months"));

@@ -62,8 +62,10 @@ export function checkLiveRequest(manifest: ConnectorManifest, raw: unknown, now:
   // An MCP stream whose call takes a page is read for one page only (ADR-0019).
   if (q.page === undefined && needsPage(stream.mcp)) return { ok: false, error: "page_needed" };
   const base = { stream: q.stream, by: q.by, limit: q.limit, ...(q.page !== undefined ? { page: q.page } : {}) };
+  // A stream's provider may allow fewer days a read than YouGrow's cap (Stripe's daily metrics: 92).
+  const maxDays = Math.min(LIVE_LIMITS.maxDays, stream.maxDays ?? LIVE_LIMITS.maxDays);
   if (q.period) {
-    if (PERIOD_DAYS[q.period] > LIVE_LIMITS.maxDays) return { ok: false, error: "too_many_days" };
+    if (PERIOD_DAYS[q.period] > maxDays) return { ok: false, error: "too_many_days" };
     return { ok: true, query: { ...base, period: q.period } };
   }
   const from = q.from!;
@@ -71,7 +73,7 @@ export function checkLiveRequest(manifest: ConnectorManifest, raw: unknown, now:
   // Today in the provider's zone where it is fixed; UTC otherwise (a later day is never complete anywhere).
   const today = todayIn(now, stream.timeZone ?? "UTC");
   if (!isDay(from) || !isDay(to) || from > to || to > today) return { ok: false, error: "bad_dates" };
-  if (daysIn(from, to) > LIVE_LIMITS.maxDays) return { ok: false, error: "too_many_days" };
+  if (daysIn(from, to) > maxDays) return { ok: false, error: "too_many_days" };
   return { ok: true, query: { ...base, from, to } };
 }
 

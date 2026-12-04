@@ -239,7 +239,13 @@ describe("a tool's numbers", () => {
   const made = parseManifest(testMcpManifest);
   const daily = made.produces.find((p) => p.stream === "daily")!;
   /** A made-up payments tool declaring revenue, and a made-up analytics tool declaring traffic. */
-  const pay: ConnectorManifest = { ...made, id: "acme-pay", name: "Acme Pay", uses: ["vizzy.read", "signals.revenue"], produces: [{ ...daily, stream: "revenue", measures: ["mrr", "payingCustomers", "monthlyRevenue"] }] };
+  const pay: ConnectorManifest = {
+    ...made,
+    id: "acme-pay",
+    name: "Acme Pay",
+    uses: ["vizzy.read", "signals.revenue"],
+    produces: [{ ...daily, stream: "revenue", keys: ["day", "currency"], measures: ["mrr", "payingCustomers", "monthlyRevenue"] }],
+  };
   const traffic: ConnectorManifest = { ...made, id: "acme-traffic", name: "Acme Traffic", uses: ["vizzy.read", "signals.traffic"], produces: [{ ...daily, stream: "traffic", measures: ["ga4Sessions", "ga4KeyEvents"] }] };
   const catalog = () => [pay, traffic];
 
@@ -293,13 +299,15 @@ describe("a tool's numbers", () => {
    * is), visits rise by one a day. Revenue: MRR and customers by day; asked for explicit days, 100 a
    * day of sales over just those days.
    */
+  /** Money rows name their currency, as a payments tool's do. */
+  const inPounds = (list: LiveAnswer["rows"]) => list.map((r) => ({ ...r, currency: "GBP" }));
   const stub = () => vi.fn(async (_c: TenantContext, _a: unknown, _id: string, query: unknown) => {
     const q = query as { stream: string; period?: string; from?: string; to?: string };
     if (q.stream === "traffic" && q.period === "last_28_days") return { ok: true as const, status: 200 as const, value: answer("traffic", "2026-10-28", "2026-11-24", rows("2026-10-28", "2026-11-24", () => ({ ga4Sessions: 10, ga4KeyEvents: 1 }))) };
     if (q.stream === "traffic") return { ok: true as const, status: 200 as const, value: answer("traffic", "2026-08-27", "2026-11-24", rows("2026-08-27", "2026-11-24", (i) => ({ ga4Sessions: i, ga4KeyEvents: 0 }))) };
-    if (q.from && q.to) return { ok: true as const, status: 200 as const, value: answer("revenue", q.from, q.to, rows(q.from, q.to, () => ({ monthlyRevenue: 100 }))) };
-    if (q.period === "last_90_days") return { ok: true as const, status: 200 as const, value: answer("revenue", "2026-08-27", "2026-11-24", rows("2026-08-27", "2026-11-24", () => ({ monthlyRevenue: 100 }))) };
-    return { ok: true as const, status: 200 as const, value: answer("revenue", "2026-11-23", "2026-11-24", [{ day: "2026-11-24", mrr: 6200, payingCustomers: 41 }, { day: "2026-11-23", mrr: 6000, payingCustomers: 40 }]) };
+    if (q.from && q.to) return { ok: true as const, status: 200 as const, value: answer("revenue", q.from, q.to, inPounds(rows(q.from, q.to, () => ({ monthlyRevenue: 100 })))) };
+    if (q.period === "last_90_days") return { ok: true as const, status: 200 as const, value: answer("revenue", "2026-08-27", "2026-11-24", inPounds(rows("2026-08-27", "2026-11-24", () => ({ monthlyRevenue: 100 })))) };
+    return { ok: true as const, status: 200 as const, value: answer("revenue", "2026-11-23", "2026-11-24", inPounds([{ day: "2026-11-24", mrr: 6200, payingCustomers: 41 }, { day: "2026-11-23", mrr: 6000, payingCustomers: 40 }])) };
   });
   let live: ReturnType<typeof stub>;
   const deps = (): MeasureDeps => ({ catalog, live });
@@ -345,8 +353,36 @@ describe("a tool's numbers", () => {
     expect(months).toMatchObject({ value: 9200, months: 3, period: { from: "2026-08-01", to: "2026-10-31" }, series: [{ start: "2026-08-01", value: 3100 }, { start: "2026-09-01", value: 3000 }, { start: "2026-10-01", value: 3100 }] });
     expect(await readMeasure(r, { key: "mrr" })).toMatchObject({ value: 6200, period: { from: "2026-11-24", to: "2026-11-24" }, band: "thousands" });
     expect((await readMeasure(r, { key: "payingCustomers" })).value).toBe(41);
+    // Money keeps the currency its tool gave; a count has none.
+    expect((await readMeasure(r, { key: "mrr" })).currency).toBe("GBP");
+    expect(months.currency).toBe("GBP");
+    expect((await readMeasure(r, { key: "payingCustomers" })).currency).toBeUndefined();
     // MRR and customers came from one read.
     expect(live.mock.calls.filter((c) => (c[3] as { stream: string }).stream === "revenue")).toHaveLength(2);
+  });
+
+  it("give money no figure when its tool named no currency, or two across the days shown", async () => {
+    const months = (currencyOf: (day: string) => string | null) =>
+      vi.fn(async (_c: TenantContext, _a: unknown, _id: string, query: unknown) => {
+        const q = query as { from?: string; to?: string };
+        const from = q.from ?? "2026-08-27";
+        const to = q.to ?? "2026-11-24";
+        return { ok: true as const, status: 200 as const, value: answer("revenue", from, to, rows(from, to, () => ({ monthlyRevenue: 100, mrr: 50 })).map((row) => ({ ...row, currency: currencyOf(String(row.day)) }))) };
+      });
+    const none = await readMeasure(reader({ catalog, live: months(() => null) }), { key: "monthlyRevenue", grain: "month" });
+    expect(none).toMatchObject({ value: null, why: "currency" });
+    // Euros from October: August to October add up pounds and euros, so no figure.
+    const two = await readMeasure(reader({ catalog, live: months((day) => (day >= "2026-10-01" ? "EUR" : "GBP")) }), { key: "monthlyRevenue", grain: "month" });
+    expect(two).toMatchObject({ value: null, why: "currency" });
+    // As the engine gives it: a day it had no currency for has no amount either. A level never falls back to an older day.
+    const lastDayUnknown = vi.fn(async () => ({
+      ok: true as const,
+      status: 200 as const,
+      value: answer("revenue", "2026-11-23", "2026-11-24", [{ day: "2026-11-23", mrr: 6000, currency: "GBP" }, { day: "2026-11-24", mrr: null, currency: null }]),
+    }));
+    expect(await readMeasure(reader({ catalog, live: lastDayUnknown }), { key: "mrr" })).toMatchObject({ value: null, why: "currency" });
+    // A level reads its latest day alone, so the day's own currency stands.
+    expect(await readMeasure(reader({ catalog, live: months((day) => (day >= "2026-10-01" ? "EUR" : "GBP")) }), { key: "mrr" })).toMatchObject({ value: 50, currency: "EUR" });
   });
 
   it("read a tool's months over exactly the whole calendar months shown, whatever day it is", async () => {
@@ -368,7 +404,7 @@ describe("a tool's numbers", () => {
 
   it("never count a tool's number as held when its days fall short or it counted nothing", async () => {
     // The tool gives fewer days than the months asked for: short, so a deck still asks for it.
-    const shortRead = vi.fn(async () => ({ ok: true as const, status: 200 as const, value: answer("revenue", "2026-10-01", "2026-10-31", rows("2026-10-01", "2026-10-31", () => ({ monthlyRevenue: 100 }))) }));
+    const shortRead = vi.fn(async () => ({ ok: true as const, status: 200 as const, value: answer("revenue", "2026-10-01", "2026-10-31", inPounds(rows("2026-10-01", "2026-10-31", () => ({ monthlyRevenue: 100 })))) }));
     const short = await readMeasure(reader({ catalog, live: shortRead }), { key: "monthlyRevenue" });
     expect(short).toMatchObject({ value: null, why: "short", source: { kind: "connected" } });
     vi.stubEnv("CONNECTORS_COLLECT_ENABLED", "true");

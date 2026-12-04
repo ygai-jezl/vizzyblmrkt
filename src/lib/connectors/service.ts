@@ -15,10 +15,10 @@ import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt,
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
-import { collectedStream, keepsWords, pastedFieldsOf, shareMethod, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { oldestAlive } from "./snapshots";
-import { connectorMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
+import { connectorMessage, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
 import { getConnector, knownConnector, listConnectors, readyMethods } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled } from "./flags";
@@ -92,10 +92,16 @@ export function providerRefusal(code: ConnectorErrorCode, about?: { name: string
   return refuse(status, code, connectorMessage(code, about));
 }
 
-/** A refusal while connecting, before anything is saved: a turned down token names its tool. */
+/**
+ * A refusal while connecting, before anything is saved: a turned down token names its tool, and an
+ * MCP server that refused the check (which takes nothing typed) says the key lacks a permission.
+ */
 function connectingRefusal(m: ConnectorManifest, code: ConnectorErrorCode): ServiceResult<never> {
   const r = providerRefusal(code);
-  return code === "token_refused" && !r.ok ? { ...r, message: tokenRefusedMessage(m.name, "connecting", isConnectorsChatEnabled()) } : r;
+  if (r.ok) return r;
+  if (code === "token_refused") return { ...r, message: tokenRefusedMessage(m.name, "connecting", isConnectorsChatEnabled()) };
+  if (code === "query_refused" && mcpMethod(m)) return { ...r, message: keyCheckRefusedMessage(m.name) };
+  return r;
 }
 
 /** A connection's tool and whether Vizzy reads connected data, so its messages can name the tool. */

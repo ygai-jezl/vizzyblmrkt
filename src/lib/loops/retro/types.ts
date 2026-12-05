@@ -483,6 +483,8 @@ export const RetroEntrySchema = z
     watching: z.array(RetroWatchSchema).max(RETRO_LIMITS.watching),
     /** The cards added to Work whose task is still followed up, by action id, newest first: read again by id next week. */
     following: z.array(AgentActionIdSchema).max(RETRO_LIMITS.following).optional(),
+    /** The last of the cards' tasks this week read, in id order: next week reads on from the one after it. */
+    cardsAfter: TaskId.optional(),
     repo: RetroRepoSchema.optional(),
     delivery: RetroDeliverySchema.optional(),
     vizzyHome: RetroVizzyHomeSchema.optional(),

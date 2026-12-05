@@ -39,7 +39,7 @@ import {
 } from "./types";
 import { vizzyHomeLine, vizzyHomeWeek } from "./vizzyHome";
 import { workSignals } from "./work";
-import { addWeeks, weekMonday, weekOf, weeksBetween } from "./words";
+import { addWeeks, weekMonday, weekOf } from "./words";
 
 /**
  * The weekly retro's run (learning loops step 6, LOOPS_RETRO_ENABLED, section 8 of the plan), called
@@ -201,18 +201,15 @@ type TaskKind = keyof typeof RETRO_TASK_SHARES;
 const TASK_KINDS: readonly TaskKind[] = ["worse", "watching", "cards", "week"];
 
 /**
- * A kind's tasks from where this ISO week starts them, when there are more than its share: in id
- * order, cut into turns of its share, and each week starts at the next turn, so every one is read
- * within as many weeks as there are turns, however the entries list them; a task added or gone
- * moves the others by a place at most. The same week (a try an hour on) reads the same ones. A kind
- * its share covers keeps its order.
+ * The cards' tasks in id order from the first after `after`, the last one the newest earlier entry
+ * read, wrapping at the end. Each run reads on from where the last stopped, so a task present
+ * through a sweep is read once in it, whatever is added, gone or skipped meanwhile; a retry in the
+ * same week reads the same entry, so it starts where the first try did.
  */
-function turnOf(ids: readonly string[], share: number, week: string): string[] {
-  if (ids.length <= share) return [...ids];
+function fromCursor(ids: readonly string[], after: string | null): string[] {
   const sorted = [...ids].sort();
-  const turns = Math.ceil(sorted.length / share);
-  const start = (Math.max(0, weeksBetween("1970-W01", week)) % turns) * share;
-  return [...sorted.slice(start), ...sorted.slice(0, start)];
+  const start = after === null ? 0 : sorted.findIndex((id) => id > after);
+  return start <= 0 ? sorted : [...sorted.slice(start), ...sorted.slice(0, start)];
 }
 
 /**
@@ -224,11 +221,18 @@ function turnOf(ids: readonly string[], share: number, week: string): string[] {
  * months of cards never leave the week's own rows unread, and a task in two kinds is read when
  * either share holds it. Every task `held_off` watches is read every run, since its share is the
  * most the entry keeps, so the other lists leave those out. The cards' tasks carry from week to
- * week, so they take turns by the ISO week (turnOf), and each is read within a run per turn;
+ * week, so they are read on from where the newest earlier entry stopped (`cardsAfter`, fromCursor);
  * the week's own rows are new each week and keep their order. What the shares leave unused goes to
- * the kinds in that order, and whatever is left comes after, past the cap.
+ * the kinds in that order, and whatever is left comes after, past the cap. `cards` is the cards'
+ * tasks read in a row from where this run started them, for cardsAfterOf.
  */
-export function taskReads(i: { week: string; watching: readonly RetroWatch[]; cards: ReadonlyArray<Pick<RetroCard, "signal" | "key" | "taskId">>; rows: readonly WorkLogRow[]; homeRegion: Region }): Array<{ id: string; region?: Region }> {
+export function taskReads(i: {
+  cardsAfter: string | null;
+  watching: readonly RetroWatch[];
+  cards: ReadonlyArray<Pick<RetroCard, "signal" | "key" | "taskId">>;
+  rows: readonly WorkLogRow[];
+  homeRegion: Region;
+}): { reads: Array<{ id: string; region?: Region }>; cards: string[] } {
   const regionOf = new Map<string, Region | undefined>();
   const lists: Record<TaskKind, Set<string>> = { worse: new Set(), watching: new Set(), cards: new Set(), week: new Set() };
   const add = (kind: TaskKind, id: string, region?: Region) => {
@@ -248,17 +252,35 @@ export function taskReads(i: { week: string; watching: readonly RetroWatch[]; ca
   const ordered: Record<TaskKind, string[]> = {
     worse: [...lists.worse].filter((id) => !watched.has(id)),
     watching: [...watched],
-    cards: turnOf([...lists.cards].filter((id) => !watched.has(id)), RETRO_TASK_SHARES.cards, i.week),
+    cards: fromCursor([...lists.cards].filter((id) => !watched.has(id)), i.cardsAfter),
     week: [...lists.week].filter((id) => !watched.has(id) && !lists.worse.has(id)),
   };
   const chosen = new Set<string>();
   for (const k of TASK_KINDS) for (const id of ordered[k].slice(0, RETRO_TASK_SHARES[k])) chosen.add(id);
   for (const k of TASK_KINDS) for (const id of ordered[k]) if (chosen.size < RETRO_READS.tasks) chosen.add(id);
   const all = new Set([...chosen, ...TASK_KINDS.flatMap((k) => ordered[k])]);
-  return [...all].map((id) => {
-    const region = regionOf.get(id);
-    return region ? { id, region } : { id };
-  });
+  const upTo = ordered.cards.findIndex((id) => !chosen.has(id));
+  return {
+    reads: [...all].map((id) => {
+      const region = regionOf.get(id);
+      return region ? { id, region } : { id };
+    }),
+    cards: upTo < 0 ? ordered.cards : ordered.cards.slice(0, upTo),
+  };
+}
+
+/**
+ * Where the next run reads the cards' tasks on from (the entry's `cardsAfter`): after the last of
+ * this run's read in a row, so one whose region didn't answer is read first next run. Unchanged
+ * when none was read.
+ */
+export function cardsAfterOf(after: string | null, cards: readonly string[], read: (id: string) => boolean): string | null {
+  let out = after;
+  for (const id of cards) {
+    if (!read(id)) break;
+    out = id;
+  }
+  return out;
 }
 
 /**
@@ -470,8 +492,10 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
 
   // --- Tasks, by id: the week's reads and delivery moves, those held off, and those cards became ---
   const own = ownRepo(buildFacts())?.toLowerCase() ?? null;
-  const tasksRead = await readTasks(org, taskReads({ week, watching: prior?.watching ?? [], cards, rows, homeRegion: region }), stores);
+  const toRead = taskReads({ cardsAfter: prior?.cardsAfter ?? null, watching: prior?.watching ?? [], cards, rows, homeRegion: region });
+  const tasksRead = await readTasks(org, toRead.reads, stores);
   const tasks: Map<string, WorkTask | null> = tasksRead.state === "read" || tasksRead.state === "partial" ? tasksRead.value : new Map();
+  const cardsAfter = cardsAfterOf(prior?.cardsAfter ?? null, toRead.cards, (id) => tasks.has(id));
   beforeDeadline("tasks");
 
   // --- Signals ------------------------------------------------------------------------------------
@@ -782,6 +806,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
       .sort((a, b) => b.week.localeCompare(a.week) || a.id.localeCompare(b.id))
       .slice(0, RETRO_LIMITS.following)
       .map((x) => x.id),
+    ...(cardsAfter ? { cardsAfter } : {}),
     ...(repo ? { repo } : {}),
     ...(delivery ? { delivery } : {}),
     ...(vizzy ? { vizzyHome: vizzy } : {}),

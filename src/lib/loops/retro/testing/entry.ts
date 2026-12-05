@@ -113,6 +113,7 @@ export function fullRetroEntry(limits: {
     })),
     watching: many(limits.watching, () => ({ taskId: TASK, ref: 999_999, since: "2027-04-19" })),
     following: many(limits.following, () => ACTION),
+    cardsAfter: TASK,
     repo: {
       branch: "b".repeat(100),
       merged: 1_000_000_000,

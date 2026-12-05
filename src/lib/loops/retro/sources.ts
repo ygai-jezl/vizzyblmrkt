@@ -53,10 +53,11 @@ export const RETRO_READS = {
 /**
  * Each kind of task's share of RETRO_READS.tasks, so no kind uses up the others' reads: the tasks
  * the week's Worse reads name (they give the first card), the tasks `held_off` watches (all of
- * them: the entry keeps at most RETRO_LIMITS.watching), the tasks the retro's own cards became and
- * the originals they hold off (each run on from where the last stopped, a card's two together),
- * then the tasks the week's other checks and delivery moves name. A share a kind leaves unused goes
- * to the others in that order.
+ * them: the entry keeps at most RETRO_LIMITS.watching) and with what is left of that the tasks the
+ * week merged or brought into this copy, the tasks the retro's own cards became and the originals
+ * they hold off (each run on from where the last stopped, a card's two together), then the tasks
+ * the week's other checks and delivery moves name. A share a kind leaves unused goes to the others,
+ * the cards last, since they are read on next week.
  */
 export const RETRO_TASK_SHARES = { worse: 10, watching: RETRO_LIMITS.watching, cards: 10, week: 10 } as const;
 

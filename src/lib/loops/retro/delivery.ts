@@ -57,6 +57,9 @@ export function followedTask(t: WorkTask): FollowedTask {
 
 const deliveryRows = (rows: readonly WorkLogRow[]): DeliveryRow[] => rows.filter((r): r is DeliveryRow => r.kind === "delivery").sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
 
+/** The week's rows `held_off` may start watching a task from, in the order nextWatching takes them: merged or in this copy. */
+export const watchRows = (rows: readonly WorkLogRow[]): DeliveryRow[] => deliveryRows(rows.filter((r) => r.kind === "delivery" && (r.moment === "merged" || r.moment === "in_this_copy")));
+
 /** A delivery row's pull request key, as the line keeps it. */
 const prKeyOf = (r: DeliveryRow): string | null => (r.detail.pr ? typedLinkKey({ kind: "pull_request", ...r.detail.pr }) : null);
 
@@ -133,8 +136,8 @@ export function nextWatching(prev: readonly RetroWatch[], rows: readonly WorkLog
     const t = tasks.get(w.taskId);
     if (keep(w.taskId)) out.set(w.taskId, t ? { ...w, ref: t.ref, region: t.region } : w);
   }
-  for (const r of deliveryRows(rows)) {
-    if ((r.moment !== "merged" && r.moment !== "in_this_copy") || out.has(r.taskId)) continue;
+  for (const r of watchRows(rows)) {
+    if (out.has(r.taskId)) continue;
     const t = tasks.get(r.taskId);
     if (t && keep(r.taskId)) out.set(r.taskId, { taskId: t.id, ref: t.ref, since: r.day, region: t.region });
   }

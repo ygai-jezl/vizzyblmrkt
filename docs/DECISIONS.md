@@ -52,10 +52,12 @@ went to lists (#335), so this is 0042.
    home brand's own Vizzy week. A source that is off, not set up, slow or down is left out or read
    in part, and the entry's Read line says which and why. Tasks are read by id, 60 a run, each kind
    with its share, so none uses up the others': the week's Worse reads, every task `held_off`
-   watches (30 at most, so all of them every run), the cards' tasks (10 a run in id order, each run
-   on from the last one the newest earlier entry read, `cardsAfter`, so each is read once a sweep
+   watches (30 at most, so all of them every run) and with the rest of its 30 the week's merges and
+   arrivals in this copy it may start watching, the cards' tasks (10 a run in id order, each run on
+   from the last one the newest earlier entry read, `cardsAfter`, so each is read once a sweep
    whatever is added or gone meanwhile, and a held_off card's task with the original it holds off),
-   and the week's other rows. Vizzy across brands reads "not read yet" until 6b.
+   and the week's other rows. Reads a share leaves go to the week's rows before the cards. Vizzy
+   across brands reads "not read yet" until 6b.
 5. **The repo is read through the delivery line's own token, never contents (ADR-0030 and ADR-0038
    decision 5 stand unamended).** `installationDeliveryGate` and `deliveryToken` mint one repository
    with metadata, pull requests, checks and statuses read. The new readers in `githubDelivery.ts`

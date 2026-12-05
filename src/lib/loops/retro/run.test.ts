@@ -455,6 +455,32 @@ describe("the tasks a run reads by id", () => {
     const gaps = followed.flatMap((h) => h.reads.slice(1).map((at, k) => at - h.reads[k]!));
     expect(Math.max(...gaps)).toBeLessThan(LOOP_RULES.followWeeks);
   });
+  it("read every task the week merged or brought into this copy that held_off can start watching, in a busy week", () => {
+    // 5 tasks watched, 60 cards, 15 Worse reads, and other rows, newest first as the Log lists them:
+    // 12 tasks with checks set late in the week, then the week's merges and arrivals from Monday.
+    const watching = Array.from({ length: 5 }, (_, n) => ({ taskId: tn(n), ref: n + 1, since: "2026-11-01", region: "us" as const }));
+    const cards = Array.from({ length: 60 }, (_, n) => ({ signal: "plan_stall", key: `plan_stall:k${n}`, taskId: tn(100 + n) })) as unknown as Cards;
+    const worse = Array.from({ length: 15 }, (_, n) => readRow(tn(500 + n), "worse"));
+    const later = Array.from({ length: 12 }, (_, n) => ({ kind: "check", taskId: tn(600 + n), region: "us", check: { action: "set", read: null } }));
+    const move = (n: number, moment: "merged" | "in_this_copy") => ({ id: `wl_${String(n).padStart(24, "0")}`, kind: "delivery", moment, taskId: tn(700 + n), region: "us", at: `2026-11-16T1${n % 10}:00:00.000Z` });
+    const merges = [move(0, "merged"), move(1, "in_this_copy"), move(2, "merged")];
+    const read = readIds({ watching, cards, rows: [...worse, ...later, ...merges] as unknown as Rows, homeRegion: "us" });
+    // A task not read the week it merges is never watched, so held_off could never follow it.
+    expect(merges.map((m) => m.taskId).filter((id) => !read.includes(id))).toEqual([]);
+    expect(watching.map((x) => x.taskId).filter((id) => !read.includes(id))).toEqual([]);
+    // The week's own rows come before the cards in what the shares leave: the cards are read on next week.
+    expect(later.map((x) => x.taskId).filter((id) => !read.includes(id))).toEqual([]);
+    expect(read.filter((id) => cards.some((c) => c.taskId === id))).toHaveLength(RETRO_READS.tasks - 5 - 15 - 12 - 3);
+
+    // As many arrivals as held_off has room for, after a full week of rows: every one is read.
+    const many = Array.from({ length: RETRO_LIMITS.watching - 5 }, (_, n) => move(n + 10, n % 2 ? "merged" : "in_this_copy"));
+    const full = readIds({ watching, cards, rows: [...worse, ...later, ...Array.from({ length: 20 }, (_, n) => readRow(tn(800 + n), "better")), ...many] as unknown as Rows, homeRegion: "us" });
+    expect(many.map((m) => m.taskId).filter((id) => !full.includes(id))).toEqual([]);
+    // And with held_off full, every task it watches is still read first.
+    const thirty = Array.from({ length: RETRO_LIMITS.watching }, (_, n) => ({ taskId: tn(n), ref: n + 1, since: "2026-11-01", region: "us" as const }));
+    const busy = readIds({ watching: thirty, cards, rows: [...worse, ...later, ...many] as unknown as Rows, homeRegion: "us" });
+    expect(thirty.map((x) => x.taskId).filter((id) => !busy.includes(id))).toEqual([]);
+  });
 });
 
 describe("a week with no entry", () => {

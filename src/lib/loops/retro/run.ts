@@ -13,7 +13,7 @@ import { isLoopsEnabled, isLoopsRetroOn } from "../flags";
 import { lastClosedWeek } from "../fold";
 import { readLoopsRowsById, readLoopsWeeks, type LoopsWeekRows } from "../loopsSection";
 import { LOOP_RULES } from "../registry";
-import { deliveryLine, deliveryWeek, followedTask, heldOffSignals, nextWatching, passingMerges, type FollowedTask } from "./delivery";
+import { deliveryLine, deliveryWeek, followedTask, heldOffSignals, nextWatching, passingMerges, watchRows, type FollowedTask } from "./delivery";
 import { cellsAt, followUp, followUps, type FollowInput, type RepoWeekCounts } from "./follow";
 import { checkRetroHome, type RetroHome } from "./home";
 import { learningSignals, type LearningRead } from "./learning";
@@ -197,10 +197,15 @@ const taskOfKey = (key: string): string | null => {
 };
 
 type TaskKind = keyof typeof RETRO_TASK_SHARES;
-/** The kinds in the order their reads are listed, and their leftover reads given. */
+/** The kinds in the order their reads are listed. */
 const TASK_KINDS: readonly TaskKind[] = ["worse", "watching", "cards", "week"];
 /** The order the shares are taken in: the tasks held_off watches first, so one another kind names costs that kind nothing. */
 const SHARE_ORDER: readonly TaskKind[] = ["watching", "worse", "cards", "week"];
+/**
+ * The order what the shares leave goes in: the week's own rows are read this week or never, while
+ * the cards' tasks are read on next week from where this run stops, so the cards come last.
+ */
+const SPARE_ORDER: readonly TaskKind[] = ["worse", "watching", "week", "cards"];
 
 /**
  * The cards' tasks as the units a run reads whole: the task a card became, and for a held_off card
@@ -228,16 +233,18 @@ function cardUnits(cards: ReadonlyArray<Pick<RetroCard, "signal" | "key" | "task
 /**
  * The tasks a run reads by id, each once, since readTasks reads only the first RETRO_READS.tasks:
  * those the week's Worse reads name (they give the first card), those `held_off` watches (in their
- * region once known), those the retro's own cards became with the originals its held_off cards name
- * (in the home region, the only one a card is made in), then those the week's other checks and
- * delivery moves name. Each kind takes up to its share (RETRO_TASK_SHARES) of new reads, so months
- * of cards never leave the week's own rows unread, and a task another kind reads already costs it
- * nothing. Every task `held_off` watches is read every run, since its share is the most the entry
- * keeps. The cards' tasks carry from week to week, so they are read on from where the newest
- * earlier entry stopped (`cardsAfter`, cardUnits), a card's tasks whole or not at all; the week's
- * own rows are new each week and keep their order. What the shares leave unused goes to the kinds
- * in that order, and whatever is left comes after, past the cap. `cards` is the cards read in a row
- * from where this run started them, by their task's id, for cardsAfterOf.
+ * region once known) and then those the week merged or brought into this copy, which it starts
+ * watching only when read this week, those the retro's own cards became with the originals its
+ * held_off cards name (in the home region, the only one a card is made in), then those the week's
+ * other checks and delivery moves name. Each kind takes up to its share (RETRO_TASK_SHARES) of new
+ * reads, so months of cards never leave the week's own rows unread, and a task another kind reads
+ * already costs it nothing. The tasks `held_off` watches come first in its share, which is the most
+ * the entry keeps, so every one is read every run, and the rest of the share goes to the tasks
+ * nextWatching would add next, in its order. The cards' tasks carry from week to week, so they are
+ * read on from where the newest earlier entry stopped (`cardsAfter`, cardUnits), a card's tasks
+ * whole or not at all; the week's own rows are new each week and keep their order. What the shares
+ * leave unused goes in SPARE_ORDER, and whatever is left comes after, past the cap. `cards` is the
+ * cards read in a row from where this run started them, by their task's id, for cardsAfterOf.
  */
 export function taskReads(i: {
   cardsAfter: string | null;
@@ -254,6 +261,7 @@ export function taskReads(i: {
   const worse = new Set<string>();
   for (const r of i.rows) if (r.kind === "check" && r.taskId && r.check.action === "read" && r.check.read === "worse") worse.add(seen(r.taskId, r.region));
   const watching = new Set(i.watching.map((w) => seen(w.taskId, w.region)));
+  for (const r of watchRows(i.rows)) watching.add(seen(r.taskId, r.region));
   const cards = cardUnits(i.cards, i.cardsAfter);
   for (const unit of cards) for (const id of unit) seen(id, i.homeRegion);
   const week = new Set<string>();
@@ -272,7 +280,7 @@ export function taskReads(i: {
     }
   };
   for (const k of SHARE_ORDER) take(k, RETRO_TASK_SHARES[k]);
-  for (const k of TASK_KINDS) take(k, RETRO_READS.tasks - chosen.size);
+  for (const k of SPARE_ORDER) take(k, RETRO_READS.tasks - chosen.size);
   const listed = TASK_KINDS.flatMap((k) => units[k].flat());
   return {
     reads: [...new Set([...listed.filter((id) => chosen.has(id)), ...listed])].map((id) => {

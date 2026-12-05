@@ -8,6 +8,7 @@ import type { Region } from "@/lib/types/tenant";
 import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
 import { FERNHILL, makeWorld, PRIYA, type World } from "@/lib/work/testing/world";
 import { MeasureSchema, type WorkLogRowOf, type WorkTask } from "@/lib/work/types";
+import { LOOP_RULES } from "../registry";
 import { retroActionId } from "./pick";
 import { cardsAfterOf, notDueWhy, retroReadyAt, runRetro, taskReads, type RetroRunDeps } from "./run";
 import { RETRO_READS, RETRO_TASK_SHARES } from "./sources";
@@ -418,6 +419,41 @@ describe("the tasks a run reads by id", () => {
     const gaps = done.filter((c) => c.born >= WARM).flatMap((c) => [c.born - 1, ...c.reads, c.born + FOLLOWED].slice(1).map((at, k, all) => at - (k ? all[k - 1]! : c.born - 1)));
     expect(gaps.length).toBeGreaterThan(1000);
     expect(Math.max(...gaps)).toBeLessThanOrEqual(Math.ceil(most / RETRO_TASK_SHARES.cards) + 1);
+  });
+
+  it("read a held_off card's task and the original it holds off in the same run, every time", () => {
+    let seed = 7;
+    const rnd = () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
+    const rid = () => `wt_${Array.from({ length: 20 }, () => "abcdefghijklmnopqrstuvwxyz234567"[Math.floor(rnd() * 32)]).join("")}`;
+    // Every share used: 30 tasks watched, and each week 12 Worse reads and 12 other rows on new tasks.
+    const watching = Array.from({ length: RETRO_LIMITS.watching }, (_, n) => ({ taskId: rid(), ref: n + 1, since: "2026-11-01", region: "us" as const }));
+    // Only held_off cards, 3 a week, each a task added from the card and the original it holds off,
+    // with ids far apart: twice the tasks of any other kind of card.
+    const FOLLOWED = 34;
+    const WARM = 40;
+    type Held = { taskId: string; original: string; born: number; reads: number[] };
+    const live: Held[] = [];
+    const done: Held[] = [];
+    const next = weekly();
+    for (let n = 0; n < 120; n++) {
+      for (let k = 0; k < 3; k++) live.push({ taskId: rid(), original: rid(), born: n, reads: [] });
+      for (let k = live.length - 1; k >= 0; k--) if (n - live[k]!.born >= FOLLOWED) done.push(...live.splice(k, 1));
+      const rows = [...Array.from({ length: 12 }, () => readRow(rid(), "worse")), ...Array.from({ length: 12 }, () => ({ kind: "delivery", taskId: rid(), region: "us" }))] as unknown as Rows;
+      const cards = live.map((h) => ({ signal: "held_off", key: `held_off:${h.original}`, taskId: h.taskId })) as unknown as Cards;
+      const read = next({ watching, cards, rows, homeRegion: "us" });
+      expect(read.size).toBe(RETRO_READS.tasks);
+      for (const h of live.filter((x) => read.has(x.taskId))) {
+        // The follow up says what became of the original only when it was read too.
+        expect(read.has(h.original), h.taskId).toBe(true);
+        h.reads.push(n);
+      }
+    }
+    const followed = done.filter((h) => h.born >= WARM);
+    expect(followed.length).toBeGreaterThan(100);
+    // Each is read within its follow window, and again before the window's length has passed.
+    expect(followed.filter((h) => !h.reads.some((at) => at - h.born < LOOP_RULES.followWeeks))).toEqual([]);
+    const gaps = followed.flatMap((h) => h.reads.slice(1).map((at, k) => at - h.reads[k]!));
+    expect(Math.max(...gaps)).toBeLessThan(LOOP_RULES.followWeeks);
   });
 });
 

@@ -199,32 +199,45 @@ const taskOfKey = (key: string): string | null => {
 type TaskKind = keyof typeof RETRO_TASK_SHARES;
 /** The kinds in the order their reads are listed, and their leftover reads given. */
 const TASK_KINDS: readonly TaskKind[] = ["worse", "watching", "cards", "week"];
+/** The order the shares are taken in: the tasks held_off watches first, so one another kind names costs that kind nothing. */
+const SHARE_ORDER: readonly TaskKind[] = ["watching", "worse", "cards", "week"];
 
 /**
- * The cards' tasks in id order from the first after `after`, the last one the newest earlier entry
- * read, wrapping at the end. Each run reads on from where the last stopped, so a task present
- * through a sweep is read once in it, whatever is added, gone or skipped meanwhile; a retry in the
- * same week reads the same entry, so it starts where the first try did.
+ * The cards' tasks as the units a run reads whole: the task a card became, and for a held_off card
+ * the original it holds off, whose fate its follow up reports, so the two are always read in the
+ * same run. In order of the card's task id from the first after `after`, the last one the newest
+ * earlier entry read, wrapping at the end: each run reads on from where the last stopped, so a card
+ * present through a sweep is read once in it, whatever is added, gone or skipped meanwhile, and a
+ * retry in the same week reads the same entry, so it starts where the first try did. A card not
+ * added to Work has no task to follow up, so nothing to read.
  */
-function fromCursor(ids: readonly string[], after: string | null): string[] {
-  const sorted = [...ids].sort();
+function cardUnits(cards: ReadonlyArray<Pick<RetroCard, "signal" | "key" | "taskId">>, after: string | null): string[][] {
+  const byTask = new Map<string, string[]>();
+  for (const c of cards) {
+    if (!c.taskId) continue;
+    const unit = byTask.get(c.taskId) ?? [c.taskId];
+    const original = c.signal === "held_off" ? taskOfKey(c.key) : null;
+    if (original && !unit.includes(original)) unit.push(original);
+    byTask.set(c.taskId, unit);
+  }
+  const sorted = [...byTask.keys()].sort();
   const start = after === null ? 0 : sorted.findIndex((id) => id > after);
-  return start <= 0 ? sorted : [...sorted.slice(start), ...sorted.slice(0, start)];
+  return (start <= 0 ? sorted : [...sorted.slice(start), ...sorted.slice(0, start)]).map((id) => byTask.get(id)!);
 }
 
 /**
  * The tasks a run reads by id, each once, since readTasks reads only the first RETRO_READS.tasks:
  * those the week's Worse reads name (they give the first card), those `held_off` watches (in their
- * region once known), those the retro's own cards became and the originals its held_off cards name
+ * region once known), those the retro's own cards became with the originals its held_off cards name
  * (in the home region, the only one a card is made in), then those the week's other checks and
- * delivery moves name. Each kind takes up to its share (RETRO_TASK_SHARES) of its own list, so
- * months of cards never leave the week's own rows unread, and a task in two kinds is read when
- * either share holds it. Every task `held_off` watches is read every run, since its share is the
- * most the entry keeps, so the other lists leave those out. The cards' tasks carry from week to
- * week, so they are read on from where the newest earlier entry stopped (`cardsAfter`, fromCursor);
- * the week's own rows are new each week and keep their order. What the shares leave unused goes to
- * the kinds in that order, and whatever is left comes after, past the cap. `cards` is the cards'
- * tasks read in a row from where this run started them, for cardsAfterOf.
+ * delivery moves name. Each kind takes up to its share (RETRO_TASK_SHARES) of new reads, so months
+ * of cards never leave the week's own rows unread, and a task another kind reads already costs it
+ * nothing. Every task `held_off` watches is read every run, since its share is the most the entry
+ * keeps. The cards' tasks carry from week to week, so they are read on from where the newest
+ * earlier entry stopped (`cardsAfter`, cardUnits), a card's tasks whole or not at all; the week's
+ * own rows are new each week and keep their order. What the shares leave unused goes to the kinds
+ * in that order, and whatever is left comes after, past the cap. `cards` is the cards read in a row
+ * from where this run started them, by their task's id, for cardsAfterOf.
  */
 export function taskReads(i: {
   cardsAfter: string | null;
@@ -234,38 +247,39 @@ export function taskReads(i: {
   homeRegion: Region;
 }): { reads: Array<{ id: string; region?: Region }>; cards: string[] } {
   const regionOf = new Map<string, Region | undefined>();
-  const lists: Record<TaskKind, Set<string>> = { worse: new Set(), watching: new Set(), cards: new Set(), week: new Set() };
-  const add = (kind: TaskKind, id: string, region?: Region) => {
+  const seen = (id: string, region?: Region) => {
     if (!regionOf.has(id) || (region && !regionOf.get(id))) regionOf.set(id, region);
-    lists[kind].add(id);
+    return id;
   };
-  for (const r of i.rows) if (r.kind === "check" && r.taskId && r.check.action === "read" && r.check.read === "worse") add("worse", r.taskId, r.region);
-  for (const w of i.watching) add("watching", w.taskId, w.region);
-  for (const c of i.cards) {
-    if (c.taskId) add("cards", c.taskId, i.homeRegion);
-    const original = c.signal === "held_off" ? taskOfKey(c.key) : null;
-    if (original) add("cards", original, i.homeRegion);
-  }
-  for (const r of i.rows) if ((r.kind === "check" || r.kind === "delivery") && r.taskId) add("week", r.taskId, r.region);
+  const worse = new Set<string>();
+  for (const r of i.rows) if (r.kind === "check" && r.taskId && r.check.action === "read" && r.check.read === "worse") worse.add(seen(r.taskId, r.region));
+  const watching = new Set(i.watching.map((w) => seen(w.taskId, w.region)));
+  const cards = cardUnits(i.cards, i.cardsAfter);
+  for (const unit of cards) for (const id of unit) seen(id, i.homeRegion);
+  const week = new Set<string>();
+  for (const r of i.rows) if ((r.kind === "check" || r.kind === "delivery") && r.taskId && !worse.has(r.taskId)) week.add(seen(r.taskId, r.region));
 
-  const watched = lists.watching;
-  const ordered: Record<TaskKind, string[]> = {
-    worse: [...lists.worse].filter((id) => !watched.has(id)),
-    watching: [...watched],
-    cards: fromCursor([...lists.cards].filter((id) => !watched.has(id)), i.cardsAfter),
-    week: [...lists.week].filter((id) => !watched.has(id) && !lists.worse.has(id)),
-  };
+  const units: Record<TaskKind, string[][]> = { worse: [...worse].map((id) => [id]), watching: [...watching].map((id) => [id]), cards, week: [...week].map((id) => [id]) };
   const chosen = new Set<string>();
-  for (const k of TASK_KINDS) for (const id of ordered[k].slice(0, RETRO_TASK_SHARES[k])) chosen.add(id);
-  for (const k of TASK_KINDS) for (const id of ordered[k]) if (chosen.size < RETRO_READS.tasks) chosen.add(id);
-  const all = new Set([...chosen, ...TASK_KINDS.flatMap((k) => ordered[k])]);
-  const upTo = ordered.cards.findIndex((id) => !chosen.has(id));
+  const next: Record<TaskKind, number> = { worse: 0, watching: 0, cards: 0, week: 0 };
+  /** A kind's units in order while each fits in `room` new reads, and up to the first that doesn't. */
+  const take = (k: TaskKind, room: number) => {
+    for (let used = 0; next[k] < units[k].length; next[k]++) {
+      const fresh = units[k][next[k]]!.filter((id) => !chosen.has(id));
+      if (used + fresh.length > room) return;
+      for (const id of fresh) chosen.add(id);
+      used += fresh.length;
+    }
+  };
+  for (const k of SHARE_ORDER) take(k, RETRO_TASK_SHARES[k]);
+  for (const k of TASK_KINDS) take(k, RETRO_READS.tasks - chosen.size);
+  const listed = TASK_KINDS.flatMap((k) => units[k].flat());
   return {
-    reads: [...all].map((id) => {
+    reads: [...new Set([...listed.filter((id) => chosen.has(id)), ...listed])].map((id) => {
       const region = regionOf.get(id);
       return region ? { id, region } : { id };
     }),
-    cards: upTo < 0 ? ordered.cards : ordered.cards.slice(0, upTo),
+    cards: cards.slice(0, next.cards).map((unit) => unit[0]!),
   };
 }
 

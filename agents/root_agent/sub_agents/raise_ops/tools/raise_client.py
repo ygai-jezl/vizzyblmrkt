@@ -21,11 +21,12 @@ import urllib.request
 CANVAS_PATH = "/api/agent/canvas"
 DOCS_PATH = "/api/agent/raise/docs"
 UPDATES_PATH = "/api/agent/raise/updates"
+FAQ_PATH = "/api/agent/raise/faq"
 _TIMEOUT_SECONDS = 150  # one model call plus the context pack
 
 AUDIENCES = ("investor", "lender")
 STAGES = ("pre_seed", "seed")
-CHANGES = ("rewrite", "notes", "add", "remove", "move", "layout", "number", "typed_number", "refresh_numbers", "tool_wanted")
+CHANGES = ("rewrite", "notes", "add", "remove", "move", "layout", "number", "typed_number", "refresh_numbers", "tool_wanted", "look")
 # What get_raise_evidence asks about: the deck kind's outline.
 EVIDENCE_KINDS = ("investor_pre_seed", "investor_seed", "lender_loan")
 _KIND_WORDS = {
@@ -86,6 +87,8 @@ _ERRORS = {
     "doc_not_found": "I couldn't find that deck. Ask me to list your decks.",
     "stale_version": "Someone saved a newer version of this deck. I'll read it again before changing it.",
     "deck_limit": "This brand has 20 decks, the most it can keep. Delete one to make another.",
+    "deck_full": "This deck is full: the versions the person sent take all its room. Offer to copy it for the next fund with copy_raise_doc_for_fund, or say they can press Make one for this fund on that investor's Intro",
+    "sent_full": "This deck has been sent in as many versions as it can keep. Offer to copy it for the next fund with copy_raise_doc_for_fund, or say they can press Make one for this fund on that investor's Intro",
     "rate_limited": "I've drafted several decks just now. Please try again in a few minutes.",
     "invalid_ops": "Some of that change wasn't valid",
     "invalid_input": "The request was missing something",
@@ -94,6 +97,23 @@ _ERRORS = {
     "unauthorized": "My session to the app expired. Please send your message again.",
     "currency_needed": "Which currency is that amount in: GBP, USD or EUR? Ask the person, then pass it",
     "unreadable": "I couldn't read the brand's numbers just now. Please try again.",
+}
+
+# The FAQ's own words (What investors said).
+_REASONS_OFF = "What investors said isn't switched on in this environment yet."
+_FAQ_ERRORS = {
+    "unavailable": _REASONS_OFF,
+    "http_404": _REASONS_OFF,
+    "not_included": "The Raise kit isn't included in this brand's plan.",
+    "forbidden": "Only an admin can add questions to the FAQ or answer them.",
+    "question_not_found": "I couldn't find that question. I'll read the FAQ again with get_raise_faq.",
+    "figures": "I didn't save that answer: it has a figure the brand's decks don't show. Use only the deck's numbers, or leave the figure out",
+    "dashes": "I didn't save that answer: it uses a dash as punctuation. Write it again without one",
+    "ai_tells": "I didn't save that answer: it uses stock phrases. Say it plainly",
+    "rate_limited": "I've changed the FAQ several times just now. Please try again in a few minutes.",
+    "invalid_input": "The request was missing something",
+    "canvas_auth_unconfigured": "The FAQ from chat isn't set up in this environment yet.",
+    "unauthorized": "My session to the app expired. Please send your message again.",
 }
 
 # Investor updates have their own words: none of the deck's.
@@ -261,6 +281,7 @@ def build_op(
     series_values: "list | None" = None,
     evidence: str = "",
     tool: str = "",
+    look: str = "",
 ) -> "dict | None":
     """One change for the canvas endpoint, with only the fields it takes (empty ones dropped)."""
     kind = _norm(change)
@@ -328,6 +349,8 @@ def build_op(
         op["slide"] = int(slide)
         op["evidence"] = _norm(evidence)
         text("tool", tool, 60)
+    elif kind == "look":
+        op["look"] = _norm(look)[:24]
     return op
 
 
@@ -336,7 +359,7 @@ def revise(state: "dict | None", op: "dict | None", note: str = "", version: int
         return {
             "status": "error",
             "code": "invalid_change",
-            "message": "That change isn't one I can make. Use rewrite, notes, add, remove, move, layout, number, typed_number, refresh_numbers or tool_wanted.",
+            "message": "That change isn't one I can make. Use rewrite, notes, add, remove, move, layout, number, typed_number, refresh_numbers, tool_wanted or look.",
         }
     if op.pop("_problem", None) == "series_mismatch":
         return {
@@ -368,6 +391,80 @@ def revise(state: "dict | None", op: "dict | None", note: str = "", version: int
         payload["note"] = note.strip()[:200]
     status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
     return parse_author_response(status_code, body_text)
+
+
+_DOC_ID = re.compile(r"^rd_[a-z0-9]{12}$")
+_COMPANY_ID = re.compile(r"^co_[0-9a-f]{16,64}$")
+
+
+def copy_for_fund(state: "dict | None", fund: str, doc_id: str = "", company_id: str = "") -> dict:
+    """A deck for one fund (RAISE_REASONS_ENABLED): a linked copy of a deck in the brand's default look."""
+    name = (fund or "").strip()[:80]
+    if not name:
+        return {"status": "needs_fund", "message": "Which fund is this deck for? Use the fund's name as People shows it."}
+    wanted = _doc_id(state, doc_id)
+    if not _DOC_ID.match(wanted or ""):
+        return {"status": "needs_deck", "message": "Which deck should I copy? Read the decks with get_raise_doc and pass its id."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    payload: dict = {"kind": "raise_deck", "action": "save_draft", "mode": "copy", "fund": name, "scope": {"kind": "raise_deck", "docId": wanted}}
+    if _COMPANY_ID.match((company_id or "").strip()):
+        payload["companyId"] = company_id.strip()
+    status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
+    return parse_author_response(status_code, body_text)
+
+
+# ----- The FAQ (RAISE_REASONS_ENABLED) ----------------------------------------------------------
+
+_QUESTION_ID = re.compile(r"^fq_[a-z0-9]{8}$")
+_EMAIL = re.compile(r"\S+@\S+\.\S+")
+
+
+def get_faq(state: "dict | None") -> dict:
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    status_code, body_text = _request("GET", base + FAQ_PATH, token)
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        return {"status": "success", **body}
+    return error_result(status_code, body, _FAQ_ERRORS)
+
+
+def add_faq(state: "dict | None", questions: "list | None") -> dict:
+    """The questions an investor asked, the question only: an email address is taken out here too."""
+    asked = [_EMAIL.sub("", str(q)).strip()[:400] for q in (questions or []) if str(q or "").strip()][:5]
+    asked = [q for q in asked if q]
+    if not asked:
+        return {"status": "needs_questions", "message": "Pass the questions they asked, each as they asked it, never who asked."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    status_code, body_text = _request("POST", base + FAQ_PATH, token, {"op": "add", "questions": asked})
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        return {"status": "success", **body}
+    return error_result(status_code, body, _FAQ_ERRORS)
+
+
+def answer_faq(state: "dict | None", question_id: str, answer: str) -> dict:
+    qid = (question_id or "").strip()
+    text = (answer or "").strip()[:1200]
+    if not _QUESTION_ID.match(qid) or not text:
+        return {"status": "needs_question", "message": "Read the FAQ with get_raise_faq and pass a question's id and the answer."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    status_code, body_text = _request("POST", base + FAQ_PATH, token, {"op": "answer", "id": qid, "answer": text})
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        return {"status": "success", **body}
+    return error_result(status_code, body, _FAQ_ERRORS)
 
 
 # ----- Investor updates (RAISE_UPDATES_ENABLED) -------------------------------------------------

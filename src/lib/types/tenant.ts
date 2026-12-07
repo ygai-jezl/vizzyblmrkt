@@ -863,6 +863,8 @@ export const TenantSchema = z.object({
   imageStyleSuggestion: ImageStyleSuggestionSchema.optional().catch(undefined),
   /** How often its notes go into articles by themselves (BRAND_NOTES_REST_ENABLED). Damaged reads as none: the defaults. */
   brandNotesRest: NotesRestSchema.optional().catch(undefined),
+  /** The deck look new decks and fund copies start in (RAISE_REASONS_ENABLED, src/lib/raise/docs/looks.ts). A key this build doesn't know reads as Clean. */
+  raiseDeckLook: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional().catch(undefined),
   /**
    * When a person last opened this brand's admin (ISO), written at most once a day by the admin
    * layout while AI_CREDITS_ENABLED is on (decision 37). It holds no member id. Scheduled trending

@@ -112,6 +112,7 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "raise.deck_draft": "a deck stays in English until its checks, talk time and number words read other languages",
   "raise.deck_revise": "keeps the language of the deck it changes, which is English for now",
   "raise.update_draft": "an investor update stays in English, like the decks whose numbers and words it shares",
+  "raise.intro_draft": "an intro to an investor stays in English, like the deck whose numbers it quotes",
   "i18n.translate_email": "translates into the language it is given, which is not the brand's default",
   "i18n.translate_launch": "translates into the language it is given, which is not the brand's default",
   "i18n.translate_article": "translates into the language it is given, which is not the brand's default",

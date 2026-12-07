@@ -11,10 +11,18 @@ from typing import Optional
 from google.adk.tools import ToolContext
 
 from . import raise_client as client
+from ...lifecycle_ops.tools import company_fields_client as _companies_client
+from ...lifecycle_ops.tools import people_fields_client as _fields_client
+from ..instruction_builder import reasons_on
 
 
 def _state(tool_context: ToolContext) -> dict:
     return getattr(tool_context, "state", None) or {}
+
+
+# What investors said is off for this brand (RAISE_REASONS_ENABLED off, or no Raise kit): the field
+# tools Raise Ops borrows from Lifecycle Ops answer this instead of reading or proposing.
+_REASONS_OFF = {"status": "unavailable", "message": "What investors said isn't switched on for this brand yet."}
 
 
 def draft_raise_doc(audience: str, tool_context: ToolContext, stage: str = "", title: str = "", brief: str = "") -> dict:
@@ -107,6 +115,7 @@ def revise_raise_doc(
     series_values: Optional[list[float]] = None,
     evidence: str = "",
     tool: str = "",
+    look: str = "",
     note: str = "",
     version: int = 0,
     doc_id: str = "",
@@ -121,7 +130,8 @@ def revise_raise_doc(
             "layout", "number" (one of YouGrow's numbers), "typed_number" (a number the person
             said in this chat), "refresh_numbers" (YouGrow's numbers again, as of now) or
             "tool_wanted" (the tool a person says a missing number lives in, kept on the slide's
-            Need for it).
+            Need for it) or "look" (the deck's look, one of get_raise_doc's `looks`; the slides
+            stay as they are).
         slide: The slide's number in the version read.
         after: "add" only: the slide the new one follows (0 = first).
         to: "move" only: the slide's new place.
@@ -153,6 +163,7 @@ def revise_raise_doc(
         series_values: "typed_number" only: each month's figure, as the person said it.
         evidence: "tool_wanted" only: the Need's evidence key, such as recurring_revenue.
         tool: "tool_wanted" only: the tool the person named, in their words. Never a key.
+        look: "look" only: the look's key, such as "clean".
         note: A short change note for the version, such as "Led slide 5 with the weekly growth."
         version: The version you read with get_raise_doc. Needed for every change except
             "refresh_numbers".
@@ -164,9 +175,61 @@ def revise_raise_doc(
     op = client.build_op(
         change, slide, after, to, ask, section, layout, meaning, weeks, launch, name, value, unit, currency, per, source_note, quote,
         months=months, days=days, product=product, about=about, period=period, none=none,
-        series_labels=series_labels, series_values=series_values, evidence=evidence, tool=tool,
+        series_labels=series_labels, series_values=series_values, evidence=evidence, tool=tool, look=look,
     )
     return client.revise(_state(tool_context), op, note, version, doc_id)
+
+
+def copy_raise_doc_for_fund(fund: str, tool_context: ToolContext, doc_id: str = "", company_id: str = "") -> dict:
+    """Make a deck for one fund: a copy of a deck's newest version, linked to it, in the brand's
+    default look, saved as a draft deck of its own (it counts toward the 20 decks). Then read it and
+    tune it to the fund with revise_raise_doc, using only the fund's own fields.
+
+    Args:
+        fund: The fund's name, as People shows it.
+        doc_id: The deck to copy. Leave empty for the deck on screen.
+        company_id: The fund's company id (co_...), when you read it.
+
+    Returns:
+        The new deck's card and link, as draft_raise_doc returns them.
+    """
+    return client.copy_for_fund(_state(tool_context), fund, doc_id, company_id)
+
+
+def get_raise_faq(tool_context: ToolContext) -> dict:
+    """Read the brand's FAQ: the questions investors asked, most asked first, with any answers.
+
+    Returns:
+        status "success" with `questions` (id, question, asked, answer, answerBy) and a `note`.
+    """
+    return client.get_faq(_state(tool_context))
+
+
+def add_raise_faq_questions(questions: list[str], tool_context: ToolContext) -> dict:
+    """Add the questions an investor asked to the FAQ, each as they asked it. Never who asked,
+    their firm or their email. A question asked before adds to its count. At most 5 at once.
+
+    Args:
+        questions: The questions, in their words.
+
+    Returns:
+        status "success" with the FAQ's `questions`, how many were `added` and `askedAgain`.
+    """
+    return client.add_faq(_state(tool_context), questions)
+
+
+def answer_raise_faq(question_id: str, answer: str, tool_context: ToolContext) -> dict:
+    """Draft an answer to one FAQ question, from what the founder said and the deck's own facts.
+    It shows as drafted by Vizzy until the founder changes it.
+
+    Args:
+        question_id: The question's id (fq_...) from get_raise_faq.
+        answer: The answer, in the founder's voice, with no figure the deck doesn't show.
+
+    Returns:
+        status "success" with the FAQ's `questions`.
+    """
+    return client.answer_faq(_state(tool_context), question_id, answer)
 
 
 def draft_raise_update(tool_context: ToolContext, brief: str = "") -> dict:
@@ -226,3 +289,71 @@ def revise_raise_update(
         help_lines: How readers could help, as the whole list.
     """
     return client.revise_update(_state(tool_context), version, update_id, title or None, intro, wins, hard, help_lines)
+
+
+# ----- What investors said: a person's and a fund's fields (RAISE_REASONS_ENABLED) ---------------
+# The same reads and suggestions as Lifecycle Ops' person_fields_read, person_fields_propose and
+# company_read, under names of their own (Vizzy's version stamp needs one tool per name), only while
+# the app sends `raiseReasons` "1" for the brand.
+
+
+def investor_fields_read(tool_context: ToolContext, person_id: str = "") -> dict:
+    """Read ONE person's values of the fields you can see, to suggest their Stage, Pass reason or Last touch.
+
+    Returns each field with its value (null when unset) and the value in words, and
+    `waiting`: the fields that already have a suggestion for someone to confirm. It
+    never holds their name, their email address or an email, phone, link or team member
+    value. A text value, only for a field the brand lets you read, has their name and
+    address taken out ([name], [email], [id]) and is at most 500 characters, with
+    "cut": true when it was longer.
+
+    Args:
+        person_id: Leave empty for the person whose page the operator is on.
+    """
+    state = _state(tool_context)
+    if not reasons_on(state):
+        return dict(_REASONS_OFF)
+    return _fields_client.read_person(state, person_id)
+
+
+def investor_fields_propose(changes: dict, why: str, tool_context: ToolContext, person_id: str = "") -> dict:
+    """Suggest changes to ONE person's fields, for an admin to confirm.
+
+    Call investor_fields_read first. Nothing changes until an admin confirms it on the
+    person's page or in Review. A suggestion for a field that already has one waiting
+    replaces it. Never use it to record consent.
+
+    Args:
+        changes: Field id to the suggested value, written as the fields read says
+            (an option id, a list of option ids, true or false, a number, whole minor
+            units for currency, a day as YYYY-MM-DD, or plain text of at most 500
+            characters with no [name], [email] or [id] in it). null clears a value.
+        why: One sentence on what you saw that supports it. No name, email address or
+            quote from what was pasted.
+        person_id: Leave empty for the person whose page the operator is on.
+
+    Returns:
+        A status dict to relay (with a card the chat shows, linking to their page).
+    """
+    state = _state(tool_context)
+    if not reasons_on(state):
+        return dict(_REASONS_OFF)
+    return _fields_client.propose(state, changes, why, person_id)
+
+
+def fund_read(company: str, tool_context: ToolContext) -> dict:
+    """Read ONE fund (a company in People): its name, web address and the fields you can read.
+
+    Use it to tune a fund's deck: its stage, sectors and recent investments. Each field
+    comes with its value (null when unset) and the value in words. A text value has
+    email addresses, phone numbers and linked people's names taken out. When several
+    companies share the name, it returns them with status "several": ask which one.
+    Read only.
+
+    Args:
+        company: The fund's name ("Meadow Seed Fund"), its web address or its id (co_...).
+    """
+    state = _state(tool_context)
+    if not reasons_on(state):
+        return dict(_REASONS_OFF)
+    return _companies_client.read_company(state, company)

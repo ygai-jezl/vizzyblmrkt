@@ -14,7 +14,22 @@ from __future__ import annotations
 from google.adk.agents import LlmAgent
 
 from .instruction_builder import build_raise_ops_instruction
-from .tools.raise_tools import draft_raise_doc, draft_raise_update, get_raise_doc, get_raise_evidence, get_raise_update, revise_raise_doc, revise_raise_update
+from .tools.raise_tools import (
+    add_raise_faq_questions,
+    answer_raise_faq,
+    copy_raise_doc_for_fund,
+    draft_raise_doc,
+    draft_raise_update,
+    get_raise_doc,
+    get_raise_evidence,
+    get_raise_faq,
+    get_raise_update,
+    fund_read,
+    investor_fields_propose,
+    investor_fields_read,
+    revise_raise_doc,
+    revise_raise_update,
+)
 from ...harness.turn_stamp import note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 
@@ -25,11 +40,30 @@ raise_ops_agent = LlmAgent(
         "Raise Ops Agent: drafts and revises decks for investors and packs for lenders from what "
         "YouGrow knows about the brand, slide by slide, saving drafts only. Delegate here for pitch "
         "decks, lender packs, a deck's speaker notes, changing one slide, what the brand can "
-        "show investors or lenders, or a monthly investor update (drafted, never sent)."
+        "show investors or lenders, a monthly investor update (drafted, never sent), a deck for one "
+        "fund or a deck's look."
     ),
     instruction=build_raise_ops_instruction,
     # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
     before_model_callback=[note_model_call],
     after_model_callback=stamp_model_response,
-    tools=[draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc, draft_raise_update, get_raise_update, revise_raise_update],
+    tools=[
+        draft_raise_doc,
+        get_raise_doc,
+        get_raise_evidence,
+        revise_raise_doc,
+        draft_raise_update,
+        get_raise_update,
+        revise_raise_update,
+        # What investors said (RAISE_REASONS_ENABLED): a deck per fund, the FAQ, and a pasted reply as
+        # field suggestions the founder confirms. The field and fund reads answer "not switched on"
+        # unless the app sends raiseReasons "1" for the brand (raise_tools.py).
+        copy_raise_doc_for_fund,
+        get_raise_faq,
+        add_raise_faq_questions,
+        answer_raise_faq,
+        investor_fields_read,
+        investor_fields_propose,
+        fund_read,
+    ],
 )

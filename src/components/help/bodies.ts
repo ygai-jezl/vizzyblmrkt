@@ -17,6 +17,7 @@ import WhatYouGrowLearnedHelp from "./pages/what-yougrow-learned";
 import WeeklyRetroHelp from "./pages/weekly-retro";
 import RaiseKitHelp from "./pages/raise-kit";
 import InvestorUpdatesHelp from "./pages/investor-updates";
+import InvestorIntrosHelp from "./pages/investor-intros";
 import ConnectedAccountsHelp from "./pages/connected-accounts";
 import ConnectedDataHelp from "./pages/connected-data";
 import SharedConnectionsHelp from "./pages/shared-connections";
@@ -56,6 +57,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "weekly-retro": WeeklyRetroHelp,
   "raise-kit": RaiseKitHelp,
   "investor-updates": InvestorUpdatesHelp,
+  "investor-intros": InvestorIntrosHelp,
   "connected-accounts": ConnectedAccountsHelp,
   "connected-data": ConnectedDataHelp,
   "shared-connections": SharedConnectionsHelp,

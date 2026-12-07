@@ -724,6 +724,20 @@ export async function setTenantNotesRest(
 }
 
 /**
+ * The deck look new decks and fund copies start in (RAISE_REASONS_ENABLED): top-level
+ * `raiseDeckLook`, a look key the caller checked against src/lib/raise/docs/looks.ts.
+ */
+export async function setTenantDeckLook(
+  id: string,
+  look: string,
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<string> {
+  if (!/^[a-z][a-z0-9_]{0,23}$/.test(look)) throw new Error("invalid_look");
+  await db.collection("tenants").doc(id).update({ raiseDeckLook: look, updatedAt: new Date().toISOString() });
+  return look;
+}
+
+/**
  * Home's first visit (ONBOARDING_ENABLED): mark the brand's profile `started`, only when it has
  * none. True only for the call that wrote it, so the welcome shows once per brand, even when two
  * admins open Home together. A damaged value counts as a profile: the welcome never shows twice.

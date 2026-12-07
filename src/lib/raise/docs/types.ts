@@ -11,6 +11,11 @@ import { MEASURE_KEYS, canType, isMeasureKey, measureOf, type MeasureKey } from 
 export const RAISE_DOC_LIMITS = {
   decks: 20,
   versionsKept: 12,
+  /** Versions kept in all: the newest 11 and version 1, plus every version someone was sent (decision 8), under `bytes`. */
+  versionsMax: 40,
+  /** Versions marked as sent: with version 1 and the newest 11, never more than versionsMax. */
+  sent: 28,
+  fundName: 80,
   changes: 200,
   slides: 16,
   minSlides: 3,
@@ -44,8 +49,11 @@ export const RAISE_DOC_LIMITS = {
 
 const L = RAISE_DOC_LIMITS;
 
-/** A deck (this file), or an investor update (src/lib/raise/updates/types.ts, RAISE_UPDATES_ENABLED). */
-export const RAISE_DOC_KINDS = ["deck", "update"] as const;
+/**
+ * A deck (this file), an investor update (src/lib/raise/updates/types.ts, RAISE_UPDATES_ENABLED), or
+ * the brand's FAQ of questions investors asked (src/lib/raise/said/faq.ts, RAISE_REASONS_ENABLED).
+ */
+export const RAISE_DOC_KINDS = ["deck", "update", "faq"] as const;
 export type RaiseDocKind = (typeof RAISE_DOC_KINDS)[number];
 
 export const DECK_AUDIENCES = ["investor", "lender"] as const;
@@ -112,6 +120,8 @@ export const DAY_WINDOWS = [28, 90] as const;
 // ----- Ids -------------------------------------------------------------------------------------
 
 export const RAISE_DOC_ID = /^rd_[a-z0-9]{12}$/;
+/** A deck look's key (looks.ts): lowercase letters, digits and underscores. */
+export const LOOK_KEY = /^[a-z][a-z0-9_]{0,23}$/;
 export const SLIDE_ID = /^sl_[a-z0-9]{8}$/;
 export const BLOCK_ID = /^mb_[a-z0-9]{8}$/;
 export const NEED_ID = /^nd_[a-z0-9]{8}$/;
@@ -275,6 +285,8 @@ export const DeckVersionSchema = z.object({
   title: Text(L.title),
   /** Whole, with block values frozen as shown. */
   slides: z.array(SlideSchema).max(L.slides),
+  /** The look it is drawn in (looks.ts); none: Clean, as every version before looks. */
+  look: z.string().regex(LOOK_KEY).optional(),
 });
 export type DeckVersion = z.infer<typeof DeckVersionSchema>;
 
@@ -295,8 +307,16 @@ export const RaiseDocSchema = z.object({
   version: z.number().int().min(1),
   /** Equal to the newest version, kept apart so a list or the search sweep can project it. */
   current: z.object({ title: Text(L.title), slides: z.array(SlideSchema).max(L.slides) }),
-  /** Version 1 always, plus the newest 11, oldest first. */
-  versions: z.array(DeckVersionSchema).max(L.versionsKept),
+  /** Version 1 always, plus the newest 11 and every version someone was sent, oldest first. */
+  versions: z.array(DeckVersionSchema).max(L.versionsMax),
+  /** The look the deck is drawn in now (RAISE_REASONS_ENABLED); none: Clean. */
+  look: z.string().regex(LOOK_KEY).optional(),
+  /** Versions someone was sent (I sent it): never trimmed, so Deck sent always opens what they saw. */
+  sent: z.array(z.number().int().min(1)).max(L.sent).optional(),
+  /** A fund's deck: the deck and version it was made from. */
+  copyOf: z.object({ docId: z.string().regex(RAISE_DOC_ID), n: z.number().int().min(1) }).optional(),
+  /** A fund's deck: the fund it is for, and its company record when it has one. */
+  fund: z.object({ name: Text(L.fundName).min(1), companyId: Text(128).optional() }).optional(),
   /** Every version ever, newest first, at most 200. */
   changes: z.array(DeckChangeSchema).max(L.changes),
   /** The context lines the first draft read, at most 30. */
@@ -320,7 +340,7 @@ export function parseRaiseDoc(raw: unknown): RaiseDoc | null {
 }
 
 /** The fields a list reads (a projection: never `versions`). */
-export const SUMMARY_FIELDS = ["title", "audience", "stage", "kind", "status", "version", "slideCount", "talkSeconds", "updatedAt", "createdAt", "outline"] as const;
+export const SUMMARY_FIELDS = ["title", "audience", "stage", "kind", "status", "version", "slideCount", "talkSeconds", "updatedAt", "createdAt", "outline", "fund"] as const;
 
 /** A deck in a list. */
 export interface RaiseDocSummary {
@@ -334,6 +354,8 @@ export interface RaiseDocSummary {
   slideCount: number;
   talkSeconds: number;
   updatedAt: string;
+  /** A fund's deck (RAISE_REASONS_ENABLED): the fund it is for. */
+  fund?: string;
 }
 
 /** The stage a deck is for: a lender pack is always a loan, an investor deck pre-seed unless seed. */

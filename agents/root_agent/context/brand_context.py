@@ -70,6 +70,15 @@ DECK_IN_VIEW_BLOCK = (
     "Content Ops: only Raise Ops can read and change decks."
 )
 
+# What investors said (RAISE_REASONS_ENABLED): only while the app sends `raiseReasons` "1" for the
+# brand. Off, a pasted reply routes as it always has.
+RAISE_REASONS_BLOCK = (
+    "## What investors said\n"
+    "When the operator pastes an investor's reply or their notes from a call, or asks about the FAQ "
+    "of questions investors asked, delegate to the Raise Ops specialist (`raise_ops_agent`): it proposes "
+    "their Stage, Pass reason and Last touch for the founder to confirm, and keeps the questions they asked."
+)
+
 _DECK_ID = re.compile(r"^rd_[a-z0-9]{12}$")
 
 
@@ -103,6 +112,8 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
     deck = state.get("raiseDocId") if state else None
     if isinstance(deck, str) and _DECK_ID.match(deck):
         instruction = f"{instruction}\n\n{DECK_IN_VIEW_BLOCK}"
+    if state and state.get("raiseReasons") == "1":
+        instruction = f"{instruction}\n\n{RAISE_REASONS_BLOCK}"
     return instruction
 
 

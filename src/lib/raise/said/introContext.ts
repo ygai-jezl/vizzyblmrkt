@@ -1,0 +1,73 @@
+import { readFieldList } from "@/lib/audience/fieldList";
+import { forTenant, type TenantContext } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import { canUseRaiseKit } from "@/lib/raise/docs/adminApi";
+import { listRaiseDocs } from "@/lib/raise/docs/store";
+import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
+import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
+import { linkedInProfileUrl } from "./links";
+
+/**
+ * What the Intro panel on a person needs (RAISE_REASONS_ENABLED), read on the server for an admin:
+ * how they can be reached (an email, a LinkedIn profile, or both), whether they came from a pasted
+ * list (the privacy line starts on), their firm and Route in, the brand's investor decks with fund
+ * copies first, and their Deck sent. Null for someone who isn't this brand's.
+ */
+
+export interface IntroContext {
+  personId: string;
+  firstName: string | null;
+  email: string | null;
+  profile: string | null;
+  fromPaste: boolean;
+  firm: string | null;
+  routeIn: string | null;
+  company: { id: string; name: string } | null;
+  decks: Array<{ id: string; title: string; version: number; fund: string | null }>;
+  deckSent: string | null;
+  /** Deck sent is on the list: I sent it can save. */
+  setUp: boolean;
+  /** They have a Stage: they are on the investor or funding board. */
+  onBoard: boolean;
+  /** An admin with the Raise kit and room for another deck. */
+  canMakeDeck: boolean;
+}
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+export async function introContext(ctx: TenantContext, personId: string, deps: { db?: FirestoreLike; granted?: (ctx: TenantContext) => Promise<boolean> } = {}): Promise<IntroContext | null> {
+  const repo = forTenant(ctx, deps.db);
+  const person = (await repo.contacts.getById(personId).catch(() => null)) as unknown as Record<string, unknown> | null;
+  if (!person) return null;
+  const [list, docs, granted] = await Promise.all([readFieldList(ctx, "person", deps.db), listRaiseDocs(ctx, deps), canUseRaiseKit(ctx, deps).catch(() => false)]);
+  const rf = raiseFieldsOf(list.items);
+  const values = (person.fields ?? {}) as Record<string, unknown>;
+  const val = (preset: "raise.firm" | "raise.route_in" | "raise.deck_sent") => {
+    const f = rf.byPreset[preset];
+    return f ? str(values[f.key]) : null;
+  };
+  const firm = val("raise.firm");
+  const companyId = str(person.companyId);
+  const company = companyId ? await repo.companies.getById(companyId).catch(() => null) : null;
+  const fundName = str(company?.name) ?? firm;
+  const investor = docs.filter((d) => d.audience === "investor");
+  // This fund's own decks first, then the other main decks, then other funds'.
+  const rank = (d: (typeof docs)[number]) => (d.fund && fundName && d.fund.toLowerCase() === fundName.toLowerCase() ? 0 : d.fund ? 2 : 1);
+  const decks = [...investor].sort((a, b) => rank(a) - rank(b)).map((d) => ({ id: d.id, title: d.title, version: d.version, fund: d.fund ?? null }));
+  const addedBy = person.addedBy as { via?: unknown } | undefined;
+  return {
+    personId,
+    firstName: str(person.firstName),
+    email: str(person.email)?.includes("@") ? str(person.email) : null,
+    profile: linkedInProfileUrl(person.linkedin),
+    fromPaste: addedBy?.via === "paste",
+    firm,
+    routeIn: val("raise.route_in"),
+    company: company && companyId ? { id: companyId, name: str(company.name) ?? firm ?? "" } : null,
+    decks,
+    deckSent: val("raise.deck_sent"),
+    setUp: !!rf.byPreset["raise.deck_sent"] && !!rf.stage,
+    onBoard: !!rf.stage && !!str(values[rf.stage.field.key]),
+    canMakeDeck: ctx.role === "admin" && granted && docs.length < RAISE_DOC_LIMITS.decks,
+  };
+}

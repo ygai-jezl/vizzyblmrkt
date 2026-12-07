@@ -105,6 +105,10 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
         <li>A field of yours with the same name but another type stays as it is, and the box says so. The board needs Stage to be a select or status field.</li>
         <li>A field or an option you archived stays archived and isn&apos;t added again. Bring it back in Data model if you want it.</li>
         <li>The press is saved as one change to your fields, by you. Renaming a field or a stage later doesn&apos;t move it off the board.</li>
+        <li>
+          Where <Open href="/help/investor-intros">investor intros</Open> are on, it also adds Deck sent, a text field I sent it fills
+          with the deck version each investor got.
+        </li>
       </UL>
 
       <H2 id="board">The board</H2>

@@ -1902,7 +1902,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     status: "built",
     home: "brand",
     personal: "team",
-    stores: [regional("raise_docs", "one document per deck, at most 20 per brand, version 1 and the newest 11 kept whole; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB")],
+    stores: [
+      regional(
+        "raise_docs",
+        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked",
+      ),
+    ],
     links: [
       { to: "brand_map", via: "the identity, audiences and situations a draft read", many: false },
       { to: "brand_strategy", via: "the claims and competitor groups a draft read", many: false },
@@ -3254,6 +3259,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "product_map",
       "autopilot",
       "investor_quiet",
+      "three_alike",
       "paste_columns",
       "paste_fields",
       "loop_learn",

@@ -26,6 +26,8 @@ export interface BoardPerson {
   nextStepDate?: string;
   /** A Pass reason option's preset (a reason key). */
   reason?: string;
+  /** Deck sent's text (RAISE_REASONS_ENABLED set up). */
+  deckSent?: string;
   /** When they were last active, for the list's order. */
   activeAt?: string;
   /** Left out of Everyone: no field tags. */
@@ -94,6 +96,7 @@ export async function boardWorld(db: FakeFirestore, opts: { ctx?: TenantContext;
       if (p.lastTouch) changes[ids.lastTouch] = p.lastTouch;
       if (p.nextStepDate) changes[ids.nextStepDate] = p.nextStepDate;
       if (p.reason) changes[ids.passReason] = reason(p.reason);
+      if (p.deckSent) changes[rf.byPreset["raise.deck_sent"]!.key] = p.deckSent;
       if (Object.keys(changes).length) {
         const r = await setFieldValues(ctx, { object: "person", recordId: id, changes, by, source: "editor" }, { db });
         if (!r.ok) throw new Error(`${r.error}:${r.fieldId ?? ""}:${r.reason ?? ""}`);

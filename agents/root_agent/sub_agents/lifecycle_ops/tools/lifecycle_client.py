@@ -66,14 +66,14 @@ _ERRORS = {
     "journey_not_found": "I couldn't find that journey (or it belongs to a different product).",
     "after_journey_not_found": "I couldn't find the journey this one should continue from on this product (or the two would lead back into each other)",
     "journey_links_unavailable": "Starting a journey after another one isn't switched on in this environment.",
-    "rate_limited": "I've drafted a lot of journeys in the last hour — please try again a bit later.",
+    "rate_limited": "I've drafted a lot of journeys in the last hour. Please try again a bit later.",
     "invalid_options": "Some of the options weren't valid",
     "invalid_input": "The request was missing something",
     "canvas_auth_unconfigured": "Journey authoring isn't enabled in this environment yet.",
-    "unauthorized": "My session to the app expired — please send your message again.",
+    "unauthorized": "My session to the app expired. Please send your message again.",
     "forbidden": "Only an admin of this account can start a repo analysis.",
     "invalid_repo_url": "That isn't a GitHub or GitLab repository address (e.g. github.com/your-org/your-app)",
-    "analysis_in_progress": "An analysis of this product is already running — I can check on it",
+    "analysis_in_progress": "An analysis of this product is already running. I can check on it",
     "analysis_daily_cap": "This account has reached today's limit for repo analyses",
     "job_not_configured": "Repo analysis isn't set up in this environment yet",
     "not_found": "I couldn't find that connected product in this account.",
@@ -211,7 +211,7 @@ _PERSON_ERRORS = {
     "person_not_found": "I couldn't find that person in this account.",
     "person_erased": "That person has been erased, so there's nothing I can read about them.",
     "person_only_launches": "This person has only joined your waitlists. I can read the situation of people who use a connected product.",
-    "rate_limited": "I've looked at a lot of people in the last hour — please try again a bit later.",
+    "rate_limited": "I've looked at a lot of people in the last hour. Please try again a bit later.",
 }
 
 
@@ -382,12 +382,12 @@ def get_repo_analysis(state: "dict | None", connection_id: str) -> dict:
 
 _PLAN_ERRORS = {
     "person_plans_unavailable": "Plans for one person aren't switched on in this environment.",
-    "names_the_person": "A plan can't name the person or include an email address — say \"they\" and try again.",
+    "names_the_person": "A plan can't name the person or include an email address. Say \"they\" and try again.",
     "forbidden": "Only an admin on the team can ask for a plan for a person.",
     "cannot_email": "This person can't be emailed at all, so there's nothing to plan for them.",
     "person_not_found": "I couldn't find that person in this account (they may have been erased).",
     "invalid_plan": "A plan needs a goal and an angle",
-    "rate_limited": "I've drafted a lot of plans in the last hour — please try again a bit later.",
+    "rate_limited": "I've drafted a lot of plans in the last hour. Please try again a bit later.",
 }
 
 

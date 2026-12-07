@@ -26,7 +26,7 @@ def build_email_journey(
     Use this when the operator asks you to build, set up, or design an email
     journey / sign-up sequence / welcome series / onboarding drip for a launch.
     Assemble the graph yourself (trigger -> email -> wait -> email -> ...) and pass
-    it as `graph`; leave each email node's `subject` and `body` EMPTY — on-brand
+    it as `graph`; leave each email node's `subject` and `body` EMPTY: on-brand
     copy is written for you when the draft is saved. This saves a DRAFT only; it
     never sends and never activates. After it returns, tell the operator to review
     and Activate on the Journey Canvas.
@@ -44,8 +44,8 @@ def build_email_journey(
             ends explicitly instead of dead-ending.
             Condition branches use ONLY the catalog fields (usedVoiceChat,
             madeReferral, referralCount, rank, engagementBonus, verified,
-            surveyAnswer, utmSource/utmMedium/utmCampaign) — never invented names
-            like "voice_chat"/"referrals" — and EVERY condition node must have a
+            surveyAnswer, utmSource/utmMedium/utmCampaign), never invented names
+            like "voice_chat"/"referrals", and EVERY condition node must have a
             "default" edge (sourceHandle "default") plus one edge per branch
             (sourceHandle = branch id), or activation fails. See the instruction
             for the exact branch shape and operators.

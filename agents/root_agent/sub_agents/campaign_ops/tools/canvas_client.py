@@ -173,7 +173,7 @@ def _invite_error_message(body: dict) -> str:
     if code == "campaign_not_found":
         return "I couldn't find that waitlist in this account."
     if code == "wave_not_found":
-        return "I couldn't find that invite draft — it may have been sent or deleted."
+        return "I couldn't find that invite draft. It may have been sent or deleted."
     if code == "rate_limited":
         return "I've drafted several invites just now. Please try again in a few minutes."
     if code == "canvas_auth_unconfigured":

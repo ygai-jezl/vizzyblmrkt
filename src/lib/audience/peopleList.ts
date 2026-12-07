@@ -1,6 +1,4 @@
 import { forTenant, type WhereClause } from "@/lib/tenant";
-import { readRecord, recordReach, type ConsentWhy } from "@/lib/ontology/consent";
-import { isConsentRecordEnabled } from "@/lib/consent/flags";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Contact, PersonProductLink } from "@/lib/types/contact";
 import { queryToken } from "@/lib/crm/searchTokens";
@@ -89,11 +87,6 @@ export interface PeopleRow {
   addedByHand: boolean;
   /** Added by hand, and the team withdrew the agreement it recorded. */
   consentWithdrawn: boolean;
-  /**
-   * The consent record's answer (CONSENT_RECORD_ENABLED): whether anything but transactional email
-   * may reach them, and if not why. Absent while it is off, and Can email reads reach as before.
-   */
-  consent?: { ok: boolean; why: ConsentWhy | null };
   /** With field filters on: their values for the fields the list can filter by. */
   fields?: Record<string, FieldValue>;
 }
@@ -110,17 +103,6 @@ export async function sourceNames(ctx: TenantContext, db?: FirestoreLike) {
     }),
   );
   return { launches, products, word };
-}
-
-/** What the consent record says about reaching someone at all (CONSENT_RECORD_ENABLED). */
-export function consentReachOf(c: Partial<Pick<Contact, "consents" | "optOuts" | "campaigns">>): { ok: boolean; why: ConsentWhy | null } {
-  const { entries, stops } = readRecord(c.consents);
-  const blocked = c.optOuts?.blocked;
-  const r = recordReach(entries, stops, {
-    addressBlock: blocked === "spam" || blocked === "hard_bounce" ? blocked : null,
-    awaitingConfirm: (c.campaigns ?? []).some((l) => l.status === "unverified"),
-  });
-  return { ok: r.ok, why: r.why };
 }
 
 /** One person as a row of the list (views show the same rows). */
@@ -146,7 +128,6 @@ export function rowOf(c: Contact, names: Awaited<ReturnType<typeof sourceNames>>
     activeAt: c.activeAt ?? null,
     addedByHand: !!c.addedBy,
     consentWithdrawn: !!c.addedBy && c.consent?.marketing_email?.state === "withdrawn",
-    ...(isConsentRecordEnabled() ? { consent: consentReachOf(c) } : {}),
     ...(fieldIds ? { fields: Object.fromEntries(Object.entries(c.fields ?? {}).filter(([id]) => fieldIds.has(id))) } : {}),
   };
 }

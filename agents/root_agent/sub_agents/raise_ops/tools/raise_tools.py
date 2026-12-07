@@ -11,10 +11,18 @@ from typing import Optional
 from google.adk.tools import ToolContext
 
 from . import raise_client as client
+from ...lifecycle_ops.tools import company_fields_client as _companies_client
+from ...lifecycle_ops.tools import people_fields_client as _fields_client
+from ..instruction_builder import reasons_on
 
 
 def _state(tool_context: ToolContext) -> dict:
     return getattr(tool_context, "state", None) or {}
+
+
+# What investors said is off for this brand (RAISE_REASONS_ENABLED off, or no Raise kit): the field
+# tools Raise Ops borrows from Lifecycle Ops answer this instead of reading or proposing.
+_REASONS_OFF = {"status": "unavailable", "message": "What investors said isn't switched on for this brand yet."}
 
 
 def draft_raise_doc(audience: str, tool_context: ToolContext, stage: str = "", title: str = "", brief: str = "") -> dict:
@@ -281,3 +289,70 @@ def revise_raise_update(
         help_lines: How readers could help, as the whole list.
     """
     return client.revise_update(_state(tool_context), version, update_id, title or None, intro, wins, hard, help_lines)
+
+
+# ----- What investors said: a person's and a fund's fields (RAISE_REASONS_ENABLED) ---------------
+# The same reads and suggestions as Lifecycle Ops' tools of these names, only while the app sends
+# `raiseReasons` "1" for the brand.
+
+
+def person_fields_read(tool_context: ToolContext, person_id: str = "") -> dict:
+    """Read ONE person's values of the fields you can see, to suggest their Stage, Pass reason or Last touch.
+
+    Returns each field with its value (null when unset) and the value in words, and
+    `waiting`: the fields that already have a suggestion for someone to confirm. It
+    never holds their name, their email address or an email, phone, link or team member
+    value. A text value, only for a field the brand lets you read, has their name and
+    address taken out ([name], [email], [id]) and is at most 500 characters, with
+    "cut": true when it was longer.
+
+    Args:
+        person_id: Leave empty for the person whose page the operator is on.
+    """
+    state = _state(tool_context)
+    if not reasons_on(state):
+        return dict(_REASONS_OFF)
+    return _fields_client.read_person(state, person_id)
+
+
+def person_fields_propose(changes: dict, why: str, tool_context: ToolContext, person_id: str = "") -> dict:
+    """Suggest changes to ONE person's fields, for an admin to confirm.
+
+    Call person_fields_read first. Nothing changes until an admin confirms it on the
+    person's page or in Review. A suggestion for a field that already has one waiting
+    replaces it. Never use it to record consent.
+
+    Args:
+        changes: Field id to the suggested value, written as the fields read says
+            (an option id, a list of option ids, true or false, a number, whole minor
+            units for currency, a day as YYYY-MM-DD, or plain text of at most 500
+            characters with no [name], [email] or [id] in it). null clears a value.
+        why: One sentence on what you saw that supports it. No name, email address or
+            quote from what was pasted.
+        person_id: Leave empty for the person whose page the operator is on.
+
+    Returns:
+        A status dict to relay (with a card the chat shows, linking to their page).
+    """
+    state = _state(tool_context)
+    if not reasons_on(state):
+        return dict(_REASONS_OFF)
+    return _fields_client.propose(state, changes, why, person_id)
+
+
+def company_read(company: str, tool_context: ToolContext) -> dict:
+    """Read ONE fund (a company in People): its name, web address and the fields you can read.
+
+    Use it to tune a fund's deck: its stage, sectors and recent investments. Each field
+    comes with its value (null when unset) and the value in words. A text value has
+    email addresses, phone numbers and linked people's names taken out. When several
+    companies share the name, it returns them with status "several": ask which one.
+    Read only.
+
+    Args:
+        company: The fund's name ("Meadow Seed Fund"), its web address or its id (co_...).
+    """
+    state = _state(tool_context)
+    if not reasons_on(state):
+        return dict(_REASONS_OFF)
+    return _companies_client.read_company(state, company)

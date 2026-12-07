@@ -1,5 +1,6 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
@@ -9,7 +10,7 @@ import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/
  * quoted from src/lib/raise/said/words.ts and the deck studio's words, so the page says what the
  * screens say. The examples use a made-up app, Acme, a made-up fund and made-up people.
  */
-export default function InvestorIntrosHelp({ ideaWords }: HelpBodyProps = {}) {
+export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyChatExpiryDays() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Investor intros and what they said</H1>
@@ -84,8 +85,10 @@ export default function InvestorIntrosHelp({ ideaWords }: HelpBodyProps = {}) {
       <H2 id="replies">What they said</H2>
       <P>
         Paste their reply or your notes into Ask Vizzy, for example &quot;Jo from Meadow replied: we like the team but the space
-        feels crowded&quot;. Vizzy proposes their Stage, a Pass reason and Last touch on their page, and you confirm. It never keeps
-        what you pasted. It then offers to add the questions they asked to your FAQ.
+        feels crowded&quot;. Vizzy proposes their Stage, a Pass reason and Last touch on their page, and you confirm. Only what you
+        confirm is saved to their record. What you paste stays in your chat history, like anything you type there
+        {vizzyChatDays ? `, until the chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts` : null}. Vizzy then offers
+        to add the questions they asked to your FAQ, without who asked.
       </P>
 
       <H2 id="faq">{FAQ_WORDS.title}</H2>

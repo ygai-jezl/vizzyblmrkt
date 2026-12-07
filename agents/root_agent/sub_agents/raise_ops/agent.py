@@ -17,6 +17,7 @@ from .instruction_builder import build_raise_ops_instruction
 from .tools.raise_tools import (
     add_raise_faq_questions,
     answer_raise_faq,
+    company_read,
     copy_raise_doc_for_fund,
     draft_raise_doc,
     draft_raise_update,
@@ -24,10 +25,11 @@ from .tools.raise_tools import (
     get_raise_evidence,
     get_raise_faq,
     get_raise_update,
+    person_fields_propose,
+    person_fields_read,
     revise_raise_doc,
     revise_raise_update,
 )
-from ..lifecycle_ops.tools.lifecycle_tools import person_fields_propose, person_fields_read
 from ...harness.turn_stamp import note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 
@@ -39,7 +41,8 @@ raise_ops_agent = LlmAgent(
         "YouGrow knows about the brand, slide by slide, saving drafts only. Delegate here for pitch "
         "decks, lender packs, a deck's speaker notes, changing one slide, what the brand can "
         "show investors or lenders, a monthly investor update (drafted, never sent), a deck for one "
-        "fund, a deck's look, an investor's pasted reply (proposed Stage and Pass reason, never kept) "
+        "fund, a deck's look, an investor's pasted reply (proposed Stage and Pass reason for the "
+        "founder to confirm) "
         "or the FAQ of questions investors asked."
     ),
     instruction=build_raise_ops_instruction,
@@ -55,12 +58,14 @@ raise_ops_agent = LlmAgent(
         get_raise_update,
         revise_raise_update,
         # What investors said (RAISE_REASONS_ENABLED): a deck per fund, the FAQ, and a pasted reply as
-        # field suggestions the founder confirms (the same person_fields tools Lifecycle Ops has).
+        # field suggestions the founder confirms. The field and fund reads answer "not switched on"
+        # unless the app sends raiseReasons "1" for the brand (raise_tools.py).
         copy_raise_doc_for_fund,
         get_raise_faq,
         add_raise_faq_questions,
         answer_raise_faq,
         person_fields_read,
         person_fields_propose,
+        company_read,
     ],
 )

@@ -99,6 +99,16 @@ describe("contextEnvelope deck in view (VIZZY_RAISE_ENABLED)", () => {
   });
 });
 
+describe("contextEnvelope What investors said (RAISE_REASONS_ENABLED)", () => {
+  it("carries 1 or an empty value, and leaves out none or anything else", () => {
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseReasons: "1" }))).toHaveProperty("raiseReasons", "1");
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseReasons: "" }))).toHaveProperty("raiseReasons", "");
+    for (const raiseReasons of [undefined, null, "true", "11", "1}]"]) {
+      expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseReasons }))).not.toHaveProperty("raiseReasons");
+    }
+  });
+});
+
 describe("contextEnvelope brand profile rev (ONBOARDING_ENABLED)", () => {
   it("carries the rev as digits, keeps an empty one, and leaves out none or anything else", () => {
     expect(parse(contextEnvelope(ctx, "t1", undefined, { profileRev: "12" }))).toMatchObject({ profileRev: "12" });

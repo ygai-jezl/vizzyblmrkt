@@ -38,15 +38,16 @@ const SIGNUP_HOW = { sign_up_form: "signed_up", confirm_link: "confirmed_by_emai
 /**
  * A sign-up agreed to its idea's emails: at once on an idea that needs no confirming
  * (sign_up_form), or when they confirm by the email's link (confirm_link) or on the Confirm
- * subscription page (site_confirm). A first grant is keyed by the sign-up, so it is recorded once;
- * a site confirm is keyed by its moment, so confirming again after an unsubscribe is a new grant,
- * newer than the stop, for this idea only.
+ * subscription page (site_confirm). A first grant is keyed by its source and the sign-up, so each
+ * is recorded once; a site confirm, or confirming again on a sign-up confirmed before (`again`),
+ * is keyed by its moment, so agreeing again after an unsubscribe is a new grant, newer than the
+ * stop, for this idea only.
  */
 export async function consentOnSignup(
   ctx: TenantContext,
   signup: Pick<Signup, "id" | "campaignId" | "email" | "phone">,
   source: keyof typeof SIGNUP_HOW,
-  deps: Deps = {},
+  deps: Deps & { again?: boolean } = {},
 ): Promise<void> {
   if (!isConsentRecordEnabled() || !signup.email) return;
   const personId = personIdForSignup(ctx.tenantId, signup);
@@ -65,7 +66,7 @@ export async function consentOnSignup(
       source,
       at,
       refs: { signupId: signup.id },
-      ...(source === "site_confirm" ? {} : { keyPart: signup.id }),
+      ...(source === "site_confirm" || deps.again ? {} : { keyPart: `${source}:${signup.id}` }),
     },
     deps,
   );

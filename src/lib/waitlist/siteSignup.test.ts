@@ -19,7 +19,8 @@ import { suppressEmail } from "@/lib/email/suppression";
 import { deterministicSignupId } from "./identifiers";
 import { createSiteKey, siteKeyView } from "./siteKeys";
 import { addSiteSignup, confirmSiteSignup, launchHasWeeklyStep, peekSiteConfirm } from "./siteSignup";
-import { consentOnStop } from "@/lib/consent/record";
+import { consentOnSignup, consentOnStop } from "@/lib/consent/record";
+import { createSignup } from "./signupService";
 import { decide, readRecord } from "@/lib/ontology/consent";
 import { deterministicContactId } from "@/lib/crm/identifiers";
 
@@ -279,6 +280,30 @@ describe("confirming a site sign-up", () => {
       expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:other" })).toMatchObject({ ok: false, why: "unsubscribed" });
       // As today: the brand-wide row is lifted while sends read it (F2 changes that).
       expect(await forTenant(ctx, w.db).emailSuppressions.find({})).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("with the consent record on, someone who joined on the hosted form, unsubscribed, then confirmed on the site is on again", async () => {
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"]) vi.stubEnv(s, "true");
+    try {
+      const w = await world();
+      const sam = deterministicContactId("ten_A", "sam@example.com");
+      w.db.seed("contacts", sam, { tenantId: "ten_A", contactKey: "sam@example.com", email: "sam@example.com", status: "active", consentStatus: "verified_active", campaigns: [], firstSeenAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-01T00:00:00Z", createdAt: "2026-10-01T00:00:00Z" });
+      // The hosted form, on a list that needs no confirming: agreed at once, as the sign-up route records it.
+      const campaign = (await forTenant(ctx, w.db).campaigns.getById("news"))!;
+      const { signup } = await createSignup(ctx, campaign, { email: "sam@example.com" }, { db: w.db, now: new Date(NOW).toISOString() });
+      expect(signup.status).toBe("verified_active");
+      await consentOnSignup(ctx, signup, "sign_up_form", { db: w.db, nowIso: new Date(NOW).toISOString() });
+      await suppressEmail(ctx, { email: "sam@example.com", reason: "unsubscribe", source: "footer" }, w.db);
+      await consentOnStop(ctx, "sam@example.com", "brand", "unsubscribed", "unsubscribe_link", null, { db: w.db, nowIso: new Date(NOW + DAY).toISOString() });
+      // Back on the site: the same sign-up (no joinedVia site), asked to confirm again.
+      expect(await w.add({ email: "sam@example.com" }, NOW + 2 * DAY)).toEqual({ ok: true, reply: { status: "confirmation_sent" } });
+      expect(await confirmSiteSignup(ctx, "news", tokenFrom(w.sent[0]!), { db: w.db, nowMs: NOW + 2 * DAY })).toMatchObject({ outcome: "confirmed", backAgain: true });
+      const { entries, stops } = readRecord(w.db.raw("contacts", sam)?.consents);
+      expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:news" })).toMatchObject({ ok: true });
+      expect(w.db.dump("ontology_events").filter((e) => e.kind === "consent.recorded")).toHaveLength(3);
     } finally {
       vi.unstubAllEnvs();
     }

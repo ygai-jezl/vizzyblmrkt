@@ -280,7 +280,8 @@ export async function confirmSiteSignup(
     await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now });
     return { outcome: "confirmed", campaign, backAgain, locale };
   }
-  await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now });
+  // Confirmed before and back again: keyed by this moment, never by the sign-up's first grant.
+  await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now, again: true });
   // Confirmed before, unsubscribed, now back: onto the list again, and the weekly list
   // if the journey has a weekly step (it won't take them a second time).
   try {

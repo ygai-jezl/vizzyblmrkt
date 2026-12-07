@@ -353,7 +353,7 @@ export const LOOPS = {
   work_measure_kind: gap("The kind people pick over the suggested one could teach the suggestion; Work keeps both now, and learns once the votes learner can read them.", LATER),
   investor_quiet: gap("A follow-up comes up after 14 quiet days or a past next step date, and the follow-ups your team dismisses never change that rule.", LATER),
   three_alike: gap(
-    "A card comes up when three funds pass for one reason on one deck version; which fixes your team makes or dismisses is kept on each card, and which looks and fixes lead to meetings is not counted yet.",
+    "A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which looks and fixes lead to meetings is not counted yet.",
     LATER,
   ),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),

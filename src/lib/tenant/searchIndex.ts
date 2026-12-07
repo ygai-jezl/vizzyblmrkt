@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Firestore } from "@google-cloud/firestore";
+import type { FieldValue, Firestore } from "@google-cloud/firestore";
 import type { PipelineResult, PipelineSource } from "@google-cloud/firestore/pipelines";
 import type { Region } from "@/lib/types/tenant";
 import { localWordsScore } from "@/lib/search/text";
@@ -108,12 +108,35 @@ function onEmulator(): boolean {
 
 const clients = new Map<string, Firestore>();
 
+/** The two parts of @google-cloud/firestore 9 the index uses. */
+export interface SearchSdk {
+  Firestore: typeof Firestore;
+  FieldValue: typeof FieldValue;
+}
+
+/**
+ * The client's classes from what `import("@google-cloud/firestore")` gives. Under Node and in
+ * tests the names are on the module. In a Next build they are not: the package is a server
+ * external whose module.exports is the Firestore class itself (a function with the rest hung on
+ * it), and webpack's namespace for a CommonJS function holds only `default`, as named exports are
+ * copied from an object only. So both shapes are read, and a missing class fails loudly.
+ */
+export function searchSdkOf(mod: unknown): SearchSdk {
+  const m = (mod ?? {}) as Partial<SearchSdk> & { default?: Partial<SearchSdk> };
+  const Firestore = m.Firestore ?? m.default?.Firestore;
+  const FieldValue = m.FieldValue ?? m.default?.FieldValue;
+  if (typeof Firestore !== "function" || !FieldValue) throw new Error("search_client_missing");
+  return { Firestore, FieldValue };
+}
+
+const loadSearchSdk = async (): Promise<SearchSdk> => searchSdkOf(await import("@google-cloud/firestore"));
+
 async function searchDb(region: Region): Promise<Firestore> {
   const databaseId = searchDatabaseIdForRegion(region);
   const cached = clients.get(databaseId);
   if (cached) return cached;
   const projectId = process.env.GOOGLE_CLOUD_PROJECT ?? (onEmulator() ? "demo-yougrow" : undefined);
-  const { Firestore } = await import("@google-cloud/firestore");
+  const { Firestore } = await loadSearchSdk();
   // Another call may have made this database's client while this one waited for the import.
   const made = clients.get(databaseId);
   if (made) return made;
@@ -273,7 +296,7 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
     async putSource(manifest, chunks, previousChunks) {
       for (const c of chunks) if (c.tenantId !== tenantId || c.sourceKey !== manifest.sourceKey) throw new Error("search_index_wrong_source");
       const fs = await db();
-      const { FieldValue } = await import("@google-cloud/firestore");
+      const { FieldValue } = await loadSearchSdk();
       const col = await docs();
       for (let i = 0; i < chunks.length; i += WRITE_BATCH) {
         const batch = fs.batch();
@@ -309,7 +332,7 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
 
     async setStatus(sourceKey, status) {
       const fs = await db();
-      const { FieldValue } = await import("@google-cloud/firestore");
+      const { FieldValue } = await loadSearchSdk();
       const ref = (await sources()).doc(searchManifestId(sourceKey));
       const m = manifestFrom((await ref.get()).data());
       if (!m || m.sourceKey !== sourceKey) return;

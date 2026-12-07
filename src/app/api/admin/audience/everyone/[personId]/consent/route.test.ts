@@ -211,12 +211,14 @@ describe("GET a row's Proof, and the page's card and timeline", () => {
     expect(((await (await whole(ADA)).json()) as { person: Record<string, unknown> }).person).not.toHaveProperty("consent");
   });
 
-  it("doesn't exist while the switch is off, and answers 404 for another brand's person or a key that isn't a place", async () => {
+  it("answers 405 while the switch is off, as before, and 404 for another brand's person or a key that isn't a place", async () => {
     seedPerson(ADA);
     await agree(ADA, { how: "in_person" });
     expect((await proof(ADA, "marketing_email|brand", { origin: "https://evil.example.com" })).status).toBe(403);
+    // Off, the route has no GET, as before: 405, whatever the origin.
     vi.stubEnv("CONSENT_RECORD_ENABLED", "false");
-    expect((await proof(ADA, "marketing_email|brand")).status).toBe(404);
+    expect((await proof(ADA, "marketing_email|brand")).status).toBe(405);
+    expect((await proof(ADA, "marketing_email|brand", { origin: "https://evil.example.com" })).status).toBe(405);
     vi.stubEnv("CONSENT_RECORD_ENABLED", "true");
     session.getAdminContext.mockResolvedValue(null);
     expect((await proof(ADA, "marketing_email|brand")).status).toBe(401);

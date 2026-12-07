@@ -60,11 +60,13 @@ async function recordForAnyone(req: Request, params: Promise<{ personId: string 
 }
 
 /**
- * One row's Proof (CONSENT_RECORD_ENABLED): GET `?key=<purpose>|<place>`. Same origin, the switch,
- * a session: anyone on the team reads it. Who, when, how, where, the words and version when
- * known, and the history. Nobody here, another brand's person or a key that isn't a place: 404.
+ * One row's Proof (CONSENT_RECORD_ENABLED): GET `?key=<purpose>|<place>`. Off, the route has no
+ * GET, as before: 405. On: same origin, a session: anyone on the team reads it. Who, when, how,
+ * where, the words and version when known, and the history. Nobody here, another brand's person or
+ * a key that isn't a place: 404.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ personId: string }> }) {
+  if (!isConsentRecordEnabled()) return new Response(null, { status: 405, headers: { allow: "PATCH", "cache-control": "no-store" } });
   const gate = await consentAdmin(req, { mutate: false });
   if (!gate.ok) return gate.response;
   const { personId } = await params;
